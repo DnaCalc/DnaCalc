@@ -192,7 +192,7 @@ impl WorkbookAutomation {
             no_args(call)?;
             let at = range.areas()[0].first();
             let tables = pivot_tables_on(meta.model.definitions().pivots(), at.sheet())?;
-            let table = tables.iter().find(|table| crate::pivot::output_extent(table).contains(at)).ok_or_else(|| {
+            let table = tables.iter().find(|table| super::pivot_cells::on_table(table, at)).ok_or_else(|| {
                 AutoError::excel(1004, "Unable to get the PivotTable property of the Range class")
             })?;
             Ok(report::report(meta.workbook, at.sheet(), "PivotTable", ReportItem::PivotTable(table.part.clone())))

@@ -52,6 +52,11 @@ const OPERATORS: &[(i32, &str)] = &[
     (8, "lessThanOrEqual"),
 ];
 
+/// Whether XlFormatConditionType has that kind.
+pub(super) fn is_kind(kind: i32) -> bool {
+    TYPES.iter().any(|(held, _)| *held == kind)
+}
+
 pub(super) fn refused() -> AutoError {
     AutoError::excel(1004, "Application-defined or object-defined error")
 }
@@ -227,7 +232,7 @@ fn subtract_area(area: GridArea, cut: GridArea) -> Vec<GridArea> {
     out
 }
 
-fn subtract_areas(existing: &[GridArea], cuts: &[GridArea]) -> Vec<GridArea> {
+pub(in crate::automation) fn subtract_areas(existing: &[GridArea], cuts: &[GridArea]) -> Vec<GridArea> {
     let mut current = existing.to_vec();
     for &cut in cuts {
         current = current
@@ -236,6 +241,37 @@ fn subtract_areas(existing: &[GridArea], cuts: &[GridArea]) -> Vec<GridArea> {
             .collect();
     }
     current
+}
+
+/// The rule that the arguments of `Add` and `Modify` describe: its kind, its operator and its formulas. `at` is its first
+/// cell. `None` for the kinds of the other classes.
+#[allow(clippy::type_complexity)]
+pub(super) fn condition_of(kind: i32, at: &str, call: &Call<'_>) -> Result<Option<(&'static str, String, Vec<String>)>, AutoError> {
+    Ok(Some(match kind {
+        1 => {
+            let op = geometry::integer(call.arg(1)).map_err(|_| refused())? as i32;
+            let name = OPERATORS.iter().find(|(v, _)| *v == op).ok_or_else(refused)?.1.to_owned();
+            let mut formulas = vec![text_of(call.arg(2))?.ok_or_else(refused)?];
+            if op <= 2 {
+                formulas.push(text_of(call.arg(3))?.ok_or_else(refused)?);
+            }
+            ("cellIs", name, formulas)
+        }
+        2 => ("expression", String::new(), vec![text_of(call.arg(2))?.ok_or_else(refused)?]),
+        // Without its text or its period: error 449.
+        9 if call.arg(4).is_missing() => return Err(AutoError::excel(449, "Argument not optional")),
+        11 if call.arg(6).is_missing() => return Err(AutoError::excel(449, "Argument not optional")),
+        9 | 10 | 13 | 16 | 17 => {
+            let (name, operator, formula) = super::condition_rules::text_rule(kind, at, call.arg(4), call.arg(5))?;
+            (name, operator, vec![formula])
+        }
+        11 => {
+            let (name, operator, formula) = super::condition_rules::period_rule(call.arg(6), at)?;
+            (name, operator, vec![formula])
+        }
+        3..=17 if TYPES.iter().any(|(v, _)| *v == kind) => return Ok(None),
+        _ => return Err(refused()),
+    }))
 }
 
 impl WorkbookAutomation {
@@ -362,6 +398,20 @@ impl WorkbookAutomation {
             InvokeKind::Method,
             Self::condition_delete,
         );
+        for member in ["Modify", "_Modify"] {
+            handlers.on("FormatCondition", member, InvokeKind::Method, Self::condition_modify);
+        }
+        // Rules of a PivotTable's fields are not made here: the rules of cells have no scope.
+        for class in ["FormatCondition", "Top10", "AboveAverage", "UniqueValues", "ColorScale", "Databar", "IconSetCondition"] {
+            handlers.on(class, "PTCondition", InvokeKind::Get, |_, _, c| format_arity(c, 0).map(|()| AutoValue::Bool(false)));
+            handlers.on(class, "ScopeType", InvokeKind::Get, |_, _, c| format_arity(c, 0).and_then(|()| Err(AutoError::excel(5, "Invalid procedure call or argument"))));
+            handlers.on(class, "ScopeType", InvokeKind::Put, |_, _, c| {
+                Err(match geometry::integer(c.arg(0)).map_err(|_| refused())? {
+                    0..=2 => refused(),
+                    _ => AutoError::excel(5, "Invalid procedure call or argument"),
+                })
+            });
+        }
     }
 
     /// The members the other rule classes share with `FormatCondition`.
@@ -445,61 +495,31 @@ impl WorkbookAutomation {
             return Err(geometry::bad_count());
         }
         let kind = geometry::integer(call.arg(0)).map_err(|_| refused())? as i32;
-        let (kind, operator, formulas) = match kind {
-            1 => {
-                let op = geometry::integer(call.arg(1)).map_err(|_| refused())? as i32;
-                let name = OPERATORS
-                    .iter()
-                    .find(|(v, _)| *v == op)
-                    .ok_or_else(refused)?
-                    .1.to_owned();
-                let first = text_of(call.arg(2))?.ok_or_else(refused)?;
-                let mut formulas = vec![first];
-                if op <= 2 {
-                    formulas.push(text_of(call.arg(3))?.ok_or_else(refused)?);
-                }
-                ("cellIs", name, formulas)
-            }
-            2 => (
-                "expression",
-                String::new(),
-                vec![text_of(call.arg(2))?.ok_or_else(refused)?],
-            ),
-            // The kinds with a method of their own start as that method makes them, a colour scale with two colours
-            // (Excel 16.0.20625).
+        // The kinds with a method of their own start as that method makes them, a colour scale with two colours
+        // (Excel 16.0.20625).
+        match kind {
             3 => return self.conditions_add_rule(target, call, "AddColorScale", &[AutoValue::I4(2)]),
             4 => return self.conditions_add_rule(target, call, "AddDatabar", &[]),
             5 => return self.conditions_add_rule(target, call, "AddTop10", &[]),
             6 => return self.conditions_add_rule(target, call, "AddIconSetCondition", &[]),
             8 => return self.conditions_add_rule(target, call, "AddUniqueValues", &[]),
             12 => return self.conditions_add_rule(target, call, "AddAboveAverage", &[]),
-            // Without its text or its period: error 449.
-            9 if call.arg(4).is_missing() => return Err(AutoError::excel(449, "Argument not optional")),
-            11 if call.arg(6).is_missing() => return Err(AutoError::excel(449, "Argument not optional")),
-            9 | 10 | 13 | 16 | 17 => {
-                let at = self.condition_anchor(target)?;
-                let (name, operator, formula) = super::condition_rules::text_rule(kind, &at, call)?;
-                (name, operator, vec![formula])
-            }
-            3..=17 if TYPES.iter().any(|(v, _)| *v == kind) => {
-                return Err(AutoError::not_modelled(
-                    format!("FormatConditions.Add of type {kind}"),
-                    REMAINDER,
-                ));
-            }
-            _ => return Err(refused()),
+            _ => {}
+        }
+        let at = self.condition_anchor(target)?;
+        let (kind, operator, formulas) = if kind == 9 && call.arg(4).as_text().is_some_and(|text| text.starts_with('=')) {
+            let mut areas = Vec::new();
+            self.with_range(target, |_, _, range, _| {
+                areas = range.areas().to_vec();
+                Ok(AutoValue::Empty)
+            })?;
+            let words = self.words_at(&areas, call.arg(4))?;
+            let (name, text, formula) = super::condition_rules::text_rule(kind, &at, &words, call.arg(5))?;
+            (name, text, vec![formula])
+        } else {
+            condition_of(kind, &at, call)?.ok_or_else(refused)?
         };
-        self.add_rule(target, |applies| ConditionalChange::Condition {
-            kind: kind.into(),
-            applies,
-            color: String::new(),
-            formulas: formulas.clone(),
-            operator: operator.clone(),
-            rank: 10,
-            percent: false,
-            stop: false,
-            format: Box::default(),
-        })
+        self.add_rule(target, |applies| super::condition_rules::new_condition(kind, applies, formulas.clone(), operator.clone()))
     }
 
     /// The first cell of the range, as rule formulas name it.
@@ -619,6 +639,10 @@ impl WorkbookAutomation {
                 }),
             );
             if let Some(error) = receipt.error {
+                // A threshold that no rule can have.
+                if format!("{error:?}").contains("Enter a number") {
+                    return Err(refused());
+                }
                 return Err(AutoError::not_modelled(
                     format!("FormatCondition: {error:?}"),
                     REMAINDER,
@@ -638,7 +662,7 @@ impl WorkbookAutomation {
             match member {
                 "Type" => TYPES
                     .iter()
-                    .find(|(_, name)| *name == rule.kind)
+                    .find(|(_, name)| *name == rule.kind || (rule.text.is_some() && *name == "containsText"))
                     .map(|(v, _)| AutoValue::I4(*v))
                     .ok_or_else(|| {
                         AutoError::not_modelled(
@@ -657,16 +681,12 @@ impl WorkbookAutomation {
                             REMAINDER,
                         )
                     }),
-                // ww21 Condition.Expression.Operator: expression rules answer Empty.
-                "Operator" if rule.kind == "expression" => Ok(AutoValue::Empty),
-                "Formula1" | "Formula2"
-                    if matches!(rule.kind.as_str(), "cellIs" | "expression") =>
-                {
+                "Operator" => Err(refused()),
+                "Formula1" | "Formula2" => {
                     let place = usize::from(member == "Formula2");
                     match source.formulas.get(place) {
                         Some(f) => Ok(AutoValue::text(&format!("={f}"))),
-                        // ww21 Condition.Formula2: an absent second formula answers Empty.
-                        None if place == 1 => Ok(AutoValue::Empty),
+                        None if place == 1 => Err(refused()),
                         None => Err(AutoError::not_modelled(
                             "FormatCondition.Formula1 of a rule without a formula",
                             REMAINDER,
@@ -1044,11 +1064,11 @@ impl WorkbookAutomation {
                 // ww21 Condition.Interior.Color: unset fill answers 0.
                 "Color" => {
                     let bg = dxf.fill.as_ref().and_then(|f| f.bg_color.as_ref());
-                    Ok(AutoValue::I4(color_bgr(session.host(), bg, 0)?))
+                    Ok(AutoValue::R8(f64::from(color_bgr(session.host(), bg, 0)?)))
                 }
                 "TintAndShade" => {
                     let bg = dxf.fill.as_ref().and_then(|f| f.bg_color.as_ref());
-                    Ok(AutoValue::R4(super::read_style_tint(bg)?))
+                    Ok(AutoValue::R8(super::read_style_tint(bg)?))
                 }
                 "ThemeColor" => super::read_theme_color(dxf.fill.as_ref().and_then(|f| f.bg_color.as_ref()))
                     .map(AutoValue::I4).ok_or_else(|| AutoError::not_modelled("ThemeColor of a fill without one", REMAINDER)),
@@ -1103,11 +1123,11 @@ impl WorkbookAutomation {
                     dxf.font.as_ref().and_then(|f| f.underline.as_deref()),
                     call,
                 )?)),
-                "Color" => Ok(AutoValue::I4(color_bgr(
+                "Color" => Ok(AutoValue::R8(f64::from(color_bgr(
                     session.host(),
                     dxf.font.as_ref().and_then(|f| f.color.as_ref()),
                     0,
-                )?)),
+                )?))),
                 _ => Err(AutoError::not_modelled(
                     format!("FormatCondition.Font.{member}"),
                     REMAINDER,

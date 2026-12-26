@@ -7,6 +7,7 @@ use calc_doc_model::{AxisLayouts, ChartSeries, ModelRoot, MovedPoint};
 
 fn looked(series: &ChartSeries) -> bool {
     !series.points.is_empty()
+        || !series.point_markers.is_empty()
         || !series.moved_points.is_empty()
         || series.exploded.iter().any(|(at, _)| at.is_some())
         || series.labels.as_ref().is_some_and(|labels| !labels.points.is_empty())
@@ -76,12 +77,14 @@ fn renumber(series: &mut ChartSeries, old: &[u32], new: &[u32]) {
     let shown = |place: u32| new.binary_search(&place).ok().map(|at| at as u32);
     let first = series.moved_points.is_empty();
     let mut numbers: Vec<u32> = series.points.iter().map(|(at, _)| *at).collect();
+    numbers.extend(series.point_markers.iter().map(|(at, _)| *at));
     numbers.extend(series.exploded.iter().filter_map(|(at, _)| *at));
     numbers.extend(series.labels.iter().flat_map(|labels| &labels.points).map(|(at, _)| *at));
     numbers.sort_unstable();
     numbers.dedup();
     let points = std::mem::take(&mut series.points);
     let exploded = std::mem::take(&mut series.exploded);
+    let markers = std::mem::take(&mut series.point_markers);
     let labels = series.labels.as_mut().map(|labels| std::mem::take(&mut labels.points)).unwrap_or_default();
     let mut moved: Vec<MovedPoint> = std::mem::take(&mut series.moved_points);
     for number in numbers {
@@ -96,6 +99,7 @@ fn renumber(series: &mut ChartSeries, old: &[u32], new: &[u32]) {
         if let Some(number) = point.shown {
             point.paint = points.iter().find(|(at, _)| *at == number).map(|(_, paint)| paint.clone());
             point.exploded = exploded.iter().find(|(at, _)| *at == Some(number)).map(|(_, percent)| *percent);
+            point.marker = markers.iter().find(|(at, _)| *at == number).map(|(_, marker)| marker.clone());
             point.label = labels.iter().find(|(at, _)| *at == number).map(|(_, label)| Box::new(label.clone()));
         }
         point.shown = shown(point.place);
@@ -103,15 +107,18 @@ fn renumber(series: &mut ChartSeries, old: &[u32], new: &[u32]) {
     let past = |number: u32| number as usize >= old.len();
     series.exploded = exploded.into_iter().filter(|(at, _)| at.is_none_or(past)).collect();
     series.points = points.into_iter().filter(|(at, _)| past(*at)).collect();
+    series.point_markers = markers.into_iter().filter(|(at, _)| past(*at)).collect();
     let mut shown_labels: Vec<_> = labels.into_iter().filter(|(at, _)| past(*at)).collect();
     for point in &mut moved {
         let Some(number) = point.shown else { continue };
         series.points.extend(point.paint.take().map(|paint| (number, paint)));
         series.exploded.extend(point.exploded.take().map(|percent| (Some(number), percent)));
+        series.point_markers.extend(point.marker.take().map(|marker| (number, marker)));
         shown_labels.extend(point.label.take().map(|label| (number, *label)));
     }
     series.points.sort_by_key(|(at, _)| *at);
     series.exploded.sort_by_key(|(at, _)| *at);
+    series.point_markers.sort_by_key(|(at, _)| *at);
     shown_labels.sort_by_key(|(at, _)| *at);
     if let Some(labels) = &mut series.labels {
         labels.points = shown_labels;

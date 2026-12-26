@@ -123,3 +123,31 @@ fn dc_6yw__lists_prompts_and_refusals() {
             .accepted()
     );
 }
+
+/// A list in cells takes its items in a workbook with more formulas than a candidate calculation holds, and a macro
+/// writes what no rule allows, as in Excel.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_jiaqa__a_rule_that_reads_other_cells_works_in_a_large_workbook() {
+    use calc_host::value::GridArea;
+    let mut session = session();
+    let sheet = session.host().sheets()[0].id();
+    let area = GridArea::new(at(sheet, "T1"), at(sheet, "X1000")).unwrap();
+    assert!(session.dispatch(SkinIntent::Select(calc_host::Selection { active: Some(area.first()), areas: vec![area] })).accepted());
+    assert!(session.dispatch(SkinIntent::EnterSelection { text: "=ROW()*2".into() }).accepted());
+    let mut enter = |address: &str, text: &str| session.dispatch(SkinIntent::EnterCell { at: at(sheet, address), text: text.into() }).error;
+    assert!(enter("B1", "south").is_none());
+    assert!(enter("G1", "=10*2").is_none());
+    for (address, text) in [("B1", "West"), ("G1", "11"), ("G1", "=5*5")] {
+        match enter(address, text) {
+            Some(IntentError::Validation(failure)) => assert!(!failure.title.contains("unavailable"), "{address} {text}: {failure}"),
+            other => panic!("{address} {text}: {other:?}"),
+        }
+    }
+    // The list itself depends on the entry, which a candidate this large does not calculate.
+    assert!(enter("K1", "=B1").is_none());
+    match enter("B1", "West") {
+        Some(IntentError::Validation(failure)) => assert!(failure.title.contains("unavailable"), "{failure}"),
+        other => panic!("{other:?}"),
+    }
+}

@@ -281,7 +281,7 @@ honesty check; small first target); its host services refuse `xlSet`, commands a
    `xlfGetWorkspace` values, window hierarchy and class names, HKCU COM registration as written by the frameworks,
    Excel IIDs/DISPIDs, exact return codes outside context, `Application.Run` return values.
 2. **Add-in-specific shims** only when a general one cannot work, as data keyed by module name and version, each
-   with a counter and a reason: e.g. Excel-DNA IntelliSense (UI Automation of Excel's formula bar: decline cleanly),
+   with a counter and a reason: e.g. Excel-DNA IntelliSense (its display is switched off and DNA Calc shows the texts, ADDIN_INTELLISENSE.md),
    xlOil workbook-local functions (VBIDE module writing: route to a native registration once CalcVBA exists).
 3. Never change a user's Trust Center or Office registry settings; read Office keys only where a framework writes
    them for this load (COM add-in keys). Whether DNA Calc reads Excel's `OPENn` add-in list is an owner decision.

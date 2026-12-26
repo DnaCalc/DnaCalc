@@ -374,6 +374,21 @@ impl ModelRoot {
         })
     }
 
+    /// The same authored revision with what other workbooks hold for its links. That is no part of what was authored:
+    /// it is never undone with cell edits.
+    pub fn with_external_books(&self, books: Vec<Option<crate::ExternalBook>>) -> Arc<Self> {
+        Arc::new(Self {
+            revision: self.revision,
+            sheets: self.sheets.clone(),
+            cells: self.cells.clone(),
+            layout: self.layout.clone(),
+            view_part: self.view_part.clone(),
+            definitions: Arc::new(Definitions::clone(&self.definitions).with_external_books(books)),
+            lineage: self.lineage,
+            edition: self.edition,
+        })
+    }
+
     /// Physical source records at this root. Extent totals use wide arithmetic and never
     /// visit an empty coordinate. Requesting these statistics renders no member text.
     pub fn formula_source_stats(&self) -> crate::FormulaSourceStats {
@@ -957,7 +972,7 @@ impl ModelRoot {
         // The cell formats the batch sets, in order.
         let mut formats: Vec<(CellKey, Option<u32>)> = Vec::new();
         let mut styles = None;
-        let mut text_sources = None;
+        let mut text_sources: Option<BTreeMap<CellKey, _>> = None;
         let mut tables = None;
         let mut filters = Vec::new();
         let mut conditional = Vec::new();
@@ -993,7 +1008,7 @@ impl ModelRoot {
                     for at in sources.keys() {
                         self.position_of(operation, at.sheet())?;
                     }
-                    text_sources = Some(sources.clone());
+                    text_sources.get_or_insert_with(BTreeMap::new).extend(sources.clone());
                 }
                 WorkbookOp::SetPageSetup { sheet, setup } => {
                     self.position_of(operation, *sheet)?;
@@ -1361,7 +1376,9 @@ impl ModelRoot {
         {
             let mut next = Definitions::clone(&definitions);
             if let Some(sources) = text_sources {
-                next = next.with_text_sources(sources);
+                let mut all = next.text_sources().clone();
+                all.extend(sources);
+                next = next.with_text_sources(all);
             }
             if let Some(model) = data_model {
                 next = next.with_shared_data_model(model);

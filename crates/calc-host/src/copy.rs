@@ -34,6 +34,8 @@
 use crate::command::CellEdit;
 use crate::state::HostState;
 use calc_doc_model::value::{CalcValue, CellKey, CoreRef, GridArea, fold_defined_name};
+use calc_func::locale::DateSystem;
+use calc_func::{FillAsk, FillLine, FillShown, FillValue};
 use calc_doc_model::{ArrayFormula, ArrayKind, CellInput, CellText, FiniteNumber};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -242,7 +244,7 @@ impl PasteMode {
 pub(crate) enum FillSeriesModifier {
     Default,
     Invert,
-    Force,
+    Ask(FillAsk),
     LinearTrend,
     GrowthTrend,
 }
@@ -487,7 +489,8 @@ pub struct CopySnapshot {
     model: Arc<calc_doc_model::ModelRoot>,
     styles: BTreeMap<CellKey, u32>,
     values: BTreeMap<CellKey, Result<Option<CellInput>, CopyRefusal>>,
-    dates: BTreeSet<CellKey>,
+    /// The cells whose format shows a date or a time.
+    shown: BTreeMap<CellKey, FillShown>,
     spills: Vec<GridArea>,
 }
 
@@ -551,10 +554,10 @@ impl CopySnapshot {
             model: Arc::clone(&host.model),
             values,
             styles: cells.iter().map(|&at| (at, host.cell_style(at))).collect(),
-            dates: cells
+            shown: cells
                 .iter()
-                .copied()
-                .filter(|&at| date_format(host.number_format(at).unwrap_or("")))
+                .map(|&at| (at, fill_shown(host.number_format(at).unwrap_or(""))))
+                .filter(|(_, shown)| *shown != FillShown::Number)
                 .collect(),
             spills: spill_areas(host).collect(),
         })
@@ -594,8 +597,8 @@ impl CopySnapshot {
     }
 
     /// Sort cell inputs/styles through the clipboard relocator. The complete permutation
-    /// applies metadata once, after every source row has been read from immutable snapshots.
-    pub(crate) fn sorted_row_edits(
+    /// applies metadata once, after every source row (or column) has been read from immutable snapshots.
+    pub(crate) fn sorted_edits(
         host: &HostState,
         from: GridArea,
         to: GridArea,
@@ -758,6 +761,48 @@ fn expanded(to: GridArea, height: u32, width: u32) -> Result<GridArea, CopyRefus
     CellKey::new(to.sheet(), to.first().row() + rows - 1, to.first().column() + columns - 1)
         .and_then(|last| GridArea::new(to.first(), last))
         .map_err(|_| CopyRefusal::PastTheGrid)
+}
+
+/// How a number format shows a value to the fill handle: the letters of its first section, outside of quotes, escapes
+/// and brackets other than those of elapsed time. An `m` beside hours or seconds is minutes.
+fn fill_shown(code: &str) -> FillShown {
+    let mut parts = Vec::new();
+    let mut chars = code.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            ';' => break,
+            '\\' | '_' | '*' => drop(chars.next()),
+            '"' => drop(chars.by_ref().find(|&ch| ch == '"')),
+            '[' => {
+                let inside: String = chars.by_ref().take_while(|&ch| ch != ']').collect::<String>().to_ascii_lowercase();
+                if let Some(first) = inside.chars().next().filter(|first| "hms".contains(*first) && inside.chars().all(|ch| ch == *first)) {
+                    // Elapsed minutes are minutes wherever they stand.
+                    parts.push(if first == 'm' { 'n' } else { first });
+                }
+            }
+            'a' | 'A' if matches!(chars.peek(), Some('m' | 'M' | '/')) => {
+                // AM/PM or A/P: alone, Excel's fill does not take it for a time.
+                while chars.next_if(|ch| matches!(ch.to_ascii_lowercase(), 'a' | 'm' | 'p' | '/')).is_some() {}
+            }
+            _ => {
+                let ch = ch.to_ascii_lowercase();
+                if "dmyhs".contains(ch) && parts.last() != Some(&ch) {
+                    parts.push(ch);
+                }
+            }
+        }
+    }
+    let minutes = |i: usize| i > 0 && parts[i - 1] == 'h' || matches!(parts.get(i + 1), Some('s'));
+    let month = (0..parts.len()).any(|i| parts[i] == 'm' && !minutes(i));
+    let (day, year) = (parts.contains(&'d'), parts.contains(&'y'));
+    let time = parts.iter().any(|part| matches!(part, 'h' | 's' | 'n'));
+    match (day || month || year, time) {
+        (true, true) => FillShown::DateTime,
+        (true, false) if month && !day => FillShown::Month,
+        (true, false) => FillShown::Date,
+        (false, true) => FillShown::Time,
+        (false, false) => FillShown::Number,
+    }
 }
 
 pub(crate) fn date_format(code: &str) -> bool {
@@ -1439,6 +1484,9 @@ fn copy_edits_from(
     let in_legacy = |at: CellKey| legacy.iter().any(|array| array.area().contains(at));
 
     let mut edits = Vec::with_capacity(to.cell_count() as usize);
+    // The looks of parts of a text go with a whole cell. A sort moves them itself.
+    let mut texts = BTreeMap::new();
+    let with_texts = include_metadata && mode == PasteMode::All && !source_model.definitions().text_sources().is_empty();
     if let Some((table, _)) = &restored {
         if table != host.styles().as_ref() {
             edits.push(CellEdit::Styles(Arc::new(table.clone())));
@@ -1486,6 +1534,10 @@ fn copy_edits_from(
             calc_engine::relocate_formula(source_model, formula, source, target)
         }
     };
+    // The trend of each row or column of start values.
+    let mut trends: BTreeMap<u32, calc_func::FillTrend> = BTreeMap::new();
+    // What continues each row or column of numbers, dates or times.
+    let mut fill_lines: BTreeMap<u32, FillLine> = BTreeMap::new();
     for row in top..=to.last().row() {
         for column in left..=to.last().column() {
             let target = CellKey::new(to.sheet(), row, column).expect("inside the target area");
@@ -1583,12 +1635,22 @@ fn copy_edits_from(
                         continue;
                     }
                     if n >= 2 && let Some(ys) = ys {
+                        let line = if down { source.column() } else { source.row() };
+                        let trend = match trends.get(&line) {
+                            Some(trend) => *trend,
+                            None => {
+                                let trend = calc_func::FillTrend::fit(&ys, growth, &host.options.numeric)
+                                    .ok_or(CopyRefusal::Series)?;
+                                trends.insert(line, trend);
+                                trend
+                            }
+                        };
                         let index = if down {
                             i64::from(row) - i64::from(from.first().row())
                         } else {
                             i64::from(column) - i64::from(from.first().column())
                         };
-                        let value = trend_value(&ys, growth, index as f64 + 1.0).ok_or(CopyRefusal::Series)?;
+                        let value = i32::try_from(index).ok().and_then(|steps| trend.value(steps)).ok_or(CopyRefusal::Series)?;
                         edits.push(CellEdit::Set {
                             at: target,
                             input: CellInput::Number(FiniteNumber::new(value).ok_or(CopyRefusal::Series)?),
@@ -1607,35 +1669,39 @@ fn copy_edits_from(
                         }
                     }
                 }
-                if let Some(first) = number(0) {
-                    let step = if n > 1 && !invert {
-                        number(1).map(|v| v - first)
-                    } else if n == 1
-                        && (modifier == FillSeriesModifier::Force
-                            || modifier == FillSeriesModifier::LinearTrend
-                            || snapshot.dates.contains(&source) != invert)
-                    {
-                        Some(1.0)
-                    } else {
-                        None
-                    };
-                    if let Some(step) = step {
-                        if (0..n).any(|i| {
-                            number(i)
-                                .is_none_or(|v| (v - (first + step * f64::from(i))).abs() > 1e-9)
-                        }) {
-                            return Err(CopyRefusal::Series);
+                // Ctrl turns one number into a series, and everything else into a copy.
+                let shown = snapshot.shown.get(&seed_at(0)).copied().unwrap_or(FillShown::Number);
+                let ask = match modifier {
+                    FillSeriesModifier::Invert => (n == 1 && shown == FillShown::Number).then_some(FillAsk::Series),
+                    FillSeriesModifier::Default => Some(FillAsk::Drag),
+                    FillSeriesModifier::Ask(ask) => Some(ask),
+                    FillSeriesModifier::LinearTrend | FillSeriesModifier::GrowthTrend => Some(FillAsk::Series),
+                };
+                if let Some(ask) = ask && number(0).is_some() {
+                    let line = if down { source.column() } else { source.row() };
+                    let read = match fill_lines.get(&line) {
+                        Some(read) => *read,
+                        None => {
+                            let starts = (0..n).map(number).collect::<Option<Vec<f64>>>().ok_or(CopyRefusal::Series)?;
+                            let system = if host.declared_date1904() { DateSystem::System1904 } else { DateSystem::System1900 };
+                            // One value under a trend is a number, whatever its format.
+                            let shown = if matches!(modifier, FillSeriesModifier::LinearTrend) { FillShown::Number } else { shown };
+                            let read = FillLine::read(&starts, shown, ask, system, &host.options.numeric)
+                                .ok_or(CopyRefusal::Series)?;
+                            fill_lines.insert(line, read);
+                            read
                         }
-                        let index = if down {
-                            i64::from(row) - i64::from(from.first().row())
-                        } else {
-                            i64::from(column) - i64::from(from.first().column())
-                        };
-                        let input = FiniteNumber::new(first + step * index as f64)
-                            .ok_or(CopyRefusal::Series)?;
+                    };
+                    let steps = if down {
+                        i64::from(row) - i64::from(from.first().row())
+                    } else {
+                        i64::from(column) - i64::from(from.first().column())
+                    };
+                    let value = i32::try_from(steps).ok().and_then(|steps| read.value(steps)).ok_or(CopyRefusal::Series)?;
+                    if let FillValue::Number(value) = value {
                         edits.push(CellEdit::Set {
                             at: target,
-                            input: CellInput::Number(input),
+                            input: CellInput::Number(FiniteNumber::new(value).ok_or(CopyRefusal::Series)?),
                         });
                         continue;
                     }
@@ -1800,10 +1866,12 @@ fn copy_edits_from(
                         input: CellInput::Formula(formula),
                     }
                 }
-                Some(input) => CellEdit::Set {
-                    at: target,
-                    input: input.clone(),
-                },
+                Some(input) => {
+                    if with_texts && let Some(record) = crate::rich_text::copied(source_model, source, foreign) {
+                        texts.insert(target, record);
+                    }
+                    CellEdit::Set { at: target, input: input.clone() }
+                }
                 // A cell a dynamic array filled holds nothing of its own, so a copy leaves the target empty
                 // (dc-qst8n); a fill repeats its value.
                 None => match snapshot
@@ -1825,6 +1893,9 @@ fn copy_edits_from(
             };
             edits.push(edit);
         }
+    }
+    if !texts.is_empty() {
+        edits.push(CellEdit::TextSources(texts));
     }
     if cut {
         move_outside_references(host, from, to, &moving, definitions, &mut edits).map_err(CopyRefusal::Chart)?;
@@ -1956,30 +2027,6 @@ fn uses_name(text: &str, name: &str) -> bool {
         let after = text[at + name.len()..].chars().next();
         !before.is_some_and(word) && !after.is_some_and(word)
     })
-}
-
-/// The least-squares line (or, for growth, the exponential curve) through `ys` at x = 1..n, at `x`.
-fn trend_value(ys: &[f64], growth: bool, x: f64) -> Option<f64> {
-    let ys: Vec<f64> = if growth {
-        ys.iter().map(|y| if *y > 0.0 { Some(y.ln()) } else { None }).collect::<Option<_>>()?
-    } else {
-        ys.to_vec()
-    };
-    let n = ys.len() as f64;
-    let mean_x = (n + 1.0) / 2.0;
-    let mean_y = ys.iter().sum::<f64>() / n;
-    let (mut sxy, mut sxx) = (0.0, 0.0);
-    for (i, y) in ys.iter().enumerate() {
-        let dx = (i + 1) as f64 - mean_x;
-        sxy += dx * (y - mean_y);
-        sxx += dx * dx;
-    }
-    let slope = sxy / sxx;
-    let at = mean_y + slope * (x - mean_x);
-    let value = if growth { at.exp() } else { at };
-    // Excel stores the fitted value at 15 significant digits (5.33333333333333 is 0x4015555555555552).
-    let value = format!("{value:.14e}").parse::<f64>().ok()?;
-    value.is_finite().then_some(value)
 }
 
 /// The built-in AutoFill lists (en-US); a seed matches an entry in any case, and the case of the

@@ -23,7 +23,12 @@ excel_dna=$(excel_dna_files)
 build=${CARGO_TARGET_DIR:-target/pkg}
 
 block=$(page_block "$out")
-DNACALC_CALC_PAGE=$block \
+# An installed program knows a newer one by the number of commits; a clone without the whole history would count too few.
+if [ "$(git rev-parse --is-shallow-repository)" != false ]; then
+  echo "package-desktop.sh: this clone lacks the whole history: git fetch --unshallow" >&2
+  exit 1
+fi
+DNACALC_BUILD=$(git rev-list --count HEAD) DNACALC_CALC_PAGE=$block \
   cargo build --locked --release -p dna-calc-desktop --features window --target "$target" --target-dir "$build"
 
 stage=$(mktemp -d)

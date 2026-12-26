@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""The licences of what linux-addins.sh packs, as one text: linux-licences.py xloil|samples <LINUX_ADDINS folder>."""
+"""The licences of what linux-addins.sh packs, as one text: linux-licences.py xloil|samples <LINUX_ADDINS folder>.
+
+linux-licences.py mark <patch> <folder in the patch> <folder>: writes into each file of <folder> that the patch changed that it was
+changed, as the Apache licence asks (section 4b)."""
 import glob
 import os
 import re
@@ -32,6 +35,24 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR
 ANYONE DISTRIBUTING THE SOFTWARE BE LIABLE FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."""
+BSD = """Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following
+conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer
+  in the documentation and/or other materials provided with the distribution.
+
+* Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived
+  from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT
+NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL
+THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
+OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."""
+CHANGED = "Changed by DNA Calc for Linux: https://github.com/DnaCalc/DnaCalc/tree/master/migration/xloil-linux"
 OURS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "LICENSE")
 
 
@@ -56,11 +77,19 @@ def xloil(work):
           "The changes are in https://github.com/DnaCalc/DnaCalc/tree/master/migration/xloil-linux. It is not a release of xlOil.\n")
     deps = os.path.join(work, "xlOil-deps")
     part("xlOil (Apache License 2.0)", read(os.path.join(work, "xlOil", "LICENSE")))
-    part("The Linux host layer and the samples: DNA Calc (MIT)", read(OURS))
+    part("The Linux host layer: DNA Calc, reworked from parts of xlOil", "It is under xlOil's licence, the Apache License 2.0, as above.")
+    part("Excel's classes for C++ (excel_com.h, excel_classes.h) and xlcall.h: DNA Calc (MIT License)", read(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "LICENSE")))
+    part("The samples and the C API's header: DNA Calc (MIT)", read(OURS))
+    # xlOil's sources hold these two, and name their licences without the texts.
+    part("NumPy's datetime code, inside libxloil_python.so (BSD)", "Written by Mark Wiebe\nCopyright (c) 2011 by Enthought, Inc.\n"
+         "Copyright (c) 2005-2025, NumPy Developers. All rights reserved.\n\n" + BSD)
+    part("IPython's autoreload, in xloil/_superreload.py (BSD)", "Copyright (C) 2000 Thomas Heller\nCopyright (C) 2008 Pauli Virtanen\n"
+         "Copyright (C) 2012 The IPython Development Team. All rights reserved.\n\n" + BSD)
     part("spdlog, with fmt inside it (MIT)", read(os.path.join(deps, "spdlog", "LICENSE")) + "\n\n" +
          read(os.path.join(deps, "spdlog", "include", "spdlog", "fmt", "bundled", "LICENSE.rst")))
     part("toml++ (MIT)", read(os.path.join(deps, "tomlplusplus", "LICENSE")))
     part("CTPL (Apache License 2.0)", read(os.path.join(deps, "CTPL", "LICENSE")))
+    part("SQLite, inside xlOil_SQL.so (public domain)", "The author disclaims copyright to this source code. https://www.sqlite.org/copyright.html")
     part("pybind11", read(os.path.join(deps, "pybind11-xloil", "LICENSE")))
     part("Boost 1.67 headers", BOOST)
 
@@ -93,4 +122,19 @@ def samples(work):
         part(f"{name} {find('version')} ({licence or 'MIT'})", words)
 
 
-{"xloil": xloil, "samples": samples}[sys.argv[1]](sys.argv[2])
+def mark(patch, prefix, folder):
+    with open(patch, encoding="utf-8", errors="surrogateescape") as file:
+        changed = re.findall(r"^--- a/(.*?)\s*$", file.read(), re.M)
+    for name in changed:
+        path = os.path.join(folder, os.path.relpath(name, prefix))
+        if not name.startswith(prefix + "/") or not os.path.exists(path):
+            continue
+        with open(path, "rb") as file:
+            text = file.read()
+        bom = b"\xef\xbb\xbf" if text.startswith(b"\xef\xbb\xbf") else b""
+        sign = "#" if name.endswith(".py") else "//"
+        with open(path, "wb") as file:
+            file.write(bom + f"{sign} {CHANGED}\n".encode() + text[len(bom):])
+
+
+{"xloil": xloil, "samples": samples, "mark": mark}[sys.argv[1]](*sys.argv[2:])

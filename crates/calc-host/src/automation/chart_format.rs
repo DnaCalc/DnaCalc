@@ -86,7 +86,6 @@ impl WorkbookAutomation {
     pub(super) fn paint_line(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         match Self::chart_paint_of(target) {
-            Some((Paint::Point(..), _)) => Err(AutoError::not_modelled("the line of one point", super::chart_groups::OWNER)),
             Some((paint, PaintLevel::Format)) => self.paint_child(target, paint, PaintLevel::Line, "LineFormat"),
             _ => Err(geometry::type_mismatch()),
         }
@@ -109,6 +108,7 @@ impl WorkbookAutomation {
         let item = match Self::chart_paint_of(target) {
             Some((Paint::Series(key), _)) => ReportItem::SeriesBorder(part, key),
             Some((paint @ (Paint::Area | Paint::Plot), _)) => ReportItem::ChartBorder(part, paint == Paint::Plot),
+            Some((paint @ Paint::Point(..), _)) => ReportItem::ChartPaint(part, paint, PaintLevel::Line),
             _ => return Err(geometry::type_mismatch()),
         };
         Ok(object("Border", ObjectKey::Report { workbook, sheet, item }))
@@ -143,9 +143,9 @@ impl WorkbookAutomation {
                     })?;
                     Ok(AutoValue::R4((pixels * 0.75) as f32))
                 }
-                (None, None) => Err(unstated()),
+                (None, None) => Ok(AutoValue::R4(i32::MIN as f32)),
             },
-            "RGB" => match border.color.as_deref().and_then(bgr) {
+            "RGB" => match border.color.as_deref().map_or(Ok(None), |color| self.chart_shows(target, color))? {
                 Some(color) => Ok(AutoValue::I4(color)),
                 None => match Self::chart_paint_of(target) {
                     // The line of a line chart has the color of its series.
@@ -202,7 +202,7 @@ impl WorkbookAutomation {
         self.put_border(&line, call, border)
     }
 
-    fn paint_child(
+    pub(super) fn paint_child(
         &self,
         target: &ObjectRef,
         paint: Paint,
@@ -307,7 +307,7 @@ impl WorkbookAutomation {
             })?,
         };
         let value = color
-            .and_then(|c| bgr(&c))
+            .map_or(Ok(None), |c| self.chart_shows(target, &c))?
             .ok_or_else(|| AutoError::excel(424, "Object required"))?;
         Ok(AutoValue::I4(value))
     }
@@ -316,7 +316,7 @@ impl WorkbookAutomation {
     pub(super) fn interior_color(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if matches!(
             target.key,
-            ObjectKey::RangeFormat(_) | ObjectKey::Style { .. }
+            ObjectKey::RangeFormat(_) | ObjectKey::ShownFormat(_) | ObjectKey::Style { .. }
         ) || super::formatting::is_condition_part(target)
         {
             return self.range_interior_get(target, call);
@@ -334,7 +334,7 @@ impl WorkbookAutomation {
     pub(super) fn interior_put_color(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if matches!(
             target.key,
-            ObjectKey::RangeFormat(_) | ObjectKey::Style { .. }
+            ObjectKey::RangeFormat(_) | ObjectKey::ShownFormat(_) | ObjectKey::Style { .. }
         ) || super::formatting::is_condition_part(target)
         {
             return self.range_interior_put(target, call);
@@ -482,6 +482,17 @@ impl WorkbookAutomation {
                 })?
                 .ok_or_else(|| AutoError::excel(424, "Object required"))
             }
+            ObjectKey::Report { item: ReportItem::ChartPaint(_, Paint::Point(key, point), _), .. } => {
+                let (key, point) = (*key, *point);
+                self.real_chart(target, |chart| {
+                    let place = Self::series_place(chart, key)?;
+                    let series = chart.plots.iter().flat_map(|plot| &plot.series).nth(place).ok_or_else(|| AutoError::excel(424, "Object required"))?;
+                    let own = series.points.iter().find(|(at, _)| *at == point).map(|(_, paint)| calc_doc_model::ChartBorder {
+                        none: paint.no_line, color: paint.line.clone(), dash: paint.dash.clone(), width: paint.width,
+                    });
+                    Ok(own.filter(|own| *own != Default::default()).unwrap_or_else(|| series.line.clone()))
+                })?
+            }
             _ => Err(geometry::type_mismatch()),
         }
     }
@@ -495,7 +506,7 @@ impl WorkbookAutomation {
         let series = matches!(
             target.key,
             ObjectKey::Report {
-                item: ReportItem::SeriesBorder(..),
+                item: ReportItem::SeriesBorder(..) | ReportItem::ChartPaint(_, Paint::Point(..), _),
                 ..
             }
         );
@@ -526,7 +537,9 @@ impl WorkbookAutomation {
                 })
             }
             "Weight" => {
-                let width = border.width.unwrap_or(9525);
+                // A point of a line is as thick as the line (Excel 16.0.20729).
+                let point = matches!(Self::chart_paint_of(target), Some((Paint::Point(..), _)));
+                let width = border.width.unwrap_or(if point && self.is_line(target)? { 38100 } else { 9525 });
                 let pick = WEIGHTS
                     .iter()
                     .min_by_key(|(_, w)| w.abs_diff(width))
@@ -538,15 +551,18 @@ impl WorkbookAutomation {
                     return Ok(AutoValue::I4(-4105));
                 }
                 if series && border.color.is_none() {
+                    if let Some((paint @ Paint::Point(..), _)) = Self::chart_paint_of(target) {
+                        return if self.is_line(target)? { self.paint_color(target, call, paint) } else { Ok(AutoValue::I4(-2)) };
+                    }
                     return Err(unstated("Border.Color"));
                 }
-                let rgb = border.color.as_deref().unwrap_or(DEFAULT_BORDER_COLOR);
+                let shown = self.chart_shows(target, border.color.as_deref().unwrap_or(DEFAULT_BORDER_COLOR))?
+                    .ok_or_else(|| AutoError::excel(424, "Object required"))?;
                 if call.member.name == "Color" {
-                    return bgr(rgb)
-                        .map(AutoValue::I4)
-                        .ok_or_else(|| AutoError::excel(424, "Object required"));
+                    return Ok(AutoValue::I4(shown));
                 }
-                Ok(AutoValue::I4(palette_index(rgb)?))
+                let bgr = shown as u32;
+                Ok(AutoValue::I4(palette_index(&format!("{:02X}{:02X}{:02X}", bgr & 0xFF, (bgr >> 8) & 0xFF, bgr >> 16))?))
             }
             _ => Err(geometry::type_mismatch()),
         }
@@ -636,6 +652,18 @@ impl WorkbookAutomation {
     fn put_border(&self, target: &ObjectRef, call: &Call<'_>, border: calc_doc_model::ChartBorder) -> Reply {
         if matches!(target.key, ObjectKey::Report { item: ReportItem::ChartElement(..), .. }) {
             return self.put_element_border(target, call, border);
+        }
+        if let Some((Paint::Point(key, point), _)) = Self::chart_paint_of(target) {
+            return self.change_chart(target, call, |chart| {
+                let points = &mut super::chart_groups::series_mut(chart, key)?.points;
+                if !points.iter().any(|(at, _)| *at == point) {
+                    points.push((point, Default::default()));
+                    points.sort_by_key(|(at, _)| *at);
+                }
+                let paint = &mut points.iter_mut().find(|(at, _)| *at == point).expect("put there above").1;
+                (paint.no_line, paint.line, paint.dash, paint.width) = (border.none, border.color.clone(), border.dash.clone(), border.width);
+                Ok(())
+            });
         }
         let part = Self::chart_token(target)?;
         let (_, sheet, _) = Self::report_key(target)?;

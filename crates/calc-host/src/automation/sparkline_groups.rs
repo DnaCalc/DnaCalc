@@ -15,6 +15,12 @@ const KINDS: [(i64, &str); 3] = [(1, "line"), (2, "column"), (3, "stacked")];
 /// `XlDisplayBlanksAs` and the group's `displayEmptyCellsAs`.
 const BLANKS: [(i64, &str); 3] = [(1, "gap"), (2, "zero"), (3, "span")];
 
+/// The colors of a group that a macro makes; those of the Insert tab are of the theme (Excel 16.0.20729).
+const MACRO_COLORS: [(&str, &str); 8] = [
+    ("series", "FF376092"), ("negative", "FFD00000"), ("axis", "FF000000"), ("markers", "FFD00000"),
+    ("first", "FFD00000"), ("last", "FFD00000"), ("high", "FFD00000"), ("low", "FFD00000"),
+];
+
 fn failed(call: &Call<'_>, why: impl std::fmt::Display) -> AutoError {
     AutoError::excel(1004, format!("{} failed: {why}", call.label()))
 }
@@ -74,9 +80,8 @@ impl WorkbookAutomation {
 
         on("Range", "SparklineGroups", Get, |m, t, c| {
             no_args(c)?;
-            let ObjectKey::Range(reference) = &t.key else { return Err(geometry::type_mismatch()) };
-            let groups = object("SparklineGroups", ObjectKey::RangeFormat(reference.clone()));
-            m.with_range(&groups, |_, _, _, _| Ok(AutoValue::Object(groups.clone())))
+            // It lives longer than the range it was asked of.
+            m.with_range(t, |access, _, range, _| Ok(AutoValue::Object(object("SparklineGroups", ObjectKey::RangeFormat(m.retain_range(access, range)?)))))
         });
         on("SparklineGroups", "Count", Get, |m, t, c| {
             no_args(c)?;
@@ -98,7 +103,11 @@ impl WorkbookAutomation {
             let (workbook, areas) = m.spark_areas(t)?;
             let [area] = areas.as_slice() else { return Err(failed(c, "several areas")) };
             m.change_sparklines(c, area.sheet(), |session| {
-                Ok(SparklineChange::AddGroup { data: Self::spark_data(session, area.sheet(), &data)?, cells: *area, kind: kind.clone() })
+                let group = SparklineChange::AddGroup { data: Self::spark_data(session, area.sheet(), &data)?, cells: *area, kind: kind.clone() };
+                let paint = |(part, rgb): &(&str, &str)| SparklineChange::Paint {
+                    cell: area.first(), part: (*part).to_owned(), color: StyleColor { rgb: Some((*rgb).to_owned()), ..StyleColor::default() },
+                };
+                Ok(SparklineChange::Several(std::iter::once(group).chain(MACRO_COLORS.iter().map(paint)).collect()))
             })?;
             Ok(report(workbook, area.sheet(), "SparklineGroup", ReportItem::Sparklines(SparkPlace::Group(area.first()))))
         });
@@ -141,7 +150,7 @@ impl WorkbookAutomation {
             m.spark_group(t, |_, _| Ok(AutoValue::Empty))?;
             m.range_of(t, vec![GridArea::cell(cell)])
         });
-        on("SparklineGroup", "SourceData", Get, |m, t, c| m.spark_source(t, c, |source| source.group_data.or(source.data)));
+        on("SparklineGroup", "SourceData", Get, |m, t, c| m.spark_source(t, c, |source| source.group_data.or(source.group_list).or(source.data)));
         on("Sparkline", "SourceData", Get, |m, t, c| m.spark_source(t, c, |source| source.data));
         on("SparklineGroup", "DateRange", Get, |m, t, c| m.spark_source(t, c, |source| Some(source.dates.unwrap_or_default())));
         for (member, kind) in [("DateRange", Put), ("ModifyDateRange", Method)] {
@@ -288,8 +297,7 @@ impl WorkbookAutomation {
                     let (kind, held) = if low { (&group.min_axis, &group.manual_min) } else { (&group.max_axis, &group.manual_max) };
                     if c.member.name.starts_with("Custom") {
                         let value = held.as_deref().and_then(|text| text.trim().parse::<f64>().ok());
-                        return value.filter(|_| kind.as_deref() == Some("custom")).map(AutoValue::R8)
-                            .ok_or_else(|| failed(c, "the axis has no custom value"));
+                        return Ok(AutoValue::R8(value.unwrap_or(0.0)));
                     }
                     // XlSparkScale.
                     Ok(AutoValue::I4(match kind.as_deref() { Some("group") => 1, Some("custom") => 3, _ => 2 }))
@@ -297,24 +305,16 @@ impl WorkbookAutomation {
             });
             on("SparkVerticalAxis", member, Put, |m, t, c| {
                 let side = if c.member.name.contains("Min") { "min" } else { "max" };
-                let value = if c.member.name.starts_with("Custom") {
-                    number(one(c)?)?.to_string()
-                } else {
-                    match geometry::integer(one(c)?)? {
-                        1 => "group".to_owned(),
-                        2 => "individual".to_owned(),
-                        3 => {
-                            let mut held = None;
-                            m.spark_group(t, |_, group| {
-                                held = if side == "min" { group.manual_min.clone() } else { group.manual_max.clone() };
-                                Ok(AutoValue::Empty)
-                            })?;
-                            held.unwrap_or_else(|| "0".to_owned())
-                        }
-                        _ => return Err(failed(c, "the value is out of range")),
-                    }
+                if c.member.name.starts_with("Custom") {
+                    return m.spark_option(t, c, &format!("{side}Value"), number(one(c)?)?.to_string());
+                }
+                let kind = match geometry::integer(one(c)?)? {
+                    1 => "group",
+                    2 => "individual",
+                    3 => "custom",
+                    _ => return Err(failed(c, "the value is out of range")),
                 };
-                m.spark_option(t, c, side, value)
+                m.spark_option(t, c, &format!("{side}Kind"), kind.to_owned())
             });
         }
         on("SparkColor", "Visible", Get, |m, t, c| {
@@ -357,7 +357,7 @@ impl WorkbookAutomation {
     }
 
     /// The areas of a `SparklineGroups`, with its workbook.
-    fn spark_areas(&self, target: &ObjectRef) -> Result<(u64, Vec<GridArea>), AutoError> {
+    pub(super) fn spark_areas(&self, target: &ObjectRef) -> Result<(u64, Vec<GridArea>), AutoError> {
         let mut found = (0, Vec::new());
         self.with_range(target, |_, _, range, _| {
             found = (self.workbook_identity()?, range.areas().to_vec());
@@ -456,7 +456,7 @@ impl WorkbookAutomation {
         self.change_spark_group(target, call, |session, cell| {
             let sheet = cell.sheet();
             let held = session.host().sparkline_sources(cell).ok_or_else(gone)?;
-            let data = data.or(held.group_data.as_deref()).ok_or_else(|| failed(call, "the data is no one range"))?;
+            let data = data.or(held.group_data.as_deref()).or(held.group_list.as_deref()).ok_or_else(|| failed(call, "the data is no one range"))?;
             let own = held.cells.as_deref().and_then(|text| area_of(session.host().resolve_reference_text(cell, text)));
             let area = area.or(own).ok_or_else(|| failed(call, "the sparklines are in no one row or column"))?;
             Ok(SparklineChange::Place { cell, data: Self::spark_data(session, sheet, data)?, cells: area })
@@ -500,7 +500,7 @@ impl WorkbookAutomation {
                         AutoValue::I4(i32::from(red) | i32::from(green) << 8 | i32::from(blue) << 16)
                     }
                     "TintAndShade" => AutoValue::R8(held.and_then(|color| color.tint.as_deref()?.trim().parse().ok()).unwrap_or(0.0)),
-                    _ => held.and_then(|color| color.theme.as_deref()?.trim().parse::<i32>().ok()).map_or(AutoValue::Empty, |index| AutoValue::I4(index + 1)),
+                    _ => held.and_then(|color| color.theme.as_deref()?.trim().parse::<i32>().ok()).map_or(AutoValue::I4(0), |index| AutoValue::I4(index + 1)),
                 })
             });
         }

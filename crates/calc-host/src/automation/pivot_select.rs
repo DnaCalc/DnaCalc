@@ -143,6 +143,24 @@ impl<'a> Parts<'a> {
         Some(Lines { rows, level, lines })
     }
 
+    /// The columns of one of several value fields, whose names stand right over the values. The names on the rows, or over
+    /// another field, are not known.
+    fn value_columns(&self, value: u32) -> Option<Lines> {
+        let level = self.table.column_fields.len().checked_sub(1).filter(|&level| self.table.column_fields[level] == -2)?;
+        let lines = (0..).zip(&self.table.col_items).filter(|(_, item)| item.data_index == value).map(|(at, _)| (at, false)).collect();
+        Some(Lines { rows: false, level, lines })
+    }
+
+    /// These columns of value fields, each with its name but for those of the totals.
+    fn named_values(&self, columns: impl IntoIterator<Item = u32>, mode: i64) -> Vec<Block> {
+        columns.into_iter().filter_map(|at| {
+            let named = self.table.col_items.get(at as usize)?.kind == "data";
+            let first = if named && mode != 2 { self.row - 1 } else { self.row };
+            let last = if mode == 1 { self.row - 1 } else { self.last.0 };
+            (first <= last).then_some(((first, last), (at + self.column, at + self.column)))
+        }).collect()
+    }
+
     /// The labels of lines, those of a subtotal over all the columns or rows of labels from its own on.
     fn labels(&self, lines: &Lines) -> Vec<Block> {
         let (own, end) = if lines.rows {
@@ -202,7 +220,12 @@ fn named(host: &HostState, table: &PivotTable, text: &str, mode: i64) -> Result<
             _ => vec![whole],
         }
     } else {
-        let names = names(text)?;
+        // The name of a value field needs no quotes, though it has spaces.
+        let bare = (0..table.data_fields.len() as u32).any(|value| {
+            let own = host.model().definitions().pivots().caches.caches.get(&table.cache_id).and_then(|cache| name_of(table, cache, PivotFieldKey::Data(value)));
+            own.is_some_and(|own| calc_value::workbook_names_equal(&own, text.trim()))
+        });
+        let names = if bare { vec![Name { field: None, item: Some(text.trim().to_owned()), data: true, total: false }] } else { names(text)? };
         let grand = |items: &[PivotAxisItem]| (0..items.len() as u32).filter(|&at| items[at as usize].kind == "grand").collect::<Vec<_>>();
         let cache = host.model().definitions().pivots().caches.caches.get(&table.cache_id).ok_or_else(failed)?;
         let is = |own: Option<String>, name: &str| own.is_some_and(|own| calc_value::workbook_names_equal(&own, name));
@@ -211,6 +234,16 @@ fn named(host: &HostState, table: &PivotTable, text: &str, mode: i64) -> Result<
         let item_named = |field: u32, name: &str| -> Result<Option<usize>, AutoError> {
             Ok(items_of(host, table, field)?.into_iter().find(|item| calc_value::workbook_names_equal(&item.1, name)).map(|item| item.0))
         };
+        let values = table.attributes.get("dataCaption").map_or("Values", String::as_str);
+        // The value field that a name means, by its place.
+        let value_named = |name: &Name| {
+            let text = name.item.as_deref().filter(|_| name.field.as_deref().is_none_or(|field| field.eq_ignore_ascii_case(values)))?;
+            (name.field.is_some() || field_named(text).is_none()).then_some(())?;
+            (0..table.data_fields.len() as u32).find(|value| is(name_of(table, cache, PivotFieldKey::Data(*value)), text))
+        };
+        let value_lines = |value: u32| parts.value_columns(value)
+            .ok_or_else(|| AutoError::not_modelled("PivotTable.PivotSelect of one of several value fields that are not the last of the columns", OWNER));
+        let several = table.data_fields.len() > 1;
         let only = match &names[..] {
             [Name { field: None, item: Some(name), .. }] => Some(name.as_str()),
             _ => None,
@@ -223,14 +256,23 @@ fn named(host: &HostState, table: &PivotTable, text: &str, mode: i64) -> Result<
             let lines = grand(&table.row_items);
             let labels = runs(lines.iter().map(|line| line + parts.row)).into_iter().map(|rows| (rows, (0, parts.column - 1))).collect();
             of(labels, parts.values(true, lines))
-        } else if let Some(name) = only.filter(|name| field_named(name).is_none() && (0..table.data_fields.len() as u32).any(|value| is(name_of(table, cache, PivotFieldKey::Data(value)), name))) {
-            if table.data_fields.len() > 1 {
-                return Err(AutoError::not_modelled(format!("PivotTable.PivotSelect of \"{name}\", one of several value fields"), OWNER));
+        } else if let [name] = &names[..] && let Some(value) = value_named(name).filter(|_| several || name.field.is_none()) {
+            if several {
+                parts.named_values(value_lines(value)?.lines.into_iter().map(|line| line.0), mode)
+            } else if mode == 1 {
+                Vec::new()
+            } else {
+                vec![whole]
             }
-            if mode == 1 { Vec::new() } else { vec![whole] }
         } else {
             let mut held = Vec::new();
+            let mut of_value = false;
             for name in &names {
+                if several && let Some(value) = value_named(name) {
+                    of_value = true;
+                    held.push(value_lines(value)?);
+                    continue;
+                }
                 let lines = match (&name.field, &name.item) {
                     (Some(field), item) => {
                         let field = field_named(field).ok_or_else(absent)?;
@@ -256,6 +298,11 @@ fn named(host: &HostState, table: &PivotTable, text: &str, mode: i64) -> Result<
             }
             match &held[..] {
                 [lines] => of(parts.labels(lines), parts.values(lines.rows, lines.lines.iter().map(|line| line.0))),
+                // A value field under an item of the columns has its name over the values.
+                several if of_value && several.iter().all(|lines| !lines.rows) => {
+                    let columns = (0..table.col_items.len() as u32).filter(|at| several.iter().all(|lines| lines.lines.iter().any(|line| line.0 == *at)));
+                    parts.named_values(columns, mode)
+                }
                 // Several names are where they cross, and have no labels.
                 _ if mode == 1 => Vec::new(),
                 several => {

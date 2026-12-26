@@ -150,8 +150,8 @@ impl Asking<'_> {
             52 => Ok(text(if host.quote_prefix(at) { "'" } else { "" })),
             53 => {
                 let value = (self.read)(at).map_err(Missing::NotModelled)?;
-                let fits = host.column_characters(sheet, column).floor().max(0.0) as usize;
-                Ok(text(&WorkbookAutomation::value_in_width(host, &value, at, Some(fits))?))
+                let width = host.column_characters(sheet, column);
+                Ok(text(&WorkbookAutomation::value_in_width(host, &value, at, Some(width))?))
             }
             54 | 55 | 56 | 61 => self.pivot_place(item, at),
             62 => Ok(text(&self.sheet_in_book(sheet)?)),

@@ -15,7 +15,7 @@ use std::rc::Rc;
 use super::strip;
 
 /// Shows or hides one bar of the view: a toolbar by its ID, or one of those below.
-const TOGGLE_BAR: &str = "shell.toggle-bar";
+pub(super) const TOGGLE_BAR: &str = "shell.toggle-bar";
 const FORMULA_BAR: &str = "formula-bar";
 const STATUS_BAR: &str = "status-bar";
 const RIBBON: &str = "ribbon";

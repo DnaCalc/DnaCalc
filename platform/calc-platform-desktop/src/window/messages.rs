@@ -136,7 +136,8 @@ mod tests {
     use std::{cell::RefCell, time::Instant};
 
     /// Native-only: GLib's timer and a job on a thread of its own. Both reach the loop, and a pump inside a tick
-    /// leaves them for it.
+    /// leaves them for it. A Mac's events belong to the first thread, which no test here has: `tests/mac_loop.rs`.
+    #[cfg_attr(target_os = "macos", ignore = "tests/mac_loop.rs has it on the first thread")]
     #[test]
     fn the_loop_hands_out_ticks_and_finished_jobs() {
         const ID: usize = 7;

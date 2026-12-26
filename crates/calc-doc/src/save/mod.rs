@@ -29,20 +29,23 @@ pub use conditional_bars::BarFill;
 pub use controls_edit::ActiveXPlace;
 pub use conditional::{
     conditional_rule, conditional_with_dxf, copied_conditional_source, new_condition_rule,
-    VisualRule, VisualThreshold, icon_count, new_conditional_rule, new_visual_rule,
+    BarRule, VisualRule, VisualThreshold, icon_count, new_conditional_rule, new_visual_rule, period_formula,
 };
 pub use validation::copied_validation_source;
+mod deleted_sheets;
 mod diff;
 mod book_settings;
 mod custom_xml_parts;
 mod queries;
 mod document_properties;
+mod theme_part;
 pub(crate) mod file_form;
 mod filter;
 mod geometry;
 mod manifest;
 mod merges;
 mod outline;
+pub(crate) mod header_pictures;
 pub(crate) mod page_setup;
 pub(crate) mod tab_color;
 mod panes;
@@ -61,7 +64,6 @@ pub(crate) use sheet::text_sources;
 pub(crate) fn rich_error(code: calc_doc_model::value::WorksheetErrorCode) -> bool {
     array_metadata::rich_error_type(code).is_some()
 }
-pub(crate) use strings::decorated_indices;
 pub(crate) mod structural;
 mod styles;
 mod template_merge;
@@ -388,6 +390,19 @@ pub enum SaveFormat {
     Xlsb,
 }
 
+impl SaveFormat {
+    /// The format that the extension of the file `path` stands for. Excel refuses a file of another format under it.
+    pub fn of_file(path: &str) -> Option<Self> {
+        use SpreadsheetFormat::{Xlam, Xlsm, Xlsx, Xltm, Xltx};
+        let (_, extension) = path.rsplit(['/', '\\']).next()?.rsplit_once('.')?;
+        if extension.eq_ignore_ascii_case("xlsb") {
+            return Some(Self::Xlsb);
+        }
+        let mut formats = [Xlsx, Xlsm, Xltx, Xltm, Xlam].into_iter();
+        formats.find(|format| format.extension().eq_ignore_ascii_case(extension)).map(Self::Spreadsheet)
+    }
+}
+
 /// The format and bounds a save is planned under.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SavePolicy {
@@ -405,6 +420,8 @@ pub struct SavePolicy {
     pub drop_macros: bool,
     /// The document properties to write; `None` leaves the file's own.
     pub properties: Option<Arc<crate::DocumentProperties>>,
+    /// The colors and typefaces of the theme to write; `None` leaves the file's own.
+    pub theme: Option<calc_doc_model::ThemeLooks>,
     /// The custom XML items to write; `None` leaves the file's own.
     pub custom_xml_parts: Option<Arc<Vec<crate::CustomXmlPart>>>,
     /// Settings that macros changed; `None` leaves the file's own.
@@ -420,6 +437,7 @@ impl Default for SavePolicy {
             max_package_bytes: u64::from(u32::MAX),
             drop_macros: false,
             properties: None,
+            theme: None,
             custom_xml_parts: None,
             settings: None,
         }
@@ -739,7 +757,7 @@ impl fmt::Display for SaveRefusal {
                 "VBA or Excel macro sheets would be lost; choose .xlsm or .xltm ({owner})"
             ),
             Self::BinarySourceRequired => {
-                f.write_str("XLSB output requires an original XLSB package (dc-snz.14)")
+                f.write_str("Only a workbook that was opened from an .xlsb file can be saved as one (dc-snz.14). Save as .xlsx or .xlsm.")
             }
             Self::BinaryChangesNotModelled { detail, owner } => write!(
                 f,
@@ -1088,6 +1106,8 @@ impl Planned {
 /// How a snapshot will be written.
 pub struct SavePlan {
     package: Arc<Package>,
+    /// With what the written workbook is encrypted.
+    encryption: Option<crate::encryption::Encryption>,
     /// The saved package's entries, in central directory order.
     entries: Vec<Planned>,
     /// The entries in the order their bytes are written, each with its offset.
@@ -1523,6 +1543,9 @@ fn describe(
         })?;
         document_properties::write(package, &held, properties, changes)?;
     }
+    if let Some(theme) = &policy.theme {
+        theme_part::write(package, workbook, theme, changes)?;
+    }
     if let Some(items) = &policy.custom_xml_parts {
         custom_xml_parts::write(package, workbook, items, changes)?;
     }
@@ -1669,6 +1692,9 @@ pub fn prepare_save(
     if policy.format != SaveFormat::Xlsb {
         describe(converted, workbook_part_named(converted)?, policy, &mut changes)?;
     }
+    if policy.format != SaveFormat::Xlsb {
+        deleted_sheets::write(&mut changes);
+    }
     if let Some(settings) = &policy.settings {
         let workbook = workbook_part_named(converted)?;
         let sheets = snapshot.edit.as_ref().map_or_else(Vec::new, |edit| sheets::expanded(converted, workbook, &edit.sheets, &edit.model));
@@ -1757,6 +1783,9 @@ pub fn prepare_save(
                 }
             }
             changes = beside;
+            if let Some(relocation) = &policy.relocation {
+                relocate::links(original, &mut changes, relocation)?;
+            }
             let workbook = workbook_part_named(original)?;
             if let (Some(views), Some(edit)) = (protected, &snapshot.edit) {
                 protect_binary(original, workbook, edit, views, &mut changes)?;
@@ -1786,7 +1815,10 @@ pub fn prepare_save(
                 part: workbook.to_owned(),
                 detail: format!("the changed VBA project cannot be written: {detail}"),
             })?;
-        changes.rewritten.insert(part.to_owned(), project.to_vec());
+        // A save without macros has left the part out.
+        if !changes.removed.iter().any(|gone| gone == part) {
+            changes.rewritten.insert(part.to_owned(), project.to_vec());
+        }
     }
     for (part, state) in snapshot.edit.iter().flat_map(|edit| edit.active_x.states.iter()) {
         if package.part(part).is_some() && !changes.removed.contains(part) {
@@ -1877,7 +1909,13 @@ pub fn prepare_save(
         .into_iter()
         .map(|(index, offset)| (index, offset as u32))
         .collect();
+    let encryption = match policy.settings.as_ref().and_then(|settings| settings.password.as_ref()).map(|own| own.0.as_str()) {
+        None => package.encryption().cloned(),
+        Some("") => None,
+        Some(password) => Some(crate::encryption::Encryption::with_password(password)),
+    };
     Ok(SavePlan {
+        encryption,
         package: Arc::clone(package),
         entries,
         stored,
@@ -1927,9 +1965,9 @@ fn check_copied(plan: &SavePlan) -> Result<(), WriteError> {
 /// CRC-32 its stored bytes had when the package was opened; each is checked again as it is
 /// copied.
 ///
-/// A workbook that was opened with a password is written encrypted with the same password.
+/// A workbook that was opened with a password is written encrypted with the same password, or with the one it has got since.
 pub fn write(plan: SavePlan, out: &mut dyn PackageWrite) -> Result<SaveReceipt, WriteError> {
-    let Some(encryption) = plan.package.encryption().cloned() else {
+    let Some(encryption) = plan.encryption.clone() else {
         return write_package(plan, out);
     };
     let mut package = Vec::new();

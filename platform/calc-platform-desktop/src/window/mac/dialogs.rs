@@ -1,7 +1,7 @@
 //! The file dialogs and message boxes, AppKit's. They block the calling thread until the person answers, as Windows'
 //! do, so an application opens one from a command it handles, never from a pump.
 use super::main_thread;
-pub use crate::dialog_choices::{Buttons, FileFilter, Pressed};
+pub use crate::dialog_choices::{Buttons, FileFilter, FileQuestion, FileUse, Pressed};
 use objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSAlertSecondButtonReturn, NSAlertStyle, NSModalResponseOK, NSOpenPanel, NSSavePanel,
     NSWorkspace,
@@ -47,6 +47,31 @@ pub fn save_file_named(
     Ok(ask(&panel))
 }
 
+/// What the person chooses for `question`: nothing when they cancel.
+pub fn ask_for_files(owner: *mut c_void, question: &FileQuestion<'_>) -> Result<Vec<PathBuf>, String> {
+    let FileQuestion { usage, title, filters, place, .. } = *question;
+    if usage == FileUse::Save {
+        return Ok(save_file_named(owner, title, filters, place, question.extension())?.into_iter().collect());
+    }
+    let panel = NSOpenPanel::openPanel(main_thread());
+    panel.setAllowsMultipleSelection(usage == FileUse::OpenSeveral);
+    panel.setCanChooseDirectories(usage == FileUse::Folder);
+    panel.setCanChooseFiles(usage != FileUse::Folder);
+    if usage == FileUse::Folder {
+        panel.setMessage(Some(&NSString::from_str(title)));
+    } else {
+        allow(&panel, title, filters);
+    }
+    if let (Some(folder), _) = question.start() {
+        let folder = NSURL::fileURLWithPath_isDirectory(&NSString::from_str(&folder.to_string_lossy()), true);
+        panel.setDirectoryURL(Some(&folder));
+    }
+    if ask(&panel).is_none() {
+        return Ok(Vec::new());
+    }
+    Ok(panel.URLs().iter().filter_map(|url| super::path_of(&url)).collect())
+}
+
 /// A filter that names every file allows every type.
 fn allow(panel: &NSSavePanel, title: &str, filters: &[FileFilter<'_>]) {
     panel.setMessage(Some(&NSString::from_str(title)));
@@ -64,7 +89,7 @@ fn ask(panel: &NSSavePanel) -> Option<PathBuf> {
     if panel.runModal() != NSModalResponseOK {
         return None;
     }
-    panel.URL()?.path().map(|path| PathBuf::from(path.to_string()))
+    super::path_of(&*panel.URL()?)
 }
 
 /// A message box, which blocks until the person answers.
@@ -80,6 +105,7 @@ pub fn message(_owner: *mut c_void, title: &str, text: &str, buttons: Buttons, w
         Buttons::Ok => &[("OK", Pressed::Ok)],
         Buttons::OkCancel => &[("OK", Pressed::Ok), ("Cancel", Pressed::Cancel)],
         Buttons::YesNo => &[("Yes", Pressed::Yes), ("No", Pressed::No)],
+        Buttons::NoYes => &[("No", Pressed::No), ("Yes", Pressed::Yes)],
         Buttons::YesNoCancel => &[("Yes", Pressed::Yes), ("Cancel", Pressed::Cancel), ("No", Pressed::No)],
         Buttons::SaveDontSaveCancel => {
             &[("Save", Pressed::Yes), ("Cancel", Pressed::Cancel), ("Don\u{2019}t Save", Pressed::No)]

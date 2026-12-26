@@ -425,6 +425,8 @@ pub(super) fn sheet(xml: &XmlPart, maps: &Maps) -> Result<Vec<u8>, SaveRefusal> 
         }
     }
     if default != 0 {
+        let format = root.children.iter().find(|n| n.element.name.is(MAIN_NAMESPACE, "sheetFormatPr"));
+        let width = super::geometry::default_width(format.map(|n| &n.element));
         // Every previously implicit style-zero column needs the imported default.
         // Keep source column records, including widths and unknown attributes, intact.
         let mut ranges = Vec::new();
@@ -468,7 +470,7 @@ pub(super) fn sheet(xml: &XmlPart, maps: &Maps) -> Result<Vec<u8>, SaveRefusal> 
             if start > first {
                 bytes.extend_from_slice(
                     format!(
-                        "<col min=\"{first}\" max=\"{}\" style=\"{default}\"/>",
+                        "<col min=\"{first}\" max=\"{}\" width=\"{width}\" style=\"{default}\"/>",
                         start - 1
                     )
                     .as_bytes(),
@@ -479,7 +481,7 @@ pub(super) fn sheet(xml: &XmlPart, maps: &Maps) -> Result<Vec<u8>, SaveRefusal> 
         }
         if first <= 16384 {
             bytes.extend_from_slice(
-                format!("<col min=\"{first}\" max=\"16384\" style=\"{default}\"/>").as_bytes(),
+                format!("<col min=\"{first}\" max=\"16384\" width=\"{width}\" style=\"{default}\"/>").as_bytes(),
             );
         }
         bytes.extend_from_slice(b"</cols>");

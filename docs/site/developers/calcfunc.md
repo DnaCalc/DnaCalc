@@ -9,15 +9,14 @@ refusal that names what is missing, never a guessed number. The same functions r
 
 Status words: **Internal** means there is no compatibility commitment. **Experimental** means
 pin the version or commit and expect changes between previews. **Supported** means the owner
-has approved a compatibility contract; no surface is Supported yet. **Planned** means designed,
-not built.
+has approved a compatibility contract; no surface is Supported yet.
 
 | Surface | Status | Where |
 |---|---|---|
 | A link to a formula in the Formula Explorer | Experimental | [The link](/developers/calcfunc/#links) |
 | The `dnacalc` runner for Linux x86-64 | Experimental | [The runner](/developers/calcfunc/#runner) |
 | Rust crates (`calc-func`, `calc-value`) | Experimental, unpublished: pin a commit | [Rust](/developers/calcfunc/#rust) |
-| Python, .NET and JavaScript libraries | Planned (dc-dfl.2.2, dc-dfl.2.3, dc-dfl.2.4) | [Design sketches](/developers/calcfunc/#planned) |
+| Libraries for C, Python, .NET, PowerShell, JavaScript and VBA | Experimental: [version 0.2.0](https://github.com/DnaCalc/DnaCalc/releases/tag/libraries-v0.2.0) | [The libraries](/developers/calcfunc/#libraries) |
 | Embedding the Formula Explorer | Internal | [Embedding](/developers/calcfunc/#embedding) |
 
 ## A link to a formula {#links}
@@ -76,29 +75,46 @@ own documentation example, compiled and run as a doctest at the commit this page
 The crates are unpublished. Depend on the repository at a pinned commit. The crate contract is
 [`crates/calc-func/CONTRACT.md`](https://github.com/DnaCalc/DnaCalc/blob/master/crates/calc-func/CONTRACT.md).
 
-## Python, .NET and JavaScript: design sketches {#planned}
+## Python, C#, JavaScript and more {#libraries}
 
-These libraries are **Planned** and do not exist yet. The sketches below show the shape the
-[formula evaluator design](https://github.com/DnaCalc/DnaCalc/blob/master/docs/design/calcfunc-formula-evaluator.md)
-describes: a caller supplies formula text, a cell address, an immutable workbook snapshot and
-options, and one call evaluates one expression. Names will change.
+The libraries calculate Excel's functions, formulas and whole workbooks in your own program, with no
+Excel and no Office. Download them from
+[the release on GitHub](https://github.com/DnaCalc/DnaCalc/releases/tag/libraries-v0.2.0). They are a
+trial, so names can still change. They are not on PyPI, NuGet, npm or the PowerShell Gallery yet: a
+package there with such a name is not ours.
+
+| You write | You need | Guide |
+|---|---|---|
+| C or C++ | Linux x86-64, or Windows 64-bit or 32-bit | [C](https://github.com/DnaCalc/DnaCalc/blob/libraries-v0.2.0/docs/guide/libraries/c.md) |
+| Python | Python 3.10 or later | [Python](https://github.com/DnaCalc/DnaCalc/blob/libraries-v0.2.0/docs/guide/libraries/python.md) |
+| C# or another .NET language | .NET 10 | [C#](https://github.com/DnaCalc/DnaCalc/blob/libraries-v0.2.0/docs/guide/libraries/csharp.md) |
+| PowerShell | PowerShell 7.6 or later | [PowerShell](https://github.com/DnaCalc/DnaCalc/blob/libraries-v0.2.0/docs/guide/libraries/powershell.md) |
+| JavaScript or TypeScript | A browser, or Node 20 or later | [JavaScript](https://github.com/DnaCalc/DnaCalc/blob/libraries-v0.2.0/docs/guide/libraries/javascript.md) |
+| VBA | The C package, which contains `DnaCalc.bas` | [VBA](https://github.com/DnaCalc/DnaCalc/blob/libraries-v0.2.0/docs/guide/libraries/vba.md) |
+
+There are no builds for the Mac or for ARM processors yet, except JavaScript, which runs on any system.
+[What holds in every language](https://github.com/DnaCalc/DnaCalc/blob/libraries-v0.2.0/docs/guide/libraries/README.md)
+is the page to start with.
+
+The monthly payment on a loan of 250,000 over 240 months at 9.25% a year is 2289.67 in each of them:
 
 ```python
-# Design sketch (Planned, dc-dfl.2.2). Not available.
-book = calcfunc.Snapshot({"Sheet1": {"A1": 0.065, "A2": 360, "A3": 250000}})
-value = calcfunc.evaluate("=PMT(A1/12, A2, -A3)", at="Sheet1!B1", workbook=book)
+from dnacalc.functions import PMT
+
+print(round(PMT(0.0925 / 12, 240, -250_000), 2))
 ```
 
 ```csharp
-// Design sketch (Planned, dc-dfl.2.3). Not available.
-var book = Snapshot.Of(("Sheet1", "A1", 0.065), ("Sheet1", "A2", 360), ("Sheet1", "A3", 250000));
-var value = CalcFunc.Evaluate("=PMT(A1/12, A2, -A3)", at: "Sheet1!B1", workbook: book);
+using DnaCalc;
+
+using DnaCalcFunctions excel = new();
+Console.WriteLine($"{excel.PMT(0.0925 / 12, 240, -250_000):F2}");
 ```
 
 ```javascript
-// Design sketch (Planned, dc-dfl.2.4). Not available.
-const book = snapshot({ Sheet1: { A1: 0.065, A2: 360, A3: 250000 } });
-const value = evaluate("=PMT(A1/12, A2, -A3)", { at: "Sheet1!B1", workbook: book });
+import { PMT } from "dnacalc/functions";
+
+console.log(PMT(0.0925 / 12, 240, -250_000).toFixed(2));
 ```
 
 ## Embedding the Formula Explorer {#embedding}

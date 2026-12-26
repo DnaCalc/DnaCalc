@@ -17,9 +17,10 @@ pub(super) struct Com {
     pub(super) publish: Cell<bool>,
     pub(super) start_addins: Cell<bool>,
     ribbon_busy: Cell<bool>,
-    ribbon_revision: Cell<Option<u64>>,
-    ribbon_view: RefCell<Vec<calc_com_host::RibbonButton>>,
-    ribbon_error: RefCell<Option<String>>,
+    /// Which COM add-ins were admitted, and the object model's revision, when their ribbons were shown.
+    ribbons_shown: RefCell<Option<(ComAdmission, u64)>>,
+    /// The ribbon of each add-in as the page shows it, by its programmatic id.
+    ribbons: RefCell<BTreeMap<String, calc_host_vba::RibbonDocument>>,
     /// The object model COM clients and add-ins reach: bound to the provisional workbook at start,
     /// and to Classic's workbook once Classic's page connects (dc-7e5b6).
     pub(super) automation: RefCell<Rc<WorkbookAutomation>>,
@@ -30,6 +31,8 @@ pub(super) struct Com {
     /// What the object model last saw of Classic's workbook (the workbook on show and its sheets), to follow an open
     /// or a renamed sheet.
     pub(super) seen: RefCell<Option<(calc_skin::WorkbookId, Vec<String>)>>,
+    /// The objects that add-ins keep from one command to the next, where they use no COM.
+    pub(super) objects: Rc<calc_object_model::addin_calls::AddinObjects>,
     /// Which COM add-ins were admitted, and the object model's revision, when their list was read.
     listed: RefCell<Option<(ComAdmission, u64)>>,
     /// How many connections COM clients had made when the program last found none left
@@ -60,22 +63,17 @@ impl Com {
             publish: Cell::new(publish),
             start_addins: Cell::new(true),
             ribbon_busy: Cell::new(false),
-            ribbon_revision: Cell::new(None),
-            ribbon_view: RefCell::default(),
-            ribbon_error: RefCell::default(),
+            ribbons_shown: RefCell::default(),
+            ribbons: RefCell::default(),
             automation: RefCell::new(automation),
             observer: RefCell::new(observer),
             kept: RefCell::default(),
             seen: RefCell::default(),
+            objects: Rc::default(),
             listed: RefCell::new(None),
             clients_answered: Cell::new(0),
             panes,
         })
-    }
-
-    /// A page connects, which has none of the COM ribbon yet.
-    pub(super) fn page_connects(&self) {
-        self.ribbon_revision.set(None);
     }
 
     /// Whether a COM client waits for the page to connect.
@@ -198,60 +196,36 @@ impl App {
         self.com.ribbon_busy.set(false);
     }
 
-    pub(super) fn update_ribbon(&self, action: Option<u64>) {
-        if self.com.start_addins.get() || self.com.ribbon_busy.replace(true) {
+    /// Give the page what the COM add-ins have on the ribbon and in its context menus, where that changed.
+    pub(super) fn update_ribbon(&self) {
+        // Each belongs to an add-in on the list.
+        self.list_com_addins();
+        let listed = self.com.listed.borrow().clone();
+        if listed.is_none() || *self.com.ribbons_shown.borrow() == listed || self.com.ribbon_busy.replace(true) {
             return;
         }
-        let Ok(addins) = self.addins.try_borrow() else {
-            self.com.ribbon_busy.set(false);
-            return;
-        };
-        let projection = addins.projection_handle();
-        drop(addins);
-        let previous_revision = self.com.ribbon_revision.get();
-        if action.is_none() && previous_revision == Some(projection.ribbon_revision()) {
-            self.com.ribbon_busy.set(false);
-            return;
-        }
-        if let Some(token) = action
-            && let Err(why) = projection.click_ribbon(token)
-        {
-            eprintln!("dna-calc-desktop: COM ribbon action: {why}");
-        }
-        self.com.ribbon_revision.set(Some(projection.ribbon_revision()));
-        match projection.ribbon_buttons() {
-            Ok(buttons) => {
-                self.com.ribbon_error.take();
-                let buttons: Vec<_> = buttons
-                    .into_iter()
-                    .filter(|button| button.visible)
-                    .collect();
-                if previous_revision.is_none()
-                    || self.com.ribbon_view.borrow().as_slice() != buttons.as_slice()
-                {
-                    let wire: Vec<_> = buttons
-                        .iter()
-                        .map(|button| {
-                            serde_json::json!({
-                                "token": button.token.to_string(),
-                                "tab": button.tab,
-                                "group": button.group,
-                                "label": button.label,
-                                "enabled": button.enabled,
-                            })
-                        })
-                        .collect();
-                    self.com.ribbon_view.replace(buttons);
-                    self.post(&format!("ribbon:{}", serde_json::Value::Array(wire)), None);
+        if let Ok(projection) = self.addins.try_borrow().map(|addins| addins.projection_handle()) {
+            self.com.ribbons_shown.replace(listed);
+            match projection.com_ribbons() {
+                Ok(ribbons) => {
+                    for shown in &ribbons {
+                        self.addin_list.show_com_ribbon(&shown.progid, &shown.ribbon, &shown.errors);
+                    }
+                    self.com.ribbons.replace(ribbons.into_iter().map(|shown| (shown.progid, shown.ribbon)).collect());
                 }
+                Err(why) => eprintln!("dna-calc-desktop: COM ribbon: {why}"),
             }
-            Err(why) if self.com.ribbon_error.borrow().as_ref() != Some(&why) => {
-                eprintln!("dna-calc-desktop: COM ribbon: {why}");
-                self.com.ribbon_error.replace(Some(why));
-            }
-            Err(_) => {}
         }
         self.com.ribbon_busy.set(false);
+    }
+
+    pub(super) fn press_com_ribbon(&self, progid: &str, press: &calc_skin_host::RibbonPress) -> Result<(), String> {
+        let shown = self.com.ribbons.borrow().get(progid).cloned().ok_or("The add-in has no buttons.")?;
+        let projection = self.addins.try_borrow().map_err(|_| super::manage_addins::BUSY)?.projection_handle();
+        match calc_skin_host::live_press(&shown, press)? {
+            calc_skin_host::LivePress::Opens(menu) => projection.ribbon_menu_opens(progid, &menu),
+            calc_skin_host::LivePress::Used(id, input) => projection.use_ribbon(progid, &id, input),
+        }
     }
 
     /// What the list says of the COM add-ins.
@@ -286,9 +260,18 @@ impl App {
         self.com.listed.replace(Some((admission, projection.ribbon_revision())));
     }
 
-    /// No XLL's commands are on the list here, so none is asked for.
-    pub(super) fn run_addin_command(&self, _: &str, command: &str, _: calc_skin::WorkbookId) -> Result<(), String> {
-        Err(format!("This program cannot run {command} from the Add-ins window."))
+    /// A command of an XLL that a person chose, from its menu or in the Add-ins window.
+    pub(super) fn run_addin_command(&self, _: &str, command: &str, workbook: calc_skin::WorkbookId) -> Result<(), String> {
+        if self.with_shown_host(|host| host.workbook()) != Some(workbook) {
+            return Err("The workbook it was asked for is closed.".into());
+        }
+        if HostRuntime::thread_default().macro_waits() {
+            return Err("A macro is waiting. Run the command when it has ended.".into());
+        }
+        self.sync_classic_automation();
+        let ran = self.run_xll_command(command);
+        self.post_primary_packets();
+        ran
     }
 
     pub(super) fn forget_addin(&self, _: &str) {}

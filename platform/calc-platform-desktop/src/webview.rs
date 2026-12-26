@@ -11,12 +11,13 @@ use crate::bridge::{SEPARATOR, base64, proposed_name};
 use crate::{
     shell,
     start_time::note,
-    startup_paint::{self, Paint},
+    start_look::StartLook,
+    startup_paint::{self, Paint, Works},
 };
 use std::result::Result;
 use std::{
-    cell::Cell,
-    path::Path,
+    cell::{Cell, RefCell},
+    path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
     time::{Duration, Instant},
@@ -38,7 +39,14 @@ pub struct WebViewOptions<'a> {
     pub user_data: &'a Path,
     /// Extra Chromium switches (for example a remote debugging port).
     pub browser_args: String,
+    /// What the window shows until its page does.
+    pub look: StartLook,
+    /// The name that the program's own pages are served under ([`WebView::serve_assets`], [`WebView::map_folder`]).
+    pub host: &'a str,
 }
+
+/// How long the browser may stay out of sight behind the window's own picture.
+const LONGEST_COVER: Duration = Duration::from_secs(3);
 
 /// A WebView2 browser inside a window.
 pub struct WebView {
@@ -47,89 +55,57 @@ pub struct WebView {
     origin: Cell<Option<(i32, i32)>>,
     /// The page was asked to take the keys that the frame has now.
     asked_focus: Cell<bool>,
+    /// The browser is still out of sight, since then.
+    covered: Rc<Cell<Option<Instant>>>,
+    look: StartLook,
     view: ICoreWebView2,
     controller: ICoreWebView2Controller,
     environment: ICoreWebView2Environment,
+    /// The scripts of [`Self::add_script`] that the browser has not confirmed, and the first error it gave.
+    scripts: Rc<RefCell<(usize, Option<String>)>>,
 }
 
-fn environment(user_data: &Path, arguments: String) -> Result<ICoreWebView2Environment, String> {
-    let options = CoreWebView2EnvironmentOptions::default();
-    unsafe { options.set_additional_browser_arguments(arguments) };
-    let options: ICoreWebView2EnvironmentOptions = options.into();
-    let (tx, rx) = std::sync::mpsc::channel();
-    let folder = CoTaskMemPWSTR::from(user_data.to_string_lossy().as_ref());
-    CreateCoreWebView2EnvironmentCompletedHandler::wait_for_async_operation(
-        Box::new(move |handler| unsafe {
-            CreateCoreWebView2EnvironmentWithOptions(
-                PCWSTR::null(),
-                *folder.as_ref().as_pcwstr(),
-                &options,
-                &handler,
-            )
-            .map_err(webview2_com::Error::WindowsError)
-        }),
-        Box::new(move |code, environment| {
-            code?;
-            let _ = tx.send(environment);
-            Ok(())
-        }),
-    )
-    .map_err(|e| format!("WebView2 environment: {e:?}"))?;
-    rx.recv()
-        .ok()
-        .flatten()
-        .ok_or_else(|| "WebView2 gave no environment".to_owned())
+/// A browser on its way: its processes start while the program does something else ([`WebView::begin`]).
+pub struct StartingWebView {
+    parent: HWND,
+    user_data: PathBuf,
+    args: String,
+    /// The switch of [`own_name`], which is not in `args`.
+    own_name: String,
+    look: StartLook,
+    works: Option<Works>,
+    opening: Opening,
 }
 
-fn controller(
-    environment: &ICoreWebView2Environment,
-    parent: WinHwnd,
-) -> Result<ICoreWebView2Controller, String> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    let environment = environment.clone();
-    CreateCoreWebView2ControllerCompletedHandler::wait_for_async_operation(
-        Box::new(move |handler| unsafe {
-            environment
-                .CreateCoreWebView2Controller(parent, &handler)
-                .map_err(webview2_com::Error::WindowsError)
-        }),
-        Box::new(move |code, controller| {
-            code?;
-            let _ = tx.send(controller);
-            Ok(())
-        }),
-    )
-    .map_err(|e| format!("WebView2 controller: {e:?}"))?;
-    rx.recv()
-        .ok()
-        .flatten()
-        .ok_or_else(|| "WebView2 gave no controller".to_owned())
-}
-
-impl WebView {
-    /// Creates the browser in `parent`, sized and visible. The calling thread must have entered
-    /// a single-threaded apartment ([`crate::Shell::new`] does).
-    pub fn create(parent: HWND, options: &WebViewOptions<'_>) -> Result<Self, String> {
-        Self::create_with_paint_check(parent, options, Self::check_startup_paint)
+impl StartingWebView {
+    /// Waits for the browser and gives its view, sized and in the window.
+    pub fn finish(self) -> Result<WebView, String> {
+        self.finish_with(|web| web.check_startup_paint())
     }
 
-    fn create_with_paint_check(
-        parent: HWND,
-        options: &WebViewOptions<'_>,
-        mut check: impl FnMut(&Self) -> Result<Paint, String>,
-    ) -> Result<Self, String> {
-        let args = options.browser_args.trim();
-        let software_requested = [
-            args,
-            &std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").unwrap_or_default(),
-        ]
-        .into_iter()
-        .flat_map(str::split_ascii_whitespace)
-        .any(|arg| arg.trim_matches('"') == "--disable-gpu");
-        let web = Self::open(parent, options.user_data, args, software_requested)?;
+    fn finish_with(self, mut check: impl FnMut(&WebView) -> Result<Paint, String>) -> Result<WebView, String> {
+        let Self { parent, user_data, mut args, own_name, look, works, opening } = self;
+        let web = match opening.wait(parent, look.clone()) {
+            Ok(web) => {
+                args = format!("{own_name} {args}");
+                web
+            }
+            // An older DNA Calc that still runs has the profile without this switch, and a profile has one set of
+            // switches at a time.
+            Err(why) => {
+                eprintln!("WebView2 with its own name for the page: {why}; trying without");
+                Opening::start(parent, &user_data, &args).wait(parent, look.clone())?
+            }
+        };
+        if works.is_some() {
+            return Ok(web);
+        }
         let paint = check(&web)?;
         note("test page seen on the screen");
-        if paint != Paint::Missing || software_requested {
+        if paint == Paint::Presented {
+            startup_paint::remember(&user_data, Works::AsItIs);
+        }
+        if paint != Paint::Missing {
             return Ok(web);
         }
 
@@ -144,17 +120,12 @@ impl WebView {
         // A WebView2 profile can have only one browser configuration at a time. Keep the
         // original profile and wait for the runtime to release it before changing the switches.
         if shutdown.wait() {
-            eprintln!(
-                "WebView2 renderer responded without desktop paint; retrying with --disable-gpu"
-            );
-            match Self::open(
-                parent,
-                options.user_data,
-                &format!("{args} --disable-gpu"),
-                true,
-            ) {
+            eprintln!("WebView2 renderer responded without desktop paint; retrying with --disable-gpu");
+            match Opening::start(parent, &user_data, &in_software(&args)).wait(parent, look.clone()) {
                 Ok(web) => {
-                    check(&web)?;
+                    if check(&web)? == Paint::Presented {
+                        startup_paint::remember(&user_data, Works::InSoftware);
+                    }
                     return Ok(web);
                 }
                 Err(error) => eprintln!("WebView2 software retry failed: {error}"),
@@ -162,22 +133,129 @@ impl WebView {
         } else {
             eprintln!("WebView2 software retry unavailable: browser still using the profile");
         }
-        Self::open(parent, options.user_data, args, software_requested)
+        Opening::start(parent, &user_data, &args).wait(parent, look)
+    }
+}
+
+/// The switch that answers `host` inside the browser. No such computer has to exist, since the program gives the pages
+/// itself, but WebView2 looks its name up all the same, and holds back the first file that a page asks for until that
+/// has failed: 1.0 to 1.2 s at every start (measured with WebView2 159 on 26 December 2026, 0.05 to 0.1 s with this;
+/// MicrosoftEdge/WebView2Feedback issue 2381). A `.localhost` name does as well, but would be another origin, without what
+/// the page has stored.
+fn own_name(host: &str) -> String {
+    format!("--host-resolver-rules=\"MAP {host} 127.0.0.1\"")
+}
+
+fn in_software(args: &str) -> String {
+    format!("{args} --disable-gpu").trim().to_owned()
+}
+
+/// The two steps to a browser in a window, each of which WebView2 announces in a message to this thread.
+struct Opening(Rc<RefCell<Option<Opened>>>);
+
+type Opened = Result<(ICoreWebView2Environment, ICoreWebView2Controller), String>;
+
+impl Opening {
+    fn start(parent: HWND, user_data: &Path, args: &str) -> Self {
+        let opened = Rc::new(RefCell::new(None));
+        if let Err(why) = Self::ask(parent as usize, user_data, args, opened.clone()) {
+            *opened.borrow_mut() = Some(Err(why));
+        }
+        Self(opened)
     }
 
-    fn open(
-        parent: HWND,
-        user_data: &Path,
-        args: &str,
-        software_requested: bool,
-    ) -> Result<Self, String> {
-        if unsafe { IsWindow(parent) } == 0 {
-            return Err("WebView2 parent closed during startup".to_owned());
+    fn ask(parent: usize, user_data: &Path, args: &str, opened: Rc<RefCell<Option<Opened>>>) -> Result<(), String> {
+        let failed = |what: &str, why: String| format!("WebView2 {what}: {why}");
+        let options = CoreWebView2EnvironmentOptions::default();
+        unsafe { options.set_additional_browser_arguments(args.to_owned()) };
+        let options: ICoreWebView2EnvironmentOptions = options.into();
+        let folder = CoTaskMemPWSTR::from(user_data.to_string_lossy().as_ref());
+        let made = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |code, environment| {
+            note("browser environment");
+            let asked = code.map_err(|e| e.to_string()).and_then(|()| environment.ok_or("none came".to_owned()))
+                .map_err(|why| failed("environment", why))
+                .and_then(|environment| {
+                    // The person may have closed the window meanwhile.
+                    if unsafe { IsWindow(parent as HWND) } == 0 {
+                        return Err("WebView2 parent closed during startup".to_owned());
+                    }
+                    let (held, opened) = (environment.clone(), opened.clone());
+                    let made = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(move |code, controller| {
+                        note("browser view");
+                        let controller = code.map_err(|e| e.to_string())
+                            .and_then(|()| controller.ok_or("none came".to_owned()))
+                            .map_err(|why| failed("controller", why));
+                        // The window shows its own picture until the page has one (`WebView::reveal`).
+                        if let Ok(controller) = &controller {
+                            let _ = unsafe { controller.SetIsVisible(false) };
+                        }
+                        *opened.borrow_mut() = Some(controller.map(|controller| (held.clone(), controller)));
+                        Ok(())
+                    }));
+                    unsafe { environment.CreateCoreWebView2Controller(WinHwnd(parent as *mut _), &made) }
+                        .map_err(|e| failed("controller", e.to_string()))
+                });
+            if let Err(why) = asked {
+                *opened.borrow_mut() = Some(Err(why));
+            }
+            Ok(())
+        }));
+        unsafe { CreateCoreWebView2EnvironmentWithOptions(PCWSTR::null(), *folder.as_ref().as_pcwstr(), &options, &made) }
+            .map_err(|e| failed("environment", e.to_string()))
+    }
+
+    fn wait(self, parent: HWND, look: StartLook) -> Result<WebView, String> {
+        loop {
+            shell::pump_pending();
+            if unsafe { IsWindow(parent) } == 0 {
+                return Err("WebView2 parent closed during startup".to_owned());
+            }
+            let opened = self.0.borrow_mut().take();
+            match opened {
+                Some(opened) => {
+                    let (environment, controller) = opened?;
+                    return WebView::over(parent, environment, controller, look);
+                }
+                // Until a message comes, and a little longer at most: the window may go without one.
+                None => unsafe {
+                    MsgWaitForMultipleObjectsEx(0, std::ptr::null(), 50, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+                },
+            }
         }
-        let environment = environment(user_data, args.trim().to_owned())?;
-        note("browser environment");
-        let controller = controller(&environment, WinHwnd(parent.cast()))?;
-        note("browser view");
+    }
+}
+
+impl WebView {
+    /// Creates the browser in `parent`, sized and visible. The calling thread must have entered
+    /// a single-threaded apartment ([`crate::Shell::new`] does).
+    pub fn create(parent: HWND, options: &WebViewOptions<'_>) -> Result<Self, String> {
+        Self::begin(parent, options).finish()
+    }
+
+    /// Starts the browser for `parent` without waiting for it, so that a program can do its own work meanwhile. It
+    /// gets further whenever the thread reads its messages.
+    pub fn begin(parent: HWND, options: &WebViewOptions<'_>) -> StartingWebView {
+        let args = options.browser_args.trim().to_owned();
+        let look = options.look.clone();
+        let user_data = options.user_data.to_owned();
+        let software = [&args, &std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").unwrap_or_default()]
+            .into_iter()
+            .flat_map(|args| args.split_ascii_whitespace())
+            .any(|arg| arg.trim_matches('"') == "--disable-gpu");
+        let works = if software { Some(Works::AsItIs) } else { startup_paint::remembered(&user_data) };
+        let args = if works == Some(Works::InSoftware) { in_software(&args) } else { args };
+        // First, so that the program's user can give rules of their own: the browser takes the last ones.
+        let own_name = own_name(options.host);
+        let opening = Opening::start(parent, &user_data, &format!("{own_name} {args}"));
+        StartingWebView { parent, user_data, args, own_name, look, works, opening }
+    }
+
+    fn over(
+        parent: HWND,
+        environment: ICoreWebView2Environment,
+        controller: ICoreWebView2Controller,
+        look: StartLook,
+    ) -> Result<Self, String> {
         let view = match unsafe { controller.CoreWebView2() } {
             Ok(view) => view,
             Err(error) => {
@@ -190,12 +268,19 @@ impl WebView {
             bounds: Cell::new(None),
             origin: Cell::new(None),
             asked_focus: Cell::new(false),
+            covered: Rc::new(Cell::new(Some(Instant::now()))),
+            look,
             view,
             controller,
             environment,
+            scripts: Rc::default(),
         };
+        // Between two pages the browser shows this instead of white.
+        if let Ok(controller) = this.controller.cast::<ICoreWebView2Controller2>() {
+            let [r, g, b] = this.look.ground;
+            let _ = unsafe { controller.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR { A: 255, R: r, G: g, B: b }) };
+        }
         this.update_parent()?;
-        unsafe { this.controller.SetIsVisible(true) }.map_err(|e| e.to_string())?;
         let mut version = PWSTR::null();
         let version = unsafe { this.environment.BrowserVersionString(&mut version) }
             .map(|()| take_pwstr(version))
@@ -203,14 +288,15 @@ impl WebView {
         let dpi = unsafe { GetDpiForWindow(parent) };
         let visible = unsafe { IsWindowVisible(parent) } != 0;
         eprintln!(
-            "WebView2 startup: runtime={version}, hosting=HWND, disable-gpu requested={software_requested}, parent visible={visible}, bounds={:?}, dpi={dpi}",
+            "WebView2 startup: runtime={version}, hosting=HWND, parent visible={visible}, bounds={:?}, dpi={dpi}",
             this.bounds.get()
         );
         Ok(this)
     }
 
     fn check_startup_paint(&self) -> Result<Paint, String> {
-        match startup_paint::check(&self.view, self.parent, || self.sync_parent()) {
+        self.reveal();
+        match startup_paint::check(&self.view, self.parent, &self.look, || self.sync_parent()) {
             Ok(Paint::WindowClosed) => Err("WebView2 parent closed during startup".to_owned()),
             Ok(result) => Ok(result),
             Err(error) => {
@@ -220,9 +306,20 @@ impl WebView {
         }
     }
 
+    /// Shows the browser over the window's own picture.
+    fn reveal(&self) {
+        if self.covered.take().is_some() {
+            let _ = unsafe { self.controller.SetIsVisible(true) };
+        }
+    }
+
     /// Synchronizes the browser with its HWND's client size and screen position after window
     /// messages have been dispatched.
     pub fn sync_parent(&self) {
+        // Normally the page's first content shows the browser (`navigate`). It never stays out of sight for long.
+        if self.covered.get().is_some_and(|since| since.elapsed() > LONGEST_COVER) {
+            self.reveal();
+        }
         let _ = self.update_parent();
         self.take_focus_from_frame();
     }
@@ -230,6 +327,10 @@ impl WebView {
     /// Windows gives the keys to the frame when a person comes back to it from another program or a file
     /// dialog. The frame has no use for them, and the page would hear no key until a click: it gets them.
     fn take_focus_from_frame(&self) {
+        // A browser out of sight takes no keys. It gets them once it shows.
+        if self.covered.get().is_some() {
+            return;
+        }
         let holder = unsafe { GetFocus() };
         let on_frame = !holder.is_null()
             && (holder == self.parent || unsafe { IsChild(holder, self.parent) } != 0);
@@ -331,19 +432,35 @@ impl WebView {
         }
     }
 
-    /// Runs `source` in every document before its own scripts (the page side of the bridge).
+    /// Runs `source` in every document before its own scripts (the page side of the bridge). The next
+    /// [`Self::navigate`] waits until the browser has it: with several scripts, one wait instead of one for each.
     pub fn add_script(&self, source: &str) -> Result<(), String> {
-        let view = self.view.clone();
-        let source = source.to_owned();
-        AddScriptToExecuteOnDocumentCreatedCompletedHandler::wait_for_async_operation(
-            Box::new(move |handler| unsafe {
-                let js = CoTaskMemPWSTR::from(source.as_str());
-                view.AddScriptToExecuteOnDocumentCreated(*js.as_ref().as_pcwstr(), &handler)
-                    .map_err(webview2_com::Error::WindowsError)
-            }),
-            Box::new(|code, _| code),
-        )
-        .map_err(|e| format!("WebView2 script: {e:?}"))
+        let js = CoTaskMemPWSTR::from(source);
+        let scripts = self.scripts.clone();
+        let has_it = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |code, _| {
+            let mut scripts = scripts.borrow_mut();
+            scripts.0 -= 1;
+            if let Err(why) = code {
+                scripts.1.get_or_insert(format!("WebView2 script: {why}"));
+            }
+            Ok(())
+        }));
+        self.scripts.borrow_mut().0 += 1;
+        unsafe { self.view.AddScriptToExecuteOnDocumentCreated(*js.as_ref().as_pcwstr(), &has_it) }.map_err(|e| {
+            self.scripts.borrow_mut().0 -= 1;
+            format!("WebView2 script: {e}")
+        })
+    }
+
+    fn wait_for_scripts(&self) -> Result<(), String> {
+        while self.scripts.borrow().0 > 0 {
+            if unsafe { IsWindow(self.parent) } == 0 {
+                return Err("WebView2 parent closed during startup".to_owned());
+            }
+            unsafe { MsgWaitForMultipleObjectsEx(0, std::ptr::null(), 50, QS_ALLINPUT, MWMO_INPUTAVAILABLE) };
+            shell::pump_pending();
+        }
+        self.scripts.borrow_mut().1.take().map_or(Ok(()), Err)
     }
 
     /// Serves `folder` as `https://<host>/`, so a built page loads without a server.
@@ -584,6 +701,19 @@ Cache-Control: no-store
 
     /// Loads `url` (a web address or a mapped folder's).
     pub fn navigate(&self, url: &str) -> Result<(), String> {
+        self.wait_for_scripts()?;
+        if self.covered.get().is_some() {
+            let (covered, controller) = (self.covered.clone(), self.controller.clone());
+            let shows = ContentLoadingEventHandler::create(Box::new(move |_, _| {
+                if covered.take().is_some() {
+                    note("the page has content");
+                    unsafe { controller.SetIsVisible(true) }?;
+                }
+                Ok(())
+            }));
+            let mut token = 0i64;
+            unsafe { self.view.add_ContentLoading(&shows, &mut token) }.map_err(|e| e.to_string())?;
+        }
         let wide = CoTaskMemPWSTR::from(url);
         unsafe { self.view.Navigate(*wide.as_ref().as_pcwstr()) }.map_err(|e| e.to_string())
     }
@@ -802,9 +932,11 @@ mod tests {
         let options = WebViewOptions {
             user_data: &profile,
             browser_args: String::new(),
+            look: StartLook::first("WebView2 test", false),
+            host: "webview.test",
         };
         let mut browsers = Vec::new();
-        let web = WebView::create_with_paint_check(shell.workbook_hwnd(), &options, |web| {
+        let web = WebView::begin(shell.workbook_hwnd(), &options).finish_with(|web| {
             let mut pid = 0;
             unsafe { web.view.BrowserProcessId(&mut pid) }.unwrap();
             assert_ne!(pid, 0);
@@ -836,7 +968,7 @@ mod tests {
         let shell = crate::Shell::new("WebView2 focus test").unwrap();
         shell.show(800, 600);
         let profile = std::env::temp_dir().join(format!("dnacalc-focus-{}", std::process::id()));
-        let options = WebViewOptions { user_data: &profile, browser_args: String::new() };
+        let options = WebViewOptions { user_data: &profile, browser_args: String::new(), look: StartLook::first("WebView2 test", false), host: "webview.test" };
         let web = WebView::create(shell.workbook_hwnd(), &options).unwrap();
         for _ in 0..2 {
             unsafe { SetFocus(shell.hwnd() as HWND) };

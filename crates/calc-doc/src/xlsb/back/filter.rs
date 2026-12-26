@@ -120,9 +120,9 @@ fn write_column(out: &mut Vec<u8>, column: u32, node: &Node) -> Written<()> {
             }
             "customFilters" => {
                 criterion.only(&["and"], &["customFilter"])?;
-                // MS-XLSB 2.4.40: 0 is AND and 1 is OR. One condition alone is written as Excel writes it, with 0.
-                let or = !criterion.flag("and", false) && criterion.children.len() > 1;
-                out.extend(body.u32(u32::from(or)).record(records::BEGIN_CUSTOM));
+                // Excel reads 1 as AND and 0 as OR, not as the table of MS-XLSB 2.4.40 has it.
+                let and = criterion.flag("and", false) && criterion.children.len() > 1;
+                out.extend(body.u32(u32::from(and)).record(records::BEGIN_CUSTOM));
                 for condition in &criterion.children {
                     out.extend(custom(condition)?);
                 }

@@ -6,7 +6,7 @@ use super::{HostRuntime, Reply, WorkbookAutomation, book_name};
 use super::shortcut::canonical_key;
 use crate::{HostSession, WorkbookEventObserver};
 use calc_object_model::{AutoError, AutoValue, Call, ObjectRef, geometry};
-use calc_value::{SheetId, workbook_names_equal};
+use calc_value::{CalcValue, SheetId, workbook_names_equal};
 use std::cell::RefCell;
 use std::collections::{BTreeSet, VecDeque};
 use std::rc::{Rc, Weak};
@@ -19,19 +19,30 @@ pub trait AddinCommands {
     fn run(&self, name: &str) -> Result<(), String>;
 }
 
+/// Calls what a loaded add-in registered under a name, a command or a function, now. `None` when none has that name.
+pub type CallAddin = Rc<dyn Fn(&str, &[CalcValue]) -> Option<Result<CalcValue, String>>>;
+
 /// The owner of a macro that belongs to no workbook: an add-in's command.
 pub(super) const NO_WORKBOOK: u64 = 0;
 
 #[derive(Default)]
 pub(super) struct RegisteredMacros {
     commands: RefCell<Option<Rc<dyn AddinCommands>>>,
+    call: RefCell<Option<CallAddin>>,
     after_calculation: RefCell<Vec<AfterCalculation>>,
     /// The one macro that waits to run because a sheet calculated. Excel runs one for each calculation.
     due: RefCell<Option<(u64, String)>>,
-    /// Keys that the person pressed, until the program runs their macros.
-    pressed: RefCell<VecDeque<String>>,
+    /// Keys and command bar buttons that the person pressed, until the program runs their macros.
+    pressed: RefCell<VecDeque<Pressed>>,
     message_box: RefCell<Option<calc_object_model::addin_calls::ShowMessage>>,
     missing: RefCell<Missing>,
+}
+
+/// What a person pressed to run a macro.
+pub(super) enum Pressed {
+    Key(String),
+    /// A command bar's button, and the opening of the shortcut menu that it was in.
+    Button { token: u64, opening: Option<u64> },
 }
 
 /// Excel's commands that an add-in called and DNA Calc does not have: all, and those nobody was told of yet.
@@ -54,7 +65,7 @@ impl RegisteredMacros {
         self.due.borrow_mut().take_if(|(owner, _)| *owner == workbook);
     }
 
-    pub(super) fn take_pressed(&self) -> Option<String> {
+    pub(super) fn take_pressed(&self) -> Option<Pressed> {
         self.pressed.borrow_mut().pop_front()
     }
 
@@ -96,6 +107,16 @@ impl HostRuntime {
     /// Install the commands of the program's add-ins, which a key, a time or a calculation can run.
     pub fn set_addin_commands(&self, commands: Rc<dyn AddinCommands>) {
         self.registered_macros.commands.replace(Some(commands));
+    }
+
+    /// Give the way for an add-in's command to call another, or a function, with `Application.Run`.
+    pub fn set_addin_calls(&self, call: CallAddin) {
+        self.registered_macros.call.replace(Some(call));
+    }
+
+    pub(super) fn call_addin(&self, name: &str, arguments: &[CalcValue]) -> Option<Result<CalcValue, String>> {
+        let call = self.registered_macros.call.borrow().clone()?;
+        call(name, arguments)
     }
 
     /// Give the way to show an add-in's message box: its text, its title and `MsgBox`'s number for the buttons.
@@ -166,7 +187,12 @@ impl HostRuntime {
     /// False when nothing has that key.
     pub fn ask_shortcut(&self, key: &str) -> bool {
         let known = canonical_key(key).filter(|key| self.app.shortcut_bindings.borrow().contains_key(key));
-        known.map(|key| self.registered_macros.pressed.borrow_mut().push_back(key)).is_some()
+        known.map(|key| self.registered_macros.pressed.borrow_mut().push_back(Pressed::Key(key))).is_some()
+    }
+
+    /// Press the button `token` of a command bar as soon as the program has time.
+    pub fn ask_command_bar_button(&self, token: u64, opening: Option<u64>) {
+        self.registered_macros.pressed.borrow_mut().push_back(Pressed::Button { token, opening });
     }
 
     /// Whether what `key` ran is gone for good: a command of an add-in that is no longer loaded.
@@ -225,6 +251,18 @@ impl HostRuntime {
 }
 
 impl WorkbookAutomation {
+    /// The object model of the open workbook `workbook`, for the caller that this one has. A workbook that no macro has
+    /// reached has none yet.
+    pub(crate) fn model_beside(&self, workbook: u64) -> Option<Rc<Self>> {
+        let runtime = self.runtime();
+        runtime.automation_of(workbook).or_else(|| {
+            let session = runtime.session_of(workbook)?;
+            let model = Self::with_caller(self.host.clone(), &runtime, self.context());
+            model.context_changed(&*session.try_borrow().ok()?);
+            Some(Rc::new(model))
+        })
+    }
+
     /// A date or a time in a text, as VBA reads one, where the program has VBA.
     pub(crate) fn date_from_text(&self, text: &str) -> Option<f64> {
         self.host.date_from_text(text)

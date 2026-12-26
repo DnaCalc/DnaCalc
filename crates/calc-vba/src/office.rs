@@ -536,6 +536,23 @@ impl OfficeProject {
         Ok(changed)
     }
 
+    /// Writes the project as a folder that editors and CalcVBA's tools open: a `.basproj` file and a
+    /// source file for each module. `folder` must not exist yet. Gives the `.basproj` file. A
+    /// project locked for viewing is refused.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn export_folder(&self, folder: &std::path::Path) -> Result<std::path::PathBuf, String> {
+        self.project.export_folder(folder).map_err(|e| e.to_string())
+    }
+
+    /// The project in a folder that [`Self::export_folder`] wrote, as the files now are. What
+    /// writing `self` back needs still holds for it.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn read_folder(&self, basproj: &std::path::Path) -> Result<OfficeProject, String> {
+        let mut read = Self::of(office::Project::from_folder(basproj).map_err(|e| e.to_string())?)?;
+        read.writable = self.writable.clone();
+        Ok(read)
+    }
+
     /// The blob of this project, as calc-doc puts it back into the file. A project read and not
     /// changed is written by its owner as the bytes it was read from, never through here.
     pub fn to_blob(&self) -> Result<Vec<u8>, String> {

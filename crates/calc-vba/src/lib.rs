@@ -30,6 +30,7 @@ pub mod policy;
 pub mod portability;
 mod projection;
 mod recordset;
+pub mod run_values;
 mod runtime;
 pub mod typelib_table;
 mod virtual_fs;
@@ -250,6 +251,8 @@ fn prepare_project(
                 .map(|parameter| calc_fml::CallableParameter {
                     name: parameter.name,
                     description: String::new(),
+                    optional: parameter.optional,
+                    repeats: parameter.param_array,
                 })
                 .collect(),
             ..Default::default()

@@ -1,4 +1,4 @@
-//! The arguments of `Application.GetOpenFilename` and `GetSaveAsFilename`.
+//! The arguments of `Application.GetOpenFilename`, `GetSaveAsFilename` and `FileDialog`.
 
 /// One entry of the dialog's list of file types.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -14,13 +14,16 @@ pub struct FileType {
 pub struct FileDialog {
     /// `GetSaveAsFilename`: the person names a file to write.
     pub save: bool,
+    /// The folder picker of `FileDialog`: the person chooses a folder, and the types say nothing.
+    pub folder: bool,
     /// The text of the title bar, when the macro gives one.
     pub title: Option<String>,
     /// The file types to choose from.
     pub types: Vec<FileType>,
     /// The type chosen at first, counted from 1.
     pub type_index: u32,
-    /// The name suggested for the file to save. Without one it is the workbook's.
+    /// The name suggested for the file to save, which without one is the workbook's. For the others the folder, or the file
+    /// in its folder, that the dialog starts with.
     pub suggested: Option<String>,
     /// More than one file may be chosen.
     pub multi_select: bool,

@@ -720,7 +720,7 @@ pub fn prepare_fill_handle_choice(
         FillHandleChoice::Series => (
             true,
             FillMode {
-                modifier: FillSeriesModifier::Force,
+                modifier: FillSeriesModifier::Ask(calc_func::FillAsk::Series),
                 ..default
             },
         ),
@@ -754,6 +754,19 @@ pub fn prepare_fill_handle_choice(
     prepare_paste_plan(host, source, to, mode.paste, false, mode)
 }
 
+/// Fill dates by day, weekday, month or year, as `Range.AutoFill` is asked to.
+pub(crate) fn prepare_fill_by(
+    host: &HostState,
+    from: GridArea,
+    to: GridArea,
+    down: bool,
+    ask: calc_func::FillAsk,
+    lists: &[Vec<String>],
+) -> Result<PastePlan, String> {
+    let mode = FillMode { modifier: FillSeriesModifier::Ask(ask), lists, ..FillMode::default() };
+    prepare_paste_plan(host, PasteSource::Fill { from, down, series: true }, to, PasteMode::All, false, mode)
+}
+
 fn prepare_paste_plan(
     host: &HostState,
     source: PasteSource<'_>,
@@ -772,10 +785,6 @@ fn prepare_paste_plan(
     if transpose && matches!(&source, PasteSource::Fill { .. } | PasteSource::FlashFill) {
         return Err(crate::CopyRefusal::TransposeFill.to_string());
     }
-    // Excel entry alerts apply to direct/Values entry; whole-cell copy and fill can introduce
-    // invalid values which Circle Invalid Data then audits against the copied rules.
-    let validate_entries =
-        matches!(&source, PasteSource::External(_)) || mode.base() == PasteMode::Values;
     let coordinates = match &source {
         PasteSource::Snapshot {
             snapshot,
@@ -891,19 +900,6 @@ fn prepare_paste_plan(
             .any(|t| t.area.intersection(target).is_some())
     {
         return Err(crate::CopyRefusal::TransposeTable.to_string());
-    }
-    if validate_entries {
-        let (mut entries, mut cleared) = (Vec::new(), Vec::new());
-        for edit in &edits {
-            match edit {
-                CellEdit::Set { at, input } => entries.push((*at, Some(input))),
-                CellEdit::Clear { area } => cleared.push(*area),
-                _ => {}
-            }
-        }
-        if let Some((_, failure)) = host.check_entries(&entries, &cleared).into_iter().next() {
-            return Err(failure.to_string());
-        }
     }
     let replaces = if flash || !mode.writes_contents() {
         0

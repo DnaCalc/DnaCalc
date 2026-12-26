@@ -48,6 +48,24 @@ pub struct Font {
     pub other_children: Vec<String>,
 }
 
+/// A stretch of a cell's text with a look of its own, up to where the next one starts.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct TextRun {
+    /// Its first UTF-16 code unit in the cell's text.
+    pub start: u32,
+    /// Its font; `None` is the cell's own.
+    pub font: Option<Font>,
+}
+
+/// What a cell's text holds beside its characters.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RichText {
+    /// In the order of their starts, the first at 0. Empty when the text has one look.
+    pub runs: Vec<TextRun>,
+    /// It holds phonetic text (furigana), which no edit writes.
+    pub phonetic: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Fill {
     pub gradient: Option<GradientFill>,
@@ -89,6 +107,8 @@ pub struct Alignment {
     pub indent: Option<String>,
     /// SpreadsheetML `justifyLastLine`, exposed by Excel VBA as `AddIndent`.
     pub justify_last_line: bool,
+    /// SpreadsheetML `readingOrder`: 1 from left to right, 2 from right to left, none by the text itself.
+    pub reading_order: Option<u8>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -189,6 +209,15 @@ pub struct StyleSources {
     pub cell_formats: std::collections::BTreeMap<u32, u32>,
 }
 
+/// The colors and typefaces of a theme. (dc-3zb90)
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ThemeLooks {
+    /// Twelve colors as `RRGGBB`: dk1, lt1, dk2, lt2, accent1 to accent6, hlink, folHlink.
+    pub colors: Vec<String>,
+    /// The Latin typefaces of headings and of text.
+    pub fonts: [String; 2],
+}
+
 /// Imported records followed by authored records, with their source for lossless derivation.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct StyleTable {
@@ -205,6 +234,10 @@ pub struct StyleTable {
     pub differential_formats: Vec<DifferentialFormat>,
     pub table_styles: Option<TableStyles>,
     pub colors: WorkbookColors,
+    /// The colors and typefaces of the workbook's theme, where a change took the place of the file's.
+    pub theme: Option<ThemeLooks>,
+    /// The numbers of the built-in cell styles that were deleted in this session.
+    pub removed_styles: Vec<u32>,
     /// Elements of the styles part without a place in this table, each as a path of local names
     /// (`styleSheet/extLst`); their bytes stay in the part.
     pub unmodelled: Vec<String>,

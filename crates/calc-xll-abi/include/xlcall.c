@@ -42,4 +42,15 @@ int Excel12(int xlfn, LPXLOPER12 operRes, int count, ...) {
     va_end(args);
     return Excel12v(xlfn, operRes, count, opers);
 }
+
+/* Excel 2003's entries. DNA Calc has none, and says so as Excel does of a call that failed. */
+int Excel4v(int xlfn, LPXLOPER operRes, int count, LPXLOPER opers[]) {
+    (void)xlfn; (void)operRes; (void)count; (void)opers;
+    return xlretFailed;
+}
+int Excel4(int xlfn, LPXLOPER operRes, int count, ...) {
+    (void)xlfn; (void)operRes; (void)count;
+    return xlretFailed;
+}
+int XLCallVer(void) { return 12 * 256; }
 #endif

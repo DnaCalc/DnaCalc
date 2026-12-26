@@ -181,6 +181,8 @@ impl WorkbookAutomation {
                 let answer = self.invoke_named(book, "Activate", Method, &[]).and_then(|_| read());
                 let back = self.invoke_named(&shown, "Activate", Method, &[]);
                 let closed = if was_open { Ok(AutoValue::Empty) } else { self.invoke_named(book, "Close", Method, &[AutoValue::Bool(false)]) };
+                // An empty cell of a closed workbook is 0 (Excel 16.0.20729).
+                let answer = answer.map(|answer| if !was_open && matches!(answer, AutoValue::Empty) { AutoValue::R8(0.0) } else { answer });
                 answer.and_then(|answer| back.and(closed).map(|_| answer))
             }
             _ => Err(failed()),

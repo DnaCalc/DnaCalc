@@ -80,7 +80,12 @@ pub fn lambda_parameters(formula: &str) -> Option<Vec<String>> {
             {
                 return Some(name.text().to_owned());
             }
-            None
+            // An optional one is written `[name]`.
+            let span = parameter.span();
+            let units: Vec<u16> = shown.encode_utf16().skip(span.start).take(span.len).collect();
+            let text = String::from_utf16(&units).ok()?;
+            let name = text.trim().strip_prefix('[')?.strip_suffix(']')?;
+            valid_name(name).then(|| text.trim().to_owned())
         })
         .collect()
 }

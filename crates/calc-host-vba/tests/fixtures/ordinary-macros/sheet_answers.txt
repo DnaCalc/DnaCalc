@@ -1,0 +1,389 @@
+# props_twice | error 9 Subscript out of range
+w.CustomProperties.Add "a", "1": w.CustomProperties.Add "a", "2": r = w.CustomProperties.Count & "/" & w.CustomProperties(1).Value & "/" & w.CustomProperties(2).Value
+# props_values | String:12/String:1.5/String:-1/String:x/
+For Each i In Array(12, 1.5, True, "x"): w.CustomProperties.Add "p" & w.CustomProperties.Count, i: Next: For Each o In w.CustomProperties: r = r & TypeName(o.Value) & ":" & o.Value & "/": Next
+# props_by_name | error 13 Type mismatch
+w.CustomProperties.Add "a", "1": r = w.CustomProperties("a").Value
+# props_owner | CustomProperty/Worksheet/Worksheet/a/1480803660
+Set o = w.CustomProperties.Add("a", "1"): r = TypeName(o) & "/" & TypeName(o.Parent) & "/" & TypeName(w.CustomProperties.Parent) & "/" & o.Name & "/" & o.Creator
+# props_gone | 1/b then error 9 Subscript out of range
+w.CustomProperties.Add "a", "1": w.CustomProperties.Add "b", "2": w.CustomProperties(1).Delete: r = w.CustomProperties.Count & "/" & w.CustomProperties(1).Name: i = w.CustomProperties(5).Name
+# break_link_unknown | error 1004 Method 'BreakLink' of object '_Workbook' failed
+b.BreakLink "C:\nothing.xlsx", 1: r = "no error"
+# excel4_wrong | Error
+r = TypeName(ExecuteExcel4Macro("NO.SUCH(1)"))
+# table_copied | Table13/=SUM(Table13[Qty])/Data (2)/Table14
+Call Seed: Set t = w.ListObjects.Add(1, Range("A1:C6"), , 1): t.Name = "Table1": Range("G1").Formula = "=SUM(Table1[Qty])": w.Copy , w: r = ActiveSheet.ListObjects(1).Name & "/" & ActiveSheet.Range("G1").Formula & "/" & ActiveSheet.Name: w.Copy , w: r = r & "/" & ActiveSheet.ListObjects(1).Name
+# table_copied_named | Sales3/=SUM(Sales3[Qty])/Sales3
+Call Seed: Set t = w.ListObjects.Add(1, Range("A1:C6"), , 1): t.Name = "Sales": Range("G1").Formula = "=SUM(Sales[Qty])": w.Copy , w: r = ActiveSheet.ListObjects(1).Name & "/" & ActiveSheet.Range("G1").Formula & "/" & ActiveSheet.ListObjects(1).DisplayName
+# table_copied_number | Stock93
+Call Seed: Set t = w.ListObjects.Add(1, Range("A1:C6"), , 1): t.Name = "Stock9": Range("G1").Formula = "=SUM(Stock9[Qty])": w.Copy , w: r = ActiveSheet.ListObjects(1).Name
+# shapes_copied | Box:2/Oval 2:3/Chart 3:4/Box:2/Oval 2:3/Chart 3:4/
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): s.Name = "Box": w.Shapes.AddShape 9, 10, 90, 90, 60: Call Seed: w.ChartObjects.Add 200, 10, 200, 100: w.Copy , w: For Each o In ActiveSheet.Shapes: r = r & o.Name & ":" & o.ID & "/": Next: For Each o In w.Shapes: r = r & o.Name & ":" & o.ID & "/": Next
+# text_of_a_cell_copied | 'Data (2)'!$A$1 
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): s.Select: Selection.Formula = "=Data!$A$1": w.Copy , w: ActiveSheet.Shapes(1).Select: r = Selection.Formula
+# paste_shape_default_name | Rectangle 1/Rectangle 2/3
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): s.Copy: w.Range("D8").Select: w.Paste: r = s.Name & "/" & w.Shapes(2).Name & "/" & w.Shapes(2).ID
+# paste_shape_there | 0/0/Rectangle
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): s.Copy: w.Paste w.Range("E9"): r = w.Shapes(2).Left - w.Range("E9").Left & "/" & w.Shapes(2).Top - w.Range("E9").Top & "/" & TypeName(Selection)
+# paste_shape_sheet | 0/0/Rectangle 1
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): s.Copy: Set o = Worksheets.Add(, w): o.Paste: r = o.Shapes(1).Left & "/" & o.Shapes(1).Top & "/" & o.Shapes(1).Name
+# paste_after_mode_ends | 0/2
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): s.Copy: r = Application.CutCopyMode: Application.CutCopyMode = False: w.Paste: r = r & "/" & w.Shapes.Count
+# paste_chart | /Chart 1/0/=SERIES(Data!$B$1,Data!$A$2:$A$6,Data!$B$2:$B$6,1)/ChartArea
+Call Seed: Set o = w.ChartObjects.Add(10, 10, 200, 100): o.Chart.SetSourceData Range("A1:B6"): r = o.Copy: Set t = Worksheets.Add(, w): t.Range("C3").Select: t.Paste: r = r & "/" & t.ChartObjects(1).Name & "/" & t.ChartObjects(1).Left - t.Range("C3").Left & "/" & t.ChartObjects(1).Chart.SeriesCollection(1).Formula & "/" & TypeName(Selection)
+# duplicate_chart | Shape/Chart 2/22/22/2
+Set o = w.ChartObjects.Add(10, 10, 200, 100): Set t = o.Duplicate: r = TypeName(t) & "/" & t.Name & "/" & t.Left & "/" & t.Top & "/" & w.ChartObjects.Count
+# duplicate_shape | Shape/Rectangle 2/22/22/2
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): Set t = s.Duplicate: r = TypeName(t) & "/" & t.Name & "/" & t.Left & "/" & t.Top: Set t = w.Shapes.Range(Array(1, 2)).Duplicate: r = r & "/" & t.Count
+# cut_shape | 0/1/Rectangle 2
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): s.Cut: r = w.Shapes.Count: w.Range("B2").Select: w.Paste: r = r & "/" & w.Shapes.Count & "/" & w.Shapes(1).Name
+# align | 10,10,10,50/10,10,15,50/10,10,20,50/10,10,20,10/10,10,20,30/10,10,20,50/
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): w.Shapes.AddShape 1, 40, 50, 80, 20: Set t = w.Shapes.Range(Array(1, 2)): For i = 0 To 5: t.Align i, 0: r = r & w.Shapes(1).Left & "," & w.Shapes(1).Top & "," & w.Shapes(2).Left & "," & w.Shapes(2).Top & "/": Next
+# align_to_page | 10/10
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): w.Shapes.AddShape 1, 40, 50, 80, 20: w.Shapes.Range(Array(1, 2)).Align 0, -1: r = w.Shapes(1).Left & "/" & w.Shapes(2).Left
+# align_one | error -2147024809 The specified value is out of range.
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): w.Shapes.Range(Array(1)).Align 0, 0: r = w.Shapes(1).Left
+# distribute | 10/300/175/10/70/90
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): w.Shapes.AddShape 1, 300, 50, 30, 20: w.Shapes.AddShape 1, 120, 90, 50, 20: w.Shapes.Range(Array(1, 2, 3)).Distribute 0, 0: r = w.Shapes(1).Left & "/" & w.Shapes(2).Left & "/" & w.Shapes(3).Left: w.Shapes.Range(Array(1, 2, 3)).Distribute 1, 0: r = r & "/" & w.Shapes(1).Top & "/" & w.Shapes(2).Top & "/" & w.Shapes(3).Top
+# distribute_two | error -2147024809 The specified value is out of range.
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): w.Shapes.AddShape 1, 300, 50, 30, 20: w.Shapes.Range(Array(1, 2)).Distribute 0, 0: r = "no error"
+# log_axis | 10/1/10/10/2/8
+Call Seed: Set o = w.ChartObjects.Add(10, 10, 200, 100).Chart: o.SetSourceData Range("A1:B6"): With o.Axes(2): .ScaleType = -4133: r = .LogBase & "/" & .MinimumScale & "/" & .MaximumScale & "/" & .MajorUnit: .LogBase = 2: r = r & "/" & .LogBase & "/" & .MaximumScale: End With
+# spark_points | False:208:0/False:208:0/False:208:0/False:208:0/False:208:0/False:208:0/False:0:0/
+w.Range("A1:E1").Value = 3: Set s = w.Range("F1").SparklineGroups.Add(2, "A1:E1"): For Each t In Array(s.Points.Negative, s.Points.Markers, s.Points.Highpoint, s.Points.Lowpoint, s.Points.Firstpoint, s.Points.Lastpoint, s.Axes.Horizontal.Axis): r = r & t.Visible & ":" & t.Color.Color & ":" & t.Color.ThemeColor & "/": Next
+# spark_axes | 2/2/False/False/2/-5/1/-5
+w.Range("A1:E1").Value = 3: Set s = w.Range("F1").SparklineGroups.Add(1, "A1:E1"): Set t = s.Axes.Vertical: r = t.MinScaleType & "/" & t.MaxScaleType & "/" & s.Axes.Horizontal.IsDateAxis & "/" & s.Axes.Horizontal.RightToLeftPlotOrder: t.CustomMinScaleValue = -5: r = r & "/" & t.MinScaleType & "/" & t.CustomMinScaleValue: t.MinScaleType = 1: r = r & "/" & t.MinScaleType: t.MinScaleType = 3: r = r & "/" & t.CustomMinScaleValue
+# spark_custom_unset | 0
+w.Range("A1:E1").Value = 3: Set s = w.Range("F1").SparklineGroups.Add(1, "A1:E1"): r = s.Axes.Vertical.CustomMaxScaleValue
+# spark_other_sheet | 'My Data'!A1:C1/'My Data'!A1:C1/A1:B1
+Set t = Worksheets.Add(, w): t.Name = "My Data": t.Range("A1:C1").Value = 2: Set s = w.Range("F1").SparklineGroups.Add(1, "'My Data'!A1:C1"): r = s.SourceData & "/" & s.Item(1).SourceData: s.ModifySourceData "A1:B1": r = r & "/" & s.SourceData
+# spark_square | 1/A2:C2/2/B1:B3
+w.Range("A1:C3").Value = 3: Set s = w.Range("F1:F3").SparklineGroups.Add(1, "A1:C3"): r = s.PlotBy & "/" & s.Item(2).SourceData: s.PlotBy = 2: r = r & "/" & s.PlotBy & "/" & s.Item(2).SourceData
+# spark_wrong_size | 3
+w.Range("A1:C4").Value = 3: Set s = w.Range("F1:F3").SparklineGroups.Add(1, "A1:C4"): r = s.Count
+# spark_cleared | 2/$F$1,$F$3/A1:E1,A3:E3
+w.Range("A1:E3").Value = 3: Set s = w.Range("F1:F3").SparklineGroups.Add(1, "A1:E3"): w.Range("F2").SparklineGroups.Clear: r = s.Count & "/" & s.Location.Address & "/" & s.SourceData
+# spark_item_default | error 438 Object doesn't support this property or method
+w.Range("A1:E3").Value = 3: Set s = w.Range("F1:F3").SparklineGroups.Add(1, "A1:E3"): r = s(2).SourceData
+# spark_regrouped | 1/2/A1:E3/3/2
+w.Range("A1:E3").Value = 3: For i = 1 To 3: Set s = w.Cells(i, 6).SparklineGroups.Add(i, "A" & i & ":E" & i): Next: Set t = w.Range("F1:F3").SparklineGroups: t.Group w.Range("F2"): r = t.Count & "/" & t.Item(1).Type & "/" & t.Item(1).SourceData: t.Ungroup: r = r & "/" & t.Count & "/" & t.Item(1).Type
+# spark_owners | SparklineGroups/Range/SparklineGroup/SparklineGroup/SparkPoints/SparkColor/SparklineGroup/SparklineGroup/SparkAxes/SparkHorizontalAxis
+w.Range("A1:E1").Value = 3: Set s = w.Range("F1").SparklineGroups.Add(1, "A1:E1"): r = TypeName(s.Parent) & "/" & TypeName(w.Range("F1").SparklineGroups.Parent) & "/" & TypeName(s.Item(1).Parent) & "/" & TypeName(s.Points.Parent) & "/" & TypeName(s.Points.Markers.Parent) & "/" & TypeName(s.Points.Markers.Color.Parent) & "/" & TypeName(s.SeriesColor.Parent) & "/" & TypeName(s.Axes.Parent) & "/" & TypeName(s.Axes.Vertical.Parent) & "/" & TypeName(s.Axes.Horizontal.Axis.Parent)
+# query_defaults | ExternalData_1/True/False/False/True/False/True/1/False/True/True/0/False/True/True/6/False/$B$2/1480803660
+Open f & "q.txt" For Output As #1: Print #1, "a,b": Close #1: Set t = w.QueryTables.Add("TEXT;" & f & "q.txt", w.Range("B2")): r = t.Name & "/" & t.FieldNames & "/" & t.RowNumbers & "/" & t.FillAdjacentFormulas & "/" & t.PreserveFormatting & "/" & t.RefreshOnFileOpen & "/" & t.BackgroundQuery & "/" & t.RefreshStyle & "/" & t.SavePassword & "/" & t.SaveData & "/" & t.AdjustColumnWidth & "/" & t.RefreshPeriod & "/" & t.PreserveColumnInfo & "/" & t.EnableRefresh & "/" & t.EnableEditing & "/" & t.QueryType & "/" & t.MaintainConnection & "/" & t.Destination.Address & "/" & t.Creator
+# query_before_refresh | 0/0/1/dna_q/dna_q then error 1004 Application-defined or object-defined error
+Open f & "q.txt" For Output As #1: Print #1, "a,b": Close #1: Set t = w.QueryTables.Add("TEXT;" & f & "q.txt", w.Range("A1")): t.TextFileCommaDelimiter = True: t.TextFileTabDelimiter = False: r = b.Names.Count & "/" & w.Names.Count & "/" & b.Connections.Count & "/" & b.Connections(1).Name & "/" & t.WorkbookConnection.Name: r = r & "/" & t.ResultRange.Address
+# query_refreshed | True/1/Data!ExternalData_1/=Data!$A$1:$B$1/True/$A$1:$B$1/a/b/ExternalData_1
+Open f & "q.txt" For Output As #1: Print #1, "a,b": Close #1: Set t = w.QueryTables.Add("TEXT;" & f & "q.txt", w.Range("A1")): t.TextFileCommaDelimiter = True: t.TextFileTabDelimiter = False: r = t.Refresh(False) & "/" & w.Names.Count & "/" & w.Names(1).Name & "/" & w.Names(1).RefersTo & "/" & w.Names(1).Visible & "/" & t.ResultRange.Address & "/" & w.Range("A1").Value & "/" & w.Range("B1").Value & "/" & t.Name
+# query_twice | ExternalData_1/ExternalData_2/2/Data!ExternalData_1/Data!ExternalData_2/2/dna_q1
+Open f & "q.txt" For Output As #1: Print #1, "a,b": Close #1: Set t = w.QueryTables.Add("TEXT;" & f & "q.txt", w.Range("A1")): t.TextFileCommaDelimiter = True: t.TextFileTabDelimiter = False: t.Refresh False: Set o = w.QueryTables.Add("TEXT;" & f & "q.txt", w.Range("D1")): o.TextFileCommaDelimiter = True: o.Refresh False: r = t.Name & "/" & o.Name & "/" & w.Names.Count & "/" & w.Names(1).Name & "/" & w.Names(2).Name & "/" & b.Connections.Count & "/" & b.Connections(2).Name
+# query_named | My sales/Data!My_sales/dna_q/1/Data!Other
+Open f & "q.txt" For Output As #1: Print #1, "a,b": Close #1: Set t = w.QueryTables.Add("TEXT;" & f & "q.txt", w.Range("A1")): t.TextFileCommaDelimiter = True: t.TextFileTabDelimiter = False: t.Name = "My sales": t.Refresh False: r = t.Name & "/" & w.Names(1).Name & "/" & b.Connections(1).Name: t.Name = "Other": r = r & "/" & w.Names.Count & "/" & w.Names(1).Name
+# query_deleted | 0/0/0/a
+Open f & "q.txt" For Output As #1: Print #1, "a,b": Close #1: Set t = w.QueryTables.Add("TEXT;" & f & "q.txt", w.Range("A1")): t.TextFileCommaDelimiter = True: t.TextFileTabDelimiter = False: t.Refresh False: t.Delete: r = w.QueryTables.Count & "/" & b.Connections.Count & "/" & w.Names.Count & "/" & w.Range("A1").Value
+# query_in_the_way | A1=a/B1=b/C1=x/D1=z/E1=/F1=v/A2=/B2=/C2=y/D2=/E2=/F2=/
+Open f & "q.txt" For Output As #1: Print #1, "a,b": Close #1: Set t = w.QueryTables.Add("TEXT;" & f & "q.txt", w.Range("A1")): t.TextFileCommaDelimiter = True: t.TextFileTabDelimiter = False: w.Range("A1").Value = "x": w.Range("A2").Value = "y": w.Range("B1").Value = "z": w.Range("D1").Value = "v": t.Refresh False: For Each o In w.UsedRange: r = r & o.Address(0, 0) & "=" & o.Value & "/": Next
+# query_in_the_way_over | A1=a/B1=b/C1=z/A2=y/B2=/C2=/
+Open f & "q.txt" For Output As #1: Print #1, "a,b": Close #1: Set t = w.QueryTables.Add("TEXT;" & f & "q.txt", w.Range("A1")): t.TextFileCommaDelimiter = True: t.TextFileTabDelimiter = False: w.Range("A1").Value = "x": w.Range("A2").Value = "y": w.Range("C1").Value = "z": t.RefreshStyle = 0: t.Refresh False: For Each o In w.UsedRange: r = r & o.Address(0, 0) & "=" & o.Value & "/": Next
+# query_grows | A1=a/B1=b/C1=c/D1=y/A2=d/B2=e/C2=f/D2=/A3=x/B3=/C3=/D3=/$A$1:$C$2
+Open f & "q.txt" For Output As #1: Print #1, "a,b": Close #1: Set t = w.QueryTables.Add("TEXT;" & f & "q.txt", w.Range("A1")): t.TextFileCommaDelimiter = True: t.TextFileTabDelimiter = False: t.Refresh False: w.Range("A2").Value = "x": w.Range("C1").Value = "y": Open f & "q.txt" For Output As #1: Print #1, "a,b,c": Print #1, "d,e,f": Close #1: t.Refresh False: For Each o In w.UsedRange: r = r & o.Address(0, 0) & "=" & o.Value & "/": Next: r = r & t.ResultRange.Address
+# query_shrinks | A1=a/B1=b/C1=/D1=y/A2=x/B2=/C2=/D2=/$A$1:$B$1
+Open f & "q.txt" For Output As #1: Print #1, "a,b,c": Print #1, "d,e,f": Close #1: Set t = w.QueryTables.Add("TEXT;" & f & "q.txt", w.Range("A1")): t.TextFileCommaDelimiter = True: t.TextFileTabDelimiter = False: t.Refresh False: w.Range("A3").Value = "x": w.Range("D1").Value = "y": Open f & "q.txt" For Output As #1: Print #1, "a,b": Close #1: t.Refresh False: For Each o In w.UsedRange: r = r & o.Address(0, 0) & "=" & o.Value & "/": Next: r = r & t.ResultRange.Address
+# query_owners | Worksheet/Worksheet/Workbook/Workbook/WorkbookConnection/4/True/False/[]
+Open f & "q.txt" For Output As #1: Print #1, "a,b": Close #1: Set t = w.QueryTables.Add("TEXT;" & f & "q.txt", w.Range("A1")): t.TextFileCommaDelimiter = True: t.TextFileTabDelimiter = False: r = TypeName(t.Parent) & "/" & TypeName(w.QueryTables.Parent) & "/" & TypeName(b.Connections.Parent) & "/" & TypeName(b.Connections(1).Parent) & "/" & TypeName(b.Connections(1).TextConnection.Parent) & "/" & b.Connections(1).Type & "/" & b.Connections(1).RefreshWithRefreshAll & "/" & b.Connections(1).InModel & "/[" & b.Connections(1).Description & "]"
+# query_overlaps | no error
+Open f & "q.txt" For Output As #1: Print #1, "a,b": Close #1: Set t = w.QueryTables.Add("TEXT;" & f & "q.txt", w.Range("A1")): t.TextFileCommaDelimiter = True: t.TextFileTabDelimiter = False: t.Refresh False: Set o = w.QueryTables.Add("TEXT;" & f & "q.txt", w.Range("B1")): r = "no error"
+# query_of_range | ExternalData_1 then error 1004 Application-defined or object-defined error
+Open f & "q.txt" For Output As #1: Print #1, "a,b": Close #1: Set t = w.QueryTables.Add("TEXT;" & f & "q.txt", w.Range("A1")): t.TextFileCommaDelimiter = True: t.TextFileTabDelimiter = False: t.Refresh False: r = w.Range("B1").QueryTable.Name: r = r & "/" & w.Range("F9").QueryTable.Name
+# query_command_type | error 5 Invalid procedure call or argument
+Open f & "q.txt" For Output As #1: Print #1, "a,b": Close #1: Set t = w.QueryTables.Add("TEXT;" & f & "q.txt", w.Range("A1")): t.TextFileCommaDelimiter = True: t.TextFileTabDelimiter = False: t.CommandType = 0: r = t.CommandType
+# shape_cell_wrong | error 1004 Unable to set the Formula property of the Rectangle class
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): s.Select: Selection.Formula = "=SUM(A1:A2)": r = Selection.Formula
+# look_gradient_v1 | 1:90,0=255,1=16777215/2:0,0=255,1=16711680/3:45,0=255,1=16711680/4:135,0=255,1=16711680/
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): For i = 1 To 4: s.Fill.ForeColor.RGB = 255: s.Fill.BackColor.RGB = 16711680: s.Fill.TwoColorGradient i, 1: r = r & i & ":": On Error Resume Next: r = r & s.Fill.GradientAngle: On Error GoTo Failed: For Each o In s.Fill.GradientStops: r = r & "," & o.Position & "=" & o.Color.RGB: Next: r = r & "/": Next
+# look_gradient_v2 | 1:270,0=255,1=16777215/2:180,0=255,1=16711680/3:225,0=255,1=16711680/4:315,0=255,1=16711680/
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): For i = 1 To 4: s.Fill.ForeColor.RGB = 255: s.Fill.BackColor.RGB = 16711680: s.Fill.TwoColorGradient i, 2: r = r & i & ":": On Error Resume Next: r = r & s.Fill.GradientAngle: On Error GoTo Failed: For Each o In s.Fill.GradientStops: r = r & "," & o.Position & "=" & o.Color.RGB: Next: r = r & "/": Next
+# look_gradient_v3 | 1:90,0=255,0.5=16777215,1=255/2:0,0=255,0.5=16711680,1=255/3:45,0=255,0.5=16711680,1=255/4:135,0=255,0.5=16711680,1=255/
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): For i = 1 To 4: s.Fill.ForeColor.RGB = 255: s.Fill.BackColor.RGB = 16711680: s.Fill.TwoColorGradient i, 3: r = r & i & ":": On Error Resume Next: r = r & s.Fill.GradientAngle: On Error GoTo Failed: For Each o In s.Fill.GradientStops: r = r & "," & o.Position & "=" & o.Color.RGB: Next: r = r & "/": Next
+# look_gradient_v4 | 1:270,0.5=255,0=16777215,1=16777215/2:180,0.5=255,0=16711680,1=16711680/3:225,0.5=255,0=16711680,1=16711680/4:315,0.5=255,0=16711680,1=16711680/
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): For i = 1 To 4: s.Fill.ForeColor.RGB = 255: s.Fill.BackColor.RGB = 16711680: s.Fill.TwoColorGradient i, 4: r = r & i & ":": On Error Resume Next: r = r & s.Fill.GradientAngle: On Error GoTo Failed: For Each o In s.Fill.GradientStops: r = r & "," & o.Position & "=" & o.Color.RGB: Next: r = r & "/": Next
+# look_gradient_centre | 7,1,0=255,1=16777215/7,1,1=255,0=16711680/7,3,0=255,0.5=16711680,1=255/7,3,0.5=255,0=16711680,1=16711680/
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): For i = 1 To 4: s.Fill.ForeColor.RGB = 255: s.Fill.BackColor.RGB = 16711680: s.Fill.TwoColorGradient 7, i: r = r & s.Fill.GradientStyle & "," & s.Fill.GradientVariant: For Each o In s.Fill.GradientStops: r = r & "," & o.Position & "=" & o.Color.RGB: Next: r = r & "/": Next
+# look_gradient_fore | 255/16777215/3/2/65280/16777215
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): s.Fill.ForeColor.RGB = 255: s.Fill.BackColor.RGB = 16711680: s.Fill.TwoColorGradient 1, 2: r = s.Fill.ForeColor.RGB & "/" & s.Fill.BackColor.RGB & "/" & s.Fill.Type & "/" & s.Fill.GradientColorType: s.Fill.ForeColor.RGB = 65280: For Each o In s.Fill.GradientStops: r = r & "/" & o.Color.RGB: Next
+# look_gradient_one | 1/0.5/0=255/1=255
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): s.Fill.ForeColor.RGB = 255: s.Fill.OneColorGradient 1, 1, 0.5: r = s.Fill.GradientColorType & "/" & s.Fill.GradientDegree: For Each o In s.Fill.GradientStops: r = r & "/" & o.Position & "=" & o.Color.RGB: Next
+# look_back_solid | 16777215/8544277/5/2/16777215/1/16777215
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): r = s.Fill.BackColor.RGB & "/" & s.Fill.ForeColor.RGB & "/" & s.Fill.ForeColor.ObjectThemeColor & "/" & s.Fill.ForeColor.Type: s.Fill.BackColor.RGB = 255: r = r & "/" & s.Fill.BackColor.RGB & "/" & s.Fill.Type: s.Fill.ForeColor.RGB = 65280: r = r & "/" & s.Fill.BackColor.RGB
+# look_tint | 15127494/0.5/9596231/8544277/0/14790982/0.4
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): s.Fill.ForeColor.RGB = RGB(100, 150, 200): s.Fill.ForeColor.TintAndShade = 0.5: r = s.Fill.ForeColor.RGB & "/" & s.Fill.ForeColor.TintAndShade: s.Fill.ForeColor.TintAndShade = -0.5: r = r & "/" & s.Fill.ForeColor.RGB: s.Fill.ForeColor.ObjectThemeColor = 5: r = r & "/" & s.Fill.ForeColor.RGB & "/" & s.Fill.ForeColor.TintAndShade: s.Fill.ForeColor.Brightness = 0.4: r = r & "/" & s.Fill.ForeColor.RGB & "/" & s.Fill.ForeColor.Brightness
+# look_transparency | 0.25/0.25/0.5
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): s.Fill.Transparency = 0.25: s.Fill.ForeColor.RGB = 255: r = s.Fill.Transparency: s.Fill.ForeColor.ObjectThemeColor = 6: r = r & "/" & s.Fill.Transparency: s.Line.Transparency = 0.5: s.Line.ForeColor.RGB = 255: r = r & "/" & s.Line.Transparency
+# look_groups | 3/1/-1/True/10/200
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): Set o = w.Shapes.AddShape(1, 200, 10, 50, 40): Set t = w.Shapes.AddShape(1, 300, 10, 50, 40): Set g = w.Shapes.Range(Array(s.Name, o.Name)).Group: Set h = w.Shapes.Range(Array(g.Name, t.Name)).Group: r = h.GroupItems.Count & "/" & w.Shapes.Count & "/" & h.GroupItems(1).Child & "/" & (h.GroupItems(1).ParentGroup.Name = h.Name) & "/" & h.GroupItems(1).Left: r = r & "/" & w.Shapes(o.Name).Left
+# look_group_item_moves | 240/440/400/470/10
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): Set o = w.Shapes.AddShape(1, 200, 10, 50, 40): Set g = w.Shapes.Range(Array(s.Name, o.Name)).Group: r = g.Width: g.GroupItems(2).Left = 400: r = r & "/" & g.Width & "/" & g.GroupItems(2).Left: g.GroupItems(2).Width = 80: r = r & "/" & g.Width & "/" & g.GroupItems(1).Left
+# look_not_a_group | 1004 This member can only be accessed for a group./1004 The specified value is out of range.
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): On Error Resume Next: i = s.GroupItems.Count: r = Err.Number & " " & Err.Description: Err.Clear: Set o = s.ParentGroup: r = r & "/" & Err.Number & " " & Err.Description
+# look_proportions | 0/80/50/100/40/200/80
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): r = s.LockAspectRatio & "/": s.Width = 100: s.Height = 40: s.LockAspectRatio = -1: s.Width = 200: r = r & s.Height: s.Height = 20: r = r & "/" & s.Width: s.ScaleWidth 2, 0: r = r & "/" & s.Width & "/" & s.Height: s.ScaleHeight 2, 0, 1: r = r & "/" & s.Width & "/" & s.Height
+# look_range | -2147483648/-2.147484E+09/16711680/16711680
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): Set o = w.Shapes.AddShape(1, 200, 10, 50, 40): o.Fill.ForeColor.RGB = 255: s.Fill.ForeColor.RGB = 65280: With w.Shapes.Range(Array(1, 2)): r = .Fill.ForeColor.RGB & "/" & .Width: .Fill.ForeColor.RGB = 16711680: End With: r = r & "/" & o.Fill.ForeColor.RGB & "/" & s.Fill.ForeColor.RGB
+# note_new | 4/1/Comment 1/155.25/52.5/108/59.25/0/3/0/0/$D$4/$F$8
+w.Range("C5").AddComment "one": Set s = w.Range("C5").Comment.Shape: r = s.Type & "/" & s.AutoShapeType & "/" & s.Name & "/" & s.Left & "/" & s.Top & "/" & s.Width & "/" & s.Height & "/" & s.Visible & "/" & s.Placement & "/" & s.LockAspectRatio & "/" & s.Rotation & "/" & s.TopLeftCell.Address & "/" & s.BottomRightCell.Address
+# note_in_shapes | 1/Rectangle 1:1/Comment 1:4/Comment 2:4/
+w.Range("C5").AddComment "one": Set s = w.Range("C5").Comment.Shape: r = w.Shapes.Count & "/": w.Shapes.AddShape 1, 1, 1, 20, 20: w.Range("A1").AddComment "two": For Each o In w.Shapes: r = r & o.Name & ":" & o.Type & "/": Next
+# note_font | Tahoma/9/False/0/74/Regular/False/-4131/-4160/7.2/3.6/1
+w.Range("C5").AddComment "one": Set s = w.Range("C5").Comment.Shape: With s.TextFrame.Characters.Font: r = .Name & "/" & .Size & "/" & .Bold & "/" & .Color & "/" & .ColorIndex & "/" & .FontStyle: End With: With s.TextFrame: r = r & "/" & .AutoSize & "/" & .HorizontalAlignment & "/" & .VerticalAlignment & "/" & .MarginLeft & "/" & .MarginTop & "/" & .Orientation: End With
+# note_characters | /True/10/Name: XYxt/ XYxt/False
+w.Range("C5").AddComment "one": Set s = w.Range("C5").Comment.Shape: w.Range("C5").Comment.Text "Name: text": With s.TextFrame: .Characters(1, 5).Font.Bold = True: r = .Characters.Font.Bold & "/" & .Characters(1, 5).Font.Bold & "/" & .Characters.Count: .Characters(7, 2).Insert "XY": r = r & "/" & .Characters.Text: .Characters(1, 5).Text = "": r = r & "/" & .Characters.Text & "/" & .Characters(1, 1).Font.Bold: End With
+# note_owners | Comment/Shape/FillFormat/Shape/TextBox/Characters
+w.Range("C5").AddComment "one": Set s = w.Range("C5").Comment.Shape: r = TypeName(s.Parent) & "/" & TypeName(s.Fill.Parent) & "/" & TypeName(s.Fill.ForeColor.Parent) & "/" & TypeName(s.TextFrame.Parent) & "/" & TypeName(s.TextFrame.Characters.Parent) & "/" & TypeName(s.TextFrame.Characters.Font.Parent)
+# note_user_text | []/0/False/0.75/0
+w.Range("C5").AddComment "one": Set s = w.Range("C5").Comment.Shape: Set o = w.Range("E9").AddComment(): r = "[" & o.Text & "]/" & o.Shape.TextFrame.Characters.Count & "/" & o.Shape.TextFrame.Characters.Font.Bold: o.Shape.Width = 0: r = r & "/" & o.Shape.Width: o.Shape.Left = -5: r = r & "/" & o.Shape.Left
+# sought_new | True/False/True/True/True/Application/CellFormat/Null/Null
+w.Range("A1:C6").Value = "ab": w.Range("B2").Interior.Color = 255: w.Range("C4").Interior.Color = 255: w.Range("B2").Font.Bold = True: w.Range("E9").Interior.Color = 255: Application.FindFormat.Clear: Application.ReplaceFormat.Clear: With Application.FindFormat: r = IsNull(.Font.Bold) & "/" & IsNull(.Interior.Color) & "/" & IsNull(.NumberFormat) & "/" & IsNull(.WrapText) & "/" & IsNull(.Borders(8).LineStyle) & "/" & TypeName(.Parent) & "/" & TypeName(.Font.Parent) & "/" & TypeName(.Font.Name) & "/" & TypeName(.Interior.ColorIndex): End With
+# sought_read | 255/3//True/Bold
+w.Range("A1:C6").Value = "ab": w.Range("B2").Interior.Color = 255: w.Range("C4").Interior.Color = 255: w.Range("B2").Font.Bold = True: w.Range("E9").Interior.Color = 255: Application.FindFormat.Clear: Application.ReplaceFormat.Clear: With Application.FindFormat: .Interior.Color = 255: r = .Interior.Color & "/" & .Interior.ColorIndex & "/" & .Interior.Pattern: .Font.FontStyle = "Bold": r = r & "/" & .Font.Bold & "/" & .Font.FontStyle: End With
+# sought_find | $B$2/$C$2/$C$4/$B$2/$C$4
+w.Range("A1:C6").Value = "ab": w.Range("B2").Interior.Color = 255: w.Range("C4").Interior.Color = 255: w.Range("B2").Font.Bold = True: w.Range("E9").Interior.Color = 255: Application.FindFormat.Clear: Application.ReplaceFormat.Clear: Application.FindFormat.Interior.Color = 255: Set o = w.Cells.Find("ab", , , , , , , , True): r = o.Address: Set o = w.Cells.FindNext(o): r = r & "/" & o.Address: Set o = w.Cells.Find("ab", o, , , , , , , True): r = r & "/" & o.Address: Set o = w.Cells.Find("", , , , , , , , True): r = r & "/" & o.Address: Set o = w.Cells.Find("", o, , , , , , , True): r = r & "/" & o.Address
+# sought_none | $B$1
+w.Range("A1:C6").Value = "ab": w.Range("B2").Interior.Color = 255: w.Range("C4").Interior.Color = 255: w.Range("B2").Font.Bold = True: w.Range("E9").Interior.Color = 255: Application.FindFormat.Clear: Application.ReplaceFormat.Clear: Application.FindFormat.Interior.Color = 16777215: Set o = w.Cells.Find("ab", , , , , , , , True): If o Is Nothing Then r = "Nothing" Else r = o.Address
+# sought_black | $B$1
+w.Range("A1:C6").Value = "ab": w.Range("B2").Interior.Color = 255: w.Range("C4").Interior.Color = 255: w.Range("B2").Font.Bold = True: w.Range("E9").Interior.Color = 255: Application.FindFormat.Clear: Application.ReplaceFormat.Clear: Application.FindFormat.Font.Color = 0: Set o = w.Cells.Find("ab", , , , , , , , True): If o Is Nothing Then r = "Nothing" Else r = o.Address
+# sought_replace_format | True/B2ab/C4ab/E9
+w.Range("A1:C6").Value = "ab": w.Range("B2").Interior.Color = 255: w.Range("C4").Interior.Color = 255: w.Range("B2").Font.Bold = True: w.Range("E9").Interior.Color = 255: Application.FindFormat.Clear: Application.ReplaceFormat.Clear: Application.FindFormat.Interior.Color = 255: Application.ReplaceFormat.Interior.Color = 65280: r = w.Cells.Replace("", "", 2, 1, False, False, True, True): For Each o In w.Range("A1:E9"): If o.Interior.Color = 65280 Then r = r & "/" & o.Address(0, 0) & o.Value
+Next
+# sought_replace_blank | True/B2/C4/E9
+w.Range("A1:C6").Value = "ab": w.Range("B2").Interior.Color = 255: w.Range("C4").Interior.Color = 255: w.Range("B2").Font.Bold = True: w.Range("E9").Interior.Color = 255: Application.FindFormat.Clear: Application.ReplaceFormat.Clear: Application.FindFormat.Interior.Color = 255: r = w.Cells.Replace("", "new", 2, 1, False, False, True, False): For Each o In w.Range("A1:E9"): If o.Value = "new" Then r = r & "/" & o.Address(0, 0)
+Next
+# sought_replace_text | True/True/False/False
+w.Range("A1:C6").Value = "ab": w.Range("B2").Interior.Color = 255: w.Range("C4").Interior.Color = 255: w.Range("B2").Font.Bold = True: w.Range("E9").Interior.Color = 255: Application.FindFormat.Clear: Application.ReplaceFormat.Clear: w.Range("A5").Value = "cd": Application.ReplaceFormat.Font.Italic = True: r = w.Range("A4:A6").Replace("ab", "ab", 2, 1, False, False, False, True): r = r & "/" & w.Range("A4").Font.Italic & "/" & w.Range("A5").Font.Italic & "/" & w.Range("A1").Font.Italic
+# page_first_even | 600/Variant()/False/Page/HeaderFooter/one/two/False/False/
+With w.PageSetup: r = .PrintQuality(1) & "/" & TypeName(.PrintQuality) & "/" & .DifferentFirstPageHeaderFooter & "/" & TypeName(.FirstPage) & "/" & TypeName(.FirstPage.LeftHeader): .FirstPage.CenterHeader.Text = "one": .EvenPage.LeftFooter.Text = "two": r = r & "/" & .FirstPage.CenterHeader.Text & "/" & .EvenPage.LeftFooter.Text & "/" & .DifferentFirstPageHeaderFooter & "/" & .OddAndEvenPagesHeaderFooter & "/" & .CenterHeader: End With
+# window_points | 75/False/75
+With ActiveWindow: r = (.PointsToScreenPixelsX(75) - .PointsToScreenPixelsX(0)) & "/": i = .PointsToScreenPixelsY(0): .ScrollRow = 5: r = r & (.PointsToScreenPixelsY(0) = i): .ScrollRow = 1: .Zoom = 200: r = r & "/" & (.PointsToScreenPixelsX(75) - .PointsToScreenPixelsX(0)): .Zoom = 100: End With
+# window_split_points | 96/96/45/45/True/45
+With ActiveWindow: .SplitColumn = 2: .SplitRow = 3: .FreezePanes = True: r = .SplitHorizontal & "/" & w.Range("C1").Left & "/" & .SplitVertical & "/" & w.Range("A4").Top: .FreezePanes = False: r = r & "/" & .Split & "/" & .SplitVertical: .Split = False: End With
+# window_into_view | 4/2/375/39
+With ActiveWindow: .ScrollRow = 1: .ScrollColumn = 1: .ScrollIntoView w.Range("C5").Left, w.Range("C5").Top, 10, 10: r = .ScrollRow & "/" & .ScrollColumn: .ScrollIntoView w.Range("AZ500").Left, w.Range("AZ500").Top, 10, 10: r = r & "/" & .ScrollRow & "/" & .ScrollColumn: .ScrollRow = 1: .ScrollColumn = 1: End With
+# book_default_styles | TableStyle/TableStyleMedium2/TableStyle/PivotStyleLight16
+r = TypeName(b.DefaultTableStyle) & "/" & b.DefaultTableStyle & "/" & TypeName(b.DefaultPivotTableStyle) & "/" & b.DefaultPivotTableStyle
+# link_shape | Hyperlink/1/[Data!C5]/[]/Data!C5/Tip/Shape/1/Rectangle 1
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): Set h = w.Hyperlinks.Add(s, "", "Data!C5", "Tip"): r = TypeName(h) & "/" & h.Type & "/[" & h.Name & "]/[" & h.Address & "]/" & h.SubAddress & "/" & h.ScreenTip & "/" & TypeName(h.Parent) & "/" & w.Hyperlinks.Count & "/" & h.Shape.Name
+# link_shape_none | error 1004 Application-defined or object-defined error
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): r = s.Hyperlink.Address
+# link_shape_range | error 1004 Application-defined or object-defined error
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): Set h = w.Hyperlinks.Add(s, "a.xlsx"): r = h.Range.Address
+# link_shape_text | error -2147467259 Method 'TextToDisplay' of object 'Hyperlink' failed
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): Set h = w.Hyperlinks.Add(s, "a.xlsx"): r = "[" & h.TextToDisplay & "]"
+# link_shape_order | two.xlsx:0/one.xlsx:1/1/one.xlsx
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): w.Hyperlinks.Add s, "one.xlsx": w.Hyperlinks.Add w.Range("A1"), "two.xlsx": For Each h In w.Hyperlinks: r = r & h.Address & ":" & h.Type & "/": Next: w.Hyperlinks(1).Delete: r = r & w.Hyperlinks.Count & "/" & w.Hyperlinks(1).Address
+# link_shape_emptied | 1/[]
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): Set h = w.Hyperlinks.Add(s, "a.xlsx"): h.Address = "": r = w.Hyperlinks.Count & "/[" & h.Address & "]"
+# link_shape_follow | $C$5
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): Set h = w.Hyperlinks.Add(s, "", "C5"): h.Follow: r = ActiveCell.Address
+# link_shape_twice | 1/b.xlsx
+Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): w.Hyperlinks.Add s, "a.xlsx": w.Hyperlinks.Add s, "b.xlsx": r = w.Hyperlinks.Count & "/" & s.Hyperlink.Address
+# chart_follow | 1/True/True/1/True/3/True/Comment 1
+Set o = w.ChartObjects.Add(10, 60, 200, 100): r = o.Placement & "/" & o.PrintObject & "/" & o.Locked: Set s = w.Shapes.AddShape(1, 10, 10, 50, 50): r = r & "/" & s.Placement & "/" & s.Locked: w.Range("B2").AddComment "x": r = r & "/" & w.Range("B2").Comment.Shape.Placement & "/" & w.Range("B2").Comment.Shape.Locked & "/" & w.Range("B2").Comment.Shape.Name
+# thread | First/2/one/False/False/Range/CommentThreaded/CommentThreaded/1/0/True
+Set o = w.Range("B2").AddCommentThreaded("First"): Set t = o.AddReply("one"): o.AddReply "two": r = o.Text & "/" & o.Replies.Count & "/" & t.Text & "/" & o.Resolved & "/" & t.Resolved & "/" & TypeName(o.Parent) & "/" & TypeName(t.Parent) & "/" & TypeName(o.Replies.Parent) & "/" & w.CommentsThreaded.Count & "/" & w.Comments.Count & "/" & (w.Range("B2").Comment Is Nothing)
+# thread_date | Date/0
+Set o = w.Range("B2").AddCommentThreaded("First"): r = TypeName(o.Date) & "/" & Round((o.Date - Now) * 24, 1)
+# thread_text | Second/Second line/X/X
+Set o = w.Range("B2").AddCommentThreaded("First"): r = o.Text("Second") & "/" & o.Text(" line", 7, False) & "/" & o.Text("X", 1, True) & "/" & o.Text
+# thread_reply_text | uno
+Set o = w.Range("B2").AddCommentThreaded("First"): Set t = o.AddReply("one"): t.Text "uno": r = o.Replies(1).Text
+# thread_next | bca/True
+w.Range("B9").AddCommentThreaded "a": w.Range("A3").AddCommentThreaded "b": w.Range("D3").AddCommentThreaded "c": Set o = w.CommentsThreaded(1): r = o.Text: Do: Set o = o.Next: If o Is Nothing Then Exit Do
+r = r & o.Text: Loop: r = r & "/" & (w.CommentsThreaded(1).Previous Is Nothing)
+# thread_second | error 1004 Application-defined or object-defined error
+w.Range("B2").AddCommentThreaded "a": w.Range("B2").AddCommentThreaded "b": r = "no error"
+# thread_beside_note | error 1004 Application-defined or object-defined error
+w.Range("B2").AddComment "a": w.Range("B2").AddCommentThreaded "b": r = "no error"
+# thread_deleted | 0/0
+Set o = w.Range("B2").AddCommentThreaded("First"): Set t = o.AddReply("one"): t.Delete: r = o.Replies.Count: o.Delete: r = r & "/" & w.CommentsThreaded.Count
+# thread_resolved | True/True/0
+Set o = w.Range("B2").AddCommentThreaded("First"): o.Resolved = True: r = o.Resolved: o.AddReply "one": r = r & "/" & o.Resolved & "/" & o.Replies.Count
+# thread_cleared | 0
+w.Range("B2").AddCommentThreaded "a": w.Range("B2").ClearComments: r = w.CommentsThreaded.Count
+# run_kinds_of_numbers_given | Integer Long Single Double Byte Currency Date Boolean String Null Empty Error
+Dim v: For Each v In Array(1, 70000, 1.5!, 1.5, CByte(3), CCur(2), #1/2/2026#, True, "a", Null, Empty, CVErr(2042))
+r = r & Application.Run("'" & ThisWorkbook.Name & "'!" & "TellKind", v) & " "
+Next
+r = Trim(r)
+# run_kinds_of_numbers_given_back | Integer Long Single Double Byte Currency Date Boolean String Null Empty Error
+Dim v: For Each v In Array(1, 70000, 1.5!, 1.5, CByte(3), CCur(2), #1/2/2026#, True, "a", Null, Empty, CVErr(2042))
+r = r & TypeName(Application.Run("'" & ThisWorkbook.Name & "'!" & "GiveBack", v)) & " "
+Next
+r = Trim(r)
+# run_a_range_given_and_given_back | Range $B$2:$C$3 $B$2:$D$4
+Dim back As Range
+r = Application.Run("'" & ThisWorkbook.Name & "'!" & "TellKind", w.Range("B2:C3")) & " " & Application.Run("'" & ThisWorkbook.Name & "'!" & "PlaceOf", w.Range("B2:C3"))
+Set back = Application.Run("'" & ThisWorkbook.Name & "'!" & "Wider", w.Range("B2:C3"))
+r = r & " " & back.Address
+# run_a_sheet_as_object | Data
+r = Application.Run("'" & ThisWorkbook.Name & "'!" & "NameOf", w)
+# run_an_array_of_a_declared_type | 6 Double()
+Dim a(1 To 3) As Double: a(1) = 1: a(2) = 2: a(3) = 3
+r = Application.Run("'" & ThisWorkbook.Name & "'!" & "SumOf", a) & " " & Application.Run("'" & ThisWorkbook.Name & "'!" & "TellKind", a)
+# run_the_values_of_a_range | 6
+Dim v: w.Range("A1").Value = 1: w.Range("A2").Value = 2: w.Range("A3").Value = 3
+v = w.Range("A1:A3").Value
+r = Application.Run("'" & ThisWorkbook.Name & "'!" & "SumAll", v)
+# run_an_array_given_back | String() 0 b
+Dim v: v = Application.Run("'" & ThisWorkbook.Name & "'!" & "Letters")
+r = TypeName(v) & " " & LBound(v) & " " & v(1)
+# run_a_collection_given_is_the_same_one | 2 new
+Dim c As New Collection: c.Add "old"
+Application.Run "'" & ThisWorkbook.Name & "'!" & "AddTo", c, "new"
+r = c.Count & " " & c(2)
+# run_a_collection_given_back | Collection 1
+Dim c As Object: Set c = Application.Run("'" & ThisWorkbook.Name & "'!" & "NewList")
+r = TypeName(c) & " " & c.Count
+# run_a_number_is_not_changed_by_the_mac | 5
+Dim n As Long: n = 5
+Application.Run "'" & ThisWorkbook.Name & "'!" & "Raise", n
+r = n
+# run_declared_types_take_what_fits | 12.5 7 True
+r = Application.Run("'" & ThisWorkbook.Name & "'!" & "Declared", "12.5", 7#, 1)
+# run_an_argument_left_out_in_the_middle | True 3
+r = Application.Run("'" & ThisWorkbook.Name & "'!" & "LeftOut", , 3)
+# run_one_macro_runs_another_with_an_arr | 6
+r = Application.Run("'" & ThisWorkbook.Name & "'!" & "Through", Array(1, 2, 3))
+# run_a_type_that_does_not_fit | 13
+On Error Resume Next
+Application.Run "'" & ThisWorkbook.Name & "'!" & "PlaceOf", "text"
+r = Err.Number
+# run_no_object_from_a_Sub | Empty
+r = TypeName(Application.Run("'" & ThisWorkbook.Name & "'!" & "DoNothing"))
+# dialog_3_defaults | Browse/OK/[]/1/0/True/FileDialog(msoFileDialogFilePicker)/3/0/0
+With Application.FileDialog(3): r = .Title & "/" & .ButtonName & "/[" & .InitialFileName & "]/" & .InitialView & "/" & .FilterIndex & "/" & .AllowMultiSelect & "/" & .Item & "/" & .DialogType & "/" & .SelectedItems.Count: r = r & "/" & .Filters.Count: If .Filters.Count > 0 Then r = r & "/" & .Filters(1).Description & "/" & .Filters(1).Extensions
+End With
+# dialog_4_defaults | Browse/OK/[]/1/0/False/FileDialog(msoFileDialogFolderPicker)/4/0/0
+With Application.FileDialog(4): r = .Title & "/" & .ButtonName & "/[" & .InitialFileName & "]/" & .InitialView & "/" & .FilterIndex & "/" & .AllowMultiSelect & "/" & .Item & "/" & .DialogType & "/" & .SelectedItems.Count: r = r & "/" & .Filters.Count: If .Filters.Count > 0 Then r = r & "/" & .Filters(1).Description & "/" & .Filters(1).Extensions
+End With
+# dialog_folder_filter | error 438 Object doesn't support this property or method
+With Application.FileDialog(4): .Filters.Add "Text", "*.txt": r = .Filters.Count: End With
+# ole_checkbox | OLEFormat/CheckBox/CheckBox/Check Box 1/Check Box 1 then error 438 Object doesn't support this property or method
+Set s = w.Shapes.AddFormControl(1, 10, 10, 80, 20): Set o = s.OLEFormat: r = TypeName(o) & "/" & TypeName(o.Object) & "/" & TypeName(s.DrawingObject) & "/" & o.Object.Name & "/" & o.Object.Caption: o.Object.Value = 1: r = r & "/" & s.ControlFormat.Value & "/" & o.progID
+# ole_kinds | 0:Button,Button 1:CheckBox,CheckBox 2:DropDown,DropDown 4:GroupBox,GroupBox 5:Label,Label 6:ListBox,ListBox 7:OptionButton,OptionButton 8:ScrollBar,ScrollBar 9:Spinner,Spinner 
+For i = 0 To 9: On Error Resume Next: Set s = Nothing: Set s = w.Shapes.AddFormControl(i, 10, 10, 80, 60): If Not s Is Nothing Then r = r & i & ":" & TypeName(s.OLEFormat.Object) & "," & TypeName(s.DrawingObject) & " "
+Err.Clear: Next
+# ole_shapes | Rectangle,OLEFormat,0 Rectangle,OLEFormat,0 Oval,OLEFormat,0 TextBox Line Line ChartObject Chart 7
+On Error Resume Next: For Each o In Array(1, 5, 9): Set s = w.Shapes.AddShape(o, 10, 10, 80, 60): r = r & TypeName(s.DrawingObject) & "," & TypeName(s.OLEFormat) & "," & Err.Number & " ": Err.Clear: Next: Set s = w.Shapes.AddTextbox(1, 1, 1, 50, 50): r = r & TypeName(s.DrawingObject) & " ": Set s = w.Shapes.AddLine(1, 1, 50, 50): r = r & TypeName(s.DrawingObject) & " ": Set s = w.Shapes.AddConnector(1, 1, 1, 50, 50): r = r & TypeName(s.DrawingObject) & " ": Set s = w.ChartObjects.Add(1, 1, 50, 50).ShapeRange(1): r = r & TypeName(s.DrawingObject) & " " & s.DrawingObject.Name
+# ole_shape_text | Hello/8544277/11
+Set s = w.Shapes.AddShape(1, 10, 10, 80, 60): s.OLEFormat.Object.Text = "Hello": r = s.TextFrame2.TextRange.Text & "/" & s.OLEFormat.Object.Interior.Color & "/" & s.OLEFormat.Object.Font.Size
+# select_all | DrawingObjects/2/0/Range
+w.Shapes.AddShape 1, 10, 10, 80, 60: w.Shapes.AddTextbox 1, 1, 1, 50, 50: w.Shapes.SelectAll: r = TypeName(Selection) & "/" & Selection.ShapeRange.Count: Selection.Delete: r = r & "/" & w.Shapes.Count & "/" & TypeName(Selection)
+# range_justify | [one two three four][five six seven eight][nine ten][][][]
+w.Range("A1").Value = "one two three four five six seven eight nine ten": w.Range("A1:B6").Justify: For i = 1 To 6: r = r & "[" & w.Cells(i, 1).Value & "]": Next
+# chart_shapes | Rectangle 1:1:1:Chart TextBox 2:17:2:Chart Straight Connector 3:9:3:Chart Chart/1
+Set o = w.ChartObjects.Add(20, 20, 200, 100): Set s = o.Chart.Shapes.AddShape(1, 50, 25, 50, 25): Set s = o.Chart.Shapes.AddTextbox(1, 5, 5, 40, 20): Set s = o.Chart.Shapes.AddLine(1, 1, 30, 30): For Each s In o.Chart.Shapes: r = r & s.Name & ":" & s.Type & ":" & s.ZOrderPosition & ":" & TypeName(s.Parent) & " ": Next: r = r & TypeName(o.Chart.Shapes.Parent) & "/" & w.Shapes.Count
+# chart_shape_cell | 1004 Application-defined or object-defined error
+Set o = w.ChartObjects.Add(20, 20, 200, 100): Set s = o.Chart.Shapes.AddShape(1, 50, 25, 50, 25): On Error Resume Next: r = s.TopLeftCell.Address: r = r & Err.Number & " " & Err.Description
+# chart_shape_grows | 104/54/100/50
+Set o = w.ChartObjects.Add(20, 20, 200, 100): Set s = o.Chart.Shapes.AddShape(1, 50, 25, 50, 25): o.Width = 400: o.Height = 200: r = Round(s.Left, 1) & "/" & Round(s.Top, 1) & "/" & Round(s.Width, 1) & "/" & Round(s.Height, 1)
+# intersect_order | $B$2,$D$2:$D$3 $A$2:$B$2,$D$2:$E$2,$D$5:$E$5 $A$2:$B$2,$D$2:$E$2,$D$5:$E$5
+r = Application.Intersect(w.Range("A1:B2,D1:E5"), w.Range("B2:D3")).Address & " " & Application.Intersect(w.Range("A1:B2,D1:E5"), w.Range("A2:E2,A5:E5")).Address & " " & Application.Intersect(w.Range("A2:E2,A5:E5"), w.Range("A1:B2,D1:E5")).Address
+# intersect_overlap | $A$1:$A$3 $A$1
+r = Application.Intersect(w.Range("A1:B2,A1:A3"), w.Range("A1:A9")).Address & " " & Application.Intersect(w.Range("A1,A1"), w.Range("A1")).Address
+# list_object_of | FalseFalseFalseFalseFalse
+w.Range("F1").Value = "h": w.Range("G1").Value = "k": w.ListObjects.Add 1, w.Range("F1:G3"), , 1: r = (w.Range("F1:G2").ListObject Is Nothing) & (w.Range("G2:H9").ListObject Is Nothing) & (w.Range("E1:G2").ListObject Is Nothing) & (w.Range("A1,F2").ListObject Is Nothing) & (w.Range("F2,A1").ListObject Is Nothing)
+# insert_areas | ,1,2,,3,4,5,,/1,2,3,4,5,,
+For i = 1 To 5: w.Cells(i, 10).Value = i: Next: w.Range("J1,J3").Insert xlShiftDown: For i = 1 To 8: r = r & w.Cells(i, 10).Value & ",": Next: w.Range("J1,J4").Delete xlShiftUp: r = r & "/": For i = 1 To 6: r = r & w.Cells(i, 10).Value & ",": Next
+# insert_areas_other_order | ,,1,2,,3,4,5,,$A$1
+For i = 1 To 5: w.Cells(i, 10).Value = i: Next: w.Range("J3,J1:J2").Insert xlShiftDown: For i = 1 To 9: r = r & w.Cells(i, 10).Value & ",": Next: r = r & Selection.Address
+# insert_areas_overlap | 1004/1,2,3,4,5,,,,
+For i = 1 To 5: w.Cells(i, 10).Value = i: Next: On Error Resume Next: w.Range("J1:J2,J2:J3").Insert xlShiftDown: r = Err.Number & "/": For i = 1 To 8: r = r & w.Cells(i, 10).Value & ",": Next
+# ttc_minus | String/String
+w.Range("A1").Value = "7-;8-": w.Range("A1").TextToColumns w.Range("A1"), 1, , , , True: r = TypeName(w.Range("A1").Value) & "/": w.Range("A3").Value = "7-;8-": w.Range("A3").TextToColumns w.Range("A3"), 1, , , , True, , , , , , , , False: r = r & TypeName(w.Range("A3").Value)
+# sort_across | 2c4 3c3 4c2 hx 
+w.Range("A1").Value = "h": w.Range("A2").Value = "x": For i = 2 To 4: w.Cells(1, i).Value = 6 - i: w.Cells(2, i).Value = "c" & i: Next: w.Range("A1:D2").Sort Key1:=w.Range("A1"), Order1:=1, Header:=xlYes, Orientation:=xlLeftToRight: For i = 1 To 4: r = r & w.Cells(1, i).Value & w.Cells(2, i).Value & " ": Next
+# sort_across_formats | 1:3 2:2 3:1 20
+For i = 1 To 3: w.Cells(1, i).Value = 4 - i: w.Cells(1, i).Interior.Color = i: Next: w.Range("A1").ColumnWidth = 20: w.Range("A1:C1").Sort Key1:=w.Range("A1"), Order1:=1, Header:=xlNo, Orientation:=xlLeftToRight: For i = 1 To 3: r = r & w.Cells(1, i).Value & ":" & w.Cells(1, i).Interior.Color & " ": Next: r = r & Round(w.Range("A1").ColumnWidth)
+# chars_read | True/False/True/True/True/True/True
+w.Range("A1").Value = "Hello world": w.Range("A1").Characters(1, 5).Font.Bold = True: r = w.Range("A1").Characters(1, 5).Font.Bold & "/" & w.Range("A1").Characters(7, 2).Font.Bold & "/" & IsNull(w.Range("A1").Font.Bold) & "/" & IsNull(w.Range("A1").Characters(4, 4).Font.Bold) & "/" & IsNull(w.Range("A1:B1").Font.Bold) & "/" & w.Range("A1").Characters(6, 0).Font.Bold & "/" & w.Range("A1").Characters(50, 3).Font.Bold
+# chars_first_letter | True/11/Aptos Narrow/0
+w.Range("A1").Value = "Hello world": w.Range("A1").Characters(1, 1).Font.Bold = True: r = IsNull(w.Range("A1").Font.Bold) & "/" & w.Range("A1").Font.Size & "/" & w.Range("A1").Font.Name & "/" & w.Range("A1").Font.Color
+# chars_whole_then_part | 255/True/False/False/24832
+w.Range("A1").Value = "Hello world": w.Range("A1").Characters(1, 5).Font.Bold = True: w.Range("A1").Font.Color = 255: r = w.Range("A1").Characters(1, 5).Font.Color & "/" & w.Range("A1").Characters(1, 5).Font.Bold: w.Range("A1").Font.Bold = False: r = r & "/" & w.Range("A1").Characters(1, 5).Font.Bold: w.Range("A1").Characters(1, 5).Font.Bold = True: w.Range("A1").Style = "Good": r = r & "/" & w.Range("A1").Characters(1, 5).Font.Bold & "/" & w.Range("A1").Characters(1, 5).Font.Color
+# chars_insert | HeZZllo world/True/HeZZlloYY world/True/True
+w.Range("A1").Value = "Hello world": w.Range("A1").Characters(1, 5).Font.Bold = True: w.Range("A1").Characters(3, 0).Insert "ZZ": r = w.Range("A1").Value & "/" & w.Range("A1").Characters(3, 2).Font.Bold: w.Range("A1").Characters(8, 0).Insert "YY": r = r & "/" & w.Range("A1").Value & "/" & w.Range("A1").Characters(8, 2).Font.Bold: w.Range("A1").Characters(1, 0).Insert "W": r = r & "/" & w.Range("A1").Characters(1, 1).Font.Bold
+# chars_text_put | Heyy world....ii....
+w.Range("A1").Value = "Hello world": w.Range("A1").Characters(4, 4).Font.Italic = True: w.Range("A1").Characters(3, 3).Text = "yy": r = w.Range("A1").Value: For i = 1 To Len(r): r = r & IIf(w.Range("A1").Characters(i, 1).Font.Italic, "i", "."): If i > 9 Then Exit For
+Next
+# chars_number | 0 /True
+w.Range("A1").Value = 1234: On Error Resume Next: w.Range("A1").Characters(1, 2).Font.Bold = True: r = Err.Number & " " & Err.Description & "/" & w.Range("A1").Font.Bold: Err.Clear: w.Range("A2").Formula = "=""abc""": w.Range("A2").Characters(1, 2).Font.Bold = True: r = r & "/" & Err.Number & "/" & w.Range("A2").Font.Bold & "/" & w.Range("A2").Characters(1, 2).Text
+# chars_copies | True,False False,False False,False True,True True,True 
+w.Range("A1").Value = "Hello world": w.Range("A1").Characters(1, 5).Font.Bold = True: w.Range("A1").Copy w.Range("B1"): w.Range("C1").Value = w.Range("A1").Value: w.Range("A1").Copy: w.Range("D1").PasteSpecial xlPasteValues: w.Range("E1").PasteSpecial xlPasteFormats: w.Range("F1").Value = "Other words": w.Range("F1").PasteSpecial xlPasteFormats: For i = 2 To 6: r = r & w.Cells(1, i).Characters(1, 1).Font.Bold & "," & w.Cells(1, i).Characters(9, 1).Font.Bold & " ": Next: Application.CutCopyMode = False
+# chars_clear | False/True/True
+w.Range("A1").Value = "Hello world": w.Range("A1").Characters(1, 5).Font.Bold = True: w.Range("A1").ClearFormats: r = w.Range("A1").Font.Bold: w.Range("A1").Value = "Hello world": w.Range("A1").Characters(1, 5).Font.Bold = True: w.Range("A1").Value = "Hello world": r = r & "/" & w.Range("A1").Font.Bold & "/" & w.Range("A1").Characters(1, 2).Font.Bold
+# chars_replace | Hello moon/True/True
+w.Range("A1").Value = "Hello world": w.Range("A1").Characters(1, 5).Font.Bold = True: w.Range("A1").Replace "world", "moon", 2: r = w.Range("A1").Value & "/" & w.Range("A1").Characters(1, 5).Font.Bold & "/" & w.Range("A1").Characters(8, 1).Font.Bold
+# control_font | True/-4108/-4108/False/1/Aptos Narrow/11/True14255-4131/Arial-4131
+Set s = w.Shapes.AddFormControl(0, 10, 10, 80, 20): r = s.Locked & "/" & s.TextFrame.HorizontalAlignment & "/" & s.TextFrame.VerticalAlignment & "/" & s.TextFrame.AutoSize & "/" & s.TextFrame.Orientation & "/" & s.TextFrame.Characters.Font.Name & "/" & s.TextFrame.Characters.Font.Size: With s.TextFrame.Characters.Font: .Bold = True: .Size = 14: .Color = 255: .Italic = True: .Name = "Arial": End With: s.TextFrame.HorizontalAlignment = xlHAlignLeft: r = r & "/" & s.TextFrame.Characters.Font.Bold & s.TextFrame.Characters.Font.Size & s.TextFrame.Characters.Font.Color & s.TextFrame.HorizontalAlignment & "/" & w.Buttons(1).Font.Name & w.Buttons(1).HorizontalAlignment
+# control_font_check | /0/1004 Unable to set the Bold property of the Font class/438
+Set s = w.Shapes.AddFormControl(1, 10, 10, 80, 20): On Error Resume Next: r = s.TextFrame.Characters.Font.Name & "/" & Err.Number: s.TextFrame.Characters.Font.Bold = True: r = r & "/" & Err.Number & " " & Err.Description: Err.Clear: s.TextFrame.HorizontalAlignment = xlHAlignCenter: r = r & "/" & Err.Number & "/" & s.TextFrame.HorizontalAlignment: Err.Clear: w.CheckBoxes(1).Font.Bold = True: r = r & "/" & Err.Number
+# list_items | error 1004 Unable to get the Text property of the DropDown class
+Set o = w.DropDowns.Add(10, 10, 100, 20): o.AddItem "a": o.AddItem "c": o.AddItem "b", 2: r = o.ListCount & "/" & o.List(2) & "/" & LBound(o.List) & "/" & o.ListIndex & "/" & o.Value & "/[" & o.Text & "]": o.ListIndex = 3: r = r & "/" & o.Text: o.RemoveItem 1: r = r & "/" & o.ListIndex & "/" & o.Text: o.RemoveItem 1, 5: r = r & "/" & o.ListCount & "/" & o.ListIndex
+# list_items_over_range | 3/1004 RemoveItem method of ListBox class failed/0/1/[]/2/p/0/z
+w.Range("H1:H3").Value = 5: Set o = w.ListBoxes.Add(10, 10, 100, 60): o.ListFillRange = "H1:H3": r = o.ListCount: On Error Resume Next: o.RemoveItem 1: r = r & "/" & Err.Number & " " & Err.Description: Err.Clear: o.AddItem "x": r = r & "/" & Err.Number & "/" & o.ListCount & "/[" & o.ListFillRange & "]": Err.Clear: o.List = Array("p", "q"): r = r & "/" & o.ListCount & "/" & o.List(1): o.List(2) = "z": r = r & "/" & Err.Number & "/" & o.List(2): Err.Clear: r = r & "/" & o.List(9) & Err.Number & " " & Err.Description
+# list_several | -4142 then error 1004 Unable to get the ListIndex property of the ListBox class
+Set o = w.ListBoxes.Add(10, 10, 100, 60): o.List = Array("p", "q", "s"): r = o.MultiSelect: o.ListIndex = 2: o.MultiSelect = xlSimple: r = r & "/" & o.MultiSelect & "/" & o.ListIndex & "/" & o.Selected(2): o.Selected(1) = True: o.Selected(3) = True: r = r & "/" & o.Selected(1) & o.Selected(2) & o.Selected(3) & "/" & o.ListIndex & "/" & o.Value: s = o.Selected: r = r & "/" & LBound(s) & UBound(s) & s(3): o.MultiSelect = xlNone: r = r & "/" & o.ListIndex: On Error Resume Next: o.Selected(1) = True: r = r & "/" & Err.Number & "/" & o.ListIndex: o.Selected(1) = False: r = r & "/" & Err.Number & "/" & o.ListIndex
+# control_enabled | True/False/False then error 1004 Unable to get the Enabled property of the Rectangle class
+Set o = w.Buttons.Add(10, 10, 80, 20): r = o.Enabled: o.Enabled = False: r = r & "/" & o.Enabled & "/" & w.Shapes(1).ControlFormat.Enabled: Set s = w.Shapes.AddShape(1, 10, 50, 20, 20): r = r & "/" & s.DrawingObject.Enabled
+# thread_reply_deleted | 1/b/0/0/0
+Set s = w.Range("H9").AddCommentThreaded("One"): s.AddReply "a": s.AddReply "b": s.Replies(1).Delete: r = s.Replies.Count & "/" & s.Replies(1).Text: s.Delete: r = r & "/" & w.CommentsThreaded.Count: w.Range("H9").AddCommentThreaded "Two": w.Range("H9").ClearNotes: r = r & "/" & w.CommentsThreaded.Count: w.Range("H9").Clear: r = r & "/" & w.CommentsThreaded.Count
+# scenario_facts | High/note/1/True/False/$B$1:$B$2/1/Worksheet/Scenarios/Worksheet
+w.Range("B1").Value = 1: w.Range("B2").Value = 5: Set s = w.Scenarios.Add("High", w.Range("B1:B2"), Array(100, 7), "note"): r = s.Name & "/" & s.Comment & "/" & s.Index & "/" & s.Locked & "/" & s.Hidden & "/" & s.ChangingCells.Address & "/" & w.Range("B1").Value & "/" & TypeName(s.Parent) & "/" & TypeName(w.Scenarios) & "/" & TypeName(w.Scenarios.Parent)
+# scenario_twice | 1004 Add method of Scenarios class failed/1/0/2/1004/2/1004/=1+1
+w.Range("B1").Value = 1: w.Range("B2").Value = 5: Set s = w.Scenarios.Add("High", w.Range("B1:B2"), Array(100, 7), "note"): On Error Resume Next: w.Scenarios.Add "high", w.Range("B1"), 5: r = Err.Number & " " & Err.Description & "/" & w.Scenarios.Count: Err.Clear: w.Scenarios.Add "Few", w.Range("B1:B2"), Array(5): r = r & "/" & Err.Number & "/" & w.Scenarios.Count: Err.Clear: w.Range("C1").Formula = "=1+1": w.Scenarios.Add "Formula", w.Range("C1"), 5: r = r & "/" & Err.Number & "/" & w.Scenarios.Count: Err.Clear: w.Scenarios("Formula").Show: r = r & "/" & Err.Number & "/" & w.Range("C1").Formula
+# scenario_shown | 100.00/7/1/x/$B$2/note
+w.Range("B1").Value = 1: w.Range("B2").Value = 5: Set s = w.Scenarios.Add("High", w.Range("B1:B2"), Array(100, 7), "note"): w.Range("B1").NumberFormat = "0.00": s.Show: r = w.Range("B1").Text & "/" & w.Range("B2").Value: s.ChangeScenario w.Range("B2"), Array("x"): w.Range("B1").Value = 1: s.Show: r = r & "/" & w.Range("B1").Value & "/" & w.Range("B2").Value & "/" & s.ChangingCells.Address & "/" & s.Comment
+# scenario_merge | 1/High/$B$1:$B$2/Sheet2/note
+w.Range("B1").Value = 1: w.Range("B2").Value = 5: Set s = w.Scenarios.Add("High", w.Range("B1:B2"), Array(100, 7), "note"): Set t = b.Worksheets.Add(, w): t.Scenarios.Merge w: r = t.Scenarios.Count & "/" & t.Scenarios(1).Name & "/" & t.Scenarios(1).ChangingCells.Address(External:=False) & "/" & t.Scenarios(1).ChangingCells.Parent.Name & "/" & t.Scenarios(1).Comment
+# scenario_protected | True/0/1004/Unable to set the Comment property of the Scenario class/1004/1
+w.Range("B1").Value = 1: w.Range("B2").Value = 5: Set s = w.Scenarios.Add("High", w.Range("B1:B2"), Array(100, 7), "note"): w.Cells.Locked = False: w.Protect: r = w.ProtectScenarios: On Error Resume Next: s.Show: r = r & "/" & Err.Number: Err.Clear: s.Comment = "z": r = r & "/" & Err.Number & "/" & Err.Description: Err.Clear: s.Delete: r = r & "/" & Err.Number & "/" & w.Scenarios.Count
+# polyline_closed | -1/3/10,10,0,0/50,40,0,1/90,10,0,1
+Dim p(1 To 4, 1 To 2) As Single: p(1, 1) = 10: p(1, 2) = 10: p(2, 1) = 50: p(2, 2) = 40: p(3, 1) = 90: p(3, 2) = 10: p(4, 1) = 10: p(4, 2) = 10: Set s = w.Shapes.AddPolyline(p): r = s.Fill.Visible & "/" & s.Nodes.Count: For i = 1 To s.Nodes.Count: t = s.Nodes(i).Points: r = r & "/" & Round(t(1, 1), 1) & "," & Round(t(1, 2), 1) & "," & s.Nodes(i).SegmentType & "," & s.Nodes(i).EditingType: Next
+# curve_facts | Freeform 1/5/10,10,90,80/4/1
+Dim p(1 To 4, 1 To 2) As Single: p(1, 1) = 10: p(1, 2) = 10: p(2, 1) = 40: p(2, 2) = 90: p(3, 1) = 70: p(3, 2) = 90: p(4, 1) = 100: p(4, 2) = 10: Set s = w.Shapes.AddCurve(p): r = s.Name & "/" & s.Type & "/" & Round(s.Left, 1) & "," & Round(s.Top, 1) & "," & Round(s.Width, 1) & "," & Round(s.Height, 1) & "/" & s.Nodes.Count & "/" & s.Nodes(2).SegmentType
+# curve_count | 1004 The specified input array contains an invalid number of points./0
+Dim p(1 To 3, 1 To 2) As Single: p(2, 1) = 40: p(3, 1) = 70: p(3, 2) = 90: On Error Resume Next: Set s = w.Shapes.AddCurve(p): r = Err.Number & " " & Err.Description & "/" & w.Shapes.Count
+# several_mixed | error -2147024891 This member can only be accessed for a single shape.
+Set s = w.Shapes.AddShape(1, 10, 10, 40, 20): Set t = w.Shapes.AddShape(1, 80, 10, 60, 20): s.Name = "one": t.Name = "two": Set o = w.Shapes.Range(Array("one", "two")): r = o.Count & "/" & o.Width & "/" & o.Height & "/" & o.Left & "/" & o.Name & "/" & o.Type: s.Fill.ForeColor.RGB = 255: r = r & "/" & o.Fill.ForeColor.RGB & "/" & o.Fill.Visible & "/" & o.Line.Weight: o.Fill.ForeColor.RGB = 65280: r = r & "/" & s.Fill.ForeColor.RGB & "/" & t.Fill.ForeColor.RGB: o.Width = 30: r = r & "/" & s.Width & "/" & t.Width & "/" & t.Left
+# several_moved | 200/200/50/50/205/205/225/205
+Set s = w.Shapes.AddShape(1, 10, 10, 40, 20): Set t = w.Shapes.AddShape(1, 80, 10, 60, 20): s.Name = "one": t.Name = "two": Set o = w.Shapes.Range(Array("one", "two")): o.Left = 200: r = s.Left & "/" & t.Left: o.Top = 50: r = r & "/" & s.Top & "/" & t.Top: o.IncrementLeft 5: r = r & "/" & s.Left & "/" & t.Left: o.Align msoAlignRights, msoFalse: r = r & "/" & s.Left & "/" & t.Left
+# old_collections | 2/2/1/1/0/0/6/DrawingObjects/TextBox/Oval/Rectangle/Line
+w.Shapes.AddTextbox 1, 1, 1, 50, 20: w.Shapes.AddShape 1, 1, 30, 50, 20: w.Shapes.AddShape 9, 1, 60, 50, 20: w.Shapes.AddShape 5, 1, 90, 50, 20: w.Shapes.AddLine 1, 120, 50, 120: w.Shapes.AddLabel 1, 1, 150, 50, 20: r = w.TextBoxes.Count & "/" & w.Rectangles.Count & "/" & w.Ovals.Count & "/" & w.Lines.Count & "/" & w.Arcs.Count & "/" & w.Drawings.Count & "/" & w.DrawingObjects.Count & "/" & TypeName(w.DrawingObjects) & "/" & TypeName(w.DrawingObjects(1)) & "/" & TypeName(w.DrawingObjects(3)) & "/" & TypeName(w.DrawingObjects(4)) & "/" & TypeName(w.DrawingObjects(5))
+# sheets_hidden | /1004 Unable to set the Visible property of the Sheets class/-1-1/1004/0
+b.Worksheets.Add: b.Worksheets.Add: On Error Resume Next: r = IsNull(b.Worksheets.Visible) & "/" & b.Worksheets.Visible & "/" & Err.Number: Err.Clear: b.Worksheets(1).Visible = 0: r = r & "/" & IsNull(b.Worksheets.Visible) & "/" & Err.Number: Err.Clear: b.Sheets(Array(2, 3)).Visible = 0: r = r & "/" & Err.Number & " " & Err.Description & "/" & b.Sheets(2).Visible & b.Sheets(3).Visible: Err.Clear: b.Worksheets.Visible = True: r = r & "/" & Err.Number & "/" & b.Sheets(1).Visible
+# list_names | ,,/Area,=Data!$B$1:$B$2,/Here,=Data!$C$1,/Rate,=0.2,/,,/,,/
+b.Names.Add "Rate", "=0.2": b.Names.Add "Area", "=Data!$B$1:$B$2": w.Names.Add "Here", "=Data!$C$1": b.Names.Add "Away", "=1", False: w.Range("F2").ListNames: For i = 1 To 6: r = r & w.Cells(i, 6).Formula & "," & w.Cells(i, 7).Formula & "," & w.Cells(i, 7).PrefixCharacter & "/": Next
+# slicer_new | 1/Slicer_Region/0/1/Region/1/0/True/False/ListObject/True/2/2/True/True/0/False/0
+w.Range("A1:B1").Value = Array("Region", "Units"): w.Range("A2:B2").Value = Array("West", 1): w.Range("A3:B3").Value = Array("East", 2): w.Range("A4:B4").Value = Array("North", 3): Set o = w.ListObjects.Add(1, w.Range("A1:B4"), , 1): Set t = b.SlicerCaches.Add2(o, "Region"): r = b.SlicerCaches.Count & "/" & t.Name & "/" & t.Slicers.Count & "/" & t.Index & "/" & t.SourceName & "/" & t.SourceType & "/" & t.SlicerCacheType & "/" & t.List & "/" & t.OLAP & "/" & TypeName(t.ListObject) & "/" & t.FilterCleared & "/" & t.CrossFilterType & "/" & t.SortItems & "/" & t.SortUsingCustomLists: On Error Resume Next: r = r & "/" & t.ShowAllItems & "/" & Err.Number: Err.Clear: r = r & "/" & t.RequireManualUpdate & "/" & Err.Number
+# slicer_look | Region/Region/453.75,72.75,144,210/1/130.5/20.25/True/False/True/TableStyle/Region/25/Slicer_Region/1
+w.Range("A1:B1").Value = Array("Region", "Units"): w.Range("A2:B2").Value = Array("West", 1): w.Range("A3:B3").Value = Array("East", 2): w.Range("A4:B4").Value = Array("North", 3): Set o = w.ListObjects.Add(1, w.Range("A1:B4"), , 1): Set t = b.SlicerCaches.Add2(o, "Region"): Set s = t.Slicers.Add("Data"): r = s.Name & "/" & s.Caption & "/" & s.Left & "," & s.Top & "," & s.Width & "," & s.Height & "/" & s.NumberOfColumns & "/" & s.ColumnWidth & "/" & s.RowHeight & "/" & s.DisplayHeader & "/" & s.DisableMoveResizeUI & "/" & s.Locked & "/" & TypeName(s.Style) & "/" & s.Shape.Name & "/" & s.Shape.Type & "/" & s.SlicerCache.Name & "/" & w.Shapes.Count
+# slicer_style | SlicerStyleLight1/0/SlicerStyleLight1/0/0/SlicerStyleDark2/450 Wrong number of arguments or invalid property assignment/SlicerStyleLight1
+w.Range("A1:B1").Value = Array("Region", "Units"): w.Range("A2:B2").Value = Array("West", 1): w.Range("A3:B3").Value = Array("East", 2): w.Range("A4:B4").Value = Array("North", 3): Set o = w.ListObjects.Add(1, w.Range("A1:B4"), , 1): Set t = b.SlicerCaches.Add2(o, "Region"): Set s = t.Slicers.Add("Data"): On Error Resume Next: r = s.Style: r = r & "/" & Err.Number: Err.Clear: r = r & "/" & s.Style.Name & "/" & Err.Number: Err.Clear: s.Style = "SlicerStyleDark2": r = r & "/" & Err.Number & "/" & s.Style.Name: Err.Clear: s.Style = "nothing": r = r & "/" & Err.Number & " " & Err.Description & "/" & b.DefaultSlicerStyle
+# slicer_owners | SlicerCaches/Workbook/Workbook/SlicerCache/Worksheet/SlicerItems/SlicerCache/SlicerCache/Slicers/ListObject
+w.Range("A1:B1").Value = Array("Region", "Units"): w.Range("A2:B2").Value = Array("West", 1): w.Range("A3:B3").Value = Array("East", 2): w.Range("A4:B4").Value = Array("North", 3): Set o = w.ListObjects.Add(1, w.Range("A1:B4"), , 1): Set t = b.SlicerCaches.Add2(o, "Region"): Set s = t.Slicers.Add("Data"): r = TypeName(b.SlicerCaches) & "/" & TypeName(b.SlicerCaches.Parent) & "/" & TypeName(t.Parent) & "/" & TypeName(t.Slicers.Parent) & "/" & TypeName(s.Parent) & "/" & TypeName(t.SlicerItems) & "/" & TypeName(t.SlicerItems.Parent) & "/" & TypeName(t.SlicerItems(1).Parent) & "/" & TypeName(o.Slicers) & "/" & TypeName(o.Slicers.Parent)
+# slicer_chosen | 2/False/True/True/True/East,East,East,True,True,East/North,North,North,True,True,North/West,West,West,False,True,West/True/False
+w.Range("A1:B1").Value = Array("Region", "Units"): w.Range("A2:B2").Value = Array("West", 1): w.Range("A3:B3").Value = Array("East", 2): w.Range("A4:B4").Value = Array("North", 3): Set o = w.ListObjects.Add(1, w.Range("A1:B4"), , 1): Set t = b.SlicerCaches.Add2(o, "Region"): Set s = t.Slicers.Add("Data"): t.SlicerItems("West").Selected = False: r = t.VisibleSlicerItems.Count & "/" & t.FilterCleared & "/" & w.Rows(2).Hidden & "/" & o.ShowAutoFilter & "/" & o.AutoFilter.Filters(1).On: For Each i In t.SlicerItems: r = r & "/" & i.Name & "," & i.Caption & "," & i.Value & "," & i.Selected & "," & i.HasData & "," & i.SourceName: Next: t.ClearManualFilter: r = r & "/" & t.FilterCleared & "/" & w.Rows(2).Hidden
+# slicer_none_chosen | 0,2,False/0,1,False/0,3,True/3/False
+w.Range("A1:B1").Value = Array("Region", "Units"): w.Range("A2:B2").Value = Array("West", 1): w.Range("A3:B3").Value = Array("East", 2): w.Range("A4:B4").Value = Array("North", 3): Set o = w.ListObjects.Add(1, w.Range("A1:B4"), , 1): Set t = b.SlicerCaches.Add2(o, "Region"): Set s = t.Slicers.Add("Data"): On Error Resume Next: For i = 1 To 3: t.SlicerItems(i).Selected = False: r = r & Err.Number & "," & t.VisibleSlicerItems.Count & "," & t.FilterCleared & "/": Err.Clear: Next: t.SlicerItems("West").Selected = True: r = r & t.VisibleSlicerItems.Count & "/" & w.Rows(3).Hidden
+# slicer_condition | True/0/East,False,False/1/True
+w.Range("A1:B1").Value = Array("Region", "Units"): w.Range("A2:B2").Value = Array("West", 1): w.Range("A3:B3").Value = Array("East", 2): w.Range("A4:B4").Value = Array("North", 3): Set o = w.ListObjects.Add(1, w.Range("A1:B4"), , 1): Set t = b.SlicerCaches.Add2(o, "Region"): Set s = t.Slicers.Add("Data"): o.Range.AutoFilter 1, "*st": r = t.FilterCleared & "/" & t.VisibleSlicerItems.Count & "/" & t.SlicerItems(1).Name & "," & t.SlicerItems(1).Selected & "," & t.SlicerItems(3).Selected: t.SlicerItems("North").Selected = True: r = r & "/" & t.VisibleSlicerItems.Count & "/" & w.Rows(2).Hidden
+# slicer_numbers | Slicer_Units/Mine/Which/5,6,70,80/String/1/2/0
+w.Range("A1:B1").Value = Array("Region", "Units"): w.Range("A2:B2").Value = Array("West", 1): w.Range("A3:B3").Value = Array("East", 2): w.Range("A4:B4").Value = Array("North", 3): Set o = w.ListObjects.Add(1, w.Range("A1:B4"), , 1): Set t = b.SlicerCaches.Add2(o, "Region"): Set t = b.SlicerCaches.Add2(o, "Units"): Set s = t.Slicers.Add("Data", , "Mine", "Which", 5, 6, 70, 80): r = t.Name & "/" & s.Name & "/" & s.Caption & "/" & s.Top & "," & s.Left & "," & s.Width & "," & s.Height & "/" & TypeName(t.SlicerItems(1).Value) & "/" & t.SlicerItems(1).Name & "/": On Error Resume Next: r = r & t.SlicerItems("2").Name & "/" & Err.Number: Err.Clear: r = r & "/" & t.SlicerItems(9).Name & Err.Number & " " & Err.Description
+# slicer_empty_cells | [North],[North],[North],True/[West],[West],[West],True/[(blank)],[(blank)],[(blank)],True/3
+w.Range("A1:B1").Value = Array("Region", "Units"): w.Range("A2:B2").Value = Array("West", 1): w.Range("A3:B3").Value = Array("East", 2): w.Range("A4:B4").Value = Array("North", 3): Set o = w.ListObjects.Add(1, w.Range("A1:B4"), , 1): Set t = b.SlicerCaches.Add2(o, "Region"): Set s = t.Slicers.Add("Data"): w.Range("A3").ClearContents: For Each i In t.SlicerItems: r = r & "[" & i.Name & "],[" & i.Caption & "],[" & i.Value & "]," & i.Selected & "/": Next: o.ListRows.Add: r = r & t.SlicerItems.Count
+# slicer_twice | 0 /1/Slicer_Region/0/2/Region 1/Region/5 Invalid procedure call or argument
+w.Range("A1:B1").Value = Array("Region", "Units"): w.Range("A2:B2").Value = Array("West", 1): w.Range("A3:B3").Value = Array("East", 2): w.Range("A4:B4").Value = Array("North", 3): Set o = w.ListObjects.Add(1, w.Range("A1:B4"), , 1): Set t = b.SlicerCaches.Add2(o, "Region"): Set s = t.Slicers.Add("Data"): On Error Resume Next: Set i = b.SlicerCaches.Add2(o, "Region"): r = Err.Number & " " & Err.Description & "/" & b.SlicerCaches.Count & "/" & i.Name: Err.Clear: Set i = t.Slicers.Add("Data"): r = r & "/" & Err.Number & "/" & t.Slicers.Count & "/" & i.Name & "/" & i.Caption: Err.Clear: b.SlicerCaches.Add2 o, "None": r = r & "/" & Err.Number & " " & Err.Description
+# slicer_gone | error 424 Object required
+w.Range("A1:B1").Value = Array("Region", "Units"): w.Range("A2:B2").Value = Array("West", 1): w.Range("A3:B3").Value = Array("East", 2): w.Range("A4:B4").Value = Array("North", 3): Set o = w.ListObjects.Add(1, w.Range("A1:B4"), , 1): Set t = b.SlicerCaches.Add2(o, "Region"): Set s = t.Slicers.Add("Data"): s.Delete: r = b.SlicerCaches.Count & "/" & t.Slicers.Count & "/" & w.Shapes.Count: w.Range("A1:B1").Value = Array("Region", "Units"): w.Range("A2:B2").Value = Array("West", 1): w.Range("A3:B3").Value = Array("East", 2): w.Range("A4:B4").Value = Array("North", 3): Set t = b.SlicerCaches.Add2(o, "Region"): Set s = t.Slicers.Add("Data"): t.SlicerItems(1).Selected = False: t.Delete: r = r & "/" & b.SlicerCaches.Count & "/" & w.Shapes.Count & "/" & o.AutoFilter.Filters(1).On
+# slicer_sorted | West/3 then error 5 Invalid procedure call or argument
+w.Range("A1:B1").Value = Array("Region", "Units"): w.Range("A2:B2").Value = Array("West", 1): w.Range("A3:B3").Value = Array("East", 2): w.Range("A4:B4").Value = Array("North", 3): Set o = w.ListObjects.Add(1, w.Range("A1:B4"), , 1): Set t = b.SlicerCaches.Add2(o, "Region"): Set s = t.Slicers.Add("Data"): t.SortItems = 3: r = t.SlicerItems(1).Name & "/" & t.SortItems: t.SortItems = 1: r = r & "/" & t.SlicerItems(1).Name: t.SortItems = 2: t.CrossFilterType = 4: o.Range.AutoFilter 2, ">1": r = r & "/" & t.SlicerItems.Count & "/" & t.VisibleSlicerItems.Count & "/" & t.SlicerItems(3).HasData & "/" & t.CrossFilterType

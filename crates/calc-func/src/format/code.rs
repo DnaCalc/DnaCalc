@@ -265,7 +265,7 @@ pub(crate) struct Choice {
 
 impl Code {
     /// How many sections are for numbers: up to three, not counting a last text section.
-    fn number_sections(&self) -> usize {
+    pub(super) fn number_sections(&self) -> usize {
         let count = self.sections.len();
         let text_last = count <= 3 && count > 1 && self.sections[count - 1].kind == Some(Kind::Text);
         let count = (if text_last { count - 1 } else { count }).min(3);

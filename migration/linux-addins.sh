@@ -39,6 +39,30 @@ fetch() {
   git -C "$to" reset -q --hard
 }
 
+# fetch_sqlite: SQLite's one source file, for xlOil's SQL functions. SQLite gives the SHA3-256 of each file on its download page.
+fetch_sqlite() {
+  local to=$WORK/xlOil-deps/sqlite name=sqlite-amalgamation-3550000
+  local sum=d1ae05ff834bde94ce8d795034d3727ea12fae09711b96703539ba580b824214
+  if [ "$(cat "$to/sha3" 2>/dev/null)" = $sum ]; then return; fi
+  rm -rf "$to"
+  mkdir -p "$to"
+  curl -fsSL "https://www.sqlite.org/2026/$name.zip" -o "$to/$name.zip"
+  python3 -I - "$to/$name.zip" $sum "$to" <<'END'
+import hashlib, os, sys, zipfile
+path, expected, to = sys.argv[1:]
+with open(path, "rb") as file:
+    found = hashlib.sha3_256(file.read()).hexdigest()
+if found != expected:
+    sys.exit(f"{path} is not the SQLite that was looked at: {found}")
+with zipfile.ZipFile(path) as archive:
+    for name in ("sqlite3.c", "sqlite3.h", "sqlite3ext.h"):
+        with open(os.path.join(to, name), "wb") as out:
+            out.write(archive.read(f"{os.path.basename(path)[:-4]}/{name}"))
+with open(os.path.join(to, "sha3"), "w") as out:
+    out.write(expected)
+END
+}
+
 dotnet_here() {
   if dotnet --list-sdks 2>/dev/null | grep -q "^10\."; then return; fi
   if [ ! -x "$WORK/dotnet/dotnet" ]; then
@@ -72,6 +96,7 @@ build_xloil() {
   fetch xlOil-deps/tomlplusplus https://github.com/marzer/tomlplusplus.git 30172438cee64926dc41fdd9c11fb3ba5b2ba9de
   fetch xlOil-deps/CTPL https://github.com/vit-vit/CTPL.git 437e135dbd94eb65b45533d9ce8ee28b5bd37b6d
   fetch xlOil-deps/pybind11-xloil https://github.com/cunnane/pybind11.git 1f857db1ce7d2af8d8fce410db1d007b00b72cc0
+  fetch_sqlite
   git -C "$WORK/xlOil" clean -qfd
   git -C "$WORK/xlOil" apply "$x/xlOil-0.22.1-linux-shim.patch"
   git -C "$WORK/xlOil-deps/pybind11-xloil" apply "$x/python/pybind11-xloil-linux.patch"
@@ -84,12 +109,17 @@ build_xloil() {
     (
       PATH=$(dirname "$(command -v "$python")"):$PATH
       bash "$x/build-core.sh"
+      bash "$x/build-host.sh"
       bash "$x/python/build-python.sh"
       test -f "$XLOIL_OUT/xloil_plugin_test.xll"
       mkdir "$XLOIL_OUT/kit/lib/licences"
       python3 "$HERE/linux-licences.py" xloil "$WORK" > "$XLOIL_OUT/kit/lib/licences/LICENCES.txt"
       tar -czf "$WORK/python-packages/xloil-python-$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')-linux-$(uname -m).tar.gz" \
         --owner=0 --group=0 --exclude=__pycache__ --transform 's/^kit/xloil/' -C "$XLOIL_OUT" kit
+      # The C++ part is the same for every Python.
+      mkdir "$XLOIL_OUT/kit-cpp/licences"
+      cp "$XLOIL_OUT/kit/lib/licences/LICENCES.txt" "$XLOIL_OUT/kit-cpp/licences/"
+      tar -czf "$WORK/python-packages/xloil-cpp-linux-$(uname -m).tar.gz" --owner=0 --group=0 --transform 's/^kit-cpp/xloil-cpp/' -C "$XLOIL_OUT" kit-cpp
     )
   done
 }
@@ -102,7 +132,7 @@ END
   if [ -x "$WORK/dotnet/dotnet" ]; then echo "export DOTNET_ROOT=$WORK/dotnet PATH=$WORK/dotnet:\$PATH" >> "$WORK/env.sh"; fi
 }
 
-# What an add-in author needs: the two NuGet packages, xlOil's folder for this Python, and our samples ready to load.
+# What an add-in author needs: the two NuGet packages, xlOil's folders for this Python and for C++, and our samples ready to load.
 pack() {
   local to=$WORK/packages
   rm -rf "$to"
@@ -111,6 +141,12 @@ pack() {
   cp -r "$WORK/exceldna-build/excel-dna" "$to/"
   cp "$WORK"/exceldna-build/nupkg/*.nupkg "$to/"
   cp "$WORK"/python-packages/*.tar.gz "$to/"
+  # Excel's objects for a C++ add-in without xlOil.
+  local cpp=$WORK/excel-cpp
+  rm -rf "$cpp"
+  (cd "$REPO" && cargo xtask object-library --cpp "$cpp")
+  cp "$REPO"/crates/calc-xll-abi/include/xlcall.{h,c} "$REPO/docs/guide/linux/addins/cpp/objects.cpp" "$REPO/LICENSE" "$cpp/"
+  tar -czf "$to/excel-cpp.tar.gz" --owner=0 --group=0 -C "$WORK" excel-cpp
   python3 "$HERE/linux-licences.py" samples "$WORK" > "$to/samples/LICENCES.txt"
   awk -F'\t' '$2 == "built" { print $3 }' "$WORK/exceldna-build/samples/build.tsv" | while read -r xll; do
     # RtdPerformance registers no function: there is nothing to try in it.
@@ -134,10 +170,12 @@ test_exceldna() {
 }
 
 test_xloil() {
+  XLOIL_WORK=$WORK XLOIL_OUT=$WORK/xloil-build bash "$HERE/xloil-linux/tests/run.sh" || failed=1
   run -p calc-xll-host --test xloil_linux
-  tests -p dnacalc --test cli -- --ignored python_file
+  tests -p dnacalc --test cli -- --ignored python_file xloils_
+  tests -p dna-calc-desktop --bin dna-calc-desktop -- --ignored a_cpp_add_in
   # Python starts once in a process.
-  for name in follows_the_sheet_and_writes_it has_its_ribbon stops_a_save; do
+  for name in follows_the_sheet_and_writes_it has_its_ribbon stops_a_save hears_a_right_click; do
     tests -p dna-calc-desktop --bin dna-calc-desktop -- --ignored --exact addins::tests::a_python_add_in_$name
   done
   run -p calc-addin-host --test xloil_plugins_linux --test xloil_python_linux --test xloil_python_ini_linux --test xloil_ini_search_linux
@@ -153,6 +191,12 @@ test_guide() {
   mkdir -p "$at/python"
   cp -r "$first/csharp" "$at/"
   cc -Wall -Werror -shared -fPIC -fshort-wchar -I"$abi" -o "$at/first.xll" "$first/c/first.c" "$abi/xlcall.c"
+  # Excel's objects in C++, which clang writes as Visual C++ does.
+  if command -v clang++ > /dev/null; then
+    tar -xzf "$WORK/packages/excel-cpp.tar.gz" -C "$at"
+    (cd "$at/excel-cpp" && cc -Wall -Werror -fPIC -fshort-wchar -c xlcall.c &&
+      clang++ -std=c++17 -Wall -Werror -shared -fPIC -fshort-wchar -fdeclspec -o ../objects.xll objects.cpp excel_com.cpp xlcall.o)
+  fi
   (cd "$at/csharp" && dotnet build -c Release -v q -nologo -p:RestoreSources="$WORK/packages;https://api.nuget.org/v3/index.json" \
     -p:RestorePackagesPath="$WORK/exceldna-build/nuget-packages")
   tar -xzf "$WORK/packages/xloil-python-$("$PYTHONEXECUTABLE" -c 'import sys; print("%d.%d" % sys.version_info[:2])')-linux-$(uname -m).tar.gz" -C "$at/python" --strip-components=1

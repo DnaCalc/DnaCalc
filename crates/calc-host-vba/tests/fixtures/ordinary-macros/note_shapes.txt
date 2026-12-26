@@ -1,0 +1,110 @@
+# box of a new note | 4 108 59.25 False
+Dim s: Range("C5").AddComment "one"
+Set s = Range("C5").Comment.Shape
+r = s.Type & " " & s.Width & " " & s.Height & " " & CBool(s.Visible)
+
+# size and place | 201 60.75 150 90 D7
+Dim s: Range("C5").AddComment "one"
+Set s = Range("C5").Comment.Shape
+s.Width = 201: s.Height = 60.75: s.Left = 150: s.Top = 90
+r = s.Width & " " & s.Height & " " & s.Left & " " & s.Top & " " & s.TopLeftCell.Address(0, 0)
+
+# scaled and moved | 216 118.5 10.5 3
+Dim s, l, t: Range("C5").AddComment "one"
+Set s = Range("C5").Comment.Shape
+l = s.Left: t = s.Top
+s.ScaleWidth 2, msoFalse, msoScaleFromTopLeft
+s.ScaleHeight 2, 0
+s.IncrementLeft 10.5: s.IncrementTop 3
+r = s.Width & " " & s.Height & " " & (s.Left - l) & " " & (s.Top - t)
+
+# fits its text | True True True True True
+Dim c, one, long1, two: Set c = Range("C5").AddComment("short")
+c.Shape.TextFrame.AutoSize = True
+one = c.Shape.Width
+r = CStr(c.Shape.TextFrame.AutoSize) & " " & CStr(one < 108)
+c.Text "A line of text that is a good deal longer than the first one"
+long1 = c.Shape.Width: two = c.Shape.Height
+r = r & " " & CStr(long1 > one * 3)
+c.Text "first" & vbLf & "second" & vbLf & "third"
+r = r & " " & CStr(c.Shape.Height > two * 2) & " " & CStr(c.Shape.Width < long1)
+
+# fill | 14811135 255 True 0 65535
+Dim s: Range("C5").AddComment "one"
+Set s = Range("C5").Comment.Shape
+r = s.Fill.ForeColor.RGB
+s.Fill.ForeColor.RGB = RGB(255, 0, 0)
+r = r & " " & s.Fill.ForeColor.RGB & " " & CStr(s.Fill.Visible = msoTrue)
+s.Fill.Visible = msoFalse
+r = r & " " & s.Fill.Visible
+s.Fill.ForeColor.SchemeColor = 13
+r = r & " " & s.Fill.ForeColor.RGB
+
+# font of all of it and of a part | Tahoma 9 False Null Arial 14 True 255 True False
+Dim f: Range("C5").AddComment "Name:" & vbLf & "text"
+With Range("C5").Comment.Shape.TextFrame
+Set f = .Characters.Font
+r = f.Name & " " & f.Size & " " & f.Bold
+.Characters(1, 5).Font.Bold = True
+r = r & " " & IIf(IsNull(.Characters.Font.Bold), "Null", "?")
+.Characters.Font.Name = "Arial": .Characters.Font.Size = 14
+.Characters.Font.ColorIndex = 3
+r = r & " " & .Characters.Font.Name & " " & .Characters.Font.Size & " " & .Characters(2, 2).Font.Bold & " " & f.Color
+r = r & " " & CStr(.Characters(1, 5).Font.Bold) & " " & CStr(.Characters(6, 3).Font.Bold)
+End With
+
+# characters | 9 text Name: texts Tom: texts
+Dim t: Range("C5").AddComment "Name:" & vbLf & "text"
+Set t = Range("C5").Comment.Shape.TextFrame
+r = Len(t.Characters.Text) - 1 & " " & t.Characters(7).Text
+t.Characters(10, 1).Insert "ts"
+r = r & " " & Replace(Range("C5").Comment.Text, vbLf, " ")
+t.Characters(1, 4).Text = "Tom"
+r = r & " " & Replace(Range("C5").Comment.Text, vbLf, " ")
+
+# owners | Comment Shape Shape TextBox Characters
+Dim s: Range("C5").AddComment "one"
+Set s = Range("C5").Comment.Shape
+r = TypeName(s.Parent) & " " & TypeName(s.Fill.Parent) & " " & TypeName(s.TextFrame.Parent) & " " & TypeName(s.TextFrame.Characters.Parent) & " " & TypeName(s.TextFrame.Characters.Font.Parent)
+
+# every note of a sheet | 2 120 120 2
+Dim c, n: Range("C5").AddComment "one": Range("F2").AddComment "two" & vbLf & "lines"
+For Each c In ActiveSheet.Comments
+c.Shape.TextFrame.AutoSize = True
+If c.Shape.Width < 120 Then c.Shape.Width = 120
+n = n + 1
+Next
+r = n & " " & Range("C5").Comment.Shape.Width & " " & Range("F2").Comment.Shape.Width
+Range("C5").Comment.Shape.Visible = msoTrue
+Range("C5").Comment.Shape.TextFrame.AutoSize = False
+r = r & " " & ActiveSheet.Comments.Count
+
+# saved new, changed after opening and saved again | 201 60.75 255 True Arial 14 True|150 90.75 65280 False Tahoma 11 True|one:two
+Dim b, p, s: p = ThisWorkbook.Path & "\notes1.xlsx": Set b = Workbooks.Add: Application.DisplayAlerts = False
+b.Sheets(1).Range("C5").AddComment "one:two": b.Sheets(1).Range("F9").AddComment "other"
+Set s = b.Sheets(1).Range("C5").Comment.Shape
+s.Width = 201: s.Height = 60.75: s.Fill.ForeColor.RGB = 255: s.TextFrame.Characters(1, 4).Font.Bold = True
+s.TextFrame.Characters(1, 4).Font.Name = "Arial": s.TextFrame.Characters(1, 4).Font.Size = 14
+b.SaveAs p, 51: b.Close False: Set b = Workbooks.Open(p): Set s = b.Sheets(1).Range("C5").Comment.Shape
+With s.TextFrame.Characters(2, 1).Font
+r = s.Width & " " & s.Height & " " & s.Fill.ForeColor.RGB & " " & CStr(.Bold) & " " & .Name & " " & .Size
+End With
+r = r & " " & CStr(s.TextFrame.Characters(6).Font.Bold = False)
+s.Width = 150: s.Height = 90.75: s.Fill.ForeColor.RGB = RGB(0, 255, 0): s.TextFrame.Characters.Font.Bold = False
+s.TextFrame.Characters.Font.Name = "Tahoma": s.TextFrame.Characters.Font.Size = 11
+b.Save: b.Close False: Set b = Workbooks.Open(p): Set s = b.Sheets(1).Range("C5").Comment.Shape
+With s.TextFrame.Characters.Font
+r = r & "|" & s.Width & " " & s.Height & " " & s.Fill.ForeColor.RGB & " " & CStr(.Bold) & " " & .Name & " " & .Size
+End With
+r = r & " " & CStr(b.Sheets(1).Range("F9").Comment.Shape.Width = 108)
+r = r & "|" & b.Sheets(1).Range("C5").Comment.Text: b.Close False
+
+# fit to the text is kept in the file | True True False True
+Dim b, p, s, w: p = ThisWorkbook.Path & "\notes2.xlsx": Set b = Workbooks.Add: Application.DisplayAlerts = False
+b.Sheets(1).Range("C5").AddComment "one": b.SaveAs p, 51: b.Close False: Set b = Workbooks.Open(p)
+Set s = b.Sheets(1).Range("C5").Comment.Shape: s.TextFrame.AutoSize = True: w = s.Width
+b.Save: b.Close False: Set b = Workbooks.Open(p): Set s = b.Sheets(1).Range("C5").Comment.Shape
+r = CStr(s.TextFrame.AutoSize) & " " & CStr(s.Width = w)
+s.Width = 90: r = r & " " & CStr(s.TextFrame.AutoSize)
+b.Sheets(1).Rows(2).Insert: b.Sheets(1).Range("C6").Comment.Shape.Top = 150: b.Save: b.Close False: Set b = Workbooks.Open(p)
+r = r & " " & CStr(b.Sheets(1).Range("C6").Comment.Shape.Top = 150): b.Close False

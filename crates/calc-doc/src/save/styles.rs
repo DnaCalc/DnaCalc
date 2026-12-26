@@ -330,8 +330,28 @@ fn font(mut node: Node, before: &Font, after: &Font) -> Node {
     color_child(&mut node, "color", &before.color, &after.color);
     node
 }
+fn gradient_node(prefix: &str, gradient: &calc_doc_model::GradientFill) -> Node {
+    let mut node = Node::new(prefix, "gradientFill");
+    node.attr("type", gradient.kind.clone());
+    node.attr("degree", gradient.degree.clone());
+    for (side, at) in ["left", "right", "top", "bottom"].iter().zip(&gradient.rectangle) {
+        node.attr(side, at.clone());
+    }
+    for stop in &gradient.stops {
+        let mut child = Node::new(prefix, "stop");
+        child.attr("position", stop.position.clone());
+        child.set_child("color", stop.color.as_ref().map(|color| colour(Node::new(prefix, "color"), color)));
+        node.added.push(child);
+    }
+    node
+}
 fn fill(mut node: Node, before: &Fill, after: &Fill) -> Node {
     if before != after {
+        if let Some(gradient) = &after.gradient {
+            node.set_child("patternFill", None);
+            node.set_child("gradientFill", Some(gradient_node(&node.prefix(), gradient)));
+            return node;
+        }
         node.set_child("gradientFill", None);
         let mut pattern = node
             .child("patternFill")
@@ -402,6 +422,9 @@ fn alignment(mut node: Node, before: &Alignment, after: &Alignment) -> Node {
         if a != b {
             node.attr(k, Some(if b { "1" } else { "0" }.into()));
         }
+    }
+    if before.reading_order != after.reading_order {
+        node.attr("readingOrder", after.reading_order.map(|order| order.to_string()));
     }
     node
 }
@@ -511,6 +534,19 @@ fn cell_xf(node: Node, before: &CellFormat, after: &CellFormat, complement: Opti
     node
 }
 
+/// [`append`] where [`amend`] has written what changed in the records of the file.
+fn append_after(
+    root: &mut Node,
+    local: &str,
+    item: &str,
+    before: &[CellFormat],
+    after: &[CellFormat],
+    sources: &std::collections::BTreeMap<u32, u32>,
+    write: impl Fn(Node, &CellFormat, &CellFormat) -> Node,
+) -> Result<(), String> {
+    append(root, local, item, after.get(..before.len()).ok_or("Cell formats of the file are gone")?, after, sources, write)
+}
+
 fn append<T: Default + PartialEq>(
     root: &mut Node,
     local: &str,
@@ -554,6 +590,23 @@ fn append<T: Default + PartialEq>(
     collection.attr("count", Some(after.len().to_string()));
     root.set_child(local, Some(collection));
     Ok(())
+}
+
+/// Writes the formats of the file that have changed, in their own places: a style that was changed, and the cells that
+/// follow it (dc-lj4j5). What the model does not read stays in each.
+fn amend(root: &mut Node, local: &str, before: &[CellFormat], after: &[CellFormat], write: impl Fn(Node, &CellFormat, &CellFormat) -> Node) {
+    let held = before.len().min(after.len());
+    if before[..held] == after[..held] {
+        return;
+    }
+    let Some(mut collection) = root.child(local).cloned() else { return };
+    let nodes = collection.children.iter_mut().filter_map(|child| child.2.as_mut()).filter(|node| node.main && node.local == "xf");
+    for (node, (before, after)) in nodes.zip(before.iter().zip(after)) {
+        if before != after {
+            *node = write(node.clone(), before, after);
+        }
+    }
+    root.set_child(local, Some(collection));
 }
 
 /// The complements of the workbook's feature property bags that new checkboxes name.
@@ -696,7 +749,9 @@ pub(super) fn rewrite(
         },
     )
     .map_err(error)?;
-    append(
+    amend(&mut root, "cellStyleXfs", &before.cell_style_formats, &after.cell_style_formats, style_xf);
+    amend(&mut root, "cellXfs", &before.cell_formats, &after.cell_formats, |node, before, after| cell_xf(node, before, after, checkboxes.cells));
+    append_after(
         &mut root,
         "cellStyleXfs",
         "xf",
@@ -706,16 +761,32 @@ pub(super) fn rewrite(
         style_xf,
     )
     .map_err(error)?;
-    // Named cell styles: imported ones stay as written; styles added after the load are appended.
-    if !after.cell_styles.starts_with(&before.cell_styles) {
-        return Err(error("Imported cell styles cannot be replaced".into()));
-    }
-    if after.cell_styles.len() > before.cell_styles.len() {
+    // Named cell styles: imported ones stay as written unless they were deleted or changed, new ones are appended. A
+    // built-in style that no cell has and nothing changed is not worth a place in the file.
+    if after.cell_styles != before.cell_styles {
         let mut collection = root
             .child("cellStyles")
             .cloned()
             .unwrap_or_else(|| Node::new(&root.prefix(), "cellStyles"));
-        for style in &after.cell_styles[before.cell_styles.len()..] {
+        let alike = |a: &calc_doc_model::CellStyle, b: &calc_doc_model::CellStyle| a.xf_id == b.xf_id && a.name == b.name;
+        let mut at = 0;
+        for (_, _, child) in &mut collection.children {
+            let Some(node) = child.as_mut().filter(|node| node.main && node.local == "cellStyle") else { continue };
+            let Some(old) = before.cell_styles.get(at) else { break };
+            at += 1;
+            match after.cell_styles.iter().find(|new| alike(new, old)) {
+                None => *child = None,
+                Some(new) if new.custom_builtin != old.custom_builtin => node.attr("customBuiltin", new.custom_builtin.then(|| "1".into())),
+                Some(_) => {}
+            }
+        }
+        let mut count = after.cell_styles.len();
+        for style in after.cell_styles.iter().filter(|new| !before.cell_styles.iter().any(|old| alike(new, old))) {
+            let used = || after.cell_formats.iter().any(|format| format.xf_id == Some(style.xf_id));
+            if style.builtin_id.is_some_and(|id| id != 0) && !style.custom_builtin && !used() {
+                count -= 1;
+                continue;
+            }
             let mut n = Node::new(&collection.prefix(), "cellStyle");
             n.attr("name", Some(style.name.clone()));
             n.attr("xfId", Some(style.xf_id.to_string()));
@@ -728,14 +799,14 @@ pub(super) fn rewrite(
             }
             collection.added.push(n);
         }
-        collection.attr("count", Some(after.cell_styles.len().to_string()));
+        collection.attr("count", Some(count.to_string()));
         root.set_child("cellStyles", Some(collection));
     }
     let parents = root
         .child("cellStyleXfs")
         .map(|c| c.records("xf"))
         .unwrap_or_default();
-    append(
+    append_after(
         &mut root,
         "cellXfs",
         "xf",
@@ -774,6 +845,22 @@ pub(super) fn rewrite(
         root.set_child("numFmts", Some(collection));
     }
     // Missing collections must be inserted in the schema's order, before existing successors.
+    if before.colors.indexed != after.colors.indexed {
+        let held = root.child("colors").cloned();
+        let prefix = root.prefix();
+        let mut colors = Node::new(&prefix, "colors");
+        if !after.colors.indexed.is_empty() {
+            let mut palette = Node::new(&prefix, "indexedColors");
+            for color in &after.colors.indexed {
+                let mut entry = Node::new(&prefix, "rgbColor");
+                entry.attr("rgb", color.rgb.clone());
+                palette.added.push(entry);
+            }
+            colors.added.push(palette);
+        }
+        colors.added.extend(held.and_then(|held| held.child("mruColors").cloned()));
+        root.set_child("colors", (!colors.added.is_empty()).then_some(colors));
+    }
     const ORDER: &[&str] = &[
         "numFmts",
         "fonts",

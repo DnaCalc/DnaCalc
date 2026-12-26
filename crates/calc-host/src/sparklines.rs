@@ -331,19 +331,15 @@ fn checkbox_state<'a>(control: &'a FormControl, linked: Option<&CalcValue>) -> &
 }
 
 impl HostState {
-    /// The visible Forms checkbox at this drawing identity, if it has an assigned macro.
-    pub fn assigned_forms_checkbox(&self, sheet: SheetId, id: u32) -> Option<&FormControl> {
-        self.model().definitions().controls(sheet).iter().find(|control| {
-            control.id == id && !control.hidden && control.kind == "CheckBox" && control.macro_name.is_some()
-        })
-    }
-
     /// What a person's `used` of the Forms control `id` changes: its linked cell, or its own state where it has none.
     /// `None` for a control that is not there, nothing for one without a value.
     pub fn use_form_control(&self, sheet: SheetId, id: u32, used: ControlUse) -> Option<Vec<crate::CellEdit>> {
         let shown = self.displayed_form_controls(sheet);
         let control = shown.iter().find(|shown| shown.view.control.id == id)?;
         let own = &control.view.control;
+        if own.disabled {
+            return Some(Vec::new());
+        }
         // MS-XLSX 2.6.65 gives the defaults.
         let (min, max) = (own.min.unwrap_or(0), own.max.unwrap_or(100));
         let moved = |by: i64, step: i64| control.value.saturating_add(by.signum() * step).clamp(min, max.max(min));
@@ -354,6 +350,18 @@ impl HostState {
         let state = match (own.kind.as_str(), used) {
             ("CheckBox", ControlUse::Press) => State::Checked(control.checked != "Checked"),
             ("Radio", ControlUse::Press) => State::Number(control.position as i64),
+            // Several may be chosen: the item is added to them or taken from them, and the linked cell stays as it is.
+            ("List", ControlUse::Choose(item)) if own.list.choice.is_some() && (1..=control.view.items.len()).contains(&(item as usize)) => {
+                let mut controls = self.model().definitions().controls(sheet).to_vec();
+                let own = controls.iter_mut().find(|other| other.id == id)?;
+                if own.list.chosen.contains(&item) {
+                    own.list.chosen.retain(|chosen| *chosen != item);
+                } else {
+                    own.list.chosen.push(item);
+                    own.list.chosen.sort_unstable();
+                }
+                return Some(vec![crate::CellEdit::Controls { sheet, controls }]);
+            }
             ("List" | "Drop", ControlUse::Choose(item)) if (1..=control.view.items.len()).contains(&(item as usize)) => {
                 State::Number(i64::from(item))
             }
@@ -487,7 +495,7 @@ impl HostState {
                             })
                             .collect()
                     })
-                    .unwrap_or_default();
+                    .unwrap_or_else(|| control.list.items.clone());
                 FormControlView {
                     control: control.clone(),
                     link,
@@ -772,6 +780,8 @@ pub struct SparklineSources {
     pub data: Option<String>,
     /// The one range that holds the data of the group, when there is one.
     pub group_data: Option<String>,
+    /// The data of each sparkline of the group, one after the other: what a macro reads where there is no one range.
+    pub group_list: Option<String>,
     /// The one row or column of cells the group stands in, when there is one.
     pub cells: Option<String>,
     /// The dates its points stand at.
@@ -823,6 +833,8 @@ impl HostState {
         Some(SparklineSources {
             data: data_of(self, sheet, line).and_then(text),
             group_data: whole.and_then(|(data, _)| text(data)),
+            group_list: group.sparklines.iter().map(|line| data_of(self, sheet, line).and_then(text)).collect::<Option<Vec<_>>>()
+                .map(|each| each.join(",")),
             cells: cells.and_then(|cells| shown(cells, true)),
             dates: dates.and_then(text),
             square: whole.is_some_and(|(data, _)| data.row_count() == data.column_count()),
@@ -1219,6 +1231,17 @@ fn apply(
                     } else {
                         (group.max_axis, group.manual_max) = (kind, manual);
                     }
+                }
+                // The number an axis end has once it is a custom one: a macro may set it before the kind.
+                "minValue" | "maxValue" => {
+                    let number = value.trim().parse::<f64>().ok().filter(|v| v.is_finite()).ok_or_else(|| refusal("Use a number for the axis end"))?;
+                    let held = if name == "minValue" { &mut group.manual_min } else { &mut group.manual_max };
+                    *held = Some(number.to_string());
+                }
+                // The kind alone; the number is kept (Excel 16.0.20729).
+                "minKind" | "maxKind" => {
+                    let kind = matches!(value.as_str(), "group" | "custom").then(|| value.clone());
+                    *(if name == "minKind" { &mut group.min_axis } else { &mut group.max_axis }) = kind;
                 }
                 _ => {
                     return Err(refusal(

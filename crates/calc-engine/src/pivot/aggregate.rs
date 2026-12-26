@@ -27,7 +27,6 @@ pub(super) struct Total {
     product: f64,
     product_low: f64,
     product_overflowed: bool,
-    unsafe_moment: bool,
     unsafe_integer_product: bool,
     extreme_factor: bool,
     has_zero: bool,
@@ -37,8 +36,14 @@ pub(super) struct Total {
     min: Option<f64>,
     max: Option<f64>,
     error: Option<WorksheetErrorCode>,
+    /// What a calculated field gives here, whatever the function of the values is.
+    calculated: Option<CalcValue>,
 }
 impl Total {
+    pub(super) fn calculated(value: CalcValue) -> Self {
+        Self { calculated: Some(value), ..Self::default() }
+    }
+
     pub(super) fn push(&mut self, value: &PivotItem) -> Result<(), PivotIssue> {
         let value = item_value(value)?;
         match value.core_ref() {
@@ -61,8 +66,6 @@ impl Total {
                 self.unsafe_integer_product |= n.fract() != 0.0
                     || !self.product.is_finite()
                     || self.product.abs() > 9_007_199_254_740_992.0;
-                self.unsafe_moment |=
-                    !n.is_finite() || n.abs() > 67_108_864.0 || (n * 4.0).fract() != 0.0;
                 self.numbers += 1;
                 self.nonempty += 1;
                 self.min = Some(self.min.map_or(n, |a| a.min(n)));
@@ -135,10 +138,6 @@ impl Total {
             allow_overflow
         }
     }
-    /// The captured calculated-item inputs are quarter units in this bounded range.
-    pub(super) fn supports_calculated_inputs(&self) -> bool {
-        !self.unsafe_moment
-    }
     pub(super) fn is_empty(&self) -> bool {
         self.nonempty == 0
     }
@@ -189,6 +188,9 @@ impl Total {
         self.error = self.error.or(row.error);
     }
     pub(super) fn result(&self, kind: &str) -> CalcValue {
+        if let Some(value) = &self.calculated {
+            return value.clone();
+        }
         // UI28 P6, ww10 BlankOnly and M1 err-keys: an empty set has no displayed cell.
         if matches!(
             kind,

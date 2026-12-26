@@ -6,7 +6,7 @@
 //! Needs the Excel-DNA Linux build (`migration/exceldna-linux/build.sh`, `EXCELDNA_LINUX_BUILD`) and a .NET runtime, so the
 //! tests are `#[ignore]`d in a default run: `cargo test -p calc-addin-host --test exceldna_linux_rtd -- --ignored --test-threads=1`.
 //! Each scenario runs in a child process (a .NET add-in loads once per process, as in Excel).
-#![cfg(unix)]
+#![cfg(target_os = "linux")]
 
 #[path = "support/live.rs"]
 mod live;

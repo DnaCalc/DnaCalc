@@ -121,13 +121,20 @@ impl Preview {
 fn serve_macros(session: Session, preview: Preview) {
     services::offer(session, ServiceKind::Print, move |id, service| {
         let refuse = move |reason| services::answer(session, id, SurfaceAnswer::Refused(reason));
-        let Service::PrintSheet { sheet, preview: only_preview, .. } = service else {
-            return refuse(Refusal::NotModelled { owner: "dc-rti9g".into(), what: "Printing separate areas".into() });
+        let (sheet, areas, only_preview) = match service {
+            Service::PrintSheet { sheet, preview, .. } => (Some(sheet), Vec::new(), preview),
+            Service::Print { areas, copies: 1, .. } => (areas.first().map(|area| Sheet(area.0.0, area.0.1)), areas, false),
+            Service::Preview { areas, .. } => (areas.first().map(|area| Sheet(area.0.0, area.0.1)), areas, true),
+            _ => return refuse(Refusal::NotModelled { owner: "dc-rti9g".into(), what: "Printing several copies".into() }),
+        };
+        let Some(sheet) = sheet else {
+            return refuse(Refusal::Invalid { reason: "There is nothing to print.".into() });
         };
         preview.begin();
         preview.document.set(None);
         preview.generation.update(|value| *value = value.wrapping_add(1));
-        session.ask_once_with_budget(query::PrintPreviewOf { sheet }, BUDGET, move |result| {
+        let cells = areas.clone();
+        let complete = move |result: Result<calc_skin::Answer<WorksheetPrint>, Refusal>| {
             let checked = result.and_then(|answer| {
                 if answer.coverage != Coverage::Complete {
                     return Err(Refusal::Invalid { reason: "The print preview is incomplete.".into() });
@@ -137,13 +144,19 @@ fn serve_macros(session: Session, preview: Preview) {
             });
             match checked {
                 Ok(answer) => {
-                    preview.selection.set(Vec::new());
+                    let scope = if cells.is_empty() { Scope::Sheet } else { Scope::Selection };
+                    preview.selection.set(cells);
                     preview.job.set(Some(Job { id, preview: only_preview }));
-                    preview.document.set(Some((answer.stamp, Arc::new(answer.body), Scope::Sheet)));
+                    preview.document.set(Some((answer.stamp, Arc::new(answer.body), scope)));
                 }
                 Err(reason) => refuse(reason),
             }
-        });
+        };
+        if areas.is_empty() {
+            session.ask_once_with_budget(query::PrintPreviewOf { sheet }, BUDGET, complete);
+        } else {
+            session.ask_once_with_budget(query::PrintSelectionOf { sheet, areas }, BUDGET, complete);
+        }
     });
 }
 
@@ -765,6 +778,8 @@ fn header_context<'a>(doc: &'a WorksheetPrint, index: usize, date: &'a str, time
         pages: doc.plan.page_count(),
         sheet: &doc.sheet,
         book: &doc.book,
+        path: &doc.path,
+        theme: &doc.theme,
         date,
         time,
     }
@@ -808,6 +823,8 @@ fn header(
     footer: bool,
     date: &str,
     time: &str,
+    pending: RwSignal<usize>,
+    failed: RwSignal<bool>,
 ) -> impl IntoView + use<> {
     let scale = if doc.settings.flag("headerFooter", "scaleWithDoc", true) {
         doc.plan.scale
@@ -822,8 +839,21 @@ fn header(
     };
     let monochrome = doc.settings.flag("pageSetup", "blackAndWhite", false);
     let sections = runs(doc,index,footer,date,time).expect("validated before publishing preview")
-        .into_iter().map(|section| {
-            let text = section.into_iter().map(|run| view! {
+        .into_iter().enumerate().map(|(at, section)| {
+            let text = section.into_iter().map(|run| {
+                if run.picture {
+                    return doc.header_picture(index, footer, at).map(|picture| {
+                        pending.update(|count| *count += 1);
+                        view! {
+                            <img data-print-header-picture=picture.place.clone() alt="" style:vertical-align="baseline"
+                                style:width=px(picture.width * scale) style:height=px(picture.height * scale)
+                                on:load=move |_| { pending.try_update(|count| *count -= 1); }
+                                on:error=move |_| { failed.try_set(true); }
+                                src=picture.image.clone() />
+                        }
+                    }).into_any();
+                }
+                view! {
                 <span style:font-family=run.font style:font-size=format!("{}pt",run.points*scale)
                     style:font-weight=run.bold.then_some("bold") style:font-style=run.italic.then_some("italic")
                     style:color=header_color(run.color,monochrome) style:vertical-align=match run.script { 1=>"super", -1=>"sub", _=>"baseline" }
@@ -831,6 +861,7 @@ fn header(
                     style:text-decoration-line=match (run.underline>0,run.strike) {
                         (true,true)=>"underline line-through",(true,false)=>"underline",(false,true)=>"line-through",_=>"none"
                     }>{run.text}</span>
+                }.into_any()
             }).collect_view();
             view! { <span>{text}</span> }
         }).collect_view();
@@ -1051,7 +1082,7 @@ fn region(
             }
             let align = cell.map(|c|c.alignment).unwrap_or_default();
             let horizontal = alignment::horizontal(align.horizontal,cell.map(|c|&c.shown.value));
-            let font = cell.map(|c|c.font_effects).unwrap_or_default();
+            let font = cell.filter(|c| c.pieces.is_empty()).map(|c|c.font_effects).unwrap_or_default();
             let edges = super::borders::Sheet {
                 cells,
                 joined: &|a, b| merged::joined(&slots, &doc.geometry.merges, a, b),
@@ -1100,18 +1131,20 @@ fn region(
                 slack: face.or(normal).map_or(0., |face| face.number_slack()),
                 icon: alignment::number_beside_icon(cell, horizontal, normal, 1.),
             });
+            let pieces = cell.filter(|c| !c.pieces.is_empty() && !text.is_empty())
+                .map(|c| super::text_pieces::view(&c.pieces, normal, 1., c.display_fill().is_some(), false));
             let entry = if turned {
-                alignment::turned_text(text, align, false, None)
+                alignment::turned_text(pieces.unwrap_or_else(|| text.into_any()), align, false, None)
             } else if across > 0. {
-                alignment::across_text(text, general, across, false, None)
-            } else if !text.is_empty() && (general.is_some() || horizontal==H::Fill || shrink) {
+                alignment::across_text(text, pieces, general, across, false, None)
+            } else if pieces.is_none() && !text.is_empty() && (general.is_some() || horizontal==H::Fill || shrink) {
                 crate::fitting::fitted(text,general,horizontal==H::Fill,shrink,false,None)
             } else if cell.is_some_and(|c|c.wrap_text) || matches!(horizontal,H::Justify|H::Distributed) {
                 let height = (row..=piece.map_or(row,|p|p.last.0)).map(|r|layout.height(r)).sum::<f64>();
-                view! {<span class="dna-wrapped-text" style:max-height=px(height-1.)>{text}</span>}.into_any()
+                view! {<span class="dna-wrapped-text" style:max-height=px(height-1.)>{pieces.map_or_else(|| text.into_any(), super::text_pieces::flowing)}</span>}.into_any()
             } else if let Some(room) = &overflow {
-                alignment::overflow_text(text, room, horizontal, layout.width(col), false, None)
-            } else { text.into_any() };
+                alignment::overflow_text(pieces.unwrap_or_else(|| text.into_any()), room, horizontal, layout.width(col), false, None)
+            } else { pieces.unwrap_or_else(|| text.into_any()) };
             // Keep the full merge width for fitting and centering. The
             // fragment clips the text to its own page.
             let entry = if let Some((left, right, top)) = shift {
@@ -1345,7 +1378,9 @@ fn pages(session: Session, preview: Preview, doc: &Arc<WorksheetPrint>) -> AnyVi
             hidden=move || !pages.get().is_some_and(|range| range.contains(&(index + 1)))
             style:width=px(plan.paper_width) style:height=px(plan.paper_height)
             class:dna-print-monochrome=doc.settings.flag("pageSetup","blackAndWhite",false)>
-            {header(doc,index,false,&date,&time)}
+            // Both lie under the cells: a picture in a header may fill the page.
+            {header(doc,index,false,&date,&time,pending,failed)}
+            {header(doc,index,true,&date,&time,pending,failed)}
             // Margins are measured from the paper edges, independently
             // of sheet scale, centering and the size of the printed area.
             <div class="dna-print-guides" aria-hidden="true">
@@ -1354,7 +1389,6 @@ fn pages(session: Session, preview: Preview, doc: &Arc<WorksheetPrint>) -> AnyVi
                 <div class="dna-guide-headings" style:top=px(header_top) style:bottom=px(footer_bottom)></div>
             </div>
             {body}
-            {header(doc,index,true,&date,&time)}
         </article> }
     }).collect_view();
     preview.images.set(Some((pending, failed)));

@@ -191,7 +191,7 @@ fn fit_marks(chart: &mut Chart) {
 }
 
 /// `chart` in place of the one with `part`, checked as the saver writes it.
-fn replaced(host: &HostState, sheet: SheetId, part: &str, chart: Chart) -> Result<Vec<CellEdit>, String> {
+pub(crate) fn replaced(host: &HostState, sheet: SheetId, part: &str, chart: Chart) -> Result<Vec<CellEdit>, String> {
     let mut charts = host.model().definitions().charts(sheet).to_vec();
     let held = charts.iter_mut().find(|held| held.part == part).ok_or("The chart no longer exists.")?;
     if *held == chart {
@@ -733,7 +733,8 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
                 // It has the series' own color, which a file states.
                 let color = series.fill.clone().filter(|fill| fill.bytes().all(|b| b.is_ascii_alphanumeric()))
                     .or_else(|| (index < 6).then(|| format!("accent{}", index + 1)));
-                series.trendlines.push(ChartTrendline { colour: color, ..line.clone() });
+                let paint = calc_doc_model::ChartPaint { line: color, width: Some(19_050), dash: Some("sysDot".into()), ..Default::default() };
+                series.trendlines.push(ChartTrendline { paint, ..line.clone() });
             }
             replaced(host, sheet, part, changed)
         }

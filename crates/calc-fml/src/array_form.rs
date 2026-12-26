@@ -278,6 +278,55 @@ struct Walk<'n, 'd> {
     scopes: Vec<BTreeMap<String, Parameter>>,
 }
 
+/// The folder, workbook and sheet that the qualifier `token` names (`'C:\Data\[Book2.xlsx]Sheet1'`), if it names those.
+fn book_of(token: &Token) -> Option<(String, String, String)> {
+    let text = match token.kind() {
+        TokenKind::BracketedQualifier => token.text().to_owned(),
+        TokenKind::QuotedIdentifier => token.text().strip_prefix('\'')?.strip_suffix('\'')?.replace("''", "'"),
+        _ => return None,
+    };
+    let (folder, rest) = text.split_once('[')?;
+    let (book, sheet) = rest.split_once(']')?;
+    (!book.is_empty() && !sheet.is_empty()).then(|| (folder.to_owned(), book.to_owned(), sheet.to_owned()))
+}
+
+/// The folder, file and sheet of each workbook that a formula names by its file.
+pub fn named_books(formula: &str) -> Vec<(String, String, String)> {
+    if !formula.contains('[') {
+        return Vec::new();
+    }
+    let tree = crate::parse_formula(formula);
+    tree.tokens().iter().filter_map(|token| book_of(token)).filter(|(folder, book, _)| !folder.is_empty() || book.parse::<u32>().is_err()).collect()
+}
+
+/// A stored formula with the workbooks that it names by the number of a link written as Excel shows them, `book` giving
+/// the folder (none for an open workbook) and file of each. `None` when nothing changes.
+pub fn with_book_names(formula: &str, book: &dyn Fn(u32) -> Option<(String, String)>) -> Option<String> {
+    if !formula.contains('[') {
+        return None;
+    }
+    let source = if formula.starts_with('=') { formula.to_owned() } else { format!("={formula}") };
+    let tree = crate::parse_formula(&source);
+    let mut units: Vec<u16> = source.encode_utf16().collect();
+    let mut changed = false;
+    for token in tree.tokens().iter().rev() {
+        let Some((own, number, sheet)) = book_of(token) else { continue };
+        let Some((folder, file)) = own.is_empty().then(|| number.parse().ok()).flatten().and_then(book) else { continue };
+        let simple = |text: &str, more: &[char]| text.chars().all(|c| c.is_alphanumeric() || more.contains(&c));
+        let plain = folder.is_empty()
+            && simple(&file, &['_', '.'])
+            && sheet.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
+            && simple(&sheet, &['_', '.', ':']);
+        let written = format!("{folder}[{file}]{sheet}");
+        let written = if plain { written } else { format!("'{}'", written.replace('\'', "''")) };
+        let span = token.span();
+        units.splice(span.start..span.end(), written.encode_utf16());
+        changed = true;
+    }
+    let shown = String::from_utf16(&units).ok()?;
+    changed.then(|| if formula.starts_with('=') { shown } else { shown[1..].to_owned() })
+}
+
 /// A LET name or LAMBDA parameter in scope.
 #[derive(Clone, Copy)]
 struct Parameter {
@@ -472,6 +521,8 @@ impl Walk<'_, '_> {
         let Some(&(number, _)) = self.links.iter().find(|(_, name)| *name == wanted) else {
             return;
         };
+        // Number 0 is the workbook itself, whose name Excel leaves out.
+        let book = if number == 0 { String::new() } else { format!("[{number}]") };
         let plain = sheet
             .chars()
             .next()
@@ -481,11 +532,11 @@ impl Walk<'_, '_> {
                 .all(|c| c.is_alphanumeric() || c == '_' || c == '.');
         let written = if plain {
             // A quoted name doubles its quotes; a plain one holds none.
-            format!("[{number}]{sheet}")
+            format!("{book}{sheet}")
         } else if quoted {
-            format!("'[{number}]{sheet}'")
+            format!("'{book}{sheet}'")
         } else {
-            format!("'[{number}]{}'", sheet.replace('\'', "''"))
+            format!("'{book}{}'", sheet.replace('\'', "''"))
         };
         let span = qualifier.span();
         self.edits.push((span.start, span.end(), written));

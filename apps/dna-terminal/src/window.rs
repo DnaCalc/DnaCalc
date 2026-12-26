@@ -40,9 +40,11 @@ pub trait Host {
     fn exists(&self, path: &str) -> bool;
     /// Where the workbook's file is, when it has one.
     fn location(&self) -> Option<String>;
+    /// Whether the workbook has macros that a file named `path` cannot hold.
+    fn loses_macros(&self, path: &str) -> bool;
     /// Writes the workbook to `path`, which is its place from then on. `Ok(false)` when the workbook itself
-    /// cancelled it.
-    fn save(&mut self, path: &str) -> Result<bool, String>;
+    /// cancelled it. `drop_macros`: the person agreed that macros the file cannot hold are left out.
+    fn save(&mut self, path: &str, drop_macros: bool) -> Result<bool, String>;
 }
 
 /// The cells of a full screen: more than a page asks at once, and near at hand here.

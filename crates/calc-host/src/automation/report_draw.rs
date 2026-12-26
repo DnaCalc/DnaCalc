@@ -150,6 +150,11 @@ fn literal_series_source(
 /// Marks the key of a series as its place in the chart and not its own number.
 const BY_PLACE: u32 = 1 << 31;
 
+/// The objects in a group, those of the groups in it among them.
+fn within(shape: &calc_doc_model::Shape) -> Vec<&calc_doc_model::Shape> {
+    shape.children.iter().flat_map(|child| std::iter::once(child).chain(within(child))).collect()
+}
+
 impl WorkbookAutomation {
     // --- charts ---------------------------------------------------------------------------------
 
@@ -162,6 +167,7 @@ impl WorkbookAutomation {
                     | ReportItem::Chart(part)
                     | ReportItem::ChartTitle(part)
                     | ReportItem::ChartShape(part)
+                    | ReportItem::ChartShapes(part)
                     | ReportItem::SeriesCollection(part)
                     | ReportItem::FullSeriesCollection(part)
                     | ReportItem::Series(part, _)
@@ -662,6 +668,26 @@ impl WorkbookAutomation {
             (15, "bubble"), (-4151, "radar"), (81, "radar-markers"), (82, "radar-filled")];
         if let Some((_, kind)) = kinds.iter().find(|(known, _)| *known == xl) {
             return self.design_chart(target, call, &[crate::ChartDesign::Kind((*kind).into())]);
+        }
+        if matches!(xl, 72..=75) {
+            // The points of a scatter chart, with lines between them.
+            if !self.real_chart(target, |chart| chart.plots.iter().all(|plot| plot.kind == "scatterChart"))? {
+                self.invoke_named(target, "ChartType", InvokeKind::Put, &[AutoValue::I4(-4169)])?;
+            }
+            return self.change_chart(target, call, |chart| {
+                for series in chart.plots.iter_mut().filter(|plot| plot.kind == "scatterChart").flat_map(|plot| &mut plot.series) {
+                    series.smooth = matches!(xl, 72 | 73);
+                    (series.line.none, series.paint.no_line) = (false, false);
+                    let width = series.line.width.or(series.paint.width).unwrap_or(38_100);
+                    (series.line.width, series.paint.width) = (Some(width), Some(width));
+                    let symbol = if matches!(xl, 73 | 75) { "none" } else { "auto" };
+                    let marker = series.marker.get_or_insert_with(Default::default);
+                    if (marker.symbol.as_deref() == Some("none")) != (symbol == "none") {
+                        marker.symbol = Some(symbol.into());
+                    }
+                }
+                Ok(())
+            });
         }
         // Line charts with a mark at each point: the plain kind, then the marks.
         let marked = match xl {
@@ -1340,7 +1366,7 @@ impl WorkbookAutomation {
         })
     }
     /// The same object as a member of `Shapes`.
-    fn ole_shape(&self, target: &ObjectRef) -> Result<ObjectRef, AutoError> {
+    pub(super) fn ole_shape(&self, target: &ObjectRef) -> Result<ObjectRef, AutoError> {
         let id = self.ole_object(target, |_, shape| shape.id)?;
         let (workbook, sheet, _) = Self::report_key(target)?;
         let AutoValue::Object(shape) = report(workbook, sheet, "Shape", ReportItem::Shape(id)) else {
@@ -1424,7 +1450,7 @@ impl WorkbookAutomation {
         fn within(shapes: &[Shape], id: u32) -> Option<&Shape> {
             shapes.iter().find_map(|shape| if shape.id == id { Some(shape) } else { within(&shape.children, id) })
         }
-        within(session.host().shapes(sheet), id)
+        within(&session.host().shapes_beside(sheet, id), id)
             .cloned()
             .ok_or_else(|| AutoError::excel(424, "Object required"))
     }
@@ -1468,7 +1494,10 @@ impl WorkbookAutomation {
     /// Excel's Shapes collection includes charts and Forms controls.
     pub(super) fn shapes_count(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        self.read_host(target, |s, sheet, _| Ok(AutoValue::I4(s.host().drawing_order(sheet).len() as i32)))
+        self.read_host(target, |s, sheet, item| Ok(AutoValue::I4(match item {
+            ReportItem::ChartShapes(part) => s.host().shapes_in_chart(sheet, part).len(),
+            _ => s.host().drawing_order(sheet).len() + super::note_shapes::boxes(s.host(), sheet).len(),
+        } as i32)))
     }
     /// `Shapes(Index or Name)`: an index counts the drawing's objects from its bottom. Excel's errors
     /// (dc-piw0 Q3): both a name and an index that are not there are -2147024809, with different
@@ -1478,7 +1507,22 @@ impl WorkbookAutomation {
             return Err(geometry::bad_count());
         }
         let (workbook, _, _) = Self::report_key(target)?;
-        self.read_host(target, |s, sheet, _| {
+        self.read_host(target, |s, sheet, item| {
+            if let ReportItem::ChartShapes(part) = item {
+                let shapes = s.host().shapes_in_chart(sheet, part);
+                let (found, why) = match call.arg(0) {
+                    AutoValue::Text(name) => {
+                        let name = name.to_string_lossy();
+                        (shapes.iter().find(|shape| shape.name.eq_ignore_ascii_case(&name)), "The item with the specified name wasn't found.")
+                    }
+                    other => {
+                        let at = usize::try_from(geometry::integer(other)? - 1).ok();
+                        (at.and_then(|at| shapes.get(at)), "The index into the specified collection is out of bounds.")
+                    }
+                };
+                let id = found.ok_or_else(|| AutoError::excel(-2147024809, why))?.id;
+                return Ok(report(workbook, sheet, "Shape", ReportItem::Shape(id)));
+            }
             let definitions = s.host().model().definitions();
             let charts = definitions.charts(sheet);
             let controls = definitions.controls(sheet);
@@ -1498,6 +1542,13 @@ impl WorkbookAutomation {
                         })
                         .or_else(|| controls.iter().find(|control| Self::control_matches(control, &name))
                             .map(|control| ReportItem::FormControl(control.id)))
+                        // An object in a group is found by its name; the box of a note has the name Excel gives it.
+                        .or_else(|| shapes().flat_map(within).find(|child| child.name.eq_ignore_ascii_case(&name)).map(|child| ReportItem::Shape(child.id)))
+                        .or_else(|| {
+                            let boxes = super::note_shapes::boxes(s.host(), sheet);
+                            let at = name.get(..8).filter(|start| start.eq_ignore_ascii_case("Comment ")).and_then(|_| name[8..].parse::<usize>().ok())?;
+                            boxes.get(at.checked_sub(1)?).map(|cell| ReportItem::Note(*cell, calc_object_model::NotePart::Box))
+                        })
                         .ok_or_else(|| {
                             AutoError::excel(
                                 -2147024809,
@@ -1512,6 +1563,12 @@ impl WorkbookAutomation {
                         crate::DrawingItem::Chart(at) => ReportItem::ChartShape(charts[at].part.clone()),
                         crate::DrawingItem::Shape(id) => ReportItem::Shape(id),
                         crate::DrawingItem::Control(id) => ReportItem::FormControl(id),
+                    })
+                    // The boxes of the notes are counted after what is drawn.
+                    .or_else(|| {
+                        let at = n?.checked_sub(s.host().drawing_order(sheet).len())?;
+                        let boxes = super::note_shapes::boxes(s.host(), sheet);
+                        boxes.get(at).map(|cell| ReportItem::Note(*cell, calc_object_model::NotePart::Box))
                     })
                     .ok_or_else(|| {
                         AutoError::excel(
@@ -1528,19 +1585,31 @@ impl WorkbookAutomation {
     /// and no legend, over the data region of the selection when it holds data (Q6). Without a
     /// place Excel uses the visible window's: 520.8749, 169.125, 360 by 216 on the measured
     /// machine (Q2; window-dependent, so only a default here).
+    /// `Shapes.AddChart2`, or `AddChart` with its look of before Excel 2013: no title, the legend at the right.
     pub(super) fn shapes_add_chart2(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        let (workbook, sheet, _) = Self::report_key(target)?;
-        let xl = match call.arg(1) {
+        let old = call.member.name == "AddChart";
+        let first = usize::from(!old);
+        let (workbook, sheet, item) = Self::report_key(target)?;
+        if matches!(item, ReportItem::ChartShapes(_)) {
+            return Err(AutoError::not_modelled(format!("{} in a chart", call.label()), SHAPES));
+        }
+        let xl = match call.arg(first) {
             AutoValue::Missing => -1,
             other => geometry::integer(other)?,
         };
-        let (kind, stacked) = chart_kind(if xl == -1 { 51 } else { xl })?;
+        // The kinds that the chart commands do not make at once are made of columns or lines first.
+        let (kind, stacked, then) = match chart_kind(if xl == -1 { 51 } else { xl }) {
+            Ok((kind, stacked)) => (kind, stacked, None),
+            Err(_) if matches!(xl, 53 | 59 | 63..=67 | 77 | 81 | 82 | -4151) => ("column", false, Some(xl)),
+            Err(_) if matches!(xl, 72..=75) => ("scatter", false, Some(xl)),
+            Err(error) => return Err(error),
+        };
         let kind = if stacked { format!("{kind}-stacked") } else { kind.to_owned() };
         let defaults = [520.8749, 169.125, 360.0, 216.0];
         let mut place = defaults;
         for (i, slot) in place.iter_mut().enumerate() {
-            if !call.arg(2 + i).is_missing() {
-                *slot = number(call.arg(2 + i))?;
+            if !call.arg(first + 1 + i).is_missing() {
+                *slot = number(call.arg(first + 1 + i))?;
             }
         }
         let mut data = None;
@@ -1551,7 +1620,7 @@ impl WorkbookAutomation {
                 revision: s.host().revision().get(),
                 kind: kind.clone(),
                 place: place.map(Points::new),
-                title: Some("Chart Title".into()),
+                title: (!old).then(|| "Chart Title".into()),
                 legend: data.is_some(),
                 unique_start: 0,
             })
@@ -1571,6 +1640,12 @@ impl WorkbookAutomation {
                 })
             })?;
         }
+        let AutoValue::Object(chart) = report(workbook, sheet, "Chart", ReportItem::Chart(part.clone())) else { return Err(busy()) };
+        if let Some(kind) = then {
+            self.invoke_named(&chart, "ChartType", InvokeKind::Put, &[AutoValue::I4(kind as i32)])?;
+        }
+        let style = if old { 2 } else if call.arg(0).is_missing() { -1 } else { geometry::integer(call.arg(0))? };
+        self.style_new_chart(&chart, call, style)?;
         Ok(report(
             workbook,
             sheet,
@@ -1635,12 +1710,12 @@ impl WorkbookAutomation {
         }
         let mut id = None;
         self.command(call, |s| {
-            let next = s.host().next_drawing_id(sheet);
-            id = Some(next);
+            let (own, next) = Self::next_shape(s, target)?;
+            id = Some(own);
             Ok(WorkbookCommand::Shape {
                 sheet,
                 revision: s.host().revision().get(),
-                change: ShapeChange::Add {
+                change: Self::on_drawing(target, ShapeChange::Add {
                     kind,
                     geometry: geometry_name.into(),
                     left: Points::new(left),
@@ -1649,12 +1724,41 @@ impl WorkbookAutomation {
                     height: Points::new(height),
                     flips,
                     name: base_name.map(|name| format!("{name} {}", next - 1)),
-                },
+                }),
             })
         })?;
         let id = id.ok_or_else(busy)?;
         Ok(report(workbook, sheet, "Shape", ReportItem::Shape(id)))
     }
+    /// What the next shape of the drawing `target` goes by, and its number in that drawing.
+    pub(super) fn next_shape(session: &HostSession, target: &ObjectRef) -> Result<(u32, u32), AutoError> {
+        let (_, sheet, item) = Self::report_key(target)?;
+        let ReportItem::ChartShapes(part) = item else {
+            let next = session.host().next_drawing_id(sheet);
+            return Ok((next, next));
+        };
+        let next = session.host().next_in_chart(sheet, &part);
+        let own = crate::chart_shapes::id_in(&part, next).ok_or_else(|| AutoError::not_modelled("a shape in this chart", SHAPES))?;
+        Ok((own, next))
+    }
+
+    /// The number of the next shape beside the shape `id`.
+    pub(super) fn next_beside(session: &HostSession, sheet: SheetId, id: u32) -> Result<u32, AutoError> {
+        match crate::chart_shapes::place_of(id) {
+            None => Ok(session.host().next_drawing_id(sheet)),
+            Some((part, _)) => crate::chart_shapes::id_in(&part, session.host().next_in_chart(sheet, &part))
+                .ok_or_else(|| AutoError::not_modelled("a shape in this chart", SHAPES)),
+        }
+    }
+
+    /// The change that puts an object on the drawing `target`: a sheet's or a chart's.
+    pub(super) fn on_drawing(target: &ObjectRef, change: ShapeChange) -> ShapeChange {
+        match &target.key {
+            ObjectKey::Report { item: ReportItem::ChartShapes(part), .. } => ShapeChange::InChart { part: part.clone(), change: Box::new(change) },
+            _ => change,
+        }
+    }
+
     fn rect_args(call: &Call<'_>, first: usize) -> Result<[f64; 4], AutoError> {
         if call.args.len() != first + 4 {
             return Err(geometry::bad_count());
@@ -1842,6 +1946,10 @@ impl WorkbookAutomation {
         let control = Self::control_id(target);
         let shape = Self::shape_id_of(target).ok();
         self.read_host(target, |s, sheet, _| {
+            if let Some((part, _)) = shape.and_then(crate::chart_shapes::place_of) {
+                let at = s.host().shapes_in_chart(sheet, &part).iter().position(|held| Some(held.id) == shape);
+                return at.map(|at| AutoValue::I4(at as i32 + 1)).ok_or_else(|| AutoError::excel(424, "Object required"));
+            }
             let charts = s.host().model().definitions().charts(sheet);
             let at = s.host().drawing_order(sheet).into_iter().position(|item| match item {
                 crate::DrawingItem::Chart(at) => part.as_deref() == Some(&*charts[at].part),
@@ -1892,6 +2000,16 @@ impl WorkbookAutomation {
         Ok([left, top, width, height])
     }
 
+    /// A shape in a chart lies on no cells.
+    pub(super) fn not_in_chart(target: &ObjectRef, call: &Call<'_>) -> Result<(), AutoError> {
+        match Self::shape_id_of(target).ok().and_then(crate::chart_shapes::place_of) {
+            Some(_) => {
+                let _ = call;
+                Err(AutoError::excel(1004, "Application-defined or object-defined error"))
+            }
+            None => Ok(()),
+        }
+    }
     pub(super) fn shape_top_left_cell(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         let (_, sheet, _) = Self::report_key(target)?;
@@ -1899,6 +2017,7 @@ impl WorkbookAutomation {
             let Access::Session(session, _) = access else {
                 return Err(AutoError::not_modelled("Shape.TopLeftCell inside a worksheet invocation", SHAPES));
             };
+            Self::not_in_chart(target, call)?;
             let [left, top, _, _] = Self::shape_rectangle(session, sheet, target)?;
             if left < 0.0 || top < 0.0 {
                 return Err(AutoError::not_modelled("Shape.TopLeftCell outside the worksheet", SHAPES));
@@ -1917,7 +2036,11 @@ impl WorkbookAutomation {
             return self.control_put_side(target, call, side);
         }
         let id = Self::shape_id_of(target)?;
-        let value = number(call.args.last().ok_or_else(geometry::bad_count)?)?;
+        let mut value = number(call.args.last().ok_or_else(geometry::bad_count)?)?;
+        // Before the sheet's edge is at it (Excel 16.0.20729).
+        if matches!(side, Side::Left | Side::Top) && crate::chart_shapes::place_of(id).is_none() {
+            value = value.max(0.0);
+        }
         let [left, top, mut width, mut height] = rectangle_with(side, value);
         // An object that keeps its proportions takes its other side along.
         if matches!(side, Side::Width | Side::Height) {
@@ -2115,6 +2238,9 @@ impl WorkbookAutomation {
             return reply;
         }
         no_args(call)?;
+        if self.lacks_colour(target)? {
+            return Ok(AutoValue::I4(i32::MIN));
+        }
         let colour = self.look_colour(target)?;
         self.read_host(target, |s, _, _| {
             let shown = crate::shape_colour::resolve(&colour, s.host().theme_colours());
@@ -2146,6 +2272,7 @@ impl WorkbookAutomation {
         self.read_host(target, |s, sheet, _| {
             match Self::shape_of(s, sheet, id)?.line.weight {
                 Some(w) => Ok(single(w as f64 / EMU_PER_POINT)),
+                None if Self::shape_of(s, sheet, id).is_ok_and(|shape| shape.line.hidden || !Self::shape_has_outline(&shape)) => Ok(AutoValue::R4(super::shape_styles::UNSET)),
                 None => Ok(single(Self::style_weight(s, &Self::shape_of(s, sheet, id)?) as f64 / EMU_PER_POINT)),
             }
         })
@@ -2239,7 +2366,10 @@ impl WorkbookAutomation {
                     (ShapeKind::Picture, _) if shape.media.as_ref().is_some_and(|media| media.link.is_some()) => 11,
                     (ShapeKind::Picture, _) => 13,
                     (ShapeKind::Group, _) => 6,
+                    (ShapeKind::Slicer, _) => 25,
                     (ShapeKind::Connector, Some("line")) => 9,
+                    // msoFreeform
+                    (ShapeKind::Shape, None) if shape.custom_geometry.is_some() => 5,
                     // msoCallout: the callouts with a line, not the speech bubbles.
                     (_, Some(preset)) if ["allout1", "allout2", "allout3"].iter().any(|end| preset.ends_with(end)) => 2,
                     _ => 1,
@@ -2282,6 +2412,8 @@ impl WorkbookAutomation {
             Ok(AutoValue::I4(
                 match (shape.kind, shape.geometry.as_deref()) {
                     (ShapeKind::Connector, _) => -2,
+                    // msoShapeNotPrimitive
+                    (_, None) if shape.custom_geometry.is_some() => 138,
                     (_, None) => 1,
                     (_, Some(other)) => {
                         if let Some((number, _, _)) = super::drawing_facts::AUTO_SHAPES.iter().find(|(_, preset, _)| *preset == other) {

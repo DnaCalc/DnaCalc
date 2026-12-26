@@ -138,10 +138,13 @@ fn rewritable(stored: &Shape, now: &Shape) -> bool {
     (same.child_offset, same.child_extent) = (stored.child_offset, stored.child_extent);
     (same.flip_horizontal, same.flip_vertical) = (stored.flip_horizontal, stored.flip_vertical);
     (same.fill, same.line, same.shadow) = (stored.fill.clone(), stored.line.clone(), stored.shadow.clone());
+    (same.style, same.effects) = (stored.style.clone(), stored.effects.clone());
     (same.text, same.body) = (stored.text.clone(), stored.body.clone());
     (same.name, same.description, same.title) = (stored.name.clone(), stored.description.clone(), stored.title.clone());
+    same.link = stored.link.clone();
     (same.macro_name, same.text_link) = (stored.macro_name.clone(), stored.text_link.clone());
     (same.hidden, same.lock_aspect) = (stored.hidden, stored.lock_aspect);
+    (same.prints, same.locked) = (stored.prints, stored.locked);
     // `save/slicers.rs` writes what a slicer shows.
     same.slicer = stored.slicer.clone();
     if let (Some(same), Some(stored)) = (&mut same.media, &stored.media)
@@ -327,7 +330,7 @@ fn object_patches(
     at: usize,
     stored: &Shape,
     now: &Shape,
-    remap: &BTreeMap<u32, u32>,
+    remap: &shapes::Names,
     out: &mut Vec<Patch>,
 ) -> Result<(), SaveRefusal> {
     let id = remap.get(&now.id).copied().unwrap_or(now.id);
@@ -384,19 +387,16 @@ fn object_patches(
     if fill_changed {
         shapes::fill(&now.fill, &mut fill_bytes).map_err(refuse)?;
     }
-    let shadow_bytes = match &now.shadow {
-        _ if now.shadow == stored.shadow => None,
-        Some(shadow) => {
-            let mut bytes = Vec::new();
-            shapes::outer_shadow(shadow, &mut bytes).map_err(refuse)?;
-            Some(bytes)
-        }
-        // An empty list also puts aside the effect of the object's style.
-        None => Some(Vec::new()),
-    };
     let effects_el = ix.child(props, "effectLst");
-    let new_effects = |bytes: Vec<u8>| [b"<a:effectLst>".as_slice(), &bytes, b"</a:effectLst>"].concat();
-    let line_bytes = if line_changed {
+    let effects_bytes = if (&now.shadow, &now.effects) == (&stored.shadow, &stored.effects) {
+        None
+    } else {
+        Some(effects_element(ix, effects_el, stored, now)?)
+    };
+    let line_bytes = if line_changed && now.line == ShapeLine::default() {
+        // Back to the outline of the object's style.
+        Some(Vec::new())
+    } else if line_changed {
         Some(line_element(ix, props, &now.line)?)
     } else {
         None
@@ -409,7 +409,7 @@ fn object_patches(
         }
         body.extend(&fill_bytes);
         body.extend(line_bytes.unwrap_or_default());
-        body.extend(shadow_bytes.map(new_effects).unwrap_or_default());
+        body.extend(effects_bytes.unwrap_or_default());
         body.extend(format!("</{}>", p.name).as_bytes());
         out.push(((p.start, p.end), body));
     } else {
@@ -433,22 +433,12 @@ fn object_patches(
                 None => new_line = bytes,
             }
         }
-        if let Some(bytes) = shadow_bytes {
+        if let Some(bytes) = effects_bytes {
             match (effects_el, ln) {
-                (Some(list), _) if ix.els[list].empty() => {
-                    out.push(((ix.els[list].start, ix.els[list].end), new_effects(bytes)));
-                }
-                (Some(list), _) => {
-                    let place = ix.child(list, "outerShdw").map(|held| (ix.els[held].start, ix.els[held].end)).unwrap_or_else(|| {
-                        let next = ix.children(list).find(|&c| matches!(ix.els[c].local.as_str(), "prstShdw" | "reflection" | "softEdge"));
-                        let at = next.map_or(ix.els[list].close(), |next| ix.els[next].start);
-                        (at, at)
-                    });
-                    out.push((place, bytes));
-                }
+                (Some(list), _) => out.push(((ix.els[list].start, ix.els[list].end), bytes)),
                 // After the outline, or what stands in for it.
-                (None, Some(ln)) => out.push(((ix.els[ln].end, ix.els[ln].end), new_effects(bytes))),
-                (None, None) => new_line.extend(new_effects(bytes)),
+                (None, Some(ln)) => out.push(((ix.els[ln].end, ix.els[ln].end), bytes)),
+                (None, None) => new_line.extend(bytes),
             }
         }
         match fill_el {
@@ -507,6 +497,15 @@ fn object_patches(
             out.push(((e.start, e.tag_end), with_attributes(&tag, &wanted).into_bytes()));
         }
     }
+    if now.style != stored.style {
+        let bytes = now.style.as_ref().map_or(Ok(Vec::new()), shapes::style_element).map_err(refuse)?;
+        let place = match (ix.child(at, "style"), ix.child(at, "spPr")) {
+            (Some(held), _) => (ix.els[held].start, ix.els[held].end),
+            (None, Some(properties)) => (ix.els[properties].end, ix.els[properties].end),
+            (None, None) => return Err(refuse("The stored object has no properties to follow with a style")),
+        };
+        out.push((place, bytes));
+    }
     if now.lock_aspect != stored.lock_aspect {
         lock_patch(ix, at, now.lock_aspect, out)?;
     }
@@ -534,6 +533,9 @@ fn object_patches(
             out,
         )?;
     }
+    if now.link != stored.link {
+        link_patch(ix, at, now, remap, out)?;
+    }
     let name = |shape: &Shape| calc_doc_model::file_macro(shape.macro_name.as_deref().unwrap_or_default()).to_string();
     let link = |shape: &Shape| shape.text_link.clone().unwrap_or_default();
     for (name, was, is) in [("macro", name(stored), name(now)), ("textlink", link(stored), link(now))] {
@@ -560,9 +562,36 @@ fn object_patches(
     Ok(())
 }
 
+/// The object's `a:effectLst` as `now` has it, in the schema's order: an effect that changed is written anew, the others,
+/// also those the model doesn't hold, stay as the file has them. An empty list puts the effects of the object's style aside.
+fn effects_element(ix: &Index<'_>, list: Option<usize>, stored: &Shape, now: &Shape) -> Result<Vec<u8>, SaveRefusal> {
+    if now.shadow.is_none() && now.effects == Default::default() && now.style != stored.style {
+        return Ok(Vec::new());
+    }
+    let mut out = b"<a:effectLst>".to_vec();
+    for name in ["blur", "fillOverlay", "glow", "innerShdw", "outerShdw", "prstShdw", "reflection", "softEdge"] {
+        let same = match name {
+            "glow" => now.effects.glow == stored.effects.glow,
+            "outerShdw" => now.shadow == stored.shadow,
+            "reflection" => now.effects.reflection == stored.effects.reflection,
+            "softEdge" => now.effects.soft_edge == stored.effects.soft_edge,
+            _ => true,
+        };
+        if same {
+            if let Some(held) = list.and_then(|list| ix.child(list, name)) {
+                out.extend(ix.bytes(held));
+            }
+        } else {
+            shapes::effect(name, now, &mut out).map_err(refuse)?;
+        }
+    }
+    out.extend(b"</a:effectLst>");
+    Ok(out)
+}
+
 /// A connector's ends (`a:stCxn`, `a:endCxn` in its `xdr:cNvCxnSpPr`) written as `now` states them: an end it no
 /// longer has removed, one glued anew written, the locks beside them kept.
-fn glue_patches(ix: &Index<'_>, at: usize, now: &Shape, remap: &BTreeMap<u32, u32>, out: &mut Vec<Patch>) -> Result<(), SaveRefusal> {
+fn glue_patches(ix: &Index<'_>, at: usize, now: &Shape, remap: &shapes::Names, out: &mut Vec<Patch>) -> Result<(), SaveRefusal> {
     let properties = ix
         .child(at, "nvCxnSpPr")
         .and_then(|nv| ix.child(nv, "cNvCxnSpPr"))
@@ -624,6 +653,36 @@ fn frame_c_nv_pr_patch(
         None => rewritten,
     };
     out.push(((e.start, e.tag_end), rewritten.into_bytes()));
+    Ok(())
+}
+
+/// The link of the object in its `cNvPr`, whose tag may be patched already.
+fn link_patch(ix: &Index<'_>, at: usize, now: &Shape, names: &shapes::Names, out: &mut Vec<Patch>) -> Result<(), SaveRefusal> {
+    let link = match &now.link {
+        Some(link) => names.link(link).ok_or_else(|| refuse("The link of a stored object has no relationship"))?,
+        None => Vec::new(),
+    };
+    let own = ix.children(at).find(|&c| ix.els[c].local.starts_with("nv")).and_then(|nv| ix.child(nv, "cNvPr"))
+        .ok_or_else(|| refuse("The stored object has no cNvPr to change"))?;
+    if let Some(held) = ix.child(own, "hlinkClick") {
+        out.push(((ix.els[held].start, ix.els[held].end), link));
+        return Ok(());
+    }
+    let e = &ix.els[own];
+    let place = (e.start, e.tag_end);
+    let mut tag = match out.iter().position(|(held, _)| *held == place) {
+        Some(at) => out.remove(at).1,
+        None => ix.source[place.0..place.1].to_vec(),
+    };
+    if !link.is_empty() && tag.ends_with(b"/>") {
+        tag.truncate(tag.len() - 2);
+        tag.push(b'>');
+        tag.extend(&link);
+        tag.extend(format!("</{}>", e.name).as_bytes());
+    } else {
+        tag.extend(&link);
+    }
+    out.push((place, tag));
     Ok(())
 }
 
@@ -1051,7 +1110,13 @@ fn lock_patch(ix: &Index<'_>, at: usize, on: bool, out: &mut Vec<Patch>) -> Resu
 /// written as it is now. Everything else stays byte for byte.
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn edit(xml: &XmlPart, edits: &BTreeMap<u32, StoredEdit<'_>>) -> Result<Vec<u8>, SaveRefusal> {
-    edit_with_charts(xml, edits, &BTreeMap::new(), &BTreeSet::new())
+    edit_with_charts(xml, edits, &BTreeMap::new(), &BTreeSet::new(), &shapes::Names::default())
+}
+
+/// The attributes of an anchor's `clientData` that change; one that is on is left out, as the file does.
+fn client_flags(locked: Option<bool>, prints: Option<bool>) -> Vec<(&'static str, Option<String>)> {
+    [("fLocksWithSheet", locked), ("fPrintsWithSheet", prints)].into_iter()
+        .filter_map(|(name, on)| Some((name, (!on?).then(|| "0".to_owned())))).collect()
 }
 
 /// What the session changed about a chart frame the file holds: its anchor, its `cNvPr` name, or its `hidden` flag.
@@ -1061,6 +1126,12 @@ pub(crate) struct FrameEdit {
     pub hidden: Option<bool>,
     /// The alternative text; empty to have none.
     pub description: Option<String>,
+    /// The anchor's `editAs`; none inside for the ordinary one.
+    pub edit_as: Option<Option<String>>,
+    /// Whether the frame prints with the sheet.
+    pub prints: Option<bool>,
+    /// Whether the sheet's protection covers it.
+    pub locked: Option<bool>,
 }
 
 /// Like [`edit`], also rewriting the anchors and names of chart frames whose `c:chart` / `cx:chart` relationship id appears in
@@ -1070,6 +1141,7 @@ pub(crate) fn edit_with_charts(
     edits: &BTreeMap<u32, StoredEdit<'_>>,
     chart_anchors: &BTreeMap<String, FrameEdit>,
     deleted_charts: &BTreeSet<String>,
+    names: &shapes::Names,
 ) -> Result<Vec<u8>, SaveRefusal> {
     let ix = index(xml)?;
     let mut patches = Vec::new();
@@ -1096,9 +1168,20 @@ pub(crate) fn edit_with_charts(
                             patches.push(((e.start, e.tag_end), with_attributes(&tag, &[("editAs", now.edit_as.clone())]).into_bytes()));
                         }
                     }
+                    let flags = client_flags(
+                        (now.locked != stored.locked).then_some(now.locked),
+                        (now.prints != stored.prints).then_some(now.prints),
+                    );
+                    if !flags.is_empty() {
+                        for client in (child..ix.els.len()).take_while(|&i| ix.els[i].start < c.end).filter(|&i| ix.els[i].local == "clientData") {
+                            let e = &ix.els[client];
+                            let tag = String::from_utf8_lossy(&ix.source[e.start..e.tag_end]);
+                            patches.push(((e.start, e.tag_end), with_attributes(&tag, &flags).into_bytes()));
+                        }
+                    }
                     for object in ix.objects(now.id).into_iter().filter(|&o| inside(o)) {
-                        object_patches(&ix, object, stored, now, &BTreeMap::new(), &mut patches)?;
-                        child_patches(&ix, object, stored, now, &BTreeMap::new(), &mut patches)?;
+                        object_patches(&ix, object, stored, now, names, &mut patches)?;
+                        child_patches(&ix, object, stored, now, names, &mut patches)?;
                     }
                 }
             }
@@ -1156,6 +1239,18 @@ pub(crate) fn edit_with_charts(
         if !patched_anchor {
             return Err(refuse("A chart anchor to rewrite has no supported anchor element"));
         }
+        for i in (child..ix.els.len()).take_while(|&i| ix.els[i].start < c.end) {
+            let e = &ix.els[i];
+            let wanted = match (e.local.as_str(), &edit.edit_as) {
+                ("twoCellAnchor", Some(edit_as)) => vec![("editAs", edit_as.clone())],
+                ("clientData", _) => client_flags(edit.locked, edit.prints),
+                _ => continue,
+            };
+            if !wanted.is_empty() {
+                let tag = String::from_utf8_lossy(&ix.source[e.start..e.tag_end]);
+                patches.push(((e.start, e.tag_end), with_attributes(&tag, &wanted).into_bytes()));
+            }
+        }
         if edit.name.is_some() || edit.hidden.is_some() || edit.description.is_some() {
             let frame = (child..ix.els.len())
                 .take_while(|&i| ix.els[i].start < c.end)
@@ -1177,7 +1272,7 @@ pub(crate) fn edit_with_charts(
 /// The element of the stored object `stored` (at any depth of the original part `xml`) as `now` states it, to be
 /// written in a new place: into a group the session made, or out of a group it took apart. `None` when the part
 /// does not hold it once, outside any block of alternatives.
-pub(crate) fn element(xml: &XmlPart, stored: &Shape, now: &Shape, remap: &BTreeMap<u32, u32>) -> Result<Vec<u8>, SaveRefusal> {
+pub(crate) fn element(xml: &XmlPart, stored: &Shape, now: &Shape, remap: &shapes::Names) -> Result<Vec<u8>, SaveRefusal> {
     let ix = index(xml)?;
     let objects = ix.objects(stored.id);
     let [object] = objects[..] else {
@@ -1198,9 +1293,12 @@ pub(crate) fn element(xml: &XmlPart, stored: &Shape, now: &Shape, remap: &BTreeM
 /// the copy of that sheet is called.
 pub(crate) fn from_another_drawing(
     package: &crate::opc::Package, out: &mut super::super::author::Changes, from: &str, to: &str, stored: &Shape, now: &Shape,
-    remap: &BTreeMap<u32, u32>, renamed: Option<(&str, &str)>,
+    remap: &shapes::Names, renamed: Option<(&str, &str)>,
 ) -> Result<Vec<u8>, SaveRefusal> {
     use super::super::parts;
+    if stored.link != now.link {
+        return Err(refuse("A copied object whose link was changed cannot be written to another sheet yet"));
+    }
     use crate::opc::TargetMode;
     let xml = super::super::strings::read_part(package, from)?;
     let body = element(&xml, stored, now, remap)?;
@@ -1273,7 +1371,7 @@ fn child_patches(
     group: usize,
     stored: &Shape,
     now: &Shape,
-    remap: &BTreeMap<u32, u32>,
+    remap: &shapes::Names,
     out: &mut Vec<Patch>,
 ) -> Result<(), SaveRefusal> {
     if stored.children == now.children {
@@ -1415,9 +1513,9 @@ mod tests {
             ),
         ]);
         let frames = |m: BTreeMap<String, ChartAnchor>| -> BTreeMap<String, super::FrameEdit> {
-            m.into_iter().map(|(k, a)| (k, super::FrameEdit { anchor: Some(a), name: None, hidden: None, description: None })).collect()
+            m.into_iter().map(|(k, a)| (k, super::FrameEdit { anchor: Some(a), name: None, hidden: None, description: None, edit_as: None, prints: None, locked: None })).collect()
         };
-        let out = String::from_utf8(edit_with_charts(&part, &BTreeMap::new(), &frames(anchors), &BTreeSet::new()).unwrap()).unwrap();
+        let out = String::from_utf8(edit_with_charts(&part, &BTreeMap::new(), &frames(anchors), &BTreeSet::new(), &super::shapes::Names::default()).unwrap()).unwrap();
         let expected = xml
             .replace("<xdr:row>19</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>", "<xdr:row>17</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>")
             .replace("<xdr:row>30</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>", "<xdr:row>28</xdr:row><xdr:rowOff>127000</xdr:rowOff></xdr:to>");
@@ -1430,6 +1528,6 @@ mod tests {
                 to: DrawingPoint::default(),
             },
         )]);
-        assert!(edit_with_charts(&part, &BTreeMap::new(), &frames(missing), &BTreeSet::new()).is_err());
+        assert!(edit_with_charts(&part, &BTreeMap::new(), &frames(missing), &BTreeSet::new(), &super::shapes::Names::default()).is_err());
     }
 }

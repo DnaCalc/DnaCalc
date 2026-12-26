@@ -107,7 +107,8 @@ fn same(name: &str, file: &str, bytes: &[u8], change: &dyn Fn(&mut HostSession))
     let binary = save(&mut book, SaveFormat::Xlsb).unwrap_or_else(|why| panic!("{name} in {file}: {why}"));
     if let Ok(folder) = std::env::var("BINARY_SAVES") {
         std::fs::write(format!("{folder}/{file}-{name}.xlsb"), &binary).unwrap();
-        std::fs::write(format!("{folder}/{file}-{name}.xlsx"), &xml).unwrap();
+        let kind = if xml.windows(14).any(|name| name == b"vbaProject.bin") { "xlsm" } else { "xlsx" };
+        std::fs::write(format!("{folder}/{file}-{name}.{kind}"), &xml).unwrap();
     }
     let (wanted, written) = (told(&open(&xml)), told(&open(&binary)));
     for (wanted, written) in wanted.iter().zip(&written) {
@@ -248,15 +249,40 @@ fn a_binary_save_writes_filters_and_their_criteria() {
         ("quarter", 5, FilterCriteria::Calendar { period: "Q2".into(), val: None, max_val: None }),
     ];
     for (name, column, criteria) in criteria {
-        same_as_xml(&format!("filter-{name}"), &|book| {
+        let change = |book: &mut HostSession| {
             enter(book);
             let sheet = first(book);
             let area = area(sheet, (30, 8), (37, 14));
             let revision = book.host().revision().get();
             let change = FilterChange::EnableColumn { area, column: 8 + column, criteria: Some(criteria.clone()) };
             command(book, WorkbookCommand::AutoFilter { sheet, revision, change });
-        });
+        };
+        let name = format!("filter-{name}");
+        for (file, bytes) in [("features", FEATURES), ("local", LOCAL), ("oracle", ORACLE)] {
+            let saved = same(&name, file, bytes, &change);
+            // What Excel reads from BrtBeginCustomFilters: 1 for "and", 0 for "or".
+            if let FilterCriteria::Custom { and, .. } = criteria {
+                let begin = [0xAC, 0x01, 4, u8::from(and), 0, 0, 0, 0xAE, 0x01];
+                let part = binary_part(&saved, "xl/worksheets/sheet1.bin");
+                assert!(part.windows(begin.len()).any(|bytes| bytes == begin), "{name} in {file}");
+            }
+        }
     }
+}
+
+/// Excel shows a column whose `<col>` has no width as hidden, so none is written without one.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_column_saved_with_a_format_alone_has_its_width() {
+    let mut book = open(FEATURES);
+    let sheet = first(&book);
+    format(&mut book, (1, 3), (1_048_576, 3), FormatPatch { fill: Some("DDEBF7".into()), ..FormatPatch::default() });
+    command(&mut book, WorkbookCommand::AxisFormat { sheet, rows: false, first: 5, count: 1, size_bits: None, hidden: Some(true) });
+    let saved = String::from_utf8(binary_part(&save(&mut book, SaveFormat::Xml).unwrap(), "xl/worksheets/sheet1.xml")).unwrap();
+    let columns: Vec<&str> = saved.split("<col ").skip(1).collect();
+    // The first is the file's own.
+    assert_eq!(columns.len(), 3, "{saved}");
+    assert!(columns[1..].iter().all(|column| column.split('>').next().unwrap().contains("width=\"9.140625\"")), "{columns:?}");
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -388,14 +414,21 @@ fn a_binary_save_writes_added_renamed_moved_and_removed_sheets() {
         sheet(book, None, SheetChange::Add { name: "Extra".into() });
         sheet(book, Some(own), SheetChange::Move { position: 2 });
     });
-    same_as_xml("sheet-removed", &|book| {
+    let remove = |book: &mut HostSession| {
         let own = first(book);
         let tab = book.host().sheets()[0].name().text().to_string_lossy();
         sheet(book, None, SheetChange::Add { name: "Kept".into() });
         let kept = book.host().sheets().last().unwrap().id();
         act(book, SkinIntent::EnterCell { at: CellKey::new(kept, 1, 1).unwrap(), text: format!("='{tab}'!A1") });
         sheet(book, Some(own), SheetChange::Remove);
-    });
+    };
+    same_as_xml("sheet-removed", &remove);
+    // Excel opens no .xlsx with an address after the error.
+    let mut book = open(ORACLE);
+    remove(&mut book);
+    let saved = save(&mut book, SaveFormat::Xml).unwrap();
+    let kept = String::from_utf8(binary_part(&saved, "xl/worksheets/dnaSheet1.xml")).unwrap();
+    assert!(kept.contains("<f>#REF!</f>"), "{kept}");
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -455,7 +488,7 @@ fn a_binary_save_writes_new_changed_and_removed_tables() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn a_binary_save_writes_entered_formulas_of_many_kinds() {
-    const FORMULAS: [&str; 15] = [
+    const FORMULAS: [&str; 27] = [
         "=IF( A1>0, YEAR(A2), -1 )",
         "=IFERROR(VLOOKUP(A1,$A$1:$D$9,2,FALSE),\"\")",
         "=INDEX(A1:C5, , 2)+MATCH(A1,A1:A5,0)",
@@ -471,10 +504,48 @@ fn a_binary_save_writes_entered_formulas_of_many_kinds() {
         "=Macro_one(A1,B1:B3,2)&\" kg\"",
         "=1+ Macro_one( )",
         "=Macro.Two()",
+        "=VLOOKUP(A1,{1,\"one\";2,\"two\"},2,FALSE)",
+        "=SUM({1,2;3,4})+COUNTIF(A1:A5,{1})",
+        "=SUM((A1:A2,B1:B2))",
+        "=SUM(A1:INDEX(A1:A5,3))",
+        "=LET(x,A1,y,2,x*y+x)",
+        "=LAMBDA(x,x+1)(A1)",
+        "=REDUCE(0,A1:A5,LAMBDA(total,each,total+N(each)))",
+        "=SUM(MAP(A1:A5,LAMBDA(each,N(each)*2)))",
+        "=NETWORKDAYS.INTL(45000,45100,11)",
+        "=ISO.CEILING(4.3,2)",
+        "=SUM(UNIQUE(A1:A5))",
+        "=MMULT({1,2},{3;4})",
     ];
-    same_as_xml("formulas", &|book| {
+    let enter = |book: &mut HostSession| {
         let sheet = first(book);
         for (row, text) in FORMULAS.iter().enumerate() {
+            act(book, SkinIntent::EnterCell { at: CellKey::new(sheet, 40 + row as u32, 8).unwrap(), text: (*text).into() });
+        }
+    };
+    for (file, bytes, flags) in [("features", FEATURES, 1), ("local", LOCAL, 0x0F), ("oracle", ORACLE, 1)] {
+        let written = same("formulas", file, bytes, &enter);
+        if file != "local" {
+            // The rich error of the formula that can't spill: Excel reads its number after four bytes of its own.
+            let metadata = binary_part(&written, "xl/metadata.bin");
+            assert!(metadata.windows(11).any(|record| record == [0x8B, 0x27, 8, 0, 0, 0, 0, 0, 0, 0, 0]), "{file}");
+        }
+        let saved = binary_part(&written, "xl/workbook.bin");
+        // A function that nobody defines is listed as a macro only beside a VBA project: Excel opens no other file.
+        let name: Vec<u8> = "Macro_one".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let at = saved.windows(name.len()).rposition(|bytes| bytes == name).expect("the function's name");
+        assert_eq!(saved[at - 13], flags, "{file}");
+    }
+}
+
+/// Several sheets at once, for which the workbook gets a new entry in its list of sheets, and a spilled range (`A1#`).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_binary_save_writes_formulas_of_several_sheets_and_spills() {
+    same("sheets-and-spills", "features", FEATURES, &|book| {
+        let sheet = first(book);
+        let formulas = ["=SUM(Data:'Other Sheet'!A1)", "=SUM(Data:'Other Sheet'!A1:B2)", "=SUM(E1#)", "=E1#*2"];
+        for (row, text) in formulas.iter().enumerate() {
             act(book, SkinIntent::EnterCell { at: CellKey::new(sheet, 40 + row as u32, 8).unwrap(), text: (*text).into() });
         }
     });
@@ -484,7 +555,7 @@ fn a_binary_save_writes_entered_formulas_of_many_kinds() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn a_binary_save_writes_dynamic_arrays() {
-    same_as_xml("dynamic-arrays", &|book| {
+    let enter = |book: &mut HostSession| {
         let sheet = first(book);
         let formulas = [
             "=A1:A3*2", "=ROUND(A1:A5,1)", "=B1:B3&\"x\"", "=SUM(IF(A1:A5>1,A1:A5))+0*A1:A2", "=TRANSPOSE(A1:A3)",
@@ -493,7 +564,70 @@ fn a_binary_save_writes_dynamic_arrays() {
         for (row, text) in formulas.iter().enumerate() {
             act(book, SkinIntent::EnterCell { at: CellKey::new(sheet, 60 + 10 * row as u32, 8).unwrap(), text: (*text).into() });
         }
-    });
+    };
+    for (file, bytes) in [("features", FEATURES), ("local", LOCAL), ("oracle", ORACLE)] {
+        let filled = same("dynamic-arrays", file, bytes, &enter);
+        // The second workbook calculates by hand.
+        assert_eq!(filled_cells(&filled), if file == "local" { 0 } else { 21 }, "{file}");
+        // One fills fewer cells, one is a plain formula now, one starts a row lower.
+        let changed = same("dynamic-arrays-changed", file, &filled, &|book| {
+            let sheet = first(book);
+            for (row, text) in [(60, "=A1:A2*3"), (70, "=1+1"), (80, "")] {
+                act(book, SkinIntent::EnterCell { at: CellKey::new(sheet, row, 8).unwrap(), text: text.into() });
+            }
+            act(book, SkinIntent::EnterCell { at: CellKey::new(sheet, 81, 8).unwrap(), text: "=B1:B3&\"y\"".into() });
+            act(book, SkinIntent::EnterCell { at: CellKey::new(sheet, 62, 8).unwrap(), text: "5".into() });
+            shift(book, sheet, Axis::Rows, AxisChange::Insert, 75, 1);
+        });
+        filled_cells(&changed);
+    }
+}
+
+/// How many cells below row 50 of the first sheet array formulas fill beside their first cells. Each has to be a formula
+/// that names the first cell, and no other cell may name one (MS-XLSB 2.4.6).
+fn filled_cells(package: &[u8]) -> usize {
+    let part = binary_part(package, "xl/worksheets/sheet1.bin");
+    let number = |at: usize| u32::from_le_bytes(part[at..at + 4].try_into().unwrap());
+    let (mut at, mut row, mut cells, mut areas) = (0, 0, Vec::new(), Vec::new());
+    while at < part.len() {
+        let mut variable = |bytes: usize| {
+            let mut value = 0;
+            for place in 0..bytes {
+                let byte = usize::from(part[at]);
+                at += 1;
+                value |= (byte & 0x7F) << (7 * place);
+                if byte < 0x80 {
+                    break;
+                }
+            }
+            value
+        };
+        let (kind, size) = (variable(2), variable(4));
+        match kind {
+            0 => row = number(at),
+            1..=11 => {
+                let value = match kind {
+                    8 => 4 + 2 * number(at + 8) as usize,
+                    9 => 8,
+                    _ => 1,
+                };
+                let tokens = at + 8 + value + 2 + 4;
+                let first = (kind >= 8 && number(tokens - 4) == 5 && part[tokens] == 1).then(|| (number(tokens + 1), number(tokens + 9)));
+                cells.push(((row, number(at)), first));
+            }
+            426 => areas.push([number(at), number(at + 4), number(at + 8), number(at + 12)]),
+            _ => {}
+        }
+        at += size;
+    }
+    let mut filled = 0;
+    for (cell, named) in cells.into_iter().filter(|((row, _), _)| *row >= 50) {
+        let area = areas.iter().find(|area| (area[0]..=area[1]).contains(&cell.0) && (area[2]..=area[3]).contains(&cell.1));
+        let first = area.map(|area| (area[0], area[2]));
+        assert_eq!(named, first, "{cell:?}");
+        filled += usize::from(first.is_some_and(|first| first != cell));
+    }
+    filled
 }
 
 /// A part of an .xlsb file as it is.

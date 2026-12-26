@@ -3,7 +3,7 @@
 use crate::shown_workbook::Opened;
 use crate::{SkinHost, State};
 use calc_macro_security::MacroPolicy;
-use calc_skin::{Refusal, SelectionCause};
+use calc_skin::{Refusal, Revision, SelectionCause, Stamp};
 use std::{
     cell::RefCell,
     collections::BTreeMap,
@@ -63,6 +63,15 @@ impl State {
         format!("Book{}", self.new_books)
     }
 
+    /// A person's change took the workbook from `before` to `after`. The page's journal has it, but not what the
+    /// macros that hear of the change did: a person's change is one revision, and theirs are more.
+    pub(crate) fn journals(&mut self, before: Stamp, after: Stamp) {
+        let alone = after.model.0 <= before.model.0 + 1;
+        if alone && before.workbook == after.workbook && before.model == self.journaled {
+            self.journaled = after.model;
+        }
+    }
+
     fn copy_as_it_is(&self) -> Option<(String, Vec<u8>)> {
         use calc_host::{SaveFormat, SavePolicy};
         let mut book = self.session_mut();
@@ -107,7 +116,8 @@ impl SkinHost {
     }
 
     /// The next window, on open workbook `id`, with what the program gave this one: its functions, add-ins, clock and
-    /// macro security. The workbook's own macros start as its file and the person's choices say.
+    /// macro security. The workbook's own macros start as its file and the person's choices say, once the window's page
+    /// is there ([`SkinHost::start_with_page`]).
     pub fn beside(&self, id: u64) -> Option<Self> {
         let state = self.state.try_borrow().ok()?;
         let siblings = state.shelf.siblings()?;
@@ -121,8 +131,9 @@ impl SkinHost {
             next.rtd_connector = state.rtd_connector.clone();
             next.addins = state.addins.clone();
             next.wall_clock = state.wall_clock;
+            next.function_info_reader = state.function_info_reader;
             next.number_shortcuts = state.number_shortcuts.clone();
-            next.macros = state.macros.beside();
+            next.macros = state.macros.beside_without_page();
             next.shelf.keep_to_own_window(siblings.clone());
             let opened = siblings.opened.borrow_mut().remove(&id);
             next.take_in(opened, project);
@@ -135,6 +146,10 @@ impl SkinHost {
                 // A macro opened or made it, and may have changed it.
                 let copy = next.copy_as_it_is();
                 next.shelf.keep_opened(copy);
+                if !next.session().is_saved() {
+                    // No file has what the macro did.
+                    next.journaled = Revision(u64::MAX);
+                }
             }
             next.update_selection(SelectionCause::Open);
         }
@@ -144,6 +159,33 @@ impl SkinHost {
     /// The name and content of the workbook as this window got it, once: what a person's later changes are made to.
     pub fn take_opened(&self) -> Option<(String, Vec<u8>)> {
         self.state.borrow_mut().shelf.take_opened()
+    }
+
+    /// The workbook's revision, when it has unsaved changes that the page's recovery journal cannot bring back: those of
+    /// macros, add-ins and COM clients.
+    pub fn unjournaled(&self) -> Option<Revision> {
+        let unsaved = self.file()?.unsaved;
+        let state = self.state.try_borrow().ok()?;
+        let now = state.stamp().model;
+        (unsaved && now != state.journaled).then_some(now)
+    }
+
+    /// A copy of the workbook as it is, from which the page's journal goes on: its name, its stamp and its content. `None`
+    /// for a workbook that DNA Calc cannot write.
+    pub fn copy_for_recovery(&self) -> Option<(String, Stamp, Vec<u8>)> {
+        let mut state = self.state.try_borrow_mut().ok()?;
+        let (name, bytes) = state.copy_as_it_is()?;
+        let at = state.stamp();
+        state.journaled = at.model;
+        Some((name, at, bytes))
+    }
+
+    /// The workbook came back from a copy with changes that no file has.
+    pub fn recovered_unsaved(&self) {
+        if let Ok(mut state) = self.state.try_borrow_mut() {
+            state.session_mut().set_saved(false);
+            state.save_revision += 1;
+        }
     }
 
     /// Makes an empty workbook, which waits for a window of its own. The first file opened there takes its place. Fails

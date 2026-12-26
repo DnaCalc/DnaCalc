@@ -1,0 +1,54 @@
+# kinds of numbers given | Integer Long Single Double Byte Currency Date Boolean String Null Empty Error
+Dim v
+For Each v In Array(1, 70000, 1.5!, 1.5, CByte(3), CCur(2), #1/2/2026#, True, "a", Null, Empty, CVErr(2042))
+r = r & Application.Run("TellKind", v) & " "
+Next
+r = Trim(r)
+# kinds of numbers given back | Integer Long Single Double Byte Currency Date Boolean String Null Empty Error
+Dim v
+For Each v In Array(1, 70000, 1.5!, 1.5, CByte(3), CCur(2), #1/2/2026#, True, "a", Null, Empty, CVErr(2042))
+r = r & TypeName(Application.Run("GiveBack", v)) & " "
+Next
+r = Trim(r)
+# a range given and given back | Range $B$2:$C$3 $B$2:$D$4
+Dim back As Range
+r = Application.Run("TellKind", Range("B2:C3")) & " " & Application.Run("PlaceOf", Range("B2:C3"))
+Set back = Application.Run("Wider", Range("B2:C3"))
+r = r & " " & back.Address
+# a sheet as object | Results
+r = Application.Run("NameOf", Worksheets("Results"))
+# an array of a declared type | 6 Double()
+Dim a(1 To 3) As Double: a(1) = 1: a(2) = 2: a(3) = 3
+r = Application.Run("SumOf", a) & " " & Application.Run("TellKind", a)
+# the values of a range | 6
+Range("A1").Value = 1: Range("A2").Value = 2: Range("A3").Value = 3
+Dim v: v = Range("A1:A3").Value
+r = Application.Run("SumAll", v)
+# an array given back | String() 0 b
+Dim v: v = Application.Run("Letters")
+r = TypeName(v) & " " & LBound(v) & " " & v(1)
+# a collection given is the same one | 2 new
+Dim c As New Collection: c.Add "old"
+Application.Run "AddTo", c, "new"
+r = c.Count & " " & c(2)
+# a collection given back | Collection 1
+Dim c: Set c = Application.Run("NewList")
+r = TypeName(c) & " " & c.Count
+# a number is not changed by the macro | 5
+Dim n As Long: n = 5
+Application.Run "Raise", n
+r = n
+# declared types take what fits | 12.5 7 True
+r = Application.Run("Declared", "12.5", 7#, 1)
+# an argument left out in the middle | True 3
+r = Application.Run("LeftOut", , 3)
+# one macro runs another with an array | 6
+r = Application.Run("Through", Array(1, 2, 3))
+# a type that does not fit | 13
+On Error Resume Next
+Application.Run "PlaceOf", "text"
+r = Err.Number
+# no object from a Sub | Empty
+r = TypeName(Application.Run("DoNothing"))
+# declared types in a macro named with its workbook | 12.5 7 True
+r = Application.Run("'" & ThisWorkbook.Name & "'!Declared", "12.5", 7#, 1)

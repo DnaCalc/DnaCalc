@@ -23,7 +23,7 @@ use calc_fml::syntax::{SyntaxChild, SyntaxKind, SyntaxNode, Token, TokenKind};
 /// 113,570 formulas of 546 public workbooks (25 Dec 2026, `formulas_of_other_files_compared_with_excels`).
 const VERIFIED: &[(u16, &str)] = &[
     (0, "x"), // COUNT
-    (1, "vx"), // IF
+    (1, "xw"), // IF
     (2, "v"), // ISNA
     (3, "v"), // ISERROR
     (4, "x"), // SUM
@@ -34,329 +34,349 @@ const VERIFIED: &[(u16, &str)] = &[
     (9, "r"), // COLUMN
     (10, ""), // NA
     (11, "vx"), // NPV
-    (12, ""), // STDEV
-    (13, ""), // DOLLAR
+    (12, "x"), // STDEV
+    (13, "v"), // DOLLAR
     (14, "v"), // FIXED
-    (15, ""), // SIN
-    (16, ""), // COS
-    (17, ""), // TAN
-    (18, ""), // ATAN
+    (15, "v"), // SIN
+    (16, "v"), // COS
+    (17, "v"), // TAN
+    (18, "v"), // ATAN
     (19, ""), // PI
-    (20, ""), // SQRT
+    (20, "v"), // SQRT
     (21, "v"), // EXP
     (22, "v"), // LN
-    (23, ""), // LOG10
+    (23, "v"), // LOG10
     (24, "v"), // ABS
     (25, "v"), // INT
-    (26, ""), // SIGN
+    (26, "v"), // SIGN
     (27, "v"), // ROUND
-    (28, "vx"), // LOOKUP
-    (29, "vx"), // INDEX
+    (28, "vy"), // LOOKUP
+    (29, "ys"), // INDEX
     (30, "v"), // REPT
     (31, "v"), // MID
     (32, "v"), // LEN
-    (33, ""), // VALUE
+    (33, "v"), // VALUE
     (34, ""), // TRUE
     (35, ""), // FALSE
     (36, "x"), // AND
     (37, "x"), // OR
     (38, "v"), // NOT
     (39, "v"), // MOD
-    (40, "rx"), // DCOUNT
-    (41, "rx"), // DSUM
-    (42, "rx"), // DAVERAGE
-    (43, "rx"), // DMIN
-    (44, "rx"), // DMAX
-    (45, "rx"), // DSTDEV
-    (46, ""), // VAR
-    (47, "rx"), // DVAR
+    (40, "rq"), // DCOUNT
+    (41, "rq"), // DSUM
+    (42, "rq"), // DAVERAGE
+    (43, "rq"), // DMIN
+    (44, "rq"), // DMAX
+    (45, "rq"), // DSTDEV
+    (46, "x"), // VAR
+    (47, "rq"), // DVAR
     (48, "v"), // TEXT
-    (49, "x"), // LINEST
+    (49, "qy"), // LINEST
+    (50, "qy"), // TREND
+    (51, "qy"), // LOGEST
+    (52, "qy"), // GROWTH
     (55, "x"), // RETURN
     (56, "v"), // PV
-    (57, ""), // FV
-    (58, ""), // NPER
+    (57, "v"), // FV
+    (58, "v"), // NPER
     (59, "v"), // PMT
-    (60, ""), // RATE
-    (61, ""), // MIRR
-    (62, ""), // IRR
+    (60, "v"), // RATE
+    (61, "vy"), // MIRR
+    (62, "vy"), // IRR
     (63, ""), // RAND
-    (64, "vx"), // MATCH
+    (64, "vxq"), // MATCH
     (65, "v"), // DATE
-    (66, ""), // TIME
+    (66, "v"), // TIME
     (67, "v"), // DAY
     (68, "v"), // MONTH
     (69, "v"), // YEAR
     (70, "v"), // WEEKDAY
-    (71, ""), // HOUR
-    (72, ""), // MINUTE
-    (73, ""), // SECOND
+    (71, "v"), // HOUR
+    (72, "v"), // MINUTE
+    (73, "v"), // SECOND
     (74, ""), // NOW
     (75, "r"), // AREAS
-    (76, "x"), // ROWS
-    (77, "x"), // COLUMNS
+    (76, "y"), // ROWS
+    (77, "y"), // COLUMNS
     (78, "vr"), // OFFSET
     (81, ""), // ARGUMENT
     (82, "v"), // SEARCH
-    (83, "v"), // TRANSPOSE
-    (86, "v"), // TYPE
-    (97, ""), // ATAN2
-    (98, ""), // ASIN
-    (99, ""), // ACOS
-    (100, "vx"), // CHOOSE
-    (101, "vx"), // HLOOKUP
-    (102, "vx"), // VLOOKUP
+    (83, "w"), // TRANSPOSE
+    (86, "t"), // TYPE
+    (97, "v"), // ATAN2
+    (98, "v"), // ASIN
+    (99, "v"), // ACOS
+    (100, "xw"), // CHOOSE
+    (101, "xs"), // HLOOKUP
+    (102, "xs"), // VLOOKUP
     (105, "x"), // ISREF
     (109, "v"), // LOG
     (111, "v"), // CHAR
     (112, "v"), // LOWER
     (113, "v"), // UPPER
-    (114, ""), // PROPER
+    (114, "v"), // PROPER
     (115, "v"), // LEFT
     (116, "v"), // RIGHT
-    (117, ""), // EXACT
+    (117, "v"), // EXACT
     (118, "v"), // TRIM
     (119, "v"), // REPLACE
     (120, "v"), // SUBSTITUTE
-    (121, ""), // CODE
+    (121, "v"), // CODE
     (124, "v"), // FIND
-    (125, "r"), // CELL
+    (125, "rs"), // CELL
     (126, "v"), // ISERR
     (127, "v"), // ISTEXT
     (128, "v"), // ISNUMBER
     (129, "v"), // ISBLANK
-    (130, "x"), // T
-    (131, "x"), // N
+    (130, "q"), // T
+    (131, "q"), // N
     (140, "v"), // DATEVALUE
-    (141, ""), // TIMEVALUE
-    (142, ""), // SLN
-    (143, ""), // SYD
-    (144, ""), // DDB
+    (141, "v"), // TIMEVALUE
+    (142, "v"), // SLN
+    (143, "v"), // SYD
+    (144, "v"), // DDB
     (148, "v"), // INDIRECT
-    (162, ""), // CLEAN
-    (163, ""), // MDETERM
-    (165, "v"), // MMULT
-    (167, ""), // IPMT
-    (168, ""), // PPMT
+    (162, "v"), // CLEAN
+    (163, "a"), // MDETERM
+    (164, "a"), // MINVERSE
+    (165, "a"), // MMULT
+    (167, "v"), // IPMT
+    (168, "v"), // PPMT
     (169, "x"), // COUNTA
     (183, "x"), // PRODUCT
-    (184, ""), // FACT
-    (189, "rx"), // DPRODUCT
-    (190, ""), // ISNONTEXT
-    (193, ""), // STDEVP
-    (194, ""), // VARP
-    (195, "rx"), // DSTDEVP
-    (196, "rx"), // DVARP
-    (197, ""), // TRUNC
+    (184, "v"), // FACT
+    (189, "rq"), // DPRODUCT
+    (190, "v"), // ISNONTEXT
+    (193, "x"), // STDEVP
+    (194, "x"), // VARP
+    (195, "rq"), // DSTDEVP
+    (196, "rq"), // DVARP
+    (197, "v"), // TRUNC
     (198, "v"), // ISLOGICAL
-    (199, "rx"), // DCOUNTA
-    (205, ""), // FINDB
-    (206, ""), // SEARCHB
-    (207, ""), // REPLACEB
-    (208, ""), // LEFTB
-    (209, ""), // RIGHTB
-    (210, ""), // MIDB
-    (211, ""), // LENB
+    (199, "rq"), // DCOUNTA
+    (204, "v"), // USDOLLAR
+    (205, "v"), // FINDB
+    (206, "v"), // SEARCHB
+    (207, "v"), // REPLACEB
+    (208, "v"), // LEFTB
+    (209, "v"), // RIGHTB
+    (210, "v"), // MIDB
+    (211, "v"), // LENB
     (212, "v"), // ROUNDUP
     (213, "v"), // ROUNDDOWN
-    (214, ""), // ASC
+    (214, "v"), // ASC
     (215, "v"), // DBCS
     (216, "vr"), // RANK
     (219, "v"), // ADDRESS
     (220, "v"), // DAYS360
     (221, ""), // TODAY
-    (222, ""), // VDB
+    (222, "v"), // VDB
     (227, "x"), // MEDIAN
-    (228, "v"), // SUMPRODUCT
-    (229, ""), // SINH
-    (230, ""), // COSH
-    (231, ""), // TANH
-    (232, ""), // ASINH
-    (233, ""), // ACOSH
-    (234, ""), // ATANH
-    (235, "rx"), // DGET
-    (244, ""), // INFO
-    (247, ""), // DB
-    (261, ""), // ERROR.TYPE
-    (269, ""), // AVEDEV
-    (270, ""), // BETADIST
-    (271, ""), // GAMMALN
-    (272, ""), // BETAINV
-    (273, ""), // BINOMDIST
-    (274, ""), // CHIDIST
-    (275, ""), // CHIINV
+    (228, "a"), // SUMPRODUCT
+    (229, "v"), // SINH
+    (230, "v"), // COSH
+    (231, "v"), // TANH
+    (232, "v"), // ASINH
+    (233, "v"), // ACOSH
+    (234, "v"), // ATANH
+    (235, "rq"), // DGET
+    (244, "v"), // INFO
+    (247, "v"), // DB
+    (252, "y"), // FREQUENCY
+    (257, ""), // EVALUATE
+    (261, "v"), // ERROR.TYPE
+    (269, "x"), // AVEDEV
+    (270, "v"), // BETADIST
+    (271, "v"), // GAMMALN
+    (272, "v"), // BETAINV
+    (273, "v"), // BINOMDIST
+    (274, "v"), // CHIDIST
+    (275, "v"), // CHIINV
     (276, "v"), // COMBIN
-    (277, ""), // CONFIDENCE
-    (278, ""), // CRITBINOM
-    (279, ""), // EVEN
-    (280, ""), // EXPONDIST
-    (281, ""), // FDIST
-    (282, ""), // FINV
-    (283, ""), // FISHER
-    (284, ""), // FISHERINV
-    (285, ""), // FLOOR
-    (286, ""), // GAMMADIST
-    (287, ""), // GAMMAINV
-    (288, ""), // CEILING
-    (289, ""), // HYPGEOMDIST
-    (290, ""), // LOGNORMDIST
-    (291, ""), // LOGINV
-    (292, ""), // NEGBINOMDIST
-    (293, ""), // NORMDIST
-    (294, ""), // NORMSDIST
-    (295, ""), // NORMINV
-    (296, ""), // NORMSINV
-    (297, ""), // STANDARDIZE
-    (298, ""), // ODD
-    (299, ""), // PERMUT
-    (300, ""), // POISSON
-    (301, ""), // TDIST
-    (302, ""), // WEIBULL
-    (303, ""), // SUMXMY2
-    (304, ""), // SUMX2MY2
-    (305, ""), // SUMX2PY2
-    (306, ""), // CHITEST
-    (307, ""), // CORREL
-    (308, ""), // COVAR
-    (309, ""), // FORECAST
-    (310, ""), // FTEST
-    (311, "v"), // INTERCEPT
-    (312, ""), // PEARSON
-    (313, ""), // RSQ
-    (314, ""), // STEYX
-    (315, "v"), // SLOPE
-    (316, ""), // TTEST
-    (317, ""), // PROB
-    (318, ""), // DEVSQ
-    (319, ""), // GEOMEAN
-    (320, ""), // HARMEAN
-    (321, ""), // SUMSQ
-    (322, ""), // KURT
-    (323, ""), // SKEW
-    (324, ""), // ZTEST
-    (325, "x"), // LARGE
+    (277, "v"), // CONFIDENCE
+    (278, "v"), // CRITBINOM
+    (279, "v"), // EVEN
+    (280, "v"), // EXPONDIST
+    (281, "v"), // FDIST
+    (282, "v"), // FINV
+    (283, "v"), // FISHER
+    (284, "v"), // FISHERINV
+    (285, "v"), // FLOOR
+    (286, "v"), // GAMMADIST
+    (287, "v"), // GAMMAINV
+    (288, "v"), // CEILING
+    (289, "v"), // HYPGEOMDIST
+    (290, "v"), // LOGNORMDIST
+    (291, "v"), // LOGINV
+    (292, "v"), // NEGBINOMDIST
+    (293, "v"), // NORMDIST
+    (294, "v"), // NORMSDIST
+    (295, "v"), // NORMINV
+    (296, "v"), // NORMSINV
+    (297, "v"), // STANDARDIZE
+    (298, "v"), // ODD
+    (299, "v"), // PERMUT
+    (300, "v"), // POISSON
+    (301, "v"), // TDIST
+    (302, "v"), // WEIBULL
+    (303, "a"), // SUMXMY2
+    (304, "a"), // SUMX2MY2
+    (305, "a"), // SUMX2PY2
+    (306, "a"), // CHITEST
+    (307, "a"), // CORREL
+    (308, "a"), // COVAR
+    (309, "va"), // FORECAST
+    (310, "a"), // FTEST
+    (311, "a"), // INTERCEPT
+    (312, "a"), // PEARSON
+    (313, "a"), // RSQ
+    (314, "a"), // STEYX
+    (315, "a"), // SLOPE
+    (316, "va"), // TTEST
+    (317, "va"), // PROB
+    (318, "x"), // DEVSQ
+    (319, "x"), // GEOMEAN
+    (320, "x"), // HARMEAN
+    (321, "x"), // SUMSQ
+    (322, "x"), // KURT
+    (323, "x"), // SKEW
+    (324, "vx"), // ZTEST
+    (325, "vx"), // LARGE
     (326, "vx"), // SMALL
-    (327, ""), // QUARTILE
-    (328, ""), // PERCENTILE
-    (329, ""), // PERCENTRANK
-    (330, ""), // MODE
-    (331, ""), // TRIMMEAN
-    (332, ""), // TINV
+    (327, "vx"), // QUARTILE
+    (328, "vx"), // PERCENTILE
+    (329, "vx"), // PERCENTRANK
+    (330, "a"), // MODE
+    (331, "vx"), // TRIMMEAN
+    (332, "v"), // TINV
     (336, "v"), // CONCATENATE
-    (337, ""), // POWER
-    (342, ""), // RADIANS
-    (343, ""), // DEGREES
-    (344, "r"), // SUBTOTAL
+    (337, "v"), // POWER
+    (342, "v"), // RADIANS
+    (343, "v"), // DEGREES
+    (344, "vr"), // SUBTOTAL
     (345, "rv"), // SUMIF
     (346, "vr"), // COUNTIF
     (347, "r"), // COUNTBLANK
-    (350, ""), // ISPMT
+    (350, "v"), // ISPMT
     (351, "v"), // DATEDIF
+    (352, "v"), // DATESTRING
+    (353, "v"), // NUMBERSTRING
     (354, "v"), // ROMAN
     (358, "x"), // GETPIVOTDATA
-    (359, "v"), // HYPERLINK
-    (361, ""), // AVERAGEA
-    (362, ""), // MAXA
-    (363, ""), // MINA
-    (364, ""), // STDEVPA
-    (365, ""), // VARPA
-    (366, ""), // STDEVA
-    (367, ""), // VARA
+    (359, "ws"), // HYPERLINK
+    (360, "r"), // PHONETIC
+    (361, "x"), // AVERAGEA
+    (362, "x"), // MAXA
+    (363, "x"), // MINA
+    (364, "x"), // STDEVPA
+    (365, "x"), // VARPA
+    (366, "x"), // STDEVA
+    (367, "x"), // VARA
     (368, "v"), // BAHTTEXT
+    (369, "v"), // THAIDAYOFWEEK
+    (370, "v"), // THAIDIGIT
+    (371, "v"), // THAIMONTHOFYEAR
+    (372, "v"), // THAINUMSOUND
+    (373, "v"), // THAINUMSTRING
+    (374, "v"), // THAISTRINGLENGTH
+    (375, "v"), // ISTHAIDIGIT
+    (376, "v"), // ROUNDBAHTDOWN
+    (377, "v"), // ROUNDBAHTUP
+    (378, "v"), // THAIYEAR
     (379, ""), // RTD
-    (384, ""), // HEX2BIN
-    (385, ""), // HEX2DEC
-    (386, ""), // HEX2OCT
-    (387, ""), // DEC2BIN
-    (388, ""), // DEC2HEX
-    (389, ""), // DEC2OCT
-    (390, ""), // OCT2BIN
-    (391, ""), // OCT2HEX
-    (392, ""), // OCT2DEC
-    (393, ""), // BIN2DEC
-    (394, ""), // BIN2OCT
-    (395, ""), // BIN2HEX
-    (396, ""), // IMSUB
-    (397, ""), // IMDIV
-    (398, ""), // IMPOWER
-    (399, ""), // IMABS
-    (400, ""), // IMSQRT
-    (401, ""), // IMLN
-    (402, ""), // IMLOG2
-    (403, ""), // IMLOG10
-    (404, ""), // IMSIN
-    (405, ""), // IMCOS
-    (406, ""), // IMEXP
-    (407, ""), // IMARGUMENT
-    (408, ""), // IMCONJUGATE
-    (409, ""), // IMAGINARY
-    (410, ""), // IMREAL
-    (411, ""), // COMPLEX
-    (412, ""), // IMSUM
-    (413, ""), // IMPRODUCT
-    (414, ""), // SERIESSUM
-    (415, ""), // FACTDOUBLE
-    (416, ""), // SQRTPI
-    (417, ""), // QUOTIENT
-    (418, ""), // DELTA
-    (419, ""), // GESTEP
-    (420, ""), // ISEVEN
-    (421, ""), // ISODD
-    (422, ""), // MROUND
-    (423, ""), // ERF
-    (424, ""), // ERFC
-    (425, ""), // BESSELJ
-    (426, ""), // BESSELK
-    (427, ""), // BESSELY
-    (428, ""), // BESSELI
-    (429, "x"), // XIRR
-    (430, ""), // XNPV
-    (431, ""), // PRICEMAT
-    (432, ""), // YIELDMAT
-    (433, ""), // INTRATE
-    (434, ""), // RECEIVED
-    (435, ""), // DISC
-    (436, ""), // PRICEDISC
-    (437, ""), // YIELDDISC
-    (438, ""), // TBILLEQ
-    (439, ""), // TBILLPRICE
-    (440, ""), // TBILLYIELD
-    (441, ""), // PRICE
-    (442, ""), // YIELD
-    (443, ""), // DOLLARDE
-    (444, ""), // DOLLARFR
-    (445, ""), // NOMINAL
-    (446, ""), // EFFECT
-    (447, ""), // CUMPRINC
-    (448, ""), // CUMIPMT
-    (449, "x"), // EDATE
-    (450, "x"), // EOMONTH
-    (451, ""), // YEARFRAC
-    (452, ""), // COUPDAYBS
-    (453, ""), // COUPDAYS
-    (454, ""), // COUPDAYSNC
-    (455, ""), // COUPNCD
-    (456, ""), // COUPNUM
-    (457, ""), // COUPPCD
-    (458, ""), // DURATION
-    (459, ""), // MDURATION
-    (460, ""), // ODDLPRICE
-    (461, ""), // ODDLYIELD
-    (462, ""), // ODDFPRICE
-    (463, ""), // ODDFYIELD
-    (464, ""), // RANDBETWEEN
-    (465, ""), // WEEKNUM
-    (466, ""), // AMORDEGRC
-    (467, ""), // AMORLINC
-    (469, ""), // ACCRINT
-    (470, ""), // ACCRINTM
-    (471, ""), // WORKDAY
-    (472, ""), // NETWORKDAYS
-    (473, ""), // GCD
-    (474, ""), // MULTINOMIAL
-    (475, ""), // LCM
-    (476, ""), // FVSCHEDULE
-    (480, "vx"), // IFERROR
+    (384, "q"), // HEX2BIN
+    (385, "q"), // HEX2DEC
+    (386, "q"), // HEX2OCT
+    (387, "q"), // DEC2BIN
+    (388, "q"), // DEC2HEX
+    (389, "q"), // DEC2OCT
+    (390, "q"), // OCT2BIN
+    (391, "q"), // OCT2HEX
+    (392, "q"), // OCT2DEC
+    (393, "q"), // BIN2DEC
+    (394, "q"), // BIN2OCT
+    (395, "q"), // BIN2HEX
+    (396, "q"), // IMSUB
+    (397, "q"), // IMDIV
+    (398, "q"), // IMPOWER
+    (399, "q"), // IMABS
+    (400, "q"), // IMSQRT
+    (401, "q"), // IMLN
+    (402, "q"), // IMLOG2
+    (403, "q"), // IMLOG10
+    (404, "q"), // IMSIN
+    (405, "q"), // IMCOS
+    (406, "q"), // IMEXP
+    (407, "q"), // IMARGUMENT
+    (408, "q"), // IMCONJUGATE
+    (409, "q"), // IMAGINARY
+    (410, "q"), // IMREAL
+    (411, "q"), // COMPLEX
+    (412, "x"), // IMSUM
+    (413, "x"), // IMPRODUCT
+    (414, "xq"), // SERIESSUM
+    (415, "q"), // FACTDOUBLE
+    (416, "q"), // SQRTPI
+    (417, "q"), // QUOTIENT
+    (418, "q"), // DELTA
+    (419, "q"), // GESTEP
+    (420, "q"), // ISEVEN
+    (421, "q"), // ISODD
+    (422, "q"), // MROUND
+    (423, "q"), // ERF
+    (424, "q"), // ERFC
+    (425, "q"), // BESSELJ
+    (426, "q"), // BESSELK
+    (427, "q"), // BESSELY
+    (428, "q"), // BESSELI
+    (429, "xq"), // XIRR
+    (430, "xq"), // XNPV
+    (431, "q"), // PRICEMAT
+    (432, "q"), // YIELDMAT
+    (433, "q"), // INTRATE
+    (434, "q"), // RECEIVED
+    (435, "q"), // DISC
+    (436, "q"), // PRICEDISC
+    (437, "q"), // YIELDDISC
+    (438, "q"), // TBILLEQ
+    (439, "q"), // TBILLPRICE
+    (440, "q"), // TBILLYIELD
+    (441, "q"), // PRICE
+    (442, "q"), // YIELD
+    (443, "q"), // DOLLARDE
+    (444, "q"), // DOLLARFR
+    (445, "q"), // NOMINAL
+    (446, "q"), // EFFECT
+    (447, "q"), // CUMPRINC
+    (448, "q"), // CUMIPMT
+    (449, "q"), // EDATE
+    (450, "q"), // EOMONTH
+    (451, "q"), // YEARFRAC
+    (452, "q"), // COUPDAYBS
+    (453, "q"), // COUPDAYS
+    (454, "q"), // COUPDAYSNC
+    (455, "q"), // COUPNCD
+    (456, "q"), // COUPNUM
+    (457, "q"), // COUPPCD
+    (458, "q"), // DURATION
+    (459, "q"), // MDURATION
+    (460, "q"), // ODDLPRICE
+    (461, "q"), // ODDLYIELD
+    (462, "q"), // ODDFPRICE
+    (463, "q"), // ODDFYIELD
+    (464, "q"), // RANDBETWEEN
+    (465, "q"), // WEEKNUM
+    (466, "q"), // AMORDEGRC
+    (467, "q"), // AMORLINC
+    (469, "q"), // ACCRINT
+    (470, "q"), // ACCRINTM
+    (471, "xq"), // WORKDAY
+    (472, "xq"), // NETWORKDAYS
+    (473, "x"), // GCD
+    (474, "x"), // MULTINOMIAL
+    (475, "x"), // LCM
+    (476, "xq"), // FVSCHEDULE
+    (480, "xw"), // IFERROR
     (481, "vr"), // COUNTIFS
     (482, "rv"), // SUMIFS
     (483, "vr"), // AVERAGEIF
@@ -369,132 +389,201 @@ const VERIFIED: &[(u16, &str)] = &[
 /// Oracle: as [`VERIFIED`]; FORMULATEXT (whose leading PtgAttrSemi Excel writes with 5 in its
 /// data), SHEET and SHEETS are not in it.
 const VERIFIED_FUTURE: &[(&str, &str)] = &[
-    ("_xlfn.ACOT", ""),
-    ("_xlfn.ACOTH", ""),
-    ("_xlfn.AGGREGATE", "x"),
-    ("_xlfn.ARABIC", ""),
-    ("_xlfn.BASE", ""),
-    ("_xlfn.BETA.DIST", ""),
-    ("_xlfn.BETA.INV", ""),
-    ("_xlfn.BINOM.DIST", ""),
-    ("_xlfn.BINOM.DIST.RANGE", ""),
-    ("_xlfn.BINOM.INV", ""),
-    ("_xlfn.BITAND", ""),
-    ("_xlfn.BITLSHIFT", ""),
-    ("_xlfn.BITOR", ""),
-    ("_xlfn.BITRSHIFT", ""),
-    ("_xlfn.BITXOR", ""),
-    ("_xlfn.CEILING.MATH", ""),
-    ("_xlfn.CEILING.PRECISE", ""),
-    ("_xlfn.CHISQ.DIST", ""),
-    ("_xlfn.CHISQ.DIST.RT", ""),
-    ("_xlfn.CHISQ.INV", ""),
-    ("_xlfn.CHISQ.INV.RT", ""),
-    ("_xlfn.CHISQ.TEST", ""),
-    ("_xlfn.COMBINA", ""),
+    ("_xlfn.ACOT", "v"),
+    ("_xlfn.ACOTH", "v"),
+    ("_xlfn.AGGREGATE", "vrqy"),
+    ("_xlfn.ANCHORARRAY", "r"),
+    ("_xlfn.ARABIC", "v"),
+    ("_xlfn.BASE", "v"),
+    ("_xlfn.BETA.DIST", "v"),
+    ("_xlfn.BETA.INV", "v"),
+    ("_xlfn.BINOM.DIST", "v"),
+    ("_xlfn.BINOM.DIST.RANGE", "v"),
+    ("_xlfn.BINOM.INV", "v"),
+    ("_xlfn.BITAND", "v"),
+    ("_xlfn.BITLSHIFT", "v"),
+    ("_xlfn.BITOR", "v"),
+    ("_xlfn.BITRSHIFT", "v"),
+    ("_xlfn.BITXOR", "v"),
+    ("_xlfn.BYROW", "x"),
+    ("_xlfn.CEILING.MATH", "v"),
+    ("_xlfn.CEILING.PRECISE", "v"),
+    ("_xlfn.CHISQ.DIST", "v"),
+    ("_xlfn.CHISQ.DIST.RT", "v"),
+    ("_xlfn.CHISQ.INV", "v"),
+    ("_xlfn.CHISQ.INV.RT", "v"),
+    ("_xlfn.CHISQ.TEST", "a"),
+    ("_xlfn.CHOOSECOLS", "yw"),
+    ("_xlfn.CHOOSEROWS", "yw"),
+    ("_xlfn.COMBINA", "v"),
     ("_xlfn.CONCAT", "x"),
-    ("_xlfn.CONFIDENCE.NORM", ""),
-    ("_xlfn.CONFIDENCE.T", ""),
-    ("_xlfn.COT", ""),
-    ("_xlfn.COTH", ""),
-    ("_xlfn.COVARIANCE.P", ""),
-    ("_xlfn.COVARIANCE.S", ""),
-    ("_xlfn.CSC", ""),
-    ("_xlfn.CSCH", ""),
-    ("_xlfn.DAYS", ""),
-    ("_xlfn.DECIMAL", ""),
-    ("_xlfn.ERF.PRECISE", ""),
-    ("_xlfn.ERFC.PRECISE", ""),
-    ("_xlfn.EXPON.DIST", ""),
-    ("_xlfn.F.DIST", ""),
-    ("_xlfn.F.DIST.RT", ""),
-    ("_xlfn.F.INV", ""),
-    ("_xlfn.F.INV.RT", ""),
-    ("_xlfn.FLOOR.MATH", ""),
-    ("_xlfn.FLOOR.PRECISE", ""),
+    ("_xlfn.CONFIDENCE.NORM", "v"),
+    ("_xlfn.CONFIDENCE.T", "v"),
+    ("_xlfn.COT", "v"),
+    ("_xlfn.COTH", "v"),
+    ("_xlfn.COVARIANCE.P", "a"),
+    ("_xlfn.COVARIANCE.S", "a"),
+    ("_xlfn.CSC", "v"),
+    ("_xlfn.CSCH", "v"),
+    ("_xlfn.DAYS", "v"),
+    ("_xlfn.DECIMAL", "v"),
+    ("_xlfn.DROP", "ys"),
+    ("_xlfn.ECMA.CEILING", "v"),
+    ("_xlfn.ERF.PRECISE", "q"),
+    ("_xlfn.ERFC.PRECISE", "q"),
+    ("_xlfn.EXPAND", "as"),
+    ("_xlfn.EXPON.DIST", "v"),
+    ("_xlfn.F.DIST", "v"),
+    ("_xlfn.F.DIST.RT", "v"),
+    ("_xlfn.F.INV", "v"),
+    ("_xlfn.F.INV.RT", "v"),
+    ("_xlfn.FLOOR.MATH", "v"),
+    ("_xlfn.FLOOR.PRECISE", "v"),
     ("_xlfn.FORECAST.ETS", "vx"),
     ("_xlfn.FORECAST.ETS.CONFINT", "vx"),
-    ("_xlfn.FORECAST.LINEAR", ""),
-    ("_xlfn.GAMMA", ""),
+    ("_xlfn.FORECAST.ETS.SEASONALITY", "vy"),
+    ("_xlfn.FORECAST.ETS.STAT", "vy"),
+    ("_xlfn.FORECAST.LINEAR", "va"),
+    ("_xlfn.FORMULATEXT", "r"),
+    ("_xlfn.GAMMA", "v"),
     ("_xlfn.GAMMA.DIST", ""),
-    ("_xlfn.GAMMA.INV", ""),
-    ("_xlfn.GAMMALN.PRECISE", ""),
-    ("_xlfn.GAUSS", ""),
-    ("_xlfn.HYPGEOM.DIST", ""),
-    ("_xlfn.IFNA", "v"),
-    ("_xlfn.IMCOSH", ""),
-    ("_xlfn.IMCOT", ""),
-    ("_xlfn.IMCSC", ""),
-    ("_xlfn.IMCSCH", ""),
-    ("_xlfn.IMSEC", ""),
-    ("_xlfn.IMSECH", ""),
-    ("_xlfn.IMSINH", ""),
-    ("_xlfn.IMTAN", ""),
+    ("_xlfn.GAMMA.INV", "v"),
+    ("_xlfn.GAMMALN.PRECISE", "v"),
+    ("_xlfn.GAUSS", "v"),
+    ("_xlfn.HSTACK", "y"),
+    ("_xlfn.HYPGEOM.DIST", "v"),
+    ("_xlfn.IFNA", "xw"),
+    ("_xlfn.IFS", "xw"),
+    ("_xlfn.IMCOSH", "q"),
+    ("_xlfn.IMCOT", "q"),
+    ("_xlfn.IMCSC", "q"),
+    ("_xlfn.IMCSCH", "q"),
+    ("_xlfn.IMSEC", "q"),
+    ("_xlfn.IMSECH", "q"),
+    ("_xlfn.IMSINH", "q"),
+    ("_xlfn.IMTAN", "q"),
     ("_xlfn.ISFORMULA", "r"),
+    ("_xlfn.ISO.CEILING", "v"),
     ("_xlfn.ISOMITTED", ""),
-    ("_xlfn.ISOWEEKNUM", ""),
-    ("_xlfn.LOGNORM.DIST", ""),
-    ("_xlfn.LOGNORM.INV", ""),
-    ("_xlfn.MODE.SNGL", ""),
-    ("_xlfn.NEGBINOM.DIST", ""),
-    ("_xlfn.NORM.DIST", ""),
+    ("_xlfn.ISOWEEKNUM", "v"),
+    ("_xlfn.LAMBDA", "x"),
+    ("_xlfn.LET", "x"),
+    ("_xlfn.LOGNORM.DIST", "v"),
+    ("_xlfn.LOGNORM.INV", "v"),
+    ("_xlfn.MAKEARRAY", "x"),
+    ("_xlfn.MAP", "x"),
+    ("_xlfn.MAXIFS", "vr"),
+    ("_xlfn.MINIFS", "vr"),
+    ("_xlfn.MODE.MULT", "a"),
+    ("_xlfn.MODE.SNGL", "a"),
+    ("_xlfn.MUNIT", "s"),
+    ("_xlfn.NEGBINOM.DIST", "v"),
+    ("_xlfn.NETWORKDAYS.INTL", "vxq"),
+    ("_xlfn.NORM.DIST", "v"),
     ("_xlfn.NORM.INV", "v"),
     ("_xlfn.NORM.S.DIST", "v"),
     ("_xlfn.NORM.S.INV", "v"),
-    ("_xlfn.NUMBERVALUE", ""),
-    ("_xlfn.PDURATION", ""),
-    ("_xlfn.PERCENTILE.EXC", ""),
-    ("_xlfn.PERCENTILE.INC", ""),
-    ("_xlfn.PERCENTRANK.EXC", ""),
-    ("_xlfn.PERCENTRANK.INC", ""),
-    ("_xlfn.PERMUTATIONA", ""),
-    ("_xlfn.PHI", ""),
-    ("_xlfn.POISSON.DIST", ""),
-    ("_xlfn.QUARTILE.EXC", ""),
-    ("_xlfn.QUARTILE.INC", ""),
+    ("_xlfn.NUMBERVALUE", "v"),
+    ("_xlfn.PDURATION", "v"),
+    ("_xlfn.PERCENTILE.EXC", "vx"),
+    ("_xlfn.PERCENTILE.INC", "vx"),
+    ("_xlfn.PERCENTRANK.EXC", "vx"),
+    ("_xlfn.PERCENTRANK.INC", "vx"),
+    ("_xlfn.PERMUTATIONA", "v"),
+    ("_xlfn.PHI", "v"),
+    ("_xlfn.POISSON.DIST", "v"),
+    ("_xlfn.QUARTILE.EXC", "vx"),
+    ("_xlfn.QUARTILE.INC", "vx"),
+    ("_xlfn.RANDARRAY", "s"),
+    ("_xlfn.RANK.AVG", "vr"),
     ("_xlfn.RANK.EQ", "vr"),
-    ("_xlfn.RRI", ""),
-    ("_xlfn.SEC", ""),
-    ("_xlfn.SECH", ""),
-    ("_xlfn.SEQUENCE", "v"),
-    ("_xlfn.SKEW.P", ""),
+    ("_xlfn.REDUCE", "x"),
+    ("_xlfn.RRI", "v"),
+    ("_xlfn.SCAN", "x"),
+    ("_xlfn.SEC", "v"),
+    ("_xlfn.SECH", "v"),
+    ("_xlfn.SEQUENCE", "s"),
+    ("_xlfn.SHEET", "x"),
+    ("_xlfn.SHEETS", "y"),
+    ("_xlfn.SINGLE", "r"),
+    ("_xlfn.SKEW.P", "x"),
+    ("_xlfn.SORTBY", "as"),
     ("_xlfn.STDEV.P", "x"),
-    ("_xlfn.STDEV.S", ""),
-    ("_xlfn.T.DIST", ""),
-    ("_xlfn.T.DIST.2T", ""),
-    ("_xlfn.T.DIST.RT", ""),
-    ("_xlfn.T.INV", ""),
-    ("_xlfn.T.INV.2T", ""),
-    ("_xlfn.T.TEST", ""),
-    ("_xlfn.TEXTAFTER", ""),
-    ("_xlfn.TEXTBEFORE", ""),
-    ("_xlfn.TEXTJOIN", "x"),
-    ("_xlfn.UNICHAR", ""),
-    ("_xlfn.UNICODE", ""),
-    ("_xlfn.VAR.P", ""),
-    ("_xlfn.VAR.S", ""),
-    ("_xlfn.WEIBULL.DIST", ""),
-    ("_xlfn.XLOOKUP", "vx"),
-    ("_xlfn.XOR", ""),
-    ("_xlfn.Z.TEST", ""),
+    ("_xlfn.STDEV.S", "x"),
+    ("_xlfn.SWITCH", "xw"),
+    ("_xlfn.T.DIST", "v"),
+    ("_xlfn.T.DIST.2T", "v"),
+    ("_xlfn.T.DIST.RT", "v"),
+    ("_xlfn.T.INV", "v"),
+    ("_xlfn.T.INV.2T", "v"),
+    ("_xlfn.T.TEST", "va"),
+    ("_xlfn.TAKE", "ys"),
+    ("_xlfn.TEXTAFTER", "vt"),
+    ("_xlfn.TEXTBEFORE", "vt"),
+    ("_xlfn.TEXTJOIN", "vx"),
+    ("_xlfn.TEXTSPLIT", "ws"),
+    ("_xlfn.TOCOL", "ys"),
+    ("_xlfn.TOROW", "ys"),
+    ("_xlfn.UNICHAR", "v"),
+    ("_xlfn.UNICODE", "v"),
+    ("_xlfn.UNIQUE", "as"),
+    ("_xlfn.VAR.P", "x"),
+    ("_xlfn.VAR.S", "x"),
+    ("_xlfn.VSTACK", "y"),
+    ("_xlfn.WEIBULL.DIST", "v"),
+    ("_xlfn.WORKDAY.INTL", "vxq"),
+    ("_xlfn.WRAPCOLS", "as"),
+    ("_xlfn.WRAPROWS", "as"),
+    ("_xlfn.XLOOKUP", "xys"),
+    ("_xlfn.XOR", "x"),
+    ("_xlfn.Z.TEST", "vx"),
+    ("_xlfn._xlws.FILTER", "yw"),
+    ("_xlfn._xlws.SORT", "as"),
 ];
 
 /// The functions whose result may be a reference (MS-XLSB 2.2.2: a PtgFunc or PtgFuncVar of
 /// reference class): IF, INDEX, OFFSET, CHOOSE, INDIRECT.
-const REFERENCE_RESULTS: &[u16] = &[1, 29, 78, 100, 148];
+const REFERENCE_RESULTS: &[u16] = &[1, 29, 78, 100, 148, 257];
 
 /// The functions Excel marks volatile with a leading PtgAttrSemi.
 const VOLATILE: &[u16] = &[63, 74, 78, 125, 148, 221, 244, 464];
 
-/// The functions whose value parameters Excel writes in array class (TRANSPOSE, MMULT, SUMPRODUCT,
-/// INTERCEPT, SLOPE).
-const ARRAY_PARAMETERS: &[u16] = &[83, 165, 228, 311, 315];
+/// The functions that give an array (LINEST, TREND, LOGEST, GROWTH, TRANSPOSE, MINVERSE, MMULT, FREQUENCY).
+const ARRAY_RESULTS: &[u16] = &[49, 50, 51, 52, 83, 164, 165, 252];
 
 /// The future functions whose result may be a reference.
-const FUTURE_REFERENCE_RESULTS: &[&str] = &["_xlfn.XLOOKUP"];
+const FUTURE_REFERENCE_RESULTS: &[&str] = &["_xlfn.ANCHORARRAY", "_xlfn.DROP", "_xlfn.IFS", "_xlfn.SWITCH", "_xlfn.TAKE", "_xlfn.XLOOKUP"];
+
+/// The future functions that give an array.
+const FUTURE_ARRAY_RESULTS: &[&str] = &[
+    "_xlfn.CHOOSECOLS", "_xlfn.CHOOSEROWS", "_xlfn.EXPAND", "_xlfn.HSTACK", "_xlfn.MODE.MULT", "_xlfn.MUNIT", "_xlfn.RANDARRAY",
+    "_xlfn.SEQUENCE", "_xlfn.SORTBY", "_xlfn.TEXTSPLIT", "_xlfn.TOCOL", "_xlfn.TOROW", "_xlfn.UNIQUE", "_xlfn.VSTACK",
+    "_xlfn.WRAPCOLS", "_xlfn.WRAPROWS", "_xlfn._xlws.FILTER", "_xlfn._xlws.SORT",
+];
+
+/// What a formula says in its own way, stored as calls of future functions: `A1#`, `@A1:A5`, LET and LAMBDA. As in
+/// [`super::parameters::FUTURE_PARAMETERS`].
+const OPERATORS: &[(&str, &str, &str)] =
+    &[("_xlfn.ANCHORARRAY", "r", ""), ("_xlfn.LAMBDA", "", "x"), ("_xlfn.LET", "", "x"), ("_xlfn.REDUCE", "xxx", ""),
+        ("_xlfn.SCAN", "xxx", ""), ("_xlfn.SINGLE", "r", "")];
+
+/// The future functions that a formula's text names without `_xlfn.`.
+const FUTURE_UNMARKED: &[&str] =
+    &["_xlfn.ECMA.CEILING", "_xlfn.ISO.CEILING", "_xlfn.NETWORKDAYS.INTL", "_xlfn.WORKDAY.INTL"];
+
+/// The future functions Excel marks volatile with a leading PtgAttrSemi.
+const FUTURE_VOLATILE: &[&str] = &["_xlfn.FORMULATEXT", "_xlfn.RANDARRAY", "_xlfn.SHEET", "_xlfn.SHEETS"];
+
+fn among(names: &[&str], name: &str) -> bool {
+    names.iter().any(|other| other.eq_ignore_ascii_case(name))
+}
+
+/// The size of PtgArray.
+const ARRAY_TOKEN: usize = 15;
 
 const IF: u16 = 1;
 const SUM: u16 = 4;
+const INDEX: u16 = 29;
 const CHOOSE: u16 = 100;
 const IFERROR: u16 = 480;
 
@@ -544,8 +633,13 @@ impl Form {
 
 /// The tokens (rgce) of `text`, a formula without its `=` as the converted workbook holds
 /// it, on the sheet `context.sheet`; `None` when the formula holds anything the encoder does not
-/// write. No formula the encoder writes needs extra data (rgcb).
+/// write, or needs extra data (rgcb).
 pub(crate) fn encode(text: &str, context: &Context<'_>, form: Form) -> Option<Vec<u8>> {
+    encode_whole(text, context, form).filter(|(_, extra)| extra.is_empty()).map(|(tokens, _)| tokens)
+}
+
+/// As [`encode`], with the extra data (rgcb) of array constants and joined cells.
+pub(super) fn encode_whole(text: &str, context: &Context<'_>, form: Form) -> Option<(Vec<u8>, Vec<u8>)> {
     encode_noting(text, context, form, &std::cell::RefCell::default())
 }
 
@@ -556,8 +650,8 @@ pub(super) enum Missing {
     Name(String),
     /// A function that isn't Excel's: a macro of the workbook, or one that nothing gives.
     Function(String),
-    /// A sheet of this workbook that no formula names yet, by its tab.
-    Sheet(u32),
+    /// A sheet of this workbook that no formula names yet, or several in a row, by the tabs of the first and the last.
+    Sheets(u32, u32),
 }
 
 /// What the first part of `text` that can't be written lacks in the workbook part.
@@ -574,7 +668,7 @@ fn encode_noting(
     context: &Context<'_>,
     form: Form,
     missing: &std::cell::RefCell<Option<Missing>>,
-) -> Option<Vec<u8>> {
+) -> Option<(Vec<u8>, Vec<u8>)> {
     if context.layout != Layout::Xlsb {
         return None;
     }
@@ -587,12 +681,19 @@ fn encode_noting(
         context,
         volatile: false,
         classed: 0,
+        extra: Vec::new(),
         spaced: Vec::new(),
         form,
         arrays: form.class() == Class::Reference,
+        around: false,
         missing,
     };
-    let body = encoder.lower(parsed.expression()?, class)?;
+    let expression = parsed.expression()?;
+    let mut body = encoder.lower(expression, class)?;
+    if class == Class::Value && expression.kind() == SyntaxKind::ArrayLiteralExpr {
+        // Alone, an array constant is a value.
+        *body.last_chunk_mut::<ARRAY_TOKEN>()?.first_mut()? = class.bits();
+    }
     if !encoder.spaces_written(&parsed) {
         return None;
     }
@@ -601,7 +702,7 @@ fn encode_noting(
         out.extend_from_slice(&[0x19, 0x01, 0, 0]);
     }
     out.extend(body);
-    Some(out)
+    Some((out, encoder.extra))
 }
 
 /// The tokens of `text` when it is one call of a user function (a VBA procedure, or a function
@@ -635,9 +736,11 @@ pub(crate) fn encode_user_call(text: &str, context: &Context<'_>) -> Option<Vec<
         context,
         volatile: false,
         classed: 0,
+        extra: Vec::new(),
         spaced: Vec::new(),
         form: Form::Cell,
         arrays: false,
+        around: false,
         missing: &missing,
     };
     let index = encoder.name_index(name.text())?;
@@ -652,7 +755,7 @@ pub(crate) fn encode_user_call(text: &str, context: &Context<'_>) -> Option<Vec<
         }
     }
     // Excel's files show no user call with a reference argument: its class is unverified.
-    if encoder.classed != 0 || encoder.volatile || !encoder.spaces_written(&parsed) {
+    if encoder.classed != 0 || encoder.volatile || !encoder.extra.is_empty() || !encoder.spaces_written(&parsed) {
         return None;
     }
     out.extend_from_slice(&[0x42, u8::try_from(arguments.len() + 1).ok()?, 0xFF, 0x00]);
@@ -664,12 +767,16 @@ struct Encoder<'a> {
     volatile: bool,
     /// How many tokens with a class (references, names, function calls) were written.
     classed: usize,
+    /// The extra data of the tokens written so far (rgcb).
+    extra: Vec<u8>,
     /// Where the tokens start whose leading spaces were written (PtgAttrSpace).
     spaced: Vec<usize>,
     form: Form,
     /// Whether values are arrays where the encoder is, in a formula that is not a cell's: they are in what a
     /// parameter that takes references holds, up to the values INDEX, OFFSET and INDIRECT take.
     arrays: bool,
+    /// Whether the values that the function around takes are arrays.
+    around: bool,
     /// What a formula that can't be written lacks.
     missing: &'a std::cell::RefCell<Option<Missing>>,
 }
@@ -854,19 +961,18 @@ impl Encoder<'_> {
             .all(|token| self.spaced.contains(&token.span().start))
     }
 
-    /// The XTI of one sheet of this workbook (by tab index).
-    fn own_xti(&self, tab: u32) -> Option<u16> {
-        let tab = i32::try_from(tab).ok()?;
+    /// The XTI of one sheet of this workbook, or of the sheets from `first` to `last` (by tab index).
+    fn own_xti(&self, first: u32, last: u32) -> Option<u16> {
+        let tabs = (i32::try_from(first).ok()?, i32::try_from(last).ok()?);
         self.context
             .xti
             .iter()
             .position(|xti| {
                 matches!(self.context.supbooks.get(xti.supbook as usize), Some(SupBook::This))
-                    && xti.first == tab
-                    && xti.last == tab
+                    && (xti.first, xti.last) == tabs
             })
             .or_else(|| {
-                self.missing.replace(u32::try_from(tab).ok().map(Missing::Sheet));
+                self.missing.replace(Some(Missing::Sheets(first, last)));
                 None
             })
             .and_then(|at| u16::try_from(at).ok())
@@ -905,12 +1011,29 @@ impl Encoder<'_> {
                 })
                 .and_then(|at| u16::try_from(at).ok());
         }
-        let tab = self
-            .context
-            .sheets
-            .iter()
-            .position(|sheet| sheet.eq_ignore_ascii_case(&name))?;
-        self.own_xti(u32::try_from(tab).ok()?)
+        match name.split_once(':') {
+            Some((first, last)) => self.own_xti(self.tab(first)?, self.tab(last)?),
+            None => self.tab(&name).and_then(|tab| self.own_xti(tab, tab)),
+        }
+    }
+
+    fn tab(&self, name: &str) -> Option<u32> {
+        let at = self.context.sheets.iter().position(|sheet| sheet.eq_ignore_ascii_case(name))?;
+        u32::try_from(at).ok()
+    }
+
+    /// The XTI of the sheets that a qualified reference names, and the token it starts with.
+    fn reference_xti<'n>(&self, node: &'n SyntaxNode) -> Option<(u16, &'n Token)> {
+        let start = first_token(node)?;
+        if node.kind() == SyntaxKind::QualifiedReferenceExpr {
+            return Some((self.qualifier_xti(start)?, start));
+        }
+        let mut sheets = node.children().iter().filter_map(|child| match child {
+            SyntaxChild::Token(token) => sheet_name(token),
+            SyntaxChild::Node(_) => None,
+        });
+        let (first, last) = (sheets.next()?, sheets.next()?);
+        Some((self.own_xti(self.tab(&first)?, self.tab(&last)?)?, start))
     }
 
     /// A defined name as the formula's sheet sees it: its own sheet's, else the workbook's.
@@ -938,11 +1061,27 @@ impl Encoder<'_> {
         if want == Class::Array || self.arrays { Class::Array } else { Class::Value }
     }
 
-    /// The tokens of an argument in `class`, where the values in it are arrays or not (`arrays`).
-    fn argument(&mut self, node: &SyntaxNode, class: Class, arrays: bool) -> Option<Vec<u8>> {
-        let outer = std::mem::replace(&mut self.arrays, arrays && self.form != Form::Cell);
+    /// The class an argument of a parameter `kind` ([`super::parameters`]) is written in, and whether the values in it
+    /// are arrays. `arrays` says so of the function's own values.
+    fn place(&self, kind: u8, arrays: bool) -> (Class, bool) {
+        match kind {
+            b'x' => (Class::Reference, arrays || self.form != Form::Cell),
+            b'y' => (Class::Reference, true),
+            b'r' | b'q' => (Class::Reference, arrays),
+            b'a' => (Class::Array, true),
+            b'w' | b't' if self.form != Form::Cell => (Class::Array, true),
+            b's' | b'w' => (Class::Value, false),
+            _ if arrays => (Class::Array, true),
+            _ => (Class::Value, false),
+        }
+    }
+
+    /// The tokens of an argument in `class`, where the values in it are arrays or not (`arrays`), and those of its
+    /// function are (`around`).
+    fn argument(&mut self, node: &SyntaxNode, class: Class, arrays: bool, around: bool) -> Option<Vec<u8>> {
+        let outer = (std::mem::replace(&mut self.arrays, arrays), std::mem::replace(&mut self.around, around));
         let out = self.lower(node, class);
-        self.arrays = outer;
+        (self.arrays, self.around) = outer;
         out
     }
 
@@ -971,6 +1110,13 @@ impl Encoder<'_> {
                 let token = first_token(node)?;
                 let code = super::write::error_code(token.text())?;
                 let mut out = self.spaces(token);
+                // Deleted cells: PtgRefErr, whose address is not used.
+                if token.text() == "#REF!" && self.form != Form::Name {
+                    self.classed += 1;
+                    out.push(want.bits() | 0x0A);
+                    out.extend_from_slice(&[0; 6]);
+                    return Some(out);
+                }
                 out.extend_from_slice(&[0x1C, code]);
                 Some(out)
             }
@@ -1011,12 +1157,11 @@ impl Encoder<'_> {
                 out.extend_from_slice(&index.to_le_bytes());
                 Some(out)
             }
-            SyntaxKind::QualifiedReferenceExpr => {
-                let qualifier = first_token(node)?;
+            SyntaxKind::QualifiedReferenceExpr | SyntaxKind::SheetSpan3DReferenceExpr => {
                 let inner = node.child_nodes().next()?;
                 // Deleted cells of a sheet, `Data!#REF!`: PtgRefErr3d, whose address is not used.
                 if inner.kind() == SyntaxKind::ErrorLiteralExpr && first_token(inner)?.text() == "#REF!" {
-                    let xti = self.qualifier_xti(qualifier)?;
+                    let (xti, qualifier) = self.reference_xti(node)?;
                     self.classed += 1;
                     let mut out = self.spaces(qualifier);
                     out.push(want.bits() | 0x1C);
@@ -1034,7 +1179,7 @@ impl Encoder<'_> {
                 else {
                     return None;
                 };
-                let xti = self.qualifier_xti(qualifier)?;
+                let (xti, qualifier) = self.reference_xti(node)?;
                 self.classed += 1;
                 let mut out = self.spaces(qualifier);
                 out.push(want.bits() | 0x1A);
@@ -1044,10 +1189,28 @@ impl Encoder<'_> {
                 Some(out)
             }
             SyntaxKind::RangeExpr => match self.area(node, want) {
-                None if self.form == Form::Name && want == Class::Reference => self.joined(node),
+                None if self.missing.borrow().is_none() => self.joined(node, want),
                 area => area,
             },
-            SyntaxKind::UnionExpr if self.form == Form::Name && want == Class::Reference => self.joined(node),
+            SyntaxKind::UnionExpr => self.joined(node, want),
+            SyntaxKind::ArrayLiteralExpr => self.constant(node),
+            SyntaxKind::InvokeExpr => {
+                // What a LAMBDA gives is called as a name's function is.
+                let mut parts = node.child_nodes();
+                let (function, list) = (parts.next()?, parts.next()?);
+                let arguments: Vec<&SyntaxNode> = list.child_nodes().collect();
+                let mut out = self.lower(function, Class::Value)?;
+                for argument in &arguments {
+                    if argument.kind() == SyntaxKind::OmittedArgExpr {
+                        out.extend(self.omitted(list, argument));
+                    } else {
+                        out.extend(self.argument(argument, Class::Reference, self.form != Form::Cell, false)?);
+                    }
+                }
+                out.extend(self.close_spaces(list)?);
+                out.extend_from_slice(&[want.bits() | 0x02, u8::try_from(arguments.len() + 1).ok()?, 0xFF, 0x00]);
+                Some(out)
+            }
             SyntaxKind::GroupingExpr => {
                 let mut out = self.lower(node.child_nodes().next()?, want)?;
                 out.extend(self.blanks(first_token(node)?, 2));
@@ -1103,14 +1266,80 @@ impl Encoder<'_> {
         }
     }
 
-    /// `A1:B2`, `A:A`, `1:1` and their sheet-qualified forms (the qualifier on the first corner).
-    /// Cells that a name joins, `Sheet!$A:$B,Sheet!$1:$2` or `Sheet!$A$1:INDEX(...)`: PtgMemFunc with the size of
-    /// the operands and their PtgUnion or PtgRange tokens.
-    fn joined(&mut self, node: &SyntaxNode) -> Option<Vec<u8>> {
+    /// Joined cells, `Sheet!$A:$B,Sheet!$1:$2` or `Sheet!$A$1:INDEX(...)`: PtgMemFunc with the size of the operands and
+    /// their PtgUnion or PtgRange tokens. Of areas on the formula's own sheet, PtgMemArea, with the areas as extra data.
+    fn joined(&mut self, node: &SyntaxNode, want: Class) -> Option<Vec<u8>> {
         let inner = self.join(node)?;
-        let mut out = vec![Class::Reference.bits() | 0x09];
-        out.extend_from_slice(&u16::try_from(inner.len()).ok()?.to_le_bytes());
+        let size = u16::try_from(inner.len()).ok()?;
+        let mut areas = Vec::new();
+        let mut out = Vec::new();
+        if self.form != Form::Name && node.kind() == SyntaxKind::UnionExpr && own_areas(node, &mut areas) {
+            out.extend_from_slice(&[want.bits() | 0x06, 0, 0, 0, 0]);
+            self.extra.extend_from_slice(&u32::try_from(areas.len()).ok()?.to_le_bytes());
+            for corner in areas.into_iter().flatten() {
+                self.extra.extend_from_slice(&corner.to_le_bytes());
+            }
+        } else {
+            out.push(want.bits() | 0x09);
+        }
+        out.extend_from_slice(&size.to_le_bytes());
         out.extend(inner);
+        Some(out)
+    }
+
+    /// An array constant: PtgArray, and as extra data its size and its values.
+    fn constant(&mut self, node: &SyntaxNode) -> Option<Vec<u8>> {
+        let (mut rows, mut count, mut values) = (1_u32, 0_u32, Vec::new());
+        for child in node.children() {
+            let value = match child {
+                SyntaxChild::Token(token) => {
+                    rows += u32::from(token.kind() == TokenKind::Semicolon);
+                    continue;
+                }
+                SyntaxChild::Node(value) => value,
+            };
+            count += 1;
+            match value.kind() {
+                SyntaxKind::StringLiteralExpr => {
+                    let text = first_token(value)?.text().strip_prefix('"')?.strip_suffix('"')?.replace("\"\"", "\"");
+                    let units: Vec<u16> = text.encode_utf16().collect();
+                    values.push(0x01);
+                    values.extend_from_slice(&u16::try_from(units.len()).ok().filter(|n| *n <= 255)?.to_le_bytes());
+                    values.extend(units.into_iter().flat_map(u16::to_le_bytes));
+                }
+                SyntaxKind::ErrorLiteralExpr => {
+                    values.extend_from_slice(&[0x04, super::write::error_code(first_token(value)?.text())?, 0, 0, 0]);
+                }
+                SyntaxKind::IdentifierExpr => {
+                    let truth = first_token(value)?.text().to_ascii_uppercase();
+                    values.extend_from_slice(&[0x02, ["FALSE", "TRUE"].iter().position(|name| **name == *truth)? as u8]);
+                }
+                _ => {
+                    let (sign, number) = match value.kind() {
+                        SyntaxKind::PrefixExpr => match first_token(value)?.kind() {
+                            TokenKind::Minus => (-1.0, value.child_nodes().next()?),
+                            _ => return None,
+                        },
+                        _ => (1.0, value),
+                    };
+                    if number.kind() != SyntaxKind::NumberLiteralExpr {
+                        return None;
+                    }
+                    let number: f64 = first_token(number)?.text().parse().ok()?;
+                    values.push(0x00);
+                    values.extend_from_slice(&(sign * number).to_le_bytes());
+                }
+            }
+        }
+        if count == 0 || count % rows != 0 {
+            return None;
+        }
+        self.extra.extend_from_slice(&rows.to_le_bytes());
+        self.extra.extend_from_slice(&(count / rows).to_le_bytes());
+        self.extra.extend(values);
+        let mut out = self.spaces(first_token(node)?);
+        out.push(Class::Array.bits());
+        out.extend_from_slice(&[0; ARRAY_TOKEN - 1]);
         Some(out)
     }
 
@@ -1141,13 +1370,14 @@ impl Encoder<'_> {
         Some(out)
     }
 
+    /// `A1:B2`, `A:A`, `1:1` and their sheet-qualified forms (the qualifier on the first corner).
     fn area(&mut self, node: &SyntaxNode, want: Class) -> Option<Vec<u8>> {
         let mut sides = node.child_nodes();
         let (first, last) = (sides.next()?, sides.next()?);
         let leading = first_token(first)?;
         let (xti, first) = match first.kind() {
-            SyntaxKind::QualifiedReferenceExpr => {
-                (Some(self.qualifier_xti(leading)?), first.child_nodes().next()?)
+            SyntaxKind::QualifiedReferenceExpr | SyntaxKind::SheetSpan3DReferenceExpr => {
+                (Some(self.reference_xti(first)?.0), first.child_nodes().next()?)
             }
             _ => (None, first),
         };
@@ -1240,7 +1470,7 @@ impl Encoder<'_> {
             Class::Array if rows == THIS_ROW => return None,
             Class::Array => 0x0800,
         };
-        let xti = self.own_xti(table.tab?)?;
+        let xti = self.own_xti(table.tab?, table.tab?)?;
         let flags = class | kind | rows << 2 | u16::from(bracket_space) << 7 | u16::from(comma_space) << 8;
         let mut out = vec![0x18, 0x19];
         for word in [xti, flags] {
@@ -1262,19 +1492,18 @@ impl Encoder<'_> {
         &mut self,
         node: &SyntaxNode,
         name: &Token,
+        spelling: Option<&str>,
         arguments: &[&SyntaxNode],
         want: Class,
     ) -> Option<Vec<u8>> {
-        let spelling = name.text();
+        let spelling = spelling.unwrap_or(name.text());
         let (_, fixed, repeat) = super::parameters::FUTURE_PARAMETERS
             .iter()
+            .chain(OPERATORS)
             .find(|(name, ..)| name.eq_ignore_ascii_case(spelling))
             .copied()?;
-        // The classes of what it takes follow no rule we know where values are arrays.
-        if self.form != Form::Cell && spelling.eq_ignore_ascii_case("_xlfn.IFS") {
-            return None;
-        }
-        let reference = FUTURE_REFERENCE_RESULTS.iter().any(|name| name.eq_ignore_ascii_case(spelling));
+        let reference = among(FUTURE_REFERENCE_RESULTS, spelling);
+        self.volatile |= among(FUTURE_VOLATILE, spelling);
         let verified = VERIFIED_FUTURE
             .iter()
             .find(|(name, _)| name.eq_ignore_ascii_case(spelling))
@@ -1294,24 +1523,24 @@ impl Encoder<'_> {
             let kind = fixed.get(at).copied().or_else(|| {
                 (!repeat.is_empty()).then(|| repeat[(at - fixed.len()) % repeat.len()])
             })?;
-            let place = match kind {
-                b'r' | b'x' => Class::Reference,
-                _ if self.arrays => Class::Array,
-                _ => Class::Value,
-            };
+            let around = self.arrays;
+            let (place, arrays) = self.place(kind, around);
             let classed = self.classed;
             if argument.kind() == SyntaxKind::OmittedArgExpr {
                 out.extend(self.omitted(node.child_nodes().next()?, argument));
             } else {
-                out.extend(self.argument(argument, place, self.arrays || place != Class::Value)?);
+                out.extend(self.argument(argument, place, arrays, around)?);
             }
             if self.classed != classed && !shown(verified.contains(&kind), || format!("{spelling} {}", kind as char)) {
                 return None;
             }
         }
         let class = match want {
+            // A function is no array, and what `@` gives in the place of a reference no file showed.
+            _ if spelling.eq_ignore_ascii_case("_xlfn.LAMBDA") => Class::Value,
+            Class::Reference if spelling.eq_ignore_ascii_case("_xlfn.SINGLE") => return None,
             Class::Reference if reference => want,
-            Class::Reference if self.arrays => Class::Array,
+            Class::Reference if self.arrays || among(FUTURE_ARRAY_RESULTS, spelling) => Class::Array,
             Class::Reference => Class::Value,
             _ => want,
         };
@@ -1344,7 +1573,7 @@ impl Encoder<'_> {
             if argument.kind() == SyntaxKind::OmittedArgExpr {
                 out.extend(self.omitted(node.child_nodes().next()?, argument));
             } else {
-                out.extend(self.argument(argument, Class::Reference, true)?);
+                out.extend(self.argument(argument, Class::Reference, self.form != Form::Cell, false)?);
             }
         }
         out.extend(self.close_spaces(node.child_nodes().next()?)?);
@@ -1360,7 +1589,11 @@ impl Encoder<'_> {
         let list = node.child_nodes().next()?;
         let arguments: Vec<&SyntaxNode> = list.child_nodes().collect();
         if calc_catalogue::strip_ascii_prefix(name.text(), "_xlfn.").is_some() {
-            return self.future_call(node, name, &arguments, want);
+            return self.future_call(node, name, None, &arguments, want);
+        }
+        // Shown without the prefix that their names have in the file.
+        if let Some(full) = FUTURE_UNMARKED.iter().find(|full| full["_xlfn.".len()..].eq_ignore_ascii_case(name.text())) {
+            return self.future_call(node, name, Some(full), &arguments, want);
         }
         let Some((index, _, arity)) = calc_catalogue::EXCEL_FUNCTION_IDS
             .iter()
@@ -1383,7 +1616,7 @@ impl Encoder<'_> {
             .copied()?;
         let class = match want {
             Class::Reference if REFERENCE_RESULTS.contains(&index) => Class::Reference,
-            Class::Reference if self.arrays => Class::Array,
+            Class::Reference if self.arrays || ARRAY_RESULTS.contains(&index) => Class::Array,
             Class::Reference => Class::Value,
             Class::Array => Class::Array,
             Class::Value => Class::Value,
@@ -1404,26 +1637,22 @@ impl Encoder<'_> {
         }
         self.classed += 1;
         let mut parts = Vec::with_capacity(arguments.len());
-        // What INDEX, OFFSET and INDIRECT take is one value again.
-        let arrays = match index {
-            IF | CHOOSE | IFERROR if self.form != Form::Cell => true,
-            _ if REFERENCE_RESULTS.contains(&index) => false,
-            _ => self.arrays || class == Class::Array || ARRAY_PARAMETERS.contains(&index),
+        let around = match index {
+            // What OFFSET and INDIRECT take is one value again where no array is wanted of them or of what they are in.
+            _ if REFERENCE_RESULTS.contains(&index) => class == Class::Array || self.around,
+            _ => self.arrays || class == Class::Array,
         };
         for (argument, kind) in arguments.iter().zip(&kinds) {
-            let place = match kind {
-                b'r' => Class::Reference,
-                b'x' => Class::Reference,
-                _ if arrays || (matches!(index, IF | CHOOSE) && class == Class::Array) => Class::Array,
-                // What a future function gives by reference, IFERROR takes as an array.
-                _ if index == IFERROR && gives_reference(argument) => Class::Array,
-                _ => Class::Value,
+            let (place, arrays) = match self.place(*kind, around) {
+                // These take as an array what a function gives as one, or a future function by reference.
+                (Class::Value, arrays) if matches!(index, IF | CHOOSE | IFERROR) && gives_more(argument) => (Class::Array, arrays),
+                place => place,
             };
             let classed = self.classed;
             parts.push(if argument.kind() == SyntaxKind::OmittedArgExpr {
                 self.omitted(list, argument)
             } else {
-                self.argument(argument, place, arrays || matches!(kind, b'r' | b'x'))?
+                self.argument(argument, place, arrays, around)?
             });
             if self.classed != classed
                 && !shown(verified.contains(kind), || format!("{} {}", name.text(), *kind as char))
@@ -1537,11 +1766,38 @@ fn shown(verified: bool, _part: impl FnOnce() -> String) -> bool {
     verified
 }
 
-/// Whether `node` calls a future function whose result may be a reference.
-fn gives_reference(node: &SyntaxNode) -> bool {
+/// Whether `node` calls a function that gives an array, or a future function whose result may be a reference.
+fn gives_more(node: &SyntaxNode) -> bool {
     node.kind() == SyntaxKind::CallExpr
-        && first_token(node)
-            .is_some_and(|name| FUTURE_REFERENCE_RESULTS.iter().any(|other| other.eq_ignore_ascii_case(name.text())))
+        && first_token(node).is_some_and(|name| {
+            let name = name.text();
+            among(FUTURE_REFERENCE_RESULTS, name)
+                || among(FUTURE_ARRAY_RESULTS, name)
+                || calc_catalogue::EXCEL_FUNCTION_IDS
+                    .iter()
+                    .any(|(index, spelling, _)| ARRAY_RESULTS.contains(index) && spelling.eq_ignore_ascii_case(name))
+        })
+}
+
+/// The rows and columns of the cells and areas that `node` joins, when none is on a named sheet.
+fn own_areas(node: &SyntaxNode, areas: &mut Vec<[u32; 4]>) -> bool {
+    let text = |node: &SyntaxNode| -> Option<String> {
+        (node.kind() == SyntaxKind::IdentifierExpr).then_some(first_token(node)?.text().to_owned())
+    };
+    let corners = |node: &SyntaxNode| -> Option<[u32; 4]> {
+        let ends: Vec<String> = match node.kind() {
+            SyntaxKind::RangeExpr => node.child_nodes().map(text).collect::<Option<_>>()?,
+            _ => vec![text(node)?],
+        };
+        let (first, last) = (corner(ends.first()?)?, corner(ends.last()?)?);
+        let rows = (first.row?.0, last.row?.0);
+        let columns = (first.column?.0, last.column?.0);
+        Some([rows.0.min(rows.1), rows.0.max(rows.1), columns.0.min(columns.1), columns.0.max(columns.1)])
+    };
+    if matches!(node.kind(), SyntaxKind::UnionExpr) {
+        return node.child_nodes().all(|node| own_areas(node, areas));
+    }
+    corners(node).map(|corners| areas.push(corners)).is_some()
 }
 
 fn binary_code(kind: TokenKind) -> Option<u8> {
@@ -1627,7 +1883,9 @@ pub(crate) mod tests {
         if !new {
             return;
         }
-        let mine = super::encode(text, context, form);
+        let whole = super::encode_whole(text, context, form);
+        let same_extra = whole.as_ref().is_none_or(|(_, extra)| extra == rgcb);
+        let mine = whole.map(|(tokens, _)| tokens);
         // A rule's relative references are offsets: only their classes are compared.
         let bare = |tokens: &[u8]| -> Vec<u8> {
             let mut out = tokens.to_vec();
@@ -1662,7 +1920,7 @@ pub(crate) mod tests {
                 }
                 let mine = mine.map_or_else(|| "NONE".to_owned(), |mine| hex(&mine));
                 let text = text.replace(['\n', '\r', '\t'], "~");
-                trial.lines.push(format!("{parts}\t{text}\t{}\t{mine}\t{}", hex(&excel), rgcb.len()));
+                trial.lines.push(format!("{parts}\t{text}\t{}\t{mine}\t{}", hex(&excel), if same_extra { 0 } else { rgcb.len() }));
             }
         });
     }
@@ -1692,10 +1950,15 @@ pub(crate) mod tests {
         let observed = OBSERVED.with(|held| held.borrow_mut().take()).unwrap();
         let written: Vec<_> = observed.iter().filter(|(.., mine)| mine.is_some()).collect();
         for (text, excel, plain, mine) in &written {
-            assert!(*plain && mine.as_deref() == Some(excel.as_slice()), "{text}");
+            // The last two bytes of a leading PtgAttrSemi are unused: Excel leaves what was there.
+            let mut excel = excel.clone();
+            if excel.starts_with(&[0x19, 0x01]) {
+                excel[2..4].fill(0);
+            }
+            assert!(*plain && mine.as_ref() == Some(&excel), "{text}");
         }
-        // Measured 2026-12-25: 98 cell formulas decoded, 90 written.
-        assert_eq!((observed.len(), written.len()), (98, 90));
+        // Measured 2026-12-26: 98 cell formulas decoded, 97 written.
+        assert_eq!((observed.len(), written.len()), (98, 97));
     }
 
     /// The encoder tried on the .xlsb files in the folder `XLSB_FILES` (a share of them: `XLSB_SHARD=0/4`), written or
@@ -1775,6 +2038,63 @@ pub(crate) mod tests {
             let mine = mine.map(|mine| mine.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
             assert_eq!(mine.as_deref(), Some(excel), "{text}");
         }
+    }
+
+    /// One value or an array: what a function takes and gives decides it, as Excel 16.0 stored these for a cell and as
+    /// array formulas (`tests/fixtures/dc_5sr/excel-kinds.tsv`).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn functions_that_take_or_give_arrays_have_the_classes_excel_wrote() {
+        use super::Form::{Array, Cell};
+        let features = writer(include_bytes!("../../tests/fixtures/dc_5sr/features.xlsb"));
+        let context = features.shared.context(Some(0));
+        for (form, text, excel) in [
+            (Cell, "CORREL(A1:A5,A1:A5)", "65000000000400000000c000c065000000000400000000c000c0413301"),
+            (Cell, "INDEX(ABS(A1:A5),1)", "65000000000400000000c000c06118001e010042021d00"),
+            (Cell, "SUM(LINEST(A1:A5,A1:A5,A1:A5,A1:A5))", "25000000000400000000c000c025000000000400000000c000c025000000000400000000c000c025000000000400000000c000c06204310019100000"),
+            (Cell, "IF(TRANSPOSE(A1:A5),1,2)", "45000000000400000000c000c0615300190207001e010019080a001e02001908030042030100"),
+            (Cell, "SUMPRODUCT(IF(A1:A5,A1:A5,A1:A5))", "45000000000400000000c000c01902110025000000000400000000c000c01908140025000000000400000000c000c019080300620301004201e400"),
+            (Cell, "SUMPRODUCT(TYPE(A1:A5))", "65000000000400000000c000c06156004201e400"),
+            (Cell, "SUMPRODUCT(VLOOKUP(A1:A5,A1:A5,A1:A5,A1:A5))", "45000000000400000000c000c025000000000400000000c000c025000000000400000000c000c045000000000400000000c000c0620466004201e400"),
+            (Cell, "SUMPRODUCT(OFFSET(A1:A5,A1:A5,A1:A5,A1:A5,A1:A5))", "1901000025000000000400000000c000c065000000000400000000c000c065000000000400000000c000c065000000000400000000c000c065000000000400000000c000c062054e004201e400"),
+            (Cell, "#REF!+1", "4a0000000000001e010003"),
+            (Cell, "MDETERM(A1:A5)", "65000000000400000000c000c041a300"),
+            (Array, "RANDBETWEEN(A1:A5*1,A1:A5*1)", "1901000045000000000400000000c000c01e01000545000000000400000000c000c01e01000541d001"),
+            (Array, "SUM(VLOOKUP(A1:A5,A1:A5,A1:A5,A1:A5))", "45000000000400000000c000c025000000000400000000c000c025000000000400000000c000c045000000000400000000c000c06204660019100000"),
+            (Array, "IF(OFFSET(A1:A5,A1:A5,A1:A5,A1:A5,A1:A5),1,2)", "1901000025000000000400000000c000c065000000000400000000c000c065000000000400000000c000c065000000000400000000c000c065000000000400000000c000c062054e00190207001e010019080a001e02001908030042030100"),
+            (Array, "SUM(OFFSET(A1:A5,A1:A5,A1:A5,A1:A5,A1:A5))", "1901000025000000000400000000c000c045000000000400000000c000c045000000000400000000c000c045000000000400000000c000c045000000000400000000c000c022054e0019100000"),
+            (Array, "TYPE(A1:A5)", "65000000000400000000c000c0415600"),
+        ] {
+            let mine = super::encode(text, &context, form);
+            let mine = mine.map(|mine| mine.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
+            assert_eq!(mine.as_deref(), Some(excel), "{text}");
+        }
+    }
+
+    /// Array constants and joined cells, as Excel 16.0 stored them but for their unused bytes.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn array_constants_and_joined_cells_are_written_as_excel_wrote_them() {
+        let features = writer(include_bytes!("../../tests/fixtures/dc_5sr/features.xlsb"));
+        let context = features.shared.context(Some(0));
+        let shown = |bytes: &[u8]| bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+        for (text, excel) in [
+            ("{1,2,3}", "400000000000000000000000000000"),
+            ("SUM({1,2;3,4})", "60000000000000000000000000000019100000"),
+            (r#"VLOOKUP(A1,{1,"a";2,"b"},2,FALSE)"#, "440000000000c06000000000000000000000000000001e02001d0042046600"),
+            (r#"MATCH("b",{"a","b",TRUE,#N/A},0)"#, "17010062006000000000000000000000000000001e000042034000"),
+            ("SUM((A1:A2,B1:B2))", "26000000001b0025000000000100000000c000c025000000000100000001c001c0101519100000"),
+            ("SUM(A1:INDEX(A1:A5,3))", "291c00240000000000c025000000000400000000c000c01e030022021d001119100000"),
+            ("SUM(A1:OFFSET(A1,1,0))", "19010000291900240000000000c0240000000000c01e01001e000022034e001119100000"),
+        ] {
+            let (tokens, _) = super::encode_whole(text, &context, super::Form::Cell).unwrap_or_else(|| panic!("{text}"));
+            assert_eq!(shown(&tokens), excel, "{text}");
+        }
+        let extra = |text: &str| shown(&super::encode_whole(text, &context, super::Form::Cell).unwrap().1);
+        assert_eq!(extra("SUM((A1:A2,B1:B2))"), "0200000000000000010000000000000000000000000000000100000001000000\
+             01000000");
+        assert_eq!(extra("{1,\"ab\";FALSE,#N/A}"), "020000000200000000000000000000f03f01020061006200020004\
+             2a000000");
     }
 
     /// Where Excel writes spaces and line breaks (PtgAttrSpace), as the formulas of other workbooks show it.
@@ -1857,13 +2177,9 @@ pub(crate) mod tests {
     fn formulas_whose_tokens_no_excel_file_showed_are_refused() {
         let features = writer(include_bytes!("../../tests/fixtures/dc_5sr/features.xlsb"));
         for text in [
-            "SUM(Data:'Other Sheet'!A1)",
             "SUM (A1)",
             "A1+1 ",
-            "SUM((A1,A2))",
-            "MDETERM(A1:B2)",
             "NoSuchName*2",
-            "{1,2}",
         ] {
             assert_eq!(features.tokens(text, "Data"), None, "{text}");
         }
@@ -1932,7 +2248,10 @@ pub(crate) mod tests {
         ] {
             assert_eq!(oracle.tokens(text, "Main"), Some(hex(excel)), "{text}");
         }
-        assert_eq!(oracle.tokens("_xlfn.FORMULATEXT([1]Sheet1!D1)", "Main"), None);
+        assert_eq!(
+            oracle.tokens("_xlfn.FORMULATEXT([1]Sheet1!D1)", "Main"),
+            Some(hex("1901000023040000003a00000000000003c04202ff00"))
+        );
         // In the place of a reference it gives its value, as any other function does.
         assert_eq!(
             oracle.tokens("ISREF(_xlfn.ISFORMULA([1]Sheet1!D1))", "Main"),
@@ -1991,7 +2310,7 @@ pub(crate) mod tests {
     fn parameter_kinds_name_the_functions_the_reader_knows() {
         for (number, name, fixed, repeat) in super::super::parameters::PARAMETERS {
             assert!(
-                fixed.bytes().chain(repeat.bytes()).all(|k| matches!(k, b'v' | b'r' | b'x')),
+                fixed.bytes().chain(repeat.bytes()).all(|k| b"vrxqyawts".contains(&k)),
                 "{name}"
             );
             if let Some((spelling, _)) = calc_catalogue::binary_function(*number) {
@@ -2000,7 +2319,7 @@ pub(crate) mod tests {
         }
         for (number, kinds) in super::VERIFIED {
             assert!(super::super::parameters::PARAMETERS.iter().any(|(n, ..)| n == number), "{number}");
-            assert!(kinds.bytes().all(|k| matches!(k, b'v' | b'r' | b'x')), "{number}");
+            assert!(kinds.bytes().all(|k| b"vrxqyawts".contains(&k)), "{number}");
         }
     }
 }

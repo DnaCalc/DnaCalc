@@ -19,6 +19,9 @@ mod userforms;
 #[path = "calcforms_workbooks.rs"]
 mod calcforms_workbooks;
 
+#[path = "function_descriptions.rs"]
+mod function_descriptions;
+
 #[path = "event_answers.rs"]
 mod event_answers;
 
@@ -36,3 +39,7 @@ mod table_changes;
 mod pivot_answers;
 #[path = "table_follow.rs"]
 mod table_follow;
+#[path = "format_answers.rs"]
+mod format_answers;
+#[path = "chart_style_answers.rs"]
+mod chart_style_answers;

@@ -22,6 +22,14 @@ pub trait MacroWorkbook {
     fn command(&self, function: i32, operands: &[CalcValue]) -> Result<Option<CalcValue>, (i32, String)>;
     /// `xlfActiveCell`, `xlfSelection` and the information functions (`xlfGetCell` and the others). `Err` has the status that the add-in gets.
     fn look(&self, function: i32, operands: &[CalcValue]) -> Result<CalcValue, (i32, String)>;
+    /// A worksheet function (`xlfSum`, `xlfNow`), which reads the cells its operands refer to.
+    fn worksheet(&self, name: &str, operands: &[CalcValue]) -> Result<CalcValue, String> {
+        crate::worksheet_value(name, operands)
+    }
+    /// `xlfEvaluate`: a reference or a name of the workbook, or the value of a formula.
+    fn evaluate(&self, expression: &str) -> Result<CalcValue, String> {
+        Err(format!("dc-snz.2: EVALUATE of {expression} has no workbook binding"))
+    }
     /// `xlDnaObject`: one call on Excel's object model, as `calc_object_model::addin_calls` describes it.
     fn object(&self, operands: &[CalcValue]) -> CalcValue;
     /// `xlDnaPane`: show a form in a task pane, or take the next thing the person did in one. `Err` has the

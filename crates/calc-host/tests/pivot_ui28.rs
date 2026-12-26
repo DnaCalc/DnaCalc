@@ -1760,122 +1760,57 @@ fn dc_8wp__equal_and_zero_totals_sort_and_show_as_in_excel() {
 
 #[test]
 /// Native-only: edits the captured source and refreshes through the host command.
-fn dc_8wp__unmeasured_calculated_item_inputs_refuse_refresh() {
-    let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(
-        include_bytes!("fixtures/pivot/m1-calculation/built.xlsx").to_vec(),
-    ));
-    let mut book =
-        HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap();
-    let source_sheet = book
-        .host()
-        .sheets()
-        .iter()
-        .find(|sheet| String::from_utf16_lossy(sheet.name().text().utf16_code_units()) == "Source")
-        .unwrap()
-        .id();
-    let (sheet, part) = book
-        .host()
-        .model()
-        .definitions()
-        .pivots()
-        .sheets
-        .iter()
-        .find_map(|(sheet, pivots)| {
-            pivots
-                .tables
-                .iter()
-                .find(|table| table.name == "pvt_calc_item_diff")
-                .map(|table| (*sheet, table.part.clone()))
-        })
-        .unwrap();
-    let (field_sheet, field_part) = book
-        .host()
-        .model()
-        .definitions()
-        .pivots()
-        .sheets
-        .iter()
-        .find_map(|(sheet, pivots)| {
-            pivots
-                .tables
-                .iter()
-                .find(|table| table.name == "pvt_calc_field_ratio")
-                .map(|table| (*sheet, table.part.clone()))
-        })
-        .unwrap();
-    for (address, value) in [("D2", "0.1"), ("D2", "100"), ("A2", "EastMinusWest")] {
-        assert!(
-            book.dispatch(SkinIntent::EnterCell {
-                at: at(source_sheet, address),
-                text: value.into(),
-            })
-            .accepted()
-        );
-        if (address, value) == ("D2", "100") {
-            continue;
-        }
-        let receipt = book.dispatch(SkinIntent::Command(
-            calc_host::WorkbookCommand::PivotRefresh {
-                sheet,
-                revision: book.host().revision().get(),
-                part: part.clone(),
-            },
-        ));
-        assert!(
-            !receipt.accepted(),
-            "an unmeasured calculated-item input must refuse: {address}: {receipt:?}"
-        );
-        if address == "D2" {
-            let receipt = book.dispatch(SkinIntent::Command(
-                calc_host::WorkbookCommand::PivotRefresh {
-                    sheet: field_sheet,
-                    revision: book.host().revision().get(),
-                    part: field_part.clone(),
-                },
-            ));
-            assert!(
-                !receipt.accepted(),
-                "an unmeasured calculated-field input must refuse: {receipt:?}"
-            );
-        }
+fn dc_8wp__a_calculated_item_follows_every_change_of_its_records() {
+    let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(include_bytes!("fixtures/pivot/m1-calculation/built.xlsx").to_vec()));
+    let mut book = HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap();
+    let source_sheet = book.host().sheets().iter()
+        .find(|sheet| String::from_utf16_lossy(sheet.name().text().utf16_code_units()) == "Source").unwrap().id();
+    let place = |book: &HostSession, name: &str| {
+        book.host().model().definitions().pivots().sheets.iter()
+            .find_map(|(sheet, pivots)| pivots.tables.iter().find(|table| table.name == name).map(|table| (*sheet, table.part.clone()))).unwrap()
+    };
+    let refresh = |book: &mut HostSession, name: &str| {
+        let (sheet, part) = place(book, name);
+        book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::PivotRefresh { sheet, revision: book.host().revision().get(), part }))
+    };
+    let enter = |book: &mut HostSession, address: &str, text: &str| {
+        assert!(book.dispatch(SkinIntent::EnterCell { at: at(source_sheet, address), text: text.into() }).accepted(), "{address}");
+    };
+    let shown = |book: &HostSession| {
+        let cells = held(book, place(book, "pvt_calc_item_diff").0, 12, 30);
+        (4..12).filter_map(|row| match (cells.get(&format!("A{row}")), cells.get(&format!("B{row}"))) {
+            (Some(Cell::Text(label)), Some(Cell::Number(number))) => Some(format!("{label} {number}")),
+            _ => None,
+        }).collect::<Vec<_>>().join(", ")
+    };
+    enter(&mut book, "D2", "0.1");
+    let receipt = refresh(&mut book, "pvt_calc_item_diff");
+    assert!(receipt.accepted(), "{receipt:?}");
+    assert_eq!(shown(&book), "East 2074.5, North 559.6, South 2009.25, West 2261.5, (blank) 158, EastMinusWest -187, Grand Total 6875.85");
+    let receipt = refresh(&mut book, "pvt_calc_field_ratio");
+    assert!(receipt.accepted(), "a calculated field takes any number: {receipt:?}");
+
+    // An item that the formula names and that no record has any more is read as zero.
+    let records = held(&book, source_sheet, 5, 37);
+    for row in (2..=37).filter(|row| records.get(&format!("A{row}")) == Some(&Cell::Text("West".into()))) {
+        enter(&mut book, &format!("A{row}"), "East");
     }
-    assert!(
-        book.dispatch(SkinIntent::EnterCell {
-            at: at(source_sheet, "A2"),
-            text: "North".into()
-        })
-        .accepted()
-    );
-    let source_cells = held(&book, source_sheet, 5, 37);
-    for row in 2..=37 {
-        let address = format!("A{row}");
-        if source_cells.get(&address) == Some(&Cell::Text("North".into())) {
-            assert!(
-                book.dispatch(SkinIntent::EnterCell {
-                    at: at(source_sheet, &address),
-                    text: "East".into()
-                })
-                .accepted()
-            );
-        }
-    }
-    let receipt = book.dispatch(SkinIntent::Command(
-        calc_host::WorkbookCommand::PivotRefresh {
-            sheet,
-            revision: book.host().revision().get(),
-            part,
-        },
-    ));
-    assert!(
-        !receipt.accepted()
-            && format!("{:?}", receipt.error).contains("removed calculated-item source member"),
-        "a removed referenced item must refuse: {receipt:?}"
-    );
+    let receipt = refresh(&mut book, "pvt_calc_item_diff");
+    assert!(receipt.accepted(), "{receipt:?}");
+    assert_eq!(shown(&book), "East 4336, North 559.6, South 2009.25, (blank) 158, EastMinusWest 4336, Grand Total 11398.85");
+
+    // Once a record has its name, the calculated item is an ordinary one, as in Excel.
+    enter(&mut book, "A2", "EastMinusWest");
+    let receipt = refresh(&mut book, "pvt_calc_item_diff");
+    assert!(receipt.accepted(), "{receipt:?}");
+    assert_eq!(shown(&book), "East 4336, North 559.5, South 2009.25, (blank) 158, EastMinusWest 0.1, Grand Total 7062.85");
+    assert!(book.host().model().definitions().pivots().tables().find(|table| table.name == "pvt_calc_item_diff")
+        .is_some_and(|table| book.host().model().definitions().pivots().caches.caches[&table.cache_id].calculated_items.is_empty()));
 }
 
 #[test]
 /// Native-only: edits the captured source and refreshes through the host command.
-fn dc_8wp__unmeasured_numeric_group_members_refuse_refresh() {
+fn dc_2y7n7__a_refresh_puts_other_numbers_in_the_groups_of_a_field() {
     let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(
         include_bytes!("fixtures/pivot/m1-calculation/built.xlsx").to_vec(),
     ));
@@ -1903,7 +1838,13 @@ fn dc_8wp__unmeasured_numeric_group_members_refuse_refresh() {
                 .map(|table| (*sheet, table.part.clone()))
         })
         .unwrap();
-    for value in ["2.5", "6"] {
+    let labels = |book: &HostSession| {
+        let area = book.host().model().definitions().pivots().tables().find(|table| table.part == part).unwrap().area;
+        (area.first().row()..=area.last().row()).map(|row| super::pivot_filters::cell(book, CellKey::new(area.sheet(), row, area.first().column()).unwrap())).collect::<Vec<_>>()
+    };
+    assert_eq!(labels(&book), ["Row Labels", "1-2", "3-5", "Grand Total"]);
+    // A number past the end that the grouping names has a group after it.
+    for (value, groups) in [("2.5", &["1-3", "3-5"][..]), ("6", &["1-2", "3-5", ">5"])] {
         assert!(
             book.dispatch(SkinIntent::EnterCell {
                 at: at(source_sheet, "E2"),
@@ -1918,16 +1859,14 @@ fn dc_8wp__unmeasured_numeric_group_members_refuse_refresh() {
                 part: part.clone(),
             },
         ));
-        assert!(
-            !receipt.accepted(),
-            "an unmeasured group member must refuse: {value}: {receipt:?}"
-        );
+        assert!(receipt.accepted(), "{value}: {receipt:?}");
+        assert_eq!(labels(&book)[1..=groups.len()], *groups, "{value}");
     }
 }
 
 #[test]
 /// Native-only: edits the captured source and refreshes through the host command.
-fn dc_8wp__new_discrete_group_item_refuses_refresh() {
+fn dc_2y7n7__a_refresh_gives_a_new_item_a_group_of_its_own() {
     let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(
         include_bytes!("fixtures/pivot/m1-calculation/built.xlsx").to_vec(),
     ));
@@ -1966,13 +1905,14 @@ fn dc_8wp__new_discrete_group_item_refuses_refresh() {
         calc_host::WorkbookCommand::PivotRefresh {
             sheet,
             revision: book.host().revision().get(),
-            part,
+            part: part.clone(),
         },
     ));
-    assert!(
-        !receipt.accepted(),
-        "a new group member must refuse: {receipt:?}"
-    );
+    assert!(receipt.accepted(), "{receipt:?}");
+    let area = book.host().model().definitions().pivots().tables().find(|table| table.part == part).unwrap().area;
+    let lines: Vec<_> = (area.first().row()..=area.last().row()).map(|row| [0, 1].map(|by| super::pivot_filters::cell(&book, CellKey::new(area.sheet(), row, area.first().column() + by).unwrap()))).collect();
+    assert_eq!(lines[1][0], "Group1");
+    assert_eq!(lines[10..].iter().map(|line| &line[..2]).collect::<Vec<_>>(), [["Unseen region", "100"], ["Unseen region", "100"], ["Grand Total", "7162.75"]]);
 }
 
 #[test]
@@ -2091,7 +2031,7 @@ fn dc_8wp__unmodelled_show_values_extension_refuses_refresh() {
     ));
     assert!(
         !receipt.accepted()
-            && format!("{:?}", receipt.error).contains("References in calculated pivot fields"),
+            && format!("{:?}", receipt.error).contains("functions that need no cells"),
         "an unmodelled calculated-field reference must refuse: {receipt:?}"
     );
 }

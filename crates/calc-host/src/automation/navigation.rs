@@ -21,6 +21,9 @@ impl WorkbookAutomation {
             InvokeKind::Get,
             Self::dialog_sheets,
         );
+        for class in ["Workbook", "Application"] {
+            handlers.on(class, "Excel4MacroSheets", InvokeKind::Get, Self::macro_sheets);
+        }
         handlers.on("Workbook", "Sheets", InvokeKind::Get, Self::sheets);
         handlers.on("Workbook", "Names", InvokeKind::Get, Self::names);
         handlers.on("Worksheet", "Names", InvokeKind::Get, Self::worksheet_names);
@@ -180,6 +183,16 @@ impl WorkbookAutomation {
             )))
         })
     }
+    fn macro_sheets(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.with_target(target, |_, meta| {
+            no_args(call)?;
+            let workbook = match target.key {
+                ObjectKey::Application => self.active_book_id(meta.workbook)?,
+                _ => meta.workbook,
+            };
+            Ok(AutoValue::Object(object("Sheets", ObjectKey::MacroSheets(workbook))))
+        })
+    }
     fn dialog_sheets(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_target(target, |_, meta| {
             no_args(call)?;
@@ -202,6 +215,7 @@ impl WorkbookAutomation {
     ) -> Vec<&'a calc_doc_model::SheetEntry> {
         let chart = |s: &&calc_doc_model::SheetEntry| meta.chart_sheets.contains(&s.id());
         let dialog = |s: &&calc_doc_model::SheetEntry| meta.dialog_sheets.contains(&s.id());
+        let program = |s: &&calc_doc_model::SheetEntry| meta.macro_sheets.contains(&s.id());
         let all = meta.model.sheets().iter();
         match &target.key {
             ObjectKey::SheetGroup { sheets, .. } => {
@@ -209,7 +223,8 @@ impl WorkbookAutomation {
             }
             ObjectKey::Charts(_) => all.filter(chart).collect(),
             ObjectKey::DialogSheets(_) => all.filter(dialog).collect(),
-            ObjectKey::Worksheets(_) => all.filter(|s| !chart(s) && !dialog(s)).collect(),
+            ObjectKey::MacroSheets(_) => all.filter(program).collect(),
+            ObjectKey::Worksheets(_) => all.filter(|s| !chart(s) && !dialog(s) && !program(s)).collect(),
             _ => all.collect(),
         }
     }
@@ -550,16 +565,26 @@ impl WorkbookAutomation {
             let node = match call.arg(0) {
                 AutoValue::Text(text) => {
                     let wanted = text.to_string_lossy();
+                    // `Names("Print_Area")` of the workbook finds the one that a sheet has (Excel 16.0.20729).
+                    let built_in = stored_built_in_name(&wanted);
+                    let mut of_sheets = names.iter().filter(|(_, node)| {
+                        built_in.as_deref().is_some_and(|name| calc_value::defined_names_equal(&node.definition().name, name))
+                    });
+                    let only = of_sheets.next();
+                    if !sheet_scoped && of_sheets.next().is_some() {
+                        return Err(AutoError::not_modelled("Names.Item for a name that several sheets have", OWNER));
+                    }
                     names
                         .iter()
                         .find(|(shown, node)| {
                             calc_value::defined_names_equal(shown, &wanted)
                                 || (sheet_scoped
                                     && calc_value::defined_names_equal(
-                                        &node.definition().name,
+                                        node.definition().name.strip_prefix("_xlnm.").unwrap_or(&node.definition().name),
                                         &wanted,
                                     ))
                         })
+                        .or(only)
                         .map(|(_, n)| *n)
                 }
                 other => usize::try_from(geometry::integer(other)? - 1)
@@ -578,11 +603,12 @@ impl WorkbookAutomation {
     }
     /// The Name property: the name, prefixed `Sheet1!` (quoted when needed) for a worksheet-scoped name.
     fn name_display(meta: &BookView, definition: &calc_doc_model::DefinedName) -> String {
+        let name = definition.name.strip_prefix("_xlnm.").unwrap_or(&definition.name);
         let calc_doc_model::NameScope::Sheet(sheet) = definition.scope else {
-            return definition.name.clone();
+            return name.to_owned();
         };
         let Some(entry) = meta.model.sheet_by_id(sheet) else {
-            return definition.name.clone();
+            return name.to_owned();
         };
         let sheet_name = entry.name().text().to_string_lossy();
         let plain = !sheet_name.is_empty()
@@ -591,9 +617,9 @@ impl WorkbookAutomation {
                 .all(|c| c.is_alphanumeric() || c == '_' || c == '.')
             && !sheet_name.starts_with(|c: char| c.is_ascii_digit());
         if plain {
-            format!("{sheet_name}!{}", definition.name)
+            format!("{sheet_name}!{name}")
         } else {
-            format!("'{}'!{}", sheet_name.replace('\'', "''"), definition.name)
+            format!("'{}'!{name}", sheet_name.replace('\'', "''"))
         }
     }
     fn names_count(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -826,4 +852,17 @@ fn whole_sheet(range: &ReferenceLike) -> bool {
     range.areas().first().is_some_and(|area| {
         area.row_count() == calc_value::MAX_ROWS && area.column_count() == calc_value::MAX_COLUMNS
     })
+}
+
+/// The names that Excel makes itself, which its files hold with the prefix `_xlnm.` (ECMA-376 18.2.5).
+const BUILT_IN_NAMES: [&str; 8] = [
+    "Print_Area", "Print_Titles", "Criteria", "Extract", "Database", "_FilterDatabase", "Consolidate_Area", "Sheet_Title",
+];
+
+/// `Sheet1!Print_Area` as the file spells it; `None` where the text is no such name.
+pub(super) fn stored_built_in_name(text: &str) -> Option<String> {
+    let text = text.trim();
+    let at = text.rfind('!').map_or(0, |at| at + 1);
+    let name = BUILT_IN_NAMES.iter().find(|name| name.eq_ignore_ascii_case(&text[at..]))?;
+    Some(format!("{}_xlnm.{name}", &text[..at]))
 }

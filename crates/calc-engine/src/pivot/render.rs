@@ -15,12 +15,17 @@ pub fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayout, Piv
     if table.is_frame() {
         return plain::frame(table, cache, snapshot);
     }
+    if let Some(unsorted) = without_circular_sorts(table) {
+        return self::layout(&unsorted, cache);
+    }
     // The measured shapes know no sort by the values of one row or column.
     // One chosen subtotal on the line of its item came later than they did (dc-2y7n7).
     // What stands in the cells without records (dc-2y7n7) neither.
     let captioned = !truthy(table.attributes.get("showMissing"), true)
         || empty_cell(table, "sum").is_some_and(|value| !matches!(value.core_ref(), calc_value::CoreRef::Number(number) if number == 0.0));
-    let one_line = captioned || table.fields.iter().any(|field| {
+    // Calculated fields are laid out field by field only.
+    let calculated = table.data_fields.iter().any(|data| cache.fields.get(data.field as usize).is_some_and(|field| field.attributes.contains_key("formula")));
+    let one_line = captioned || calculated || table.fields.iter().any(|field| {
         let on = |name: &str| truthy(field.attributes.get(name), true);
         !field.sort_at.is_empty() || (on("outline") && on("subtotalTop")
             && axis::CUSTOM_SUBTOTALS.iter().filter(|(flag, ..)| truthy(field.attributes.get(*flag), false)).count() == 1)
@@ -54,6 +59,24 @@ pub fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayout, Piv
         }
     }
     Ok(layout)
+}
+
+/// The table without the sorts by a value that is itself compared with the item before or after: Excel does not
+/// keep such a sort, whatever the base field is, and its files have none (16.0.20729, dc-2y7n7). `None` when there is none.
+fn without_circular_sorts(table: &PivotTable) -> Option<PivotTable> {
+    let circular = |measure: u32| table.data_fields.get(measure as usize).is_some_and(|data| {
+        matches!(data.attributes.get("showDataAs").map(String::as_str), Some("difference" | "percent" | "percentDiff"))
+            && data.attributes.get("baseItem").is_some_and(|item| matches!(item.as_str(), "1048828" | "1048829"))
+    });
+    let sorted = |field: &PivotField| field.sort_measure.is_some_and(circular);
+    table.fields.iter().any(sorted).then(|| {
+        let mut table = table.clone();
+        for field in table.fields.iter_mut().filter(|field| sorted(field)) {
+            (field.sort_measure, field.sort_at) = (None, Vec::new());
+            field.attributes.remove("sortType");
+        }
+        table
+    })
 }
 
 /// Gives the item that a value is compared with its new place in the list of its field. `was` is the table before its items
@@ -113,6 +136,7 @@ fn measured(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSnapshot) ->
             || table.column_fields[0] < 0
             || !truthy(table.attributes.get("compact"), true)
             || !table.page_fields.is_empty()
+            || !table.slicers.is_empty()
             || !table.formats.is_empty()
             || !cache.calculated_items.is_empty()
             || cache
@@ -165,6 +189,19 @@ pub fn item_label(
         .and_then(|index| super::records::axis_items(cache, field).get(index as usize))
         .ok_or_else(|| bad("A pivot item has no cache item"))?;
     item_text(key)
+}
+
+/// The items of a field that no table lists yet, each with its number in the cache: from the smallest to the largest.
+pub fn cache_items(cache: &PivotCache, field: usize) -> Result<Vec<(u32, String)>, PivotIssue> {
+    let items = super::records::axis_items(cache, field);
+    let mut order: Vec<usize> = (0..items.len()).collect();
+    order.sort_by(|&a, &b| super::records::compare(&items[a], &items[b]).unwrap_or(std::cmp::Ordering::Equal));
+    order.into_iter().map(|at| Ok((at as u32, item_text(&items[at])?))).collect()
+}
+
+/// The value of an item of a field as text. `None` for a date, which needs a number format.
+pub fn cache_text(cache: &PivotCache, field: usize, index: u32) -> Option<String> {
+    item_text(super::records::axis_items(cache, field).get(index as usize)?).ok()
 }
 
 /// The number of the item at `position`, where it is one and has no caption of its own.

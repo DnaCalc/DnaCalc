@@ -123,6 +123,10 @@ pub mod c_api_macros;
 mod formula_policy;
 mod navigation;
 mod page_setup;
+mod chart_shapes;
+pub(crate) mod chart_styles;
+mod rich_text;
+mod sort_columns;
 pub mod page_export;
 pub mod portability;
 pub mod print_members;
@@ -135,6 +139,7 @@ mod outline;
 mod templates;
 pub use outline::OutlineChange;
 mod filter;
+mod function_docs;
 mod format;
 mod format_edges;
 pub use filter::current_region;
@@ -148,6 +153,8 @@ pub use filter::{
 mod clear;
 mod duplicates;
 mod slicers;
+mod pivot_slicers;
+pub use pivot_slicers::{pivot_part_at, pivot_slicer_items, pivot_slicer_tables, pivots_for_slicer, prepare_slicer_choice, prepare_slicer_connection};
 pub use slicers::{SlicerItem, SlicerItems, slicer_items};
 mod special_cells;
 pub mod text_file;
@@ -197,6 +204,7 @@ pub use chart_design::{ChartDesign, ObjectsChange, SeriesPlot, label_places, on_
 mod chart_source;
 mod command;
 mod domain;
+mod linked_books;
 mod open_books;
 pub use domain::{CalculationDomain, DomainError, DomainProgress, DomainSaveId, DomainWorkbookId};
 mod envelope;
@@ -224,10 +232,15 @@ pub use paste::{
 };
 pub mod conditional;
 mod chart_points;
+mod number_width;
+mod row_growth;
+pub use number_width::{sample_text, widen_for_number};
 mod copy;
 mod entry;
 mod entry_format;
 mod facts;
+mod font_measures;
+pub use font_measures::row_points;
 mod goal_seek;
 mod query;
 mod history;
@@ -244,6 +257,7 @@ mod shown;
 mod session_command;
 mod state;
 mod trial;
+pub mod trendline;
 pub use trial::{CalculationTrial, TrialError, TrialGraph, TrialUnavailable};
 pub mod validation;
 
@@ -277,9 +291,9 @@ pub use save_calculation::{
     begin_calculated_save,
 };
 pub use session::{
-    BeforePaste, CommandIngress, DeltaCause, DeltaGap, DeltaMirror, DeltaSink, FileWritten, HostDelta, HostSession,
+    BeforePaste, CalculationWatch, CommandIngress, DeltaCause, DeltaGap, DeltaMirror, DeltaSink, FileWritten, HostDelta, HostSession,
     INTENT_LOG_LIMIT, IntentError, IntentReceipt, IntentRecord, Interest, MacroHistory, ReplayOutcome,
-    SkinEditUnit, SkinIntent, SkinMove, SubscriptionId, UNDO_LIMIT, replay,
+    SkinEditUnit, SkinIntent, SkinMove, SubscriptionId, UNDO_LIMIT, replay, watch_calculations,
 };
 pub use session_command::SessionCommand;
 pub use state::{HostOptions, HostState, OpenFailure, OpenReport, PreparedWorkbook, RecalcContext};
@@ -329,8 +343,9 @@ pub use calc_engine::{
     Unobserved, ValueChange, ValueDelta, WorkBudget, resolve_reference_text, take_spill_work,
 };
 pub use calc_fml::reference::CellRun;
+pub use calc_xll_values::function_info;
 pub use calc_fml::{
-    CallableHandle, CallableProvider, CallableTable, FormatProfile, NameResultKind, RtdConnection, RtdConnector,
+    CallableDescriptor, CallableDocs, CallableHandle, CallableParameter, CallableProvider, CallableTable, FormatProfile, NameResultKind, RtdConnection, RtdConnector,
     RtdLease, TopicKey,
 };
 
@@ -366,9 +381,9 @@ pub use calc_doc_model::preset_geometry;
 mod sparkline_styles;
 mod sparklines;
 pub use calc_doc_model::{
-    ChartAnchor, ChartErrorBars, ChartTrendline, CustomGeometry, DrawingNode, FormControl,
+    ChartAnchor, ChartErrorBars, ChartLabels, ChartTrendline, CustomGeometry, DrawingNode, FormControl,
     GeometryCommand, GeometryPath, LineEnd, PictureMedia, Shape, ShapeBody, ShapeColour, ShapeFill,
-    ShapeGradient, ShapeKind, ShapeLine, ShapePattern, ShapePicture, ShapeShadow, ShapeStyle,
+    ShapeGradient, ShapeKind, ShapeLine, ShapePattern, ShapePicture, ShapeEffects, ShapeShadow, ShapeStyle,
     ShapeStyleRef, ShapeTextRun, Sparkline, SparklineGroup,
 };
 pub use shapes::{DrawingItem, Points, ShapeChange, ShapeOrder, shape_layers};
@@ -387,10 +402,17 @@ mod pivot_cell;
 mod pivot_design;
 mod pivot_detail;
 mod pivot_expand;
+mod pivot_calculated;
+mod pivot_groups;
 mod pivot_items;
+mod pivot_sheets;
+pub use pivot_sheets::pivot_filter_pages;
 mod pivot_filter;
 mod pivot_style;
-pub use pivot_cell::{PivotCell, PivotCellSort, pivot_cell, prepare_pivot_sort_from};
+pub use pivot_cell::{PivotCell, PivotCellSort, PivotValueSort, pivot_cell, pivot_value_sorts, prepare_pivot_sort_across, prepare_pivot_sort_from};
+pub use calc_doc_model::pivot_groups::GroupUnit;
+pub use pivot_calculated::{PivotCalculatedEdit, PivotCalculatedField, PivotItemFormulas, pivot_item_formulas, prepare_pivot_calculated, prepare_pivot_calculated_fields, prepare_pivot_calculated_items, prepare_pivot_solve_order};
+pub use pivot_groups::{PivotGroupEdit, PivotGrouping, PivotRanges, pivot_grouping, prepare_pivot_group, pivot_bound_text, typed_pivot_bound};
 pub use pivot_items::{PivotItemEdit, PivotItemLabel, PivotItemMove, pivot_item_label, prepare_pivot_items};
 pub use pivot_expand::{PivotButton, PivotLabel, pivot_button, pivot_label, prepare_pivot_expand, prepare_pivot_inner_field};
 pub use pivot_design::{

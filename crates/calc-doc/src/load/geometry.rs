@@ -210,6 +210,8 @@ impl SheetView {
 pub struct RowFormat {
     /// The height in points; `None` when the row states none.
     pub height: Option<f64>,
+    /// Whether a person gave it (`customHeight`); another height is that of the row's letters.
+    pub custom_height: bool,
     /// Whether the row or column is hidden.
     pub hidden: bool,
     /// Outline nesting level.
@@ -304,11 +306,13 @@ impl SheetGeometry {
         if first > last {
             return;
         }
+        let width = number(element, "width");
         self.columns.push(ColumnSpan {
             first,
             last,
-            width: number(element, "width"),
-            hidden: super::manifest::is_true(element.attribute("hidden")),
+            width,
+            // Excel shows a column without a width as one of width 0.
+            hidden: width.is_none() || super::manifest::is_true(element.attribute("hidden")),
             custom_width: super::manifest::is_true(element.attribute("customWidth")),
             best_fit: super::manifest::is_true(element.attribute("bestFit")),
             outline_level: element
@@ -325,6 +329,7 @@ impl SheetGeometry {
         self.outline_unsupported |= invalid_outline(element);
         let format = RowFormat {
             height: number(element, "ht"),
+            custom_height: super::manifest::is_true(element.attribute("customHeight")),
             hidden: super::manifest::is_true(element.attribute("hidden")),
             outline_level: element
                 .attribute("outlineLevel")
@@ -360,13 +365,14 @@ impl SheetGeometry {
                 }
                 if edit.change() == AxisChange::Insert
                     && first > 1
-                    && let Some(height) = self.rows.get(&(first - 1)).and_then(|row| row.height)
+                    && let Some((height, custom_height)) = self.rows.get(&(first - 1)).and_then(|row| row.height.map(|height| (height, row.custom_height)))
                 {
                     for row in first..=last {
                         rows.insert(
                             row,
                             RowFormat {
                                 height: Some(height),
+                                custom_height,
                                 hidden: false,
                                 ..RowFormat::default()
                             },
@@ -474,6 +480,7 @@ impl SheetGeometry {
                     index,
                     RowFormat {
                         height: format.size(),
+                        custom_height: format.size().is_some() && !format.best_fit(),
                         hidden: format.hidden(),
                         outline_level: format.outline_level(),
                         collapsed: format.collapsed() != 0,
@@ -536,6 +543,7 @@ impl SheetGeometry {
         for (&index, row) in &self.rows {
             let format = AxisFormat::new(row.height, row.hidden, false)
                 .expect("finite loaded row dimensions")
+                .with_best_fit(row.height.is_some() && !row.custom_height)
                 .with_outline(row.outline_level, 0)
                 .unwrap();
             layouts

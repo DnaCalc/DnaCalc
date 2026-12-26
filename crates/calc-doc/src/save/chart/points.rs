@@ -71,6 +71,7 @@ pub(super) fn follow(xml: &XmlPart, before: &Chart, after: &Chart) -> Result<Opt
             }
             held.points.clone_from(&now.points);
             held.exploded.clone_from(&now.exploded);
+            held.point_markers.clone_from(&now.point_markers);
             held.moved_points.clone_from(&now.moved_points);
             if let Some(labels) = &mut held.labels {
                 labels.points.retain_mut(|(number, _)| {

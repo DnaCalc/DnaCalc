@@ -886,8 +886,19 @@ fn run(
         }
         XL_DNA_OBJECT => {
             // The program gives an add-in that it unloads the workbook too: closing code takes back what it did there.
+            if frame.kind == FrameKind::Entry {
+                if frame.signature.as_ref().is_some_and(|own| own.thread_safe) {
+                    return Err((NOT_THREAD_SAFE, "dc-4oxcr: a thread-safe function has no object model".into()));
+                }
+                let answer = frame.state.borrow().function_objects.clone();
+                // SAFETY: the guard ends with this statement, before the frame is used again.
+                let _lent = unsafe { enter(frame) };
+                return answer.and_then(|answer| answer(&values)).map(Some).ok_or_else(|| {
+                    (INVALID_FUNCTION, "dc-4oxcr: this program gives worksheet functions no object model".into())
+                });
+            }
             if !matches!(frame.kind, FrameKind::Macro | FrameKind::Lifecycle) {
-                return Err((INVALID_FUNCTION, "dc-4oxcr: an add-in's object model is there in its macros".into()));
+                return Err((INVALID_FUNCTION, "dc-4oxcr: an add-in's object model is there in its macros and functions".into()));
             }
             let workbook = frame.state.borrow().workbook.clone().ok_or_else(|| {
                 (INVALID_FUNCTION, "dc-4oxcr: xlDnaObject has no workbook binding".into())
@@ -1056,14 +1067,19 @@ fn run(
                     "SET.NAME expects one or two arguments".into(),
                 ));
             }
-            if args.len() == 2 && !values[1].is_missing() {
-                return Err((INVALID_FUNCTION, "dc-snz.2: SET.NAME assignment".into()));
+            // The names of the C API are the add-ins' own: no workbook shows or saves them.
+            let key = calc_value::fold_workbook_name(&text(&values[0])?);
+            let state = &mut *frame.state.borrow_mut();
+            state.names.remove(&key);
+            state.defined.remove(&key);
+            if let Some(value) = values.get(1).filter(|value| !value.is_missing()) {
+                // The register ID of a function makes the name that function's.
+                let function = value.as_number().map(|id| id as u64).filter(|id| state.registrations.contains_key(id));
+                match function {
+                    Some(id) => drop(state.names.insert(key, id)),
+                    None => drop(state.defined.insert(key, value.clone())),
+                }
             }
-            frame
-                .state
-                .borrow_mut()
-                .names
-                .remove(&calc_value::fold_workbook_name(&text(&values[0])?));
             CalcValue::logical(true)
         }
         XLF_REFTEXT => {
@@ -1116,8 +1132,17 @@ fn run(
             let expression = text(&values[0])?;
             let name = calc_value::fold_workbook_name(&expression);
             let registered = frame.state.borrow().names.get(&name).copied();
+            let defined = frame.state.borrow().defined.get(&name).cloned();
+            let workbook = match frame.kind {
+                FrameKind::Macro => frame.state.borrow().workbook.clone(),
+                _ => None,
+            };
             if let Some(id) = registered {
                 CalcValue::number(id as f64)
+            } else if let Some(value) = defined {
+                value
+            } else if let Some(workbook) = workbook {
+                workbook.evaluate(&expression).map_err(err)?
             } else if let Some(context) = frame.context.as_mut() {
                 context
                     .evaluate_constant_expression(&expression, "dc-snz.2")
@@ -1220,10 +1245,18 @@ fn run(
                     format!("dc-snz.2: unsupported C API callback {other}"),
                 )
             })?;
+            let (workbook, handler) = match frame.kind {
+                FrameKind::Macro => (frame.state.borrow().workbook.clone(), frame.state.borrow().worksheet.clone()),
+                _ => (None, None),
+            };
             if let Some(context) = frame.context.as_mut() {
                 context
                     .worksheet_function_for(name, &values, "dc-snz.2")
                     .map_err(err)?
+            } else if let Some(workbook) = workbook {
+                workbook.worksheet(name, &values).map_err(err)?
+            } else if let Some(handler) = handler {
+                handler(name, &values).map_err(err)?
             } else {
                 // Lifecycle callbacks still use the ordinary kernel. Without an
                 // evaluator there are no cell, workbook, random or clock services.
@@ -1380,7 +1413,12 @@ fn register(frame: &mut Frame<'_>, values: &[CalcValue]) -> Result<CalcValue, (i
     .map_err(err)?;
     let type_text = text(&values[2])?;
     let name = text(&values[3])?;
-    let macro_type = values.get(5).and_then(CalcValue::as_number).unwrap_or(1.) as i32;
+    // The SDK's Generic sample writes the macro type as text: "1" for its functions, "2" for its commands.
+    let macro_type = values
+        .get(5)
+        .filter(|value| !value.is_missing() && !value.is_empty())
+        .and_then(|value| coerce(value.clone(), XL_NUM).ok()?.as_number())
+        .unwrap_or(1.) as i32;
     // Excel-DNA registers its zero-argument commands with an empty type string.
     // This form is only valid for commands. Excel reads its native Boolean return,
     // including a zero value from the .NET 8 wrappers; it is not unconditional success.
@@ -1736,7 +1774,7 @@ mod tests {
     #[test]
     fn p08_early_execution_requires_an_explicit_compatible_registration_grant() {
         let host = crate::native::XllHost::new(0);
-        let module = Module::loaded(if cfg!(windows) { "kernel32.dll" } else { "libc.so.6" }).unwrap();
+        let module = Module::loaded(if cfg!(windows) { "kernel32.dll" } else if cfg!(target_os = "macos") { "libSystem.B.dylib" } else { "libc.so.6" }).unwrap();
         for (signature, allowed) in [
             ("BB$", true),
             ("BB", false),
@@ -2031,7 +2069,15 @@ mod tests {
     #[test]
     fn cancelled_native_call_keeps_its_module_lease_until_a_late_return() {
         let host = crate::native::XllHost::new(0);
-        let (first, second) = if cfg!(windows) { ("kernel32.dll", "ntdll.dll") } else { ("libc.so.6", "libm.so.6") };
+        let program = std::env::current_exe().unwrap();
+        let (first, second) = if cfg!(windows) {
+            ("kernel32.dll", "ntdll.dll")
+        } else if cfg!(target_os = "macos") {
+            // The first is unloaded by its path, and a Mac's own libraries are not files on the disk.
+            (program.to_str().unwrap(), "libSystem.B.dylib")
+        } else {
+            ("libc.so.6", "libm.so.6")
+        };
         let module = crate::native::Module::loaded(first).unwrap();
         let origin = crate::native::Module::loaded(second).unwrap();
         host.state.borrow_mut().modules.push(module.clone());

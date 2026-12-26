@@ -117,6 +117,11 @@ pub struct ProviderFunction {
     pub origin: String,
     pub signature: String,
     pub description: String,
+    /// Where more help is, as in [`crate::FunctionFacts::help_topic`].
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub help_topic: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub arguments: Vec<crate::FunctionArgument>,
     /// The registration behind a native add-in's function; `None` for a function that has no
     /// native registration (a VBA function, whose arguments and result cross as values).
     #[serde(default, skip_serializing_if = "Option::is_none")]

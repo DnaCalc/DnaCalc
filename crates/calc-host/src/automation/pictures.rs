@@ -131,37 +131,57 @@ impl WorkbookAutomation {
             return Err(out_of_range());
         }
         let bytes: Arc<[u8]> = bytes.into();
+        let link = linked.then(|| file_url(&self.full_path(&path)));
+        let id = self.put_picture(target, call, (left, top), (width, height), facts.content_type, bytes, link, false)?;
+        Ok(report(workbook, sheet, interface, ReportItem::Shape(id)))
+    }
+
+    /// Puts a picture on `sheet`, places and sizes in points. A pasted one has a number that is one less in its name. Its number in the drawing.
+    pub(super) fn put_picture(
+        &self, target: &ObjectRef, call: &Call<'_>, (left, top): (f64, f64), (width, height): (f64, f64), content_type: &str,
+        bytes: Arc<[u8]>, link: Option<String>, pasted: bool,
+    ) -> Result<u32, AutoError> {
+        let (_, sheet, _) = Self::report_key(target)?;
         let mut id = None;
         self.command(call, |session| {
             self.guard_drawing_objects(session, sheet)?;
-            let new = session.host().next_drawing_id(sheet);
-            id = Some(new);
+            let (own, new) = Self::next_shape(session, target)?;
+            id = Some(own);
             Ok(WorkbookCommand::Shape {
                 sheet,
                 revision: session.host().revision().get(),
-                change: ShapeChange::AddPicture {
+                change: Self::on_drawing(target, ShapeChange::AddPicture {
                     left: Points::new(left),
                     top: Points::new(top),
                     width: Points::new(width),
                     height: Points::new(height),
-                    content_type: facts.content_type.into(),
+                    content_type: content_type.into(),
                     bytes: bytes.clone(),
                     description: None,
-                    link: linked.then(|| file_url(&self.full_path(&path))),
-                    name: Some(format!("Picture {new}")),
-                },
+                    link: link.clone(),
+                    name: Some(format!("Picture {}", if own == new && !pasted { new } else { new - 1 })),
+                }),
             })
         })?;
-        Ok(report(workbook, sheet, interface, ReportItem::Shape(id.ok_or_else(busy)?)))
+        id.ok_or_else(busy)
     }
 
-    /// `Shapes.AddLabel(Orientation, Left, Top, Width, Height)`: a text box without a fill or a line, as high as its text.
+    /// `Shapes.AddLabel(Orientation, Left, Top, Width, Height)`: a text box without a fill or a line that fits its text.
     fn add_label(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let label = self.shapes_add_textbox(target, call)?;
         let AutoValue::Object(shape) = &label else { return Ok(label) };
         let id = Self::shape_id_of(shape)?;
         self.shape_command(shape, call, ShapeChange::Fill { id, fill: calc_doc_model::ShapeFill::None })?;
         self.shape_command(shape, call, ShapeChange::Line { id, line: calc_doc_model::ShapeLine { hidden: true, ..Default::default() } })?;
+        // A label fits its text from the first change on; until then it has the size it was given (Excel 16.0.20729).
+        let size = [self.invoke_named(shape, "Width", InvokeKind::Get, &[])?, self.invoke_named(shape, "Height", InvokeKind::Get, &[])?];
+        self.change_body(shape, call, |_, body| {
+            body.fit = calc_doc_model::ShapeFit::Shape;
+            Ok(())
+        })?;
+        for (member, value) in ["Width", "Height"].into_iter().zip(size) {
+            self.invoke_named(shape, member, InvokeKind::Put, &[value])?;
+        }
         Ok(label)
     }
 }

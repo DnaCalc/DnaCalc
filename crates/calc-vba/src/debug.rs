@@ -28,6 +28,18 @@ impl DebugModule {
     pub fn code(&self, text: &str) -> String {
         module_code(text.strip_suffix(self.generated.as_str()).unwrap_or(text))
     }
+
+    /// Whether each line of `file`, the module's exported file, is the same line of
+    /// [`Self::text`]: then a line there is a line here. The compile leaves a blank line where an
+    /// `Attribute` line of a procedure stood. A class file with a header above its code is not.
+    pub fn has_lines_of(&self, file: &str) -> bool {
+        let mut compiled = self.text.lines();
+        file.lines().all(|line| {
+            compiled.next().is_some_and(|own| {
+                own == line || (own.trim().is_empty() && line.trim_start().starts_with("Attribute "))
+            })
+        })
+    }
 }
 
 /// The code of a module as the VBE shows it, from its text as the project compiled it
@@ -36,6 +48,12 @@ impl DebugModule {
 /// [`crate::OfficeProject::with_module`] takes; the project keeps the module's attributes.
 pub fn module_code(text: &str) -> String {
     crate::runtime::module_code(text)
+}
+
+/// The code of a module as the VBE shows it, from its exported file without the lines above the
+/// code that only a file has: its `Attribute` lines still stand in their procedures.
+pub fn file_code(text: &str) -> String {
+    crate::runtime::file_code(text)
 }
 
 /// The session of a project loaded for the debugger.

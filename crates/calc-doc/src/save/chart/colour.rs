@@ -4,16 +4,84 @@ use super::*;
 /// In the place of a color: a fill that is stated to be none.
 pub(super) const NO_FILL: &str = "none";
 
+/// In the place of a gradient's angle: a pattern's preset.
+const PATTERN: &str = "pattern=";
+
 pub(super) fn fill(color: Option<&str>) -> Vec<u8> {
     if color == Some(NO_FILL) {
         return format!("<a:noFill xmlns:a=\"{A}\"/>").into_bytes();
     }
-    color
-        .map(|c| {
-            format!("<a:solidFill xmlns:a=\"{A}\"><a:srgbClr val=\"{c}\"/></a:solidFill>")
-                .into_bytes()
-        })
-        .unwrap_or_default()
+    let Some(color) = color else { return Vec::new() };
+    if let Some(stops) = color.strip_prefix(GRADIENT) {
+        let (angle, stops) = stops.split_once('|').unwrap_or(("", stops));
+        if let Some(preset) = angle.strip_prefix(PATTERN) {
+            let mut colors = stops.split('|').filter_map(|stop| Some(color_xml(stop.split_once(':')?.1)));
+            let (lines, ground) = (colors.next().unwrap_or_default(), colors.next().unwrap_or_default());
+            return format!("<a:pattFill xmlns:a=\"{A}\" prst=\"{}\"><a:fgClr>{lines}</a:fgClr><a:bgClr>{ground}</a:bgClr></a:pattFill>", plain_text(preset)).into_bytes();
+        }
+        let mut out = format!("<a:gradFill xmlns:a=\"{A}\" rotWithShape=\"1\"><a:gsLst>");
+        for (at, color) in stops.split('|').filter_map(|stop| stop.split_once(':')) {
+            out += &format!("<a:gs pos=\"{at}\">{}</a:gs>", color_xml(color));
+        }
+        out += "</a:gsLst>";
+        out += &match angle {
+            "" => String::new(),
+            "path" => "<a:path path=\"circle\"><a:fillToRect l=\"50000\" t=\"50000\" r=\"50000\" b=\"50000\"/></a:path>".into(),
+            angle => format!("<a:lin ang=\"{angle}\" scaled=\"0\"/>"),
+        };
+        return (out + "</a:gradFill>").into_bytes();
+    }
+    format!("<a:solidFill xmlns:a=\"{A}\">{}</a:solidFill>", color_xml(color)).into_bytes()
+}
+
+/// In the place of a color: a gradient, its angle and then each stop's place and color.
+const GRADIENT: &str = "gradient:";
+
+/// What a paint is filled with, as [`fill`] takes it.
+pub(super) fn of_paint(paint: &calc_doc_model::ChartPaint) -> Option<String> {
+    if paint.no_fill {
+        return Some(NO_FILL.into());
+    }
+    match &paint.gradient {
+        Some(gradient) => {
+            let angle = if let Some(preset) = &gradient.pattern { format!("{PATTERN}{preset}") } else if gradient.path { "path".into() } else { gradient.angle.map(|angle| angle.to_string()).unwrap_or_default() };
+            let stops = gradient.stops.iter().filter_map(|(at, color)| Some(format!("|{at}:{}", color.as_ref()?)));
+            Some(format!("{GRADIENT}{angle}{}", stops.collect::<String>()))
+        }
+        None => paint.fill.clone(),
+    }
+}
+
+fn is_rgb(color: &str) -> bool {
+    color.len() == 6 && color.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// The names of a theme's colors in a drawing.
+const THEME: [&str; 17] = [
+    "dk1", "lt1", "dk2", "lt2", "tx1", "tx2", "bg1", "bg2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink", "phClr",
+];
+
+/// Whether the text is a color this module writes: RGB, or a color of the theme with its modifiers as the loader gives it.
+pub(super) fn known(color: &str) -> bool {
+    is_rgb(color) || {
+        let mut parts = color.split('+');
+        let letters = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_alphanumeric());
+        parts.next().is_some_and(|name| THEME.contains(&name))
+            && parts.all(|part| part.split_once('=').is_some_and(|(name, value)| letters(name) && value.parse::<i64>().is_ok()))
+    }
+}
+
+/// A color as DrawingML writes it.
+pub(super) fn color_xml(color: &str) -> String {
+    if is_rgb(color) {
+        return format!("<a:srgbClr val=\"{color}\"/>");
+    }
+    let mut parts = color.split('+');
+    let own = parts.next().unwrap_or_default();
+    let name = plain_text(own);
+    let element = if is_rgb(own) { "srgbClr" } else { "schemeClr" };
+    let modifiers: String = parts.filter_map(|part| part.split_once('=')).map(|(name, value)| format!("<a:{} val=\"{}\"/>", plain_text(name), plain_text(value))).collect();
+    if modifiers.is_empty() { format!("<a:{element} val=\"{name}\"/>") } else { format!("<a:{element} val=\"{name}\">{modifiers}</a:{element}>") }
 }
 
 pub(super) fn fresh(color: Option<&str>) -> Vec<u8> {
@@ -88,7 +156,7 @@ pub(super) fn border_xml(border: &ChartBorder) -> Vec<u8> {
     if border.none {
         out.push_str("<a:noFill/>");
     } else if let Some(color) = &border.color {
-        out.push_str(&format!("<a:solidFill><a:srgbClr val=\"{color}\"/></a:solidFill>"));
+        out.push_str(&String::from_utf8(fill(Some(color))).expect("XML"));
     }
     if let Some(dash) = &border.dash {
         out.push_str(&format!("<a:prstDash val=\"{dash}\"/>"));

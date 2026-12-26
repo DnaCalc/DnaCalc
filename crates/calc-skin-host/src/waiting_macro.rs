@@ -13,6 +13,9 @@
 //! A run also pauses after each slice of its steps, and the carrier's next turn takes it on. A long one shows a box
 //! that stops it (dc-jpzps).
 //!
+//! The file dialogs of a program that has its own ([`SkinHost::wanted_files`](crate::SkinHost::wanted_files)) are no
+//! prompt on a page either: the run waits for [`SkinHost::choose_files`](crate::SkinHost::choose_files).
+//!
 //! What a page did not ask to run waits the same way (dc-z412h): the handler of an event its edit raised, and a
 //! macro the application started. Nobody gets a reply for those, so their prompt is the only thing sent.
 
@@ -36,6 +39,8 @@ enum Came {
     Surface(SurfaceOutcome),
     Time,
     FormInput,
+    /// What the person chose in the program's own dialog; `None` when they cancelled it.
+    Files(Option<Vec<String>>),
     Turn,
     /// The person stopped the wait or the run.
     Stop,
@@ -85,6 +90,8 @@ enum WaitsFor {
     Time(Until),
     /// The person's next input to a modal form.
     Form,
+    /// The program's own file dialog. The question is here until the program takes it.
+    Files(Option<Box<FileDialog>>),
     /// The carrier's next turn.
     Turn,
 }
@@ -169,15 +176,25 @@ fn body(question: DialogQuestion, stamp: Stamp) -> SurfaceBody {
         DialogQuestion::Until { .. } => unreachable!("the clock answers, not a page"),
         DialogQuestion::FormInput => unreachable!("the form's window answers"),
         DialogQuestion::NextTurn => unreachable!("the carrier's turn answers"),
+        DialogQuestion::Opening { .. } => unreachable!("the opened workbook's macros answer"),
         DialogQuestion::FitContents { area, rows } => {
             return SurfaceBody::Service(Service::FitContents { job, area: Area::of(area), rows });
         }
-        DialogQuestion::PrintWorksheet { sheet, preview } => {
-            return SurfaceBody::Service(Service::PrintSheet { job, sheet: Sheet::of(sheet), preview });
+        DialogQuestion::PrintWorksheet { sheet, areas, preview } => {
+            let areas: Vec<Area> = areas.into_iter().map(Area::of).collect();
+            return SurfaceBody::Service(match (areas.is_empty(), preview) {
+                (true, _) => Service::PrintSheet { job, sheet: Sheet::of(sheet), preview },
+                (false, true) => Service::Preview { job, areas },
+                (false, false) => Service::Print { job, areas, copies: 1 },
+            });
         }
-        DialogQuestion::Files(FileDialog { save, title, types, type_index, suggested, multi_select }) => {
+        DialogQuestion::Files(FileDialog { save, folder, title, types, type_index, suggested, multi_select }) => {
             return SurfaceBody::FilePrompt(FilePrompt {
-                kind: if save { FileKind::SaveAs } else { FileKind::Open },
+                kind: match (folder, save) {
+                    (true, _) => FileKind::Folder,
+                    (false, true) => FileKind::SaveAs,
+                    (false, false) => FileKind::Open,
+                },
                 filters: types.into_iter().map(|FileType { label, patterns }| FileFilter { label, patterns }).collect(),
                 filter_index: type_index,
                 suggested_name: suggested,
@@ -321,6 +338,14 @@ impl State {
         if let DialogQuestion::Files(FileDialog { save: true, suggested: suggested @ None, .. }) = &mut question {
             *suggested = self.session().host().model().definitions().workbook_name().map(str::to_owned);
         }
+        if let DialogQuestion::Files(dialog) = &question
+            && self.macros.desktop()
+            && self.runtime.shows_file_dialogs()
+        {
+            let dialog = Some(Box::new(dialog.clone()));
+            self.park(start, paused, WaitsFor::Files(dialog), before);
+            return None;
+        }
         start.application_input = matches!(question, DialogQuestion::ApplicationInput { .. });
         start.asked_at = self.stamp();
         let state = start.state.clone();
@@ -452,6 +477,8 @@ impl State {
         let reply = match came {
             Came::Time => Ok(DialogReply::TimeReached),
             Came::FormInput => Ok(DialogReply::FormInput),
+            Came::Files(Some(paths)) => Ok(DialogReply::OwnFiles(paths)),
+            Came::Files(None) => Ok(DialogReply::Cancelled),
             Came::Turn if std::mem::take(&mut start.turns.interrupt) => Ok(DialogReply::Interrupt),
             Came::Turn => Ok(DialogReply::NextTurn),
             Came::Surface(SurfaceOutcome::Answered(answer)) => Ok(self.reply(&start, answer)),
@@ -496,7 +523,7 @@ impl State {
                 let place = match waits_for {
                     WaitsFor::Turn => "",
                     WaitsFor::Time(_) => " while it waited",
-                    WaitsFor::Answer | WaitsFor::Form => " at its prompt",
+                    WaitsFor::Answer | WaitsFor::Form | WaitsFor::Files(_) => " at its prompt",
                 };
                 (Err(Refusal::Excel { reason: format!("{procedure} was stopped{place}.") }), Vec::new())
             }
@@ -548,6 +575,31 @@ impl State {
             self.session_mut().dispatch(calc_host::SkinIntent::Recalculate);
         }
         self.record_macro_changes(before, &start.procedure);
+        let click = self.session_mut().take_click();
+        if let (Some((event, false)), Some(connection)) = (click, start.connection) {
+            use calc_host::DocumentEvent as E;
+            let (at, right) = match event {
+                E::BeforeDoubleClick { at } => (Some(at), false),
+                E::BeforeRightClick { areas } => (areas.first().map(|area| area.first()), true),
+                _ => (None, false),
+            };
+            if let Some(at) = at {
+                self.ended_clicks.push((connection, calc_skin::ViewRequest::FinishClick { at: calc_skin::grid::Key::of(at), right }));
+            }
+        }
+    }
+
+    /// The person clicked `areas`, and nothing else has come of it yet. Whether the page goes on with what the click does.
+    pub(crate) fn tell_click(&mut self, areas: Vec<calc_skin::grid::Area>, right: bool) -> Result<bool, Refusal> {
+        let areas = areas.into_iter().map(crate::grid_area).collect::<Result<Vec<_>, _>>()?;
+        let first = *areas.first().ok_or_else(|| crate::invalid("Nothing was clicked."))?;
+        let before = self.stamp();
+        let told = {
+            let mut session = self.session_mut();
+            if right { session.notify_before_right_click(areas) } else { session.notify_before_double_click(first.first()) }
+        };
+        self.record_macro_changes(before, if right { "BeforeRightClick" } else { "BeforeDoubleClick" });
+        Ok(told.map_err(|reason| Refusal::Excel { reason })? == Some(false))
     }
 
     /// Let the modeless forms of the workbook's project take their windows' input.
@@ -586,13 +638,14 @@ impl State {
             }
             Some(WaitsFor::Form) => "A form is open. Close it first.".into(),
             Some(WaitsFor::Turn) => "A macro is running. Change the workbook when it has ended.".into(),
+            Some(WaitsFor::Files(_)) => "A macro is waiting for a file. Answer its dialog first.".into(),
             Some(WaitsFor::Answer) | None => "A macro is waiting for an answer. Answer its message first.".into(),
         };
         Refusal::Excel { reason }
     }
 
     pub(crate) fn has_macro_result(&self, connection: u64) -> bool {
-        self.macro_results.iter().any(|done| done.connection == connection)
+        self.macro_results.iter().any(|done| done.connection == connection) || self.ended_clicks.iter().any(|(own, _)| *own == connection)
     }
 }
 
@@ -667,6 +720,24 @@ pub(crate) fn resume_due(host: &Rc<RefCell<State>>) -> bool {
     true
 }
 
+/// The file dialog a macro waits for, once.
+pub(crate) fn wanted_files(host: &Rc<RefCell<State>>) -> Option<FileDialog> {
+    match &mut host.try_borrow_mut().ok()?.waiting_macro.as_mut()?.waits_for {
+        WaitsFor::Files(dialog) => dialog.take().map(|dialog| *dialog),
+        _ => None,
+    }
+}
+
+/// The macro that waits for the program's file dialog goes on. Whether there was one.
+pub(crate) fn choose_files(host: &Rc<RefCell<State>>, chosen: Option<Vec<String>>) -> bool {
+    let Ok(mut state) = host.try_borrow_mut() else { return false };
+    let Some(waiting) = state.waiting_macro.take_if(|waiting| matches!(waiting.waits_for, WaitsFor::Files(_))) else {
+        return false;
+    };
+    state.go_on(waiting, Came::Files(chosen));
+    true
+}
+
 /// Take a run on that waits at a modal form, whose window has input for it now. Whether one waited there.
 pub(crate) fn resume_form(host: &Rc<RefCell<State>>) -> bool {
     let Ok(mut state) = host.try_borrow_mut() else { return false };
@@ -686,14 +757,13 @@ pub(crate) fn show_started(host: &Rc<RefCell<State>>, connection: Option<u64>) {
         let before = state.stamp();
         state.serve_forms(&project, before);
     }
-    let Some((question, paused)) = project.take_prompt() else { return };
+    let Some(procedure) = project.waits_at_prompt() else { return };
     let before = state.stamp();
-    let procedure = paused.procedure();
     let start = MacroStart {
         state: Rc::downgrade(host),
         connection: connection.filter(|connection| state.surfaces.listens(*connection)),
         request: None,
-        project,
+        project: project.clone(),
         run: procedure.clone(),
         procedure,
         history: state.session_mut().begin_macro_history(),
@@ -702,10 +772,23 @@ pub(crate) fn show_started(host: &Rc<RefCell<State>>, connection: Option<u64>) {
         asked_at: before,
         turns: Turns::default(),
     };
-    state.advance_started(start, Some((question, paused)), before);
+    let waiting = project.take_prompt(&mut state.session_mut());
+    state.advance_started(start, waiting, before);
 }
 
 impl Connection {
+    /// This page goes on with its clicks whose macro waited and has ended.
+    pub(crate) fn take_ended_clicks(&self, state: &mut State) {
+        let (own, rest) = std::mem::take(&mut state.ended_clicks).into_iter().partition(|(connection, _)| *connection == self.id);
+        state.ended_clicks = rest;
+        let own: Vec<(u64, calc_skin::ViewRequest)> = own;
+        if !own.is_empty() {
+            let mut local = self.local.borrow_mut();
+            local.macro_ended = true;
+            local.macro_views.extend(own.into_iter().map(|(_, request)| request));
+        }
+    }
+
     /// Whether `message` may pass while a macro waits at a prompt: its answer, and what only looks.
     pub(crate) fn passes_waiting_macro(message: &Message) -> bool {
         use WorkbookRequest as R;

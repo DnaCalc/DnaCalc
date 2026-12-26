@@ -212,13 +212,25 @@ pub struct SlicerObject {
     pub row_height: u32,
     /// It can't be moved or sized by hand.
     pub locked: bool,
-    /// The header cell of its column, or none where `reason` says why it shows no buttons.
+    /// The header cell of its column. None for a slicer of PivotTables, and where `reason` says why it shows no buttons.
     pub header: Option<crate::grid::Key>,
     pub items: Vec<SlicerItem>,
     /// The column has a filter.
     pub filtered: bool,
     pub reason: Option<String>,
     pub look: SlicerLook,
+    /// The PivotTables that share the data of a slicer of PivotTables. New in 1.90.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pivots: Vec<SlicerPivot>,
+}
+
+/// A PivotTable that a slicer filters or can filter. New in 1.90.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SlicerPivot {
+    /// The first cell of the PivotTable.
+    pub at: crate::grid::Key,
+    pub name: String,
+    pub connected: bool,
 }
 
 /// One button of a slicer.
@@ -231,6 +243,9 @@ pub struct SlicerItem {
     pub chosen: bool,
     /// The filters of the other columns leave rows with it.
     pub has_data: bool,
+    /// Its number for `ModelChange::ChooseSlicerItems`, in a slicer of PivotTables. New in 1.90.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<u32>,
 }
 
 /// The colors of a slicer, as `RRGGBB`.
@@ -284,6 +299,9 @@ pub struct DrawingObject {
     /// A click runs its assigned macro. New in 1.63.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub has_macro: bool,
+    /// Where a click leads, when it runs no macro. New in 1.85.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<Box<crate::CellHyperlink>>,
     /// An ActiveX control that works: the file's macros are on. New in 1.61.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub control: Option<Box<LiveControl>>,
@@ -411,6 +429,45 @@ pub struct FormControlObject {
     pub max: Option<i64>,
     pub increment: Option<i64>,
     pub has_macro: bool,
+    /// How a button's caption is written, where the workbook states it.
+    /// ADDED in contract minor 85.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption_look: Option<CaptionLook>,
+    /// The items chosen in a list that allows several, from 1; `selected` says nothing there.
+    /// ADDED in contract minor 85.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chosen: Option<Vec<u32>>,
+    /// It can't be used, and is drawn grey.
+    /// ADDED in contract minor 85.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub disabled: bool,
+}
+
+/// The font and place of a button's caption.
+/// ADDED in contract minor 85.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CaptionLook {
+    /// The font; `None` is the system's.
+    pub font: Option<CaptionFont>,
+    /// `left`, `center`, `right`, `justify` or `distributed`.
+    pub across: Option<String>,
+    /// `top`, `center`, `bottom`, `justify` or `distributed`.
+    pub down: Option<String>,
+}
+
+/// The font of a button's caption.
+/// ADDED in contract minor 85.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CaptionFont {
+    pub face: String,
+    /// In points.
+    pub size: f64,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub strikethrough: bool,
+    /// `#RRGGBB`.
+    pub color: String,
 }
 
 /// One object in worksheet pixels, before clipping to a pane or print region.

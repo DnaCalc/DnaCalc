@@ -36,9 +36,19 @@ pub fn shown_formula_text(model: &ModelRoot, at: CellKey, stored: &str) -> Strin
             && stored.strip_prefix('=').is_some_and(|text| formula.text().to_string_lossy() == text))
         && model.array_containing(at).is_none();
     if !ordinary {
-        return shown;
+        return book_names(model, shown);
     }
-    explicit_intersections(Some(model), at, &shown).unwrap_or(shown)
+    book_names(model, explicit_intersections(Some(model), at, &shown).unwrap_or(shown))
+}
+
+/// The formula `shown` with the names of the other workbooks in place of the numbers a file has for them:
+/// `[Book2.xlsx]Sheet1!A1` while that workbook is open, `'C:\Data\[Book2.xlsx]Sheet1'!A1` while it is closed.
+pub(crate) fn book_names(model: &ModelRoot, shown: String) -> String {
+    let book = |number| {
+        let book = model.definitions().external_book(number)?;
+        Some((book.folder.clone().unwrap_or_default(), book.file_name.clone()?))
+    };
+    calc_fml::array_form::with_book_names(&shown, &book).unwrap_or(shown)
 }
 
 /// Stored formula text as Excel shows it, without the `@` an ordinary formula shows.

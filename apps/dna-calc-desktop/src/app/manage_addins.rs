@@ -63,9 +63,22 @@ impl calc_host::automation::AddinCommands for Commands {
     }
 
     fn run(&self, name: &str) -> Result<(), String> {
-        let app = self.0.upgrade().ok_or("DNA Calc is closing.")?;
-        let addins = app.addins.try_borrow().map_err(|_| BUSY)?;
-        addins.run(name, &[]).map(drop)
+        self.0.upgrade().ok_or("DNA Calc is closing.")?.run_xll_command(name)
+    }
+}
+
+#[cfg(windows)]
+impl App {
+    pub(super) fn run_xll_command(&self, name: &str) -> Result<(), String> {
+        let addins = self.addins.try_borrow().map_err(|_| BUSY)?;
+        // Its C API reaches the workbook, and the others that it goes to, as on the other systems. COM can call in
+        // meanwhile, so the workbook is not held.
+        let model = self.com.automation.borrow().clone();
+        let workbook = calc_host::c_api_macros::AddinWorkbook::new(model, self.com.objects.clone(), None);
+        let before = addins.native().set_macro_workbook(Some(Rc::new(workbook)));
+        let ran = addins.run(name, &[]);
+        addins.native().set_macro_workbook(before);
+        ran.map(drop)
     }
 }
 
@@ -123,6 +136,10 @@ impl AddinProgram for App {
 
     fn connect_com(&self, progid: &str, connect: bool) -> Result<(), String> {
         self.connect_com_addin(progid, connect)
+    }
+
+    fn press_com(&self, progid: &str, press: &calc_skin_host::RibbonPress) -> Result<(), String> {
+        self.press_com_ribbon(progid, press)
     }
 
     fn run_command(&self, addin: &str, command: &str, workbook: calc_skin::WorkbookId) -> Result<(), String> {

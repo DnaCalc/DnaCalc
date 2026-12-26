@@ -20,6 +20,8 @@ use calc_object_model::{Descriptor, Handler, ReportItem};
 pub struct WorksheetPrint {
     /// The worksheet this call names, even when it is inactive.
     pub sheet: SheetId,
+    /// The cells to print, of a range; nothing for the whole worksheet.
+    pub areas: Vec<calc_doc_model::value::GridArea>,
     /// Workbook name for headers and footers.
     pub book_name: String,
     /// Open a preview first.
@@ -102,6 +104,9 @@ struct BreakLine {
     partial: bool,
 }
 
+/// The attributes of `pageSetup` that hold `PrintQuality`.
+const QUALITIES: [&str; 2] = ["horizontalDpi", "verticalDpi"];
+
 impl WorkbookAutomation {
     pub(super) fn register_print(handlers: &mut Handlers<Self>) -> Vec<String> {
         let mut pending = Vec::new();
@@ -121,6 +126,8 @@ impl WorkbookAutomation {
         on("Worksheet", "PageSetup", Get, Self::sheet_page_setup);
         on("Worksheet", "PrintPreview", Method, Self::worksheet_print);
         on("Worksheet", "PrintOut", Method, Self::worksheet_print);
+        on("Range", "PrintPreview", Method, Self::range_print);
+        on("Range", "PrintOut", Method, Self::range_print);
         on("Worksheet", "HPageBreaks", Get, Self::sheet_h_breaks);
         on("Worksheet", "VPageBreaks", Get, Self::sheet_v_breaks);
         on(
@@ -133,6 +140,71 @@ impl WorkbookAutomation {
             on("PageSetup", member, Get, Self::page_setup_get);
             on("PageSetup", member, Put, Self::page_setup_put);
         }
+        for page in ["FirstPage", "EvenPage"] {
+            on("PageSetup", page, Get, |m, t, c| {
+                no_args(c)?;
+                m.collection(t, "Page", ReportItem::HeaderPage(c.member.name == "FirstPage"))
+            });
+        }
+        for place in print_members::HEADER_PLACES {
+            on("Page", place, Get, |m, t, c| {
+                no_args(c)?;
+                let ReportItem::HeaderPage(first) = Self::report_key(t)?.2 else {
+                    return Err(AutoError::not_modelled(format!("{} of one of the printed pages", c.label()), "dc-3zb90"));
+                };
+                let at = print_members::HEADER_PLACES.iter().position(|name| *name == c.member.name).unwrap_or(0);
+                m.collection(t, "HeaderFooter", ReportItem::HeaderText(first, at as u8))
+            });
+        }
+        on("HeaderFooter", "Text", Get, |m, t, c| {
+            no_args(c)?;
+            let member = Self::header_member(t)?;
+            m.read_host(t, |s, sheet, _| print_members::read(s.host(), sheet, &member).map(|v| to_auto(v, &member)).ok_or_else(refused))
+        });
+        on("HeaderFooter", "Text", Put, |m, t, c| {
+            if c.args.len() != 1 {
+                return Err(geometry::bad_count());
+            }
+            let (_, sheet, _) = Self::report_key(t)?;
+            let (member, value) = (Self::header_member(t)?, from_auto(c.arg(0))?);
+            m.print_change(sheet, c.label(), |s| print_members::write(s.host(), sheet, &member, &value).map_err(error))
+        });
+        on("PageSetup", "PrintQuality", Get, |m, t, c| {
+            let side = Self::quality_side(c.args.first())?;
+            m.read_host(t, |s, sheet, _| {
+                let setup = s.host().model().definitions().page_setup(sheet);
+                let dpi = |name| setup.get("pageSetup", name).and_then(|dpi| dpi.parse().ok()).unwrap_or(600);
+                let both = QUALITIES.map(|name| AutoValue::I4(dpi(name)));
+                match side {
+                    Some(side) => Ok(both[side].clone()),
+                    None => Ok(AutoValue::Array(Box::new(AutoArray::vector(1, both.into())))),
+                }
+            })
+        });
+        on("PageSetup", "PrintQuality", Put, |m, t, c| {
+            let (sides, value) = match c.args.as_slice() {
+                [value] => (0..2, value),
+                [side, value] => match Self::quality_side(Some(side))? {
+                    Some(side) => (side..side + 1, value),
+                    None => (0..2, value),
+                },
+                _ => return Err(geometry::bad_count()),
+            };
+            let (_, sheet, _) = Self::report_key(t)?;
+            let given = |side: usize| match value {
+                AutoValue::Array(both) => both.values.get(side).ok_or_else(refused),
+                value => Ok(value),
+            };
+            let mut attributes = Vec::new();
+            for side in sides {
+                let dpi = geometry::integer(given(side)?)?;
+                if !(1..=9600).contains(&dpi) {
+                    return Err(refused());
+                }
+                attributes.push(("pageSetup".to_owned(), QUALITIES[side].to_owned(), Some(dpi.to_string())));
+            }
+            m.print_change(sheet, c.label(), |_| Ok(PageSetupChange { attributes: attributes.clone(), ..Default::default() }))
+        });
         on("Range", "PageBreak", Get, Self::range_page_break);
         on("Range", "PageBreak", Put, Self::range_put_page_break);
         on("PageSetup", "Pages", Get, Self::page_setup_pages);
@@ -153,6 +225,23 @@ impl WorkbookAutomation {
         pending
     }
 
+    /// The text of a first or even page that `target` stands for, as `print_members` names it.
+    fn header_member(target: &ObjectRef) -> Result<String, AutoError> {
+        let ReportItem::HeaderText(first, at) = Self::report_key(target)?.2 else { return Err(geometry::type_mismatch()) };
+        Ok(format!("{}.{}", if first { "FirstPage" } else { "EvenPage" }, print_members::HEADER_PLACES[usize::from(at)]))
+    }
+
+    /// `PrintQuality(1)` is the horizontal one and 2 the vertical one; without an index it is both.
+    fn quality_side(index: Option<&AutoValue>) -> Result<Option<usize>, AutoError> {
+        match index {
+            None | Some(AutoValue::Missing | AutoValue::Empty) => Ok(None),
+            Some(index) => match geometry::integer(index)? {
+                side @ 1..=2 => Ok(Some(side as usize - 1)),
+                _ => Err(refused()),
+            },
+        }
+    }
+
     /// The printing members the committed descriptor does not describe yet.
     pub fn print_members_pending(&self) -> Vec<String> {
         Self::register_print(&mut Handlers::new())
@@ -164,10 +253,26 @@ impl WorkbookAutomation {
     }
 
     fn worksheet_print(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let ObjectKey::Worksheet { sheet, .. } = target.key else {
+            return Err(geometry::type_mismatch());
+        };
+        self.print_cells(target, call, sheet, Vec::new())
+    }
+
+    /// `Range.PrintOut`: the cells of the range, each of its areas from a page of its own, whatever the print area is.
+    fn range_print(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let mut areas = Vec::new();
+        self.with_range(target, |_, _, range, _| {
+            areas = range.areas().to_vec();
+            Ok(AutoValue::Empty)
+        })?;
+        let sheet = areas.first().ok_or_else(geometry::type_mismatch)?.sheet();
+        self.print_cells(target, call, sheet, areas)
+    }
+
+    /// Prints `areas` of the worksheet, or the whole of it without any.
+    fn print_cells(&self, target: &ObjectRef, call: &Call<'_>, sheet: SheetId, areas: Vec<calc_doc_model::value::GridArea>) -> Reply {
         self.with_write(|session| {
-            let ObjectKey::Worksheet { sheet, .. } = target.key else {
-                return Err(geometry::type_mismatch());
-            };
             let metadata = self.metadata()?;
             self.validate(target, &metadata)?;
             if session.automation_print_active() {
@@ -179,7 +284,7 @@ impl WorkbookAutomation {
                     self.context_changed(session);
                     cancelled == Some(false)
                 };
-                if let Some(printed) = self.host.print_worksheet(sheet, preview, &mut begin) {
+                if let Some(printed) = self.host.print_worksheet(sheet, &areas, preview, &mut begin) {
                     return printed.map(|()| AutoValue::Empty);
                 }
             }
@@ -197,6 +302,7 @@ impl WorkbookAutomation {
             }
             let job = WorksheetPrint {
                 sheet,
+                areas: areas.clone(),
                 book_name: book_name(&self.book_full_name(&metadata)).into(),
                 preview: output_mode(call)?,
             };
@@ -256,7 +362,7 @@ impl WorkbookAutomation {
 
     /// Dispatch one `PageSetupChange` as the Automation ingress; a change that changes nothing is
     /// not an error in Excel.
-    fn print_change(
+    pub(super) fn print_change(
         &self,
         sheet: SheetId,
         label: String,

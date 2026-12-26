@@ -12,11 +12,11 @@ mod real_libraries;
 mod tests;
 pub use source::{
     EventPage, EventReadContext, EventSource, PausedEvent, ProcedureArg, ProcedureEntry, ProcedureError, ProcedureKind,
-    FinishedRun, ParameterKind, PausedRun, ProcedureParameter, ProcedureResult, RunProgress, resuming, take_missing,
+    FinishedRun, ParameterKind, PausedRun, RUN_ENDED, ProcedureParameter, ProcedureResult, RunProgress, end_running_code, resuming, take_last_failure, take_missing,
 };
 pub(crate) use source::{
     PausedProcedure, PausedRaise,
-    callback_active, lease_is_active, record_event_refusal, record_event_unavailable,
+    callback_active, lease_is_active, record_event_refusal, record_event_unavailable, record_failure,
     record_object_denial, with_event_read,
 };
 
@@ -201,7 +201,7 @@ pub fn is_fast_handler_refusal(refusal: &str) -> bool {
 }
 
 /// Which document events a project's handlers receive.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DocumentEvents {
     /// None: the project's worksheet functions only (the full UDF signature surface).
     None,

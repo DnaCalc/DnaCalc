@@ -49,6 +49,7 @@ fn dc_971p__format_cells_is_atomic_undoable_and_round_trips_styles() {
             vertical: Some("center".into()),
             wrap: Some(true),
             shrink: Some(true),
+            reading_order: None,
             rotation: Some(-30),
             indent: Some(2),
             indent_step: None,
@@ -711,7 +712,8 @@ fn dc_snz_14__binary_save_writes_entered_formulas() {
     // New formula cells: the calculation chain no longer holds, as an XML save drops it.
     assert!(!names.iter().any(|name| name == "xl/calcChain.bin"), "{names:?}");
     for (text, form, written) in [
-        ("UNIQUE(A2:A5)", calc_host::FormulaForm::Dynamic, false),
+        ("CUBESETCOUNT(\"set\")", calc_host::FormulaForm::Dynamic, false),
+        ("UNIQUE(A2:A5)", calc_host::FormulaForm::Dynamic, true),
         ("A1:A3*2", calc_host::FormulaForm::Dynamic, true),
         ("XLOOKUP(2,A2:A5,A2:A5)", calc_host::FormulaForm::Dynamic, true),
     ] {
@@ -18906,15 +18908,21 @@ fn dc_971p_39__shared_summary_controls_columns_and_seven_levels_round_trip() {
         let r = command(&mut book, change);
         assert!(r.accepted(), "{r:?}");
     }
-    let layout = book.host().model().definitions().axis_layouts();
+    let layout = book.host().model().definitions().axis_layouts().clone();
     assert_eq!(layout.get(s, Axis::Columns, 6).collapsed(), 3);
     let mut bytes = Vec::new();
     book.save(&SavePolicy::default(), &mut bytes).unwrap();
     let mut reopened = session(&bytes);
-    assert_eq!(
-        reopened.host().model().definitions().axis_layouts(),
-        book.host().model().definitions().axis_layouts()
-    );
+    // A saved column always has a width, the sheet's own here: Excel hides one without.
+    for column in 1..=8 {
+        let format = layout.get(s, Axis::Columns, column);
+        let size = if (2..=6).contains(&column) { Some(9.140625) } else { None };
+        assert_eq!(
+            reopened.host().model().definitions().axis_layouts().get(s, Axis::Columns, column),
+            format.with_size(size, false).unwrap(),
+            "column {column}"
+        );
+    }
     assert!(
         command(
             &mut reopened,
@@ -22289,7 +22297,7 @@ fn dc_971p_40__rejected_candidate_does_not_call_live_user_function_providers() {
         .host()
         .check_entry(at(s, "A1"), input.as_ref())
         .unwrap_err();
-    assert!(failure.title.contains("dc-971p"));
+    assert!(failure.title == "Microsoft Excel", "the rule says no: {failure}");
     assert!(
         !book
             .dispatch(SkinIntent::EnterCell {
@@ -22301,6 +22309,10 @@ fn dc_971p_40__rejected_candidate_does_not_call_live_user_function_providers() {
     assert_eq!(calls.get(), 0);
     assert_eq!(book.host().revision(), revision);
     assert_eq!(book.history_depth(), depth);
+    assert!(enter(&mut book, at(s, "A1"), "3").accepted());
+    // A formula that calls the function has to be calculated, which an entry that may be refused does not do.
+    let input = calc_host::interpret_entry_in("=ValidationCounter()", Some(&book.host().entry_environment())).unwrap();
+    assert!(book.host().check_entry(at(s, "A1"), input.as_ref()).unwrap_err().title.contains("dc-971p"));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -24878,6 +24890,34 @@ fn dc_2gup3__spill_and_table_references_are_shown_as_excel_spells_them() {
         let dynamic = book.host().model().definitions().array(at(s, cell)).is_some();
         assert_eq!(dynamic, cell == "F1", "{cell} is stored as an array");
     }
+}
+
+/// A reference to a table's own row from beside the table: outside the rows of its data it is #VALUE!, and #REF! from
+/// INDIRECT (Excel 16.0.20729, 2026-12-26; a file holds the first spelling, a person types the second).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_ztvv__this_row_of_a_table_from_beside_it() {
+    let mut book = session(&calc_host::blank_package());
+    let (s, _) = create_test_table(&mut book);
+    let error = |code| Some(CalcValue::error(code));
+    let mut wrong = Vec::new();
+    for row in [1, 2, 3, 4, 5] {
+        let inside = [None, Some(5.0), Some(9.0)].get(row - 1).copied().flatten().map(CalcValue::number);
+        for (formula, outside) in [
+            ("=SUM(Sales[[#This Row],[Item]:[Amount]])", calc_host::value::WorksheetErrorCode::Value),
+            ("=SUM(Sales[@[Item]:[Amount]])", calc_host::value::WorksheetErrorCode::Value),
+            ("=INDIRECT(\"Sales[@Amount]\")", calc_host::value::WorksheetErrorCode::Ref),
+            ("=INDIRECT(\"Sales[[#This Row],[Amount]]\")", calc_host::value::WorksheetErrorCode::Ref),
+        ] {
+            let cell = format!("E{row}");
+            enter(&mut book, at(s, &cell), formula);
+            let actual = calculated(book.host(), at(s, &cell));
+            if actual != inside.clone().or(error(outside)) {
+                wrong.push(format!("{cell} {formula}: {actual:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -33237,12 +33277,8 @@ fn dc_1nbp_17__remove_writes_ref_error_for_series_and_takes_owned_objects() {
     book.save(&SavePolicy::default(), &mut saved).unwrap();
     let xml = part_text(&saved, "xl/charts/chart1.xml");
     assert!(!xml.contains("Extra"), "{xml}");
-    // The rewriter's text for a removed sheet, as for a cell formula (`#REF!A1`): the chart's own
-    // spelling is the open question of probe E6 (~/codex-runs/p10g/windows).
-    assert!(
-        xml.contains("<c:f>#REF!$B$1</c:f>") && xml.contains("<c:f>#REF!$A$2:$A$7</c:f>"),
-        "{xml}"
-    );
+    // As Excel writes a reference to a deleted sheet in a file, for a cell's formula too.
+    assert!(xml.contains("<c:f>#REF!</c:f>") && !xml.contains("#REF!$"), "{xml}");
     assert!(part_text(&saved, "xl/charts/chart2.xml").contains("<c:f>Data!"));
     let reopened = session(&saved);
     assert_eq!(reopened.host().sheets().len(), 1);
@@ -34559,9 +34595,21 @@ fn dc_971p__a_sheet_is_renamed_unless_unread_content_names_it() {
     assert!(outcome(&package(first), rename()).unwrap().contains(r#"name="Plan""#));
     assert!(!outcome(&package(first), calc_host::SheetChange::Remove).unwrap().contains("plan"));
     let second = r#"<hyperlink ref="A1" location="'r&amp;d''s PLAN'!B2" display="there"/>"#;
-    let refused = outcome(&package(second), rename()).unwrap_err();
-    assert!(refused.contains("a hyperlink on the sheet 'Sheet1' names it"), "{refused}");
-    assert!(outcome(&package(second), calc_host::SheetChange::Remove).is_err());
+    // A link keeps the target it has, as in Excel.
+    for change in [rename(), calc_host::SheetChange::Remove] {
+        let mut book = session(&package(second));
+        let sheet = book.host().sheets()[1].id();
+        let command = calc_host::WorkbookCommand::Sheet { sheet: Some(sheet), change };
+        assert!(book.dispatch(SkinIntent::Command(command)).accepted());
+        assert!(part_text(&saved_bytes(&mut book), "xl/worksheets/sheet1.xml").contains(second));
+    }
+    let consolidation = r#"<dataConsolidate><dataRefs count="1"><dataRef ref="A1" sheet="r&amp;d's plan"/></dataRefs></dataConsolidate>"#;
+    let named = package_with_part_from(&package(first), "xl/worksheets/sheet1.xml", |xml| {
+        xml.replace("<hyperlinks>", &format!("{consolidation}<hyperlinks>"))
+    });
+    let refused = outcome(&named, rename()).unwrap_err();
+    assert!(refused.contains("a consolidation on the sheet 'Sheet1' names it"), "{refused}");
+    assert!(outcome(&named, calc_host::SheetChange::Remove).is_err());
 }
 
 /// Some programs write a sheet's AutoFilter range with `$`, which Excel's own files don't have.
@@ -35584,6 +35632,50 @@ fn dc_c9oeh__precision_as_displayed_follows_the_format_and_the_save() {
         };
         assert_eq!(cache.value(), &cached_of(&CalcValue::number(expected)), "{address}");
     }
+}
+
+/// Each cell of a spill or an array is rounded to its own format, and another format for one of them changes nothing
+/// until everything is calculated (Excel 16.0.20729, 26 December 2026, en-ZA).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_v3ikr_45__precision_as_displayed_rounds_each_cell_of_an_array() {
+    use calc_host::{FormatPatch, WorkbookCommand as W};
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    let area = |cells: &str| {
+        let (first, last) = cells.split_once(':').unwrap_or((cells, cells));
+        GridArea::new(at(s, first), at(s, last)).unwrap()
+    };
+    let format = |book: &mut HostSession, cells: &str, code: &str| {
+        let patch = FormatPatch { number_format: Some(code.into()), ..Default::default() };
+        let receipt = book.dispatch(SkinIntent::Command(W::FormatCells { areas: vec![area(cells)], patch }));
+        assert!(receipt.accepted(), "{receipt:?}");
+    };
+    for (cells, code) in [("A1", "0.00"), ("A2:A3", "0"), ("C1", "0.00"), ("E1", "0.00"), ("E2:E3", "0")] {
+        format(&mut book, cells, code);
+    }
+    assert!(book.dispatch(SkinIntent::SetDisplayedPrecision).accepted());
+    for (cell, text) in [("A1", "=SEQUENCE(3)/3"), ("C1", "=SUM(A1:A3)"), ("C2", "=A2*3")] {
+        enter(&mut book, at(s, cell), text);
+    }
+    let array = calc_doc_model::ArrayFormula::new(area("E1:E3"), calc_doc_model::ArrayKind::Legacy);
+    let formula = calc_doc_model::FormulaText::new(calc_value::ExcelText::from_interop_assignment("SEQUENCE(3)/3")).unwrap();
+    assert!(book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::SetArray { array, formula }] }).accepted());
+    let shows = |book: &HostSession, cells: [&str; 5], values: [f64; 5]| {
+        for (cell, expected) in cells.into_iter().zip(values) {
+            assert_eq!(session_calculated(book, at(s, cell)), Some(CalcValue::number(expected)), "{cell}");
+        }
+    };
+    let cells = ["A1", "A2", "A3", "C1", "C2"];
+    shows(&book, cells, [0.33, 1., 1., 2.33, 3.]);
+    format(&mut book, "A2", "0.000");
+    shows(&book, cells, [0.33, 1., 1., 2.33, 3.]);
+    assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+    shows(&book, cells, [0.33, 1., 1., 2.33, 3.]);
+    let all = SkinIntent::Calculate { scope: calc_host::CalcScope::Workbook, selection: calc_host::EvalSelection::ForceAll };
+    assert!(book.dispatch(all).accepted());
+    shows(&book, cells, [0.33, 0.667, 1., 2., 2.001]);
+    shows(&book, ["E1", "E2", "E3", "E1", "E1"], [0.33, 1., 1., 0.33, 0.33]);
 }
 
 fn written_formula(book: &HostSession, at: CellKey) -> String {

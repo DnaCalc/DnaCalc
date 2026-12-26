@@ -177,6 +177,8 @@ impl WorkbookAutomation {
         on("ChartFormat", "Line", Get, Self::paint_line);
         on("Interior", "Color", Get, Self::interior_color);
         on("Interior", "Color", Put, Self::interior_put_color);
+        on("Series", "HasLeaderLines", Get, Self::series_leader_lines);
+        on("Series", "HasLeaderLines", Put, Self::series_leader_lines);
         on("Series", "HasDataLabels", Get, Self::series_has_labels);
         on("Series", "HasDataLabels", Put, Self::series_put_has_labels);
         on(
@@ -257,6 +259,10 @@ impl WorkbookAutomation {
         on("DataLabels", "Delete", Method, Self::labels_delete);
         for label in ["DataLabel"] {
             on(label, "Text", Get, Self::label_text);
+            on(label, "Text", Put, Self::label_put_text);
+            on(label, "AutoText", Get, Self::label_auto_text);
+            on(label, "AutoText", Put, Self::label_auto_text);
+            on(label, "Characters", Get, |m, t, c| m.element_characters(t, c));
             on(label, "ShowValue", Get, Self::labels_show_value);
             on(label, "ShowValue", Put, Self::labels_put_show_value);
             on(label, "ShowCategoryName", Get, Self::labels_show_category);
@@ -367,6 +373,11 @@ impl WorkbookAutomation {
         on("OLEObject", "Width", Get, Self::ole_object_width);
         on("OLEObject", "Height", Get, Self::ole_object_height);
         on("Shapes", "Count", Get, Self::shapes_count);
+        on("Chart", "Shapes", Get, |m, t, c| {
+            no_args(c)?;
+            let part = Self::chart_token(t)?;
+            m.collection(t, "Shapes", ReportItem::ChartShapes(part))
+        });
         on("Shapes", "Item", Method, Self::shapes_item);
         on("Shapes", "_Default", Method, Self::shapes_item);
         on("Shapes", "AddShape", Method, Self::shapes_add_shape);
@@ -596,20 +607,15 @@ impl WorkbookAutomation {
 
     fn range_list_object(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        self.with_range(target, |_, meta, range, view| {
-            let [area] = range.areas() else {
-                return Err(AutoError::not_modelled("Range.ListObject for multiple areas", "dc-5wcnb"));
-            };
-            if view != RangeAxis::Cells || area.first() != area.last() {
-                return Err(AutoError::not_modelled("Range.ListObject for multiple cells", "dc-5wcnb"));
-            }
-            let at = area.first();
+        self.with_range(target, |_, meta, range, _| {
+            // The first table that any cell of the range is in (Excel 16.0.20729).
+            let at = range.areas()[0].first();
             let table = meta
                 .model
                 .definitions()
                 .tables()
                 .iter()
-                .find(|table| table.area.contains(at));
+                .find(|table| range.areas().iter().any(|area| table.area.intersection(*area).is_some()));
             Ok(table.map_or(AutoValue::Empty, |table| {
                 report(
                     meta.workbook,
@@ -687,6 +693,32 @@ impl WorkbookAutomation {
             ))
         })
     }
+    /// The list that Excel looks for when no range is named: the selected cells, or the cells around a single one.
+    fn list_range(&self, sheet: SheetId) -> Result<ReferenceLike, AutoError> {
+        let mut selected = self.xl_selected(true)?;
+        if selected.sheet() != sheet {
+            // Another sheet is in front: what was selected on this one last counts (Excel 16.0.20729).
+            self.with_access(|access| {
+                if let Access::Session(session, _) = access {
+                    selected = ReferenceLike::from_areas(session.selection_on(sheet).areas).map_err(|_| AutoError::excel(1004, ""))?;
+                }
+                Ok(())
+            })?;
+        }
+        // Of several areas Excel takes the first.
+        if selected.areas()[0].cell_count() > 1 {
+            return ReferenceLike::from_areas(vec![selected.areas()[0]]).map_err(|_| AutoError::excel(1004, ""));
+        }
+        let mut around = None;
+        self.with_access(|access| {
+            if let Access::Session(session, _) = access {
+                around = Some(crate::filter::current_region_of(session.host(), selected.areas()[0].first()));
+            }
+            Ok(())
+        })?;
+        ReferenceLike::from_areas(around.into_iter().collect()).map_err(|_| AutoError::excel(1004, ""))
+    }
+
     /// `ListObjects.Add(SourceType, Source, LinkSource, XlListObjectHasHeaders, Destination,
     /// TableStyleName)`: a range source with headers (xlYes). The first table gets Excel's default
     /// name `Table1`, the next free one after it (excel-answers.md Q1: table names are workbook-wide).
@@ -710,7 +742,11 @@ impl WorkbookAutomation {
             AutoValue::Missing => XL_GUESS,
             other => geometry::integer(other)?,
         };
-        let range = self.source_range(target, call.arg(1), sheet)?;
+        let range = if call.arg(1).is_missing() {
+            self.list_range(sheet)?
+        } else {
+            self.source_range(target, call.arg(1), sheet)?
+        };
         if range.area_count() != 1 {
             return Err(AutoError::excel(1004, ""));
         }
@@ -738,7 +774,15 @@ impl WorkbookAutomation {
                         .and_then(|at| model.cell(at))
                         .is_some_and(|cell| matches!(cell, crate::CellInput::Text(_)))
                 });
-                if headers == XL_GUESS && !text_first_row {
+                // Text above nothing but text is no heading.
+                let other_below = (area.first().row() + 1..=area.last().row().min(area.first().row() + 50)).any(|row| {
+                    (area.first().column()..=area.last().column()).any(|column| {
+                        CellKey::new(sheet, row, column).ok().and_then(|at| model.cell(at))
+                            .is_some_and(|cell| !matches!(cell, crate::CellInput::Text(_)))
+                    })
+                });
+                let one_kind = area.column_count() == 1 && area.row_count() > 1 && !other_below;
+                if headers == XL_GUESS && (!text_first_row || one_kind) {
                     insert_header = true;
                 }
             }

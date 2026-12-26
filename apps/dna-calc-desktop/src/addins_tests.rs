@@ -8,11 +8,21 @@ use calc_skin_host::SkinHost;
 use std::sync::Arc;
 
 fn xlam(module: &str) -> Vec<u8> {
-    let book = calc_doc::source_vba_package(&[
+    xlam_with_ribbon(module, None)
+}
+
+fn xlam_with_ribbon(module: &str, ribbon: Option<&str>) -> Vec<u8> {
+    xlam_with(module, "", ribbon)
+}
+
+/// `book`: the code of its ThisWorkbook.
+fn xlam_with(module: &str, book: &str, ribbon: Option<&str>) -> Vec<u8> {
+    let modules = [
         SourceModule { name: "Module1", kind: SourceModuleKind::Standard, source: module },
-        SourceModule { name: "ThisWorkbook", kind: SourceModuleKind::Workbook, source: "" },
-    ])
-    .unwrap();
+        SourceModule { name: "ThisWorkbook", kind: SourceModuleKind::Workbook, source: book },
+    ];
+    let ribbon = calc_doc::SourceRibbon { office_2007: None, office_2010: ribbon.map(str::as_bytes), saved_toolbar: None };
+    let book = calc_doc::source_vba_package_with_ribbon(&modules, ribbon).unwrap();
     let source = calc_doc::open(Arc::new(MemorySource::new(book)), &Default::default()).unwrap();
     let policy = SavePolicy { format: SaveFormat::Spreadsheet(SpreadsheetFormat::Xlam), ..Default::default() };
     let mut bytes = Vec::new();
@@ -66,6 +76,9 @@ impl AddinProgram for Program {
     fn connect_com(&self, progid: &str, connect: bool) -> Result<(), String> {
         self.connected.borrow_mut().push((progid.into(), connect));
         Ok(())
+    }
+    fn press_com(&self, progid: &str, press: &RibbonPress) -> Result<(), String> {
+        Err(format!("{progid}: {press:?}"))
     }
     fn run_command(&self, addin: &str, command: &str, workbook: WorkbookId) -> Result<(), String> {
         run_on(&self.native, &self.macros, &self.host, addin, command, workbook)
@@ -406,9 +419,8 @@ fn an_add_in_keeps_the_macro_security_its_person_chose() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
-/// Native-only: the list of the program's COM add-ins. Each is a program with all rights, so without Unguarded as the
+/// Native-only: the list of the program's COM add-ins, which only Windows fills. Each is a program with all rights, so without Unguarded as the
 /// default each waits for its person. The ones that are gone leave the list, and loading one asks the object model.
-#[cfg(windows)]
 #[test]
 fn com_add_ins_load_when_their_person_admits_them() {
     let folder = folder("com");
@@ -442,8 +454,15 @@ fn com_add_ins_load_when_their_person_admits_them() {
     let chosen = ComAdmission::Chosen { others: false, except: vec!["Sample.Two".into()] };
     assert_eq!((states(&program)[1], program.addins().com_admission(off)), (AddinState::Loaded, chosen));
 
+    // The person can also choose the level of a registered add-in, which has no file to read.
+    program.ask(AddinCommand::MacroSecurity { id: "com:Sample.One".into(), level: Some(MacroSecurity::Off) }, MacroSecurity::Unguarded).unwrap();
+    program.ask(AddinCommand::Load { id: "com:Sample.One".into(), approved: false }, MacroSecurity::Unguarded).unwrap();
+    assert_eq!(states(&program)[0], AddinState::Failed);
+    assert_eq!(program.addins().com_admission(unguarded), ComAdmission::Chosen { others: true, except: vec!["Sample.One".into()] });
+
     program.addins().list_com(None, off);
-    assert!(refused(&program) && program.list().addins.is_empty());
+    assert_eq!(refused(&program), cfg!(windows));
+    assert!(program.list().addins.is_empty());
     std::fs::remove_dir_all(folder).unwrap();
 }
 
@@ -681,6 +700,10 @@ impl<'a> RibbonPage<'a> {
         use calc_skin::*;
         run_queued(&self.program.native.borrow(), &self.program.macros, &self.program.host);
         self.program.macros.tell_events(&self.program.host, &self.program.addins().desk);
+        // As the program does between its other work.
+        if let Some(ran) = self.program.host.runtime().run_due_scheduled_macro(true) {
+            ran.unwrap();
+        }
         self.program.tick();
         for packet in self.page.next_packets().unwrap() {
             let mut shown = self.shown.borrow_mut();
@@ -777,6 +800,113 @@ fn a_recompiled_xll_has_buttons_on_the_ribbon() {
     program.ask(AddinCommand::Unload { id: program.only().id }, MacroSecurity::Unguarded).unwrap();
     page.tick();
     assert!(page.shown.borrow().is_empty(), "{:?}", page.shown);
+}
+
+/// Native-only: the VBA of an add-in file says what its tab and its entries of the cell menu show, fills a menu each time
+/// it opens, and hears what the person does there.
+#[cfg(unix)]
+#[test]
+fn a_vba_add_in_has_its_ribbon_and_its_entries_of_the_cell_menu() {
+    use calc_skin::{Invocation, SurfaceValue};
+    const MENU: &str = r#"
+        Private ui As IRibbonUI, count As Long
+        Public Sub Loaded(ribbon As IRibbonUI)
+            Set ui = ribbon
+        End Sub
+        Public Sub LabelOf(control As IRibbonControl, ByRef returned)
+            returned = control.Tag & " " & count
+        End Sub
+        Public Sub Recent(control As IRibbonControl, ByRef returned)
+            count = count + 1
+            returned = "<menu xmlns=""http://schemas.microsoft.com/office/2009/07/customui"">" & _
+                "<button id=""again"" tag=""T"" label=""Again " & count & """ onAction=""Go""/></menu>"
+        End Sub
+        Public Sub Go(control As IRibbonControl)
+            ActiveCell.Value = control.ID & "/" & control.Tag
+            ui.InvalidateControl "label"
+        End Sub
+        Public Sub Follow(control As IRibbonControl, pressed As Boolean)
+            ActiveCell.Value = "pressed " & pressed
+        End Sub
+    "#;
+    let xml = r#"<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui" onLoad="Loaded">
+        <ribbon><tabs><tab id="mine" label="Mine"><group id="g" label="Work">
+            <button id="label" tag="Run" getLabel="LabelOf" onAction="Go"/>
+        </group></tab></tabs></ribbon>
+        <contextMenus><contextMenu idMso="ContextMenuCell">
+            <button idMso="FormatCellsDialog" visible="false"/>
+            <toggleButton id="follow" label="Follow" insertBeforeMso="Cut" onAction="Follow"/>
+            <dynamicMenu id="recent" label="Recent" getContent="Recent" invalidateContentOnDrop="true"/>
+        </contextMenu></contextMenus></customUI>"#;
+    let folder = folder("vba-ribbon");
+    let file = folder.join("Menus.xlam");
+    std::fs::write(&file, xlam_with_ribbon(MENU, Some(xml))).unwrap();
+    let program = Program::start(&folder, MacroSecurity::Unguarded);
+    // As the program does: only then do the macros of an add-in reach the person's workbook.
+    program.host.follow_active_workbook();
+    let page = RibbonPage::open(&program);
+    program.browse(&file, MacroSecurity::Unguarded);
+    page.until("its entries", |page| page.find("Recent").is_some());
+    assert!(page.find("Run 0").is_some(), "the menu is not asked for before it opens: {:#?}", page.shown);
+    // The page says that the menu opens.
+    page.press("Recent", Invocation::Click);
+    page.until("the menu", |page| page.find("Again 1").is_some());
+
+    page.press("Again 1", Invocation::Click);
+    assert_eq!(program.shown(1), "again/T");
+    page.until("the new label", |page| page.find("Run 1").is_some());
+    page.press("Follow", Invocation::Toggle(true));
+    assert_eq!(program.shown(1), "pressed True");
+    page.until("the mark", |page| page.find("Follow").unwrap().0.props.get("pressed") == Some(&SurfaceValue::Boolean(true)));
+
+    page.press("Recent", Invocation::Click);
+    page.until("the menu filled again", |page| page.find("Again 2").is_some());
+
+    program.ask(AddinCommand::Unload { id: program.only().id }, MacroSecurity::Unguarded).unwrap();
+    page.until("the unloading", |page| page.shown.borrow().is_empty());
+}
+
+/// As add-ins of before the ribbon do (dc-sr88m): a menu in the old menu bar and an entry of the cell menu, made when
+/// the add-in opens and taken away when it closes.
+#[cfg(unix)]
+#[test]
+fn a_vba_add_in_puts_its_menu_in_the_old_menu_bar() {
+    use calc_skin::Invocation;
+    const BOOK: &str = r#"
+        Private Sub Workbook_Open()
+            Dim menu As CommandBarPopup
+            Set menu = Application.CommandBars("Worksheet Menu Bar").Controls.Add(Type:=msoControlPopup, Before:=9, Temporary:=True)
+            menu.Caption = "&Old tools"
+            With menu.Controls.Add(Type:=msoControlButton)
+                .Caption = "&Fill it": .OnAction = "FillIt": .Tag = "old": .FaceId = 59
+            End With
+            With Application.CommandBars("Cell").Controls.Add(Type:=msoControlButton, Temporary:=True)
+                .Caption = "Fill from here": .OnAction = "'" & ThisWorkbook.Name & "'!FillIt": .Tag = "cell"
+            End With
+        End Sub
+        Private Sub Workbook_BeforeClose(Cancel As Boolean)
+            On Error Resume Next
+            Application.CommandBars("Worksheet Menu Bar").Controls("&Old tools").Delete
+            Application.CommandBars.FindControl(Tag:="cell").Delete
+        End Sub
+    "#;
+    const MODULE: &str = "Public Sub FillIt()\n ActiveCell.Value = Application.CommandBars.ActionControl.Tag\nEnd Sub\n";
+    let folder = folder("vba-old-menus");
+    let file = folder.join("Old.xlam");
+    std::fs::write(&file, xlam_with(MODULE, BOOK, None)).unwrap();
+    let program = Program::start(&folder, MacroSecurity::Unguarded);
+    program.host.follow_active_workbook();
+    let page = RibbonPage::open(&program);
+    program.browse(&file, MacroSecurity::Unguarded);
+    page.until("its entries", |page| page.find("Fill it").is_some() && page.find("Fill from here").is_some());
+
+    page.press("Fill it", Invocation::Click);
+    page.until("the first macro", |_| program.shown(1) == "old");
+    page.press("Fill from here", Invocation::Click);
+    page.until("the second macro", |_| program.shown(1) == "cell");
+
+    program.ask(AddinCommand::Unload { id: program.only().id }, MacroSecurity::Unguarded).unwrap();
+    page.until("the unloading", |page| page.shown.borrow().is_empty());
 }
 
 /// Native-only: the ribbon class of an Excel-DNA add-in rebuilt for Linux is asked for its labels, states and pictures as
@@ -880,6 +1010,25 @@ fn a_python_add_in_has_its_ribbon() {
 
     let id = program.list().addins.into_iter().find(|addin| addin.label == "Ribbon").unwrap().id;
     program.ask(AddinCommand::Unload { id }, level).unwrap();
+    page.until("the unloading", |page| page.shown.borrow().is_empty());
+}
+
+/// Native-only: xlOil's own test add-in in C++ has its tab, whose buttons run C++, and shows its pane, which is empty in Excel too.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs xlOil built for Linux: XLOIL_LINUX_BUILD"]
+fn a_cpp_add_in_with_xloil_has_its_ribbon_and_pane() {
+    let built = PathBuf::from(std::env::var("XLOIL_LINUX_BUILD").expect("XLOIL_LINUX_BUILD"));
+    let level = MacroSecurity::Unguarded;
+    let program = Program::start(&folder("cpp-ribbon"), level);
+    let page = RibbonPage::open(&program);
+    program.browse(&built.join("TestAddin.xll"), level);
+    page.until("its tab", |page| page.find("ConBold").is_some());
+    page.until("its pane", |page| page.panes.borrow().values().any(|(_, _, title)| title == "xloil"));
+    page.press("ConBold", calc_skin::Invocation::Click);
+    page.press("Combo Box", calc_skin::Invocation::Text("Item 2".into()));
+
+    program.ask(AddinCommand::Unload { id: program.only().id }, level).unwrap();
     page.until("the unloading", |page| page.shown.borrow().is_empty());
 }
 
@@ -1186,10 +1335,50 @@ fn a_python_add_in_stops_a_save() {
     check_saves(&kit.join("SaveCheck.xll"), &folder("python-save"));
 }
 
+/// Native-only: a Python add-in hears a right click before DNA Calc shows its menu, and can keep the menu away.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs xlOil built for Linux: XLOIL_LINUX_BUILD"]
+fn a_python_add_in_hears_a_right_click() {
+    let kit = PathBuf::from(std::env::var("XLOIL_LINUX_BUILD").expect("XLOIL_LINUX_BUILD")).join("kit");
+    let (mine, level) = (folder("python-click"), MacroSecurity::Unguarded);
+    std::fs::copy(kit.join("xlOil.xll"), mine.join("Clicks.xll")).unwrap();
+    std::os::unix::fs::symlink(kit.join("lib"), mine.join("lib")).unwrap();
+    let code = "import xloil as xlo\ndef clicked(sheet, target, cancel):\n    xlo.active_workbook()[sheet]['A1'] = target.address(local=True)\n    \
+                cancel.value = True\nxlo.event.SheetBeforeRightClick += clicked\n";
+    std::fs::write(mine.join("Clicks.py"), code).unwrap();
+    let program = Program::start(&mine, level);
+    let origin = calc_host_vba::FileOrigin::Local;
+    program.host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, MacroPolicy::stored(level), origin).unwrap();
+    program.browse(&mine.join("Clicks.xll"), level);
+    let started = Instant::now();
+    loop {
+        program.macros.tell_events(&program.host, &program.addins().desk);
+        run_queued(&program.native.borrow(), &program.macros, &program.host);
+        program.tick();
+        let stopped = program.session(|session| {
+            let at = calc_host::value::CellKey::new(session.host().sheets()[0].id(), 3, 2).unwrap();
+            session.hears_clicks(true) && session.notify_before_right_click(vec![calc_host::value::GridArea::cell(at)]).unwrap() == Some(true)
+        });
+        if stopped {
+            break;
+        }
+        assert!(started.elapsed() < Duration::from_secs(20), "{:?}", program.list());
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(program.shown_at(1, 1), "B3");
+}
+
 /// The help page's table of which add-ins load in this program is what the program offers.
 #[test]
 fn the_help_page_says_which_addins_load_here() {
-    let place = if cfg!(windows) { "Windows app" } else { "Linux app" };
+    let place = if cfg!(windows) {
+        "Windows app"
+    } else if cfg!(target_os = "macos") {
+        "Mac app"
+    } else {
+        "Linux app"
+    };
     let guide = include_str!("../../../docs/user/add-ins.md");
     for route in routes(cfg!(windows)) {
         let loads = !matches!(route.way, AddinWay::Refused { .. });

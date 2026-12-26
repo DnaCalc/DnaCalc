@@ -14,6 +14,7 @@ const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const DRAWING: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing";
 const IMAGE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
+const HYPERLINK: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
 const CHART: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart";
 const CHARTEX: &str = "http://schemas.microsoft.com/office/2014/relationships/chartEx";
 
@@ -98,7 +99,11 @@ pub(super) fn data_table(table: &calc_doc_model::ChartDataTable, namespace: &str
     ] {
         bytes.extend(format!("<c:{name} val=\"{}\"/>", u8::from(on)).into_bytes());
     }
-    bytes.extend(outline(None, &table.paint));
+    if table.paint.fill.is_some() || table.paint.no_fill || table.paint.dash.is_some() {
+        bytes.extend(super::looks::paint_xml(&table.paint));
+    } else {
+        bytes.extend(outline(None, &table.paint));
+    }
     if table.text != Default::default() {
         bytes.extend(font::fresh(&table.text));
     }
@@ -204,7 +209,7 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
             if !indices.insert(s.index)
                 || s.fill
                     .as_deref()
-                    .is_some_and(|s| s.len() != 6 || !s.bytes().all(|b| b.is_ascii_hexdigit()))
+                    .is_some_and(|s| !super::colour::known(s))
             {
                 return Err(fail("Use distinct series indices and RGB colours"));
             }
@@ -396,7 +401,12 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
             if p.kind == "lineChart" && line != ChartBorder::default() && !line.none {
                 line.color = line.color.or_else(|| s.fill.clone());
             }
-            series.extend(colour::fresh_series(s.fill.as_deref(), &line));
+            // A gradient has no place in the series' one color.
+            let gradient = s.paint.gradient.as_ref().filter(|_| s.fill.is_none()).and_then(|_| colour::of_paint(&s.paint));
+            match &gradient {
+                Some(fill) => series.extend(colour::fresh_fill(Some(fill), &line)),
+                None => series.extend(colour::fresh_series(s.fill.as_deref(), &line)),
+            }
             if bubble {
                 series.extend(colour::see_through(s));
             }
@@ -620,7 +630,7 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
     bytes.extend(b"</c:chartSpace>");
     let part = crate::xml::XmlPart::new(chart.part.clone(), bytes, crate::xml::XmlLimits::default());
     let bytes = font::apply_elements(&part, &Default::default(), &chart.element_text)?;
-    let (written, whole) = super::details::created(chart, if excel { "out" } else { "none" }, |axis| {
+    let (written, whole) = super::details::created(chart, excel, if excel { "out" } else { "none" }, |axis| {
         let secondary = is_secondary(axis);
         (!(secondary && axis.kind == "catAx")).then(|| if secondary { "max" } else { "autoZero" }.to_owned())
     });
@@ -732,8 +742,8 @@ fn frame(chart: &Chart, id: u32, rel: &str) -> Result<Vec<u8>, SaveRefusal> {
     if modern {
         bytes = modern::alternatives(chart, &String::from_utf8_lossy(&bytes), (width, height)).into_bytes();
     }
-    let prints = if chart.prints { "" } else { " fPrintsWithSheet=\"0\"" };
-    Ok([open.as_bytes(), &bytes, format!("<xdr:clientData{prints}/></xdr:{tag}>").as_bytes()].concat())
+    let client = client_data(chart.locked, chart.prints);
+    Ok([open.as_bytes(), &bytes, format!("{client}</xdr:{tag}>").as_bytes()].concat())
 }
 
 /// Whether a chart sheet would be saved without a chart. Excel does not open such a workbook, nor repair it
@@ -760,6 +770,7 @@ fn empty(part: String) -> Chart {
         ..ChartAxis::default()
     };
     Chart {
+        shapes: Vec::new(),
         edit_as: None,
         looks: calc_doc_model::ChartLooks { na_as_blank: true, ..Default::default() },
         part,
@@ -767,6 +778,7 @@ fn empty(part: String) -> Chart {
         description: None,
         hidden: false,
         prints: true,
+        locked: true,
         anchor: ChartAnchor::Absolute { x: 0, y: 0, width: 9_293_678, height: 6_000_000 },
         drawing_id: Some(2),
         lang: None,
@@ -797,8 +809,10 @@ fn empty(part: String) -> Chart {
         element_text_complex: Default::default(),
         element_paint: Default::default(),
         element_turn: Default::default(),
+        element_place: Default::default(),
         legend_hidden: Default::default(),
         kept_formulas: Vec::new(),
+        settings: Default::default(),
         element_text: Default::default(),
     }
 }
@@ -872,7 +886,8 @@ pub(super) fn finish(
             .iter()
             .copied()
             .zip(kept.iter().copied())
-            .filter(|(old, now)| old.anchor != now.anchor || old.name != now.name || old.hidden != now.hidden || old.description != now.description)
+            .filter(|(old, now)| old.anchor != now.anchor || old.name != now.name || old.hidden != now.hidden || old.description != now.description
+                || old.edit_as != now.edit_as || (old.prints, old.locked) != (now.prints, now.locked))
             .collect();
         let mut plan = super::stored::plan(before.definitions().shapes(sheet), after.definitions().shapes(sheet))?;
         plan.sheet_name = after.sheet_by_id(sheet).map(|sheet| sheet.name().text().to_string_lossy());
@@ -913,6 +928,12 @@ pub(crate) struct Moves<'a> {
     pub(crate) moved_in: &'a [Chart],
     /// The parts that left: their frames go from the drawing.
     pub(crate) removed: &'a [String],
+}
+
+/// The end of an anchor: whether the sheet's protection covers the object, and whether it prints.
+pub(crate) fn client_data(locked: bool, prints: bool) -> String {
+    let off = |on: bool, name: &str| if on { String::new() } else { format!(" {name}=\"0\"") };
+    format!("<xdr:clientData{}{}/>", off(locked, "fLocksWithSheet"), off(prints, "fPrintsWithSheet"))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1012,6 +1033,9 @@ pub(crate) fn add_with(
                     name: (old.name != now.name).then(|| now.name.clone()),
                     hidden: (old.hidden != now.hidden).then_some(now.hidden),
                     description: (old.description != now.description).then(|| now.description.clone().unwrap_or_default()),
+                    edit_as: (old.edit_as != now.edit_as).then(|| now.edit_as.clone()),
+                    prints: (old.prints != now.prints).then_some(now.prints),
+                    locked: (old.locked != now.locked).then_some(now.locked),
                 },
             );
         }
@@ -1037,6 +1061,21 @@ pub(crate) fn add_with(
     let mut xml = distinct(parts::current_part(package, out, &drawing, empty.as_bytes())?);
     let original_xml = xml.with_bytes(xml.bytes().to_vec());
     let shape_edits = plan.map(|p| &p.edits);
+    // The relationships of the objects' links.
+    let mut names = super::super::shapes::Names::default();
+    let mut linked: Vec<&calc_doc_model::Shape> = new_shapes.iter().collect();
+    linked.extend(shape_edits.iter().flat_map(|edits| edits.values()).filter_map(|edit| match edit {
+        super::stored::StoredEdit::Changed(_, now) => Some(*now),
+        super::stored::StoredEdit::Deleted => None,
+    }));
+    while let Some(shape) = linked.pop() {
+        linked.extend(&shape.children);
+        // One copied from another drawing brings its own.
+        let Some(link) = shape.link.as_ref().filter(|_| shape.copy_from.is_none()) else { continue };
+        let mode = if link.address.is_some() { TargetMode::External } else { TargetMode::Internal };
+        let id = parts::ensure_relationship_target(package, out, &drawing, HYPERLINK, &link.target(), mode)?;
+        names.links.insert(link.target(), id);
+    }
     if shape_edits.is_some_and(|e| !e.is_empty()) || !chart_map.is_empty() || !deleted.is_empty() {
         // The model holds anchors as they were before the session's row and column edits, which the save moves the
         // stored part through. With such edits on this sheet the stored objects are edited in the part as the file
@@ -1047,12 +1086,12 @@ pub(crate) fn add_with(
         match moved {
             Some(_) => {
                 let stored = distinct(super::super::strings::read_part(package, &drawing)?);
-                let edited = super::stored::edit_with_charts(&stored, edits, &chart_map, &deleted)?;
+                let edited = super::stored::edit_with_charts(&stored, edits, &chart_map, &deleted, &names)?;
                 let body = moved_part(edited, &drawing, source, structural)?;
                 xml = xml.with_bytes(body);
             }
             None => {
-                let edited = super::stored::edit_with_charts(&xml, edits, &chart_map, &deleted)?;
+                let edited = super::stored::edit_with_charts(&xml, edits, &chart_map, &deleted, &names)?;
                 xml = xml.with_bytes(edited);
             }
         }
@@ -1076,7 +1115,7 @@ pub(crate) fn add_with(
     let mut frames = Vec::new();
     // Authored shapes keep their ids when the drawing leaves them free; one that collides with
     // an id of the drawing is given the next free one, and the connectors glued to it follow.
-    let mut remap: std::collections::BTreeMap<u32, u32> = Default::default();
+    let mut remap = names;
     // A chart a macro made keeps its identity when the drawing leaves it free (its name `Chart N`
     // is that identity less one); the shapes take theirs around it.
     let mut chart_ids: std::collections::BTreeMap<&str, u32> = Default::default();
@@ -1103,7 +1142,7 @@ pub(crate) fn add_with(
             shape.id
         };
         ids.insert(id);
-        remap.insert(shape.id, id);
+        remap.ids.insert(shape.id, id);
     }
     for chart in new {
         let suffix = chart
@@ -1162,7 +1201,7 @@ pub(crate) fn add_with(
         )?;
         if chart.copy_of.is_some() {
             super::copied::companions(package, chart, out)?;
-        } else if modern::is_modern(chart) {
+        } else if modern::is_modern(chart) || chart.looks.style > 48 {
             for companion in modern::companions(chart)? {
                 parts::put_part(package, out, &companion.part, companion.bytes);
                 parts::ensure_content_type(package, out, &companion.part, companion.content_type)?;

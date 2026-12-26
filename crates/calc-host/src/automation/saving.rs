@@ -17,6 +17,11 @@ pub trait WorkbookFiles {
     fn read(&self, _path: &str) -> Option<Result<Vec<u8>, AutoError>> {
         None
     }
+    /// Whether these are the files of an add-in's own code or of another program, which run with the person's rights.
+    /// They save and close any open workbook. A macro's files are those of its own workbook.
+    fn of_program(&self) -> bool {
+        false
+    }
     /// How a macro names the workbook file that the program has as `path`.
     fn shown_path(&self, path: &str) -> String {
         path.to_owned()
@@ -34,6 +39,22 @@ impl WorkbookAutomation {
         {
             handlers.on("Workbook", member, kind, Self::own_file);
         }
+        // The whole workbook, or, as a text file, this sheet of it.
+        handlers.on("Worksheet", "SaveAs", Method, |m, t, c| {
+            if c.args.len() > 10 {
+                return Err(geometry::bad_count());
+            }
+            let AutoValue::Object(book) = m.invoke_named(t, "Parent", Get, &[])? else { return Err(geometry::type_mismatch()) };
+            let before = m.invoke_named(&book, "ActiveSheet", Get, &[])?;
+            m.invoke_named(t, "Activate", Method, &[])?;
+            // What follows the sixth is of the list of recent files and of text files' code pages.
+            let saved = m.invoke_named(&book, "SaveAs", Method, &c.args[..c.args.len().min(6)]);
+            // The sheet that was active stays so (Excel 16.0.20729).
+            if let AutoValue::Object(before) = before {
+                m.invoke_named(&before, "Activate", Method, &[])?;
+            }
+            saved
+        });
     }
 
     fn own_file(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -45,6 +66,24 @@ impl WorkbookAutomation {
             self.context_changed(session);
             Ok(reply)
         })
+    }
+}
+
+impl WorkbookAutomation {
+    /// The files of an add-in or another program, where the caller is one.
+    pub(super) fn program_files(&self) -> Option<&dyn WorkbookFiles> {
+        self.host.workbook_files().filter(|files| files.of_program())
+    }
+
+    /// One of the members above on another open workbook, for an add-in or another program.
+    pub(super) fn foreign_file(&self, files: &dyn WorkbookFiles, book: &super::books::Listed, call: &Call<'_>) -> Reply {
+        let session = self.runtime().session_of(book.id).ok_or(AutoError::Disconnected)?;
+        let mut session = session.try_borrow_mut().map_err(|_| super::busy())?;
+        let reply = book_file(&self.runtime(), files, &mut session, book.id, call)?;
+        if let Some(handle) = &book.automation {
+            handle.session_changed(&session);
+        }
+        Ok(reply)
     }
 }
 
@@ -96,6 +135,24 @@ fn format_of(session: &HostSession) -> SaveFormat {
         .map_or(SaveFormat::Spreadsheet(session.host().loaded().spreadsheet_format()), |(.., format)| *format)
 }
 
+fn wrong_extension() -> AutoError {
+    AutoError::excel(
+        1004,
+        "This extension can not be used with the selected file type. Change the file extension in the File name text \
+         box or select a different file type by changing the Save as type.",
+    )
+}
+
+/// The format of the file `destination` that a closing workbook is saved to. As with `SaveAs` without a format, a
+/// name that stands for another format than the workbook's own is refused.
+pub fn closing_format(session: &HostSession, destination: &str) -> Result<SaveFormat, AutoError> {
+    let own = format_of(session);
+    match known_extension(destination) {
+        Some((.., format)) if *format != own => Err(wrong_extension()),
+        _ => Ok(own),
+    }
+}
+
 /// `Workbook.Save`, `SaveAs` and `SaveCopyAs`.
 fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSession, id: u64, call: &Call<'_>) -> Reply {
     let how = call.member.name.as_str();
@@ -104,6 +161,7 @@ fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSess
     let current = format_of(session);
     let read_only = runtime.is_read_only(id);
     let mut text = runtime.text_file(id);
+    let mut password = None;
     let (path, format) = match how {
         "Save" => {
             no_args(call)?;
@@ -133,8 +191,11 @@ fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSess
             if how == "SaveCopyAs" && call.args.len() > 1 || call.args.len() > 13 {
                 return Err(geometry::bad_count());
             }
-            if !(2..7).all(plain) {
-                return Err(AutoError::not_modelled("Workbook.SaveAs with a password, a backup or sharing", "dc-oxh8w.75"));
+            if !(3..7).all(plain) {
+                return Err(AutoError::not_modelled("Workbook.SaveAs with a password to write, a backup or sharing", "dc-oxh8w.75"));
+            }
+            if !plain(2) {
+                password = Some(call.arg(2).as_text().ok_or_else(geometry::type_mismatch)?);
             }
             let format = match asked {
                 AutoValue::Missing | AutoValue::Empty => current,
@@ -155,12 +216,7 @@ fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSess
                 }
                 Some((.., known)) if *known == format && text.is_none() => {}
                 Some(_) => {
-                    return Err(AutoError::excel(
-                        1004,
-                        "This extension can not be used with the selected file type. Change the file \
-                         extension in the File name text box or select a different file type by changing \
-                         the Save as type.",
-                    ));
+                    return Err(wrong_extension());
                 }
                 None => {
                     path.push('.');
@@ -180,6 +236,9 @@ fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSess
             1004,
             format!("'{path}' exists. Set Application.DisplayAlerts to False to replace it"),
         ));
+    }
+    if let Some(password) = password {
+        session.change_book_settings(|settings| settings.password = Some(calc_doc::BookPassword(password)));
     }
     let policy = SavePolicy {
         format,

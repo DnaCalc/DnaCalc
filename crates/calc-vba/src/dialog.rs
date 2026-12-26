@@ -99,11 +99,14 @@ pub enum DialogQuestion {
     /// `Range.AutoFit`: measure the displayed text of the rows or columns of an area. Nobody is asked.
     FitContents { area: GridArea, rows: bool },
     /// `Worksheet.PrintOut` or `PrintPreview`.
-    PrintWorksheet { sheet: SheetId, preview: bool },
+    PrintWorksheet { sheet: SheetId, areas: Vec<GridArea>, preview: bool },
     /// `Application.Wait`: go on at this local time, a 1900-system serial. Nobody is asked.
     Until { time: f64 },
     /// A modal UserForm waits for the person's next input, which its own window brings.
     FormInput,
+    /// `Workbooks.Open` opened this workbook, whose own macros run before the call returns. Nobody is asked, and the
+    /// questions of those macros take this one's place.
+    Opening { workbook: u64 },
     /// The run has used up a slice of steps and goes on at the host's next turn. Nobody is asked.
     NextTurn,
 }
@@ -128,6 +131,8 @@ pub enum DialogReply {
     Range(String),
     /// The paths of the files granted, in the macro's own file namespace.
     Files(Vec<String>),
+    /// Files or a folder of the computer that the program runs on, chosen in its own dialog, by the computer's paths.
+    OwnFiles(Vec<String>),
     /// The person goes on with what the host asked about.
     Confirmed,
     /// The sizes of the rows or columns measured for `Range.AutoFit`.
@@ -138,6 +143,8 @@ pub enum DialogReply {
     TimeReached,
     /// The form's window has input.
     FormInput,
+    /// The macros that this workbook runs as it opens have ended.
+    Opened { workbook: u64 },
     /// The host's next turn has come.
     NextTurn,
     /// It has, and the person wants the run to stop: VBA's error 18.
@@ -239,11 +246,11 @@ fn ask(
                 DialogReply::Text(text) => Some(DialogAnswer::Text(text.clone())),
                 DialogReply::Value(value) => Some(DialogAnswer::Text(value.as_text().unwrap_or_else(|| format!("{value:?}")))),
                 DialogReply::Range(address) => Some(DialogAnswer::Text(address.clone())),
-                DialogReply::Files(paths) => Some(DialogAnswer::File(Some(paths.join(";")))),
+                DialogReply::Files(paths) | DialogReply::OwnFiles(paths) => Some(DialogAnswer::File(Some(paths.join(";")))),
                 DialogReply::Confirmed => Some(DialogAnswer::Text("confirmed".into())),
                 DialogReply::Cancelled => Some(DialogAnswer::Text(String::new())),
                 DialogReply::Unavailable | DialogReply::Sizes(_) | DialogReply::Printed | DialogReply::TimeReached
-                | DialogReply::FormInput | DialogReply::NextTurn | DialogReply::Interrupt => None,
+                | DialogReply::FormInput | DialogReply::Opened { .. } | DialogReply::NextTurn | DialogReply::Interrupt => None,
             };
             record(&mut exchange, answer);
             return match reply {
@@ -301,6 +308,17 @@ pub fn serve(question: impl FnOnce() -> Option<DialogQuestion>) -> Option<Served
         return Some(Served::Later);
     }
     Some(Served::CannotWait)
+}
+
+/// The workbook that the host call being made opened, when it waited for that workbook's macros and goes on now.
+pub fn opened() -> Option<u64> {
+    if !WAITING.is_set() || !wait::repeated() {
+        return None;
+    }
+    let reply = exchange(|exchange| exchange.reply.take_if(|reply| matches!(reply, DialogReply::Opened { .. }))).flatten();
+    let Some(DialogReply::Opened { workbook }) = reply else { return None };
+    wait::take_repeated();
+    Some(workbook)
 }
 
 /// Whether the host call being made is a macro's and can wait for the page.
@@ -375,7 +393,11 @@ pub fn application_input(question: &DialogQuestion) -> Option<Result<DialogReply
 
 /// A file dialog in a run whose page answers later; `None` where there is no such run.
 pub fn pick_files(dialog: &calc_object_model::FileDialog) -> Option<Result<DialogReply, &'static str>> {
-    let member = if dialog.save { "GetSaveAsFilename" } else { "GetOpenFilename" };
+    let member = match (dialog.folder, dialog.save) {
+        (true, _) => "FileDialog.Show",
+        (false, true) => "GetSaveAsFilename",
+        (false, false) => "GetOpenFilename",
+    };
     let title = Some(dialog.title.clone().unwrap_or_default());
     ask(member, title, |_| Some(DialogQuestion::Files(dialog.clone())))
 }

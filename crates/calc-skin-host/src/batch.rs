@@ -2018,6 +2018,30 @@ fn prepare_one(
                     edits.extend(state.session().prepare_new_slicers(cell(*at)?, columns, cell(*corner)?)
                         .map_err(|reason| Refusal::Excel { reason })?);
                 }
+                ModelChange::ChooseSlicerItems { sheet, slicer, .. } | ModelChange::ConnectSlicer { sheet, slicer, .. } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Use a slicer in one workbook change"));
+                    }
+                    let held = state.session();
+                    let id = crate::query::checked_sheet(held.host(), *sheet)?;
+                    let cache = held.host().shapes(id).iter().find(|shape| shape.id == *slicer).and_then(|shape| shape.slicer.as_ref())
+                        .map(|slicer| slicer.cache.clone()).ok_or_else(|| invalid("The slicer no longer exists"))?;
+                    let changed = match change {
+                        ModelChange::ChooseSlicerItems { items, .. } => calc_host::prepare_slicer_choice(held.host(), &cache, items),
+                        ModelChange::ConnectSlicer { pivots, .. } => {
+                            let parts = pivots.iter().map(|at| calc_host::pivot_part_at(held.host(), cell(*at)?).ok_or_else(|| invalid("The PivotTable no longer exists")))
+                                .collect::<Result<Vec<_>, Refusal>>()?;
+                            held.prepare_slicer_connections(&cache, &parts)
+                        }
+                        _ => unreachable!("one of the two"),
+                    };
+                    edits.extend(changed.map_err(|reason| Refusal::Excel { reason })?);
+                    // A table that is connected or let go may show the same cells.
+                    let shared = held.host().shapes(id).iter().find(|shape| shape.id == *slicer).and_then(|shape| shape.slicer.as_ref()?.pivot.as_ref())
+                        .and_then(|slicer| calc_host::pivots_for_slicer(held.host(), slicer).next());
+                    pivot_cache = shared.map(|table| table.cache_id);
+                }
                 ModelChange::InsertDrawing { sheet, drawing, frame } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
@@ -2709,7 +2733,7 @@ fn prepare_one(
                         pivot_cache = calc_host::pivot_cache_at(host, at);
                     }
                 }
-                ModelChange::SortPivotFrom { at, descending } => {
+                ModelChange::SortPivotFrom { at, descending, across } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
                         return Err(invalid("Sort the PivotTable in a single workbook change"));
@@ -2718,7 +2742,8 @@ fn prepare_one(
                     let held = state.session();
                     let host = held.host();
                     allowed(host, GridArea::cell(at), calc_host::ProtectedEdit::PivotFilter)?;
-                    if let Some(sorted) = calc_host::prepare_pivot_sort_from(host, at, *descending)
+                    let sort = if *across { calc_host::prepare_pivot_sort_across } else { calc_host::prepare_pivot_sort_from };
+                    if let Some(sorted) = sort(host, at, *descending)
                         .map_err(|reason| Refusal::Excel { reason })?
                     {
                         edits.extend(sorted);
@@ -2746,6 +2771,7 @@ fn prepare_one(
                         Edit::Keep => (calc_host::ProtectedEdit::PivotFilter, calc_host::PivotItemEdit::Keep),
                         Edit::Hide => (calc_host::ProtectedEdit::PivotFilter, calc_host::PivotItemEdit::Hide),
                         Edit::ExpandField(expand) => (calc_host::ProtectedEdit::PivotDetail, calc_host::PivotItemEdit::ExpandField(expand)),
+                        Edit::To(field) => (calc_host::ProtectedEdit::PivotDetail, calc_host::PivotItemEdit::To(field)),
                     };
                     allowed(host, GridArea::cell(at), needed)?;
                     if let Some(changed) = calc_host::prepare_pivot_items(host, at, &chosen, change).map_err(|reason| Refusal::Excel { reason })? {
@@ -2753,6 +2779,79 @@ fn prepare_one(
                         areas.push(GridArea::cell(at));
                         pivot_cache = crate::pivot_facts::table_at(host, at).map(|table| table.cache_id);
                     }
+                }
+                ModelChange::GroupPivotItems { at, areas: chosen, edit } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Group the items of a PivotTable in a single workbook change"));
+                    }
+                    let at = cell(*at)?;
+                    let chosen = chosen.iter().map(|area| grid_area(*area)).collect::<Result<Vec<_>, _>>()?;
+                    let held = state.session();
+                    let host = held.host();
+                    allowed(host, GridArea::cell(at), calc_host::ProtectedEdit::PivotFilter)?;
+                    let grouped = crate::pivot_facts::grouped(host, at, &chosen, edit).map_err(|reason| Refusal::Excel { reason })?;
+                    if !grouped.is_empty() {
+                        edits.extend(grouped);
+                        areas.push(GridArea::cell(at));
+                        pivot_cache = crate::pivot_facts::table_at(host, at).map(|table| table.cache_id);
+                    }
+                }
+                ModelChange::CalculatePivotFields { at, fields } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Change the calculated fields of a PivotTable in a single workbook change"));
+                    }
+                    let at = cell(*at)?;
+                    let held = state.session();
+                    let host = held.host();
+                    let table = crate::pivot_facts::table_at(host, at).ok_or_else(|| invalid("Select a cell of a PivotTable"))?;
+                    let fields: Vec<_> = fields.iter().map(|field| calc_host::PivotCalculatedField { name: field.name.clone(), formula: field.formula.clone() }).collect();
+                    if !fields.is_empty() {
+                        edits.extend(calc_host::prepare_pivot_calculated_fields(host, table, &fields).map_err(|reason| Refusal::Excel { reason })?);
+                        areas.push(GridArea::cell(at));
+                        pivot_cache = Some(table.cache_id);
+                    }
+                }
+                ModelChange::CalculatePivotItems { at, .. } | ModelChange::OrderPivotFormulas { at, .. } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Change the calculated items of a PivotTable in a single workbook change"));
+                    }
+                    let at = cell(*at)?;
+                    let held = state.session();
+                    let host = held.host();
+                    let table = crate::pivot_facts::table_at(host, at).ok_or_else(|| invalid("Select a cell of a PivotTable"))?;
+                    let planned = match change {
+                        ModelChange::CalculatePivotItems { field, items, .. } => {
+                            let items: Vec<_> = items.iter().map(|item| calc_host::PivotCalculatedField { name: item.name.clone(), formula: item.formula.clone() }).collect();
+                            calc_host::prepare_pivot_calculated_items(host, table, *field as usize, &items)
+                        }
+                        ModelChange::OrderPivotFormulas { order, .. } => calc_host::prepare_pivot_solve_order(host, table, order),
+                        _ => unreachable!("matched above"),
+                    };
+                    edits.extend(planned.map_err(|reason| Refusal::Excel { reason })?);
+                    areas.push(GridArea::cell(at));
+                    pivot_cache = Some(table.cache_id);
+                }
+                ModelChange::ListPivotFormulas { at } | ModelChange::ShowPivotPage { at, .. } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Add one worksheet at a time."));
+                    }
+                    let at = cell(*at)?;
+                    let session = state.session();
+                    let plan = match change {
+                        ModelChange::ShowPivotPage { field, item, .. } => {
+                            let before = session.selection().active.map_or(at.sheet(), |active| active.sheet());
+                            session.prepare_pivot_filter_page(at, *field, *item, before)
+                        }
+                        _ => session.prepare_pivot_formula_list(at, at.sheet()),
+                    }.map_err(|reason| Refusal::Excel { reason })?;
+                    inserted = Some((Sheet::of(plan.sheet), plan.name));
+                    show = Some(plan.sheet);
+                    selection = Some(calc_host::Selection { active: Some(plan.selected.first()), areas: vec![plan.selected] });
+                    edits.extend(plan.edits);
                 }
                 ModelChange::InsertPivot { to, .. } | ModelChange::InsertPivotFrom { to, .. } => {
                     require_current_model(request, base.model)?;
@@ -3613,6 +3712,8 @@ fn save_scenario(
     records.entries.push(WorksheetScenario {
         source_index: None,
         name: scenario.name.clone(),
+        user: None,
+        comment: None,
         hidden: false,
         // Prevent changes is on for a new scenario (Scenarios.Add: Locked is True when omitted).
         locked: true,
@@ -3657,6 +3758,8 @@ pub(crate) fn changes_sheets(batch: &Batch) -> bool {
             | ModelChange::InsertWorksheetAfter { .. }
             | ModelChange::CopySheet { .. }
             | ModelChange::ShowPivotDetail { .. }
+            | ModelChange::ListPivotFormulas { .. }
+            | ModelChange::ShowPivotPage { .. }
             | ModelChange::InsertPivot { to: None, .. }
             | ModelChange::InsertPivotFrom { to: None, .. }
             | ModelChange::MovePivotToNewSheet { .. }

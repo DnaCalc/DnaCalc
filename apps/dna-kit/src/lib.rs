@@ -1,5 +1,6 @@
 //! Strand components, the workbook session as signals, and the registration surface for views.
 
+pub mod addin_menus;
 pub mod addin_ribbon;
 pub mod arrange;
 mod assistant;
@@ -34,7 +35,9 @@ mod pane_place;
 mod pane_web;
 pub mod formula_bar;
 pub mod live_tree;
-mod functions;
+pub mod mac;
+pub mod functions;
+pub mod macro_editor;
 pub mod name_box;
 pub mod name_manager;
 pub mod named_line;
@@ -93,6 +96,9 @@ pub struct FormulaContext {
     /// The small box for a page about something else: the formula and its answer only, with a
     /// link into the full Explorer (fxi1 pick 18).
     pub compact: bool,
+    /// The functions of the workbook that the formula is for, none until they are known. The view explains them. It does
+    /// not calculate with them, because the trial runs apart from the workbook.
+    pub workbook_functions: Option<Signal<Option<std::sync::Arc<calc_skin::FunctionList>>>>,
 }
 
 pub trait FormulaView {

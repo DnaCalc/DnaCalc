@@ -7,7 +7,9 @@
 use super::App;
 use super::closing::CloseAnswer;
 use super::window::Window;
+use crate::journal::Number;
 use calc_host::automation::HostRuntime;
+use calc_platform_desktop::folders::page_data;
 use calc_platform_desktop::{Shell, client_size, enable_window, show_window, window_active, window_visible};
 use calc_skin_host::{OwnWindows, SkinHost, WireSession};
 use std::{
@@ -37,6 +39,10 @@ pub(super) struct Windows {
 /// How often the windows' titles and lists are compared with the workbooks.
 const LOOK: Duration = Duration::from_millis(200);
 
+/// How long a workbook has to stay as macros left it before a copy is made for recovery.
+const REST: Duration = Duration::from_secs(2);
+const BETWEEN_COPIES: Duration = Duration::from_secs(20);
+
 impl Windows {
     pub(super) fn new() -> Self {
         Self {
@@ -47,7 +53,7 @@ impl Windows {
             names: RefCell::default(),
             looked: Cell::new(Instant::now()),
             quitting: Cell::new(None),
-            lost: RefCell::new(crate::journal::lost_windows(&calc_platform_desktop::folders::page_data())),
+            lost: RefCell::new(crate::journal::lost_windows(&page_data())),
         }
     }
 }
@@ -76,11 +82,12 @@ impl App {
 
     /// Once per tick.
     pub(super) fn tend_windows(self: &Rc<Self>) {
-        let Some(windows) = &self.own_windows else { return };
         let answering = !self.serving.borrow().is_empty() || super::HOLDING.get() || self.in_vba_break();
         if answering || self.with_shown_host(|host| host.busy()).unwrap_or(true) {
             return;
         }
+        self.keep_copies();
+        let Some(windows) = &self.own_windows else { return };
         for window in windows.leaving.take() {
             self.take_away(&window);
         }
@@ -98,6 +105,39 @@ impl App {
         self.follow_active_workbook();
         self.name_windows(windows);
         self.go_on_quitting(windows);
+    }
+
+    /// What macros, add-ins and COM clients changed is in no page's journal. Once they rest for a moment, the page gets a
+    /// copy of the workbook to go on from.
+    fn keep_copies(&self) {
+        for window in self.open_windows() {
+            let connected = window.skin.try_borrow().is_ok_and(|skin| skin.has_primary());
+            if window.web.is_none() || !connected || window.opened.borrow().is_some() {
+                continue;
+            }
+            let _for = self.serving(&window);
+            let now = Instant::now();
+            let changed = self.with_shown_host(|host| host.unjournaled()).flatten();
+            let since = match (changed, window.unjournaled.get()) {
+                (None, _) => {
+                    window.unjournaled.set(None);
+                    continue;
+                }
+                (Some(change), Some((seen, since))) if change == seen => since,
+                (Some(change), _) => {
+                    window.unjournaled.set(Some((change, now)));
+                    continue;
+                }
+            };
+            if now.duration_since(since) < REST || now < window.next_copy.get() {
+                continue;
+            }
+            if let Some((name, at, bytes)) = self.with_shown_host(|host| host.copy_for_recovery()).flatten() {
+                self.post(&format!("desktop:kept:{}", serde_json::json!([name, at])), Some(&bytes));
+            }
+            // A large workbook takes the program's time at most now and then.
+            window.next_copy.set(Instant::now() + BETWEEN_COPIES.max(now.elapsed() * 50));
+        }
     }
 
     /// The person went to another window: its workbook is the active one.
@@ -146,7 +186,11 @@ impl App {
         // The windows that a lost program had, each of which finds its journal by its number.
         loop {
             let lost = windows.lost.borrow().first().copied();
-            let Some(number) = lost else { break };
+            let Some(lost) = lost else { break };
+            let Some(number) = Number::again(&page_data(), lost) else {
+                windows.lost.borrow_mut().remove(0);
+                continue;
+            };
             let Some(Ok(id)) = self.with_shown_host(|host| host.make_empty_beside()) else { return };
             windows.lost.borrow_mut().remove(0);
             self.make_window(windows, id, Some(number));
@@ -159,14 +203,14 @@ impl App {
         }
     }
 
-    fn make_window(self: &Rc<Self>, windows: &Windows, id: u64, number: Option<u32>) {
+    fn make_window(self: &Rc<Self>, windows: &Windows, id: u64, number: Option<Number>) {
         if let Err(why) = self.try_make_window(id, number) {
             windows.refused.borrow_mut().insert(id);
             self.tell(&format!("DNA Calc could not open another window: {why}"));
         }
     }
 
-    fn try_make_window(self: &Rc<Self>, id: u64, number: Option<u32>) -> Result<(), String> {
+    fn try_make_window(self: &Rc<Self>, id: u64, number: Option<Number>) -> Result<(), String> {
         let host = self.with_shown_host(|host| host.beside(id)).flatten().ok_or("the workbook is in use")?;
         let session = HostRuntime::thread_default().session_of(id).ok_or("the workbook has closed")?;
         if let Ok(mut session) = session.try_borrow_mut() {
@@ -175,18 +219,20 @@ impl App {
         }
         let taken: Vec<_> = self.open_windows().iter().filter_map(|window| window.journal.as_ref())
             .map(|journal| journal.window()).collect();
-        let number = number.unwrap_or_else(|| {
-            crate::journal::free_window(&calc_platform_desktop::folders::page_data(), &taken)
-        });
+        let number = number.unwrap_or_else(|| Number::free(&page_data(), &taken));
         let shell = Rc::new(Shell::new(super::files::TITLE)?);
         let (width, height) = client_size(self.window().frame).unwrap_or(self.options.size);
-        let window = Rc::new(Window::new(shell, &self.options, number)?);
+        #[cfg(windows)]
+        shell.start_with(super::window::start_look());
+        let browser = Window::begin(&shell, &self.options);
+        let window = Rc::new(Window::new(shell, browser, &self.options, number)?);
         window.workbook.set(Some(id));
         window.opened.replace(host.take_opened());
         window.given.replace(Some(WireSession::from_host(host)));
         self.connect(&window)?;
         window.load(&self.options)?;
-        window.shell.step_from(self.window().shell.hwnd());
+        let last = self.open_windows().last().map_or(self.window().shell.hwnd(), |last| last.shell.hwnd());
+        window.shell.step_from(last);
         match self.shows() {
             true => window.shell.show(width, height),
             false => window.shell.size(width, height),
@@ -239,6 +285,11 @@ impl App {
         let Some(windows) = &self.own_windows else { return self.request_close(ask) };
         windows.quitting.set(Some(ask));
         false
+    }
+
+    /// Whether the program is closing its windows, one after the other.
+    pub(super) fn is_quitting(&self) -> bool {
+        self.own_windows.as_ref().is_some_and(|windows| windows.quitting.get().is_some())
     }
 
     /// The person kept a workbook open: the program does not end.

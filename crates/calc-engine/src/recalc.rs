@@ -3478,6 +3478,14 @@ pub fn publish_ready(
                 Some(&work.requirements),
                 work.volatile_input_version,
                 &|_| false,
+                // The call that waits for this prefix may itself fill an empty cell read here. Its readers are
+                // calculated again when it does.
+                &|at| {
+                    prefix
+                        && state.node_at(at).is_some_and(|producer| {
+                            work.progress.is_scheduled(producer) && !work.progress.is_evaluated(producer)
+                        })
+                },
             )
         });
         let permitted = if prefix {
@@ -3665,6 +3673,7 @@ pub fn finish(
                 work.facts_version,
                 Some(&work.requirements),
                 work.volatile_input_version,
+                &|_| false,
                 &|_| false,
             ) {
                 return Err(RecalcFailure::InvalidCertificate {
@@ -3968,6 +3977,24 @@ fn direct_ring_caller(
     None
 }
 
+/// A copy of `state` in which every formula is bound, for what a formula reads before anything was calculated.
+pub(crate) fn bound_copy(state: &EngineState, inputs: &ModelRoot) -> EngineState {
+    let mut state = state.snapshot_for_save(crate::contract::CommandId { client_session: 0, sequence: 0 });
+    let mut repeated_sources = HashMap::new();
+    let nodes: Vec<(NodeId, CellKey)> = state.by_anchor.iter().map(|(at, node)| (*node, *at)).collect();
+    for (node, at) in nodes {
+        if state.bindings.contains_key(&node) {
+            continue;
+        }
+        match inputs.cell(at) {
+            Some(CellInput::Formula(text)) => bind(&mut state, inputs, node, at, text, &mut repeated_sources),
+            _ if crate::data_table::is_table_cell(inputs, at) => bind_table_cell(&mut state, inputs, node, at),
+            _ => {}
+        }
+    }
+    state
+}
+
 pub(crate) fn live_anchor(state: &EngineState, node: NodeId) -> CellKey {
     state
         .node(node)
@@ -4129,8 +4156,9 @@ fn bind<'a>(
             }
             placed
         }
-        // The same where such a call, or anything else not modelled, leaves the formula without a value.
-        Binding::Refused(NotModeled::Compile(calc_fml::CompileError::NotModelled { .. })) => {
+        // The same where such a call, anything else not modelled or a reference that leads nowhere, such as a table of
+        // a workbook that isn't open, leaves the formula without a value.
+        Binding::Refused(NotModeled::Compile(_)) => {
             written_prerequisites(inputs, text, source, source_anchor, anchor)
         }
         Binding::Refused(_) | Binding::DataTable(_) => Vec::new(),
@@ -8342,6 +8370,7 @@ fn certificate_broken(
                         connector.provisional_pending(&read.topic, read.lease, read.sequence)
                     })
                 },
+                &|_| false,
             )
         })
 }

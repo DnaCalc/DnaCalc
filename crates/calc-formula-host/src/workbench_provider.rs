@@ -1,6 +1,6 @@
 use crate::{Session, trial::invalid};
 use calc_skin::{
-    Capability, FormulaAnswer, FormulaOperation, ProviderCatalog, ProviderFunction,
+    Capability, FormulaAnswer, FunctionArgument, FormulaOperation, ProviderCatalog, ProviderFunction,
     ProviderOperation, Refusal,
 };
 
@@ -19,6 +19,15 @@ pub fn providers(session: &Session) -> ProviderCatalog {
                     origin: item.origin.clone(),
                     signature: item.signature(),
                     description: item.description.clone(),
+                    help_topic: item.help_topic.clone(),
+                    arguments: item.parameters.iter()
+                        .map(|held| FunctionArgument {
+                            name: held.name.clone(),
+                            description: held.description.clone(),
+                            optional: held.optional,
+                            repeats: held.repeats,
+                        })
+                        .collect(),
                     provenance: None,
                 },
                 None => ProviderFunction {
@@ -26,6 +35,8 @@ pub fn providers(session: &Session) -> ProviderCatalog {
                     name,
                     origin: String::new(),
                     description: String::new(),
+                    help_topic: String::new(),
+                    arguments: Vec::new(),
                     provenance: None,
                 },
             }

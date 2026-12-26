@@ -21,6 +21,9 @@ pub struct Document<'a> {
     pub sheets: &'a [(SheetId, &'a str)],
 }
 
+/// Gives the call of the worksheet function that runs to its argument, once. `Ok(false)` when none runs.
+pub type LendInvocation = Rc<dyn Fn(&mut dyn FnMut(&mut dyn calc_func::UserFunctionContext)) -> Result<bool, String>>;
+
 /// Everything an application has loaded from add-ins, and the host objects they run against.
 ///
 /// Create it with the application's [`Shell`]: it answers the add-ins' `WM_GETOBJECT` on that
@@ -33,6 +36,8 @@ pub struct AddinHost {
     xlls: Vec<PathBuf>,
     /// The file that runs for a Windows add-in, by the add-in's own path ([`AddinHost::code_of`]).
     stands_for: BTreeMap<PathBuf, PathBuf>,
+    /// What the `.intellisense.xml` file beside an XLL says of its functions, by the XLL's own path.
+    docs: BTreeMap<PathBuf, Vec<calc_fml::CallableDocs>>,
     vba: Vec<(String, CallableTable)>,
     js: Vec<(String, calc_js_host::JsAddin)>,
     /// VBA add-ins (.xlam): each file's project, compiled with its references (dc-0f1k.4).
@@ -85,6 +90,23 @@ use calc_platform_desktop::pump_pending;
 #[cfg(not(windows))]
 fn pump_pending() {}
 
+/// As `built_for_linux`, on a Mac: a library for this Mac's processor alone, or one that holds several.
+#[cfg(target_os = "macos")]
+fn built_for_mac(path: &Path) -> Result<(), String> {
+    use std::io::Read;
+    let mut magic = [0; 4];
+    std::fs::File::open(path)
+        .and_then(|mut file| file.read_exact(&mut magic))
+        .map_err(|why| format!("{}: {why}", path.display()))?;
+    let built = match &magic {
+        [0xcf, 0xfa, 0xed, 0xfe] | [0xca, 0xfe, 0xba, 0xbe] => return Ok(()),
+        [b'M', b'Z', ..] => "is built for Windows",
+        b"\x7fELF" => "is built for Linux",
+        _ => "is no add-in that a Mac can load",
+    };
+    Err(format!("{} {built}. An add-in has to be built again for the Mac.", path.display()))
+}
+
 /// What a person can do about a file that `dlopen` would only call an invalid header: above all the same add-in's
 /// Windows build.
 #[cfg(target_os = "linux")]
@@ -130,6 +152,7 @@ impl AddinHost {
             rtd: None,
             xlls: Vec::new(),
             stands_for: BTreeMap::new(),
+            docs: BTreeMap::new(),
             vba: Vec::new(),
             js: Vec::new(),
             vba_addins: Vec::new(),
@@ -163,6 +186,7 @@ impl AddinHost {
             rtd: None,
             xlls: Vec::new(),
             stands_for: BTreeMap::new(),
+            docs: BTreeMap::new(),
             vba: Vec::new(),
             js: Vec::new(),
             vba_addins: Vec::new(),
@@ -185,6 +209,7 @@ impl AddinHost {
         self.rtd = None;
         self.xlls.clear();
         self.stands_for.clear();
+        self.docs.clear();
         self.workbook = document.workbook.to_owned();
         Ok(())
     }
@@ -205,8 +230,10 @@ impl AddinHost {
     pub fn load(&mut self, path: &Path) -> Result<(), String> {
         #[cfg(target_os = "linux")]
         built_for_linux(path)?;
+        #[cfg(target_os = "macos")]
+        built_for_mac(path)?;
         self.load_file(path)?;
-        self.xlls.push(path.to_owned());
+        self.keep(path);
         Ok(())
     }
 
@@ -220,13 +247,23 @@ impl AddinHost {
         let rebuilt = crate::windows_addin::rebuild(path)?;
         self.load_file(&rebuilt.file)?;
         self.stands_for.insert(path.to_owned(), rebuilt.file);
-        self.xlls.push(path.to_owned());
+        self.keep(path);
         Ok(rebuilt.notes)
     }
 
     /// The file whose code runs for the add-in `path`: another one only for a Windows add-in.
     pub fn code_of<'a>(&'a self, path: &'a Path) -> &'a Path {
         self.stands_for.get(path).map_or(path, PathBuf::as_path)
+    }
+
+    /// Counts the XLL as loaded, with the descriptions beside it. A description file that can't be read costs the add-in
+    /// nothing but its descriptions.
+    fn keep(&mut self, path: &Path) {
+        let docs = crate::function_info_beside(&path.to_string_lossy())
+            .and_then(|bytes| calc_xll_values::function_info(&bytes).ok())
+            .unwrap_or_default();
+        self.docs.insert(path.to_owned(), docs);
+        self.xlls.push(path.to_owned());
     }
 
     fn load_file(&self, path: &Path) -> Result<(), String> {
@@ -268,6 +305,7 @@ impl AddinHost {
                 loaded != path && (target.is_none() || std::fs::canonicalize(loaded).ok() != target)
             });
             self.stands_for.remove(path);
+            self.docs.remove(path);
         }
         outcome
     }
@@ -577,6 +615,9 @@ impl AddinHost {
             table = self
                 .native
                 .functions_with_early_execution(early_execution)?;
+            for docs in self.docs.values() {
+                table.document(docs);
+            }
             for (_, module) in &self.vba {
                 table.add_from(module)?;
             }
@@ -691,6 +732,27 @@ impl AddinHost {
     /// status line, outstanding calls, teardown.
     pub fn native(&self) -> &XllHost {
         &self.native
+    }
+
+    /// Calls what an add-in registered under a name, a command or a function. `None` when none has that name.
+    pub fn calls(&self) -> Rc<dyn Fn(&str, &[CalcValue]) -> Option<Result<CalcValue, String>>> {
+        let native = Rc::downgrade(&self.native);
+        Rc::new(move |name, arguments| native.upgrade().filter(|native| native.knows(name)).map(|native| native.run(name, arguments)))
+    }
+
+    /// Let the add-ins' worksheet functions read Excel's objects (`xlDnaObject`). `answer` gets the way to the call of
+    /// the function that runs, and gives what answers.
+    pub fn serve_function_objects(&self, answer: impl FnOnce(LendInvocation) -> Rc<calc_xll_host::FunctionObjectHandler>) {
+        let native = Rc::downgrade(&self.native);
+        let lend: LendInvocation = Rc::new(move |call| {
+            let Some(native) = native.upgrade() else { return Ok(false) };
+            let ran = native.try_with_workbook_context(|context| {
+                call(context);
+                Ok(())
+            })?;
+            Ok(ran.is_some())
+        });
+        self.native.set_function_object_handler(answer(lend));
     }
 
     /// A weak observer can deliver session events without keeping the native host alive.

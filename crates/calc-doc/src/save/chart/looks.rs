@@ -15,22 +15,21 @@ const SERIES_ORDER: [&str; 21] = [
 ];
 
 fn rgb(color: &Option<String>) -> bool {
-    color.as_ref().is_none_or(|color| color.len() == 6 && color.bytes().all(|b| b.is_ascii_hexdigit()))
+    color.as_deref().is_none_or(colour::known)
 }
 
 /// Whether the change from one paint to the other is of a plain fill and a plain outline.
 pub(super) fn plain(before: &ChartPaint, after: &ChartPaint) -> bool {
     let mut kept = after.clone();
     kept.fill.clone_from(&before.fill);
+    kept.gradient.clone_from(&before.gradient);
     kept.line.clone_from(&before.line);
     kept.dash.clone_from(&before.dash);
-    (kept.no_line, kept.width) = (before.no_line, before.width);
-    kept == *before && (before.fill == after.fill || rgb(&after.fill)) && (border(before) == border(after) || rgb(&after.line))
+    (kept.no_fill, kept.no_line, kept.width) = (before.no_fill, before.no_line, before.width);
+    kept == *before && after.gradient.iter().flat_map(|own| &own.stops).all(|(_, color)| rgb(color)) && (before.fill == after.fill || rgb(&after.fill)) && (border(before) == border(after) || rgb(&after.line))
 }
 
-fn filled(paint: &ChartPaint) -> Option<&str> {
-    if paint.no_fill { Some(colour::NO_FILL) } else { paint.fill.as_deref() }
-}
+use colour::of_paint as filled;
 
 fn border(paint: &ChartPaint) -> ChartBorder {
     ChartBorder { none: paint.no_line, color: paint.line.clone(), dash: paint.dash.clone(), width: paint.width }
@@ -50,6 +49,10 @@ pub(super) fn retain_plot(before: &ChartPlot, retained: &mut ChartPlot) -> Resul
     if matches!(before.kind.as_str(), "pieChart" | "doughnutChart") {
         retained.first_slice = before.first_slice;
     }
+    if before.kind == "bubbleChart" {
+        (retained.bubble_scale, retained.bubble_width) = (before.bubble_scale, before.bubble_width);
+    }
+    retained.settings.clone_from(&before.settings);
     if before.kind == "doughnutChart" && before.hole != retained.hole {
         if !(10..=90).contains(&retained.hole) {
             return Err("Use a hole from 10 to 90 percent");
@@ -70,12 +73,25 @@ pub(super) fn retain_series(kind: &str, before: &ChartSeries, retained: &mut Cha
             }
         }
         retained.marker.clone_from(&before.marker);
+        let held = |index: u32| point_marker(before, index).map_or(&nothing, |marker| &marker.paint);
+        if retained.point_markers.iter().any(|(index, marker)| {
+            point_marker(before, *index) != Some(marker) && !plain(held(*index), &marker.paint)
+        }) {
+            return Err("This paint of a marker is not modelled (dc-zjsg)");
+        }
+        retained.point_markers.clone_from(&before.point_markers);
     }
     if matches!(kind, "lineChart" | "scatterChart") {
         retained.smooth = before.smooth;
     }
     if matches!(kind, "barChart" | "bubbleChart") {
         retained.invert = before.invert;
+        if kind == "barChart" {
+            if retained.invert_color.as_deref().is_some_and(|color| !colour::known(color)) {
+                return Err("This color below zero is not modelled (dc-zjsg)");
+            }
+            retained.invert_color.clone_from(&before.invert_color);
+        }
     }
     if matches!(kind, "pieChart" | "doughnutChart") {
         retained.exploded.clone_from(&before.exploded);
@@ -101,7 +117,7 @@ fn flag(name: &str, on: bool) -> Vec<u8> {
 }
 
 pub(super) fn paint_xml(paint: &ChartPaint) -> Vec<u8> {
-    colour::fresh_fill(filled(paint), &border(paint))
+    colour::fresh_fill(filled(paint).as_deref(), &border(paint))
 }
 
 /// A `c:marker` written anew.
@@ -120,11 +136,18 @@ fn explosion(series: &ChartSeries, point: Option<u32>) -> Option<u32> {
     series.exploded.iter().find(|(at, _)| *at == point).map(|(_, percent)| *percent)
 }
 
+fn point_marker(series: &ChartSeries, point: u32) -> Option<&ChartMarker> {
+    series.point_markers.iter().find(|(at, _)| *at == point).map(|(_, marker)| marker)
+}
+
 fn point_xml(kind: &str, series: &ChartSeries, index: u32) -> Vec<u8> {
     let mut bytes = format!("<c:dPt xmlns:c=\"{C}\">").into_bytes();
     bytes.extend(fresh_number("idx", &index.to_string()));
     if matches!(kind, "barChart" | "bubbleChart") {
         bytes.extend(flag("invertIfNegative", series.invert));
+    }
+    if let Some(marker) = point_marker(series, index) {
+        bytes.extend(marker_xml(marker));
     }
     bytes.extend(flag("bubble3D", false));
     if let Some(percent) = explosion(series, Some(index)) {
@@ -139,7 +162,8 @@ fn point_xml(kind: &str, series: &ChartSeries, index: u32) -> Vec<u8> {
 
 /// The points of a series that have a record of their own, in order.
 fn own_points(series: &ChartSeries) -> Vec<u32> {
-    let mut points: Vec<_> = series.points.iter().map(|(at, _)| *at).chain(series.exploded.iter().filter_map(|(at, _)| *at)).collect();
+    let mut points: Vec<_> = series.points.iter().map(|(at, _)| *at).chain(series.exploded.iter().filter_map(|(at, _)| *at))
+        .chain(series.point_markers.iter().map(|(at, _)| *at)).collect();
     points.sort_unstable();
     points.dedup();
     points
@@ -194,8 +218,9 @@ pub(super) fn painted(
         return Ok(None);
     }
     let (held, line) = (border(before), border(after));
+    let fill = filled(after);
     let edit = colour::AreaEdit {
-        fill: (filled(before) != filled(after)).then_some(filled(after)),
+        fill: (filled(before) != fill).then_some(fill.as_deref()),
         border: (held != line).then_some((&held, &line)),
     };
     let (end, bytes) = colour::replace_area(xml, reader, span, edit)?;
@@ -251,11 +276,18 @@ pub(super) fn patch_point(
             index = e.attribute("val").and_then(|value| value.trim().parse().ok())
                 .ok_or_else(|| reader.invalid("The chart point has no number (dc-zjsg)"))?;
         }
+        let marker = point_marker(before, index);
+        if e.name.is(C, "marker") && marker != point_marker(after, index) && let Some(marker) = marker {
+            return patch_marker(xml, reader, at, marker, point_marker(after, index), patches).map(Some);
+        }
         if e.name.is(C, "spPr") { painted(xml, reader, at, &paint(before, index), &paint(after, index), patches) } else { Ok(None) }
     })?;
     if explosion(before, Some(index)) != explosion(after, Some(index)) {
         let bytes = explosion(after, Some(index)).map(|percent| fresh_number("explosion", &percent.to_string())).unwrap_or_default();
         put(&found, close, "explosion", &["spPr", "pictureOptions", "extLst"], bytes, patches);
+    }
+    if point_marker(before, index).is_none() && let Some(marker) = point_marker(after, index) {
+        put(&found, close, "marker", &["bubble3D", "explosion", "spPr", "pictureOptions", "extLst"], marker_xml(marker), patches);
     }
     let paint = paint(after, index);
     if paint != nothing && !found.iter().any(|(n, _)| n.is(C, "spPr")) {

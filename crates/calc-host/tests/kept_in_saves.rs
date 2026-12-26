@@ -354,6 +354,42 @@ fn links_lead_to_the_same_files_after_every_save() {
     assert_eq!(save_in("/work/new/report.xlsx"), "../old/notes.html");
     assert_eq!(save_in("/work/new/deep/other.xlsx"), "../../old/notes.html");
     assert_eq!(save_in("/work/old/back.xlsx"), "notes.html");
+    // The place in the file goes with it, as in Excel; a place in the workbook itself has no file.
+    for (target, moved) in [("notes.html#cost", "../old/notes.html#cost"), ("#Second!A1", "#Second!A1")] {
+        let bytes = with(&bytes, "xl/worksheets/_rels/sheet1.xml.rels", "notes.html", target);
+        let mut book = open(&bytes);
+        book.set_file_location("/work/old/report.xlsx".into());
+        let policy = SavePolicy { relocation: book.relocation_to("/work/new/report.xlsx"), ..SavePolicy::default() };
+        let xml = part_text(&saved_as(&mut book, &policy).unwrap(), "xl/worksheets/_rels/sheet1.xml.rels");
+        assert!(xml.contains(&format!("Target=\"{moved}\"")), "{xml}");
+    }
+}
+
+/// Deleted rows leave a selection of several areas on its addresses, the active one included (Excel
+/// 16.0.20729.20116, 26 Dec 2026).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_selection_of_two_areas_stays_where_a_row_goes() {
+    const SELECTION: &str = r#"<selection activeCell="A2" activeCellId="1" sqref="A1 A2"/>"#;
+    let bytes = with_part_from_sheet(|xml| {
+        let views = format!(r#"<sheetViews><sheetView tabSelected="1" workbookViewId="0">{SELECTION}</sheetView></sheetViews>"#);
+        let at = xml.find("<sheetData").unwrap();
+        let head = match xml.find("<sheetViews") {
+            Some(from) => format!("{}{}", &xml[..from], &xml[xml.find("</sheetViews>").unwrap() + 13..at]),
+            None => xml[..at].to_owned(),
+        };
+        let (before, format) = head.split_at(head.find("<sheetFormatPr").unwrap_or(head.len()));
+        format!("{before}{views}{format}{}", &xml[at..])
+    });
+    let mut book = open(&bytes);
+    let sheet = sheet(&book, 0);
+    act(&mut book, SkinIntent::EditAxis(AxisEdit::new(sheet, Axis::Rows, AxisChange::Delete, 1, 1).unwrap()));
+    let xml = part_text(&saved(&mut book), SHEET);
+    assert!(xml.contains(SELECTION), "{xml}");
+}
+
+fn with_part_from_sheet(rewrite: impl Fn(&str) -> String) -> Vec<u8> {
+    package_with_part_from(&with_rows(&three_sheets(), r#"<row r="1"><c r="A1"><v>1</v></c></row><row r="2"><c r="A2"><v>2</v></c></row>"#), SHEET, rewrite)
 }
 
 /// Changing one custom property leaves the others as the file has them.
@@ -493,4 +529,90 @@ fn an_inserted_or_deleted_row_leaves_the_selection_where_it_is() {
         let text = part_text(&saved(&mut book), SHEET);
         assert!(text.contains(selection), "{text}");
     }
+}
+
+/// A formula over a table of a workbook that isn't at hand can't be calculated and keeps the file's value. A save marks
+/// it to be calculated again only when something it reads has changed: Excel calculates a marked cell as it opens the
+/// file and shows an error there, where the original showed the value (16.0.20729.20116, 26 Dec 2026, dc-pk2h0).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_formula_over_an_absent_table_is_marked_only_when_an_input_changes() {
+    const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    let link = format!(r#"<externalLink xmlns="{MAIN}" xmlns:r="{R}"><externalBook r:id="rId1"><sheetNames><sheetName val="Sheet1"/></sheetNames></externalBook></externalLink>"#);
+    let link_rels = format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{R}/externalLinkPath" Target="Prices.xlsx" TargetMode="External"/></Relationships>"#);
+    let bytes = with_rows(&calc_host::blank_package(), concat!(
+        r#"<row r="1"><c r="A1"><v>5</v></c><c r="B1"><f>ROW()-ROW([1]!T[[#Headers],[No]])</f><v>1</v></c>"#,
+        r#"<c r="C1"><f>B1+1</f><v>2</v></c><c r="D1"><f>A1+ROW([1]!T[[#Headers],[No]])</f><v>6</v></c>"#,
+        r#"<c r="E1"><f ca="1">SUM([1]!T[No])</f><v>7</v></c><c r="F1"><f t="array" ref="F1:F2">A3+[1]!T[No]</f><v>1</v></c>"#,
+        r#"<c r="G1"><f>D1+1</f><v>7</v></c><c r="H1"><v>8</v></c></row><row r="2"><c r="F2"><v>2</v></c></row>"#,
+        r#"<row r="3"><c r="A3"><v>1</v></c></row>"#,
+    ));
+    let bytes = package_with_parts_from(&bytes, "xl/_rels/workbook.xml.rels", |xml| {
+        xml.replace("</Relationships>", &format!(r#"<Relationship Id="rId77" Type="{R}/externalLink" Target="externalLinks/externalLink1.xml"/></Relationships>"#))
+    }, &[("xl/externalLinks/externalLink1.xml", link.as_bytes()), ("xl/externalLinks/_rels/externalLink1.xml.rels", link_rels.as_bytes())]);
+    let bytes = with(&bytes, "[Content_Types].xml", "</Types>", r#"<Override PartName="/xl/externalLinks/externalLink1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.externalLink+xml"/></Types>"#);
+    let bytes = with(&bytes, "xl/workbook.xml", "</sheets>", &format!(r#"</sheets><externalReferences><externalReference xmlns:r="{R}" r:id="rId77"/></externalReferences>"#));
+    let manual = with(&bytes, "xl/workbook.xml", "<calcPr ", r#"<calcPr calcMode="manual" "#);
+    type Edit = fn(&mut HostSession);
+    let edits: [(&str, Edit, &[&str]); 5] = [
+        ("nothing", |_| (), &["E1"]),
+        ("another cell", |book| enter(book, 1, 8, "9"), &["E1"]),
+        ("an input", |book| enter(book, 1, 1, "6"), &["D1", "E1", "G1"]),
+        ("an array's input", |book| enter(book, 3, 1, "6"), &["E1", "F1"]),
+        ("a row above", |book| insert_row(book), &["E2"]),
+    ];
+    for bytes in [&bytes, &manual] {
+        for (what, edit, expected) in edits {
+            let mut book = open(bytes);
+            while book.has_pending_calculation() {
+                book.advance_calculation();
+            }
+            edit(&mut book);
+            while book.has_pending_calculation() {
+                book.advance_calculation();
+            }
+            let xml = part_text(&saved(&mut book), "xl/worksheets/sheet1.xml");
+            let cells = xml.split("<c ").skip(1).filter(|cell| cell.contains(" ca=\"1\""));
+            let marked: Vec<&str> = cells.map(|cell| cell.split("r=\"").nth(1).unwrap().split('"').next().unwrap()).collect();
+            assert_eq!(marked, expected, "{what}: {xml}");
+            assert!(xml.contains("<v>1</v>") && xml.contains("<v>7</v>"), "{what}: {xml}");
+        }
+    }
+}
+
+/// A link to a file beside the workbook leads there from another folder too, in a binary workbook as in the others.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_1nzde__a_binary_workbook_saved_to_another_folder_keeps_its_links() {
+    let rels = "xl/worksheets/_rels/sheet1.bin.rels";
+    let features = include_bytes!("../../calc-doc/tests/fixtures/dc_5sr/features.xlsb");
+    let bytes = with(features, rels, "https://example.com/", "notes.txt");
+    for changed in [false, true] {
+        let mut book = open(&bytes);
+        book.set_file_location("/work/plans/Book.xlsb".into());
+        if changed {
+            enter(&mut book, 40, 1, "7");
+        }
+        let policy = SavePolicy { format: SaveFormat::Xlsb, relocation: book.relocation_to("/work/Book.xlsb"), ..SavePolicy::default() };
+        let saved = saved_as(&mut book, &policy).unwrap();
+        let again = open(&saved);
+        let links = &again.host().loaded().sheets()[0].review().links;
+        assert!(links.iter().any(|link| link.target.as_deref() == Some("plans/notes.txt")), "changed: {changed}: {links:?}");
+    }
+}
+
+/// A project that was edited in this session is left out as the file's own is.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_1nzde__an_edited_project_is_left_out_of_a_file_without_macros() {
+    let bytes = include_bytes!("../../calc-doc/tests/fixtures/vba_udf_names/local.xlsm");
+    let mut book = open(bytes);
+    let project = book.host().vba_project(&Default::default()).unwrap().unwrap().bytes.to_vec();
+    book.set_vba_project(project);
+    let mut policy = SavePolicy { format: SaveFormat::of_file("/a.b/Book.XLSX").unwrap(), ..SavePolicy::default() };
+    assert!(saved_as(&mut book, &policy).unwrap_err().contains("MacroLoss"), "not without a word");
+    policy.drop_macros = true;
+    let saved = open(&saved_as(&mut book, &policy).unwrap());
+    assert!(!saved.host().loaded().has_vba_project());
 }

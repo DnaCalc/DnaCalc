@@ -145,14 +145,19 @@ impl WorkbookAutomation {
                 place.map(|place| AutoValue::I4(place as i32 + 1)).ok_or_else(|| AutoError::excel(424, "Object required"))
             })
         });
-        on("ChartObject", "RoundedCorners", Get, |m, t, c| {
-            no_args(c)?;
-            m.real_chart(t, |chart| AutoValue::Bool(chart.looks.rounded))
-        });
-        on("ChartObject", "RoundedCorners", Put, |m, t, c| {
-            let (on, held) = (geometry::boolean(one(c)?)?, m.real_chart(t, |chart| chart.looks.rounded)?);
-            if on == held { Ok(AutoValue::Empty) } else { Err(AutoError::not_modelled(c.label(), OWNER)) }
-        });
+        for class in ["ChartObject", "ChartArea"] {
+            on(class, "RoundedCorners", Get, |m, t, c| {
+                no_args(c)?;
+                m.real_chart(t, |chart| AutoValue::Bool(chart.looks.rounded))
+            });
+            on(class, "RoundedCorners", Put, |m, t, c| {
+                let on = geometry::boolean(one(c)?)?;
+                m.change_chart(t, c, |chart| {
+                    chart.looks.rounded = on;
+                    Ok(())
+                })
+            });
+        }
 
         // The members of every chart object of a sheet at once.
         on("ChartObjects", "Delete", Method, |m, t, c| {
@@ -163,12 +168,22 @@ impl WorkbookAutomation {
             }
             Ok(AutoValue::Bool(true))
         });
-        for member in ["Left", "Top", "Width", "Height", "Visible", "Placement"] {
+        for member in ["Left", "Top", "Width", "Height", "Visible", "Placement", "PrintObject", "Locked"] {
             on("ChartObjects", member, Put, |m, t, c| {
                 for chart in m.every_chart(t)? {
                     m.invoke_named(&chart, &c.member.name, Put, &c.args)?;
                 }
                 Ok(AutoValue::Empty)
+            });
+        }
+
+        // The frame of a chart object is that of its chart area.
+        for member in ["Border", "Interior"] {
+            on("ChartObject", member, Get, |m, t, c| {
+                no_args(c)?;
+                let AutoValue::Object(chart) = m.invoke_named(t, "Chart", Get, &[])? else { return Err(AutoError::excel(424, "Object required")) };
+                let AutoValue::Object(area) = m.invoke_named(&chart, "ChartArea", Get, &[])? else { return Err(AutoError::excel(424, "Object required")) };
+                m.invoke_named(&area, &c.member.name, Get, &[])
             });
         }
 
@@ -201,6 +216,7 @@ impl WorkbookAutomation {
             }
         }
         on("DataLabel", "Caption", Get, |m, t, c| m.invoke_named(t, "Text", Get, &c.args));
+        on("DataLabel", "Caption", Put, |m, t, c| m.invoke_named(t, "Text", Put, &c.args));
 
         // Series.
         on("Series", "PlotColorIndex", Get, |m, t, c| {
@@ -238,7 +254,7 @@ impl WorkbookAutomation {
         }
     }
 
-    fn every_chart(&self, target: &ObjectRef) -> Result<Vec<ObjectRef>, AutoError> {
+    pub(super) fn every_chart(&self, target: &ObjectRef) -> Result<Vec<ObjectRef>, AutoError> {
         self.each_of(target)
     }
 

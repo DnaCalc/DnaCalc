@@ -134,6 +134,8 @@ pub(crate) struct SheetViewOverride {
     pub show_formulas: Option<bool>,
     pub show_zeros: Option<bool>,
     pub show_outline_symbols: Option<bool>,
+    /// The color of the gridlines as an index of the workbook's colors; 64 is the automatic one.
+    pub grid_color: Option<u8>,
     pub mode: Option<calc_doc::SheetViewMode>,
 }
 
@@ -649,6 +651,7 @@ impl HostState {
     ) {
         register.publish(book, full_name, self.project_functions.as_ref());
         register.set_worksheets(book, self.worksheet_count());
+        register.set_links(book, self.model.definitions().external_books().next().is_some());
         *self.open_books.borrow_mut() = Some((register, book));
     }
 
@@ -751,7 +754,7 @@ impl HostState {
         let model = crate::facts::initial_model(loaded.model());
         let model = crate::facts::with_model_pivots(&model, &options.numeric);
         let date1904 = matches!(loaded.date_system(), DateSystem::Date1904);
-        let model = crate::pivot_filter::with_date_texts(model, options.locale, date1904);
+        let model = crate::pivot_filter::with_date_texts(model, &options, date1904);
         let caches = loaded.sheets().iter().flat_map(|sheet| {
             sheet
                 .formulas()
@@ -1777,6 +1780,11 @@ impl HostState {
         self.styles().cell_formats.get(style as usize).is_some_and(|format| format.checkbox)
     }
 
+    /// The code of a number format that no file needs to declare, as the region has it.
+    pub(crate) fn builtin_format(&self, id: u32) -> Option<&str> {
+        self.builtin_formats.get(&id).map(String::as_str).or_else(|| calc_doc_model::builtin_number_format(id))
+    }
+
     /// The same format resolution for an uncommitted Format Cells preview table.
     pub fn style_number_format<'a>(
         &'a self,
@@ -1959,6 +1967,9 @@ impl HostState {
             if let Some(v) = o.show_outline_symbols {
                 view.show_outline_symbols = Some(v);
             }
+            if let Some(v) = o.grid_color {
+                view.grid_color = Some(v);
+            }
         }
         Some(view)
     }
@@ -2001,6 +2012,7 @@ impl HostState {
             show_formulas: view.show_formulas,
             show_zeros: view.show_zeros,
             show_outline_symbols: view.show_outline_symbols,
+            grid_color: view.grid_color,
             mode: view.mode,
         };
         if shown != SheetViewOverride::default() {

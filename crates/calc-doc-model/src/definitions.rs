@@ -74,7 +74,7 @@ pub struct DefinedName {
 
 /// A book the workbook's external references name, as its externalLink part caches it (dc-ylr): a
 /// file's formula writes `[1]Sheet1!A1` for cell A1 of sheet Sheet1 of the first such book.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ExternalBook {
     /// The main external-link relationship target, without reducing it to a file name.
     pub target: Option<String>,
@@ -88,6 +88,11 @@ pub struct ExternalBook {
     pub sheets: Vec<ExternalSheet>,
     /// The defined names the link lists (`[1]!Rate`, `'[1]Sheet'!Rate`), with what each refers to.
     pub defined_names: Vec<ExternalName>,
+    /// The folder of the book as this program knows it, with its last separator, while the book is closed: a formula
+    /// then shows it (`='C:\Data\[Book2.xlsx]Sheet1'!A1`).
+    pub folder: Option<String>,
+    /// The link holds all cells of its sheets, not only the ones that formulas read: a save leaves out the others.
+    pub whole: bool,
 }
 
 impl ExternalBook {
@@ -523,6 +528,9 @@ pub struct Definitions {
     /// Original rich/phonetic text cell records. Input replacement removes the record;
     /// row movement carries it with the same permutation as the cell input.
     text_sources: BTreeMap<CellKey, std::sync::Arc<[u8]>>,
+    /// The looks of the file's shared strings that have some, by their index. A record of
+    /// `text_sources` may name its string by that index.
+    rich_strings: std::sync::Arc<BTreeMap<u32, crate::RichText>>,
     styles: std::sync::Arc<crate::StyleTable>,
     conditional: BTreeMap<SheetId, Vec<crate::ConditionalRuleSource>>,
     validations: BTreeMap<SheetId, Vec<crate::Validation>>,
@@ -581,6 +589,13 @@ impl Definitions {
     }
     pub fn with_text_sources(mut self, sources: BTreeMap<CellKey, std::sync::Arc<[u8]>>) -> Self {
         self.text_sources = sources;
+        self
+    }
+    pub fn rich_strings(&self) -> &BTreeMap<u32, crate::RichText> {
+        &self.rich_strings
+    }
+    pub fn with_rich_strings(mut self, strings: BTreeMap<u32, crate::RichText>) -> Self {
+        self.rich_strings = std::sync::Arc::new(strings);
         self
     }
     pub fn pivots(&self) -> &std::sync::Arc<crate::pivot::PivotState> {
@@ -1067,6 +1082,7 @@ impl Definitions {
     ) -> Self {
         Definitions {
             text_sources: BTreeMap::new(),
+            rich_strings: Default::default(),
             styles: Default::default(),
             conditional: BTreeMap::new(),
             review: BTreeMap::new(),
@@ -1175,6 +1191,11 @@ impl Definitions {
             .collect()
     }
 
+    /// Every link, also the ones whose part was not read.
+    pub fn all_external_books(&self) -> &[Option<ExternalBook>] {
+        &self.external_books
+    }
+
     /// The books, mutably, for the load to issue their sheets' IDs.
     pub fn external_books_mut(&mut self) -> impl Iterator<Item = &mut ExternalBook> {
         self.external_books.iter_mut().flatten()
@@ -1191,6 +1212,11 @@ impl Definitions {
     /// did, and the cell keeps the format the file gave it.
     pub fn cell_format(&self, at: CellKey) -> Option<u32> {
         self.formats.get(&at).copied()
+    }
+
+    /// The formats that edits gave the cells of a stretch of one row.
+    pub fn cell_formats_in(&self, area: calc_value::GridArea) -> impl Iterator<Item = (CellKey, u32)> + '_ {
+        self.formats.range(area.first()..=area.last()).map(|(at, format)| (*at, *format))
     }
 
     /// Every cell format edits gave, in cell order.

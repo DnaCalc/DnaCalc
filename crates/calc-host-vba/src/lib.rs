@@ -29,7 +29,7 @@ pub use calc_vba::policy::OutsideCall;
 pub use addin::{VbaAddin, excel_path};
 pub use addins::{MACRO_STEPS, LoadedVbaAddin, VbaAddinFile, VbaAddins, is_vba_addin};
 pub use calc_doc::{RibbonDocument, RibbonElement, RibbonKind};
-pub use ribbon::RibbonInput;
+pub use calc_doc::RibbonInput;
 pub use calc_vba::{Backend, JitDecline, JitReport};
 pub use trust::{FileOrigin, GrantReason, MacroBlock, ProjectGrant, VbaPolicy};
 
@@ -63,11 +63,13 @@ pub struct WorkbookEvents {
     control_states: Vec<ControlState>,
     /// The event just delivered waits.
     paused: Cell<bool>,
+    /// Whether a handler of the click being told has cancelled it so far.
+    click_cancelled: Cell<bool>,
     /// A macro the application started waits at this prompt.
     waiting_macro: std::cell::RefCell<Option<(DialogQuestion, PausedMacro)>>,
 }
 
-pub use command::{
+pub use command::{shown_shape, 
     Denial, InvocationKind, InvocationRecord, MacroProgress, Outcome, PausedMacro, PausedPrompt, ProcedureArg, ProcedureEntry,
     ProcedureKind, ProcedureResult,
 };
@@ -79,7 +81,7 @@ pub use calc_vba::files;
 pub use calc_vba::{calcforms, forms as userforms};
 mod command;
 mod book;
-pub use book::{ApplicationOptions, install_application, install_application_in, prepare_plain_workbook};
+pub use book::{ApplicationOptions, OpenedMacros, install_application, install_application_in, install_application_with, prepare_plain_workbook, read_object_model_ahead};
 
 /// Each control's name, and its left, top, width and height in points.
 type ControlPlaces = Vec<(String, [f64; 4])>;
@@ -139,6 +141,17 @@ impl ApplicationHost for VbaAutomationHost {
         match runtime.is_some_and(|runtime| runtime.ask_to_quit(self.guarded || runtime.display_alerts())) {
             true => Ok(()),
             false => Err(AutoError::not_modelled("_Application.Quit in a page", "dc-4ov5z")),
+        }
+    }
+    fn close_after_macro(&self, workbook: u64, ask: bool) -> Result<(), AutoError> {
+        let owner = self.owner.borrow().upgrade();
+        match owner.is_some_and(|owner| owner.automation.runtime().ask_to_close(workbook, self.guarded || ask)) {
+            // In Excel the code goes with its workbook: nothing after the Close runs, also not in what called it.
+            true => {
+                calc_vba::events::end_running_code();
+                Ok(())
+            }
+            false => Err(AutoError::not_modelled("Workbook.Close of the workbook whose macro is running, in a page", "dc-oxh8w.75")),
         }
     }
     fn write_file(&self, path: &str, bytes: &[u8]) -> Result<(), AutoError> {
@@ -254,6 +267,10 @@ impl AutomationHost for VbaAutomationHost {
     fn pick_files(&self, dialog: &calc_object_model::FileDialog) -> Result<Option<Vec<String>>, AutoError> {
         match calc_vba::dialog::pick_files(dialog) {
             Some(Ok(DialogReply::Files(paths))) => return Ok(Some(paths)),
+            Some(Ok(DialogReply::OwnFiles(paths))) => {
+                let paths = paths.iter().map(|path| self.translate_picked_path(path)).collect::<Result<_, _>>();
+                return paths.map(Some).map_err(|reason| AutoError::excel(1004, reason));
+            }
             Some(Ok(DialogReply::Cancelled)) => return Ok(None),
             Some(Ok(_)) => return Err(AutoError::excel(1004, "The answer is not a file")),
             // The run waits here, or its caller is told why the dialog cannot be shown.
@@ -272,7 +289,12 @@ impl AutomationHost for VbaAutomationHost {
             None => Err(AutoError::NotAvailableHere {
                 capability: calc_object_model::descriptor::Need::FileDialog,
                 route: Some("DNA Calc desktop"),
-                subject: if dialog.save { "_Application.GetSaveAsFilename" } else { "_Application.GetOpenFilename" }.into(),
+                subject: match (dialog.folder, dialog.save) {
+                    (true, _) => "FileDialog.Show",
+                    (false, true) => "_Application.GetSaveAsFilename",
+                    (false, false) => "_Application.GetOpenFilename",
+                }
+                .into(),
             }),
         }
     }
@@ -294,8 +316,8 @@ impl AutomationHost for VbaAutomationHost {
         })
     }
 
-    fn print_worksheet(&self, sheet: SheetId, preview: bool, begin: &mut dyn FnMut() -> bool) -> Option<Result<(), AutoError>> {
-        let served = calc_vba::dialog::serve(|| begin().then_some(DialogQuestion::PrintWorksheet { sheet, preview }))?;
+    fn print_worksheet(&self, sheet: SheetId, areas: &[GridArea], preview: bool, begin: &mut dyn FnMut() -> bool) -> Option<Result<(), AutoError>> {
+        let served = calc_vba::dialog::serve(|| begin().then_some(DialogQuestion::PrintWorksheet { sheet, areas: areas.to_vec(), preview }))?;
         Some(match served {
             Served::Withdrawn | Served::Reply(DialogReply::Printed | DialogReply::Cancelled) => Ok(()),
             Served::Later => Err(later()),
@@ -462,6 +484,68 @@ pub fn take_debugger_edit(
         .map_err(FileProjectError::Project)?;
     session.set_vba_project(changed);
     // The new project makes the controls on the sheets again, from how they are now.
+    session.keep_controls();
+    Ok(())
+}
+
+/// Writes the workbook's VBA project as it now stands to a new folder for an editor
+/// ([`calc_vba::OfficeProject::export_folder`]). `None`: the workbook has no project. Nothing is
+/// compiled or run.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn export_file_project(
+    host: &HostState,
+    folder: &std::path::Path,
+) -> Result<Option<std::path::PathBuf>, FileProjectError> {
+    read_file_project(host, calc_vba::read_office_project)?
+        .map(|(project, _)| project.export_folder(folder).map_err(FileProjectError::Project))
+        .transpose()
+}
+
+/// Takes the text an editor gives a module's exported file ([`export_file_project`]) into the
+/// workbook's VBA project, as [`take_debugger_edit`] takes the module's code. The lines above the
+/// code that only the file has (`VERSION`, a form's design) and the `Attribute` lines are left out:
+/// the module keeps its own.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn take_editor_text(
+    session: &mut calc_host::HostSession,
+    name: &str,
+    text: &str,
+) -> Result<(), FileProjectError> {
+    let is = |line: &str, word: &str| line.trim_start().get(..word.len()).is_some_and(|start| start.eq_ignore_ascii_case(word));
+    let code = if is(text, "VERSION ") {
+        let mut at = 0;
+        for line in text.split_inclusive('\n') {
+            if is(line, "Attribute VB_") {
+                break;
+            }
+            at += line.len();
+        }
+        if at == text.len() {
+            return Err(FileProjectError::Project(format!("the file of {name} has no Attribute VB_Name line")));
+        }
+        &text[at..]
+    } else {
+        text
+    };
+    take_debugger_edit(session, name, &calc_vba::debug::file_code(code))
+}
+
+/// Takes the project in a folder that [`export_file_project`] wrote, as its files now are, into the
+/// workbook in place of its own: an editor added, renamed or removed a module. Nothing is compiled
+/// or run.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn take_project_folder(
+    session: &mut calc_host::HostSession,
+    basproj: &std::path::Path,
+) -> Result<(), FileProjectError> {
+    let Some((project, _)) = read_file_project(session.host(), calc_vba::read_office_project)? else {
+        return Err(FileProjectError::Project("the workbook has no VBA project".to_owned()));
+    };
+    let changed = project
+        .read_folder(basproj)
+        .and_then(|changed| changed.to_blob())
+        .map_err(FileProjectError::Project)?;
+    session.set_vba_project(changed);
     session.keep_controls();
     Ok(())
 }
@@ -1334,6 +1418,7 @@ fn prepare_project_compiled(
         sheet_controls: control_modules,
         control_states,
         paused: Cell::new(false),
+        click_cancelled: Cell::new(false),
         waiting_macro: Default::default(),
     };
     // Attach all new identities before replacing any live registration. A failed
@@ -1460,27 +1545,33 @@ impl WorkbookEvents {
                 }
                 tell(session, ApplicationEvent::WorkbookBeforePrint, &mut cancel)?;
             }
-            E::BeforeDoubleClick { at } => {
-                let reference = ReferenceLike::from_areas(vec![calc_value::GridArea::cell(at)])
-                    .map_err(|error| error.to_string())?;
-                if let Some(source) = self.sheets.get(&at.sheet()) {
+            E::BeforeDoubleClick { .. } | E::BeforeRightClick { .. } => {
+                let (right, target) = match event {
+                    E::BeforeDoubleClick { at } => (false, vec![calc_value::GridArea::cell(*at)]),
+                    E::BeforeRightClick { areas } => (true, areas.clone()),
+                    _ => unreachable!("one of the two clicks"),
+                };
+                let sheet = target.first().ok_or("Nothing was clicked")?.sheet();
+                let reference = ReferenceLike::from_areas(target.clone()).map_err(|error| error.to_string())?;
+                // A handler that waited goes on with what the ones before it had decided.
+                cancel = calc_vba::events::resuming() && self.click_cancelled.get();
+                if let Some(source) = self.sheets.get(&sheet) {
                     let target = self.automation.acquire_event_range(session, &reference)
                         .map_err(|error| error.description())?;
-                    cancel = self.lend(session, || {
-                        source.before_double_click_object(None, target, false, steps)
-                    })?;
+                    cancel = self.lend(session, || source.before_click_object(right, None, target, cancel, steps))?;
+                    self.click_cancelled.set(cancel);
                 }
                 if self.events_on(session) && let Some(book) = &self.book {
                     let target = self.automation.acquire_event_range(session, &reference)
                         .map_err(|error| error.description())?;
-                    let sheet = self.automation.worksheet_object(at.sheet())
+                    let sheet = self.automation.worksheet_object(sheet)
                         .map_err(|error| error.description())?;
-                    cancel = self.lend(session, || {
-                        book.before_double_click_object(Some(sheet), target, cancel, steps)
-                    })?;
+                    cancel = self.lend(session, || book.before_click_object(right, Some(sheet), target, cancel, steps))?;
+                    self.click_cancelled.set(cancel);
                 }
-                let target = [calc_value::GridArea::cell(at)];
-                tell(session, ApplicationEvent::SheetBeforeDoubleClick { target: &target }, &mut cancel)?;
+                let target = &target;
+                let told = if right { ApplicationEvent::SheetBeforeRightClick { target } } else { ApplicationEvent::SheetBeforeDoubleClick { target } };
+                tell(session, told, &mut cancel)?;
             }
             E::NewSheet { sheet } => {
                 if let Some(book) = &self.book {
@@ -1549,6 +1640,11 @@ impl WorkbookEventHandler for WorkbookEvents {
     }
     fn paused(&self) -> bool {
         self.paused.take()
+    }
+    fn hears_clicks(&self, right: bool) -> bool {
+        let of_any = EventSource::click_event(right, true);
+        self.sheets.values().any(|sheet| sheet.is_heard(EventSource::click_event(right, false)))
+            || self.book.iter().chain(&self.application_events).any(|source| source.is_heard(of_any))
     }
     fn resume(&self) {
         self.resumes.set(true);
@@ -1673,7 +1769,7 @@ impl WorkbookEventHandler for WorkbookEvents {
         self.require_automatic_events()?;
         // What a handler may cancel is decided before the host goes on, so these do not wait. Only the call of a
         // macro that prints is made again.
-        if matches!(event, E::BeforeClose | E::BeforeDoubleClick { .. })
+        if matches!(event, E::BeforeClose)
             || matches!(event, E::BeforePrint) && !calc_vba::dialog::call_can_wait()
         {
             self.document_events(session, event)

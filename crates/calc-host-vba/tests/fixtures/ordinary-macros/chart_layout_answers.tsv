@@ -1,0 +1,73 @@
+column_1	True legend=True,-4152 table=False axis1=True,title:False,major:False,minor:False axis2=True,title:False,major:True,minor:False sFalse sFalse sFalse
+column_2	True legend=True,-4160 table=False axis1=True,title:False,major:False,minor:False axis2=False sTrue:TrueFalseFalse sTrue:TrueFalseFalse sTrue:TrueFalseFalse
+column_3	True legend=True,-4107 table=False axis1=True,title:False,major:False,minor:False axis2=True,title:False,major:True,minor:False sFalse sFalse sFalse
+column_4	False legend=True,-4107 table=False axis1=True,title:False,major:False,minor:False axis2=True,title:False,major:False,minor:False sTrue:TrueFalseFalse sTrue:TrueFalseFalse sTrue:TrueFalseFalse
+column_5	True legend=False table=True axis1=True,title:False,major:False,minor:False axis2=True,title:True,major:True,minor:False sFalse sFalse sFalse
+column_6	True legend=False table=False axis1=True,title:False,major:False,minor:False axis2=True,title:True,major:True,minor:False sFalse sFalse sFalse
+column_7	False legend=True,-4152 table=False axis1=True,title:True,major:False,minor:False axis2=True,title:True,major:True,minor:True sFalse sFalse sFalse
+column_8	True legend=False table=False axis1=True,title:True,major:False,minor:False axis2=True,title:True,major:False,minor:False sFalse sFalse sFalse
+column_9	True legend=True,-4152 table=False axis1=True,title:True,major:False,minor:False axis2=True,title:True,major:True,minor:False sFalse sFalse sFalse
+column_10	True legend=True,-4152 table=False axis1=True,title:False,major:False,minor:False axis2=True,title:False,major:True,minor:False sFalse sFalse sTrue:TrueFalseFalse
+column_11	False legend=True,-4152 table=False axis1=True,title:False,major:False,minor:False axis2=True,title:False,major:True,minor:False sFalse sFalse sFalse
+column_12	error 5 Invalid procedure call or argument
+bar_1	True legend=True,-4152 table=False axis1=True,title:False,major:False,minor:False axis2=True,title:False,major:True,minor:False sFalse sFalse sFalse
+bar_2	True legend=True,-4160 table=False axis1=True,title:False,major:False,minor:False axis2=False sTrue:TrueFalseFalse sTrue:TrueFalseFalse sTrue:TrueFalseFalse
+bar_3	True legend=True,-4107 table=False axis1=True,title:False,major:False,minor:False axis2=True,title:False,major:True,minor:False sFalse sFalse sFalse
+bar_4	False legend=True,-4107 table=False axis1=True,title:False,major:False,minor:False axis2=True,title:False,major:False,minor:False sTrue:TrueFalseFalse sTrue:TrueFalseFalse sTrue:TrueFalseFalse
+bar_5	True legend=False table=True axis1=True,title:False,major:False,minor:False axis2=True,title:False,major:True,minor:False sFalse sFalse sFalse
+bar_6	True legend=False table=False axis1=True,title:False,major:False,minor:False axis2=True,title:True,major:True,minor:False sFalse sFalse sFalse
+bar_7	False legend=True,-4152 table=False axis1=True,title:True,major:False,minor:False axis2=True,title:True,major:True,minor:True sFalse sFalse sFalse
+bar_8	True legend=True,-4152 table=False axis1=True,title:True,major:False,minor:False axis2=True,title:True,major:True,minor:False sFalse sFalse sFalse
+bar_9	True legend=True,-4152 table=False axis1=True,title:False,major:False,minor:False axis2=True,title:False,major:True,minor:False sFalse sFalse sTrue:TrueFalseFalse
+bar_10	False legend=True,-4152 table=False axis1=True,title:False,major:False,minor:False axis2=True,title:False,major:True,minor:False sFalse sFalse sFalse
+bar_11	error 5 Invalid procedure call or argument
+line_1	True legend=True,-4152 table=False axis1=True,title:False,major:False,minor:False axis2=True,title:True,major:True,minor:False sFalse sFalse sFalse
+line_2	True legend=True,-4160 table=False axis1=True,title:False,major:False,minor:False axis2=False sTrue:TrueFalseFalse sTrue:TrueFalseFalse sTrue:TrueFalseFalse
+line_3	True legend=True,-4107 table=False axis1=True,title:False,major:False,minor:False axis2=True,title:False,major:True,minor:False sFalse sFalse sFalse
+line_4	False legend=True,-4107 table=False axis1=True,title:False,major:False,minor:False axis2=True,title:False,major:False,minor:False sFalse sFalse sFalse
+line_5	True legend=False table=True axis1=True,title:False,major:False,minor:False axis2=True,title:True,major:True,minor:False sFalse sFalse sFalse
+line_6	True legend=False table=False axis1=True,title:False,major:False,minor:False axis2=True,title:True,major:True,minor:False sFalse sFalse sFalse
+line_7	False legend=True,-4152 table=False axis1=True,title:True,major:False,minor:False axis2=True,title:True,major:True,minor:False sFalse sFalse sFalse
+line_8	True legend=True,-4107 table=False axis1=True,title:False,major:False,minor:False axis2=False sTrue:TrueFalseFalse sTrue:TrueFalseFalse sTrue:TrueFalseFalse
+line_9	True legend=True,-4152 table=False axis1=True,title:False,major:False,minor:False axis2=True,title:False,major:True,minor:False sTrue:TrueFalseFalse sTrue:TrueFalseFalse sTrue:TrueFalseFalse
+line_10	True legend=True,-4152 table=False axis1=True,title:True,major:False,minor:False axis2=True,title:True,major:True,minor:False sFalse sFalse sFalse
+line_11	False legend=False table=False axis1=False axis2=False sFalse sFalse sFalse
+line_12	False legend=True,-4152 table=False axis1=True,title:False,major:False,minor:False axis2=True,title:False,major:True,minor:False sFalse sFalse sFalse
+line_13	error 5 Invalid procedure call or argument
+area_1	True legend=True,-4152 table=False axis1=True,title:False,major:False,minor:False axis2=True,title:True,major:True,minor:False sFalse sFalse sFalse
+area_2	True legend=True,-4160 table=False axis1=True,title:False,major:False,minor:False axis2=True,title:False,major:True,minor:False sFalse sFalse sFalse
+area_3	True legend=True,-4107 table=False axis1=True,title:False,major:False,minor:False axis2=True,title:False,major:True,minor:False sFalse sFalse sFalse
+area_4	False legend=True,-4107 table=False axis1=True,title:False,major:False,minor:False axis2=True,title:False,major:False,minor:False sTrue:TrueFalseFalse sTrue:TrueFalseFalse sTrue:TrueFalseFalse
+area_5	True legend=False table=True axis1=True,title:False,major:False,minor:False axis2=True,title:False,major:True,minor:False sFalse sFalse sFalse
+area_6	True legend=True,-4152 table=False axis1=True,title:True,major:False,minor:False axis2=True,title:True,major:True,minor:True sFalse sFalse sFalse
+area_7	True legend=True,-4152 table=False axis1=True,title:False,major:False,minor:False axis2=True,title:False,major:True,minor:False sFalse sFalse sFalse
+area_8	False legend=True,-4152 table=False axis1=True,title:False,major:False,minor:False axis2=True,title:False,major:True,minor:False sFalse sFalse sFalse
+area_9	error 5 Invalid procedure call or argument
+pie_1	True legend=False table=False axis1=False axis2=False sTrue:FalseTrueTrue
+pie_2	True legend=True,-4160 table=False axis1=False axis2=False sTrue:FalseFalseTrue
+pie_3	False legend=True,-4107 table=False axis1=False axis2=False sFalse
+pie_4	False legend=False table=False axis1=False axis2=False sTrue:TrueTrueFalse
+pie_5	True legend=False table=False axis1=False axis2=False sTrue:FalseTrueFalse
+pie_6	True legend=True,-4152 table=False axis1=False axis2=False sTrue:FalseFalseTrue
+pie_7	False legend=True,-4152 table=False axis1=False axis2=False sFalse
+pie_8	error 5 Invalid procedure call or argument
+doughnut_1	True legend=False table=False axis1=False axis2=False sTrue:FalseTrueTrue
+doughnut_2	True legend=True,-4160 table=False axis1=False axis2=False sTrue:FalseFalseTrue
+doughnut_3	False legend=True,-4107 table=False axis1=False axis2=False sFalse
+doughnut_4	False legend=False table=False axis1=False axis2=False sTrue:TrueTrueFalse
+doughnut_5	True legend=False table=False axis1=False axis2=False sTrue:FalseTrueFalse
+doughnut_6	True legend=True,-4152 table=False axis1=False axis2=False sTrue:FalseFalseTrue
+doughnut_7	False legend=True,-4152 table=False axis1=False axis2=False sFalse
+doughnut_8	error 5 Invalid procedure call or argument
+scatter_1	True legend=True,-4152 table=False axis1=True,title:True,major:False,minor:False axis2=True,title:True,major:True,minor:False sFalse sFalse sFalse
+scatter_2	True legend=True,-4160 table=False axis1=True,title:False,major:False,minor:False axis2=False sTrue:TrueTrueFalse sTrue:TrueTrueFalse sTrue:TrueTrueFalse
+scatter_3	False legend=True,-4152 table=False axis1=True,title:True,major:True,minor:True axis2=True,title:True,major:True,minor:True sFalse sFalse sFalse
+scatter_4	False legend=True,-4107 table=False axis1=True,title:False,major:False,minor:False axis2=True,title:False,major:False,minor:False sFalse sFalse sFalse
+scatter_5	True legend=True,-4152 table=False axis1=True,title:True,major:False,minor:False axis2=True,title:True,major:True,minor:False sTrue:TrueTrueFalse sTrue:TrueTrueFalse sTrue:TrueTrueFalse
+scatter_6	True legend=True,-4152 table=False axis1=True,title:True,major:False,minor:False axis2=True,title:True,major:True,minor:False sFalse sFalse sFalse
+scatter_7	True legend=True,-4152 table=False axis1=True,title:False,major:True,minor:False axis2=True,title:False,major:True,minor:False sTrue:TrueTrueFalse sTrue:TrueTrueFalse sTrue:TrueTrueFalse
+scatter_8	True legend=True,-4107 table=False axis1=True,title:False,major:True,minor:False axis2=True,title:False,major:True,minor:False sFalse sFalse sFalse
+scatter_9	True legend=True,-4152 table=False axis1=True,title:True,major:False,minor:False axis2=True,title:True,major:True,minor:True sFalse sFalse sFalse
+scatter_10	False legend=True,-4152 table=False axis1=True,title:True,major:True,minor:True axis2=True,title:True,major:True,minor:True sFalse sFalse sFalse
+scatter_11	False legend=True,-4152 table=False axis1=True,title:False,major:False,minor:False axis2=True,title:False,major:True,minor:False sFalse sFalse sFalse
+scatter_12	error 5 Invalid procedure call or argument

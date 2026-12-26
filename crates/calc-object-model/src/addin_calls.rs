@@ -6,7 +6,7 @@
 //! 1. the target: 0 for the Application, or the number of an object an earlier call answered;
 //! 2. the member's name, in any case; `""` with `release`;
 //! 3. `get`, `put`, `call` or `release` ([`InvokeKind::Get`] also finds a method, as Automation does), or `listen`,
-//!    `event` or `cancel` ([`crate::addin_events`]), or `message` with a text, a title and the number of `MsgBox`'s buttons,
+//!    `event` or `cancel` ([`crate::addin_events`]), `describe` or `constant` ([`described`], [`constant`]), or `message` with a text, a title and the number of `MsgBox`'s buttons,
 //!    which shows a message box where the program has a window ([`AddinObjects::shows_messages`]);
 //! 4. the types of the arguments, separated by spaces, or `""` when each is what it looks like;
 //! 5. the arguments, up to the last one given. A `put` ends with the assigned value. `release` takes numbers of
@@ -22,7 +22,9 @@
 
 use crate::addin_events::let_go;
 use crate::profile::worksheet_function::{from_calc, to_calc};
-use crate::{AutoArray, AutoArrayShape, AutoError, AutoValue, Call, Descriptor, InvokeKind, ObjectKey, ObjectModel, ObjectRef};
+use crate::descriptor::TypeRef;
+use crate::{AutoArray, AutoArrayShape, AutoError, AutoValue, Call, Descriptor, InvokeKind, ObjectKey, ObjectModel, ObjectRef, ParamFlag};
+use calc_func::StoredReference;
 use calc_value::{ArrayShape, CalcArray, CalcValue, ExcelText};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -44,6 +46,11 @@ pub struct AddinObjects {
 pub type ShowMessage = Rc<dyn Fn(&str, &str, i32) -> Option<i32>>;
 
 impl AddinObjects {
+    /// Objects whose numbers come after `first`.
+    pub fn numbered_from(first: u64) -> Self {
+        Self { last: Cell::new(first), ..Self::default() }
+    }
+
     /// Let add-ins show message boxes, through `show`.
     pub fn shows_messages(&self, show: ShowMessage) {
         self.messages.replace(Some(show));
@@ -112,6 +119,9 @@ impl AddinObjects {
             let answer = self.message(&word(text), &word(title), buttons);
             return answer.map(AutoValue::I4).ok_or_else(|| AutoError::NotModelled { what: "a message box with these buttons".into(), owner: OWNER });
         }
+        if how == "constant" {
+            return constant(name).map(|value| AutoValue::I4(value as i32)).ok_or_else(|| AutoError::excel(438, format!("There is no constant {name}")));
+        }
         let number = target.as_number().ok_or_else(crate::geometry::type_mismatch)?;
         let target = if number == 0. { model.application() } else { self.object(number)? };
         if how == "cancel" {
@@ -121,6 +131,9 @@ impl AddinObjects {
         if how == "listen" {
             let command = given.first().and_then(CalcValue::as_text).ok_or_else(crate::geometry::bad_count)?;
             return self.listen(target, number, name, &command.to_string_lossy());
+        }
+        if how == "describe" {
+            return described(&target, name).map(|text| AutoValue::Text(ExcelText::from_interop_assignment(&text))).ok_or_else(|| no_member(&target, name));
         }
         let mut types = types.split_ascii_whitespace();
         let args = given
@@ -140,10 +153,7 @@ impl AddinObjects {
         };
         let descriptor = Descriptor::get();
         let interface = target.interface;
-        let member = kinds.iter().find_map(|kind| descriptor.member(interface, name, *kind)).ok_or_else(|| {
-            let class = class(target);
-            AutoError::excel(438, format!("Object doesn't support this property or method: {class}.{name}"))
-        })?;
+        let member = kinds.iter().find_map(|kind| descriptor.member(interface, name, *kind)).ok_or_else(|| no_member(target, name))?;
         let declared = member.arguments().count();
         // The assigned value is the last argument, after the optional ones that were left out.
         if how == "put" && !args.is_empty() && args.len() < declared {
@@ -161,6 +171,14 @@ impl AddinObjects {
             let answer = model.invoke(found, &Call { interface: found.interface, member: default, args, lcid: 0 });
             model.released(found);
             return answer;
+        }
+        for (given, param) in args.iter_mut().zip(member.arguments()) {
+            if let AutoValue::Bool(yes) = given
+                && takes_number(&param.type_ref())
+            {
+                // Automation's own change of type: `True` for an MsoTriState is msoTrue.
+                *given = AutoValue::I4(-i32::from(*yes));
+            }
         }
         model.invoke(target, &Call { interface, member, args, lcid: 0 })
     }
@@ -196,6 +214,10 @@ impl AddinObjects {
                 .ok_or_else(mismatch)?;
             let array = AutoArray::matrix(shape.rows as u32, shape.cols as u32, lower, cells(value)?);
             return Ok(AutoValue::Array(Box::new(array)));
+        }
+        if let (b"v", Some(cells)) = (form.as_bytes(), value.as_reference()) {
+            let interface = Descriptor::get().id("Range").expect("Range is described");
+            return Ok(AutoValue::Object(ObjectRef::new(interface, ObjectKey::Range(StoredReference::Inline(cells.clone())))));
         }
         match form.as_bytes() {
             [letter] => simple(*letter, value),
@@ -297,6 +319,46 @@ pub(crate) fn object_kind(object: &ObjectRef) -> String {
 /// The class name a client knows the object by: `Workbook` for the interface `_Workbook`.
 fn class(object: &ObjectRef) -> String {
     Descriptor::get().ty(object.interface).name.trim_start_matches('_').to_owned()
+}
+
+fn takes_number(ty: &TypeRef) -> bool {
+    match ty {
+        TypeRef::Base(base) => matches!(base.as_str(), "I2" | "I4" | "INT" | "R4" | "R8"),
+        TypeRef::Enum { .. } => true,
+        TypeRef::Alias { base, .. } => takes_number(base),
+        _ => false,
+    }
+}
+
+fn no_member(object: &ObjectRef, name: &str) -> AutoError {
+    AutoError::excel(438, format!("Object doesn't support this property or method: {}.{name}", class(object)))
+}
+
+/// What a member is, for a language that asks before it calls: `method` or `property`, then the names of its arguments, each
+/// after a space, with a `?` behind those that can be left out. Of a property, they are those of reading it.
+fn described(object: &ObjectRef, name: &str) -> Option<String> {
+    let kinds = [(InvokeKind::Get, "property"), (InvokeKind::Method, "method"), (InvokeKind::Put, "property")];
+    let found = |(kind, word)| Descriptor::get().member(object.interface, name, kind).map(|member| (member, word));
+    let (member, word) = kinds.into_iter().find_map(found)?;
+    let mut text = word.to_owned();
+    if member.invoke == InvokeKind::Put {
+        return Some(text);
+    }
+    for argument in member.arguments() {
+        text.push(' ');
+        text.push_str(argument.name.as_deref().unwrap_or("Arg"));
+        if argument.has(ParamFlag::Optional) || argument.has(ParamFlag::Hasdefault) {
+            text.push('?');
+        }
+    }
+    Some(text)
+}
+
+/// The value of a constant such as `xlUp`, by its name in any case.
+fn constant(name: &str) -> Option<i64> {
+    let enumerations = |library| Descriptor::get().enumerations(library).iter();
+    let mut members = enumerations("Excel").chain(enumerations("Office")).flat_map(|held| &held.members);
+    members.find(|member| member.name.eq_ignore_ascii_case(name)).map(|member| member.value)
 }
 
 /// A value's letter, and what stands for it on a worksheet: `v` is a number, text, a logical, an error or

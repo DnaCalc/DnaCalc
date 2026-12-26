@@ -106,14 +106,16 @@ fn dc_x7czy__a_view_takes_the_new_excel_ribbon_only_when_asked() {
     arrange::install_view(session, older.clone()).unwrap();
     session.show(ViewId("custom.older".into()));
     page.settle();
-    let menu = || dna_shell::workbook::probe(session)["view_menu"].to_string();
-    assert!(menu().contains("Take the new Excel ribbon"), "{}", menu());
+    session.command("customize.open").unwrap();
+    let offered = || dna_shell::workbook::probe(session)["customize"].to_string();
+    assert!(offered().contains("Take the new Excel ribbon"), "{}", offered());
     assert_eq!(document(session, "custom.older"), older);
     all(&page, &[("studio.renew-ribbon", Value::Null)]);
     assert_eq!(document(session, "custom.older"), older, "nothing changes before it is tried on");
     all(&page, &[("studio.try-on", Value::Null), (KEEP, Value::Null)]);
     assert_eq!(document(session, "custom.older").chrome.ribbon, Some(RibbonProfile::excel().snapshot()));
-    assert!(!menu().contains("Take the new Excel ribbon"));
+    session.command("customize.open").unwrap();
+    assert!(!offered().contains("Take the new Excel ribbon"));
     assert!(run(&page, "studio.renew-ribbon", Value::Null).is_err());
 }
 
@@ -159,7 +161,7 @@ fn dc_1eqyi__retro_stands_with_the_grid_and_a_view_is_copied_under_a_new_name() 
     assert_eq!((title.as_str(), &entries[..3]), ("Retro Grid", &["Grid".to_owned(), "Retro Grid".into(), "Blank".into()][..]));
     let menu = dna_shell::workbook::probe(session)["view_menu"].clone();
     let customize = menu["entries"].as_array().unwrap().iter().find(|entry| entry["id"] == "views.customize").unwrap().clone();
-    assert_eq!((customize["label"].as_str(), customize["entries"][0]["label"].as_str()), (Some("Customize"), Some("Change Retro Grid itself…")));
+    assert_eq!(customize["label"].as_str(), Some("Customize…"));
 
     // What came with DNA Calc is changed in a copy, which has its own name and ID, and the view it started as is as it was.
     all(&page, &[("studio.copy-view", Value::Null), ("studio.try-on", Value::Null), (KEEP, Value::Null)]);
@@ -354,7 +356,7 @@ impl calc_skin_host::AddinProvider for Pressed {
 /// group for the Home tab stands there, and both go with the add-in.
 #[test]
 fn dc_gm23w__an_add_ins_buttons_are_on_the_ribbon_while_it_is_loaded() {
-    use calc_skin::{AddinCommand, AddinFeatures, AddinKind, AddinOrigin, AddinState, AddinSummary, Invocation as How};
+    use calc_skin::{AddinCommand, AddinFeatures, AddinKind, AddinOrigin, AddinState, AddinSummary, ContributedControl, Invocation as How, SurfaceValue};
     use dna_kit::addin_ribbon::{shown, with_addins};
     let page = start();
     let session = page.session;
@@ -382,7 +384,19 @@ fn dc_gm23w__an_add_ins_buttons_are_on_the_ribbon_while_it_is_loaded() {
           <button id="off" label="Not now" enabled="false" onAction="Off"/><button id="gone" label="Hidden" visible="false"/>
         </group></tab>
         <tab idMso="TabHome"><group id="mine" label="Mine"><button id="here" label="Here" onAction="Here"/></group></tab>
-        </tabs></ribbon></customUI>"#;
+        </tabs></ribbon><contextMenus>
+        <contextMenu idMso="ContextMenuCell">
+          <button id="first" label="First" insertBeforeMso="Cut" onAction="First"/>
+          <button id="second" label="Second" insertBeforeMso="Cut" imageMso="Copy" onAction="Second"/>
+          <button idMso="Copy" visible="false"/>
+          <button id="late" label="Late" insertAfterMso="CellsInsertDialog" onAction="Late"/>
+          <menuSeparator id="line"/>
+          <menu id="more" label="More"><toggleButton id="tick" label="Tick" onAction="Tick"/>
+            <menu id="deep" label="Deep"><button id="bottom" label="Bottom" onAction="Bottom"/></menu></menu>
+          <menu id="none" label="None"/>
+        </contextMenu>
+        <contextMenu idMso="ContextMenuRow"><button id="row" label="For a row" onAction="Row"/></contextMenu>
+        </contextMenus></customUI>"#;
     let mut ribbon = calc_skin_host::XllRibbon::default();
     ribbon.show(vec![calc_host::c_api_macros::RibbonText { xml: xml.into(), command: None }]).unwrap();
     desk.set_ribbon("/home/me/Sales.xll", ribbon.controls());
@@ -423,6 +437,46 @@ fn dc_gm23w__an_add_ins_buttons_are_on_the_ribbon_while_it_is_loaded() {
     assert_eq!(take(), [("Sales".to_owned(), "0:on".to_owned(), How::Toggle(true))]);
     press("Not now");
     assert_eq!(take(), []);
+
+    // The entries of the right-click menus, where they ask to be, and an entry deep in one of them.
+    use dna_kit::{addin_menus, worksheet_menu::Row};
+    let own = || [("classic.cut-cells", "Cut"), ("classic.copy-cells", "Copy"), ("classic.insert", "Insert…"), ("classic.delete", "Delete…")].map(|(command, label)| Row::new(command, label)).to_vec();
+    let cell = addin_menus::with_addins(session, &["ContextMenuCell"], own());
+    let labels: Vec<_> = cell.iter().map(|row| row.label.as_ref()).collect();
+    assert_eq!(labels, ["First", "Second", "Cut", "Insert…", "Late", "Delete…", "", "More", "None"]);
+    assert_eq!(cell.iter().filter(|row| row.takes_keys()).count(), 7, "neither the line nor the empty menu");
+    let more = cell[7].added.clone().unwrap();
+    let bottom = &more.children[1].children[0];
+    assert!(addin_menus::run(session, &["ContextMenuCell"], &bottom.id));
+    assert_eq!(take(), [("Sales".to_owned(), "0:bottom".to_owned(), How::Click)]);
+    assert!(addin_menus::run(session, &["ContextMenuCell"], &more.children[0].id));
+    assert_eq!(take(), [("Sales".to_owned(), "0:tick".to_owned(), How::Toggle(true))]);
+    assert_eq!(addin_menus::with_addins(session, &["ContextMenuRow"], own()).last().unwrap().label, "For a row");
+    assert_eq!(addin_menus::with_addins(session, &["ContextMenuColumn"], own()), own());
+    assert!(!addin_menus::run(session, &["ContextMenuColumn"], &bottom.id));
+
+    // What macros do to the same menu by the numbers that Office gives its entries.
+    let entry = |id: &str, props: &[(&str, SurfaceValue)]| ContributedControl {
+        id: id.into(), kind: "button".into(), action: None, children: Vec::new(),
+        props: props.iter().map(|(name, value)| ((*name).to_owned(), value.clone())).collect(),
+    };
+    let text = |text: &str| SurfaceValue::Text(text.into());
+    let off = SurfaceValue::Boolean(false);
+    desk.set_ribbon("/home/me/Sales.xll", vec![ContributedControl { kind: "contextMenu".into(), children: vec![
+        entry("own-21", &[("officeId", text("21")), ("visible", off.clone())]),
+        entry("own-19", &[("officeId", text("19")), ("enabled", off.clone())]),
+        entry("5", &[("label", text("Stamp")), ("insertBeforeIds", text("21 999999 19")), ("faceId", text("19"))]),
+        entry("6", &[("label", text("Row Height...")), ("officeId", text("541"))]),
+        ContributedControl { kind: "separator".into(), ..entry("line-own-19", &[("insertBeforeIds", text("19"))]) },
+        entry("7", &[("label", text("Chat")), ("officeId", text("44471"))]),
+    ], ..entry("ContextMenuCell", &[]) }, ContributedControl { kind: "contextMenu".into(), children: Vec::new(), ..entry("ContextMenuRow", &[("enabled", off)]) }]);
+    page.settle();
+    let cell = addin_menus::with_addins(session, &["ContextMenuCell"], own());
+    assert_eq!(cell.iter().map(|row| (row.label.as_ref(), row.off.is_some())).collect::<Vec<_>>(), [("Stamp", false), ("", false), ("Copy", true), ("Insert…", false), ("Delete…", false), ("Row Height...", false), ("Chat", true)]);
+    assert_eq!(cell[5].added.as_ref().unwrap().command.as_deref(), Some("classic.row-height"));
+    assert!(cell[0].added.as_ref().unwrap().icon.is_some(), "Office's picture with this number");
+    assert!(addin_menus::opens(session, &["ContextMenuCell"]));
+    assert!(!addin_menus::opens(session, &["ContextMenuRow"]));
 
     desk.ask(AddinCommand::Unload { id: "/home/me/Sales.xll".into() }, calc_skin::MacroPolicy::stored(calc_skin::MacroSecurity::Guarded)).unwrap();
     take();

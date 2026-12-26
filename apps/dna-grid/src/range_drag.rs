@@ -22,6 +22,8 @@ struct Drag {
     copy: bool,
     insert: bool,
     target: Option<Area>,
+    /// The browser asked for the menu as the button went down, as it does off Windows. A press that drags nothing opens it.
+    menu: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -132,9 +134,10 @@ pub(super) fn begin(session: Session, drawn: Area, event: &PointerEvent) -> bool
         capture: Capture::Stable,
         start: (event.client_x(), event.client_y()),
         started: false,
-        copy: event.ctrl_key(),
+        copy: dna_kit::mac::control_held(&event),
         insert: event.shift_key(),
         target: None,
+        menu: false,
     }));
     true
 }
@@ -175,9 +178,13 @@ fn drag_cell(mut at: Key, cell: &Element, event: &PointerEvent) -> Key {
     at
 }
 
-fn destination(drag: Drag, viewport: &Element, event: &PointerEvent) -> Option<Area> {
-    let (first_shown, cell) = super::pointer_hit(viewport, event, drag.sheet)?;
-    let at = drag_cell(first_shown, &cell, event);
+fn destination(session: Session, drag: Drag, viewport: &Element, event: &PointerEvent) -> Option<Area> {
+    let at = match super::pointer_hit(viewport, event, drag.sheet) {
+        Some((first_shown, cell)) => drag_cell(first_shown, &cell, event),
+        // With Alt the pointer is on its way to a sheet tab.
+        None if event.alt_key() => return None,
+        None => super::nearest_cell(session, event, drag.sheet)?,
+    };
     let rows = i64::from(at.2) - i64::from(drag.grabbed.2);
     let columns = i64::from(at.3) - i64::from(drag.grabbed.3);
     let Area(first, last) = drag.source;
@@ -263,6 +270,13 @@ fn update_tab_hover(
     true
 }
 
+/// Whether cells are dragged with this pointer, and not to another sheet's tab.
+pub(super) fn moves(session: Session, event: &PointerEvent) -> bool {
+    session.mounted::<RangeDrag>().0.get_untracked().is_some_and(|drag| {
+        drag.started && drag.pointer == event.pointer_id() && held(drag, event) && !event.alt_key()
+    })
+}
+
 pub(super) fn update(session: Session, event: &PointerEvent) {
     let state = session.mounted::<RangeDrag>().0;
     let Some(mut drag) = state.get_untracked().filter(|drag| drag.pointer == event.pointer_id()) else {
@@ -287,8 +301,8 @@ pub(super) fn update(session: Session, event: &PointerEvent) {
         drag.capture = Capture::Stable;
     }
     let tab_changed = update_tab_hover(session, state, &mut drag, event);
-    let target = destination(drag, &viewport, event);
-    let copy = event.ctrl_key();
+    let target = destination(session, drag, &viewport, event);
+    let copy = dna_kit::mac::control_held(event);
     let insert = event.shift_key();
     if starting || reclaimed || tab_changed || target != drag.target || copy != drag.copy || insert != drag.insert {
         drag.target = target;
@@ -304,6 +318,9 @@ pub(super) fn finish(session: Session, event: &PointerEvent) {
         return;
     };
     state.set(None);
+    if !drag.started && drag.menu {
+        super::cell_menu::open_at(session, drag.grabbed, event.client_x(), event.client_y());
+    }
     if !drag.started || !same_workbook(session, drag) {
         return;
     }
@@ -317,7 +334,7 @@ pub(super) fn finish(session: Session, event: &PointerEvent) {
     if !selection_is_current || (!drag.switched_sheet && session.stamp() != Some(drag.stamp)) {
         return;
     }
-    let Some(to) = viewport(event).and_then(|viewport| destination(drag, &viewport, event)) else {
+    let Some(to) = viewport(event).and_then(|viewport| destination(session, drag, &viewport, event)) else {
         restore_origin(session, drag);
         return;
     };
@@ -332,11 +349,11 @@ pub(super) fn finish(session: Session, event: &PointerEvent) {
         };
         let _ = session.run(&Invocation {
             command: CommandId::new("grid.insert-range"),
-            args: serde_json::json!({ "to": to, "shift": axis.shift(), "copy": event.ctrl_key() }),
+            args: serde_json::json!({ "to": to, "shift": axis.shift(), "copy": dna_kit::mac::control_held(&event) }),
         });
         return;
     }
-    let command = if event.ctrl_key() { "grid.copy-range" } else { "grid.move-range" };
+    let command = if dna_kit::mac::control_held(&event) { "grid.copy-range" } else { "grid.move-range" };
     let _ = session.run(&Invocation {
         command: CommandId::new(command),
         args: if drag.sheet == origin { serde_json::json!(to) }
@@ -387,6 +404,11 @@ pub(super) fn suppress_context_menu(session: Session, event: &leptos::ev::MouseE
         || session.mounted::<RangeDrag>().0.get_untracked().is_some_and(|drag| drag.button == 2)
     {
         event.prevent_default();
+        session.mounted::<RangeDrag>().0.update(|drag| {
+            if let Some(drag) = drag {
+                drag.menu = !event.shift_key();
+            }
+        });
     }
 }
 

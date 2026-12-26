@@ -251,7 +251,7 @@ impl XllFunction {
             .ok_or("dc-snz.2: registration uses an invocation ABI not yet modelled")?;
         if matches!(
             signature.result,
-            XllType::InPlace(_) | XllType::WideStringInPlace | XllType::WideCountedStringInPlace
+            XllType::WideStringInPlace | XllType::WideCountedStringInPlace
         ) || (signature.result == XllType::Void
             && !signature.asynchronous
             && r.info.macro_type != 2)

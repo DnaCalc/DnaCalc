@@ -234,3 +234,84 @@ fn a_format_given_as_an_alternative_is_the_fallback_one() {
     let styles = try_open(saved(&document)).unwrap().package().read_part("xl/styles.xml").unwrap();
     assert!(String::from_utf8(styles).unwrap().contains(PLAIN));
 }
+
+/// Excel 16.0.20729.20116 opens each of these without a word (26 Dec 2026, files of other libraries' tests), and the
+/// workbook is loaded, and saved after a change, as the one Excel reads in it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn forms_excel_opens_are_read_as_it_reads_them() {
+    let rows = concat!(
+        r#"<row r="1"><c r="1_1"><v>7</v></c><c r="4_1" t="str"><v>two</v></c></row>"#,
+        r#"<row r="2"><c r="A" t="e"><f aca="false"></f><v>#N/A</v></c><c r="B"><f>A1+1</f><v>8</v></c></row>"#,
+        r#"<row r="3"><c r="A3" t="inlineStr"><v>1.0</v><is><t>1.</t></is></c></row>"#,
+    );
+    let mut files = parts(rows, PLAIN);
+    files.retain(|(name, _)| *name != "xl/styles.xml");
+    for (name, content) in &mut files {
+        match *name {
+            "[Content_Types].xml" => {
+                *content = content.replace(r#"<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>"#, "");
+            }
+            "xl/workbook.xml" => *content = content.replace(r#"name="Sheet1""#, r#"name="Sheet1" state="show""#),
+            _ => {}
+        }
+    }
+    let loaded = load(&try_open(archive(&files)).unwrap());
+    let shown: Vec<String> = [(1, 1), (1, 2), (2, 1), (2, 2), (3, 1)].map(|(row, column)| cell(&loaded, row, column)).into();
+    for (shown, expected) in shown.iter().zip(["7", "[116, 119, 111]", "NA", "Formula", "[49, 46]"]) {
+        assert!(shown.contains(expected), "{expected}: {shown}");
+    }
+    let sheet = loaded.model().sheets()[0].id();
+    let model = loaded.model().clone();
+    let plan = calc_doc::prepare_save(&loaded.snapshot_with_results(&model, Default::default(), Default::default()), &SavePolicy::default()).unwrap();
+    let mut bytes: Vec<u8> = Vec::new();
+    calc_doc::write(plan, &mut bytes).unwrap();
+    let again = try_open(bytes).unwrap();
+    assert!(again.package().part("xl/styles.xml").is_none());
+    let xml = String::from_utf8(again.package().read_part("xl/worksheets/sheet1.xml").unwrap()).unwrap();
+    for expected in [r#"r="A1""#, r#"r="B1""#, r#"<c r="A2" t="e"><v>#N/A</v></c>"#, r#"r="B2""#, r#"<c r="A3" t="inlineStr"><is><t>1.</t></is></c>"#] {
+        assert!(xml.contains(expected), "{expected}: {xml}");
+    }
+    assert_eq!(loaded.model().sheets()[0].id(), sheet);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn forms_excel_repairs_or_refuses_stay_refused() {
+    for cells in [
+        r#"<c r="XFE1"><v>7</v></c>"#,
+        r#"<c r="A1" s=""><v>7</v></c>"#,
+        r#"<c r="A1" s="9"><v>7</v></c>"#,
+        r#"<c r="A1" t="b"><v>FALSE</v></c>"#,
+        r##"<c r="A1" t="e"><v>#FOO!</v></c>"##,
+        r#"<c r="A1"><v>1</v></c><c r="A1"><v>1</v></c>"#,
+        r#"<c r="A1" t="inlineStr"><f>1+1</f><v>2</v></c>"#,
+        r#"<c r="A1"><f t="shared" ref="A1:A2" si="4294967296">1+1</f><v>2</v></c>"#,
+    ] {
+        let document = try_open(workbook(&format!(r#"<row r="1">{cells}</row>"#))).unwrap();
+        assert!(calc_doc::load(&document, &mut IdAllocator::<SheetId>::new()).is_err(), "{cells}");
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_part_in_latin_1_and_a_relationship_without_an_id_are_read() {
+    let mut files: Vec<(&str, Vec<u8>)> = parts("", PLAIN).into_iter().map(|(name, content)| (name, content.into_bytes())).collect();
+    for (name, content) in &mut files {
+        match *name {
+            "xl/worksheets/sheet1.xml" => {
+                *content = format!(r#"<?xml version="1.0" encoding="ISO-8859-1"?><worksheet xmlns="{MAIN}"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>S"#).into_bytes();
+                content.push(0xE9);
+                content.extend_from_slice(b"rie</t></is></c></row></sheetData></worksheet>");
+            }
+            "xl/_rels/workbook.xml.rels" => {
+                let text = String::from_utf8(content.clone()).unwrap();
+                *content = text.replace("</Relationships>", r#"<Relationship Type="urn:nothing" TargetMode="External"/></Relationships>"#).into_bytes();
+            }
+            _ => {}
+        }
+    }
+    let files: Vec<(&str, &[u8])> = files.iter().map(|(name, content)| (*name, content.as_slice())).collect();
+    let loaded = load(&try_open(calc_doc::new_archive(&files).unwrap()).unwrap());
+    assert!(cell(&loaded, 1, 1).contains("[83, 233, 114, 105, 101]"), "{}", cell(&loaded, 1, 1));
+}

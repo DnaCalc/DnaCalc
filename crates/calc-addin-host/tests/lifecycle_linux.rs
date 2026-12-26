@@ -5,7 +5,23 @@
 use calc_addin_host::{AddinHost, Document};
 use std::{path::PathBuf, process::Command};
 
-/// Native-only: runs the system C compiler, dlopens the result and reads /proc/self/maps.
+fn mapped(library: &std::path::Path) -> bool {
+    let full = std::fs::canonicalize(library).unwrap();
+    #[cfg(target_os = "macos")]
+    unsafe extern "C" {
+        fn _dyld_image_count() -> u32;
+        fn _dyld_get_image_name(index: u32) -> *const std::ffi::c_char;
+    }
+    #[cfg(target_os = "macos")]
+    return (0..unsafe { _dyld_image_count() }).any(|index| {
+        let name = unsafe { _dyld_get_image_name(index) };
+        !name.is_null() && unsafe { std::ffi::CStr::from_ptr(name) }.to_string_lossy() == full.to_string_lossy()
+    });
+    #[cfg(not(target_os = "macos"))]
+    std::fs::read_to_string("/proc/self/maps").unwrap().contains(&*full.to_string_lossy())
+}
+
+/// Native-only: runs the system C compiler, dlopens the result and reads which images are loaded.
 #[test]
 fn removal_runs_remove_then_close_unmaps_and_accepts_an_equivalent_path() {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -37,6 +53,5 @@ fn removal_runs_remove_then_close_unmaps_and_accepts_an_equivalent_path() {
     assert_eq!(order, ["xlAutoOpen", "xlAutoRemove", "xlAutoClose"]);
     assert!(host.xlls().is_empty(), "no stale entry: {:?}", host.xlls());
     host.close_addins().unwrap();
-    let full = std::fs::canonicalize(&library).unwrap().to_string_lossy().into_owned();
-    assert!(!std::fs::read_to_string("/proc/self/maps").unwrap().contains(&full));
+    assert!(!mapped(&library));
 }

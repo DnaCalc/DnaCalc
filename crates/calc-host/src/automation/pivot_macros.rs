@@ -5,7 +5,7 @@ use super::pivot_tables::{OWNER, gone, pivot_tables_on};
 use super::*;
 use crate::{PivotBaseItem, PivotDesign, PivotFieldSubtotals, PivotForm, PivotShowAs, PivotSort, PivotSubtotals, PivotValueChange, PivotValueField, SessionCommand, CellEdit, HostState};
 use calc_doc_model::pivot::{PivotCache, PivotItem, PivotTable};
-use calc_object_model::{BookPart, PivotFieldKey, PivotFieldSet, ReportItem};
+use calc_object_model::{BookPart, PivotFieldKey, PivotFieldSet, PivotItemSet, ReportItem};
 
 /// `XlPivotFieldOrientation`.
 const HIDDEN: i64 = 0;
@@ -91,7 +91,9 @@ pub(super) const NOT_AVAILABLE: AutoValue = AutoValue::Error(2042);
 /// What a refused change says: the sentence of ours that names why, for a member that Excel has.
 pub(super) fn refused(call: &Call<'_>) -> impl Fn(String) -> AutoError + use<> {
     let label = call.label();
-    move |reason| AutoError::not_modelled(format!("{label}: {reason}"), OWNER)
+    move |reason| {
+        if crate::pivot_calculated::is_told(&reason) { AutoError::excel(1004, reason) } else { AutoError::not_modelled(format!("{label}: {reason}"), OWNER) }
+    }
 }
 
 /// Excel's own refusal to set a property, or to read one.
@@ -121,6 +123,12 @@ pub(super) fn name_of(table: &PivotTable, cache: &PivotCache, key: PivotFieldKey
     }
 }
 
+/// Stands for the field in the lists of items of a value field, which has none that show or that do not.
+const NO_ITEMS: u32 = u32::MAX;
+
+/// Stands for the field in an item that is a value field, which `Range.PivotItem` answers for the cells of its values.
+pub(super) const VALUE_ITEMS: u32 = u32::MAX - 1;
+
 /// Where a field stands: the rows, the columns, the report filters or the values, and its place there from zero.
 pub(super) fn orientation(table: &PivotTable, key: PivotFieldKey) -> (i64, Option<usize>) {
     let axis = match key {
@@ -143,7 +151,7 @@ pub(super) fn orientation(table: &PivotTable, key: PivotFieldKey) -> (i64, Optio
 }
 
 /// The fields of a collection, in its order.
-pub(super) fn fields_in(table: &PivotTable, set: PivotFieldSet) -> Vec<PivotFieldKey> {
+pub(super) fn fields_in(table: &PivotTable, cache: &PivotCache, set: PivotFieldSet) -> Vec<PivotFieldKey> {
     let axis = |fields: &[i32]| -> Vec<PivotFieldKey> {
         fields.iter().map(|&field| u32::try_from(field).map_or(PivotFieldKey::Values, PivotFieldKey::Source)).collect()
     };
@@ -160,13 +168,15 @@ pub(super) fn fields_in(table: &PivotTable, set: PivotFieldSet) -> Vec<PivotFiel
             .chain((table.data_fields.len() > 1).then_some(PivotFieldKey::Values))
             .chain((0..table.data_fields.len() as u32).map(PivotFieldKey::Data)).collect(),
         PivotFieldSet::Hidden => sources(Some(false)).collect(),
+        PivotFieldSet::Calculated => sources(None)
+            .filter(|key| matches!(key, PivotFieldKey::Source(field) if crate::pivot_calculated::is_calculated(cache, *field as usize))).collect(),
     }
 }
 
 /// The field that `index` names among those of `set`: by its number, or by the name that it shows: a field with a
 /// caption of its own isn't found by the name of its column any more.
 pub(super) fn find_field(table: &PivotTable, cache: &PivotCache, set: PivotFieldSet, index: &AutoValue) -> Option<PivotFieldKey> {
-    let fields = fields_in(table, set);
+    let fields = fields_in(table, cache, set);
     let Some(name) = index.as_text() else {
         return fields.get(usize::try_from(geometry::integer(index).ok()?.checked_sub(1)?).ok()?).copied();
     };
@@ -391,6 +401,8 @@ impl WorkbookAutomation {
             let name = report::text_arg(c.args.last().ok_or_else(geometry::bad_count)?)?;
             m.edit_table(t, c, |host, table| crate::prepare_pivot_rename(host, table.area.first(), &name).map_err(|_| unable(c, "PivotTable")))
         });
+        handlers.on("PivotTable", "SourceData", Put, Self::change_pivot_source);
+        handlers.on("PivotTable", "ChangePivotCache", Method, Self::change_pivot_source);
         handlers.on("PivotTable", "SourceData", Get, |m, t, c| m.read_table(t, c, |meta, table| {
             let cache = meta.model.definitions().pivots().caches.caches.get(&table.cache_id).ok_or_else(gone)?;
             source_text(meta, cache)
@@ -485,11 +497,16 @@ impl WorkbookAutomation {
             no_args(c)?;
             m.field_reply(t, |_, _| Ok(PivotFieldKey::Values))
         });
-        handlers.on("PivotFields", "Count", Get, |m, t, c| {
-            no_args(c)?;
-            let ReportItem::PivotFields(_, set) = Self::report_key(t)?.2 else { return Err(geometry::type_mismatch()) };
-            m.read_table_any(t, |_, table| Ok(AutoValue::I4(fields_in(table, set).len() as i32)))
-        });
+        for class in ["PivotFields", "CalculatedFields"] {
+            handlers.on(class, "Count", Get, |m, t, c| {
+                no_args(c)?;
+                let ReportItem::PivotFields(_, set) = Self::report_key(t)?.2 else { return Err(geometry::type_mismatch()) };
+                m.read_table_any(t, |meta, table| {
+                    let cache = meta.model.definitions().pivots().caches.caches.get(&table.cache_id).ok_or_else(gone)?;
+                    Ok(AutoValue::I4(fields_in(table, cache, set).len() as i32))
+                })
+            });
+        }
         handlers.on("PivotFields", "Item", Method, |m, t, c| {
             let ReportItem::PivotFields(_, set) = Self::report_key(t)?.2 else { return Err(geometry::type_mismatch()) };
             m.pivot_fields(t, c, set)
@@ -498,6 +515,9 @@ impl WorkbookAutomation {
         handlers.on("PivotTable", "AddFields", Method, Self::add_fields);
         Self::register_pivot_field(handlers);
         Self::register_pivot_members(handlers);
+        Self::register_pivot_cells(handlers);
+        Self::register_pivot_groups(handlers);
+        Self::register_pivot_calculated(handlers);
         Self::register_pivot_select(handlers);
         Self::register_pivot_items(handlers);
     }
@@ -529,11 +549,17 @@ impl WorkbookAutomation {
         }));
         handlers.on("PivotField", "Position", Put, Self::put_position);
         handlers.on("PivotField", "Function", Get, |m, t, c| m.read_value(t, c, |look| {
-            FUNCTIONS.iter().find(|(_, token)| *token == look.subtotal).map(|(number, _)| AutoValue::I4(*number)).ok_or_else(|| unable(c, "PivotField"))
+            // A count of the numbers reads back as 11, though it is set with -4113 (Excel 16.0.20729).
+            FUNCTIONS.iter().find(|(_, token)| *token == look.subtotal)
+                .map(|(number, _)| AutoValue::I4(if *number == -4113 { 11 } else { *number })).ok_or_else(|| unable(c, "PivotField"))
         }));
         handlers.on("PivotField", "Function", Put, |m, t, c| {
             let subtotal = function(one_number(c)?).ok_or_else(|| unable(c, "PivotField"))?;
-            m.change_value(t, c, |_| Ok(PivotValueChange { subtotal: Some(subtotal.into()), ..PivotValueChange::default() }))
+            // Beside calculated items there are no averages, and here Excel says no more than this.
+            m.change_value(t, c, |_| Ok(PivotValueChange { subtotal: Some(subtotal.into()), ..PivotValueChange::default() })).map_err(|error| match error {
+                AutoError::Excel { .. } => unable(c, "PivotField"),
+                other => other,
+            })
         });
         handlers.on("PivotField", "NumberFormat", Get, |m, t, c| {
             let ReportItem::PivotField(_, PivotFieldKey::Source(_)) = Self::report_key(t)?.2 else {
@@ -600,7 +626,11 @@ impl WorkbookAutomation {
                 Ok(PivotValueChange { show: Some((look.show.0, look.show.1, Some(item))), ..PivotValueChange::default() })
             })
         });
-        handlers.on("PivotField", "DataType", Get, |m, t, c| m.read_field(t, c, |_, _, cache, key| {
+        handlers.on("PivotField", "DataType", Get, |m, t, c| m.read_field(t, c, |_, table, cache, key| {
+            // A calculated field says text, with its value fields (Excel 16.0.20729).
+            if super::pivot_calculated_members::calculated(table, cache, key).is_some() {
+                return Ok(AutoValue::I4(-4158));
+            }
             let field = match key {
                 PivotFieldKey::Source(field) => field,
                 PivotFieldKey::Data(_) => return Ok(AutoValue::I4(-4145)),
@@ -759,23 +789,44 @@ impl WorkbookAutomation {
 
     fn register_pivot_items(handlers: &mut Handlers<Self>) {
         use InvokeKind::{Get, Method, Put};
-        handlers.on("PivotField", "PivotItems", Method, |m, t, c| {
-            let (workbook, sheet, ReportItem::PivotField(part, key)) = Self::report_key(t)? else { return Err(geometry::type_mismatch()) };
-            let PivotFieldKey::Source(field) = key else { return Err(AutoError::not_modelled("PivotItems of a value field", OWNER)) };
-            if c.arg(0).is_missing() {
-                return m.read_table_any(t, |_, _| Ok(report::report(workbook, sheet, "PivotItems", ReportItem::PivotItems(part.clone(), field))));
+        for (member, kind) in [("PivotItems", Method), ("VisibleItems", Get), ("HiddenItems", Get), ("CalculatedItems", Method)] {
+            handlers.on("PivotField", member, kind, |m, t, c| {
+                let shown = match c.member.name.as_str() {
+                    "VisibleItems" => PivotItemSet::Visible,
+                    "HiddenItems" => PivotItemSet::Hidden,
+                    "CalculatedItems" => PivotItemSet::Calculated,
+                    _ => PivotItemSet::All,
+                };
+                let (workbook, sheet, ReportItem::PivotField(part, key)) = Self::report_key(t)? else { return Err(geometry::type_mismatch()) };
+                let field = match key {
+                    PivotFieldKey::Source(field) => field,
+                    PivotFieldKey::Data(_) if shown != PivotItemSet::All => NO_ITEMS,
+                    _ => return Err(AutoError::not_modelled("PivotItems of a value field", OWNER)),
+                };
+                if c.arg(0).is_missing() {
+                    return m.read_table_any(t, |_, _| Ok(report::report(workbook, sheet, if shown == PivotItemSet::Calculated { "CalculatedItems" } else { "PivotItems" }, ReportItem::PivotItems(part.clone(), field, shown))));
+                }
+                m.pivot_item(t, c, field, shown)
+            });
+        }
+        for class in ["PivotItems", "CalculatedItems"] {
+            // PivotItems lists no default member of its own.
+            for (member, kind) in [("Item", Method), ("_Default", Get)].into_iter().take(if class == "PivotItems" { 1 } else { 2 }) {
+                handlers.on(class, member, kind, |m, t, c| {
+                    let ReportItem::PivotItems(_, field, shown) = Self::report_key(t)?.2 else { return Err(geometry::type_mismatch()) };
+                    m.pivot_item(t, c, field, shown)
+                });
             }
-            m.pivot_item(t, c, field)
-        });
-        handlers.on("PivotItems", "Item", Method, |m, t, c| {
-            let ReportItem::PivotItems(_, field) = Self::report_key(t)?.2 else { return Err(geometry::type_mismatch()) };
-            m.pivot_item(t, c, field)
-        });
-        handlers.on("PivotItems", "Count", Get, |m, t, c| {
-            no_args(c)?;
-            let ReportItem::PivotItems(_, field) = Self::report_key(t)?.2 else { return Err(geometry::type_mismatch()) };
-            m.read_pivot_host(t, |host, table| Ok(AutoValue::I4(items_of(host, table, field)?.len() as i32)))
-        });
+            handlers.on(class, "Count", Get, |m, t, c| {
+                no_args(c)?;
+                let ReportItem::PivotItems(_, field, shown) = Self::report_key(t)?.2 else { return Err(geometry::type_mismatch()) };
+                m.read_pivot_host(t, |host, table| Ok(AutoValue::I4(match (field, shown) {
+                    (NO_ITEMS, _) => 0,
+                    (_, PivotItemSet::Calculated) => cache_of(host, table)?.calculated_items.iter().filter(|own| own.field == field).count() as i32,
+                    _ => listed(host, table, field, items_of(host, table, field)?, shown)?.len() as i32,
+                })))
+            });
+        }
         for member in ["Name", "Caption", "Value", "_Default"] {
             handlers.on("PivotItem", member, Get, |m, t, c| m.read_item(t, c, |_, item| Ok(AutoValue::text(&item.1))));
             handlers.on("PivotItem", member, Put, |m, t, c| {
@@ -789,7 +840,7 @@ impl WorkbookAutomation {
             let ReportItem::PivotItem(_, field, _) = Self::report_key(t)?.2 else { return Err(geometry::type_mismatch()) };
             m.read_item(t, c, |(host, table), item| {
                 let mut plain = table.clone();
-                plain.fields[field as usize].items[item.0].caption = None;
+                if let Some(item) = plain.fields[field as usize].items.get_mut(item.0) { item.caption = None; }
                 Ok(AutoValue::text(&calc_engine::pivot::item_label(&plain, cache_of(host, table)?, field as usize, item.0).map_err(|_| gone())?))
             })
         });
@@ -808,8 +859,10 @@ impl WorkbookAutomation {
         handlers.on("PivotItem", "Position", Get, |m, t, c| {
             let ReportItem::PivotItem(_, field, _) = Self::report_key(t)?.2 else { return Err(geometry::type_mismatch()) };
             m.read_item(t, c, |(host, table), item| {
-                let place = items_of(host, table, field)?.iter().position(|other| other.0 == item.0).ok_or_else(gone)?;
-                Ok(AutoValue::I4(place as i32 + 1))
+                // Only the items that a field on an axis shows are counted (Excel 16.0.20729).
+                let on_axis = table.row_fields.iter().chain(&table.column_fields).any(|own| *own == field as i32);
+                let place = items_of(host, table, field)?.iter().filter(|other| on_axis && other.2).position(|other| other.0 == item.0);
+                Ok(place.map_or(NOT_AVAILABLE, |place| AutoValue::I4(place as i32 + 1)))
             })
         });
         handlers.on("PivotItem", "Position", Put, Self::put_item_position);
@@ -820,7 +873,7 @@ impl WorkbookAutomation {
                     return m.read_item(t, c, |_, _| Err(unable(c, "PivotItem")));
                 }
                 let ReportItem::PivotItem(_, field, _) = Self::report_key(t)?.2 else { return Err(geometry::type_mismatch()) };
-                m.read_item(t, c, |(_, table), item| Ok(AutoValue::Bool(!table.fields[field as usize].items[item.0].collapsed)))
+                m.read_item(t, c, |(_, table), item| Ok(AutoValue::Bool(!table.fields[field as usize].items.get(item.0).is_some_and(|item| item.collapsed))))
             });
             handlers.on("PivotItem", member, Put, |m, t, c| {
                 let show = boolean_arg(c)?;
@@ -839,8 +892,9 @@ impl WorkbookAutomation {
     /// The part of the PivotTable that `target` is or belongs to.
     fn pivot_part(target: &ObjectRef) -> Result<String, AutoError> {
         match Self::report_key(target)?.2 {
-            ReportItem::PivotTable(part) | ReportItem::PivotFields(part, _) | ReportItem::PivotField(part, _) | ReportItem::PivotItems(part, _)
-            | ReportItem::PivotItem(part, ..) | ReportItem::PivotFilters(part, _) | ReportItem::PivotFilter(part, ..) => Ok(part),
+            ReportItem::PivotTable(part) | ReportItem::PivotFields(part, _) | ReportItem::PivotField(part, _) | ReportItem::PivotItems(part, ..)
+            | ReportItem::PivotItem(part, ..) | ReportItem::PivotFilters(part, _) | ReportItem::PivotFilter(part, ..)
+            | ReportItem::PivotCell(part, _) | ReportItem::PivotItemList(part, ..) | ReportItem::PivotLine(part, ..) => Ok(part),
             _ => Err(geometry::type_mismatch()),
         }
     }
@@ -907,7 +961,13 @@ impl WorkbookAutomation {
             };
         };
         self.read_pivot_host(target, |host, table| {
-            read((host, table), items_of(host, table, field)?.iter().find(|held| number_of(table, field, held.0) == Some(item)).ok_or_else(gone)?)
+            let named = matches!(call.member.name.as_str(), "Name" | "Caption" | "Value" | "_Default");
+            if field == VALUE_ITEMS {
+                let name = name_of(table, cache_of(host, table)?, PivotFieldKey::Data(item)).filter(|_| named).ok_or_else(|| unable(call, "PivotItem"))?;
+                return Ok(AutoValue::text(&name));
+            }
+            let items = if named { items_of(host, table, field)? } else { unnamed_items(host, table, field)? };
+            read((host, table), items.iter().find(|held| number_of(table, field, held.0) == Some(item)).ok_or_else(gone)?)
         })
     }
 
@@ -921,6 +981,29 @@ impl WorkbookAutomation {
             let host = session.host();
             let table = pivot_tables_on(host.model().definitions().pivots(), sheet)?.iter().find(|table| table.part == part).ok_or_else(gone)?;
             plan(host, table)
+        })
+    }
+
+    /// Carries out a plan that puts a worksheet left of the active one, and shows that worksheet.
+    pub(super) fn make_pivot_sheet(
+        &self, target: &ObjectRef, call: &Call<'_>, mut plan: impl FnMut(&HostSession, &PivotTable, SheetId) -> Result<crate::PivotSheet, AutoError>,
+    ) -> Reply {
+        let part = Self::pivot_part(target)?;
+        let (_, sheet, _) = Self::report_key(target)?;
+        self.with_write(|session| {
+            let meta = self.metadata()?;
+            self.validate(target, &meta)?;
+            let active = self.book_active(&meta).ok_or_else(gone)?;
+            let table = pivot_tables_on(session.host().model().definitions().pivots(), sheet)?.iter().find(|table| table.part == part).ok_or_else(gone)?;
+            let made = plan(session, table, active.sheet())?;
+            let receipt = session.execute(SessionCommand::Edit { edits: made.edits });
+            if let Some(error) = receipt.error {
+                return Err(refused(call)(error.to_string()));
+            }
+            self.select_announced(session, calc_value::Selection { active: Some(made.at), areas: vec![made.selected] });
+            Self::settle(session, receipt.recalc, call)?;
+            self.context_changed(session);
+            Ok(AutoValue::Empty)
         })
     }
 
@@ -1042,6 +1125,45 @@ impl WorkbookAutomation {
         })
     }
 
+    /// `PivotTable.ChangePivotCache(PivotCache)` and `SourceData = `: other records for the PivotTable, named by a text or
+    /// by a cache. It gets a cache of its own, also where it is given that of another PivotTable.
+    fn change_pivot_source(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let [source] = call.args.as_slice() else { return Err(geometry::bad_count()) };
+        let mut made = None;
+        let mut named = None;
+        self.with_target(target, |_, meta| {
+            let (_, sheet, _) = Self::report_key(target)?;
+            let corner = CellKey::new(sheet, 1, 1).map_err(|_| gone())?;
+            named = Some(match source {
+                AutoValue::Object(ObjectRef { key: ObjectKey::BookPart { part: BookPart::PivotRecords(text, active, number), .. }, .. }) => {
+                    made = Some(*number);
+                    (text.clone(), *active)
+                }
+                AutoValue::Object(cache @ ObjectRef { key: ObjectKey::PivotCache { .. }, .. }) => {
+                    let id = self.cache_id(meta, cache)?.ok_or_else(gone)?;
+                    let held = meta.model.definitions().pivots().caches.caches.get(&id).ok_or_else(gone)?;
+                    (a1_text(meta, &source_words(&meta.model, held)?, corner), sheet)
+                }
+                AutoValue::Object(_) => return Err(geometry::type_mismatch()),
+                text => (a1_text(meta, &report::text_arg(text)?, corner), sheet),
+            });
+            Ok(AutoValue::Empty)
+        })?;
+        let (text, sheet) = named.ok_or_else(gone)?;
+        self.edit_table(target, call, |host, table| {
+            crate::pivot_design::prepare_pivot_source(host, table.area.first(), records(&text, sheet)?).map_err(refused(call))
+        })?;
+        if let Some(number) = made {
+            let mut id = None;
+            self.read_table_any(target, |_, table| {
+                id = Some(table.cache_id);
+                Ok(AutoValue::Empty)
+            })?;
+            self.with_book_state(|state| state.pivot_caches.extend(id.map(|id| (number, id))));
+        }
+        Ok(AutoValue::Empty)
+    }
+
     /// The cache that `target` names. One from `PivotCaches.Create` is the cache of the first PivotTable made of it.
     fn cache_id(&self, meta: &BookView, target: &ObjectRef) -> Result<Option<u32>, AutoError> {
         match &target.key {
@@ -1068,7 +1190,8 @@ impl WorkbookAutomation {
             read(meta, &PivotCache {
                 id: 0, part: String::new(), records_part: None, record_count: None, source_type: "worksheet".into(), source_connection_id: None,
                 source_sheet, source_range, source_name, source_part: None, calculated_items: Vec::new(), fields: Vec::new(),
-                attributes: Default::default(), unsupported: Vec::new(), snapshot: None,
+                attributes: Default::default(), unsupported: Vec::new(), slicer_id: None,
+                snapshot: None,
             })
         })
     }
@@ -1124,10 +1247,19 @@ impl WorkbookAutomation {
         if call.args.is_empty() || call.args.len() > 4 {
             return Err(geometry::bad_count());
         }
-        let ObjectKey::BookPart { workbook, part: BookPart::PivotRecords(text, active, number) } = &target.key else {
-            return Err(AutoError::not_modelled("PivotCache.CreatePivotTable on the cache of another PivotTable", OWNER));
-        };
         let failed = || AutoError::excel(1004, "Application-defined or object-defined error");
+        let (workbook, text, active, number) = &match &target.key {
+            ObjectKey::BookPart { workbook, part: BookPart::PivotRecords(text, active, number) } => (*workbook, text.to_string(), *active, Some(*number)),
+            // The cache that another PivotTable reads: the new one shares it.
+            ObjectKey::PivotCache { workbook, cache } => {
+                let meta = self.metadata()?;
+                self.validate(target, &meta)?;
+                let active = self.book_active(&meta).ok_or_else(failed)?;
+                let cache = meta.model.definitions().pivots().caches.caches.get(cache).ok_or_else(gone)?;
+                (*workbook, a1_text(&meta, &source_words(&meta.model, cache)?, active), active.sheet(), None)
+            }
+            _ => return Err(geometry::type_mismatch()),
+        };
         let name = match call.arg(1) {
             AutoValue::Missing | AutoValue::Empty => None,
             name => Some(report::text_arg(name)?).filter(|name| !name.is_empty()),
@@ -1191,14 +1323,16 @@ impl WorkbookAutomation {
             Ok(edits)
         })?;
         let (sheet, part, cache) = made.ok_or_else(gone)?;
-        self.with_book_state(|state| state.pivot_caches.insert(*number, cache));
+        if let Some(number) = number {
+            self.with_book_state(|state| state.pivot_caches.insert(*number, cache));
+        }
         Ok(report::report(*workbook, sheet, "PivotTable", ReportItem::PivotTable(part)))
     }
 
     // --- fields ------------------------------------------------------------------------------
 
     /// The field that `find` names, as an object of the table that `target` is or belongs to.
-    fn field_reply(&self, target: &ObjectRef, mut find: impl FnMut(&PivotTable, &PivotCache) -> Result<PivotFieldKey, AutoError>) -> Reply {
+    pub(super) fn field_reply(&self, target: &ObjectRef, mut find: impl FnMut(&PivotTable, &PivotCache) -> Result<PivotFieldKey, AutoError>) -> Reply {
         let part = Self::pivot_part(target)?;
         let (workbook, sheet, _) = Self::report_key(target)?;
         self.read_table_any(target, |meta, table| {
@@ -1207,7 +1341,7 @@ impl WorkbookAutomation {
         })
     }
 
-    fn pivot_fields(&self, target: &ObjectRef, call: &Call<'_>, set: PivotFieldSet) -> Reply {
+    pub(super) fn pivot_fields(&self, target: &ObjectRef, call: &Call<'_>, set: PivotFieldSet) -> Reply {
         let index = match call.args.as_slice() {
             [] | [AutoValue::Missing] => None,
             [index] => Some(index),
@@ -1216,7 +1350,8 @@ impl WorkbookAutomation {
         let Some(index) = index else {
             let (workbook, sheet, _) = Self::report_key(target)?;
             let part = Self::pivot_part(target)?;
-            return self.read_table_any(target, |_, _| Ok(report::report(workbook, sheet, "PivotFields", ReportItem::PivotFields(part.clone(), set))));
+            let class = if set == PivotFieldSet::Calculated { "CalculatedFields" } else { "PivotFields" };
+            return self.read_table_any(target, |_, _| Ok(report::report(workbook, sheet, class, ReportItem::PivotFields(part.clone(), set))));
         };
         if let AutoValue::Array(_) = index {
             return Err(AutoError::not_modelled("PivotTable.PivotFields with an array", OWNER));
@@ -1314,6 +1449,12 @@ impl WorkbookAutomation {
         self.edit_field(target, call, |host, table, cache, key| {
             let mut next = Arrangement::of(table);
             let now = orientation(table, key).0;
+            if let PivotFieldKey::Source(field) = key && wanted != DATA && crate::pivot_calculated::is_calculated(cache, field as usize) {
+                return Err(unable(call, "PivotField"));
+            }
+            if let PivotFieldKey::Source(field) = key && wanted == PAGE && crate::pivot_calculated::has_items(cache, field as usize) {
+                return Err(unable(call, "PivotField"));
+            }
             match (key, wanted) {
                 (PivotFieldKey::Data(place), HIDDEN) => { next.values.remove(place as usize); }
                 (PivotFieldKey::Data(_), DATA) => return Ok(Vec::new()),
@@ -1375,6 +1516,9 @@ impl WorkbookAutomation {
         self.edit_field(target, call, |host, table, cache, key| {
             if name_of(table, cache, key).as_deref() == Some(&name) {
                 return Ok(Vec::new());
+            }
+            if matches!(key, PivotFieldKey::Source(field) if crate::pivot_calculated::is_calculated(cache, field as usize)) {
+                return Err(unable(call, "PivotField"));
             }
             free_caption(table, cache, Some(key), Some(&name))?;
             let at = table.area.first();
@@ -1494,17 +1638,34 @@ impl WorkbookAutomation {
 
     // --- items -------------------------------------------------------------------------------
 
-    fn pivot_item(&self, target: &ObjectRef, call: &Call<'_>, field: u32) -> Reply {
+    fn pivot_item(&self, target: &ObjectRef, call: &Call<'_>, field: u32, shown: PivotItemSet) -> Reply {
         let [index] = call.args.as_slice() else { return Err(geometry::bad_count()) };
         let part = Self::pivot_part(target)?;
         let (workbook, sheet, _) = Self::report_key(target)?;
         self.read_pivot_host(target, |host, table| {
-            let items = items_of(host, table, field)?;
-            let item = match index.as_text() {
-                Some(name) => items.iter().find(|item| calc_value::workbook_names_equal(&item.1, &name)),
+            let name = index.as_text();
+            let items = match () {
+                () if field == NO_ITEMS => Vec::new(),
+                () if name.is_some() => listed(host, table, field, items_of(host, table, field)?, shown)?,
+                () => listed(host, table, field, unnamed_items(host, table, field)?, shown)?,
+            };
+            let item = match name {
+                Some(name) => items.iter().find(|item| calc_value::workbook_names_equal(item.as_ref().map_or("(All)", |item| &item.1), &name)),
                 None => usize::try_from(geometry::integer(index)? - 1).ok().and_then(|index| items.get(index)),
-            }.ok_or_else(|| AutoError::excel(1004, "Unable to get the PivotItems property of the PivotField class"))?;
-            Ok(report::report(workbook, sheet, "PivotItem", ReportItem::PivotItem(part.clone(), field, Some(number_of(table, field, item.0).ok_or_else(gone)?))))
+            }.ok_or_else(|| {
+                let list = match shown {
+                    PivotItemSet::All => "PivotItems",
+                    PivotItemSet::Visible => "VisibleItems",
+                    PivotItemSet::Hidden => "HiddenItems",
+                    PivotItemSet::Calculated => "CalculatedItems",
+                };
+                if super::ownership::class_name(target) == "PivotItems" {
+                    return AutoError::excel(1004, "Unable to get the Item property of the PivotItems class");
+                }
+                AutoError::excel(1004, format!("Unable to get the {list} property of the PivotField class"))
+            })?;
+            let number = item.as_ref().map(|item| number_of(table, field, item.0).ok_or_else(gone)).transpose()?;
+            Ok(report::report(workbook, sheet, "PivotItem", ReportItem::PivotItem(part.clone(), field, number)))
         })
     }
 
@@ -1565,6 +1726,8 @@ fn source_text(meta: &BookView, cache: &PivotCache) -> Reply {
 }
 
 fn function(number: i64) -> Option<&'static str> {
+    // Excel 16.0.20729 takes 6 for numbers only as well.
+    let number = if number == 6 { -4113 } else { number };
     FUNCTIONS.iter().find(|(known, _)| i64::from(*known) == number).map(|(_, token)| *token)
 }
 
@@ -1606,7 +1769,7 @@ pub(super) fn cache_index(meta: &BookView, id: u32) -> i32 {
 }
 
 /// Excel's refusal of a caption that another field of the table has.
-fn free_caption(table: &PivotTable, cache: &PivotCache, own: Option<PivotFieldKey>, caption: Option<&str>) -> Result<(), AutoError> {
+pub(super) fn free_caption(table: &PivotTable, cache: &PivotCache, own: Option<PivotFieldKey>, caption: Option<&str>) -> Result<(), AutoError> {
     let Some(caption) = caption else { return Ok(()) };
     let sources = (0..cache.fields.len() as u32).map(PivotFieldKey::Source);
     let values = (0..table.data_fields.len() as u32).map(PivotFieldKey::Data);
@@ -1621,16 +1784,40 @@ fn free_caption(table: &PivotTable, cache: &PivotCache, own: Option<PivotFieldKe
 }
 
 fn choices_of(host: &HostState, table: &PivotTable, field: u32) -> Result<crate::PivotFieldChoices, AutoError> {
-    let choices = crate::pivot_filter::field_choices(host, table, field as usize, &[field as usize])
+    let mut choices = crate::pivot_filter::field_choices(host, table, field as usize, &[field as usize])
         .map_err(|reason| AutoError::not_modelled(format!("PivotItems: {reason}"), OWNER))?;
-    if choices.items.is_empty() {
-        return Err(AutoError::not_modelled("PivotItems of a field that is not in the PivotTable", OWNER));
+    // A macro names dates in the English form, whatever the labels show.
+    let cache = cache_of(host, table)?;
+    if unlisted(table, field) {
+        if crate::pivot_groups::macro_names(cache, field as usize).is_some() {
+            return Err(AutoError::not_modelled("PivotItems of dates or groups that are not in the PivotTable", OWNER));
+        }
+        choices.items = calc_engine::pivot::cache_items(cache, field as usize)
+            .map_err(|issue| AutoError::not_modelled(format!("PivotItems: {}", issue.detail), OWNER))?
+            .into_iter().map(|(number, name)| (number as usize, name, true)).collect();
+        return Ok(choices);
+    }
+    let Some(names) = crate::pivot_groups::macro_names(cache, field as usize) else { return Ok(choices) };
+    for item in &mut choices.items {
+        let Some(held) = table.fields.get(field as usize).and_then(|own| own.items.get(item.0)).filter(|held| held.caption.is_none()) else { continue };
+        if let Some(name) = held.index.and_then(|index| names.get(index as usize)).filter(|name| !name.is_empty()) {
+            item.1 = name.clone();
+        }
     }
     Ok(choices)
 }
 
+/// Whether the table has no list of the field's items, because the field never stood on an axis: the numbers of the cache
+/// are their places then.
+fn unlisted(table: &PivotTable, field: u32) -> bool {
+    table.fields.get(field as usize).is_some_and(|own| own.items.iter().all(|item| item.kind != "data"))
+}
+
 /// The number by which an item is known while its place in the field's list changes: its number in the cache.
-fn number_of(table: &PivotTable, field: u32, place: usize) -> Option<u32> {
+pub(super) fn number_of(table: &PivotTable, field: u32, place: usize) -> Option<u32> {
+    if unlisted(table, field) {
+        return u32::try_from(place).ok();
+    }
     table.fields.get(field as usize)?.items.get(place)?.index
 }
 
@@ -1641,6 +1828,36 @@ pub(super) fn place_of(table: &PivotTable, field: u32, number: u32) -> Option<us
 /// The items of a field: place in its list, label, and whether it shows.
 pub(super) fn items_of(host: &HostState, table: &PivotTable, field: u32) -> Result<Vec<(usize, String, bool)>, AutoError> {
     choices_of(host, table, field).map(|choices| choices.items)
+}
+
+/// All of them, or those that show or do not. `None` stands for "(All)", which a report filter without a choice of one
+/// item shows in place of them all (Excel 16.0.20729, dc-2y7n7.1).
+fn listed(
+    host: &HostState, table: &PivotTable, field: u32, items: Vec<(usize, String, bool)>, shown: PivotItemSet,
+) -> Result<Vec<Option<(usize, String, bool)>>, AutoError> {
+    let page = table.page_fields.iter().any(|page| page.field == field && page.selected_item.is_none());
+    Ok(match shown {
+        PivotItemSet::All => items.into_iter().map(Some).collect(),
+        PivotItemSet::Visible if page => vec![None],
+        PivotItemSet::Hidden if page => items.into_iter().map(Some).collect(),
+        PivotItemSet::Visible | PivotItemSet::Hidden => items.into_iter().filter(|item| item.2 == (shown == PivotItemSet::Visible)).map(Some).collect(),
+        PivotItemSet::Calculated => {
+            let calculated = &cache_of(host, table)?.calculated_items;
+            items.into_iter().filter(|item| number_of(table, field, item.0).is_some_and(|item| calculated.iter().any(|own| own.field == field && own.item == item)))
+                .map(Some).collect()
+        }
+    })
+}
+
+/// The same without the labels, which take long to write for a field of many dates.
+fn unnamed_items(host: &HostState, table: &PivotTable, field: u32) -> Result<Vec<(usize, String, bool)>, AutoError> {
+    let Some(own) = table.fields.get(field as usize).filter(|own| own.items.iter().any(|item| item.kind == "data")) else {
+        return items_of(host, table, field);
+    };
+    let only = table.page_fields.iter().find(|page| page.field == field).and_then(|page| page.selected_item);
+    Ok(own.items.iter().enumerate().filter(|(_, item)| item.kind == "data")
+        .map(|(place, item)| (place, String::new(), !item.hidden && only.is_none_or(|only| only as usize == place)))
+        .collect())
 }
 
 /// The values that a field has in the records, or in the list of its items.

@@ -386,3 +386,12 @@ fn shield() -> impl IntoView {
         </svg>
     }
 }
+
+/// Says that a macro is stopped in the person's code editor: the workbook waits for it.
+pub(super) fn stop_bar(session: Session) -> impl IntoView {
+    move || dna_kit::macro_editor::stopped(session).then(|| view! {
+        <section class="dna-macro-bar" data-dnacalc="macro-stopped" aria-label="Stopped macro">
+            <p role="status"><strong>"A macro is stopped in your code editor."</strong>" Go on or end it there."</p>
+        </section>
+    })
+}

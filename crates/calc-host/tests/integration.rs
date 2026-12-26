@@ -105,12 +105,20 @@ mod pivot_edits;
 #[path = "rules_edits.rs"]
 mod rules_edits;
 
+#[path = "pivot_groups.rs"]
+mod pivot_groups;
+
 #[path = "pivot_filters.rs"]
 mod pivot_filters;
 
 #[path = "pivot_forms.rs"]
 mod pivot_forms;
 mod pivot_styles;
+
+mod pivot_calculated_items;
+
+#[path = "pivot_slicers.rs"]
+mod pivot_slicers;
 
 #[path = "pivot_m5.rs"]
 mod pivot_m5;

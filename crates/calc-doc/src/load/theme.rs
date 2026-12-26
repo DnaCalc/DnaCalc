@@ -11,7 +11,7 @@ use crate::xml::XmlEvent;
 const DRAWING_NAMESPACE: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
 
 /// The scheme's colours by their element names, in the scheme's order.
-const SCHEME: [&str; 12] = [
+pub(crate) const SCHEME: [&str; 12] = [
     "dk1", "lt1", "dk2", "lt2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6",
     "hlink", "folHlink",
 ];
@@ -29,8 +29,31 @@ pub(crate) struct Theme {
 /// is empty), and the widths in EMU of the format scheme's line styles
 /// (`a:lnStyleLst` `a:ln w`, in order): what a shape's `a:lnRef idx` 1, 2 and 3 draw with (dc-zjsg.2).
 pub(crate) fn read_theme_parts(package: &Package, part: &str) -> Result<Theme, LoadError> {
-    let xml = read_xml(package, part)?;
-    let mut events = Events::new(&xml);
+    parts_of(&read_xml(package, part)?)
+}
+
+/// The fills and shadows of the format scheme of the theme part `part`; those of Excel's own theme for a workbook without one.
+pub(crate) fn read_formats(package: &Package, part: Option<&str>) -> calc_doc_model::ThemeFormats {
+    let read = |xml: &crate::xml::XmlPart| super::drawing::theme_formats(xml).unwrap_or_default();
+    match part {
+        Some(part) => read_xml(package, part).map(|xml| read(&xml)).unwrap_or_default(),
+        None => read(&crate::xml::XmlPart::new(
+            "theme.xml".into(),
+            include_bytes!("office_formats.xml").to_vec(),
+            crate::xml::XmlLimits::default(),
+        )),
+    }
+}
+
+/// The colors and typefaces of a file that has a theme, a color scheme or a font scheme.
+pub fn theme_file(bytes: &[u8]) -> Option<calc_doc_model::ThemeLooks> {
+    let xml = crate::xml::XmlPart::new("theme.xml".into(), bytes.to_vec(), crate::xml::XmlLimits::default());
+    let theme = parts_of(&xml).ok()?;
+    Some(calc_doc_model::ThemeLooks { colors: theme.colors, fonts: theme.fonts })
+}
+
+fn parts_of(xml: &crate::xml::XmlPart) -> Result<Theme, LoadError> {
+    let mut events = Events::new(xml);
     let mut line_widths = Vec::new();
     let mut in_lines = false;
     let mut fonts = [String::new(), String::new()];

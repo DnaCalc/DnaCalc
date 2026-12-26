@@ -95,11 +95,23 @@ pub(crate) fn place(line: &Line, look: &Look<'_>, at: Place, faces: &mut Vec<Arc
 
 /// `text` on lines no wider than `width`, and whether each one ends its paragraph.
 pub(crate) fn wrap(fonts: &Fonts, style: Style<'_>, text: &str, width: f64) -> Vec<(Line, bool)> {
+    breaks(text, width, &|from, to| fonts.width(style, &text[from..to])).into_iter()
+        .map(|(from, to, ends)| (fonts.line(style, &text[from..to]), ends)).collect()
+}
+
+/// Where the lines of `text` start and end that are no wider than `width`, and whether each one ends its paragraph.
+/// `measure` tells how wide a part of the text is.
+pub(crate) fn breaks(text: &str, width: f64, measure: &dyn Fn(usize, usize) -> f64) -> Vec<(usize, usize, bool)> {
     let mut out = Vec::new();
+    let mut start = 0;
     for paragraph in text.split('\n') {
-        let paragraph = paragraph.trim_end_matches('\r');
-        let mut rest = paragraph;
-        while fonts.width(style, rest.trim_end_matches(' ')) > width {
+        let mut from = start;
+        start += paragraph.len() + 1;
+        let end = from + paragraph.trim_end_matches('\r').len();
+        // Without the spaces at its end, which stand outside the line.
+        let trimmed = |from: usize, to: usize| from + text[from..to].trim_end_matches(' ').len();
+        while measure(from, trimmed(from, end)) > width {
+            let rest = &text[from..end];
             // The last place to break that fits; without one the word itself is broken, but never before its first letter.
             let mut fits = 0;
             let mut before = '\0';
@@ -107,7 +119,7 @@ pub(crate) fn wrap(fonts: &Fonts, style: Style<'_>, text: &str, width: f64) -> V
                 let wide = |c: char| matches!(c, '\u{2e80}'..='\u{9fff}' | '\u{ac00}'..='\u{d7ff}' | '\u{f900}'..='\u{faff}' | '\u{ff00}'..='\u{ffef}');
                 let may = before == ' ' && character != ' ' || before == '-' && character != '\0' || wide(before) || wide(character) && at > 0;
                 if may && at < rest.len() {
-                    if fonts.width(style, rest[..at].trim_end_matches(' ')) > width {
+                    if measure(from, trimmed(from, from + at)) > width {
                         break;
                     }
                     fits = at;
@@ -117,7 +129,7 @@ pub(crate) fn wrap(fonts: &Fonts, style: Style<'_>, text: &str, width: f64) -> V
             if fits == 0 {
                 for (at, character) in rest.char_indices() {
                     let end = at + character.len_utf8();
-                    if at > 0 && fonts.width(style, &rest[..end]) > width {
+                    if at > 0 && measure(from, from + end) > width {
                         break;
                     }
                     fits = end;
@@ -126,10 +138,10 @@ pub(crate) fn wrap(fonts: &Fonts, style: Style<'_>, text: &str, width: f64) -> V
             if fits >= rest.len() {
                 break;
             }
-            out.push((fonts.line(style, rest[..fits].trim_end_matches(' ')), false));
-            rest = &rest[fits..];
+            out.push((from, trimmed(from, from + fits), false));
+            from += fits;
         }
-        out.push((fonts.line(style, rest), true));
+        out.push((from, end, true));
     }
     out
 }

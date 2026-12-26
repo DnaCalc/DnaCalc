@@ -31,7 +31,6 @@ impl Com {
         Ok(Self { provisional: Cell::new(Some(book)), macros: Default::default(), sheets: RefCell::default() })
     }
 
-    pub(super) fn page_connects(&self) {}
 
     pub(super) fn waits_for_page(&self) -> bool {
         false
@@ -99,7 +98,7 @@ impl App {
 
     pub(super) fn start_com_addins_when_workbook_ready(&self) {}
 
-    pub(super) fn update_ribbon(&self, _: Option<u64>) {}
+    pub(super) fn update_ribbon(&self) {}
 
     pub(super) fn admit_com_addins(&self) {}
 
@@ -178,6 +177,10 @@ impl App {
     }
 
     pub(super) fn connect_com_addin(&self, _: &str, _: bool) -> Result<(), String> {
+        Err("Registered COM add-ins need Windows.".into())
+    }
+
+    pub(super) fn press_com_ribbon(&self, _: &str, _: &calc_skin_host::RibbonPress) -> Result<(), String> {
         Err("Registered COM add-ins need Windows.".into())
     }
 

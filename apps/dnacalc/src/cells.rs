@@ -23,7 +23,7 @@ fn counts(session: &HostSession) -> (u64, u64, u64, u64) {
     (total, calculated, refused, other)
 }
 
-fn summary(book: &session::Book, cli: &Cli, saved: Option<(&str, usize)>) -> (Value, u8) {
+fn summary(book: &session::Book, cli: &Cli, saved: Option<Value>) -> (Value, u8) {
     let (total, calculated, refused, other) = counts(&book.session.borrow());
     let mut report = json!({
         "book": cli.book,
@@ -36,8 +36,8 @@ fn summary(book: &session::Book, cli: &Cli, saved: Option<(&str, usize)>) -> (Va
     if book.waiting.get() > 0 {
         report["waiting"] = json!(book.waiting.get());
     }
-    if let Some((path, bytes)) = saved {
-        report["saved"] = json!({"path": path, "bytes": bytes});
+    if let Some(saved) = saved {
+        report["saved"] = saved;
     }
     (report, u8::from(refused + other > 0))
 }
@@ -49,7 +49,7 @@ pub(crate) fn recalc(cli: &Cli) -> Result<(Value, u8), Failure> {
     let book = session::open(cli)?;
     book.recalculate(&mut book.session.borrow_mut())?;
     let saved = match &cli.out {
-        Some(path) => Some((path.as_str(), session::save(&mut book.session.borrow_mut(), &cli.book, path)?)),
+        Some(path) => Some(session::saved(&mut book.session.borrow_mut(), &cli.book, path)?),
         None => None,
     };
     Ok(summary(&book, cli, saved))
@@ -105,7 +105,7 @@ pub(crate) fn set(cli: &Cli) -> Result<(Value, u8), Failure> {
     }
     book.recalculate(&mut session)?;
     let saved = match &cli.out {
-        Some(path) => Some((path.as_str(), session::save(&mut session, &cli.book, path)?)),
+        Some(path) => Some(session::saved(&mut session, &cli.book, path)?),
         None => None,
     };
     let after = session::project(&session, at);
@@ -193,6 +193,9 @@ fn invocation_json(record: &calc_host_vba::InvocationRecord) -> Value {
     });
     if let Some(call) = &record.outside_failure {
         invocation["outside_failure"] = outside_json(call);
+    }
+    if let Some(call) = record.own_failure.as_ref().filter(|_| !matches!(record.outcome, O::Success(_))) {
+        invocation["last_failed_call"] = json!(call);
     }
     if !record.dialogs.is_empty() {
         invocation["dialogs"] = json!(dialog_rows(&record.dialogs));
@@ -347,7 +350,7 @@ pub(crate) fn run_macro(cli: &Cli) -> Result<(Value, u8), Failure> {
     }
     book.recalculate(&mut book.session.borrow_mut())?;
     let saved = match &cli.out {
-        Some(path) => Some((path.as_str(), session::save(&mut book.session.borrow_mut(), &cli.book, path)?)),
+        Some(path) => Some(session::saved(&mut book.session.borrow_mut(), &cli.book, path)?),
         None => None,
     };
     let mut report = json!({
@@ -363,8 +366,8 @@ pub(crate) fn run_macro(cli: &Cli) -> Result<(Value, u8), Failure> {
         }
         _ => 1,
     };
-    if let Some((path, bytes)) = saved {
-        report["saved"] = json!({"path": path, "bytes": bytes});
+    if let Some(saved) = saved {
+        report["saved"] = saved;
     }
     Ok((report, code))
 }
@@ -378,7 +381,7 @@ fn run_addin_command(cli: &Cli, book: &session::Book, command: &str) -> Result<(
     book.run_addin_command(cli.level, command)?;
     book.recalculate(&mut book.session.borrow_mut())?;
     let saved = match &cli.out {
-        Some(path) => Some((path.as_str(), session::save(&mut book.session.borrow_mut(), &cli.book, path)?)),
+        Some(path) => Some(session::saved(&mut book.session.borrow_mut(), &cli.book, path)?),
         None => None,
     };
     let (mut report, code) = summary(book, cli, saved);
@@ -397,6 +400,7 @@ fn run_open(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> 
     if cli.level == calc_macro_security::MacroSecurity::Off {
         return Err(fail("macro security is Off; pass --macro-level guarded or unguarded"));
     }
+    let mut clicks = Vec::new();
     let (opened, dialogs) = answers.capture(|| {
         let book = session::open_with_answers(cli, Some(answers))?;
         if book.project.is_none() && book.vba_addins.is_empty() && !book.addins.native_loaded() {
@@ -411,7 +415,7 @@ fn run_open(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> 
         let open_revision = session.host().revision().get();
         drop(session);
         let actions = if calculation.is_ok() {
-            run_actions(&book, cli.level, &cli.run_actions)
+            run_actions(&book, cli.level, &cli.run_actions, answers, &mut clicks)
         } else {
             Ok(())
         };
@@ -450,6 +454,7 @@ fn run_open(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> 
     let addins: Vec<_> = crate::application_addins::list_vba(&book.vba_addins);
     let code = u8::from(
         addins.iter().any(|addin| !addin.notes.is_empty()) ||
+        clicks.iter().any(|click| click["outcome"]["kind"] != "success") ||
         !failures.is_empty() || events.omitted > 0 || calculation.is_err() || actions.is_err(),
     );
     let mut report = json!({
@@ -468,6 +473,9 @@ fn run_open(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> 
     if !addins.is_empty() {
         report["addins"] = json!(addins);
     }
+    if !clicks.is_empty() {
+        report["clicks"] = json!(clicks);
+    }
     book.name_missing_commands(&mut report);
     if let Err(failure) = calculation {
         report["calculation_error"] = json!(failure.message);
@@ -478,13 +486,12 @@ fn run_open(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> 
     if code == 0
         && let Some(path) = &cli.out
     {
-        let bytes = session::save(&mut session, &cli.book, path)?;
-        report["saved"] = json!({"path": path, "bytes": bytes});
+        report["saved"] = session::saved(&mut session, &cli.book, path)?;
     }
     Ok((report, code))
 }
 
-fn run_actions(book: &session::Book, level: calc_macro_security::MacroSecurity, actions: &[RunAction]) -> Result<(), Failure> {
+fn run_actions(book: &session::Book, level: calc_macro_security::MacroSecurity, actions: &[RunAction], answers: &DialogAnswers, clicks: &mut Vec<Value>) -> Result<(), Failure> {
     for action in actions {
         let intent = match action {
             RunAction::Select(cell) => {
@@ -500,6 +507,32 @@ fn run_actions(book: &session::Book, level: calc_macro_security::MacroSecurity, 
                 if !handled {
                     return Err(fail(format!("No macro is registered for {key}")));
                 }
+                None
+            }
+            RunAction::Click(name) => {
+                let Some(project) = &book.project else { return Err(fail("the file has no VBA project")) };
+                let mut session = book.session.borrow_mut();
+                let named = name.split_once('!').and_then(|(sheet, name)| {
+                    let sheet = session.host().sheets().iter().find(|found| found.name().text().to_string_lossy().to_lowercase() == sheet.to_lowercase())?.id();
+                    Some((sheet, name))
+                });
+                let name = named.map_or(name.as_str(), |(_, name)| name);
+                if let Some((sheet, _)) = named {
+                    let selection = session.selection_on(sheet);
+                    if let Some(error) = session.dispatch(SkinIntent::Select(selection)).error {
+                        return Err(fail(error.to_string()));
+                    }
+                }
+                let host = session.host();
+                let sheet = session.selection().active.map(|at| at.sheet()).unwrap_or_else(|| host.sheets()[0].id());
+                let object = host.model().definitions().controls(sheet).iter()
+                    .find(|control| control.name.eq_ignore_ascii_case(name)).map(|control| control.id)
+                    .or_else(|| calc_host_vba::shown_shape(host.shapes(sheet), &|shape| shape.name.eq_ignore_ascii_case(name)).map(|shape| shape.id));
+                let record = match object {
+                    Some(id) => project.click_shape(&mut session, sheet, id, Some(answers)).map_err(fail)?,
+                    None => project.run_procedure_with_dialog_answers(&mut session, name, &[], answers),
+                };
+                clicks.push(invocation_json(&record));
                 None
             }
             RunAction::Calculate => Some(SkinIntent::Recalculate),

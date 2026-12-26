@@ -128,6 +128,8 @@ struct Inner {
     after_commit: RefCell<Option<Box<dyn FnOnce(Stamp)>>>,
     type_ahead: TypeAhead,
     macro_view: RefCell<Option<Rc<dyn Fn(ViewRequest)>>>,
+    /// What the last click does by itself, while its macro may wait at a question.
+    waiting_click: RefCell<Option<Box<dyn FnOnce()>>>,
     alt_tap: Cell<bool>,
     /// The letter or digit that is held with Alt. It is a command or nothing, never text.
     alt_letter: RefCell<Option<String>>,
@@ -295,6 +297,7 @@ impl Session {
                 after_commit: RefCell::new(None),
                 type_ahead: TypeAhead::default(),
                 macro_view: RefCell::new(None),
+                waiting_click: RefCell::new(None),
                 alt_tap: Cell::new(false),
                 alt_letter: RefCell::default(),
                 editor_selection: RefCell::new(None),
@@ -406,11 +409,8 @@ impl Session {
             complete();
         }
         let requests = inner.client.borrow_mut().take_macro_views();
-        let handle = inner.macro_view.borrow().clone();
-        if let Some(handle) = handle {
-            for request in requests {
-                handle(request);
-            }
+        for request in requests {
+            self.follow_macro(request);
         }
         self.replay_type_ahead(&inner);
     }
@@ -581,6 +581,12 @@ impl Session {
     pub(crate) fn journal_opened(self, name: &str, bytes: &[u8], at: Stamp) {
         if let Some(writer) = self.inner().journal.borrow_mut().as_mut() {
             writer.opened(name, bytes, at, true);
+        }
+    }
+
+    pub(crate) fn journal_kept(self, name: &str, bytes: &[u8], at: Stamp) {
+        if let Some(writer) = self.inner().journal.borrow_mut().as_mut() {
+            writer.kept(name, bytes, at);
         }
     }
 
@@ -781,6 +787,13 @@ impl Session {
 
     /// Does what a macro asked of the window, as [`Self::on_macro_view`] was told to.
     pub fn follow_macro(self, request: ViewRequest) {
+        if let ViewRequest::FinishClick { .. } = request {
+            let click = self.inner().waiting_click.take();
+            if let Some(go_on) = click {
+                go_on();
+            }
+            return;
+        }
         let handle = self.inner().macro_view.borrow().clone();
         if let Some(handle) = handle {
             handle(request);
@@ -1551,6 +1564,26 @@ impl Session {
 
     pub fn commit_legacy_array(self) {
         self.update(Client::commit_legacy_array);
+    }
+
+    /// A double click or a right click on `areas`, before it does anything: a macro or an add-in that listens to it hears of it
+    /// first, and `go_on` runs unless one of them cancelled the click. Keys pressed meanwhile wait.
+    pub fn click(self, areas: Vec<Area>, right: bool, go_on: impl FnOnce() + 'static) {
+        let heard = untrack(|| self.summary()).map(|summary| summary.heard_clicks).unwrap_or_default();
+        if !(if right { heard.right } else { heard.double }) {
+            return go_on();
+        }
+        let complete = self.before_next_input(move |goes_on| {
+            if goes_on {
+                go_on();
+            } else {
+                self.inner().waiting_click.replace(Some(Box::new(go_on)));
+            }
+        });
+        self.update(|client| {
+            client.tell_click(areas, right, complete);
+            Changes::default()
+        });
     }
 
     /// Keep subsequent worksheet input in order while a command obtains the
@@ -2955,7 +2988,7 @@ impl Session {
         result
     }
 
-    pub(crate) fn command_error(self, error: &CommandError) -> String {
+    pub fn command_error(self, error: &CommandError) -> String {
         match error {
             CommandError::Unknown(id) => format!("There is no command {id}."),
             CommandError::NotNow(id) => {
@@ -3288,9 +3321,9 @@ mod tests {
     }
 }
 
-/// A key press of the page, with no DOM type.
+/// A key press of the page, with no DOM type. On a Mac Cmd is what Ctrl is elsewhere (docs/plan/MAC_PLAN.md, step 5).
 pub fn key_input(event: &leptos::ev::KeyboardEvent) -> KeyInput {
-    KeyInput {
+    let input = KeyInput {
         key: event.key(),
         ctrl: event.ctrl_key(),
         alt: event.alt_key(),
@@ -3298,5 +3331,6 @@ pub fn key_input(event: &leptos::ev::KeyboardEvent) -> KeyInput {
         meta: event.meta_key(),
         alt_graph: event.get_modifier_state("AltGraph"),
         composing: event.is_composing(),
-    }
+    };
+    if crate::mac::on_mac() { crate::mac::keys(input) } else { input }
 }

@@ -19,7 +19,7 @@
 
 use crate::state::HostState;
 use calc_doc::{ChartAnchor, ChartData, DrawingPoint};
-pub use calc_doc_model::ChartTextStyle;
+pub use calc_doc_model::{ChartEdge, ChartTextStyle};
 use calc_doc_model::{AxisLayouts, ChartSeries};
 use calc_doc_model::value::{CalcValue, CellKey, CoreRef, SheetId};
 
@@ -49,6 +49,23 @@ pub fn set_chart_exporter(exporter: ChartExporter) {
 /// The installed chart rasteriser, if any.
 pub fn chart_exporter() -> Option<ChartExporter> {
     EXPORTER.get().copied()
+}
+
+/// Where the parts of a chart of this size in pixels stand: left, top, width and height by the names of
+/// [`ChartView::element_place`], with `plot` for the plot area and `plot-inside` for it without the labels of its axes.
+/// Installed by the same crate as [`ChartExporter`].
+/// With `true` it says instead where the marks and the labels of the points stand (`mark:SERIES:POINT`,
+/// `label:SERIES:POINT`, the series in the order of the plots).
+pub type ChartMeasurer = fn(&ChartView, f64, f64, bool) -> std::collections::BTreeMap<String, [f64; 4]>;
+
+static MEASURER: std::sync::OnceLock<ChartMeasurer> = std::sync::OnceLock::new();
+
+pub fn set_chart_measurer(measurer: ChartMeasurer) {
+    let _ = MEASURER.set(measurer);
+}
+
+pub fn chart_measurer() -> Option<ChartMeasurer> {
+    MEASURER.get().copied()
 }
 
 /// EMU to a pixel at 96 dots per inch.
@@ -138,7 +155,7 @@ pub enum ChartKind {
     Other(String),
 }
 
-pub use calc_doc_model::{ChartAxis, ChartDataTable, ChartPaint};
+pub use calc_doc_model::{ChartAxis, ChartDataTable, ChartPaint, ChartShape, ChartShapeEnd};
 
 /// A fill and an outline as they are drawn, colors resolved to `RRGGBB`.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -168,6 +185,8 @@ pub struct GradientView {
     pub stops: Vec<(f64, String)>,
     /// Its direction in degrees, clockwise from the right; `None` runs from the middle outward.
     pub angle: Option<f64>,
+    /// No gradient but a pattern of this preset (`a:pattFill prst`), in the first color on the second.
+    pub pattern: Option<String>,
 }
 
 /// The markers of a line or scatter series.
@@ -196,6 +215,8 @@ pub struct SeriesView {
     pub paint: PaintView,
     /// The points of a line or scatter series that are marked; `None` for a bare line.
     pub marker: Option<MarkerView>,
+    /// The points marked in a way of their own, by index; `None` for one without a mark.
+    pub point_markers: Vec<(usize, Option<MarkerView>)>,
     /// The line is a curve through its points.
     pub smooth: bool,
     /// The points at #N/A that a line goes straight past, whatever it does at an empty cell.
@@ -373,6 +394,11 @@ pub struct ChartView {
     pub date_system: calc_func::locale::DateSystem,
     /// The theme's accent colours, accent1 to accent6, `RRGGBB`: a varied plot's point colours.
     pub palette: Vec<String>,
+    /// The shapes that lie in the chart, from the back to the front, and what they are drawn with: the theme's colours
+    /// and the widths of its lines in EMU.
+    pub shapes: Vec<calc_doc_model::ChartShape>,
+    pub theme: Vec<String>,
+    pub theme_lines: Vec<i64>,
     /// The theme's typeface for text, of a chart that names none.
     pub body_font: String,
     /// Default chart text style.
@@ -383,6 +409,8 @@ pub struct ChartView {
     /// clockwise), by the same keys.
     pub element_paint: std::collections::BTreeMap<String, PaintView>,
     pub element_turn: std::collections::BTreeMap<String, i32>,
+    /// Where someone put an element ([`calc_doc_model::Chart::element_place`]).
+    pub element_place: std::collections::BTreeMap<String, calc_doc_model::ChartPlace>,
     /// The entries the legend leaves out, by their number.
     pub legend_hidden: std::collections::BTreeSet<u32>,
     /// The frame's width and height in points where the sheet now puts it (an automatic value axis fits its major
@@ -403,9 +431,22 @@ impl HostState {
     pub fn theme_colours(&self) -> &[String] {
         static OFFICE: std::sync::LazyLock<Vec<String>> =
             std::sync::LazyLock::new(|| OFFICE_THEME.iter().map(|&rgb| rgb.to_owned()).collect());
+        if let Some(theme) = &self.styles().theme {
+            return &theme.colors;
+        }
         match self.loaded.theme_colors() {
             [] => &OFFICE,
             own => own,
+        }
+    }
+
+    /// The colors and typefaces of the theme, as a change of one of them begins.
+    pub(crate) fn theme_looks(&self) -> calc_doc_model::ThemeLooks {
+        let office = OFFICE_THEME.iter().map(|&rgb| rgb.to_owned());
+        let own = self.theme_colours();
+        calc_doc_model::ThemeLooks {
+            colors: office.enumerate().map(|(at, office)| own.get(at).filter(|rgb| rgb.len() == 6).cloned().unwrap_or(office)).collect(),
+            fonts: [self.theme_typeface(Some("+mj-lt")), self.theme_typeface(None)],
         }
     }
 
@@ -417,12 +458,17 @@ impl HostState {
             Some(name) if !name.is_empty() && !name.starts_with("+mn") => return name.to_owned(),
             _ => false,
         };
-        let own = &self.loaded.theme_fonts()[usize::from(!heading)];
+        let own = &self.styles().theme.as_ref().map_or_else(|| self.loaded.theme_fonts(), |theme| &theme.fonts)[usize::from(!heading)];
         if own.is_empty() {
             if heading { "Aptos Display" } else { "Aptos Narrow" }.to_owned()
         } else {
             own.clone()
         }
+    }
+
+    /// The fills and shadows of the theme, for a shape's style.
+    pub fn theme_formats(&self) -> &calc_doc_model::ThemeFormats {
+        self.loaded.theme_formats()
     }
 
     /// The widths in EMU of the theme's line styles, for a shape's `a:lnRef` (dc-zjsg.2).
@@ -515,7 +561,9 @@ impl HostState {
         // A scheme colour's name, then the modifiers of its element.
         let scheme = |colour: &str| -> Option<String> {
             let mut parts = colour.split('+');
-            let base = scheme_name(parts.next()?)?;
+            let name = parts.next()?;
+            let own = name.len() == 6 && name.bytes().all(|b| b.is_ascii_hexdigit());
+            let base = if own { name.to_owned() } else { scheme_name(name)? };
             let modifiers = parts
                 .filter_map(|part| part.split_once('='))
                 .filter_map(|(name, value)| Some((name.to_owned(), value.parse().ok()?)))
@@ -533,21 +581,35 @@ impl HostState {
             }
         };
         let resolved = |colour: &Option<String>| -> Option<String> {
+            // Of a color that fades along a line, the first one.
             let colour = colour.as_deref()?;
+            let colour = colour.strip_prefix("gradient:").and_then(|stops| stops.split('|').nth(1)?.split_once(':')).map_or(colour, |(_, first)| first);
             if colour.len() == 6 && colour.bytes().all(|b| b.is_ascii_hexdigit()) {
                 Some(colour.to_ascii_uppercase())
             } else {
                 scheme(colour)
             }
         };
+        // The same kind of paint with the colors that show.
+        let filled = |paint: &mut calc_doc_model::ChartPaint| {
+            (paint.fill, paint.line) = (resolved(&paint.fill), resolved(&paint.line));
+            paint.gradient.iter_mut().flat_map(|gradient| &mut gradient.stops).for_each(|(_, color)| *color = resolved(color));
+        };
         let painted = |paint: &calc_doc_model::ChartPaint| PaintView {
             fill: resolved(&paint.fill),
             gradient: paint.gradient.as_ref().and_then(|gradient| {
                 let mut stops: Vec<_> = gradient.stops.iter()
-                    .filter_map(|(at, color)| Some((f64::from(*at) / 100_000., resolved(color)?))).collect();
+                    .filter_map(|(at, color)| {
+                        let mut shown = resolved(color)?;
+                        // How opaque it is there, where it lets something through.
+                        if let Some(alpha) = color.as_deref()?.split('+').find_map(|part| part.strip_prefix("alpha=")?.parse::<f64>().ok()) {
+                            shown = format!("{shown}/{}", alpha / 100_000.);
+                        }
+                        Some((f64::from(*at) / 100_000., shown))
+                    }).collect();
                 stops.sort_by(|a, b| a.0.total_cmp(&b.0));
                 let angle = (!gradient.path).then(|| f64::from(gradient.angle.unwrap_or(0)) / 60_000.);
-                (stops.len() > 1).then_some(GradientView { stops, angle })
+                (stops.len() > 1).then_some(GradientView { stops, angle, pattern: gradient.pattern.clone() })
             }),
             opacity: paint.alpha.map(|alpha| f64::from(alpha.min(100_000)) / 100_000.),
             no_fill: paint.no_fill,
@@ -758,7 +820,8 @@ impl HostState {
                                     .iter()
                                     .map(|t| {
                                         let colour = t
-                                            .colour
+                                            .paint
+                                            .line
                                             .as_deref()
                                             .and_then(|c| {
                                                 if c.len() == 6
@@ -787,9 +850,12 @@ impl HostState {
                                     })
                                     .map(|mut labels| {
                                         written(&mut labels.text);
+                                        filled(&mut labels.paint);
                                         // The cell a point's label shows, as it reads now.
                                         for (_, point) in &mut labels.points {
-                                            if let Some(source) = &mut point.source {
+                                            written(&mut point.text);
+                                            filled(&mut point.paint);
+                                            if let Some(source) = point.source.as_mut().filter(|source| source.formula.is_some()) {
                                                 let read = self.source_values(source, origin, None);
                                                 saved |= read.saved;
                                                 let shown = read.values.into_iter().flatten().next();
@@ -843,7 +909,7 @@ impl HostState {
                                     _ => false,
                                 };
                                 let own = series.marker.clone().unwrap_or_default();
-                                let marker = (marked && own.symbol.as_deref() != Some("none")).then(|| MarkerView {
+                                let mark = |own: &calc_doc_model::ChartMarker| (own.symbol.as_deref() != Some("none")).then(|| MarkerView {
                                     symbol: own.symbol.clone().filter(|s| s != "auto" && s != "picture")
                                         .unwrap_or_else(|| automatic_symbol(series.index as usize).into()),
                                     size: own.size.map_or_else(
@@ -857,6 +923,10 @@ impl HostState {
                                     paint: painted(&own.paint),
                                     automatic: own.symbol.as_deref().is_none_or(|s| s == "auto"),
                                 });
+                                let marker = if marked { mark(&own) } else { None };
+                                let point_markers = series.point_markers.iter()
+                                    .map(|(at, marker)| (*at as usize, mark(marker)))
+                                    .collect();
                                 Some(SeriesView {
                                     paint: PaintView {
                                         // The series' color is said once, and a line's own color is that one.
@@ -869,6 +939,7 @@ impl HostState {
                                         ..paint
                                     },
                                     marker,
+                                    point_markers,
                                     smooth: series.smooth,
                                     passed: if chart.looks.na_as_blank { Vec::new() } else { missing },
                                     negative: series.invert.then(|| match resolved(&series.invert_color) {
@@ -901,7 +972,7 @@ impl HostState {
                     }
                 })
                 .collect::<Vec<_>>();
-            if plots.is_empty() {
+            if plots.is_empty() && chart.shapes.is_empty() {
                 unread += 1;
                 continue;
             }
@@ -931,6 +1002,9 @@ impl HostState {
                 blanks_spanned: chart.looks.blanks == calc_doc_model::ChartBlanks::Span,
                 plots,
                 palette: palette.clone(),
+                shapes: chart.shapes.clone(),
+                theme: if chart.shapes.is_empty() { Vec::new() } else { theme.to_vec() },
+                theme_lines: if chart.shapes.is_empty() { Vec::new() } else { self.theme_line_widths().to_vec() },
                 element_text: chart
                     .element_text
                     .iter()
@@ -942,6 +1016,7 @@ impl HostState {
                     .collect(),
                 element_paint: chart.element_paint.iter().map(|(key, paint)| (key.clone(), painted(paint))).collect(),
                 element_turn: chart.element_turn.clone(),
+                element_place: chart.element_place.clone(),
                 legend_hidden: chart.legend_hidden.clone(),
                 body_font: self.theme_typeface(None),
                 text_style: {
@@ -967,8 +1042,12 @@ impl HostState {
                                 .and_then(|formula| self.number_format(self.chart_areas(formula, origin).first()?.first()));
                             // An automatic axis of cells without a date format counts them as names (Excel 16.0.20625,
                             // 25 December 2026).
-                            if axis.auto && axis.kind == "dateAx" && format.is_some_and(|code| !crate::copy::date_format(code)) {
+                            let dates = format.is_some_and(crate::copy::date_format);
+                            if axis.auto && axis.kind == "dateAx" && format.is_some() && !dates {
                                 axis.kind = "catAx".into();
+                            } else if axis.auto && axis.kind == "catAx" && dates {
+                                // One of dates stands them at their true distances (Excel 16.0.20729).
+                                axis.kind = "dateAx".into();
                             }
                             // Names that are numbers show as their cells do, unless the axis has a format of its own.
                             axis.number_format = axis.number_format.take().or_else(|| format.map(str::to_owned));
@@ -1091,9 +1170,10 @@ impl HostState {
         Some(if still { link.clone() } else { self.moved_reference(self.model(), link, sheet) })
     }
 
-    /// The shape as it shows: a shape with the text of a cell has that cell's text, and so has one in a group.
+    /// The shape as it shows: with the text of the cell it is linked to and the fill and shadow its style takes from the
+    /// theme, and so for one in a group.
     pub fn shown_shape<'a>(&self, sheet: SheetId, shape: &'a calc_doc_model::Shape) -> std::borrow::Cow<'a, calc_doc_model::Shape> {
-        if !shape.shows_a_cell() {
+        if !shape.shows_a_cell() && !shape.is_styled() {
             return std::borrow::Cow::Borrowed(shape);
         }
         let mut shown = shape.clone();
@@ -1107,6 +1187,7 @@ impl HostState {
         {
             shown.text = Some(text.split('\n').map(str::to_owned).collect());
         }
+        self.theme_formats().dress(&mut shown);
         std::borrow::Cow::Owned(shown)
     }
 
@@ -1611,6 +1692,33 @@ pub(crate) fn unheld_references(host: &HostState) -> Option<Vec<String>> {
     Some(references)
 }
 
+/// The points, as the places of their series and their numbers, whose cells a cut takes while the series stays where it
+/// is: such a point loses the look it had of its own (Excel 16.0.20729).
+fn points_without_cells(
+    host: &HostState, sheet: SheetId, chart: &calc_doc_model::Chart, moving: &calc_fml::reference::StructuralEdit, moves: &dyn Fn(&str) -> bool,
+) -> Vec<(usize, u32)> {
+    let (calc_fml::reference::StructuralEdit::MoveCells { area: source, .. }, Ok(origin)) = (moving, CellKey::new(sheet, 1, 1)) else { return Vec::new() };
+    let layouts = host.model().definitions().visible_axis_layouts();
+    let mut lost = Vec::new();
+    for (place, series) in chart.plots.iter().flat_map(|plot| &plot.series).enumerate() {
+        if series.points.is_empty() && series.point_markers.is_empty() && series.exploded.is_empty() {
+            continue;
+        }
+        let Some(formula) = series.values.as_ref().and_then(|data| data.formula.as_deref()).filter(|formula| !moves(formula)) else { continue };
+        let areas = host.chart_areas(formula, origin);
+        if areas.iter().map(|area| area.cell_count()).sum::<u64>() > crate::validation::CHART_LIMIT {
+            continue;
+        }
+        let cells = areas.iter().flat_map(|area| {
+            (area.first().row()..=area.last().row())
+                .flat_map(move |row| (area.first().column()..=area.last().column()).filter_map(move |column| CellKey::new(area.sheet(), row, column).ok()))
+        });
+        let shown = cells.filter(|at| !chart.plot_visible_only || layouts.cell_visible(*at));
+        lost.extend((0..).zip(shown).filter(|(_, at)| source.contains(*at)).map(|(number, _)| (place, number)));
+    }
+    lost
+}
+
 /// The charts that show cells a cut moves, with their references where the cells are then, as every formula outside the
 /// cut.
 pub(crate) fn moved_sources(
@@ -1634,7 +1742,8 @@ pub(crate) fn moved_sources(
         let mut charts = held.to_vec();
         for chart in &mut charts {
             let now = host.current_chart(sheet, chart).into_owned();
-            if !now.formulas().any(|formula| moved(sheet, formula).is_some()) {
+            let lost = points_without_cells(host, sheet, &now, moving, &|formula| moved(sheet, formula).is_some());
+            if lost.is_empty() && !now.formulas().any(|formula| moved(sheet, formula).is_some()) {
                 continue;
             }
             // The stored text of a chart from the file still means the cells before the rows or columns moved.
@@ -1645,6 +1754,12 @@ pub(crate) fn moved_sources(
                 if let Some(next) = moved(sheet, formula) {
                     *formula = next;
                 }
+            }
+            for (place, number) in lost {
+                let Some(series) = chart.plots.iter_mut().flat_map(|plot| &mut plot.series).nth(place) else { continue };
+                series.points.retain(|(at, _)| *at != number);
+                series.point_markers.retain(|(at, _)| *at != number);
+                series.exploded.retain(|(at, _)| *at != Some(number));
             }
             if let Err(error) = host.loaded().check_chart_properties(sheet, chart) {
                 return refuse(&format!("a chart shows the cells and cannot be changed: {error}"));
@@ -1901,7 +2016,7 @@ pub(crate) fn prepare_series(
                     || numeric && !data.numeric
                     || data.cache.iter().flatten().any(|point| {
                         if data.numeric {
-                            !point.parse::<f64>().is_ok_and(f64::is_finite)
+                            point != "#N/A" && !point.parse::<f64>().is_ok_and(f64::is_finite)
                         } else {
                             !valid_series_text(point)
                         }
@@ -3339,10 +3454,12 @@ pub(crate) fn forget_removed(chart: &mut calc_doc_model::Chart) {
         gone.push("legend".into());
         chart.legend_hidden.clear();
     }
+    crate::chart_styles::dress_added(chart);
     for part in gone {
         chart.element_text.remove(&part);
         chart.element_paint.remove(&part);
         chart.element_turn.remove(&part);
+        chart.element_place.remove(&part);
     }
 }
 
@@ -3547,6 +3664,7 @@ pub(crate) fn make_series(
             index: i,
             exploded: Vec::new(),
             moved_points: Vec::new(),
+            point_markers: Vec::new(),
             show_values: None,
             outer_levels: Vec::new(),
             value_labels_source_linked: false,
@@ -4091,8 +4209,9 @@ pub(crate) fn assemble(
     if kind == "scatter" || bubble {
         axes[0].cross_between = Some(if bubble { "midCat" } else { "between" }.into());
     }
-    // Excel gives the primary value axes major gridlines, and no others.
-    for axis in axes.iter_mut().filter(|axis| axis.kind == "valAx" && !modern) {
+    // Excel gives the primary value axes major gridlines, and no others: also not the axis across of a scatter chart.
+    let across = (kind == "scatter").then(|| axes[0].id.clone());
+    for axis in axes.iter_mut().filter(|axis| axis.kind == "valAx" && !modern && across.as_ref() != Some(&axis.id)) {
         axis.major_gridlines = Some(Default::default());
     }
     if radar {
@@ -4270,14 +4389,17 @@ pub(crate) fn assemble(
         ..Default::default()
     };
     charts.push(Chart {
+        shapes: Vec::new(),
         edit_as: None,
         kept_formulas: Vec::new(),
+        settings: Default::default(),
         looks: calc_doc_model::ChartLooks { titled, title_bold: macro_made && !modern, na_as_blank: true, ..Default::default() },
         part,
         name,
         description: None,
         hidden: false,
         prints: true,
+        locked: true,
         anchor: new.anchor,
         drawing_id: new.drawing_id,
         lang: Some(host.run_language()),
@@ -4315,6 +4437,7 @@ pub(crate) fn assemble(
         element_text_complex: Default::default(),
         element_paint: Default::default(),
         element_turn: Default::default(),
+        element_place: Default::default(),
         legend_hidden: Default::default(),
     });
     host.loaded()
@@ -4564,7 +4687,7 @@ pub(crate) fn prepare_series_labels(
         .ok_or("The plot is unavailable")?;
     if !matches!(
         plot.kind.as_str(),
-        "barChart" | "lineChart" | "areaChart" | "pieChart" | "doughnutChart" | "scatterChart"
+        "barChart" | "lineChart" | "areaChart" | "pieChart" | "doughnutChart" | "scatterChart" | "radarChart" | "bubbleChart" | "ofPieChart"
     ) {
         return Err("Data labels of this chart type are not modelled (dc-zjsg)".into());
     }

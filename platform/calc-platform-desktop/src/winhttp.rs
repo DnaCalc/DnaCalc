@@ -67,6 +67,11 @@ fn split(url: &str) -> Option<(bool, String, u16, String)> {
 
 /// One GET of `url`, or `None` when no response came (connection, name resolution, TLS, timeout).
 pub fn get(url: &str) -> Option<Response> {
+    download(url, MOST_BODY, WHOLE)
+}
+
+/// One GET of a larger file: at most `most` bytes, all within `whole`. As [`get`] in all else.
+pub fn download(url: &str, most: usize, whole: Duration) -> Option<Response> {
     let (secure, host, port, path) = split(url)?;
     unsafe {
         let session = Handle(WinHttpOpen(
@@ -155,7 +160,7 @@ pub fn get(url: &str) -> Option<Response> {
                 return None;
             }
             body.truncate(at + read as usize);
-            if body.len() > MOST_BODY || started.elapsed() > WHOLE {
+            if body.len() > most || started.elapsed() > whole {
                 return None;
             }
         }

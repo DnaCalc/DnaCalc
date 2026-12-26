@@ -47,7 +47,20 @@ pub(super) struct MacroSession {
     pub(super) edited: bool,
     /// The calculation after opening waits for the project's own code to end.
     pub(super) recalculate: bool,
+    /// Whether the file's project starts at once, or waits for the page of its workbook's new window.
+    start: Start,
     pub(super) epoch: u64,
+}
+
+/// When the project of a workbook that comes on show starts.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Start {
+    #[default]
+    AtOnce,
+    /// The window's page is not there yet, and could show no form or question of the workbook's opening macros.
+    WithPage,
+    /// The same, and nobody told the add-ins of the workbook, which its project does as it starts.
+    WithPageAndTells,
 }
 
 impl MacroSession {
@@ -62,6 +75,7 @@ impl MacroSession {
 
     pub(super) fn set_policy(&mut self, policy: MacroPolicy) {
         self.policy = policy;
+        self.choices.default.set(Some(policy.for_any_file()));
     }
 
     pub(super) fn carrier(&self) -> Option<MacroCarrier> {
@@ -138,6 +152,16 @@ impl MacroSession {
     }
 
     /// For another open workbook, of which nothing is known yet.
+    /// A window's macros before its page is there: the workbook's own start with it ([`SkinHost::start_with_page`]).
+    pub(super) fn beside_without_page(&self) -> Self {
+        Self { start: Start::WithPage, ..self.beside() }
+    }
+
+    /// Whether the open workbook's project waits for the page.
+    fn waits_for_page(&self) -> bool {
+        self.start != Start::AtOnce && self.has_project && self.project.is_none() && self.runs_on_open().is_some()
+    }
+
     pub(super) fn beside(&self) -> Self {
         Self {
             carrier: self.carrier,
@@ -174,7 +198,7 @@ impl SkinHost {
             return Err(Refusal::PolicyRefused);
         }
         state.macros.carrier = Some(carrier);
-        state.macros.policy = policy;
+        state.macros.set_policy(policy);
         let choice = {
             let session = state.session();
             let has_project = session.host().loaded().has_vba_project();
@@ -198,6 +222,30 @@ impl SkinHost {
     pub fn stage_desktop_file(&self, name: String, path: String, bytes: Vec<u8>, origin: FileOrigin) {
         self.state.borrow_mut().macros.pending = Some(NativeFile { name, path, bytes, origin });
     }
+
+    /// The page of a window made with [`SkinHost::beside`] is there: the macros start that its workbook runs as it opens.
+    /// They wait until no other macro does, so the program calls this once per tick, and its workbook becomes the active one. Whether they started now.
+    pub fn start_with_page(&self) -> bool {
+        {
+            let Ok(mut state) = self.state.try_borrow_mut() else { return false };
+            if state.macros.start == Start::AtOnce || state.runtime.macro_waits() || state.session.try_borrow_mut().is_err() {
+                return false;
+            }
+            let waited = state.macros.waits_for_page();
+            let start = std::mem::take(&mut state.macros.start);
+            if !waited {
+                return false;
+            }
+            // A workbook is the active one while it opens, also when a macro opened another after it.
+            state.runtime.switch_workbook(state.workbook);
+            state.run_as_opened();
+            if start == Start::WithPageAndTells {
+                state.announce_workbook();
+            }
+        }
+        self.show_waiting_prompt();
+        true
+    }
 }
 
 impl State {
@@ -213,7 +261,11 @@ impl State {
         self.open_scope();
         self.session_mut().set_macros_disabled(true);
         self.run_as_opened();
-        self.announce_workbook();
+        if self.macros.waits_for_page() {
+            self.macros.start = Start::WithPageAndTells;
+        } else {
+            self.announce_workbook();
+        }
     }
 
     /// A workbook that a macro opened or made comes on show for the first time. Its own level holds from now on, and its
@@ -234,7 +286,7 @@ impl State {
         self.prepare_file_session();
         if let Some(project) = project.filter(|project| project.runs_file_project()) {
             self.macros.installed = true;
-            self.macros.grant = Some(ProjectGrant::trust_all(self.macros.policy.trust_source(), VbaPolicy::Guarded));
+            self.macros.grant = project.grant().cloned();
             self.macros.project = Some(project);
         } else if has_project {
             self.session_mut().set_macros_disabled(true);
@@ -251,7 +303,7 @@ impl State {
 
     /// Runs the file's project when the level in force says so. What goes wrong is in the workbook's macro status.
     fn run_as_opened(&mut self) {
-        if self.macros.has_project && let Some(level) = self.macros.runs_on_open() {
+        if self.macros.start == Start::AtOnce && self.macros.has_project && let Some(level) = self.macros.runs_on_open() {
             let grant = ProjectGrant::trust_all(self.macros.policy.trust_source(), level);
             if let Err(why) = self.install_file_macros(grant) {
                 self.macros.error = Some(why);
@@ -385,7 +437,7 @@ impl State {
             ).map_err(|why| why.to_string())?.ok_or("This workbook has no VBA project.")?
         };
         let mut functions = self.external_functions.clone().unwrap_or_default();
-        functions.add_from(&project.functions())?;
+        functions.put_over(&project.functions())?;
         // The prompts of its events go to the page, the first of them as it opens.
         project.wait_for_page();
         self.macros.project = Some(project.clone());
@@ -796,7 +848,7 @@ impl State {
     /// application's add-ins'. No event is raised and nothing recalculates.
     fn replace_file_project(&mut self, project: Rc<WorkbookEvents>) -> Result<(), String> {
         let mut functions = self.external_functions.clone().unwrap_or_default();
-        functions.add_from(&project.functions())?;
+        functions.put_over(&project.functions())?;
         project.wait_for_page();
         self.macros.project = Some(project.clone());
         self.set_scope(project.clone());
@@ -861,6 +913,52 @@ impl SkinHost {
         calc_host_vba::take_debugger_edit(&mut state.session_mut(), module, code).map_err(|why| why.to_string())?;
         state.macros.edited = true;
         Ok(())
+    }
+
+    /// Writes the workbook's VBA project as it now stands to the new folder `folder`, for an editor:
+    /// its `.basproj` file, or `None` without a project. It reads the project only, so it needs no
+    /// permission to run macros.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn export_macros(&self, folder: &std::path::Path) -> Result<Option<std::path::PathBuf>, String> {
+        let state = self.state.try_borrow().map_err(|_| "The workbook is busy".to_owned())?;
+        let held = state.session();
+        calc_host_vba::export_file_project(held.host(), folder).map_err(|why| why.to_string())
+    }
+
+    /// Takes the text an editor gives a module's file in the folder [`Self::export_macros`] wrote
+    /// into the workbook's VBA project (`calc_host_vba::take_editor_text`). The workbook has changes
+    /// to save; the running macros are the old ones until [`Self::restart_macros`].
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn take_macro_text(&self, module: &str, text: &str) -> Result<(), String> {
+        let mut state = self.state.try_borrow_mut().map_err(|_| "The workbook is busy".to_owned())?;
+        calc_host_vba::take_editor_text(&mut state.session_mut(), module, text).map_err(|why| why.to_string())?;
+        state.macros.edited = true;
+        Ok(())
+    }
+
+    /// Takes the whole project in that folder, by its `.basproj` file, after an editor changed which
+    /// modules it has (`calc_host_vba::take_project_folder`).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn take_macro_folder(&self, basproj: &std::path::Path) -> Result<(), String> {
+        let mut state = self.state.try_borrow_mut().map_err(|_| "The workbook is busy".to_owned())?;
+        calc_host_vba::take_project_folder(&mut state.session_mut(), basproj).map_err(|why| why.to_string())?;
+        state.macros.edited = true;
+        Ok(())
+    }
+
+    /// After an editor's edits ([`Self::take_macro_text`]): the project is compiled again and
+    /// installed, when the person let the file's macros run. It gives no permission itself. As after
+    /// the VBE's Reset, module-level and Static variables start empty; no event is raised and
+    /// nothing recalculates. Not while debugging, where the debugger takes edits.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn restart_macros(&self) -> Result<(), String> {
+        let mut state = self.state.try_borrow_mut().map_err(|_| "The workbook is busy".to_owned())?;
+        if state.macros.debugging || !state.macros.installed {
+            return Ok(());
+        }
+        let grant = state.macros.grant.clone().ok_or("the project has no grant")?;
+        let project = state.prepare_file_project(&grant, false)?;
+        state.replace_file_project(project)
     }
 
     /// The file's project, when one runs: the program asks it where VBA stopped.

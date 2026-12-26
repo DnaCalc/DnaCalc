@@ -254,6 +254,7 @@ pub fn prepare_save_with_cache_policy(
 pub(crate) fn effective_save_policy(host: &HostState, policy: &SavePolicy) -> SavePolicy {
     let policy = &SavePolicy {
         properties: policy.properties.clone().or_else(|| host.document_properties.clone()),
+        theme: policy.theme.clone().or_else(|| host.styles().theme.clone()),
         custom_xml_parts: policy.custom_xml_parts.clone().or_else(|| host.custom_xml_parts.clone()),
         settings: policy.settings.clone().or_else(|| (*host.settings != calc_doc::BookSettings::default()).then(|| host.settings.clone())),
         ..policy.clone()
@@ -315,6 +316,9 @@ pub(crate) fn effective_save_policy(host: &HostState, policy: &SavePolicy) -> Sa
             }
             if existing.show_outline_symbols.is_none() {
                 existing.show_outline_symbols = o.show_outline_symbols;
+            }
+            if existing.grid_color.is_none() {
+                existing.grid_color = o.grid_color;
             }
         } else {
             views.sheets.insert(sheet, view);
@@ -434,8 +438,11 @@ pub(crate) fn prepare_image(
     let stale = engine
         .stale(model)
         .expect("the host keeps its authored revision and its engine state at one revision");
+    let changed_since_opening = engine.changed_since_opening(model);
     let mut values = BTreeMap::new();
     let mut dirty_caches = BTreeSet::new();
+    // Of those, the ones the file doesn't tell Excel to calculate.
+    let mut unmarked = BTreeSet::new();
     let mut spills = BTreeMap::new();
     let definitions = model.definitions();
     for sheet in model.sheets() {
@@ -445,8 +452,14 @@ pub(crate) fn prepare_image(
             }
             let dirty = stale.binary_search(&at).is_ok();
             // A formula that DNA Calc can't calculate (a cube without its connection, an add-in's function) keeps the
-            // value its file held, marked to be calculated again: leaving it out would lose the value for good. So
-            // does one that no calculation has reached since the open.
+            // value its file held: leaving it out would lose the value for good. So does one that no calculation has
+            // reached since the open. It is marked to be calculated again when an input has changed. Else it keeps the
+            // file's own mark: Excel calculates a marked cell as it opens the file, and a formula over the table of a
+            // workbook that isn't open then shows an error (dc-pk2h0).
+            let unmarked_in_file = !changed_since_opening.contains(&at)
+                && !crate::facts::opened_position(axis_edits, at).is_some_and(|(row, column)| {
+                    loaded.sheet(at.sheet()).is_some_and(|sheet| sheet.calculates_always(row, column))
+                });
             if let Some(array) = engine.uncalculated_file_array(at) {
                 if definitions.array(at).is_some_and(|held| held.area() == array.area()) {
                     for row in array.area().first().row()..=array.area().last().row() {
@@ -459,6 +472,9 @@ pub(crate) fn prepare_image(
                         }
                     }
                     spills.insert(at, array.area());
+                    if unmarked_in_file {
+                        unmarked.insert(at);
+                    }
                     dirty_caches.insert(at);
                 }
                 continue;
@@ -469,6 +485,9 @@ pub(crate) fn prepare_image(
                 && let Some(cache) = engine.refused_file_cache(at)
             {
                 values.insert(at, cache.value().clone());
+                if unmarked_in_file {
+                    unmarked.insert(at);
+                }
                 dirty_caches.insert(at);
                 continue;
             }
@@ -488,6 +507,9 @@ pub(crate) fn prepare_image(
                             || engine.calculation_required_at(at)
                             || matches!(result, FormulaResult::FileCached(_))
                         {
+                            if unmarked_in_file && matches!(result, FormulaResult::FileCached(_)) {
+                                unmarked.insert(at);
+                            }
                             dirty_caches.insert(at);
                         }
                         continue;
@@ -576,6 +598,7 @@ pub(crate) fn prepare_image(
     // As Excel does, the file says which cells every calculation takes again, so that a volatile formula goes on
     // following after the workbook is opened (dc-cuds1).
     let mut calculated_again = dirty_caches;
+    calculated_again.retain(|at| !unmarked.contains(at));
     calculated_again.extend(
         engine
             .volatile_cone(model)

@@ -8,7 +8,7 @@ use calc_host_vba::{DialogReply, Placement};
 use calc_skin::{Envelope, GrantedFile, Message, Packet};
 use std::collections::BTreeMap;
 
-/// A file chosen in an open prompt. `content` is `None` for a name to save under.
+/// A file chosen in an open prompt, or one of a chosen folder. `content` is `None` for a name to save under.
 pub(crate) struct Grant {
     pub connection: u64,
     pub file: GrantedFile,
@@ -43,9 +43,13 @@ impl GrantedFiles {
             self.saves.insert(mount, (first.connection, first.file.clone()));
             return Ok(vec![path]);
         }
+        let folder = first.file.name.split_once('/').map(|(folder, _)| folder.to_owned());
         let names: Vec<_> = grants.iter().map(|grant| grant.file.name.clone()).collect();
         let files = grants.into_iter().map(|grant| (grant.file.name, grant.content.unwrap_or_default())).collect();
         let info = self.files.mount_session(mount, None, WindowsMountAccess::Read, files)?;
+        if let Some(folder) = folder {
+            return Ok(vec![format!("{}\\{folder}", info.windows_prefix)]);
+        }
         Ok(names.into_iter().map(|name| format!("{}\\{name}", info.windows_prefix)).collect())
     }
 

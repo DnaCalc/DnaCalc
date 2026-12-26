@@ -190,8 +190,10 @@ fn cache_record_key(
         item => key(item),
     }
 }
-fn fail(detail: impl AsRef<str>) -> String {
-    format!("{} (dc-8wp)", detail.as_ref())
+pub(crate) fn fail(detail: impl AsRef<str>) -> String {
+    let detail = detail.as_ref();
+    // Excel's own words stay as they are.
+    if crate::pivot_calculated::is_told(detail) { detail.to_owned() } else { format!("{detail} (dc-8wp)") }
 }
 fn model_fail(detail: impl AsRef<str>) -> String {
     format!("{} (dc-8wp.19)", detail.as_ref())
@@ -211,11 +213,11 @@ fn observed(cell: &crate::ProjectedCell) -> Result<CalcValue, String> {
     }
 }
 /// Whether a number in the cell at `at` is a date for a PivotTable: its number format shows a date or a time.
-fn shows_a_date(host: &HostState, at: CellKey) -> bool {
-    !host.declared_date1904()
-        && host.number_format(at).is_some_and(|code| {
-            matches!(calc_func::edited_number(code, None), calc_func::EditedNumber::DateTime { .. })
-        })
+pub(crate) fn shows_a_date(host: &HostState, at: CellKey) -> bool {
+    !host.declared_date1904() && has_date_format(host, at)
+}
+pub(crate) fn has_date_format(host: &HostState, at: CellKey) -> bool {
+    host.number_format(at).is_some_and(|code| matches!(calc_func::edited_number(code, None), calc_func::EditedNumber::DateTime { .. }))
 }
 fn item(value: &CalcValue) -> Result<PivotItem, String> {
     if value.image_value().is_some() {
@@ -311,30 +313,19 @@ pub(crate) fn source_area(
         )),
     }
 }
+/// Whether no two texts among the items are the same to Excel. Items of other kinds differ as they are.
 fn distinct_group_labels(items: &[PivotItem]) -> bool {
-    let mut order: Vec<_> = items.iter().collect();
+    let mut texts: Vec<Vec<u16>> = items.iter().filter_map(|item| match item {
+        PivotItem::Text(text) => Some(text.encode_utf16().collect()),
+        _ => None,
+    }).collect();
     let mut undecided = false;
-    let mut compare = |a: &PivotItem, b: &PivotItem| match (a, b) {
-        (PivotItem::Missing, PivotItem::Missing) => std::cmp::Ordering::Equal,
-        (PivotItem::Missing, _) => std::cmp::Ordering::Greater,
-        (_, PivotItem::Missing) => std::cmp::Ordering::Less,
-        (PivotItem::Text(a), PivotItem::Text(b)) => calc_fml::text_order(
-            &a.encode_utf16().collect::<Vec<_>>(),
-            &b.encode_utf16().collect::<Vec<_>>(),
-        )
-        .unwrap_or_else(|| {
-            undecided = true;
-            std::cmp::Ordering::Equal
-        }),
-        _ => {
-            undecided = true;
-            std::cmp::Ordering::Equal
-        }
-    };
-    order.sort_by(|a, b| compare(a, b));
-    let unique = order
-        .windows(2)
-        .all(|pair| compare(pair[0], pair[1]) != std::cmp::Ordering::Equal);
+    let mut compare = |a: &[u16], b: &[u16]| calc_fml::text_order(a, b).unwrap_or_else(|| {
+        undecided = true;
+        std::cmp::Ordering::Equal
+    });
+    texts.sort_by(|a, b| compare(a, b));
+    let unique = texts.windows(2).all(|pair| compare(&pair[0], &pair[1]) != std::cmp::Ordering::Equal);
     unique && !undecided
 }
 pub(crate) fn worksheet_field_count(cache: &PivotCache) -> Option<usize> {
@@ -421,11 +412,6 @@ fn snapshot(
         .iter()
         .map(|field| !field.unused_items.is_empty())
         .collect();
-    if tracked_unused.iter().any(|tracked| *tracked) && !cache.calculated_items.is_empty() {
-        return Err(fail(
-            "Calculated and retained items together are not modelled",
-        ));
-    }
     if tracked_unused.iter().any(|tracked| *tracked)
         && !matches!(
             cache
@@ -476,137 +462,10 @@ fn snapshot(
             }
             record.push(PivotItem::Index(index));
         }
-        for field in &cache.fields[source_count..] {
-            if field.group.is_none() && field.attributes.contains_key("formula") {
-                record.push(PivotItem::Missing);
-                continue;
-            }
-            let group = field
-                .group
-                .as_ref()
-                .ok_or_else(|| fail("A grouped cache field is missing its definition"))?;
-            let base = group
-                .attributes
-                .get("base")
-                .and_then(|v| v.parse::<usize>().ok())
-                .filter(|i| *i < source_count)
-                .ok_or_else(|| fail("Invalid grouped source field"))?;
-            if let Some(discrete) = &group.discrete {
-                let PivotItem::Index(index) = record[base] else {
-                    return Err(fail("Invalid discrete grouping source"));
-                };
-                let mapped = discrete
-                    .get(index as usize)
-                    .copied()
-                    .filter(|&index| (index as usize) < field.items.len())
-                    .ok_or_else(|| fail("New source items in a discrete group are not modelled"))?;
-                record.push(PivotItem::Index(mapped));
-                continue;
-            }
-            let range = group
-                .range
-                .as_ref()
-                .ok_or_else(|| fail("A grouped date range is unavailable"))?;
-            let date = match values[base].core_ref() {
-                CoreRef::Number(n) if n.is_finite() => n,
-                _ => return Err(fail("Grouping nonnumeric date values is not modelled")),
-            };
-            let system = if host.declared_date1904() {
-                calc_func::locale::DateSystem::System1904
-            } else {
-                calc_func::locale::DateSystem::System1900
-            };
-            let bound = |name: &str| -> Result<f64, String> {
-                let date = range
-                    .get(name)
-                    .ok_or_else(|| fail("Missing grouping bound"))?;
-                if !date
-                    .split('-')
-                    .next()
-                    .and_then(|v| v.parse::<i64>().ok())
-                    .is_some_and(|year| (1900..=9999).contains(&year))
-                {
-                    return Err(fail("Invalid grouping year"));
-                }
-                let serial = PivotItem::Date(date.clone())
-                    .date_serial()
-                    .ok_or_else(|| fail("Invalid grouping bound"))?;
-                Ok(if host.declared_date1904() {
-                    serial - 1462.0
-                } else {
-                    serial
-                })
-            };
-            let start = bound("startDate")?;
-            let end = bound("endDate")?;
-            if start > end {
-                return Err(fail("Invalid grouping range"));
-            }
-            let min_date = calc_func::locale::excel_serial_from_ymd(system, 1900, 1, 1)
-                .ok_or_else(|| fail("Invalid date system"))?;
-            let max_date = calc_func::locale::excel_serial_from_ymd(system, 9999, 12, 31)
-                .ok_or_else(|| fail("Invalid date system"))?
-                + 1.0;
-            if date < min_date || date >= max_date {
-                return Err(fail("Invalid grouped date"));
-            }
-            let (year, month, day) = calc_func::locale::ymd_from_excel_serial(system, date)
-                .ok_or_else(|| fail("Invalid grouped date"))?;
-            let seven_day = range.get("groupBy").is_some_and(|v| v == "days")
-                && range.get("groupInterval").is_some_and(|v| v == "7");
-            if !seven_day && (date < start || date > end) {
-                return Err(fail(
-                    "Dates outside the saved grouping range are not modelled",
-                ));
-            }
-            let index = match range.get("groupBy").map(String::as_str) {
-                Some("days") if seven_day => {
-                    if date.floor() < start {
-                        Some(0)
-                    } else if date.floor() > end {
-                        Some(field.items.len() - 1)
-                    } else {
-                        Some(((date.floor() - start) / 7.0).floor() as usize + 1)
-                    }
-                }
-                Some("days") => {
-                    // The saved day labels cover a leap year, so March follows February 29.
-                    let first = calc_func::locale::excel_serial_from_ymd(system, 2000, 1, 1);
-                    let current =
-                        calc_func::locale::excel_serial_from_ymd(system, 2000, month, day);
-                    first
-                        .zip(current)
-                        .map(|(first, current)| (current - first) as usize + 1)
-                }
-                Some("months") => usize::try_from(month).ok(),
-                Some("quarters") => usize::try_from((month - 1) / 3 + 1).ok(),
-                Some("years") => {
-                    let start = range
-                        .get("startDate")
-                        .and_then(|v| v.split('-').next())
-                        .and_then(|v| v.parse::<i64>().ok())
-                        .ok_or_else(|| fail("Invalid grouping year"))?;
-                    usize::try_from(year - start + 1).ok()
-                }
-                _ => None,
-            }
-            .filter(|i| {
-                if seven_day {
-                    *i < field.items.len()
-                } else {
-                    *i > 0 && *i + 1 < field.items.len()
-                }
-            })
-            .ok_or_else(|| fail("The grouped date is outside its saved items"))?;
-            record.push(PivotItem::Index(index as u32));
-        }
-        if cache.calculated_items.iter().any(|item| {
-            matches!(record.get(item.field as usize),
-            Some(PivotItem::Index(index)) if *index == item.item)
-        }) {
-            return Err(fail(
-                "A calculated item that also occurs in source data is not modelled",
-            ));
+        // A calculated item whose name a record has is an ordinary item from now on (Excel 16.0.20729, dc-2y7n7).
+        let named = |item: &PivotCalculatedItem| matches!(record.get(item.field as usize), Some(PivotItem::Index(index)) if *index == item.item);
+        for item in cache.calculated_items.extract_if(.., |item| named(item)) {
+            cache.fields[item.field as usize].formula_items.retain(|own| *own != item.item);
         }
         records.push(record);
     }
@@ -618,13 +477,23 @@ fn snapshot(
             field.attributes.insert("numFmtId".into(), format.to_string());
         }
     }
+    let snapshot = Arc::new(PivotSnapshot {
+        records,
+        origin: PivotSnapshotOrigin::SourceRead,
+        source_revision: host.revision().get(),
+        numeric: host.recalc_context().numeric,
+    });
+    cache.snapshot = Some(snapshot);
+    crate::pivot_groups::settle(host, &mut cache, true)?;
+    crate::pivot_groups::fill_records(&mut cache)?;
+    let snapshot = cache.snapshot.clone().ok_or_else(|| fail("The source records are unavailable"))?;
+    let records = &snapshot.records;
     if cache.fields.iter().map(|f| f.items.len()).sum::<usize>() > 100_000 {
         return Err(fail(
             "Refreshed shared items exceed the cache reader budget of 100,000",
         ));
     }
-    let retaining_items = cache.calculated_items.is_empty()
-        && matches!(cache.attributes.get("missingItemsLimit").map(String::as_str), None | Some("32500"));
+    let retaining_items = matches!(cache.attributes.get("missingItemsLimit").map(String::as_str), None | Some("32500"));
     for (index, field) in cache.fields[..source_count].iter_mut().enumerate() {
         field.shared_items = Some(field.items.len() as u32);
         if retaining_items {
@@ -636,20 +505,13 @@ fn snapshot(
                 })
                 .collect();
             let unused: Vec<_> = (0..field.items.len() as u32)
-                .filter(|item| !used.contains(item))
+                .filter(|item| !used.contains(item) && !field.formula_items.contains(item))
                 .collect();
             field.unused_items = unused;
         }
     }
     cache.record_count = Some(records.len() as u64);
-    let snapshot = Arc::new(PivotSnapshot {
-        records,
-        origin: PivotSnapshotOrigin::SourceRead,
-        source_revision: host.revision().get(),
-        numeric: host.recalc_context().numeric,
-    });
     observe_refresh(host, &snapshot);
-    cache.snapshot = Some(snapshot);
     Ok(cache)
 }
 fn overlaps(a: GridArea, b: GridArea) -> bool {
@@ -683,7 +545,7 @@ fn spilled_after(host: &HostState, area: GridArea, pending: &[CellEdit]) -> bool
 /// Checks where each pivot of the cache will sit. A hard problem (protection, the source, a table, an array, a
 /// spill, merged cells) is an error; the protection of the sheet `let_through` was asked for this change already. Output that would grow over another pivot or over nonblank cells is not: Excel
 /// lets the pivot take one cell, so those pivots are returned with the reason, for [`collapse`].
-fn preflight_output_collapsing(
+pub(crate) fn preflight_output_collapsing(
     host: &HostState,
     before: &PivotState,
     after: &PivotState,
@@ -1099,7 +961,7 @@ fn label_alignments(
 
 /// Give the cells of a new layout their number formats and the alignment of its row labels, in the same styles the grid
 /// and save use.
-fn append_layout_formats(
+pub(crate) fn append_layout_formats(
     host: &HostState,
     before: &PivotState,
     after: &PivotState,
@@ -1262,6 +1124,7 @@ pub(crate) fn cache_with_records(
             .loaded()
             .pivot_records(cache.id, 100_000)
             .map_err(|e| fail(e.detail))?;
+        let own = worksheet_field_count(&cache).unwrap_or(cache.fields.len());
         if saved.truncated
             || saved
                 .declared_count
@@ -1269,7 +1132,7 @@ pub(crate) fn cache_with_records(
             || saved
                 .records
                 .iter()
-                .any(|row| row.len() != cache.fields.len())
+                .any(|row| row.len() != cache.fields.len() && row.len() != own)
         {
             return Err(fail("Saved pivot records are incomplete"));
         }
@@ -1283,6 +1146,7 @@ pub(crate) fn cache_with_records(
             source_revision: revision,
             numeric: host.recalc_context().numeric,
         }));
+        crate::pivot_groups::fill_records(&mut cache)?;
     }
     // A field outside the saved axes can be stored inline. Give its records shared-item
     // identities before the walk, preserving the actual file values and their origin.
@@ -1333,6 +1197,31 @@ pub(crate) fn cache_with_records(
         return Err(fail("Saved pivot items exceed the cache reader budget"));
     }
     Ok(Arc::new(cache))
+}
+
+/// Gives sorts and filters by a value field its new `place`. They go with the value field that is taken off, and do not
+/// come back with it (Excel 16.0.20625, dc-2y7n7).
+pub(crate) fn follow_values(table: &mut PivotTable, place: impl Fn(u32) -> Option<u32>) {
+    for field in table.fields.iter_mut() {
+        let Some(measure) = field.sort_measure else { continue };
+        field.sort_measure = place(measure);
+        if field.sort_measure.is_none() {
+            field.sort_at.clear();
+            field.attributes.remove("sortType");
+        }
+    }
+    table.filters.retain_mut(|filter| match filter.measure {
+        Some(measure) => {
+            filter.measure = place(measure);
+            filter.measure.is_some()
+        }
+        None => true,
+    });
+    for (index, field) in table.fields.iter_mut().enumerate() {
+        if !table.filters.iter().any(|filter| filter.field as usize == index && filter.measure.is_some()) {
+            field.attributes.remove("measureFilter");
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1421,31 +1310,9 @@ pub(crate) fn prepare_set_layout(
             }
         }
         changed.data_fields = data_fields;
-        // Sorts and filters by a value field name it by its place. They go with the value field that is taken off, and
-        // do not come back with it (Excel 16.0.20625, dc-2y7n7).
-        let place = |measure: u32| {
+        follow_values(changed, |measure| {
             values.iter().flatten().position(|value| value.existing == Some(measure)).and_then(|place| u32::try_from(place).ok())
-        };
-        for field in changed.fields.iter_mut() {
-            let Some(measure) = field.sort_measure else { continue };
-            field.sort_measure = place(measure);
-            if field.sort_measure.is_none() {
-                field.sort_at.clear();
-                field.attributes.remove("sortType");
-            }
-        }
-        changed.filters.retain_mut(|filter| match filter.measure {
-            Some(measure) => {
-                filter.measure = place(measure);
-                filter.measure.is_some()
-            }
-            None => true,
         });
-        for (index, field) in changed.fields.iter_mut().enumerate() {
-            if !changed.filters.iter().any(|filter| filter.field as usize == index && filter.measure.is_some()) {
-                field.attributes.remove("measureFilter");
-            }
-        }
     }
     // A sort by the values of one column goes with a field that names the column, as it goes with its value field.
     for (index, field) in changed.fields.iter_mut().enumerate() {
@@ -1539,11 +1406,13 @@ pub(crate) fn prepare_set_layout(
         }
     }
     crate::pivot_filter::move_periods(host, changed)?;
+    crate::pivot_calculated::items_fit(changed, &cache)?;
     after.caches.caches.insert(cache.id, cache.clone());
     let mut formats = BTreeMap::new();
     for tables in after.sheets.values_mut() {
         for table in &mut tables.tables {
             if table.cache_id == cache.id {
+                calc_engine::pivot::list_sliced(table, &cache);
                 crate::pivot_filter::write_date_texts(host, table, &cache);
                 let layout =
                     calc_engine::pivot::layout(table, &cache).map_err(|e| fail(e.detail))?;
@@ -1659,8 +1528,8 @@ pub(crate) struct PivotCut {
 /// (Excel 16.0.20625, dc-2y7n7). Cells beside the filters stay, and so does the cache, as when all its cells are cleared.
 pub fn prepare_pivot_delete(host: &HostState, at: CellKey) -> Result<Vec<CellEdit>, String> {
     let table = crate::pivot_design::table_with(host, at).ok_or("Choose a cell inside the PivotTable")?;
-    if host.loaded().slicer_filters(&table.name) {
-        return Err(fail("A slicer or timeline filters this PivotTable, which can't be deleted yet"));
+    if host.loaded().unread_pivot_filter(&table.name) {
+        return Err(fail("A timeline or a slicer of a data model filters this PivotTable, which can't be deleted yet"));
     }
     let filters = if table.collapsed { 0 } else { table.page_fields.len() };
     let areas = [vec![table.area], page_cells(table, table.area.first(), filters)?].concat();
@@ -1744,6 +1613,7 @@ fn move_table(host: &HostState, sheet: SheetId, part: &str, destination: CellKey
     for tables in after.sheets.values_mut() {
         for table in &mut tables.tables {
             if table.cache_id == cache.id {
+                calc_engine::pivot::list_sliced(table, &cache);
                 crate::pivot_filter::write_date_texts(host, table, &cache);
                 let layout =
                     calc_engine::pivot::layout(table, &cache).map_err(|e| fail(e.detail))?;
@@ -2226,6 +2096,38 @@ pub(crate) fn relayout_styled(
     pending: &[CellEdit],
     change: impl FnOnce(&mut PivotTable, &mut PivotCache) -> Result<(), String>,
 ) -> Result<Vec<CellEdit>, String> {
+    relayout(host, before, table, let_through, added, styles, pending, |after, cache| change(changed_table(after, table)?, cache))
+}
+
+pub(crate) fn changed_table<'a>(after: &'a mut PivotState, table: &PivotTable) -> Result<&'a mut PivotTable, String> {
+    after.sheets.get_mut(&table.area.sheet())
+        .and_then(|sheet| sheet.tables.iter_mut().find(|own| own.part == table.part))
+        .ok_or_else(|| fail("The selected pivot is unavailable"))
+}
+
+/// The edits of a change to a cache and to all its tables, one of which is `table`. `added` is a source field whose items
+/// the change needs.
+pub(crate) fn relayout_all(
+    host: &HostState,
+    before: &PivotState,
+    table: &PivotTable,
+    added: Option<usize>,
+    change: impl FnOnce(&mut PivotState, &mut PivotCache) -> Result<(), String>,
+) -> Result<Vec<CellEdit>, String> {
+    relayout(host, before, table, Some(table.area.sheet()), added, None, &[], change)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn relayout(
+    host: &HostState,
+    before: &PivotState,
+    table: &PivotTable,
+    let_through: Option<SheetId>,
+    added: Option<usize>,
+    styles: Option<calc_doc_model::StyleTable>,
+    pending: &[CellEdit],
+    change: impl FnOnce(&mut PivotState, &mut PivotCache) -> Result<(), String>,
+) -> Result<Vec<CellEdit>, String> {
     if !before.caches.issues.is_empty() || before.sheets.values().any(|s| !s.issues.is_empty()) {
         return Err(fail("Unread pivot definitions prevent this pivot change"));
     }
@@ -2253,20 +2155,20 @@ pub(crate) fn relayout_styled(
         axis_fields,
     )?;
     let mut after = before.clone();
-    let changed = after
-        .sheets
-        .get_mut(&table.area.sheet())
-        .and_then(|s| s.tables.iter_mut().find(|t| t.part == table.part))
-        .ok_or_else(|| fail("The selected pivot is unavailable"))?;
     let mut cache = cache;
-    change(changed, Arc::make_mut(&mut cache))?;
-    calc_engine::pivot::keep_bases(table, changed);
+    change(&mut after, Arc::make_mut(&mut cache))?;
+    let changed = changed_table(&mut after, table)?;
+    // A calculation follows its base item; with other fields the numbers no longer mean the same.
+    if changed.fields.len() == table.fields.len() {
+        calc_engine::pivot::keep_bases(table, changed);
+    }
     crate::pivot_filter::move_periods(host, changed)?;
     after.caches.caches.insert(cache.id, cache.clone());
     let mut formats = BTreeMap::new();
     for tables in after.sheets.values_mut() {
         for each in &mut tables.tables {
             if each.cache_id == cache.id {
+                calc_engine::pivot::list_sliced(each, &cache);
                 crate::pivot_filter::write_date_texts(host, each, &cache);
                 let layout =
                     calc_engine::pivot::layout(each, &cache).map_err(|e| fail(e.detail))?;
@@ -2297,7 +2199,7 @@ pub(crate) fn relayout_styled(
 }
 
 /// Writes which axis holds Values and, unless it stands last there, at which place.
-fn place_values(table: &mut PivotTable) {
+pub(crate) fn place_values(table: &mut PivotTable) {
     table.attributes.remove("dataOnRows");
     table.attributes.remove("dataPosition");
     for (axis, on_rows) in [(&table.row_fields, true), (&table.column_fields, false)] {
@@ -2365,7 +2267,7 @@ fn chosen_page(table: &PivotTable, field: u32) -> Option<u32> {
 /// cleared and the new one written as the plain cells a saved workbook holds there.
 ///
 /// `None` when other cells are in the way.
-fn page_block_edits(
+pub(crate) fn page_block_edits(
     host: &HostState,
     after: &PivotState,
     before: &PivotTable,
@@ -2991,8 +2893,12 @@ pub(crate) fn refresh_from(
         .get(&selected.cache_id)
         .ok_or_else(|| fail("The source cache is unavailable"))?;
     let old_formats: Vec<_> = cache.fields.iter().map(|field| field.attributes.get("numFmtId").cloned()).collect();
+    let saved_cache = cache;
     let mut cache = snapshot(host, cache, area)?;
     let mut after = before.clone();
+    for table in after.sheets.values_mut().flat_map(|sheet| &mut sheet.tables).filter(|table| table.cache_id == cache.id) {
+        crate::pivot_groups::follow(saved_cache, &cache, table);
+    }
     // An item that the source has lost stays in the list of its field, and a report filter that chose it goes to the first
     // item with records (Excel 16.0.20625, pivot-edges.tsv).
     if cache.fields.iter().any(|field| field.unused_items.len() > 32500) {
@@ -3001,7 +2907,7 @@ pub(crate) fn refresh_from(
     for table in after.sheets.values_mut().flat_map(|sheet| &mut sheet.tables).filter(|table| table.cache_id == cache.id) {
         for (field, cached) in table.fields.iter_mut().zip(&cache.fields) {
             for item in field.items.iter_mut().filter(|item| item.kind == "data") {
-                item.missing = item.index.is_some_and(|index| cached.unused_items.contains(&index));
+                item.missing = item.index.is_some_and(|index| cached.is_unused(index));
             }
         }
         for page in &mut table.page_fields {
@@ -3136,6 +3042,7 @@ pub(crate) fn refresh_from(
                     }
                 }
                 crate::pivot_filter::move_periods(host, table)?;
+                calc_engine::pivot::list_sliced(table, &cache);
                 crate::pivot_filter::write_date_texts(host, table, &cache);
                 let layout = calc_engine::pivot::layout(table, &cache)
                     .map_err(|issue| format!("{} ({})", issue.detail, issue.owner))?;
@@ -3205,8 +3112,8 @@ pub fn source_fields(host: &HostState, area: GridArea) -> Result<Vec<String>, St
 pub(crate) fn operation_caption(subtotal: &str) -> Option<&'static str> {
     Some(match subtotal {
         "sum" => "Sum",
-        "count" => "Count",
-        "countNums" => "Count Numbers",
+        // Excel names a count of the numbers no differently.
+        "count" | "countNums" => "Count",
         "min" => "Min",
         "max" => "Max",
         "average" => "Average",
@@ -3273,30 +3180,42 @@ fn layout_value_fields(
                     .cloned()
                     .ok_or_else(|| fail("The value field to keep is unavailable"))?
             }
-            None => PivotDataField {
-                name: None,
-                field: value.field,
-                subtotal: String::new(),
-                extended_show: None,
-                attributes: BTreeMap::from([
-                    ("fld".into(), value.field.to_string()),
-                    ("baseField".into(), "0".into()),
-                    ("baseItem".into(), "0".into()),
-                ]),
-            },
+            None => {
+                fields.push(new_value_field(value.field, &value.subtotal, caption));
+                continue;
+            }
         };
-        data.name = Some(caption.clone());
-        data.attributes.insert("name".into(), caption);
-        data.subtotal = value.subtotal.clone();
-        if value.subtotal == "sum" {
-            data.attributes.remove("subtotal");
-        } else {
-            data.attributes
-                .insert("subtotal".into(), value.subtotal.clone());
-        }
+        set_value(&mut data, &value.subtotal, caption);
         fields.push(data);
     }
     Ok(fields)
+}
+
+pub(crate) fn new_value_field(field: u32, subtotal: &str, caption: String) -> PivotDataField {
+    let mut data = PivotDataField {
+        name: None,
+        field,
+        subtotal: String::new(),
+        extended_show: None,
+        attributes: BTreeMap::from([
+            ("fld".into(), field.to_string()),
+            ("baseField".into(), "0".into()),
+            ("baseItem".into(), "0".into()),
+        ]),
+    };
+    set_value(&mut data, subtotal, caption);
+    data
+}
+
+fn set_value(data: &mut PivotDataField, subtotal: &str, caption: String) {
+    data.name = Some(caption.clone());
+    data.attributes.insert("name".into(), caption);
+    data.subtotal = subtotal.into();
+    if subtotal == "sum" {
+        data.attributes.remove("subtotal");
+    } else {
+        data.attributes.insert("subtotal".into(), subtotal.into());
+    }
 }
 
 pub(crate) fn prepare_create(
@@ -3322,7 +3241,7 @@ pub(crate) fn prepare_create(
 }
 
 /// The names of the parts that the PivotTables and their caches have.
-fn part_names(before: &PivotState) -> Vec<String> {
+pub(crate) fn part_names(before: &PivotState) -> Vec<String> {
     let caches = before.caches.caches.values().flat_map(|cache| std::iter::once(cache.part.clone()).chain(cache.records_part.clone()));
     before.tables().map(|table| table.part.clone()).chain(caches).collect()
 }
@@ -3481,7 +3400,17 @@ pub(crate) fn empty_table(name: &str, part: &str, cache_id: u32, at: CellKey, fi
         }),
         formats: Vec::new(),
         unsupported: Vec::new(),
+        slicers: Default::default(),
     }
+}
+
+/// The first free name of the form "PivotTable1".
+pub(crate) fn free_table_name(host: &HostState) -> Result<String, String> {
+    let definitions = host.model().definitions();
+    (1u32..).map(|number| format!("PivotTable{number}"))
+        .find(|name| !definitions.pivots().tables().any(|table| table.name.eq_ignore_ascii_case(name))
+            && !definitions.tables().iter().any(|table| table.name.eq_ignore_ascii_case(name)))
+        .ok_or_else(|| fail("Pivot table names are exhausted"))
 }
 
 /// `shared` is a cache of the workbook that the new table reads too, in place of one of its own.
@@ -3571,18 +3500,7 @@ pub(crate) fn prepare_create_layout(
     let part = host
         .loaded()
         .available_part_name("pivotTables/dnaPivot", "xml", &part_names(before));
-    let name = (1u32..)
-        .map(|i| format!("PivotTable{i}"))
-        .find(|name| {
-            !before.tables().any(|t| t.name.eq_ignore_ascii_case(name))
-                && !host
-                    .model()
-                    .definitions()
-                    .tables()
-                    .iter()
-                    .any(|t| t.name.eq_ignore_ascii_case(name))
-        })
-        .ok_or_else(|| fail("Pivot table names are exhausted"))?;
+    let name = free_table_name(host)?;
     // The number format of a field is the one of its first record.
     let first_format = |column: usize| {
         CellKey::new(source.sheet(), source.first().row() + 1, source.first().column() + column as u32).ok()
@@ -3618,6 +3536,7 @@ pub(crate) fn prepare_create_layout(
             .collect(),
         attributes: BTreeMap::new(),
         unsupported: Vec::new(),
+        slicer_id: None,
         snapshot: None,
     };
     let cache = match shared.and_then(|id| before.caches.caches.get(&id)) {
@@ -3689,7 +3608,8 @@ pub(crate) fn prepare_create_layout(
         .entry(destination.sheet())
         .or_default()
         .tables
-        .push(layout.table);
+        // The newest is the first of `Worksheet.PivotTables` (Excel's answers on slicers, dc-p1ef1).
+        .insert(0, layout.table);
     // Nonblank cells or another pivot in the way: the new pivot takes its one corner cell (measured, ovl-create-onto-nonblank).
     let blocked = preflight_output_collapsing(host, before, &after, source, cache_id, added, &[])?;
     collapse(&mut after, &blocked);

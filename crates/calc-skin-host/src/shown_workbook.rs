@@ -61,6 +61,7 @@ pub(crate) struct Opened {
 pub(crate) struct Held {
     opened_at: Stamp,
     saved_at: Stamp,
+    journaled: calc_skin::Revision,
     pub(crate) save_format: Option<SpreadsheetFormat>,
     baseline: Option<comparison::Baseline>,
     proposals: BTreeMap<ProposalId, proposal::StagedProposal>,
@@ -84,6 +85,11 @@ impl Shelf {
     pub(crate) fn new_functions(&mut self) {
         self.functions += 1;
         self.given = self.functions;
+    }
+
+    /// Counts the changes of the program's functions.
+    pub(crate) fn functions(&self) -> u64 {
+        self.functions
     }
 
     /// The window shows whichever workbook is the application's active one.
@@ -362,6 +368,18 @@ impl State {
         self.surface_settled.extend(settled);
     }
 
+    /// Takes in what the open workbooks show that the one on show is linked to (dc-z273c), and has what reads it calculated.
+    pub(crate) fn follow_linked_books(&mut self) {
+        let Some(session) = self.runtime.session_of(self.workbook) else { return };
+        let Ok(mut session) = session.try_borrow_mut() else { return };
+        if session.links_behind() && session.follow_links() && session.host().calc_mode() != calc_host::CalcMode::Manual {
+            session.dispatch(calc_host::SkinIntent::Calculate {
+                scope: calc_host::CalcScope::Workbook,
+                selection: calc_host::EvalSelection::DirtyAndVolatile,
+            });
+        }
+    }
+
     /// Puts open workbook `id` on show and sets aside what the window knows of the one that leaves.
     fn show(&mut self, id: u64, opened: Option<Opened>) -> surfaces::Settled {
         let Some(session) = self.runtime.session_of(id) else { return Vec::new() };
@@ -382,6 +400,7 @@ impl State {
         let mut now = held.unwrap_or_else(|| Held {
             opened_at: stamp,
             saved_at: stamp,
+            journaled: stamp.model,
             save_format: None,
             baseline: None,
             proposals: BTreeMap::new(),
@@ -398,6 +417,7 @@ impl State {
         let leaving = Held {
             opened_at: std::mem::replace(&mut self.opened_at, now.opened_at),
             saved_at: std::mem::replace(&mut self.saved_at, now.saved_at),
+            journaled: std::mem::replace(&mut self.journaled, now.journaled),
             save_format: std::mem::replace(&mut self.save_format, now.save_format),
             baseline: std::mem::replace(&mut self.baseline, now.baseline),
             proposals: std::mem::replace(&mut self.proposals, now.proposals),
@@ -491,7 +511,7 @@ impl State {
         }
         self.shelf.given = self.shelf.functions;
         if let Some(mut functions) = self.external_functions.clone() {
-            let added = self.macros.installed_functions().map_or(Ok(()), |own| functions.add_from(&own));
+            let added = self.macros.installed_functions().map_or(Ok(()), |own| functions.put_over(&own));
             match added {
                 Ok(()) => { self.session_mut().set_user_functions(functions); }
                 Err(why) => eprintln!("The add-ins' functions are not in this workbook: {why}"),

@@ -56,8 +56,15 @@ pub struct ChartTrendline {
     pub forward: Option<String>,
     pub backward: Option<String>,
     pub intercept: Option<String>,
-    /// Its line's `a:solidFill` colour (`RRGGBB` or a scheme colour's name).
-    pub colour: Option<String>,
+    /// Its equation and its R² stand beside the line (`c:dispEq`, `c:dispRSqr`).
+    pub shows_equation: bool,
+    pub shows_r_squared: bool,
+    /// What its line is drawn with. A color is `RRGGBB` or a scheme color's name.
+    pub paint: ChartPaint,
+    /// `c:name`: a name of its own, in the place of the one that says its kind and series (dc-3zb90).
+    pub name: Option<String>,
+    /// `c:trendlineLbl`'s `c:numFmt`: the number format of its equation, unless that is `General` (dc-3zb90).
+    pub label_format: Option<String>,
 }
 
 /// What a `c:dLbls` shows (dc-zjsg.6), for drawing: the parts of each label, where it sits and what separates its
@@ -78,11 +85,21 @@ pub struct ChartLabels {
     pub number_format: Option<(String, bool)>,
     /// `txPr`: how the labels are written, where they say so themselves.
     pub text: ChartTextStyle,
+    /// `spPr`: what is behind and around each label. Labels that say they have neither fill nor line say nothing here.
+    pub paint: ChartPaint,
     /// The `c:dLbl` overrides of single points, by `c:idx` (dc-zjsg.6): each with its own parts, position and separator
-    /// (its text and layout are not held).
+    /// (dc-3zb90).
     pub points: Vec<(u32, ChartLabels)>,
-    /// The cell a single point's label shows (`c:tx/c:strRef`), with the text the file cached.
+    /// The cell a single point's label shows (`c:tx/c:strRef`), with the text the file cached; without a formula the text
+    /// is the label's own (`c:tx/c:rich`).
     pub source: Option<ChartData>,
+    /// How far a single point's label was moved from its own place (`c:layout`): right and down, as parts of the chart's
+    /// width and height.
+    pub moved: Option<(String, String)>,
+    /// `showLeaderLines`: lines from labels that were moved to their points.
+    pub leaders: bool,
+    /// `txPr/a:bodyPr rot`: how far the text is turned, in 60000ths of a degree clockwise.
+    pub turn: Option<i32>,
 }
 
 /// One `c:errBars` of a series (dc-zjsg.6), as the file states it.
@@ -129,7 +146,7 @@ pub struct ChartPaint {
     pub fill: Option<String>,
     /// `a:alpha` of the fill's color, in 100000ths: how opaque it is.
     pub alpha: Option<u32>,
-    /// `a:gradFill`; `fill` is then its first color.
+    /// `a:gradFill` or `a:pattFill`; `fill` is then its first color.
     pub gradient: Option<ChartGradient>,
     /// `a:noFill`: what lies behind shows through.
     pub no_fill: bool,
@@ -142,6 +159,28 @@ pub struct ChartPaint {
     pub dash: Option<String>,
 }
 
+/// Where someone put an element of a chart (`c:manualLayout`). The numbers stay as the file writes them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ChartPlace {
+    /// The place is that of the plot itself (`c:layoutTarget inner`), without the labels of its axes.
+    pub inner: bool,
+    /// The left edge in parts of the chart's width, from the chart's edge, or from the automatic place where it says so.
+    pub x: Option<ChartEdge>,
+    /// The same from the top, in parts of the chart's height.
+    pub y: Option<ChartEdge>,
+    /// The width and the height in parts of the chart's.
+    pub width: Option<String>,
+    pub height: Option<String>,
+}
+
+/// An edge of a [`ChartPlace`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ChartEdge {
+    pub at: String,
+    /// It counts from the automatic place.
+    pub shifted: bool,
+}
+
 /// A fill that runs from color to color.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct ChartGradient {
@@ -151,6 +190,8 @@ pub struct ChartGradient {
     pub angle: Option<i32>,
     /// `a:path`: the colors run from the middle outward.
     pub path: bool,
+    /// `a:pattFill`: no gradient but a pattern of this preset, whose lines have the first color and whose ground the second.
+    pub pattern: Option<String>,
 }
 
 /// A point with a look of its own whose number changed as rows or columns of its series were hidden or shown: the numbers
@@ -165,6 +206,7 @@ pub struct MovedPoint {
     pub shown: Option<u32>,
     pub paint: Option<ChartPaint>,
     pub exploded: Option<u32>,
+    pub marker: Option<ChartMarker>,
     pub label: Option<Box<ChartLabels>>,
 }
 
@@ -183,6 +225,8 @@ pub struct ChartSeries {
     pub invert_color: Option<String>,
     /// The points painted by themselves (`c:dPt`), by index.
     pub points: Vec<(u32, ChartPaint)>,
+    /// The points marked in a way of their own (`c:dPt/c:marker`), by index.
+    pub point_markers: Vec<(u32, ChartMarker)>,
     /// `c:explosion` of a pie's or doughnut's series (`None`) and of its points, in percent of the radius.
     pub exploded: Vec<(Option<u32>, u32)>,
     /// The points that hidden rows or columns gave another number since the file was read.
@@ -287,6 +331,10 @@ pub struct ChartPlot {
     /// A surface plot's `c:wireframe` (dc-zjsg.6).
     pub wireframe: bool,
     pub up_down_bars: bool,
+    /// Settings that nothing here is drawn by, as the file writes them, by the element's name: `splitType`, `splitPos`,
+    /// `secondPieSize`, `serLines`, `showNegBubbles`, `gapDepth`, `shape`. One that this kind of plot has no element for
+    /// lasts until the workbook is closed, as in Excel.
+    pub settings: std::collections::BTreeMap<String, String>,
 }
 
 /// A histogram's `cx:binning` as the file states it: the numbers as written (the model is hashed, so no floats).
@@ -316,6 +364,26 @@ pub struct ChartBorder {
     pub width: Option<u32>,
 }
 
+/// A shape in a chart. Its place goes with the size of the chart: millionths of the chart's width and height.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ChartShape {
+    /// The upper left corner.
+    pub from: (i64, i64),
+    pub to: ChartShapeEnd,
+    pub shape: crate::Shape,
+    /// The shape was made since the file was opened.
+    pub made: bool,
+}
+
+/// How far a [`ChartShape`] goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ChartShapeEnd {
+    /// The lower right corner (`cdr:relSizeAnchor`), in millionths of the chart.
+    Corner(i64, i64),
+    /// A width and height that the chart's size does not change (`cdr:absSizeAnchor`), in EMU.
+    Size(i64, i64),
+}
+
 /// One chart on a sheet.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Chart {
@@ -334,6 +402,8 @@ pub struct Chart {
     pub hidden: bool,
     /// The anchor's `xdr:clientData fPrintsWithSheet` (true when absent): printed with the sheet.
     pub prints: bool,
+    /// `fLocksWithSheet` beside it (true when absent): the sheet's protection covers the chart.
+    pub locked: bool,
     pub anchor: ChartAnchor,
     /// The shape identity (`xdr:cNvPr id`) a chart this session made is written with: Excel's
     /// default name `Chart N` is its id less one, and the sheet's charts and shapes share one
@@ -384,12 +454,20 @@ pub struct Chart {
     /// How far the text of the titles and of the axes' labels is turned (`a:bodyPr rot`, 60000ths of a degree clockwise),
     /// by the same keys. An axis whose labels turn by themselves states none.
     pub element_turn: std::collections::BTreeMap<String, i32>,
+    /// Where someone put an element, by the names of [`Self::element_text`] and `plot` for the plot area
+    /// (`c:manualLayout`). One that is not here stands in its automatic place.
+    pub element_place: std::collections::BTreeMap<String, ChartPlace>,
     /// The entries that the legend leaves out (`c:legendEntry` with `c:delete`), by their number.
     pub legend_hidden: std::collections::BTreeSet<u32>,
+    /// The shapes and pictures that lie in the chart (`c:userShapes`), from the back to the front.
+    pub shapes: Vec<ChartShape>,
     /// The formulas of the chart's part that no other field holds, in the part's order: the cell an axis title shows,
     /// the range data labels are taken from, the whole range behind a filtered one. Nothing here reads them; they are
     /// held so that every edit that moves references moves these too.
     pub kept_formulas: Vec<String>,
+    /// Settings that nothing here is drawn by, as the file writes them, by where they stand: `view3D/rotX`,
+    /// `protection/data`, `showDLblsOverMax`.
+    pub settings: std::collections::BTreeMap<String, String>,
 }
 
 impl ChartSeries {
@@ -483,6 +561,11 @@ pub struct ChartLooks {
     pub titled: bool,
     /// `c:dispBlanksAs`.
     pub blanks: ChartBlanks,
+    /// The chart style, as `Chart.ChartStyle` counts it: 1 to 48 (`c:style`), or the number of the style part of the
+    /// newer ones, from 201. 0 where the chart says none.
+    pub style: u16,
+    /// The number of its color part (`Chart.ChartColor`), 0 without one.
+    pub colors: u8,
     /// `c16r3:dispNaAsBlank`: a cell with #N/A is drawn as an empty one.
     pub na_as_blank: bool,
 }

@@ -65,6 +65,22 @@ EXPORT void __stdcall xlAutoFree12(LPXLOPER12 oper) {
     free(oper);
 }
 
+/* Their types begin with the number of the argument that the answer is in, which they change. */
+EXPORT void __stdcall DnaPortableTranspose(FP12 *square) {
+    int row, column;
+    for (row = 0; row < square->rows; row++)
+        for (column = row + 1; column < square->columns; column++) {
+            double *one = &square->array[row * square->columns + column], *other = &square->array[column * square->columns + row];
+            double kept = *one;
+            *one = *other;
+            *other = kept;
+        }
+}
+
+EXPORT void __stdcall DnaPortableFirstRows(double *rows, LPXLOPER12 cells) {
+    if ((cells->xltype & 0x0fff) == xltypeMulti && *rows < cells->val.array.rows) cells->val.array.rows = (int)*rows;
+}
+
 static int register_function(LPXLOPER12 dll, const wchar_t *procedure, const wchar_t *types, const wchar_t *name) {
     XLOPER12 parts[5], id;
     LPXLOPER12 arguments[6];
@@ -87,7 +103,9 @@ EXPORT int __stdcall xlAutoOpen(void) {
     if (Excel12(xlGetName, &dll, 0) != xlretSuccess) return 0;
     ok = register_function(&dll, L"DnaPortableAdd", L"BBB", L"DnaPortableAdd") &&
          register_function(&dll, L"DnaPortableHostSum", L"BBB", L"DnaPortableHostSum") &&
-         register_function(&dll, L"DnaPortableGreet", L"QQ", L"DnaPortableGreet");
+         register_function(&dll, L"DnaPortableGreet", L"QQ", L"DnaPortableGreet") &&
+         register_function(&dll, L"DnaPortableTranspose", L"1K%", L"DnaPortableTranspose") &&
+         register_function(&dll, L"DnaPortableFirstRows", L"2EQ", L"DnaPortableFirstRows");
     Excel12(xlFree, 0, 1, &dll);
     return ok;
 }

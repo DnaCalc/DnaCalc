@@ -6,7 +6,7 @@ use super::report::{report, text_arg};
 use super::*;
 use crate::{CellEdit, ReviewNote};
 use calc_doc_model::{ReviewLink, Validation};
-use calc_object_model::ReportItem;
+use calc_object_model::{NotePart, ReportItem};
 
 /// In the order of XlDVType, XlFormatConditionOperator (from 1) and XlDVAlertStyle (from 1).
 const KINDS: [&str; 8] = ["none", "whole", "decimal", "list", "date", "time", "textLength", "custom"];
@@ -45,7 +45,7 @@ fn stands_on(rule: &Validation, area: &GridArea) -> Vec<GridArea> {
 }
 
 /// Whether a comment of the object model: a note. Threaded comments are `CommentsThreaded`.
-fn is_note(note: &ReviewNote) -> bool {
+pub(super) fn is_note(note: &ReviewNote) -> bool {
     !note.compatibility && !note.source.as_ref().is_some_and(|source| source.threaded())
 }
 
@@ -140,7 +140,19 @@ impl WorkbookAutomation {
         handlers.on("Comment", "Visible", Get, |m, t, c| m.comment(t, c, |note| AutoValue::Bool(note.shown)));
         handlers.on("Comment", "Visible", Put, |m, t, c| {
             let shown = geometry::boolean(c.arg(0))?;
-            m.change_comment(t, c, |note| note.shown = shown)
+            m.change_comment(t, c, |_, note| {
+                note.shown = shown;
+                Ok(())
+            })
+        });
+        handlers.on("Comment", "Shape", Get, |m, t, c| {
+            no_args(c)?;
+            let workbook = m.workbook_identity()?;
+            m.with_range(t, |access, _, range, _| {
+                let at = range.areas()[0].first();
+                let held = comment_cells(Self::session_of(access, c)?.host(), at.sheet()).contains(&at);
+                if held { Ok(report(workbook, at.sheet(), "Shape", ReportItem::Note(at, NotePart::Box))) } else { Err(refused()) }
+            })
         });
         handlers.on("Comment", "Delete", Method, |m, t, c| {
             no_args(c)?;
@@ -158,13 +170,19 @@ impl WorkbookAutomation {
         handlers.on("Hyperlinks", "Add", Method, Self::add_hyperlink);
         handlers.on("Hyperlinks", "Count", Get, |m, t, c| {
             no_args(c)?;
-            m.with_target(t, |access, _| Ok(AutoValue::I4(m.link_areas(access, t, c)?.len() as i32)))
+            let cells = m.with_target(t, |access, _| Ok(AutoValue::I4(m.link_areas(access, t, c)?.len() as i32)))?;
+            Ok(AutoValue::I4(geometry::integer(&cells)? as i32 + m.linked_shapes(t)?.len() as i32))
         });
         for member in ["Item", "_Default"] {
             handlers.on("Hyperlinks", member, Get, |m, t, c| {
+                let shapes = m.linked_shapes(t)?;
                 m.with_target(t, |access, _| {
                     let index = geometry::integer(c.arg(0))?;
                     let areas = m.link_areas(access, t, c)?;
+                    // The links of the shapes come after those of the cells.
+                    if let Some(shape) = usize::try_from(index - 1).ok().and_then(|at| shapes.get(at.checked_sub(areas.len())?)) {
+                        return Ok(shape.clone());
+                    }
                     let area = usize::try_from(index - 1).ok().and_then(|index| areas.get(index))
                         .ok_or_else(|| AutoError::excel(9, "Subscript out of range"))?;
                     m.component_at(access, &ReferenceLike::area(*area), "Hyperlink")
@@ -395,7 +413,12 @@ impl WorkbookAutomation {
         })
     }
 
-    fn change_comment(&self, target: &ObjectRef, call: &Call<'_>, change: impl Fn(&mut ReviewNote)) -> Reply {
+    pub(super) fn change_comment(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+        change: impl Fn(&crate::HostState, &mut ReviewNote) -> Result<(), AutoError>,
+    ) -> Reply {
         self.edit_range(target, call, |model, session, range| {
             let at = range.areas()[0].first();
             model.guard_edit_as(session, at.sheet(), crate::ProtectedEdit::Objects, refused)?;
@@ -404,7 +427,10 @@ impl WorkbookAutomation {
             if !note.editable {
                 return Err(AutoError::not_modelled("Changing a note with annotations", RANGES));
             }
-            change(note);
+            change(session.host(), note)?;
+            if note.frame.as_ref().is_some_and(|frame| frame.auto_size) {
+                crate::review::fit_note(session.host(), note);
+            }
             Ok(vec![CellEdit::ReviewNotes { sheet: at.sheet(), notes }])
         })
     }
@@ -453,7 +479,7 @@ impl WorkbookAutomation {
                 value => Some(usize::try_from(geometry::integer(value)?.max(1) - 1).unwrap_or(0)),
             };
             let overwrite = optional_bool(call.arg(2), true)?;
-            self.change_comment(target, call, |note| {
+            self.change_comment(target, call, |_, note| {
                 let next = match start {
                     None => text.clone(),
                     Some(start) => {
@@ -465,6 +491,7 @@ impl WorkbookAutomation {
                     }
                 };
                 note.replace_text(next);
+                Ok(())
             })?;
         }
         self.comment(target, &call.with(Vec::new()), |note| AutoValue::text(&note.text))
@@ -493,7 +520,10 @@ impl WorkbookAutomation {
         let rest: String = characters.iter().skip(start.saturating_add(length)).collect();
         let text = format!("{kept}{text}{rest}");
         if held.is_some() {
-            self.change_comment(target, call, |note| note.replace_text(text.clone()))?;
+            self.change_comment(target, call, |_, note| {
+                note.replace_text(text.clone());
+                Ok(())
+            })?;
         } else {
             self.put_note(target, call, &text)?;
         }
@@ -558,15 +588,12 @@ impl WorkbookAutomation {
         }
         let anchor = match call.arg(0) {
             AutoValue::Object(anchor @ ObjectRef { key: ObjectKey::Range(_) | ObjectKey::RangeView { .. }, .. }) => anchor.clone(),
-            AutoValue::Object(ObjectRef { key: ObjectKey::Report { item: ReportItem::Shape(_), .. }, .. }) => {
-                return Err(AutoError::not_modelled("Hyperlinks.Add on a shape", RANGES));
+            AutoValue::Object(shape @ ObjectRef { key: ObjectKey::Report { item: ReportItem::Shape(_), .. }, .. }) => {
+                return self.add_shape_link(shape, call);
             }
             _ => return Err(geometry::type_mismatch()),
         };
-        let optional = |value: &AutoValue| match value {
-            AutoValue::Missing | AutoValue::Empty => Ok(None),
-            value => Self::entry_of(value).map(|text| Some(text).filter(|text| !text.is_empty())),
-        };
+        let optional = Self::link_text;
         let (mut address, mut location) = (optional(call.arg(1))?, optional(call.arg(2))?);
         if let Some(inside) = address.as_deref().and_then(|address| address.strip_prefix('#')).map(str::to_owned) {
             address = None;
@@ -614,9 +641,21 @@ impl WorkbookAutomation {
         self.component(&anchor, &call.with(Vec::new()), "Hyperlink")
     }
 
+    pub(super) fn link_text(value: &AutoValue) -> Result<Option<String>, AutoError> {
+        match value {
+            AutoValue::Missing | AutoValue::Empty => Ok(None),
+            value => Self::entry_of(value).map(|text| Some(text).filter(|text| !text.is_empty())),
+        }
+    }
+
     /// `Hyperlinks.Delete` and `Hyperlink.Delete` take the link and the cells' format away; the text stays.
     fn delete_hyperlinks(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
+        for shape in self.linked_shapes(target)? {
+            if let AutoValue::Object(shape) = shape {
+                self.invoke_named(&shape, "Delete", InvokeKind::Method, &[])?;
+            }
+        }
         let mut areas = Vec::new();
         self.with_target(target, |access, _| {
             areas = self.link_areas(access, target, call)?;

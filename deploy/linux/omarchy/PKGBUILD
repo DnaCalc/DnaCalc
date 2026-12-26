@@ -2,13 +2,14 @@
 # DNA Calc for Omarchy: DNA Calc for Linux as built by deploy/linux/omarchy/package.sh, for Arch and Omarchy.
 # Independent software. It is not made, endorsed or supported by Omarchy or its foundation.
 pkgname=dna-calc-omarchy-bin
-pkgver=0.2.0
+pkgver=0.3.0
 pkgrel=1
 pkgdesc="Spreadsheet program for Excel workbooks that follows the Omarchy theme and fits its tiles"
 arch=('x86_64')
 url="https://github.com/DnaCalc/DnaCalc/tree/master/deploy/linux/omarchy"
 license=('MIT')
 depends=('cairo' 'gcc-libs' 'gdk-pixbuf2' 'glib2' 'glibc' 'gtk3' 'hicolor-icon-theme' 'libsoup3' 'webkit2gtk-4.1')
+optdepends=('dotnet-runtime: run Excel-DNA add-ins (.NET 10 or later)')
 provides=("dna-calc=$pkgver" "dnacalc=$pkgver")
 conflicts=('dna-calc' 'dnacalc')
 # The program carries its page as data; strip has been run on it.

@@ -1,6 +1,9 @@
 //! Level-one serving of the authoritative CalcHost workbook through the skin contract.
 
+mod addin_functions;
 mod addin_macros;
+#[cfg(not(target_arch = "wasm32"))]
+mod computer_files;
 mod addin_ribbon;
 mod addins;
 mod agent;
@@ -12,16 +15,16 @@ mod cell_format;
 mod chart_design;
 mod drawing_edit;
 mod column_filter;
+mod command_bars;
 mod conditional;
 mod find;
+mod functions;
 mod slicers;
 mod special_cells;
 mod comparison;
 mod contributions;
 mod customization;
-mod custom_geometry;
 mod dependencies;
-mod drawn;
 mod effects;
 mod file;
 mod inventory;
@@ -29,13 +32,11 @@ mod hyperlinks;
 mod issues;
 mod macros;
 mod names;
-mod omml;
 mod own_windows;
 mod page_setup;
 mod pace;
 mod palette;
 mod properties;
-mod picture;
 mod pivot_facts;
 mod pivot_rule;
 mod objects;
@@ -68,8 +69,11 @@ mod watched;
 mod wire_session;
 mod workbook_choices;
 
-pub use addin_macros::AddinMacros;
-pub use addin_ribbon::{RibbonPress, RibbonRun, XllRibbon, ribbon_controls};
+pub use addin_functions::AddinFunctions;
+pub use addin_macros::{AddinMacros, LendInvocation};
+#[cfg(not(target_arch = "wasm32"))]
+pub use computer_files::ComputerFiles;
+pub use addin_ribbon::{LivePress, RibbonPress, RibbonRun, XllRibbon, live_press, ribbon_controls};
 pub use addins::{
     AddinChoice, AddinDesk, AddinLoad, AddinLoaded, AddinProvider, AddinUnloaded, PageAddins, addin_kind, guide_says_it_loads, page_addin_routes,
     vba_addin_features,
@@ -78,8 +82,9 @@ pub use agent::{AgentAddress, AgentMessage, AgentReply};
 pub use file::WorkbookFile;
 pub use own_windows::OwnWindows;
 pub use pace::Pace;
-pub use query::{autofit_contents, print_pages};
+pub use query::{autofit_contents, cells_as_page, print_pages};
 pub use macros::{MacroCarrier, RunningProject};
+pub use functions::FunctionInfoReader;
 pub use office_addins::{LoadedOfficeAddin, OfficeAddins, OfficeEngine, OfficeGives, join_functions};
 pub use office_connection::OfficeConnection;
 pub use office_panes::OfficePane;
@@ -198,6 +203,8 @@ struct State {
     opened_at: Stamp,
     /// The workbook as its file holds it: as opened, then as last saved.
     saved_at: Stamp,
+    /// The last change that the page's recovery journal can bring back; see [`SkinHost::copy_for_recovery`].
+    journaled: calc_skin::Revision,
     /// The highest `Book` number given to a new workbook.
     new_books: u32,
     save_revision: u64,
@@ -217,6 +224,9 @@ struct State {
     /// What NOW and TODAY read: the time of day, sampled when a workbook opens and when the person
     /// calculates. Without one the workbook has no time.
     wall_clock: Option<fn() -> Option<f64>>,
+    /// What the file beside the workbook says of its functions, and how the program reads that file.
+    function_info: RefCell<functions::Beside>,
+    function_info_reader: Option<functions::FunctionInfoReader>,
     number_shortcuts: NumberShortcuts,
     /// The surfaces open on this window's views and what each connection has yet to be sent (UI_PLAN U0.02).
     surfaces: surfaces::Surfaces,
@@ -232,6 +242,8 @@ struct State {
     waiting_macro: Option<waiting_macro::WaitingMacro>,
     /// How the runs that paused ended, until their connections send it.
     macro_results: Vec<waiting_macro::MacroResult>,
+    /// Clicks whose macro waited and has ended, by the connection that told of them.
+    ended_clicks: Vec<(u64, ViewRequest)>,
     /// The files macros wrote where a page granted a name to save under, for that page.
     written_files: Vec<file_grants::Written>,
 }
@@ -688,6 +700,8 @@ impl SkinHost {
     }
 
     pub fn with_read_only(session: HostSession, read_only: bool) -> Self {
+        // Macros ask where the parts of a chart stand.
+        calc_host::chart::set_chart_measurer(calc_chart_render::places);
         use calc_host::portability::{HostKind, HostProfile};
         Self::with_host_profile(session, read_only, HostProfile::new(HostKind::local()))
     }
@@ -792,6 +806,7 @@ impl SkinHost {
                 read_only,
                 opened_at,
                 saved_at: opened_at,
+                journaled: opened_at.model,
                 new_books: 0,
                 save_revision: 0,
                 save_format: None,
@@ -805,6 +820,8 @@ impl SkinHost {
                 shelf: Default::default(),
                 clock: None,
                 wall_clock: None,
+                function_info: RefCell::default(),
+                function_info_reader: None,
                 number_shortcuts: NumberShortcuts::default(),
                 surfaces: Default::default(),
                 panes: Default::default(),
@@ -813,6 +830,7 @@ impl SkinHost {
                 surface_settled: Vec::new(),
                 waiting_macro: None,
                 macro_results: Vec::new(),
+                ended_clicks: Vec::new(),
                 written_files: Vec::new(),
             })),
         })
@@ -852,6 +870,7 @@ impl SkinHost {
                 last_look: state.look_revision,
                 last_proposal: 0,
                 last_addins: 0,
+                last_functions: 0,
                 last_keys: 0,
                 last_macro: 0,
                 next_watch: 1,
@@ -962,6 +981,23 @@ impl SkinHost {
         taken.map(|()| true)
     }
 
+    /// The file dialog that a macro waits for, in a program that shows its own
+    /// ([`HostRuntime::show_file_dialogs`](calc_host::automation::HostRuntime::show_file_dialogs)). It is given once, and
+    /// the macro waits until [`Self::choose_files`].
+    pub fn wanted_files(&self) -> Option<calc_object_model::FileDialog> {
+        waiting_macro::wanted_files(&self.state)
+    }
+
+    /// The macro that waits for [`Self::wanted_files`] goes on with the paths that the person chose; `None` when they
+    /// cancelled. Whether the page may have news of it.
+    pub fn choose_files(&self, chosen: Option<Vec<String>>) -> bool {
+        let went = waiting_macro::choose_files(&self.state, chosen);
+        if went {
+            self.show_waiting_prompt();
+        }
+        went
+    }
+
     /// The program's keyboard formats apply to each workbook opened on this connection.
     pub fn set_number_shortcuts(&self, shortcuts: NumberShortcuts) {
         self.state.borrow_mut().number_shortcuts = shortcuts;
@@ -973,6 +1009,11 @@ impl SkinHost {
         let mut state = self.state.borrow_mut();
         state.wall_clock = Some(source);
         state.session_mut().set_clock(source());
+    }
+
+    /// How this program reads the file that stands beside a workbook and describes its functions.
+    pub fn set_function_info_reader(&self, read: FunctionInfoReader) {
+        self.state.borrow_mut().function_info_reader = Some(read);
     }
 
     /// Adds the local RTD clock for this workbook and subsequent opens on the carrier.
@@ -1011,7 +1052,7 @@ impl SkinHost {
         let mut state = self.state.borrow_mut();
         let mut registry = functions.clone();
         if let Some(project) = state.macros.installed_functions() {
-            registry.add_from(&project)?;
+            registry.put_over(&project)?;
         }
         state.external_functions = Some(functions);
         state.shelf.new_functions();
@@ -1109,6 +1150,7 @@ struct Local {
     last_look: u64,
     last_proposal: u64,
     last_addins: u64,
+    last_functions: u64,
     last_keys: u64,
     last_macro: u64,
     next_watch: u64,
@@ -1740,6 +1782,9 @@ impl WorkbookPort for Connection {
                 if room > 0 {
                     state.session_mut().join_room(room, &before_paste);
                 }
+                if let [Change::Model(ModelChange::ListPivotFormulas { .. })] = request.changes.as_slice() && let Some(sheet) = prepared.show {
+                    state.session_mut().fit_formula_list(sheet, before_paste);
+                }
                 if let Some((area, outside, before)) = joins
                     && state.session().any_filled(&outside)
                 {
@@ -2246,6 +2291,7 @@ impl WorkbookPort for Connection {
         {
             let mut state = self.host.borrow_mut();
             state.follow_active_workbook();
+            state.follow_linked_books();
             state.follow_runtime();
             state.draw_sheet_controls();
         }
@@ -2269,6 +2315,7 @@ impl WorkbookPort for Connection {
         let macro_changed = local.last_macro != state.macros.epoch;
         let addins = state.addins.as_ref().map_or(0, |desk| desk.revision());
         let addins_changed = local.last_addins != addins;
+        let functions_changed = local.last_functions != state.shelf.functions();
         let keys = state.runtime.shortcut_generation();
         let keys_changed = local.last_keys != keys;
         let proposals_changed = local.last_proposal != state.proposal_revision;
@@ -2291,6 +2338,7 @@ impl WorkbookPort for Connection {
                 && !(proposals_changed && matches!(slot.query, WorkbookQuery::Proposals | WorkbookQuery::AgentChat | WorkbookQuery::Summary))
                 && !(controls_changed && matches!(slot.query, WorkbookQuery::Objects { .. }))
                 && !(addins_changed && matches!(slot.query, WorkbookQuery::Addins))
+                && !((functions_changed || macro_changed) && matches!(slot.query, WorkbookQuery::Functions))
                 && !(baseline_changed && matches!(
                     slot.query,
                     WorkbookQuery::NumericComparison { .. }
@@ -2390,6 +2438,7 @@ impl WorkbookPort for Connection {
         local.last_save = state.save_revision;
         local.last_proposal = state.proposal_revision;
         local.last_addins = addins;
+        local.last_functions = state.shelf.functions();
         local.last_keys = keys;
         local.last_macro = state.macros.epoch;
         if updates.is_empty() && events.is_empty() && prior == Some(stamp) {
@@ -2693,6 +2742,7 @@ impl Connection {
             || local.last_look != state.look_revision
             || local.last_macro != state.macros.epoch
             || local.last_proposal != state.proposal_revision
+            || local.last_functions != state.shelf.functions()
             || local.last_addins != state.addins.as_ref().map_or(0, |desk| desk.revision())
             || local.last_keys != state.runtime.shortcut_generation()
     }
@@ -2707,6 +2757,7 @@ impl Connection {
             // unacknowledged.
             (Some(agreed), Ok(mut state)) => {
                 state.post_pane_events();
+                self.take_ended_clicks(&mut state);
                 state
                     .surfaces
                     .take(self.id)
@@ -2907,6 +2958,7 @@ impl Connection {
         state.clock = clock;
         state.opened_at = stamp;
         state.saved_at = stamp;
+        state.journaled = stamp.model;
         state.save_format = None;
         state.look = None;
         state.proposals.clear();
@@ -3030,6 +3082,19 @@ impl Connection {
                 self.navigate(target)?;
                 WorkbookReply::Accepted
             }
+            WorkbookRequest::TellClick { workbook, areas, right } => {
+                if !matches!(self.origin, Origin::User { .. }) {
+                    return Err(Refusal::PolicyRefused);
+                }
+                let mut state = self.host.borrow_mut();
+                self.check_write(&state)?;
+                if workbook != state.stamp().workbook {
+                    return Err(invalid("This click was in another workbook."));
+                }
+                let goes_on = state.tell_click(areas, right)?;
+                self.local.borrow_mut().macro_ended = true;
+                WorkbookReply::Clicked { goes_on }
+            }
             WorkbookRequest::ReviewMacro { procedure } => {
                 WorkbookReply::MacroReview(self.review_macro(procedure)?)
             }
@@ -3045,7 +3110,9 @@ impl Connection {
             }
             WorkbookRequest::Commit(batch) => {
                 let sheets = batch::changes_sheets(&batch);
+                let before = self.host.borrow().stamp();
                 let stamp = self.commit(batch)?;
+                self.host.borrow_mut().journals(before, stamp);
                 match sheets.then(|| self.receipt(stamp)).flatten() {
                     Some(receipt) => WorkbookReply::Receipt(receipt),
                     None => WorkbookReply::Stamp(stamp),
@@ -3055,7 +3122,15 @@ impl Connection {
                 let run = self.run_macro(&mut self.host.borrow_mut(), approval, None)?;
                 WorkbookReply::MacroRun(run.expect("a run nobody can answer later ends"))
             }
-            WorkbookRequest::Run(operation) => WorkbookReply::Stamp(self.run(operation)?),
+            WorkbookRequest::Run(operation) => {
+                let before = self.host.borrow().stamp();
+                let replays = operation.replays() == Some(true);
+                let stamp = self.run(operation)?;
+                if replays {
+                    self.host.borrow_mut().journals(before, stamp);
+                }
+                WorkbookReply::Stamp(stamp)
+            }
             WorkbookRequest::FormulaQuery(query) => self.formula_request(|host| host.handle(query))?,
             WorkbookRequest::FormulaOperation(operation) => {
                 self.formula_request(|host| host.operate(operation))?

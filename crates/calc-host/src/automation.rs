@@ -38,11 +38,11 @@ pub use application::qualified_address;
 pub use scheduled::seconds_until;
 pub(crate) mod books;
 mod registered_macros;
-pub use registered_macros::AddinCommands;
+pub use registered_macros::{AddinCommands, CallAddin};
 mod scheduled;
 pub use calc_object_model::command_bars::{MenuItem as CommandBarMenuItem, PopupMenu as CommandBarPopupMenu};
 pub use books::{
-    AppCalculate, BookFactory, BookRunner, BookTarget, HostRuntime, PausableMacro, ReadFile, opener_events_enabled, set_book_factory,
+    AppCalculate, BookFactory, BookRunner, BookTarget, Told, HostRuntime, PausableMacro, ReadFile, opener_events_enabled, macro_and_book, set_book_factory,
     set_book_read_only,
 };
 
@@ -52,7 +52,7 @@ pub use crate::automation::clipboard::PageCopy;
 pub use crate::automation::find::FindSettings;
 pub use crate::runtime::{AppCommand, FeedEvent, MarkedArea, MarkedCopy, MousePointer, RuntimeEvent, Subscription};
 mod formatting;
-pub use formatting::with_autofit_measurement;
+pub use formatting::{set_autofit_measurement, with_autofit_measurement};
 mod protection;
 pub use crate::runtime::{Actor, CallerContext, FileOrigin, Grant, ViewCommand};
 mod window;
@@ -62,32 +62,48 @@ mod list_rows;
 mod autofilter;
 mod chart_axes;
 mod chart_export;
+mod chart_fills;
 mod chart_format;
 mod chart_labels;
 mod chart_sheets;
 pub(crate) mod find;
 pub(crate) mod formula;
 pub(crate) mod custom_xml;
+mod link_values;
+mod mail_links;
 mod more_members;
 mod book_settings;
+mod themes;
 mod query_tables;
+mod everyday;
+mod threads;
+mod shape_links;
+mod note_shapes;
+mod sought_formats;
 mod shape_looks;
+mod shape_styles;
 mod sparkline_groups;
 pub(crate) mod object_clipboard;
 mod excel4;
 mod mutation;
 mod navigation;
+mod office_controls;
 mod ownership;
+mod header_pictures;
 mod pictures;
 mod pivot_macros;
+mod pivot_calculated_members;
+mod pivot_group_members;
+mod pivot_cells;
 mod pivot_members;
 mod pivot_select;
+mod plain_facts;
 mod pivot_tables;
 mod print;
 mod print_files;
 mod program;
 pub use program::{ProgramAutomation, ProgramFiles};
-pub use saving::WorkbookFiles;
+pub use saving::{WorkbookFiles, closing_format};
 pub use print::{WorksheetPrint, with_worksheet_print_output};
 mod book_facts;
 pub(crate) mod information;
@@ -101,8 +117,18 @@ mod axis_details;
 mod chart_elements;
 mod chart_more;
 mod chart_parts;
+mod chart_places;
 mod chart_points;
+mod chart_settings;
 mod drawing_facts;
+mod drawing_objects;
+pub(crate) mod freeforms;
+mod chart_layouts;
+mod chart_styles;
+mod collections;
+mod object_sets;
+mod scenarios;
+pub(crate) mod slicer_objects;
 mod built_in_dialogs;
 pub(crate) use drawing_facts::auto_shape_name;
 pub(crate) mod small_objects;
@@ -192,7 +218,7 @@ pub trait AutomationHost: ApplicationHost {
 
     /// Print or preview a worksheet on the page that runs the macro. `begin` raises BeforePrint and says
     /// whether the job goes on. It is called again when a handler of the event waited. `None` when no page runs the macro.
-    fn print_worksheet(&self, _sheet: SheetId, _preview: bool, _begin: &mut dyn FnMut() -> bool) -> Option<Result<(), AutoError>> {
+    fn print_worksheet(&self, _sheet: SheetId, _areas: &[GridArea], _preview: bool, _begin: &mut dyn FnMut() -> bool) -> Option<Result<(), AutoError>> {
         None
     }
 
@@ -300,9 +326,16 @@ struct BookView {
     /// The sheets that are chart sheets (dc-oxh8w.23); the rest of a workbook's sheets are worksheets.
     chart_sheets: Rc<Vec<SheetId>>,
     dialog_sheets: Rc<Vec<SheetId>>,
+    macro_sheets: Rc<Vec<SheetId>>,
     /// Each chart sheet's chart part.
     chart_parts: Rc<Vec<(SheetId, String)>>,
     document_properties: crate::state::LaterProperties,
+}
+
+/// The macro sheets of a workbook, which `Worksheets` leaves out.
+fn macro_sheets(host: &crate::HostState) -> Vec<SheetId> {
+    let own = |id: &SheetId| host.loaded().sheet(*id).is_some_and(|sheet| sheet.is_macro_sheet());
+    host.model().sheets().iter().map(|sheet| sheet.id()).filter(own).collect()
 }
 
 /// The sheets of the workbook that open as `kind` (`chart sheet` or `dialog sheet`): a chart sheet is the model's
@@ -348,8 +381,10 @@ pub struct WorkbookAutomation {
     policy: calc_object_model::policy::PolicyChecker,
     host: Rc<dyn AutomationHost>,
     fallback: ValuesOnly<Rc<dyn AutomationHost>>,
-    handlers: Handlers<Self>,
+    handlers: &'static Handlers<Self>,
     scope: RefCell<Option<Scope>>,
+    /// The shape whose look `Shape.PickUp` took for `Shape.Apply`.
+    picked_up: RefCell<Option<Box<calc_doc_model::Shape>>>,
     /// Tracker identities are interned. Every acquired wrapper owns one reference; views own
     /// their own acquisition too. The model drops its lease when the projection releases it.
     /// The leases live in the runtime's one table (HOST_LAYERS 5.4); this is the workbook they are held for.
@@ -404,6 +439,12 @@ impl Drop for RangeLeases {
 enum Access<'a> {
     Invocation(&'a mut dyn UserFunctionContext),
     Session(&'a HostSession, bool),
+}
+
+/// `Range("NoSuchName")` fails as a member, a text that is no name as an argument (Excel 16.0.20729: `Range("A1;B2")`).
+fn no_range(text: &str) -> AutoError {
+    let name = text.chars().all(|c| c.is_alphanumeric() || "_.\\?!'$ ".contains(c));
+    AutoError::excel(1004, if name { "" } else { "Application-defined or object-defined error" })
 }
 
 impl WorkbookAutomation {
@@ -468,6 +509,29 @@ impl WorkbookAutomation {
     ) -> Self {
         let profile = host.host_profile();
         let policy = policy.with_default_provisions(move |need| profile.provision(need));
+        let fallback = ValuesOnly::new(host.clone());
+        Self {
+            runtime: Rc::downgrade(&HostRuntime::thread_default()),
+            handlers: Self::member_table(fallback.handlers()),
+            fallback,
+            policy,
+            host,
+            scope: RefCell::new(None),
+            picked_up: RefCell::new(None),
+            lease_owner: std::cell::Cell::new(None),
+            actor: std::cell::Cell::new(Actor::Face),
+            grant: std::cell::Cell::new(crate::runtime::Grant::default()),
+            invocation: std::cell::Cell::new(None),
+            level: Rc::new(std::cell::Cell::new(calc_object_model::policy::MacroSecurity::Unguarded)),
+        }
+    }
+    /// The members this profile answers. They are the same for every workbook, so they are looked up in the descriptor
+    /// once for the program: each open workbook has a profile of its own, and so has each project.
+    fn member_table(fallback: &Handlers<ValuesOnly<Rc<dyn AutomationHost>>>) -> &'static Handlers<Self> {
+        static TABLE: std::sync::OnceLock<Handlers<WorkbookAutomation>> = std::sync::OnceLock::new();
+        TABLE.get_or_init(|| Self::register_members(fallback))
+    }
+    fn register_members(fallback: &Handlers<ValuesOnly<Rc<dyn AutomationHost>>>) -> Handlers<Self> {
         let mut handlers = Handlers::new();
         handlers.on(
             "Application",
@@ -524,6 +588,7 @@ impl WorkbookAutomation {
         );
         handlers.on("Application", "Workbooks", InvokeKind::Get, Self::delegate);
         handlers.on("Application", "EnableEvents", InvokeKind::Get, Self::events);
+        handlers.on("Application", "Run", InvokeKind::Method, Self::application_run);
         handlers.on("Workbooks", "Application", InvokeKind::Get, Self::delegate);
         handlers.on("Workbooks", "Parent", InvokeKind::Get, Self::delegate);
         handlers.on("Workbook", "Name", InvokeKind::Get, Self::workbook_name);
@@ -595,6 +660,7 @@ impl WorkbookAutomation {
         Self::register_small_objects(&mut handlers);
         Self::register_drawing_facts(&mut handlers);
         Self::register_pictures(&mut handlers);
+        Self::register_header_pictures(&mut handlers);
         Self::register_built_in_dialogs(&mut handlers);
         Self::register_chart_parts(&mut handlers);
         Self::register_chart_elements(&mut handlers);
@@ -602,6 +668,8 @@ impl WorkbookAutomation {
         Self::register_chart_more(&mut handlers);
         Self::register_chart_groups(&mut handlers);
         Self::register_chart_points(&mut handlers);
+        Self::register_chart_settings(&mut handlers);
+        Self::register_chart_places(&mut handlers);
         Self::register_saving(&mut handlers);
         Self::register_sort_object(&mut handlers);
         Self::register_table_facts(&mut handlers);
@@ -610,10 +678,27 @@ impl WorkbookAutomation {
         Self::register_addin_list(&mut handlers);
         Self::register_app_members(&mut handlers);
         Self::register_more_members(&mut handlers);
+        Self::register_plain_facts(&mut handlers);
+        Self::register_mail_links(&mut handlers);
+        Self::register_link_values(&mut handlers);
         Self::register_book_settings(&mut handlers);
+        Self::register_themes(&mut handlers);
         Self::register_query_tables(&mut handlers);
         Self::register_sparklines(&mut handlers);
         Self::register_shape_looks(&mut handlers);
+        Self::register_shape_styles(&mut handlers);
+        Self::register_everyday(&mut handlers);
+        Self::register_threads(&mut handlers);
+        Self::register_drawing_objects(&mut handlers);
+        Self::register_chart_layouts(&mut handlers);
+        Self::register_chart_styles(&mut handlers);
+        Self::register_object_sets(&mut handlers);
+        Self::register_collections(&mut handlers);
+        Self::register_scenarios(&mut handlers);
+        Self::register_slicer_objects(&mut handlers);
+        Self::register_freeforms(&mut handlers);
+        Self::register_shape_links(&mut handlers);
+        Self::register_sought_formats(&mut handlers);
         Self::register_object_clipboard(&mut handlers);
         Self::register_excel4(&mut handlers);
         Self::register_book_facts(&mut handlers);
@@ -636,25 +721,12 @@ impl WorkbookAutomation {
             InvokeKind::Put,
             Self::put_events,
         );
-        let fallback = ValuesOnly::new(host.clone());
-        Self::register_ownership(&mut handlers, fallback.handlers());
-        Self {
-            runtime: Rc::downgrade(&HostRuntime::thread_default()),
-            fallback,
-            policy,
-            host,
-            handlers,
-            scope: RefCell::new(None),
-            lease_owner: std::cell::Cell::new(None),
-            actor: std::cell::Cell::new(Actor::Face),
-            grant: std::cell::Cell::new(crate::runtime::Grant::default()),
-            invocation: std::cell::Cell::new(None),
-            level: Rc::new(std::cell::Cell::new(calc_object_model::policy::MacroSecurity::Unguarded)),
-        }
+        Self::register_ownership(&mut handlers, fallback);
+        handlers
     }
     /// Read the workbook profile's registered member handlers.
     pub fn handlers(&self) -> &Handlers<Self> {
-        &self.handlers
+        self.handlers
     }
     /// The workbook profile includes values-only fallback members.
     pub fn coverage(&self) -> String {
@@ -737,19 +809,7 @@ impl WorkbookAutomation {
                                 Ok(v.clone())
                             })
                             .collect::<Result<Vec<_>, _>>()?;
-                        let environment = session.host().entry_environment();
-                        let numeric = session.host().recalc_context().numeric;
-                        let mut random = target
-                            .uses_context(calc_catalogue::ContextFacility::Random)
-                            .then(|| session.host().engine.direct_function_random());
-                        let mut reader = SessionCells(session, *strict);
-                        let mut services =
-                            calc_func::EvalServices::with_cells(&numeric, &mut reader)
-                                .with_environment(&environment);
-                        if let Some(random) = &mut random {
-                            services = services.with_random(random);
-                        }
-                        worksheet_function::catalogue_call(name, &args, &mut services)
+                        function_on(session, *strict, target, name, &args, None)
                     }
                 }),
             );
@@ -761,10 +821,12 @@ impl WorkbookAutomation {
     }
     /// Create a session observer that forwards workbook events to `events`.
     pub fn observer(self: &Rc<Self>, events: Rc<dyn EventSource>) -> Rc<dyn WorkbookEventObserver> {
-        Rc::new(AutomationObserver {
-            model: self.clone(),
-            events,
-        })
+        Rc::new(AutomationObserver { model: self.clone(), events, from_start: Cell::new(false) })
+    }
+
+    /// As [`Self::observer`], for a workbook that is being made: `events` hears NewWorkbook too, once.
+    pub fn observer_from_start(self: &Rc<Self>, events: Rc<dyn EventSource>) -> Rc<dyn WorkbookEventObserver> {
+        Rc::new(AutomationObserver { model: self.clone(), events, from_start: Cell::new(true) })
     }
 
     /// Tell `events` that this workbook is open now: Excel's `WorkbookOpen` for a file, and `NewWorkbook` for one that has none.
@@ -905,6 +967,7 @@ impl WorkbookAutomation {
             workbook,
             chart_sheets: Rc::new(sheet_kinds(host, "chart sheet")),
             dialog_sheets: Rc::new(sheet_kinds(host, "dialog sheet")),
+            macro_sheets: Rc::new(macro_sheets(host)),
             chart_parts: Rc::new(chart_parts(host)),
             document_properties: host.document_properties_later(),
         });
@@ -946,6 +1009,7 @@ impl WorkbookAutomation {
             }
             self.runtime().join_scope(&identity)
         };
+        session.share_open_books(&self.runtime().open_providers, workbook);
         // The session's selection is its window's: the table's cell for the workbook's first window.
         session.share_selection(self.runtime().windows.selection_cell(crate::runtime::window_table::WindowId::first(workbook)));
         self.runtime().windows.retain_visible_tabs(workbook, session.host().model());
@@ -961,6 +1025,7 @@ impl WorkbookAutomation {
             workbook,
             chart_sheets: Rc::new(sheet_kinds(session.host(), "chart sheet")),
             dialog_sheets: Rc::new(sheet_kinds(session.host(), "dialog sheet")),
+            macro_sheets: Rc::new(macro_sheets(session.host())),
             chart_parts: Rc::new(chart_parts(session.host())),
             document_properties: session.host().document_properties_later(),
         });
@@ -1038,6 +1103,7 @@ impl WorkbookAutomation {
             | ObjectKey::Worksheets(id)
             | ObjectKey::Charts(id)
             | ObjectKey::DialogSheets(id)
+            | ObjectKey::MacroSheets(id)
             | ObjectKey::Names(id)
             | ObjectKey::Styles(id)
             | ObjectKey::BookWindow { workbook: id, .. }
@@ -1045,6 +1111,7 @@ impl WorkbookAutomation {
             | ObjectKey::SheetGroup { workbook: id, .. }
             | ObjectKey::PivotCache { workbook: id, .. }
             | ObjectKey::Style { workbook: id, .. }
+            | ObjectKey::StyleEdge { workbook: id, .. }
             | ObjectKey::BookPart { workbook: id, .. }
             | ObjectKey::Name { workbook: id, .. } => Some(id),
             ObjectKey::Worksheet { workbook, sheet } => {
@@ -1074,6 +1141,11 @@ impl WorkbookAutomation {
         access: &mut Access<'_>,
         reference: &StoredReference,
     ) -> Result<ReferenceLike, AutoError> {
+        // An add-in's own reference, as it stands in the arguments of a call.
+        if let StoredReference::Inline(reference) = reference {
+            sheet_name(&*self.metadata()?, reference.sheet())?;
+            return Ok(reference.clone());
+        }
         let result = match access {
             Access::Invocation(context) => context.resolve_reference(reference),
             Access::Session(session, _) => session.host().reference_view().resolve(reference),
@@ -1180,7 +1252,9 @@ impl WorkbookAutomation {
                             sheet,
                         )?);
                     }
-                    return geometry::union(&ranges);
+                    // As written: `Union` joins what touches, a text does not (Excel 16.0.20729).
+                    let areas = ranges.iter().flat_map(|range| range.areas().iter().copied()).collect();
+                    return ReferenceLike::from_areas(areas).map_err(|_| AutoError::excel(1004, ""));
                 }
                 let at = sheet
                     .and_then(|sheet| CellKey::new(sheet, 1, 1).ok())
@@ -1204,16 +1278,20 @@ impl WorkbookAutomation {
                 if let ReferenceTarget::Area(area) = target {
                     return Ok(ReferenceLike::area(area));
                 }
+                // `Range("Print_Area")`: a name that Excel makes itself has a prefix in the file. It may hold several areas.
+                if let Some(stored) = navigation::stored_built_in_name(&text) {
+                    return self.range_argument(access, meta, &AutoValue::text(&stored), sheet);
+                }
                 // Any formula that gives a reference names a range: a table's column, a name defined with OFFSET, an
                 // intersection. (dc-jiaqa)
                 if let Access::Session(session, _) = access
                     && let Ok(open) = session.host().inspect_formula(at)
                     && let Ok(value) = open.evaluate_reference(&format!("={}", text.trim().trim_start_matches('=')))
                 {
-                    return value.as_reference().cloned().ok_or_else(|| AutoError::excel(1004, ""));
+                    return value.as_reference().cloned().ok_or_else(|| no_range(&text));
                 }
                 match target {
-                    ReferenceTarget::Invalid => Err(AutoError::excel(1004, "")),
+                    ReferenceTarget::Invalid => Err(no_range(&text)),
                     _ => Err(AutoError::not_modelled(
                         "Application.Range address form",
                         OWNER,
@@ -1417,6 +1495,37 @@ impl WorkbookAutomation {
     }
     fn delegate(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_app_target(target, |_| self.fallback_member(target, call))
+    }
+    /// `Application.Run`. In a worksheet function it calls another function, as part of the same calculation.
+    fn application_run(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let mut access = None;
+        let attempted = self.host.with_invocation(&mut |context| {
+            let mut own = Access::Invocation(context);
+            let name = call.arg(0).as_text().ok_or_else(geometry::type_mismatch)?;
+            let given = &call.args[1..];
+            let given = &given[..given.iter().rposition(|value| !value.is_missing()).map_or(0, |last| last + 1)];
+            let arguments = given
+                .iter()
+                .map(|value| match value {
+                    AutoValue::Object(ObjectRef { key: ObjectKey::Range(held) | ObjectKey::RangeView { reference: held, .. }, .. }) => {
+                        self.resolve(&mut own, held).map(CalcValue::reference)
+                    }
+                    _ => calc_object_model::profile::worksheet_function::to_calc(value),
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let Access::Invocation(context) = own else { unreachable!("it was made above") };
+            let answer = context.call_user_function(&name, &arguments).map_err(|why| AutoError::not_modelled(why, OWNER))?;
+            access = answer.as_reference().cloned();
+            match &access {
+                Some(_) => Ok(AutoValue::Empty),
+                None => calc_object_model::profile::worksheet_function::from_calc(&answer),
+            }
+        });
+        match (attempted, access) {
+            (Some(Ok(_)), Some(reference)) => self.with_target(target, |access, _| self.acquire(access, &reference, RangeAxis::Cells)),
+            (Some(answer), _) => answer,
+            (None, _) => self.fallback_member(target, call),
+        }
     }
     fn application_range(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if let AutoValue::Object(ObjectRef {
@@ -1798,7 +1907,20 @@ impl WorkbookAutomation {
         }
         let old = call.arg(0).as_text().ok_or_else(geometry::type_mismatch)?;
         let replacement = call.arg(1).as_text().ok_or_else(geometry::type_mismatch)?;
-        self.with_write(|session| {
+        // A link that has values takes those of the other workbook with it.
+        let values = self.with_target(target, |access, meta| {
+            let own = self.book_full_name(meta);
+            let _ = &access;
+            Ok(AutoValue::Bool(meta.model.definitions().external_books().any(|(_, book)| {
+                let target = book.target.as_deref().or(book.absolute_target.as_deref());
+                book.sheets.iter().any(|sheet| !sheet.cells.is_empty() || sheet.refresh_error)
+                    && target.and_then(|target| crate::linked_books::full_path(target, &own)).is_some_and(|path| calc_value::workbook_names_equal(&path, &old))
+            })))
+        })?;
+        if matches!(values, AutoValue::Bool(true)) {
+            return self.take_link_values(target, call, &|path| calc_value::workbook_names_equal(path, &old), Some(&replacement));
+        }
+        let changed = self.with_write(|session| {
             let meta = self.metadata()?;
             self.validate(target, &meta)?;
             let full_name = self.book_full_name(&meta);
@@ -1830,7 +1952,10 @@ impl WorkbookAutomation {
                 revision: session.host().revision().get(),
                 cause: Box::new(cause),
             })
-        })
+        })?;
+        // The values come along where the file can be read.
+        let _ = self.take_link_values(target, call, &|path| calc_value::workbook_names_equal(path, &replacement), None);
+        Ok(changed)
     }
     fn worksheet_name(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_target(target, |_, meta| {
@@ -1862,6 +1987,7 @@ impl WorkbookAutomation {
             let (held, axis) = match &target.key {
                 ObjectKey::Range(held)
                 | ObjectKey::RangeFormat(held)
+                | ObjectKey::ShownFormat(held)
                 | ObjectKey::Characters { reference: held, .. }
                 | ObjectKey::RangeEdge {
                     reference: held, ..
@@ -2069,13 +2195,20 @@ impl WorkbookAutomation {
                     .all(|range| range.areas().iter().any(|area| area.contains(cell)));
                 return Ok(contained.then_some(ReferenceLike::cell(cell)));
             }
-            if ranges.iter().any(|range| range.areas().len() != 1) {
-                return Err(AutoError::not_modelled("Application.Intersect with multi-area ranges", OWNER));
-            }
-            let area = ranges[1..].iter().try_fold(ranges[0].areas()[0], |area, next| {
-                area.intersection(next.areas()[0])
+            // Every area of a range meets every area of the next one.
+            let areas = ranges[1..].iter().fold(ranges[0].areas().to_vec(), |areas, next| {
+                areas.iter().flat_map(|area| next.areas().iter().filter_map(|other| area.intersection(*other))).collect()
             });
-            Ok(area.map(ReferenceLike::area))
+            // An area within another one, or the same as one before it, is left out (Excel 16.0.20729).
+            let inside = |at: usize, area: &GridArea| areas.iter().enumerate().any(|(other, held)| {
+                other != at && held.contains(area.first()) && held.contains(area.last()) && (held != area || other < at)
+            });
+            let areas: Vec<_> = areas.iter().enumerate().filter(|(at, area)| !inside(*at, area)).map(|(_, area)| *area).collect();
+            if areas.is_empty() {
+                return Ok(None);
+            }
+            ReferenceLike::from_areas(areas).map(Some)
+                .map_err(|_| AutoError::excel(1004, "Intersect method of Application class failed"))
         })
     }
 
@@ -2163,15 +2296,26 @@ impl ObjectModel for WorkbookAutomation {
         self.host.worksheet_control(sheet, name)
     }
     fn invoke(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let newest = if self.handlers.implements(call.interface, call.member) { None } else { call.newest() };
+        let call = newest.as_ref().unwrap_or(call);
         self.policy.check(call)?;
+        self.follow_open_links(call);
         if calc_object_model::command_bars::CommandBars::handles(target, call) {
             if let Some(refusal) = self.host.with_invocation(&mut |_| {
                 Err(AutoError::not_modelled(
                     format!("{} inside a worksheet invocation", call.label()),
-                    "dc-gvj4p",
+                    "dc-1r82v",
                 ))
             }) {
                 return refusal;
+            }
+            // An add-in asks this at its start too, when no workbook may be open yet.
+            if calc_object_model::command_bars::CommandBars::is_collection(target)
+                && call.member.name.starts_with("Get")
+                && !call.arg(0).as_text().is_some_and(|id| id.eq_ignore_ascii_case("FocusActiveCell"))
+                && let Some(answer) = self.office_control(call)
+            {
+                return answer;
             }
             let workbook = self.workbook_identity()?;
             let runtime = self.runtime();
@@ -2187,6 +2331,9 @@ impl ObjectModel for WorkbookAutomation {
                 }
                 return self.active_book_call(target, call)
                     .unwrap_or_else(|| self.execute_selected_cell_filter(call, action));
+            }
+            if member == "Execute" && call.member.invoke == InvokeKind::Method {
+                return self.execute_command_bar_control(target);
             }
             if calc_object_model::command_bars::CommandBars::is_collection(target)
                 && call.member.invoke == InvokeKind::Method
@@ -2217,7 +2364,22 @@ impl ObjectModel for WorkbookAutomation {
         if let Some(routed) = self.foreign_call(target, call) {
             return routed;
         }
-        if let Some(answer) = self.chart_element_member(target, call) {
+        if let Some(answer) = self.sought_member(target, call) {
+            return answer;
+        }
+        if let Some(answer) = self.note_member(target, call) {
+            return answer;
+        }
+        if let Some(answer) = self.shapes_part_member(target, call) {
+            return answer;
+        }
+        if let Some(answer) = self.old_look_member(target, call) {
+            return answer;
+        }
+        if let Some(answer) = self.shape_link_member(target, call) {
+            return answer;
+        }
+        if let Some(answer) = self.chart_fill_member(target, call).or_else(|| self.chart_element_member(target, call)) {
             return answer;
         }
         if let Some(handler) = self.handlers.get(call.interface, call.member) {
@@ -2283,6 +2445,7 @@ impl ObjectModel for WorkbookAutomation {
         }
         if let ObjectKey::Range(reference)
         | ObjectKey::RangeFormat(reference)
+        | ObjectKey::ShownFormat(reference)
         | ObjectKey::Characters { reference, .. }
         | ObjectKey::RangeEdge { reference, .. }
         | ObjectKey::RangeView { reference, .. }
@@ -2353,6 +2516,8 @@ pub enum ApplicationEvent<'a> {
     SheetActivation { sheet: SheetId, active: bool },
     /// A cell was double-clicked; a handler may cancel its default action.
     SheetBeforeDoubleClick { target: &'a [GridArea] },
+    /// Cells were right-clicked; a handler may keep the menu from opening.
+    SheetBeforeRightClick { target: &'a [GridArea] },
     /// A sheet was added to the originating workbook.
     WorkbookNewSheet { sheet: SheetId },
     /// The originating workbook is about to be saved; a handler may cancel it.
@@ -2381,6 +2546,11 @@ pub trait ApplicationEventObserver {
         event: ApplicationEvent<'_>,
         cancel: &mut bool,
     ) -> Result<(), String>;
+
+    /// Whether it listens to `event` of the application, `SheetBeforeRightClick` for one.
+    fn hears(&self, _event: &str) -> bool {
+        true
+    }
 }
 
 impl HostRuntime {
@@ -2426,6 +2596,15 @@ impl ApplicationEventSource {
 }
 
 impl WorkbookEventObserver for ApplicationEventSource {
+    fn hears_clicks(&self, right: bool) -> bool {
+        let event = if right { "SheetBeforeRightClick" } else { "SheetBeforeDoubleClick" };
+        let observers = self.0.runtime();
+        observers.application_event_observers.borrow().values()
+            .filter(|entry| entry.registration.strong_count() > 0)
+            .filter_map(|entry| entry.observer.upgrade())
+            .any(|observer| observer.hears(event))
+    }
+
     fn workbook_open(&self, session: &mut HostSession) -> Result<(), String> {
         self.deliver(session, ApplicationEvent::WorkbookOpen, &mut false)
     }
@@ -2463,6 +2642,7 @@ impl WorkbookEventObserver for ApplicationEventSource {
                 at = [GridArea::cell(cell)];
                 ApplicationEvent::SheetBeforeDoubleClick { target: &at }
             }
+            E::BeforeRightClick { ref areas } => ApplicationEvent::SheetBeforeRightClick { target: areas },
             E::NewSheet { sheet } => ApplicationEvent::WorkbookNewSheet { sheet },
             E::SheetActivate { sheet } => ApplicationEvent::SheetActivation { sheet, active: true },
             E::SheetDeactivate { sheet } => ApplicationEvent::SheetActivation { sheet, active: false },
@@ -2477,6 +2657,7 @@ impl WorkbookEventObserver for ApplicationEventSource {
 pub struct AutomationObserver {
     model: Rc<WorkbookAutomation>,
     events: Rc<dyn EventSource>,
+    from_start: Cell<bool>,
 }
 impl AutomationObserver {
     /// An event of the workbook: `name` on the workbook, and `whole`, with the workbook first, on the Application.
@@ -2528,14 +2709,15 @@ impl AutomationObserver {
             .map_err(|error: AutoError| error.description())
     }
 
-    fn before_double_click(&self, session: &mut HostSession, at: CellKey, cancel: &mut bool) -> Result<(), String> {
-        let sheet = at.sheet();
-        let target = ReferenceLike::from_areas(vec![GridArea::cell(at)]).map_err(|error| error.to_string())?;
+    /// A click that can be cancelled: `own` on the worksheet, `whole` on the workbook and the application.
+    fn before_click(&self, session: &mut HostSession, areas: &[GridArea], [own, whole]: [&str; 2], cancel: &mut bool) -> Result<(), String> {
+        let sheet = areas.first().ok_or("Nothing was clicked")?.sheet();
+        let target = ReferenceLike::from_areas(areas.to_vec()).map_err(|error| error.to_string())?;
         self.model.context_changed(session);
         let sources = || Ok::<_, AutoError>([
-            (self.model.worksheet_object(sheet)?, "DocEvents", "BeforeDoubleClick"),
-            (self.model.workbook_object()?, "WorkbookEvents", "SheetBeforeDoubleClick"),
-            (self.model.application(), "AppEvents", "SheetBeforeDoubleClick"),
+            (self.model.worksheet_object(sheet)?, "DocEvents", own),
+            (self.model.workbook_object()?, "WorkbookEvents", whole),
+            (self.model.application(), "AppEvents", whole),
         ]);
         let mut told = Ok(());
         for (source, interface, event) in sources().map_err(|error| error.description())? {
@@ -2611,6 +2793,10 @@ impl AutomationObserver {
 }
 
 impl WorkbookEventObserver for AutomationObserver {
+    fn hears_clicks(&self, _right: bool) -> bool {
+        true
+    }
+
     fn context_changed(&self, session: &HostSession) {
         self.model.context_changed(session);
     }
@@ -2664,8 +2850,11 @@ impl WorkbookEventObserver for AutomationObserver {
     fn document_event(&self, session: &mut HostSession, event: &crate::DocumentEvent, cancel: &mut bool) -> Result<(), String> {
         let (window, active) = match *event {
             crate::DocumentEvent::WindowActivation { window, active, .. } => (window, active),
-            // Whoever makes the workbook tells the program or add-in, which hears of no workbook before it has one
+            // Otherwise whoever makes the workbook tells the program or add-in, which hears of no workbook before it has one
             // (`announce`, automation/program.rs).
+            crate::DocumentEvent::NewWorkbook if self.from_start.take() => {
+                return self.model.announce(session, self.events.as_ref()).map_err(|error| error.description());
+            }
             crate::DocumentEvent::NewWorkbook => return Ok(()),
             crate::DocumentEvent::BeforeClose => return self.before_close(session, cancel),
             crate::DocumentEvent::WorkbookActivation { active, .. } => {
@@ -2683,7 +2872,12 @@ impl WorkbookEventObserver for AutomationObserver {
             }
             crate::DocumentEvent::SheetActivate { sheet } => return self.sheet_shown(session, sheet, "Activate", "SheetActivate"),
             crate::DocumentEvent::SheetDeactivate { sheet } => return self.sheet_shown(session, sheet, "Deactivate", "SheetDeactivate"),
-            crate::DocumentEvent::BeforeDoubleClick { at } => return self.before_double_click(session, at, cancel),
+            crate::DocumentEvent::BeforeDoubleClick { at } => {
+                return self.before_click(session, &[GridArea::cell(at)], ["BeforeDoubleClick", "SheetBeforeDoubleClick"], cancel);
+            }
+            crate::DocumentEvent::BeforeRightClick { ref areas } => {
+                return self.before_click(session, areas, ["BeforeRightClick", "SheetBeforeRightClick"], cancel);
+            }
         };
         let name = if active { "WindowActivate" } else { "WindowDeactivate" };
         let events_enabled = session.workbook_events_switch();
@@ -2972,15 +3166,79 @@ fn read_session(
     .ok_or_else(|| AutoError::not_modelled("Range.Value array shape", OWNER))
 }
 
+/// One worksheet function on the cells of `session`. `now` is the time it reads, or else that of the last calculation.
+fn function_on(
+    session: &HostSession,
+    strict: bool,
+    target: calc_func::FunctionCallTarget<'_>,
+    name: &str,
+    args: &[CalcValue],
+    now: Option<f64>,
+) -> Result<CalcValue, AutoError> {
+    let mut environment = session.host().entry_environment();
+    environment.now = now.or(environment.now);
+    let numeric = session.host().recalc_context().numeric;
+    let mut random = target
+        .uses_context(calc_catalogue::ContextFacility::Random)
+        .then(|| session.host().engine.direct_function_random());
+    let mut reader = SessionCells(session, strict);
+    let mut services = calc_func::EvalServices::with_cells(&numeric, &mut reader).with_environment(&environment);
+    if let Some(random) = &mut random {
+        services = services.with_random(random);
+    }
+    worksheet_function::catalogue_call(name, args, &mut services)
+}
 struct SessionCells<'a>(&'a HostSession, bool);
+/// The part of a large area that holds anything, in bands of rows from the top down, none of them larger than one read allows.
+fn held_bands(host: &crate::HostState, area: GridArea) -> Vec<GridArea> {
+    const MOST: u64 = 1_048_576;
+    let sheet = area.sheet();
+    let rectangle = |(top, left, bottom, right): (u32, u32, u32, u32)| {
+        let key = |row, column| CellKey::new(sheet, row, column).expect("a cell of the area");
+        GridArea::new(key(top, left), key(bottom, right)).expect("corners in order")
+    };
+    let mut held: Vec<_> = host.occupied_areas(sheet).into_iter()
+        .filter_map(|part| part.intersection(area))
+        .map(|part| (part.first().row(), part.first().column(), part.last().row(), part.last().column()))
+        .collect();
+    held.sort_unstable();
+    let mut bands: Vec<(u32, u32, u32, u32)> = Vec::new();
+    for part in held {
+        if let Some(band) = bands.last_mut() {
+            let both = (band.0, band.1.min(part.1), band.2.max(part.2), band.3.max(part.3));
+            let small = u64::from(both.2 - both.0 + 1) * u64::from(both.3 - both.1 + 1) <= MOST;
+            if part.0 <= band.2 || (part.0 == band.2 + 1 && small) {
+                *band = both;
+                continue;
+            }
+        }
+        bands.push(part);
+    }
+    bands.into_iter()
+        .flat_map(|(top, left, bottom, right)| {
+            let rows = (MOST / u64::from(right - left + 1)) as u32;
+            (top..=bottom).step_by(rows as usize).map(move |from| (from, left, bottom.min(from.saturating_add(rows - 1)), right))
+        })
+        .map(rectangle)
+        .collect()
+}
+
 impl calc_func::CellReader for SessionCells<'_> {
     fn read_area(
         &mut self,
         area: GridArea,
         visit: &mut dyn FnMut(CellKey, &CalcValue) -> std::ops::ControlFlow<()>,
     ) -> Result<(), calc_func::Unreadable> {
-        let value = read_session(self.0, area, self.1).map_err(|_| calc_func::Unreadable)?;
-        if let Some(array) = value.as_array() {
+        // Beyond what the sheet holds there are only blanks, which nobody waits for: `CountA(Cells)`.
+        let bands = if area.cell_count() > 1024 { held_bands(self.0.host(), area) } else { vec![area] };
+        for area in bands {
+            let value = read_session(self.0, area, self.1).map_err(|_| calc_func::Unreadable)?;
+            let Some(array) = value.as_array() else {
+                if visit(area.first(), &value).is_break() {
+                    return Ok(());
+                }
+                continue;
+            };
             for (index, value) in array.iter_row_major().enumerate() {
                 let at = CellKey::new(
                     area.sheet(),
@@ -2989,11 +3247,9 @@ impl calc_func::CellReader for SessionCells<'_> {
                 )
                 .expect("area cell");
                 if visit(at, value).is_break() {
-                    break;
+                    return Ok(());
                 }
             }
-        } else {
-            let _ = visit(area.first(), &value);
         }
         Ok(())
     }

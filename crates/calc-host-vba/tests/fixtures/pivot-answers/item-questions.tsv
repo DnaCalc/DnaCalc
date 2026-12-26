@@ -1,0 +1,334 @@
+Excel	16.0.20729	1
+outer	inner items some sources lack	result	ok
+outer	inner items some sources lack	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=47;A7=Bolts;B7=30;A8=Nuts;B8=17;A9=North;B9=40;A10=Nuts;B10=40;A11=South;B11=9;A12=Bolts;B12=9;A13=West;B13=75;A14=Bolts;B14=20;A15=Nuts;B15=55;A16=NorthSouth;B16=49;A17=Bolts;B17=9;A18=Nuts;B18=40;A19=Grand Total;B19=220
+outer	inner items some sources lack	calculated	0:
+outer	inner items some sources lack	items Region	East@1 North@2 South@3 West@4 NorthSouth@5{=North+South}
+outer	inner items some sources lack	calculated items Region	1: NorthSouth
+outer	inner items some sources lack	items Product	Bolts@1 Nuts@2
+outer	inner items some sources lack	calculated items Product	0:
+outer	inner items some sources lack	items Quarter	Q1@#N/A Q2@#N/A
+outer	inner items some sources lack	calculated items Quarter	0:
+outer	a source without that inner item	result	ok
+outer	a source without that inner item	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=47;A7=Bolts;B7=30;A8=Nuts;B8=17;A9=North;B9=40;A10=Nuts;B10=40;A11=South;B11=9;A12=Bolts;B12=9;A13=West;B13=75;A14=Bolts;B14=20;A15=Nuts;B15=55;A16=NorthSouth;B16=49;A17=Bolts;B17=9;A18=Nuts;B18=40;A19=NorthTwice;B19=80;A20=Bolts;B20=0;A21=Nuts;B21=80;A22=Grand Total;B22=300
+outer	a source without that inner item	calculated	0:
+outer	a source without that inner item	items Region	East@1 North@2 South@3 West@4 NorthSouth@5{=North+South} NorthTwice@6{=North*2}
+outer	a source without that inner item	calculated items Region	2: NorthSouth,NorthTwice
+outer	a source without that inner item	items Product	Bolts@1 Nuts@2
+outer	a source without that inner item	calculated items Product	0:
+outer	a source without that inner item	items Quarter	Q1@#N/A Q2@#N/A
+outer	a source without that inner item	calculated items Quarter	0:
+outer	a number	result	ok
+outer	a number	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=47;A7=Bolts;B7=30;A8=Nuts;B8=17;A9=North;B9=40;A10=Nuts;B10=40;A11=South;B11=9;A12=Bolts;B12=9;A13=West;B13=75;A14=Bolts;B14=20;A15=Nuts;B15=55;A16=NorthSouth;B16=49;A17=Bolts;B17=9;A18=Nuts;B18=40;A19=NorthTwice;B19=80;A20=Bolts;B20=0;A21=Nuts;B21=80;A22=Hundred;B22=200;A23=Bolts;B23=100;A24=Nuts;B24=100;A25=Grand Total;B25=500
+outer	a number	calculated	0:
+outer	a number	items Region	East@1 North@2 South@3 West@4 NorthSouth@5{=North+South} NorthTwice@6{=North*2} Hundred@7{=100}
+outer	a number	calculated items Region	3: NorthSouth,NorthTwice,Hundred
+outer	a number	items Product	Bolts@1 Nuts@2
+outer	a number	calculated items Product	0:
+outer	a number	items Quarter	Q1@#N/A Q2@#N/A
+outer	a number	calculated items Quarter	0:
+order	two items	result	ok
+order	two items	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=47;A7=North;B7=40;A8=South;B8=9;A9=West;B9=75;A10=One;B10=47;A11=Two;B11=75;A12=Grand Total;B12=293
+order	two items	calculated	0:
+order	two items	items Region	East@1 North@2 South@3 West@4 One@5{=East} Two@6{=West}
+order	two items	calculated items Region	2: One,Two
+order	two items	items Product	Bolts@#N/A Nuts@#N/A
+order	two items	calculated items Product	0:
+order	two items	items Quarter	Q1@#N/A Q2@#N/A
+order	two items	calculated items Quarter	0:
+order	reads a later item	result	ok
+order	reads a later item	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=47;A7=North;B7=40;A8=South;B8=9;A9=West;B9=75;A10=One;B10=150;A11=Two;B11=75;A12=Grand Total;B12=396
+order	reads a later item	calculated	0:
+order	reads a later item	items Region	East@1 North@2 South@3 West@4 One@5{=Two*2} Two@6{=West}
+order	reads a later item	calculated items Region	2: One,Two
+order	reads a later item	items Product	Bolts@#N/A Nuts@#N/A
+order	reads a later item	calculated items Product	0:
+order	reads a later item	items Quarter	Q1@#N/A Q2@#N/A
+order	reads a later item	calculated items Quarter	0:
+order	a circle	result	ok
+order	a circle	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=47;A7=North;B7=40;A8=South;B8=9;A9=West;B9=75;A10=One;B10=#REF!;A11=Two;B11=#REF!;A12=Grand Total;B12=#REF!
+order	a circle	calculated	0:
+order	a circle	items Region	East@1 North@2 South@3 West@4 One@5{=Two*2} Two@6{=One+1}
+order	a circle	calculated items Region	2: One,Two
+order	a circle	items Product	Bolts@#N/A Nuts@#N/A
+order	a circle	calculated items Product	0:
+order	a circle	items Quarter	Q1@#N/A Q2@#N/A
+order	a circle	calculated items Quarter	0:
+order	reads itself	result	ok
+order	reads itself	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=47;A7=North;B7=40;A8=South;B8=9;A9=West;B9=75;A10=One;B10=#REF!;A11=Two;B11=#REF!;A12=Grand Total;B12=#REF!
+order	reads itself	calculated	0:
+order	reads itself	items Region	East@1 North@2 South@3 West@4 One@5{=Two*2} Two@6{=Two+1}
+order	reads itself	calculated items Region	2: One,Two
+order	reads itself	items Product	Bolts@#N/A Nuts@#N/A
+order	reads itself	calculated items Product	0:
+order	reads itself	items Quarter	Q1@#N/A Q2@#N/A
+order	reads itself	calculated items Quarter	0:
+place	by place	result	ok
+place	by place	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=47;A7=North;B7=40;A8=South;B8=9;A9=West;B9=75;A10=First;B10=47;A11=Last;B11=75;A12=Grand Total;B12=293
+place	by place	calculated	0:
+place	by place	items Region	East@1 North@2 South@3 West@4 First@5{=Region[1]*1} Last@6{=Region[4]*1}
+place	by place	calculated items Region	2: First,Last
+place	by place	items Product	Bolts@#N/A Nuts@#N/A
+place	by place	calculated items Product	0:
+place	by place	items Quarter	Q1@#N/A Q2@#N/A
+place	by place	calculated items Quarter	0:
+place	the first hidden	result	ok
+place	the first hidden	cells	A5=Row Labels;B5=Sum of Amount;A6=North;B6=40;A7=South;B7=9;A8=West;B8=75;A9=First;B9=40;A10=Last;B10=40;A11=Grand Total;B11=204
+place	the first hidden	calculated	0:
+place	the first hidden	items Region	East@#N/A North@1 South@2 West@3 First@4{=Region[1]*1} Last@5{=Region[4]*1}
+place	the first hidden	calculated items Region	2: First,Last
+place	the first hidden	items Product	Bolts@#N/A Nuts@#N/A
+place	the first hidden	calculated items Product	0:
+place	the first hidden	items Quarter	Q1@#N/A Q2@#N/A
+place	the first hidden	calculated items Quarter	0:
+place	all shown	result	ok
+place	all shown	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=47;A7=North;B7=40;A8=South;B8=9;A9=West;B9=75;A10=First;B10=47;A11=Last;B11=75;A12=Grand Total;B12=293
+place	all shown	calculated	0:
+place	all shown	items Region	East@1 North@2 South@3 West@4 First@5{=Region[1]*1} Last@6{=Region[4]*1}
+place	all shown	calculated items Region	2: First,Last
+place	all shown	items Product	Bolts@#N/A Nuts@#N/A
+place	all shown	calculated items Product	0:
+place	all shown	items Quarter	Q1@#N/A Q2@#N/A
+place	all shown	calculated items Quarter	0:
+place	sorted by value	result	ok
+place	sorted by value	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=47;A7=North;B7=40;A8=South;B8=9;A9=West;B9=75;A10=First;B10=47;A11=Last;B11=75;A12=Grand Total;B12=293
+place	sorted by value	calculated	0:
+place	sorted by value	items Region	East@1 North@2 South@3 West@4 First@5{=Region[1]*1} Last@6{=Region[4]*1}
+place	sorted by value	calculated items Region	2: First,Last
+place	sorted by value	items Product	Bolts@#N/A Nuts@#N/A
+place	sorted by value	calculated items Product	0:
+place	sorted by value	items Quarter	Q1@#N/A Q2@#N/A
+place	sorted by value	calculated items Quarter	0:
+place	sorted down by label	result	ok
+place	sorted down by label	cells	A5=Row Labels;B5=Sum of Amount;A6=West;B6=75;A7=South;B7=9;A8=North;B8=40;A9=Last;B9=#REF!;A10=First;B10=75;A11=East;B11=47;A12=Grand Total;B12=#REF!
+place	sorted down by label	calculated	0:
+place	sorted down by label	items Region	West@1 South@2 North@3 Last@4{=Region[4]*1} First@5{=Region[1]*1} East@6
+place	sorted down by label	calculated items Region	2: Last,First
+place	sorted down by label	items Product	Bolts@#N/A Nuts@#N/A
+place	sorted down by label	calculated items Product	0:
+place	sorted down by label	items Quarter	Q1@#N/A Q2@#N/A
+place	sorted down by label	calculated items Quarter	0:
+gone	items	result	ok
+gone	items	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=47;A7=North;B7=40;A8=South;B8=9;A9=West;B9=75;A10=One;B10=122;A11=Two;B11=244;A12=Grand Total;B12=537
+gone	items	calculated	0:
+gone	items	items Region	East@1 North@2 South@3 West@4 One@5{=East+West} Two@6{=One*2}
+gone	items	calculated items Region	2: One,Two
+gone	items	items Product	Bolts@#N/A Nuts@#N/A
+gone	items	calculated items Product	0:
+gone	items	items Quarter	Q1@#N/A Q2@#N/A
+gone	items	calculated items Quarter	0:
+gone	the item it reads deleted	result	ok
+gone	the item it reads deleted	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=47;A7=North;B7=40;A8=South;B8=9;A9=West;B9=75;A10=Two;B10=#NAME?;A11=Grand Total;B11=#NAME?
+gone	the item it reads deleted	calculated	0:
+gone	the item it reads deleted	items Region	East@1 North@2 South@3 West@4 Two@5{=#NAME?*2}
+gone	the item it reads deleted	calculated items Region	1: Two
+gone	the item it reads deleted	items Product	Bolts@#N/A Nuts@#N/A
+gone	the item it reads deleted	calculated items Product	0:
+gone	the item it reads deleted	items Quarter	Q1@#N/A Q2@#N/A
+gone	the item it reads deleted	calculated items Quarter	0:
+quotes	quoted	result	ok
+quotes	quoted	cells	A5=Row Labels;B5=Sum of Amount;A6=2024;B6=20;A7=A1;B7=30;A8=a-b;B8=40;A9=Far East;B9=10;A10=TRUE;B10=50;A11=New one;B11=100;A12=Grand Total;B12=250
+quotes	quoted	calculated	0:
+quotes	quoted	items Region	2024@1 A1@2 a-b@3 Far East@4 TRUE@5 New one@6{='Far East'+'2024'+A1+'a-b'}
+quotes	quoted	calculated items Region	1: New one
+quotes	quoted	items Product	Bolts@#N/A Nuts@#N/A O'Neil@#N/A
+quotes	quoted	calculated items Product	0:
+quotes	quoted	items Quarter	Q1@#N/A Q2@#N/A
+quotes	quoted	calculated items Quarter	0:
+quotes	spaces without quotes	result	ok
+quotes	spaces without quotes	cells	A5=Row Labels;B5=Sum of Amount;A6=2024;B6=20;A7=A1;B7=30;A8=a-b;B8=40;A9=Far East;B9=10;A10=TRUE;B10=50;A11=New one;B11=100;A12=Bare;B12=20;A13=Grand Total;B13=270
+quotes	spaces without quotes	calculated	0:
+quotes	spaces without quotes	items Region	2024@1 A1@2 a-b@3 Far East@4 TRUE@5 New one@6{='Far East'+'2024'+A1+'a-b'} Bare@7{='Far East'*2}
+quotes	spaces without quotes	calculated items Region	2: New one,Bare
+quotes	spaces without quotes	items Product	Bolts@#N/A Nuts@#N/A O'Neil@#N/A
+quotes	spaces without quotes	calculated items Product	0:
+quotes	spaces without quotes	items Quarter	Q1@#N/A Q2@#N/A
+quotes	spaces without quotes	calculated items Quarter	0:
+quotes	a number as a name	result	ok
+quotes	a number as a name	cells	A5=Row Labels;B5=Sum of Amount;A6=2024;B6=20;A7=A1;B7=30;A8=a-b;B8=40;A9=Far East;B9=10;A10=TRUE;B10=50;A11=New one;B11=100;A12=Bare;B12=20;A13=Year;B13=4048;A14=Grand Total;B14=4318
+quotes	a number as a name	calculated	0:
+quotes	a number as a name	items Region	2024@1 A1@2 a-b@3 Far East@4 TRUE@5 New one@6{='Far East'+'2024'+A1+'a-b'} Bare@7{='Far East'*2} Year@8{=2024*2}
+quotes	a number as a name	calculated items Region	3: New one,Bare,Year
+quotes	a number as a name	items Product	Bolts@#N/A Nuts@#N/A O'Neil@#N/A
+quotes	a number as a name	calculated items Product	0:
+quotes	a number as a name	items Quarter	Q1@#N/A Q2@#N/A
+quotes	a number as a name	calculated items Quarter	0:
+quotes	a cell as a name	result	ok
+quotes	a cell as a name	cells	A5=Row Labels;B5=Sum of Amount;A6=2024;B6=20;A7=A1;B7=30;A8=a-b;B8=40;A9=Far East;B9=10;A10=TRUE;B10=50;A11=New one;B11=100;A12=Bare;B12=20;A13=Year;B13=4048;A14=Cell;B14=60;A15=Grand Total;B15=4378
+quotes	a cell as a name	calculated	0:
+quotes	a cell as a name	items Region	2024@1 A1@2 a-b@3 Far East@4 TRUE@5 New one@6{='Far East'+'2024'+A1+'a-b'} Bare@7{='Far East'*2} Year@8{=2024*2} Cell@9{=A1*2}
+quotes	a cell as a name	calculated items Region	4: New one,Bare,Year,Cell
+quotes	a cell as a name	items Product	Bolts@#N/A Nuts@#N/A O'Neil@#N/A
+quotes	a cell as a name	calculated items Product	0:
+quotes	a cell as a name	items Quarter	Q1@#N/A Q2@#N/A
+quotes	a cell as a name	calculated items Quarter	0:
+quotes	a name with an apostrophe	result	ok
+quotes	a name with an apostrophe	cells	A5=Row Labels;B5=Sum of Amount;A6=2024;B6=20;A7=A1;B7=30;A8=a-b;B8=40;A9=Far East;B9=10;A10=TRUE;B10=50;A11=New one;B11=100;A12=Bare;B12=20;A13=Year;B13=4048;A14=Cell;B14=60;A15=Grand Total;B15=4378
+quotes	a name with an apostrophe	calculated	0:
+quotes	a name with an apostrophe	items Region	2024@1 A1@2 a-b@3 Far East@4 TRUE@5 New one@6{='Far East'+'2024'+A1+'a-b'} Bare@7{='Far East'*2} Year@8{=2024*2} Cell@9{=A1*2}
+quotes	a name with an apostrophe	calculated items Region	4: New one,Bare,Year,Cell
+quotes	a name with an apostrophe	items Product	Bolts@#N/A Nuts@#N/A O'Neil@#N/A Twice@#N/A{=Product['O''Neil']*2}
+quotes	a name with an apostrophe	calculated items Product	1: Twice
+quotes	a name with an apostrophe	items Quarter	Q1@#N/A Q2@#N/A
+quotes	a name with an apostrophe	calculated items Quarter	0:
+clash	details of the calculated item	result	ok Sheet1: A1=Region;B1=Product;C1=Quarter;D1=Amount;E1=Qty;F1=Net Cost
+clash	details of the calculated item	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=47;A7=North;B7=40;A8=South;B8=9;A9=West;B9=75;A10=EastWest;B10=122;A11=Grand Total;B11=293
+clash	details of the calculated item	calculated	0:
+clash	details of the calculated item	items Region	East@1 North@2 South@3 West@4 EastWest@5{=East+West}
+clash	details of the calculated item	calculated items Region	1: EastWest
+clash	details of the calculated item	items Product	Bolts@#N/A Nuts@#N/A
+clash	details of the calculated item	calculated items Product	0:
+clash	details of the calculated item	items Quarter	Q1@#N/A Q2@#N/A
+clash	details of the calculated item	calculated items Quarter	0:
+clash	a record of the same name	result	ok
+clash	a record of the same name	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=37;A7=North;B7=40;A8=South;B8=9;A9=West;B9=75;A10=EastWest;B10=10;A11=Grand Total;B11=171
+clash	a record of the same name	calculated	0:
+clash	a record of the same name	items Region	East@1 North@2 South@3 West@4 EastWest@5
+clash	a record of the same name	calculated items Region	0:
+clash	a record of the same name	items Product	Bolts@#N/A Nuts@#N/A
+clash	a record of the same name	calculated items Product	0:
+clash	a record of the same name	items Quarter	Q1@#N/A Q2@#N/A
+clash	a record of the same name	calculated items Quarter	0:
+clash	custom subtotals	result	ok
+clash	custom subtotals	cells	A5=Row Labels;B5=Sum of Amount;A6=East;A7=Bolts;B7=30;A8=Nuts;B8=7;A9=East Sum;B9=37;A10=East Average;B10=18.5;A11=North;A12=Nuts;B12=40;A13=North Sum;B13=40;A14=North Average;B14=40;A15=South;A16=Bolts;B16=9;A17=South Sum;B17=9;A18=South Average;B18=9;A19=West;A20=Bolts;B20=20;A21=Nuts;B21=55;A22=West Sum;B22=75;A23=West Average;B23=37.5;A24=EastWest;A25=Nuts;B25=10;A26=EastWest Sum;B26=10;A27=EastWest Average;B27=10;A28=Grand Total;B28=171
+clash	custom subtotals	calculated	0:
+clash	custom subtotals	items Region	East@1 North@2 South@3 West@4 EastWest@5
+clash	custom subtotals	calculated items Region	0:
+clash	custom subtotals	items Product	Bolts@1 Nuts@2
+clash	custom subtotals	calculated items Product	0:
+clash	custom subtotals	items Quarter	Q1@#N/A Q2@#N/A
+clash	custom subtotals	calculated items Quarter	0:
+none	ListFormulas without formulas	result	ok Sheet3: A1=Calculated Field;A2=Solve Order;B2=Field;C2=Formula;A4=Calculated Item;A5=Solve Order;B5=Item;C5=Formula;A8=Note:;B8=When a cell is updated by more than one formula,;B9=the value is set by the formula with the last solve order.;B11=To change the solve order for multiple calculated items or fields,;B12=on the Options tab, in the Calculations group, click Fields, Items, & Sets, and then click Solve Order.
+none	ListFormulas without formulas	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=47;A7=North;B7=40;A8=South;B8=9;A9=West;B9=75;A10=Grand Total;B10=171
+none	ListFormulas without formulas	calculated	0:
+none	ListFormulas without formulas	items Region	East@1 North@2 South@3 West@4
+none	ListFormulas without formulas	calculated items Region	0:
+none	ListFormulas without formulas	items Product	Bolts@#N/A Nuts@#N/A
+none	ListFormulas without formulas	calculated items Product	0:
+none	ListFormulas without formulas	items Quarter	Q1@#N/A Q2@#N/A
+none	ListFormulas without formulas	calculated items Quarter	0:
+fields	ListFormulas with a field only	result	ok Sheet3: A1=Calculated Field;A2=Solve Order;B2=Field;C2=Formula;A3=1;B3=Price;C3==Amount/Qty;A5=Calculated Item;A6=Solve Order;B6=Item;C6=Formula;A9=Note:;B9=When a cell is updated by more than one formula,;B10=the value is set by the formula with the last solve order.;B12=To change the solve order for multiple calculated items or fields,;B13=on the Options tab, in the Calculations group, click Fields, Items, & Sets, and then click Solve Order.
+fields	ListFormulas with a field only	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=47;A7=North;B7=40;A8=South;B8=9;A9=West;B9=75;A10=Grand Total;B10=171
+fields	ListFormulas with a field only	calculated	1: Price
+fields	ListFormulas with a field only	items Region	East@1 North@2 South@3 West@4
+fields	ListFormulas with a field only	calculated items Region	0:
+fields	ListFormulas with a field only	items Product	Bolts@#N/A Nuts@#N/A
+fields	ListFormulas with a field only	calculated items Product	0:
+fields	ListFormulas with a field only	items Quarter	Q1@#N/A Q2@#N/A
+fields	ListFormulas with a field only	calculated items Quarter	0:
+items	ListFormulas with an item only	result	ok Sheet3: A1=Calculated Field;A2=Solve Order;B2=Field;C2=Formula;A4=Calculated Item;A5=Solve Order;B5=Item;C5=Formula;A6=1;B6=EastWest;C6==East+West;A9=Note:;B9=When a cell is updated by more than one formula,;B10=the value is set by the formula with the last solve order.;B12=To change the solve order for multiple calculated items or fields,;B13=on the Options tab, in the Calculations group, click Fields, Items, & Sets, and then click Solve Order.
+items	ListFormulas with an item only	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=47;A7=North;B7=40;A8=South;B8=9;A9=West;B9=75;A10=EastWest;B10=122;A11=Grand Total;B11=293
+items	ListFormulas with an item only	calculated	0:
+items	ListFormulas with an item only	items Region	East@1 North@2 South@3 West@4 EastWest@5{=East+West}
+items	ListFormulas with an item only	calculated items Region	1: EastWest
+items	ListFormulas with an item only	items Product	Bolts@#N/A Nuts@#N/A
+items	ListFormulas with an item only	calculated items Product	0:
+items	ListFormulas with an item only	items Quarter	Q1@#N/A Q2@#N/A
+items	ListFormulas with an item only	calculated items Quarter	0:
+pagenames	ShowPages	result	ok Data tables 0 shapes 0 | Sheet7 tables 1 shapes 0 | Sheet6 tables 1 shapes 0 | Data (2) tables 1 shapes 0 | History tables 1 shapes 0 | Sheet3 tables 1 shapes 0 | Out tables 1 shapes 0
+pagenames	ShowPages	cells	A3=Region;B3=(All);A5=Row Labels;B5=Sum of Amount;A6=Bolts;B6=50;A7=Nuts;B7=90;A8=Grand Total;B8=140
+pagenames	ShowPages	calculated	0:
+pagenames	ShowPages	items Region	A name that is longer than thirty-one letters@#N/A A/B@#N/A Data@#N/A History@#N/A q'@#N/A
+pagenames	ShowPages	calculated items Region	0:
+pagenames	ShowPages	items Product	Bolts@1 Nuts@2
+pagenames	ShowPages	calculated items Product	0:
+pagenames	ShowPages	items Quarter	Q1@#N/A Q2@#N/A
+pagenames	ShowPages	calculated items Quarter	0:
+pagehidden	ShowPages	result	ok Data tables 0 shapes 0 | East tables 1 shapes 0 | South tables 1 shapes 0 | West tables 1 shapes 0 | Out tables 1 shapes 0
+pagehidden	ShowPages	cells	A3=Region;B3=(Multiple Items);A5=Row Labels;B5=Sum of Amount;A6=Bolts;B6=59;A7=Nuts;B7=72;A8=Grand Total;B8=131
+pagehidden	ShowPages	calculated	0:
+pagehidden	ShowPages	items Region	East@#N/A North@#N/A South@#N/A West@#N/A
+pagehidden	ShowPages	calculated items Region	0:
+pagehidden	ShowPages	items Product	Bolts@1 Nuts@2
+pagehidden	ShowPages	calculated items Product	0:
+pagehidden	ShowPages	items Quarter	Q1@#N/A Q2@#N/A
+pagehidden	ShowPages	calculated items Quarter	0:
+pageslicer	ShowPages	result	ok Data tables 0 shapes 0 | East tables 1 shapes 0 | North tables 1 shapes 0 | South tables 1 shapes 0 | West tables 1 shapes 0 | Out tables 1 shapes 1 slicer tables 1
+pageslicer	ShowPages	cells	A3=Region;B3=(All);A5=Row Labels;B5=Sum of Amount;A6=Bolts;B6=30;A7=Nuts;B7=102;A8=Grand Total;B8=132
+pageslicer	ShowPages	calculated	0:
+pageslicer	ShowPages	items Region	East@#N/A North@#N/A South@#N/A West@#N/A
+pageslicer	ShowPages	calculated items Region	0:
+pageslicer	ShowPages	items Product	Bolts@1 Nuts@2
+pageslicer	ShowPages	calculated items Product	0:
+pageslicer	ShowPages	items Quarter	Q1@#N/A Q2@#N/A
+pageslicer	ShowPages	calculated items Quarter	0:
+slicer	a field off the table	result	ok Q1 selected False data True, Q2 selected True data True
+slicer	a field off the table	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=37;A7=North;B7=40;A8=West;B8=55;A9=Grand Total;B9=132
+slicer	a field off the table	calculated	0:
+slicer	a field off the table	items Region	East@1 North@2 South@3 West@4
+slicer	a field off the table	calculated items Region	0:
+slicer	a field off the table	items Product	Bolts@#N/A Nuts@#N/A
+slicer	a field off the table	calculated items Product	0:
+slicer	a field off the table	items Quarter	Q1@#N/A Q2@#N/A
+slicer	a field off the table	calculated items Quarter	0:
+slicer	its slicer deleted	result	ok
+slicer	its slicer deleted	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=47;A7=North;B7=40;A8=South;B8=9;A9=West;B9=75;A10=Grand Total;B10=171
+slicer	its slicer deleted	calculated	0:
+slicer	its slicer deleted	items Region	East@1 North@2 South@3 West@4
+slicer	its slicer deleted	calculated items Region	0:
+slicer	its slicer deleted	items Product	Bolts@#N/A Nuts@#N/A
+slicer	its slicer deleted	calculated items Product	0:
+slicer	its slicer deleted	items Quarter	Q1@#N/A Q2@#N/A
+slicer	its slicer deleted	calculated items Quarter	0:
+slicer	the field put on the rows then	result	ok
+slicer	the field put on the rows then	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=37;A7=Q2;B7=37;A8=North;B8=40;A9=Q2;B9=40;A10=West;B10=55;A11=Q2;B11=55;A12=Grand Total;B12=132
+slicer	the field put on the rows then	calculated	0:
+slicer	the field put on the rows then	items Region	East@1 North@2 South@3 West@4
+slicer	the field put on the rows then	calculated items Region	0:
+slicer	the field put on the rows then	items Product	Bolts@#N/A Nuts@#N/A
+slicer	the field put on the rows then	calculated items Product	0:
+slicer	the field put on the rows then	items Quarter	Q1@#N/A Q2@1
+slicer	the field put on the rows then	calculated items Quarter	0:
+slicerdata	beside a label filter	result	ok Bolts selected True data True, Nuts selected True data True
+slicerdata	beside a label filter	cells	A5=Row Labels;B5=Sum of Amount;A6=South;B6=9;A7=Bolts;B7=9;A8=Grand Total;B8=9
+slicerdata	beside a label filter	calculated	0:
+slicerdata	beside a label filter	items Region	East@1 North@2 South@3 West@4
+slicerdata	beside a label filter	calculated items Region	0:
+slicerdata	beside a label filter	items Product	Bolts@1 Nuts@2
+slicerdata	beside a label filter	calculated items Product	0:
+slicerdata	beside a label filter	items Quarter	Q1@#N/A Q2@#N/A
+slicerdata	beside a label filter	calculated items Quarter	0:
+slicerdata	beside a value filter	result	ok Bolts selected True data True, Nuts selected True data True
+slicerdata	beside a value filter	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=47;A7=Bolts;B7=30;A8=Nuts;B8=17;A9=North;B9=40;A10=Nuts;B10=40;A11=West;B11=75;A12=Bolts;B12=20;A13=Nuts;B13=55;A14=Grand Total;B14=162
+slicerdata	beside a value filter	calculated	0:
+slicerdata	beside a value filter	items Region	East@1 North@2 South@3 West@4
+slicerdata	beside a value filter	calculated items Region	0:
+slicerdata	beside a value filter	items Product	Bolts@1 Nuts@2
+slicerdata	beside a value filter	calculated items Product	0:
+slicerdata	beside a value filter	items Quarter	Q1@#N/A Q2@#N/A
+slicerdata	beside a value filter	calculated items Quarter	0:
+slicerblanks	up	result	ok East selected True data True, West selected True data True, (blank) selected True data True
+slicerblanks	up	cells	A5=Row Labels;B5=Sum of Amount;A6=Bolts;B6=50;A7=Nuts;B7=10;A8=Grand Total;B8=60
+slicerblanks	up	calculated	0:
+slicerblanks	up	items Region	East@#N/A West@#N/A (blank)@#N/A
+slicerblanks	up	calculated items Region	0:
+slicerblanks	up	items Product	Bolts@1 Nuts@2
+slicerblanks	up	calculated items Product	0:
+slicerblanks	up	items Quarter	Q1@#N/A Q2@#N/A
+slicerblanks	up	calculated items Quarter	0:
+slicerblanks	down	result	ok (blank) selected True data True, West selected True data True, East selected True data True
+slicerblanks	down	cells	A5=Row Labels;B5=Sum of Amount;A6=Bolts;B6=50;A7=Nuts;B7=10;A8=Grand Total;B8=60
+slicerblanks	down	calculated	0:
+slicerblanks	down	items Region	East@#N/A West@#N/A (blank)@#N/A
+slicerblanks	down	calculated items Region	0:
+slicerblanks	down	items Product	Bolts@1 Nuts@2
+slicerblanks	down	calculated items Product	0:
+slicerblanks	down	items Quarter	Q1@#N/A Q2@#N/A
+slicerblanks	down	calculated items Quarter	0:
+slicerpage	two items chosen	result	ok several True East selected True data True, North selected False data True, South selected True data True, West selected True data True
+slicerpage	two items chosen	cells	A3=Region;B3=(Multiple Items);A5=Row Labels;B5=Sum of Amount;A6=Bolts;B6=59;A7=Nuts;B7=72;A8=Grand Total;B8=131
+slicerpage	two items chosen	calculated	0:
+slicerpage	two items chosen	items Region	East@#N/A North@#N/A South@#N/A West@#N/A
+slicerpage	two items chosen	calculated items Region	0:
+slicerpage	two items chosen	items Product	Bolts@1 Nuts@2
+slicerpage	two items chosen	calculated items Product	0:
+slicerpage	two items chosen	items Quarter	Q1@#N/A Q2@#N/A
+slicerpage	two items chosen	calculated items Quarter	0:
+slicerpage	one item chosen	result	ok several True page (All) East selected True data True, North selected False data True, South selected False data True, West selected False data True
+slicerpage	one item chosen	cells	A3=Region;B3=East;A5=Row Labels;B5=Sum of Amount;A6=Bolts;B6=30;A7=Nuts;B7=17;A8=Grand Total;B8=47
+slicerpage	one item chosen	calculated	0:
+slicerpage	one item chosen	items Region	East@#N/A North@#N/A South@#N/A West@#N/A
+slicerpage	one item chosen	calculated items Region	0:
+slicerpage	one item chosen	items Product	Bolts@1 Nuts@2
+slicerpage	one item chosen	calculated items Product	0:
+slicerpage	one item chosen	items Quarter	Q1@#N/A Q2@#N/A
+slicerpage	one item chosen	calculated items Quarter	0:

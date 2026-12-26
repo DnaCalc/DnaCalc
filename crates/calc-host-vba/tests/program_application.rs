@@ -3,7 +3,7 @@
 use calc_func::UserFunctionContext;
 use calc_host::HostSession;
 use calc_host::automation::{
-    Actor, AutomationHost, CallerContext, FileOrigin, Grant, HostRuntime, ProgramAutomation, ProgramFiles,
+    Actor, AutomationHost, CallerContext, FileOrigin, Grant, HostRuntime, ProgramAutomation, ProgramFiles, WorkbookAutomation,
 };
 use calc_host_vba::{ApplicationOptions, ProjectGrant, install_application_in};
 use calc_macro_security::MacroSecurity;
@@ -244,6 +244,35 @@ fn events_reach_the_program_and_nothing_is_left_behind() {
     assert!(runtime.upgrade().is_none(), "the application ends with its model");
 }
 
+/// An add-in hears of the workbook that its own macro makes, before the call returns.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_jiaqa__a_listener_of_every_workbook_hears_of_a_new_one_from_its_start() {
+    let client = client();
+    let heard = Rc::new(Heard::default());
+    let kept = Rc::new(RefCell::new(Vec::new()));
+    let (events, disk, runtime, models) = (heard.clone(), client.disk.clone(), Rc::downgrade(&client.runtime), kept.clone());
+    client.runtime.on_workbook_made(Rc::new(move |id| {
+        let runtime = runtime.upgrade().unwrap();
+        let session = runtime.session_of(id).unwrap();
+        let host = Rc::new(Program { disk: disk.clone(), events: Cell::new(true) });
+        let model = Rc::new(WorkbookAutomation::with_runtime(host, &runtime));
+        let mut session = session.borrow_mut();
+        model.context_changed_from_host_in(session.host(), session.file_full_name(), Some(id));
+        session.set_workbook_event_observer(Some(model.observer_from_start(events.clone())));
+        models.borrow_mut().push(model);
+    }));
+    let told = || {
+        let mut told = heard.0.take();
+        // The workbook and the application both have events named WindowActivate and WindowDeactivate.
+        told.retain(|event| event.contains("Workbook") || event.contains("Window"));
+        told.dedup();
+        told
+    };
+    client.add();
+    assert_eq!(told(), ["NewWorkbook", "WorkbookActivate", "WindowActivate"]);
+}
+
 /// `Application.DnaCalcProcessor` is ours, so the type library has no such member and a client asks for it by name.
 /// LN of this number has another last bit on AMD's processors than on Intel's (dc-vnkxi).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -292,4 +321,21 @@ fn the_application_calculates_as_the_processor_a_program_chooses() {
     assert_eq!(choose(1).is_ok(), own_x87);
     choose(0).unwrap();
     assert_eq!(chosen(), by_default);
+}
+
+/// An add-in or another program asks this of Excel's own controls at its start, before there is a workbook.
+#[test]
+fn dc_1r82v__excels_controls_answer_with_and_without_a_workbook() {
+    let client = client();
+    let book = client.add();
+    let bars = client.at(&[("CommandBars", &[])]);
+    let asks = |member: &str, name: &str| client.call(&bars, member, "call", vec![AutoValue::text(name)]);
+    for open in [true, false] {
+        assert_eq!(asks("GetEnabledMso", "FileOpen").map_err(|error| error.description()).map(|said| matches!(said, AutoValue::Bool(true))), Ok(true), "{open}");
+        assert!(matches!(asks("GetVisibleMso", "FileSave"), Ok(AutoValue::Bool(true))), "{open}");
+        assert_eq!(asks("GetEnabledMso", "NoSuchControl").unwrap_err().number(), 5);
+        if open {
+            client.call(&book, "Close", "call", vec![AutoValue::Bool(false)]).unwrap();
+        }
+    }
 }

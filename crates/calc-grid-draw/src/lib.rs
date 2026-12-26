@@ -22,4 +22,4 @@ mod text;
 
 pub use fonts::Fonts;
 pub use list::{Color, DrawingList, Face, Glyph, Item, Matrix, Rect, Text};
-pub use page::{Clock, PRINTER_DPI, Paper, page};
+pub use page::{Clock, PRINTER_DPI, Paper, START, page};

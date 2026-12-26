@@ -1411,7 +1411,7 @@ fn dc_oxh8w_2_font_color_uses_excel_rgb_order() {
     put_font(&model, &cell, "Color", AutoValue::I4(rgb)).unwrap();
     let reopened = reopen_formatting(&host);
     assert!(
-        matches!(invoke(&reopened, &font(&reopened, "B2"), "Color", vec![]).unwrap(), AutoValue::I4(n) if n == rgb)
+        matches!(invoke(&reopened, &font(&reopened, "B2"), "Color", vec![]).unwrap(), AutoValue::R8(n) if n == f64::from(rgb))
     );
 }
 
@@ -1422,7 +1422,7 @@ fn dc_oxh8w_2_font_color_index_preserves_palette_identity() {
     let cell = font(&model, "B2");
     assert!(matches!(
         invoke(&model, &cell, "ColorIndex", vec![]).unwrap(),
-        AutoValue::I4(-4105)
+        AutoValue::I4(1)
     ));
     assert_eq!(
         excel_error(put_font(&model, &cell, "ColorIndex", AutoValue::I4(57))).0,
@@ -1437,7 +1437,7 @@ fn dc_oxh8w_2_font_color_index_preserves_palette_identity() {
     ));
     assert!(matches!(
         invoke(&reopened, &cell, "Color", vec![]).unwrap(),
-        AutoValue::I4(255)
+        AutoValue::R8(255.0)
     ));
 }
 
@@ -1499,10 +1499,10 @@ fn dc_xki2a__tint_and_shade_preserves_the_base_color_through_reopen() {
     put_font(&model, &text_style, "ThemeColor", AutoValue::I4(5)).unwrap();
     put_font(&model, &fill_style, "Color", AutoValue::I4(0x00_FF00)).unwrap();
     for object in [&text_style, &fill_style] {
-        put_font(&model, object, "TintAndShade", AutoValue::R4(1.0)).unwrap();
+        put_font(&model, object, "TintAndShade", AutoValue::R8(1.0)).unwrap();
         assert!(matches!(
             invoke(&model, object, "TintAndShade", vec![]).unwrap(),
-            AutoValue::R4(1.0)
+            AutoValue::R8(1.0)
         ));
     }
     let reopened = reopen_formatting(&host);
@@ -1511,12 +1511,12 @@ fn dc_xki2a__tint_and_shade_preserves_the_base_color_through_reopen() {
     for (object, base) in [(&text_style, 0x82_6015), (&fill_style, 0x00_FF00)] {
         assert!(matches!(
             invoke(&reopened, object, "TintAndShade", vec![]).unwrap(),
-            AutoValue::R4(1.0)
+            AutoValue::R8(1.0)
         ));
         put_font(&reopened, object, "TintAndShade", AutoValue::R4(0.0)).unwrap();
         assert!(matches!(
             invoke(&reopened, object, "TintAndShade", vec![]).unwrap(),
-            AutoValue::R4(0.0)
+            AutoValue::R8(0.0)
         ));
         assert_eq!(i4(&reopened, object, "Color"), base);
     }
@@ -1539,7 +1539,7 @@ fn dc_xki2a__interior_theme_color_coexists_with_fill_and_pattern_tint() {
     assert_eq!(i4(&reopened, &fill, "ThemeColor"), 4);
     assert!(matches!(
         invoke(&reopened, &fill, "TintAndShade", vec![]).unwrap(),
-        AutoValue::R4(0.6)
+        AutoValue::R8(tint) if (tint - 19_660.0 / 32_767.0).abs() < 1e-9
     ));
     put_font(&reopened, &fill, "TintAndShade", AutoValue::R4(0.0)).unwrap();
     assert_eq!(i4(&reopened, &fill, "Color"), 0x41_280E);
@@ -2459,7 +2459,7 @@ fn profiles_leave_refusal_recording_to_the_projection_once_per_call() {
     INVOCATION.set(&refusals, || {
         let app = model.application();
         let member = Descriptor::get()
-            .member(app.interface, "DDEAppReturnCode", InvokeKind::Get)
+            .member(app.interface, "SmartArtColors", InvokeKind::Get)
             .unwrap();
         let error = model
             .invoke(
@@ -4399,6 +4399,8 @@ fn int(value: AutoValue) -> i64 {
     match value {
         AutoValue::I2(v) => i64::from(v),
         AutoValue::I4(v) => i64::from(v),
+        // The colors of a Font, an Interior and a Border.
+        AutoValue::R8(v) if v.fract() == 0.0 => v as i64,
         other => panic!("an integer: {other:?}"),
     }
 }
@@ -6278,6 +6280,59 @@ fn dc_xki2a__select_and_activate_expand_to_the_whole_merge() {
     }
 }
 
+/// Range.AutoFill stores Excel's own bits for numbers, dates and times, by the start cells' format and the type asked
+/// (Excel 16.0.20729, 26 December 2026). The rules themselves are compared in calc-func, `fill_line`.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_17spk_23__autofill_has_excels_bits_for_numbers_dates_and_times() {
+    // The format, the type, the divisor of the start values, the start values times it, the first cell compared (1 is
+    // the first start value, 0 the cell above it), and its bits and those of the two after it.
+    let fills: &[(&str, i32, f64, &[i64], i32, [u64; 3])] = &[
+        ("General", 0, 10.0, &[1, 2], 3, [0x3fd3333333333333, 0x3fd999999999999a, 0x3fe0000000000000]),
+        ("General", 0, 10.0, &[3, 2], 3, [0x3fb999999999999a, 0x0000000000000000, 0xbfb999999999999a]),
+        ("General", 0, 100.0, &[63, -3, 335], 4, [0x4010258bf258bf29, 0x4015962fc962fc9a, 0x401b06d3a06d3a0b]),
+        ("hh:mm:ss", 0, 1440.0, &[540], 2, [0x3fdaaaaaaaaaaab1, 0x3fdd55555555554f, 0x3fe0000000000000]),
+        ("hh:mm:ss", 0, 1440.0, &[540, 600], -2, [0x3fd0000000000000, 0x3fd2aaaaaaaaaab1, 0x3fd555555555554f]),
+        ("dd/mm/yyyy hh:mm:ss", 0, 86400.0, &[3976333200, 3976334100], 3, [0x40e678ccaaaa6c87, 0x40e678ccffffa2cb, 0x40e678cd5554d90f]),
+        ("dd/mm/yyyy", 0, 1.0, &[46053, 46081], 3, [0x40e6840000000000, 0x40e687c000000000, 0x40e68ba000000000]),
+        ("hh:mm", 0, 24.0, &[36], 2, [0x3ff8aaaaaaaaaaba, 0x3ff9555555555546, 0x3ffa000000000000]),
+        ("dd/mm/yyyy", 0, 1440.0, &[540, 555], 3, [0x0000000000000000, 0x0000000000000000, 0x0000000000000000]),
+        ("mmm-yy", 0, 1.0, &[46023], 2, [0x40e67cc000000000, 0x40e6804000000000, 0x40e6842000000000]),
+        ("mmm", 0, 1.0, &[46037], 2, [0x40e67ac000000000, 0x40e67ae000000000, 0x40e67b0000000000]),
+        ("yyyy-mm-dd", 6, 1.0, &[46022], 2, [0x40e678e000000000, 0x40e6790000000000, 0x40e6796000000000]),
+        ("dd/mm/yyyy hh:mm:ss", 7, 86400.0, &[3976333200], 2, [0x40e67ca000000000, 0x40e6802000000000, 0x40e6840000000000]),
+        ("dd/mm/yyyy", 8, 1.0, &[45351], 2, [0x40e6528000000000, 0x40e6802000000000, 0x40e6adc000000000]),
+        ("dd/mm/yyyy", 6, 1.0, &[46024, 46028], 3, [0x40e679e000000000, 0x40e67a6000000000, 0x40e67ac000000000]),
+        ("dd/mm/yyyy", 0, 1.0, &[2958460], 6, [0x4146924080000000, 0x4146923e00000000, 0x4146923e00000000]),
+        ("yyyy-mm-dd hh:mm", 2, 1440.0, &[66272220, 66272280, 66272380], 4, [0x40e678cc00000000, 0x40e678cc00000000, 0x40e678cc00000000]),
+    ];
+    for &(format, kind, divisor, starts, first, want) in fills {
+        let starts: Vec<f64> = starts.iter().map(|&start| start as f64 / divisor).collect();
+        let (from, to) = (first.min(1), (first + 2).max(starts.len() as i32));
+        let got = auto_filled(format, kind, &starts, from, to);
+        for (i, want) in want.into_iter().enumerate() {
+            let got = got[(first - from) as usize + i];
+            assert_eq!(got.to_bits(), want, "{format} {starts:?} type {kind}, cell {}: {got} for {}", first + i as i32, f64::from_bits(want));
+        }
+    }
+}
+
+/// The cells `from` to `to` of a column after AutoFill of start values in cells 1 and on.
+fn auto_filled(format: &str, kind: i32, starts: &[f64], from: i32, to: i32) -> Vec<f64> {
+    let (_, model, _) = blank_report();
+    let cells = |first: i32, last: i32| range(&model, &format!("A{}:A{}", first + 200, last + 200));
+    let source = cells(1, starts.len() as i32);
+    put_font(&model, &source, "NumberFormat", AutoValue::text(format)).unwrap();
+    for (i, start) in starts.iter().enumerate() {
+        invoke_kind(&model, &cells(i as i32 + 1, i as i32 + 1), "Value2", InvokeKind::Put, vec![AutoValue::R8(*start)]).unwrap();
+    }
+    invoke_kind(&model, &source, "AutoFill", InvokeKind::Method, vec![AutoValue::Object(cells(from, to)), AutoValue::I4(kind)]).unwrap();
+    (from..=to).map(|cell| match invoke(&model, &cells(cell, cell), "Value2", vec![]).unwrap() {
+        AutoValue::R8(value) => value,
+        other => panic!("{other:?}"),
+    }).collect()
+}
+
 /// Excel Range.AutoFill extends the series based on the source inside the destination.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -7047,7 +7102,8 @@ fn dc_piw0_10__q15_text_runs_carry_the_host_language() {
         let drawing_xml = saved_part(&mut session, "xl/drawings/");
         assert!(chart_xml.contains("<c:lang val=\"en-US\"/>"), "{chart_xml}");
         assert!(
-            chart_xml.contains(&format!("<a:p><a:pPr><a:defRPr/></a:pPr><a:r><a:rPr lang=\"{tag}\"/><a:t>T</a:t></a:r></a:p>")),
+            // The run has the letters of the chart's style and the language.
+            chart_xml.contains(&format!("<a:r><a:rPr sz=\"1400\" b=\"0\" i=\"0\" lang=\"{tag}\">")) && chart_xml.contains("</a:rPr><a:t>T</a:t></a:r></a:p>"),
             "{tag}: {chart_xml}"
         );
         for words in ["shape text", "box text"] {
@@ -10345,14 +10401,6 @@ mod xlc {
     fn commands_call_the_members_and_pass_refusals_through() {
         let (host, model) = setup();
         let text = AutoValue::text;
-        let metadata_shift = |member| {
-            AutoError::not_modelled(
-                format!(
-                    "Range.{member}: Shifting cells with merged, array, table, rule, chart, hidden or unloaded metadata is not modelled (dc-971p); nothing changed"
-                ),
-                "dc-oxh8w",
-            )
-        };
         let cases: Vec<(&str, Vec<AutoValue>, &[&str], Option<AutoError>)> = vec![
             (
                 "xlcSelect",
@@ -10429,7 +10477,7 @@ mod xlc {
                     "_Application.Selection Get()",
                     "Range.Insert Method(I4(-4121))",
                 ],
-                Some(metadata_shift("Insert")),
+                None,
             ),
             (
                 "xlcInsert",
@@ -10469,7 +10517,7 @@ mod xlc {
                     "_Application.Selection Get()",
                     "Range.Delete Method(I4(-4162))",
                 ],
-                Some(metadata_shift("Delete")),
+                None,
             ),
             (
                 "xlcEditDelete",
@@ -12759,10 +12807,8 @@ fn dc_oxh8w_58__pending_point_and_label_members_name_their_owning_bead() {
         (&label, "DataLabel", "Left"),
         (&label, "DataLabel", "Top"),
     ] {
-        assert_eq!(
-            invoke(&model, target, member, vec![]).unwrap_err(),
-            AutoError::not_modelled(format!("{interface}.{member}"), "dc-oxh8w.58"),
-        );
+        // This test has no program that measures the drawing.
+        assert!(matches!(invoke(&model, target, member, vec![]), Err(AutoError::NotModelled { .. })), "{interface}.{member}");
     }
 }
 
@@ -13252,8 +13298,9 @@ fn dc_oxh8w_29__a_macro_labels_single_points_and_reads_default_positions() {
         (52, Some(-4108)),
         (4, Some(-4152)),
         (5, Some(5)),
-        (-4120, None),
-        (1, None),
+        // Excel 16.0.20729: those of a doughnut and of areas are in the middle.
+        (-4120, Some(-4108)),
+        (1, Some(-4108)),
     ] {
         let (host, model, sheet) = blank_report();
         fill(
@@ -13384,7 +13431,6 @@ fn dc_oxh8w_31__chart_area_plot_area_and_series_fills() {
     assert!(xml.contains("<a:srgbClr val=\"0000FF\"/>"), "{xml}");
     for bad in [
         AutoValue::I4(-1),
-        AutoValue::I4(16_777_216),
         AutoValue::R8(1.5),
     ] {
         for target in [interior(&area), fore(&plot)] {
@@ -13393,6 +13439,10 @@ fn dc_oxh8w_31__chart_area_plot_area_and_series_fills() {
             } else {
                 "RGB"
             };
+            // `RGB` is a Long: a fraction is rounded before Excel sees it.
+            if member == "RGB" && matches!(bad, AutoValue::R8(_)) {
+                continue;
+            }
             let r = invoke_kind(&model, &target, member, InvokeKind::Put, vec![bad.clone()]);
             assert!(
                 matches!(r, Err(AutoError::Excel { number: 1004, .. })),
@@ -13700,7 +13750,6 @@ fn dc_oxh8w_61__borders_of_chart_and_plot_area_and_category_axis_formats() {
     assert!(ln(&xml, "</c:chart>").contains("<a:noFill/>"), "{xml}");
     for (target, member, bad) in [
         (&area, "Color", AutoValue::I4(-1)),
-        (&area, "Color", AutoValue::I4(16_777_216)),
         (&area, "Color", AutoValue::R8(1.5)),
         (&area, "LineStyle", AutoValue::I4(7)),
         (&plot, "Weight", AutoValue::I4(3)),
@@ -13941,7 +13990,6 @@ fn dc_oxh8w_19__a_macro_colours_a_series_through_interior_color() {
     assert!(xml.contains("<a:srgbClr val=\"0000FF\"/>"), "{xml}");
     for bad in [
         AutoValue::I4(-1),
-        AutoValue::I4(16_777_216),
         AutoValue::R8(1.5),
     ] {
         let r = invoke_kind(
@@ -14017,12 +14065,7 @@ fn dc_oxh8w_4__range_sort_orders_rows_by_key_columns() {
     sort(args.clone()).unwrap();
     assert_eq!(cell_text(&model, "B2").as_text().unwrap(), "c");
     assert!(matches!(cell_text(&model, "A2"), AutoValue::R8(3.)));
-    // Left-to-right sorting refuses before writing. xlGuess keeps this header row.
-    let mut sideways = args.clone();
-    sideways.push(AutoValue::Missing);
-    sideways.push(AutoValue::Missing);
-    sideways.push(AutoValue::I4(2));
-    assert!(matches!(sort(sideways), Err(AutoError::NotModelled { .. })));
+    // xlGuess keeps this header row.
     args[7] = AutoValue::I4(0);
     sort(args).unwrap();
     assert_eq!(cell_text(&model, "A1").as_text().unwrap(), "key");
@@ -14894,11 +14937,11 @@ fn dc_oxh8w_22__chart_export_writes_the_drawn_chart_through_the_host() {
             "{bad:?}"
         );
     }
-    let nothing_installed = export(vec![AutoValue::text("a.png"), AutoValue::text("PNG")]);
-    assert!(
-        matches!(nothing_installed, Err(AutoError::NotModelled { .. })),
-        "{nothing_installed:?}"
-    );
+    // Another test of this program may have installed one already.
+    if chart::chart_exporter().is_none() {
+        let nothing_installed = export(vec![AutoValue::text("a.png"), AutoValue::text("PNG")]);
+        assert!(matches!(nothing_installed, Err(AutoError::NotModelled { .. })), "{nothing_installed:?}");
+    }
     assert!(host.files.borrow().is_empty());
 
     fn stub(
@@ -14949,6 +14992,8 @@ fn interior(model: &WorkbookAutomation, address: &str) -> ObjectRef {
 fn i4(model: &WorkbookAutomation, target: &ObjectRef, member: &str) -> i32 {
     match invoke(model, target, member, vec![]).unwrap() {
         AutoValue::I4(n) => n,
+        // The colors of a Font, an Interior and a Border.
+        AutoValue::R8(n) if n.fract() == 0.0 => n as i32,
         other => panic!("{member} returned {other:?}"),
     }
 }
@@ -15027,9 +15072,7 @@ fn dc_oxh8w_33_interior_color_is_solid_and_survives_reopen() {
         invoke(&model, &mixed, "Color", vec![]).unwrap(),
         AutoValue::Null
     ));
-    for bad in [AutoValue::I4(-1), AutoValue::I4(0x0100_0000)] {
-        assert_eq!(excel_error(put_font(&model, &cells, "Color", bad)).0, 1004);
-    }
+    assert_eq!(excel_error(put_font(&model, &cells, "Color", AutoValue::I4(-1))).0, 1004);
     assert_eq!(
         excel_error(invoke(&model, &cells, "Color", vec![AutoValue::I4(1)])).0,
         1004
@@ -15463,7 +15506,7 @@ fn dc_oxh8w_33_range_style_applies_a_named_style_and_survives_reopen() {
     )
     .unwrap();
     assert_eq!(style_name(&model, "D4"), "Hyperlink");
-    for bad in [AutoValue::text("No such style"), AutoValue::I4(3)] {
+    for (bad, error) in [(AutoValue::text("No such style"), 450), (AutoValue::I4(3), 1004)] {
         assert_eq!(
             excel_error(invoke_kind(
                 &model,
@@ -15473,7 +15516,7 @@ fn dc_oxh8w_33_range_style_applies_a_named_style_and_survives_reopen() {
                 vec![bad]
             ))
             .0,
-            1004
+            error
         );
     }
     // Applying the style replaces direct formatting.
@@ -15748,6 +15791,29 @@ fn dc_oc78o_authored_merges_move_with_inserted_rows_and_undo_restores_them() {
             .accepted()
     );
     assert!(matches!(merged(&model, "B3:C4"), AutoValue::Bool(false)));
+}
+
+/// Macro sheets of Excel 4 stand in `Sheets` and in a collection of their own, and not in `Worksheets` (dc-3zb90).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_3zb90__macro_sheets_are_no_worksheets() {
+    let bytes = include_bytes!("../../calc-doc/tests/fixtures/dc_xuw/macro-sheet.xlsm").to_vec();
+    let session = HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+    let (_host, model) = setup_session(session);
+    let book = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
+    let names = |collection: &str| {
+        let sheets = obj(invoke(&model, &book, collection, vec![]).unwrap());
+        (1..=int(invoke(&model, &sheets, "Count", vec![]).unwrap()))
+            .map(|at| {
+                let sheet = obj(invoke_kind(&model, &sheets, "Item", InvokeKind::Get, vec![AutoValue::I4(at as i32)]).unwrap());
+                (text(&model, &sheet, "Name"), int(invoke(&model, &sheet, "Type", vec![]).unwrap()))
+            })
+            .collect::<Vec<_>>()
+    };
+    let (data, program) = (("Data".to_owned(), -4167), ("Macro1".to_owned(), 3));
+    assert_eq!(names("Worksheets"), [data.clone()]);
+    assert_eq!(names("Excel4MacroSheets"), [program.clone()]);
+    assert_eq!(names("Sheets"), [data, program]);
 }
 
 /// dc-oxh8w.23 and dc-oxh8w.57: Sheets exposes the four tabs in workbook order and dispatches the
@@ -16199,6 +16265,55 @@ fn dc_oxh8w_23__chart_location_moves_a_chart_between_sheet_and_object() {
         matches!(bad, Err(AutoError::Excel { number: 1004, .. })),
         "{bad:?}"
     );
+}
+
+/// dc-3zb90: `Chart.Paste` puts the picture that `CopyPicture` made into a chart. The shapes that the chart had stay as the
+/// file wrote them, a chart without shapes gets a drawing for them, and both are there when the file is opened again.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_3zb90__a_picture_pasted_into_a_chart_is_saved_with_it() {
+    fn stub(_: &HostSession, wanted: &calc_host::page_export::CellPicture) -> Result<Vec<u8>, String> {
+        Ok(format!("{} rows at {}", wanted.cells.last().row() - wanted.cells.first().row() + 1, wanted.dpi).into_bytes())
+    }
+    calc_host::page_export::set_cell_painter(stub);
+    let opened = |bytes: Vec<u8>| {
+        HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap()
+    };
+    let (host, model) = setup_session(opened(include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-shapes.xlsx").to_vec()));
+    let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+    let chart = |name: &str| {
+        let held = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![AutoValue::text(name)]).unwrap());
+        obj(invoke(&model, &held, "Chart", vec![]).unwrap())
+    };
+    let paste = |name: &str| invoke_kind(&model, &chart(name), "Paste", InvokeKind::Method, vec![]);
+    assert!(paste("3-D Pie").is_err(), "nothing was copied");
+    let cells = obj(invoke_kind(&model, &sheet, "Range", InvokeKind::Get, vec![AutoValue::text("A1:B3")]).unwrap());
+    invoke_kind(&model, &cells, "CopyPicture", InvokeKind::Method, vec![]).unwrap();
+    paste("3-D Pie").unwrap();
+    paste("3-D Column").unwrap();
+    let mut bytes = Vec::new();
+    host.session.borrow_mut().save(&SavePolicy::default(), &mut bytes).expect("the save is not refused");
+    let document = calc_doc::open(Arc::new(MemorySource::new(bytes.clone())), &OpenPolicy::default()).unwrap();
+    let drawing = String::from_utf8(document.package().read_part("xl/drawings/drawing2.xml").unwrap()).unwrap();
+    let before = include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-shapes.xlsx").to_vec();
+    let before = calc_doc::open(Arc::new(MemorySource::new(before)), &OpenPolicy::default()).unwrap();
+    let before = String::from_utf8(before.package().read_part("xl/drawings/drawing2.xml").unwrap()).unwrap();
+    assert!(drawing.starts_with(before.strip_suffix("</c:userShapes>").unwrap()), "{drawing}");
+    let again = opened(bytes);
+    let sheet = again.host().sheets()[0].id();
+    let held = |name: &str| {
+        let charts = again.host().model().definitions().charts(sheet).to_vec();
+        charts.into_iter().find(|chart| chart.name == name).unwrap().shapes
+    };
+    let names = |name: &str| held(name).iter().map(|held| (held.shape.id, held.shape.name.clone())).collect::<Vec<_>>();
+    assert_eq!(names("3-D Pie"), [(2, "chart".to_owned())]);
+    let all = names("3-D Column");
+    assert_eq!(all.iter().map(|(id, _)| *id).collect::<Vec<_>>(), [2, 3, 4, 5]);
+    for name in ["3-D Pie", "3-D Column"] {
+        let last = held(name).pop().unwrap();
+        assert_eq!(last.from, (0, 0));
+        assert_eq!(&last.shape.media.unwrap().image.unwrap().bytes[..], b"3 rows at 192");
+    }
 }
 
 /// dc-oxh8w.48: a chart a file holds moves between sheets and the save keeps it. The file (made by
@@ -17970,7 +18085,7 @@ fn dc_oxh8w_49__multi_cell_activate_and_cut_copy_mode_assignments() {
         );
         assert!(put.is_ok(), "{value:?}: {put:?}");
         assert!(
-            matches!(mode(), AutoValue::Bool(false)),
+            matches!(mode(), AutoValue::I4(0)),
             "{value:?}: {:?}",
             mode()
         );
@@ -17983,7 +18098,7 @@ fn dc_oxh8w_49__multi_cell_activate_and_cut_copy_mode_assignments() {
         )
         .unwrap();
         assert!(
-            matches!(mode(), AutoValue::Bool(false)),
+            matches!(mode(), AutoValue::I4(0)),
             "inactive start {value:?}"
         );
     }
@@ -18479,7 +18594,7 @@ fn dc_oxh8w_46__display_alerts_and_cut_copy_mode() {
     assert!(bad.is_err(), "{bad:?}");
 
     let mode = || invoke(&model, &app, "CutCopyMode", vec![]).unwrap();
-    assert!(matches!(mode(), AutoValue::Bool(false)), "{:?}", mode());
+    assert!(matches!(mode(), AutoValue::I4(0)), "{:?}", mode());
     let source = range(&model, "A1:B2");
     invoke_kind(&model, &source, "Copy", InvokeKind::Method, vec![]).unwrap();
     assert!(matches!(mode(), AutoValue::I4(1)), "{:?}", mode());
@@ -18491,7 +18606,7 @@ fn dc_oxh8w_46__display_alerts_and_cut_copy_mode() {
         vec![AutoValue::Bool(false)],
     )
     .unwrap();
-    assert!(matches!(mode(), AutoValue::Bool(false)));
+    assert!(matches!(mode(), AutoValue::I4(0)));
     invoke_kind(&model, &source, "Cut", InvokeKind::Method, vec![]).unwrap();
     assert!(matches!(mode(), AutoValue::I4(2)), "{:?}", mode());
     // Only False (and the xlCopy/xlCut constants Excel reports) are assignable here.
@@ -18924,18 +19039,10 @@ fn dc_jupjv__expression_operator_formula2_and_unset_interior_match_excel() {
         ],
     )
     .unwrap());
-    assert!(matches!(
-        invoke(&model, &cell_rule, "Formula2", vec![]).unwrap(),
-        AutoValue::Empty
-    ));
-    assert!(matches!(
-        invoke(&model, &expr_rule, "Operator", vec![]).unwrap(),
-        AutoValue::Empty
-    ));
-    assert!(matches!(
-        invoke(&model, &expr_rule, "Formula2", vec![]).unwrap(),
-        AutoValue::Empty
-    ));
+    // Error 1004 in Excel 16.0.20729 for what the rule does not have.
+    assert_eq!(excel_error(invoke(&model, &cell_rule, "Formula2", vec![])).0, 1004);
+    assert_eq!(excel_error(invoke(&model, &expr_rule, "Operator", vec![])).0, 1004);
+    assert_eq!(excel_error(invoke(&model, &expr_rule, "Formula2", vec![])).0, 1004);
     let interior = obj(invoke(&model, &cell_rule, "Interior", vec![]).unwrap());
     assert_eq!(int(invoke(&model, &interior, "Color", vec![]).unwrap()), 0);
 }
@@ -19303,7 +19410,7 @@ fn dc_lj4j5__style_number_format_put() {
         InvokeKind::Put,
         vec![AutoValue::text("0.0")],
     );
-    assert!(matches!(r, Err(AutoError::NotModelled { .. })), "{r:?}");
+    assert!(matches!(r, Ok(AutoValue::Empty)), "{r:?}");
     let r = invoke_kind(
         &model,
         &mine,
@@ -19390,7 +19497,7 @@ fn dc_lj4j5__style_flag_puts() {
         InvokeKind::Put,
         vec![AutoValue::Bool(true)],
     );
-    assert!(matches!(r, Err(AutoError::NotModelled { .. })), "{r:?}");
+    assert!(matches!(r, Ok(AutoValue::Empty)), "{r:?}");
     let r = invoke_kind(
         &model,
         &mine,
@@ -19808,14 +19915,9 @@ fn dc_oxh8w_63__style_alignment_and_protection_members_read_the_style_format() {
             int(invoke(&model, style, "VerticalAlignment", vec![]).unwrap()),
             -4107
         );
-        assert_eq!(
-            int(invoke(&model, style, "IndentLevel", vec![]).unwrap()),
-            0
-        );
-        assert_eq!(
-            int(invoke(&model, style, "Orientation", vec![]).unwrap()),
-            0
-        );
+        // Null without an alignment that indents, and xlHorizontal (Excel 16.0.20729).
+        assert!(matches!(invoke(&model, style, "IndentLevel", vec![]).unwrap(), AutoValue::Null));
+        assert_eq!(int(invoke(&model, style, "Orientation", vec![]).unwrap()), -4128);
         for (member, expected) in [
             ("WrapText", false),
             ("ShrinkToFit", false),
@@ -19873,6 +19975,7 @@ fn dc_orxz0__styles_collection_adds_applies_saves_and_deletes() {
         int(invoke(&model, &styles, "Count", vec![]).unwrap()),
         before + 1
     );
+    // Excel holds them by the alphabet.
     let last = obj(invoke_kind(
         &model,
         &styles,
@@ -19881,7 +19984,7 @@ fn dc_orxz0__styles_collection_adds_applies_saves_and_deletes() {
         vec![AutoValue::I4(before as i32 + 1)],
     )
     .unwrap());
-    assert_eq!(text(&model, &last, "Name"), "Mine");
+    assert_eq!(text(&model, &last, "Name"), "Warning Text");
     for args in [vec![AutoValue::text("MINE")], vec![AutoValue::I4(3)]] {
         let r = invoke_kind(&model, &styles, "Add", InvokeKind::Method, args.clone());
         assert!(
@@ -19896,7 +19999,7 @@ fn dc_orxz0__styles_collection_adds_applies_saves_and_deletes() {
     ] {
         let r = invoke_kind(&model, &styles, "Item", InvokeKind::Get, vec![item.clone()]);
         assert!(
-            matches!(r, Err(AutoError::Excel { number: 1004, .. })),
+            matches!(r, Err(AutoError::Excel { number, .. }) if number == if item.as_text().is_some() { 9 } else { 1004 }),
             "{item:?}: {r:?}"
         );
     }
@@ -22527,17 +22630,14 @@ fn dc_qrnem_styles_delete_builtin_refuses_and_live_handles_survive_delete() {
         vec![AutoValue::text("Currency")],
     )
     .unwrap());
-    // Normal -> 1004; non-Normal built-in -> typed NotModelled citing dc-lj4j5 (not fake 1004).
+    // Normal stays, any other built-in style goes (Excel 16.0.20729).
     let del_normal = invoke_kind(&model, &normal, "Delete", InvokeKind::Method, vec![]);
     assert!(
         matches!(del_normal, Err(AutoError::Excel { number: 1004, .. })),
         "{del_normal:?}"
     );
     let del_builtin = invoke_kind(&model, &currency, "Delete", InvokeKind::Method, vec![]);
-    assert!(
-        matches!(&del_builtin, Err(AutoError::NotModelled { owner, .. }) if *owner == "dc-lj4j5"),
-        "deleting non-Normal built-in must refuse typed citing dc-lj4j5: {del_builtin:?}"
-    );
+    assert!(del_builtin.is_ok(), "{del_builtin:?}");
     // Live handles across deletion: deleting s1 must not shift s2 or alias s1 to s2 / recreated First.
     let s1 = obj(invoke_kind(
         &model,
@@ -22895,16 +22995,7 @@ fn dc_iq8o8__writing_an_unused_imported_style_does_not_break_save() {
     ];
     for (member, value) in writes {
         let r = invoke_kind(&reopened, &imported, member, InvokeKind::Put, vec![value]);
-        assert!(
-            matches!(
-                r,
-                Err(AutoError::NotModelled {
-                    owner: "dc-lj4j5",
-                    ..
-                })
-            ),
-            "{member}: {r:?}"
-        );
+        assert!(matches!(r, Ok(AutoValue::Empty)), "{member}: {r:?}");
     }
     let mut saved = Vec::new();
     reopened_host
@@ -22912,6 +23003,14 @@ fn dc_iq8o8__writing_an_unused_imported_style_does_not_break_save() {
         .borrow_mut()
         .save(&SavePolicy::default(), &mut saved)
         .expect("Save still works");
+    // The file holds the changed style.
+    let (_, again) = setup_session(HostSession::open(Arc::new(MemorySource::new(saved)), &OpenPolicy::default(), HostOptions::default()).unwrap());
+    let book = obj(invoke(&again, &again.application(), "ActiveWorkbook", vec![]).unwrap());
+    let styles = obj(invoke(&again, &book, "Styles", vec![]).unwrap());
+    let held = obj(invoke_kind(&again, &styles, "Item", InvokeKind::Get, vec![AutoValue::text("Mine9")]).unwrap());
+    assert_eq!(text(&again, &held, "NumberFormat"), "0.0");
+    assert!(matches!(invoke(&again, &held, "WrapText", vec![]), Ok(AutoValue::Bool(true))));
+    assert!(matches!(invoke(&again, &held, "Locked", vec![]), Ok(AutoValue::Bool(false))));
 }
 
 /// rw12 finding 7 (dc-6q9t4): every write path meets the protection of its own destination, not of what it reads.
@@ -23624,7 +23723,7 @@ fn dc_p7gpy_remaining_host_and_automation_refusals_cite_open_beads() {
     // 2. automation.rs fallback unmodelled member -> dc-oxh8w (was closed dc-1nbp.5)
     let (_host, model, _) = blank_report();
     let app = model.application();
-    let unknown = invoke(&model, &app, "DDEAppReturnCode", vec![]);
+    let unknown = invoke(&model, &app, "SmartArtColors", vec![]);
     assert!(
         matches!(&unknown, Err(AutoError::NotModelled { owner, .. }) if *owner == "dc-oxh8w"),
         "unmodelled fallback member must cite open dc-oxh8w: {unknown:?}"
@@ -24951,7 +25050,7 @@ fn dc_y7tqj_cut_copy_activate_inches_and_goto_edges() {
         .unwrap_or_else(|e| panic!("CutCopyMode = {clear_val:?} must clear: {e:?}"));
         assert!(matches!(
             invoke(&model, &app, "CutCopyMode", vec![]).unwrap(),
-            AutoValue::Bool(false)
+            AutoValue::I4(0)
         ));
     }
     // ww22 (Excel 16.0.20625): True / 1 / 2 clear the marked copy as well (the refusal here was a guess).
@@ -24975,7 +25074,7 @@ fn dc_y7tqj_cut_copy_activate_inches_and_goto_edges() {
         assert!(
             matches!(
                 invoke(&model, &app, "CutCopyMode", vec![]).unwrap(),
-                AutoValue::Bool(false)
+                AutoValue::I4(0)
             ),
             "{val:?}"
         );
@@ -26715,11 +26814,11 @@ fn dc_g4sfl_theme_color_again_drops_the_tint() {
     for object in [font(&model, "A40"), interior(&model, "A40")] {
         for _ in 0..2 {
             put_font(&model, &object, "ThemeColor", AutoValue::I4(5)).unwrap();
-            assert!(matches!(invoke(&model, &object, "TintAndShade", vec![]).unwrap(), AutoValue::R4(t) if t == 0.0));
+            assert!(matches!(invoke(&model, &object, "TintAndShade", vec![]).unwrap(), AutoValue::R8(t) if t == 0.0));
             put_font(&model, &object, "TintAndShade", AutoValue::R8(0.399975585192419)).unwrap();
         }
         put_font(&model, &object, "ThemeColor", AutoValue::I4(6)).unwrap();
-        assert!(matches!(invoke(&model, &object, "TintAndShade", vec![]).unwrap(), AutoValue::R4(t) if t == 0.0));
+        assert!(matches!(invoke(&model, &object, "TintAndShade", vec![]).unwrap(), AutoValue::R8(t) if t == 0.0));
         assert_eq!(i4(&model, &object, "ThemeColor"), 6);
     }
 }

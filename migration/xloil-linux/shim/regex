@@ -1,0 +1,61 @@
+// std::wregex with 16-bit characters. libstdc++'s regex_traits<wchar_t> hands whole texts to the locale, which was compiled
+// for 32-bit characters and reads past their end. This one asks about one character at a time.
+#pragma once
+#include_next <regex>
+#include <string>
+
+namespace std
+{
+  template<> class regex_traits<wchar_t>
+  {
+  public:
+    using char_type = wchar_t;
+    using string_type = basic_string<wchar_t>;
+    using locale_type = locale;
+    using char_class_type = regex_traits<char>::char_class_type;
+
+    static size_t length(const char_type* text) { return char_traits<wchar_t>::length(text); }
+    char_type translate(char_type c) const { return c; }
+    char_type translate_nocase(char_type c) const { return (char_type)letters().tolower(c); }
+    /// By the number of the character: what a set such as [a-z] means without a collation.
+    template<class It> string_type transform(It first, It last) const { return string_type(first, last); }
+    template<class It> string_type transform_primary(It first, It last) const
+    {
+      string_type text(first, last);
+      for (auto& c : text) c = translate_nocase(c);
+      return text;
+    }
+    template<class It> string_type lookup_collatename(It first, It last) const
+    {
+      const auto name = _narrow.lookup_collatename(first, last);
+      return string_type(name.begin(), name.end());
+    }
+    template<class It> char_class_type lookup_classname(It first, It last, bool icase = false) const
+    {
+      string name;
+      for (; first != last; ++first) name += *first < 128 ? (char)*first : '?';
+      return _narrow.lookup_classname(name.begin(), name.end(), icase);
+    }
+    bool isctype(char_type c, char_class_type of) const
+    {
+      // Below 128 the two agree; \\w has the underscore, which no other class of the locale has.
+      return c < 128 ? _narrow.isctype((char)c, of) : of._M_base != ctype_base::mask() && letters().is(of._M_base, c);
+    }
+    int value(char_type c, int radix) const { return c < 128 ? _narrow.value((char)c, radix) : -1; }
+    locale_type imbue(locale_type now) { swap(_locale, now); return now; }
+    locale_type getloc() const { return _locale; }
+
+  private:
+    /// Visual C++ knows the letters of all languages in its "C" locale too.
+    static const ctype<wchar_t>& letters()
+    {
+      static const auto& all = *new locale([] {
+        try { return locale("C.UTF-8"); }
+        catch (const runtime_error&) { return locale::classic(); }
+      }());
+      return use_facet<ctype<wchar_t>>(all);
+    }
+    regex_traits<char> _narrow;
+    locale _locale;
+  };
+}

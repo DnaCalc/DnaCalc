@@ -418,12 +418,12 @@ impl WorkbookAutomation {
         }
         handlers.on("PivotItem", "IsCalculated", Get, |m, t, c| m.read_item(t, c, |(host, table), item| {
             let ReportItem::PivotItem(_, field, _) = Self::report_key(t)?.2 else { return Err(geometry::type_mismatch()) };
-            let number = table.fields[field as usize].items[item.0].index;
+            let number = super::pivot_macros::number_of(table, field, item.0);
             Ok(AutoValue::Bool(cache_of(host, table)?.calculated_items.iter().any(|own| own.field == field && Some(own.item) == number)))
         }));
         handlers.on("PivotItem", "RecordCount", Get, |m, t, c| m.read_item(t, c, |(host, table), item| {
             let ReportItem::PivotItem(_, field, _) = Self::report_key(t)?.2 else { return Err(geometry::type_mismatch()) };
-            let number = table.fields[field as usize].items[item.0].index.ok_or_else(gone)?;
+            let number = super::pivot_macros::number_of(table, field, item.0).ok_or_else(gone)?;
             let cache = cache_of(host, table)?;
             let saved = cache.fields.get(field as usize).ok_or_else(gone)?;
             let snapshot = cache.snapshot.as_ref().filter(|_| saved.group.is_none())

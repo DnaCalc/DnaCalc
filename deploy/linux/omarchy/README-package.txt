@@ -16,8 +16,10 @@ workbook but cannot reach your files or other programs; and Unguarded, where the
 you can. Choose it for each workbook in the bar above the cells. https://dnacalc.com/help/macros/
 
 Add-ins written in VBA (.xlam) and Office Add-ins (a zip, or manifest.xml beside its files) load as
-they are: press Alt+Q, type add-ins, press Enter. Each has its own macro security there. An .xll file or a COM add-in is a Windows program
-and does not load here, but the source of an .xll add-in can often be built again for Linux.
+they are: press Alt+Q, type add-ins, press Enter. Each has its own macro security there. An .xll file
+and a COM add-in are Windows programs. The source of an .xll add-in can often be built again for
+Linux. One that was made with .NET you can also try as it is: choose it, tick Windows compatibility
+and press Load. It may work, work in part or not work, and it needs the package dotnet-runtime.
 https://dnacalc.com/help/add-ins/
 
 In /usr/share/dna-calc: first-addin, an add-in to try and change, and agent-skill, which tells a

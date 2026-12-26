@@ -3,7 +3,8 @@
 use crate::menu_form;
 use dna_forms::{Event, MenuItem, MenuRow};
 use leptos::{prelude::*, wasm_bindgen::JsCast, web_sys::HtmlElement};
-use std::borrow::Cow;
+use dna_skin_runtime::nodes::{CommandNode, NodeKind};
+use std::{borrow::Cow, sync::Arc};
 
 /// Focus a worksheet command by its registered identifier.
 pub fn focus_item(command: &str) {
@@ -68,7 +69,12 @@ fn rows(selector: &str) -> Vec<HtmlElement> {
 
 /// The arrow keys, Home and End in an open menu whose component has no key commands of its own.
 pub fn step_focus(component: &str, event: &leptos::ev::KeyboardEvent) {
-    let rows = rows(&format!("[data-dnacalc='{component}']"));
+    step_focus_in(&format!("[data-dnacalc='{component}']"), event);
+}
+
+/// [`step_focus`] in the menu that `selector` finds.
+pub fn step_focus_in(selector: &str, event: &leptos::ev::KeyboardEvent) {
+    let rows = rows(selector);
     let (Some(last), focused) = (rows.len().checked_sub(1), document().active_element()) else { return };
     let at = rows.iter().position(|row| focused.as_ref() == Some(row.as_ref()));
     let to = match event.key().as_str() {
@@ -107,11 +113,29 @@ pub struct Row {
     /// Why it is off.
     pub off: Option<&'static str>,
     pub checked: bool,
+    /// What an add-in put here ([`crate::addin_menus`]).
+    pub added: Option<Arc<CommandNode>>,
+}
+
+impl Row {
+    pub fn new(command: &'static str, label: impl Into<Cow<'static, str>>) -> Self {
+        Self { command, label: label.into(), off: None, checked: false, added: None }
+    }
+
+    /// Whether the arrow keys stop at it.
+    pub fn takes_keys(&self) -> bool {
+        self.off.is_none() && self.added.as_ref().is_none_or(|added| added.kind != NodeKind::Separator)
+    }
+}
+
+/// The rows of the menu `nodes`.
+pub(crate) fn rows_of(nodes: &[CommandNode], row: impl Fn(&CommandNode) -> Row) -> Vec<Row> {
+    nodes.iter().map(row).collect()
 }
 
 impl From<Choice> for Row {
     fn from(((command, label), off): Choice) -> Self {
-        Self { command, label: label.into(), off, checked: false }
+        Self { off, ..Self::new(command, label) }
     }
 }
 
@@ -131,16 +155,29 @@ pub fn panel_with_submenus<Choices: IntoIterator<Item: Into<Row>>>(
     let choices = Memo::new(move |_| read.with_value(|choices| choices().into_iter().map(Into::into).collect::<Vec<Row>>()));
     let form = Memo::new(move |_| {
         let mut rows = Vec::new();
-        choices.with(|choices| for Row { command, label, off: reason, checked } in choices {
-            if FIRST_OF_GROUP.contains(command) && !rows.is_empty() {
+        choices.with(|choices| for Row { command, label, off: reason, checked, added } in choices {
+            if added.as_ref().is_some_and(|added| added.kind == NodeKind::Separator) {
+                // Two lines beside each other are one, and none stands first.
+                if !label.is_empty() {
+                    rows.push(MenuRow::Heading(label.to_string()));
+                } else if rows.last().is_some_and(|last| *last != MenuRow::Line) {
+                    rows.push(MenuRow::Line);
+                }
+                continue;
+            }
+            if FIRST_OF_GROUP.contains(command) && rows.last().is_some_and(|last| *last != MenuRow::Line) {
                 rows.push(MenuRow::Line);
             }
             let mut marks = vec![("data-command".to_owned(), (*command).to_owned())];
             if let Some(reason) = reason {
                 marks.extend(["disabled", "title", "aria-description"].map(|name| (name.to_owned(), (*reason).to_owned())));
             }
-            rows.push(MenuRow::Item(MenuItem { enabled: reason.is_none(), checked: *checked, submenu: expanded(command), marks, ..MenuItem::new(*command, label.as_ref()) }));
+            let picture = added.as_ref().and_then(|added| crate::ribbon_form::picture(added, None, *checked));
+            rows.push(MenuRow::Item(MenuItem { picture, enabled: reason.is_none(), checked: *checked, submenu: expanded(command), marks, ..MenuItem::new(*command, label.as_ref()) }));
         });
+        if rows.last() == Some(&MenuRow::Line) {
+            rows.pop();
+        }
         menu_form::form(title, rows)
     });
     let command = move |row: &str| choices.with_untracked(|choices| choices.iter().map(|choice| choice.command).find(|command| *command == row));
@@ -179,6 +216,7 @@ pub fn panel_with_submenus<Choices: IntoIterator<Item: Into<Row>>>(
 }
 
 /// The first command of each group of the cell menu: a line stands above it.
-const FIRST_OF_GROUP: [&str; 6] = [
+const FIRST_OF_GROUP: [&str; 8] = [
+    "classic.insert-rows", "classic.insert-columns",
     "classic.insert", "grid.quick-analysis", "grid.get-data-from-table", "classic.cell-comment", "classic.format-cells", "classic.hyperlink",
 ];

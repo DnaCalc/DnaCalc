@@ -324,6 +324,7 @@ pub(crate) fn prepare(state: &State, sheet: Sheet, setup: &PageSettings, revisio
     let change = PageSetupChange {
         attributes,
         headers,
+        pictures: Vec::new(),
         row_breaks: breaks(true, &setup.row_breaks)?,
         column_breaks: breaks(false, &setup.column_breaks)?,
         print_area: setup.print_area.clone(),

@@ -5,13 +5,13 @@ depends on how it was made and on where you run DNA Calc.
 
 ## Which add-ins load where
 
-| Add-in | Windows app | Linux app | Browser |
-|---|---|---|---|
-| VBA add-in (`.xlam`, `.xla`) | Yes | Yes | Yes |
-| XLL add-in, as built for Windows (`.xll`) | Yes | Some, with [Windows compatibility](#windows-compatibility) | No |
-| XLL add-in, built again for Linux or the browser | No | Yes | Yes |
-| COM add-in | Yes | Some made with .NET, as a trial with [Windows compatibility](#windows-compatibility) | No |
-| Office Add-in (JavaScript) | Yes | Yes | Yes |
+| Add-in | Windows app | Linux app | Mac app | Browser |
+|---|---|---|---|---|
+| VBA add-in (`.xlam`, `.xla`) | Yes | Yes | Yes | Yes |
+| XLL add-in, as built for Windows (`.xll`) | Yes | Some, with [Windows compatibility](#windows-compatibility) | No | No |
+| XLL add-in, built again for Linux, the Mac or the browser | No | Yes | Yes | Yes |
+| COM add-in | Yes | Some made with .NET, as a trial with [Windows compatibility](#windows-compatibility) | No | No |
+| Office Add-in (JavaScript) | Yes | Yes | Yes | Yes |
 
 If you don't know which kind you have, look at the file:
 
@@ -21,17 +21,17 @@ If you don't know which kind you have, look at the file:
 - **COM add-in.** A program that an installer registers with Windows, often with a tab of its own on the ribbon. There is no single
   file to choose. On Linux you choose its `.dll` yourself.
 - **Office Add-in.** A small web application from the Office store or from your company. DNA Calc takes it as a `.zip` file with its
-  `manifest.xml`. In the Windows and Linux apps you can also choose the `manifest.xml` in the add-in's own folder.
+  `manifest.xml`. In the Windows, Linux and Mac apps you can also choose the `manifest.xml` in the add-in's own folder.
 
-## An XLL add-in on Linux or in the browser
+## An XLL add-in on Linux, on a Mac or in the browser
 
-An `.xll` file is a Windows program, so it cannot run on Linux or in a web page. Its source code often can. (On Linux you can also
+An `.xll` file is a Windows program, so it cannot run on Linux, on a Mac or in a web page. Its source code often can. (On Linux you can also
 [try the file you have](#windows-compatibility), if it was made with Excel-DNA.) If you have the source, or
 know who wrote the add-in, it can be built again:
 
-- **C and C++** add-ins that use Excel's C API are built again with the header files from DNA Calc: for Linux as a shared library
-  (`.so`), for the browser as a `.wasm` file.
-- **Excel-DNA** add-ins in C# are built again with the
+- **C and C++** add-ins that use Excel's C API are built again with the header files from DNA Calc: for Linux and the Mac as a shared library
+  (give the file a name that ends in `.so`), for the browser as a `.wasm` file.
+- **Excel-DNA** add-ins in C# are built again for Linux with the
   [`linux` branch of Excel-DNA](https://github.com/Excel-DNA/ExcelDna/tree/linux). That branch is a trial and not part of an Excel-DNA
   release yet.
 
@@ -102,6 +102,20 @@ its registered name.
 
 Started with `--macros`, the app uses that level for all add-ins of the run. An add-in named with `--addin` or `--xll` needs no other
 permission.
+
+## Help for your own functions
+
+While you type a formula, DNA Calc shows a card with the function's arguments and what they are for. For a function of an add-in or of VBA code it uses what the
+author wrote:
+
+- **Excel-DNA, xlOil, C and C++.** The descriptions that the add-in registers, for example with `ExcelFunction` and `ExcelArgument`.
+- **VBA.** The names of the arguments come from the code. For descriptions, add a worksheet named `_IntelliSense_`, which you can hide. Write
+  `FunctionInfo` in A1 and `1` in B1. Each row from row 2 has the function's name, its description, a web address for more help, and then
+  a name and a description for each argument.
+- **Any of them.** A file beside the workbook or add-in, with the same name and the ending `.IntelliSense.xml`. In the browser DNA Calc cannot see such a file.
+
+The worksheet and the file are those of Excel-DNA's IntelliSense add-in, so what you wrote for it works here. You don't need that add-in in
+DNA Calc. If an add-in brings it along, DNA Calc keeps it from drawing a second card.
 
 ## What does not work yet
 

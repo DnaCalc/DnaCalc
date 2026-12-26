@@ -1810,6 +1810,7 @@ pub(super) fn plan(
     if tables_changed || dimensions_changed {
         super::tables::finish(package, workbook_part, &sheets, base, model, &mut out)?;
     }
+    super::external_links::add(package, workbook_part, base, model, &mut out)?;
     if links_changed || structural.is_some() {
         for sheet in sheets.iter().filter(|s| model.sheet_by_id(s.id()).is_some()) {
             // Pure physical axis movement already preserves every original tag through the
@@ -1902,6 +1903,9 @@ pub(super) fn plan(
                 sheet.part().name().into(),
                 super::page_setup::rewrite(current, &natural, &after)?,
             );
+            if before.pictures != after.pictures {
+                super::header_pictures::write(package, workbook_part, sheet.part().name(), &after.pictures, &mut out)?;
+            }
         }
     }
     if sparklines_changed {
@@ -1967,6 +1971,8 @@ pub(super) fn plan(
         }
     }
     if pivots_changed {
+        let sliced = model.definitions().all_shapes().flat_map(|(_, shapes)| shapes)
+            .filter_map(|shape| Some(shape.slicer.as_ref()?.pivot.as_ref()?.cache)).collect();
         super::pivot::finish(
             package,
             base.definitions().pivots(),
@@ -1974,6 +1980,7 @@ pub(super) fn plan(
             &mut out,
             workbook_part,
             sheets,
+            &sliced,
         )?;
     }
     if charts_changed {
@@ -1988,7 +1995,7 @@ pub(super) fn plan(
         };
         super::chart::finish(package, base, model, &mut out, &sheets, structural.as_ref(), names.as_ref(), Some(&caches))?;
     }
-    if shapes_changed || tables_changed || sheets_written {
+    if shapes_changed || tables_changed || pivots_changed || sheets_written {
         super::slicers::finish(package, workbook_part, &sheets, base, model, &mut out)?;
     }
     if review_changed {

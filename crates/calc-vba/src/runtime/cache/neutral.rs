@@ -19,6 +19,7 @@ fn error(value: calcvba_host::Error) -> api::Error {
         calcvba_host::Error::Compile(s) => api::Error::Compile(s),
         calcvba_host::Error::StaleHandle => api::Error::StaleHandle,
         calcvba_host::Error::ArgumentMismatch => api::Error::ArgumentMismatch,
+        calcvba_host::Error::Ended => api::Error::Ended,
         calcvba_host::Error::BudgetExceeded => api::Error::BudgetExceeded,
         calcvba_host::Error::Reentry => api::Error::Reentry,
         calcvba_host::Error::UnsupportedSignature(s) => api::Error::UnsupportedSignature(s),
@@ -82,6 +83,29 @@ impl api::Session for OwnedSession {
             bound.clone(),
             bound.generation(),
         ))
+    }
+    fn bind_private(
+        &self,
+        module: &str,
+        name: &str,
+        kind: api::ProcedureKind,
+    ) -> Result<api::BoundProcedure, api::Error> {
+        let kind = match kind {
+            api::ProcedureKind::Sub => calcvba_host::ProcedureKind::Sub,
+            _ => calcvba_host::ProcedureKind::Function,
+        };
+        let mut found = self.inner.procedures().filter(|procedure| {
+            procedure.visibility == calcvba_host::Visibility::Private
+                && procedure.kind == kind
+                && procedure.module.eq_ignore_ascii_case(module)
+                && procedure.name.eq_ignore_ascii_case(name)
+        });
+        let (Some(procedure), None) = (found.next(), found.next()) else {
+            return Err(api::Error::UnknownProcedure(format!("{module}.{name}")));
+        };
+        let bound = self.inner.bind_procedure(procedure).map_err(error)?;
+        let generation = bound.generation();
+        Ok(api::BoundProcedure::from_provider(bound, generation))
     }
     fn call_bound(
         &self,

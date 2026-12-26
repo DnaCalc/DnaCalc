@@ -248,6 +248,11 @@ pub enum WorkbookQuery {
     ColumnEntries { at: Key, use_validation: bool },
     /// The list of the PivotTable arrow at `at`: the items of `field`, or of the arrow's first field. New in 1.38.
     PivotItems { at: Key, #[serde(default)] field: Option<u32> },
+    /// The calculated items of the PivotTable at `at`, with the items of the row or column field whose label is there.
+    /// New in 1.92.
+    PivotItemFormulas { at: Key },
+    /// The report filters of the PivotTable at `at`, with their items. New in 1.92.
+    PivotPages { at: Key },
     /// The texts whose widths decide the columns of the sheet that `ModelChange::ShowPivotDetail` makes. New in 1.40.
     PivotDetail { at: Key },
     /// The texts whose widths decide the columns of the PivotTables that the last change laid out; nothing once
@@ -407,6 +412,8 @@ pub enum WorkbookQuery {
     Properties,
     /// The add-ins of the program. New in 1.45.
     Addins,
+    /// The functions of add-ins, VBA code and LAMBDA names that a formula can call. New in 1.88.
+    Functions,
     /// What Page Setup shows for a worksheet: every setting, with Excel's default where the
     /// workbook states none.
     PageSetup {
@@ -526,12 +533,48 @@ pub struct WorksheetPrint {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub open_notes: Vec<OpenNote>,
     pub settings: crate::print::PageSettings,
+    /// The pictures of its headers and footers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub header_pictures: Vec<PrintHeaderPicture>,
+    /// The workbook's folder with the separator at its end, for the path in a header; empty where none is known.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub path: String,
+    /// The theme's colors as RRGGBB, for the text of headers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub theme: Vec<String>,
     pub geometry: WorksheetGeometry,
     pub cells: CellWindow,
     pub book: String,
     pub sheet: String,
     pub circular_holds: bool,
     pub external_caches: bool,
+}
+
+/// The picture of one section of a header or footer, as it prints.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PrintHeaderPicture {
+    /// Its place, as the workbook file names it: `LH`, `CF`, `RHEVEN`, `LFFIRST`.
+    pub place: String,
+    /// Its size at 96 dots per inch, before the sheet's scale.
+    pub width: f64,
+    pub height: f64,
+    /// An SVG document as a data URL.
+    pub image: String,
+}
+
+impl WorksheetPrint {
+    /// The picture that `&G` shows in `section` (0 left, 1 center, 2 right) of page `index`.
+    pub fn header_picture(&self, index: usize, footer: bool, section: usize) -> Option<&PrintHeaderPicture> {
+        let pages = if index == 0 && self.settings.flag("headerFooter", "differentFirst", false) {
+            "FIRST"
+        } else if index % 2 == 1 && self.settings.flag("headerFooter", "differentOddEven", false) {
+            "EVEN"
+        } else {
+            ""
+        };
+        let place = format!("{}{}{pages}", ["L", "C", "R"].get(section)?, if footer { "F" } else { "H" });
+        self.header_pictures.iter().find(|picture| picture.place == place)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -640,6 +683,19 @@ pub struct ColorPalette {
     pub rows: Vec<Vec<ThemeSwatch>>,
 }
 
+/// See [`WorkbookSummary::heard_clicks`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeardClicks {
+    pub double: bool,
+    pub right: bool,
+}
+
+impl HeardClicks {
+    fn none(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// The reply to a committed change to the workbook's sheets: the stamp it produced, with the sheet and
 /// selection the host left this window on. A client shows them as they are and selects nothing itself.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -709,6 +765,10 @@ pub struct WorkbookSummary {
     /// Ctrl+Shift+K. New in 1.82.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub macro_keys: Vec<String>,
+    /// The clicks that a macro or an add-in listens to: ask with [`crate::WorkbookRequest::TellClick`] before one of them does
+    /// anything. New in 1.91.
+    #[serde(default, skip_serializing_if = "HeardClicks::none")]
+    pub heard_clicks: HeardClicks,
     pub edited: bool,
     pub layout_edited: bool,
     pub date1904: bool,
@@ -933,6 +993,30 @@ pub struct AutoFitSample {
     /// The CSS pixels to add to the text's width for a filter arrow in the cell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arrow: Option<u32>,
+    /// How the text is turned; its sizes then come from [`crate::TurnedText`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<TextTurn>,
+    /// Superscript or subscript, which is smaller and asks for a higher row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<CellScript>,
+    /// The CSS pixels of a row of one line, where Excel was asked for the font.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<f64>,
+}
+
+/// How a cell's text is turned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextTurn {
+    /// From -90 to 90, or 255 for letters below each other.
+    pub degrees: i16,
+    /// The cell holds a number, which asks for two pixels more of the row.
+    pub number: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CellScript {
+    Super,
+    Sub,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -984,6 +1068,10 @@ pub struct WorkbookCell {
     /// style's. Excel stands the bottom-aligned text of a row on one baseline.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub row_face: Option<Box<crate::CellFace>>,
+    /// The stretches of the text that look different from one another, in order and together the whole text. Empty
+    /// for a text with one look, which `font_effects`, `face` and `font_color` tell. New in 1.85.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pieces: Vec<TextPiece>,
     /// The resolved font color after conditional rules. Automatic uses the view's text color.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font_color: Option<[u8; 3]>,
@@ -1008,6 +1096,30 @@ pub struct WorkbookCell {
     /// A worksheet note or thread, including on an otherwise empty cell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<Box<CellReview>>,
+}
+
+/// A stretch of a cell's text with its whole look. New in 1.85.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TextPiece {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "CellFontEffects::is_empty")]
+    pub effects: CellFontEffects,
+    /// The face where it is not the Normal style's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub face: Option<Box<crate::CellFace>>,
+    /// The font color. Automatic uses the view's text color.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<[u8; 3]>,
+    /// Smaller and above the line, or under it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<TextScript>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextScript {
+    Superscript,
+    Subscript,
 }
 
 /// The data bar and the icon of a cell's conditional formats, and the sparkline in the cell.
@@ -2055,9 +2167,16 @@ pub enum ModelChange {
     InsertPivotFrom { source: String, at: Key, to: Option<Key> },
     /// Give the PivotTable at `at` these fields in its four areas. New in 1.60.
     ArrangePivot { at: Key, arrangement: crate::PivotArrangement },
-    /// Insert > Slicer: a slicer for each of these columns, counted from 0, of the table at `at`. The first has its corner
+    /// Insert > Slicer: a slicer for each of these columns, counted from 0, of the table at `at`, and from 1.90 of these
+    /// fields of the data of the PivotTable at `at`. The first has its corner
     /// at the cell `corner` of the table's sheet, each next one a little lower and to the right. New in 1.81.
     InsertSlicers { at: Key, columns: Vec<u32>, corner: Key },
+    /// A click in the slicer `slicer` of PivotTables on `sheet`: they show these items alone (`SlicerItem::item`), or all
+    /// when there are none. New in 1.90.
+    ChooseSlicerItems { sheet: Sheet, slicer: u32, items: Vec<u32> },
+    /// Report Connections: the slicer `slicer` on `sheet` filters the PivotTables with these first cells alone
+    /// (`SlicerObject::pivots`). New in 1.90.
+    ConnectSlicer { sheet: Sheet, slicer: u32, pivots: Vec<Key> },
     /// Change the layout, the style or the name of the PivotTable at `at`. New in 1.60.
     ChangePivot { at: Key, change: crate::PivotEdit },
     /// Move PivotTable: the first cell of the PivotTable at `at` becomes `to`. New in 1.60.
@@ -2072,8 +2191,14 @@ pub enum ModelChange {
     /// Order the items of `field` on its axis, from the PivotTable arrow at `at`. New in 1.43.
     SortPivot { at: Key, field: u32, sort: crate::PivotSort },
     /// Sort from a cell of a PivotTable: from a value, the items of its row by the values of its column; from a label,
-    /// the items of its field by their labels. New in 1.64.
-    SortPivotFrom { at: Key, descending: bool },
+    /// the items of its field by their labels. New in 1.64. With `across`, from a value the items of its column by the
+    /// values of its row, which is new in 1.86.
+    SortPivotFrom {
+        at: Key,
+        descending: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        across: bool,
+    },
     /// Filter `field` by its labels or a value field, from the PivotTable arrow at `at`. The rule takes the place of
     /// the field's other filters, unless the table allows several for a field. None clears all the field's filters.
     /// New in 1.47.
@@ -2093,6 +2218,21 @@ pub enum ModelChange {
     /// Move, keep or hide the item whose label `at` is, or expand or collapse its whole field. Keep and Hide take the
     /// labels in `areas`. New in 1.83.
     ChangePivotItems { at: Key, areas: Vec<Area>, change: crate::PivotItemEdit },
+    /// Group or ungroup the items whose labels are in `areas`, or the whole field of the label at `at`. New in 1.85.
+    GroupPivotItems { at: Key, areas: Vec<Area>, edit: crate::PivotGroupEdit },
+    /// Add, change and delete calculated fields of the PivotTable at `at`, in this order. It shows the sum of each new
+    /// one. New in 1.89.
+    CalculatePivotFields { at: Key, fields: Vec<crate::PivotCalculatedField> },
+    /// Add, change and delete calculated items of `field` of the PivotTable at `at`, in this order. New in 1.92.
+    CalculatePivotItems { at: Key, field: u32, items: Vec<crate::PivotCalculatedField> },
+    /// Work out the calculated items of the PivotTable at `at` in this order, by their places in
+    /// `PivotItemFormulas::order`; one that is left out goes. New in 1.92.
+    OrderPivotFormulas { at: Key, order: Vec<u32> },
+    /// List the calculated fields and items of the PivotTable at `at` on a new sheet beside it. New in 1.92.
+    ListPivotFormulas { at: Key },
+    /// Put a copy of the PivotTable at `at` on a new sheet left of the active one, where its report filter `field` shows
+    /// the item at the position `item` (`PivotPages::items`) alone. New in 1.92.
+    ShowPivotPage { at: Key, field: u32, item: u32 },
     /// Put a source field (`PivotLabel::fields`) under the PivotTable label at `at`, as the innermost field of the
     /// rows or columns, and show its items under that label only. New in 1.40.
     AddPivotInnerField { at: Key, field: u32 },
@@ -3246,6 +3386,55 @@ pub enum Operation {
     },
     /// Load, unload or list an add-in of the program. New in 1.45.
     Addin(crate::AddinCommand),
+}
+
+impl Operation {
+    /// Whether a recovery sends the operation again after a crash. `None` for one that leaves the workbook as it is; `false`
+    /// for one that a second run would not repeat exactly, whose outcome only a copy of the workbook brings back.
+    pub fn replays(&self) -> Option<bool> {
+        Some(match self {
+            Operation::Undo
+            | Operation::Redo
+            | Operation::Revert(_)
+            | Operation::Calculate { .. }
+            | Operation::CalculateFull
+            | Operation::CalculateRebuild
+            | Operation::CalculateObserved
+            | Operation::SetCalculation(_)
+            | Operation::RefreshAll { .. }
+            | Operation::ToggleGridlines { .. }
+            | Operation::ToggleHeadings { .. }
+            | Operation::ToggleFormulas { .. }
+            | Operation::ToggleOutlineSymbols { .. }
+            | Operation::SetSheetView { .. }
+            | Operation::StepWorksheetZoom { .. }
+            | Operation::SetWorksheetZoom { .. }
+            | Operation::ToggleFreezePanes { .. }
+            | Operation::FreezeLeadingBand { .. }
+            | Operation::CopyCells { .. }
+            | Operation::CopyAreas { .. }
+            | Operation::CopyObjects { .. }
+            | Operation::TakeMarkedCopy { .. } => true,
+            // These change the workbook in ways a second run would not repeat exactly.
+            Operation::EnableFileMacros { .. } | Operation::SetWorkbookMacros { .. } | Operation::RunMacro { .. } | Operation::PressMacroKey { .. } | Operation::ControlInput { .. } | Operation::UseObject { .. } | Operation::Protect { .. } | Operation::Unprotect { .. } | Operation::ChangeEditRange { .. } | Operation::UnlockRange { .. } | Operation::RestoreCheckpoint { .. } | Operation::Decide { .. } => false,
+            // These leave the workbook as it is.
+            Operation::SetMacroSecurity(_)
+            | Operation::SetWindowsCompatibility { .. }
+            | Operation::SwitchWorkbook { .. }
+            | Operation::CloseWorkbook { .. }
+            | Operation::SetProcessor(_)
+            | Operation::SetTableTyping(_)
+            | Operation::Propose(_)
+            | Operation::Say { .. }
+            | Operation::AdmitAgent { .. }
+            | Operation::TryOn { .. }
+            | Operation::CancelCalculation
+            | Operation::CutCells { .. }
+            | Operation::ClearCopyMark { .. }
+            | Operation::Addin(_)
+            | Operation::PinBaseline { .. } => return None,
+        })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

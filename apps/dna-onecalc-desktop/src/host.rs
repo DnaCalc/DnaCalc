@@ -1239,10 +1239,11 @@ mod tests {
     fn demo_addin() -> PathBuf {
         assert_eq!(calc_xll_demo::FUNCTIONS.len(), 4);
         let deps = std::env::current_exe().unwrap().parent().unwrap().to_owned();
-        let built = [deps.join("libcalc_xll_demo.so"), deps.parent().unwrap().join("libcalc_xll_demo.so")]
+        let library = format!("{}calc_xll_demo{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX);
+        let built = [deps.join(&library), deps.parent().unwrap().join(&library)]
             .into_iter()
             .find(|path| path.is_file())
-            .expect("cargo builds libcalc_xll_demo.so beside the tests");
+            .expect("cargo builds the demo add-in's library beside the tests");
         let dir = std::env::temp_dir().join(format!("dna-onecalc-demo-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let addin = dir.join("dna-demo.xll");
@@ -1605,10 +1606,7 @@ mod tests {
                         origin: "xll fake.xll".into(),
                         category: "Fakes".into(),
                         description: "Twice the number.".into(),
-                        parameters: vec![CallableParameter {
-                            name: "number".into(),
-                            description: "What to double.".into(),
-                        }],
+                        parameters: vec![CallableParameter::named("number", "What to double.")],
                         ..CallableDescriptor::default()
                     },
                 )?;
@@ -2925,12 +2923,15 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("onecalc-disk-origin-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        for (stream, blocked, reason) in [
-            (Some("[ZoneTransfer]\r\nZoneId=3\r\n"), true, "Mark of the Web (zone 3"),
-            (Some("[ZoneTransfer]\r\nZoneId=4\r\n"), true, "Mark of the Web (zone 4"),
-            (Some("[ZoneTransfer]\r\nZoneId=2\r\n"), false, ""),
-            (Some("[ZoneTransfer]\r\nZoneId=junk\r\n"), true, "could not be verified"),
-            (None, false, ""),
+        // The bar says in plain words where the file came from; the project's note names the zone.
+        const MARKED: &str = "Windows marks this file as coming from the internet or another computer";
+        const UNVERIFIED: &str = "could not be verified";
+        for (stream, blocked, reason, note) in [
+            (Some("[ZoneTransfer]\r\nZoneId=3\r\n"), true, MARKED, "Mark of the Web (zone 3"),
+            (Some("[ZoneTransfer]\r\nZoneId=4\r\n"), true, MARKED, "Mark of the Web (zone 4"),
+            (Some("[ZoneTransfer]\r\nZoneId=2\r\n"), false, "", ""),
+            (Some("[ZoneTransfer]\r\nZoneId=junk\r\n"), true, UNVERIFIED, UNVERIFIED),
+            (None, false, "", ""),
         ] {
             let path = dir.join(format!("{}.xlsm", blocked as u8 + stream.map_or(0, |s| s.len() as u8)));
             std::fs::write(&path, xlsm).unwrap();
@@ -2951,6 +2952,7 @@ mod tests {
             if blocked {
                 assert_eq!(view.macros, MacrosView::Blocked, "{stream:?}");
                 assert!(view.block_reason.contains(reason), "{stream:?}: {view:?}");
+                assert!(view.notes.iter().any(|n| n.contains(note)), "{stream:?}: {view:?}");
                 assert!(matches!(host.handle(Request::EnableMacros), Reply::Refused { .. }));
             } else {
                 assert_eq!(view.macros, MacrosView::Disabled, "{stream:?}");

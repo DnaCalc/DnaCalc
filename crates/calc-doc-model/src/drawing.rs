@@ -47,8 +47,9 @@ pub enum CrossFilter {
     InPlace,
 }
 
-/// A slicer of a table: buttons for the values of one column, which filter the table. What is chosen is the column's
-/// filter in the table. Slicers with the same `cache` share the settings from `table` on.
+/// Buttons for the values of one column of a table, or of one field of PivotTables, which filter it. What is chosen is
+/// the column's filter in the table, or the items that the PivotTables show. Slicers with the same `cache` share the
+/// settings from `table` on.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Slicer {
     /// Its name in the workbook, which formulas and macros don't use; the drawing object has a name of its own.
@@ -65,7 +66,7 @@ pub struct Slicer {
     pub style: Option<String>,
     /// The name of its cache, which is a name of the workbook too (`Slicer_Region`).
     pub cache: String,
-    /// [`crate::Table::id`] and one of [`crate::Table::column_ids`].
+    /// [`crate::Table::id`] and one of [`crate::Table::column_ids`]; both 0 for a slicer of PivotTables.
     pub table: u32,
     pub column: u32,
     pub descending: bool,
@@ -73,15 +74,40 @@ pub struct Slicer {
     pub custom_lists: bool,
     pub cross_filter: CrossFilter,
     pub hide_without_data: bool,
+    /// What it filters instead of a table. The PivotTables themselves name the slicers they follow
+    /// ([`crate::pivot::PivotTable::slicers`]).
+    pub pivot: Option<PivotSlicer>,
+}
+
+/// The field of PivotTables that a slicer filters.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct PivotSlicer {
+    /// [`crate::pivot::PivotCache::slicer_id`] of the data of its PivotTables.
+    pub cache: u32,
+    /// The name of the field there.
+    pub field: String,
+    /// `showMissing`: items that the source has lost are to be shown. Excel 16.0.20729 lists them either way.
+    pub show_missing: bool,
+    /// The buttons in their order. With PivotTables, what is chosen follows from them; without any it stands here alone.
+    pub items: Vec<PivotSlicerItem>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PivotSlicerItem {
+    /// Its number in the field of the cache.
+    pub item: u32,
+    pub chosen: bool,
+    /// The choices in the other fields leave records with it.
+    pub has_data: bool,
 }
 
 impl Slicer {
     /// The height of a new slicer's buttons in EMU (Excel 16.0.20625).
     pub const ROW_HEIGHT: u32 = 257_175;
 
-    /// Whether `tables` has the column that it filters.
+    /// Whether `tables` has the column that it filters. A slicer of PivotTables stays without them.
     pub fn filters(&self, tables: &[crate::Table]) -> bool {
-        tables.iter().any(|table| table.id == self.table && table.column_ids.contains(&self.column))
+        self.pivot.is_some() || tables.iter().any(|table| table.id == self.table && table.column_ids.contains(&self.column))
     }
 }
 
@@ -240,6 +266,107 @@ pub struct ShapeShadow {
     pub colour: ShapeColour,
 }
 
+/// A glow around a shape (`a:glow`).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ShapeGlow {
+    /// `rad` in EMU.
+    pub radius: i64,
+    pub colour: ShapeColour,
+}
+
+/// The mirror image under a shape (`a:reflection`), as Excel makes one: straight below, turned over.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ShapeReflection {
+    /// `blurRad` in EMU.
+    pub blur: i64,
+    /// `stA` and `endA`: how opaque it is at the shape and at its end, in 100000ths.
+    pub start: i64,
+    pub end: i64,
+    /// `endPos`: the part of the shape's height it shows, in 100000ths.
+    pub size: i64,
+    /// `dist` in EMU.
+    pub distance: i64,
+}
+
+/// What `a:effectLst` of the shape's own properties holds beside its shadow.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ShapeEffects {
+    /// The list is there, so the shape has no effect from its style.
+    pub own: bool,
+    pub glow: Option<ShapeGlow>,
+    /// `a:softEdge rad` in EMU.
+    pub soft_edge: Option<i64>,
+    pub reflection: Option<ShapeReflection>,
+}
+
+/// The fills and shadows of a theme's format scheme (`a:fmtScheme`), which a shape's [`ShapeStyle`] names by number. The
+/// color of the reference takes the place of [`ShapeColour::Scheme`] `phClr`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ThemeFormats {
+    /// `a:fillStyleLst`, for 1 on.
+    pub fills: Vec<ShapeFill>,
+    /// `a:bgFillStyleLst`, for 1001 on.
+    pub backgrounds: Vec<ShapeFill>,
+    /// `a:effectStyleLst`: the outer shadow of each, for 1 on.
+    pub shadows: Vec<Option<ShapeShadow>>,
+}
+
+impl ShapeColour {
+    /// This color of a theme's format with `colour` in the place of `phClr`.
+    pub fn placed(&self, colour: &ShapeColour) -> ShapeColour {
+        match self {
+            ShapeColour::Scheme(name) if name == "phClr" => colour.clone(),
+            ShapeColour::Modified(base, modifiers) => match base.placed(colour) {
+                ShapeColour::Modified(base, mut first) => {
+                    first.extend(modifiers.iter().cloned());
+                    ShapeColour::Modified(base, first)
+                }
+                base => ShapeColour::Modified(Box::new(base), modifiers.clone()),
+            },
+            other => other.clone(),
+        }
+    }
+}
+
+impl ThemeFormats {
+    /// The fill that `reference` names, when it is more than the reference's color.
+    pub fn fill(&self, reference: &ShapeStyleRef) -> Option<ShapeFill> {
+        let list = if reference.index > 1000 { &self.backgrounds } else { &self.fills };
+        let held = list.get(usize::try_from(reference.index % 1000).ok()?.checked_sub(1)?)?;
+        let colour = reference.colour.as_ref()?;
+        Some(match held {
+            ShapeFill::Solid(ShapeColour::Scheme(name)) if name == "phClr" => return None,
+            ShapeFill::Solid(held) => ShapeFill::Solid(held.placed(colour)),
+            ShapeFill::Gradient(held) => {
+                let mut held = held.clone();
+                for (_, stop) in &mut held.stops {
+                    *stop = stop.placed(colour);
+                }
+                ShapeFill::Gradient(held)
+            }
+            _ => return None,
+        })
+    }
+
+    /// The shape with the fill and the shadow that its style takes from here.
+    pub fn dress(&self, shape: &mut Shape) {
+        let Some(style) = &shape.style else { return };
+        if shape.fill == ShapeFill::Style && shape.kind == ShapeKind::Shape && let Some(fill) = self.fill(&style.fill) {
+            shape.fill = fill;
+        }
+        if style.line.index == 0 && shape.line.colour.is_none() && shape.kind == ShapeKind::Shape {
+            shape.line.hidden = true;
+        }
+        if !shape.effects.own
+            && shape.shadow.is_none()
+            && let Some(place) = usize::try_from(style.effect.index).ok().and_then(|index| index.checked_sub(1))
+            && let (Some(Some(shadow)), Some(colour)) = (self.shadows.get(place), &style.effect.colour)
+        {
+            shape.shadow = Some(ShapeShadow { colour: shadow.colour.placed(colour), ..shadow.clone() });
+        }
+    }
+}
+
 /// A picture's media part: the bytes as stored (empty when the part is larger than the reader keeps;
 /// `size` is its stored size either way).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -266,6 +393,18 @@ pub struct ShapePicture {
     pub link: Option<String>,
 }
 
+/// What gives way when the text and its shape differ in size. (dc-3zb90)
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ShapeFit {
+    /// Neither: text that is too large runs out of the shape or is cut off.
+    #[default]
+    None,
+    /// The shape.
+    Shape,
+    /// The text.
+    Text,
+}
+
 /// A text body's properties as the drawing part states them (`a:bodyPr`, the paragraphs' `a:pPr algn`
 /// and the first run's `a:rPr`): what a text box draws with (dc-zjsg.2). `None` is the style's value.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -282,6 +421,8 @@ pub struct ShapeBody {
     /// `vertOverflow` and `horzOverflow`: `clip`, `overflow`, or `ellipsis` for the first.
     pub vertical_overflow: Option<String>,
     pub horizontal_overflow: Option<String>,
+    /// The shape has the size of its text (`a:spAutoFit`), or the text the size of the shape (`a:normAutofit`).
+    pub fit: ShapeFit,
     /// Each paragraph's `algn` (`l`, `ctr`, `r`, `just`), in paragraph order.
     pub alignment: Vec<Option<String>>,
     /// The first run's `sz`, in hundredths of a point.
@@ -352,6 +493,12 @@ impl Shape {
         self.text_link.iter_mut().chain(children).collect()
     }
 
+    /// Whether the shape or one in the group takes a fill or a shadow from the theme by a number above the plain first.
+    pub fn is_styled(&self) -> bool {
+        self.style.as_ref().is_some_and(|style| style.fill.index > 1 || style.effect.index > 0)
+            || self.children.iter().any(Shape::is_styled)
+    }
+
     /// Whether the object, or one in it, shows the text of a cell.
     pub fn shows_a_cell(&self) -> bool {
         self.text_link.is_some() || self.children.iter().any(Self::shows_a_cell)
@@ -383,6 +530,32 @@ pub fn file_macro(name: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
+/// Where a click on an object leads: a file or a page, a place in it or in this workbook, and the text shown over it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ShapeLink {
+    /// A file or a page; `None` for a place in this workbook.
+    pub address: Option<String>,
+    /// The place, as `Sheet2!A1` or a name.
+    pub location: Option<String>,
+    /// `a:hlinkClick tooltip`.
+    pub tip: Option<String>,
+}
+
+impl ShapeLink {
+    /// The link of a relationship's target, whose place stands behind a `#`.
+    pub fn of_target(target: &str, tip: Option<String>) -> Self {
+        let part = |text: &str| Some(text.to_owned()).filter(|text| !text.is_empty());
+        let (address, location) = target.split_once('#').unwrap_or((target, ""));
+        Self { address: part(address), location: part(location), tip }
+    }
+
+    /// The target the file states.
+    pub fn target(&self) -> String {
+        let place = self.location.as_ref().map_or(String::new(), |place| format!("#{place}"));
+        format!("{}{place}", self.address.as_deref().unwrap_or_default())
+    }
+}
+
 /// One drawing object.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Shape {
@@ -398,6 +571,8 @@ pub struct Shape {
     pub lock_aspect: bool,
     /// The saved DrawingML macro assignment, if any.
     pub macro_name: Option<String>,
+    /// `cNvPr a:hlinkClick`: where a click leads. (dc-3zb90)
+    pub link: Option<ShapeLink>,
     pub kind: ShapeKind,
     /// The anchor of a top-level object. A group's children carry their group's anchor.
     pub anchor: ChartAnchor,
@@ -407,6 +582,8 @@ pub struct Shape {
     pub hidden: bool,
     /// The anchor's `xdr:clientData fPrintsWithSheet` (true when absent): printed with the sheet.
     pub prints: bool,
+    /// `fLocksWithSheet` beside it (true when absent): the sheet's protection covers the object.
+    pub locked: bool,
     /// `a:prstGeom prst`, e.g. `rect`, `line`, `straightConnector1`; `None` for custom geometry.
     pub geometry: Option<String>,
     /// `a:xfrm`: offset and extent in EMU (inside a group: in the group's child space).
@@ -429,6 +606,8 @@ pub struct Shape {
     pub line: ShapeLine,
     /// `a:effectLst` `a:outerShdw` of the shape's properties.
     pub shadow: Option<ShapeShadow>,
+    /// The other effects of that list.
+    pub effects: ShapeEffects,
     /// The text body's paragraphs, each the concatenation of its runs; `None` without a body.
     pub text: Option<Vec<String>>,
     /// The cell whose text the shape shows in place of its own (`xdr:sp textlink`), as `Sheet1!$A$1`. (dc-3zb90)
@@ -479,11 +658,13 @@ impl Shape {
             title: None,
             lock_aspect: false,
             macro_name: None,
+            link: None,
             kind,
             anchor,
             edit_as: None,
             hidden: false,
             prints: true,
+            locked: true,
             geometry: None,
             custom_geometry: None,
             style: None,
@@ -498,6 +679,7 @@ impl Shape {
             fill: ShapeFill::Style,
             line: ShapeLine::default(),
             shadow: None,
+            effects: ShapeEffects::default(),
             text: None,
             text_link: None,
             body: ShapeBody::default(),
@@ -555,6 +737,49 @@ pub struct FormControl {
     pub macro_name: Option<String>,
     /// `controlPr print` (true when absent): printed with the sheet.
     pub prints: bool,
+    /// `controlPr locked` (true when absent): it can't be used while the sheet is protected.
+    pub locked: bool,
+    /// `controlPr disabled`: it can't be used.
+    pub disabled: bool,
+    /// How the caption is written.
+    pub look: ControlLook,
+    /// What a list or combo box shows and how much of it can be chosen.
+    pub list: ControlList,
+}
+
+/// The items a list or combo box holds itself, and the choice of several.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ControlList {
+    /// `itemLst`: the items of a control without an input range.
+    pub items: Vec<String>,
+    /// `seltype` where more than one item can be chosen: `multi` or `extended`.
+    pub choice: Option<String>,
+    /// `multiSel`: the items chosen in such a list, from 1.
+    pub chosen: Vec<u32>,
+}
+
+/// The font and place of a form control's caption. Only a button's caption has a font of its own; the other controls
+/// draw theirs in the system's font.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ControlLook {
+    pub font: Option<ControlFont>,
+    /// `textHAlign`: `left`, `center`, `right`, `justify` or `distributed`.
+    pub across: Option<String>,
+    /// `textVAlign`: `top`, `center`, `bottom`, `justify` or `distributed`.
+    pub down: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ControlFont {
+    pub face: String,
+    /// Hundredths of a point.
+    pub size: i64,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub strike: bool,
+    /// `0xRRGGBB`.
+    pub colour: u32,
 }
 
 /// A sheet's drawing objects and how many the reading left alone.

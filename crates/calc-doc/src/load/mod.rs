@@ -31,14 +31,15 @@ pub(crate) mod address;
 pub(crate) mod chart;
 pub(crate) mod checkboxes;
 mod chartex;
-mod drawing;
+pub(crate) mod drawing;
 pub(crate) mod conditional;
 mod data_model;
 pub use data_model::TextQueryTable;
 mod error;
-mod external;
+pub(crate) mod external;
 pub(crate) mod identities;
 pub(crate) mod filter;
+pub(crate) mod header_pictures;
 pub(crate) mod page_setup;
 mod tab_color;
 pub mod pivot;
@@ -46,6 +47,7 @@ pub(crate) mod places;
 pub(crate) mod iso_date;
 mod properties;
 pub(crate) use properties::{custom_properties, document_properties};
+pub use theme::theme_file;
 pub use properties::{CustomProperty, DocumentProperties, PropertiesError, PropertiesOfFile, PropertyKind};
 pub(crate) mod review;
 pub use review::{ReviewLink, ReviewNote, SheetReview};
@@ -60,9 +62,9 @@ mod shift;
 pub(crate) mod slicers;
 mod sparkline;
 pub(crate) mod strings;
-mod styles;
+pub(crate) mod styles;
 pub(crate) mod tables;
-mod theme;
+pub(crate) mod theme;
 pub(crate) mod validation;
 
 pub use chart::{Chart, ChartAnchor, ChartData, ChartPlot, ChartSeries, DrawingPoint, SheetCharts};
@@ -120,7 +122,7 @@ const INTERNATIONAL_MACRO_SHEET: &str =
 pub(crate) const SHARED_STRINGS: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings";
 const STYLES: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles";
-const THEME: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme";
+pub(crate) const THEME: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme";
 
 /// A `sheetProtection` element as the file holds it (ECMA-376 18.3.1.85): the password hash and which commands the
 /// protection still allows.
@@ -641,6 +643,7 @@ pub struct LoadedWorkbook {
     styles: Arc<StyleTable>,
     theme_colors: Arc<[String]>,
     theme_line_widths: Arc<[i64]>,
+    theme_formats: Arc<calc_doc_model::ThemeFormats>,
     theme_fonts: Arc<[String; 2]>,
     date_system: DateSystem,
     compatibility_version: u32,
@@ -776,6 +779,7 @@ impl LoadedWorkbook {
             return Err(crate::SaveRefusal::SharedSheetPart { part: name.into() });
         }
         let xml = crate::save::sheets::read_sheet(&self.package, name)?;
+        crate::save::header_pictures::check(name, &new.pictures)?;
         crate::save::page_setup::rewrite(&xml, old, new).map(|_| ())
     }
 
@@ -792,6 +796,7 @@ impl LoadedWorkbook {
             .iter()
             .find(|old| old.part == chart.part)
         {
+            crate::save::chart::check_inside(&chart.part, &original.shapes, &chart.shapes)?;
             if crate::save::chart::content_changed(original, chart) {
                 crate::save::chart::source(&self.package, &self.model, original, chart)?;
             }
@@ -853,6 +858,7 @@ impl LoadedWorkbook {
         let removed: Vec<String> = left.iter().map(|c| c.part.clone()).collect();
         let mut anchor_edits = Vec::new();
         for (old, new) in stays.iter().copied().zip(kept.iter().copied()).filter(|(old, new)| old != new) {
+            crate::save::chart::check_inside(&new.part, &old.shapes, &new.shapes)?;
             if crate::save::chart::content_changed(old, new) {
                 crate::save::chart::source(&self.package, &self.model, old, new)?;
             }
@@ -957,16 +963,8 @@ impl LoadedWorkbook {
         let Some(sheet) = self.sheet(sheet) else {
             return false;
         };
-        let target = self
-            .package
-            .relationships_of(Some(sheet.part().name()))
-            .and_then(|r| {
-                r.items().iter().find(|r| {
-                    r.kind.ends_with("/vmlDrawing") && r.mode == crate::opc::TargetMode::Internal
-                })
-            })
-            .and_then(|r| r.resolved.as_ref());
-        target.is_some_and(|target| {
+        let target = header_pictures::sheet_drawing(&self.package, sheet.part().name()).map(|(_, part)| part);
+        target.as_ref().is_some_and(|target| {
             self.sheets()
                 .iter()
                 .filter(|s| {
@@ -988,6 +986,11 @@ impl LoadedWorkbook {
         review::persons(&self.package)
     }
     /// Whether the source package contains the named part.
+    /// Whether only a password opens the file.
+    pub fn has_password(&self) -> bool {
+        self.package.encryption().is_some_and(|how| !how.is_default())
+    }
+
     pub fn has_part(&self, name: &str) -> bool {
         self.package.part(name).is_some()
     }
@@ -1043,27 +1046,10 @@ impl LoadedWorkbook {
         sheet_names::in_workbook(&self.package, &self.workbook_part, names)
     }
 
-    /// Whether a slicer or timeline of the file filters the PivotTable `name`. Neither the model nor the save follows
-    /// one whose PivotTable goes.
-    pub fn slicer_filters(&self, name: &str) -> bool {
-        self.package.parts().iter()
-            .filter(|part| ["/slicercaches/", "/timelinecaches/"].iter().any(|folder| part.name().to_ascii_lowercase().contains(folder)))
-            .any(|part| self.package.read_xml(part.name()).map_or(true, |xml| {
-                let mut reader = xml.reader();
-                loop {
-                    match reader.next_event() {
-                        Ok(Some(XmlEvent::Start(element))) => {
-                            if element.name.local == "pivotTable" && element.attribute("name") == Some(name) {
-                                return true;
-                            }
-                        }
-                        Ok(Some(_)) => {}
-                        Ok(None) => return false,
-                        // What cannot be read may name it.
-                        Err(_) => return true,
-                    }
-                }
-            }))
+    /// Whether a timeline, or a slicer that is not read, filters the PivotTable `name`. Neither the model nor the save
+    /// follows one whose PivotTable goes.
+    pub fn unread_pivot_filter(&self, name: &str) -> bool {
+        slicers::unread_filter(&self.package, name)
     }
 
     /// What the worksheet part of `sheet` holds that no model record carries, in words for "it has ...", so a
@@ -1092,7 +1078,6 @@ impl LoadedWorkbook {
                 Ok(Some(crate::xml::XmlEvent::Start(e))) => match e.name.local.as_str() {
                     "oleObjects" | "controls" => return Some("embedded objects or controls"),
                     "picture" => return Some("a background picture"),
-                    "legacyDrawingHF" => return Some("pictures in its header or footer"),
                     "customSheetViews" => return Some("custom views"),
                     "dataConsolidate" => return Some("data consolidation settings"),
                     "webPublishItems" => return Some("web publishing settings"),
@@ -1683,6 +1668,11 @@ impl LoadedWorkbook {
     /// 1, 2 and 3 draw with; empty without a theme part (dc-zjsg.2).
     pub fn theme_line_widths(&self) -> &[i64] {
         &self.theme_line_widths
+    }
+
+    /// The fills and shadows of the theme's format scheme, which the style of a shape names by number.
+    pub fn theme_formats(&self) -> &calc_doc_model::ThemeFormats {
+        &self.theme_formats
     }
 
     /// The theme's Latin typefaces for headings and for text; empty where the theme part gives none (dc-to9xy).
@@ -2603,6 +2593,39 @@ pub fn load_preserving_sheet_ids(
     sheet_ids: &mut IdAllocator<SheetId>,
     existing: &std::collections::BTreeMap<SheetKey, SheetId>,
 ) -> Result<LoadedWorkbook, LoadError> {
+    let refused = match load_as_it_is(document, sheet_ids, existing) {
+        Err(refused) => refused,
+        loaded => return loaded,
+    };
+    // A workbook in a form that Excel reads as another one is loaded, and saved, as that one.
+    match in_usual_form(document) {
+        Some(document) => load_as_it_is(&document, sheet_ids, existing).map_err(|_| refused),
+        None => Err(refused),
+    }
+}
+
+/// The document [`crate::usual_form`] makes of a refused one.
+fn in_usual_form(document: &OpenedDocument) -> Option<OpenedDocument> {
+    let package = document.package();
+    if document.legacy_source().is_some() || package.original_binary().is_some() {
+        return None;
+    }
+    let relationships = package.relationships_of(None)?;
+    let workbook = relationships.items().iter().find(|item| item.kind == OFFICE_DOCUMENT)?.resolved.as_deref()?;
+    let bytes = crate::MemorySource::new(crate::usual_form::of(package, workbook).ok()??);
+    let bytes = match package.source().name() {
+        Some(name) => bytes.named(name),
+        None => bytes,
+    };
+    let rewritten = Package::open(Arc::new(bytes), &crate::OpenPolicy::default()).ok()?;
+    Some(OpenedDocument::of(rewritten.with_encryption(package.encryption().cloned())))
+}
+
+fn load_as_it_is(
+    document: &OpenedDocument,
+    sheet_ids: &mut IdAllocator<SheetId>,
+    existing: &std::collections::BTreeMap<SheetKey, SheetId>,
+) -> Result<LoadedWorkbook, LoadError> {
     let package = document.package();
     let workbook = {
         let detail = |detail| LoadError::Workbook { detail };
@@ -2677,7 +2700,9 @@ pub fn load_preserving_sheet_ids(
         None => StyleTable::default(),
     };
     let cell_formats = u32::try_from(styles.cell_formats.len()).unwrap_or(u32::MAX);
-    let theme = match workbook_part_of(package, &workbook, THEME)? {
+    let theme_part = workbook_part_of(package, &workbook, THEME)?;
+    let theme_formats = Arc::new(theme::read_formats(package, theme_part.as_deref()));
+    let theme = match theme_part {
         Some(part) => theme::read_theme_parts(package, &part)?,
         None => theme::Theme::default(),
     };
@@ -2834,7 +2859,10 @@ pub fn load_preserving_sheet_ids(
                         drawing::read_shapes(package, &declared.part)
                     }),
                     pivots: Arc::new(loaded.pivots),
-                    page_setup: loaded.page_setup,
+                    page_setup: calc_doc_model::PageSetup {
+                        pictures: header_pictures::read(package, &declared.part),
+                        ..loaded.page_setup
+                    },
                     // A chart or dialog sheet stays preserved, and its tab has a color all the same.
                     tab_color: if declared.preserved.is_some() {
                         tab_color::read_part(package, &declared.part)
@@ -2982,24 +3010,23 @@ pub fn load_preserving_sheet_ids(
         }
     }
     let pivot_caches = Arc::new(pivot::read_caches(package, &workbook));
-    let pivot_state = Arc::new(calc_doc_model::pivot::PivotState {
+    let mut pivot_state = calc_doc_model::pivot::PivotState {
         caches: (*pivot_caches).clone(),
         sheets: sheets
             .iter()
             .filter(|s| !s.pivots.tables.is_empty() || !s.pivots.issues.is_empty())
             .map(|s| (s.id, (*s.pivots).clone()))
             .collect(),
-    });
+    };
+    let numbers: Vec<_> = sheets.iter().zip(&declared).map(|(sheet, declared)| (declared.key.get(), sheet.id)).collect();
+    slicers::connect(package, &numbers, &mut pivot_state);
+    let pivot_state = Arc::new(pivot_state);
     let styles = Arc::new(styles);
-    let decorated = match workbook_part_of(package, &workbook, SHARED_STRINGS)? {
-        Some(part) => crate::save::decorated_indices(&read_xml(package, &part)?).map_err(|_| {
-            LoadError::InvalidPart {
-                part,
-                detail: "text source could not be retained",
-            }
-        })?,
+    let rich_strings = match workbook_part_of(package, &workbook, SHARED_STRINGS)? {
+        Some(part) => crate::rich_text::shared(&read_xml(package, &part)?)?,
         None => Default::default(),
     };
+    let decorated: std::collections::BTreeSet<u32> = rich_strings.keys().copied().collect();
     let mut text_sources = BTreeMap::new();
     for ((sheet, declaration), &(markup, values)) in
         sheets.iter().zip(&declared).zip(&sheet_text_flags)
@@ -3025,6 +3052,7 @@ pub fn load_preserving_sheet_ids(
     }
     let mut definitions = Definitions::new(arrays, names, tables, unloaded)
         .with_text_sources(text_sources)
+        .with_rich_strings(rich_strings)
         .with_pivots(pivot_state)
         .with_data_model(data_model)
         .with_styles(Arc::clone(&styles))
@@ -3119,6 +3147,7 @@ pub fn load_preserving_sheet_ids(
         styles,
         theme_colors: theme.colors.into(),
         theme_line_widths: theme.line_widths.into(),
+        theme_formats,
         theme_fonts: Arc::new(theme.fonts),
         date_system,
         compatibility_version,
@@ -3153,12 +3182,13 @@ impl LoadedWorkbook {
         };
         let rels = self.package.relationships_of(Some(source.part().name()));
         let mut drawing = None;
+        let pictures = header_pictures::header_drawing(&self.package, source.part().name()).map(|(id, _)| id);
         for suffix in ["/comments", "/threadedComment", "/vmlDrawing"] {
             let relevant = rels
                 .map(|r| {
                     r.items()
                         .iter()
-                        .filter(|r| r.kind.ends_with(suffix))
+                        .filter(|r| r.kind.ends_with(suffix) && Some(&r.id) != pictures.as_ref())
                         .collect::<Vec<_>>()
                 })
                 .unwrap_or_default();

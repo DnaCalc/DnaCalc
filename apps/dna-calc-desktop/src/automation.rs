@@ -71,6 +71,9 @@ impl calc_object_model::profile::ApplicationHost for DesktopAutomationHost {
             window => window as isize,
         }
     }
+    fn hinstance(&self) -> isize {
+        calc_xll_host::program_instance() as isize
+    }
     fn run(
         &self,
         name: &str,
@@ -124,6 +127,9 @@ impl calc_object_model::profile::ApplicationHost for DesktopAutomationHost {
     }
 }
 impl calc_host::automation::AutomationHost for DesktopAutomationHost {
+    fn workbook_files(&self) -> Option<&dyn calc_host::automation::WorkbookFiles> {
+        Some(&calc_skin_host::ComputerFiles)
+    }
     fn with_invocation(
         &self,
         call: &mut dyn FnMut(
@@ -199,6 +205,8 @@ impl calc_host::automation::AutomationHost for DesktopAutomationHost {
     }
 }
 
+type Bound = (Rc<calc_host::automation::WorkbookAutomation>, Rc<dyn calc_host::WorkbookEventObserver>);
+
 /// Binds the workbook profile into the add-ins' projection, before any add-in is loaded. The
 /// caller attaches the returned observer to its session: the session's one event source then
 /// raises SheetChange (every committed input area, after the VBA handler) and AfterCalculate.
@@ -207,13 +215,47 @@ pub(crate) fn bind_automation(
     session: SessionAccess,
     runtime: &Rc<calc_host::automation::HostRuntime>,
     workbook: u64,
-) -> Result<
-    (
-        Rc<calc_host::automation::WorkbookAutomation>,
-        Rc<dyn calc_host::WorkbookEventObserver>,
-    ),
-    String,
-> {
+) -> Result<Bound, String> {
+    let model = object_model(addins, session, runtime, workbook)?;
+    attach_automation(addins, &model)?;
+    let observer = model.observer(addins.projection_handle());
+    Ok((model, observer))
+}
+
+/// A workbook that a macro or an outside program is making: the add-ins hear its events from the first one on. Their
+/// calls go on to the workbook they are bound to until the program binds this one.
+pub(crate) fn hear_new_workbook(
+    addins: &AddinHost,
+    runtime: &Rc<calc_host::automation::HostRuntime>,
+    workbook: u64,
+) -> Result<Bound, String> {
+    let session = runtime.session_of(workbook).ok_or("the workbook has closed")?;
+    let model = object_model(addins, SessionAccess::Session(Rc::downgrade(&session)), runtime, workbook)?;
+    let observer = model.observer_from_start(addins.projection_handle());
+    session.try_borrow_mut().map_err(|_| "the workbook is busy")?.set_workbook_event_observer(Some(observer.clone()));
+    Ok((model, observer))
+}
+
+/// A person opened the workbook or made it new, and it is the active one.
+pub(crate) fn announce_workbook(addins: &AddinHost, bound: &Bound, session: &mut calc_host::HostSession) {
+    let (model, observer) = bound;
+    if !session.workbook_events_enabled() {
+        return;
+    }
+    let events = addins.projection_handle();
+    let opened = model.announce(session, events.as_ref()).map_err(|why| why.description());
+    let active = calc_host::DocumentEvent::WorkbookActivation { active: true, told: true };
+    if let Err(why) = opened.and_then(|()| observer.document_event(session, &active, &mut false)) {
+        eprintln!("dna-calc-desktop: an add-in could not be told of the workbook: {why}");
+    }
+}
+
+fn object_model(
+    addins: &AddinHost,
+    session: SessionAccess,
+    runtime: &Rc<calc_host::automation::HostRuntime>,
+    workbook: u64,
+) -> Result<Rc<calc_host::automation::WorkbookAutomation>, String> {
     let projection = addins.projection_handle();
     let events = session
         .with(calc_host::HostSession::workbook_events_switch)
@@ -232,9 +274,7 @@ pub(crate) fn bind_automation(
         model.context_changed_from_host_in(held.host(), held.file_full_name(), Some(workbook));
     })
     .map_err(|error| error.description())?;
-    attach_automation(addins, &model)?;
-    let observer = model.observer(projection);
-    Ok((model, observer))
+    Ok(model)
 }
 
 /// COM clients and the add-ins' C API reach the workbook of `model` from now on.
@@ -252,7 +292,7 @@ pub(crate) fn attach_automation(
         let model = workbook.upgrade()
             .ok_or("dc-17spk.17: xlSet workbook disconnected")?;
         if left.get().is_some() && left.get() == model.runtime().active_workbook() {
-            return Err("dc-17spk.17: xlSet after xlcNew in one command is not modelled on Windows".into());
+            return Err("dc-17spk.17: xlSet after another workbook came to the front in one command is not modelled on Windows".into());
         }
         model.xl_set(destination, source).map_err(|error| error.description())
     }))?;
@@ -269,6 +309,11 @@ pub(crate) fn attach_automation(
         }
         ran
     }))?;
+    let workbook = Rc::downgrade(model);
+    addins.native().set_worksheet_handler(Rc::new(move |name, operands| {
+        let model = workbook.upgrade().ok_or("dc-snz.2: the workbook of the add-in's command is closed")?;
+        model.xl_worksheet(name, operands).map_err(|why| why.description())
+    }));
     Ok(())
 }
 
@@ -324,6 +369,86 @@ mod tests {
         host.set_events_enabled(false);
         assert!(!replacement.workbook_events_enabled());
         assert!(!events.get());
+    }
+
+    /// An add-in or another program opens, saves and closes workbooks: the one on show, others, and one that another
+    /// object model answers for, as after the window went to it.
+    #[test]
+    fn a_program_opens_saves_and_closes_workbooks() {
+        use calc_host::automation::{HostRuntime, WorkbookAutomation};
+        use calc_object_model::{AutoError, AutoValue, Call, Descriptor, InvokeKind, ObjectModel, ObjectRef};
+        type Reply = Result<AutoValue, AutoError>;
+        let application = calc_com_host::Projection::new(1, Rc::new(calc_xll_host::XllHost::new(1))).unwrap();
+        let runtime = HostRuntime::thread_default();
+        calc_host_vba::install_application_in(&runtime, calc_host_vba::ApplicationOptions {
+            max_steps: calc_host_vba::MACRO_STEPS, backend: None, loader: None, saver: None, grant: None,
+            context: Default::default(),
+        });
+        let model_of = |session: &Rc<RefCell<calc_host::HostSession>>, workbook: u64| {
+            let events = session.borrow().workbook_events_switch();
+            let model = WorkbookAutomation::with_runtime(Rc::new(DesktopAutomationHost {
+                application: application.application_host(),
+                native: std::rc::Weak::new(),
+                session: SessionAccess::Session(Rc::downgrade(session)),
+                events: RefCell::new(events),
+            }), &runtime);
+            let held = session.borrow();
+            model.context_changed_from_host_in(held.host(), held.file_full_name(), Some(workbook));
+            model
+        };
+        fn call(model: &WorkbookAutomation, on: &ObjectRef, name: &str, kind: InvokeKind, args: Vec<AutoValue>) -> Reply {
+            let member = Descriptor::get().member(on.interface, name, kind).unwrap();
+            model.invoke(on, &Call { interface: on.interface, member, args, lcid: 0 })
+        }
+        fn object(reply: Reply) -> ObjectRef {
+            match reply {
+                Ok(AutoValue::Object(object)) => object,
+                other => panic!("{other:?}"),
+            }
+        }
+        use InvokeKind::{Get, Method, Put};
+        let folder = std::env::temp_dir().join(format!("dna-calc-program-files-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = |name: &str| AutoValue::text(&folder.join(name).display().to_string());
+
+        let first = blank();
+        let first_id = runtime.adopt(first.clone());
+        let model = model_of(&first, first_id);
+        let books = object(call(&model, &model.application(), "Workbooks", Get, vec![]));
+        let made = object(call(&model, &books, "Add", Method, vec![]));
+        let write = |model: &WorkbookAutomation, value: f64| {
+            let cell = object(call(model, &model.application(), "Range", Get, vec![AutoValue::text("B2")]));
+            call(model, &cell, "Value2", Put, vec![AutoValue::R8(value)]).unwrap();
+        };
+        let read = |model: &WorkbookAutomation| {
+            let cell = object(call(model, &model.application(), "Range", Get, vec![AutoValue::text("B2")]));
+            call(model, &cell, "Value2", Get, vec![]).unwrap()
+        };
+        write(&model, 5.0);
+        call(&model, &made, "SaveAs", Method, vec![file("one.xlsx")]).unwrap();
+        assert_eq!(format!("{:?}", call(&model, &made, "Name", Get, vec![]).unwrap()), format!("{:?}", AutoValue::text("one.xlsx")));
+        call(&model, &made, "Close", Method, vec![AutoValue::Bool(false)]).unwrap();
+
+        let opened = object(call(&model, &books, "Open", Method, vec![file("one.xlsx")]));
+        assert_eq!(format!("{:?}", read(&model)), format!("{:?}", AutoValue::R8(5.0)));
+        write(&model, 6.0);
+        call(&model, &opened, "Close", Method, vec![AutoValue::Bool(true)]).unwrap();
+
+        // The window went to the workbook: its own object model answers.
+        let opened = object(call(&model, &books, "Open", Method, vec![file("one.xlsx")]));
+        let shown = runtime.active_workbook().unwrap();
+        let on_show = model_of(&runtime.session_of(shown).unwrap(), shown);
+        assert_eq!(format!("{:?}", read(&on_show)), format!("{:?}", AutoValue::R8(6.0)));
+        write(&on_show, 7.0);
+        call(&on_show, &opened, "Close", Method, vec![AutoValue::Bool(true), file("two.xlsx")]).unwrap();
+        assert_eq!(format!("{:?}", call(&on_show, &books, "Count", Get, vec![]).unwrap()), format!("{:?}", AutoValue::I4(1)));
+        let opened = object(call(&on_show, &books, "Open", Method, vec![file("two.xlsx")]));
+        assert_eq!(format!("{:?}", read(&on_show)), format!("{:?}", AutoValue::R8(7.0)));
+        call(&on_show, &opened, "Close", Method, vec![AutoValue::Bool(false)]).unwrap();
+
+        let gone = call(&model, &books, "Open", Method, vec![file("none.xlsx")]);
+        assert!(matches!(&gone, Err(why) if why.description().contains("couldn't find")), "{gone:?}");
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     /// Native-only: drives the page's session route (the session lent mutably by

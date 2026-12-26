@@ -82,7 +82,7 @@ impl State {
             };
             let edits = host.use_form_control(sheet, id, used);
             let control = host.model().definitions().controls(sheet).iter().find(|control| control.id == id);
-            let shape = host.shapes(sheet).iter().find(|shape| shape.id == id);
+            let shape = calc_host_vba::shown_shape(host.shapes(sheet), &|shape| shape.id == id);
             let assigned = match control {
                 Some(control) => control.macro_name.is_some(),
                 None => shape.is_some_and(|shape| shape.macro_name.is_some()),

@@ -975,6 +975,14 @@ impl Board {
         Ok(((marked >= 0.0).then_some(marked as usize), top / 100.0, [width / 100.0, height / 100.0]))
     }
 
+    /// How high a row of a list is, and the first row in view.
+    fn list_place(&self, id: &str) -> Result<(f64, usize)> {
+        self.choose()?;
+        let state = self.runtime.call("ListPlace", &[text(id)])?.as_bstr().map(|text| text.to_string()).unwrap_or_default();
+        let (high, first) = state.split_once(',').ok_or("the list says nothing")?;
+        Ok((high.parse::<f64>().map_err(|error| error.to_string())? / 100.0, first.parse::<i32>().map_or(0, |first| first.max(0) as usize)))
+    }
+
     /// Marks a row of a menu, a gallery or a tree: the page's focus came to its element.
     pub fn mark(&mut self, id: &str, row: i32) -> Result<()> {
         self.choose()?;
@@ -1086,7 +1094,12 @@ impl Board {
                     entry["lines"] = (*lines).into();
                     entry["secret"] = (*secret).into();
                 }
-                Kind::List { choose, .. } => entry["many"] = (*choose != Choose::One).into(),
+                Kind::List { choose, .. } => {
+                    entry["many"] = (*choose != Choose::One).into();
+                    let (high, first) = self.list_place(&control.id)?;
+                    entry["rowHeight"] = high.into();
+                    entry["firstRow"] = first.into();
+                }
                 Kind::RibbonButton { large, arrow } => {
                     entry["caption"] = control.caption.replace('\n', " ").into();
                     // A split button is two buttons: the element of the arrow is told apart.
@@ -1849,6 +1862,31 @@ mod tests {
         let form = Form { width: 100.0, height: 60.0, controls: vec![field], ..Form::default() };
         let board = Board::open(&form, Look::default()).unwrap();
         assert_eq!((board.focused().unwrap().as_deref(), board.selection().unwrap()), (Some("percent"), Some((0, 3))));
+    }
+
+    /// The page puts each row's element where the row is painted, by the height that the list tells.
+    #[test]
+    fn dc_jiaqa__a_click_at_a_rows_element_chooses_that_row() {
+        let rows = (0..40).map(|row| vec![format!("Row {row}"), "x".to_owned()]).collect();
+        let list = Control { items: rows, ..control("list", Kind::List { columns: vec![60.0, 40.0], choose: Choose::One, marks: false }, 9.0, 14.0, 140.0, 84.0) };
+        let mut board = Board::open(&Form { title: "A list".into(), width: 200.0, height: 120.0, controls: vec![list] }, Look::default()).unwrap();
+        let place = |board: &Board| {
+            let listed = board.described().unwrap();
+            (listed[0]["rowHeight"].as_f64().unwrap(), listed[0]["firstRow"].as_u64().unwrap())
+        };
+        let press = |board: &mut Board, row: f64| {
+            let (high, _) = place(board);
+            let (x, y) = (20, (14.0 + 1.5 + high * (row + 0.5)) as i32);
+            board.mouse("mousedown", x, y, 1, 0).unwrap();
+            board.mouse("mouseup", x, y, 1, 0).unwrap();
+            board.described().unwrap()[0]["value"].clone()
+        };
+        assert_eq!(press(&mut board, 2.0), serde_json::json!([2]));
+        assert_eq!(press(&mut board, 5.0), serde_json::json!([5]));
+        board.scroll("list", 4).unwrap();
+        let (_, first) = place(&board);
+        assert!(first > 0);
+        assert_eq!(press(&mut board, 4.0), serde_json::json!([first + 4]));
     }
 
     #[test]

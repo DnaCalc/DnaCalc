@@ -6,7 +6,7 @@
     ],
     "ribbon": {
       "profile": "excel-365-win-en-us",
-      "revision": "9b3fdf59b6deb797",
+      "revision": "824ad8700567f398",
       "tabs": [
         {
           "command": "file.page",
@@ -172,16 +172,6 @@
                   "keytip": "C",
                   "kind": "button",
                   "label": "Copy"
-                },
-                {
-                  "id": "TabHome.GroupClipboard.CopySplitButton.CopyAsPicture",
-                  "keytip": "P",
-                  "kind": "button",
-                  "label": "Copy as Picture...",
-                  "unavailable": {
-                    "owner": "dc-coi23",
-                    "reason": "No command is bound to it yet"
-                  }
                 }
               ],
               "command": "classic.copy-cells",
@@ -200,17 +190,6 @@
               "kind": "button",
               "label": "Format Painter",
               "line": "third-of-three"
-            },
-            {
-              "id": "TabHome.GroupClipboard.ShowClipboard",
-              "keytip": "F O",
-              "kind": "button",
-              "label": "Office Clipboard...",
-              "line": "corner",
-              "unavailable": {
-                "owner": "dc-coi23",
-                "reason": "No command is bound to it yet"
-              }
             },
             {
               "id": "home-font",
@@ -1850,16 +1829,6 @@
                       "keytip": "T",
                       "kind": "button",
                       "label": "Clear Rules from This Table"
-                    },
-                    {
-                      "id": "TabHome.GroupStyles.ConditionalFormattingMenu.ConditionalFormattingClearMenu.ConditionalFormattingClearPivotTable",
-                      "keytip": "P",
-                      "kind": "button",
-                      "label": "Clear Rules from This PivotTable",
-                      "unavailable": {
-                        "owner": "dc-coi23",
-                        "reason": "No command is bound to it yet"
-                      }
                     }
                   ],
                   "id": "TabHome.GroupStyles.ConditionalFormattingMenu.ConditionalFormattingClearMenu",
@@ -1891,26 +1860,6 @@
                   "id": "h-t-first",
                   "kind": "button",
                   "label": "Table Style Medium 2"
-                },
-                {
-                  "id": "TabHome.GroupStyles.FormatAsTableGallery.TableStyleNew",
-                  "keytip": "N",
-                  "kind": "button",
-                  "label": "New Table Style...",
-                  "unavailable": {
-                    "owner": "dc-coi23",
-                    "reason": "No command is bound to it yet"
-                  }
-                },
-                {
-                  "id": "TabHome.GroupStyles.FormatAsTableGallery.PivotTableNewStyle",
-                  "keytip": "P",
-                  "kind": "button",
-                  "label": "New PivotTable Style...",
-                  "unavailable": {
-                    "owner": "dc-coi23",
-                    "reason": "No command is bound to it yet"
-                  }
                 }
               ],
               "icon": "format-as-table",
@@ -1936,16 +1885,6 @@
                   "keytip": "N",
                   "kind": "button",
                   "label": "New Cell Style..."
-                },
-                {
-                  "id": "TabHome.GroupStyles.CellStylesGallery.CellStylesMerge",
-                  "keytip": "M",
-                  "kind": "button",
-                  "label": "Merge Styles...",
-                  "unavailable": {
-                    "owner": "dc-coi23",
-                    "reason": "No command is bound to it yet"
-                  }
                 }
               ],
               "icon": "cell-styles",
@@ -2419,7 +2358,7 @@
                   "label": "Justify",
                   "unavailable": {
                     "owner": "dc-s2xup",
-                    "reason": "Not modelled yet"
+                    "reason": "This isn't built yet"
                   }
                 },
                 {
@@ -2640,24 +2579,6 @@
               "kind": "menu",
               "label": "Find & Select",
               "line": "tall"
-            },
-            {
-              "id": "TabHome.GroupOfficeExtensionsAddinFlyout",
-              "kind": "separator",
-              "label": "Add-ins"
-            },
-            {
-              "captioned": true,
-              "icon": "add-ins",
-              "id": "TabHome.GroupOfficeExtensionsAddinFlyout.OfficeExtensionsShowAddinFlyout",
-              "keytip": "A S",
-              "kind": "button",
-              "label": "Add-ins",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-coi23",
-                "reason": "No command is bound to it yet"
-              }
             }
           ],
           "keytip": "H",
@@ -2680,26 +2601,6 @@
                   "keytip": "T",
                   "kind": "button",
                   "label": "From Table/Range"
-                },
-                {
-                  "id": "TabInsert.GroupInsertTablesExcel.InsertPivotTableDropdown.CreatePivotTableFromExternalDataSource",
-                  "keytip": "E",
-                  "kind": "button",
-                  "label": "From External Data Source",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                },
-                {
-                  "id": "TabInsert.GroupInsertTablesExcel.InsertPivotTableDropdown.CreatePivotTableFromDataModel",
-                  "keytip": "D",
-                  "kind": "button",
-                  "label": "From Data Model",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
                 }
               ],
               "command": "classic.insert-pivot",
@@ -2719,8 +2620,8 @@
               "label": "Recommended PivotTables",
               "line": "tall",
               "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
+                "owner": "dc-vwh9y",
+                "reason": "This isn't built yet"
               }
             },
             {
@@ -2731,57 +2632,6 @@
               "keytip": "T",
               "kind": "button",
               "label": "Table",
-              "line": "tall"
-            },
-            {
-              "captioned": true,
-              "children": [
-                {
-                  "id": "TabInsert.GroupInsertTablesExcel.SplitButtonMsForm.MsFormInsert",
-                  "keytip": "N",
-                  "kind": "button",
-                  "label": "New Form",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                },
-                {
-                  "id": "TabInsert.GroupInsertTablesExcel.SplitButtonMsForm.MsFormPreview",
-                  "keytip": "P",
-                  "kind": "button",
-                  "label": "Preview Form",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                },
-                {
-                  "id": "TabInsert.GroupInsertTablesExcel.SplitButtonMsForm.MsFormEdit",
-                  "keytip": "E",
-                  "kind": "button",
-                  "label": "Edit Form",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                },
-                {
-                  "id": "TabInsert.GroupInsertTablesExcel.SplitButtonMsForm.MsFormSend",
-                  "keytip": "S",
-                  "kind": "button",
-                  "label": "Send Form",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                }
-              ],
-              "icon": "form",
-              "id": "TabInsert.GroupInsertTablesExcel.SplitButtonMsForm",
-              "keytip": "F R",
-              "kind": "menu",
-              "label": "Forms",
               "line": "tall"
             },
             {
@@ -2809,123 +2659,7 @@
             },
             {
               "captioned": true,
-              "icon": "icon-picture",
-              "id": "TabInsert.GroupInsertIllustrations.IconInsertFromFile",
-              "keytip": "N S",
-              "kind": "button",
-              "label": "Icons",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
-            },
-            {
-              "captioned": true,
               "children": [
-                {
-                  "id": "TabInsert.GroupInsertIllustrations.Insert3DModelDropdown.Insert3DModelFromFile",
-                  "keytip": "D",
-                  "kind": "button",
-                  "label": "This Device...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                },
-                {
-                  "id": "TabInsert.GroupInsertIllustrations.Insert3DModelDropdown.Insert3DModelFromOnline",
-                  "keytip": "S",
-                  "kind": "button",
-                  "label": "Stock 3D Models...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                }
-              ],
-              "icon": "model-3d",
-              "id": "TabInsert.GroupInsertIllustrations.Insert3DModelDropdown",
-              "keytip": "S 3",
-              "kind": "menu",
-              "label": "3D Models",
-              "line": "first-of-three"
-            },
-            {
-              "captioned": true,
-              "icon": "smart-art",
-              "id": "TabInsert.GroupInsertIllustrations.SmartArtInsert",
-              "keytip": "M 1",
-              "kind": "button",
-              "label": "SmartArt...",
-              "line": "second-of-three",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
-            },
-            {
-              "captioned": true,
-              "children": [
-                {
-                  "id": "TabInsert.GroupInsertIllustrations.ScreenshotInsertGallery.ScreenClipping",
-                  "keytip": "C",
-                  "kind": "button",
-                  "label": "Screen Clipping",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                }
-              ],
-              "icon": "screenshot",
-              "id": "TabInsert.GroupInsertIllustrations.ScreenshotInsertGallery",
-              "keytip": "S C",
-              "kind": "menu",
-              "label": "Screenshot",
-              "line": "third-of-three"
-            },
-            {
-              "captioned": true,
-              "children": [
-                {
-                  "children": [
-                    {
-                      "id": "TabInsert.GroupInsertIllustrations.InsertPicturesInCellOverCellsMenu.InsertPicturePlaceInCellsMenu.InsertCellPictureFromFile",
-                      "keytip": "D",
-                      "kind": "button",
-                      "label": "This Device...",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabInsert.GroupInsertIllustrations.InsertPicturesInCellOverCellsMenu.InsertPicturePlaceInCellsMenu.InsertCellM365Picture",
-                      "keytip": "S",
-                      "kind": "button",
-                      "label": "Stock Images...",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabInsert.GroupInsertIllustrations.InsertPicturesInCellOverCellsMenu.InsertPicturePlaceInCellsMenu.InsertCellClipArtDialog",
-                      "keytip": "O",
-                      "kind": "button",
-                      "label": "Online Pictures...",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    }
-                  ],
-                  "id": "TabInsert.GroupInsertIllustrations.InsertPicturesInCellOverCellsMenu.InsertPicturePlaceInCellsMenu",
-                  "keytip": "I",
-                  "kind": "menu",
-                  "label": "Place in Cell"
-                },
                 {
                   "children": [
                     {
@@ -2934,26 +2668,6 @@
                       "keytip": "D",
                       "kind": "button",
                       "label": "This Device..."
-                    },
-                    {
-                      "id": "TabInsert.GroupInsertIllustrations.InsertPicturesInCellOverCellsMenu.InsertPicturePlaceOverCellsMenu.InsertM365Picture",
-                      "keytip": "S",
-                      "kind": "button",
-                      "label": "Stock Images...",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabInsert.GroupInsertIllustrations.InsertPicturesInCellOverCellsMenu.InsertPicturePlaceOverCellsMenu.ClipArtInsertDialog",
-                      "keytip": "O",
-                      "kind": "button",
-                      "label": "Online Pictures...",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
                     }
                   ],
                   "id": "TabInsert.GroupInsertIllustrations.InsertPicturesInCellOverCellsMenu.InsertPicturePlaceOverCellsMenu",
@@ -2983,8 +2697,8 @@
               "label": "Recommended Charts",
               "line": "tall",
               "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
+                "owner": "dc-vwh9y",
+                "reason": "This isn't built yet"
               }
             },
             {
@@ -3338,16 +3052,6 @@
                   "id": "TabInsert.GroupInsertChartsExcel.ChartTypeComboInsertGallery.combo",
                   "kind": "button",
                   "label": "Clustered Column - Line on Secondary Axis"
-                },
-                {
-                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeComboInsertGallery.more",
-                  "keytip": "C",
-                  "kind": "button",
-                  "label": "Create Custom Combo Chart...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "Not modelled yet"
-                  }
                 }
               ],
               "icon": "chart-combo",
@@ -3358,55 +3062,29 @@
               "line": "second-of-three"
             },
             {
-              "children": [
-                {
-                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeMapsInsertGallery.ChartTypeMapsInsertDialog",
-                  "keytip": "M",
-                  "kind": "button",
-                  "label": "More Map Charts",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                }
-              ],
               "icon": "map",
               "id": "TabInsert.GroupInsertChartsExcel.ChartTypeMapsInsertGallery",
               "keytip": "M 2",
-              "kind": "menu",
+              "kind": "button",
               "label": "Maps",
-              "line": "tall"
+              "line": "tall",
+              "unavailable": {
+                "owner": "dc-zjsg.6",
+                "reason": "This isn't built yet"
+              }
             },
             {
               "captioned": true,
-              "children": [
-                {
-                  "id": "TabInsert.GroupInsertChartsExcel.NewPivotChartSplitButton.PivotChartInsert",
-                  "keytip": "C",
-                  "kind": "button",
-                  "label": "PivotChart",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                },
-                {
-                  "id": "TabInsert.GroupInsertChartsExcel.NewPivotChartSplitButton.SxNewPivotChartAndTable",
-                  "keytip": "P",
-                  "kind": "button",
-                  "label": "PivotChart & PivotTable",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                }
-              ],
               "icon": "pivot-chart",
               "id": "TabInsert.GroupInsertChartsExcel.NewPivotChartSplitButton",
               "keytip": "S Z",
-              "kind": "menu",
+              "kind": "button",
               "label": "PivotChart",
-              "line": "tall"
+              "line": "tall",
+              "unavailable": {
+                "owner": "dc-vw8vq",
+                "reason": "This isn't built yet"
+              }
             },
             {
               "command": "classic.insert-chart",
@@ -3472,8 +3150,8 @@
               "label": "Timeline",
               "line": "tall",
               "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
+                "owner": "dc-p1ef1.17",
+                "reason": "This isn't built yet"
               }
             },
             {
@@ -3544,92 +3222,14 @@
               "label": "Header & Footer...",
               "line": "tall",
               "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
-            },
-            {
-              "captioned": true,
-              "icon": "word-art",
-              "id": "TabInsert.GroupInsertText.WordArtInsertGallery",
-              "keytip": "W",
-              "kind": "button",
-              "label": "WordArt",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
-            },
-            {
-              "captioned": true,
-              "children": [
-                {
-                  "id": "TabInsert.GroupInsertText.SignatureLineInsertMenu.SignatureServicesAdd",
-                  "keytip": "A",
-                  "kind": "button",
-                  "label": "Add Signature Services...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                }
-              ],
-              "icon": "signature",
-              "id": "TabInsert.GroupInsertText.SignatureLineInsertMenu",
-              "keytip": "G",
-              "kind": "menu",
-              "label": "Signature Line",
-              "line": "tall"
-            },
-            {
-              "captioned": true,
-              "icon": "embedded-object",
-              "id": "TabInsert.GroupInsertText.OleObjectctInsert",
-              "keytip": "J",
-              "kind": "button",
-              "label": "Object...",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
+                "owner": "dc-5e154",
+                "reason": "This isn't built yet"
               }
             },
             {
               "id": "TabInsert.GroupInsertSymbols",
               "kind": "separator",
               "label": "Symbols"
-            },
-            {
-              "captioned": true,
-              "children": [
-                {
-                  "id": "TabInsert.GroupInsertSymbols.InsertBuildingBlocksEquationsGallery.EquationInsertNew",
-                  "keytip": "I",
-                  "kind": "button",
-                  "label": "Insert New Equation",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                },
-                {
-                  "id": "TabInsert.GroupInsertSymbols.InsertBuildingBlocksEquationsGallery.InkEquation",
-                  "keytip": "K",
-                  "kind": "button",
-                  "label": "Ink Equation",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                }
-              ],
-              "icon": "equation",
-              "id": "TabInsert.GroupInsertSymbols.InsertBuildingBlocksEquationsGallery",
-              "keytip": "E",
-              "kind": "menu",
-              "label": "Equation",
-              "line": "tall"
             },
             {
               "command": "classic.symbol",
@@ -3654,88 +3254,41 @@
             },
             {
               "captioned": true,
-              "children": [
-                {
-                  "id": "TabPageLayoutExcel.GroupThemesExcel.ThemesGallery.ThemeBrowseForThemes",
-                  "keytip": "B",
-                  "kind": "button",
-                  "label": "Browse for Themes...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                },
-                {
-                  "id": "TabPageLayoutExcel.GroupThemesExcel.ThemesGallery.ThemeSaveCurrent",
-                  "keytip": "A",
-                  "kind": "button",
-                  "label": "Save Current Theme...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                }
-              ],
               "icon": "themes",
               "id": "TabPageLayoutExcel.GroupThemesExcel.ThemesGallery",
               "keytip": "T H",
-              "kind": "menu",
+              "kind": "button",
               "label": "Themes",
-              "line": "tall"
+              "line": "tall",
+              "unavailable": {
+                "owner": "dc-e4mdb",
+                "reason": "This isn't built yet"
+              }
             },
             {
               "captioned": true,
-              "children": [
-                {
-                  "id": "TabPageLayoutExcel.GroupThemesExcel.ThemeColorsGallery.ThemeColorsCreateNew",
-                  "keytip": "C",
-                  "kind": "button",
-                  "label": "Customize Colors...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                }
-              ],
               "icon": "theme-colors",
               "id": "TabPageLayoutExcel.GroupThemesExcel.ThemeColorsGallery",
               "keytip": "T C",
-              "kind": "menu",
+              "kind": "button",
               "label": "Colors",
-              "line": "first-of-three"
+              "line": "first-of-three",
+              "unavailable": {
+                "owner": "dc-e4mdb",
+                "reason": "This isn't built yet"
+              }
             },
             {
               "captioned": true,
-              "children": [
-                {
-                  "id": "TabPageLayoutExcel.GroupThemesExcel.ThemeFontsGallery.ThemeFontsCreateNew",
-                  "keytip": "C",
-                  "kind": "button",
-                  "label": "Customize Fonts...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                }
-              ],
               "icon": "theme-fonts",
               "id": "TabPageLayoutExcel.GroupThemesExcel.ThemeFontsGallery",
               "keytip": "T F",
-              "kind": "menu",
-              "label": "Fonts",
-              "line": "second-of-three"
-            },
-            {
-              "captioned": true,
-              "icon": "theme-effects",
-              "id": "TabPageLayoutExcel.GroupThemesExcel.ThemeEffectsGallery",
-              "keytip": "T E",
               "kind": "button",
-              "label": "Effects",
-              "line": "third-of-three",
+              "label": "Fonts",
+              "line": "second-of-three",
               "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
+                "owner": "dc-e4mdb",
+                "reason": "This isn't built yet"
               }
             },
             {
@@ -3953,19 +3506,6 @@
               "kind": "menu",
               "label": "Breaks",
               "line": "tall"
-            },
-            {
-              "captioned": true,
-              "icon": "sheet-background",
-              "id": "TabPageLayoutExcel.GroupPageSetup.SheetBackground",
-              "keytip": "G",
-              "kind": "button",
-              "label": "Background...",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
             },
             {
               "captioned": true,
@@ -4317,36 +3857,6 @@
                   "keytip": "V",
                   "kind": "button",
                   "label": "Distribute Vertically"
-                },
-                {
-                  "id": "TabPageLayoutExcel.GroupArrange.ObjectAlignMenu.SnapToGrid",
-                  "keytip": "P",
-                  "kind": "toggle",
-                  "label": "Snap to Grid",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                },
-                {
-                  "id": "TabPageLayoutExcel.GroupArrange.ObjectAlignMenu.SnapToShapes",
-                  "keytip": "S",
-                  "kind": "toggle",
-                  "label": "Snap to Shape",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                },
-                {
-                  "id": "TabPageLayoutExcel.GroupArrange.ObjectAlignMenu.ViewGridlinesToggleExcel",
-                  "keytip": "G",
-                  "kind": "toggle",
-                  "label": "View Gridlines",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
                 }
               ],
               "icon": "align-objects",
@@ -4364,15 +3874,6 @@
                   "id": "TabPageLayoutExcel.GroupArrange.ObjectsGroupMenu.ObjectsGroup",
                   "kind": "button",
                   "label": "Group"
-                },
-                {
-                  "id": "TabPageLayoutExcel.GroupArrange.ObjectsGroupMenu.ObjectsRegroup",
-                  "kind": "button",
-                  "label": "Regroup",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
                 },
                 {
                   "command": "grid.ungroup-objects",
@@ -4418,15 +3919,6 @@
                   "keytip": "H",
                   "kind": "button",
                   "label": "Flip Horizontal"
-                },
-                {
-                  "id": "TabPageLayoutExcel.GroupArrange.ObjectRotateGallery.ObjectRotationOptionsDialog",
-                  "kind": "button",
-                  "label": "More Rotation Options...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
                 }
               ],
               "icon": "rotate-object",
@@ -5109,531 +4601,6 @@
             },
             {
               "captioned": true,
-              "children": [
-                {
-                  "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryModernGetData",
-                  "keytip": "G",
-                  "kind": "button",
-                  "label": "Get Data (Preview)",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                },
-                {
-                  "children": [
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromFileSubscription19.GetPowerQueryDataFromExcel",
-                      "keytip": "W",
-                      "kind": "button",
-                      "label": "From Excel Workbook",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "captioned": true,
-                      "icon": "text-file",
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromFileSubscription19.GetPowerQueryGetTransformDataFromText",
-                      "keytip": "T",
-                      "kind": "button",
-                      "label": "From Text/CSV",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromFileSubscription19.GetPowerQueryDataFromXml",
-                      "keytip": "X",
-                      "kind": "button",
-                      "label": "From XML",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromFileSubscription19.GetPowerQueryDataFromJson",
-                      "keytip": "J",
-                      "kind": "button",
-                      "label": "From JSON",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromFileSubscription19.PowerQueryDataFromPDFFile",
-                      "keytip": "P",
-                      "kind": "button",
-                      "label": "From PDF",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromFileSubscription19.GetPowerQueryDataFromFolder",
-                      "keytip": "F",
-                      "kind": "button",
-                      "label": "From Folder",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromFileSubscription19.GetPowerQueryDataFromSharePointFolder",
-                      "keytip": "O",
-                      "kind": "button",
-                      "label": "From SharePoint Folder",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    }
-                  ],
-                  "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromFileSubscription19",
-                  "keytip": "F",
-                  "kind": "menu",
-                  "label": "From File"
-                },
-                {
-                  "children": [
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromDatabaseSubscription19.GetPowerQueryDataFromSqlServerDatabase",
-                      "keytip": "S",
-                      "kind": "button",
-                      "label": "From SQL Server Database",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromDatabaseSubscription19.GetPowerQueryDataFromAccessDatabase",
-                      "keytip": "C",
-                      "kind": "button",
-                      "label": "From Microsoft Access Database",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromDatabaseSubscription19.GetPowerQueryGetTransformDataFromAnalysisServices",
-                      "keytip": "N",
-                      "kind": "button",
-                      "label": "From Analysis Services",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromDatabaseSubscription19.GetPowerQueryGetTransformDataFromSqlServerASServices",
-                      "keytip": "A",
-                      "kind": "button",
-                      "label": "From SQL Server Analysis Services Database (Import)",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromDatabaseSubscription19.GetPowerQueryDataFromOracleDatabase",
-                      "keytip": "O",
-                      "kind": "button",
-                      "label": "From Oracle Database",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromDatabaseSubscription19.GetPowerQueryDataFromIbmDb2Database",
-                      "keytip": "I",
-                      "kind": "button",
-                      "label": "From IBM Db2 Database",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromDatabaseSubscription19.GetPowerQueryDataFromMySqlDatabase",
-                      "keytip": "M",
-                      "kind": "button",
-                      "label": "From MySQL Database",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromDatabaseSubscription19.GetPowerQueryDataFromPostgreSqlDatabase",
-                      "keytip": "P",
-                      "kind": "button",
-                      "label": "From PostgreSQL Database",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromDatabaseSubscription19.GetPowerQueryDataFromSybaseDatabase",
-                      "keytip": "Y",
-                      "kind": "button",
-                      "label": "From Sybase Database",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromDatabaseSubscription19.GetPowerQueryDataFromTeradataDatabase",
-                      "keytip": "T",
-                      "kind": "button",
-                      "label": "From Teradata Database",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromDatabaseSubscription19.GetPowerQueryDataFromSapHanaDatabase",
-                      "keytip": "H",
-                      "kind": "button",
-                      "label": "From SAP HANA Database",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    }
-                  ],
-                  "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromDatabaseSubscription19",
-                  "keytip": "D",
-                  "kind": "menu",
-                  "label": "From Database"
-                },
-                {
-                  "children": [
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromAzureSubscription19.GetPowerQueryDataFromAzureSqlDatabase",
-                      "keytip": "S",
-                      "kind": "button",
-                      "label": "From Azure SQL Database",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromAzureSubscription19.GetPowerQueryDataFromAzureDataWarehouse",
-                      "keytip": "Y",
-                      "kind": "button",
-                      "label": "From Azure Synapse Analytics",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromAzureSubscription19.GetPowerQueryDataFromWindowsAzureHdInsight",
-                      "keytip": "H",
-                      "kind": "button",
-                      "label": "From Azure HDInsight (HDFS)",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromAzureSubscription19.GetPowerQueryDataFromWindowsAzureBlob",
-                      "keytip": "B",
-                      "kind": "button",
-                      "label": "From Azure Blob Storage",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromAzureSubscription19.GetPowerQueryDataFromWindowsAzureTable",
-                      "keytip": "T",
-                      "kind": "button",
-                      "label": "From Azure Table Storage",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromAzureSubscription19.GetPowerQueryDataFromAzureDataLakeStoreGen2",
-                      "keytip": "K",
-                      "kind": "button",
-                      "label": "From Azure Data Lake Storage Gen2",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromAzureSubscription19.PowerQueryDataFromKusto",
-                      "keytip": "E",
-                      "kind": "button",
-                      "label": "From Azure Data Explorer",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    }
-                  ],
-                  "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromAzureSubscription19",
-                  "keytip": "A",
-                  "kind": "menu",
-                  "label": "From Azure"
-                },
-                {
-                  "children": [
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromOnlineServicesSubscription19.GetPowerQueryDataFromSharePointOnlineList",
-                      "keytip": "L",
-                      "kind": "button",
-                      "label": "From SharePoint Online List",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromOnlineServicesSubscription19.GetPowerQueryDataFromMicrosoftExchangeOnline",
-                      "keytip": "E",
-                      "kind": "button",
-                      "label": "From Microsoft Exchange Online",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromOnlineServicesSubscription19.GetPowerQueryDataFromDynamicsCRM",
-                      "keytip": "D",
-                      "kind": "button",
-                      "label": "From Dynamics 365 (online)",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromOnlineServicesSubscription19.GetPowerQueryDataFromSalesforceObjects",
-                      "keytip": "J",
-                      "kind": "button",
-                      "label": "From Salesforce Objects",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromOnlineServicesSubscription19.GetPowerQueryDataFromSalesforceReports",
-                      "keytip": "P",
-                      "kind": "button",
-                      "label": "From Salesforce Reports",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    }
-                  ],
-                  "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromOnlineServicesSubscription19",
-                  "keytip": "E",
-                  "kind": "menu",
-                  "label": "From Online Services"
-                },
-                {
-                  "children": [
-                    {
-                      "captioned": true,
-                      "icon": "table",
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromOtherSourceSubscription19.GetPowerQueryGetTransformDataFromTable",
-                      "keytip": "T",
-                      "kind": "button",
-                      "label": "From Table/Range",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "captioned": true,
-                      "icon": "map",
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromOtherSourceSubscription19.GetPowerQueryDataFromWeb",
-                      "keytip": "W",
-                      "kind": "button",
-                      "label": "From Web",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromOtherSourceSubscription19.GetPowerQueryDataFromSharePointList",
-                      "keytip": "L",
-                      "kind": "button",
-                      "label": "From SharePoint List",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromOtherSourceSubscription19.GetPowerQueryDataFromODataFeed",
-                      "keytip": "O",
-                      "kind": "button",
-                      "label": "From OData Feed",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromOtherSourceSubscription19.GetPowerQueryDataFromHdfsFile",
-                      "keytip": "H",
-                      "kind": "button",
-                      "label": "From Hadoop File (HDFS)",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromOtherSourceSubscription19.GetPowerQueryDataFromActiveDirectory",
-                      "keytip": "A",
-                      "kind": "button",
-                      "label": "From Active Directory",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromOtherSourceSubscription19.GetPowerQueryDataFromMicrosoftExchange",
-                      "keytip": "E",
-                      "kind": "button",
-                      "label": "From Microsoft Exchange",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromOtherSourceSubscription19.GetPowerQueryDataFromODBC",
-                      "keytip": "D",
-                      "kind": "button",
-                      "label": "From ODBC",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromOtherSourceSubscription19.GetPowerQueryDataFromOLEDB",
-                      "keytip": "B",
-                      "kind": "button",
-                      "label": "From OLEDB",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromOtherSourceSubscription19.GetPowerQueryDataFromEmptyFormula",
-                      "keytip": "Q",
-                      "kind": "button",
-                      "label": "Blank Query",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    }
-                  ],
-                  "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromOtherSourceSubscription19",
-                  "keytip": "O",
-                  "kind": "menu",
-                  "label": "From Other Sources"
-                },
-                {
-                  "children": [
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataCombineSubscription19.GetPowerQueryMerge",
-                      "keytip": "M",
-                      "kind": "button",
-                      "label": "Merge",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataCombineSubscription19.GetPowerQueryAppend",
-                      "keytip": "A",
-                      "kind": "button",
-                      "label": "Append",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
-                    }
-                  ],
-                  "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataCombineSubscription19",
-                  "keytip": "Q",
-                  "kind": "menu",
-                  "label": "Combine Queries"
-                },
-                {
-                  "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataLaunchQueryEditor",
-                  "keytip": "L",
-                  "kind": "button",
-                  "label": "Launch Power Query Editor...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                },
-                {
-                  "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.GetPowerQueryDataSourceSettings",
-                  "keytip": "S",
-                  "kind": "button",
-                  "label": "Data Source Settings...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                },
-                {
-                  "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryShowQuerySettings",
-                  "keytip": "P",
-                  "kind": "button",
-                  "label": "Query Options",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                }
-              ],
-              "icon": "get-data",
-              "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19",
-              "keytip": "P N",
-              "kind": "menu",
-              "label": "Get Data",
-              "line": "tall"
-            },
-            {
-              "captioned": true,
               "icon": "text-file",
               "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.GetPowerQueryGetTransformDataFromText",
               "keytip": "F T",
@@ -5641,91 +4608,8 @@
               "label": "From Text/CSV",
               "line": "first-of-three",
               "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
-            },
-            {
-              "captioned": true,
-              "icon": "map",
-              "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.GetPowerQueryDataFromWeb",
-              "keytip": "F W",
-              "kind": "button",
-              "label": "From Web",
-              "line": "second-of-three",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
-            },
-            {
-              "captioned": true,
-              "icon": "table",
-              "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.GetPowerQueryGetTransformDataFromTable",
-              "keytip": "P T",
-              "kind": "button",
-              "label": "From Table/Range",
-              "line": "third-of-three",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
-            },
-            {
-              "captioned": true,
-              "children": [
-                {
-                  "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.DataFromPicture.DataFromScreenshot",
-                  "keytip": "P",
-                  "kind": "button",
-                  "label": "Picture From File...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                },
-                {
-                  "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.DataFromPicture.DataFromClipboardImage",
-                  "keytip": "C",
-                  "kind": "button",
-                  "label": "Picture From Clipboard",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                }
-              ],
-              "icon": "pictures",
-              "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.DataFromPicture",
-              "keytip": "F 1",
-              "kind": "menu",
-              "label": "From Picture",
-              "line": "first-of-three"
-            },
-            {
-              "captioned": true,
-              "icon": "recent",
-              "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryRecentSources",
-              "keytip": "P R",
-              "kind": "button",
-              "label": "Recent Sources",
-              "line": "second-of-three",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
-            },
-            {
-              "captioned": true,
-              "icon": "connections",
-              "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.GetTransformExistingConnections",
-              "keytip": "X",
-              "kind": "button",
-              "label": "Existing Connections",
-              "line": "third-of-three",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
+                "owner": "dc-nko5m",
+                "reason": "This isn't built yet"
               }
             },
             {
@@ -5749,36 +4633,6 @@
                   "keytip": "R",
                   "kind": "button",
                   "label": "Refresh"
-                },
-                {
-                  "id": "TabData.GroupDataQueriesAndConnectionsWorkbookLinks.RefreshAllMenu.RefreshStatus",
-                  "keytip": "S",
-                  "kind": "button",
-                  "label": "Refresh Status",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                },
-                {
-                  "id": "TabData.GroupDataQueriesAndConnectionsWorkbookLinks.RefreshAllMenu.RefreshCancel",
-                  "keytip": "C",
-                  "kind": "button",
-                  "label": "Cancel Refresh",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                },
-                {
-                  "id": "TabData.GroupDataQueriesAndConnectionsWorkbookLinks.RefreshAllMenu.ConnectionProperties",
-                  "keytip": "O",
-                  "kind": "button",
-                  "label": "Connection Properties...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
                 }
               ],
               "command": "calc.refresh-all",
@@ -5791,32 +4645,6 @@
             },
             {
               "captioned": true,
-              "icon": "connections",
-              "id": "TabData.GroupDataQueriesAndConnectionsWorkbookLinks.ShowQueriesAndConnections",
-              "keytip": "O",
-              "kind": "toggle",
-              "label": "Queries & Connections",
-              "line": "first-of-three",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
-            },
-            {
-              "captioned": true,
-              "icon": "properties",
-              "id": "TabData.GroupDataQueriesAndConnectionsWorkbookLinks.DataRangeProperties",
-              "keytip": "P 1",
-              "kind": "button",
-              "label": "Properties",
-              "line": "second-of-three",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
-            },
-            {
-              "captioned": true,
               "icon": "hyperlink",
               "id": "TabData.GroupDataQueriesAndConnectionsWorkbookLinks.WorkbookLinks",
               "keytip": "K",
@@ -5824,25 +4652,8 @@
               "label": "Workbook Links",
               "line": "third-of-three",
               "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
-            },
-            {
-              "id": "TabData.GroupLinkedEntityConvert",
-              "kind": "separator",
-              "label": "Data Types"
-            },
-            {
-              "captioned": true,
-              "icon": "data-types",
-              "id": "TabData.GroupLinkedEntityConvert.ConvertToLinkedEntity",
-              "kind": "button",
-              "label": "Data Types",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
+                "owner": "dc-28gmv",
+                "reason": "This isn't built yet"
               }
             },
             {
@@ -6039,8 +4850,8 @@
               "label": "Forecast Sheet",
               "line": "tall",
               "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
+                "owner": "dc-t6yb6",
+                "reason": "This isn't built yet"
               }
             },
             {
@@ -6158,21 +4969,8 @@
               "label": "Spelling...",
               "line": "tall",
               "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
-            },
-            {
-              "captioned": true,
-              "icon": "thesaurus",
-              "id": "TabReview.GroupProofing.Thesaurus",
-              "keytip": "E",
-              "kind": "button",
-              "label": "Thesaurus...",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
+                "owner": "dc-il0ib",
+                "reason": "This isn't built yet"
               }
             },
             {
@@ -6186,24 +4984,6 @@
               "line": "tall"
             },
             {
-              "id": "TabReview.GroupPerformance",
-              "kind": "separator",
-              "label": "Performance"
-            },
-            {
-              "captioned": true,
-              "icon": "performance",
-              "id": "TabReview.GroupPerformance.CheckPerformance",
-              "keytip": "K",
-              "kind": "button",
-              "label": "Check Performance",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
-            },
-            {
               "id": "TabReview.GroupAccessibility",
               "kind": "separator",
               "label": "Accessibility"
@@ -6211,16 +4991,6 @@
             {
               "captioned": true,
               "children": [
-                {
-                  "id": "TabReview.GroupAccessibility.MenuAccessibility.AccessibilityChecker",
-                  "keytip": "A",
-                  "kind": "button",
-                  "label": "Check Accessibility",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                },
                 {
                   "captioned": true,
                   "command": "classic.alt-text",
@@ -6231,61 +5001,11 @@
                   "label": "Alt Text"
                 },
                 {
-                  "captioned": true,
-                  "children": [
-                    {
-                      "id": "TabReview.GroupAccessibility.MenuAccessibility.FormatAsTableGallery.TableStyleNew",
-                      "keytip": "N",
-                      "kind": "button",
-                      "label": "New Table Style...",
-                      "unavailable": {
-                        "owner": "dc-coi23",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
-                      "id": "TabReview.GroupAccessibility.MenuAccessibility.FormatAsTableGallery.PivotTableNewStyle",
-                      "keytip": "P",
-                      "kind": "button",
-                      "label": "New PivotTable Style...",
-                      "unavailable": {
-                        "owner": "dc-coi23",
-                        "reason": "No command is bound to it yet"
-                      }
-                    }
-                  ],
-                  "icon": "format-as-table",
-                  "id": "TabReview.GroupAccessibility.MenuAccessibility.FormatAsTableGallery",
-                  "keytip": "T",
-                  "kind": "menu",
-                  "label": "Format as Table"
-                },
-                {
                   "command": "classic.unmerge-cells",
                   "id": "TabReview.GroupAccessibility.MenuAccessibility.UnmergeCells",
                   "keytip": "U",
                   "kind": "button",
                   "label": "Unmerge Cells"
-                },
-                {
-                  "id": "TabReview.GroupAccessibility.MenuAccessibility.OpenOptionsEaseOfAcess",
-                  "keytip": "E",
-                  "kind": "button",
-                  "label": "Options: Accessibility",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                },
-                {
-                  "id": "TabReview.GroupAccessibility.MenuAccessibility.AccessibilityHelp",
-                  "keytip": "H",
-                  "kind": "button",
-                  "label": "Accessibility Help",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
                 }
               ],
               "icon": "accessibility",
@@ -6294,42 +5014,6 @@
               "kind": "menu",
               "label": "Check Accessibility",
               "line": "tall"
-            },
-            {
-              "id": "TabReview.GroupLanguage",
-              "kind": "separator",
-              "label": "Language"
-            },
-            {
-              "captioned": true,
-              "icon": "translate",
-              "id": "TabReview.GroupLanguage.Translator",
-              "keytip": "L",
-              "kind": "button",
-              "label": "Translate",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
-            },
-            {
-              "id": "TabReview.GroupLineage",
-              "kind": "separator",
-              "label": "Changes"
-            },
-            {
-              "captioned": true,
-              "icon": "changes",
-              "id": "TabReview.GroupLineage.LineageShowChanges",
-              "keytip": "G",
-              "kind": "toggle",
-              "label": "Show Changes",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
             },
             {
               "id": "TabReview.GroupThreadedComments",
@@ -6478,65 +5162,6 @@
               "kind": "button",
               "label": "Allow Edit Ranges",
               "line": "tall"
-            },
-            {
-              "captioned": true,
-              "icon": "unshare",
-              "id": "TabReview.GroupProtectExcel.SameAsName",
-              "keytip": "U 2",
-              "kind": "button",
-              "label": "Unshare Workbook",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
-            },
-            {
-              "id": "TabReview.GroupInk",
-              "kind": "separator",
-              "label": "Ink"
-            },
-            {
-              "captioned": true,
-              "children": [
-                {
-                  "id": "TabReview.GroupInk.HideInkSplitButton.HideInk",
-                  "keytip": "H",
-                  "kind": "toggle",
-                  "label": "Hide Ink",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                },
-                {
-                  "id": "TabReview.GroupInk.HideInkSplitButton.InkDeleteAllOnSheet",
-                  "keytip": "S",
-                  "kind": "button",
-                  "label": "Delete All Ink on Sheet",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                },
-                {
-                  "id": "TabReview.GroupInk.HideInkSplitButton.InkDeleteAll",
-                  "keytip": "W",
-                  "kind": "button",
-                  "label": "Delete All Ink in Workbook",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                }
-              ],
-              "icon": "ink",
-              "id": "TabReview.GroupInk.HideInkSplitButton",
-              "keytip": "H 2",
-              "kind": "menu",
-              "label": "Hide Ink",
-              "line": "tall"
             }
           ],
           "keytip": "R",
@@ -6545,70 +5170,6 @@
         {
           "id": "w",
           "items": [
-            {
-              "id": "TabView.GroupNamedSheetView",
-              "kind": "separator",
-              "label": "Sheet View"
-            },
-            {
-              "id": "TabView.GroupNamedSheetView.SheetViewComboBox",
-              "keytip": "V C",
-              "kind": "combo",
-              "label": "Switch Sheet View",
-              "line": "first-of-two",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
-            },
-            {
-              "captioned": true,
-              "icon": "save",
-              "id": "TabView.GroupNamedSheetView.KeepTemporarySheetView",
-              "keytip": "V K",
-              "kind": "button",
-              "label": "Keep",
-              "line": "second-of-two",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
-            },
-            {
-              "captioned": true,
-              "icon": "eye",
-              "id": "TabView.GroupNamedSheetView.ExitSheetView",
-              "keytip": "V E",
-              "kind": "button",
-              "label": "Exit",
-              "line": "second-of-two",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
-            },
-            {
-              "id": "TabView.GroupNamedSheetView.NewSheetView",
-              "keytip": "V N",
-              "kind": "button",
-              "label": "New",
-              "line": "second-of-two",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
-            },
-            {
-              "id": "TabView.GroupNamedSheetView.SheetViewOptions",
-              "keytip": "V O",
-              "kind": "button",
-              "label": "Options",
-              "line": "second-of-two",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
-            },
             {
               "id": "TabView.GroupWorkbookViews",
               "kind": "separator",
@@ -6653,8 +5214,8 @@
               "label": "Custom Views...",
               "line": "tall",
               "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
+                "owner": "dc-yw6b7",
+                "reason": "This isn't built yet"
               }
             },
             {
@@ -6690,8 +5251,8 @@
               "label": "Ruler",
               "line": "first-of-three",
               "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
+                "owner": "dc-ujx9u",
+                "reason": "This isn't built yet"
               }
             },
             {
@@ -6723,19 +5284,6 @@
               "kind": "toggle",
               "label": "Headings",
               "line": "first-of-three"
-            },
-            {
-              "captioned": true,
-              "icon": "check-box",
-              "id": "TabView.GroupViewShowHide.DataTypeIcons",
-              "keytip": "V I",
-              "kind": "toggle",
-              "label": "Data Type Icons",
-              "line": "second-of-three",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
             },
             {
               "id": "TabView.GroupZoom",
@@ -6784,8 +5332,8 @@
               "label": "New Window",
               "line": "tall",
               "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
+                "owner": "dc-g3n7d",
+                "reason": "This isn't built yet"
               }
             },
             {
@@ -6797,8 +5345,8 @@
               "label": "Arrange All",
               "line": "tall",
               "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
+                "owner": "dc-g3n7d",
+                "reason": "This isn't built yet"
               }
             },
             {
@@ -6842,8 +5390,8 @@
               "label": "Split",
               "line": "first-of-three",
               "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
+                "owner": "dc-pvpiy",
+                "reason": "This isn't built yet"
               }
             },
             {
@@ -6855,8 +5403,8 @@
               "label": "Hide",
               "line": "second-of-three",
               "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
+                "owner": "dc-g3n7d",
+                "reason": "This isn't built yet"
               }
             },
             {
@@ -6868,8 +5416,8 @@
               "label": "Unhide...",
               "line": "third-of-three",
               "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
+                "owner": "dc-g3n7d",
+                "reason": "This isn't built yet"
               }
             },
             {
@@ -6881,8 +5429,8 @@
               "label": "View Side by Side",
               "line": "first-of-three",
               "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
+                "owner": "dc-g3n7d",
+                "reason": "This isn't built yet"
               }
             },
             {
@@ -6894,8 +5442,8 @@
               "label": "Synchronous Scrolling",
               "line": "second-of-three",
               "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
+                "owner": "dc-g3n7d",
+                "reason": "This isn't built yet"
               }
             },
             {
@@ -6907,8 +5455,8 @@
               "label": "Reset Window Position",
               "line": "third-of-three",
               "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
+                "owner": "dc-g3n7d",
+                "reason": "This isn't built yet"
               }
             },
             {
@@ -6952,18 +5500,20 @@
                   "kind": "button",
                   "label": "Record Macro...",
                   "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
+                    "owner": "dc-6270q",
+                    "reason": "This isn't built yet"
                   }
                 },
                 {
+                  "captioned": true,
+                  "icon": "macro-relative",
                   "id": "TabView.GroupMacros.MenuMacros.MacroRelativeReferences",
                   "keytip": "U",
                   "kind": "toggle",
                   "label": "Use Relative References",
                   "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
+                    "owner": "dc-6270q",
+                    "reason": "This isn't built yet"
                   }
                 }
               ],
@@ -6974,66 +5524,10 @@
               "kind": "split",
               "label": "Macros",
               "line": "tall"
-            },
-            {
-              "id": "w-y-line",
-              "kind": "separator"
-            },
-            {
-              "command": "studio.open",
-              "id": "w-y",
-              "keytip": "Y",
-              "kind": "button",
-              "label": "Customisation Studio"
             }
           ],
           "keytip": "W",
           "label": "View"
-        },
-        {
-          "id": "u",
-          "items": [
-            {
-              "id": "TabAutomate.GroupOfficeScripts",
-              "kind": "separator",
-              "label": "Office Scripts Gallery"
-            },
-            {
-              "children": [
-                {
-                  "id": "TabAutomate.GroupOfficeScripts.OfficeScriptsGallery.AllScripts",
-                  "kind": "button",
-                  "label": "All Scripts",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                }
-              ],
-              "id": "TabAutomate.GroupOfficeScripts.OfficeScriptsGallery",
-              "kind": "menu",
-              "label": "Office Scripts",
-              "line": "tall"
-            },
-            {
-              "id": "TabAutomate.GroupPowerAutomate",
-              "kind": "separator",
-              "label": "Power Automate"
-            },
-            {
-              "id": "TabAutomate.GroupPowerAutomate.PowerAutomate",
-              "keytip": "T",
-              "kind": "button",
-              "label": "Automation Templates",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
-            }
-          ],
-          "keytip": "U",
-          "label": "Automate"
         },
         {
           "id": "y",
@@ -7054,75 +5548,12 @@
               "line": "tall"
             },
             {
-              "id": "HelpTab.GroupHelpAndSupport.ContactUs",
-              "keytip": "C",
-              "kind": "button",
-              "label": "Contact Support...",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
-            },
-            {
+              "command": "report.open",
               "id": "HelpTab.GroupHelpAndSupport.OfficeFeedbackIcon",
               "keytip": "K",
               "kind": "button",
               "label": "Feedback",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
-            },
-            {
-              "id": "HelpTab.GroupHelpAndSupport.ShowTraining",
-              "keytip": "S",
-              "kind": "button",
-              "label": "Show Training",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
-            },
-            {
-              "id": "HelpTab.GroupHelpAndSupport.WhatsNewRecentUpdates",
-              "keytip": "W",
-              "kind": "button",
-              "label": "What's New",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
-            },
-            {
-              "id": "HelpTab.GroupExcelCommunity",
-              "kind": "separator",
-              "label": "Community"
-            },
-            {
-              "id": "HelpTab.GroupExcelCommunity.AskCommunity",
-              "keytip": "M",
-              "kind": "button",
-              "label": "Community",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
-            },
-            {
-              "id": "HelpTab.GroupExcelCommunity.BlogSite",
-              "keytip": "B",
-              "kind": "button",
-              "label": "Excel Blog",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
+              "line": "tall"
             }
           ],
           "keytip": "Y",

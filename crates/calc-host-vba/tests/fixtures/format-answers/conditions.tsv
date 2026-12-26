@@ -1,0 +1,519 @@
+story	what	Excel 16.0.20729 27
+new	new bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+new	new ends	Type=Long 1; Value=Double 0; Type=Long 2; Value=Double 0; 
+new	new BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+new	new AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+new	new border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+new	new negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+fill 0	BarFillType = 0	ok
+fill 0	then bar	BarFillType=Long 0; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+fill 0	then ends	Type=Long 1; Value=Double 0; Type=Long 2; Value=Double 0; 
+fill 0	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+fill 0	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+fill 0	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+fill 0	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+fill 1	BarFillType = 1	ok
+fill 1	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+fill 1	then ends	Type=Long 1; Value=Double 0; Type=Long 2; Value=Double 0; 
+fill 1	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+fill 1	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+fill 1	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+fill 1	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+fill 2	BarFillType = 2	error 5 Invalid procedure call or argument
+fill 2	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+fill 2	then ends	Type=Long 1; Value=Double 0; Type=Long 2; Value=Double 0; 
+fill 2	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+fill 2	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+fill 2	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+fill 2	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+axis 0	AxisPosition = 0	ok
+axis 0	then bar	BarFillType=Long 1; AxisPosition=Long 0; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+axis 0	then ends	Type=Long 1; Value=Double 0; Type=Long 2; Value=Double 0; 
+axis 0	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+axis 0	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+axis 0	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+axis 0	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+axis 1	AxisPosition = 1	ok
+axis 1	then bar	BarFillType=Long 1; AxisPosition=Long 1; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+axis 1	then ends	Type=Long 1; Value=Double 0; Type=Long 2; Value=Double 0; 
+axis 1	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+axis 1	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+axis 1	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+axis 1	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+axis 2	AxisPosition = 2	ok
+axis 2	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+axis 2	then ends	Type=Long 1; Value=Double 0; Type=Long 2; Value=Double 0; 
+axis 2	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+axis 2	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+axis 2	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+axis 2	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+axis 3	AxisPosition = 3	error 5 Invalid procedure call or argument
+axis 3	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+axis 3	then ends	Type=Long 1; Value=Double 0; Type=Long 2; Value=Double 0; 
+axis 3	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+axis 3	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+axis 3	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+axis 3	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+border 0	Type = 0	ok
+border 0	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+border 0	then ends	Type=Long 1; Value=Double 0; Type=Long 2; Value=Double 0; 
+border 0	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+border 0	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+border 0	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+border 0	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+border 0	Type = 0	ok
+border 0	off bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+border 0	off ends	Type=Long 1; Value=Double 0; Type=Long 2; Value=Double 0; 
+border 0	off BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+border 0	off AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+border 0	off border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+border 0	off negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+border 1	Type = 1	ok
+border 1	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+border 1	then ends	Type=Long 1; Value=Double 0; Type=Long 2; Value=Double 0; 
+border 1	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+border 1	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+border 1	then border	Long 1 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+border 1	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+border 1	Type = 0	ok
+border 1	off bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+border 1	off ends	Type=Long 1; Value=Double 0; Type=Long 2; Value=Double 0; 
+border 1	off BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+border 1	off AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+border 1	off border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+border 1	off negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+negative 0	ColorType = 0	ok
+negative 0	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+negative 0	then ends	Type=Long 1; Value=Double 0; Type=Long 2; Value=Double 0; 
+negative 0	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+negative 0	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+negative 0	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+negative 0	then negative	ColorType=Long 0; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+negative 1	ColorType = 1	ok
+negative 1	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+negative 1	then ends	Type=Long 1; Value=Double 0; Type=Long 2; Value=Double 0; 
+negative 1	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+negative 1	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+negative 1	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+negative 1	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+negative line 0	BorderColorType = 0	ok
+negative line 0	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+negative line 0	then ends	Type=Long 1; Value=Double 0; Type=Long 2; Value=Double 0; 
+negative line 0	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+negative line 0	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+negative line 0	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+negative line 0	then negative	ColorType=Long 1; BorderColorType=Long 0; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+negative line 1	BorderColorType = 1	ok
+negative line 1	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+negative line 1	then ends	Type=Long 1; Value=Double 0; Type=Long 2; Value=Double 0; 
+negative line 1	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+negative line 1	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+negative line 1	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+negative line 1	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+negative line with border	Type = 1	ok
+negative line with border	BorderColorType = 0	ok
+negative line with border	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+negative line with border	then ends	Type=Long 1; Value=Double 0; Type=Long 2; Value=Double 0; 
+negative line with border	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+negative line with border	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+negative line with border	then border	Long 1 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+negative line with border	then negative	ColorType=Long 1; BorderColorType=Long 0; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+axis color	Color = 255	ok
+axis color	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+axis color	then ends	Type=Long 1; Value=Double 0; Type=Long 2; Value=Double 0; 
+axis color	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+axis color	then AxisColor	Color=Long 255; ColorIndex=Long 3; ThemeColor=Long 0; TintAndShade=Double 0; 
+axis color	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+axis color	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+negative color	Color = 65280	error 1004 Application-defined or object-defined error
+negative color	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+negative color	then ends	Type=Long 1; Value=Double 0; Type=Long 2; Value=Double 0; 
+negative color	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+negative color	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+negative color	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+negative color	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+negative line color	Color = 65280	error 1004 Application-defined or object-defined error
+negative line color	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+negative line color	then ends	Type=Long 1; Value=Double 0; Type=Long 2; Value=Double 0; 
+negative line color	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+negative line color	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+negative line color	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+negative line color	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+border color	Color = 65280	ok
+border color	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+border color	then ends	Type=Long 1; Value=Double 0; Type=Long 2; Value=Double 0; 
+border color	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+border color	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+border color	then border	Long 0 Color=Long 65280; ColorIndex=Long 4; ThemeColor=Long 0; TintAndShade=Double 0; 
+border color	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 65280; ColorIndex=Long 4; ThemeColor=Long 0; TintAndShade=Double 0; 
+direction -5002	Direction = -5002	ok
+direction -5002	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+direction -5002	then ends	Type=Long 1; Value=Double 0; Type=Long 2; Value=Double 0; 
+direction -5002	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+direction -5002	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+direction -5002	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+direction -5002	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+direction -5003	Direction = -5003	ok
+direction -5003	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5003; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+direction -5003	then ends	Type=Long 1; Value=Double 0; Type=Long 2; Value=Double 0; 
+direction -5003	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+direction -5003	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+direction -5003	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+direction -5003	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+direction -5004	Direction = -5004	ok
+direction -5004	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5004; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+direction -5004	then ends	Type=Long 1; Value=Double 0; Type=Long 2; Value=Double 0; 
+direction -5004	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+direction -5004	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+direction -5004	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+direction -5004	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+direction 1	Direction = 1	error 5 Invalid procedure call or argument
+direction 1	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+direction 1	then ends	Type=Long 1; Value=Double 0; Type=Long 2; Value=Double 0; 
+direction 1	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+direction 1	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+direction 1	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+direction 1	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+lengths	PercentMin = 20	ok
+lengths	PercentMax = 80	ok
+lengths	PercentMin = 90	error 5 Invalid procedure call or argument
+lengths	PercentMax = 101	error 5 Invalid procedure call or argument
+lengths	PercentMin = -1	error 5 Invalid procedure call or argument
+lengths	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 20; PercentMax=Long 80; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+lengths	then ends	Type=Long 1; Value=Double 0; Type=Long 2; Value=Double 0; 
+lengths	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+lengths	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+lengths	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+lengths	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+bar theme	ThemeColor = 5	ok
+bar theme	TintAndShade = 0.4	ok
+bar theme	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+bar theme	then ends	Type=Long 1; Value=Double 0; Type=Long 2; Value=Double 0; 
+bar theme	then BarColor	Color=Long 14791492; ColorIndex=Long 42; ThemeColor=Long 5; TintAndShade=Double 0.399975585192419; 
+bar theme	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+bar theme	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+bar theme	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 14791492; ColorIndex=Long 42; ThemeColor=Long 5; TintAndShade=Double 0.399975585192419;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+bar theme	ThemeColor = 13	error 9 Subscript out of range
+bar theme	ThemeColor = 0	error 9 Subscript out of range
+bar theme	TintAndShade = 2	error 5 Invalid procedure call or argument
+bar theme	Color = 255	ok
+bar theme	colored bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+bar theme	colored ends	Type=Long 1; Value=Double 0; Type=Long 2; Value=Double 0; 
+bar theme	colored BarColor	Color=Long 255; ColorIndex=Long 3; ThemeColor=Long 0; TintAndShade=Double 0; 
+bar theme	colored AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+bar theme	colored border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+bar theme	colored negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 255; ColorIndex=Long 3; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+bar index	ColorIndex = 3	ok
+bar index	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+bar index	then ends	Type=Long 1; Value=Double 0; Type=Long 2; Value=Double 0; 
+bar index	then BarColor	Color=Long 255; ColorIndex=Long 3; ThemeColor=Long 0; TintAndShade=Double 0; 
+bar index	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+bar index	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+bar index	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 255; ColorIndex=Long 3; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+bar index	ColorIndex = 57	error 9 Subscript out of range
+bar index	ColorIndex = -4105	error 9 Subscript out of range
+low 0|5	Modify	ok
+low 0|5	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+low 0|5	then ends	Type=Long 0; Value=String =5; Type=Long 2; Value=Double 0; 
+low 0|5	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 0|5	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 0|5	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 0|5	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 0|=$F$1	Modify	ok
+low 0|=$F$1	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+low 0|=$F$1	then ends	Type=Long 0; Value=String =$F$1; Type=Long 2; Value=Double 0; 
+low 0|=$F$1	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 0|=$F$1	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 0|=$F$1	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 0|=$F$1	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 0|=F1	Modify	error 1004 Application-defined or object-defined error
+low 0|=F1	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+low 0|=F1	then ends	Type=Long 0; Value=Double 0; Type=Long 2; Value=Double 0; 
+low 0|=F1	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 0|=F1	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 0|=F1	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 0|=F1	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 0|abc	Modify	ok
+low 0|abc	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+low 0|abc	then ends	Type=Long 0; Value=String ="abc"; Type=Long 2; Value=Double 0; 
+low 0|abc	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 0|abc	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 0|abc	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 0|abc	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 1|	Modify	ok
+low 1|	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+low 1|	then ends	Type=Long 1; Value=String =; Type=Long 2; Value=Double 0; 
+low 1|	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 1|	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 1|	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 1|	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 1|7	Modify	ok
+low 1|7	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+low 1|7	then ends	Type=Long 1; Value=String =7; Type=Long 2; Value=Double 0; 
+low 1|7	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 1|7	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 1|7	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 1|7	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 2|	Modify	error 1004 Application-defined or object-defined error
+low 2|	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+low 2|	then ends	Type=Long 1; Value=Double 0; Type=Long 2; Value=Double 0; 
+low 2|	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 2|	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 2|	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 2|	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 3|30	Modify	ok
+low 3|30	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+low 3|30	then ends	Type=Long 3; Value=String =30; Type=Long 2; Value=Double 0; 
+low 3|30	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 3|30	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 3|30	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 3|30	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 3|130	Modify	ok
+low 3|130	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+low 3|130	then ends	Type=Long 3; Value=String =130; Type=Long 2; Value=Double 0; 
+low 3|130	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 3|130	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 3|130	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 3|130	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 3|=$F$1	Modify	ok
+low 3|=$F$1	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+low 3|=$F$1	then ends	Type=Long 3; Value=String =$F$1; Type=Long 2; Value=Double 0; 
+low 3|=$F$1	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 3|=$F$1	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 3|=$F$1	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 3|=$F$1	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 4|=$F$1	Modify	ok
+low 4|=$F$1	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+low 4|=$F$1	then ends	Type=Long 4; Value=String =$F$1; Type=Long 2; Value=Double 0; 
+low 4|=$F$1	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 4|=$F$1	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 4|=$F$1	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 4|=$F$1	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 4|=$F$1*2	Modify	ok
+low 4|=$F$1*2	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+low 4|=$F$1*2	then ends	Type=Long 4; Value=String =$F$1*2; Type=Long 2; Value=Double 0; 
+low 4|=$F$1*2	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 4|=$F$1*2	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 4|=$F$1*2	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 4|=$F$1*2	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 4|5	Modify	ok
+low 4|5	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+low 4|5	then ends	Type=Long 4; Value=String =5; Type=Long 2; Value=Double 0; 
+low 4|5	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 4|5	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 4|5	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 4|5	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 5|10	Modify	ok
+low 5|10	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+low 5|10	then ends	Type=Long 5; Value=String =10; Type=Long 2; Value=Double 0; 
+low 5|10	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 5|10	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 5|10	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 5|10	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 5|=$F$1	Modify	ok
+low 5|=$F$1	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+low 5|=$F$1	then ends	Type=Long 5; Value=String =$F$1; Type=Long 2; Value=Double 0; 
+low 5|=$F$1	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 5|=$F$1	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 5|=$F$1	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 5|=$F$1	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 6|	Modify	ok
+low 6|	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+low 6|	then ends	Type=Long 6; Value=String =; Type=Long 2; Value=Double 0; 
+low 6|	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 6|	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 6|	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 6|	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 7|	Modify	error 1004 Application-defined or object-defined error
+low 7|	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+low 7|	then ends	Type=Long 1; Value=Double 0; Type=Long 2; Value=Double 0; 
+low 7|	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 7|	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 7|	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 7|	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 8|	Modify	error 5 Invalid procedure call or argument
+low 8|	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+low 8|	then ends	Type=Long 1; Value=Double 0; Type=Long 2; Value=Double 0; 
+low 8|	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 8|	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 8|	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low 8|	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low -1|	Modify	ok
+low -1|	then bar	BarFillType=Long 1; AxisPosition=Long 2; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+low -1|	then ends	Type=Long 1; Value=String =; Type=Long 2; Value=Double 0; 
+low -1|	then BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+low -1|	then AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low -1|	then border	Long 0 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+low -1|	then negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+owners	parents	Databar Databar Databar DataBarBorder Databar Databar
+saved	before bar	BarFillType=Long 0; AxisPosition=Long 1; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+saved	before ends	Type=Long 6; Value=String =; Type=Long 4; Value=String =$F$3; 
+saved	before BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+saved	before AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+saved	before border	Long 1 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+saved	before negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+saved	opened bar	BarFillType=Long 0; AxisPosition=Long 1; Direction=Long -5002; PercentMin=Long 0; PercentMax=Long 100; ShowValue=Boolean True; Formula=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+saved	opened ends	Type=Long 6; Value=Double 0; Type=Long 4; Value=String =$F$3; 
+saved	opened BarColor	Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0; 
+saved	opened AxisColor	Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+saved	opened border	Long 1 Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+saved	opened negative	ColorType=Long 1; BorderColorType=Long 1; Color=Long 13012579; ColorIndex=Long 42; ThemeColor=Long 0; TintAndShade=Double 0;  line Color=Long 0; ColorIndex=Long 1; ThemeColor=Long 0; TintAndShade=Double 0; 
+scale 2	criterion 1	Type=Long 1; Value=Double 0; Color=Long 2650623; ColorIndex=Long 46; ThemeColor=Long 0; TintAndShade=Double 0; 
+scale 2	criterion 2	Type=Long 2; Value=Double 0; Color=Long 10285055; ColorIndex=Long 36; ThemeColor=Long 0; TintAndShade=Double 0; 
+scale 2	scale	Formula=error 1004 Application-defined or object-defined error; Type=Long 3; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+scale 2	ThemeColor = 5	ok
+scale 2	TintAndShade = -0.25	ok
+scale 2	themed	Color=Long 6375440; ColorIndex=Long 49; ThemeColor=Long 5; TintAndShade=Double -0.249977111117893; 
+scale 2	Type = 4	ok
+scale 2	now	Type=Long 4; Value=Double 0; 
+scale 2	Value = =$F$1	ok
+scale 2	now	Type=Long 4; Value=String =$F$1; 
+scale 2	Type = 0	ok
+scale 2	Value = =$F$2	ok
+scale 2	now	Type=Long 0; Value=String =$F$2; 
+scale 2	Value = 7	ok
+scale 2	now	Type=Long 0; Value=String =$F$2; 
+scale 2	Type = 6	error 5 Invalid procedure call or argument
+scale 2	Type = 2	error 5 Invalid procedure call or argument
+scale 2	Type = 1	error 5 Invalid procedure call or argument
+scale 3	criterion 1	Type=Long 1; Value=Double 0; Color=Long 7039480; ColorIndex=Long 38; ThemeColor=Long 0; TintAndShade=Double 0; 
+scale 3	criterion 2	Type=Long 5; Value=Double 50; Color=Long 8711167; ColorIndex=Long 36; ThemeColor=Long 0; TintAndShade=Double 0; 
+scale 3	criterion 3	Type=Long 2; Value=Double 0; Color=Long 8109667; ColorIndex=Long 50; ThemeColor=Long 0; TintAndShade=Double 0; 
+scale 3	scale	Formula=error 1004 Application-defined or object-defined error; Type=Long 3; Priority=Long 1; StopIfTrue=Boolean False; PTCondition=Boolean False; ScopeType=error 5 Invalid procedure call or argument; 
+scale 3	ThemeColor = 5	ok
+scale 3	TintAndShade = -0.25	ok
+scale 3	themed	Color=Long 6375440; ColorIndex=Long 49; ThemeColor=Long 5; TintAndShade=Double -0.249977111117893; 
+scale 3	Type = 4	ok
+scale 3	now	Type=Long 4; Value=Double 0; 
+scale 3	Value = =$F$1	ok
+scale 3	now	Type=Long 4; Value=String =$F$1; 
+scale 3	Type = 0	ok
+scale 3	Value = =$F$2	ok
+scale 3	now	Type=Long 0; Value=String =$F$2; 
+scale 3	Value = 7	ok
+scale 3	now	Type=Long 0; Value=String =$F$2; 
+scale 3	Type = 6	error 5 Invalid procedure call or argument
+scale 3	Type = 2	error 5 Invalid procedure call or argument
+scale 3	Type = 1	error 5 Invalid procedure call or argument
+icons	criteria of 0	Index=Long 1; Type=Long 3; Value=Double 0; Operator=Long 7; Icon=Long 12; Index=Long 2; Type=Long 3; Value=Double 33; Operator=Long 7; Icon=Long 11; Index=Long 3; Type=Long 3; Value=Double 67; Operator=Long 7; Icon=Long 10; 
+icons	criteria of 1	Index=Long 1; Type=Long 3; Value=Double 0; Operator=Long 7; Icon=Long 3; Index=Long 2; Type=Long 3; Value=Double 33; Operator=Long 7; Icon=Long 2; Index=Long 3; Type=Long 3; Value=Double 67; Operator=Long 7; Icon=Long 1; 
+icons	criteria of 5	Index=Long 1; Type=Long 3; Value=Double 0; Operator=Long 7; Icon=Long 16; Index=Long 2; Type=Long 3; Value=Double 33; Operator=Long 7; Icon=Long 15; Index=Long 3; Type=Long 3; Value=Double 67; Operator=Long 7; Icon=Long 14; 
+icons	criteria of 6	Index=Long 1; Type=Long 3; Value=Double 0; Operator=Long 7; Icon=Long 18; Index=Long 2; Type=Long 3; Value=Double 33; Operator=Long 7; Icon=Long 17; Index=Long 3; Type=Long 3; Value=Double 67; Operator=Long 7; Icon=Long 10; 
+icons	criteria of 17	Index=Long 1; Type=Long 3; Value=Double 0; Operator=Long 7; Icon=Long 36; Index=Long 2; Type=Long 3; Value=Double 20; Operator=Long 7; Icon=Long 35; Index=Long 3; Type=Long 3; Value=Double 40; Operator=Long 7; Icon=Long 34; Index=Long 4; Type=Long 3; Value=Double 60; Operator=Long 7; Icon=Long 33; Index=Long 5; Type=Long 3; Value=Double 80; Operator=Long 7; Icon=Long 32; 
+icons	criteria of 18	Index=Long 1; Type=Long 3; Value=Double 0; Operator=Long 7; Icon=Long 44; Index=Long 2; Type=Long 3; Value=Double 33; Operator=Long 7; Icon=Long 43; Index=Long 3; Type=Long 3; Value=Double 67; Operator=Long 7; Icon=Long 42; 
+icons	criteria of 20	Index=Long 1; Type=Long 3; Value=Double 0; Operator=Long 7; Icon=Long 52; Index=Long 2; Type=Long 3; Value=Double 20; Operator=Long 7; Icon=Long 51; Index=Long 3; Type=Long 3; Value=Double 40; Operator=Long 7; Icon=Long 50; Index=Long 4; Type=Long 3; Value=Double 60; Operator=Long 7; Icon=Long 49; Index=Long 5; Type=Long 3; Value=Double 80; Operator=Long 7; Icon=Long 48; 
+icons	icons	Formula=error 1004 Application-defined or object-defined error; PercentileValues=Boolean False; ReverseOrder=Boolean False; ShowIconOnly=Boolean False; Type=Long 6; 
+period 0	Add	ok
+period 0	rule	Type=Long 11; DateOperator=Long 0; Formula1=String =FLOOR(B3,1)=TODAY(); Formula2=error 1004 Application-defined or object-defined error; Operator=error 1004 Application-defined or object-defined error; Text=error 1004 Application-defined or object-defined error; TextOperator=error 1004 Application-defined or object-defined error; ScopeType=error 5 Invalid procedure call or argument; PTCondition=Boolean False; 
+period 1	Add	ok
+period 1	rule	Type=Long 11; DateOperator=Long 1; Formula1=String =FLOOR(B3,1)=TODAY()-1; Formula2=error 1004 Application-defined or object-defined error; Operator=error 1004 Application-defined or object-defined error; Text=error 1004 Application-defined or object-defined error; TextOperator=error 1004 Application-defined or object-defined error; ScopeType=error 5 Invalid procedure call or argument; PTCondition=Boolean False; 
+period 2	Add	ok
+period 2	rule	Type=Long 11; DateOperator=Long 2; Formula1=String =AND(TODAY()-FLOOR(B3,1)<=6,FLOOR(B3,1)<=TODAY()); Formula2=error 1004 Application-defined or object-defined error; Operator=error 1004 Application-defined or object-defined error; Text=error 1004 Application-defined or object-defined error; TextOperator=error 1004 Application-defined or object-defined error; ScopeType=error 5 Invalid procedure call or argument; PTCondition=Boolean False; 
+period 3	Add	ok
+period 3	rule	Type=Long 11; DateOperator=Long 3; Formula1=String =AND(TODAY()-ROUNDDOWN(B3,0)<=WEEKDAY(TODAY())-1,ROUNDDOWN(B3,0)-TODAY()<=7-WEEKDAY(TODAY())); Formula2=error 1004 Application-defined or object-defined error; Operator=error 1004 Application-defined or object-defined error; Text=error 1004 Application-defined or object-defined error; TextOperator=error 1004 Application-defined or object-defined error; ScopeType=error 5 Invalid procedure call or argument; PTCondition=Boolean False; 
+period 4	Add	ok
+period 4	rule	Type=Long 11; DateOperator=Long 4; Formula1=String =AND(TODAY()-ROUNDDOWN(B3,0)>=(WEEKDAY(TODAY())),TODAY()-ROUNDDOWN(B3,0)<(WEEKDAY(TODAY())+7)); Formula2=error 1004 Application-defined or object-defined error; Operator=error 1004 Application-defined or object-defined error; Text=error 1004 Application-defined or object-defined error; TextOperator=error 1004 Application-defined or object-defined error; ScopeType=error 5 Invalid procedure call or argument; PTCondition=Boolean False; 
+period 5	Add	ok
+period 5	rule	Type=Long 11; DateOperator=Long 5; Formula1=String =AND(MONTH(B3)=MONTH(EDATE(TODAY(),0-1)),YEAR(B3)=YEAR(EDATE(TODAY(),0-1))); Formula2=error 1004 Application-defined or object-defined error; Operator=error 1004 Application-defined or object-defined error; Text=error 1004 Application-defined or object-defined error; TextOperator=error 1004 Application-defined or object-defined error; ScopeType=error 5 Invalid procedure call or argument; PTCondition=Boolean False; 
+period 6	Add	ok
+period 6	rule	Type=Long 11; DateOperator=Long 6; Formula1=String =FLOOR(B3,1)=TODAY()+1; Formula2=error 1004 Application-defined or object-defined error; Operator=error 1004 Application-defined or object-defined error; Text=error 1004 Application-defined or object-defined error; TextOperator=error 1004 Application-defined or object-defined error; ScopeType=error 5 Invalid procedure call or argument; PTCondition=Boolean False; 
+period 7	Add	ok
+period 7	rule	Type=Long 11; DateOperator=Long 7; Formula1=String =AND(ROUNDDOWN(B3,0)-TODAY()>(7-WEEKDAY(TODAY())),ROUNDDOWN(B3,0)-TODAY()<(15-WEEKDAY(TODAY()))); Formula2=error 1004 Application-defined or object-defined error; Operator=error 1004 Application-defined or object-defined error; Text=error 1004 Application-defined or object-defined error; TextOperator=error 1004 Application-defined or object-defined error; ScopeType=error 5 Invalid procedure call or argument; PTCondition=Boolean False; 
+period 8	Add	ok
+period 8	rule	Type=Long 11; DateOperator=Long 8; Formula1=String =AND(MONTH(B3)=MONTH(EDATE(TODAY(),0+1)),YEAR(B3)=YEAR(EDATE(TODAY(),0+1))); Formula2=error 1004 Application-defined or object-defined error; Operator=error 1004 Application-defined or object-defined error; Text=error 1004 Application-defined or object-defined error; TextOperator=error 1004 Application-defined or object-defined error; ScopeType=error 5 Invalid procedure call or argument; PTCondition=Boolean False; 
+period 9	Add	ok
+period 9	rule	Type=Long 11; DateOperator=Long 9; Formula1=String =AND(MONTH(B3)=MONTH(TODAY()),YEAR(B3)=YEAR(TODAY())); Formula2=error 1004 Application-defined or object-defined error; Operator=error 1004 Application-defined or object-defined error; Text=error 1004 Application-defined or object-defined error; TextOperator=error 1004 Application-defined or object-defined error; ScopeType=error 5 Invalid procedure call or argument; PTCondition=Boolean False; 
+period 10	Add	error 5 Invalid procedure call or argument
+period -1	Add	error 5 Invalid procedure call or argument
+period changed	DateOperator = 6	ok
+period changed	rule	Type=Long 11; DateOperator=Long 6; Formula1=String =FLOOR(B3,1)=TODAY()+1; Priority=Long 1; FF
+period changed	DateOperator = 12	error 5 Invalid procedure call or argument
+period changed	Text = a	error 1004 Application-defined or object-defined error
+period changed	TextOperator = 1	error 1004 Application-defined or object-defined error
+text 0	rule	Type=Long 9; Text=String a"b; TextOperator=Long 0; Formula1=String =NOT(ISERROR(SEARCH("a""b",B3))); Operator=error 1004 Application-defined or object-defined error; DateOperator=error 5 Invalid procedure call or argument; 
+text 0	Text = zz	ok
+text 0	then	Text=String zz; TextOperator=Long 0; Formula1=String =NOT(ISERROR(SEARCH("zz",B3))); FF
+text 0	TextOperator = 3	ok
+text 0	then	Text=String zz; TextOperator=Long 3; Formula1=String =RIGHT(B3,LEN("zz"))="zz"; 
+text 0	Text = 	ok
+text 0	then	Text=String ; Formula1=String =RIGHT(B3,LEN(""))=""; 
+text 0	Text = =B1	ok
+text 0	then	Text=String ; Formula1=String =RIGHT(B3,LEN(C3))=C3; 
+text 0	DateOperator = 1	ok
+text 1	rule	Type=Long 9; Text=String a"b; TextOperator=Long 1; Formula1=String =ISERROR(SEARCH("a""b",B3)); Operator=error 1004 Application-defined or object-defined error; DateOperator=error 5 Invalid procedure call or argument; 
+text 1	Text = zz	ok
+text 1	then	Text=String zz; TextOperator=Long 1; Formula1=String =ISERROR(SEARCH("zz",B3)); FF
+text 1	TextOperator = 2	ok
+text 1	then	Text=String zz; TextOperator=Long 2; Formula1=String =LEFT(B3,LEN("zz"))="zz"; 
+text 1	Text = 	ok
+text 1	then	Text=String ; Formula1=String =LEFT(B3,LEN(""))=""; 
+text 1	Text = =B1	ok
+text 1	then	Text=String ; Formula1=String =LEFT(B3,LEN(C3))=C3; 
+text 1	DateOperator = 1	ok
+text 2	rule	Type=Long 9; Text=String a"b; TextOperator=Long 2; Formula1=String =LEFT(B3,LEN("a""b"))="a""b"; Operator=error 1004 Application-defined or object-defined error; DateOperator=error 5 Invalid procedure call or argument; 
+text 2	Text = zz	ok
+text 2	then	Text=String zz; TextOperator=Long 2; Formula1=String =LEFT(B3,LEN("zz"))="zz"; FF
+text 2	TextOperator = 1	ok
+text 2	then	Text=String zz; TextOperator=Long 1; Formula1=String =ISERROR(SEARCH("zz",B3)); 
+text 2	Text = 	ok
+text 2	then	Text=String ; Formula1=String =ISERROR(SEARCH("",B3)); 
+text 2	Text = =B1	ok
+text 2	then	Text=String ; Formula1=String =ISERROR(SEARCH(C3,B3)); 
+text 2	DateOperator = 1	ok
+text 3	rule	Type=Long 9; Text=String a"b; TextOperator=Long 3; Formula1=String =RIGHT(B3,LEN("a""b"))="a""b"; Operator=error 1004 Application-defined or object-defined error; DateOperator=error 5 Invalid procedure call or argument; 
+text 3	Text = zz	ok
+text 3	then	Text=String zz; TextOperator=Long 3; Formula1=String =RIGHT(B3,LEN("zz"))="zz"; FF
+text 3	TextOperator = 0	ok
+text 3	then	Text=String zz; TextOperator=Long 0; Formula1=String =NOT(ISERROR(SEARCH("zz",B3))); 
+text 3	Text = 	ok
+text 3	then	Text=String ; Formula1=String =NOT(ISERROR(SEARCH("",B3))); 
+text 3	Text = =B1	ok
+text 3	then	Text=String ; Formula1=String =NOT(ISERROR(SEARCH(C3,B3))); 
+text 3	DateOperator = 1	ok
+Modify to 1	Modify	ok
+Modify to 1	held	FormatCondition Type=Long 1; Operator=Long 1; Formula1=String =1; Formula2=String =5; Priority=Long 3; StopIfTrue=Boolean True; Double 255Boolean True
+Modify to 1	first	FormatCondition Type=Long 2; Priority=Long 2; Double 0 of 2
+Modify to 2	Modify	ok
+Modify to 2	held	FormatCondition Type=Long 2; Operator=error 1004 Application-defined or object-defined error; Formula1=String =A1<4; Formula2=error 1004 Application-defined or object-defined error; Priority=Long 3; StopIfTrue=Boolean True; Double 255Boolean True
+Modify to 2	first	FormatCondition Type=Long 2; Priority=Long 2; Double 0 of 2
+Modify to 3	Modify	ok
+Modify to 3	held	FormatCondition Type=Long 2; Operator=error 1004 Application-defined or object-defined error; Formula1=String =A1>1; Formula2=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; Double 255Boolean True
+Modify to 3	first	FormatCondition Type=Long 2; Priority=Long 1; Double 255 of 2
+Modify to 4	Modify	ok
+Modify to 4	held	FormatCondition Type=Long 2; Operator=error 1004 Application-defined or object-defined error; Formula1=String =A1>1; Formula2=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; Double 255Boolean True
+Modify to 4	first	FormatCondition Type=Long 2; Priority=Long 1; Double 255 of 2
+Modify to 5	Modify	ok
+Modify to 5	held	FormatCondition Type=Long 2; Operator=error 1004 Application-defined or object-defined error; Formula1=String =A1>1; Formula2=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; Double 255Boolean True
+Modify to 5	first	FormatCondition Type=Long 2; Priority=Long 1; Double 255 of 2
+Modify to 6	Modify	ok
+Modify to 6	held	FormatCondition Type=Long 2; Operator=error 1004 Application-defined or object-defined error; Formula1=String =A1>1; Formula2=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; Double 255Boolean True
+Modify to 6	first	FormatCondition Type=Long 2; Priority=Long 1; Double 255 of 2
+Modify to 8	Modify	ok
+Modify to 8	held	FormatCondition Type=Long 2; Operator=error 1004 Application-defined or object-defined error; Formula1=String =A1>1; Formula2=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; Double 255Boolean True
+Modify to 8	first	FormatCondition Type=Long 2; Priority=Long 1; Double 255 of 2
+Modify to 9	Modify	ok
+Modify to 9	held	FormatCondition Type=Long 2; Operator=error 1004 Application-defined or object-defined error; Formula1=String =A1>1; Formula2=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; Double 255Boolean True
+Modify to 9	first	FormatCondition Type=Long 2; Priority=Long 1; Double 255 of 2
+Modify to 10	Modify	ok
+Modify to 10	held	FormatCondition Type=Long 2; Operator=error 1004 Application-defined or object-defined error; Formula1=String =A1>1; Formula2=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; Double 255Boolean True
+Modify to 10	first	FormatCondition Type=Long 2; Priority=Long 1; Double 255 of 2
+Modify to 11	Modify	ok
+Modify to 11	held	FormatCondition Type=Long 2; Operator=error 1004 Application-defined or object-defined error; Formula1=String =A1>1; Formula2=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; Double 255Boolean True
+Modify to 11	first	FormatCondition Type=Long 2; Priority=Long 1; Double 255 of 2
+Modify to 12	Modify	ok
+Modify to 12	held	FormatCondition Type=Long 2; Operator=error 1004 Application-defined or object-defined error; Formula1=String =A1>1; Formula2=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; Double 255Boolean True
+Modify to 12	first	FormatCondition Type=Long 2; Priority=Long 1; Double 255 of 2
+Modify to 13	Modify	ok
+Modify to 13	held	FormatCondition Type=Long 2; Operator=error 1004 Application-defined or object-defined error; Formula1=String =A1>1; Formula2=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; Double 255Boolean True
+Modify to 13	first	FormatCondition Type=Long 2; Priority=Long 1; Double 255 of 2
+Modify to 16	Modify	ok
+Modify to 16	held	FormatCondition Type=Long 2; Operator=error 1004 Application-defined or object-defined error; Formula1=String =A1>1; Formula2=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; Double 255Boolean True
+Modify to 16	first	FormatCondition Type=Long 2; Priority=Long 1; Double 255 of 2
+Modify to 17	Modify	ok
+Modify to 17	held	FormatCondition Type=Long 2; Operator=error 1004 Application-defined or object-defined error; Formula1=String =A1>1; Formula2=error 1004 Application-defined or object-defined error; Priority=Long 1; StopIfTrue=Boolean False; Double 255Boolean True
+Modify to 17	first	FormatCondition Type=Long 2; Priority=Long 1; Double 255 of 2
+scope	top	ScopeType=error 5 Invalid procedure call or argument; PTCondition=Boolean False; CalcFor=Long 0; Rank=Long 10; Percent=Boolean False; TopBottom=Long 1; 
+scope	ScopeType = 0	error 1004 Application-defined or object-defined error
+scope	ScopeType = 1	error 1004 Application-defined or object-defined error
+scope	ScopeType = 5	error 5 Invalid procedure call or argument
+scope	CalcFor = 0	error 5 Invalid procedure call or argument

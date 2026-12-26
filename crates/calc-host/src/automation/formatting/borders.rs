@@ -105,8 +105,29 @@ fn edge_list(edge: i32) -> Vec<i32> {
     }
 }
 
-fn patch_for(edge: i32, change: &EdgeChange) -> FormatPatch {
-    let mut edges = EdgesPatch::default();
+/// What a value given to a member of `Border` or `Borders` changes.
+fn border_change(call: &Call<'_>) -> Result<EdgeChange, AutoError> {
+    format_arity(call, 1)?;
+    let mut change = EdgeChange::default();
+    match call.member.name.as_str() {
+        "LineStyle" => change.line = Some(pick(LINES, integral_format_arg(call)?)?),
+        "Weight" => change.weight = Some(pick(WEIGHTS, integral_format_arg(call)?)?),
+        "Color" => change.color = Some(rgb_color(integral_format_arg(call)?)?),
+        "ThemeColor" => change.color = Some(FillColor::Theme(super::theme_color_arg(call)?)),
+        "TintAndShade" => change.tint = Some(super::tint_arg(call)?),
+        _ => {
+            let index = integral_format_arg(call)?;
+            if index == NO_LINE {
+                change.line = Some(EdgeLine::None);
+            } else {
+                change.color = Some(indexed_color(index)?);
+            }
+        }
+    }
+    Ok(change)
+}
+
+fn set_edge(edges: &mut EdgesPatch, edge: i32, change: &EdgeChange) {
     let slot = match edge {
         LEFT => &mut edges.left,
         RIGHT => &mut edges.right,
@@ -116,6 +137,11 @@ fn patch_for(edge: i32, change: &EdgeChange) -> FormatPatch {
         _ => &mut edges.diagonal_down,
     };
     *slot = Some(change.clone());
+}
+
+fn patch_for(edge: i32, change: &EdgeChange) -> FormatPatch {
+    let mut edges = EdgesPatch::default();
+    set_edge(&mut edges, edge, change);
     FormatPatch {
         edges: Some(edges),
         ..Default::default()
@@ -139,6 +165,9 @@ pub(in crate::automation) fn side(border: Option<&Border>, edge: i32) -> Option<
     }
 }
 
+/// An edge that a style does not have.
+const NO_EDGE: i32 = -1;
+
 impl WorkbookAutomation {
     pub(super) fn register_range_borders(handlers: &mut Handlers<Self>) {
         handlers.on("Range", "Borders", InvokeKind::Get, Self::range_borders);
@@ -160,6 +189,10 @@ impl WorkbookAutomation {
                 );
             }
         }
+        // An older name for the kind of line.
+        for kind in [InvokeKind::Get, InvokeKind::Put] {
+            handlers.on("Borders", "Value", kind, |m, t, c| m.invoke_named(t, "LineStyle", c.member.invoke, &c.args));
+        }
         // ww23: Borders.Count is 6 for a cell and for a range alike.
         handlers.on("Borders", "Count", InvokeKind::Get, Self::borders_count);
         handlers.on(
@@ -168,6 +201,65 @@ impl WorkbookAutomation {
             InvokeKind::Method,
             Self::border_around,
         );
+    }
+
+    /// The border of a style that `Style.Borders(Index)` names: as recorded macros do by `xlLeft` and its like, or as
+    /// `Range.Borders` does.
+    pub(super) fn style_edge(index: i32) -> Result<i32, AutoError> {
+        Ok(match index {
+            1 | -4131 => LEFT,
+            2 | -4152 => RIGHT,
+            3 | -4160 => TOP,
+            4 | -4107 => BOTTOM,
+            DIAGONAL_DOWN | DIAGONAL_UP => index,
+            // Excel takes the numbers of a range's edges and does nothing with them (Excel 16.0.20729).
+            LEFT..=INSIDE_HORIZONTAL => NO_EDGE,
+            _ => return Err(format_error()),
+        })
+    }
+
+    fn style_edges(edge: i32) -> impl Iterator<Item = i32> {
+        [LEFT, RIGHT, TOP, BOTTOM, DIAGONAL_DOWN, DIAGONAL_UP].into_iter().filter(move |one| edge == 0 || *one == edge)
+    }
+
+    fn style_border_get(&self, call: &Call<'_>, index: u32, edge: i32) -> Reply {
+        format_arity(call, 0)?;
+        let member = call.member.name.as_str();
+        if edge == NO_EDGE {
+            return Ok(AutoValue::I4(if member == "Weight" { 2 } else { -4142 }));
+        }
+        self.with_write(|session| {
+            let host = session.host();
+            let styles = host.styles();
+            let xf = styles.cell_styles[self.resolve_style_pos(styles, index)?].xf_id;
+            let border = styles.cell_style_formats.get(xf as usize).and_then(|xf| styles.borders.get(xf.border_id.unwrap_or(0) as usize));
+            let mut held = None;
+            for edge in Self::style_edges(edge) {
+                let side = side(border, edge);
+                let value = if member == "TintAndShade" {
+                    super::read_style_tint(side.and_then(|side| side.color.as_ref()))?
+                } else {
+                    f64::from(edge_property(host, side, member)?)
+                };
+                if held.is_some_and(|held| held != value) {
+                    return Ok(AutoValue::Null);
+                }
+                held = Some(value);
+            }
+            held.map(|value| if member == "TintAndShade" { AutoValue::R8(value) } else { super::color_number(member, value as i32) }).ok_or_else(format_error)
+        })
+    }
+
+    fn style_border_put(&self, call: &Call<'_>, index: u32, edge: i32) -> Reply {
+        let change = border_change(call)?;
+        if edge == NO_EDGE {
+            return Ok(AutoValue::Empty);
+        }
+        let mut edges = EdgesPatch::default();
+        for edge in Self::style_edges(edge) {
+            set_edge(&mut edges, edge, &change);
+        }
+        self.change_style(call, index, |index| crate::StyleChange::Border { index, edges: Box::new(edges.clone()) })
     }
 
     fn range_borders(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -187,6 +279,9 @@ impl WorkbookAutomation {
         }
         format_arity(call, 1)?;
         let edge = integral_format_arg(call)?;
+        if let ObjectKey::StyleEdge { workbook, index, .. } = target.key {
+            return Ok(AutoValue::Object(object("Border", ObjectKey::StyleEdge { workbook, index, edge: Self::style_edge(edge)? })));
+        }
         if !(DIAGONAL_DOWN..=INSIDE_HORIZONTAL).contains(&edge) {
             return Err(format_error());
         }
@@ -216,11 +311,15 @@ impl WorkbookAutomation {
             target.key,
             ObjectKey::Report {
                 item: calc_object_model::ReportItem::ChartBorder(..)
-                    | calc_object_model::ReportItem::SeriesBorder(..),
+                    | calc_object_model::ReportItem::SeriesBorder(..)
+                    | calc_object_model::ReportItem::ChartPaint(_, calc_object_model::Paint::Point(..), _),
                 ..
             }
         ) {
             return self.chart_border_get(target, call);
+        }
+        if let ObjectKey::StyleEdge { index, edge, .. } = target.key {
+            return self.style_border_get(call, index, edge);
         }
         format_arity(call, 0)?;
         let ObjectKey::RangeEdge { edge: index, .. } = target.key else {
@@ -250,7 +349,7 @@ impl WorkbookAutomation {
                             let border = cell_border(host, host.cell_style(at))?;
                             let side = side(border, strip.edge);
                             let value = if member == "TintAndShade" {
-                                f64::from(super::read_style_tint(side.and_then(|side| side.color.as_ref()))?)
+                                super::read_style_tint(side.and_then(|side| side.color.as_ref()))?
                             } else {
                                 f64::from(edge_property(host, side, member)?)
                             };
@@ -263,7 +362,7 @@ impl WorkbookAutomation {
                 }
             }
             let value = uniform.ok_or_else(format_error)?;
-            Ok(if member == "TintAndShade" { AutoValue::R4(value as f32) } else { AutoValue::I4(value as i32) })
+            Ok(if member == "TintAndShade" { AutoValue::R8(value) } else { super::color_number(member, value as i32) })
         })
     }
 
@@ -275,39 +374,27 @@ impl WorkbookAutomation {
             target.key,
             ObjectKey::Report {
                 item: calc_object_model::ReportItem::ChartBorder(..)
-                    | calc_object_model::ReportItem::SeriesBorder(..),
+                    | calc_object_model::ReportItem::SeriesBorder(..)
+                    | calc_object_model::ReportItem::ChartPaint(_, calc_object_model::Paint::Point(..), _),
                 ..
             }
         ) {
             return self.chart_border_put(target, call);
         }
-        format_arity(call, 1)?;
+        if let ObjectKey::StyleEdge { index, edge, .. } = target.key {
+            return self.style_border_put(call, index, edge);
+        }
         let ObjectKey::RangeEdge { edge: index, .. } = target.key else {
             return Err(geometry::type_mismatch());
         };
-        let mut change = EdgeChange::default();
-        match call.member.name.as_str() {
-            "LineStyle" => change.line = Some(pick(LINES, integral_format_arg(call)?)?),
-            "Weight" => change.weight = Some(pick(WEIGHTS, integral_format_arg(call)?)?),
-            "Color" => change.color = Some(rgb_color(integral_format_arg(call)?)?),
-            "ThemeColor" => change.color = Some(FillColor::Theme(super::theme_color_arg(call)?)),
-            "TintAndShade" => change.tint = Some(super::tint_arg(call)?),
-            _ => {
-                let index = integral_format_arg(call)?;
-                if index == NO_LINE {
-                    change.line = Some(EdgeLine::None);
-                } else {
-                    change.color = Some(indexed_color(index)?);
-                }
-            }
-        }
+        let change = border_change(call)?;
         self.write_edges(target, call, move |area| {
             let mut out = Vec::new();
             for edge in edge_list(index) {
                 match strips(area, edge) {
                     Ok(list) => out.extend(
                         list.into_iter()
-                            .map(|s| (s.area, patch_for(s.edge, &change))),
+                              .map(|s| (vec![s.area], patch_for(s.edge, &change))),
                     ),
                     Err(_) if index == 0 => {}
                     Err(error) => return Err(error),
@@ -365,18 +452,18 @@ impl WorkbookAutomation {
                 out.extend(
                     strips(area, edge)?
                         .into_iter()
-                        .map(|s| (s.area, patch_for(s.edge, &change))),
+                          .map(|s| (vec![s.area], patch_for(s.edge, &change))),
                 );
             }
             Ok(out)
         })
     }
 
-    fn write_edges(
+    pub(super) fn write_edges(
         &self,
         target: &ObjectRef,
         call: &Call<'_>,
-        plan: impl Fn(GridArea) -> Result<Vec<(GridArea, FormatPatch)>, AutoError>,
+        plan: impl Fn(GridArea) -> Result<Vec<(Vec<GridArea>, FormatPatch)>, AutoError>,
     ) -> Reply {
         let neither =
             |_: &HostSession, _: Option<ReferenceLike>| -> Result<SessionCommand, AutoError> {
@@ -400,10 +487,10 @@ impl WorkbookAutomation {
                 for area in range.areas() {
                     stages.extend(plan(*area)?);
                 }
-                for (area, patch) in stages {
+                for (areas, patch) in stages {
                     patch.validate().map_err(|_| format_error())?;
                     let receipt = session.execute(SessionCommand::Command(WorkbookCommand::FormatCells {
-                            areas: vec![area],
+                            areas,
                             patch,
                         }),
                     );
@@ -430,7 +517,8 @@ pub(super) fn pick<T: Copy>(table: &[(i32, T)], value: i32) -> Result<T, AutoErr
 }
 
 pub(super) fn rgb_color(rgb: i32) -> Result<FillColor, AutoError> {
-    if !(0..=0x00FF_FFFF).contains(&rgb) {
+    // Excel takes "16777216" and answers 0: it keeps the three bytes of the color (16.0.20729, ExcelQuestions4).
+    if rgb < 0 {
         return Err(format_error());
     }
     let rgb = rgb as u32;

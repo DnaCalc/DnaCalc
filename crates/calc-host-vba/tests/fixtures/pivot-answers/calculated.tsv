@@ -1,0 +1,556 @@
+case	step	member	Excel 16.0.20729 (dc-2y7n7.1)
+items	as made	Region PivotItems	4: East,North,South,West
+items	as made	Region VisibleItems	4: East,North,South,West
+items	as made	Region HiddenItems	0:
+items	not placed	Product PivotItems	2: Bolts,Nuts
+items	not placed	Product VisibleItems	2: Bolts,Nuts
+items	not placed	Product HiddenItems	0:
+items	values	Amount PivotItems	7: 7,9,10,20,30,40,55
+items	values	Amount VisibleItems	7: 7,9,10,20,30,40,55
+items	values	Amount HiddenItems	0:
+items	data field	VisibleItems	0:
+items	hide West	result	ok
+items	hide West	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=North;C8=40;D8=40;A9=South;B9=9;D9=9;A10=Grand Total;B10=19;C10=77;D10=96
+items	hide West	calculated	0:
+items	hide West	Region PivotItems	4: East,North,South,West
+items	hide West	Region VisibleItems	3: East,North,South
+items	hide West	Region HiddenItems	1: West
+items	by name	VisibleItems West	refused Unable to get the VisibleItems property of the PivotField class
+items	by name	VisibleItems.Item West	refused Unable to get the Item property of the PivotItems class
+items	by name	HiddenItems West	West
+items	by name	HiddenItems.Item West	West
+items	by name	VisibleItems East	East
+items	by name	VisibleItems.Item East	East
+items	by name	HiddenItems East	refused Unable to get the HiddenItems property of the PivotField class
+items	by name	HiddenItems.Item East	refused Unable to get the Item property of the PivotItems class
+items	parent	HiddenItems.Parent	Region
+items	descending	result	ok
+items	descending	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=South;B7=9;D7=9;A8=North;C8=40;D8=40;A9=East;B9=10;C9=37;D9=47;A10=Grand Total;B10=19;C10=77;D10=96
+items	descending	calculated	0:
+items	descending	Region PivotItems	4: West,South,North,East
+items	descending	Region VisibleItems	3: South,North,East
+items	descending	Region HiddenItems	1: West
+items	show all	result	ok
+items	show all	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=West;B7=20;C7=55;D7=75;A8=South;B8=9;D8=9;A9=North;C9=40;D9=40;A10=East;B10=10;C10=37;D10=47;A11=Grand Total;B11=39;C11=132;D11=171
+items	show all	calculated	0:
+items	show all	Region PivotItems	4: West,South,North,East
+items	show all	Region VisibleItems	4: West,South,North,East
+items	show all	Region HiddenItems	0:
+items	label filter	result	ok
+items	label filter	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=West;B7=20;C7=55;D7=75;A8=East;B8=10;C8=37;D8=47;A9=Grand Total;B9=30;C9=92;D9=122
+items	label filter	calculated	0:
+items	label filter	Region PivotItems	4: West,South,North,East
+items	label filter	Region VisibleItems	4: West,South,North,East
+items	label filter	Region HiddenItems	0:
+items	label filter	Visible West	True
+items	label filter	Visible South	True
+items	label filter	Visible North	True
+items	label filter	Visible East	True
+items	value filter	result	ok
+items	value filter	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=West;B7=20;C7=55;D7=75;A8=East;B8=10;C8=37;D8=47;A9=Grand Total;B9=30;C9=92;D9=122
+items	value filter	calculated	0:
+items	value filter	Region PivotItems	4: West,South,North,East
+items	value filter	Region VisibleItems	4: West,South,North,East
+items	value filter	Region HiddenItems	0:
+items	to the filters	result	ok
+items	to the filters	cells	A3=Region;B3=(All);B5=Column Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=Sum of Amount;B7=39;C7=132;D7=171
+items	to the filters	calculated	0:
+items	to the filters	Region PivotItems	4: West,South,North,East
+items	to the filters	Region VisibleItems	1: (All)
+items	to the filters	Region HiddenItems	4: West,South,North,East
+items	one page	result	ok
+items	one page	cells	A3=Region;B3=East;B5=Column Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=Sum of Amount;B7=10;C7=37;D7=47
+items	one page	calculated	0:
+items	one page	Region PivotItems	4: West,South,North,East
+items	one page	Region VisibleItems	1: East
+items	one page	Region HiddenItems	3: West,South,North
+items	several pages	result	ok
+items	several pages	cells	A3=Region;B3=(Multiple Items);B5=Column Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=Sum of Amount;B7=39;C7=92;D7=131
+items	several pages	calculated	0:
+items	several pages	Region PivotItems	4: West,South,North,East
+items	several pages	Region VisibleItems	1: (All)
+items	several pages	Region HiddenItems	4: West,South,North,East
+items	a region leaves the data	result	ok
+items	a region leaves the data	cells	A3=Region;B3=(Multiple Items);B5=Column Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=Sum of Amount;B7=39;C7=92;D7=131
+items	a region leaves the data	calculated	0:
+items	a region leaves the data	Region PivotItems	4: West,South,North,East
+items	a region leaves the data	Region VisibleItems	1: (All)
+items	a region leaves the data	Region HiddenItems	4: West,South,North,East
+add	before	calculated	0:
+add	before	fields	6: Region,Product,Quarter,Amount,Qty,Net Cost
+add	added	result	ok
+add	added	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=47;A7=North;B7=40;A8=South;B8=9;A9=West;B9=75;A10=Grand Total;B10=171
+add	added	calculated	1: Price
+add	added	fields	7: Region,Product,Quarter,Amount,Qty,Net Cost,Price
+add	added	field Price Name	Price
+add	added	field Price SourceName	Price
+add	added	field Price Caption	Price
+add	added	field Price Formula	=Amount/Qty
+add	added	field Price StandardFormula	=Amount/Qty
+add	added	field Price IsCalculated	True
+add	added	field Price DataType	-4158
+add	added	field Price Orientation	0
+add	added	field Price NumberFormat	General
+add	added	field Price Function	null
+add	added	field Amount Name	Amount
+add	added	field Amount SourceName	Amount
+add	added	field Amount Caption	Amount
+add	added	field Amount Formula	null
+add	added	field Amount StandardFormula	null
+add	added	field Amount IsCalculated	False
+add	added	field Amount DataType	-4145
+add	added	field Amount Orientation	0
+add	added	field Amount NumberFormat	General
+add	added	field Amount Function	null
+add	as a value	result	ok
+add	as a value	cells	A5=Row Labels;B5=Sum of Amount;C5=Sum of Price;A6=East;B6=47;C6=5.222222222;A7=North;B7=40;C7=10;A8=South;B8=9;C8=#DIV/0!;A9=West;B9=75;C9=37.5;A10=Grand Total;B10=171;C10=11.4
+add	as a value	calculated	1: Price
+add	as a value	field Sum of Price Name	Sum of Price
+add	as a value	field Sum of Price SourceName	Price
+add	as a value	field Sum of Price Caption	Sum of Price
+add	as a value	field Sum of Price Formula	null
+add	as a value	field Sum of Price StandardFormula	null
+add	as a value	field Sum of Price IsCalculated	null
+add	as a value	field Sum of Price DataType	-4158
+add	as a value	field Sum of Price Orientation	4
+add	as a value	field Sum of Price NumberFormat	General
+add	as a value	field Sum of Price Function	-4157
+add	as a value	field Price Name	Price
+add	as a value	field Price SourceName	Price
+add	as a value	field Price Caption	Price
+add	as a value	field Price Formula	=Amount/Qty
+add	as a value	field Price StandardFormula	=Amount/Qty
+add	as a value	field Price IsCalculated	True
+add	as a value	field Price DataType	-4158
+add	as a value	field Price Orientation	0
+add	as a value	field Price NumberFormat	General
+add	as a value	field Price Function	null
+add	Quarter to the columns	result	ok
+add	Quarter to the columns	cells	B5=Column Labels;B6=Sum of Amount;D6=Sum of Price;F6=Total Sum of Amount;G6=Total Sum of Price;A7=Row Labels;B7=Q1;C7=Q2;D7=Q1;E7=Q2;A8=East;B8=10;C8=37;D8=10;E8=4.625;F8=47;G8=5.222222222;A9=North;C9=40;D9=#DIV/0!;E9=10;F9=40;G9=10;A10=South;B10=9;D10=#DIV/0!;E10=#DIV/0!;F10=9;G10=#DIV/0!;A11=West;B11=20;C11=55;D11=10;E11=#DIV/0!;F11=75;G11=37.5;A12=Grand Total;B12=39;C12=132;D12=13;E12=11;F12=171;G12=#DIV/0!
+add	Quarter to the columns	calculated	1: Price
+add	Product inside Region	result	ok
+add	Product inside Region	cells	B5=Column Labels;B6=Sum of Amount;D6=Sum of Price;F6=Total Sum of Amount;G6=Total Sum of Price;A7=Row Labels;B7=Q1;C7=Q2;D7=Q1;E7=Q2;A8=East;B8=10;C8=37;D8=10;E8=4.625;F8=47;G8=5.222222222;A9=Bolts;C9=30;D9=#DIV/0!;E9=10;F9=30;G9=10;A10=Nuts;B10=10;C10=7;D10=10;E10=1.4;F10=17;G10=2.833333333;A11=North;C11=40;D11=#DIV/0!;E11=10;F11=40;G11=10;A12=Nuts;C12=40;D12=#DIV/0!;E12=10;F12=40;G12=10;A13=South;B13=9;D13=#DIV/0!;E13=#DIV/0!;F13=9;G13=#DIV/0!;A14=Bolts;B14=9;D14=#DIV/0!;E14=#DIV/0!;F14=9;G14=#DIV/0!;A15=West;B15=20;C15=55;D15=10;E15=#DIV/0!;F15=75;G15=#DIV/0!;A16=Bolts;B16=20;D16=10;E16=#DIV/0!;F16=20;G16=10;A17=Nuts;C17=55;D17=#DIV/0!;E17=#DIV/0!;F17=55;G17=#DIV/0!;A18=Grand Total;B18=39;C18=132;D18=13;E18=11;F18=171;G18=#DIV/0!
+add	Product inside Region	calculated	1: Price
+add	tabular	result	ok
+add	tabular	cells	C5=Values;D5=Quarter;C6=Sum of Amount;E6=Sum of Price;G6=Total Sum of Amount;H6=Total Sum of Price;A7=Region;B7=Product;C7=Q1;D7=Q2;E7=Q1;F7=Q2;A8=East;B8=Bolts;D8=30;E8=#DIV/0!;F8=10;G8=30;H8=10;B9=Nuts;C9=10;D9=7;E9=10;F9=1.4;G9=17;H9=2.833333333;A10=East Total;C10=10;D10=37;E10=10;F10=4.625;G10=47;H10=5.222222222;A11=North;B11=Nuts;D11=40;E11=#DIV/0!;F11=10;G11=40;H11=10;A12=North Total;D12=40;E12=#DIV/0!;F12=10;G12=40;H12=10;A13=South;B13=Bolts;C13=9;E13=#DIV/0!;F13=#DIV/0!;G13=9;H13=#DIV/0!;A14=South Total;C14=9;E14=#DIV/0!;F14=#DIV/0!;G14=9;H14=#DIV/0!;A15=West;B15=Bolts;C15=20;E15=10;F15=#DIV/0!;G15=20;H15=10;B16=Nuts;D16=55;E16=#DIV/0!;F16=#DIV/0!;G16=55;H16=#DIV/0!;A17=West Total;C17=20;D17=55;E17=10;F17=#DIV/0!;G17=75;H17=#DIV/0!;A18=Grand Total;C18=39;D18=132;E18=13;F18=11;G18=171;H18=#DIV/0!
+add	tabular	calculated	1: Price
+add	values on the rows	result	ok
+add	values on the rows	cells	D5=Quarter;A6=Region;B6=Product;C6=Values;D6=Q1;E6=Q2;F6=Grand Total;A7=East;B7=Bolts;C7=Sum of Amount;E7=30;F7=30;C8=Sum of Price;D8=#DIV/0!;E8=10;F8=10;B9=Nuts;C9=Sum of Amount;D9=10;E9=7;F9=17;C10=Sum of Price;D10=10;E10=1.4;F10=2.833333333;A11=East Sum of Amount;D11=10;E11=37;F11=47;A12=East Sum of Price;D12=10;E12=4.625;F12=5.222222222;A13=North;B13=Nuts;C13=Sum of Amount;E13=40;F13=40;C14=Sum of Price;D14=#DIV/0!;E14=10;F14=10;A15=North Sum of Amount;E15=40;F15=40;A16=North Sum of Price;D16=#DIV/0!;E16=10;F16=10;A17=South;B17=Bolts;C17=Sum of Amount;D17=9;F17=9;C18=Sum of Price;D18=#DIV/0!;E18=#DIV/0!;F18=#DIV/0!;A19=South Sum of Amount;D19=9;F19=9;A20=South Sum of Price;D20=#DIV/0!;E20=#DIV/0!;F20=#DIV/0!;A21=West;B21=Bolts;C21=Sum of Amount;D21=20;F21=20;C22=Sum of Price;D22=10;E22=#DIV/0!;F22=10;B23=Nuts;C23=Sum of Amount;E23=55;F23=55;C24=Sum of Price;D24=#DIV/0!;E24=#DIV/0!;F24=#DIV/0!;A25=West Sum of Amount;D25=20;E25=55;F25=75;A26=West Sum of Price;D26=10;E26=#DIV/0!;F26=#DIV/0!;A27=Total Sum of Amount;D27=39;E27=132;F27=171;A28=Total Sum of Price;D28=13;E28=11;F28=#DIV/0!
+add	values on the rows	calculated	1: Price
+add	refresh with other numbers	result	ok
+add	refresh with other numbers	cells	D5=Quarter;A6=Region;B6=Product;C6=Values;D6=Q1;E6=Q2;F6=Grand Total;A7=East;B7=Bolts;C7=Sum of Amount;E7=30;F7=30;C8=Sum of Price;D8=#DIV/0!;E8=10;F8=10;B9=Nuts;C9=Sum of Amount;D9=10;E9=7;F9=17;C10=Sum of Price;D10=10;E10=1.4;F10=2.833333333;A11=East Sum of Amount;D11=10;E11=37;F11=47;A12=East Sum of Price;D12=10;E12=4.625;F12=5.222222222;A13=North;B13=Nuts;C13=Sum of Amount;E13=40;F13=40;C14=Sum of Price;D14=#DIV/0!;E14=10;F14=10;A15=North Sum of Amount;E15=40;F15=40;A16=North Sum of Price;D16=#DIV/0!;E16=10;F16=10;A17=South;B17=Bolts;C17=Sum of Amount;D17=9;F17=9;C18=Sum of Price;D18=#DIV/0!;E18=#DIV/0!;F18=#DIV/0!;A19=South Sum of Amount;D19=9;F19=9;A20=South Sum of Price;D20=#DIV/0!;E20=#DIV/0!;F20=#DIV/0!;A21=West;B21=Bolts;C21=Sum of Amount;D21=20;F21=20;C22=Sum of Price;D22=10;E22=#DIV/0!;F22=10;B23=Nuts;C23=Sum of Amount;E23=55;F23=55;C24=Sum of Price;D24=#DIV/0!;E24=5;F24=5;A25=West Sum of Amount;D25=20;E25=55;F25=75;A26=West Sum of Price;D26=10;E26=5;F26=5.769230769;A27=Total Sum of Amount;D27=39;E27=132;F27=171;A28=Total Sum of Price;D28=13;E28=5.739130435;F28=#DIV/0!
+add	refresh with other numbers	calculated	1: Price
+add	change the formula	result	ok
+add	change the formula	cells	D5=Quarter;A6=Region;B6=Product;C6=Values;D6=Q1;E6=Q2;F6=Grand Total;A7=East;B7=Bolts;C7=Sum of Amount;E7=30;F7=30;C8=Sum of Price;D8=1;E8=61;F8=61;B9=Nuts;C9=Sum of Amount;D9=10;E9=7;F9=17;C10=Sum of Price;D10=21;E10=15;F10=35;A11=East Sum of Amount;D11=10;E11=37;F11=47;A12=East Sum of Price;D12=21;E12=75;F12=95;A13=North;B13=Nuts;C13=Sum of Amount;E13=40;F13=40;C14=Sum of Price;D14=1;E14=81;F14=81;A15=North Sum of Amount;E15=40;F15=40;A16=North Sum of Price;D16=1;E16=81;F16=81;A17=South;B17=Bolts;C17=Sum of Amount;D17=9;F17=9;C18=Sum of Price;D18=19;E18=1;F18=19;A19=South Sum of Amount;D19=9;F19=9;A20=South Sum of Price;D20=19;E20=1;F20=19;A21=West;B21=Bolts;C21=Sum of Amount;D21=20;F21=20;C22=Sum of Price;D22=41;E22=1;F22=41;B23=Nuts;C23=Sum of Amount;E23=55;F23=55;C24=Sum of Price;D24=1;E24=111;F24=111;A25=West Sum of Amount;D25=20;E25=55;F25=75;A26=West Sum of Price;D26=41;E26=111;F26=151;A27=Total Sum of Amount;D27=39;E27=132;F27=171;A28=Total Sum of Price;D28=79;E28=265;F28=343
+add	change the formula	calculated	1: Price
+add	change the formula	field Price Name	Price
+add	change the formula	field Price SourceName	Price
+add	change the formula	field Price Caption	Price
+add	change the formula	field Price Formula	=Amount*2+1
+add	change the formula	field Price StandardFormula	=Amount*2+1
+add	change the formula	field Price IsCalculated	True
+add	change the formula	field Price DataType	-4158
+add	change the formula	field Price Orientation	0
+add	change the formula	field Price NumberFormat	General
+add	change the formula	field Price Function	null
+add	change the name	result	refused Unable to set the Name property of the PivotField class
+add	change the name	cells	D5=Quarter;A6=Region;B6=Product;C6=Values;D6=Q1;E6=Q2;F6=Grand Total;A7=East;B7=Bolts;C7=Sum of Amount;E7=30;F7=30;C8=Sum of Price;D8=1;E8=61;F8=61;B9=Nuts;C9=Sum of Amount;D9=10;E9=7;F9=17;C10=Sum of Price;D10=21;E10=15;F10=35;A11=East Sum of Amount;D11=10;E11=37;F11=47;A12=East Sum of Price;D12=21;E12=75;F12=95;A13=North;B13=Nuts;C13=Sum of Amount;E13=40;F13=40;C14=Sum of Price;D14=1;E14=81;F14=81;A15=North Sum of Amount;E15=40;F15=40;A16=North Sum of Price;D16=1;E16=81;F16=81;A17=South;B17=Bolts;C17=Sum of Amount;D17=9;F17=9;C18=Sum of Price;D18=19;E18=1;F18=19;A19=South Sum of Amount;D19=9;F19=9;A20=South Sum of Price;D20=19;E20=1;F20=19;A21=West;B21=Bolts;C21=Sum of Amount;D21=20;F21=20;C22=Sum of Price;D22=41;E22=1;F22=41;B23=Nuts;C23=Sum of Amount;E23=55;F23=55;C24=Sum of Price;D24=1;E24=111;F24=111;A25=West Sum of Amount;D25=20;E25=55;F25=75;A26=West Sum of Price;D26=41;E26=111;F26=151;A27=Total Sum of Amount;D27=39;E27=132;F27=171;A28=Total Sum of Price;D28=79;E28=265;F28=343
+add	change the name	calculated	1: Price
+add	change the name	field Double	refused Unable to get the PivotFields property of the PivotTable class
+add	delete	result	ok
+add	delete	cells	A5=Sum of Amount;C5=Quarter;A6=Region;B6=Product;C6=Q1;D6=Q2;E6=Grand Total;A7=East;B7=Bolts;D7=30;E7=30;B8=Nuts;C8=10;D8=7;E8=17;A9=East Total;C9=10;D9=37;E9=47;A10=North;B10=Nuts;D10=40;E10=40;A11=North Total;D11=40;E11=40;A12=South;B12=Bolts;C12=9;E12=9;A13=South Total;C13=9;E13=9;A14=West;B14=Bolts;C14=20;E14=20;B15=Nuts;D15=55;E15=55;A16=West Total;C16=20;D16=55;E16=75;A17=Grand Total;C17=39;D17=132;E17=171
+add	delete	calculated	0:
+add	delete	fields	6: Region,Product,Quarter,Amount,Qty,Net Cost
+formulas	=Amount	result	ok
+formulas	=Amount	cells	A5=Row Labels;B5=Sum of F1;A6=East;B6=47;A7=North;B7=40;A8=South;B8=9;A9=West;B9=75;A10=Grand Total;B10=171
+formulas	=Amount	calculated	1: F1
+formulas	=Amount	kept	=Amount
+formulas	Amount*2	result	ok
+formulas	Amount*2	cells	A5=Row Labels;B5=Sum of F2;A6=East;B6=94;A7=North;B7=80;A8=South;B8=18;A9=West;B9=150;A10=Grand Total;B10=342
+formulas	Amount*2	calculated	1: F2
+formulas	Amount*2	kept	=Amount*2
+formulas	=amount * 2	result	ok
+formulas	=amount * 2	cells	A5=Row Labels;B5=Sum of F3;A6=East;B6=94;A7=North;B7=80;A8=South;B8=18;A9=West;B9=150;A10=Grand Total;B10=342
+formulas	=amount * 2	calculated	1: F3
+formulas	=amount * 2	kept	=Amount* 2
+formulas	='Net Cost'/Amount	result	ok
+formulas	='Net Cost'/Amount	cells	A5=Row Labels;B5=Sum of F4;A6=East;B6=0.255319149;A7=North;B7=0.175;A8=South;B8=0.333333333;A9=West;B9=0.173333333;A10=Grand Total;B10=0.204678363
+formulas	='Net Cost'/Amount	calculated	1: F4
+formulas	='Net Cost'/Amount	kept	='Net Cost'/Amount
+formulas	=Net Cost*2	result	ok
+formulas	=Net Cost*2	cells	A5=Row Labels;B5=Sum of F5;A6=East;B6=24;A7=North;B7=14;A8=South;B8=6;A9=West;B9=26;A10=Grand Total;B10=70
+formulas	=Net Cost*2	calculated	1: F5
+formulas	=Net Cost*2	kept	='Net Cost'*2
+formulas	= 'Amount' + 1	result	ok
+formulas	= 'Amount' + 1	cells	A5=Row Labels;B5=Sum of F6;A6=East;B6=48;A7=North;B7=41;A8=South;B8=10;A9=West;B9=76;A10=Grand Total;B10=172
+formulas	= 'Amount' + 1	calculated	1: F6
+formulas	= 'Amount' + 1	kept	=Amount + 1
+formulas	=Amount-Qty*3	result	ok
+formulas	=Amount-Qty*3	cells	A5=Row Labels;B5=Sum of F7;A6=East;B6=20;A7=North;B7=28;A8=South;B8=9;A9=West;B9=69;A10=Grand Total;B10=126
+formulas	=Amount-Qty*3	calculated	1: F7
+formulas	=Amount-Qty*3	kept	=Amount-Qty*3
+formulas	=-Amount	result	ok
+formulas	=-Amount	cells	A5=Row Labels;B5=Sum of F8;A6=East;B6=-47;A7=North;B7=-40;A8=South;B8=-9;A9=West;B9=-75;A10=Grand Total;B10=-171
+formulas	=-Amount	calculated	1: F8
+formulas	=-Amount	kept	=-Amount
+formulas	=Amount%	result	ok
+formulas	=Amount%	cells	A5=Row Labels;B5=Sum of F9;A6=East;B6=0.47;A7=North;B7=0.4;A8=South;B8=0.09;A9=West;B9=0.75;A10=Grand Total;B10=1.71
+formulas	=Amount%	calculated	1: F9
+formulas	=Amount%	kept	=Amount%
+formulas	=Amount^2	result	ok
+formulas	=Amount^2	cells	A5=Row Labels;B5=Sum of F10;A6=East;B6=2209;A7=North;B7=1600;A8=South;B8=81;A9=West;B9=5625;A10=Grand Total;B10=29241
+formulas	=Amount^2	calculated	1: F10
+formulas	=Amount^2	kept	=Amount^2
+formulas	=IF(Amount>40,1,0)	result	ok
+formulas	=IF(Amount>40,1,0)	cells	A5=Row Labels;B5=Sum of F11;A6=East;B6=1;A7=North;B7=0;A8=South;B8=0;A9=West;B9=1;A10=Grand Total;B10=1
+formulas	=IF(Amount>40,1,0)	calculated	1: F11
+formulas	=IF(Amount>40,1,0)	kept	=IF(Amount>40,1,0)
+formulas	=IF(Qty=0,0,Amount/Qty)	result	ok
+formulas	=IF(Qty=0,0,Amount/Qty)	cells	A5=Row Labels;B5=Sum of F12;A6=East;B6=5.222222222;A7=North;B7=10;A8=South;B8=0;A9=West;B9=37.5;A10=Grand Total;B10=11.4
+formulas	=IF(Qty=0,0,Amount/Qty)	calculated	1: F12
+formulas	=IF(Qty=0,0,Amount/Qty)	kept	=IF(Qty=0,0,Amount/Qty)
+formulas	=IF(Amount>40,"big","small")	result	ok
+formulas	=IF(Amount>40,"big","small")	cells	A5=Row Labels;B5=Sum of F13;A6=East;B6=#VALUE!;A7=North;B7=#VALUE!;A8=South;B8=#VALUE!;A9=West;B9=#VALUE!;A10=Grand Total;B10=#VALUE!
+formulas	=IF(Amount>40,"big","small")	calculated	1: F13
+formulas	=IF(Amount>40,"big","small")	kept	=IF(Amount>40,"big","small")
+formulas	=IFERROR(Amount/Qty,0)	result	ok
+formulas	=IFERROR(Amount/Qty,0)	cells	A5=Row Labels;B5=Sum of F14;A6=East;B6=5.222222222;A7=North;B7=10;A8=South;B8=0;A9=West;B9=37.5;A10=Grand Total;B10=11.4
+formulas	=IFERROR(Amount/Qty,0)	calculated	1: F14
+formulas	=IFERROR(Amount/Qty,0)	kept	=IFERROR(Amount/Qty,0)
+formulas	=SUM(Amount,Qty)	result	ok
+formulas	=SUM(Amount,Qty)	cells	A5=Row Labels;B5=Sum of F15;A6=East;B6=56;A7=North;B7=44;A8=South;B8=9;A9=West;B9=77;A10=Grand Total;B10=186
+formulas	=SUM(Amount,Qty)	calculated	1: F15
+formulas	=SUM(Amount,Qty)	kept	=SUM(Amount,Qty)
+formulas	=MAX(Amount,30)	result	ok
+formulas	=MAX(Amount,30)	cells	A5=Row Labels;B5=Sum of F16;A6=East;B6=47;A7=North;B7=40;A8=South;B8=30;A9=West;B9=75;A10=Grand Total;B10=171
+formulas	=MAX(Amount,30)	calculated	1: F16
+formulas	=MAX(Amount,30)	kept	=MAX(Amount,30)
+formulas	=MIN(Amount,Qty)	result	ok
+formulas	=MIN(Amount,Qty)	cells	A5=Row Labels;B5=Sum of F17;A6=East;B6=9;A7=North;B7=4;A8=South;B8=0;A9=West;B9=2;A10=Grand Total;B10=15
+formulas	=MIN(Amount,Qty)	calculated	1: F17
+formulas	=MIN(Amount,Qty)	kept	=MIN(Amount,Qty)
+formulas	=ROUND(Amount/7,2)	result	ok
+formulas	=ROUND(Amount/7,2)	cells	A5=Row Labels;B5=Sum of F18;A6=East;B6=6.71;A7=North;B7=5.71;A8=South;B8=1.29;A9=West;B9=10.71;A10=Grand Total;B10=24.43
+formulas	=ROUND(Amount/7,2)	calculated	1: F18
+formulas	=ROUND(Amount/7,2)	kept	=ROUND(Amount/7,2)
+formulas	=INT(Amount/7)	result	ok
+formulas	=INT(Amount/7)	cells	A5=Row Labels;B5=Sum of F19;A6=East;B6=6;A7=North;B7=5;A8=South;B8=1;A9=West;B9=10;A10=Grand Total;B10=24
+formulas	=INT(Amount/7)	calculated	1: F19
+formulas	=INT(Amount/7)	kept	=INT(Amount/7)
+formulas	=ABS(-Amount)	result	ok
+formulas	=ABS(-Amount)	cells	A5=Row Labels;B5=Sum of F20;A6=East;B6=47;A7=North;B7=40;A8=South;B8=9;A9=West;B9=75;A10=Grand Total;B10=171
+formulas	=ABS(-Amount)	calculated	1: F20
+formulas	=ABS(-Amount)	kept	=ABS(-Amount)
+formulas	=SQRT(Amount)	result	ok
+formulas	=SQRT(Amount)	cells	A5=Row Labels;B5=Sum of F21;A6=East;B6=6.8556546;A7=North;B7=6.32455532;A8=South;B8=3;A9=West;B9=8.660254038;A10=Grand Total;B10=13.07669683
+formulas	=SQRT(Amount)	calculated	1: F21
+formulas	=SQRT(Amount)	kept	=SQRT(Amount)
+formulas	=AND(Amount>10,Qty>1)	result	ok
+formulas	=AND(Amount>10,Qty>1)	cells	A5=Row Labels;B5=Sum of F22;A6=East;B6=1;A7=North;B7=1;A8=South;B8=0;A9=West;B9=1;A10=Grand Total;B10=1
+formulas	=AND(Amount>10,Qty>1)	calculated	1: F22
+formulas	=AND(Amount>10,Qty>1)	kept	=AND(Amount>10,Qty>1)
+formulas	=Amount>40	result	ok
+formulas	=Amount>40	cells	A5=Row Labels;B5=Sum of F23;A6=East;B6=1;A7=North;B7=0;A8=South;B8=0;A9=West;B9=1;A10=Grand Total;B10=1
+formulas	=Amount>40	calculated	1: F23
+formulas	=Amount>40	kept	=Amount>40
+formulas	=Amount&"x"	result	ok
+formulas	=Amount&"x"	cells	A5=Row Labels;B5=Sum of F24;A6=East;B6=#VALUE!;A7=North;B7=#VALUE!;A8=South;B8=#VALUE!;A9=West;B9=#VALUE!;A10=Grand Total;B10=#VALUE!
+formulas	=Amount&"x"	calculated	1: F24
+formulas	=Amount&"x"	kept	=Amount&"x"
+formulas	=5	result	ok
+formulas	=5	cells	A5=Row Labels;B5=Sum of F25;A6=East;B6=5;A7=North;B7=5;A8=South;B8=5;A9=West;B9=5;A10=Grand Total;B10=5
+formulas	=5	calculated	1: F25
+formulas	=5	kept	=5
+formulas	="text"	result	ok
+formulas	="text"	cells	A5=Row Labels;B5=Sum of F26;A6=East;B6=#VALUE!;A7=North;B7=#VALUE!;A8=South;B8=#VALUE!;A9=West;B9=#VALUE!;A10=Grand Total;B10=#VALUE!
+formulas	="text"	calculated	1: F26
+formulas	="text"	kept	="text"
+formulas	=TRUE	result	ok
+formulas	=TRUE	cells	A5=Row Labels;B5=Sum of F27;A6=East;B6=1;A7=North;B7=1;A8=South;B8=1;A9=West;B9=1;A10=Grand Total;B10=1
+formulas	=TRUE	calculated	1: F27
+formulas	=TRUE	kept	=TRUE
+formulas	=PI()*Amount	result	ok
+formulas	=PI()*Amount	cells	A5=Row Labels;B5=Sum of F28;A6=East;B6=147.6548547;A7=North;B7=125.6637061;A8=South;B8=28.27433388;A9=West;B9=235.619449;A10=Grand Total;B10=537.2123438
+formulas	=PI()*Amount	calculated	1: F28
+formulas	=PI()*Amount	kept	=PI()*Amount
+formulas	=COUNT(Amount)	result	ok
+formulas	=COUNT(Amount)	cells	A5=Row Labels;B5=Sum of F29;A6=East;B6=1;A7=North;B7=1;A8=South;B8=1;A9=West;B9=1;A10=Grand Total;B10=1
+formulas	=COUNT(Amount)	calculated	1: F29
+formulas	=COUNT(Amount)	kept	=COUNT(Amount)
+formulas	=AVERAGE(Amount,Qty)	result	ok
+formulas	=AVERAGE(Amount,Qty)	cells	A5=Row Labels;B5=Sum of F30;A6=East;B6=28;A7=North;B7=22;A8=South;B8=4.5;A9=West;B9=38.5;A10=Grand Total;B10=93
+formulas	=AVERAGE(Amount,Qty)	calculated	1: F30
+formulas	=AVERAGE(Amount,Qty)	kept	=AVERAGE(Amount,Qty)
+formulas	=NOW()	result	refused Unable to get the PivotFields property of the PivotTable class
+formulas	=NOW()	cells	A5=Row Labels;A6=East;A7=North;A8=South;A9=West;A10=Grand Total
+formulas	=NOW()	calculated	0:
+formulas	=NOW()	kept	refused index
+formulas	=NOW()	deleted	refused index
+formulas	=RAND()	result	refused Unable to get the PivotFields property of the PivotTable class
+formulas	=RAND()	cells	A5=Row Labels;A6=East;A7=North;A8=South;A9=West;A10=Grand Total
+formulas	=RAND()	calculated	0:
+formulas	=RAND()	kept	refused index
+formulas	=RAND()	deleted	refused index
+formulas	=A1	result	refused Unable to get the PivotFields property of the PivotTable class
+formulas	=A1	cells	A5=Row Labels;A6=East;A7=North;A8=South;A9=West;A10=Grand Total
+formulas	=A1	calculated	0:
+formulas	=A1	kept	refused index
+formulas	=A1	deleted	refused index
+formulas	=Data!D2	result	refused Unable to get the PivotFields property of the PivotTable class
+formulas	=Data!D2	cells	A5=Row Labels;A6=East;A7=North;A8=South;A9=West;A10=Grand Total
+formulas	=Data!D2	calculated	0:
+formulas	=Data!D2	kept	refused index
+formulas	=Data!D2	deleted	refused index
+formulas	=Nowhere*2	result	refused Unable to get the PivotFields property of the PivotTable class
+formulas	=Nowhere*2	cells	A5=Row Labels;A6=East;A7=North;A8=South;A9=West;A10=Grand Total
+formulas	=Nowhere*2	calculated	0:
+formulas	=Nowhere*2	kept	refused index
+formulas	=Nowhere*2	deleted	refused index
+formulas	=Region	result	ok
+formulas	=Region	cells	A5=Row Labels;B5=Sum of F36;A6=East;B6=0;A7=North;B7=0;A8=South;B8=0;A9=West;B9=0;A10=Grand Total;B10=0
+formulas	=Region	calculated	1: F36
+formulas	=Region	kept	=Region
+formulas	=Quarter+1	result	ok
+formulas	=Quarter+1	cells	A5=Row Labels;B5=Sum of F37;A6=East;B6=1;A7=North;B7=1;A8=South;B8=1;A9=West;B9=1;A10=Grand Total;B10=1
+formulas	=Quarter+1	calculated	1: F37
+formulas	=Quarter+1	kept	=Quarter+1
+formulas	=Amount/0	result	ok
+formulas	=Amount/0	cells	A5=Row Labels;B5=Sum of F38;A6=East;B6=#DIV/0!;A7=North;B7=#DIV/0!;A8=South;B8=#DIV/0!;A9=West;B9=#DIV/0!;A10=Grand Total;B10=#DIV/0!
+formulas	=Amount/0	calculated	1: F38
+formulas	=Amount/0	kept	=Amount/0
+formulas	=1/Qty+Nowhere	result	refused Unable to get the PivotFields property of the PivotTable class
+formulas	=1/Qty+Nowhere	cells	A5=Row Labels;A6=East;A7=North;A8=South;A9=West;A10=Grand Total
+formulas	=1/Qty+Nowhere	calculated	0:
+formulas	=1/Qty+Nowhere	kept	refused index
+formulas	=1/Qty+Nowhere	deleted	refused index
+formulas	=Amount*	result	refused Unable to get the PivotFields property of the PivotTable class
+formulas	=Amount*	cells	A5=Row Labels;A6=East;A7=North;A8=South;A9=West;A10=Grand Total
+formulas	=Amount*	calculated	0:
+formulas	=Amount*	kept	refused index
+formulas	=Amount*	deleted	refused index
+formulas		result	refused Unable to get the PivotFields property of the PivotTable class
+formulas		cells	A5=Row Labels;A6=East;A7=North;A8=South;A9=West;A10=Grand Total
+formulas		calculated	0:
+formulas		kept	refused index
+formulas		deleted	refused index
+formulas	=	result	refused Unable to get the PivotFields property of the PivotTable class
+formulas	=	cells	A5=Row Labels;A6=East;A7=North;A8=South;A9=West;A10=Grand Total
+formulas	=	calculated	0:
+formulas	=	kept	refused index
+formulas	=	deleted	refused index
+formulas	=MOD(Amount,7)	result	ok
+formulas	=MOD(Amount,7)	cells	A5=Row Labels;B5=Sum of F43;A6=East;B6=5;A7=North;B7=5;A8=South;B8=2;A9=West;B9=5;A10=Grand Total;B10=3
+formulas	=MOD(Amount,7)	calculated	1: F43
+formulas	=MOD(Amount,7)	kept	=MOD(Amount,7)
+formulas	=(Amount+Qty)/2	result	ok
+formulas	=(Amount+Qty)/2	cells	A5=Row Labels;B5=Sum of F44;A6=East;B6=28;A7=North;B7=22;A8=South;B8=4.5;A9=West;B9=38.5;A10=Grand Total;B10=93
+formulas	=(Amount+Qty)/2	calculated	1: F44
+formulas	=(Amount+Qty)/2	kept	=(Amount+Qty)/2
+formulas	=Amount=20	result	ok
+formulas	=Amount=20	cells	A5=Row Labels;B5=Sum of F45;A6=East;B6=0;A7=North;B7=0;A8=South;B8=0;A9=West;B9=0;A10=Grand Total;B10=0
+formulas	=Amount=20	calculated	1: F45
+formulas	=Amount=20	kept	=Amount=20
+formulas	=LN(Amount)	result	ok
+formulas	=LN(Amount)	cells	A5=Row Labels;B5=Sum of F46;A6=East;B6=3.850147602;A7=North;B7=3.688879454;A8=South;B8=2.197224577;A9=West;B9=4.317488114;A10=Grand Total;B10=5.141663557
+formulas	=LN(Amount)	calculated	1: F46
+formulas	=LN(Amount)	kept	=LN(Amount)
+formulas	=Amount*1.5e3	result	ok
+formulas	=Amount*1.5e3	cells	A5=Row Labels;B5=Sum of F47;A6=East;B6=70500;A7=North;B7=60000;A8=South;B8=13500;A9=West;B9=112500;A10=Grand Total;B10=256500
+formulas	=Amount*1.5e3	calculated	1: F47
+formulas	=Amount*1.5e3	kept	=Amount*1500
+formulas	=Amount*.5	result	ok
+formulas	=Amount*.5	cells	A5=Row Labels;B5=Sum of F48;A6=East;B6=23.5;A7=North;B7=20;A8=South;B8=4.5;A9=West;B9=37.5;A10=Grand Total;B10=85.5
+formulas	=Amount*.5	calculated	1: F48
+formulas	=Amount*.5	kept	=Amount*0.5
+formulas	=Calc2+1	result	refused Unable to get the PivotFields property of the PivotTable class
+formulas	=Calc2+1	cells	A5=Row Labels;A6=East;A7=North;A8=South;A9=West;A10=Grand Total
+formulas	=Calc2+1	calculated	0:
+formulas	=Calc2+1	kept	refused index
+formulas	=Calc2+1	deleted	refused index
+names	name <Amount>	result	refused
+names	name <Amount>	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=47;A7=North;B7=40;A8=South;B8=9;A9=West;B9=75;A10=Grand Total;B10=171
+names	name <Amount>	calculated	0:
+names	name <Amount>	kept	refused index
+names	name <amount>	result	refused
+names	name <amount>	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=47;A7=North;B7=40;A8=South;B8=9;A9=West;B9=75;A10=Grand Total;B10=171
+names	name <amount>	calculated	0:
+names	name <amount>	kept	refused index
+names	name <Region>	result	refused
+names	name <Region>	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=47;A7=North;B7=40;A8=South;B8=9;A9=West;B9=75;A10=Grand Total;B10=171
+names	name <Region>	calculated	0:
+names	name <Region>	kept	refused index
+names	name <Unit price>	result	ok
+names	name <Unit price>	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=47;A7=North;B7=40;A8=South;B8=9;A9=West;B9=75;A10=Grand Total;B10=171
+names	name <Unit price>	calculated	1: Unit price
+names	name <Unit price>	kept	Unit price
+names	name <A1>	result	ok
+names	name <A1>	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=47;A7=North;B7=40;A8=South;B8=9;A9=West;B9=75;A10=Grand Total;B10=171
+names	name <A1>	calculated	2: Unit price,A1
+names	name <A1>	kept	A1
+names	name <It's>	result	ok
+names	name <It's>	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=47;A7=North;B7=40;A8=South;B8=9;A9=West;B9=75;A10=Grand Total;B10=171
+names	name <It's>	calculated	3: Unit price,A1,It's
+names	name <It's>	kept	It's
+names	name <Total%>	result	ok
+names	name <Total%>	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=47;A7=North;B7=40;A8=South;B8=9;A9=West;B9=75;A10=Grand Total;B10=171
+names	name <Total%>	calculated	4: Unit price,A1,It's,Total%
+names	name <Total%>	kept	Total%
+names	name < >	result	ok
+names	name < >	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=47;A7=North;B7=40;A8=South;B8=9;A9=West;B9=75;A10=Grand Total;B10=171
+names	name < >	calculated	5: Unit price,A1,It's,Total%,
+names	name < >	kept
+names	name <Sum of Amount>	result	refused
+names	name <Sum of Amount>	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=47;A7=North;B7=40;A8=South;B8=9;A9=West;B9=75;A10=Grand Total;B10=171
+names	name <Sum of Amount>	calculated	5: Unit price,A1,It's,Total%,
+names	name <Sum of Amount>	kept	refused index
+names	name <12>	result	ok
+names	name <12>	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=47;A7=North;B7=40;A8=South;B8=9;A9=West;B9=75;A10=Grand Total;B10=171
+names	name <12>	calculated	6: Unit price,A1,It's,Total%, ,12
+names	name <12>	kept	12
+names	name <x>	result	ok
+names	name <x>	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=47;A7=North;B7=40;A8=South;B8=9;A9=West;B9=75;A10=Grand Total;B10=171
+names	name <x>	calculated	7: Unit price,A1,It's,Total%, ,12,x
+names	name <x>	kept	x
+names	by another	result	ok
+names	by another	cells	A5=Row Labels;B5=Sum of Amount;C5=Sum of Second;A6=East;B6=47;C6=188;A7=North;B7=40;C7=160;A8=South;B8=9;C8=36;A9=West;B9=75;C9=300;A10=Grand Total;B10=171;C10=684
+names	by another	calculated	8: Unit price,A1,It's,Total%, ,12,x,Second
+names	by another	kept	='Unit price'+x
+names	rename what it uses	result	refused Unable to set the Name property of the PivotField class
+names	rename what it uses	cells	A5=Row Labels;B5=Sum of Amount;C5=Sum of Second;A6=East;B6=47;C6=188;A7=North;B7=40;C7=160;A8=South;B8=9;C8=36;A9=West;B9=75;C9=300;A10=Grand Total;B10=171;C10=684
+names	rename what it uses	calculated	8: Unit price,A1,It's,Total%, ,12,x,Second
+names	rename what it uses	kept	='Unit price'+x
+names	delete what it uses	result	ok
+names	delete what it uses	cells	A5=Row Labels;B5=Sum of Amount;C5=Sum of Second;A6=East;B6=47;C6=#NAME?;A7=North;B7=40;C7=#NAME?;A8=South;B8=9;C8=#NAME?;A9=West;B9=75;C9=#NAME?;A10=Grand Total;B10=171;C10=#NAME?
+names	delete what it uses	calculated	7: A1,It's,Total%, ,12,x,Second
+names	delete what it uses	kept	=#NAME?+x
+names	circular	result	refused index
+names	circular	cells	A5=Row Labels;B5=Sum of Amount;C5=Sum of Second;A6=East;B6=47;C6=#NAME?;A7=North;B7=40;C7=#NAME?;A8=South;B8=9;C8=#NAME?;A9=West;B9=75;C9=#NAME?;A10=Grand Total;B10=171;C10=#NAME?
+names	circular	calculated	7: A1,It's,Total%, ,12,x,Second
+names	by itself	result	refused index
+names	by itself	cells	A5=Row Labels;B5=Sum of Amount;C5=Sum of Second;A6=East;B6=47;C6=#NAME?;A7=North;B7=40;C7=#NAME?;A8=South;B8=9;C8=#NAME?;A9=West;B9=75;C9=#NAME?;A10=Grand Total;B10=171;C10=#NAME?
+names	by itself	calculated	7: A1,It's,Total%, ,12,x,Second
+names	item nowhere	result	refused index
+names	item nowhere	cells	A5=Row Labels;B5=Sum of Amount;C5=Sum of Second;A6=East;B6=47;C6=#NAME?;A7=North;B7=40;C7=#NAME?;A8=South;B8=9;C8=#NAME?;A9=West;B9=75;C9=#NAME?;A10=Grand Total;B10=171;C10=#NAME?
+names	item nowhere	calculated	7: A1,It's,Total%, ,12,x,Second
+names	source field	result	refused index
+names	source field	cells	A5=Row Labels;B5=Sum of Amount;C5=Sum of Second;A6=East;B6=47;C6=#NAME?;A7=North;B7=40;C7=#NAME?;A8=South;B8=9;C8=#NAME?;A9=West;B9=75;C9=#NAME?;A10=Grand Total;B10=171;C10=#NAME?
+names	source field	calculated	7: A1,It's,Total%, ,12,x,Second
+names	delete a source field	result	refused
+names	delete a source field	cells	A5=Row Labels;B5=Sum of Amount;C5=Sum of Second;A6=East;B6=47;C6=#NAME?;A7=North;B7=40;C7=#NAME?;A8=South;B8=9;C8=#NAME?;A9=West;B9=75;C9=#NAME?;A10=Grand Total;B10=171;C10=#NAME?
+names	delete a source field	calculated	7: A1,It's,Total%, ,12,x,Second
+names	formula of a source field	result	ok
+names	formula of a source field	cells	A5=Row Labels;B5=Sum of Amount;C5=Sum of Second;A6=East;B6=47;C6=#NAME?;A7=North;B7=40;C7=#NAME?;A8=South;B8=9;C8=#NAME?;A9=West;B9=75;C9=#NAME?;A10=Grand Total;B10=171;C10=#NAME?
+names	formula of a source field	calculated	7: A1,It's,Total%, ,12,x,Second
+settings	as made	result	ok
+settings	as made	cells	A5=Sum of Tax;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=2.5;C7=6.55;D7=8.05;A8=Bolts;B8=1;C8=5.5;D8=5.5;A9=Nuts;B9=2.5;C9=2.05;D9=3.55;A10=North;B10=1;C10=7;D10=7;A11=Nuts;B11=1;C11=7;D11=7;A12=South;B12=2.35;C12=1;D12=2.35;A13=Bolts;B13=2.35;C13=1;D13=2.35;A14=West;B14=4;C14=9.25;D14=12.25;A15=Bolts;B15=4;C15=1;D15=4;A16=Nuts;B16=1;C16=9.25;D16=9.25;A17=Grand Total;B17=6.85;C17=20.8;D17=26.65
+settings	as made	calculated	2: Price,Tax
+settings	function -4112	result	ok
+settings	function -4112	cells	A5=Count of Tax;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=2.5;C7=6.55;D7=8.05;A8=Bolts;B8=1;C8=5.5;D8=5.5;A9=Nuts;B9=2.5;C9=2.05;D9=3.55;A10=North;B10=1;C10=7;D10=7;A11=Nuts;B11=1;C11=7;D11=7;A12=South;B12=2.35;C12=1;D12=2.35;A13=Bolts;B13=2.35;C13=1;D13=2.35;A14=West;B14=4;C14=9.25;D14=12.25;A15=Bolts;B15=4;C15=1;D15=4;A16=Nuts;B16=1;C16=9.25;D16=9.25;A17=Grand Total;B17=6.85;C17=20.8;D17=26.65
+settings	function -4112	calculated	2: Price,Tax
+settings	function -4112	name	Count of Tax
+settings	function -4112	Function	-4112
+settings	function -4106	result	ok
+settings	function -4106	cells	A5=Average of Tax;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=2.5;C7=6.55;D7=8.05;A8=Bolts;B8=1;C8=5.5;D8=5.5;A9=Nuts;B9=2.5;C9=2.05;D9=3.55;A10=North;B10=1;C10=7;D10=7;A11=Nuts;B11=1;C11=7;D11=7;A12=South;B12=2.35;C12=1;D12=2.35;A13=Bolts;B13=2.35;C13=1;D13=2.35;A14=West;B14=4;C14=9.25;D14=12.25;A15=Bolts;B15=4;C15=1;D15=4;A16=Nuts;B16=1;C16=9.25;D16=9.25;A17=Grand Total;B17=6.85;C17=20.8;D17=26.65
+settings	function -4106	calculated	2: Price,Tax
+settings	function -4106	name	Average of Tax
+settings	function -4106	Function	-4106
+settings	function -4136	result	ok
+settings	function -4136	cells	A5=Max of Tax;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=2.5;C7=6.55;D7=8.05;A8=Bolts;B8=1;C8=5.5;D8=5.5;A9=Nuts;B9=2.5;C9=2.05;D9=3.55;A10=North;B10=1;C10=7;D10=7;A11=Nuts;B11=1;C11=7;D11=7;A12=South;B12=2.35;C12=1;D12=2.35;A13=Bolts;B13=2.35;C13=1;D13=2.35;A14=West;B14=4;C14=9.25;D14=12.25;A15=Bolts;B15=4;C15=1;D15=4;A16=Nuts;B16=1;C16=9.25;D16=9.25;A17=Grand Total;B17=6.85;C17=20.8;D17=26.65
+settings	function -4136	calculated	2: Price,Tax
+settings	function -4136	name	Max of Tax
+settings	function -4136	Function	-4136
+settings	function 6	result	ok
+settings	function 6	cells	A5=Count of Tax;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=2.5;C7=6.55;D7=8.05;A8=Bolts;B8=1;C8=5.5;D8=5.5;A9=Nuts;B9=2.5;C9=2.05;D9=3.55;A10=North;B10=1;C10=7;D10=7;A11=Nuts;B11=1;C11=7;D11=7;A12=South;B12=2.35;C12=1;D12=2.35;A13=Bolts;B13=2.35;C13=1;D13=2.35;A14=West;B14=4;C14=9.25;D14=12.25;A15=Bolts;B15=4;C15=1;D15=4;A16=Nuts;B16=1;C16=9.25;D16=9.25;A17=Grand Total;B17=6.85;C17=20.8;D17=26.65
+settings	function 6	calculated	2: Price,Tax
+settings	function 6	name	Count of Tax
+settings	function 6	Function	11
+settings	function -4149	result	ok
+settings	function -4149	cells	A5=Product of Tax;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=2.5;C7=6.55;D7=8.05;A8=Bolts;B8=1;C8=5.5;D8=5.5;A9=Nuts;B9=2.5;C9=2.05;D9=3.55;A10=North;B10=1;C10=7;D10=7;A11=Nuts;B11=1;C11=7;D11=7;A12=South;B12=2.35;C12=1;D12=2.35;A13=Bolts;B13=2.35;C13=1;D13=2.35;A14=West;B14=4;C14=9.25;D14=12.25;A15=Bolts;B15=4;C15=1;D15=4;A16=Nuts;B16=1;C16=9.25;D16=9.25;A17=Grand Total;B17=6.85;C17=20.8;D17=26.65
+settings	function -4149	calculated	2: Price,Tax
+settings	function -4149	name	Product of Tax
+settings	function -4149	Function	-4149
+settings	sum again	result	ok
+settings	sum again	cells	A5=Sum of Tax;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=2.5;C7=6.55;D7=8.05;A8=Bolts;B8=1;C8=5.5;D8=5.5;A9=Nuts;B9=2.5;C9=2.05;D9=3.55;A10=North;B10=1;C10=7;D10=7;A11=Nuts;B11=1;C11=7;D11=7;A12=South;B12=2.35;C12=1;D12=2.35;A13=Bolts;B13=2.35;C13=1;D13=2.35;A14=West;B14=4;C14=9.25;D14=12.25;A15=Bolts;B15=4;C15=1;D15=4;A16=Nuts;B16=1;C16=9.25;D16=9.25;A17=Grand Total;B17=6.85;C17=20.8;D17=26.65
+settings	sum again	calculated	2: Price,Tax
+settings	calculation 6	result	ok
+settings	calculation 6	cells	A5=Sum of Tax;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=31.06%;C7=81.37%;D7=100.00%;A8=Bolts;B8=18.18%;C8=100.00%;D8=100.00%;A9=Nuts;B9=70.42%;C9=57.75%;D9=100.00%;A10=North;B10=14.29%;C10=100.00%;D10=100.00%;A11=Nuts;B11=14.29%;C11=100.00%;D11=100.00%;A12=South;B12=100.00%;C12=42.55%;D12=100.00%;A13=Bolts;B13=100.00%;C13=42.55%;D13=100.00%;A14=West;B14=32.65%;C14=75.51%;D14=100.00%;A15=Bolts;B15=100.00%;C15=25.00%;D15=100.00%;A16=Nuts;B16=10.81%;C16=100.00%;D16=100.00%;A17=Grand Total;B17=25.70%;C17=78.05%;D17=100.00%
+settings	calculation 6	calculated	2: Price,Tax
+settings	calculation 7	result	ok
+settings	calculation 7	cells	A5=Sum of Tax;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=36.50%;C7=31.49%;D7=30.21%;A8=Bolts;B8=14.60%;C8=26.44%;D8=20.64%;A9=Nuts;B9=36.50%;C9=9.86%;D9=13.32%;A10=North;B10=14.60%;C10=33.65%;D10=26.27%;A11=Nuts;B11=14.60%;C11=33.65%;D11=26.27%;A12=South;B12=34.31%;C12=4.81%;D12=8.82%;A13=Bolts;B13=34.31%;C13=4.81%;D13=8.82%;A14=West;B14=58.39%;C14=44.47%;D14=45.97%;A15=Bolts;B15=58.39%;C15=4.81%;D15=15.01%;A16=Nuts;B16=14.60%;C16=44.47%;D16=34.71%;A17=Grand Total;B17=100.00%;C17=100.00%;D17=100.00%
+settings	calculation 7	calculated	2: Price,Tax
+settings	calculation 8	result	ok
+settings	calculation 8	cells	A5=Sum of Tax;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=9.38%;C7=24.58%;D7=30.21%;A8=Bolts;B8=3.75%;C8=20.64%;D8=20.64%;A9=Nuts;B9=9.38%;C9=7.69%;D9=13.32%;A10=North;B10=3.75%;C10=26.27%;D10=26.27%;A11=Nuts;B11=3.75%;C11=26.27%;D11=26.27%;A12=South;B12=8.82%;C12=3.75%;D12=8.82%;A13=Bolts;B13=8.82%;C13=3.75%;D13=8.82%;A14=West;B14=15.01%;C14=34.71%;D14=45.97%;A15=Bolts;B15=15.01%;C15=3.75%;D15=15.01%;A16=Nuts;B16=3.75%;C16=34.71%;D16=34.71%;A17=Grand Total;B17=25.70%;C17=78.05%;D17=100.00%
+settings	calculation 8	calculated	2: Price,Tax
+settings	calculation 11	result	ok
+settings	calculation 11	cells	A5=Sum of Tax;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=31.06%;C7=81.37%;D7=100.00%;A8=Bolts;B8=18.18%;C8=100.00%;D8=100.00%;A9=Nuts;B9=70.42%;C9=57.75%;D9=100.00%;A10=North;B10=14.29%;C10=100.00%;D10=100.00%;A11=Nuts;B11=14.29%;C11=100.00%;D11=100.00%;A12=South;B12=100.00%;C12=42.55%;D12=100.00%;A13=Bolts;B13=100.00%;C13=42.55%;D13=100.00%;A14=West;B14=32.65%;C14=75.51%;D14=100.00%;A15=Bolts;B15=100.00%;C15=25.00%;D15=100.00%;A16=Nuts;B16=10.81%;C16=100.00%;D16=100.00%;A17=Grand Total;B17=25.70%;C17=78.05%;D17=100.00%
+settings	calculation 11	calculated	2: Price,Tax
+settings	calculation 12	result	ok
+settings	calculation 12	cells	A5=Sum of Tax;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=100.00%;C7=100.00%;D7=100.00%;A8=Bolts;B8=40.00%;C8=83.97%;D8=68.32%;A9=Nuts;B9=100.00%;C9=31.30%;D9=44.10%;A10=North;B10=100.00%;C10=100.00%;D10=100.00%;A11=Nuts;B11=100.00%;C11=100.00%;D11=100.00%;A12=South;B12=100.00%;C12=100.00%;D12=100.00%;A13=Bolts;B13=100.00%;C13=100.00%;D13=100.00%;A14=West;B14=100.00%;C14=100.00%;D14=100.00%;A15=Bolts;B15=100.00%;C15=10.81%;D15=32.65%;A16=Nuts;B16=25.00%;C16=100.00%;D16=75.51%;A17=Grand Total
+settings	calculation 12	calculated	2: Price,Tax
+settings	running total	result	ok
+settings	running total	cells	A5=Sum of Tax;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=2.5;C7=6.55;D7=8.05;A8=Bolts;B8=1;C8=5.5;D8=5.5;A9=Nuts;B9=2.5;C9=2.05;D9=3.55;A10=North;B10=3.5;C10=13.55;D10=15.05;A11=Nuts;B11=3.5;C11=9.05;D11=10.55;A12=South;B12=5.85;C12=14.55;D12=17.4;A13=Bolts;B13=3.35;C13=6.5;D13=7.85;A14=West;B14=9.85;C14=23.8;D14=29.65;A15=Bolts;B15=7.35;C15=7.5;D15=11.85;A16=Nuts;B16=4.5;C16=18.3;D16=19.8;A17=Grand Total
+settings	running total	calculated	2: Price,Tax
+settings	plain again	result	ok
+settings	plain again	cells	A5=Sum of Tax;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=2.5;C7=6.55;D7=8.05;A8=Bolts;B8=1;C8=5.5;D8=5.5;A9=Nuts;B9=2.5;C9=2.05;D9=3.55;A10=North;B10=1;C10=7;D10=7;A11=Nuts;B11=1;C11=7;D11=7;A12=South;B12=2.35;C12=1;D12=2.35;A13=Bolts;B13=2.35;C13=1;D13=2.35;A14=West;B14=4;C14=9.25;D14=12.25;A15=Bolts;B15=4;C15=1;D15=4;A16=Nuts;B16=1;C16=9.25;D16=9.25;A17=Grand Total;B17=6.85;C17=20.8;D17=26.65
+settings	plain again	calculated	2: Price,Tax
+settings	sorted by it	result	ok
+settings	sorted by it	cells	A5=Sum of Tax;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=West;B7=4;C7=9.25;D7=12.25;A8=Bolts;B8=4;C8=1;D8=4;A9=Nuts;B9=1;C9=9.25;D9=9.25;A10=East;B10=2.5;C10=6.55;D10=8.05;A11=Bolts;B11=1;C11=5.5;D11=5.5;A12=Nuts;B12=2.5;C12=2.05;D12=3.55;A13=North;B13=1;C13=7;D13=7;A14=Nuts;B14=1;C14=7;D14=7;A15=South;B15=2.35;C15=1;D15=2.35;A16=Bolts;B16=2.35;C16=1;D16=2.35;A17=Grand Total;B17=6.85;C17=20.8;D17=26.65
+settings	sorted by it	calculated	2: Price,Tax
+settings	value filter by it	result	ok
+settings	value filter by it	cells	A5=Sum of Tax;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=Grand Total
+settings	value filter by it	calculated	2: Price,Tax
+settings	top one by it	result	ok
+settings	top one by it	cells	A5=Sum of Tax;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=West;B7=4;C7=9.25;D7=12.25;A8=Bolts;B8=4;C8=1;D8=4;A9=Nuts;B9=1;C9=9.25;D9=9.25;A10=Grand Total;B10=4;C10=9.25;D10=12.25
+settings	top one by it	calculated	2: Price,Tax
+settings	hidden item	result	ok
+settings	hidden item	cells	A5=Sum of Tax;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=West;B7=4;C7=9.25;D7=12.25;A8=Bolts;B8=4;C8=1;D8=4;A9=Nuts;B9=1;C9=9.25;D9=9.25;A10=North;B10=1;C10=7;D10=7;A11=Nuts;B11=1;C11=7;D11=7;A12=South;B12=2.35;C12=1;D12=2.35;A13=Bolts;B13=2.35;C13=1;D13=2.35;A14=Grand Total;B14=5.35;C14=15.25;D14=19.6
+settings	hidden item	calculated	2: Price,Tax
+settings	page of one quarter	result	ok
+settings	page of one quarter	cells	A3=Quarter;B3=Q2;A5=Row Labels;B5=Sum of Tax;A6=West;B6=9.25;A7=Nuts;B7=9.25;A8=North;B8=7;A9=Nuts;B9=7;A10=Grand Total;B10=15.25
+settings	page of one quarter	calculated	2: Price,Tax
+settings	errors beside	result	ok
+settings	errors beside	cells	A3=Quarter;B3=Q2;A5=Row Labels;B5=Sum of Tax;C5=Sum of Price;A6=West;B6=9.25;C6=#DIV/0!;A7=Nuts;B7=9.25;C7=#DIV/0!;A8=North;B8=7;C8=10;A9=Nuts;B9=7;C9=10;A10=Grand Total;B10=15.25;C10=23.75
+settings	errors beside	calculated	2: Price,Tax
+settings	errors beside	formulas	A5=Row Labels;B5=Sum of Tax;C5=Sum of Price;A6=West;B6=9.25;C6=#DIV/0!;A7=Nuts;B7=9.25;C7=#DIV/0!;A8=North;B8=7;C8=10;A9=Nuts;B9=7;C9=10;A10=Grand Total;B10=15.25;C10=23.75
+settings	sorted by the errors	result	ok
+settings	sorted by the errors	cells	A3=Quarter;B3=Q2;A5=Row Labels;B5=Sum of Tax;C5=Sum of Price;A6=North;B6=7;C6=10;A7=Nuts;B7=7;C7=10;A8=West;B8=9.25;C8=#DIV/0!;A9=Nuts;B9=9.25;C9=#DIV/0!;A10=Grand Total;B10=15.25;C10=23.75
+settings	sorted by the errors	calculated	2: Price,Tax
+settings	subtotals chosen	result	ok
+settings	subtotals chosen	cells	A3=Quarter;B3=Q2;A5=Row Labels;B5=Sum of Tax;C5=Sum of Price;A6=North;A7=Nuts;B7=7;C7=10;A8=North Sum;A9=North Count;A10=West;A11=Nuts;B11=9.25;C11=#DIV/0!;A12=West Sum;A13=West Count;A14=Grand Total;B14=15.25;C14=23.75
+settings	subtotals chosen	calculated	2: Price,Tax
+settings	on the rows	result	refused Unable to set the Orientation property of the PivotField class
+settings	on the rows	cells	A3=Quarter;B3=Q2;A5=Row Labels;B5=Sum of Tax;C5=Sum of Price;A6=North;A7=Nuts;B7=7;C7=10;A8=North Sum;A9=North Count;A10=West;A11=Nuts;B11=9.25;C11=#DIV/0!;A12=West Sum;A13=West Count;A14=Grand Total;B14=15.25;C14=23.75
+settings	on the rows	calculated	2: Price,Tax
+settings	on the filters	result	refused Unable to set the Orientation property of the PivotField class
+settings	on the filters	cells	A3=Quarter;B3=Q2;A5=Row Labels;B5=Sum of Tax;C5=Sum of Price;A6=North;A7=Nuts;B7=7;C7=10;A8=North Sum;A9=North Count;A10=West;A11=Nuts;B11=9.25;C11=#DIV/0!;A12=West Sum;A13=West Count;A14=Grand Total;B14=15.25;C14=23.75
+settings	on the filters	calculated	2: Price,Tax
+settings	items of it	result	ok
+settings	items of it	cells	A3=Quarter;B3=Q2;A5=Row Labels;B5=Sum of Tax;C5=Sum of Price;A6=North;A7=Nuts;B7=7;C7=10;A8=North Sum;A9=North Count;A10=West;A11=Nuts;B11=9.25;C11=#DIV/0!;A12=West Sum;A13=West Count;A14=Grand Total;B14=15.25;C14=23.75
+settings	items of it	calculated	2: Price,Tax
+settings	twice as a value	result	ok
+settings	twice as a value	cells	A3=Quarter;B3=Q2;A5=Row Labels;B5=Sum of Tax;C5=Sum of Price;D5=Sum of Tax2;A6=North;A7=Nuts;B7=7;C7=10;D7=7;A8=North Sum;A9=North Count;A10=West;A11=Nuts;B11=9.25;C11=#DIV/0!;D11=9.25;A12=West Sum;A13=West Count;A14=Grand Total;B14=15.25;C14=23.75;D14=15.25
+settings	twice as a value	calculated	2: Price,Tax
+settings	double click	result	ok A1:F2 Region,Product,Quarter,Amount,Qty,Net Cost
+settings	double click	cells	A3=Quarter;B3=Q2;A5=Row Labels;B5=Sum of Tax;C5=Sum of Price;D5=Sum of Tax2;A6=North;A7=Nuts;B7=7;C7=10;D7=7;A8=North Sum;A9=North Count;A10=West;A11=Nuts;B11=9.25;C11=#DIV/0!;D11=9.25;A12=West Sum;A13=West Count;A14=Grand Total;B14=15.25;C14=23.75;D14=15.25
+settings	double click	calculated	2: Price,Tax
+decimals	decimals	exact	B8=3FD3333333333334;C8=3FB6969696969698;D8=BFDE147AE147AE12;E8=3FD3333333333333;F8=3FB4C1BACF914C1B;G8=BFF91EB851EB851E;H8=3FE3333333333334;I8=3FB5A240E6C2B449;J8=C00051EB851EB851;B9=3FC999999999999A;C9=3FB642C8590B2165;D9=3FBEB851EB851EBA;F9=#DIV/0!;G9=0000000000000000;H9=3FC999999999999A;I9=3FB642C8590B2165;J9=3FBEB851EB851EBA;B10=3FB999999999999A;C10=3FB745D1745D1746;D10=BFE2E147AE147AE1;E10=3FD3333333333333;F10=3FB4C1BACF914C1B;G10=BFF91EB851EB851E;H10=3FD999999999999A;I10=3FB5555555555555;J10=C00147AE147AE147;C11=#DIV/0!;D11=0000000000000000;E11=430C6BF526340006;F11=43144D1CD2252497;G11=430F438DAA05FFDF;H11=430C6BF526340006;I11=43144D1CD2252497;J11=430F438DAA05FFDF;C12=#DIV/0!;D12=0000000000000000;E12=430C6BF526340006;F12=43144D1CD2252497;G12=430F438DAA05FFDF;H12=430C6BF526340006;I12=43144D1CD2252497;J12=430F438DAA05FFDF;B13=3FF199999999999A;C13=4026000000000000;D13=BFEFAE147AE147AE;E13=4016000000000000;F13=401871C71C71C71D;G13=BFFA666666666664;H13=401A666666666666;I13=401A666666666667;J13=C0051EB851EB8520;B14=3FF199999999999A;C14=4026000000000000;D14=BFEFAE147AE147AE;F14=#DIV/0!;G14=0000000000000000;H14=3FF199999999999A;I14=4026000000000000;J14=BFEFAE147AE147AE;C15=#DIV/0!;D15=0000000000000000;E15=4016000000000000;F15=401871C71C71C71D;G15=BFFA666666666664;H15=4016000000000000;I15=401871C71C71C71D;J15=BFFA666666666664;B16=3FF6666666666667;C16=3FD999999999999A;D16=BFF75C28F5C28F5B;E16=430C6BF526340034;F16=42E57349EC87D982;G16=430F438DAA05FFC5;H16=430C6BF526340040;I16=42D9D681C5A3A322;J16=430F438DAA05FFBA
+decimals	saved	result	ok
+decimals	saved	cells	B5=Column Labels;B6=Q1;E6=Q2;H6=Total Sum of Amount;I6=Total Sum of Price;J6=Total Sum of Net;A7=Row Labels;B7=Sum of Amount;C7=Sum of Price;D7=Sum of Net;E7=Sum of Amount;F7=Sum of Price;G7=Sum of Net;A8=East;B8=0.3;C8=0.088235294;D8=-0.47;E8=0.3;F8=0.081081081;G8=-1.57;H8=0.6;I8=0.084507042;J8=-2.04;A9=Bolts;B9=0.2;C9=0.086956522;D9=0.12;F9=#DIV/0!;G9=0;H9=0.2;I9=0.086956522;J9=0.12;A10=Nuts;B10=0.1;C10=0.090909091;D10=-0.59;E10=0.3;F10=0.081081081;G10=-1.57;H10=0.4;I10=0.083333333;J10=-2.16;A11=North;C11=#DIV/0!;D11=0;E11=1E+15;F11=1.42857E+15;G11=1.1E+15;H11=1E+15;I11=1.42857E+15;J11=1.1E+15;A12=Nuts;C12=#DIV/0!;D12=0;E12=1E+15;F12=1.42857E+15;G12=1.1E+15;H12=1E+15;I12=1.42857E+15;J12=1.1E+15;A13=West;B13=1.1;C13=11;D13=-0.99;E13=5.5;F13=6.111111111;G13=-1.65;H13=6.6;I13=6.6;J13=-2.64;A14=Bolts;B14=1.1;C14=11;D14=-0.99;F14=#DIV/0!;G14=0;H14=1.1;I14=11;J14=-0.99;A15=Nuts;C15=#DIV/0!;D15=0;E15=5.5;F15=6.111111111;G15=-1.65;H15=5.5;I15=6.111111111;J15=-1.65;A16=Grand Total;B16=1.4;C16=0.4;D16=-1.46;E16=1E+15;F16=1.88679E+14;G16=1.1E+15;H16=1E+15;I16=1.13636E+14;J16=1.1E+15
+decimals	saved	calculated	2: Price,Net
+mixed	text and empty	result	ok
+mixed	text and empty	cells	A5=Row Labels;B5=Sum of Price;C5=Sum of More;D5=Sum of Words;A6=East;B6=3.333333333;C6=14;D6=1;A7=North;B7=#DIV/0!;C7=1;D7=1;A8=West;B8=0;C8=4;D8=1;A9=Grand Total;B9=1.666666667;C9=17;D9=1
+mixed	text and empty	calculated	3: Price,More,Words
+mixed	an error in the source	result	ok
+mixed	an error in the source	cells	A5=Row Labels;B5=Sum of Price;C5=Sum of More;D5=Sum of Words;A6=East;B6=#N/A;C6=#N/A;D6=1;A7=North;B7=#DIV/0!;C7=1;D7=1;A8=West;B8=0;C8=4;D8=1;A9=Grand Total;B9=#N/A;C9=#N/A;D9=1
+mixed	an error in the source	calculated	3: Price,More,Words
+shared	added in the first	result	ok
+shared	added in the first	cells	A5=Row Labels;B5=Sum of Amount;C5=Sum of Price;A6=East;B6=47;C6=141;A7=North;B7=40;C7=120;A8=South;B8=9;C8=27;A9=West;B9=75;C9=225;A10=Grand Total;B10=171;C10=513
+shared	added in the first	calculated	1: Price
+shared	added in the first	second calculated	1: Price
+shared	value in the second	result	ok
+shared	value in the second	cells	I5=Row Labels;J5=Sum of Price;I6=Q1;J6=117;I7=Q2;J7=396;I8=Grand Total;J8=513
+shared	value in the second	calculated	1: Price
+shared	deleted from the second	result	ok
+shared	deleted from the second	cells	I5=Row Labels;I6=Q1;I7=Q2;I8=Grand Total
+shared	deleted from the second	calculated	0:
+shared	deleted from the second	first cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=47;A7=North;B7=40;A8=South;B8=9;A9=West;B9=75;A10=Grand Total;B10=171

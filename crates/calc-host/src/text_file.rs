@@ -168,7 +168,7 @@ pub(crate) fn read_fields(bytes: &[u8], layout: &TextLayout, now: Option<f64>) -
     let mut fields = Vec::new();
     for (at, input) in host.model().sheet_cells(sheet).into_iter().flatten() {
         let input = match input {
-            CellInput::Formula(formula) => FieldInput::Formula(formula.text().to_string_lossy()),
+            CellInput::Formula(formula) => FieldInput::Formula(format!("={}", formula.text().to_string_lossy())),
             input => FieldInput::Value(input.clone()),
         };
         let format = host.number_format(at).filter(|format| !format.eq_ignore_ascii_case("General")).map(str::to_owned);
@@ -192,20 +192,42 @@ fn cut(line: &str, starts: &[usize]) -> Vec<String> {
 
 /// A number with other separators, or with its minus sign behind it, as US English writes it; `None` for other texts.
 fn in_us_english(field: &str, layout: &TextLayout) -> Option<String> {
-    let (decimal, thousands) = layout.separators.unwrap_or(('.', ','));
-    let text = field.trim();
-    let minus = layout.trailing_minus && text.len() > 1 && text.ends_with('-') && !text.starts_with('-');
+    let minus = layout.trailing_minus && has_trailing_minus(field);
     if layout.separators.is_none() && !minus {
         return None;
     }
+    number_text(field, layout.separators.unwrap_or(('.', ',')), minus, (".", ","))
+}
+
+/// `12-`.
+pub(crate) fn has_trailing_minus(field: &str) -> bool {
+    let text = field.trim();
+    text.len() > 1 && text.ends_with('-') && !text.starts_with('-')
+}
+
+/// A number written with the decimal and the thousands separator `from`, and with its minus sign behind it when `minus`,
+/// with the separators `to`; `None` for other texts.
+pub(crate) fn number_text(field: &str, from: (char, char), minus: bool, to: (&str, &str)) -> Option<String> {
+    let (decimal, thousands) = from;
+    let text = field.trim();
     let text = if minus { text[..text.len() - 1].trim_end() } else { text };
     let number = text.chars().any(|c| c.is_ascii_digit())
         && text.chars().all(|c| c.is_ascii_digit() || c == decimal || c == thousands || "+-$%()eE ".contains(c));
-    if !number {
+    // Thousands are parted before the decimals, and a minus sign stands first or in the exponent.
+    let parts = |c: char| text.find(c);
+    let misplaced = matches!((parts(decimal), text.rfind(thousands)), (Some(point), Some(last)) if last > point)
+        || text.char_indices().any(|(at, c)| c == '-' && at > 0 && !text[..at].ends_with(['e', 'E', '$', '(']));
+    if !number || misplaced {
         return None;
     }
     let mut out = String::from(if minus { "-" } else { "" });
-    out.extend(text.chars().filter_map(|c| if c == decimal { Some('.') } else if c == thousands { Some(',') } else { Some(c) }));
+    for c in text.chars() {
+        match c {
+            c if c == decimal => out.push_str(to.0),
+            c if c == thousands => out.push_str(to.1),
+            c => out.push(c),
+        }
+    }
     Some(out)
 }
 

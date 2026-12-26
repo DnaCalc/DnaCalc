@@ -51,7 +51,8 @@ pub(super) fn check(sheet: &str, control: &FormControl, stored: Option<&FormCont
             ($($field:ident => $empty:expr),*) => {$( if old.$field == control.$field { probe.$field = $empty; } )*};
         }
         unchanged!(value => None, min => None, max => None, increment => None, page => None, horizontal => false,
-            checked => None, range => None, selected => None, drop_lines => None, caption => None, link => None);
+            checked => None, range => None, selected => None, drop_lines => None, caption => None, link => None,
+            look => Default::default(), list => Default::default());
     }
     check_fields(sheet, control, &probe)
 }
@@ -88,6 +89,9 @@ fn check_fields(sheet: &str, whole: &FormControl, control: &FormControl) -> Resu
     if (control.range.is_some() || control.selected.is_some()) && !listed {
         return Err(refuse(sheet, format!("A {kind} form control has no input range or selection")));
     }
+    if control.list != Default::default() && !listed || (control.list.choice.is_some() || !control.list.chosen.is_empty()) && kind != "List" {
+        return Err(refuse(sheet, format!("A {kind} form control has no such list of items")));
+    }
     if control.drop_lines.is_some() && kind != "Drop" {
         return Err(refuse(sheet, "Only a combo box has drop-down lines"));
     }
@@ -97,13 +101,25 @@ fn check_fields(sheet: &str, whole: &FormControl, control: &FormControl) -> Resu
     if control.link.is_some() && matches!(kind, "Button" | "GBox" | "Label") {
         return Err(refuse(sheet, format!("A {kind} form control has no linked cell")));
     }
+    if control.look.font.is_some() && kind != "Button" {
+        return Err(refuse(sheet, format!("The caption of a {kind} form control has no font of its own")));
+    }
+    if control.look.font.as_ref().is_some_and(|font| !(100..=40_900).contains(&font.size) || font.face.is_empty()) {
+        return Err(refuse(sheet, "A form control's font has a name and 1 to 409 points"));
+    }
+    if [&control.look.across, &control.look.down].into_iter().flatten().any(|side| {
+        !matches!(side.as_str(), "left" | "right" | "top" | "bottom" | "center" | "justify" | "distributed")
+    }) {
+        return Err(refuse(sheet, "A form control's caption stands at a side no file has"));
+    }
     let control = whole;
     if !matches!(control.anchor, ChartAnchor::TwoCell { .. }) {
         return Err(refuse(sheet, "A form control is anchored between two cells"));
     }
-    for text in [Some(&control.name), control.caption.as_ref(), control.link.as_ref(), control.range.as_ref(), control.macro_name.as_ref()]
+    for text in [Some(&control.name), control.caption.as_ref(), control.link.as_ref(), control.range.as_ref(), control.macro_name.as_ref(), control.look.font.as_ref().map(|font| &font.face)]
         .into_iter()
         .flatten()
+        .chain(&control.list.items)
     {
         if !super::shapes::valid_text(text) {
             return Err(refuse(sheet, "A form control's text holds a character a file cannot"));
@@ -216,14 +232,43 @@ pub(crate) fn control_prop(control: &FormControl, first: bool) -> String {
     if let Some(range) = &control.range {
         out.push_str(&format!(" fmlaRange={}", quoted(range)));
     }
-    out.push_str("/>");
+    for (name, side) in [("textHAlign", &control.look.across), ("textVAlign", &control.look.down)] {
+        if let Some(side) = side {
+            out.push_str(&format!(" {name}={}", quoted(side)));
+        }
+    }
+    if let Some(choice) = &control.list.choice {
+        out.push_str(&format!(" seltype={}", quoted(choice)));
+    }
+    if !control.list.chosen.is_empty() {
+        out.push_str(&format!(" multiSel=\"{}\"", chosen(control)));
+    }
+    if control.list.items.is_empty() {
+        out.push_str("/>");
+    } else {
+        out.push_str(&format!(">{}</formControlPr>", item_list(control)));
+    }
     out
+}
+
+/// The numbers of the chosen items as a file lists them.
+pub(super) fn chosen(control: &FormControl) -> String {
+    control.list.chosen.iter().map(u32::to_string).collect::<Vec<_>>().join(", ")
+}
+
+/// The `itemLst` of a control's own items; nothing without any.
+pub(super) fn item_list(control: &FormControl) -> String {
+    if control.list.items.is_empty() {
+        return String::new();
+    }
+    let items: String = control.list.items.iter().map(|item| format!("<item val={}/>", quoted(item))).collect();
+    format!("<itemLst xmlns=\"{X14}\">{items}</itemLst>")
 }
 
 pub(crate) fn vml_shape(control: &FormControl, first: bool) -> String {
     let (_, vml_anchor) = anchor(control);
     let mut data = String::from("<x:MoveWithCells/><x:SizeWithCells/>");
-    data.push_str(&format!("<x:Anchor>{vml_anchor}</x:Anchor><x:Locked>False</x:Locked>"));
+    data.push_str(&format!("<x:Anchor>{vml_anchor}</x:Anchor>{}", if control.locked { "" } else { "<x:Locked>False</x:Locked>" }));
     if let Some(macro_name) = &control.macro_name {
         data.push_str(&format!("<x:FmlaMacro>{}</x:FmlaMacro>", escape(&file_macro(macro_name))));
     }
@@ -246,7 +291,18 @@ pub(crate) fn vml_shape(control: &FormControl, first: bool) -> String {
     }
     if let Some(selected) = control.selected {
         data.push_str(&format!("<x:Sel>{selected}</x:Sel>"));
-        data.push_str("<x:SelType>Single</x:SelType>");
+    }
+    for item in &control.list.items {
+        data.push_str(&format!("<x:ListItem>{}</x:ListItem>", escape(item)));
+    }
+    if !control.list.chosen.is_empty() {
+        data.push_str(&format!("<x:MultiSel>{}</x:MultiSel>", chosen(control)));
+    }
+    if control.selected.is_some() || control.list.choice.is_some() {
+        data.push_str(&format!("<x:SelType>{}</x:SelType>", vml_side(control.list.choice.as_deref().unwrap_or("single"))));
+    }
+    if control.disabled {
+        data.push_str("<x:Disabled/>");
     }
     if control.kind == "Drop" {
         data.push_str("<x:DropStyle>Combo</x:DropStyle>");
@@ -268,12 +324,15 @@ pub(crate) fn vml_shape(control: &FormControl, first: bool) -> String {
     if control.flat {
         data.push_str("<x:NoThreeD/>");
     }
-    let align = if matches!(control.kind.as_str(), "Button") { "center" } else { "left" };
+    for (name, side) in [("TextHAlign", &control.look.across), ("TextVAlign", &control.look.down)] {
+        if let Some(side) = side {
+            data.push_str(&format!("<x:{name}>{}</x:{name}>", vml_side(side)));
+        }
+    }
     let text = match &control.caption {
-        Some(caption) if has_caption(&control.kind) => format!(
-            "<v:textbox style=\"mso-direction-alt:auto\" o:singleclick=\"f\"><div style=\"text-align:{align}\"><font face=\"Calibri\" size=\"220\" color=\"auto\">{}</font></div></v:textbox>",
-            escape(caption)
-        ),
+        Some(_) if has_caption(&control.kind) => {
+            format!("<v:textbox style=\"mso-direction-alt:auto\" o:singleclick=\"f\">{}</v:textbox>", vml_text(control))
+        }
         _ => String::new(),
     };
     let (fill, stroke) = if matches!(control.kind.as_str(), "Button" | "GBox") { ("", "") } else { (" filled=\"f\" fillcolor=\"window [65]\"", " stroked=\"f\" strokecolor=\"windowText [64]\"") };
@@ -283,6 +342,40 @@ pub(crate) fn vml_shape(control: &FormControl, first: bool) -> String {
         id = control.id,
         kind = vml_kind(&control.kind),
     )
+}
+
+/// A side of `textHAlign` or `textVAlign` as the legacy drawing writes it: with a capital.
+pub(super) fn vml_side(side: &str) -> String {
+    let mut letters = side.chars();
+    letters.next().map(|first| first.to_ascii_uppercase().to_string() + letters.as_str()).unwrap_or_default()
+}
+
+/// How the text of the legacy drawing's `div` stands.
+pub(super) fn div_side(control: &FormControl) -> &str {
+    match control.look.across.as_deref() {
+        Some("distributed") => "justify",
+        Some(side) => side,
+        None if control.kind == "Button" => "center",
+        None => "left",
+    }
+}
+
+/// What the `textbox` of the control's shape in the legacy drawing holds.
+pub(super) fn vml_text(control: &FormControl) -> String {
+    let mut text = escape(control.caption.as_deref().unwrap_or_default());
+    let font = match &control.look.font {
+        Some(font) => {
+            for (on, name) in [(font.strike, "s"), (font.underline, "u"), (font.italic, "i"), (font.bold, "b")] {
+                if on {
+                    text = format!("<{name}>{text}</{name}>");
+                }
+            }
+            format!("face={} size=\"{}\" color=\"#{:06X}\"", quoted(&font.face), font.size / 5, font.colour)
+        }
+        // A control that states no font; `auto` is what tells it from one that states this font.
+        None => "face=\"Calibri\" size=\"220\" color=\"auto\"".to_owned(),
+    };
+    format!("<div style=\"text-align:{}\"><font {font}>{text}</font></div>", div_side(control))
 }
 
 /// Write `controls` as the controls of `sheet` (a worksheet part with none stored).
@@ -424,9 +517,11 @@ pub(super) fn control_unit(
 pub(crate) fn control_markup(control: &FormControl, id: &str) -> String {
     let (cell_anchor, _) = anchor(control);
     let print = if control.prints { "" } else { " print=\"0\"" };
+    let locked = if control.locked { "" } else { " locked=\"0\"" };
+    let disabled = if control.disabled { " disabled=\"1\"" } else { "" };
     let macro_attribute = control.macro_name.as_ref().map(|m| format!(" macro={}", quoted(&file_macro(m)))).unwrap_or_default();
     format!(
-        "<mc:AlternateContent xmlns:mc=\"{MC}\"><mc:Choice xmlns:x14=\"{X14}\" Requires=\"x14\"><control xmlns:r=\"{REL_ATTR}\" shapeId=\"{sid}\" r:id=\"{id}\" name={n}><controlPr defaultSize=\"0\" autoPict=\"0\"{macro_attribute}{print}>{cell_anchor}</controlPr></control></mc:Choice></mc:AlternateContent>",
+        "<mc:AlternateContent xmlns:mc=\"{MC}\"><mc:Choice xmlns:x14=\"{X14}\" Requires=\"x14\"><control xmlns:r=\"{REL_ATTR}\" shapeId=\"{sid}\" r:id=\"{id}\" name={n}><controlPr defaultSize=\"0\" autoPict=\"0\"{macro_attribute}{print}{locked}{disabled}>{cell_anchor}</controlPr></control></mc:Choice></mc:AlternateContent>",
         sid = control.id,
         n = quoted(&control.name),
     )

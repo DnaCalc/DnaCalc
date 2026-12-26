@@ -34,7 +34,7 @@ fn flag(text: &str) -> bool {
 /// The value of a custom property, which the file holds as text.
 fn property_text(value: &AutoValue) -> Result<String, AutoError> {
     match value {
-        AutoValue::Bool(on) => Ok(if *on { "True" } else { "False" }.to_owned()),
+        AutoValue::Bool(on) => Ok(if *on { "-1" } else { "0" }.to_owned()),
         value => value.as_text().or_else(|| super::report_draw::number(value).ok().map(|number| number.to_string())).ok_or_else(geometry::type_mismatch),
     }
 }
@@ -125,6 +125,25 @@ impl WorkbookAutomation {
             let on = geometry::boolean(value)?;
             m.set_settings(t, |settings| settings.read_only_recommended = Some(on))
         });
+        handlers.on("Workbook", "HasPassword", Get, |m, t, c| {
+            no_args(c)?;
+            m.with_target(t, |access, _| {
+                let host = Self::session_of(access, c)?.host();
+                Ok(AutoValue::Bool(host.settings.password.as_ref().map_or_else(|| host.loaded().has_password(), |own| !own.0.is_empty())))
+            })
+        });
+        // Excel never tells a password, nor whether there is one.
+        for member in ["Password", "WritePassword"] {
+            handlers.on("Workbook", member, Get, |m, t, c| {
+                no_args(c)?;
+                m.of_living(t, || Ok(AutoValue::text("********")))
+            });
+        }
+        handlers.on("Workbook", "Password", Put, |m, t, c| {
+            let [value] = c.args.as_slice() else { return Err(geometry::bad_count()) };
+            let password = value.as_text().ok_or_else(geometry::type_mismatch)?;
+            m.set_settings(t, |settings| settings.password = Some(calc_doc::BookPassword(password.clone())))
+        });
         handlers.on("Workbook", "FullNameURLEncoded", Get, |m, t, c| m.invoke_named(t, "FullName", Get, &c.args));
         // The number of Excel's calculation engine, which `calcPr calcId` has too.
         handlers.on("Workbook", "CalculationVersion", Get, |m, t, c| {
@@ -133,6 +152,17 @@ impl WorkbookAutomation {
         });
 
         handlers.on("Workbook", "BreakLink", Method, Self::break_link);
+        // Excel's older names for five of the file's properties.
+        for member in ["Title", "Subject", "Author", "Keywords", "Comments"] {
+            for kind in [InvokeKind::Get, InvokeKind::Put] {
+                handlers.on("Workbook", member, kind, |m, t, c| {
+                    let AutoValue::Object(property) = m.invoke_named(t, "BuiltinDocumentProperties", InvokeKind::Get, &[AutoValue::text(&c.member.name)])? else {
+                        return Err(geometry::type_mismatch());
+                    };
+                    m.invoke_named(&property, "Value", c.member.invoke, &c.args)
+                });
+            }
+        }
         handlers.on("Workbook", "OpenLinks", Method, |m, t, c| {
             if !(1..=3).contains(&c.args.len()) {
                 return Err(geometry::bad_count());
@@ -166,19 +196,22 @@ impl WorkbookAutomation {
             handlers.on("CustomProperties", member, Get, |m, t, c| {
                 let [index] = c.args.as_slice() else { return Err(geometry::bad_count()) };
                 let held = m.custom_properties(t)?;
-                let at = match index {
-                    AutoValue::Text(name) => held.iter().position(|(own, _)| own.eq_ignore_ascii_case(&name.to_string_lossy())),
-                    index => usize::try_from(geometry::integer(index)? - 1).ok().filter(|at| *at < held.len()),
-                };
-                Self::custom_property(t, at.ok_or_else(refused)?)
+                // Excel takes the number alone, also for a property whose name it knows.
+                let at = usize::try_from(geometry::integer(index)? - 1).ok().filter(|at| *at < held.len());
+                Self::custom_property(t, at.ok_or_else(|| AutoError::excel(9, "Subscript out of range"))?)
             });
         }
         handlers.on("CustomProperties", "Add", Method, |m, t, c| {
             let [name, value] = c.args.as_slice() else { return Err(geometry::bad_count()) };
             let name = name.as_text().filter(|name| !name.is_empty()).ok_or_else(refused)?;
             let value = property_text(value)?;
-            let at = m.custom_properties(t)?.len();
-            m.change_custom_properties(t, |held| held.push((name.clone(), value.clone())))?;
+            // A second property of that name takes the place of the first.
+            let held = m.custom_properties(t)?;
+            let at = held.iter().position(|(own, _)| own.eq_ignore_ascii_case(&name)).unwrap_or(held.len());
+            m.change_custom_properties(t, |held| match held.get_mut(at) {
+                Some(own) => own.1.clone_from(&value),
+                None => held.push((name.clone(), value.clone())),
+            })?;
             Self::custom_property(t, at)
         });
         for (member, kind) in [("Name", Get), ("Value", Get), ("_Default", Get)] {
@@ -297,7 +330,7 @@ impl WorkbookAutomation {
     }
 
     /// Goes to a place in this workbook, or opens another workbook there.
-    fn follow(&self, book: &ObjectRef, address: &str, place: &str) -> Reply {
+    pub(super) fn follow(&self, book: &ObjectRef, address: &str, place: &str) -> Reply {
         let (address, place) = match address.split_once('#') {
             Some((address, inside)) if place.is_empty() => (address, inside),
             _ => (address, place),

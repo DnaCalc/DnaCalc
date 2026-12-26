@@ -179,9 +179,17 @@ impl WorkbookAutomation {
         self.formula_get(target, call, true)
     }
     fn formula_get(&self, target: &ObjectRef, call: &Call<'_>, r1c1: bool) -> Reply {
-        self.with_range(target, |access, _, range, _| {
+        self.with_range(target, |access, meta, range, _| {
             no_args(call)?;
             let area = range.areas()[0];
+            if let Access::Invocation(context) = access
+                && !call.member.name.ends_with("Local")
+                && area.cell_count() <= 1_048_576
+            {
+                let formula2 = call.member.name.starts_with("Formula2");
+                let values = calc_func::area_cells(area).map(|at| formula_while_calculating(*context, &meta.model, at, r1c1, formula2));
+                return Self::shaped(area, values.collect::<Result<_, _>>()?);
+            }
             let cells = Self::session_cells(access, area, "Range.Formula")?;
             let local = call.member.name.ends_with("Local");
             if local && let Access::Session(session, _) = access {
@@ -222,7 +230,9 @@ impl WorkbookAutomation {
                             }
                             calc_value::CoreRef::Text(text) => Ok(AutoValue::Text(text.clone())),
                             calc_value::CoreRef::Empty => Ok(AutoValue::text("")),
-                            _ => Err(AutoError::not_modelled("Range.Formula of an error or truth value of a PivotTable", FORMULA_OWNER)),
+                            calc_value::CoreRef::Error(error) => Ok(AutoValue::text(&constant_entry_text(Some(&CellInput::Error(error))))),
+                            calc_value::CoreRef::Logical(truth) => Ok(AutoValue::text(&constant_entry_text(Some(&CellInput::Logical(truth))))),
+                            _ => Err(AutoError::not_modelled("Range.Formula of this value of a PivotTable", FORMULA_OWNER)),
                         };
                     }
                     let Some(CellInput::Formula(formula)) = input else {
@@ -259,7 +269,10 @@ impl WorkbookAutomation {
                             None => shown,
                         }
                     };
-                    Ok(AutoValue::text(&shown))
+                    Ok(AutoValue::text(&match root {
+                        Some(root) => crate::shown::book_names(root, shown),
+                        None => shown,
+                    }))
                 })
                 .collect::<Result<Vec<_>, AutoError>>()?;
             Self::shaped(area, values)
@@ -370,16 +383,16 @@ impl WorkbookAutomation {
         cell: &crate::ProjectedCell,
         at: CellKey,
     ) -> Result<String, AutoError> {
-        let fits = host.column_characters(at.sheet(), at.column()).floor().max(0.0) as usize;
-        Self::text_in_width(host, cell, at, Some(fits))
+        let width = host.column_characters(at.sheet(), at.column());
+        Self::text_in_width(host, cell, at, Some(width))
     }
 
-    /// The text a cell shows in a column of `fits` characters, or in one wide enough for it.
+    /// The text a cell shows in a column of `width` characters, or in one wide enough for it.
     pub(crate) fn text_in_width(
         host: &crate::HostState,
         cell: &crate::ProjectedCell,
         at: CellKey,
-        fits: Option<usize>,
+        width: Option<f64>,
     ) -> Result<String, AutoError> {
         let value = match cell.value() {
             ProjectedValue::Empty => return Ok(String::new()),
@@ -396,7 +409,7 @@ impl WorkbookAutomation {
                 ));
             }
         };
-        Self::value_in_width(host, &value, at, fits)
+        Self::value_in_width(host, &value, at, width)
     }
 
     /// The text the cell `at` would show for `value`, by its number format.
@@ -404,9 +417,9 @@ impl WorkbookAutomation {
         host: &crate::HostState,
         value: &CalcValue,
         at: CellKey,
-        fits: Option<usize>,
+        width: Option<f64>,
     ) -> Result<String, AutoError> {
-        Self::value_in_format(host, value, host.number_format(at), fits)
+        Self::value_in_format(host, value, host.number_format(at), width)
     }
 
     /// The same in the number format `code`.
@@ -414,8 +427,9 @@ impl WorkbookAutomation {
         host: &crate::HostState,
         value: &CalcValue,
         code: Option<&str>,
-        fits: Option<usize>,
+        width: Option<f64>,
     ) -> Result<String, AutoError> {
+        let fits = width.map(|width| width.floor().max(0.0) as usize);
         let environment = host.entry_environment();
         // A session without a regional profile shows numbers as en-US does.
         let fallback;
@@ -456,7 +470,9 @@ impl WorkbookAutomation {
                 match calc_func::cell_text(profile, system, &value, code) {
                     // A number that does not fit shows as many `#` as the column has characters.
                     Ok(text) => match fits {
-                        Some(fits) if matches!(value.core_ref(), CoreRef::Number(_)) && text.chars().count() > fits => {
+                        Some(fits) if matches!(value.core_ref(), CoreRef::Number(_)) && text.chars().count() > fits
+                            && !narrower(&text, width.unwrap_or_default()) =>
+                        {
                             "#".repeat(fits.max(1))
                         }
                         _ => text,
@@ -549,7 +565,7 @@ impl WorkbookAutomation {
         {
             return Ok(AutoValue::Empty);
         }
-        self.mutate_range(target, call, |session, range| {
+        self.with_linked_files(|| self.mutate_range(target, call, |session, range| {
             if call.args.len() != 1 {
                 return Err(geometry::bad_count());
             }
@@ -601,7 +617,7 @@ impl WorkbookAutomation {
                 }
             }
             Ok(SessionCommand::EnterEntries { entries, form, regional: call.member.name.ends_with("Local") })
-        })
+        }))
     }
 }
 
@@ -622,6 +638,43 @@ fn require_formula2_local_profile(host: &crate::HostState, call: &Call<'_>) -> R
         ));
     }
     Ok(())
+}
+
+/// `Range.Formula` of a cell, for a worksheet function that runs.
+fn formula_while_calculating(
+    context: &mut dyn calc_func::UserFunctionContext,
+    root: &calc_doc_model::ModelRoot,
+    mut at: CellKey,
+    r1c1: bool,
+    formula2: bool,
+) -> Reply {
+    if let Some(array) = root.array_containing(at)
+        && array.kind() == ArrayKind::Legacy
+    {
+        at = array.anchor();
+    }
+    match root.cell(at) {
+        Some(CellInput::Text(text)) => Ok(AutoValue::Text(text.text().clone())),
+        input @ Some(CellInput::Formula(formula)) => {
+            let text = normalise_formula(&crate::search::entry_text(input));
+            let shown = if formula2 {
+                let shown = formula2_source(&text, formula.form(), Some(root), at)?;
+                if r1c1 { convert_text(root, &shown, at, false)? } else { shown }
+            } else if r1c1 {
+                convert_text(root, &text, at, false)?
+            } else {
+                crate::shown::table_references(root, at, calc_fml::eval::display_legacy_formula(&text))
+            };
+            Ok(AutoValue::text(&shown))
+        }
+        input @ Some(_) => Ok(AutoValue::text(&constant_entry_text(input))),
+        // What a formula, a data table or a PivotTable elsewhere shows here is not in the document.
+        None => match context.values_of(&ReferenceLike::cell(at)) {
+            Ok(value) if value.is_empty() => Ok(AutoValue::text("")),
+            Ok(_) => Err(AutoError::not_modelled("Range.Formula of a cell that another one fills, inside a worksheet invocation", FORMULA_OWNER)),
+            Err(why) => Err(AutoError::not_modelled(why, FORMULA_OWNER)),
+        },
+    }
 }
 
 /// Show the authored formula through Excel's array-evaluation readback.
@@ -813,6 +866,13 @@ fn normalise_formula(text: &str) -> String {
         }
     }
     out
+}
+
+/// Whether a number with narrow marks in it, as the dashes of a date, takes no more room than `width` digits (dc-3zb90).
+fn narrower(text: &str, width: f64) -> bool {
+    // Pixels of the default font, where a digit takes seven.
+    let ink: Option<i32> = text.bytes().map(calc_session_types::metrics::normal_label_advance).sum();
+    text.contains(['-', '/', ':', '.', ',', ' ']) && ink.is_some_and(|ink| f64::from(ink) <= width * 7.)
 }
 
 /// General fitted to a column of `fits` characters: the decimals shrink until the number fits, then it goes

@@ -31,6 +31,13 @@ dnacalc.com {
 		reverse_proxy 127.0.0.1:8791
 	}
 
+	# What installed DNA Calcs update themselves from (docs/architecture/APP_UPDATES.md). It is no part of a site release, so a
+	# publish or a rollback leaves it alone. What is packed there stays packed.
+	handle_path /updates/* {
+		root * /srv/dnacalc-site/updates
+		file_server
+	}
+
 	@bad_methods not method GET HEAD
 	respond @bad_methods 405
 

@@ -68,9 +68,22 @@ pub(super) fn plot_type(plot: &ChartPlot, marks: bool) -> Option<i32> {
         ("lineChart", _) if marks => of(65, 66, 67),
         ("lineChart", _) => of(4, 63, 64),
         ("areaChart", _) => of(1, 76, 77),
+        ("radarChart", _) => match plot.style.as_deref() {
+            Some("marker") => 81,
+            Some("filled") => 82,
+            _ => -4151,
+        },
         ("pieChart", _) => 5,
         ("doughnutChart", _) => -4120,
-        ("scatterChart", _) => -4169,
+        ("scatterChart", _) => match plot.series.first() {
+            Some(series) if !crate::chart_styles::bare(series, true) => match (series.smooth, series.marker.as_ref().and_then(|marker| marker.symbol.as_deref()) != Some("none")) {
+                (true, true) => 72,
+                (true, false) => 73,
+                (false, true) => 74,
+                (false, false) => 75,
+            },
+            _ => -4169,
+        },
         _ => return None,
     })
 }
@@ -128,6 +141,8 @@ fn formula_source(text: &str, numbers: bool) -> Result<Option<ChartSeriesSource>
     }
     let item = |text: &String| match text.strip_prefix('"').and_then(|text| text.strip_suffix('"')) {
         Some(text) => Ok(Some(text.replace("\"\"", "\""))),
+        // `#N/A` in the place of a number is a point without one.
+        None if numbers && text.eq_ignore_ascii_case("#N/A") => Ok(Some("#N/A".to_owned())),
         None if words || text.parse::<f64>().is_ok_and(f64::is_finite) => Ok(Some(text.clone())),
         None => Err(bad()),
     };
@@ -178,18 +193,22 @@ impl WorkbookAutomation {
         on("ChartGroup", "GapWidth", Put, |m, t, c| {
             m.put_group_number(t, c, 0..=500, |plot, value| (plot.kind == "barChart").then(|| plot.bar_gap = value as u32))
         });
-        on("ChartGroup", "Overlap", Get, |m, t, c| m.group_number(t, c, |plot| (plot.kind == "barChart").then_some(plot.bar_overlap)));
+        on("ChartGroup", "Overlap", Get, |m, t, c| m.group_number(t, c, |plot| Some(match plot.kind.as_str() {
+            "barChart" => plot.bar_overlap,
+            "pieChart" | "doughnutChart" => 0,
+            _ => 100,
+        })));
         on("ChartGroup", "Overlap", Put, |m, t, c| {
             m.put_group_number(t, c, -100..=100, |plot, value| (plot.kind == "barChart").then(|| plot.bar_overlap = value as i32))
         });
         on("ChartGroup", "DoughnutHoleSize", Get, |m, t, c| {
-            m.group_number(t, c, |plot| (plot.kind == "doughnutChart").then_some(i32::from(plot.hole)))
+            m.group_number(t, c, |plot| Some(if plot.kind == "doughnutChart" { i32::from(plot.hole) } else { 0 }))
         });
         on("ChartGroup", "DoughnutHoleSize", Put, |m, t, c| {
             m.put_group_number(t, c, 10..=90, |plot, value| (plot.kind == "doughnutChart").then(|| plot.hole = value as u8))
         });
         on("ChartGroup", "FirstSliceAngle", Get, |m, t, c| {
-            m.group_number(t, c, |plot| matches!(plot.kind.as_str(), "pieChart" | "doughnutChart").then_some(i32::from(plot.first_slice)))
+            m.group_number(t, c, |plot| Some(i32::from(plot.first_slice)))
         });
         on("ChartGroup", "FirstSliceAngle", Put, |m, t, c| {
             m.put_group_number(t, c, 0..=360, |plot, value| {
@@ -197,13 +216,13 @@ impl WorkbookAutomation {
             })
         });
         on("ChartGroup", "BubbleScale", Get, |m, t, c| {
-            m.group_number(t, c, |plot| (plot.kind == "bubbleChart").then(|| plot.bubble_scale.unwrap_or(100) as i32))
+            m.group_number(t, c, |plot| Some(plot.bubble_scale.unwrap_or(100) as i32))
         });
         on("ChartGroup", "BubbleScale", Put, |m, t, c| {
             m.put_group_number(t, c, 0..=300, |plot, value| (plot.kind == "bubbleChart").then(|| plot.bubble_scale = Some(value as u32)))
         });
         on("ChartGroup", "SizeRepresents", Get, |m, t, c| {
-            m.group_number(t, c, |plot| (plot.kind == "bubbleChart").then_some(1 + i32::from(plot.bubble_width)))
+            m.group_number(t, c, |plot| Some(1 + i32::from(plot.bubble_width)))
         });
         on("ChartGroup", "VaryByCategories", Get, |m, t, c| {
             no_args(c)?;
@@ -290,6 +309,22 @@ impl WorkbookAutomation {
             m.series_source(t, c, Some(name), formula_source(&parts[1], false)?, formula_source(&parts[2], true)?)?;
             if number == place + 1 { Ok(AutoValue::Empty) } else { m.series_renumber(t, c, number) }
         });
+        for member in ["FormulaR1C1", "FormulaLocal", "FormulaR1C1Local"] {
+            on("Series", member, Get, |m, t, c| {
+                no_args(c)?;
+                m.series_formula_in(t, c)?;
+                let formula = m.invoke_named(t, "Formula", Get, &[])?;
+                if !c.member.name.contains("R1C1") { Ok(formula) } else { m.series_notation(&text_arg(&formula)?, c, false).map(|text| AutoValue::text(&text)) }
+            });
+            on("Series", member, Put, |m, t, c| {
+                m.series_formula_in(t, c)?;
+                let mut formula = text_arg(one(c)?)?;
+                if c.member.name.contains("R1C1") {
+                    formula = m.series_notation(&formula, c, true)?;
+                }
+                m.invoke_named(t, "Formula", Put, &[AutoValue::text(&formula)])
+            });
+        }
         on("Series", "Delete", Method, Self::series_delete);
         on("SeriesCollection", "NewSeries", Method, |m, t, c| {
             no_args(c)?;
@@ -300,8 +335,36 @@ impl WorkbookAutomation {
         on("SeriesCollection", "Add", Method, Self::series_add);
     }
 
+    /// A series formula in the language of the region: refused where that has other names or separators.
+    fn series_formula_in(&self, target: &ObjectRef, call: &Call<'_>) -> Result<(), AutoError> {
+        self.series_at(target)?;
+        let profile = self.read_host(target, |session, _, _| Ok(session.host().entry_environment().profile))?;
+        if call.member.name.ends_with("Local") && !super::formula::local_formula_syntax_is_invariant(profile) {
+            return Err(AutoError::not_modelled(format!("{} for this language or separators", call.label()), OWNER));
+        }
+        Ok(())
+    }
+
+    /// `=SERIES(...)` with its references in the other notation; texts and array constants stay.
+    fn series_notation(&self, formula: &str, call: &Call<'_>, to_a1: bool) -> Result<String, AutoError> {
+        let bad = || failed(call, "Series");
+        let parts = series_arguments(formula).ok_or_else(bad)?;
+        let (from, to) = if to_a1 { (-4150, 1) } else { (1, -4150) };
+        let mut written = Vec::with_capacity(parts.len());
+        for (place, part) in parts.iter().enumerate() {
+            if place == 3 || part.is_empty() || part.starts_with(['"', '{']) {
+                written.push(part.clone());
+                continue;
+            }
+            let args = [AutoValue::text(&format!("={part}")), AutoValue::I4(from), AutoValue::I4(to), AutoValue::I4(1)];
+            let converted = text_arg(&self.invoke_named(&self.application(), "ConvertFormula", Method, &args).map_err(|_| bad())?).map_err(|_| bad())?;
+            written.push(converted.trim_start_matches('=').to_owned());
+        }
+        Ok(format!("=SERIES({})", written.join(",")))
+    }
+
     /// The zero-based plot a chart group, or a thing of one, denotes.
-    fn plot_of(target: &ObjectRef) -> Result<u32, AutoError> {
+    pub(super) fn plot_of(target: &ObjectRef) -> Result<u32, AutoError> {
         match &target.key {
             ObjectKey::Report { item: ReportItem::ChartGroup(_, plot), .. } => Ok(*plot),
             _ => Err(geometry::type_mismatch()),
@@ -345,7 +408,7 @@ impl WorkbookAutomation {
         Ok(report(workbook, sheet, "ChartGroup", ReportItem::ChartGroup(Self::chart_token(target)?, place)))
     }
 
-    fn group_read<T>(&self, target: &ObjectRef, read: impl Fn(&ChartPlot) -> T) -> Result<T, AutoError> {
+    pub(super) fn group_read<T>(&self, target: &ObjectRef, read: impl Fn(&ChartPlot) -> T) -> Result<T, AutoError> {
         let place = Self::plot_of(target)?;
         self.real_chart(target, |chart| chart.plots.get(place as usize).map(&read))?.ok_or_else(gone)
     }
@@ -356,7 +419,7 @@ impl WorkbookAutomation {
         self.group_read(target, read)?.map(AutoValue::I4).ok_or_else(|| failed(call, "ChartGroup"))
     }
 
-    fn change_group(&self, target: &ObjectRef, call: &Call<'_>, change: impl Fn(&mut ChartPlot) -> Option<()>) -> Reply {
+    pub(super) fn change_group(&self, target: &ObjectRef, call: &Call<'_>, change: impl Fn(&mut ChartPlot) -> Option<()>) -> Reply {
         let place = Self::plot_of(target)?;
         self.change_chart(target, call, |chart| {
             change(chart.plots.get_mut(place as usize).ok_or_else(gone)?).ok_or_else(|| failed(call, "ChartGroup"))

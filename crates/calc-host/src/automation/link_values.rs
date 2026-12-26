@@ -1,0 +1,77 @@
+//! `Workbook.UpdateLink` (dc-3zb90): the workbook a link names is read, from its file or as it is open here, and the cells
+//! that this workbook's formulas read of it take the values they have there. See `linked_books.rs`.
+use super::*;
+use InvokeKind::Method;
+use std::rc::Rc;
+
+fn refused() -> AutoError {
+    AutoError::excel(1004, "Application-defined or object-defined error")
+}
+
+impl WorkbookAutomation {
+    pub(super) fn register_link_values(handlers: &mut Handlers<Self>) {
+        handlers.on("Workbook", "UpdateLink", Method, |m, t, c| {
+            if c.args.len() > 2 {
+                return Err(geometry::bad_count());
+            }
+            match c.arg(1) {
+                AutoValue::Missing | AutoValue::I2(1) | AutoValue::I4(1) | AutoValue::R4(1.0) | AutoValue::R8(1.0) => {}
+                _ => return Err(AutoError::not_modelled("Workbook.UpdateLink of another kind of link than to a workbook", "dc-3zb90")),
+            }
+            let names: Vec<String> = match c.arg(0) {
+                AutoValue::Missing => vec![],
+                AutoValue::Array(names) => names.values.iter().map(|name| name.as_text().ok_or_else(geometry::type_mismatch)).collect::<Result<_, _>>()?,
+                name => vec![name.as_text().ok_or_else(geometry::type_mismatch)?],
+            };
+            if names.is_empty() {
+                m.take_link_values(t, c, &|_| true, None)
+            } else {
+                names.iter().try_fold(AutoValue::Empty, |_, name| m.take_link_values(t, c, &|path| calc_value::workbook_names_equal(path, name), None))
+            }
+        });
+    }
+
+    /// Takes in the values of the linked workbooks whose path is `wanted`, or of `other` in their place.
+    pub(super) fn take_link_values(&self, target: &ObjectRef, call: &Call<'_>, wanted: &dyn Fn(&str) -> bool, other: Option<&str>) -> Reply {
+        self.with_write(|session| {
+            let meta = self.metadata()?;
+            self.validate(target, &meta)?;
+            session.refresh_links(wanted, other, &|path| self.read_file(path)?.ok()).ok_or_else(refused)?;
+            session.set_saved(false);
+            self.calculate_links(session, call)
+        })
+    }
+
+    /// Calculates what waits after a link changed, where the workbook calculates by itself.
+    pub(super) fn calculate_links(&self, session: &mut HostSession, call: &Call<'_>) -> Reply {
+        if session.host().calc_mode() == crate::CalcMode::Manual {
+            return Ok(AutoValue::Empty);
+        }
+        let calculate = crate::SkinIntent::Calculate { scope: crate::CalcScope::Workbook, selection: crate::EvalSelection::DirtyAndVolatile };
+        let receipt = session.dispatch_from(crate::CommandIngress::Automation, calculate);
+        Self::settle(session, receipt.recalc, call)?;
+        self.context_changed(session);
+        Ok(AutoValue::Empty)
+    }
+
+    /// Takes in what the open workbooks show that this one is linked to, before a macro looks at this one.
+    pub(super) fn follow_open_links(&self, call: &Call<'_>) {
+        let Ok(own) = self.workbook_identity() else { return };
+        if !self.runtime().open_providers.has_links(own) {
+            return;
+        }
+        let behind = self.with_access(|access| Ok(matches!(access, Access::Session(session, _) if session.links_behind())));
+        if behind.is_ok_and(|behind| behind) {
+            // Where the workbook cannot be written now, as while it calculates, the next call finds it still behind.
+            let _ = self.with_write(|session| {
+                if session.follow_links() { self.calculate_links(session, call) } else { Ok(AutoValue::Empty) }
+            });
+        }
+    }
+
+    /// Runs `enter` with the files that this macro may read at hand, for the workbooks its formulas name.
+    pub(super) fn with_linked_files<T>(&self, enter: impl FnOnce() -> T) -> T {
+        let host = self.host.clone();
+        crate::linked_books::with_file_reader(Rc::new(move |path: &str| host.workbook_files()?.read(path)?.ok()), enter)
+    }
+}

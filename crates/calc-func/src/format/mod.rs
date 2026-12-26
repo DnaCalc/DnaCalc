@@ -2118,15 +2118,7 @@ impl FractionLayout {
         let rest = x - whole;
         let (mut numerator, denominator) = match self.denominator {
             DenominatorCalculation::Fixed(d) => {
-                // The numerator is the fraction times 1 + DBL_EPSILON, then times the denominator,
-                // each product summed on the x87 and stored as a binary64, rounded half away from
-                // zero: a numerator just below a half rounds up within about 2^-52 of it, by the
-                // products' rounding rather than a fixed distance (Excel 16.0.20625, sweep280
-                // text/q/fracmid.txt and text/r8/fracwin.txt: 159 of 159, among them 2.96e-16 below
-                // a half rounding up for ?/2 and 2.89e-16 below one rounding down for ?/25).
-                let magnitude = crate::ported::excel_numeric::excel_x87_mul(rest, 1.0 + f64::EPSILON);
-                let product = crate::ported::excel_numeric::excel_x87_mul(magnitude, d as f64);
-                let n = if product.is_finite() { product.round() as u64 } else { 0 };
+                let n = fixed_numerator(rest, d);
                 if !mixed && n > 32767 {
                     return Err(Failure::Value);
                 }
@@ -2245,6 +2237,17 @@ impl FractionLayout {
 }
 
 
+/// The numerator over the fixed denominator `d` that shows the fraction `rest`: `rest` times 1 + DBL_EPSILON, then
+/// times the denominator, each product summed on the x87 and stored as a binary64, rounded half away from zero: a
+/// numerator just below a half rounds up within about 2^-52 of it, by the products' rounding rather than a fixed
+/// distance (Excel 16.0.20625, sweep280 text/q/fracmid.txt and text/r8/fracwin.txt: 159 of 159, among them 2.96e-16
+/// below a half rounding up for ?/2 and 2.89e-16 below one rounding down for ?/25).
+fn fixed_numerator(rest: f64, d: u64) -> u64 {
+    let magnitude = crate::ported::excel_numeric::excel_x87_mul(rest, 1.0 + f64::EPSILON);
+    let product = crate::ported::excel_numeric::excel_x87_mul(magnitude, d as f64);
+    if product.is_finite() { product.round() as u64 } else { 0 }
+}
+
 /// The last convergent of `x`'s continued fraction, computed in binary64, whose denominator is
 /// at most `largest`.
 fn convergent(x: f64, largest: u64) -> Option<(u64, u64)> {
@@ -2287,7 +2290,10 @@ pub enum CellFormatError {
 /// measured in the ww36 `pad-matrix.tsv` readback. Literals, fills and the characters shown as they are do not change
 /// the rounding: 34 public and Enron workbooks saved with the setting hold 1,700 numbers under codes such as
 /// `_(* #,##0.00_);_(* \(#,##0.00\)`, `0.0\ %` and `0\ " of"`, each one rounded at the last place the section
-/// shows (2026-12-24). Unsupported formats return `None`.
+/// shows (2026-12-24). A comma that scales counts, a condition does not: a negative number takes the second section
+/// and any other the first, whichever section shows it, and a section without a digit leaves the number's fifteen
+/// digits (Excel 16.0.20729, 2026-12-26, `tests/fixtures/precision_as_displayed.tsv`: under `[>1]0.0;0.00` 1/3 is
+/// 0.3, shown as 0.30, and under `0.00,` 0). Unsupported formats return `None`.
 pub fn round_displayed_precision(value: f64, code: &str) -> Option<f64> {
     if !value.is_finite() {
         return None;
@@ -2296,14 +2302,23 @@ pub fn round_displayed_precision(value: f64, code: &str) -> Option<f64> {
         return Some(0.0);
     }
     let compiled = code::compile(code, '.', Some(',')).ok()?;
-    if compiled.sections.iter().any(|section| section.condition.is_some()) {
-        return None;
-    }
-    let section = compiled.for_number(value).ok()?.section?;
+    let section = usize::from(value < 0.0 && compiled.number_sections() > 1);
     let code = compiled.sections[section].body.trim();
     let decimal = crate::number_text::decimal(value);
     let fields = without_literals(code);
-    if fields.eq_ignore_ascii_case("General") {
+    if compiled.sections[section].general || fields.eq_ignore_ascii_case("General") {
+        return decimal.text().parse().ok();
+    }
+
+    let (mantissa, exponent) = fields
+        .split_once("E+")
+        .or_else(|| fields.split_once("E-"))
+        .map_or((fields.as_str(), None), |(mantissa, exponent)| (mantissa, Some(exponent)));
+    // Before the fractions: `mm/dd/yy` has a slash too.
+    if exponent.is_none()
+        && matches!(datetime::classify_datetime_format(code, '.'),
+            datetime::DateTimeFormat::DateTime | datetime::DateTimeFormat::NamedDateTime)
+    {
         return decimal.text().parse().ok();
     }
 
@@ -2312,38 +2327,38 @@ pub fn round_displayed_precision(value: f64, code: &str) -> Option<f64> {
         if fraction.percents != 0 || fraction.denominator_commas != 0 {
             return None;
         }
-        let DenominatorCalculation::Approximate(width) = fraction.denominator else {
-            return None;
-        };
-        let field = &fraction.denominator_field;
-        if !field.iter().all(|c| matches!(c, '?' | '#')) && !field.iter().all(|c| *c == '0') {
-            return None;
-        }
         let mixed = !fraction.integer.is_empty();
         let magnitude = value.abs();
         let whole = if mixed { magnitude.floor() } else { 0.0 };
-        let (numerator, denominator) = fraction.approximate(magnitude - whole, width, mixed).ok()?;
+        let rest = magnitude - whole;
+        let (numerator, denominator) = match fraction.denominator {
+            DenominatorCalculation::Fixed(denominator) => (fixed_numerator(rest, denominator), denominator),
+            DenominatorCalculation::Approximate(width) => {
+                let field = &fraction.denominator_field;
+                if !field.iter().all(|c| matches!(c, '?' | '#')) && !field.iter().all(|c| *c == '0') {
+                    return None;
+                }
+                fraction.approximate(rest, width, mixed).ok()?
+            }
+        };
         let numerator = whole * denominator as f64 + numerator as f64;
         // Keep the integer numerator exact until the single binary64 division.
         return (numerator < (1_u64 << 53) as f64)
-            .then(|| (numerator / denominator as f64).copysign(value));
+            .then(|| if numerator == 0.0 { 0.0 } else { (numerator / denominator as f64).copysign(value) });
     }
 
-    let (mantissa, exponent) = fields
-        .split_once("E+")
-        .or_else(|| fields.split_once("E-"))
-        .map_or((fields.as_str(), None), |(mantissa, exponent)| (mantissa, Some(exponent)));
-    if exponent.is_none()
-        && matches!(datetime::classify_datetime_format(code, '.'),
-            datetime::DateTimeFormat::DateTime | datetime::DateTimeFormat::NamedDateTime)
-    {
-        return decimal.text().parse().ok();
-    }
     let mantissa: String = mantissa.chars().filter(|c| !matches!(c, ' ' | '$' | '-' | '+' | '(' | ')')).collect();
-    let percent = mantissa.ends_with('%');
-    let mantissa = mantissa.strip_suffix('%').unwrap_or(&mantissa);
-    let (integer, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
     let digit = |c| matches!(c, '0' | '#' | '?');
+    if !mantissa.contains(digit) {
+        return (exponent.is_none() && !mantissa.contains(['.', ',', '%', '/']))
+            .then(|| decimal.text().parse().ok())
+            .flatten();
+    }
+    let unscaled = mantissa.trim_end_matches('%');
+    let percents = mantissa.len() - unscaled.len();
+    let digits = unscaled.trim_end_matches(',');
+    let commas = unscaled.len() - digits.len();
+    let (integer, fraction) = digits.split_once('.').unwrap_or((digits, ""));
     if integer.is_empty() || integer.starts_with(',') || integer.ends_with(',')
         || !integer.chars().all(|c| digit(c) || c == ',') || !fraction.chars().all(digit)
     {
@@ -2351,12 +2366,14 @@ pub fn round_displayed_precision(value: f64, code: &str) -> Option<f64> {
     }
     let places = i32::try_from(fraction.len()).ok()?;
     let position = if let Some(exponent) = exponent {
-        if integer != "0" || percent || exponent.is_empty() || !exponent.bytes().all(|c| c == b'0') {
+        // The first digit and the places after the point, however many digits stand before it: under `00.0E+0`
+        // 1/3 is 0.33, shown as 33.0E-2.
+        if percents + commas > 0 || exponent.is_empty() || !exponent.bytes().all(|c| c == b'0') {
             return None;
         }
         decimal.magnitude() - places
     } else {
-        -places - if percent { 2 } else { 0 }
+        i32::try_from(3 * commas).ok()? - places - i32::try_from(2 * percents).ok()?
     };
     let rounded = decimal.round_at(position, Direction::Nearest).unwrap_or(decimal);
     let number = rounded.text().parse::<f64>().ok()?;
@@ -3827,6 +3844,33 @@ mod tests {
         assert_eq!(compared, 112);
     }
 
+    /// Formats in a workbook saved with the setting, each over 1/3, -4/3, 1234567.891 and 0.05: the format, the
+    /// formula, Excel's value and its bits (16.0.20729, en-ZA, 2026-12-26).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn displayed_precision_rounds_the_formats_of_a_file() {
+        let mut wrong = Vec::new();
+        let mut compared = 0;
+        for line in include_str!("../../tests/fixtures/precision_as_displayed.tsv").lines().skip(2) {
+            let columns: Vec<_> = line.split('\t').collect();
+            let value = match columns[1] {
+                "=1/3" => 1.0 / 3.0,
+                "=-4/3" => -4.0 / 3.0,
+                number => number[1..].parse().unwrap(),
+            };
+            let expected = u64::from_str_radix(columns[3], 16).unwrap();
+            let actual = super::round_displayed_precision(value, columns[0]);
+            if actual.map(f64::to_bits) != Some(expected) {
+                wrong.push(format!("{line}: {actual:?}"));
+            }
+            compared += 1;
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+        assert_eq!(compared, 116);
+        assert_eq!(super::round_displayed_precision(-4.0 / 3.0, "[<1]0.0;0.00"), Some(-1.33));
+        assert_eq!(super::round_displayed_precision(1234567.891, "[<1]0.0;0.00"), Some(1234567.9));
+    }
+
     /// Codes with literals, as public workbooks saved with the setting have them.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -3840,6 +3884,8 @@ mod tests {
             (11.6, "0\\ \" of\"", 12.0),
             (-8.125, "\"€\"\\ #,##0.00;[Red]\\-\"€\"\\ #,##0.00", -8.13),
             (1.0 / 3.0, "General_)", 0.333333333333333),
+            (44341.780486226897, "mm/dd/yy", 44341.7804862269),
+            (46178.0, "m/d/yyyy", 46178.0),
         ] {
             assert_eq!(super::round_displayed_precision(value, code), Some(expected), "{code}");
         }

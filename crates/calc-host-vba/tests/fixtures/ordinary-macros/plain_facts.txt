@@ -1,0 +1,21 @@
+# f_application | Microsoft Excel/True/2/False/0/0/0
+With Application: r = .Value & "/" & .ArbitraryXMLSupportAvailable & "/" & .MaxSupportedCompatibilityVersion & "/" & .UseClusterConnector & "/" & .ODBCErrors.Count & "/" & .OLEDBErrors.Count & "/" & .Watches.Count: End With
+# f_workbook | 0/2/False/0/False/False/False/True/True/0/0
+With ThisWorkbook: r = .AccuracyVersion & "/" & .CompatibilityVersion & "/" & .CaseSensitive & "/" & .ChangeHistoryDuration & "/" & .Excel8CompatibilityMode & "/" & .HasMailer & "/" & .ProtectWindows & "/" & .UseWholeCellCriteria & "/" & .UseWildcards & "/" & .RevisionNumber & "/" & .XmlMaps.Count: End With
+# f_shared_workbook_refused | 1004/1004/1004/0
+On Error Resume Next: ThisWorkbook.AcceptAllChanges: r = Err.Number: Err.Clear: ThisWorkbook.ExclusiveAccess: r = r & "/" & Err.Number: Err.Clear: ThisWorkbook.HighlightChangesOnScreen = True: r = r & "/" & Err.Number: Err.Clear: ThisWorkbook.UnprotectSharing: r = r & "/" & Err.Number
+# f_same_value | True/False/False
+ThisWorkbook.HasMailer = False: Worksheets(1).TransitionExpEval = False: Worksheets(1).TransitionFormEntry = False: r = (Worksheets(1).Outline.AutomaticStyles = False) & "/" & Worksheets(1).TransitionExpEval & "/" & Range("A1").HasRichDataType
+# f_name | 1004/-4142
+Dim n: Set n = ThisWorkbook.Names.Add("Rate", "=Data!$A$1"): r = n.MacroType: On Error Resume Next: Debug.Print n.Category: r = Err.Number & "/" & r
+# f_valid_parameter | True/False
+ThisWorkbook.Names.Add "One", "=Data!$A$1": ThisWorkbook.Names.Add "Two", "=Data!$A$1:$A$2": r = ThisWorkbook.Names("One").ValidWorkbookParameter & "/" & ThisWorkbook.Names("Two").ValidWorkbookParameter
+# f_link_info_unknown | Error 2015
+r = CStr(ThisWorkbook.LinkInfo("C:\nothere.xlsx", xlUpdateState))
+# f_mail_subject | Hello there/mailto:a@b.example?subject=Hello there/mailto:a@b.example
+Dim h: Set h = ActiveSheet.Hyperlinks.Add(Range("A1"), "mailto:a@b.example?subject=Hi"): h.EmailSubject = "Hello there": r = h.EmailSubject & "/" & h.Address: h.EmailSubject = "": r = r & "/" & h.Address
+# f_password | True/True/False
+Dim p, wb: p = ThisWorkbook.Path & "\locked.xlsx": Application.DisplayAlerts = False: Set wb = Workbooks.Add: wb.Worksheets(1).Range("A1").Value = 7: wb.SaveAs p, 51, "secret": r = wb.HasPassword: wb.Close False
+Set wb = Workbooks.Open(p, , , , "secret"): r = r & "/" & wb.HasPassword: wb.Password = "": wb.Save: wb.Close False: Set wb = Workbooks.Open(p): r = r & "/" & wb.HasPassword: wb.Close False
+# f_password_wrong | 1004
+Dim p, wb: p = ThisWorkbook.Path & "\locked2.xlsx": Set wb = Workbooks.Add: wb.SaveAs p, 51, "secret": wb.Close False: On Error Resume Next: Workbooks.Open p, , , , "other": r = Err.Number

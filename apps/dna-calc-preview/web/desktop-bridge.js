@@ -120,7 +120,7 @@
     this._listeners = [];
     this._receive = function (event) {
       var data = event.data;
-      if (typeof data !== "string" || (!socketCarrier && data.startsWith("ribbon:"))) { return; }
+      if (typeof data !== "string") { return; }
       if (!socketCarrier && data.startsWith(DESKTOP_MARK)) { return; }
       if (channelOf(data) !== channel) { return; }
       if (channel !== 0) { data = data.slice(data.indexOf(CHANNEL_MARK) + 1); }
@@ -273,8 +273,15 @@
     // bytes. The page opens it as it opens a file it read itself.
     var OPEN_MARK = DESKTOP_MARK + "open:";
     var OPENED_MARK = DESKTOP_MARK + "opened:";
+    // `desktop:kept:[NAME, STAMP]` and the bytes: a copy of the workbook with what macros changed, for the journal.
+    var KEPT_MARK = DESKTOP_MARK + "kept:";
     var CLOSE_MARK = DESKTOP_MARK + "close:";
     var LOOK_MARK = DESKTOP_MARK + "look:";
+    var UPDATE_MARK = DESKTOP_MARK + "update:";
+    // What the program did about the workbook's macros in a code editor (dna_kit::macro_editor::hear, as JSON).
+    var MACROS_MARK = DESKTOP_MARK + "macros:";
+    // A command of the page that the person chose in the program's own menu bar (a Mac's File menu).
+    var RUN_MARK = DESKTOP_MARK + "run:";
     host.addEventListener("message", function (event) {
       var data = event.data;
       if (typeof data !== "string") { return; }
@@ -282,16 +289,34 @@
         window.dispatchEvent(new CustomEvent("dnacalc-desktop-close", { detail: data.slice(CLOSE_MARK.length) }));
         return;
       }
+      // What the program knows of a newer version of itself (dna-shell, workbook/update.rs).
+      if (data.startsWith(UPDATE_MARK)) {
+        window.__dnacalcUpdate = data.slice(UPDATE_MARK.length);
+        window.dispatchEvent(new Event("dnacalc-update"));
+        return;
+      }
+      if (data.startsWith(MACROS_MARK)) {
+        window.dispatchEvent(new CustomEvent("dnacalc-desktop-macros", { detail: data.slice(MACROS_MARK.length) }));
+        return;
+      }
+      if (data.startsWith(RUN_MARK)) {
+        window.dispatchEvent(new CustomEvent("dnacalc-desktop-run", { detail: data.slice(RUN_MARK.length) }));
+        return;
+      }
       if (hostDesktop && data.startsWith(LOOK_MARK)) {
         hostDesktop.look = JSON.parse(data.slice(LOOK_MARK.length));
         hostDesktop.wear();
         return;
       }
-      var mark = [OPEN_MARK, OPENED_MARK].find(function (mark) { return data.startsWith(mark); });
+      var events = {};
+      events[OPEN_MARK] = "dnacalc-desktop-open";
+      events[OPENED_MARK] = "dnacalc-desktop-opened";
+      events[KEPT_MARK] = "dnacalc-desktop-kept";
+      var mark = Object.keys(events).find(function (mark) { return data.startsWith(mark); });
       if (!mark) { return; }
       var split = data.indexOf(SEPARATOR);
       if (split < 0) { return; }
-      window.dispatchEvent(new CustomEvent(mark === OPEN_MARK ? "dnacalc-desktop-open" : "dnacalc-desktop-opened", {
+      window.dispatchEvent(new CustomEvent(events[mark], {
         detail: { name: data.slice(mark.length, split), bytes: decode(data.slice(split + 1)) }
       }));
     });

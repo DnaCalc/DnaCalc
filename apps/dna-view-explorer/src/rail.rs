@@ -141,7 +141,10 @@ pub(crate) fn view(bench: Bench) -> impl IntoView {
     };
     let used = move || {
         formula.with(|text| functions_in(text)).into_iter().map(|(name, span)| {
-            let description = one_line_description(&name).unwrap_or_else(|| "DNA Calc knows no function by this name".to_owned());
+            let registered = assist.scope().with(|scope| scope.descriptor(&name).map(|function| {
+                format!("{}: {}", function.signature(), if function.description.is_empty() { &function.origin } else { &function.description })
+            }));
+            let description = one_line_description(&name).or(registered).unwrap_or_else(|| "DNA Calc knows no function by this name".to_owned());
             let page = handbook_for(&name);
             let label = name.clone();
             view! {
@@ -159,14 +162,20 @@ pub(crate) fn view(bench: Bench) -> impl IntoView {
         if needle.trim().is_empty() {
             return None;
         }
+        // The registered functions first: they are few, and the person brought them.
+        let wanted = needle.trim().to_lowercase();
+        let own: Vec<String> = assist.scope().with(|scope| scope.described.iter()
+            .filter(|function| function.name.to_lowercase().contains(&wanted) || function.description.to_lowercase().contains(&wanted))
+            .map(|function| function.name.clone())
+            .collect());
         Some(
-            dna_formula_ui::editor::browse(&needle)
-                .into_iter()
+            own.into_iter()
+                .chain(dna_formula_ui::editor::browse(&needle).into_iter().map(|entry| entry.spelling().to_owned()))
                 .take(12)
-                .map(|entry| {
-                    let name = entry.spelling();
+                .map(|name| {
+                    let shown = name.clone();
                     view! {
-                        <li><button type="button" data-skin0="find-result" on:click=move |_| assist.insert_function(name)>{name}</button></li>
+                        <li><button type="button" data-skin0="find-result" on:click=move |_| assist.insert_function(&name)>{shown}</button></li>
                     }
                 })
                 .collect_view(),

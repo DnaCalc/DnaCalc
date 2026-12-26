@@ -167,7 +167,13 @@ fn the_length_of_a_text_is_counted_in_its_own_characters_when_optimised() {
     std::fs::write(
         &source,
         r#"#include "xlcall.h"
-size_t wcslen(const wchar_t *chars) { (void)chars; return 99; }
+#ifdef __APPLE__
+/* Apple's headers forbid the name with 16-bit wchar_t, so the stand-in gets only the symbol. */
+size_t stand_in(const wchar_t *chars) __asm__("_wcslen");
+#else
+#define stand_in wcslen
+#endif
+size_t stand_in(const wchar_t *chars) { (void)chars; return 99; }
 __attribute__((noinline)) size_t count(const XCHAR *chars) { return xlcall_wcslen(chars); }
 int main(int argc, char **argv) {
     (void)argv;
@@ -188,5 +194,46 @@ int main(int argc, char **argv) {
             .expect("a C compiler (cc) is required for the portable header test");
         assert!(build.status.success(), "{level}: {}", String::from_utf8_lossy(&build.stderr));
         assert!(Command::new(&program).status().unwrap().success(), "{level}");
+    }
+}
+
+/// Native-only: runs the system C compiler. A source written for `<windows.h>` finds the texts, memory and
+/// clock it needs in `include/linux`, and gets the answers the same program printed on Windows with
+/// Microsoft's header (`windows_text.txt`). The older structures have the sizes measured there as well.
+#[test]
+fn a_source_for_windows_h_gets_the_answers_of_windows() {
+    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let dir = std::env::temp_dir().join(format!("xlcall-windows-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let sizes = dir.join("sizes.c");
+    std::fs::write(
+        &sizes,
+        r#"#include <windows.h>
+#include <stddef.h>
+_Static_assert(sizeof(XLOPER) == 24 && offsetof(XLOPER, xltype) == 16, "XLOPER");
+_Static_assert(sizeof(XLREF) == 6 && sizeof(XLMREF) == 8, "XLREF");
+_Static_assert(sizeof(FP) == 16 && offsetof(FP, array) == 8, "FP");
+_Static_assert(sizeof(FP12) == 16 && offsetof(FP12, array) == 8, "FP12");
+"#,
+    )
+    .unwrap();
+    for level in ["-O0", "-O2"] {
+        let program = dir.join(format!("windows{level}"));
+        let build = Command::new(compiler())
+            .args(["-std=gnu17", level, "-Wall", "-Wextra", "-Werror", "-fshort-wchar", "-I"])
+            .arg(include_dir().join("linux"))
+            .arg("-I")
+            .arg(include_dir())
+            .arg(fixtures.join("windows_text.c"))
+            .arg(&sizes)
+            .arg(include_dir().join("xlcall.c"))
+            .arg("-o")
+            .arg(&program)
+            .output()
+            .expect("a C compiler (cc) is required for the portable header test");
+        assert!(build.status.success(), "{level}: {}", String::from_utf8_lossy(&build.stderr));
+        let output = Command::new(&program).output().unwrap();
+        let windows = std::fs::read_to_string(fixtures.join("windows_text.txt")).unwrap();
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), windows.replace('\r', ""), "{level}");
     }
 }

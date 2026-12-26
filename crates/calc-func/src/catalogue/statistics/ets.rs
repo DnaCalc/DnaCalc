@@ -1685,6 +1685,7 @@ fn detect_period(y: &[f64]) -> usize {
         })
         .collect();
     let crest_in = |first: usize, last: usize| argmax_slice(&correlation, first, last);
+    let falls_beyond = |lag: usize| lag + 2 < n && correlation[lag + 1] > correlation[lag + 2];
     let is_crest = |lag: usize| lag + 1 < n && correlation[lag] > correlation[lag - 1] && correlation[lag] > correlation[lag + 1];
     // The power of the frequency nearest to one cycle a lag.
     let own_power = |lag: usize| {
@@ -1749,7 +1750,7 @@ fn detect_period(y: &[f64]) -> usize {
                 // A short hill counts where the correlation goes on falling after it, or where two
                 // periods on there is another.
                 let falls = match lag {
-                    4 => correlation[5] > correlation[6],
+                    4 => falls_beyond(4),
                     5 => is_crest(5) && line_fit(&[6, 7, 8, 9], &correlation).0 < 0.0,
                     _ => false,
                 };
@@ -1760,22 +1761,31 @@ fn detect_period(y: &[f64]) -> usize {
                         return false;
                     }
                     let second = crest_in(from, to);
-                    second / 2 == lag && second + 2 < n && correlation[second + 1] > correlation[second + 2]
+                    second / 2 == lag && falls_beyond(second)
                 };
                 if !(falls || repeats()) || (lag == 3 && spans_three.is_none()) {
                     continue;
                 }
             }
             push_unique(&mut seasons, lag);
-        } else if period >= SHORT && is_strong(k) && 2 * last < n {
+        } else if is_strong(k) && 2 * last < n {
             // No hill at the period: one at twice its lags has its crest at two periods. In a history
             // with a sharp pattern the correlation crests at one lag alone, too narrow for a hill.
             let twice = Window { first: 2 * first, core_end: 2 * last - 2, last: 2 * last };
             if !twice.is_hill(&correlation) {
                 continue;
             }
-            let half = crest_in(twice.first, twice.last) / 2;
-            if (SHORT + 1..=last_lag).contains(&half) && half != last && correlation[half] > LEAST_CORRELATION {
+            let crest = crest_in(twice.first, twice.last);
+            let half = crest / 2;
+            // That crest stands above the two lags before it and the one after, and for a short period
+            // the correlation goes on falling.
+            if (4..=last_lag).contains(&half)
+                && half != last
+                && correlation[half] > LEAST_CORRELATION
+                && is_crest(crest)
+                && correlation[crest] > correlation[crest - 2]
+                && (half > SHORT || falls_beyond(crest))
+            {
                 push_unique(&mut seasons, half);
             }
         }
@@ -1791,7 +1801,8 @@ fn detect_period(y: &[f64]) -> usize {
         if stays { kept } else { next }
     });
     if let Some(season) = long_season {
-        // It gives way to a short period with more than twice its power, if it is not the only hill
+        // A period of 4 or 5 competes with it as two long ones do, one of 3 by its power alone. The
+        // spectrum's own period also wins with more than twice its power, if it is not the only hill
         // or if it is two cycles of the spectrum's period, whose half falls between two lags.
         let halves = [season / 2, season.div_ceil(2)];
         let is_double = season % 2 == 1
@@ -1801,7 +1812,12 @@ fn detect_period(y: &[f64]) -> usize {
         if dominant && gives_way(power[top]) {
             return top_period;
         }
-        if !seasons.iter().any(|&short| short <= SHORT && gives_way(own_power(short))) {
+        let loses_to = |short: usize| {
+            let (power, short_power) = (own_power(season), own_power(short));
+            short_power > 2.0 * power
+                || (short > 3 && correlation[short] > correlation[season] && power <= 2.0 * short_power)
+        };
+        if !seasons.iter().any(|&short| short <= SHORT && loses_to(short)) {
             return season;
         }
     }
@@ -2079,7 +2095,13 @@ pub(super) fn evaluate(
     // #N/A, one value against six, `=FORECAST.ETS(A1,{1;2;3;4;5;6},{1;2;3;4;5;6},A4,1,1)` #DIV/0!;
     // over {3;1;4;1;5;9} and {1;2;3;4;5;6}, A1 and its negative forecast what target 6 does).
     let target = if offset == 1 { Some(beyond_every_number(num_as_stored(site, args, 0)?)) } else { None };
+    // Values or times left out are #VALUE!, whatever the other one is and before the options are read, an omitted value
+    // a formula gives too (Excel 16.0.20729, functions-missing-arguments, 88 answers; no earlier build was asked).
+    // An empty cell or an empty text in their place is one value.
     for index in [offset, offset + 1] {
+        if args[index].is_missing() {
+            return fail(WorksheetErrorCode::Value);
+        }
         if args[index].callable_value().is_none()
             && let CoreRef::Error(code) = args[index].core_ref()
         {

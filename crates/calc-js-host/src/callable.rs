@@ -61,6 +61,7 @@ impl JsAddin {
                 name: name.clone(),
                 origin: format!("Office.js {}", metadata.namespace),
                 description: spec.description.clone(),
+                help_topic: spec.help_url.clone().unwrap_or_default(),
                 volatile: spec.options.volatile,
                 asynchronous: spec.options.stream || spec.options.cancelable,
                 parameters: spec
@@ -69,6 +70,8 @@ impl JsAddin {
                     .map(|parameter| CallableParameter {
                         name: parameter.name.clone(),
                         description: parameter.description.clone(),
+                        optional: parameter.optional,
+                        repeats: parameter.repeating,
                     })
                     .collect(),
                 ..CallableDescriptor::default()

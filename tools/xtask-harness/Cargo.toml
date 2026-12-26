@@ -30,9 +30,11 @@ calc-func = { path = "../../crates/calc-func" }
 calc-host = { path = "../../crates/calc-host" }
 calc-host-vba = { path = "../../crates/calc-host-vba" }
 calc-vba = { path = "../../crates/calc-vba" }
-calcvba-ovba = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "fced0e529b244401a6be552bb582c985a4b80767" }
+calcvba-ovba = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "14f58576f2380bb853c54176fc4adad1c4b7ec7c" }
 # DNACALC_TRUST_ALL_MACROS=1 trusts every workbook file's project beside the manifest (dc-15dk).
 calc-macro-security = { path = "../../crates/calc-macro-security" }
+# `cargo xtask package update` makes what installed programs update themselves from.
+calc-update = { path = "../../platform/calc-update", features = ["make"] }
 calc-verdict = { path = "../calc-verdict" }
 # `cargo xtask site pack` puts a Brotli copy beside each large program and script.
 small-copy = { path = "../small-copy" }

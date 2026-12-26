@@ -53,9 +53,35 @@ pub struct DrawnShape {
     /// An outer shadow, drawn beneath the shape as a second pass.
     #[serde(default)]
     pub shadow: Option<ShapeShadow>,
+    /// Glow, soft edges and reflection.
+    #[serde(default)]
+    pub effects: Option<DrawnEffects>,
     /// A picture's crop and, when the page cannot show its image, what to show instead.
     #[serde(default)]
     pub picture: Option<DrawnPicture>,
+}
+
+/// The effects of a shape beside its shadow, their lengths in pixels at 100%.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct DrawnEffects {
+    /// How far a glow reaches, and its CSS color.
+    pub glow: Option<(f64, String)>,
+    /// How far soft edges reach into the shape.
+    pub soft_edge: Option<f64>,
+    pub reflection: Option<DrawnReflection>,
+}
+
+/// The mirror image under a shape.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct DrawnReflection {
+    /// How opaque it is at the shape and at its end, from 0 to 1.
+    pub start: f64,
+    pub end: f64,
+    /// The part of the shape's height it shows.
+    pub size: f64,
+    /// The gap between them.
+    pub distance: f64,
+    pub blur: f64,
 }
 
 /// An outer shadow (`a:outerShdw`) with its lengths in pixels at 100%.
@@ -180,6 +206,9 @@ impl DrawnPath {
 pub struct DrawnChild {
     pub rel: [f64; 4],
     pub shape: DrawnShape,
+    /// The child's id where a click on it runs a macro of its own. New in 1.87.
+    #[serde(default)]
+    pub runs: Option<u32>,
 }
 
 /// A gradient fill: stops at fractions 0 to 1 with `#RRGGBB` colours; linear (`angle` in degrees
@@ -1164,8 +1193,58 @@ fn inner_markup(shape: &DrawnShape, w: f64, h: f64, zoom: f64, id: &str, images:
         let _ = write!(heads, "<path data-grip=\"\" d=\"{d}\" fill=\"none\" stroke=\"transparent\" stroke-width=\"9\"/>");
     }
     // The shades sit over the fill and under the strokes.
-    let body = format!("{fill_path}{shade}{stroke_path}");
-    Some(finish(shape, w, h, zoom, id, defs, &format!("{shadow}{body}{heads}"), images))
+    let mut body = format!("{fill_path}{shade}{stroke_path}{heads}");
+    if let Some(effects) = &shape.effects {
+        body = with_effects(effects, &body, h, zoom, id, &mut defs);
+    }
+    Some(finish(shape, w, h, zoom, id, defs, &format!("{shadow}{body}"), images))
+}
+
+/// The drawn shape `body` with its soft edges, its glow under it and its reflection below, `h` being its height.
+fn with_effects(effects: &DrawnEffects, body: &str, h: f64, zoom: f64, id: &str, defs: &mut String) -> String {
+    let around = "x=\"-100%\" y=\"-100%\" width=\"300%\" height=\"300%\"";
+    let mut own = body.to_owned();
+    if let Some(radius) = effects.soft_edge.filter(|radius| *radius > 0.0) {
+        let half = number(radius * zoom / 2.0);
+        let _ = write!(
+            defs,
+            "<filter id=\"{id}e\" {around}><feMorphology in=\"SourceAlpha\" operator=\"erode\" radius=\"{half}\"/><feGaussianBlur stdDeviation=\"{}\" result=\"edge\"/><feComposite in=\"SourceGraphic\" in2=\"edge\" operator=\"in\"/></filter>",
+            number(radius * zoom / 4.0)
+        );
+        own = format!("<g filter=\"url(#{id}e)\">{own}</g>");
+    }
+    let mut under = String::new();
+    if let Some((radius, colour)) = effects.glow.as_ref().filter(|(radius, _)| *radius > 0.0) {
+        let _ = write!(
+            defs,
+            "<filter id=\"{id}w\" {around}><feMorphology in=\"SourceAlpha\" operator=\"dilate\" radius=\"{}\"/><feGaussianBlur stdDeviation=\"{}\" result=\"glow\"/><feFlood flood-color=\"{colour}\"/><feComposite in2=\"glow\" operator=\"in\"/></filter>",
+            number(radius * zoom / 2.0),
+            number(radius * zoom / 4.0)
+        );
+        under = format!("<g filter=\"url(#{id}w)\">{own}</g>");
+    }
+    if let Some(mirror) = &effects.reflection {
+        // The mask is laid out as the shape stands: the reflection starts at its lower edge.
+        let _ = write!(
+            defs,
+            "<linearGradient id=\"{id}r\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"{}\" x2=\"0\" y2=\"{}\"><stop offset=\"0\" stop-color=\"#fff\" stop-opacity=\"{}\"/><stop offset=\"1\" stop-color=\"#fff\" stop-opacity=\"{}\"/><stop offset=\"1\" stop-color=\"#fff\" stop-opacity=\"0\"/></linearGradient><mask id=\"{id}m\" {around}><rect {around} fill=\"url(#{id}r)\"/></mask>",
+            number(h),
+            number(h * (1.0 - mirror.size)),
+            number(mirror.start),
+            number(mirror.end)
+        );
+        let blur = if mirror.blur > 0.0 {
+            let _ = write!(defs, "<filter id=\"{id}b\" {around}><feGaussianBlur stdDeviation=\"{}\"/></filter>", number(mirror.blur * zoom / 2.0));
+            format!(" filter=\"url(#{id}b)\"")
+        } else {
+            String::new()
+        };
+        under = format!(
+            "<g transform=\"translate(0 {}) scale(1 -1)\"{blur}><g mask=\"url(#{id}m)\">{own}</g></g>{under}",
+            number(2.0 * h + mirror.distance * zoom)
+        );
+    }
+    under + &own
 }
 
 /// The segments of a custom geometry's paths that `keep` picks, scaled to a `w` by `h` box.
@@ -1437,9 +1516,10 @@ fn finish(
         let child_id = format!("{id}c{index}");
         if let Some(body) = inner_markup(&child.shape, cw, ch, zoom, &child_id, images) {
             let turn = rotation_style(child.shape.rotation);
+            let runs = child.runs.map(|id| format!(" data-runs=\"{id}\"")).unwrap_or_default();
             let _ = write!(
                 out,
-                "<div style=\"position:absolute;left:{}px;top:{}px;width:{}px;height:{}px;{turn}\">{body}</div>",
+                "<div{runs} style=\"position:absolute;left:{}px;top:{}px;width:{}px;height:{}px;{turn}\">{body}</div>",
                 number(left),
                 number(top),
                 number(cw),
@@ -1517,6 +1597,7 @@ mod tests {
             id: 0,
             picture: None,
             shadow: None,
+            effects: None,
             line: Some(ShapeStroke { width: 2.0, colour: "#ED7D31".into(), dash: "dash".into(), head: None, tail: None }),
             text: Some(ShapeText {
                 face: None,
@@ -1889,14 +1970,14 @@ mod tests {
             line: None,
             text: None,
             children: vec![
-                DrawnChild { rel: [0.0, 0.0, 0.5, 1.0], shape: left },
-                DrawnChild { rel: [0.5, 0.25, 0.5, 0.5], shape: right },
+                DrawnChild { rel: [0.0, 0.0, 0.5, 1.0], shape: left, runs: Some(4) },
+                DrawnChild { rel: [0.5, 0.25, 0.5, 0.5], shape: right, runs: None },
             ],
             ..sample()
         };
         let markup = shape_markup(&group, 200.0, 100.0, 1.0).unwrap();
         assert!(!markup.starts_with("<svg"), "{markup}");
-        assert!(markup.contains("<div style=\"position:absolute;left:0px;top:0px;width:100px;height:100px;\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100\" height=\"100\""), "{markup}");
+        assert!(markup.contains("<div data-runs=\"4\" style=\"position:absolute;left:0px;top:0px;width:100px;height:100px;\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100\" height=\"100\""), "{markup}");
         assert!(markup.contains("<div style=\"position:absolute;left:100px;top:25px;width:100px;height:50px;transform:rotate(90deg);\"><svg"), "{markup}");
         assert_eq!(markup.matches("<path ").count(), 2);
     }
@@ -2080,7 +2161,7 @@ mod tests {
             line: None,
             text: None,
             rotation: 20.0,
-            children: vec![DrawnChild { rel: [0.5, 0.0, 0.5, 1.0], shape: picture(7, true) }],
+            children: vec![DrawnChild { rel: [0.5, 0.0, 0.5, 1.0], shape: picture(7, true), runs: None }],
             ..sample()
         };
         let outer = DrawnShape {
@@ -2089,9 +2170,9 @@ mod tests {
             line: None,
             text: None,
             children: vec![
-                DrawnChild { rel: [0.0, 0.0, 0.5, 0.5], shape: picture(5, false) },
-                DrawnChild { rel: [0.5, 0.5, 0.5, 0.5], shape: inner },
-                DrawnChild { rel: [0.0, 0.5, 0.5, 0.5], shape: placeholder },
+                DrawnChild { rel: [0.0, 0.0, 0.5, 0.5], shape: picture(5, false), runs: None },
+                DrawnChild { rel: [0.5, 0.5, 0.5, 0.5], shape: inner, runs: None },
+                DrawnChild { rel: [0.0, 0.5, 0.5, 0.5], shape: placeholder, runs: None },
             ],
             ..sample()
         };

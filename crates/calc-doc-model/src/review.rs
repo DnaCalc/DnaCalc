@@ -60,6 +60,8 @@ pub struct NoteFrame {
     pub to: NoteCorner,
     /// `RRGGBB`, `none` for a box without a fill, or `None` for the color of a new note.
     pub fill: Option<String>,
+    /// The box keeps the size of its text (`TextFrame.AutoSize`).
+    pub auto_size: bool,
 }
 
 /// A corner of a note's box: the cell it is in, counted from the note's cell, and the offset in that cell in pixels at
@@ -89,7 +91,7 @@ impl NoteFrame {
             rows: row as i32 + 1 - at.row() as i32,
             dy,
         };
-        Self { from: corner(left, dx, top, dy), to: corner(right, dx2, bottom, dy2), fill }
+        Self { from: corner(left, dx, top, dy), to: corner(right, dx2, bottom, dy2), fill, auto_size: false }
     }
 
     /// The numbers of `x:Anchor` for the note at `at`, kept inside the worksheet.
@@ -114,7 +116,7 @@ impl NoteFrame {
         } {
             anchor[corner] = crate::structural::kept_position(edit, anchor[corner] + 1) - 1;
         }
-        Self::of_anchor(to, anchor, self.fill.clone())
+        Self { auto_size: self.auto_size, ..Self::of_anchor(to, anchor, self.fill.clone()) }
     }
 }
 
@@ -141,6 +143,7 @@ pub struct NoteStyle {
     pub strike: bool,
     pub color: Option<String>,
     pub size: Option<String>,
+    pub font: Option<String>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct NoteSpan {
@@ -154,6 +157,9 @@ pub struct NoteStylePatch {
     pub italic: Option<bool>,
     pub underline: Option<bool>,
     pub color: Option<String>,
+    pub strike: Option<bool>,
+    pub size: Option<String>,
+    pub font: Option<String>,
     pub clear: bool,
 }
 impl NoteStyle {
@@ -174,6 +180,15 @@ impl NoteStyle {
         }
         if let Some(v) = &patch.color {
             next.color = Some(v.clone());
+        }
+        if let Some(v) = patch.strike {
+            next.strike = v;
+        }
+        if let Some(v) = &patch.size {
+            next.size = Some(v.clone());
+        }
+        if let Some(v) = &patch.font {
+            next.font = Some(v.clone());
         }
         next
     }

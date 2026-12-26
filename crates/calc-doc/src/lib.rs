@@ -98,7 +98,7 @@ mod alternate_styles;
 mod blank;
 mod book_settings;
 mod queries;
-pub use book_settings::{BookSettings, names_book};
+pub use book_settings::{BookPassword, BookSettings, names_book};
 pub use queries::{Attributes, Connection, Queries, QueryTable, TextColumn};
 mod custom_xml;
 pub use custom_xml::{CustomXmlItem, CustomXmlPart};
@@ -115,11 +115,14 @@ mod password;
 mod policy;
 mod office_ui;
 mod ribbon;
+mod rich_text;
+pub use rich_text::{rich_record, rich_text};
 mod save;
 mod session;
 mod session_look;
 mod source;
 mod strict;
+mod usual_form;
 pub mod pivot_style;
 pub mod table_style;
 pub mod cell_styles;
@@ -141,7 +144,7 @@ pub use error::{OpenError, PartReadError, UnsafeName};
 pub use load::{
     BarAxis, BarExtension, CalcMode, CellError, Chart, ChartAnchor, ChartData, ChartPlot,
     ChartSeries, ColorScale, ColumnSpan, ConditionalFormat, ConditionalRule, CustomProperty,
-    DataBar, DateSystem, DisplayObjects, DocumentProperties, DrawingPoint, EditRange,
+    DataBar, DateSystem, DisplayObjects, DocumentProperties, theme_file, DrawingPoint, EditRange,
     FORMULA_MAX_UTF16_CODE_UNITS, FileProtection, FormulaRecord, IconSet, LayoutWarning, LoadError,
     LoadRepair, LoadedSheet, LoadedWorkbook, PropertiesError, PropertiesOfFile, PropertyKind, ReviewLink, ReviewNote,
     RowFormat, SharedFormula, SheetActiveXControl, SheetCharts, SheetGeometry, SheetReview,
@@ -155,14 +158,16 @@ pub use opc::{
 };
 pub use policy::{OpenPolicy, PackageLimits};
 pub use office_ui::{CUSTOM_UI_2006, CUSTOM_UI_2009, OfficeUi, UiElement, UiId, UiPlace};
-pub use calc_xml::{RibbonDocument, RibbonElement, RibbonKind};
+pub use calc_xml::{
+    LiveRibbon, RIBBON_FILLS, RibbonAnswer, RibbonArgument, RibbonDocument, RibbonElement, RibbonInput, RibbonKind, RibbonQuestion,
+};
 pub use save::file_form::{
     FileForm, FileFormError, file_form, file_form_with_links, file_form_with_lookup,
 };
 pub use save::{
     ActiveXChanges, ActiveXPlace, DocumentSnapshot, SaveFormat, SavePlan, SavePolicy, SaveReceipt, SaveRefusal, SaveRelocation, SaveViews,
     SheetProtectionSave, SpreadsheetFormat, StructuralEdits, WriteError, conditional_rule,
-    merge_template_sheets, new_archive, new_condition_rule, new_conditional_rule, new_visual_rule, BarFill, VisualRule, VisualThreshold, icon_count, prepare_save,
+    merge_template_sheets, new_archive, new_condition_rule, new_conditional_rule, new_visual_rule, period_formula, BarFill, BarRule, VisualRule, VisualThreshold, icon_count, prepare_save,
     rename_template_sheet, write,
 };
 pub use session::{
@@ -191,6 +196,10 @@ pub struct OpenedDocument {
 }
 
 impl OpenedDocument {
+    pub(crate) fn of(package: Package) -> Self {
+        OpenedDocument { package: Arc::new(package), legacy: None }
+    }
+
     /// Borrow the opened workbook's underlying OPC package.
     pub fn package(&self) -> &Package {
         &self.package

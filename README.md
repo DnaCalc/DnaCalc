@@ -28,7 +28,7 @@ macros and add-ins. Parts of Excel are still missing or differ; the tracker list
 - **On the Linux command line:** `apps/dnacalc` recalculates workbooks, compares them with the values Excel stored,
   edits cells, and runs macros and add-ins.
 - **On Windows:** the desktop app is a preview.
-- **On the Mac:** not yet offered, and never run there. If you have a Mac, start with
+- **On the Mac:** not yet offered. It built and ran on one Mac on 25 December 2026. If you have a Mac, start with
   [docs/plan/MAC_PLAN.md](docs/plan/MAC_PLAN.md): what to install, how to build, what is missing, in which order.
   Pull requests for the Mac and results of tests on a Mac are welcome, failures too:
   [how to send them](docs/plan/MAC_PLAN.md#how-to-send-us-what-you-find).
@@ -36,6 +36,9 @@ macros and add-ins. Parts of Excel are still missing or differ; the tracker list
 Macros and add-ins do not run until you allow them. You decide how much they may do with one setting,
 [macro security](docs/user/macros.md), and [which add-ins load](docs/user/add-ins.md) depends on the system. If you know Excel,
 [docs/user](docs/user/README.md) introduces what else is new.
+
+If you use an AI agent, [the skill for agents](deploy/agent-skill/dnacalc/SKILL.md) tells it how to work with DNA Calc. It is also at
+[dnacalc.com/SKILL.md](https://dnacalc.com/SKILL.md). DNA Calc needs no AI and calls no AI service.
 
 How the functions compare with Excel, with the numbers behind it: [dnacalc.com/status](https://dnacalc.com/status/).
 Tests run on our own machines; the GitHub workflow is switched off.

@@ -5,13 +5,16 @@ use crate::{
     format_samples, style_alignment,
 };
 
-pub(super) mod borders;
+pub(super) mod auto_format;
+pub(in crate::automation) mod borders;
 mod condition_rules;
 mod conditions;
 pub(super) mod font;
+mod gradient;
 pub(super) mod interior;
+mod shown;
 mod merge;
-pub(super) use conditions::is_condition_part;
+pub(super) use conditions::{is_condition_part, subtract_areas};
 pub(super) use interior::{color_bgr, color_index};
 mod styles;
 
@@ -26,6 +29,15 @@ const AUTOFIT_OWNER: &str = "dc-igr0p";
 type FitMeasurement<'a> = dyn Fn(&HostState, Axis, SheetId, Vec<CellKey>) -> Result<Vec<(u32, u64)>, String> + 'a;
 
 scoped_tls_hkt::scoped_thread_local!(static AUTOFIT_MEASUREMENT: for<'a> &'a FitMeasurement<'a>);
+
+/// What measures where neither the request nor the page does, such as for a COM add-in that can't wait for the page.
+static PROGRAM_MEASUREMENT: std::sync::OnceLock<fn(&HostState, Axis, SheetId, Vec<CellKey>) -> Result<Vec<(u32, u64)>, String>> =
+    std::sync::OnceLock::new();
+
+/// Supply the text measurement of this program, once.
+pub fn set_autofit_measurement(measure: fn(&HostState, Axis, SheetId, Vec<CellKey>) -> Result<Vec<(u32, u64)>, String>) {
+    let _ = PROGRAM_MEASUREMENT.set(measure);
+}
 
 /// Supply text measurement for the workbook commands issued by an application request.
 pub fn with_autofit_measurement<R>(measure: &FitMeasurement<'_>, command: impl FnOnce() -> R) -> R {
@@ -58,6 +70,7 @@ impl WorkbookAutomation {
         Self::register_range_interior(handlers);
         Self::register_range_merge(handlers);
         Self::register_range_borders(handlers);
+        Self::register_auto_format(handlers);
         Self::register_range_styles(handlers);
         Self::register_conditions(handlers);
         Self::register_condition_rules(handlers);
@@ -229,27 +242,46 @@ impl WorkbookAutomation {
         })
     }
 
-    /// `NumberFormatLocal` where the region writes codes as US English does.
+    /// `NumberFormatLocal`: the number format as the region writes it.
     fn number_format_local(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        let same = self.with_range(target, |_, meta, _, _| {
-            Ok(AutoValue::Bool(super::formula::local_formula_syntax_is_invariant(meta.formats.profile)))
+        let mut profile = None;
+        self.with_range(target, |_, meta, _, _| {
+            profile = meta.formats.profile;
+            Ok(AutoValue::Empty)
         })?;
-        if !matches!(same, AutoValue::Bool(true)) {
-            return Err(AutoError::not_modelled(format!("{} for this language or separators", call.label()), OWNER));
+        self.format_code_local(target, call, profile)
+    }
+
+    /// Reads or writes the object's `NumberFormat` in the region's form.
+    pub(in crate::automation) fn format_code_local(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+        profile: Option<crate::FormatProfile>,
+    ) -> Reply {
+        let translated = |code: &AutoValue, local: bool| match code.as_text() {
+            Some(text) => format_code_separators(&text, profile, local)
+                .map(|code| AutoValue::text(&code))
+                .ok_or_else(|| AutoError::not_modelled(format!("{} for this language", call.label()), OWNER)),
+            None => Ok(code.clone()),
+        };
+        if call.member.invoke == InvokeKind::Get {
+            return translated(&self.invoke_named(target, "NumberFormat", InvokeKind::Get, &call.args)?, true);
         }
-        self.invoke_named(target, "NumberFormat", call.member.invoke, &call.args)
+        let args = call.args.iter().map(|code| translated(code, false)).collect::<Result<Vec<_>, _>>()?;
+        self.invoke_named(target, "NumberFormat", call.member.invoke, &args)
     }
 
     /// `ReadingOrder`: xlContext, the only one a cell has here, reads from its text.
+    /// `Range.ReadingOrder`. The grid draws every text by its own direction.
     fn reading_order(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        const CONTEXT: i32 = -5002;
         if call.member.invoke == InvokeKind::Get {
-            return self.with_range(target, |_, _, _, _| Ok(AutoValue::I4(CONTEXT)));
+            return self.read_alignment(target, call, AutoValue::I4, |alignment| {
+                Ok(reading_order_value(alignment.and_then(|a| a.reading_order)))
+            });
         }
-        if integral_format_arg(call)? != CONTEXT {
-            return Err(AutoError::not_modelled("Range.ReadingOrder other than xlContext", OWNER));
-        }
-        self.with_range(target, |_, _, _, _| Ok(AutoValue::Empty))
+        let order = reading_order_arg(call)?;
+        self.put_format(target, call, || Ok(FormatPatch { reading_order: Some(order), ..Default::default() }))
     }
 
     /// `Range.PrefixCharacter`: the apostrophe a text was entered with, or an empty text
@@ -490,7 +522,10 @@ impl WorkbookAutomation {
             let unavailable = |reason: &str| AutoError::not_modelled(
                 format!("Range.AutoFit: {reason}"), AUTOFIT_OWNER,
             );
-            if let Some(sizes) = self.host.fit_contents(area, axis == Axis::Rows) {
+            let own = AUTOFIT_MEASUREMENT.is_set() || PROGRAM_MEASUREMENT.get().is_some();
+            let served = self.host.fit_contents(area, axis == Axis::Rows)
+                .filter(|sizes| !(own && matches!(sizes, Err(AutoError::NotModelled { .. }))));
+            if let Some(sizes) = served {
                 return Ok(SessionCommand::Command(WorkbookCommand::FitContents {
                     sheet,
                     rows: axis == Axis::Rows,
@@ -498,7 +533,7 @@ impl WorkbookAutomation {
                     sizes: sizes?.into_iter().map(|(band, size)| (band, size.to_bits())).collect(),
                 }));
             }
-            if !AUTOFIT_MEASUREMENT.is_set() {
+            if !own {
                 return Err(unavailable("no displayed text measurement is available"));
             }
             if axis == Axis::Columns
@@ -507,9 +542,10 @@ impl WorkbookAutomation {
                 return Err(unavailable("the Normal font needs a different character width"));
             }
             let layouts = host.model().definitions().visible_axis_layouts_for(sheet);
+            // A column is fitted to the texts of hidden rows too, also when it is hidden itself (Excel 16.0.20729).
             let keys = crate::presentation_commands::autofit_samples(host, area, axis == Axis::Rows, |at| {
-                !layouts.get(sheet, Axis::Rows, at.row()).hidden()
-                    && !layouts.get(sheet, Axis::Columns, at.column()).hidden()
+                axis == Axis::Columns
+                    || !layouts.get(sheet, Axis::Rows, at.row()).hidden() && !layouts.get(sheet, Axis::Columns, at.column()).hidden()
             }).map_err(|reason| unavailable(&reason))?;
             let bands: std::collections::BTreeSet<_> = keys.iter().map(|at| match axis {
                 Axis::Rows => at.row(),
@@ -518,8 +554,10 @@ impl WorkbookAutomation {
             let sizes = if keys.is_empty() {
                 Vec::new()
             } else {
-                AUTOFIT_MEASUREMENT.with(|measure| measure(host, axis, sheet, keys))
-                    .map_err(|reason| unavailable(&reason))?
+                match PROGRAM_MEASUREMENT.get() {
+                    Some(measure) if !AUTOFIT_MEASUREMENT.is_set() => measure(host, axis, sheet, keys),
+                    _ => AUTOFIT_MEASUREMENT.with(|measure| measure(host, axis, sheet, keys)),
+                }.map_err(|reason| unavailable(&reason))?
             };
             if sizes.len() > bands.len() || sizes.iter().any(|(index, _)| !bands.contains(index)) {
                 return Err(unavailable("the measurement included an unrequested band"));
@@ -619,8 +657,7 @@ impl WorkbookAutomation {
             let mut uniform = None;
             for at in samples {
                 let code = host
-                    .styles()
-                    .number_format_code(host.cell_style(at))
+                    .style_number_format(host.styles(), host.cell_style(at))
                     .ok_or_else(|| {
                         AutoError::not_modelled(
                             "Range.NumberFormat for an unknown format ID",
@@ -637,20 +674,28 @@ impl WorkbookAutomation {
     }
 
     fn put_number_format(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.put_format(target, call, || {
-            let AutoValue::Text(text) = call.arg(0) else {
-                return Err(AutoError::not_modelled(
-                    "Range.NumberFormat coercion to a format code",
-                    OWNER,
-                ));
-            };
-            let code = String::from_utf16(text.utf16_code_units()).map_err(|_| {
-                AutoError::not_modelled("Range.NumberFormat with unpaired UTF-16", OWNER)
-            })?;
-            Ok(FormatPatch {
-                number_format: Some(code),
-                ..Default::default()
-            })
+        format_arity(call, 1)?;
+        let AutoValue::Text(text) = call.arg(0) else {
+            return Err(AutoError::not_modelled("Range.NumberFormat coercion to a format code", OWNER));
+        };
+        let code = String::from_utf16(text.utf16_code_units())
+            .map_err(|_| AutoError::not_modelled("Range.NumberFormat with unpaired UTF-16", OWNER))?;
+        let patch = FormatPatch { number_format: Some(code.clone()), ..Default::default() };
+        self.mutate_format_areas(target, call, OWNER, |session, range| {
+            patch.validate().map_err(|_| format_error())?;
+            let areas = range.areas().to_vec();
+            // As in the page, the column of one cell grows with its number.
+            if let [cell] = areas.as_slice() && cell.cell_count() == 1 {
+                let host = session.host();
+                let widths = crate::number_width::widen_for_format(host, cell.first(), &code);
+                if !widths.is_empty() {
+                    let mut edits = crate::prepare_format_cells(host, &areas, &patch, &Default::default())
+                        .map_err(|reason| AutoError::not_modelled(reason, OWNER))?;
+                    edits.extend(widths);
+                    return Ok(SessionCommand::Edit { edits });
+                }
+            }
+            Ok(SessionCommand::Command(WorkbookCommand::FormatCells { areas, patch: patch.clone() }))
         })
     }
 
@@ -681,6 +726,20 @@ fn check_dimension_font(host: &HostState, axis: Axis, call: &Call<'_>) -> Result
         ));
     }
     Ok(())
+}
+
+/// xlContext, xlLTR or xlRTL for the direction that a file holds.
+fn reading_order_value(order: Option<u8>) -> i32 {
+    match order { Some(1) => -5003, Some(2) => -5004, _ => -5002 }
+}
+
+fn reading_order_arg(call: &Call<'_>) -> Result<u8, AutoError> {
+    match integral_format_arg(call)? {
+        -5002 => Ok(0),
+        -5003 => Ok(1),
+        -5004 => Ok(2),
+        _ => Err(format_error()),
+    }
 }
 
 fn hidden_axis(area: GridArea, view: RangeAxis, verb: &str) -> Result<Axis, AutoError> {
@@ -758,30 +817,43 @@ fn read_theme_color(color: Option<&calc_doc_model::StyleColor>) -> Option<i32> {
 }
 
 fn tint_arg(call: &Call<'_>) -> Result<FiniteNumber, AutoError> {
-    FiniteNumber::new(f64::from(tint_value(call)? as f32)).ok_or_else(format_error)
+    FiniteNumber::new(tint_value(call)?).ok_or_else(format_error)
 }
 
+/// A tint as Excel keeps it, in whole parts of 32,767: 0.4 becomes 0.399975585192419 (Excel 16.0.20729).
 fn tint_value(call: &Call<'_>) -> Result<f64, AutoError> {
+    const PARTS: f64 = 32_767.0;
     let value = super::report_draw::number(call.arg(0)).map_err(|_| format_error())?;
     if !(-1.0..=1.0).contains(&value) {
         return Err(format_error());
     }
-    Ok(value)
+    let parts = value * PARTS;
+    let whole = if (parts - parts.round()).abs() < 1e-3 { parts.round() } else { parts.trunc() };
+    Ok(whole / PARTS + 0.0)
 }
 
-fn read_style_tint(color: Option<&calc_doc_model::StyleColor>) -> Result<f32, AutoError> {
+fn read_style_tint(color: Option<&calc_doc_model::StyleColor>) -> Result<f64, AutoError> {
     let Some(tint) = color.and_then(|color| color.tint.as_deref()) else {
         return Ok(0.0);
     };
     tint.trim()
-        .parse::<f32>()
+        .parse::<f64>()
         .ok()
         .filter(|number| (-1.0..=1.0).contains(number))
         .ok_or_else(|| AutoError::not_modelled("A stored TintAndShade value outside its range", OWNER))
 }
 
+/// The number of a color. `Color` is a Double, its index and theme color are Longs (Excel 16.0.20729).
+fn color_number(member: &str, value: i32) -> AutoValue {
+    if member == "Color" { AutoValue::R8(f64::from(value)) } else { AutoValue::I4(value) }
+}
+
 fn integral_format_arg(call: &Call<'_>) -> Result<i32, AutoError> {
-    let value = super::report_draw::number(call.arg(0)).map_err(|_| format_error())?;
+    let value = match call.arg(0) {
+        // Interior.Color = "16777215"
+        AutoValue::Text(text) => geometry::text_number(&text.to_string_lossy()).ok_or_else(geometry::type_mismatch)?,
+        value => super::report_draw::number(value).map_err(|_| format_error())?,
+    };
     let integer = value as i32;
     if f64::from(integer) != value {
         return Err(format_error());
@@ -813,4 +885,45 @@ fn format_enum_keyword(values: &[(i32, &str)], call: &Call<'_>) -> Result<String
         .find(|(constant, _)| *constant == value)
         .map(|(_, name)| (*name).to_owned())
         .ok_or_else(format_error)
+}
+
+/// A number format code with its decimal and thousands separators as `profile` writes them, or, not `local`, back from
+/// that. None where the language has its own letters for the parts of a date and the code holds letters.
+fn format_code_separators(code: &str, profile: Option<crate::FormatProfile>, local: bool) -> Option<String> {
+    let Some(profile) = profile else { return Some(code.to_owned()) };
+    let (decimal, thousands) = (profile.decimal_separator.chars().next()?, profile.thousands_separator.chars().next()?);
+    let english = profile.id.stable_name().starts_with("en-");
+    let mut out = String::new();
+    let mut chars = code.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            // Quoted text, a color or condition, and a character after a backslash stay.
+            '"' | '[' => {
+                let end = if c == '"' { '"' } else { ']' };
+                out.push(c);
+                for inside in chars.by_ref() {
+                    out.push(inside);
+                    if inside == end {
+                        break;
+                    }
+                }
+            }
+            '\\' | '_' | '*' => {
+                out.push(c);
+                out.extend(chars.next());
+            }
+            c if !english && c.is_ascii_alphabetic() && c != 'E' => return None,
+            '.' if local => out.push(decimal),
+            ',' if local => out.push(thousands),
+            c if !local && c == decimal => out.push('.'),
+            c if !local && c == thousands => out.push(','),
+            // A point or comma that separates nothing in this region is only a character.
+            '.' | ',' => {
+                out.push('\\');
+                out.push(c);
+            }
+            c => out.push(c),
+        }
+    }
+    Some(out)
 }

@@ -6,8 +6,8 @@
 //!
 //! [`FormulaAssist`] holds the field's state as signals over a text signal its owner keeps, so an
 //! owner can set the text (DNA Calc shows the active cell's formula in it) and read it back. Each
-//! part is its own view, placed by the owner: [`FormulaAssist::field`], [`FormulaAssist::popup`],
-//! [`FormulaAssist::signature`] and [`FormulaAssist::help`]. Every element a person uses carries a
+//! part is its own view, placed by the owner: [`FormulaAssist::field`], [`FormulaAssist::popup`] and
+//! [`FormulaAssist::help`]. Every element a person uses carries a
 //! `data-onecalc` attribute naming its role, in both applications.
 //!
 //! Moved out of DNA OneCalc's surface (D3, `apps/dna-onecalc/src/surface.rs`) into this library,
@@ -307,6 +307,12 @@ impl Pointing {
 #[derive(Clone, Copy)]
 struct Ext {
     scope: RwSignal<assist::Scope>,
+    /// Whether the scope holds every function of the workbook, so that another name is one nobody has.
+    known: RwSignal<bool>,
+    /// The field has the keyboard.
+    focused: RwSignal<bool>,
+    /// While this doesn't hold, the owner has no use for completion and argument help.
+    wanted: StoredValue<Option<Signal<bool>>>,
     focus: RwSignal<Option<TextSpan>>,
     part_status: RwSignal<String>,
     part: StoredValue<Option<PartEvaluator>, LocalStorage>,
@@ -410,6 +416,9 @@ impl FormulaAssist {
             history,
             ext: StoredValue::new_local(Ext {
                 scope,
+                known: RwSignal::new(true),
+                focused: RwSignal::new(false),
+                wanted: StoredValue::new(None),
                 focus: RwSignal::new(None),
                 part_status: RwSignal::new(String::new()),
                 part: StoredValue::new_local(None),
@@ -451,6 +460,37 @@ impl FormulaAssist {
     /// owner sets it (DNA Calc from the workbook, OneCalc from its session).
     pub fn scope(self) -> RwSignal<assist::Scope> {
         self.ext().scope
+    }
+
+    /// Whether the scope holds every function there is, so that the help can say that nobody has a name. True at first.
+    pub fn set_knows_functions(self, known: bool) {
+        self.ext().known.set(known);
+    }
+
+    pub(crate) fn knows_functions(self) -> bool {
+        self.ext().known.get()
+    }
+
+    /// The owner shows completion and argument help only while `wanted` holds, such as while its draft is open.
+    pub fn show_help_while(self, wanted: Signal<bool>) {
+        self.ext().wanted.set_value(Some(wanted));
+    }
+
+    /// Whether completion and argument help have a place now: the field has the keyboard and its owner a draft.
+    pub(crate) fn help_wanted(self) -> bool {
+        self.ext().focused.get() && self.ext().wanted.get_value().is_none_or(|wanted| wanted.get())
+    }
+
+    /// The field got or lost the keyboard. A field that leaves the page loses it when its state is gone already.
+    pub fn set_focused(self, focused: bool) {
+        if let Some(ext) = self.ext.try_get_value() {
+            ext.focused.try_set(focused);
+        }
+    }
+
+    /// Whether the formula's end is a reference that is being pointed at.
+    pub(crate) fn points(self) -> bool {
+        self.pointing().with(Option::is_some)
     }
 
     /// The part of the formula a trace step or an evaluated selection points at, drawn behind
@@ -530,15 +570,20 @@ impl FormulaAssist {
             self.focus().set(None);
         }
         self.caret.set(at);
+        self.complete_at(&text, at, text_changed);
+    }
+
+    /// The list of completions for the caret at `at`, for an owner that keeps the text itself.
+    pub fn complete_at(self, text: &str, at: usize, text_changed: bool) {
         if self.composing.get_untracked() {
             return;
         }
-        let inside_reference = !text_changed && reference_span(&text, at, at)
+        let inside_reference = !text_changed && reference_span(text, at, at)
             .is_some_and(|span| span.start < at && at < span.end());
         let completion = if inside_reference {
             None
         } else {
-            self.scope().with_untracked(|scope| assist::complete_in(&text, at, scope))
+            self.scope().with_untracked(|scope| assist::complete_in(text, at, scope))
         };
         let prefix_now = completion.as_ref().map(|c| c.prefix.clone());
         if self.dismissed.get_untracked() != prefix_now {
@@ -756,8 +801,7 @@ impl FormulaAssist {
     }
 
     /// The same field with the completion list and the signature help drawn as a pop-up anchored
-    /// at the caret, inside the field, as Excel draws them under its formula bar. The owner then
-    /// places neither [`FormulaAssist::popup`] nor [`FormulaAssist::signature`]. The keys are the
+    /// at the caret, inside the field, as Excel draws them under its formula bar. The keys are the
     /// field's own: arrows choose, Tab or Enter accept, Escape closes.
     pub fn anchored_field(
         self,
@@ -778,13 +822,13 @@ impl FormulaAssist {
         )
     }
 
-    /// An invisible copy of the text up to the caret, laid out exactly as the field lays out its
-    /// own, and a zero-width anchor after it: the pop-up is positioned from the anchor, so it
-    /// follows the caret through wrapped lines without measuring anything.
+    /// An invisible copy of the text up to where the help belongs, laid out exactly as the field lays out its
+    /// own, and a zero-width anchor after it: the help is placed from the anchor, so it
+    /// follows the text through wrapped lines.
     fn caret_overlay(self, mirror: NodeRef<leptos::html::Div>) -> impl IntoView {
-        let (text, caret) = (self.text, self.caret);
+        let text = self.text;
         let before = move || {
-            let at = caret.get();
+            let at = self.card_start();
             text.with(|text| {
                 let mut units = 0;
                 text.chars()
@@ -796,13 +840,16 @@ impl FormulaAssist {
                     .collect::<String>()
             })
         };
+        let anchor = NodeRef::<leptos::html::Span>::new();
+        let place = move || {
+            let at = anchor.get_untracked()?.get_bounding_client_rect();
+            Some((at.left(), at.top(), at.bottom()))
+        };
         view! {
             <div class="oc-mirror" data-onecalc="caret-overlay" node_ref=mirror>
                 <span aria-hidden="true">{before}</span>
-                <div class="oc-anchor">
-                    <div class="oc-pop-down">{self.popup()}</div>
-                    <div class="oc-sig-up">{self.signature()}</div>
-                </div>
+                <span class="oc-anchor" node_ref=anchor></span>
+                {self.floating(place)}
             </div>
         }
     }
@@ -907,6 +954,8 @@ impl FormulaAssist {
                     placeholder=placeholder
                     prop:value=move || text.get()
                     prop:readOnly=move || self.readonly.get() || read_only.is_some_and(|r| r.get())
+                    on:focus=move |_| self.set_focused(true)
+                    on:blur=move |_| self.set_focused(false)
                     on:input=move |_| self.sync_from_field(true)
                     on:compositionstart=move |_| {
                         self.composing.set(true);
@@ -1484,9 +1533,10 @@ impl FormulaAssist {
                         .enumerate()
                         .map(|(index, proposal)| {
                             let label = proposal.label().to_owned();
-                            let signature = match (&proposal.target, &proposal.descriptor) {
-                                (Some(target), _) => target.signature_help().display,
-                                (None, Some(descriptor)) => descriptor.signature(),
+                            let about = match (&proposal.target, &proposal.descriptor) {
+                                (Some(target), _) => help::description(*target).unwrap_or_default().to_owned(),
+                                (None, Some(descriptor)) if descriptor.description.is_empty() => descriptor.origin.clone(),
+                                (None, Some(descriptor)) => descriptor.description.clone(),
                                 (None, None) => proposal.kind_name().to_owned(),
                             };
                             let class = if index == selected { "oc-sel" } else { "" };
@@ -1505,7 +1555,7 @@ impl FormulaAssist {
                                     }
                                 >
                                     <span data-onecalc="completion-label">{label}</span>
-                                    <small>{signature}</small>
+                                    <small>{about}</small>
                                 </li>
                             }
                         })
@@ -1518,48 +1568,6 @@ impl FormulaAssist {
                     })
                 }
             })
-        }
-    }
-
-    /// The signature help line of the call the caret is in.
-    pub fn signature(self) -> impl IntoView {
-        let call = self.call;
-        move || {
-            let site = call.get()?;
-            let view = match site.target {
-                Some(target) => {
-                    let (before, current, after) = signature_pieces(target, site.active_argument);
-                    view! {
-                        <div class="oc-sig" data-onecalc="signature">
-                            {before}
-                            <strong data-onecalc="active-parameter">{current}</strong>
-                            {after}
-                        </div>
-                    }
-                    .into_any()
-                }
-                None => match &site.registered {
-                    Some(descriptor) => {
-                        let (before, current, after) =
-                            descriptor.signature_pieces(site.active_argument);
-                        view! {
-                            <div class="oc-sig" data-onecalc="signature">
-                                {before}
-                                <strong data-onecalc="active-parameter">{current}</strong>
-                                {after}
-                            </div>
-                        }
-                        .into_any()
-                    }
-                    None => view! {
-                        <div class="oc-sig oc-err" data-onecalc="signature">
-                            {format!("DNA Calc knows no function named {}", site.callee)}
-                        </div>
-                    }
-                    .into_any(),
-                },
-            };
-            Some(view)
         }
     }
 
@@ -1728,9 +1736,9 @@ pub fn registered_help_view(descriptor: calc_fml::CallableDescriptor) -> impl In
         .iter()
         .map(|parameter| {
             let text = if parameter.description.is_empty() {
-                parameter.name.clone()
+                parameter.label()
             } else {
-                format!("{}: {}", parameter.name, parameter.description)
+                format!("{}: {}", parameter.label(), parameter.description)
             };
             view! { <li data-onecalc="help-parameter">{text}</li> }
         })
@@ -1741,6 +1749,11 @@ pub fn registered_help_view(descriptor: calc_fml::CallableDescriptor) -> impl In
             <code data-onecalc="help-signature">{signature}</code>
             <p data-onecalc="help-description">{description}</p>
             <ul data-onecalc="help-parameters">{parameters}</ul>
+            {calc_skin::web_page(&descriptor.help_topic).map(|url| view! {
+                <p class="oc-help-source" data-onecalc="help-handbook">
+                    <a href=url.to_owned() target="_blank" rel="noopener noreferrer">"Read its author's help"</a>
+                </p>
+            })}
             <p data-onecalc="help-status">
                 {format!("Registered function from {}; {category}{traits}.", descriptor.origin)}
             </p>
@@ -1802,6 +1815,17 @@ pub fn help_view(target: FunctionCallTarget<'static>) -> impl IntoView {
         .map(|words| view! { <p data-onecalc="help-status">{words}</p> });
     let description = help::description(target)
         .map(|text| view! { <p data-onecalc="help-description">{text}</p> });
+    let arguments = target.signature_help().parameters.into_iter()
+        .filter_map(|held| {
+            let text = help::argument_description(target, held.name)?;
+            Some(view! { <li data-onecalc="help-parameter">{format!("{}: {text}", held.name)}</li> })
+        })
+        .collect_view();
+    let handbook = calc_skin::site::handbook_page(target.spelling()).map(|page| view! {
+        <p class="oc-help-source" data-onecalc="help-handbook">
+            <a href=page.url target="_blank" rel="noopener noreferrer">"Read about it in the Handbook"</a>
+        </p>
+    });
     // Our own description, with a link to Microsoft's article where there is one.
     let source = help::help(target)
         .and_then(|h| h.source)
@@ -1820,7 +1844,9 @@ pub fn help_view(target: FunctionCallTarget<'static>) -> impl IntoView {
             <h3 data-onecalc="help-name">{target.spelling()}</h3>
             <code data-onecalc="help-signature">{signature}</code>
             {description}
+            <ul data-onecalc="help-parameters">{arguments}</ul>
             {status}
+            {handbook}
             {source}
             <p data-onecalc="help-arity">{arity_line(target)}</p>
         </aside>

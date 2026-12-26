@@ -23,6 +23,15 @@ fn active(table: &PivotTable) -> impl Iterator<Item = &PivotFilter> {
 
 /// The layout of `table`, with its filters.
 pub(super) fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayout, PivotIssue> {
+    // Choices that contradict each other leave the line and the column of grand totals (Excel 16.0.20729, dc-p1ef1.17).
+    if slicers::leave_nothing(table, cache)? {
+        let mut empty = without_rows(table, render::layout(&slicers::unfiltered(table), cache)?)?;
+        if axis_fields(&table.column_fields).next().is_some() {
+            empty = without_columns(table, empty)?;
+        }
+        slicers::refilter(table, &mut empty.table);
+        return Ok(empty);
+    }
     if table.filters.is_empty() {
         return render::layout(table, cache);
     }
@@ -36,9 +45,6 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayo
     }
     if records::show_all_mode(&plain) || records::show_all_rows_mode(&plain) {
         return Err(bad("Filtering a field that shows its items without data is not modelled"));
-    }
-    if !cache.calculated_items.is_empty() {
-        return Err(bad("Filtering a PivotTable with calculated items is not modelled"));
     }
     let folded = one_spelling(table, cache);
     let cache = folded.as_ref().unwrap_or(cache);
@@ -70,31 +76,36 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayo
     Ok(empty)
 }
 
+/// The items of `field` that are one text in several spellings, each with the one of the first record.
+pub(super) fn first_spellings(cache: &PivotCache, field: usize) -> BTreeMap<u32, u32> {
+    let mut first = BTreeMap::new();
+    let (Some(snapshot), Some(source)) = (cache.snapshot.as_deref(), cache.fields.get(field).filter(|source| source.group.is_none())) else { return first };
+    let mut texts: Vec<_> = (0..).zip(&source.items).filter(|(_, item)| matches!(item, PivotItem::Text(_))).collect();
+    texts.sort_by(|a, b| records::compare(a.1, b.1).unwrap_or(Ordering::Equal));
+    let same = texts.chunk_by(|a, b| records::compare(a.1, b.1) == Some(Ordering::Equal)).filter(|same| same.len() > 1);
+    // The spellings by their group, until the records say which one is first.
+    let groups: BTreeMap<u32, usize> = same.enumerate().flat_map(|(group, same)| same.iter().map(move |(item, _)| (*item, group))).collect();
+    if groups.is_empty() {
+        return first;
+    }
+    let mut of_group = BTreeMap::new();
+    for record in &snapshot.records {
+        if let Some(PivotItem::Index(item)) = record.get(field)
+            && let Some(group) = groups.get(item)
+        {
+            of_group.entry(*group).or_insert(*item);
+        }
+    }
+    first.extend(groups.iter().filter_map(|(item, group)| Some((*item, *of_group.get(group)?))));
+    first
+}
+
 /// The cache with one spelling of each text on the axes of `table`, that of the first record, as the table shows them: "abc"
 /// and "ABC" are one item. `None` when it has no text in two spellings.
 pub(super) fn one_spelling(table: &PivotTable, cache: &PivotCache) -> Option<PivotCache> {
     let snapshot = cache.snapshot.as_deref()?;
-    let mut spellings = BTreeMap::<usize, BTreeMap<u32, u32>>::new();
-    for field in axis_fields(&table.row_fields).chain(axis_fields(&table.column_fields)) {
-        let Some(source) = cache.fields.get(field).filter(|source| source.group.is_none()) else { continue };
-        let mut texts: Vec<_> = (0..).zip(&source.items).filter(|(_, item)| matches!(item, PivotItem::Text(_))).collect();
-        texts.sort_by(|a, b| records::compare(a.1, b.1).unwrap_or(Ordering::Equal));
-        let same = texts.chunk_by(|a, b| records::compare(a.1, b.1) == Some(Ordering::Equal)).filter(|same| same.len() > 1);
-        // The spellings by their group, until the records say which one is first.
-        let groups: BTreeMap<u32, usize> = same.enumerate().flat_map(|(group, same)| same.iter().map(move |(item, _)| (*item, group))).collect();
-        if groups.is_empty() {
-            continue;
-        }
-        let mut first = BTreeMap::new();
-        for record in &snapshot.records {
-            if let Some(PivotItem::Index(item)) = record.get(field)
-                && let Some(group) = groups.get(item)
-            {
-                first.entry(*group).or_insert(*item);
-            }
-        }
-        spellings.insert(field, groups.iter().filter_map(|(item, group)| Some((*item, *first.get(group)?))).collect());
-    }
+    let spellings: BTreeMap<usize, BTreeMap<u32, u32>> = axis_fields(&table.row_fields).chain(axis_fields(&table.column_fields))
+        .map(|field| (field, first_spellings(cache, field))).filter(|(_, spellings)| !spellings.is_empty()).collect();
     if spellings.is_empty() {
         return None;
     }
@@ -252,6 +263,9 @@ pub(super) fn passing(
     cache: &PivotCache,
     snapshot: &PivotSnapshot,
 ) -> Result<Vec<bool>, PivotIssue> {
+    if !cache.calculated_items.is_empty() && active(table).next().is_some() {
+        return Err(refusal(&table.part, "The rows behind a value of a filtered PivotTable with calculated items are not modelled"));
+    }
     pass(table, cache, snapshot).map(|passed| passed.marks)
 }
 
@@ -314,7 +328,7 @@ fn pass(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSnapshot) -> Res
 
 /// Whether the item `index` of a field that is not grouped passes a date filter.
 fn date_passes(cache: &PivotCache, field: usize, index: u32, kind: &PivotFilterKind) -> Result<bool, &'static str> {
-    let source = cache.fields.get(field).filter(|field| field.group.is_none())
+    let source = cache.fields.get(field).filter(|field| !field.is_grouped())
         .ok_or("A date filter of a grouped field is not modelled")?;
     match source.items.get(index as usize) {
         Some(PivotItem::Missing | PivotItem::Text(_)) => date_fits(None, kind),
@@ -437,11 +451,22 @@ fn by_total(
         Ok((above, records::axis_value(cache, record, field)?.1))
     };
     let mut groups = BTreeMap::<Vec<u32>, BTreeMap<u32, Total>>::new();
+    let mut calculated = formula::Sums::of(table, cache, data.field as usize)?;
     for (record, _) in snapshot.records.iter().zip(&*passing).filter(|(_, passes)| **passes) {
         if page_allows(table, cache, record)? {
             let (above, item) = place(record)?;
-            groups.entry(above).or_default().entry(item).or_default()
-                .push(resolve(cache, record, data.field as usize)?)?;
+            let total = groups.entry(above.clone()).or_default().entry(item).or_default();
+            match &mut calculated {
+                Some(sums) => sums.add((above, item), cache, record)?,
+                None => total.push(resolve(cache, record, data.field as usize)?)?,
+            }
+        }
+    }
+    if let Some(sums) = calculated {
+        for (above, totals) in &mut groups {
+            for (item, total) in totals {
+                *total = sums.total(&(above.clone(), *item), cache, &snapshot.numeric)?;
+            }
         }
     }
     let mut kept = BTreeSet::new();

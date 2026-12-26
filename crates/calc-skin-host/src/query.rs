@@ -255,6 +255,9 @@ fn pivot_detail(host: &HostState, at: CellKey, meter: &mut QueryWork) -> Result<
             wrap_width: None,
             icon: false,
             arrow: None,
+            turn: None,
+            script: None,
+            line: None,
         }).collect(),
     };
     let headers = detail.columns.iter().zip(1..).map(|(name, band)| (band, name.clone())).collect();
@@ -670,7 +673,7 @@ pub(crate) fn invalidated(
         }
         WorkbookQuery::ReferenceOperands { .. } => authored,
         WorkbookQuery::DataEdge { .. } | WorkbookQuery::ColumnEntries { .. } | WorkbookQuery::PivotItems { .. }
-        | WorkbookQuery::Pivot { .. } | WorkbookQuery::PivotCell { .. } | WorkbookQuery::PivotValue { .. } | WorkbookQuery::PivotDetail { .. } | WorkbookQuery::PivotColumns | WorkbookQuery::PivotLabel { .. } => authored || recalculated,
+        | WorkbookQuery::Pivot { .. } | WorkbookQuery::PivotItemFormulas { .. } | WorkbookQuery::PivotPages { .. } | WorkbookQuery::PivotCell { .. } | WorkbookQuery::PivotValue { .. } | WorkbookQuery::PivotDetail { .. } | WorkbookQuery::PivotColumns | WorkbookQuery::PivotLabel { .. } => authored || recalculated,
         WorkbookQuery::ExpressionTree { .. }
         | WorkbookQuery::TrialFor { .. }
         | WorkbookQuery::EvaluateDraftPart { .. } => {
@@ -718,6 +721,8 @@ pub(crate) fn invalidated(
         WorkbookQuery::Properties => false,
         // `Connection::next_frame` watches the add-ins' own revision.
         WorkbookQuery::Addins => false,
+        // `Connection::next_frame` watches the functions' own revision. Names, macros and descriptions are the workbook's.
+        WorkbookQuery::Functions => authored,
         WorkbookQuery::ConditionalRules { .. } => authored,
         WorkbookQuery::ValidationRule { .. } => authored,
         WorkbookQuery::FormulaNames { .. } => authored,
@@ -1334,7 +1339,7 @@ fn over(upper: CellBorders, lower: CellBorders) -> CellBorders {
     }
 }
 
-fn dress_font(font: &mut CellFontEffects, look: &calc_host::CellLook) {
+pub(crate) fn dress_font(font: &mut CellFontEffects, look: &calc_host::CellLook) {
     font.bold = look.bold.unwrap_or(font.bold);
     font.italic = look.italic.unwrap_or(font.italic);
     font.strikethrough = look.strike.unwrap_or(font.strikethrough);
@@ -1513,6 +1518,13 @@ fn show_cell_with(
     {
         alignment_shown.horizontal = calc_skin::HorizontalAlignment::Left;
     }
+    // The parts of a text that have looks of their own, where the cell shows the text as it is.
+    let pieces = match projected.input() {
+        Some(calc_doc_model::CellInput::Text(own)) if own.text().utf16_code_units().iter().copied().eq(text.encode_utf16()) => {
+            crate::cell_format::text_pieces(host, at, style, &text, conditional_ink.or(section_color), look)
+        }
+        _ => Vec::new(),
+    };
     WorkbookCell {
         at: Key::of(at),
         input,
@@ -1528,6 +1540,7 @@ fn show_cell_with(
         wrap_text: alignment.is_some_and(|alignment| alignment.wrap_text),
         font_effects,
         face: crate::cell_format::cell_face(host, style).map(Box::new),
+        pieces,
         row_face: None,
         font_color,
         solid_fill,
@@ -1669,6 +1682,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                     calc_skin::TableTyping { grow: typing.grow, fill: typing.fill }
                 }),
                 macro_keys: state.runtime.shortcuts(),
+                heard_clicks: calc_skin::HeardClicks { double: held.hears_clicks(false), right: held.hears_clicks(true) },
                 edited: state.own_entry().unsaved,
                 layout_edited: stamp.view != state.saved_at.view,
                 date1904: host.declared_date1904(),
@@ -1769,6 +1783,20 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             let at = cell(*at)?;
             checked_sheet(host, Sheet::of(at.sheet()))?;
             query::PivotItemsAt::encode(&pivot_items(host, at, *field, &mut meter)?)?
+        }
+        WorkbookQuery::PivotItemFormulas { at } => {
+            let at = cell(*at)?;
+            checked_sheet(host, Sheet::of(at.sheet()))?;
+            let formulas = crate::pivot_facts::item_formulas(host, at).map_err(|reason| Refusal::Excel { reason })?;
+            meter.charge_bytes(&formulas)?;
+            query::PivotItemFormulasAt::encode(&formulas)?
+        }
+        WorkbookQuery::PivotPages { at } => {
+            let at = cell(*at)?;
+            checked_sheet(host, Sheet::of(at.sheet()))?;
+            let pages = crate::pivot_facts::pages(host, at);
+            meter.charge_bytes(&pages)?;
+            query::PivotPagesAt::encode(&pages)?
         }
         WorkbookQuery::Pivot { at } => {
             let at = cell(*at)?;
@@ -2048,6 +2076,12 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             let addins = state.addins.as_ref().map_or_else(crate::AddinDesk::nothing, |desk| desk.list());
             meter.charge_bytes(&addins)?;
             query::AddinsOf::encode(&addins)?
+        }
+        WorkbookQuery::Functions => {
+            meter.work(1, 0, 0)?;
+            let functions = crate::functions::list(state);
+            meter.charge_bytes(&functions)?;
+            query::FunctionsOf::encode(&functions)?
         }
         WorkbookQuery::PageSetup { sheet } => {
             meter.work(1, 0, 0)?;
@@ -2371,7 +2405,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                 WorkbookQuery::PrintIgnoringArea { .. } => PrintScope::IgnoreArea,
                 _ => PrintScope::Sheet,
             };
-            query::PrintPreviewOf::encode(&print_preview(&state.controls, state.session().has_pending_calculation(), host, *sheet, selected, PrintLimits::PREVIEW, &mut meter)?)?
+            query::PrintPreviewOf::encode(&print_preview(&state.controls, &state.session(), host, *sheet, selected, PrintLimits::PREVIEW, &mut meter)?)?
         }
         WorkbookQuery::PrintPlan { source } => {
             let (sheet, selected) = match source {
@@ -2427,6 +2461,12 @@ pub fn print_pages(session: &HostSession, sheet: calc_host::value::SheetId, part
     print_part(session, &SheetControls::default(), Sheet::of(sheet), scope)
 }
 
+/// These cells as one page of their own size at 100%, without margins, headings or anything else around them. `screen`
+/// shows the grid lines where the window shows them; otherwise they are there where the sheet prints them.
+pub fn cells_as_page(session: &HostSession, cells: calc_host::value::GridArea, screen: bool) -> Result<WorksheetPrint, Refusal> {
+    print_part(session, &SheetControls::default(), Sheet::of(cells.sheet()), PrintScope::Picture(Area::of(cells), screen))
+}
+
 fn print_part(session: &HostSession, controls: &SheetControls, sheet: Sheet, scope: PrintScope<'_>) -> Result<WorksheetPrint, Refusal> {
     let none = Budget { cells: 0, nodes: 0, edges: 0, bytes: 0, millis: 0 };
     let mut meter = QueryWork {
@@ -2434,13 +2474,31 @@ fn print_part(session: &HostSession, controls: &SheetControls, sheet: Sheet, sco
         alternative: "Print a smaller area",
         ..QueryWork::scan(none, "")
     };
-    print_preview(controls, session.has_pending_calculation(), session.host(), sheet, scope, PrintLimits::FILE, &mut meter)
+    print_preview(controls, session, session.host(), sheet, scope, PrintLimits::FILE, &mut meter)
 }
 
 enum PrintScope<'a> {
     Sheet,
     IgnoreArea,
     Selection(&'a [Area]),
+    /// The cells of [`cells_as_page`], and whether they look as on the screen.
+    Picture(Area, bool),
+}
+
+/// The plan of [`cells_as_page`].
+fn picture_plan(host: &HostState, id: calc_host::value::SheetId, area: Area) -> calc_skin::print::PrintPlan {
+    let layout = worksheet_metrics(&geometry_with_plan(host, id, None));
+    let width = layout.col_start(area.1.3 + 1) - layout.col_start(area.0.3);
+    let height = layout.row_start(area.1.2 + 1) - layout.row_start(area.0.2);
+    let page = calc_skin::print::PrintPage {
+        number: 1, body: area, width, height, offset_x: 0., offset_y: 0., manual_bottom: false, manual_right: false,
+        regions: vec![calc_skin::print::PrintRegion { area, x: 0., y: 0., width, height }],
+    };
+    // One pixel more holds the lines at the right and the bottom.
+    let (paper_width, paper_height) = (width + 1., height + 1.);
+    calc_skin::print::PrintPlan {
+        paper_width, paper_height, margins: [0.; 6], scale: 1., pages: vec![page], note_pages: Vec::new(), breaks: Default::default(),
+    }
 }
 
 fn print_plan(
@@ -2451,6 +2509,7 @@ fn print_plan(
 ) -> Result<calc_skin::print::PrintPlan, Refusal> {
     let layout = calc_host::print_plan::print_geometry(host, id);
     match scope {
+        PrintScope::Picture(area, _) => Ok(picture_plan(host, id, area)),
         PrintScope::Selection(areas) => {
             if areas.is_empty() || areas.len() > calc_skin::print::MAX_PRINT_PAGES {
                 return Err(invalid("Choose between 1 and 200 worksheet areas to print."));
@@ -2466,6 +2525,26 @@ fn print_plan(
         Some(what) => unavailable("dc-971p.57", what),
         None => Refusal::Excel { reason },
     })
+}
+
+/// The pictures of the sheet's headers and footers as an image for the page.
+fn header_pictures(host: &HostState, sheet: calc_host::value::SheetId, meter: &mut QueryWork) -> Result<Vec<calc_skin::PrintHeaderPicture>, Refusal> {
+    use base64::Engine as _;
+    let encode = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
+    let setup = host.model().definitions().page_setup(sheet);
+    let mut out = Vec::new();
+    for (place, picture) in &setup.pictures {
+        let (width, height) = (picture.width as f64 / 9_525., picture.height as f64 / 9_525.);
+        let image = calc_doc_model::ShapePicture { image: Some(picture.image.clone()), ..Default::default() };
+        let svg = calc_chart_render::picture::source(&image).ok()
+            .and_then(|(kind, bytes)| picture.svg(width, height, &format!("data:{kind};base64,{}", encode(&bytes))))
+            .ok_or_else(|| unavailable("dc-3zb90", "Printing a header or footer picture of this kind"))?;
+        meter.charge_payload((svg.len().div_ceil(3) as u64) * 4)?;
+        out.push(calc_skin::PrintHeaderPicture {
+            place: place.clone(), width, height, image: format!("data:image/svg+xml;base64,{}", encode(svg.as_bytes())),
+        });
+    }
+    Ok(out)
 }
 
 /// A picture, or a shape filled with one, at any depth.
@@ -2486,7 +2565,7 @@ fn leave_values(cell: &mut calc_skin::WorkbookCell) {
 /// Held values need a visible warning. Never silently print an incomplete or stale projection.
 fn print_preview(
     controls: &SheetControls,
-    calculating: bool,
+    session: &HostSession,
     host: &HostState,
     sheet: Sheet,
     scope: PrintScope<'_>,
@@ -2494,16 +2573,22 @@ fn print_preview(
     meter: &mut QueryWork,
 ) -> Result<WorksheetPrint, Refusal> {
     let id = checked_sheet(host, sheet)?;
-    if calculating {
+    if session.has_pending_calculation() {
         return Err(invalid("Wait for calculation to finish before printing."));
     }
-    let settings = calc_host::print_plan::page_settings(host, id);
+    let mut settings = calc_host::print_plan::page_settings(host, id);
+    if let PrintScope::Picture(_, screen) = scope {
+        let view = host.sheet_view(id).and_then(|view| view.show_grid_lines).unwrap_or(true);
+        let lines = if screen { view } else { settings.print_gridlines() };
+        settings = Default::default();
+        settings.sections.entry("printOptions".into()).or_default().insert("gridLines".into(), if lines { "1" } else { "0" }.into());
+    }
     let comments = settings.get("pageSetup", "cellComments").unwrap_or("none");
     if comments != "none" && host.loaded().sheet(id).is_some_and(|source| !source.review().unsupported.is_empty()) {
         return Err(unavailable("dc-971p.57", "Printing unread review fields"));
     }
     let explicit = match scope {
-        PrintScope::Selection(_) => true,
+        PrintScope::Selection(_) | PrintScope::Picture(..) => true,
         PrintScope::Sheet => calc_host::print_name(host, id, "_xlnm.Print_Area").is_some_and(|area| !area.is_empty()),
         PrintScope::IgnoreArea => false,
     };
@@ -2608,7 +2693,13 @@ fn print_preview(
     let print_area = crate::page_setup::print_area(host, id);
     let print_titles = crate::page_setup::print_titles(host, id);
     meter.charge_payload(print_area.len() as u64 + print_titles.len() as u64)?;
+    // A picture of cells has no headers, and draft quality leaves pictures out.
+    let header_pictures = if draft || settings.headers.is_empty() { Vec::new() } else { header_pictures(host, id, meter)? };
+    let path = session.file_location().and_then(|name| Some(name[..=name.rfind(['/', '\\'])?].to_owned())).unwrap_or_default();
     Ok(WorksheetPrint {
+        header_pictures,
+        path,
+        theme: host.theme_colours().to_vec(),
         print_area,
         print_titles,
         notes,
@@ -2670,6 +2761,15 @@ fn geometry(host: &HostState, id: calc_host::value::SheetId) -> WorksheetGeometr
     geometry_with_plan(host, id, plan.as_ref())
 }
 
+/// Whether the page measures the letters in a cell for its row: they are larger than the Normal style's, or wrap.
+fn measured_letters(host: &HostState) -> impl Fn(CellKey) -> bool + '_ {
+    let normal = crate::cell_format::normal_face(host).map_or(20., |face| face.line());
+    move |at| {
+        host.cell_alignment(at).is_some_and(|alignment| alignment.wrap_text)
+            || crate::cell_format::cell_face(host, host.cell_style(at)).is_some_and(|face| face.line() > normal)
+    }
+}
+
 fn geometry_with_plan(
     host: &HostState,
     id: calc_host::value::SheetId,
@@ -2702,11 +2802,19 @@ fn geometry_with_plan(
             ..Default::default()
         })).col_width / digit
     });
+    let measured = measured_letters(host);
     WorksheetGeometry {
         rows: size
             .into_iter()
             .flat_map(|g| g.rows.iter())
-            .map(|(&row, format)| (row, format.height, format.hidden))
+            // The page measures the letters of a row that grew itself, which is more exact than the host's estimate.
+            .map(|(&row, format)| {
+                let own = host.row_grew(id, row) && CellKey::new(id, row, 1).ok()
+                    .zip(CellKey::new(id, row, calc_host::value::MAX_COLUMNS).ok())
+                    .and_then(|(first, last)| GridArea::new(first, last).ok())
+                    .is_some_and(|area| host.model().cells(area).into_iter().flatten().any(|(at, _)| measured(at)));
+                (row, format.height.filter(|_| !own), format.hidden)
+            })
             .collect(),
         rows_hidden: size.is_some_and(|g| g.rows_hidden),
         columns: size
@@ -2815,7 +2923,7 @@ fn fit_contents(
         return Err(unsupported(&format!("{label} in this worksheet display")));
     }
     let metrics = fit_metrics(&geometry);
-    let visible = |at: CellKey| metrics.width(at.column()) > 0.0 && metrics.height(at.row()) > 0.0;
+    let visible = |at: CellKey| !rows || metrics.width(at.column()) > 0.0 && metrics.height(at.row()) > 0.0;
     let normal_line = geometry.normal_face.as_ref().map_or(20., calc_skin::CellFace::line);
     let merges = host.merged_areas(sheet);
     let keys = if automatic {
@@ -2910,6 +3018,7 @@ fn fit_samples(
 ) -> Result<AutoFitContents, Refusal> {
     let geometry = geometry(host, sheet);
     let metrics = fit_metrics(&geometry);
+    let usual_width = fit_metrics(&WorksheetGeometry { columns: Vec::new(), ..geometry.clone() }).width(1);
     let merges = host.merged_areas(sheet);
     let normal_line = geometry.normal_face.as_ref().map_or(20., calc_skin::CellFace::line);
     let unsupported = |what: &str| unavailable("dc-s2xup", what);
@@ -2924,8 +3033,12 @@ fn fit_samples(
         let at = projected.at();
         // A PivotTable's bold labels are wider.
         let dress = styles.look(host, at).filter(|look| matches!(look, calc_host::StyleLook::Over(_)));
-        let mut cell = show_cell_with(host, projected, dress.as_ref(), None);
-        if cell.text.is_empty() {
+        let look = conditional.look(host, at);
+        // A column is as wide as the bold letters or the number format of a conditional format want it.
+        let mut cell = show_cell_with(host, projected, dress.as_ref(), look.as_ref().filter(|_| !rows));
+        // A cell that shows its icon alone asks for no width.
+        let icon_alone = !rows && look.as_ref().and_then(|look| look.icon.as_ref()).is_some_and(|icon| !icon.show_value);
+        if cell.text.is_empty() || icon_alone {
             continue;
         }
         // Merged cells give their row one line's height, whether they wrap or hold several lines (dc-l3q7i).
@@ -2933,30 +3046,45 @@ fn fit_samples(
         if merged {
             cell.text = cell.text.replace(['\r', '\n'], " ");
         }
-        let wrap = rows && !merged && cell.wrap_text && matches!(cell.shown.value, RawValue::Text(_));
+        let spread = host.cell_alignment(at).is_some_and(|alignment| matches!(alignment.horizontal.as_deref(), Some("justify" | "distributed")));
+        let wrap = rows && !merged && (cell.wrap_text || spread) && matches!(cell.shown.value, RawValue::Text(_));
         if automatic && !wrap && !cell.face.as_ref().is_some_and(|face| face.line() > normal_line) {
             continue;
         }
-        let look = conditional.look(host, at);
-        let aligned = host.cell_alignment(at).is_some_and(|alignment| {
-            (!rows && alignment.wrap_text) || alignment.shrink_to_fit
-                || alignment.text_rotation.as_deref().is_some_and(|rotation| rotation != "0")
-                || rows && alignment.indent.as_deref().is_some_and(|indent| indent != "0")
+        let alignment = host.cell_alignment(at);
+        let number = matches!(cell.shown.value, RawValue::Number { .. });
+        // The file counts 1 to 90 upwards, 91 to 180 downwards, and says 255 for letters below each other.
+        let turn = alignment.and_then(|alignment| alignment.text_rotation.as_deref()?.trim().parse::<i16>().ok())
+            .filter(|rotation| !merged && (1..=180).contains(rotation) || *rotation == 255 && !merged)
+            .map(|rotation| calc_skin::TextTurn { degrees: if (91..=180).contains(&rotation) { 90 - rotation } else { rotation }, number });
+        let unlike = turn.is_some() || alignment.is_some_and(|alignment| {
+            alignment.shrink_to_fit || rows && alignment.indent.as_deref().is_some_and(|indent| indent != "0")
                 || matches!(alignment.horizontal.as_deref(), Some("fill" | "justify" | "distributed"))
-        });
-        if aligned || (!wrap && cell.text.contains('\n'))
+        }) || (!wrap && cell.text.contains('\n'))
             || crate::cell_format::has_unmeasured_font(host, cell.style)
             || matches!(cell.shown.value, RawValue::Other { .. })
             || look.as_ref().is_some_and(|look| {
                 look.bold.is_some() || look.italic.is_some() || look.number_format.is_some()
                     || look.icon.as_ref().is_some_and(|icon| !icon.show_value)
-            })
-        {
-            if automatic {
-                continue;
-            }
-            return Err(unsupported(&format!("{label} for this cell's display format")));
+            });
+        // A row that nobody fitted keeps its height for a cell that is not measured to the pixel.
+        if automatic && unlike {
+            continue;
         }
+        // Without wrapping, a line break inside a text shows no second line.
+        let wraps = alignment.is_some_and(|alignment| alignment.wrap_text || matches!(alignment.horizontal.as_deref(), Some("justify" | "distributed")));
+        let mut controls = 0;
+        if turn.is_none() && !wrap && !(wraps && !rows) {
+            // It takes the six pixels of a character that no font has, and so does a tab.
+            controls = cell.text.chars().filter(|character| matches!(character, '\n' | '\t')).count() as u32;
+            cell.text = cell.text.replace(['\r', '\n', '\t'], "");
+        }
+        // Excel gives a number with decimals in General three pixels more, unless its cell wraps.
+        let general = number && !wraps && turn.is_none() && cell.text.contains(['.', ','])
+            && host.number_format(at).is_none_or(|format| format.eq_ignore_ascii_case("General"))
+            && look.as_ref().is_none_or(|look| look.number_format.is_none());
+        // A column keeps wrapped text as it wraps now, so it gets no wider for it.
+        let column_wrap = !rows && wraps && turn.is_none() && matches!(cell.shown.value, RawValue::Text(_));
         // Excel 16.0 widens a header with a filter arrow by 12 points, a centred one by 24, and covers the end of one
         // at the right (dc-l3q7i).
         let button = calc_host::filter_header_area(host, at).is_some() || pivot_arrows.contains(&at);
@@ -2974,14 +3102,22 @@ fn fit_samples(
             font: cell.font_effects,
             face: cell.face,
             borders: cell.borders,
-            wrap_width: wrap.then(|| metrics.width(at.column())),
+            // In a narrower column than the sheet's usual one, Excel wraps for fitting as in the usual one (16.0.20729).
+            wrap_width: (wrap && turn.is_none() || column_wrap).then(|| {
+                let width = metrics.width(at.column());
+                if rows { width } else { width.max(usual_width) }
+            }),
             icon: !rows && look.is_some_and(|look| look.icon.is_some()),
             // Excel's step of indent is nine pixels.
             arrow: if rows { None } else {
                 let indent = host.cell_alignment(at).and_then(|alignment| alignment.indent.as_deref()?.parse::<u32>().ok()).unwrap_or(0);
                 let button = expander(host, at).map_or(0, |_| calc_skin::PivotExpander::room(indent));
-                Some(arrow.unwrap_or(0) + 9 * indent + button).filter(|pixels| *pixels > 0)
+                let general = if general { 3 } else { 0 };
+                Some(arrow.unwrap_or(0) + 9 * indent + button + general + 6 * controls).filter(|pixels| *pixels > 0)
             },
+            turn,
+            script: crate::cell_format::script(host, cell.style),
+            line: crate::cell_format::measured_line(host, cell.style),
         };
         meter.charge_bytes(&sample)?;
         samples.push(sample);

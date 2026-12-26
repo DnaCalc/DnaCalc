@@ -232,7 +232,9 @@ pub(crate) fn formatted_extent(
     for note in definitions.review_notes(sheet) {
         extent.area(GridArea::cell(note.at));
     }
-    extent.equal_rows(definitions.axis_layouts().bands(sheet, calc_doc_model::Axis::Rows));
+    // A height that the row's letters gave it does not count.
+    let grown = |format: &calc_doc_model::AxisFormat| format.best_fit() && !format.hidden() && format.outline_level() == 0 && format.collapsed() == 0;
+    extent.equal_rows(definitions.axis_layouts().bands(sheet, calc_doc_model::Axis::Rows).filter(|(_, format)| !grown(format)));
     extent.equal_rows(definitions.hidden_rows(sheet, 1, MAX_ROWS));
     extent
 }
@@ -269,11 +271,8 @@ pub(crate) fn default_font_name(styles: &StyleTable) -> Option<&str> {
 /// `dw3-spark-weights.xlsx`). Mac1 Windows case 41 measured Yu Gothic in build 20625.
 /// The earlier dc-piw0 Q9 Safe Mode capture used an Arial fallback for Aptos Narrow.
 fn default_font_metrics(styles: &StyleTable) -> Option<(f64, f64)> {
-    match default_font(styles)? {
-        ("Calibri" | "Aptos Narrow", 11.0) => Some((7.0, 15.0)),
-        ("Yu Gothic" | "游ゴシック", 11.0) => Some((8.0, 18.75)),
-        _ => None,
-    }
+    let (name, size) = default_font(styles)?;
+    crate::font_measures::measured(name, size)
 }
 
 /// The default row height in points when a sheet has no stored `defaultRowHeight`.

@@ -87,7 +87,7 @@ pub struct DataBar {
 }
 
 /// What Excel 2010's extension of a data bar (`x14:dataBar`) says beyond its lengths and gradient.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BarExtension {
     /// Whether the shortest and the longest bar take in zero (`autoMin`, `autoMax`).
     pub automatic: (bool, bool),
@@ -99,10 +99,14 @@ pub struct BarExtension {
     pub negative: Option<StyleColor>,
     /// The line around the bar, for a bar with one.
     pub border: Option<StyleColor>,
+    /// The color its line gets once it is drawn, for a bar without one.
+    pub hidden_border: Option<StyleColor>,
     /// The line around the bars below zero; `None` when they have the bar's own.
     pub negative_border: Option<StyleColor>,
     /// Whether the bars run from right to left.
     pub right_to_left: bool,
+    /// Whether they run from left to right also in a worksheet that runs from right to left.
+    pub left_to_right: bool,
 }
 
 /// Where a data bar's axis stands.
@@ -178,6 +182,14 @@ pub struct ConditionalRule {
     pub extension_id: Option<String>,
 }
 
+impl ConditionalRule {
+    /// Whether the worksheet's extension list holds something of the rule that the rule itself does not say. Such a rule
+    /// stays as the file has it; a data bar brings all of its extension along and is edited like any other rule.
+    pub fn has_unheld_extension(&self) -> bool {
+        self.extension_id.is_some() && self.data_bar.as_ref().is_none_or(|bar| bar.extension.is_none())
+    }
+}
+
 /// What Excel 2010's extension says of a data bar, by its rule's id.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct DataBarExtension {
@@ -209,8 +221,10 @@ impl DataBarExtension {
                 axis_color: None,
                 negative: None,
                 border: None,
+                hidden_border: None,
                 negative_border: None,
                 right_to_left: element.attribute("direction") == Some("rightToLeft"),
+                left_to_right: element.attribute("direction") == Some("leftToRight"),
             },
         }
     }
@@ -232,6 +246,7 @@ impl DataBarExtension {
             "axisColor" => self.more.axis_color = Some(color(element)),
             "negativeFillColor" => self.more.negative = Some(color(element)),
             "borderColor" if self.bordered => self.more.border = Some(color(element)),
+            "borderColor" => self.more.hidden_border = Some(color(element)),
             "negativeBorderColor" if self.bordered && !self.same_border => {
                 self.more.negative_border = Some(color(element));
             }

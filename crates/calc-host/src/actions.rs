@@ -296,6 +296,10 @@ pub(crate) fn differential_number_format(
 /// Edit to the workbook's named cell styles (dc-orxz0, dc-lj4j5).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StyleChange {
+    /// Give the workbook's theme these colors and typefaces (`ThemeColor.RGB`, `ThemeFont.Name`).
+    Theme(calc_doc_model::ThemeLooks),
+    /// Give the workbook's palette these 56 colors as `RRGGBB`, or none of its own (`Workbook.Colors`, `ResetColors`).
+    Palette(Option<Vec<String>>),
     /// Add a named style whose format copies Normal or the cell format `based_on` (`Styles.Add`).
     Add {
         /// The new style's name (ww21: Excel accepts the empty string too).
@@ -305,12 +309,12 @@ pub enum StyleChange {
         /// The parts of the format that the style sets; those the copied format sets when `None`.
         parts: Option<calc_session_types::StyleParts>,
     },
-    /// Delete a style added after the workbook was opened; cells using it revert to Normal (ww21).
+    /// Delete a style; cells using it revert to Normal (ww21).
     Remove {
         /// Position among the workbook's named styles.
         index: u32,
     },
-    /// Set a boolean property (`WrapText`, `ShrinkToFit`, `Locked`, `FormulaHidden`) of a style no cell format uses
+    /// Set a boolean property (`WrapText`, `ShrinkToFit`, `Locked`, `FormulaHidden`) of a style
     /// (dc-lj4j5).
     Flag {
         /// Position among the workbook's named styles.
@@ -320,7 +324,14 @@ pub enum StyleChange {
         /// The new value.
         value: bool,
     },
-    /// Set alignment properties of a style no cell format uses (dc-lj4j5).
+    /// Set the direction of a style's text: 1 from left to right, 2 from right to left, 0 by the text itself.
+    ReadingOrder {
+        /// Position among the workbook's named styles.
+        index: u32,
+        /// The new direction.
+        order: u8,
+    },
+    /// Set alignment properties of a style and of the cells that have it (dc-lj4j5).
     Alignment {
         /// Position among the workbook's named styles.
         index: u32,
@@ -333,26 +344,42 @@ pub enum StyleChange {
         /// Text rotation -90..=90 or 255.
         rotation: Option<i16>,
     },
-    /// Set font properties of a style no cell format uses (dc-lj4j5).
+    /// Set font properties of a style and of the cells that have it (dc-lj4j5).
     Font {
         /// Position among the workbook's named styles.
         index: u32,
         /// Font fields to update.
         patch: Box<crate::FormatPatch>,
     },
-    /// Set interior fill properties of a style no cell format uses (dc-lj4j5).
+    /// Set interior fill properties of a style and of the cells that have it (dc-lj4j5).
     Interior {
         /// Position among the workbook's named styles.
         index: u32,
         /// Interior fill fields to update.
         patch: crate::InteriorPatch,
     },
-    /// Set the number format of a style no cell format uses (dc-lj4j5).
+    /// Set the number format of a style and of the cells that have it (dc-lj4j5).
     NumberFormat {
         /// Position among the workbook's named styles.
         index: u32,
         /// Excel number format code.
         code: String,
+    },
+    /// Set borders of a style and of the cells that have it.
+    Border {
+        /// Position among the workbook's named styles.
+        index: u32,
+        /// The edges that change.
+        edges: Box<crate::EdgesPatch>,
+    },
+    /// Whether the style has a part of the format (`Style.IncludeFont` and its like).
+    Part {
+        /// Position among the workbook's named styles.
+        index: u32,
+        /// The Excel member name.
+        member: String,
+        /// The new value.
+        on: bool,
     },
 }
 
@@ -1610,7 +1637,8 @@ pub(crate) fn prepare(
                     index,
                     1,
                     Some(size),
-                    Some(hidden),
+                    // A hidden column shows again once it is fitted (Excel 16.0.20729).
+                    Some(hidden && rows),
                 )?);
             }
             Ok(axis_edits_with_drawings(host, sheet, formats))
@@ -2083,18 +2111,91 @@ fn check_row_visibility(
     Ok(())
 }
 
-/// The save appends cell style formats and cannot rewrite the ones the file holds: a write to one is refused, as
-/// deleting a file style is (dc-lj4j5 owns both).
-fn imported_style_unwritable(host: &HostState, xf_id: u32) -> Result<(), String> {
-    if (xf_id as usize) < host.loaded().styles().cell_style_formats.len() {
-        return Err("A style the file holds cannot be changed yet (dc-lj4j5)".into());
+/// Gives a cell's format the parts of its style, which was `before` and is `after`, that are not the cell's own.
+fn follow_style(cell: &mut calc_doc_model::CellFormat, before: &calc_doc_model::CellFormat, after: &calc_doc_model::CellFormat) {
+    // A style that has no part of its own to say takes it from nowhere: 0 is what cells without one show.
+    let same = |cell: Option<u32>, style: Option<u32>| cell.unwrap_or(0) == style.unwrap_or(0);
+    if after.apply_number_format && !cell.apply_number_format && (!before.apply_number_format || same(cell.number_format_id, before.number_format_id)) {
+        cell.number_format_id = after.number_format_id;
     }
+    if after.apply_font && !cell.apply_font && (!before.apply_font || same(cell.font_id, before.font_id)) {
+        cell.font_id = after.font_id;
+    }
+    if after.apply_fill && !cell.apply_fill && (!before.apply_fill || same(cell.fill_id, before.fill_id)) {
+        cell.fill_id = after.fill_id;
+    }
+    if after.apply_border && !cell.apply_border && (!before.apply_border || same(cell.border_id, before.border_id)) {
+        cell.border_id = after.border_id;
+    }
+    if after.apply_alignment && !cell.apply_alignment && (!before.apply_alignment || cell.alignment == before.alignment) {
+        cell.alignment.clone_from(&after.alignment);
+    }
+    if after.apply_protection && !cell.apply_protection && (!before.apply_protection || cell.protection == before.protection) {
+        cell.protection.clone_from(&after.protection);
+    }
+}
+
+/// Changes the format of a named style, and with it the cells that have the style: each part of a cell's format that is
+/// not its own follows (dc-lj4j5). A part that the style leaves out stays left out, and its cells stay as they are, until
+/// the style takes it up (Excel 16.0.20729).
+fn change_style(
+    styles: &mut calc_doc_model::StyleTable,
+    index: u32,
+    change: impl FnOnce(&mut calc_doc_model::StyleTable, &mut calc_doc_model::CellFormat) -> Result<(), String>,
+) -> Result<(), String> {
+    let xf_id = styles.cell_styles.get(index as usize).ok_or("The style is unavailable")?.xf_id;
+    let before = styles.cell_style_formats.get(xf_id as usize).ok_or("The style's format is missing")?.clone();
+    let mut after = before.clone();
+    change(styles, &mut after)?;
+    if after == before {
+        return Ok(());
+    }
+    for cell in styles.cell_formats.iter_mut().filter(|cell| cell.xf_id.unwrap_or(0) == xf_id) {
+        follow_style(cell, &before, &after);
+    }
+    if let Some(style) = styles.cell_styles.get_mut(index as usize).filter(|style| style.builtin_id.is_some()) {
+        style.custom_builtin = true;
+    }
+    styles.cell_style_formats[xf_id as usize] = after;
     Ok(())
 }
 
 fn style_table_edits(host: &HostState, change: StyleChange) -> Result<Vec<CellEdit>, String> {
     let mut styles = (**host.styles()).clone();
     match change {
+        StyleChange::Theme(theme) => {
+            // The fonts that follow the theme get its new typefaces, and so do the cells and styles that have them.
+            let before = host.theme_looks();
+            for (at, scheme) in ["major", "minor"].iter().enumerate() {
+                if before.fonts[at] == theme.fonts[at] {
+                    continue;
+                }
+                for id in 0..styles.fonts.len() {
+                    if styles.fonts[id].scheme.as_deref() != Some(scheme) {
+                        continue;
+                    }
+                    let new = styles.fonts.len() as u32;
+                    let font = calc_doc_model::Font { name: Some(theme.fonts[at].clone()), ..styles.fonts[id].clone() };
+                    styles.fonts.push(font);
+                    styles.sources.fonts.insert(new, id as u32);
+                    let id = Some(id as u32);
+                    for format in styles.cell_formats.iter_mut().chain(&mut styles.cell_style_formats).filter(|format| format.font_id == id) {
+                        format.font_id = Some(new);
+                    }
+                }
+            }
+            styles.theme = Some(theme);
+        }
+        StyleChange::Palette(colors) => {
+            // The file has the eight basic colors before the 56 of the palette.
+            styles.colors.indexed = colors.map_or_else(Vec::new, |colors| {
+                let basic = (0..8).map(|index| host.indexed_color(index).unwrap_or_default());
+                basic.chain(colors).map(|rgb| calc_doc_model::StyleColor {
+                    rgb: Some(format!("FF{}", rgb.trim_start_matches('#').to_ascii_uppercase())),
+                    ..Default::default()
+                }).collect()
+            });
+        }
         StyleChange::Add { name, based_on, parts } => {
             if name.encode_utf16().count() > 255 {
                 return Err("Use a style name of at most 255 characters".into());
@@ -2103,6 +2204,7 @@ fn style_table_edits(host: &HostState, change: StyleChange) -> Result<Vec<CellEd
                 .cell_styles
                 .iter()
                 .any(|s| s.name.to_lowercase() == name.to_lowercase())
+                || calc_doc::cell_styles::unused_cell_styles(&styles).any(|unused| unused.eq_ignore_ascii_case(&name))
             {
                 return Err("A style with this name already exists".into());
             }
@@ -2170,110 +2272,39 @@ fn style_table_edits(host: &HostState, change: StyleChange) -> Result<Vec<CellEd
         }
         StyleChange::Remove { index } => {
             let index = index as usize;
-            if index < host.loaded().styles().cell_styles.len() {
-                return Err("A style the file holds cannot be deleted yet (dc-lj4j5)".into());
+            let style = styles.cell_styles.get(index).ok_or("The style is unavailable")?.clone();
+            let normal = styles.cell_styles.iter().find(|s| s.name == "Normal").map_or(0, |s| s.xf_id);
+            let held = |id: u32| styles.cell_style_formats.get(id as usize).cloned().unwrap_or_default();
+            let (before, after) = (held(style.xf_id), held(normal));
+            // The cells of a deleted style get the style Normal and keep what is their own (ww21; Excel 16.0.20729).
+            for cell in styles.cell_formats.iter_mut().filter(|cell| cell.xf_id == Some(style.xf_id)) {
+                cell.xf_id = Some(normal);
+                follow_style(cell, &before, &after);
             }
-            let style = styles
-                .cell_styles
-                .get(index)
-                .ok_or("The style is unavailable")?
-                .clone();
-            let loaded_xfs = host.loaded().styles().cell_formats.len();
-            if styles
-                .cell_formats
-                .iter()
-                .take(loaded_xfs)
-                .any(|xf| xf.xf_id == Some(style.xf_id))
-            {
-                return Err("The style is used by an imported cell format (dc-lj4j5)".into());
-            }
-            let normal = styles
-                .cell_styles
-                .iter()
-                .find(|s| s.name == "Normal")
-                .map(|s| s.xf_id)
-                .unwrap_or(0);
-            // ww21 Styles.Delete.inUse: cells using a deleted custom style revert to Normal.
-            for xf in styles.cell_formats.iter_mut().skip(loaded_xfs) {
-                if xf.xf_id == Some(style.xf_id) {
-                    xf.xf_id = Some(normal);
-                }
-            }
+            styles.removed_styles.extend(style.builtin_id);
             styles.cell_styles.remove(index);
         }
-        StyleChange::Flag {
-            index,
-            member,
-            value,
-        } => {
-            let style = styles
-                .cell_styles
-                .get(index as usize)
-                .ok_or("The style is unavailable")?;
-            let xf_id = style.xf_id;
-            imported_style_unwritable(host, xf_id)?;
-            if styles.cell_formats.iter().any(|xf| xf.xf_id == Some(xf_id)) {
-                return Err(
-                    "The style is in use; changing it needs the cell formats updated (dc-lj4j5)"
-                        .into(),
-                );
-            }
-            let base = styles
-                .cell_style_formats
-                .get_mut(xf_id as usize)
-                .ok_or("The style's format is missing")?;
+        StyleChange::Flag { index, member, value } => change_style(&mut styles, index, |_, base| {
             match member.as_str() {
-                "WrapText" => {
-                    base.alignment
-                        .get_or_insert_with(Default::default)
-                        .wrap_text = value;
-                    base.apply_alignment = true;
-                }
-                "ShrinkToFit" => {
-                    base.alignment
-                        .get_or_insert_with(Default::default)
-                        .shrink_to_fit = value;
-                    base.apply_alignment = true;
-                }
-                "Locked" => {
-                    base.protection.get_or_insert_with(Default::default).locked = Some(value);
-                    base.apply_protection = true;
-                }
-                _ => {
-                    base.protection.get_or_insert_with(Default::default).hidden = Some(value);
-                    base.apply_protection = true;
-                }
+                "WrapText" => base.alignment.get_or_insert_with(Default::default).wrap_text = value,
+                "AddIndent" => base.alignment.get_or_insert_with(Default::default).justify_last_line = value,
+                "ShrinkToFit" => base.alignment.get_or_insert_with(Default::default).shrink_to_fit = value,
+                "Locked" => base.protection.get_or_insert_with(Default::default).locked = Some(value),
+                _ => base.protection.get_or_insert_with(Default::default).hidden = Some(value),
             }
-        }
-        StyleChange::Alignment {
-            index,
-            horizontal,
-            vertical,
-            indent,
-            rotation,
-        } => {
-            let style = styles
-                .cell_styles
-                .get(index as usize)
-                .ok_or("The style is unavailable")?;
-            let xf_id = style.xf_id;
-            imported_style_unwritable(host, xf_id)?;
-            if styles.cell_formats.iter().any(|xf| xf.xf_id == Some(xf_id)) {
-                return Err(
-                    "The style is in use; changing it needs the cell formats updated (dc-lj4j5)"
-                        .into(),
-                );
-            }
-            let base = styles
-                .cell_style_formats
-                .get_mut(xf_id as usize)
-                .ok_or("The style's format is missing")?;
+            Ok(())
+        })?,
+        StyleChange::ReadingOrder { index, order } => change_style(&mut styles, index, |_, base| {
+            base.alignment.get_or_insert_with(Default::default).reading_order = Some(order).filter(|order| *order != 0);
+            Ok(())
+        })?,
+        StyleChange::Alignment { index, horizontal, vertical, indent, rotation } => change_style(&mut styles, index, |_, base| {
             let a = base.alignment.get_or_insert_with(Default::default);
-            if let Some(h) = horizontal {
-                a.horizontal = Some(h);
+            if horizontal.is_some() {
+                a.horizontal = horizontal;
             }
-            if let Some(v) = vertical {
-                a.vertical = Some(v);
+            if vertical.is_some() {
+                a.vertical = vertical;
             }
             if let Some(i) = indent {
                 a.indent = Some(i.to_string());
@@ -2281,87 +2312,63 @@ fn style_table_edits(host: &HostState, change: StyleChange) -> Result<Vec<CellEd
             if let Some(r) = rotation {
                 a.text_rotation = Some(if r < 0 { 90 - r } else { r }.to_string());
             }
-            base.apply_alignment = true;
-        }
+            Ok(())
+        })?,
         StyleChange::Font { index, patch } => {
             patch.validate()?;
-            let style = styles
-                .cell_styles
-                .get(index as usize)
-                .ok_or("The style is unavailable")?;
-            let xf_id = style.xf_id;
-            imported_style_unwritable(host, xf_id)?;
-            if styles.cell_formats.iter().any(|xf| xf.xf_id == Some(xf_id)) {
-                return Err("The style is in use; changing its font needs the cell formats updated (dc-lj4j5)".into());
-            }
-            let source = styles
-                .cell_style_formats
-                .get(xf_id as usize)
-                .ok_or("The style's format is missing")?
-                .font_id
-                .unwrap_or(0);
-            let before = styles
-                .fonts
-                .get(source as usize)
-                .ok_or("The source font is unavailable")?;
-            let font = crate::format::apply_font_patch(before, &patch)?;
-            if &font != before {
-                let id = u32::try_from(styles.fonts.len()).map_err(|_| "Too many fonts")?;
-                styles.fonts.push(font);
-                styles.sources.fonts.insert(id, source);
-                let base = &mut styles.cell_style_formats[xf_id as usize];
-                base.font_id = Some(id);
-                base.apply_font = true;
-            }
+            change_style(&mut styles, index, |styles, base| {
+                let source = base.font_id.unwrap_or(0);
+                let before = styles.fonts.get(source as usize).ok_or("The source font is unavailable")?;
+                let font = crate::format::apply_font_patch(before, &patch)?;
+                if &font != before {
+                    let id = u32::try_from(styles.fonts.len()).map_err(|_| "Too many fonts")?;
+                    styles.fonts.push(font);
+                    styles.sources.fonts.insert(id, source);
+                    base.font_id = Some(id);
+                }
+                Ok(())
+            })?;
         }
-        StyleChange::Interior { index, patch } => {
-            let style = styles
-                .cell_styles
-                .get(index as usize)
-                .ok_or("The style is unavailable")?;
-            let xf_id = style.xf_id;
-            imported_style_unwritable(host, xf_id)?;
-            if styles.cell_formats.iter().any(|xf| xf.xf_id == Some(xf_id)) {
-                return Err("The style is in use; changing its fill needs the cell formats updated (dc-lj4j5)".into());
-            }
-            let source = styles
-                .cell_style_formats
-                .get(xf_id as usize)
-                .ok_or("The style's format is missing")?
-                .fill_id
-                .unwrap_or(0);
-            let before = styles
-                .fills
-                .get(source as usize)
-                .ok_or("The source fill is unavailable")?;
+        StyleChange::Interior { index, patch } => change_style(&mut styles, index, |styles, base| {
+            let source = base.fill_id.unwrap_or(0);
+            let before = styles.fills.get(source as usize).ok_or("The source fill is unavailable")?;
             let fill = crate::format::interior_fill(before, &patch)?;
             if &fill != before {
                 let id = styles.fills.len() as u32;
                 styles.fills.push(fill);
                 styles.sources.fills.insert(id, source);
-                let base = &mut styles.cell_style_formats[xf_id as usize];
                 base.fill_id = Some(id);
-                base.apply_fill = true;
             }
-        }
-        StyleChange::NumberFormat { index, code } => {
-            let style = styles
-                .cell_styles
-                .get(index as usize)
-                .ok_or("The style is unavailable")?;
-            let xf_id = style.xf_id;
-            imported_style_unwritable(host, xf_id)?;
-            if styles.cell_formats.iter().any(|xf| xf.xf_id == Some(xf_id)) {
-                return Err("The style is in use; changing its format needs the cell formats updated (dc-lj4j5)".into());
+            Ok(())
+        })?,
+        StyleChange::NumberFormat { index, code } => change_style(&mut styles, index, |styles, base| {
+            base.number_format_id = Some(crate::format::number_format_id(styles, &code)?);
+            Ok(())
+        })?,
+        StyleChange::Border { index, edges } => change_style(&mut styles, index, |styles, base| {
+            let source = base.border_id.unwrap_or(0);
+            let before = styles.borders.get(source as usize).ok_or("The source border is unavailable")?;
+            let mut border = before.clone();
+            crate::format_edges::apply(&mut border, &edges)?;
+            if &border != before {
+                let id = styles.borders.len() as u32;
+                styles.borders.push(border);
+                styles.sources.borders.insert(id, source);
+                base.border_id = Some(id);
             }
-            let id = crate::format::number_format_id(&mut styles, &code)?;
-            let base = styles
-                .cell_style_formats
-                .get_mut(xf_id as usize)
-                .ok_or("The style's format is missing")?;
-            base.number_format_id = Some(id);
-            base.apply_number_format = true;
-        }
+            Ok(())
+        })?,
+        StyleChange::Part { index, member, on } => change_style(&mut styles, index, |_, base| {
+            *match member.as_str() {
+                "IncludeNumber" => &mut base.apply_number_format,
+                "IncludeFont" => &mut base.apply_font,
+                "IncludeAlignment" => &mut base.apply_alignment,
+                "IncludeBorder" => &mut base.apply_border,
+                "IncludePatterns" => &mut base.apply_fill,
+                _ => &mut base.apply_protection,
+            } = on;
+            Ok(())
+        })?,
     }
     Ok(vec![CellEdit::Styles(std::sync::Arc::new(styles))])
 }
@@ -2410,7 +2417,7 @@ pub(crate) fn conditional_edits(
         ConditionalChange::Replace(change) => {
             let held = index.and_then(|index| rules.get(index as usize)).ok_or("Select a rule first")?;
             let parsed = crate::conditional_rule(held)?;
-            if parsed.extension_id.is_some() {
+            if parsed.has_unheld_extension() {
                 return Err("Editing extension-backed rules is unavailable; the imported rule is preserved (dc-971p)".into());
             }
             replaced = Some((held.priority, held.stop, parsed.dxf));
@@ -2527,7 +2534,7 @@ pub(crate) fn conditional_edits(
                 rule.authored |= rule.priority != rank;
                 rule.priority = rank;
                 retained.push(rule);
-            } else if crate::conditional_rule(&rule)?.extension_id.is_some() {
+            } else if crate::conditional_rule(&rule)?.has_unheld_extension() {
                 return Err("Removing extension-backed rules is unavailable; the imported rule is preserved (dc-971p)".into());
             }
         }
@@ -2546,7 +2553,7 @@ pub(crate) fn conditional_edits(
                 format,
             } => {
                 let areas = ranges(&applies)?;
-                if parsed.extension_id.is_some() {
+                if parsed.has_unheld_extension() {
                     return Err("Editing extension-backed rules is unavailable; the imported rule is preserved (dc-971p)".into());
                 }
                 let mut formulas = formulas;
@@ -2594,7 +2601,7 @@ pub(crate) fn conditional_edits(
                 staged_styles = Some(set_rule_format(host, sheet, &mut rules, i, parsed.dxf, *dxf)?);
             }
             ConditionalChange::Remove => {
-                if parsed.extension_id.is_some() {
+                if parsed.has_unheld_extension() {
                     return Err("Removing extension-backed rules is unavailable; the imported rule is preserved (dc-971p)".into());
                 }
                 rules.remove(i);
@@ -3239,7 +3246,7 @@ fn sort_rows(
             }
         }
         edits.extend(
-            crate::CopySnapshot::sorted_row_edits(host, band(source_row), band(target_row))
+            crate::CopySnapshot::sorted_edits(host, band(source_row), band(target_row))
                 .map_err(|e| e.to_string())?,
         );
     }
@@ -3287,7 +3294,7 @@ fn rows_with_mark_first(
 }
 
 /// `formula` at `at` over the values the cells show, those the file holds among them.
-fn evaluate_shown(host: &HostState, formula: &str, at: CellKey) -> Result<CalcValue, calc_engine::NotModeled> {
+pub(crate) fn evaluate_shown(host: &HostState, formula: &str, at: CellKey) -> Result<CalcValue, calc_engine::NotModeled> {
     let read = calc_engine::DetachedReadPolicy::DisplayedValues;
     let context = calc_engine::DetachedEvaluationContext::new(&host.engine, host.model(), read)?;
     calc_engine::DetachedFormula::compile_dynamic(host.model(), formula, at)?.evaluate_in(&context, at)
@@ -3674,7 +3681,7 @@ pub(crate) fn sort_formula_references_supported(
     true
 }
 
-fn sort_label(column: u32, row: u32) -> String {
+pub(crate) fn sort_label(column: u32, row: u32) -> String {
     let mut col = column;
     let mut chars = Vec::new();
     while col > 0 {
@@ -3778,6 +3785,6 @@ fn custom_order_list(host: &HostState, data: GridArea, order: &[String]) -> Resu
 }
 
 /// A measured function's name as a file writes its call (`_xlfn.XMATCH`), from the catalogue.
-fn file_call_name(id: calc_catalogue::FunctionId) -> String {
+pub(crate) fn file_call_name(id: calc_catalogue::FunctionId) -> String {
     calc_catalogue::file_call_name_by_id(id).expect("a function with a measured file form")
 }

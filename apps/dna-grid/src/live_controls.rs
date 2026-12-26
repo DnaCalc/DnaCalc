@@ -147,7 +147,7 @@ impl Controls {
             return;
         }
         self.moved_at.set_value(now);
-        mouse(session, target, ControlMouse::Move, at, button, shift(event.shift_key(), event.ctrl_key(), event.alt_key()));
+        mouse(session, target, ControlMouse::Move, at, button, shift(event.shift_key(), dna_kit::mac::control_held(&event), event.alt_key()));
     }
 
     fn release(self, session: Session, event: &MouseEvent) {
@@ -157,7 +157,7 @@ impl Controls {
         let at = target.at(event);
         // The way of a fast drag may end between two reports.
         mouse(session, &target, ControlMouse::Move, at, button, 0);
-        mouse(session, &target, ControlMouse::Up, at, button, shift(event.shift_key(), event.ctrl_key(), event.alt_key()));
+        mouse(session, &target, ControlMouse::Up, at, button, shift(event.shift_key(), dna_kit::mac::control_held(&event), event.alt_key()));
     }
 
     fn stop_repeats(self) {

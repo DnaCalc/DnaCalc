@@ -1,0 +1,543 @@
+# What each argument of the built-in functions is for, in DNA Calc's own words, for the help while a formula is typed.
+# The argument's name, the functions a line is for (* for every other one with that argument), and the text.
+number	*	The number to work on.
+number	ACOS	The cosine of the angle, from -1 to 1.
+number	ACOSH	A number of 1 or more.
+number	ACOT ACOTH	The cotangent of the angle.
+number	ASIN	The sine of the angle, from -1 to 1.
+number	ATANH	A number between -1 and 1, without the two themselves.
+number	ATAN	The tangent of the angle.
+number	COS COT CSC SEC SIN TAN	The angle in radians. RADIANS converts one from degrees.
+number	COSH COTH CSCH SECH SINH TANH	The number to take the hyperbolic function of.
+number	ABS SIGN	The number whose size or sign is wanted.
+number	BASE	The whole number to convert, 0 or more.
+number	BIN2DEC BIN2HEX BIN2OCT	The binary number, of at most 10 digits.
+number	DEC2BIN DEC2HEX DEC2OCT	The whole number to convert.
+number	HEX2BIN HEX2DEC HEX2OCT	The hexadecimal number, of at most 10 digits.
+number	OCT2BIN OCT2DEC OCT2HEX	The octal number, of at most 10 digits.
+number	BITLSHIFT BITRSHIFT	A whole number of 0 or more, whose bits are shifted.
+number	CEILING CEILING.MATH CEILING.PRECISE EVEN FLOOR FLOOR.MATH FLOOR.PRECISE INT ISO.CEILING MROUND ODD ROUND ROUNDDOWN ROUNDUP TRUNC	The number to round.
+number	CHAR	The code of the character, from 1 to 255.
+number	UNICHAR	The Unicode number of the character.
+number	COMBIN COMBINA PERMUT PERMUTATIONA	How many items there are to choose from.
+number	CONVERT	The amount to convert.
+number	DOLLAR FIXED	The number to round and show as text.
+number	EXP	The power that e is raised to.
+number	FACT FACTDOUBLE	The number whose factorial is wanted, 0 or more.
+number	GESTEP	The number to compare with the step.
+number	IMPOWER	The power to raise the complex number to.
+number	ISEVEN ISODD	The number to test. Its decimals are ignored.
+number	LN LOG LOG10	A number above 0.
+number	MOD	The number to divide.
+number	POWER	The number that is raised to the power.
+number	RANK RANK.AVG RANK.EQ	The number whose place in the list is wanted.
+number	ROMAN	The number to write in Roman numerals, from 0 to 3999.
+number	SQRT SQRTPI	A number of 0 or more.
+number	BAHTTEXT	The amount to write in Thai words.
+x	*	The value at which to calculate the distribution.
+x	BESSELI BESSELJ BESSELK BESSELY	The value at which to calculate the function.
+x	ERF.PRECISE	The integral runs from 0 to this limit.
+x	ERFC ERFC.PRECISE	The integral runs from this limit to infinity.
+x	FISHER	A number between -1 and 1, without the two themselves.
+x	FORECAST FORECAST.LINEAR	The x for which to predict y.
+x	GAMMALN GAMMALN.PRECISE	A number above 0.
+x	PERCENTRANK PERCENTRANK.EXC PERCENTRANK.INC	The value whose rank is wanted.
+x	PHI	The value at which to calculate the density.
+x	SERIESSUM	The value that is raised to the powers.
+x	STANDARDIZE	The value to standardize.
+x	Z.TEST ZTEST	The mean to test the data against.
+array	*	The range or array to work on.
+array	INDEX	The range or array to take a value from.
+array	LARGE SMALL PERCENTILE PERCENTILE.EXC PERCENTILE.INC PERCENTRANK PERCENTRANK.EXC PERCENTRANK.INC QUARTILE QUARTILE.EXC QUARTILE.INC TRIMMEAN Z.TEST ZTEST	The range or array with the data.
+array	MDETERM MINVERSE	A matrix of numbers with as many rows as columns.
+array	FILTER	The range or array to keep rows or columns of.
+array	SORT SORTBY	The range or array to sort.
+array	UNIQUE	The range or array to take the distinct rows or columns from.
+array	TRANSPOSE	The range or array to turn, rows into columns.
+array	REDUCE SCAN	The values that the LAMBDA goes through, one after the other.
+array	BYCOL	The range or array that is given to the LAMBDA column by column.
+array	BYROW	The range or array that is given to the LAMBDA row by row.
+array	COLUMNS	The range or array whose columns are counted.
+array	ROWS	The range or array whose rows are counted.
+array	CHOOSECOLS	The range or array to take columns from.
+array	CHOOSEROWS	The range or array to take rows from.
+array	EXPAND	The range or array to make larger.
+array	TOCOL	The range or array to write in one column.
+array	TOROW	The range or array to write in one row.
+array	ARRAYTOTEXT	The range or array to write as text.
+text	*	The text to work on.
+text	ARABIC	A Roman numeral, such as "MMXXVI".
+text	CODE UNICODE	The text whose first character is looked up.
+text	DECIMAL	The number to convert, as text, in the base of radix.
+text	LEN LENB	The text whose length is wanted. Spaces count.
+text	LEFT LEFTB MID MIDB RIGHT RIGHTB REGEXEXTRACT TEXTAFTER TEXTBEFORE	The text to take a part of.
+text	NUMBERVALUE VALUE	The text that holds a number.
+text	REPT	The text to repeat.
+text	SUBSTITUTE REGEXREPLACE	The text in which to replace.
+text	REGEXTEST	The text to test.
+text	TEXTSPLIT	The text to split.
+text	TRANSLATE	The text to translate.
+text	DETECTLANGUAGE	The text whose language is wanted.
+text	ENCODEURL	The text to write so that a web address can hold it.
+number1	*	A number, or a range or array of numbers. Empty cells and text in a range are left out.
+number1	BITAND BITOR BITXOR	A whole number of 0 or more.
+number1	DELTA	The number to compare.
+number1	GCD LCM	A whole number, or a range of them.
+number1	PRODUCT	A number to multiply, or a range of them.
+number1	SUM	A number to add, or a range of them.
+number2	*	More numbers or ranges, up to 255 in all.
+number2	BITAND BITOR BITXOR	A whole number of 0 or more.
+number2	DELTA	The number to compare with. 0 when left out.
+settlement	*	The date on which the buyer pays for the security, after its issue.
+settlement	TBILLEQ TBILLPRICE TBILLYIELD	The date on which the buyer pays for the Treasury bill.
+settlement	ACCRINTM	The date on which the security matures.
+basis	*	How days are counted: 0 is US 30/360, 1 actual/actual, 2 actual/360, 3 actual/365, 4 European 30/360. 0 when left out.
+basis	AMORDEGRC AMORLINC	How days are counted: 0 is 360 days (NASD), 1 actual, 3 a year of 365 days, 4 European 360 days. 0 when left out.
+rate	*	The interest rate for one period, such as 6%/12 for monthly payments at 6% a year.
+rate	ACCRINT ACCRINTM ODDFPRICE ODDFYIELD ODDLPRICE ODDLYIELD PRICE YIELD	The security's yearly coupon rate.
+rate	PRICEMAT YIELDMAT	The security's interest rate at its issue.
+rate	AMORDEGRC AMORLINC	The rate of depreciation.
+rate	NPV	The rate of discount for one period.
+rate	XNPV	The yearly rate of discount.
+maturity	*	The date on which the security expires.
+maturity	TBILLEQ TBILLPRICE TBILLYIELD	The date on which the Treasury bill expires, at most a year after settlement.
+inumber	*	A complex number as text, such as "3+4i".
+cumulative	*	TRUE gives the cumulative distribution (the chance of at most this value), FALSE the density at the value.
+cumulative	BINOM.DIST BINOMDIST HYPGEOM.DIST NEGBINOM.DIST POISSON POISSON.DIST	TRUE gives the chance of at most this many, FALSE of exactly this many.
+probability	*	A probability, between 0 and 1.
+value	*	The value to test.
+value	IFERROR	What to give unless it is an error.
+value	IFNA	What to give unless it is #N/A.
+value	LET	The value or formula that the name stands for.
+value	N	The value to turn into a number.
+value	SHEET	The name of a sheet, or a reference on it. The formula's own sheet when left out.
+value	T	The value to give if it is text.
+value	TEXT	The number or date to write as text.
+value	TYPE	The value whose type is wanted.
+value	VALUETOTEXT	The value to write as text.
+value	ISREF	What to test: whether it is a reference.
+frequency	*	How many coupons a year: 1, 2 or 4.
+criteria	*	The cells with the conditions: column labels, and the conditions beneath them.
+criteria	AVERAGEIF COUNTIF SUMIF	What a cell must match, such as 32, ">32", "apples" or B4. * and ? stand for other characters.
+alpha	*	The first shape parameter of the distribution, above 0.
+alpha	BINOM.INV CRITBINOM	The probability to reach, from 0 to 1.
+alpha	CONFIDENCE CONFIDENCE.NORM CONFIDENCE.T	1 minus the level of confidence: 0.05 is a confidence of 95%.
+array1	*	The first range or array of numbers.
+array1	HSTACK VSTACK	A range or array to join.
+array1	MAP	A range or array whose values are given to the LAMBDA.
+array1	MMULT	The first matrix. It has as many columns as the second has rows.
+array1	SUMPRODUCT	The first range or array to multiply, value by value, and then add.
+array2	*	The second range or array, of the same size as the first.
+array2	F.TEST FTEST	The second range or array of numbers.
+array2	HSTACK VSTACK	A range or array to join to the ones before.
+array2	MMULT	The second matrix. It has as many rows as the first has columns.
+array2	T.TEST TTEST	The second range or array. For a paired test it has the size of the first.
+deg_freedom	*	The degrees of freedom, 1 or more.
+value1	*	A value, or a range of them. Text counts as 0 and TRUE as 1.
+value1	CHOOSE	What to give when the index is 1.
+value1	COUNT	A value or range whose numbers are counted.
+value1	COUNTA	A value or range whose cells are counted, unless they are empty.
+value1	NPV	The payment (below 0) or income (above 0) at the end of the first period.
+value1	SWITCH	The value to compare the expression with.
+value2	*	More values or ranges, up to 255 in all.
+value2	CHOOSE	What to give when the index is 2, and so on.
+value2	NPV	The payments and income of the later periods, in their order.
+standard_dev	*	The standard deviation of the distribution, above 0.
+standard_dev	LOGINV LOGNORM.DIST LOGNORM.INV LOGNORMDIST	The standard deviation of the logarithm, above 0.
+standard_dev	CONFIDENCE CONFIDENCE.NORM CONFIDENCE.T	The standard deviation, above 0.
+database	*	The list to read, with its column labels in the first row.
+field	*	The column to use: its label in quotes, or its number from the left.
+pv	IPMT ISPMT PMT PPMT CUMIPMT CUMPRINC NPER RATE	The present value, such as the amount of a loan.
+pv	FV	The present value: an amount paid or received at the start. 0 when left out.
+pv	PDURATION RRI	The value of the investment at the start.
+type	*	When payments are due: 0 at the end of a period, 1 at its start. 0 when left out.
+type	CUMIPMT CUMPRINC	When payments are due: 0 at the end of a period, 1 at its start.
+type	T.TEST TTEST	The kind of test: 1 paired, 2 two samples of equal variance, 3 of unequal variance.
+start_date	*	The first date.
+start_date	EDATE EOMONTH	The date to count the months from.
+start_date	WORKDAY WORKDAY.INTL	The date to count the working days from.
+start_date	STOCKHISTORY	The first date to get prices for.
+end_date	*	The last date.
+end_date	STOCKHISTORY	The last date to get prices for. The first date when left out.
+mean	*	The mean of the distribution.
+mean	LOGINV LOGNORM.DIST LOGNORM.INV LOGNORMDIST	The mean of the logarithm.
+mean	POISSON POISSON.DIST	The number that is expected.
+beta	*	The second shape parameter of the distribution, above 0.
+beta	GAMMA.DIST GAMMA.INV GAMMADIST GAMMAINV WEIBULL WEIBULL.DIST	The scale parameter of the distribution, above 0.
+significance	*	The multiple to round to.
+significance	CEILING.MATH CEILING.PRECISE FLOOR.MATH FLOOR.PRECISE ISO.CEILING	The multiple to round to. 1 when left out.
+significance	PERCENTRANK PERCENTRANK.EXC PERCENTRANK.INC	How many digits the answer keeps. 3 when left out.
+nper	*	How many payments there are in all.
+nper	RRI	How many periods the investment lasts.
+redemption	*	What is paid back at the end for each $100 of face value.
+redemption	INTRATE	The amount that is paid back at the end.
+known_ys	*	The y values that are known.
+known_xs	*	The x values that belong to them.
+known_xs	GROWTH LINEST LOGEST TREND	The x values that belong to them. 1, 2, 3 and so on when left out.
+reference	*	The cell or range to ask about.
+reference	CELL	The cell to ask about. The cell that was last changed when left out.
+reference	COLUMN ROW	The cell or range whose place is wanted. The formula's own cell when left out.
+reference	OFFSET	The cell or range to start from.
+reference	SHEETS	The reference whose sheets are counted. The whole workbook when left out.
+reference	AREAS	The reference whose areas are counted. Put several areas in parentheses.
+places	*	How many characters the answer has at least. Zeros fill it from the left.
+serial_number	*	The date, or a cell that holds it.
+serial_number	HOUR MINUTE SECOND	The time, or a cell that holds it.
+start_num	*	The place to start at, where 1 is the first character.
+start_num	FIND FINDB SEARCH SEARCHB	The character to start the search at. 1 when left out.
+start_num	REPLACE REPLACEB	The place of the first character to replace.
+fv	*	The future value: the amount that is left after the last payment. 0 when left out.
+fv	PDURATION RRI	The value that the investment is to reach.
+cost	*	What the asset cost.
+salvage	*	What the asset is worth at the end of its life.
+probability_s	*	The chance of success of each trial, from 0 to 1.
+lambda	BYCOL	A LAMBDA of one argument, the column.
+lambda	BYROW	A LAMBDA of one argument, the row.
+lambda	MAKEARRAY	A LAMBDA of two arguments, the row and the column number.
+lambda	REDUCE SCAN	A LAMBDA of two arguments: the result so far, and the value.
+lambda	EXPON.DIST EXPONDIST	The rate of the distribution, above 0.
+pr	*	The price for each $100 of face value.
+rows	DROP	How many rows to leave out. Below 0 counts from the end.
+rows	TAKE	How many rows to take. Below 0 counts from the end.
+rows	EXPAND	How many rows the answer has. As many as the array when left out.
+rows	OFFSET	How many rows to go down, or up when below 0.
+rows	RANDARRAY	How many rows of numbers. 1 when left out.
+rows	MAKEARRAY SEQUENCE	How many rows the answer has.
+columns	DROP	How many columns to leave out. Below 0 counts from the end.
+columns	TAKE	How many columns to take. Below 0 counts from the end.
+columns	EXPAND	How many columns the answer has. As many as the array when left out.
+columns	RANDARRAY SEQUENCE	How many columns of numbers. 1 when left out.
+cols	MAKEARRAY	How many columns the answer has.
+cols	OFFSET	How many columns to go to the right, or to the left when below 0.
+issue	*	The date on which the security was issued.
+connection	*	The name of the workbook's connection to the cube, in quotes.
+yld	*	The security's yearly yield.
+deg_freedom1	*	The degrees of freedom of the numerator, 1 or more.
+deg_freedom2	*	The degrees of freedom of the denominator, 1 or more.
+values	*	The payments (below 0) and income (above 0), at least one of each.
+values	GROUPBY PIVOTBY	The columns of values to add up or otherwise summarize.
+lookup_value	*	The value to look for.
+lookup_value	HLOOKUP	The value to look for in the first row of the table.
+lookup_value	VLOOKUP	The value to look for in the first column of the table.
+range	AVERAGEIF COUNTIF SUMIF	The cells to test.
+range	COUNTBLANK	The cells whose empty ones are counted.
+range	TRIMRANGE	The range whose empty edges are cut off.
+criteria_range1	*	The cells to test with the first condition.
+criteria1	*	What those cells must match, such as 32, ">32", "apples" or B4.
+criteria_range2	*	The cells to test with the next condition, as many as in the first range.
+criteria2	*	What those cells must match. More pairs can follow, up to 127.
+n	*	The order of the function, a whole number of 0 or more.
+n	SERIESSUM	The power of x in the first term.
+number_s	*	How many of the trials succeed.
+number_s	NEGBINOM.DIST NEGBINOMDIST	The number of successes to reach.
+number_s	BINOM.DIST.RANGE	How many of the trials succeed, or the least number when number_s2 is given.
+number_s2	*	The greatest number of successes. The chance is then of any number between the two.
+trials	*	How many trials there are.
+life	*	Over how many periods the asset is written off.
+k	LARGE	The place from the largest: 1 is the largest value.
+k	SMALL	The place from the smallest: 1 is the smallest value.
+k	PERCENTILE PERCENTILE.INC	The percentile, from 0 to 1.
+k	PERCENTILE.EXC	The percentile, between 0 and 1 without the two themselves.
+match_mode	TEXTAFTER TEXTBEFORE TEXTSPLIT	0 tells capitals from small letters, 1 doesn't. 0 when left out.
+match_mode	XLOOKUP XMATCH	0 is an exact match, -1 or the next smaller, 1 or the next larger, 2 with the wildcards * and ?, 3 with a regular expression. 0 when left out.
+period	*	The period to calculate for, in the unit of the asset's life.
+A	*	The lower end of x. 0 when left out.
+B	*	The upper end of x. 1 when left out.
+number_chosen	*	How many items are chosen each time.
+text1	*	The first text.
+text1	CONCAT TEXTJOIN	A text to join, or a range of them.
+text2	*	The second text.
+text2	CONCAT CONCATENATE TEXTJOIN	More texts to join.
+caption	*	The text that the cell shows instead of the cube's own.
+pad_with	*	What fills the places that have no value. #N/A when left out.
+find_text	*	The text to look for. Capitals and small letters differ.
+find_text	SEARCH SEARCHB	The text to look for, in capitals or not. * and ? stand for other characters.
+within_text	*	The text to look in.
+pmt	*	The payment of each period, the same every time.
+const	*	TRUE or left out calculates the constant b, FALSE keeps it at 0.
+const	GROWTH LOGEST	TRUE or left out calculates the constant b, FALSE keeps it at 1.
+inumber1	*	The first complex number, as text such as "3+4i".
+inumber2	*	The second complex number, as text.
+per	*	The period to calculate for, from 1 to the number of periods.
+num_chars	*	How many characters. 1 when left out.
+num_chars	MID	How many characters to take.
+num_chars	REPLACE	How many characters to replace.
+num_bytes	*	How many bytes. 1 when left out.
+num_bytes	MIDB	How many bytes to take.
+num_bytes	REPLACEB	How many bytes to replace.
+holidays	*	The dates that are no working days either, such as a range with public holidays.
+discount	*	The security's rate of discount.
+num_digits	*	How many decimals to keep. Below 0 rounds to the left of the decimal point.
+num_digits	TRUNC	How many decimals to keep. 0 when left out.
+logical1	*	A condition that is TRUE or FALSE, or a range of them.
+logical2	*	More conditions, up to 255 in all.
+size	*	How many values the sample has.
+member_expression	*	The member of the cube, as a multidimensional expression (MDX).
+member_expression	CUBEVALUE	A member of the cube, or a cell with one. Several of them pick one value.
+sort_order	SORT	1 sorts up, -1 down. 1 when left out.
+sort_order	GROUPBY	The number of the column to sort the rows by, below 0 for down.
+sort_order	CUBESET	How to sort: 0 not at all, 1 up, 2 down by sort_by, 3 and 4 by the alphabet, 5 and 6 as in the cube.
+start_period	*	The first period of the calculation. Periods are numbered from 1.
+start_period	VDB	Where the calculation begins, in the unit of the asset's life. 0 is its start.
+end_period	*	The last period of the calculation.
+z	*	The value at which to calculate the standard normal distribution.
+z	GAUSS	How many standard deviations from the mean.
+guess	*	A number near the answer, where the search begins. 10% when left out.
+lookup_array	*	The row or column of cells to look in.
+quart	*	Which quartile: 1 is the first, 2 the median, 3 the third. 0 and 4 are the least and the greatest value.
+quart	QUARTILE.EXC	Which quartile: 1 is the first, 2 the median, 3 the third.
+ref	*	The range with the list of numbers.
+order	*	0 or left out ranks from the largest number, another number from the smallest.
+pattern	*	The regular expression to look for.
+case_sensitivity	*	0 tells capitals from small letters, 1 doesn't. 0 when left out.
+old_text	*	The text to replace.
+old_text	REPLACE REPLACEB	The text in which to replace.
+new_text	*	The text that takes its place.
+instance_num	SUBSTITUTE	Which occurrence to replace. All of them when left out.
+instance_num	TEXTAFTER TEXTBEFORE	Which occurrence of the delimiter counts. Below 0 counts from the end. 1 when left out.
+array_x	*	The first range or array of values.
+array_y	*	The second range or array, of the same size.
+tails	*	1 for a one-tailed test, 2 for a two-tailed one.
+delimiter	*	The text that marks the place. Several can stand in an array.
+delimiter	TEXTJOIN	The text to put between the others, such as ", ".
+if_not_found	TEXTAFTER TEXTBEFORE	What to give when the delimiter isn't there. #N/A when left out.
+if_not_found	XLOOKUP	What to give when there is no match. #N/A when left out.
+par	*	The security's par value. $1,000 when left out.
+row_num	*	The number of the row.
+row_num	INDEX	The number of the row to take, from 1. 0 takes the whole column.
+column_num	*	The number of the column.
+column_num	INDEX	The number of the column to take, from 1. 0 takes the whole row.
+a1	*	TRUE or left out is the A1 style, FALSE the R1C1 style.
+function_num	SUBTOTAL	What to calculate: 1 average, 2 count, 3 counta, 4 max, 5 min, 6 product, 7 and 8 stdev, 9 sum, 10 and 11 var. 101 to 111 also leave out rows hidden by hand.
+function_num	AGGREGATE	What to calculate: 1 to 11 as in SUBTOTAL, 12 median, 13 mode, 14 large, 15 small, 16 to 19 percentiles and quartiles.
+ref1	*	The first range to calculate from.
+ref2	*	More ranges to calculate from.
+ref2	AGGREGATE	Another range, or the k that functions 14 to 19 need.
+ref3	*	More ranges to calculate from.
+date_purchased	*	The date on which the asset was bought.
+first_period	*	The date on which the first period ends.
+format	*	0 writes values as cells show them, 1 with quotes and in the form of a formula. 0 when left out.
+average_range	*	The cells to average.
+average_range	AVERAGEIF	The cells to average. The tested cells when left out.
+sum_range	*	The cells to add.
+sum_range	SUMIF	The cells to add. The tested cells when left out.
+max_range	*	The cells whose greatest value is wanted.
+min_range	*	The cells whose least value is wanted.
+radix	*	The base of the number system, from 2 to 36.
+shift_amount	*	By how many bits. Below 0 shifts the other way.
+mode	CEILING.MATH	For numbers below 0: 0 or left out rounds towards 0, another number away from it.
+mode	FLOOR.MATH	For numbers below 0: 0 or left out rounds away from 0, another number towards it.
+actual_range	*	The range with the counts that were observed.
+expected_range	*	The range with the counts that were expected.
+set_expression	*	The set of members, as a multidimensional expression (MDX).
+set_expression	CUBERANKEDMEMBER	The set of members, or a cell with CUBESET.
+month	DATE	The month, from 1 to 12. Other numbers count on into other years.
+month	DB	How many months the first year has. 12 when left out.
+factor	*	How fast the value declines. 2 when left out, the double-declining method.
+angle	DEGREES	The angle in radians.
+angle	RADIANS	The angle in degrees.
+decimals	*	How many decimals. 2 when left out.
+fraction	*	The denominator of the fraction, a whole number such as 32.
+coupon	*	The security's yearly coupon rate.
+months	*	How many months later, or earlier when below 0.
+npery	*	How many times a year the interest is added.
+lower_limit	*	The lower limit.
+lower_limit	ERF	The lower limit of the integral. It begins at 0 when the upper limit is left out.
+upper_limit	*	The upper limit.
+upper_limit	PROB	The upper limit. The chance of exactly the lower limit when left out.
+source	IMAGE	The web address of the picture, beginning with https.
+source	*	The code of the currency to convert from, such as "DEM" or "EUR".
+target	*	The code of the currency to convert to, such as "EUR".
+full_precision	*	TRUE keeps every digit, FALSE or left out rounds as the currency does.
+triangulation_precision	*	To how many digits the amount in euros is rounded between two currencies, 3 or more.
+step	GESTEP	The number to compare with. 0 when left out.
+step	SEQUENCE	How much each number is greater than the one before. 1 when left out.
+start	*	The first number. 1 when left out.
+row_fields	*	The columns whose values make the groups of rows.
+col_fields	*	The columns whose values make the groups of columns.
+function	*	How to summarize, such as SUM, AVERAGE or a LAMBDA.
+field_headers	*	Whether the data has headers and shows them: 0 no, 1 yes but not shown, 2 no but made up, 3 yes and shown.
+filter_array	*	A column of TRUE and FALSE that says which rows count.
+new_xs	*	The x values for which to calculate y. The known ones when left out.
+table_array	HLOOKUP	The table to look in. Its first row is searched.
+table_array	VLOOKUP	The table to look in. Its first column is searched.
+range_lookup	*	FALSE finds an exact match. TRUE or left out finds the nearest below, in a table that is sorted up.
+sample_s	*	How many successes the sample has.
+number_sample	*	How many items the sample has.
+population_s	*	How many successes the population has.
+number_pop	*	How many items the population has.
+height	IMAGE	The height of the picture in pixels.
+height	OFFSET	How many rows the answer has. As many as the reference when left out.
+width	IMAGE	The width of the picture in pixels.
+width	OFFSET	How many columns the answer has. As many as the reference when left out.
+type_text	INFO	What to ask about, such as "osversion" or "directory".
+type_text	REGISTER.ID	The letters for the types of the result and the arguments.
+investment	*	The amount that is invested.
+stats	*	TRUE also gives the statistics of the regression. FALSE when left out.
+number_f	*	How many failures come before that.
+weekend	*	Which days are the weekend: a number such as 1 for Saturday and Sunday, or seven digits from Monday such as "0000011".
+first_coupon	*	The date of the first coupon.
+last_interest	*	The date of the last coupon before the settlement.
+initial_value	*	The result to begin with.
+by_col	SORT	TRUE sorts the columns, FALSE or left out the rows.
+by_col	UNIQUE	TRUE compares the columns, FALSE or left out the rows.
+match_end	*	1 counts the end of the text as a delimiter, 0 doesn't. 0 when left out.
+ignore_empty	TEXTJOIN	TRUE leaves out empty cells.
+ignore_empty	TEXTSPLIT	TRUE makes no cell between two delimiters that follow each other. FALSE when left out.
+ignore	*	What to leave out: 0 nothing, 1 empty cells, 2 errors, 3 both. 0 when left out.
+scan_by_column	*	TRUE goes through the array by column, FALSE or left out by row.
+return_type	WEEKDAY	How days are numbered: 1 or left out is Sunday 1 to Saturday 7, 2 is Monday 1 to Sunday 7, 3 is Monday 0 to Sunday 6.
+return_type	WEEKNUM	On which day a week begins: 1 or left out is Sunday, 2 Monday. 21 numbers weeks by ISO 8601.
+days	*	How many working days later, or earlier when below 0.
+vector	*	The row or column of values to wrap.
+wrap_count	WRAPCOLS	How many values each column has at most.
+wrap_count	WRAPROWS	How many values each row has at most.
+dates	*	The dates of the payments, in the same order.
+search_mode	*	1 searches from the first, -1 from the last, 2 and -2 by halves in values sorted up or down. 1 when left out.
+sigma	*	The standard deviation of the population. The sample's own when left out.
+first_interest	*	The date of the first coupon.
+calc_method	*	TRUE or left out counts the interest from the issue, FALSE from the first coupon date.
+abs_num	*	1 or left out is $A$1, 2 is A$1, 3 is $A1, 4 is A1.
+sheet_text	*	The name of the sheet to write before the address.
+options	*	What to leave out: hidden rows, errors, or other SUBTOTAL and AGGREGATE cells, by a number from 0 to 7.
+x_num	*	The point's x coordinate.
+y_num	*	The point's y coordinate.
+min_length	*	How many characters the answer has at least. Zeros fill it from the left.
+register_id	*	The number that REGISTER.ID gave for the procedure.
+argument1	*	What to give the procedure.
+info_type	*	What to ask about, such as "address", "format" or "row".
+index_num	*	Which of the values to give, from 1.
+col_num1	*	The number of the first column to take. Below 0 counts from the end.
+col_num2	*	More columns to take.
+row_num1	*	The number of the first row to take. Below 0 counts from the end.
+row_num2	*	More rows to take.
+real_num	*	The real part.
+i_num	*	The imaginary part.
+suffix	*	The letter of the imaginary part, "i" or "j". "i" when left out.
+from_unit	*	The unit of the number, such as "mi" or "kg". Capitals count.
+to_unit	*	The unit of the answer, such as "km" or "lbm". Capitals count.
+kpi_name	*	The name of the key performance indicator in the cube.
+kpi_property	*	Which part of it: 1 value, 2 goal, 3 status, 4 trend, 5 weight, 6 current time.
+property	*	The name of the property that is wanted.
+rank	*	Which member of the set: 1 is the first.
+sort_by	*	The value to sort the set by.
+set	*	The set to count, from CUBESET.
+year	*	The year, with four digits.
+day	*	The day of the month. Other numbers count on into other months.
+unit	*	What to count: "Y" years, "M" months, "D" days, "MD", "YM" or "YD" for days or months without the larger units.
+date_text	*	The date as text, such as "25 Dec 2026".
+method	*	TRUE is the European method, FALSE or left out the American one.
+fractional_dollar	*	The price as a whole part and a fraction, such as 1.02 for 1 and 2/16.
+decimal_dollar	*	The price as a decimal number.
+nominal_rate	*	The nominal interest rate for a year.
+effect_rate	*	The effective interest rate for a year.
+error_val	*	The error whose number is wanted.
+include	*	A row or column of conditions, TRUE for what is kept, such as A2:A9>5.
+if_empty	*	What to give when nothing is kept. #CALC! when left out.
+xml	*	The text of the XML.
+xpath	*	The XPath expression that says what to take.
+y	*	The value to transform back.
+no_commas	*	TRUE leaves out the separators between thousands. FALSE when left out.
+data_array	*	The values to count.
+bins_array	*	The upper ends of the intervals.
+principal	*	The amount at the start.
+schedule	*	The interest rates, one after the other.
+data_field	*	The name of the value field, in quotes.
+pivot_table	*	A cell of the PivotTable.
+field1	*	The name of a field, in quotes.
+item1	*	The item of that field. More pairs can follow.
+total_depth	*	Which totals to show: 0 none, 1 grand totals, 2 also subtotals. Below 0 puts them on top.
+field_relationship	*	0 or left out treats the fields as levels of one hierarchy, 1 each by itself.
+row_total_depth	*	Which totals the rows have: 0 none, 1 grand totals, 2 also subtotals. Below 0 puts them on top.
+col_total_depth	*	Which totals the columns have: 0 none, 1 grand totals, 2 also subtotals. Below 0 puts them first.
+row_sort_order	*	The number of the column to sort the rows by, below 0 for down.
+col_sort_order	*	The number of the row to sort the columns by, below 0 for down.
+relative_to	*	What PERCENTOF compares with: 0 the column's total, 1 the row's, 2 the grand total, 3 and 4 the parent's.
+row_index_num	*	The number of the table's row to give, where 1 is the row that is searched.
+col_index_num	*	The number of the table's column to give, where 1 is the column that is searched.
+link_location	*	Where the link leads: a web address, a file, or a place such as "#Sheet2!A1".
+friendly_name	*	What the cell shows. The address when left out.
+logical_test	*	The condition, such as A1>5.
+value_if_true	*	What to give when the condition is TRUE.
+value_if_false	*	What to give when it is FALSE. FALSE when left out.
+value_if_error	*	What to give when the value is an error.
+value_if_na	*	What to give when the value is #N/A.
+logical_test1	*	The first condition. The first one that is TRUE decides.
+value_if_true1	*	What to give when that condition is TRUE. More pairs can follow.
+alt_text	*	What the picture shows, in words for people who can't see it.
+sizing	*	0 or left out fits the picture in the cell, 1 fills the cell, 2 keeps its own size, 3 takes height and width.
+area_num	*	Which area of the reference to use. 1 when left out.
+ref_text	*	The reference as text, such as "Sheet2!B3".
+argument	*	The LAMBDA's argument to test.
+date	*	The date, or a cell that holds it.
+operand	*	The names of the arguments, and last the formula that uses them.
+name	*	A name for the value that follows. It is known only inside this LET.
+calculation	*	The formula that uses the names, or another name and its value.
+base	*	The base of the logarithm. 10 when left out.
+lookup_vector	*	The row or column to look in, sorted up.
+result_vector	*	The row or column to take the answer from, of the same size.
+lambda_or_array2	*	The LAMBDA, with one argument for each array, or first more arrays.
+match_type	*	0 finds an exact match. 1 or left out the largest value that isn't above, in a list sorted up. -1 the smallest that isn't below, in a list sorted down.
+finance_rate	*	The interest rate that is paid on the money used.
+reinvest_rate	*	The interest rate that is received on the income.
+divisor	*	The number to divide by.
+multiple	*	The multiple to round to, with the sign of the number.
+dimension	*	How many rows and columns the matrix has.
+logical	*	The condition to turn around.
+decimal_separator	*	The character before the decimals. The one of your settings when left out.
+group_separator	*	The character between thousands. The one of your settings when left out.
+data_subset	*	The values that are a part.
+data_all	*	The values that are the whole.
+power	*	The power to raise it to.
+x_range	*	The range of values that have a probability.
+prob_range	*	The range with their probabilities, which add up to 1.
+numerator	*	The number to divide.
+denominator	*	The number to divide by.
+min	*	The least number. 0 when left out.
+max	*	The greatest number. 1 when left out.
+whole_number	*	TRUE gives whole numbers, FALSE or left out numbers with decimals.
+bottom	*	The least whole number.
+top	*	The greatest whole number.
+return_mode	*	0 or left out gives the first match, 1 every match, 2 the groups of the first match.
+replacement	*	The text that takes the place of a match. $1 stands for the first group.
+occurrence	*	Which match to replace. 0 or left out replaces all, below 0 counts from the end.
+module_text	*	The name of the library that has the procedure.
+procedure	*	The name of the procedure in the library.
+number_times	*	How many times.
+form	*	How short the numeral is, from 0 for the classic form to 4 for the shortest. 0 when left out.
+ProgID	*	The registered name of the RTD server.
+server	*	The computer that runs the server. "" for this one.
+topic1	*	What to ask the server for.
+topic2	*	More of what to ask for.
+m	*	How much the power grows with each term.
+coefficients	*	The numbers that the terms are multiplied with.
+sort_index	*	The number of the row or column to sort by. 1 when left out.
+by_array1	*	The range or array to sort by.
+sort_order1	*	1 sorts up, -1 down. 1 when left out. More pairs can follow.
+stock	*	The stock's symbol, in quotes, or a cell with a stock.
+interval	*	0 or left out is daily, 1 weekly, 2 monthly.
+headers	*	0 no headers, 1 or left out headers, 2 also the stock's symbol.
+property0	*	Which column to give: 0 date, 1 close, 2 open, 3 high, 4 low, 5 volume.
+property1	*	The next column to give.
+property2	*	The next column to give.
+property3	*	The next column to give.
+property4	*	The next column to give.
+property5	*	The next column to give.
+expression	*	The value to compare with the others.
+result1	*	What to give when they are equal. More pairs can follow, and last what to give when none is.
+format_text	*	The number format, in quotes, such as "0.00" or "d mmm yyyy".
+col_delimiter	*	The text that ends a column.
+row_delimiter	*	The text that ends a row.
+hour	*	The hours. 24 or more go on from 0 again.
+minute	*	The minutes. 60 or more count on into hours.
+second	*	The seconds. 60 or more count on into minutes.
+time_text	*	The time as text, such as "2:30 PM".
+source_language	*	The code of the text's language, such as "en". Detected when left out.
+target_language	*	The code of the language to translate to, such as "af".
+percent	*	The part of the values to leave out, half of it at each end: 0.2 leaves out 20%.
+trim_rows	*	Which empty rows to cut off: 0 none, 1 at the top, 2 at the bottom, 3 or left out both.
+trim_cols	*	Which empty columns to cut off: 0 none, 1 on the left, 2 on the right, 3 or left out both.
+exactly_once	*	TRUE gives only what occurs once, FALSE or left out each distinct one.
+no_switch	*	TRUE never changes to straight-line depreciation. FALSE or left out changes when that is more.
+url	*	The web address to read.
+return_array	*	The range or array to take the answer from.

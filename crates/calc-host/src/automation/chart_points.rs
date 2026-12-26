@@ -9,7 +9,7 @@ use super::report::{report, text_arg};
 use super::*;
 use crate::{ChartDesign, series_lines};
 use InvokeKind::{Get, Method, Put};
-use calc_doc_model::{Chart, ChartErrorBars, ChartLabels, ChartMarker, ChartPaint, ChartTrendline};
+use calc_doc_model::{Chart, ChartErrorBars, ChartLabels, ChartMarker, ChartPaint, ChartSeries, ChartTrendline};
 use calc_object_model::{Handler, ReportItem};
 
 /// `XlMarkerStyle` with the symbol the file writes; the automatic one is apart.
@@ -66,80 +66,125 @@ impl WorkbookAutomation {
             handlers.on(interface, member, kind, handler);
         };
         // Markers and lines of a series.
-        on("Series", "MarkerStyle", Get, |m, t, c| {
-            no_args(c)?;
-            let (plot, series) = m.series_plot(t)?;
-            let shown = m.real_chart(t, |chart| {
-                let plot = &chart.plots[plot];
-                match plot.kind.as_str() {
-                    "lineChart" | "stockChart" => marks(plot, &series),
-                    "scatterChart" => series.marker.as_ref().is_none_or(|marker| marker.symbol.as_deref() != Some("none")),
-                    "radarChart" => plot.style.as_deref() == Some("marker"),
-                    _ => false,
-                }
-            })?;
-            let symbol = series.marker.as_ref().and_then(|marker| marker.symbol.as_deref());
-            Ok(AutoValue::I4(match symbol {
-                _ if !shown => -4142,
-                Some(symbol) => MARKERS.iter().find(|(_, name)| *name == symbol).map_or(AUTOMATIC, |(number, _)| *number),
-                None => AUTOMATIC,
-            }))
-        });
-        on("Series", "MarkerStyle", Put, |m, t, c| {
-            let asked = geometry::integer(one(c)?)?;
-            let symbol = match MARKERS.iter().find(|(number, _)| i64::from(*number) == asked) {
-                Some((_, "picture")) => return Err(AutoError::not_modelled("Series.MarkerStyle = xlMarkerStylePicture", OWNER)),
-                Some((_, symbol)) => Some((*symbol).to_owned()),
-                None if asked == i64::from(AUTOMATIC) => None,
-                None => return Err(failed(c, "Series")),
-            };
-            m.change_marker(t, c, |marker| marker.symbol.clone_from(&symbol))
-        });
-        on("Series", "MarkerSize", Get, |m, t, c| {
-            no_args(c)?;
-            // 5 is what the file leaves out; a series that says nothing of its markers answers 9.
-            Ok(AutoValue::I4(m.series_at(t)?.1.marker.map_or(9, |marker| marker.size.unwrap_or(5) as i32)))
-        });
-        on("Series", "MarkerSize", Put, |m, t, c| {
-            let size = u32::try_from(geometry::integer(one(c)?)?).ok().filter(|size| (2..=72).contains(size)).ok_or_else(|| failed(c, "Series"))?;
-            m.change_marker(t, c, |marker| marker.size = Some(size))
-        });
-        for member in ["MarkerBackgroundColor", "MarkerForegroundColor"] {
-            on("Series", member, Get, |m, t, c| {
+        // Of a series and of one of its points, which has the series' marker until it gets its own.
+        for interface in ["Series", "Point"] {
+            on(interface, "MarkerStyle", Get, |m, t, c| {
                 no_args(c)?;
-                let (_, series) = m.series_at(t)?;
-                let paint = series.marker.map(|marker| marker.paint).unwrap_or_default();
-                let color = if c.member.name == "MarkerBackgroundColor" { paint.fill } else { paint.line };
-                match color.as_deref().and_then(super::chart_format::bgr) {
-                    Some(color) => Ok(AutoValue::I4(color)),
-                    // The automatic one.
-                    None => Ok(AutoValue::I4(-1)),
-                }
-            });
-            on("Series", member, Put, |m, t, c| {
-                let color = u32::try_from(geometry::integer(one(c)?)?).ok().filter(|color| *color <= 0xFF_FF_FF).ok_or_else(|| failed(c, "Series"))?;
-                let rgb = format!("{:02X}{:02X}{:02X}", color & 0xFF, (color >> 8) & 0xFF, color >> 16);
-                m.change_marker(t, c, |marker| {
-                    if c.member.name == "MarkerBackgroundColor" {
-                        (marker.paint.fill, marker.paint.no_fill) = (Some(rgb.clone()), false);
-                    } else {
-                        (marker.paint.line, marker.paint.no_line) = (Some(rgb.clone()), false);
+                let (plot, series) = m.series_plot(t)?;
+                let own = Self::own_marker(t, &series);
+                let shown = m.real_chart(t, |chart| {
+                    let plot = &chart.plots[plot];
+                    match plot.kind.as_str() {
+                        kind if own.is_some() => matches!(kind, "lineChart" | "stockChart" | "scatterChart" | "radarChart"),
+                        "lineChart" | "stockChart" => marks(plot, &series),
+                        "scatterChart" => series.marker.as_ref().is_none_or(|marker| marker.symbol.as_deref() != Some("none")),
+                        "radarChart" => plot.style.as_deref() == Some("marker"),
+                        _ => false,
                     }
-                })
+                })?;
+                let symbol = own.or(series.marker.as_ref()).and_then(|marker| marker.symbol.as_deref());
+                // The marker that a style gives reads as an automatic one.
+                let styled = symbol.is_some_and(|symbol| symbol != "none") && Self::own_marker(t, &series).is_none() && m.real_chart(t, |chart| {
+                    chart.looks.style > 48 && {
+                        let plain = crate::chart_styles::plain(chart);
+                        let own = plain.plots.get(plot).and_then(|plot| plot.series.iter().find(|own| own.index == series.index));
+                        own.and_then(|own| own.marker.as_ref()).and_then(|marker| marker.symbol.as_deref()) == symbol
+                    }
+                })?;
+                Ok(AutoValue::I4(match symbol {
+                    _ if !shown => -4142,
+                    _ if styled => AUTOMATIC,
+                    Some(symbol) => MARKERS.iter().find(|(_, name)| *name == symbol).map_or(AUTOMATIC, |(number, _)| *number),
+                    None => AUTOMATIC,
+                }))
             });
-        }
-        on("Series", "MarkerBackgroundColorIndex", Get, |m, t, c| {
-            no_args(c)?;
-            let marker = m.series_at(t)?.1.marker.unwrap_or_default();
-            if marker.paint.no_fill {
-                return Ok(AutoValue::I4(-4142));
+            on(interface, "MarkerStyle", Put, |m, t, c| {
+                let asked = geometry::integer(one(c)?)?;
+                let symbol = match MARKERS.iter().find(|(number, _)| i64::from(*number) == asked) {
+                    Some((_, "picture")) => return Err(AutoError::not_modelled("Series.MarkerStyle = xlMarkerStylePicture", OWNER)),
+                    Some((_, symbol)) => Some((*symbol).to_owned()),
+                    None if asked == i64::from(AUTOMATIC) => None,
+                    None => return Err(failed(c, class_name(t))),
+                };
+                m.change_marker(t, c, |marker| marker.symbol.clone_from(&symbol))
+            });
+            on(interface, "MarkerSize", Get, |m, t, c| {
+                no_args(c)?;
+                let (plot, series) = m.series_plot(t)?;
+                let shown = m.real_chart(t, |chart| match chart.plots[plot].kind.as_str() {
+                    "lineChart" | "stockChart" => Some(marks(&chart.plots[plot], &series)),
+                    "radarChart" => Some(chart.plots[plot].style.as_deref() == Some("marker")),
+                    "scatterChart" => Some(true),
+                    _ => None,
+                })?.ok_or_else(|| failed(c, class_name(t)))?;
+                // 5 is what the file leaves out; a series that says nothing of its markers answers 9.
+                Ok(AutoValue::I4(m.marker_at(t)?.map_or(if shown { 9 } else { 5 }, |marker| marker.size.unwrap_or(5) as i32)))
+            });
+            on(interface, "MarkerSize", Put, |m, t, c| {
+                let size = u32::try_from(geometry::integer(one(c)?)?).ok().filter(|size| (2..=72).contains(size)).ok_or_else(|| failed(c, class_name(t)))?;
+                m.change_marker(t, c, |marker| marker.size = Some(size))
+            });
+            for member in ["MarkerBackgroundColor", "MarkerForegroundColor"] {
+                on(interface, member, Get, |m, t, c| {
+                    no_args(c)?;
+                    let paint = m.marker_at(t)?.map(|marker| marker.paint).unwrap_or_default();
+                    let color = if c.member.name == "MarkerBackgroundColor" { paint.fill } else { paint.line };
+                    match color.as_deref().and_then(super::chart_format::bgr) {
+                        Some(color) => Ok(AutoValue::I4(color)),
+                        // The automatic one.
+                        None => Ok(AutoValue::I4(-1)),
+                    }
+                });
+                on(interface, member, Put, |m, t, c| {
+                    let color = u32::try_from(geometry::integer(one(c)?)?).ok().filter(|color| *color <= 0xFF_FF_FF).ok_or_else(|| failed(c, class_name(t)))?;
+                    let rgb = format!("{:02X}{:02X}{:02X}", color & 0xFF, (color >> 8) & 0xFF, color >> 16);
+                    m.change_marker(t, c, |marker| {
+                        if c.member.name == "MarkerBackgroundColor" {
+                            (marker.paint.fill, marker.paint.no_fill) = (Some(rgb.clone()), false);
+                        } else {
+                            (marker.paint.line, marker.paint.no_line) = (Some(rgb.clone()), false);
+                        }
+                    })
+                });
             }
-            // An automatic one answers white's place in the palette.
-            Ok(AutoValue::I4(marker.paint.fill.as_deref().map_or(Ok(2), super::chart_format::palette_index)?))
-        });
+            for member in ["MarkerBackgroundColorIndex", "MarkerForegroundColorIndex"] {
+                on(interface, member, Get, |m, t, c| {
+                    no_args(c)?;
+                    let paint = m.marker_at(t)?.unwrap_or_default().paint;
+                    let (none, color) = match c.member.name.as_str() {
+                        "MarkerBackgroundColorIndex" => (paint.no_fill, paint.fill),
+                        _ => (paint.no_line, paint.line),
+                    };
+                    if none {
+                        return Ok(AutoValue::I4(-4142));
+                    }
+                    // An automatic one answers white's place in the palette.
+                    Ok(AutoValue::I4(color.as_deref().map_or(Ok(2), super::chart_format::palette_index)?))
+                });
+                on(interface, member, Put, |m, t, c| {
+                    let index = geometry::integer(one(c)?)?;
+                    let color = match index {
+                        -4142 | -4105 => None,
+                        _ => {
+                            let color = usize::try_from(index - 1).ok().and_then(|at| calc_func::DEFAULT_PALETTE.get(at)).ok_or_else(|| failed(c, class_name(t)))?;
+                            Some(color.trim_start_matches('#').to_owned())
+                        }
+                    };
+                    let none = index == -4142;
+                    m.change_marker(t, c, |marker| {
+                        let paint = &mut marker.paint;
+                        if c.member.name == "MarkerBackgroundColorIndex" {
+                            (paint.fill, paint.no_fill) = (color.clone(), none);
+                        } else {
+                            (paint.line, paint.no_line) = (color.clone(), none);
+                        }
+                    })
+                });
+            }
+        }
         on("Series", "Smooth", Get, |m, t, c| {
             no_args(c)?;
-            if !m.of_kind(t, &["lineChart", "scatterChart"])? {
+            if !m.of_kind(t, &["lineChart", "scatterChart", "areaChart", "bubbleChart", "line3DChart"])? {
                 return Err(failed(c, "Series"));
             }
             Ok(AutoValue::Bool(m.series_at(t)?.1.smooth))
@@ -150,9 +195,6 @@ impl WorkbookAutomation {
         });
         on("Series", "InvertIfNegative", Get, |m, t, c| {
             no_args(c)?;
-            if !m.of_kind(t, &["barChart", "bubbleChart"])? {
-                return Err(failed(c, "Series"));
-            }
             Ok(AutoValue::Bool(m.series_at(t)?.1.invert))
         });
         on("Series", "InvertIfNegative", Put, |m, t, c| {
@@ -162,9 +204,6 @@ impl WorkbookAutomation {
         for class in ["Series", "Point"] {
             on(class, "Explosion", Get, |m, t, c| {
                 no_args(c)?;
-                if !m.of_kind(t, &["pieChart", "doughnutChart"])? {
-                    return Err(failed(c, class_name(t)));
-                }
                 let (series, point) = (m.series_at(t)?.1, Self::point_of(t));
                 let of = |at: Option<u32>| series.exploded.iter().find(|(held, _)| *held == at).map(|(_, percent)| *percent);
                 Ok(AutoValue::I4(of(point).or_else(|| of(None)).unwrap_or(0) as i32))
@@ -321,17 +360,47 @@ impl WorkbookAutomation {
             }
             m.change_trendline(t, c, |line| line.intercept = None)
         });
-        // A name of its own and the two texts beside the line cannot be given yet.
-        for (member, answer) in [("NameIsAuto", true), ("DisplayEquation", false), ("DisplayRSquared", false)] {
-            on("Trendline", member, Get, if answer {
-                |m, t, c| no_args(c).and_then(|()| m.trendline(t)).map(|_| AutoValue::Bool(true))
-            } else {
-                |m, t, c| no_args(c).and_then(|()| m.trendline(t)).map(|_| AutoValue::Bool(false))
+        on("Trendline", "NameIsAuto", Get, |m, t, c| {
+            no_args(c)?;
+            Ok(AutoValue::Bool(m.trendline(t)?.name.is_none()))
+        });
+        on("Trendline", "NameIsAuto", Put, |m, t, c| {
+            let (automatic, name) = (geometry::boolean(one(c)?)?, m.invoke_named(t, "Name", Get, &[])?);
+            let name = if automatic { None } else { Some(text_arg(&name)?) };
+            m.change_trendline(t, c, |line| line.name.clone_from(&name))
+        });
+        on("Trendline", "Name", Put, |m, t, c| {
+            let name = Some(text_arg(one(c)?)?).filter(|name| !name.is_empty());
+            m.change_trendline(t, c, |line| line.name.clone_from(&name))
+        });
+        for member in ["DisplayEquation", "DisplayRSquared"] {
+            on("Trendline", member, Get, |m, t, c| {
+                no_args(c)?;
+                let line = m.trendline(t)?;
+                Ok(AutoValue::Bool(if c.member.name == "DisplayEquation" { line.shows_equation } else { line.shows_r_squared }))
+            });
+            on("Trendline", member, Put, |m, t, c| {
+                let on = geometry::boolean(one(c)?)?;
+                if on && m.trendline(t)?.kind == "movingAvg" {
+                    return Err(failed(c, "Trendline"));
+                }
+                m.change_trendline(t, c, |line| if c.member.name == "DisplayEquation" { line.shows_equation = on } else { line.shows_r_squared = on })
             });
         }
+        on("Trendline", "DataLabel", Get, |m, t, c| {
+            no_args(c)?;
+            let line = m.trendline(t)?;
+            if !line.shows_equation && !line.shows_r_squared {
+                return Err(failed(c, "Trendline"));
+            }
+            Ok(AutoValue::Object(object("DataLabel", t.key.clone())))
+        });
         on("Trendline", "Name", Get, |m, t, c| {
             no_args(c)?;
             let line = m.trendline(t)?;
+            if let Some(name) = &line.name {
+                return Ok(AutoValue::text(name));
+            }
             let name = text_arg(&m.series_name_get(t, c)?)?;
             let kind = TRENDS.iter().find(|(_, kind, _)| *kind == line.kind).map_or("", |(.., said)| said);
             Ok(AutoValue::text(&match line.period.filter(|_| line.kind == "movingAvg") {
@@ -417,10 +486,29 @@ impl WorkbookAutomation {
 
     fn change_marker(&self, target: &ObjectRef, call: &Call<'_>, change: impl Fn(&mut ChartMarker)) -> Reply {
         self.change_series(target, call, &["lineChart", "scatterChart", "radarChart", "stockChart"], |series| {
-            let mut marker = series.marker.take().unwrap_or_default();
+            let point = Self::point_of(target);
+            let mut marker = Self::own_marker(target, series).or(series.marker.as_ref()).cloned().unwrap_or_default();
             change(&mut marker);
-            series.marker = Some(marker);
+            match point {
+                None => series.marker = Some(marker),
+                Some(point) => {
+                    series.point_markers.retain(|(at, _)| *at != point);
+                    series.point_markers.push((point, marker));
+                    series.point_markers.sort_by_key(|(at, _)| *at);
+                }
+            }
         })
+    }
+
+    /// The marker of the target's point, where it has one of its own.
+    fn own_marker<'a>(target: &ObjectRef, series: &'a ChartSeries) -> Option<&'a ChartMarker> {
+        let point = Self::point_of(target)?;
+        series.point_markers.iter().find(|(at, _)| *at == point).map(|(_, marker)| marker)
+    }
+
+    fn marker_at(&self, target: &ObjectRef) -> Result<Option<ChartMarker>, AutoError> {
+        let (_, series) = self.series_at(target)?;
+        Ok(Self::own_marker(target, &series).cloned().or(series.marker))
     }
 
     /// The zero-based point of a point or a thing of one.
@@ -499,6 +587,39 @@ impl WorkbookAutomation {
         self.series_at(target)?.1.trendlines.into_iter().nth(place).ok_or_else(gone)
     }
 
+    /// The text beside a trendline: its equation, its R², or both in two lines.
+    pub(super) fn trendline_text(&self, target: &ObjectRef) -> Reply {
+        let line = self.trendline(target)?;
+        let ((plot, _), (at, _), part) = (self.series_plot(target)?, self.series_at(target)?, Self::chart_token(target)?);
+        self.read_host(target, |session, sheet, _| {
+            let view = session.host().chart_view_by_part(sheet, &part, true).ok_or_else(gone)?;
+            let scatter = matches!(view.plots.get(plot).ok_or_else(gone)?.kind, crate::chart::ChartKind::Scatter | crate::chart::ChartKind::Bubble);
+            let series = view.plots.iter().flat_map(|plot| &plot.series).nth(at).ok_or_else(gone)?;
+            // Categories count from 1, and so do the points of a scatter without numbers along.
+            let along: Vec<Option<f64>> = series.categories.iter().map(|value| match value.as_ref()?.core_ref() { calc_doc_model::value::CoreRef::Number(n) if n.is_finite() => Some(n), _ => None }).collect();
+            let numbered = !scatter || along.iter().all(Option::is_none);
+            let points: Vec<(f64, f64)> = series.values.iter().enumerate()
+                .filter_map(|(j, y)| Some((if numbered { j as f64 + 1. } else { along.get(j).copied().flatten()? }, (*y)?)))
+                .collect();
+            let fitted = crate::trendline::Fitted::new(&line, &points).ok_or_else(gone)?;
+            let lines = fitted.label(&line, &view.format_profile, view.date_system).iter().map(|line| line.iter().map(|(text, _)| text.as_str()).collect::<String>()).collect::<Vec<_>>();
+            Ok(AutoValue::text(&lines.join("\n")))
+        })
+    }
+
+    /// The number format of the text beside a trendline, where `target` is that.
+    pub(super) fn trendline_format(&self, target: &ObjectRef) -> Result<Option<String>, AutoError> {
+        if Self::trend_place(target).is_err() {
+            return Ok(None);
+        }
+        Ok(Some(self.trendline(target)?.label_format.unwrap_or_else(|| "General".into())))
+    }
+
+    pub(super) fn put_trendline_format(&self, target: &ObjectRef, call: &Call<'_>, code: &str) -> Reply {
+        let code = Some(code.to_owned()).filter(|code| !code.eq_ignore_ascii_case("general"));
+        self.change_trendline(target, call, |line| line.label_format.clone_from(&code))
+    }
+
     fn trendline_item(&self, target: &ObjectRef, index: &AutoValue) -> Reply {
         let place = Self::point_index(index, self.series_at(target)?.1.trendlines.len())?;
         let (workbook, sheet, _) = Self::report_key(target)?;
@@ -522,14 +643,7 @@ impl WorkbookAutomation {
         };
         let asked = if call.arg(0).is_missing() { -4132 } else { geometry::integer(call.arg(0))? };
         let kind = TRENDS.iter().find(|(number, ..)| i64::from(*number) == asked).ok_or_else(bad)?.1;
-        for (at, member) in [(6, "DisplayEquation"), (7, "DisplayRSquared")] {
-            if !call.arg(at).is_missing() && geometry::boolean(call.arg(at))? {
-                return Err(AutoError::not_modelled(format!("Trendlines.Add {member}:=True"), OWNER));
-            }
-        }
-        if !call.arg(8).is_missing() {
-            return Err(AutoError::not_modelled("Trendlines.Add Name", OWNER));
-        }
+        let shows = |at: usize| if call.arg(at).is_missing() { Ok(false) } else { geometry::boolean(call.arg(at)) };
         let line = ChartTrendline {
             kind: kind.to_owned(),
             order: if kind == "poly" { Some(whole(1)?.unwrap_or(2)) } else { None },
@@ -537,7 +651,10 @@ impl WorkbookAutomation {
             forward: figure(call.arg(3))?,
             backward: figure(call.arg(4))?,
             intercept: figure(call.arg(5))?,
-            colour: None,
+            shows_equation: shows(6)?,
+            shows_r_squared: shows(7)?,
+            name: if call.arg(8).is_missing() { None } else { Some(text_arg(call.arg(8))?).filter(|name| !name.is_empty()) },
+            ..ChartTrendline::default()
         };
         let (plot, series) = self.series_plot(target)?;
         let (can, place) = self.real_chart(target, |chart| {

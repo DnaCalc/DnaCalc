@@ -761,6 +761,24 @@ End Sub
     assert!(!bench.runtime.macro_waits() && !bench.session.borrow().events_wait());
 }
 
+/// `Range.PrintOut` asks for the pages of its cells, and `PrintPreview` for a look at them (dc-3zb90).
+#[test]
+fn a_macro_prints_the_cells_of_a_range() {
+    let bench = Bench::trusted("Public Sub PrintCells()\n Range(\"B2:C3,E5\").PrintOut\n Range(\"A1\").PrintPreview\nEnd Sub\n", "", "");
+    let (run, reply) = bench.start("PrintCells");
+    assert!(reply.is_none(), "{reply:?}");
+    let corners = |areas: &[Area]| areas.iter().map(|area| (area.0.2, area.0.3, area.1.2, area.1.3)).collect::<Vec<_>>();
+    let print = bench.prompt();
+    let SurfaceBody::Service(Service::Print { areas, copies: 1, .. }) = &print.body else { panic!("{print:?}") };
+    assert_eq!(corners(areas), [(2, 2, 3, 3), (5, 5, 5, 5)]);
+    bench.answer(&print, SurfaceAnswer::Service(ServiceOutcome::Printed { pages: 2 })).unwrap();
+    let preview = bench.prompt();
+    let SurfaceBody::Service(Service::Preview { areas, .. }) = &preview.body else { panic!("{preview:?}") };
+    assert_eq!(corners(areas), [(1, 1, 1, 1)]);
+    bench.answer(&preview, SurfaceAnswer::Service(ServiceOutcome::Cancelled)).unwrap();
+    assert_eq!(bench.finished(run).unwrap().error, None);
+}
+
 /// A handler asks, twice, whether the macro may print.
 #[test]
 fn a_prompt_in_before_print_decides_what_a_macro_prints() {
@@ -1011,6 +1029,24 @@ End Sub
 Public Sub NameOnly()
  Range(\"A1\").Value2 = Application.GetSaveAsFilename
 End Sub
+Public Sub PickFolder()
+ Dim name As String
+ With Application.FileDialog(4)
+  .Title = \"Which folder?\"
+  .InitialFileName = \"C:\\Data\\\"
+  Range(\"A1\").Value2 = .Show
+  If .SelectedItems.Count = 0 Then Exit Sub
+  Range(\"A2\").Value2 = Mid$(.SelectedItems(1), InStrRev(.SelectedItems(1), \"\\\") + 1)
+  name = Dir(.SelectedItems(1) & \"\\*.csv\")
+  Do While name <> \"\"
+   Range(\"A3\").Value2 = Range(\"A3\").Value2 & name & \" \"
+   name = Dir
+  Loop
+ End With
+End Sub
+Public Sub PathOf()
+ Range(\"A1\").Value2 = Application.GetOpenFilename(\"Text,*.txt\")
+End Sub
 Public Sub DropSheets()
  Dim book As Workbook, home As Worksheet
  Set home = ActiveSheet
@@ -1097,6 +1133,49 @@ fn a_macro_reads_and_writes_only_the_files_the_person_grants() {
 }
 
 #[test]
+fn a_macro_reads_the_folder_the_person_chooses() {
+    let bench = Bench::trusted(FILES, "", "");
+    let (run, _) = bench.start("PickFolder");
+    let prompt = bench.prompt();
+    assert!(matches!(&prompt.body, SurfaceBody::FilePrompt(FilePrompt { kind: FileKind::Folder, title: Some(title), .. })
+        if title == "Which folder?"), "{prompt:?}");
+    for bad in ["a.csv", "Data//a.csv", "Data/../a.csv", "/Data/a.csv"] {
+        assert!(bench.grant(&prompt, bad, Some(b"")).is_err(), "{bad}");
+    }
+    let files = ["Data/a.csv", "Data/b.csv", "Data/c.txt", "Data/old/d.csv"].map(|name| bench.grant(&prompt, name, Some(b"1")).unwrap());
+    bench.answer(&prompt, SurfaceAnswer::Files(files.to_vec())).unwrap();
+    assert_eq!(bench.finished(run).unwrap().error, None);
+    assert_eq!(bench.column(1), ["-1", "Data", "a.csv b.csv "]);
+}
+
+/// A program with file dialogs of its own shows them, and the macro gets the computer's paths (dc-4bn74).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn the_programs_own_dialog_gives_a_macro_real_paths() {
+    let runtime = HostRuntime::new();
+    runtime.show_file_dialogs();
+    let bench = Bench::carried(calc_skin_host::MacroCarrier::Desktop, FILES, "", "", runtime);
+    assert!(bench.host.wanted_files().is_none());
+    let path = std::env::temp_dir().join("chosen.txt").to_string_lossy().into_owned();
+    let (run, _) = bench.start("PathOf");
+    let wanted = bench.host.wanted_files().unwrap();
+    assert!(!wanted.save && !wanted.folder && wanted.types[0].patterns == ["*.txt"], "{wanted:?}");
+    assert!(bench.host.wanted_files().is_none(), "it is asked for once");
+    assert!(bench.runtime.macro_waits());
+    assert!(bench.host.choose_files(Some(vec![path.clone()])));
+    assert_eq!(bench.finished(run).unwrap().error, None);
+    assert_eq!(bench.cell(1, 1), path);
+
+    let (run, _) = bench.start("PickFolder");
+    let wanted = bench.host.wanted_files().unwrap();
+    assert_eq!((wanted.folder, wanted.title.as_deref(), wanted.suggested.as_deref()), (true, Some("Which folder?"), Some("C:\\Data\\")));
+    assert!(bench.host.choose_files(None));
+    assert_eq!(bench.finished(run).unwrap().error, None);
+    assert_eq!(bench.cell(1, 1), "0");
+    assert!(!bench.host.choose_files(None), "nothing waits");
+}
+
+#[test]
 fn a_file_a_macro_writes_goes_to_the_page_that_named_it() {
     let bench = Bench::trusted(FILES, "", "");
     let (_, _) = bench.start("WriteIt");
@@ -1180,6 +1259,93 @@ End Sub
     bench.press("Again", 7);
     assert_eq!(bench.column(4), ["sheet 1", "book", "app $B$3 27"]);
     assert!(bench.failures().is_empty() && !bench.runtime.macro_waits(), "{:?}", bench.failures());
+}
+
+/// A double click and a right click reach the sheet, the workbook and the application before they do anything. A handler
+/// cancels what the click does, and one that asks first decides it when it has its answer.
+#[test]
+fn macros_hear_a_click_before_it_does_anything() {
+    let bench = Bench::trusted(LOG, "Private Sub Worksheet_BeforeDoubleClick(ByVal Target As Range, Cancel As Boolean)
+ Note \"sheet \" & Target.Address(0, 0)
+ If Target.Row = 2 Then Cancel = True
+ If Target.Row = 3 Then Cancel = (MsgBox(\"Tick?\", 4) = 6)
+End Sub
+Private Sub Worksheet_BeforeRightClick(ByVal Target As Range, Cancel As Boolean)
+ Note \"right \" & Target.Address(0, 0)
+ Cancel = Target.Count > 1
+End Sub
+", "Private WithEvents App As Application
+Private Sub Workbook_Open()
+ Set App = Application
+End Sub
+Private Sub Workbook_SheetBeforeDoubleClick(ByVal Sh As Object, ByVal Target As Range, Cancel As Boolean)
+ Note \"book \" & Sh.Name & \" \" & Cancel
+ If Target.Row = 4 Then MsgBox \"Book\"
+End Sub
+Private Sub App_SheetBeforeRightClick(ByVal Sh As Object, ByVal Target As Range, Cancel As Boolean)
+ Note \"app \" & Target.Address(0, 0) & \" \" & Cancel
+End Sub
+");
+    let WorkbookReply::Answer(answer) = bench.summary().unwrap() else { panic!() };
+    assert_eq!(query::Summary::decode(answer).unwrap().body.heard_clicks, HeardClicks { double: true, right: true });
+    let click = |rows: (u32, u32), right: bool| {
+        let Sheet(slot, generation) = bench.sheet();
+        bench.packets();
+        let areas = vec![Area(Key(slot, generation, rows.0, 1), Key(slot, generation, rows.1, 1))];
+        let workbook = bench.session.borrow().host().skin_stamp().workbook;
+        let reply = bench.ask(WorkbookRequest::TellClick { workbook, areas, right });
+        bench.settle();
+        match reply.unwrap() {
+            WorkbookReply::Clicked { goes_on } => goes_on,
+            other => panic!("{other:?}"),
+        }
+    };
+    let logged = || {
+        let logged = bench.column(4);
+        let mut session = bench.session.borrow_mut();
+        let sheet = session.host().sheets()[0].id();
+        let column = calc_host::value::GridArea::new(CellKey::new(sheet, 1, 4).unwrap(), CellKey::new(sheet, 20, 4).unwrap()).unwrap();
+        session.dispatch(calc_host::SkinIntent::Edit { edits: vec![calc_host::CellEdit::Clear { area: column }] });
+        logged
+    };
+    let finished = || -> Vec<ViewRequest> {
+        bench.packets().into_iter().filter_map(|(_, message)| match message {
+            Message::Frame(frame) => Some(frame.events.into_iter().filter_map(|event| match event {
+                Event::MacroView(request) => Some(request),
+                _ => None,
+            }).collect::<Vec<_>>()),
+            _ => None,
+        }).flatten().collect()
+    };
+    assert!(click((1, 1), false));
+    assert_eq!(logged(), ["sheet A1", "book Cases False"]);
+    assert!(!click((2, 2), false));
+    assert_eq!(logged(), ["sheet A2", "book Cases True"]);
+    assert!(click((1, 1), true));
+    assert_eq!(logged(), ["right A1", "app A1 False"]);
+    assert!(!click((1, 2), true));
+    assert_eq!(logged(), ["right A1:A2", "app A1:A2 True"]);
+
+    // The click waits with its macro. A no leaves it its own effect, which the page is told of then.
+    for (answer, says) in [(6, "book Cases True"), (7, "book Cases False")] {
+        assert!(!click((3, 3), false));
+        bench.press("Tick?", answer);
+        let told = finished();
+        assert_eq!(logged(), ["sheet A3", says]);
+        let Sheet(slot, generation) = bench.sheet();
+        let own = ViewRequest::FinishClick { at: Key(slot, generation, 3, 1), right: false };
+        assert_eq!(told, if answer == 7 { vec![own] } else { Vec::new() });
+    }
+    assert!(!click((4, 4), false));
+    bench.press("Book", 1);
+    assert_eq!(finished().len(), 1);
+    assert_eq!(logged(), ["sheet A4", "book Cases False"]);
+    assert!(bench.failures().is_empty() && !bench.runtime.macro_waits(), "{:?}", bench.failures());
+
+    // Nobody listens in a workbook without such handlers.
+    let quiet = Bench::trusted(LOG, ASKS, BOOK);
+    let WorkbookReply::Answer(answer) = quiet.summary().unwrap() else { panic!() };
+    assert_eq!(query::Summary::decode(answer).unwrap().body.heard_clicks, HeardClicks::default());
 }
 
 /// Three `Application` variables, the one set last first. The second clears a variable and then asks: it goes
@@ -1557,7 +1723,8 @@ fn a_person_uses_the_form_controls_on_a_sheet() {
 #[test]
 fn a_click_runs_the_macro_of_an_object() {
     let source = "Sub Clicked()\n Dim Answer As Long\n Answer = MsgBox(\"Go on?\", vbYesNo)\n Range(\"A1\").Value2 = Application.Caller\n Range(\"A2\").Value2 = Answer\nEnd Sub\n\
-        Sub Quick()\n Range(\"A3\").Value2 = Application.Caller\nEnd Sub\n";
+        Sub Quick()\n Range(\"A3\").Value2 = Application.Caller\nEnd Sub\n\
+        Sub Named(ByVal Row As Long, Text As String)\n Cells(Row, 1).Value2 = Text & Application.Caller\n End\nEnd Sub\n";
     let bench = Bench::trusted(source, "", "");
     let sheet = bench.sheet().id();
     let at = |column, row| calc_doc_model::DrawingPoint { column, column_offset: 0, row, row_offset: 0 };
@@ -1582,8 +1749,13 @@ fn a_click_runs_the_macro_of_an_object() {
         flat: false,
         macro_name: Some(assigned.into()),
         prints: true,
+        locked: true,
+        disabled: false,
+        look: Default::default(),
+        list: Default::default(),
     };
-    let controls = vec![control(1, "Go", "Button", "[0]!Clicked"), control(3, "Tick", "CheckBox", "Quick"), control(5, "Lost", "Button", "[0]!Gone")];
+    let controls = vec![control(1, "Go", "Button", "[0]!Clicked"), control(3, "Tick", "CheckBox", "Quick"), control(5, "Lost", "Button", "[0]!Gone"),
+        control(7, "Add", "Button", "[0]!'Named 4, \"by \"'"), control(9, "Few", "Button", "[0]!'Named 4'"), control(11, "Kept", "Button", "[0]!_xludf.Quick")];
     let edit = calc_host::SkinIntent::Edit { edits: vec![calc_host::CellEdit::Controls { sheet, controls }] };
     assert!(bench.session.borrow_mut().dispatch(edit).accepted());
 
@@ -1594,7 +1766,39 @@ fn a_click_runs_the_macro_of_an_object() {
     bench.use_object("Tick", ObjectUse::Press).unwrap();
     assert_eq!(bench.cell(3, 1), "Tick");
     assert!(bench.form_control("Tick").starts_with("Checked"));
-    assert!(matches!(bench.use_object("Lost", ObjectUse::Press), Err(Refusal::Excel { .. })));
+    for lost in ["Lost", "Few"] {
+        assert!(matches!(bench.use_object(lost, ObjectUse::Press), Err(Refusal::Excel { .. })));
+    }
+    // The macro ends with End, which is no failure.
+    bench.use_object("Add", ObjectUse::Press).unwrap();
+    assert_eq!(bench.cell(4, 1), "by Add");
+    // Excel's file format marks a macro whose name could be a later function's.
+    bench.use_object("Kept", ObjectUse::Press).unwrap();
+    assert_eq!(bench.cell(3, 1), "Kept");
+    assert_eq!(bench.failures(), Vec::<String>::new());
+}
+
+/// An object inside a group runs its own macro, and what a click on the group's other objects runs is the group's.
+#[test]
+fn a_click_runs_the_macro_of_an_object_in_a_group() {
+    let source = "Sub Draw()\n Dim Number\n For Number = 1 To 2\n ActiveSheet.Shapes.AddShape(1, 10, 40 * Number, 50, 20).Name = \"Part\" & Number\n Next\n\
+         ActiveSheet.Shapes(\"Part2\").OnAction = \"Clicked\"\n\
+         ActiveSheet.Shapes.Range(Array(\"Part1\", \"Part2\")).Group.Name = \"Both\"\nEnd Sub\n\
+        Sub Clicked()\n Range(\"A1\").Value2 = Application.Caller\nEnd Sub\n";
+    let bench = Bench::trusted(source, "", "");
+    bench.start("Draw");
+    bench.settle();
+    let sheet = bench.sheet();
+    let query = query::Objects { sheet };
+    let answer = query::Objects::decode(WorkbookPort::ask(&bench.page, query.request(), BUDGET).unwrap()).unwrap();
+    let group = answer.body.drawings.into_iter().find(|drawing| drawing.name == "Both").expect("the group");
+    assert!(!group.has_macro);
+    let runs: Vec<_> = group.appearance.unwrap().children.iter().map(|child| child.runs).collect();
+    let [None, Some(object)] = runs[..] else { panic!("{runs:?}") };
+    let workbook = bench.session.borrow().host().skin_stamp().workbook;
+    bench.ask(WorkbookRequest::Run(Operation::UseObject { workbook, sheet, object, how: ObjectUse::Press })).unwrap();
+    bench.settle();
+    assert_eq!(bench.cell(1, 1), "Part2");
     assert_eq!(bench.failures(), Vec::<String>::new());
 }
 
@@ -1705,4 +1909,182 @@ End Sub
     assert_eq!(bench.column(4)[2..], ["asks"]);
     bench.restore();
     assert_eq!(bench.column(4), ["twice", "twice"]);
+}
+
+/// An add-in's command puts a picture file on the sheet and saves the workbook: it has the computer's files, with the
+/// person's rights. `True` is good for an `MsoTriState`, as in Automation. Native-only: a page has no files.
+#[test]
+fn an_add_ins_command_has_the_computers_files() {
+    use calc_host::value::{CalcValue, ExcelText};
+    let bench = Bench::trusted("", "", "");
+    let folder = std::env::temp_dir().join(format!("dna-calc-addin-files-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let picture = folder.join("dot.gif");
+    let dot = b"GIF89a\x01\0\x01\0\x80\0\0\xff\0\0\0\0\0,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0;";
+    std::fs::write(&picture, dot).unwrap();
+    let text = |text: &str| CalcValue::text(ExcelText::from_interop_assignment(text));
+    let number = CalcValue::number;
+    let file = |name: &str| text(folder.join(name).to_str().unwrap());
+    calc_skin_host::AddinMacros::default()
+        .run_unseen(&bench.runtime, &mut bench.session.borrow_mut(), MacroSecurity::Unguarded, "Report", |workbook| {
+            let ask = |target: &CalcValue, member: &str, how: &str, given: &[CalcValue]| -> Vec<CalcValue> {
+                let call = [&[target.clone(), text(member), text(how), text("")], given].concat();
+                workbook.object(&call).as_array().unwrap().iter_row_major().cloned().collect()
+            };
+            let get = |target: &CalcValue, member: &str| ask(target, member, "get", &[])[1].clone();
+            let shapes = get(&get(&number(0.), "ActiveSheet"), "Shapes");
+            let put = |name: &str| {
+                let (no, yes) = (CalcValue::logical(false), CalcValue::logical(true));
+                ask(&shapes, "AddPicture2", "call", &[file(name), no, yes, number(9.), number(8.), number(30.), number(20.), number(0.)])
+            };
+            assert_eq!(put("dot.gif")[0], text("o:Shape"));
+            assert_eq!(get(&shapes, "Count"), number(1.));
+            assert_eq!(put("none.gif")[3], text("The specified file wasn't found."));
+            let book = get(&number(0.), "ActiveWorkbook");
+            assert_eq!(ask(&book, "SaveCopyAs", "call", &[file("copy.xlsx")])[0], text("v"));
+            Ok(())
+        })
+        .unwrap();
+    assert!(std::fs::read(folder.join("copy.xlsx")).unwrap().starts_with(b"PK"));
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// Entries that a macro adds with `CommandBars` reach the page's right-click menus and its Add-ins tab, run their macros
+/// once and go with their workbook. A menu that the macro opens itself closes with its choice (dc-1r82v).
+#[test]
+fn what_macros_add_to_the_command_bars_reaches_the_page() {
+    let bench = Bench::trusted(&format!("{LOG}
+Public Sub Chosen()
+ With Application.CommandBars.ActionControl
+  Note .Tag & \" \" & .Caption & \" \" & ActiveCell.Address(0, 0)
+ End With
+End Sub
+Public Sub Boxed()
+ With Application.CommandBars.ActionControl
+  Note .Caption & \" \" & .Text & \" \" & .ListIndex
+ End With
+End Sub
+Public Sub Asks()
+ If MsgBox(\"Sure?\", 4) = 6 Then Note \"sure \" & Application.CommandBars.ActionControl.Tag
+End Sub
+Public Sub Change()
+ CommandBars(\"Cell\").Controls(\"&Stamp this\").Delete
+ CommandBars(\"Ply\").Enabled = False
+ With CommandBars.Add(\"Mine\", 5, , True)
+  With .Controls.Add
+   .Caption = \"Picked\": .Tag = \"popup\": .OnAction = \"Chosen\"
+  End With
+  .ShowPopup 40, 60
+ End With
+End Sub
+"), "", "Private Sub Workbook_Open()
+ With Application.CommandBars(\"Cell\").Controls.Add(Type:=1, Before:=1, Temporary:=True)
+  .Caption = \"&Stamp this\": .Tag = \"stamp\": .OnAction = \"Chosen\": .FaceId = 19
+ End With
+ With Application.CommandBars(\"Cell\").Controls.Add(Type:=10, Temporary:=True)
+  .Caption = \"More\": .BeginGroup = True: Application.CommandBars(\"Cell\").Controls(3).BeginGroup = True
+  With .Controls.Add(1)
+   .Caption = \"Ask\": .Tag = \"deep\": .OnAction = \"Asks\": .State = -1
+  End With
+  .Controls.Add(1).Caption = \"Nothing\"
+ End With
+ With Application.CommandBars(\"Worksheet Menu Bar\").Controls.Add(Type:=10, Temporary:=True)
+  .Caption = \"&Prices\"
+  With .Controls.Add(1)
+   .Caption = \"Change\": .OnAction = \"Change\"
+  End With
+ End With
+ With Application.CommandBars.Add(\"My bar\", , , True)
+  .Visible = True
+  .Controls.Add 1, 541
+  With .Controls.Add(4)
+   .Caption = \"Region\": .AddItem \"North\": .AddItem \"South\": .ListIndex = 1: .OnAction = \"Boxed\"
+  End With
+  With .Controls.Add(3)
+   .Caption = \"Month\": .AddItem \"May\": .AddItem \"June\": .OnAction = \"Boxed\"
+  End With
+ End With
+End Sub
+");
+    let shown = |controls: &[ContributedControl]| {
+        fn line(control: &ContributedControl) -> String {
+            let text = |name: &str| match control.props.get(name) {
+                Some(SurfaceValue::Text(text)) => text.clone(),
+                Some(SurfaceValue::Boolean(on)) => on.to_string(),
+                Some(SurfaceValue::Number(number)) => number.to_string(),
+                _ => String::new(),
+            };
+            let inner: Vec<_> = control.children.iter().map(line).collect();
+            let off = if text("enabled") == "false" { " off" } else { "" };
+            let (own, held) = (text("officeId"), text("text"));
+            let own = if own.is_empty() { own } else { format!(" is {own}") };
+            let held = if held.is_empty() { held } else { format!("={held}") };
+            format!("{} {}{}{own}{held}{off}{}", control.kind, text("label"), text("faceId"), if inner.is_empty() { String::new() } else { format!(" [{}]", inner.join(", ")) })
+        }
+        controls.iter().map(line).collect::<Vec<_>>().join("; ")
+    };
+    let held = RefCell::new(std::collections::BTreeMap::new());
+    let menus = || {
+        let mut held = held.borrow_mut();
+        for (_, message) in bench.packets() {
+            match message {
+                Message::Surface(SurfaceMessage::Open(request)) => {
+                    let SurfaceBody::Contribution(body) = request.body else { continue };
+                    held.insert(request.id, (request.incarnation, request.revision, body));
+                }
+                Message::Surface(SurfaceMessage::Update { id, incarnation, revision, patch: SurfacePatch::Contribution(body) }) => {
+                    held.insert(id, (incarnation, revision, body));
+                }
+                Message::Surface(SurfaceMessage::Cancel { id, .. }) => drop(held.remove(&id)),
+                _ => {}
+            }
+        }
+        held.values().map(|(_, _, body)| (match &body.placement {
+            ContributionPlacement::Context { menu } => menu.clone(),
+            _ => "ribbon".into(),
+        }, shown(&body.controls))).collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let use_it = |label: &str, how: Invocation| {
+        fn find<'a>(controls: &'a [ContributedControl], label: &str) -> Option<&'a ActionToken> {
+            controls.iter().find_map(|control| match control.props.get("label") {
+                Some(SurfaceValue::Text(text)) if text == label && control.action.is_some() => control.action.as_ref(),
+                _ => find(&control.children, label),
+            })
+        }
+        let held = held.borrow();
+        let (id, action) = held.iter().find_map(|(id, (_, _, body))| Some((*id, find(&body.controls, label)?.clone()))).expect("the entry");
+        bench.ask(WorkbookRequest::SurfaceInput { id, incarnation: held[&id].0, revision: held[&id].1, input: SurfaceInput::Invoke { action, how } }).unwrap();
+        bench.runtime.run_due_scheduled_macro(true).expect("a macro").unwrap();
+        bench.settle();
+    };
+    let press = |label: &str| use_it(label, Invocation::Click);
+    assert_eq!(bench.failures(), Vec::<String>::new());
+    let mut first = menus();
+    assert_eq!(first.remove("ribbon").unwrap(), "tab  [group Menu Commands [menu Prices [button Change]], \
+         group Custom Toolbars [button Row Height...541 is 541, comboBox Region=North [item North, item South], dropDown Month [item May, item June]]]");
+    assert_eq!(first.remove("ContextMenuCell").unwrap(),
+        "contextMenu  [button Stamp this19, separator , menu More [toggleButton Ask, button Nothing off], separator ]");
+    assert!(first.is_empty(), "{first:?}");
+    press("Stamp this");
+    assert_eq!(bench.column(4), ["stamp &Stamp this A1"]);
+    // A macro that waits at a prompt still knows its button.
+    press("Ask");
+    bench.host.show_waiting_prompt();
+    bench.press("Sure?", 6);
+    assert_eq!(bench.column(4), ["stamp &Stamp this A1", "sure deep"]);
+    use_it("Region", Invocation::Text("South".into()));
+    use_it("Region", Invocation::Text("West".into()));
+    use_it("Month", Invocation::Select("1".into()));
+    assert_eq!(bench.column(4)[2..], ["Region South 2", "Region West 0", "Month June 2"]);
+    let ribbon = menus().remove("ribbon").unwrap();
+    assert!(ribbon.contains("comboBox Region=West") && ribbon.contains("dropDown Month=June"), "{ribbon}");
+
+    press("Change");
+    let next = menus();
+    assert_eq!(next["ContextMenuCell"], "contextMenu  [separator , menu More [toggleButton Ask, button Nothing off], separator ]");
+    assert_eq!(next["ContextMenuWorkbookPly"], "contextMenu  off");
+    assert_eq!(next["ShowPopup"], "contextMenu Mine [button Picked]");
+    press("Picked");
+    assert_eq!(bench.column(4)[5], "popup Picked A1");
+    assert!(!menus().contains_key("ShowPopup"));
 }

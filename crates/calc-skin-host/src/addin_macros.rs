@@ -147,17 +147,24 @@ impl AddinMacros {
             now
         });
         let events = Rc::new(AddinEvents::new(self.objects.clone(), Rc::downgrade(&plain), on.clone(), now));
+        let observer = model.observer(events.clone());
         let workbook = state.stamp().workbook;
         let mut known = self.known.borrow_mut();
         let first = known.is_empty();
         if !known.contains(&workbook) {
             known.push(workbook);
             // The one that is there when an add-in begins to listen was opened before.
-            if !first && let Err(why) = model.announce(&mut state.session_mut(), events.as_ref()) {
-                eprintln!("An add-in could not be told of the workbook: {}", why.description());
+            if !first {
+                let active = calc_host::DocumentEvent::WorkbookActivation { active: true, told: true };
+                let mut session = state.session_mut();
+                let told = model.announce(&mut session, events.as_ref()).map_err(|why| why.description())
+                    .and_then(|()| observer.document_event(&mut session, &active, &mut false));
+                if let Err(why) = told {
+                    eprintln!("An add-in could not be told of the workbook: {why}");
+                }
             }
         }
-        state.session_mut().add_workbook_event_observer(model.observer(events));
+        state.session_mut().add_workbook_event_observer(observer);
         *hears = Some(on);
     }
 
@@ -180,19 +187,36 @@ impl AddinMacros {
                 on.set(false);
             }
         }
-        let application = Rc::new(Application { events, model: RefCell::default() });
-        let model = Rc::new(WorkbookAutomation::with_caller(application.clone(), runtime, context));
-        application.model.replace(Rc::downgrade(&model));
+        let model = Application::model(events, None, runtime, context);
         *last = Some((workbook, model.clone()));
         model
     }
 }
 
 /// The application's switches belong to the runtime, and the session comes with each run.
-struct Application {
+pub(crate) struct Application {
     events: Rc<Cell<bool>>,
+    /// `None` for commands: no cell calculates while they run.
+    lend: Option<LendInvocation>,
     /// The model that it belongs to, which knows the open workbooks.
     model: RefCell<Weak<WorkbookAutomation>>,
+}
+
+/// Gives the call of the worksheet function that runs to its argument, once. `Ok(false)` when none runs.
+pub type LendInvocation = Rc<dyn Fn(&mut dyn FnMut(&mut dyn calc_func::UserFunctionContext)) -> Result<bool, String>>;
+
+impl Application {
+    pub(crate) fn model(
+        events: Rc<Cell<bool>>,
+        lend: Option<LendInvocation>,
+        runtime: &Rc<HostRuntime>,
+        context: CallerContext,
+    ) -> Rc<WorkbookAutomation> {
+        let application = Rc::new(Self { events, lend, model: RefCell::default() });
+        let model = Rc::new(WorkbookAutomation::with_caller(application.clone(), runtime, context));
+        application.model.replace(Rc::downgrade(&model));
+        model
+    }
 }
 
 impl ApplicationHost for Application {
@@ -215,11 +239,27 @@ impl ApplicationHost for Application {
 }
 
 impl AutomationHost for Application {
+    /// A native add-in is a program of this computer, with the person's rights. A page has no files, and neither has a
+    /// worksheet function.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn workbook_files(&self) -> Option<&dyn calc_host::automation::WorkbookFiles> {
+        self.lend.is_none().then_some(&crate::ComputerFiles as _)
+    }
+
+    #[cfg(not(any(windows, target_arch = "wasm32")))]
+    fn path_separator(&self) -> &'static str {
+        "/"
+    }
+
     fn with_invocation(
         &self,
-        _: &mut dyn FnMut(&mut dyn calc_func::UserFunctionContext) -> Result<AutoValue, AutoError>,
+        call: &mut dyn FnMut(&mut dyn calc_func::UserFunctionContext) -> Result<AutoValue, AutoError>,
     ) -> Option<Result<AutoValue, AutoError>> {
-        None
+        let mut answer = None;
+        match self.lend.as_ref()?(&mut |context| answer = Some(call(context))) {
+            Err(why) => Some(Err(AutoError::not_modelled(why, "dc-4oxcr"))),
+            Ok(_) => answer,
+        }
     }
 
     fn date_from_text(&self, text: &str) -> Option<f64> {

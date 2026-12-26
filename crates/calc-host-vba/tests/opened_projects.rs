@@ -3317,7 +3317,7 @@ fn file_project_discovers_described_procedures_in_xml_and_binary() {
             assert_eq!(described.origin, "VBA module Module1");
             assert_eq!(described.description, description);
             assert_eq!(described.category, category);
-            assert_eq!(described.signature(), format!("{spelling}(x)"));
+            assert_eq!(described.signature(), format!("{spelling}([x])"), "the code says Optional");
         }
         assert!(functions.bind(None, "SetMetadataViaVba").is_none());
         enter(&mut session, 1, 4, "=Module1.MetaFunc(2)");
@@ -5126,6 +5126,49 @@ fn dc_9spk9__close_saving_raises_after_save_after_the_file_is_written() {
     assert_eq!(output, "1004|after:False");
 }
 
+/// `Workbook.Close(True, name)` writes the workbook's own format, and none under a name that says another, as `SaveAs`
+/// without a format: Excel would refuse the file.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_1nzde__a_workbook_closes_into_a_file_of_its_own_format_only() {
+    use std::{cell::RefCell, rc::Rc};
+
+    let mut caller_session = opened(LOCAL, "CallerBook.xlsm");
+    let caller = calc_host_vba::prepare(&calc_host_vba::Placement::thread_default(),
+        caller_session.host(),
+        "CallerBook.xlsm",
+        &[calc_host_vba::ModuleSource {
+            name: "Module1".into(),
+            target: calc_host_vba::ModuleTarget::Standard,
+            source: "Public Function CloseAs(ByVal Name As String) As String\n Dim b As Workbook\n Set b = Workbooks.Open(\"Target.xlsm\")\n b.Worksheets(1).Range(\"A1\").Value = 5\n On Error Resume Next\n b.Close True, Name\n CloseAs = CStr(Err.Number)\n Err.Clear\n b.Close False\nEnd Function\n".into(),
+        }],
+        1_000_000,
+        Some(calc_vba::Backend::Interpreter),
+    )
+    .unwrap();
+    let written = Rc::new(RefCell::new(Vec::new()));
+    let saver = written.clone();
+    calc_host_vba::install_application(calc_host_vba::ApplicationOptions {
+        context: Default::default(),
+        max_steps: 1_000_000,
+        backend: Some(calc_vba::Backend::Interpreter),
+        loader: Some(Rc::new(|path: &str| if path == "Target.xlsm" { Ok(LOCAL.to_vec()) } else { Err("missing".into()) })),
+        saver: Some(Rc::new(move |path: &str, _: &[u8]| { saver.borrow_mut().push(path.to_owned()); Ok(()) })),
+        grant: Some(grant()),
+    });
+    let mut close = |name: &str| {
+        let name = calc_host_vba::ProcedureArg::Text(name.into());
+        match caller.run_procedure(&mut caller_session, "Module1.CloseAs", &[name]).outcome {
+            calc_host_vba::Outcome::Success(calc_host_vba::ProcedureResult::Text(text)) => text,
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+    };
+    let answers = ["Copy.xlsx", "Copy.xlsb", "Copy.xlsm"].map(&mut close);
+    calc_host::automation::set_book_factory(None);
+    assert_eq!(answers, ["1004", "1004", "0"]);
+    assert_eq!(*written.borrow(), ["Copy.xlsm"]);
+}
+
 /// dc-mkdhw (rw13 finding 10): `Application.EnableEvents = False` in the caller suppresses the `Workbook_Open`
 /// of a workbook it opens (Excel's switch is application-wide), and the opened book starts with events off.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -5954,7 +5997,7 @@ End Sub
                 "Pressed: Go|True|1|2",
                 "Linked: False|True|3|fig|plum",
                 "AsObjects: 4|1RunButton 2Flag 3Pick 4Odd |Found|Forms.CheckBox.1|C1|2|False|False|True|$A$1|Controls!D1:D3|True|RunButton|1004",
-                "Stops: Failed(\"backend: the run ended with End or the debugger's Reset\")",
+                "Stops: Success(Empty)",
                 "Saved: CheckBox|Ready|True|True|3|pear|fig",
             ],
             "{backend:?}",

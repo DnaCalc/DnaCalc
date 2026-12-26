@@ -660,6 +660,7 @@ struct WorkbookFixture {
     full: RefCell<String>,
     enabled: Cell<bool>,
     released: Cell<u32>,
+    bars: Rc<calc_object_model::command_bars::CommandBars>,
 }
 impl WorkbookFixture {
     fn reference() -> ReferenceLike {
@@ -682,8 +683,12 @@ impl ObjectModel for WorkbookFixture {
     fn application(&self) -> ObjectRef {
         self.fallback.application()
     }
+    fn command_bars(&self) -> Option<Rc<calc_object_model::command_bars::CommandBars>> {
+        Some(self.bars.clone())
+    }
     fn invoke(&self, target: &ObjectRef, call: &Call<'_>) -> Result<AutoValue, AutoError> {
         match (&target.key, call.member.name.as_str(), call.member.invoke) {
+            (_, "GetEnabledMso", _) => Ok(AutoValue::Bool(true)),
             (ObjectKey::Application, "Range" | "Caller" | "ThisCell", _) => {
                 Ok(AutoValue::Object(Self::range()))
             }
@@ -742,9 +747,23 @@ fn workbook(projection: &Projection) -> Rc<WorkbookFixture> {
         full: RefCell::new("C:\\Models\\Named.xlsx".into()),
         enabled: Cell::new(true),
         released: Cell::new(0),
+        bars: Rc::default(),
     });
     projection.bind_model(model.clone()).unwrap();
     model
+}
+
+/// Native-only: what an add-in asks of Excel's own controls is the program's to answer.
+#[test]
+fn excels_own_controls_are_asked_of_the_program() {
+    let _apartment = Apartment::new();
+    let projection = projection();
+    let _model = workbook(&projection);
+    let app = projection.application().unwrap();
+    let bars = dispatch(get(&app, "CommandBars"));
+    let open = vec![VARIANT::from("FileOpen")];
+    let enabled = call(&bars, "GetEnabledMso", DISPATCH_METHOD, open).unwrap();
+    assert!(bool::try_from(&enabled).unwrap());
 }
 
 /// Native-only: Range TypeName/FUNCDESCs, non-square SAFEARRAYs, CVErr and tracked-object release.
