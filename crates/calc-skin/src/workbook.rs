@@ -3266,6 +3266,9 @@ pub enum Operation {
     Revert(EntryId),
     /// The default: the level of what the person has not decided about. On a page, that of its workbooks.
     SetMacroSecurity(crate::MacroSecurity),
+    /// Whether Unguarded macros and add-ins may read and change macro code (`Workbook.VBProject`), on this computer.
+    /// New in 1.94.
+    SetMacroCodeAccess(bool),
     /// Let the macros of this file run, as far as the program allows. [`Operation::SetWorkbookMacros`] says how far.
     EnableFileMacros { workbook: WorkbookId },
     /// The person's own level for this workbook, one of [`crate::FileMacros::levels`], or `None` for the default. The
@@ -3437,6 +3440,7 @@ impl Operation {
             Operation::EnableFileMacros { .. } | Operation::SetWorkbookMacros { .. } | Operation::RunMacro { .. } | Operation::PressMacroKey { .. } | Operation::ControlInput { .. } | Operation::UseObject { .. } | Operation::Protect { .. } | Operation::Unprotect { .. } | Operation::ChangeEditRange { .. } | Operation::UnlockRange { .. } | Operation::RestoreCheckpoint { .. } | Operation::Decide { .. } => false,
             // These leave the workbook as it is.
             Operation::SetMacroSecurity(_)
+            | Operation::SetMacroCodeAccess(_)
             | Operation::SetWindowsCompatibility { .. }
             | Operation::SwitchWorkbook { .. }
             | Operation::CloseWorkbook { .. }

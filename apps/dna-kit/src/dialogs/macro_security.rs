@@ -12,6 +12,8 @@ const WINDOWS: FieldId = "macro-security.windows";
 const DEFAULT: FieldId = "macro-security.default";
 const EVERY_TIME: FieldId = "macro-security.every-time";
 const WARNING: FieldId = "macro-security.warning";
+const CODE: FieldId = "macro-security.code";
+const CODE_WARNING: FieldId = "macro-security.code-warning";
 const PINNED: FieldId = "macro-security.pinned";
 /// What the dialog was told and has no control for: the file is one that the default never starts, an option of the
 /// command line decides, and there is a choice of Windows compatibility.
@@ -21,6 +23,8 @@ const OFFERS_WINDOWS: FieldId = "macro-security.offers-windows";
 
 const WORKBOOK: &str = "This workbook";
 const OTHERS: &str = "Default for other workbooks and add-ins";
+/// Excel's "Trust access to the VBA project object model".
+const TOOLS: &str = "Macros that work on macros";
 /// The choice of a workbook that has no level of its own.
 const NONE: &str = "default";
 
@@ -56,6 +60,14 @@ pub static FAMILY: Family = Family {
                 )
                 .in_group(OTHERS),
                 Field::new(WARNING, MacroSecurity::UNGUARDED_DEFAULT, Kind::Note).in_group("Warning: this trusts every file you open"),
+                Field::new(CODE, "&Let Unguarded macros and add-ins read and change macro code", Kind::Check).in_group(TOOLS),
+                Field::new(
+                    CODE_WARNING,
+                    "They can then write macros into any open workbook. Turn this on for tools that manage macros, and off again \
+                     when you do not need them. In Excel it is called \"Trust access to the VBA project object model\".",
+                    Kind::Note,
+                )
+                .in_group(TOOLS),
                 Field::new(PINNED, "An option on the command line has set macro security for as long as DNA Calc runs.", Kind::Note),
             ],
         }],
@@ -92,6 +104,8 @@ pub struct Change {
     /// The person made a file from outside Unguarded, and read what the dialog said about that.
     pub unblock: bool,
     pub windows: Option<bool>,
+    /// Whether macros may read and change macro code.
+    pub code: Option<bool>,
     pub default: Option<MacroSecurity>,
     /// The new default allows less than the one before it.
     pub lowers: bool,
@@ -133,6 +147,9 @@ fn poll(session: Session, _: &Target, state: &mut State) -> Live<()> {
     let offered = if fixed { vec![default] } else { review.available_modes };
     state.set_choices(DEFAULT, offered.into_iter().map(|level| Choice::new(level.key(), level.label())).collect());
     state.set_choice(DEFAULT, default.key());
+    if let Some(allowed) = review.code_access {
+        state.set_flag(CODE, allowed);
+    }
     Live::Ready(())
 }
 
@@ -142,6 +159,8 @@ fn shown(state: &State, id: FieldId) -> bool {
         LEVEL => state.choice(LEVEL).is_some(),
         OUTSIDE => state.flag(BLOCKED) == Some(true) && unguarded(LEVEL),
         WINDOWS => state.flag(OFFERS_WINDOWS) == Some(true),
+        CODE => state.flag(CODE).is_some(),
+        CODE_WARNING => state.flag(CODE) == Some(true),
         WARNING => unguarded(DEFAULT) && state.flag(FIXED) != Some(true),
         PINNED => state.flag(FIXED) == Some(true),
         _ => true,
@@ -153,7 +172,8 @@ fn commit(state: &State, target: &Target) -> Result<Commit, String> {
     let level = chosen(LEVEL).map(MacroSecurity::parse);
     let default = chosen(DEFAULT).and_then(MacroSecurity::parse);
     let windows = state.changed(WINDOWS).then(|| state.flag(WINDOWS)).flatten();
-    if level.is_none() && default.is_none() && windows.is_none() {
+    let code = state.changed(CODE).then(|| state.flag(CODE)).flatten();
+    if level.is_none() && default.is_none() && windows.is_none() && code.is_none() {
         return Ok(Commit::Nothing);
     }
     Ok(Commit::MacroSecurity(Change {
@@ -161,6 +181,7 @@ fn commit(state: &State, target: &Target) -> Result<Commit, String> {
         level,
         unblock: state.flag(BLOCKED) == Some(true) && level == Some(Some(MacroSecurity::Unguarded)),
         windows,
+        code,
         lowers: default == Some(MacroSecurity::Off) || state.opened_choice(DEFAULT) == Some(MacroSecurity::Unguarded.key()),
         default,
     }))
@@ -168,14 +189,15 @@ fn commit(state: &State, target: &Target) -> Result<Commit, String> {
 
 /// Tells the program one change after another, and stops where it refuses one.
 pub(crate) fn apply(session: Session, change: Change) {
-    let Change { workbook, level, unblock, windows, default, lowers } = change;
+    let Change { workbook, level, unblock, windows, code, default, lowers } = change;
     // Windows compatibility comes first, so that macros that start now find it. A default that allows less comes before
     // the workbook's level and one that allows more after it, so the workbook never runs at a level nobody chose.
     let own = level.map(|level| Operation::SetWorkbookMacros { workbook, level, unblock });
     let default = default.map(Operation::SetMacroSecurity);
     let (first, last) = if lowers { (default, own) } else { (own, default) };
     let windows = windows.map(|on| Operation::SetWindowsCompatibility { workbook, on });
-    run(session, [windows, first, last].into_iter().flatten().collect());
+    let code = code.map(Operation::SetMacroCodeAccess);
+    run(session, [windows, code, first, last].into_iter().flatten().collect());
 }
 
 fn run(session: Session, mut steps: std::collections::VecDeque<Operation>) {

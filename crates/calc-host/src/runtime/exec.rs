@@ -187,6 +187,17 @@ impl HostRuntime {
         self.app.regional.borrow().clone()
     }
 
+    /// Whether macros and add-ins may read and change macro code (`Workbook.VBProject`): off until a person allows it, as
+    /// Excel's "Trust access to the VBA project object model". Guarded macros never may.
+    pub fn set_macro_code_access(&self, allowed: bool) {
+        self.app.macro_code_access.set(allowed);
+    }
+
+    /// Whether [`Self::set_macro_code_access`] allowed it.
+    pub fn macro_code_access(&self) -> bool {
+        self.app.macro_code_access.get()
+    }
+
     /// Set the regional settings before any workbook is open, for a host that loads add-ins first.
     pub fn set_regional_options(&self, options: &crate::HostOptions) {
         self.app.regional.replace(options.regional());
