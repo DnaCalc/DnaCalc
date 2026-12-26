@@ -164,6 +164,8 @@ pub enum ObjectKey {
     Charts(u64),
     /// The DialogSheets collection of a workbook, containing its loaded dialog sheets.
     DialogSheets(u64),
+    /// The macro sheets of a workbook in the language of Excel 4 (`Excel4MacroSheets`).
+    MacroSheets(u64),
     /// Some sheets of a workbook chosen together, as `Worksheets(Array("A", "B"))` gives (dc-oxh8w.43).
     SheetGroup {
         /// Host identity of the containing workbook.
@@ -407,6 +409,17 @@ pub enum PivotFieldSet {
     Calculated,
 }
 
+/// Which items of a field a list holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[expect(missing_docs, reason = "the names are Excel's")]
+pub enum PivotItemSet {
+    All,
+    Visible,
+    Hidden,
+    /// `PivotField.CalculatedItems`.
+    Calculated,
+}
+
 /// A field of a PivotTable, by its number from zero.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PivotFieldKey {
@@ -416,6 +429,23 @@ pub enum PivotFieldKey {
     Data(u32),
     /// Values, which stands for the value fields where there are several.
     Values,
+}
+
+/// Something in a workbook's theme. (dc-3zb90)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ThemePlace {
+    /// `OfficeTheme`.
+    Theme,
+    /// `ThemeColorScheme`.
+    Colors,
+    /// One of its `ThemeColor`s, by `MsoThemeColorSchemeIndex`.
+    Color(u8),
+    /// `ThemeFontScheme`.
+    Fonts,
+    /// The `ThemeFonts` of headings (`true`) or of text.
+    Faces(bool),
+    /// One of them, by `MsoFontLanguageIndex`.
+    Face(bool, u8),
 }
 
 /// A part of a workbook that an [`ObjectKey::BookPart`] denotes.
@@ -436,6 +466,8 @@ pub enum BookPart {
     TableStyles,
     /// One of them, by its name.
     TableStyle(String),
+    /// `Workbook.Theme` or something in it. (dc-3zb90)
+    Theme(ThemePlace),
     /// `BuiltinDocumentProperties` (`false`) or `CustomDocumentProperties`.
     Properties(bool),
     /// One of them, by its place from zero.
@@ -595,7 +627,7 @@ pub enum ReportItem {
     PivotField(String, PivotFieldKey),
     /// The items of the source field with that number.
     /// All items of a field, or only those that show or that do not.
-    PivotItems(String, u32, Option<bool>),
+    PivotItems(String, u32, PivotItemSet),
     /// One of them, by its number in the cache, which it keeps when it moves. `None` is "(All)", which a report filter shows.
     PivotItem(String, u32, Option<u32>),
     /// The filters by labels, dates and values of the source field with that number.

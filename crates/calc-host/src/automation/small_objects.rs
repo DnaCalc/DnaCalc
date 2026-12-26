@@ -179,21 +179,6 @@ impl WorkbookAutomation {
                 }))
             });
         }
-        handlers.on("Workbook", "Colors", Get, |m, t, c| {
-            let [index] = c.args.as_slice() else {
-                return Err(AutoError::not_modelled("Workbook.Colors without an index", RANGES));
-            };
-            let index = geometry::integer(index)?;
-            m.with_target(t, |access, _| {
-                if !(1..=56).contains(&index) {
-                    return Err(AutoError::excel(1004, "Unable to get the Colors property of the Workbook class"));
-                }
-                let color = Self::session_of(access, c)?.host().indexed_color(index as u32 + 7);
-                let rgb = color.as_deref().and_then(|text| u32::from_str_radix(text.trim_start_matches('#').get(..6)?, 16).ok())
-                    .ok_or_else(|| AutoError::not_modelled("Workbook.Colors without a palette", RANGES))?;
-                Ok(AutoValue::I4((((rgb & 0xFF) << 16) | (rgb & 0xFF00) | (rgb >> 16)) as i32))
-            })
-        });
         Self::register_document_properties(handlers);
         Self::register_cell_objects(handlers);
     }

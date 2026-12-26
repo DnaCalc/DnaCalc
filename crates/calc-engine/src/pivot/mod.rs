@@ -42,6 +42,7 @@ mod aggregate;
 mod axis;
 mod filter;
 mod formula;
+mod items;
 mod model;
 mod plain;
 mod records;
@@ -50,7 +51,8 @@ mod retained;
 mod slicers;
 use aggregate::Total;
 use axis::render_axes;
-pub use formula::{FormulaIssue, kept_formula};
+pub use items::NO_AVERAGES;
+pub use formula::{FormulaIssue, kept_formula, kept_item_formula, shown_item_formula};
 pub(crate) use model::data_cell as model_data_cell;
 pub use model::{cube_model, valid_model_snapshot};
 pub use records::{SHORT_DATE, SHORT_DATE_AND_TIME, item_format, item_value, label_format};
@@ -65,6 +67,12 @@ pub fn read_calculated_field(cache: &PivotCache, field: usize) -> Result<(), For
     formula::FieldFormula::read(cache, field, anywhere).map(|_| ())
 }
 
+/// Whether the formula of a calculated item can be read.
+pub fn read_calculated_item(cache: &PivotCache, item: &PivotCalculatedItem) -> Result<(), PivotIssue> {
+    let anywhere = CellKey::new(calc_value::SheetId::from_parts(0, 1), 1, 1).map_err(|_| refusal(&cache.part, "Invalid cell"))?;
+    formula::ItemFormula::of(cache, item, anywhere).map(|_| ())
+}
+
 /// Calculate a pivot from its retained worksheet records or data-model snapshot.
 pub fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayout, PivotIssue> {
     if matches!(
@@ -73,7 +81,7 @@ pub fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayout, Piv
     ) {
         model::layout(table, cache)
     } else {
-        filter::layout(table, cache)
+        items::layout(table, cache)
     }
 }
 

@@ -71,6 +71,7 @@ pub(crate) mod formula;
 pub(crate) mod custom_xml;
 mod more_members;
 mod book_settings;
+mod themes;
 mod query_tables;
 mod everyday;
 mod threads;
@@ -83,6 +84,7 @@ pub(crate) mod object_clipboard;
 mod excel4;
 mod mutation;
 mod navigation;
+mod office_controls;
 mod ownership;
 mod header_pictures;
 mod pictures;
@@ -317,9 +319,16 @@ struct BookView {
     /// The sheets that are chart sheets (dc-oxh8w.23); the rest of a workbook's sheets are worksheets.
     chart_sheets: Rc<Vec<SheetId>>,
     dialog_sheets: Rc<Vec<SheetId>>,
+    macro_sheets: Rc<Vec<SheetId>>,
     /// Each chart sheet's chart part.
     chart_parts: Rc<Vec<(SheetId, String)>>,
     document_properties: crate::state::LaterProperties,
+}
+
+/// The macro sheets of a workbook, which `Worksheets` leaves out.
+fn macro_sheets(host: &crate::HostState) -> Vec<SheetId> {
+    let own = |id: &SheetId| host.loaded().sheet(*id).is_some_and(|sheet| sheet.is_macro_sheet());
+    host.model().sheets().iter().map(|sheet| sheet.id()).filter(own).collect()
 }
 
 /// The sheets of the workbook that open as `kind` (`chart sheet` or `dialog sheet`): a chart sheet is the model's
@@ -659,6 +668,7 @@ impl WorkbookAutomation {
         Self::register_app_members(&mut handlers);
         Self::register_more_members(&mut handlers);
         Self::register_book_settings(&mut handlers);
+        Self::register_themes(&mut handlers);
         Self::register_query_tables(&mut handlers);
         Self::register_sparklines(&mut handlers);
         Self::register_shape_looks(&mut handlers);
@@ -941,6 +951,7 @@ impl WorkbookAutomation {
             workbook,
             chart_sheets: Rc::new(sheet_kinds(host, "chart sheet")),
             dialog_sheets: Rc::new(sheet_kinds(host, "dialog sheet")),
+            macro_sheets: Rc::new(macro_sheets(host)),
             chart_parts: Rc::new(chart_parts(host)),
             document_properties: host.document_properties_later(),
         });
@@ -997,6 +1008,7 @@ impl WorkbookAutomation {
             workbook,
             chart_sheets: Rc::new(sheet_kinds(session.host(), "chart sheet")),
             dialog_sheets: Rc::new(sheet_kinds(session.host(), "dialog sheet")),
+            macro_sheets: Rc::new(macro_sheets(session.host())),
             chart_parts: Rc::new(chart_parts(session.host())),
             document_properties: session.host().document_properties_later(),
         });
@@ -1074,6 +1086,7 @@ impl WorkbookAutomation {
             | ObjectKey::Worksheets(id)
             | ObjectKey::Charts(id)
             | ObjectKey::DialogSheets(id)
+            | ObjectKey::MacroSheets(id)
             | ObjectKey::Names(id)
             | ObjectKey::Styles(id)
             | ObjectKey::BookWindow { workbook: id, .. }
@@ -2257,7 +2270,7 @@ impl ObjectModel for WorkbookAutomation {
             if let Some(refusal) = self.host.with_invocation(&mut |_| {
                 Err(AutoError::not_modelled(
                     format!("{} inside a worksheet invocation", call.label()),
-                    "dc-gvj4p",
+                    "dc-1r82v",
                 ))
             }) {
                 return refusal;
@@ -2303,6 +2316,11 @@ impl ObjectModel for WorkbookAutomation {
                     return Err(geometry::bad_count());
                 }
                 return self.execute_sort_clear(call.lcid);
+            }
+            if calc_object_model::command_bars::CommandBars::is_collection(target)
+                && let Some(answer) = self.office_control(call)
+            {
+                return answer;
             }
             return runtime.command_bars.invoke(self.application(), target, call, Some(workbook));
         }

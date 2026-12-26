@@ -224,6 +224,7 @@ fn open_at(session: Session, component: &'static str, menus: Menus, level: usize
             open.truncate(level);
             open.push(branch);
         });
+        addin_ribbon::fill(session, &node);
     }
     let selector = selector(level);
     let still = move || branches.try_with_untracked(|open| open.get(level) == Some(&branch)) == Some(true);

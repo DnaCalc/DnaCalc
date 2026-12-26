@@ -271,11 +271,8 @@ pub(crate) fn default_font_name(styles: &StyleTable) -> Option<&str> {
 /// `dw3-spark-weights.xlsx`). Mac1 Windows case 41 measured Yu Gothic in build 20625.
 /// The earlier dc-piw0 Q9 Safe Mode capture used an Arial fallback for Aptos Narrow.
 fn default_font_metrics(styles: &StyleTable) -> Option<(f64, f64)> {
-    match default_font(styles)? {
-        ("Calibri" | "Aptos Narrow", 11.0) => Some((7.0, 15.0)),
-        ("Yu Gothic" | "游ゴシック", 11.0) => Some((8.0, 18.75)),
-        _ => None,
-    }
+    let (name, size) = default_font(styles)?;
+    crate::font_measures::measured(name, size)
 }
 
 /// The default row height in points when a sheet has no stored `defaultRowHeight`.
