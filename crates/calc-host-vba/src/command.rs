@@ -2223,9 +2223,9 @@ End Function
         // ww21 Workbooks.Open.password.unencrypted: Password ignored for unencrypted workbook.
         let pw_plain = run(&mut session, &owner, &[AutoValue::text("Other.xlsm!OpenPassword"), AutoValue::text("fixture.xlsm")]);
         assert_eq!(text(pw_plain), "fixture.xlsm");
-        // Encrypted workbook with Password refuses citing dc-oxh8w.75.
+        // A file that is no real encrypted workbook gives Excel's own kind of error.
         let pw_enc = run(&mut session, &owner, &[AutoValue::text("Other.xlsm!OpenPassword"), AutoValue::text("encrypted.xlsx")]);
-        assert!(matches!(&pw_enc, Err(AutoError::NotModelled { owner: "dc-oxh8w.75", .. })), "{pw_enc:?}");
+        assert!(matches!(&pw_enc, Err(AutoError::Excel { number: 1004, .. })), "{pw_enc:?}");
         // ww21 Workbooks.Open.badUpdateLinks: out-of-range UpdateLinks gives 1004.
         let bad_ul = run(&mut session, &owner, &[AutoValue::text("Other.xlsm!OpenBadUpdateLinks"), AutoValue::text("fixture.xlsm")]);
         assert!(matches!(bad_ul, Err(AutoError::Excel { number: 1004, .. })), "{bad_ul:?}");
