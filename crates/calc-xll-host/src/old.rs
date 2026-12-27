@@ -99,8 +99,9 @@ impl Operands {
 
     /// `None` for a value that is too large for an `XLOPER`: the add-in gets #N/A for all of it.
     fn oper(&mut self, value: &CalcValue, sheets: &mut SheetMap, here: Option<SheetId>) -> Result<Option<OldOper>, String> {
+        // #VALUE! for a LAMBDA, as in an `XLOPER12`.
         if value.callable_value().is_some() {
-            return Err("dc-snz.2: an XLL argument cannot be a LAMBDA".into());
+            return Ok(OldOper::error(WorksheetErrorCode::Value));
         }
         Ok(Some(match value.core_ref() {
             CoreRef::Number(number) if number.is_finite() => OldOper::new(XL_NUM, Value { number }),

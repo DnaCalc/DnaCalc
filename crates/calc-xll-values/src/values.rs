@@ -192,6 +192,60 @@ pub fn coerce_mask(value: CalcValue, mask: u32) -> Result<(CalcValue, bool), Coe
 pub fn error_operand_code(code: WorksheetErrorCode) -> i32 {
     error_number(code).unwrap_or(15)
 }
+thread_local! {
+    static READING: std::cell::Cell<Option<calc_func::locale::CalcEnvironment>> = const { std::cell::Cell::new(None) };
+}
+/// Puts the settings of [`reading_with`] back.
+pub struct Reading(Option<calc_func::locale::CalcEnvironment>);
+impl Drop for Reading {
+    fn drop(&mut self) {
+        READING.set(self.0);
+    }
+}
+/// While the answer lives, this thread turns text into numbers and numbers into text as the calculation does: with its
+/// language, its currency and its clock. Excel gives a function that takes a number 5 for the text "R 5" in South Africa, and
+/// this year's 2 January for "1/2". `None` leaves what holds already.
+pub fn reading_with(environment: Option<calc_func::locale::CalcEnvironment>) -> Reading {
+    let before = READING.get();
+    if environment.is_some() {
+        READING.set(environment);
+    }
+    Reading(before)
+}
+/// The settings of the call in hand; US English without a clock where nobody gave any.
+fn reading() -> calc_func::locale::CalcEnvironment {
+    let given = READING.get();
+    let mut environment = given.unwrap_or(calc_func::locale::CalcEnvironment {
+        compatibility_version: 1,
+        excel_version: calc_func::ExcelVersion::NEWEST,
+        date_system: calc_func::locale::DateSystem::System1900,
+        profile: None,
+        now: None,
+    });
+    environment.profile = environment.profile.or_else(|| calc_func::locale::FormatProfile::for_culture("en-US"));
+    environment
+}
+
+/// The settings to give a call that runs on another thread.
+pub fn reading_here() -> Option<calc_func::locale::CalcEnvironment> {
+    READING.get()
+}
+
+/// The whole number that a parameter of a whole-number type gets for `number`, or `None` where the formula shows `#NUM!`.
+/// Excel 16.0.20729: 0.5 gives 1, -0.5 gives 0, -0.6 and -1.5 give -1 and -2; the unsigned type takes the number without its
+/// sign, so -0.5 gives 1; and the lowest `int` takes half a unit more.
+pub fn whole_argument(kind: XllType, number: f64) -> Option<f64> {
+    let nearest = |number: f64| if number < -0.5 { (number - 0.5).trunc() } else { (number + 0.5).trunc() };
+    let (number, low, high): (f64, f64, f64) = match kind {
+        XllType::Short | XllType::ShortPointer => (nearest(number), i16::MIN.into(), i16::MAX.into()),
+        XllType::UShort => (nearest(number.abs()), 0., u16::MAX.into()),
+        XllType::Int | XllType::IntPointer if number <= -2147483648.5 && number > -2147483649. => return Some(i32::MIN.into()),
+        XllType::Int | XllType::IntPointer => (nearest(number), i32::MIN.into(), i32::MAX.into()),
+        _ => return Some(number),
+    };
+    (low..=high).contains(&number).then_some(number)
+}
+
 pub fn coerce(value: CalcValue, kind: u32) -> Result<CalcValue, (i32, String)> {
     let matches = match kind {
         XL_NUM => value.as_number().is_some(),
@@ -207,14 +261,7 @@ pub fn coerce(value: CalcValue, kind: u32) -> Result<CalcValue, (i32, String)> {
     }
     match (value.core_ref(), kind) {
         (CoreRef::Text(t), XL_NUM | XL_INT) => {
-            let environment = calc_func::locale::CalcEnvironment {
-                compatibility_version: 1,
-                excel_version: calc_func::ExcelVersion::NEWEST,
-                date_system: calc_func::locale::DateSystem::System1900,
-                profile: calc_func::locale::FormatProfile::for_culture("en-US"),
-                now: None,
-            };
-            let number = calc_func::read_number_text(t.utf16_code_units(), &environment)
+            let number = calc_func::read_number_text(t.utf16_code_units(), &reading())
                 .map_err(|_| err("dc-snz.2: xlCoerce text parsing is not modelled"))?
                 .ok_or_else(|| err("xlCoerce text is not a number"))?;
             coerce(CalcValue::number(number), kind)
@@ -261,10 +308,11 @@ pub fn worksheet_value(name: &str, values: &[CalcValue]) -> Result<CalcValue, St
     let target = calc_func::catalogue()
         .resolve_surface(calc_func::Notation::Call, name)
         .map_err(|e| format!("dc-snz.2: worksheet callback {name}: {e:?}"))?;
+    let environment = reading();
     calc_func::invoke(
         target,
         &mut Given(values),
-        &mut calc_func::EvalServices::new(&calc_value::NumericMode::Fast),
+        &mut calc_func::EvalServices::new(&calc_value::NumericMode::Fast).with_environment(&environment),
         &mut calc_func::FunctionCallScratch::new(),
     )
     .map_err(|e| format!("dc-snz.2: worksheet callback {name}: {e:?}"))

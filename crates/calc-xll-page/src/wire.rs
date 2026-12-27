@@ -60,7 +60,7 @@ impl Out {
 
     pub fn value(&mut self, value: &CalcValue, sheets: &mut SheetMap) -> Result<(), String> {
         if value.callable_value().is_some() {
-            return Err("dc-snz.2: an XLL argument cannot be a LAMBDA".into());
+            return self.value(&CalcValue::error(WorksheetErrorCode::Value), sheets);
         }
         match value.core_ref() {
             CoreRef::Number(n) if n.is_finite() => self.number(n),

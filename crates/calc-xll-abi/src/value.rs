@@ -93,8 +93,9 @@ impl Arena {
         Ok(ptr)
     }
     pub fn oper(&mut self, value: &CalcValue, sheets: &mut SheetMap) -> Result<XlOper12, String> {
+        // The function gets #VALUE! for a LAMBDA, in an array too, and is called (Excel 16.0.20729).
         if value.callable_value().is_some() {
-            return Err("dc-snz.2: an XLL argument cannot be a LAMBDA".into());
+            return Ok(XlOper12::error(error_operand_code(WorksheetErrorCode::Value)));
         }
         Ok(match value.core_ref() {
             CoreRef::Number(n) if n.is_finite() => XlOper12::number(n),
