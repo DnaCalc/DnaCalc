@@ -234,6 +234,17 @@ Five new pairs (7482) plus their neighbours, reflections and swaps
 gave 14 differences on 120 inputs before, 0 after across the four
 rounding modes. See `intel_fpatan_direct_fourth_power`.
 
+**Open direct FPATAN difference.** With y = `3ffb:b9ed0d66c1167599`
+and x = `3fff:fadd91749aebe471`, RD gave `3ffa:bd98889b4b21e4c7`
+on INTEL-6-60 and `3ffa:bd98889b4b21e4c8` in 3e19dae1f. Swapping
+the operands gives `3fff:c323165d470fb30f` versus `3fff:c323165d470fb30e`
+under RN. Aim the odd sum at its 67-bit cut and simultaneously
+the cubic product at a last rounding boundary. The odd terms are
+correlated. In the direct odd probes a change of −30 through −23
+units to the magnitude of coefficient 3 alone or −7,432,559 through
+−4,791,050 to coefficient 5 alone could explain the readings.
+Those alternatives need separating before either coefficient changes.
+
 ### Intel F2XM1 small inner sums (2026-12-27)
 
 On INTEL-6-60, atlas seed 4824 exposed 28 different inputs below 1/4

@@ -152,6 +152,9 @@ whether the choice can survive into the sine or cosine correction
 before selecting a centre. For example, try
 `search --only FPTAN --path table --seed 7175 --draws 5000 --focus 20000`.
 
+The short FPTAN run above missed a one-unit change to Q[0].
+With the same seed use `--focus 200000` to expose that control.
+
 For Intel FPATAN solve in 67-bit quotient units. Aim at the cut
 or nearest rounding in one half of the series while the cubic correction is crossing
 a unit of the quotient. Invert the table transform, then vary x

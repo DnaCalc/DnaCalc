@@ -2274,7 +2274,8 @@ fn f2xm1_table64(u: &Unpacked, cw: u16) -> Ext80 {
 /// Intel FPATAN uses t - t^3 G(t^2). The minimax fits for atan(t)/t
 /// were starting values. Inner roundings on INTEL-6-60 constrain the
 /// table coefficients. The last still has a range, as do the higher
-/// direct terms (dc-gj1cr.6, docs/x87-atlas/CLAIMS.md).
+/// direct terms. The direct odd half still has a measured difference
+/// (dc-gj1cr.6, docs/x87-atlas/CLAIMS.md).
 const FPATAN_SMALL: [Big; 6] = [
     Big { neg: false, e: -2, m: 0xAAAA_AAAA_AAAA_AAA8_6000_0000_0000_0000 },
     Big { neg: true, e: -3, m: 0xCCCC_CCCC_CCCC_2D6E_6000_0000_0000_0000 },
