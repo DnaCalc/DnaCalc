@@ -129,7 +129,7 @@ fn bytes_name(part: &str, bytes: &[u8], names: &[String]) -> bool {
 }
 
 /// The top elements of `xml` that `kept` accepts name one of `names`: the element's name.
-fn element_naming(xml: &XmlPart, names: &[String], kept: impl Fn(&str) -> bool) -> Result<Option<String>, ()> {
+fn element_naming(xml: &XmlPart, names: &[String], followed: &BTreeSet<String>, kept: impl Fn(&str) -> bool) -> Result<Option<String>, ()> {
     let mut reader = xml.reader();
     if !matches!(reader.next_event(), Ok(Some(XmlEvent::Start(_)))) {
         return Err(());
@@ -139,9 +139,12 @@ fn element_naming(xml: &XmlPart, names: &[String], kept: impl Fn(&str) -> bool) 
             Some(XmlEvent::Start(element)) => {
                 let start = reader.span().0;
                 let end = reader.skip_element().map_err(|_| ())?;
-                if kept(&element.name.local)
-                    && names_a_sheet(&plain(&String::from_utf8_lossy(&xml.bytes()[start..end])), names)
-                {
+                let named = || {
+                    let text = String::from_utf8_lossy(&xml.bytes()[start..end]);
+                    names_a_sheet(&plain(&text), names)
+                        && (element.name.local != "extLst" || names_a_sheet(&plain(&without_rules(&text, followed)), names))
+                };
+                if kept(&element.name.local) && named() {
                     return Ok(Some(element.name.local.as_str().to_owned()));
                 }
             }
@@ -161,6 +164,38 @@ fn without_source(bytes: &[u8]) -> Vec<u8> {
         }
         None => bytes.to_vec(),
     }
+}
+
+/// Excel 2010's lists of conditional formats and of data validation in a worksheet's extensions.
+const RULE_LISTS: [&str; 2] = ["78C0D931-6437-407D-A8EE-F0AAD7539E65", "CCE6A557-97BC-4B89-ADB6-D9C93CAAB3DF"];
+
+/// The worksheet's extensions without the formulas of the rules that the model holds, which are `followed`.
+fn without_rules(text: &str, followed: &BTreeSet<String>) -> String {
+    let mut out = String::with_capacity(text.len());
+    for (at, extension) in text.split("<ext ").enumerate() {
+        if at > 0 {
+            out.push_str("<ext ");
+        }
+        let start = extension.split('>').next().unwrap_or_default().to_ascii_uppercase();
+        if !RULE_LISTS.iter().any(|list| start.contains(list)) {
+            out.push_str(extension);
+            continue;
+        }
+        let mut rest = extension;
+        while let Some((before, after)) = rest.split_once(":f>") {
+            let (formula, end) = after.split_once("</").unwrap_or((after, ""));
+            out.push_str(before);
+            out.push_str(":f>");
+            if !followed.contains(plain(formula).trim()) {
+                out.push_str(formula);
+            }
+            out.push('<');
+            // The end tag, so that the next formula starts behind it.
+            rest = end.split_once('>').map_or("", |(_, after)| after);
+        }
+        out.push_str(rest);
+    }
+    out
 }
 
 /// The drawing without the references of shapes that show the text of a cell.
@@ -227,16 +262,22 @@ fn related(
 /// What on `sheet` names one of the sheets `names` and would keep the old name, in words.
 ///
 /// `unread_formulas` is whether the sheet has formulas that the model doesn't hold.
-pub(crate) fn on_sheet(package: &Package, sheet: &LoadedSheet, unread_formulas: bool, names: &[String]) -> Option<&'static str> {
-    naming(package, sheet, unread_formulas, names, false)
+/// `followed` are the formulas of the sheet's rules that the model holds, which a save writes anew, also in the
+/// extension list.
+pub(crate) fn on_sheet(
+    package: &Package, sheet: &LoadedSheet, unread_formulas: bool, followed: &BTreeSet<String>, names: &[String],
+) -> Option<&'static str> {
+    naming(package, sheet, unread_formulas, followed, names, false)
 }
 
 /// [`on_sheet`] for a move of cells on one of `names`, without extension lists and charts.
 pub(crate) fn to_cells(package: &Package, sheet: &LoadedSheet, unread_formulas: bool, names: &[String]) -> Option<&'static str> {
-    naming(package, sheet, unread_formulas, names, true)
+    naming(package, sheet, unread_formulas, &BTreeSet::new(), names, true)
 }
 
-fn naming(package: &Package, sheet: &LoadedSheet, unread_formulas: bool, names: &[String], cells: bool) -> Option<&'static str> {
+fn naming(
+    package: &Package, sheet: &LoadedSheet, unread_formulas: bool, followed: &BTreeSet<String>, names: &[String], cells: bool,
+) -> Option<&'static str> {
     let part = sheet.part().name();
     let unread_rules = sheet.conditional_formats().iter().any(|block| block.unread_container);
     let Ok(xml) = package.read_xml(part) else {
@@ -249,7 +290,7 @@ fn naming(package: &Package, sheet: &LoadedSheet, unread_formulas: bool, names: 
         "extLst" if cells => false,
         name => !REWRITTEN.contains(&name),
     };
-    match element_naming(&xml, names, kept) {
+    match element_naming(&xml, names, followed, kept) {
         Ok(None) => {}
         Ok(Some(element)) => {
             return Some(match element.as_str() {
@@ -273,7 +314,7 @@ pub(crate) fn in_workbook(package: &Package, workbook: &str, names: &[String]) -
     if let Some(what) = crate::xlsb::unread_part(package, |kind| kind.contains("pivotCache") || kind.contains("slicerCache")) {
         return Some(what);
     }
-    match element_naming(&xml, names, |name| !matches!(name, "sheets" | "definedNames")) {
+    match element_naming(&xml, names, &BTreeSet::new(), |name| !matches!(name, "sheets" | "definedNames")) {
         Ok(None) => related(package, workbook, names, false, &mut BTreeSet::new()),
         _ => Some("a setting of the workbook"),
     }
@@ -281,7 +322,18 @@ pub(crate) fn in_workbook(package: &Package, workbook: &str, names: &[String]) -
 
 #[cfg(test)]
 mod tests {
-    use super::names_a_sheet;
+    use super::{names_a_sheet, without_rules};
+
+    #[test]
+    fn a_rule_that_the_model_holds_follows_in_the_extension_list_and_a_sparkline_does_not() {
+        let list = |uri: &str, formula: &str| format!(r#"<ext uri="{uri}" xmlns:x14="u"><x14:a><xm:f>{formula}</xm:f><xm:sqref>A1</xm:sqref></x14:a></ext>"#);
+        let followed = ["'My list'!$A$1:$A$3".to_owned(), "A1>\"&\"&Data!B1".to_owned()].into();
+        let left = |text: &str| names_a_sheet(&super::plain(&without_rules(text, &followed)), &["Data".to_owned(), "My list".to_owned()]);
+        assert!(!left(&list("{CCE6A557-97BC-4B89-ADB6-D9C93CAAB3DF}", "'My list'!$A$1:$A$3")));
+        assert!(!left(&list("{78C0D931-6437-407d-A8EE-F0AAD7539E65}", "A1&gt;&quot;&amp;&quot;&amp;Data!B1")));
+        assert!(left(&list("{78C0D931-6437-407d-A8EE-F0AAD7539E65}", "Data!B2")));
+        assert!(left(&list("{05C60535-1F16-4fd2-B633-F4F36F0B64E0}", "'My list'!$A$1:$A$3")));
+    }
 
     #[test]
     fn a_drive_and_a_prefix_are_no_sheets() {

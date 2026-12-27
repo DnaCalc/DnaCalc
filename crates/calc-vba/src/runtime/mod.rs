@@ -1071,6 +1071,10 @@ pub(crate) fn coerce_argument(value: Variant, ty: &OxTy) -> Result<Variant, Erro
     let target = match ty {
         OxTy::Variant => return Ok(value),
         OxTy::Object(_) if value.vtype() == VarType::Object => return Ok(value),
+        // A number or a text where the procedure wants an object, as in =Total(3): the cell shows #VALUE!.
+        OxTy::Object(_) => {
+            return Err(Error::Runtime { number: 13, description: "Type mismatch".into(), vba_source: String::new() });
+        }
         OxTy::Array(element, _)
             if **element == OxTy::Variant && value.vtype() == VarType::ArrayVariant =>
         {

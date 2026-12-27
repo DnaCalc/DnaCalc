@@ -604,6 +604,8 @@ impl WorkbookAutomation {
                     _ => entry,
                 })
             };
+            // The entries that repeat another cell's formula, with that cell.
+            let mut moved = Vec::new();
             let mut entries = match call.arg(0) {
                 AutoValue::Array(a) => {
                     let (rows, columns) = a.grid_size();
@@ -616,7 +618,15 @@ impl WorkbookAutomation {
                         for at in calc_func::area_cells(*area) {
                             let (row, column) = (at.row() - area.first().row(), at.column() - area.first().column());
                             let entry = match laid(rows, columns, one_dimension, index, row, column) {
-                                Some((row, column)) => entry_of(&a.values[(row * columns + column) as usize])?,
+                                Some([(from, across), (down, right)]) => {
+                                    let entry = entry_of(&a.values[(from * columns + across) as usize])?;
+                                    if entry.starts_with('=') && !r1c1 && (down, right) != (row, column) {
+                                        let first = CellKey::new(at.sheet(), area.first().row() + down, area.first().column() + right)
+                                            .map_err(|_| geometry::type_mismatch())?;
+                                        moved.push((entries.len(), first));
+                                    }
+                                    entry
+                                }
                                 None => "#N/A".to_owned(),
                             };
                             entries.push((GridArea::cell(at), entry));
@@ -634,6 +644,11 @@ impl WorkbookAutomation {
                     *entry = local_text::read(region, entry)
                         .ok_or_else(|| AutoError::excel(1004, "Application-defined or object-defined error"))?;
                 }
+            }
+            for (index, first) in moved {
+                let (cells, entry) = &mut entries[index];
+                let relative = convert_text(session.host().model(), entry, first, false)?;
+                *entry = convert_text(session.host().model(), &relative, cells.first(), true)?;
             }
             if r1c1 {
                 for (cells, entry) in &mut entries {
@@ -657,11 +672,14 @@ impl WorkbookAutomation {
 /// `Range.Value` and `Range.Formula` alike. One row stands in every row and one column in every column; what an
 /// array of more does not reach is `None` (#N/A). From the second area on, a one-row array of two dimensions runs
 /// down the area and a one-column array across it (Excel's answers in fixtures/filters-and-sheets).
-pub(super) fn laid(rows: u32, columns: u32, one_dimension: bool, area: usize, row: u32, column: u32) -> Option<(u32, u32)> {
+/// Behind it the row and column of the first cell with that element: a formula there moves along to the cells that
+/// repeat it (fixtures/several-areas).
+pub(super) fn laid(rows: u32, columns: u32, one_dimension: bool, area: usize, row: u32, column: u32) -> Option<[(u32, u32); 2]> {
     let turned = area > 0 && !one_dimension && (rows == 1) != (columns == 1);
     let (row, column) = if turned { (column, row) } else { (row, column) };
     let (row, column) = (if rows == 1 { 0 } else { row }, if columns == 1 { 0 } else { column });
-    (row < rows && column < columns).then_some((row, column))
+    let first = if turned { (column, row) } else { (row, column) };
+    (row < rows && column < columns).then_some([(row, column), first])
 }
 
 /// `Range.Formula` of a cell, for a worksheet function that runs.

@@ -1,3 +1,8 @@
+# a hidden control and one that is off take a value | 1/True/3/1
+Dim s As Shape, d As Shape: Set s = ActiveSheet.Shapes.AddFormControl(xlCheckBox, 10, 10, 80, 20): s.ControlFormat.LinkedCell = "H1"
+s.Visible = msoFalse: s.ControlFormat.Value = xlOn: r = s.ControlFormat.Value & "/" & Range("H1").Value
+Set d = ActiveSheet.Shapes.AddFormControl(xlDropDown, 10, 40, 80, 20): d.ControlFormat.AddItem "a": d.ControlFormat.AddItem "b": d.ControlFormat.AddItem "c": d.Visible = msoFalse: d.ControlFormat.ListIndex = 3
+s.ControlFormat.Value = xlOff: s.ControlFormat.Enabled = False: s.ControlFormat.Value = xlOn: r = r & "/" & d.ControlFormat.Value & "/" & s.ControlFormat.Value
 # shape_add | 1/Box/Hi
 Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(msoShapeRectangle, 10, 20, 100, 50): s.Name = "Box": s.TextFrame.Characters.Text = "Hi": r = ActiveSheet.Shapes.Count & "/" & s.Name & "/" & s.TextFrame2.TextRange.Text
 # shape_onaction | True

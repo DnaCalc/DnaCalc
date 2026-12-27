@@ -847,6 +847,11 @@ pub(crate) fn put_ole_cells(space: usize, object: &ObjectKey, member: &str, cell
     }
 }
 
+/// Whether code runs beside the sheet that can have controls.
+pub(crate) fn has_controls(space: usize, sheet: &ObjectKey) -> bool {
+    control_sheet(space, sheet).is_some()
+}
+
 /// Whether code runs beside the sheet that can take a new control.
 pub(crate) fn takes_controls(space: usize, sheet: &ObjectKey) -> bool {
     control_sheet(space, sheet).is_some_and(|(session, _)| {

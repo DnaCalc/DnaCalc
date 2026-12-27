@@ -1071,7 +1071,13 @@ impl LoadedWorkbook {
     /// notes and chart series follow the edit and are no part of the answer.
     pub fn unread_sheet_reference(&self, sheet: SheetId, names: &[String]) -> Option<&'static str> {
         let unread_formulas = has_unread_formulas(&self.model, sheet);
-        sheet_names::on_sheet(&self.package, self.sheet(sheet)?, unread_formulas, names)
+        let definitions = self.model.definitions();
+        let rules = definitions.conditional_rules(sheet).iter()
+            .filter(|source| crate::conditional_rule(source).is_ok_and(|rule| !rule.has_unheld_extension()))
+            .flat_map(|source| source.formulas.iter().chain(&source.threshold_formulas));
+        let checks = definitions.validations(sheet).iter().flat_map(|rule| rule.formula1.iter().chain(&rule.formula2));
+        let followed = rules.chain(checks).map(|formula| formula.trim().to_owned()).collect();
+        sheet_names::on_sheet(&self.package, self.sheet(sheet)?, unread_formulas, &followed, names)
     }
 
     /// [`Self::unread_sheet_reference`] for a move of cells: without the links, which keep the address they were given,

@@ -22,12 +22,12 @@ const SAVE_AS: i32 = 2;
 const FOLDER_PICKER: i32 = 4;
 
 /// The built-in document properties, in the order of their numbers.
-const BUILT_IN: [&str; 30] = [
+const BUILT_IN: [&str; 34] = [
     "Title", "Subject", "Author", "Keywords", "Comments", "Template", "Last Author", "Revision Number", "Application Name",
     "Last Print Date", "Creation Date", "Last Save Time", "Total Editing Time", "Number of Pages", "Number of Words",
     "Number of Characters", "Security", "Category", "Format", "Manager", "Company", "Number of Bytes", "Number of Lines",
     "Number of Paragraphs", "Number of Slides", "Number of Notes", "Number of Hidden Slides", "Number of Multimedia Clips",
-    "Hyperlink Base", "Number of Characters (with spaces)",
+    "Hyperlink Base", "Number of Characters (with spaces)", "Content type", "Content status", "Language", "Document version",
 ];
 
 impl HostRuntime {
@@ -369,6 +369,7 @@ impl WorkbookAutomation {
                     "Category" => &mut properties.category,
                     "Manager" => &mut properties.manager,
                     "Company" => &mut properties.company,
+                    "Content status" => &mut properties.status,
                     _ => return Err(AutoError::not_modelled(format!("Setting the document property {name}"), RANGES)),
                 };
                 *place = Some(text_of(value)?).filter(|text| !text.is_empty());
@@ -760,10 +761,11 @@ fn document_property(properties: &calc_doc::DocumentProperties, custom: bool, at
             "Category" => text(&properties.category),
             "Manager" => text(&properties.manager),
             "Company" => text(&properties.company),
+            "Content status" => text(&properties.status),
             "Last Print Date" => date(&properties.last_printed),
             "Creation Date" => date(&properties.created),
             "Last Save Time" => date(&properties.modified),
-            "Template" | "Revision Number" | "Format" | "Hyperlink Base" => (Some(AutoValue::text("")), 4),
+            "Template" | "Revision Number" | "Format" | "Hyperlink Base" | "Content type" | "Language" | "Document version" => (Some(AutoValue::text("")), 4),
             "Security" => (Some(AutoValue::I4(0)), 1),
             _ => (None, 1),
         };
