@@ -35,7 +35,7 @@ export async function browser(width = 1280, height = 800, scale = 1, dark = fals
     shot: async (file, clip) => { const r = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: !!clip, ...(clip ? { clip: { ...clip, scale: 1 } } : {}) }); writeFileSync(file, Buffer.from(r.data, "base64")); },
     key: async (key, opts = {}) => {
       const mods = (opts.alt ? 1 : 0) | (opts.ctrl ? 2 : 0) | (opts.shift ? 8 : 0);
-      const codes = { Enter: 13, Escape: 27, Tab: 9, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, F2: 113, F9: 120, F10: 121, Backspace: 8 };
+      const codes = { Enter: 13, Escape: 27, Tab: 9, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, F2: 113, F4: 115, F9: 120, F10: 121, Backspace: 8 };
       const vk = codes[key] ?? key.toUpperCase().charCodeAt(0);
       const code = codes[key] ? key : (/[0-9]/.test(key) ? `Digit${key}` : `Key${key.toUpperCase()}`);
       const base = { key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers: mods };

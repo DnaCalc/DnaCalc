@@ -1292,6 +1292,28 @@ Excel's answers are in `fixtures/separators`, `fixtures/project-references` and 
 - Still different: Excel lists a hidden `_FilterDatabase` name for a sheet with an AutoFilter, and where the sheets are not in the
   order they were made in, it leaves the active sheet alone when a view is shown.
 
+### 10zzd. Find in notes, error bars, source data and chart shadows by macro (27 Dec 2026)
+
+Excel's answers are in `fixtures/find-error-bars` and `fixtures/chart-shadows` of calc-host-vba.
+
+- **`Range.Find`** looks in notes and in threaded comments with their replies. Over several areas it goes from area to area, and a cell
+  in two areas is found only in the first. An unknown `LookIn` gives error 9, `After` outside the range error 13.
+- **`Series.ErrorBar` with `xlCustom`** takes ranges, references in A1 or R1C1, arrays and numbers. No amount, or one that can't be read, gives
+  1004; an amount for the other side alone gives 13. Every call returns Empty. Excel takes a Range given straight to the member and gives
+  error 13 for one handed on in a Variant; both are accepted here.
+- **`Chart.SetSourceData`** by macro: a series keeps the look its row or column had, and a new one starts without a look
+  (`chart_design::plotted` with `follow`). A person's change keeps looks by position. A chart from a file keeps the
+  direction of its series when `PlotBy` is left out. An empty cell as source takes every series away, and the file then
+  holds a plot without series.
+- **Shadows** (automation/chart_shadows.rs): `Format.Shadow` of each part of a chart, with its `ForeColor`, and the older
+  `Shadow`. Unlike a shape's, `Visible = False` changes nothing, `Visible = True` puts the usual place, blur and size back and keeps the
+  color, `ObjectThemeColor` is kept as the RGB color it shows now, and `Obscured` is always mixed. `Shadow = False` takes the shadow away.
+- **`Series.LeaderLines`** has `Border`, `Format` and `Delete`. `HasLeaderLines` answers True while the series has no labels. A medium
+  `Border` is two points wide and its dashes are long.
+- `Series.Values`, `XValues` and error bars take `Range.Value` of one row or one column.
+- Still different: Excel brings back the look of a series that was taken away earlier, reads the names of a scatter chart
+  by rows as counts, and leaves `HasTitle` False when a scatter chart goes from several series to one.
+
 ## 11. Open items
 
 - Value date/currency conversion is measured in section 9 but not implemented in this profile yet.

@@ -200,16 +200,13 @@ fn field_controls(state: &State, field: &Field, one: &Placed, enabled: bool, pie
             };
             let mut control = Control { value: value(), ..main(kind) };
             if field.picks.is_some() {
-                let at = Rect { x: one.at.right() - PICK, width: PICK, ..one.at };
-                let mut button = Control::new(format!("{id}{FOLD}"), Drawn::Button { default: false }, place(at, Rect::default()));
-                button.caption = "\u{2191}".into();
-                button.enabled = enabled;
-                button.tab_stop = false;
-                named(&mut button, "data-field-cells", id);
-                named(&mut button, "aria-label", &format!("Select cells: {}", caption(field.label).0));
-                named(&mut button, "title", "Select cells");
-                out.push(button);
-                control.place.w -= f64::from(PICK + 1.);
+                control.kind = Drawn::Reference { folded: false };
+                let mark = |name: &str, value: String| (name.to_owned(), value);
+                control.arrow_marks = vec![
+                    mark("data-field-cells", id.into()),
+                    mark("aria-label", format!("Select cells: {}", caption(field.label).0)),
+                    mark("title", "Select cells".into()),
+                ];
             }
             control
         }
@@ -293,9 +290,6 @@ fn field_controls(state: &State, field: &Field, one: &Placed, enabled: bool, pie
 }
 
 const SPIN: f32 = 12.;
-/// The width of the button at the end of a box that takes cells, and what its name ends in.
-const PICK: f32 = 15.;
-const FOLD: &str = ":cells";
 
 fn write_caption(control: &mut Control, label: &str, one: &Placed) {
     let (text, underlined) = marked(label);
@@ -392,8 +386,8 @@ pub(super) fn asked(state: &State, event: &Event) -> Option<Asked> {
     }
     let field = state.field(owner(state, id)?)?;
     let row = |choices: &[Choice], rows: &[usize]| Some(choices.get(*rows.first()?)?.value.clone());
-    if field.picks.is_some() && id.ends_with(FOLD) {
-        return matches!(event, Event::Pressed { .. }).then_some(Asked::Fold(field.id));
+    if let Event::Unfolded { .. } = event {
+        return field.picks.map(|_| Asked::Fold(field.id));
     }
     Some(match (event, &field.kind) {
         (Event::Pressed { .. }, Kind::Button) | (Event::Changed { .. }, Kind::Toggle) => Asked::Press(field.id),
@@ -528,9 +522,13 @@ mod tests {
         let mut state = dialog();
         state.spec.tabs[0].fields.push(Field::new("cells", "&Cells:", Kind::Edit { max_length: 255 }).picks(super::super::Picks::Cells));
         let shown = drawn(&state);
-        let (edit, button) = (control(&shown, "cells").place, control(&shown, "cells:cells"));
-        assert!(edit.x + edit.w < button.place.x && !button.tab_stop && button.enabled);
-        assert_eq!(asked(&state, &Event::Pressed { id: "cells:cells".into() }), Some(Asked::Fold("cells")));
+        let edit = control(&shown, "cells");
+        assert_eq!(edit.kind, Drawn::Reference { folded: false });
+        assert_eq!(asked(&state, &Event::Unfolded { id: "cells".into() }), Some(Asked::Fold("cells")));
+        // Folded, the box is all that shows, and as wide as the dialog.
+        let folded = shown.folded_to("cells");
+        assert_eq!(folded.controls.iter().filter(|control| control.shown).map(|control| control.id.as_str()).collect::<Vec<_>>(), ["cells"]);
+        assert!(folded.height < 30. && folded.width == shown.width && control(&folded, "cells").place.w > edit.place.w);
         assert_eq!(asked(&state, &Event::Changed { id: "cells".into(), value: Shown::Text("A1".into()) }), Some(Asked::Change("cells", Value::Text("A1".into()))));
     }
 

@@ -28,7 +28,7 @@ use std::{
 };
 
 pub use calcforms_calcvba_adapter::office::{ControlKind, PersistedControl, PersistedPage, SavedForm};
-pub use calcforms_calcvba_adapter::session::FormInput;
+pub use calcforms_calcvba_adapter::session::{FormInput, Picking};
 pub use sheet::{SheetControls, SheetState, read_control as read_sheet_control, write_control as write_sheet_control};
 pub use calcforms_calcvba_adapter::surface::SharedShaper;
 pub use calc_form_drawing::{LetterWidths, PageLetters};
@@ -620,6 +620,15 @@ fn pump(member: &str, args: &[Variant], context: &mut TypedContext) -> Result<Va
         "copied" => {
             if let Some(view) = view(whole(0)) {
                 view.copy(&text(1))?;
+            }
+            Ok(Variant::empty())
+        }
+        "picks" => {
+            if let Some(view) = view(whole(0)) {
+                view.picks(&Picking::read(&text(1)).map_or(serde_json::Value::Null, |box_| serde_json::json!({
+                    "name": box_.name, "folded": box_.folded, "selection": [box_.selection.0, box_.selection.1],
+                    "place": box_.place, "text": box_.text,
+                })))?;
             }
             Ok(Variant::empty())
         }

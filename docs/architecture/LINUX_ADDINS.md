@@ -115,7 +115,7 @@ describes never appears, in Excel either: its table is wrong, and `xlfAddToolbar
 
 ### Dialog boxes, toolbars and Esc in C
 
-- `xlfDialogBox` shows the dialog box of a table in the desktop app on Windows, Linux and Mac, in a page of `dnacalc serve`, and in the browser. The
+- `xlfDialogBox` shows the dialog box of a table in the desktop app, in a page of `dnacalc serve`, and in the browser. The
   items stand where Excel 16.0.20729 puts them, to the pixel at 100%: `crates/calc-host/src/c_api_dialog/excel_places.txt` has 153 boxes that Excel
   measured, among them the examples of [XlDialogBox](https://github.com/Excel-DNA/XlDialogBox). They work and answer as in Excel: buttons, texts, edit
   boxes for a text, a number, a formula or a reference, options, check boxes, group boxes, icons, lists, drop-down lists, lists with an edit box, and

@@ -205,7 +205,7 @@ impl WorkbookAutomation {
 
         // Labels.
         for class in ["DataLabels", "DataLabel"] {
-            for member in ["ShowLegendKey", "ShowBubbleSize", "ShowRange", "Shadow"] {
+            for member in ["ShowLegendKey", "ShowBubbleSize", "ShowRange"] {
                 on(class, member, Get, |m, t, c| {
                     no_args(c)?;
                     m.labels_there(t)?;
@@ -240,11 +240,6 @@ impl WorkbookAutomation {
             let place = m.series_at(t)?.0;
             m.real_chart(t, |chart| chart.plots.iter().flat_map(|plot| &plot.series).nth(place).map(|series| series.index))?
                 .map(|index| AutoValue::I4(index as i32 + 1)).ok_or_else(|| AutoError::excel(424, "Object required"))
-        });
-        on("Series", "Shadow", Get, |m, t, c| {
-            no_args(c)?;
-            m.series_at(t)?;
-            Ok(AutoValue::Bool(false))
         });
     }
 

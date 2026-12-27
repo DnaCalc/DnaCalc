@@ -1270,7 +1270,7 @@ dependencies = [
 [[package]]
 name = "calcforms-calcvba-adapter"
 version = "0.0.0"
-source = "git+https://github.com/DnaCalc/CalcForms.git?rev=4a35b80b4bd299b20ba0acc8674d3fe289519389#4a35b80b4bd299b20ba0acc8674d3fe289519389"
+source = "git+https://github.com/DnaCalc/CalcForms.git?rev=622a0f9153fb76242558eb75eb7a656fcc399c06#622a0f9153fb76242558eb75eb7a656fcc399c06"
 dependencies = [
  "calcforms-formfile",
  "calcforms-pal",
@@ -1287,7 +1287,7 @@ dependencies = [
 [[package]]
 name = "calcforms-designer"
 version = "0.0.0"
-source = "git+https://github.com/DnaCalc/CalcForms.git?rev=4a35b80b4bd299b20ba0acc8674d3fe289519389#4a35b80b4bd299b20ba0acc8674d3fe289519389"
+source = "git+https://github.com/DnaCalc/CalcForms.git?rev=622a0f9153fb76242558eb75eb7a656fcc399c06#622a0f9153fb76242558eb75eb7a656fcc399c06"
 dependencies = [
  "calcforms-formfile",
  "calcforms-pal",
@@ -1297,7 +1297,7 @@ dependencies = [
 [[package]]
 name = "calcforms-formfile"
 version = "0.0.0"
-source = "git+https://github.com/DnaCalc/CalcForms.git?rev=4a35b80b4bd299b20ba0acc8674d3fe289519389#4a35b80b4bd299b20ba0acc8674d3fe289519389"
+source = "git+https://github.com/DnaCalc/CalcForms.git?rev=622a0f9153fb76242558eb75eb7a656fcc399c06#622a0f9153fb76242558eb75eb7a656fcc399c06"
 dependencies = [
  "cfb",
  "encoding_rs",
@@ -1307,7 +1307,7 @@ dependencies = [
 [[package]]
 name = "calcforms-pal"
 version = "0.0.0"
-source = "git+https://github.com/DnaCalc/CalcForms.git?rev=4a35b80b4bd299b20ba0acc8674d3fe289519389#4a35b80b4bd299b20ba0acc8674d3fe289519389"
+source = "git+https://github.com/DnaCalc/CalcForms.git?rev=622a0f9153fb76242558eb75eb7a656fcc399c06#622a0f9153fb76242558eb75eb7a656fcc399c06"
 dependencies = [
  "image",
  "serde",
@@ -1316,7 +1316,7 @@ dependencies = [
 [[package]]
 name = "calcforms-pal-win"
 version = "0.0.0"
-source = "git+https://github.com/DnaCalc/CalcForms.git?rev=4a35b80b4bd299b20ba0acc8674d3fe289519389#4a35b80b4bd299b20ba0acc8674d3fe289519389"
+source = "git+https://github.com/DnaCalc/CalcForms.git?rev=622a0f9153fb76242558eb75eb7a656fcc399c06#622a0f9153fb76242558eb75eb7a656fcc399c06"
 dependencies = [
  "ab_glyph",
  "calcforms-pal",
@@ -2864,6 +2864,7 @@ version = "0.3.0"
 dependencies = [
  "base64 0.22.1",
  "calc-catalogue",
+ "calc-formula-kernel",
  "calc-skin",
  "dna-ext-sdk",
  "dna-forms",

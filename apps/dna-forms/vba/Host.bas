@@ -77,7 +77,7 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
     Dim Own As Object, Palette As CalcFormsExtra.ColorPalette, Words() As String
     Dim Part As CalcFormsExtra.RibbonGroup, Face As CalcFormsExtra.RibbonButton
     Dim Menu As CalcFormsExtra.MenuList, Pictures As CalcFormsExtra.Gallery, Tree As CalcFormsExtra.TreeList
-    Dim Sheets As CalcFormsExtra.SheetTabs, Slide As CalcFormsExtra.Slider
+    Dim Sheets As CalcFormsExtra.SheetTabs, Slide As CalcFormsExtra.Slider, Cells As RefEdit.RefEdit
     Glyph = Kind
     If Kind = "Drop" Then Glyph = "ComboBox"
     If Kind = "ColorPalette" Then
@@ -112,6 +112,10 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
         Set Slide = New CalcFormsExtra.Slider
         mForm.Controls.AddControl Slide, Name
         Set Made = Slide
+    ElseIf Kind = "RefEdit" Then
+        Set Cells = New RefEdit.RefEdit
+        mForm.Controls.AddControl Cells, Name
+        Set Made = Cells
     Else
         Set Made = mForm.Controls.Add("Forms." & Glyph & ".1", Name)
     End If
@@ -143,6 +147,10 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
             If InStr(Extra, "most=") > 0 Then Box.MaxLength = Val(Mid$(Extra, InStr(Extra, "most=") + 5))
             Box.SelectionMargin = Not CloseText
             Watcher.OnText Box
+        Case "RefEdit"
+            Cells.Folded = (Extra = "folded")
+            Cells.SelectionMargin = Not CloseText
+            Watcher.OnReference Cells
         Case "CheckBox"
             Set Check = Made
             Check.Caption = Caption
@@ -272,6 +280,12 @@ Public Sub SetFace(ByVal Name As String, ByVal Large As Boolean, ByVal Arrow As 
     Face.Arrow = Arrow
 End Sub
 
+Public Sub SetFolded(ByVal Name As String, ByVal Folded As Boolean)
+    Dim Cells As RefEdit.RefEdit
+    Set Cells = mForm.ControlByName(Name)
+    Cells.Folded = Folded
+End Sub
+
 Public Sub SetPicture(ByVal Name As String, ByVal Picture As String)
     mForm.ControlByName(Name).Core.SetPicture Picture
 End Sub
@@ -337,7 +351,7 @@ Public Sub SetValue(ByVal Name As String, ByVal Value As String)
     Dim X As MSForms.IOxControl, Box As MSForms.TextBox, Check As MSForms.CheckBox, Choice As MSForms.OptionButton
     Dim Toggle As MSForms.ToggleButton, List As MSForms.ListBox, Drop As MSForms.ComboBox, Strip As MSForms.TabStrip
     Dim R As Long, Wanted As Boolean, Palette As CalcFormsExtra.ColorPalette
-    Dim Face As CalcFormsExtra.RibbonButton, Words() As String
+    Dim Face As CalcFormsExtra.RibbonButton, Words() As String, Cells As RefEdit.RefEdit
     Set X = mForm.ControlByName(Name)
     mSetting = True
     If TypeOf X Is CalcFormsExtra.ColorPalette Then
@@ -359,6 +373,9 @@ Public Sub SetValue(ByVal Name As String, ByVal Value As String)
         Case oxControlTextBox
             Set Box = X
             Box.Text = Value
+        Case oxControlOtherField
+            Set Cells = X
+            Cells.Text = Value
         Case oxControlCheckBox
             Set Check = X
             If Len(Value) = 0 Then Check.TripleState = True
@@ -437,7 +454,7 @@ End Sub
 
 ' Gives a control the focus. In a text field Length letters from Start are then chosen, or all for -1.
 Public Sub Focus(ByVal Name As String, ByVal Start As Long, ByVal Length As Long)
-    Dim X As MSForms.IOxControl, Box As MSForms.TextBox, Drop As MSForms.ComboBox
+    Dim X As MSForms.IOxControl, Box As MSForms.TextBox, Drop As MSForms.ComboBox, Cells As RefEdit.RefEdit
     If Length < 0 And mReducer.FocusName = Name Then Exit Sub
     mReducer.EnterControl Name
     If mReducer.FocusName <> Name Then Exit Sub
@@ -449,6 +466,11 @@ Public Sub Focus(ByVal Name As String, ByVal Start As Long, ByVal Length As Long
             If Length < 0 Then If Box.MultiLine Then Length = 0 Else Length = Len(Box.Text)
             Box.SelStart = Start
             Box.SelLength = Length
+        Case oxControlOtherField
+            Set Cells = X
+            If Length < 0 Then Length = Len(Cells.Text)
+            Cells.SelStart = Start
+            Cells.SelLength = Length
         Case oxControlComboBox
             Set Drop = X
             If Drop.Style = 2 Then Exit Sub

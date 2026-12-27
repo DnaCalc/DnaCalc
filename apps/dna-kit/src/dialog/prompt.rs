@@ -10,6 +10,7 @@ use calc_skin::{
     Alert, AlertChoice, Capability, EntryFault, HelpTopic, MsgBoxButtons, MsgBoxIcon, Prompt, PromptPosition, PromptValue, Refusal, SurfaceAnswer,
     SurfaceBody, SurfaceFault, SurfaceId,
 };
+use crate::pane_form::KeyInput;
 use dna_forms::{Event, Handle, Value};
 use leptos::prelude::*;
 
@@ -248,8 +249,8 @@ fn alert_dialog(
     let element = NodeRef::<leptos::html::Dialog>::new();
     super::show_modal(element);
     close_with_owner(element);
-    let key = move |key: &str| {
-        let escape = key == "Escape";
+    let key = move |input: &KeyInput| {
+        let escape = input.key == "Escape";
         if escape {
             dismiss();
         }
@@ -262,7 +263,7 @@ fn alert_dialog(
             on:keydown=move |event: leptos::ev::KeyboardEvent| {
                 // The form has seen its own keys. This is for a key beside it.
                 event.stop_propagation();
-                if key(&event.key()) {
+                if key(&crate::session::key_input(&event)) {
                     event.prevent_default();
                 }
             }
@@ -338,7 +339,7 @@ pub(super) struct Drawn<E, K> {
 /// The modal element that every prompt shares. The question gets the prompt's error below its fields.
 pub(super) fn frame(
     asked: Asked,
-    drawn: Drawn<impl Fn(Event) + Send + Sync + 'static, impl Fn(&str) -> bool + Copy + Send + Sync + 'static>,
+    drawn: Drawn<impl Fn(Event) + Send + Sync + 'static, impl Fn(&KeyInput) -> bool + Copy + Send + Sync + 'static>,
     dismiss: impl Fn() + Copy + Send + Sync + 'static,
 ) -> impl IntoView {
     let Drawn { kind, position, question, handle, on_event, key } = drawn;
@@ -355,8 +356,8 @@ pub(super) fn frame(
         question.after.extend(asked.error.get().map(|text| (text, marks([("role", "alert")]))));
         question
     });
-    let key = move |pressed: &str| {
-        if pressed == "Escape" {
+    let key = move |pressed: &KeyInput| {
+        if pressed.key == "Escape" {
             dismiss();
             return true;
         }
@@ -376,7 +377,7 @@ pub(super) fn frame(
                 // The question owns the keyboard: the shell and the grid see none of its keys. The form has seen
                 // its own; this is for a key beside it.
                 event.stop_propagation();
-                if !(event.is_composing() || event.ctrl_key() || event.meta_key()) && key(&event.key()) {
+                if !(event.is_composing() || event.ctrl_key() || event.meta_key()) && key(&crate::session::key_input(&event)) {
                     event.prevent_default();
                 }
             }
@@ -427,7 +428,7 @@ fn alert_box(asked: Asked, Alert { text, choices, default, .. }: Alert) -> impl 
         }
     };
     let drawn = Drawn {
-        kind: "alert", position: None, question: Signal::stored(question), handle: Handle::default(), on_event, key: |_: &str| false,
+        kind: "alert", position: None, question: Signal::stored(question), handle: Handle::default(), on_event, key: |_: &KeyInput| false,
     };
     frame(asked, drawn, move || {
         if let Some(code) = stop {
@@ -470,8 +471,8 @@ fn msg_box(
             Err(_) => topic.set(true),
         }
     };
-    let key = move |key: &str| {
-        let code = pressed(buttons, key);
+    let key = move |input: &KeyInput| {
+        let code = pressed(buttons, &input.key);
         if let Some(code) = code {
             choose(code);
         }
@@ -516,16 +517,21 @@ fn input_box(
     let topic = RwSignal::new(false);
     let handle = Handle::default();
     let cancel = move || asked.answer(SurfaceAnswer::Cancelled);
+    let keys = StoredValue::new(None::<crate::range_pick::PickKeys>);
     if let Some(mask) = kinds {
-        let write = move |reference: String, _: bool| {
-            entry.set(if mask & 8 != 0 { reference } else { format!("={reference}") });
-            handle.focus(ENTRY);
-        };
-        crate::range_pick::start(asked.session, asked.element, crate::range_pick::Taker {
-            takes: Box::new(|| Some(super::Picks::Cells)),
-            write: Box::new(write),
+        let takes = if mask & 8 != 0 { super::Picks::Cells } else { super::Picks::Reference };
+        keys.set_value(Some(crate::range_pick::start(asked.session, crate::range_pick::Taker {
+            beside: false,
+            inside: super::while_open(asked.element),
+            takes: Box::new(move || Some((ENTRY.to_owned(), takes))),
+            text: Box::new(move |_| Some(entry.get_untracked())),
+            caret: Box::new(crate::range_pick::page_caret),
+            put: Box::new(move |_, text, end| {
+                entry.set(text);
+                handle.put_caret(ENTRY, end);
+            }),
             focus: Box::new(move || handle.focus(ENTRY)),
-        });
+        })));
     }
     let question = Signal::derive(move || {
         let mut question = Question {
@@ -555,7 +561,8 @@ fn input_box(
         _ => {}
     };
     let kind = if kinds.is_some() { "application-input" } else { "inputbox" };
-    let drawn = Drawn { kind, position, question, handle, on_event, key: |_: &str| false };
+    let key = move |input: &KeyInput| keys.get_value().is_some_and(|keys| keys.key(input));
+    let drawn = Drawn { kind, position, question, handle, on_event, key };
     view! {
         {frame(asked, drawn, cancel)}
         {move || asked.wrong.get().map(|text| wrong_entry(asked, text, handle))}

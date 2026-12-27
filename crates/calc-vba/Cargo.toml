@@ -25,8 +25,8 @@ calcvba-runtime = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5dc87
 calcvba-office = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5dc87d5fda419eabc1faf9dde3de7e3d69722f0f", default-features = false }
 calcvba-host-api = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5dc87d5fda419eabc1faf9dde3de7e3d69722f0f" }
 # DNA Calc's UserForms on the VBA-first MSForms library; it pins the same CalcVBA revision.
-calcforms-calcvba-adapter = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "4a35b80b4bd299b20ba0acc8674d3fe289519389", default-features = false }
-calcforms-pal = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "4a35b80b4bd299b20ba0acc8674d3fe289519389" }
+calcforms-calcvba-adapter = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "622a0f9153fb76242558eb75eb7a656fcc399c06", default-features = false }
+calcforms-pal = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "622a0f9153fb76242558eb75eb7a656fcc399c06" }
 calcvba-lib = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5dc87d5fda419eabc1faf9dde3de7e3d69722f0f" }
 calc-form-drawing = { path = "../calc-form-drawing" }
 calc-fml = { path = "../calc-fml" }
@@ -43,7 +43,7 @@ calcvba-engine = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5dc87d
 calcvba-host = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5dc87d5fda419eabc1faf9dde3de7e3d69722f0f", default-features = false, features = ["jit"] }
 
 [build-dependencies]
-calcforms-calcvba-adapter = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "4a35b80b4bd299b20ba0acc8674d3fe289519389", default-features = false, optional = true }
+calcforms-calcvba-adapter = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "622a0f9153fb76242558eb75eb7a656fcc399c06", default-features = false, optional = true }
 calcvba-host = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5dc87d5fda419eabc1faf9dde3de7e3d69722f0f", default-features = false, features = ["jit"], optional = true }
 calcvba-symbol = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5dc87d5fda419eabc1faf9dde3de7e3d69722f0f", optional = true }
 

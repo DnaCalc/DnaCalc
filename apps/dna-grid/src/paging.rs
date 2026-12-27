@@ -1123,6 +1123,30 @@ pub(super) fn scrolled(session: Session) {
     model.settling.set(handle);
 }
 
+/// Scrolls no further than it takes to show `at`, which need not be the active cell.
+pub(super) fn bring(session: Session, at: Key) {
+    let Some(position) = Position::read(session).filter(|position| (position.at.0, position.at.1) == (at.0, at.1)) else { return };
+    let ((left, top), (right, bottom)) = position.edges(Area(at, at));
+    let to = |span: Span, index: u32, start: f64, end: f64| {
+        let shown = start >= span.offset && end <= span.offset + span.available;
+        if index < span.first_scrolling || shown {
+            span.offset
+        } else if start < span.offset || end - start > span.available {
+            start
+        } else {
+            end - span.available
+        }
+    };
+    let target = (to(position.columns, at.3, left, right), to(position.rows, at.2, top, bottom));
+    if target != (position.columns.offset, position.rows.offset) {
+        wheel::stop(session);
+        let model = session.mounted::<Paging>();
+        position.measure(session);
+        model.offset.set(target);
+        position.jump(session, target);
+    }
+}
+
 /// The cells the worksheet window shows now.
 pub(super) fn in_view(session: Session) -> Option<Area> {
     Some(Position::read(session)?.in_view())

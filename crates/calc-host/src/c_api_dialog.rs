@@ -380,7 +380,15 @@ impl Dialog {
                 // The edit box of a drop-down list is one control with it.
                 Kind::Edit(_) => match self.items.get(at + 1).filter(|next| next.kind == Kind::List { linked: true, drops: true }) {
                     Some(list) => set(json!({ "kind": "combo", "value": item.typed, "items": list.rows })),
-                    None => set(json!({ "kind": "text", "value": item.typed, "lines": place[3] > 22 })),
+                    None => {
+                        set(json!({ "kind": "text", "value": item.typed, "lines": place[3] > 22 }));
+                        // These two point at cells, as in Excel. A box of several lines has no room for that.
+                        match item.kind {
+                            Kind::Edit(Edit::Reference) if place[3] <= 22 => set(json!({ "picks": "reference" })),
+                            Kind::Edit(Edit::Formula) if place[3] <= 22 => set(json!({ "picks": "formula" })),
+                            _ => {}
+                        }
+                    }
                 },
                 Kind::Option => {
                     let (owner, which) = self.owner(at);

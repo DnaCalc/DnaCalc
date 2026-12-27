@@ -26,7 +26,7 @@ fn send(said: &Value) {
     carrier("send", &JsValue::from_str(&format!("{MARK}{said}")));
 }
 
-pub fn mount() -> impl IntoView {
+pub fn mount(session: crate::Session) -> impl IntoView {
     let (form, failed, first) = (RwSignal::new(None::<Form>), RwSignal::new(None::<String>), RwSignal::new(None::<String>));
     let message = RwSignal::new(None::<(String, i32)>);
     let open = Memo::new(move |_| form.with(Option::is_some));
@@ -77,7 +77,7 @@ pub fn mount() -> impl IntoView {
         <Show when=move || open.get()>
             {
                 let title = Memo::new(move |_| form.with(|form| form.as_ref().map(|form| form.title.clone()).unwrap_or_default()));
-                dialog(title, form, failed, first.into(), ready, tell, move || tell(json!({ "event": "cancel" })))
+                dialog(session, title, form, failed, first.into(), ready, tell, move || tell(json!({ "event": "cancel" })))
             }
         </Show>
         {move || message.get().map(|(text, buttons)| crate::dialog::addin_message(text, buttons, answer))}

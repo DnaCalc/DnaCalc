@@ -247,7 +247,7 @@ impl Control {
     /// Whether `other` differs only in what a control can change while it is on a form.
     fn is_same_control(&self, other: &Self) -> bool {
         let same_kind = self.kind == other.kind
-            || matches!((&self.kind, &other.kind), (Kind::RibbonButton { .. }, Kind::RibbonButton { .. }) | (Kind::SheetTabs { .. }, Kind::SheetTabs { .. }));
+            || matches!((&self.kind, &other.kind), (Kind::RibbonButton { .. }, Kind::RibbonButton { .. }) | (Kind::Reference { .. }, Kind::Reference { .. }) | (Kind::SheetTabs { .. }, Kind::SheetTabs { .. }));
         let fixed = |own: &Self| (own.key, own.underlined, own.bold, own.close, own.is_drawn());
         same_kind && self.id == other.id && self.font == other.font && fixed(self) == fixed(other)
     }
@@ -301,6 +301,7 @@ impl Board {
                     }
                     ("TextBox", extra.join(" "))
                 }
+                Kind::Reference { folded } => ("RefEdit", if *folded { "folded".into() } else { String::new() }),
                 Kind::Check => ("CheckBox", String::new()),
                 Kind::Choice { group } => ("OptionButton", group.clone()),
                 Kind::Button { default } => ("CommandButton", if *default { "default".into() } else { String::new() }),
@@ -604,6 +605,9 @@ impl Board {
             if let (Kind::RibbonButton { large, arrow }, true) = (&new.kind, old.kind != new.kind) {
                 self.runtime.call("SetFace", &[id(), flag(*large), whole(arrow_code(*arrow))])?;
             }
+            if let (Kind::Reference { folded }, true) = (&new.kind, old.kind != new.kind) {
+                self.runtime.call("SetFolded", &[id(), flag(*folded)])?;
+            }
             let place = placed(form, new);
             if placed(&self.form, &old) != place {
                 let [x, y, w, h] = place.map(number);
@@ -867,7 +871,7 @@ impl Board {
             }]);
         }
         let value = match control.kind {
-            Kind::Text { .. } | Kind::Combo => Value::Text(value.into()),
+            Kind::Text { .. } | Kind::Reference { .. } | Kind::Combo => Value::Text(value.into()),
             Kind::Palette { .. } => {
                 let row = value.parse::<usize>().ok().and_then(|row| palette_rows(control).get(row).map(|row| row.0));
                 Value::Color(row.unwrap_or_default())
@@ -1135,6 +1139,11 @@ impl Board {
                     entry["lines"] = (*lines).into();
                     entry["secret"] = (*secret).into();
                 }
+                Kind::Reference { folded } => {
+                    entry["split"] = "end".into();
+                    entry["folded"] = (*folded).into();
+                    entry["arrowMarks"] = serde_json::json!(control.arrow_marks);
+                }
                 Kind::List { choose, .. } => {
                     entry["many"] = (*choose != Choose::One).into();
                     let (high, first) = self.list_place(&control.id)?;
@@ -1254,7 +1263,7 @@ impl Board {
 /// The length of a text that stands in one line, as CalcForms counts it.
 fn line_length(control: &Control) -> Option<i32> {
     match (&control.kind, &control.value) {
-        (Kind::Text { lines: false, .. } | Kind::Combo, Value::Text(text)) => Some(text.encode_utf16().count() as i32),
+        (Kind::Text { lines: false, .. } | Kind::Reference { .. } | Kind::Combo, Value::Text(text)) => Some(text.encode_utf16().count() as i32),
         _ => None,
     }
 }
@@ -1404,7 +1413,7 @@ fn kind_word(kind: &Kind) -> &'static str {
     match kind {
         Kind::Label { .. } => "label",
         Kind::Group => "group",
-        Kind::Text { .. } => "text",
+        Kind::Text { .. } | Kind::Reference { .. } => "text",
         Kind::Check => "check",
         Kind::Choice { .. } => "choice",
         Kind::Button { .. } => "button",

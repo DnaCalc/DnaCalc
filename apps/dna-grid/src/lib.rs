@@ -2705,6 +2705,11 @@ fn worksheet(
             }
             at
         });
+        // The arrow keys of a box that takes cells went to this one.
+        let picked = session.local::<dna_kit::range_pick::RangePick>();
+        Effect::new(move |_| if let Some(at) = picked.reached() {
+            untrack(|| paging::bring(session, at));
+        });
         Effect::new(move |_| {
             let Some(target) = scroll.reveal_active.get() else {
                 return;
@@ -3944,6 +3949,7 @@ fn worksheet(
             </div>
             <div class="dna-sheet-overlays" contenteditable=editable.then_some("false")>
             {editable.then(|| axis_resize::tooltip(session))}
+            {editable.then(|| axis_resize::picked_size(session))}
             {editable.then(|| fill_handle::menu(session))}
             {editable.then(|| range_drop::view(session))}
             {editable.then(|| column_entries::view(session))}
