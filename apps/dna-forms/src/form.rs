@@ -50,15 +50,21 @@ pub struct Control {
     /// The group box that holds it: `place` then counts from that box's upper left corner.
     pub parent: Option<String>,
     pub caption: String,
-    /// The access key: the caption's first letter that matches it is underlined.
+    /// The access key: the caption's first letter that matches it is underlined, or the one that `underlined` says.
     pub key: Option<char>,
+    /// The place in the caption of the letter to underline, from 0.
+    pub underlined: Option<usize>,
     pub tip: String,
     pub enabled: bool,
     pub shown: bool,
     /// Whether the Tab key stops at it, when it can take the focus at all.
     pub tab_stop: bool,
     pub bold: bool,
-    /// An SVG file as text, for a [`Kind::RibbonButton`]. Its first `width` and `height` are its size in pixels, or it is
+    /// The font of its text and the size in points, where it isn't the one of DNA Calc's own forms.
+    pub font: Option<(Arc<str>, f64)>,
+    /// Whether the texts of a box and of a list's rows start close to the edge, as in the dialogs of Windows.
+    pub close: bool,
+    /// An SVG file as text, for a [`Kind::RibbonButton`] or in the place of a label's text. Its first `width` and `height` are its size in pixels, or it is
     /// drawn as if it were 32 by 32.
     pub picture: Option<Arc<str>>,
     /// The rows of a list, a drop-down or a tab strip, with one text for each column.
@@ -91,11 +97,14 @@ impl Control {
             parent: None,
             caption: String::new(),
             key: None,
+            underlined: None,
             tip: String::new(),
             enabled: true,
             shown: true,
             tab_stop: true,
             bold: false,
+            font: None,
+            close: false,
             picture: None,
             items: Vec::new(),
             names: Vec::new(),

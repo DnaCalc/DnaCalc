@@ -7,6 +7,11 @@
 //!     { "id": "save", "kind": "button", "place": [6, 48, 60, 20], "caption": "Save", "default": true } ] }
 //! ```
 //!
+//! `"font": "Tahoma", "size": 8.25` beside the title gives all texts other letters than DNA Calc's own, and `"picture"` of
+//! a label or a button is an SVG file as text, which stands in the place of the caption.
+//! `"close": true` there starts the texts of boxes and lists close to their edge, as the dialogs of Windows do. A letter of
+//! a caption is underlined with `"key": "t"`: the first such letter, or the one at `"underlined"`, counted from 0.
+//!
 //! A control of the kind `web` is a place that a web page fills: [`form`] leaves it out and [`webs`] tells of it.
 //!
 //! Its answers are `{ "event": "changed", "id": "customer", "value": "Fabrikam" }` and
@@ -48,14 +53,21 @@ fn name(json: &Json) -> Result<String> {
 /// Read a form. What it says that no form has is an error, so that a wrong name does not go unseen.
 pub fn form(text: &str) -> Result<Form> {
     let json: Json = serde_json::from_str(text).map_err(|error| error.to_string())?;
-    known(&json, &["title", "width", "height", "controls"])?;
+    known(&json, &["title", "width", "height", "font", "size", "close", "controls"])?;
+    let font = match words(&json, "font")? {
+        font if font.is_empty() => None,
+        font => Some((font.into(), number(&json, "size")?)),
+    };
+    let close = flag(&json, "close", false)?;
     let mut controls: Vec<Control> = Vec::new();
     for entry in json["controls"].as_array().ok_or("controls is not a list")? {
         let id = name(entry)?;
         if entry["kind"] == "web" {
             continue;
         }
-        let made = control(entry, id.clone()).map_err(|why| format!("{id}: {why}"))?;
+        let mut made = control(entry, id.clone()).map_err(|why| format!("{id}: {why}"))?;
+        made.font = font.clone();
+        made.close = close;
         if controls.iter().any(|other| other.id == id) {
             return Err(format!("two controls are called {id}"));
         }
@@ -114,14 +126,14 @@ pub const PICKS_REFERENCE: &str = "reference";
 pub const PICKS_FORMULA: &str = "formula";
 
 fn control(json: &Json, id: String) -> Result<Control> {
-    const COMMON: [&str; 11] =
-        ["id", "kind", "place", "parent", "caption", "key", "tip", "enabled", "shown", "bold", "value"];
+    const COMMON: [&str; 12] =
+        ["id", "kind", "place", "parent", "caption", "key", "underlined", "tip", "enabled", "shown", "bold", "value"];
     let word = words(json, "kind")?;
     let own: &[&str] = match word.as_str() {
-        "label" => &["wrap"],
+        "label" => &["wrap", "picture"],
         "text" => &["lines", "secret", "locked", "most", "picks"],
         "choice" => &["group"],
-        "button" => &["default"],
+        "button" => &["default", "picture"],
         "list" => &["columns", "choose", "marks", "items"],
         "drop" | "combo" | "tabs" => &["items"],
         "group" | "check" | "toggle" | "spin" => &[],
@@ -188,10 +200,12 @@ fn control(json: &Json, id: String) -> Result<Control> {
         parent: Some(words(json, "parent")?).filter(|parent| !parent.is_empty()),
         caption: words(json, "caption")?,
         key: words(json, "key")?.chars().next(),
+        underlined: json["underlined"].as_u64().map(|at| at as usize),
         tip: words(json, "tip")?,
         enabled: flag(json, "enabled", true)?,
         shown: flag(json, "shown", true)?,
         bold: flag(json, "bold", false)?,
+        picture: Some(words(json, "picture")?).filter(|picture| !picture.is_empty()).map(Into::into),
         items: items.collect(),
         value,
         marks: json["picks"].as_str().map(|picks| (PICKS.into(), picks.into())).into_iter().collect(),

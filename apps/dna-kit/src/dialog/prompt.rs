@@ -274,6 +274,48 @@ fn alert_dialog(
     }
 }
 
+/// The message box of an add-in whose command waits for it (`crate::addin_dialog`). `number` is `MsgBox`'s for the
+/// buttons and the sign.
+pub(crate) fn addin_message(text: String, number: i32, choose: impl Fn(i32) + Copy + Send + Sync + 'static) -> impl IntoView {
+    let buttons = match number & 7 {
+        1 => MsgBoxButtons::OkCancel,
+        2 => MsgBoxButtons::AbortRetryIgnore,
+        3 => MsgBoxButtons::YesNoCancel,
+        4 => MsgBoxButtons::YesNo,
+        5 => MsgBoxButtons::RetryCancel,
+        _ => MsgBoxButtons::Ok,
+    };
+    let sign = match number & 0x70 {
+        0x10 => Some(MsgBoxIcon::Critical),
+        0x20 => Some(MsgBoxIcon::Question),
+        0x30 => Some(MsgBoxIcon::Exclamation),
+        0x40 => Some(MsgBoxIcon::Information),
+        _ => None,
+    };
+    let question = Question {
+        title: APPLICATION.into(),
+        icon: sign.map(icon),
+        texts: vec![(text, marks([("id", "dna-addin-message-text")]))],
+        buttons: buttons.results().iter().map(|code| {
+            let (caption, key) = button(*code);
+            Button { key, ..choice(code.to_string(), caption) }
+        }).collect(),
+        ..Question::default()
+    };
+    let on_event = Callback::new(move |event| {
+        if let Event::Pressed { id } = event
+            && let Ok(code) = id.parse()
+        {
+            choose(code);
+        }
+    });
+    alert_dialog("add-in-message", "dna-addin-message", Signal::stored(question), on_event, move || {
+        if let Some(code) = dismissal(buttons) {
+            choose(code);
+        }
+    })
+}
+
 /// Closing before the element goes returns the focus to what had it.
 pub(crate) fn close_with_owner(element: NodeRef<leptos::html::Dialog>) {
     on_cleanup(move || {

@@ -124,6 +124,8 @@
     window.__dnacalcCalcForms.followLetters(function (widths) { carrier.send("letters\t" + JSON.stringify(widths)); });
   }
   carrier.listen(function (text) {
+    // An add-in's dialog box, which the page itself draws (dna_kit::addin_dialog).
+    if (text.startsWith("dialog:")) { return; }
     var message = JSON.parse(text);
     if (message.open) { open(message.open); }
     else if (message.state) {

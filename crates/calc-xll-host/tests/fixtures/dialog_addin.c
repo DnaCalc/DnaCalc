@@ -1,5 +1,9 @@
 /* A toolbar of an add-in in C (xlfAddToolbar). One button asks with a dialog box (xlfDialogBox) and writes the last column of
-   its answer from A1 down, one waits until the person presses Escape (xlAbort) and one asks with xlcAlert. */
+   its answer from A1 down, one waits until the person presses Escape (xlAbort) and one asks with xlcAlert.
+   For the page's test it is apps/dna-calc-preview/tests/fixtures/dialog_addin.wasm, built from the repository's root with
+   emcc -O2 -fshort-wchar --no-entry -sSTANDALONE_WASM -sALLOW_MEMORY_GROWTH -sERROR_ON_UNDEFINED_SYMBOLS=0 \
+     -I crates/calc-xll-abi/include crates/calc-xll-host/tests/fixtures/dialog_addin.c crates/calc-xll-abi/include/xlcall.c \
+     -o apps/dna-calc-preview/tests/fixtures/dialog_addin.wasm */
 #include "xlcall.h"
 #include <stdlib.h>
 #include <string.h>

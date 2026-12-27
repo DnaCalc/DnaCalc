@@ -27,6 +27,8 @@ pub(crate) struct State {
     pub registrations: BTreeMap<u64, Rc<Registration>>,
     /// Folded worksheet names; the latest registration of a name has it.
     pub names: BTreeMap<String, u64>,
+    /// The values the add-in gave names of its own (`SET.NAME`), which no workbook shows.
+    pub defined: BTreeMap<String, CalcValue>,
     pub sheets: SheetMap,
     /// Why calls of the add-in were refused outside a formula.
     pub refusals: Vec<String>,

@@ -24,4 +24,4 @@ pub use ribbon::{AddinRibbon, RibbonText, is_menu_function};
 pub use signature::{XllSignature, XllType};
 pub use toolbars::*;
 pub use values::*;
-pub use workbook::{MacroWorkbook, no_panes};
+pub use workbook::{AddinNames, MacroWorkbook, OwnNames, no_panes};

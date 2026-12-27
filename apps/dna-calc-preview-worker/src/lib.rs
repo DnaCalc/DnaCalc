@@ -1,6 +1,8 @@
 //! The browser carrier for level-one workbook serving: the runtime is built first and the page attaches
 //! to it as a face (HOST_LAYERS 4.9, 8.2). The wasm entry point is in `bin/`; this part is portable.
 use calc_host::automation::HostRuntime;
+use calc_host::c_api_macros::{DialogScreen, DialogStep};
+use calc_host::dialog_page::{self, DialogPage};
 use calc_host::portability::{HostKind, HostProfile};
 use calc_host::{
     FormatProfile, HostOptions, HostSession, MemorySource, OpenPolicy, WorkBudget, blank_package,
@@ -38,6 +40,15 @@ impl Hosted {
     /// Show the UserForms of this worker's workbooks in the page, which `post` sends a message to.
     pub fn show_forms(&self, post: impl Fn(String) + 'static) {
         *self.forms.borrow_mut() = Some(MessageLink::start(post));
+    }
+
+    /// Show the dialog boxes and message boxes of add-ins in the page, which `page` waits for.
+    pub fn show_addin_dialogs(&self, page: Rc<dyn DialogPage>) {
+        let boxes = page.clone();
+        // A page has no files of its own to list.
+        let show = Rc::new(move |form: &str, hear: &mut dyn FnMut(&str) -> DialogStep| dialog_page::show(boxes.as_ref(), form, hear));
+        self.runtime.set_dialog_box(DialogScreen { show, files: false });
+        self.runtime.set_message_box(Rc::new(move |text, title, buttons| dialog_page::ask(page.as_ref(), text, title, buttons)));
     }
 
     /// Take a message of the page about its forms, and run what the person's input starts. Whether the page may
