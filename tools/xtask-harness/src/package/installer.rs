@@ -37,7 +37,7 @@ fn execute(raw: &[String]) -> Result<(), String> {
         Some(path) => path,
         None => {
             let path = ws.root.join("target/onecalc-package");
-            package(&ws, &path, false, true)?;
+            package(&ws, &path, false, true, None)?;
             path
         }
     };
@@ -66,6 +66,14 @@ fn execute(raw: &[String]) -> Result<(), String> {
     for (folder, source, _) in PRODUCTS {
         let name = super::windows_package_name(folder, &version, "msi");
         let code = product_code(folder, &version);
+        let source_file = ws.root.join(format!("deploy/windows/{source}.wxs"));
+        let extra = if folder == CALC_FOLDER { extra_names(&manifest["calc_files"]) } else { Vec::new() };
+        // The folder's files beyond those that the source names are added to a copy of it.
+        let copy = out.join(format!("{source}.wxs"));
+        if !extra.is_empty() {
+            let whole = fs::read_to_string(&source_file).map_err(|e| e.to_string())?;
+            fs::write(&copy, with_extra_files(&whole, &extra)?).map_err(|e| e.to_string())?;
+        }
         let built = cargo::output(
             Command::new(&wixl)
                 .current_dir(&ws.root)
@@ -91,13 +99,17 @@ fn execute(raw: &[String]) -> Result<(), String> {
                 ))
                 .arg("-o")
                 .arg(out.join(&name))
-                .arg(ws.root.join(format!("deploy/windows/{source}.wxs"))),
+                .arg(if extra.is_empty() { &source_file } else { &copy }),
         )?;
+        let _ = fs::remove_file(&copy);
         if !built.status.success() {
             return Err(format!("wixl {folder}: {}", cargo::text(&built.stderr)));
         }
         if !built.stderr.is_empty() {
             eprintln!("{}", cargo::text(&built.stderr));
+        }
+        if !extra.is_empty() {
+            remove_what_updates_added(&out.join(&name), &extra)?;
         }
         artifacts.push(record_file(&out, &name)?);
         products.push(json!({"folder": folder, "msi": name, "product_code": code}));
@@ -187,7 +199,10 @@ fn msi_version(release: &str, count: &str) -> Result<String, String> {
 
 fn product_code(folder: &str, version: &str) -> String {
     // Stable product/build identity. A new build gets a new ProductCode; UpgradeCode stays fixed.
-    let hash = calc_verdict::sha256_hex(format!("dnacalc-msi:{folder}:{version}").as_bytes());
+    guid_of(&calc_verdict::sha256_hex(format!("dnacalc-msi:{folder}:{version}").as_bytes()))
+}
+
+fn guid_of(hash: &str) -> String {
     format!(
         "{}-{}-8{}-a{}-{}",
         &hash[..8],
@@ -199,8 +214,97 @@ fn product_code(folder: &str, version: &str) -> String {
     .to_uppercase()
 }
 
+const BASE: [&str; 4] = [CALC_EXE, "XLCALL32.DLL", "README.txt", "LICENSE"];
+
+/// A file that comes with DNA Kode: CalcVBA's programs, and all of DNA Kode's own folder.
+fn is_extra(name: &str) -> bool {
+    MACRO_TOOLS.contains(&name)
+        || name.strip_prefix(DNA_KODE_FOLDER).and_then(|rest| rest.strip_prefix('/')).is_some_and(calc_update::release::can_be_a_file)
+}
+
+fn extra_names(rows: &Value) -> Vec<String> {
+    let names = rows.as_array().into_iter().flatten().filter_map(|row| row["name"].as_str());
+    names.filter(|name| !BASE.contains(name)).map(str::to_owned).collect()
+}
+
+/// The folders that hold `names`, each after the one it is in; the program's own is "".
+fn folders_of(names: &[String]) -> Vec<&str> {
+    let mut folders: Vec<_> = names.iter().flat_map(|name| name.match_indices('/').map(|(at, _)| &name[..at])).collect();
+    folders.push("");
+    folders.sort_unstable();
+    folders.dedup();
+    folders
+}
+
+fn folder_id(folders: &[&str], folder: &str) -> String {
+    match folders.iter().position(|known| *known == folder) {
+        Some(0) | None => "INSTALLDIR".to_owned(),
+        Some(at) => format!("Extra{at}"),
+    }
+}
+
+/// The installer's source with a component for each folder of `names`. The components' Guids come from the folders'
+/// names, so that they stay the same from build to build.
+fn with_extra_files(source: &str, names: &[String]) -> Result<String, String> {
+    let folders = folders_of(names);
+    let (mut directories, mut components, mut features) = (String::new(), String::new(), String::new());
+    for (at, folder) in folders.iter().enumerate() {
+        let id = folder_id(&folders, folder);
+        if let Some((parent, own)) = folder.rsplit_once('/').or(Some(("", *folder)).filter(|_| at > 0)) {
+            let parent = folder_id(&folders, parent);
+            directories += &format!("    <DirectoryRef Id=\"{parent}\"><Directory Id=\"{id}\" Name=\"{own}\" /></DirectoryRef>\n");
+        }
+        let hash = calc_verdict::sha256_hex(format!("dnacalc-msi-component:DNA-Calc/{folder}").as_bytes());
+        let guid = guid_of(&hash);
+        components += &format!("    <DirectoryRef Id=\"{id}\"><Component Id=\"Files{at}\" Guid=\"{guid}\">\n");
+        for (file, name) in names.iter().enumerate() {
+            let (within, own) = name.rsplit_once('/').unwrap_or(("", name));
+            if within == *folder {
+                components += &format!("      <File Id=\"Extra_{file}\" Name=\"{own}\" Source=\"$(var.Src)/{name}\" />\n");
+            }
+        }
+        if at > 0 {
+            components += &format!("      <RemoveFolder Id=\"Remove{at}\" On=\"uninstall\" />\n");
+        }
+        components += &format!(
+            "      <RegistryValue Root=\"HKCU\" Key=\"Software\\DNA Calc\\DNA Calc\" Name=\"Files{at}\" Type=\"integer\" Value=\"1\" KeyPath=\"yes\" />\n    </Component></DirectoryRef>\n"
+        );
+        features += &format!("      <ComponentRef Id=\"Files{at}\" />\n");
+    }
+    if names.iter().any(|name| *name == format!("{DNA_KODE_FOLDER}/{DNA_KODE_LOADER}")) {
+        // DNA Kode on its own. Its loader looks for .NET first; without one there is nothing that can start alone.
+        let guid = guid_of(&calc_verdict::sha256_hex(b"dnacalc-msi-component:DNA-Calc/start-dna-kode"));
+        components += &format!(
+            "    <DirectoryRef Id=\"ProgramMenuFolder\"><Component Id=\"DnaKodeShortcut\" Guid=\"{guid}\">\n      \
+             <Shortcut Id=\"DnaKodeStartMenu\" Name=\"DNA Kode\" Target=\"[INSTALLDIR]{DNA_KODE_FOLDER}\\{DNA_KODE_LOADER}\" WorkingDirectory=\"INSTALLDIR\" />\n      \
+             <RegistryValue Root=\"HKCU\" Key=\"Software\\DNA Calc\\DNA Calc\" Name=\"DnaKodeShortcut\" Type=\"integer\" Value=\"1\" KeyPath=\"yes\" />\n    \
+             </Component></DirectoryRef>\n"
+        );
+        features += "      <ComponentRef Id=\"DnaKodeShortcut\" />\n";
+    }
+    let feature = "    <Feature Id=\"Main\" Level=\"1\">\n";
+    let (before, after) = source.split_once(feature).ok_or("the installer's source has no feature Main")?;
+    Ok(format!("{before}{directories}{components}{feature}{features}{after}"))
+}
+
+/// An update can add files to DNA Kode's folders that the MSI does not know: uninstalling removes them too. wixl has no
+/// word for this, so the rows are written into the finished MSI, by msibuild, which comes with it.
+fn remove_what_updates_added(msi: &Path, names: &[String]) -> Result<(), String> {
+    let folders = folders_of(names);
+    let mut write = Command::new(std::env::var_os("MSIBUILD").unwrap_or_else(|| "msibuild".into()));
+    write.arg(msi);
+    for (at, folder) in folders.iter().enumerate().skip(1) {
+        let id = folder_id(&folders, folder);
+        write.arg("-q").arg(format!(
+            "INSERT INTO `RemoveFile` (`FileKey`,`Component_`,`FileName`,`DirProperty`,`InstallMode`) VALUES ('Added{at}','Files{at}','*.*','{id}',2)"
+        ));
+    }
+    let done = cargo::output(&mut write)?;
+    if done.status.success() { Ok(()) } else { Err(format!("msibuild: {}", cargo::text(&done.stderr))) }
+}
+
 fn verify_payload(dir: &Path, rows: &Value, folder: &str) -> Result<(), String> {
-    let mut expected = vec![CALC_EXE, "XLCALL32.DLL", "README.txt", "LICENSE"];
+    let mut expected = BASE.to_vec();
     if folder == FOLDER {
         expected.push(EXE);
     }
@@ -210,7 +314,8 @@ fn verify_payload(dir: &Path, rows: &Value, folder: &str) -> Result<(), String> 
     let mut names = Vec::new();
     for row in rows {
         let name = row["name"].as_str().ok_or("file has no name")?;
-        if !expected.contains(&name) || names.contains(&name) {
+        let extra = folder == CALC_FOLDER && is_extra(name);
+        if !(expected.contains(&name) || extra) || names.contains(&name) {
             return Err(format!("unexpected or duplicate {folder} payload: {name}"));
         }
         let actual = record_file(dir, name)?;
@@ -221,11 +326,14 @@ fn verify_payload(dir: &Path, rows: &Value, folder: &str) -> Result<(), String> 
         }
         names.push(name);
     }
-    if names.len() != expected.len() {
+    let has = |name: &str| names.contains(&name);
+    let macros = MACRO_TOOLS.iter().any(|tool| has(tool)) || names.iter().any(|name| name.contains('/'));
+    if !expected.iter().all(|name| has(name))
+        || macros && !(MACRO_TOOLS.iter().all(|tool| has(tool)) && has(&format!("{DNA_KODE_FOLDER}/{DNA_KODE_EXE}")))
+    {
         return Err(format!("incomplete {folder} payload"));
     }
-    let count = fs::read_dir(dir).map_err(|e| e.to_string())?.count();
-    if count != expected.len() {
+    if read_folder(dir)?.len() != names.len() {
         return Err(format!("unlisted files in {folder}"));
     }
     Ok(())
@@ -314,5 +422,22 @@ mod tests {
         assert!(verify_payload(&dir, &rows, CALC_FOLDER).is_err());
         assert!(verify_payload(&dir, &json!([{ "name": "../outside" }]), CALC_FOLDER).is_err());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Native-only: DNA Kode's folders and CalcVBA's programs are in the source, in the folders they belong in.
+    #[test]
+    fn dna_kode_gets_a_component_for_each_folder() {
+        let names = ["DnaKode/DnaKode.IDE.exe", "DnaKode/HotReload/net6/a.dll", "calcvba-cli.exe"].map(str::to_owned);
+        assert_eq!(folders_of(&names), ["", "DnaKode", "DnaKode/HotReload", "DnaKode/HotReload/net6"]);
+        let source = include_str!("../../../../deploy/windows/dna-calc.wxs");
+        let made = with_extra_files(source, &names).unwrap();
+        assert!(made.contains("<DirectoryRef Id=\"Extra2\"><Directory Id=\"Extra3\" Name=\"net6\" />"), "{made}");
+        assert!(made.contains("Name=\"a.dll\" Source=\"$(var.Src)/DnaKode/HotReload/net6/a.dll\""));
+        assert_eq!(made.matches("<ComponentRef Id=\"Files").count(), 4);
+        assert_eq!(made, with_extra_files(source, &names).unwrap());
+        assert!(!made.contains("DnaKodeShortcut"), "without the loader DNA Kode has no Start menu entry");
+        let made = with_extra_files(source, &["DnaKode/DnaKode.Loader.exe".to_owned()]).unwrap();
+        assert!(made.contains("Target=\"[INSTALLDIR]DnaKode\\DnaKode.Loader.exe\""), "{made}");
+        assert!(is_extra("DnaKode/a.dll") && !is_extra("DnaKode/../a.dll") && !is_extra("DnaKodeOther/a.dll") && !is_extra("other.exe"));
     }
 }

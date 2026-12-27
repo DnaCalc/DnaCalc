@@ -252,6 +252,10 @@ impl App {
         let updates = &self.updates;
         let place = updates.place().ok_or("This DNA Calc does not update itself.")?;
         match command {
+            "restart" if let Some(folder) = updates.state.borrow().ready.as_ref().and_then(|release| finish::in_the_way(place, release)) => {
+                let program = if folder == crate::code_editor::DNA_KODE { "DNA Kode" } else { &folder };
+                Err(format!("{program} is open, and the update changes it too. Close {program}, then choose Restart now again."))
+            }
             "restart" => finish::start(place, finish::How::Now).map_err(|why| {
                 updates.state.borrow_mut().ready = None;
                 format!("The update could not start: {why}")
