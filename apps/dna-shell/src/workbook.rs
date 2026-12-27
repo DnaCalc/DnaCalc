@@ -486,7 +486,7 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
         }
         Ok(())
     });
-    session.register(spec(dna_kit::command_bar::FOLD_RIBBON, "Collapse or expand the Ribbon", "!editing"), move |_| {
+    session.register(spec(dna_kit::command_bar::FOLD_RIBBON, "Collapse or expand the Ribbon", "!editing"), move |invocation| {
         let ribbon = untrack(|| match session.document() {
             Some(document) => document.manifest.chrome.ribbon.is_some(),
             None => session.layout().ribbon,
@@ -494,7 +494,8 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
         if !ribbon {
             return Err("This view has no ribbon.".into());
         }
-        chrome.deck_folded.update(|folded| *folded = !*folded);
+        let on = invocation.args["on"].as_bool();
+        chrome.deck_folded.update(|folded| *folded = on.unwrap_or(!*folded));
         Ok(())
     });
     session.register(spec(TOGGLE_FORMULA_BAR, "Expand or collapse the Formula Bar", ""), move |_| {
@@ -1157,8 +1158,13 @@ pub fn workbook(
                         && !stage_node.get_untracked().is_some_and(|stage| stage.contains(Some(&active)))
                         && !formula_input.get_untracked().is_some_and(|input| input.is_same_node(Some(&active)))
                 });
-                // Entries typed before that still go in, without the caret.
-                if editing && session.awaiting_input() && elsewhere() {
+                // A composition may have begun in the worksheet, and a new focus would end it.
+                let on_grid = document().active_element().is_some_and(|active| {
+                    active.matches("[data-dnacalc=grid]").unwrap_or(false)
+                        && stage_node.get_untracked().is_some_and(|stage| stage.contains(Some(&active)))
+                });
+                // Entries typed before that still go in, without the caret. One on its way has left the keyboard to the grid.
+                if editing && session.awaiting_input() && (elsewhere() || on_grid) {
                     return;
                 }
                 if editing {
@@ -1174,14 +1180,17 @@ pub fn workbook(
                         let caret = session.edit().and_then(|draft| draft.initial_caret).unwrap_or(end).min(end);
                         let _ = input.set_selection_range(caret, caret);
                     } else if let Some(input) = formula_input.get_untracked() {
-                        let _ = input.focus();
-                        let end = input.value().encode_utf16().count() as u32;
-                        let _ = input.set_selection_range(end, end);
+                        // A click in the bar has placed the caret, or selected a part of the text.
+                        if !focused(&input) {
+                            let _ = input.focus();
+                            let end = input.value().encode_utf16().count() as u32;
+                            let _ = input.set_selection_range(end, end);
+                        }
                         formula_bar.update_caret();
                         session.draft_took_keys();
                     }
                 } else if let Some(stage) = stage_node.get_untracked() {
-                    if !elsewhere() {
+                    if !elsewhere() && !on_grid {
                         let _ = stage.focus();
                     }
                 }

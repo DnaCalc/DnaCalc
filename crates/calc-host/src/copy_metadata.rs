@@ -1318,27 +1318,13 @@ pub(crate) fn permute_rows(
     Ok(())
 }
 
-/// Pointwise standard conditions can follow one row permutation. Population rules and unread
-/// records retain their sort refusal rather than changing their statistical scope.
-/// A sort of `data` leaves such a rule as it is: on every range it compares, each row stays one of its rows.
+/// A sort of `data` leaves such a rule as it is: on every range it has, each row stays one of its rows. Of the others
+/// only those can follow their rows that look at one cell at a time.
 fn holds_every_row(rule: &calc_doc_model::ConditionalRuleSource, data: GridArea) -> bool {
     rule.areas
         .iter()
         .filter_map(|area| area.intersection(data))
         .all(|part| part.row_count() == data.row_count())
-}
-
-fn compares_its_range(rule: &calc_doc::ConditionalRule) -> bool {
-    matches!(
-        rule.kind.as_str(),
-        "colorScale"
-            | "dataBar"
-            | "iconSet"
-            | "top10"
-            | "aboveAverage"
-            | "duplicateValues"
-            | "uniqueValues"
-    )
 }
 
 /// Whether every conditional rule of the sheet is one a sort of `data` can keep right.
@@ -1347,15 +1333,12 @@ pub(crate) fn conditional_sort_supported(
     sheet: calc_value::SheetId,
     data: Option<GridArea>,
 ) -> bool {
-    let rules = host.model().definitions().conditional_rules(sheet);
-    if rules.len() > 1024 {
-        return false;
-    }
-    let mut priorities = std::collections::BTreeSet::new();
-    for rule in rules {
-        if rule.priority < 1
-            || !priorities.insert(rule.priority)
-            || !rule.threshold_formulas.is_empty()
+    for rule in host.model().definitions().conditional_rules(sheet) {
+        // Its formulas count from each cell, so a rule on every row of `data`, or on none, reads the same after a sort.
+        if data.is_some_and(|data| holds_every_row(rule, data)) {
+            continue;
+        }
+        if !rule.threshold_formulas.is_empty()
             || rule.areas.iter().any(|a| a.sheet() != sheet)
         {
             return false;
@@ -1363,12 +1346,6 @@ pub(crate) fn conditional_sort_supported(
         let Ok(parsed) = calc_doc::conditional_rule(rule) else {
             return false;
         };
-        if compares_its_range(&parsed)
-            && (!parsed.unread || parsed.extension_id.is_some())
-            && data.is_some_and(|data| holds_every_row(rule, data))
-        {
-            continue;
-        }
         if parsed.unread
             || parsed.extension_id.is_some()
             || parsed.color_scale.is_some()
@@ -1489,95 +1466,48 @@ fn permute_conditional_rows(
             "Sorting unread or statistical conditional rules is unavailable (dc-971p)",
         ));
     }
-    let mut ordered: Vec<_> = original.iter().collect();
-    ordered.sort_by_key(|r| r.priority);
-    let mut rules = Vec::new();
+    let lost = || refusal("A conditional-format reference would be lost by sorting (dc-971p)");
+    let mut rules = original.to_vec();
     let mut fragments = 0usize;
-    for rule in ordered {
-        if calc_doc::conditional_rule(rule).is_ok_and(|parsed| compares_its_range(&parsed)) {
-            rules.push(rule.clone());
-            continue;
-        }
-        let origin = rule.origin().unwrap();
-        let mut outside = Vec::new();
+    for rule in rules.iter_mut().filter(|rule| !holds_every_row(rule, data)) {
+        let origin = rule.origin().ok_or_else(lost)?;
+        let mut areas = Vec::new();
+        // The first and the last row that a part of the rule moves to: a formula that keeps its references there keeps
+        // them between.
+        let mut ends: [Option<CellKey>; 2] = [None; 2];
         for area in &rule.areas {
-            let pieces = subtract(*area, data);
-            fragments = fragments.saturating_add(pieces.len());
+            areas.extend(subtract(*area, data));
+            let Some(part) = area.intersection(data) else { continue };
+            for source in part.first().row()..=part.last().row() {
+                let row = *rows
+                    .get(&source)
+                    .ok_or_else(|| refusal("The sort permutation omits a conditional-format row"))?;
+                let first = CellKey::new(data.sheet(), row, part.first().column()).unwrap();
+                areas.push(GridArea::new(first, CellKey::new(data.sheet(), row, part.last().column()).unwrap()).unwrap());
+                if ends[0].is_none_or(|end| row < end.row()) {
+                    ends[0] = Some(first);
+                }
+                if ends[1].is_none_or(|end| row > end.row()) {
+                    ends[1] = Some(first);
+                }
+            }
+            fragments = fragments.saturating_add(areas.len());
             if fragments > crate::COPY_LIMIT as usize {
-                return Err(refusal(
-                    "This sort would produce too many conditional-format fragments (dc-971p)",
-                ));
-            }
-            outside.extend(pieces);
-        }
-        let outside = merge(outside);
-        let mut target = Vec::new();
-        if !outside.is_empty() {
-            target.push((outside, false));
-        }
-        for area in &rule.areas {
-            if let Some(intersection) = area.intersection(data) {
-                fragments = fragments.saturating_add(intersection.row_count() as usize);
-                if fragments > crate::COPY_LIMIT as usize {
-                    return Err(refusal(
-                        "This sort would produce too many conditional-format fragments (dc-971p)",
-                    ));
-                }
-                for source in intersection.first().row()..=intersection.last().row() {
-                    let row = *rows.get(&source).ok_or_else(|| {
-                        refusal("The sort permutation omits a conditional-format row")
-                    })?;
-                    target.push((
-                        vec![
-                            GridArea::new(
-                                CellKey::new(data.sheet(), row, intersection.first().column())
-                                    .unwrap(),
-                                CellKey::new(data.sheet(), row, intersection.last().column())
-                                    .unwrap(),
-                            )
-                            .unwrap(),
-                        ],
-                        true,
-                    ));
-                    if rules.len() + target.len() > 1024 {
-                        return Err(refusal(
-                            "This sort would exceed 1,024 conditional rules (dc-971p)",
-                        ));
-                    }
-                }
+                return Err(refusal("This sort would produce too many conditional-format fragments (dc-971p)"));
             }
         }
-        if fragments > crate::COPY_LIMIT as usize || rules.len() + target.len() > 1024 {
-            return Err(refusal(
-                "This sort would exceed the conditional-format fragment limit (dc-971p)",
-            ));
-        }
-        for (areas, copied) in target {
-            let mut next = rule.clone();
-            next.areas = areas;
-            let at = next.origin().unwrap();
-            rule_texts(&mut next, |text| {
-                let formula = FormulaText::new(ExcelText::from_utf16_code_units(
-                    text.encode_utf16().collect(),
-                ))
+        rule.areas = merge(areas);
+        rule.authored = true;
+        let at = rule.origin().ok_or_else(lost)?;
+        rule_texts(rule, |text| {
+            let formula = FormulaText::new(ExcelText::from_utf16_code_units(text.encode_utf16().collect()))
                 .map_err(|_| CopyRefusal::Unrelocatable { at: origin })?;
-                calc_engine::relocate_formula_losslessly(host.model(), &formula, origin, at)
-                    .map(|f| f.text().to_string_lossy())
-                    .ok_or_else(|| {
-                        refusal("A conditional-format reference would be lost by sorting (dc-971p)")
-                    })
-            })?;
-            if copied {
-                next = calc_doc::copied_conditional_source(&next).map_err(|_| {
-                    refusal("The conditional source cannot follow this sort (dc-971p)")
-                })?;
+            let moved = |to| calc_engine::relocate_formula_losslessly(host.model(), &formula, origin, to).ok_or_else(lost);
+            for end in ends.into_iter().flatten() {
+                moved(end)?;
             }
-            next.authored = true;
-            rules.push(next);
-        }
-    }
-    for (index, rule) in rules.iter_mut().enumerate() {
-        rule.priority = index as i64 + 1;
+            Ok(moved(at)?.text().to_string_lossy())
+        })?;
     }
     if rules != original {
         edits.push(CellEdit::ConditionalRules {

@@ -94,14 +94,22 @@ fn end(session: Session) {
     places.names.set(None);
 }
 
-fn poll(session: Session, _: &Target, state: &mut State) -> Live<()> {
+fn poll(session: Session, target: &Target, state: &mut State) -> Live<()> {
     let places = session.local::<Places>();
     let Some(watch) = places.names.get() else {
         return Live::Idle;
     };
     match session.read(watch) {
         Live::Ready(answer) => {
-            let mut list: Vec<String> = places.earlier.get_untracked();
+            let sheet = untrack(|| sheet_name(session, target));
+            let mut list: Vec<String> = places.earlier.get_untracked()
+                .iter()
+                .map(|place| on_sheet(place, sheet.as_deref()).to_owned())
+                .collect();
+            // Excel 16.0.20729 starts the box with the place that Go To was last used from, without its dollar signs.
+            if let Some(last) = list.first() {
+                state.set_text(REFERENCE, without_anchors(last));
+            }
             let mut names: Vec<String> = answer
                 .body
                 .iter()
@@ -138,15 +146,32 @@ pub fn place(sheet: &str, target: &Target) -> String {
     format!("{}!{cells}", calc_skin::address::quoted_sheet(sheet))
 }
 
+/// `place` without its sheet when that is the sheet that shows, as Excel's list writes it.
+fn on_sheet<'a>(place: &'a str, sheet: Option<&str>) -> &'a str {
+    match place.rsplit_once('!') {
+        Some((named, cells)) if sheet.is_some_and(|sheet| calc_skin::address::quoted_sheet(sheet) == named) => cells,
+        _ => place,
+    }
+}
+
+/// `place` with its cells relative. A dollar sign in the sheet's name stays.
+fn without_anchors(place: &str) -> String {
+    match place.rsplit_once('!') {
+        Some((sheet, cells)) => format!("{sheet}!{}", cells.replace('$', "")),
+        None => place.replace('$', ""),
+    }
+}
+
+fn sheet_name(session: Session, target: &Target) -> Option<String> {
+    session.summary()?.sheets.into_iter().find(|sheet| sheet.sheet == target.sheet).map(|sheet| sheet.name)
+}
+
 /// After Go To moved the selection: the place it was used from heads the list next time.
 fn done(session: Session, target: &Target, commit: &Commit) {
     if !matches!(commit, Commit::GoTo(_)) {
         return;
     }
-    let Some(sheet) = session
-        .summary()
-        .and_then(|book| book.sheets.into_iter().find(|sheet| sheet.sheet == target.sheet).map(|sheet| sheet.name))
-    else {
+    let Some(sheet) = sheet_name(session, target) else {
         return;
     };
     let from = place(&sheet, target);
@@ -334,6 +359,11 @@ mod tests {
         state.set_text(REFERENCE, "  d7:e9 ");
         assert_eq!((FAMILY.commit)(&state, &target), Ok(Commit::GoTo("d7:e9".into())));
         assert_eq!(place("Sheet1", &target), "Sheet1!$B$2:$AD$3");
+        assert_eq!(on_sheet("Sheet1!$B$2", Some("Sheet1")), "$B$2");
+        assert_eq!(on_sheet("Sheet1!$B$2", Some("Sheet2")), "Sheet1!$B$2");
+        assert_eq!(on_sheet("Rates", Some("Sheet1")), "Rates");
+        assert_eq!(without_anchors("$B$2:$C$3"), "B2:C3");
+        assert_eq!(without_anchors("'US$ plan'!$B$2"), "'US$ plan'!B2");
         assert_eq!(place("Q1 plan", &self::target((1, 1), (1, 1))), "'Q1 plan'!$A$1");
     }
 

@@ -286,7 +286,7 @@ impl WorkbookAutomation {
     }
 
     fn edge_object(&self, target: &ObjectRef, class: &'static str, edge: i32) -> Reply {
-        let (ObjectKey::RangeEdge { .. } | ObjectKey::Range(_) | ObjectKey::RangeFormat(_)) =
+        let (ObjectKey::RangeEdge { .. } | ObjectKey::Range(_) | ObjectKey::RangeView { .. } | ObjectKey::RangeFormat(_)) =
             target.key
         else {
             return Err(geometry::type_mismatch());
@@ -336,8 +336,8 @@ impl WorkbookAutomation {
                 for area in range.areas() {
                     let strips = match strips(*area, edge) {
                         Ok(strips) => strips,
-                        Err(_) if index == 0 => continue,
-                        Err(error) => return Err(error),
+                        // One row has no line between rows; asked for alone, it reads as no line.
+                        Err(_) => continue,
                     };
                     for strip in strips.iter().filter(|s| s.primary) {
                         let samples = format_samples(host, &[strip.area])
@@ -358,7 +358,11 @@ impl WorkbookAutomation {
                     }
                 }
             }
-            let value = uniform.ok_or_else(format_error)?;
+            let value = match uniform {
+                Some(value) => value,
+                None if member == "TintAndShade" => super::read_style_tint(None)?,
+                None => f64::from(edge_property(host, None, member)?),
+            };
             Ok(if member == "TintAndShade" { AutoValue::R8(value) } else { super::color_number(member, value as i32) })
         })
     }
@@ -393,8 +397,8 @@ impl WorkbookAutomation {
                         list.into_iter()
                               .map(|s| (vec![s.area], patch_for(s.edge, &change))),
                     ),
-                    Err(_) if index == 0 => {}
-                    Err(error) => return Err(error),
+                    // A line between the rows of one row does nothing (Excel's answers).
+                    Err(_) => {}
                 }
             }
             Ok(out)

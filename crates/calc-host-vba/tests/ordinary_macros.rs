@@ -607,6 +607,83 @@ fn sheets_between_books_questions() {
     }
 }
 
+/// What Rows, Columns and the ranges made from them count and give one by one.
+#[test]
+fn row_and_column_questions() {
+    let without = |text: &str| text.lines().filter(|line| !line.contains("version")).fold(String::new(), |all, line| all + line + "\n");
+    // Excel refused `Rows.Item(2, 2)`, and its run went on behind it. The loops end sooner here.
+    let code = without(include_str!("fixtures/rows-and-columns/RowQuestions.bas"))
+        .replace("n > 40000", "n > 400")
+        .replace(": One \"Range.Rows(2, 2)\", a.Rows.Item(2, 2)", ": Say \"Range.Rows(2, 2)\", Refused(a)")
+        + "Private Function Refused(ByVal a As Range) As String\n On Error Resume Next\n Dim c As Range: Set c = a.Rows.Item(2, 2)\n Refused = \"not made, error \" & Err.Number & \" \" & Err.Description\nEnd Function\n";
+    let excel = without(include_str!("fixtures/rows-and-columns/excel.tsv"))
+        .replace("each 40001", "each 401").replace("each 16384", "each 401").replace("each 32768", "each 401");
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(&code, "Call AskRows", "rows-and-columns.tsv", &excel, "", "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// Filters without arrows and over merged cells, whole worksheets copied, borders, series as text, protection given
+/// again, kinds of values, arrays of another size than their range and formulas entered by Value.
+#[test]
+fn filter_and_sheet_questions() {
+    // The labels are a module of their own, the last file is for looking at, and one answer waited for a password.
+    let left_out = ["version", "LabelWords", "labels", "filters-by-excel", "saved", "with a password now", "without it off"];
+    let without = |text: &str| text.lines().filter(|line| !left_out.iter().any(|part| line.contains(part))).fold(String::new(), |all, line| all + line + "\n");
+    // No window shows the sheet here, so what of it is visible isn't known.
+    let code = without(include_str!("fixtures/filters-and-sheets/FilterSheetQuestions.bas"))
+        .replace(" & \" \" & ActiveWindow.VisibleRange.Cells(1, 1).Address", "");
+    let excel = without(include_str!("fixtures/filters-and-sheets/excel.tsv")).lines()
+        .map(|line| if line.starts_with("row ") && line.contains('$') { line.rsplit_once(' ').expect("the visible cell").0 } else { line })
+        .fold(String::new(), |all, line| all + line + "\n");
+    let known = include_str!("fixtures/filters-and-sheets/known.txt");
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(&code, "Call AskFilterSheets", "filter-sheet-questions.tsv", &excel, known, "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// The ribbon's commands by CommandBars.ExecuteMso, what is told of them, and the ribbon as a command bar.
+#[test]
+fn ribbon_command_questions() {
+    // Pictures of commands are refused.
+    let without = |text: &str| text.lines().filter(|line| !line.contains("version") && !line.contains("GetImageMso")).fold(String::new(), |all, line| all + line + "\n");
+    let code = without(include_str!("fixtures/ribbon-commands/RibbonCommandQuestions.bas"));
+    let excel = without(include_str!("fixtures/ribbon-commands/excel.tsv"));
+    // A page runs the sort, and none is here.
+    let code = code.replace("Run w, \"SortDescendingExcel\"", "");
+    let excel = excel.lines().filter(|line| !line.contains("SortDescendingExcel")).fold(String::new(), |all, line| all + line + "\n");
+    let known = include_str!("fixtures/ribbon-commands/known.txt");
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(&code, "Call AskRibbonCommands", "ribbon-command-questions.tsv", &excel, known, "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// Controls that OLEObjects.Add puts on a sheet: where they stand, how large they are and what they have at first.
+#[test]
+fn new_control_questions() {
+    // No sheet holds a frame, a tab strip or pages yet, and the questions after the run belong to another procedure.
+    let code = include_str!("fixtures/new-controls/NewControlQuestions.bas").replace("\r\n", "\n");
+    let (first, rest) = code.split_once(" ' Controls that code puts in a frame").expect("the frames");
+    let rest = &rest[rest.find("\n w.Protect\n").expect("the protected sheet")..];
+    let code = format!("{first}{rest}").replace(", \"Frame\", \"TabStrip\", \"MultiPage\")", ")")
+        .lines().filter(|line| !line.contains("OnTime") && !line.contains("\"version\"")).fold(String::new(), |all, line| all + line + "\n");
+    // Excel has no Name for the control itself, so its run said nothing there.
+    let code = code.replace("Say \"name\", ", "Nothing_ ").replace("Say \"name of two words\", ", "Nothing_ ") + "Private Sub Nothing_(ByVal answer As String)\nEnd Sub\n";
+    let left_out = |line: &&str| {
+        !["version", "Frame", "TabStrip", "MultiPage", "in frame", "frame ", "add Frame", "add TabStrip", "add MultiPage"].iter().any(|start| line.starts_with(start))
+    };
+    let excel = include_str!("fixtures/new-controls/excel.tsv").lines().filter(left_out).take_while(|line| !line.starts_with("module variable later"))
+        .fold(String::new(), |all, line| all + line + "\n");
+    let known = include_str!("fixtures/new-controls/known.txt");
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(&code, "Call AskNewControls", "new-control-questions.tsv", &excel, known, "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
 /// Labels that show the texts of cells, legend keys and bubble sizes.
 #[test]
 fn chart_label_questions() {

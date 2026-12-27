@@ -1,0 +1,11 @@
+range sort	done 0 0
+filter sort, applied again	done 0,4,3,2,1 3 5 6 
+filter sort, key deleted	done $B$1:$C$6 2
+values =nowhere!R1C1	error 1004 Application-defined or object-defined error =SERIES(,,{0,6},1)
+categories =series!R2C1:R6C1	done =SERIES(,series!$A$2:$A$6,{0,6},1)
+categories =series!R2C1	done =SERIES(,series!$A$2,{0,6},1)
+categories =(series!R2C1:R3C1,series!R5C1:R6C1)	done =SERIES(,(series!$A$2:$A$3,series!$A$5:$A$6),{0,6},1)
+categories ={"p","q"}	done =SERIES(,{"p","q"},{0,6},1)
+name in numbers	done =SERIES(series!$B$1,{"p","q"},{0,6},1)
+status bar Boolean	done Boolean False
+rule, first cell deleted	done 1 A3:A5 =#REF!+#REF!

@@ -33,6 +33,29 @@ pub(crate) fn press(element: &web_sys::HtmlElement, input: &KeyInput) {
     event("keyup");
 }
 
+/// Text without a key of its own goes in at the caret of a text box.
+pub(crate) fn insert(element: &web_sys::HtmlElement, text: &str) {
+    let Some(area) = element.dyn_ref::<web_sys::HtmlTextAreaElement>() else { return };
+    let units: Vec<u16> = area.value().encode_utf16().collect();
+    let end = area.selection_end().ok().flatten().map_or(units.len(), |end| (end as usize).min(units.len()));
+    let start = area.selection_start().ok().flatten().map_or(end, |start| (start as usize).min(end));
+    let mut new = units[..start].to_vec();
+    new.extend(text.encode_utf16());
+    let caret = new.len() as u32;
+    new.extend(&units[end..]);
+    area.set_value(&String::from_utf16_lossy(&new));
+    let _ = area.set_selection_range(caret, caret);
+    tell_input(element);
+}
+
+fn tell_input(element: &web_sys::HtmlElement) {
+    let init = web_sys::EventInit::new();
+    init.set_bubbles(true);
+    if let Ok(event) = web_sys::Event::new_with_event_init_dict("input", &init) {
+        let _ = element.dispatch_event(&event);
+    }
+}
+
 fn typed(
     element: &web_sys::HtmlElement, value: &str, (start, end): (Option<u32>, Option<u32>), input: &KeyInput,
     write: impl Fn(&str), place: impl Fn(u32),
@@ -46,11 +69,7 @@ fn typed(
     }
     place(caret as u32);
     if new.is_some() {
-        let init = web_sys::EventInit::new();
-        init.set_bubbles(true);
-        if let Ok(event) = web_sys::Event::new_with_event_init_dict("input", &init) {
-            let _ = element.dispatch_event(&event);
-        }
+        tell_input(element);
     }
 }
 

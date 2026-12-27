@@ -264,10 +264,10 @@ pub(crate) unsafe extern "system" fn invoke(
 
 /// What `For Each` over the object goes through.
 unsafe fn enumerator(this: *mut Wrapper) -> Option<IUnknown> {
-    let interface = unsafe { &*this }.target.interface;
+    let target = &unsafe { &*this }.target;
     let raw = this.cast::<c_void>();
     let collection = unsafe { IDispatch::from_raw_borrowed(&raw) }?.clone();
-    crate::enumeration::items(interface, collection)
+    crate::enumeration::items(target.interface, target.area_view(), collection)
 }
 
 pub(crate) unsafe fn decode_slot(

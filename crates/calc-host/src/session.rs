@@ -2345,8 +2345,10 @@ impl HostSession {
     ) -> IntentReceipt {
         if let SkinIntent::EnterValues { edits, entered } = intent {
             let was_blank = !self.any_filled(&[entered]);
+            let formulas = self.formulas_entered(&edits);
             let mut receipt = self.dispatch_with_history(ingress, SkinIntent::Edit { edits }, history);
             if receipt.error.is_none() {
+                self.collapse_spills(formulas, &mut receipt);
                 if was_blank && self.any_filled(&[entered]) {
                     let _ = self.grow_table(entered, None, &mut receipt);
                 }

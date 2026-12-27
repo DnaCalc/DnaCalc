@@ -1444,7 +1444,7 @@ Found by running the macros of public workbooks.
 - `CommandBars.ExecuteMso` asks the page that shows the workbook for the ribbon's command (`ViewRequest::RunOfficeCommand`).
   It runs in turn with the keys of `SendKeys`, once the macro has ended or asks something, for the 427 controls that the
   ribbon's profile gives a command. Guarded macros run none but `MinimizeRibbon`. Without a page it is not available.
-  `GetLabelMso` gives the caption from Microsoft's published list. Which commands Excel runs at once is not measured yet.
+  `GetLabelMso` gives the caption from Microsoft's published list. What Excel answers is in 10zzn.
 - `Worksheet.CircleInvalid` and `ClearCircles` go the same way, for the worksheet that is shown.
 - `Worksheet.Protect UserInterfaceOnly:=True` on a protected sheet without a password sets the protection anew: no file keeps
   that setting, so `Workbook_Open` procedures do this to every sheet.
@@ -1454,12 +1454,12 @@ Found by running the macros of public workbooks.
 - A sort over merged cells of several sizes fails with Excel's sentence from Microsoft's support page.
 - `TextFrame2.HorizontalAnchor` (`anchorCtr`) puts the lines of a text together in the middle, each aligned within their
   width.
-- Not measured in Excel: whether a later `AutoFilter` without `VisibleDropDown` shows a hidden arrow again (it does here).
+- Excel's answers to these are in 10zzn.
 
 ### 10zzl. New controls on a sheet, copying them, several areas (dc-m2mm5)
 
 - `OLEObjects.Add` by a macro takes the eleven classes of the Forms library that CalcForms draws on a sheet
-  (`Forms.CheckBox.1`, in any case and also without `.1`), at any macro level. A file, an icon and every other class are
+  (`Forms.CheckBox.1`, in any case; without `.1` Excel inserts nothing), at any macro level. A file, an icon and every other class are
   refused. For an add-in the member still makes the control of its own (`SheetControlHost`).
 - The workbook keeps the control in `ActiveXChanges::added` (calc-doc) and its place as a drawing object with
   `kept = "ActiveX control"`; its name is the drawing object's. The running control is made in the project that holds the
@@ -1473,8 +1473,54 @@ Found by running the macros of public workbooks.
   the running control has at that moment, its own parts in the file and an identifier in a block of 1,024 of the new sheet,
   as Excel numbers them. The code of the sheet is copied as before, so its event procedures belong to the new controls.
 - `Hidden`, `ColumnWidth`, `RowHeight` and `AutoFit` work on each area of a range with several.
-- Not measured in Excel: default sizes, how a file without the picture looks before the control runs, and when Excel resets
-  the variables.
+- Without a place a control stands at the active cell, in its class's own size, on whole pixels (Excel 16.0.20729). Its other
+  first properties differ from Excel's in places still, such as the font, which Excel takes from the workbook's.
+
+### 10zzm. Gaps that public macro workbooks showed (dc-3zb90)
+
+- The macros behind buttons of 635 public workbooks ran at the guarded level; each point below stopped at least one of them.
+- `Range.Find` and `Range.Text` work in a worksheet function. Find takes its candidates from the cells the workbook holds and
+  reads each one, so the formula depends on them; `Text` is item 53 of `GET.CELL`. A search for a format stays refused there.
+- Text that enters a formula through `Range.Value` is calculated at once in manual calculation, as a typed one is. A formula
+  able to return an array stays refused by `Range.Value`.
+- An array larger than its one area is cut, a smaller one leaves `#N/A`, and one dimension goes along each row.
+- `Range.Value` knows the class of cells with the system's date and time formats, conditional sections, era letters and
+  `General` among other text: the first section decides, whatever its condition, and an era letter alone is no date.
+- `Name.RefersToRange` evaluates a name of several areas or with a formula; a constant gives error 1004.
+- Value 0 of a list or drop-down control is no choice; a number above its items gives the control's own error 1004.
+- `Application.StatusBar` takes True, numbers and Empty.
+- Rows or columns that hold the first cell of a conditional format can be deleted, by a person too: the formulas become those
+  of the first cell that stays, as those of data validation do.
+- Whole rows and columns inserted with `xlFormatFromRightOrBelow` take the formats, not the sizes, of what follows them.
+- Validation rules in a file's extension list, such as a list on another sheet, follow shifted, sorted, copied and
+  cleared cells, and can be changed. A rule whose settings changed is written among the sheet's own rules.
+
+### 10zzn. Excel's answers on filters, sheets, rows and ribbon commands (27 Dec 2026)
+
+Excel 16.0.20729 under en-ZA. The questions and answers are fixtures of calc-host-vba: filters-and-sheets, rows-and-columns
+and ribbon-commands. What still differs is in each `known.txt`.
+
+- `Rows` and `Columns` stay rows and columns through `Item`, `Rows("2:3")`, `Offset`, `Resize`, `EntireRow` and
+  `DataBodyRange.Rows`: `Count` and `For Each` go by them. `Cells`, `Areas(n)`, `Selection`, a name, `Union` and `Intersect`
+  give cells. `Range(a.Rows(1), a.Rows(3))` counts rows. `Rows.Item(1, 2)` is error 1004. Of several areas `Count` has those of
+  the first and `For Each` those of all. The same goes for `For Each` of add-ins and outside programs.
+- `For Each` makes the cells of a range one at a time, so a loop over a whole column that ends early is quick.
+- One formula given to a whole range by `Value` is relative to the first cell, as with `Formula`. Formulas by `Value` enter
+  with implicit intersection.
+- An array of one row repeats down its range, one of one column across; what is beyond a larger one is `#N/A`.
+- `Protect UserInterfaceOnly:=True` on a protected sheet without a password applies all its arguments anew.
+- `Shape.Visible` takes any positive number and -1 as true, and refuses other negative ones.
+- A whole worksheet copied takes sizes, outline levels and the standard width along, and can be pasted only from A1.
+- `VisibleDropDown:=False` without a field is error 1004. A hidden arrow stays hidden until the field gets a condition without it.
+- `CommandBars.ExecuteMso`: names go by their case. Bold, italic, wrapping, alignment, copy, cut, the ways of pasting,
+  gridlines, headings and calculation are done when it returns. Other commands go to the page as before. Tabs and groups give
+  error 5, pasting with nothing copied fails. These commands use other members, so a Guarded macro may run them.
+- `GetPressedMso` of what is no toggle is error 5. `Undo` and `Redo` are off in a macro.
+- `CommandBars("Ribbon")` is found by its name only. Its height is 178, 78 folded and 21 hidden; `Width` is always 1424 here.
+  DNA Calc doesn't know whether a person folded the ribbon before the macro: `MinimizeRibbon` sets the page's ribbon to what
+  the macro has made of it. `HideRibbon` and `SHOW.TOOLBAR` hide it for the macro only.
+- A series may take several ranges in brackets, `=(Data!R2C1:R3C1,Data!R5C1:R6C1)`.
+- Not done: `GetImageMso`.
 
 ## 11. Open items
 

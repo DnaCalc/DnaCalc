@@ -147,6 +147,7 @@ pub(crate) struct AppState {
     pub code_waits: Cell<bool>,
     /// A page shows the workbooks and presses the keys that macros send.
     pub takes_keys: Cell<bool>,
+    pub ribbon: crate::automation::RibbonState,
     /// The keys and commands that macros sent and no page took yet.
     pub sent_keys: RefCell<Vec<crate::automation::Sent>>,
     /// What the last member call changed of its arguments.
@@ -245,6 +246,7 @@ impl Default for AppState {
             changed_code: RefCell::default(),
             code_waits: Cell::new(false),
             takes_keys: Cell::new(false),
+            ribbon: Default::default(),
             sent_keys: RefCell::default(),
             changed_arguments: RefCell::default(),
             range_ids: RefCell::default(),

@@ -720,7 +720,8 @@ fn go_to_moves_the_selection_and_go_to_special_selects_the_cells_of_a_kind() {
     let Some(Kind::List(places, _)) = dialog::state(session).unwrap().field("go-to.list").map(|field| field.kind.clone()) else {
         panic!("the Go to list");
     };
-    assert_eq!(places[0].value, "Sheet1!$A$1");
+    assert_eq!(places[0].value, "$A$1");
+    assert_eq!(dialog::state(session).unwrap().text("go-to.reference"), "A1");
     dialog::press(session, "go-to.special");
     page.settle();
     dialog::poll(session);

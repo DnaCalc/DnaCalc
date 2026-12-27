@@ -226,7 +226,13 @@ pub fn formula_bar(session: Session) -> impl IntoView {
             } else {
                 bar.update_caret();
             }
-            on:click=move |_| caret_moved()
+            on:click=move |event| {
+                caret_moved();
+                let field: leptos::web_sys::HtmlTextAreaElement = event_target(&event);
+                if untrack(object).is_none() && !field.read_only() {
+                    session.formula_bar_clicked();
+                }
+            }
             on:select=move |_| bar.update_caret()/>
         <span class="dna-book-formula-help">{assist.help_beside()}</span>
         <button type="button" data-command=TOGGLE_FORMULA_BAR aria-keyshortcuts="Control+Shift+U"
