@@ -879,6 +879,8 @@ dependencies = [
  "calc-verdict",
  "calc-xll-values",
  "calc-xml",
+ "calcforms-designer",
+ "calcforms-formfile",
  "calcvba-office",
  "miniz_oxide 0.8.9",
  "scoped-tls-hkt",
@@ -1279,6 +1281,16 @@ dependencies = [
  "calcvba-runtime",
  "calcvba-symbol",
  "cfb",
+ "serde_json",
+]
+
+[[package]]
+name = "calcforms-designer"
+version = "0.0.0"
+source = "git+https://github.com/DnaCalc/CalcForms.git?rev=3d15949c0473b394fa5895ec96cb6b36886dda28#3d15949c0473b394fa5895ec96cb6b36886dda28"
+dependencies = [
+ "calcforms-formfile",
+ "calcforms-pal",
  "serde_json",
 ]
 

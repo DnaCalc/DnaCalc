@@ -1017,10 +1017,30 @@ with `Handlers::on_in`.
   workbook whose macros are not running takes the new project whole, and its module variables start empty. A workbook whose own
   macro is running keeps that project and its variables: only the changed modules run in a second project beside it, until
   the macro ends. A file whose macros the person has not allowed does not get to run through a change.
-- **Not there.** UserForms can't be added, imported or exported this way; the values of a document module's properties that are
-  objects; the editor's own menus. `CodePanes` lists every module, where Excel counts those that were opened.
+- **UserForms.** `VBComponents.Add(3)`, `Import` and `Export` (`.frm` with `.frx`), `Remove`, `Properties` and `Designer`:
+  `automation/form_design.rs` gives the types of the library MSForms over the design in `vbaProject.bin`, which CalcForms reads
+  and writes (`calcforms-designer`, `calcforms-formfile`, as in the Forms Designer). A control has the members of its class and
+  those of `IControl`, which the type library lists apart (`ObjectModel::own_members`). A design holds hundredths of a
+  millimetre; lengths are read rounded to a twentieth of a point.
+- **A form that the running macro made.** It is part of the changed project, and the macro runs in the one before the change. A
+  project whose code names both `VBComponents` and `UserForms` asks the changed project for a form it does not know
+  (`with_written_forms` in calc-vba `calcforms.rs`), and gets a stand-in (`stand_in.rs`): each call of it is an `Application.Run`
+  in the changed project, so `Show` waits for the person as any macro does. It passes at most four arguments, by value.
+- **`As MSForms.TextBox`.** In a project with forms these names are the classes of CalcForms, which run a form, and an object of a
+  design is none of them. In a module that names `.Designer` such variables hold any object (`design_variables`).
+- **What Excel does and one would not guess** (16.0.20729, 27 Dec 2026, 2,013 answers in `fixtures/form-design`; `known.txt` has
+  the 89 that differ). A control that a macro adds to a design has no caption. `Controls` lists them in the order in which they
+  were made, wherever they lie. The code and the design that a macro adds are open at once. Importing a form whose name is taken
+  fails with 60061, where a module takes another name. `Controls.Remove` with a name gives error 13; ours removes the control,
+  as Microsoft documents it. `Properties("Font").Value` is a `Properties` of its own there, and the font here.
+- **The editor's windows** (`automation/macro_editor.rs`). There are none: what a macro does with a pane, a window's place or the
+  active project is remembered and answered, and nothing shows. `Addins` and `LinkedWindows` are empty.
+- **Not there.** The events of `VBE.Events`, a reference to the project of another workbook, pictures on a design, the members
+  for projects of Visual Basic itself (`SaveAs`, `VBProjects.Add`: they fail as in Excel). `CodePanes` lists every module, where Excel counts
+  those that were opened.
 
-Tests: `macro_code` in calc-host-vba tests/format_answers.rs replays Excel's answers, `macros_write_macros` runs whole macros.
+Tests: `macro_code` in calc-host-vba tests/format_answers.rs replays Excel's answers, `macros_write_macros` runs whole macros. For forms:
+`macros_build_forms`, `a_macro_asks_with_the_form_that_it_made` and `form_questions` in tests/ordinary_macros.rs.
 
 ### 10zo. Keys that a macro presses (26 Dec 2026)
 
@@ -1221,6 +1241,14 @@ answers that still differ). What one would not guess:
 - When one end of a connector is free and the shape at the other end is moved by a macro, Excel moves the whole connector.
   Ours stretches it.
 - `Range.CellControl.SetCheckbox` works on a protected sheet, `RemoveControls` does not. A checkbox has no `Range.Text`.
+
+### 10zzb. The kind of a shape, the standard column width and macros of opened workbooks (27 Dec 2026)
+
+- `Shape.AutoShapeType` and that of a `ShapeRange` can be set (`ShapeChange::Preset`). The shape loses its adjustments, and a
+  freeform becomes the preset. A connector stays one. A name that Excel gave ("Rectangle 1") goes along. The questions are in `fixtures/shape-kinds`.
+- `Worksheet.StandardWidth` can be set, not where protection holds the columns.
+- `Application.AutomationSecurity` at 3: what a macro opens then runs no macros of its own, though the person can still allow
+  them. At 1 and 2 the person's own choice counts, as before: no value lets more run than that.
 
 ## 11. Open items
 

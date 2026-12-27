@@ -2140,7 +2140,8 @@ impl WorkbookAutomation {
             let shape = Self::shape_of(s, sheet, id)?;
             // The standard's file has no upArrow; it is a downArrow upside down.
             let geometry = shape.geometry.map(|own| if own == "upArrow" { "downArrow".to_owned() } else { own });
-            let geometry = geometry.ok_or_else(|| AutoError::not_modelled("Adjustments of a freeform", SHAPES))?;
+            // Drawn from points: nothing to adjust.
+            let Some(geometry) = geometry else { return Ok((String::new(), Vec::new())) };
             let preset = calc_doc_model::preset_geometry::preset(&geometry, &shape.adjust)
                 .ok_or_else(|| AutoError::not_modelled(format!("Adjustments of the preset {geometry}"), SHAPES))?;
             let values = preset.adjust.into_iter()

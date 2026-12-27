@@ -11,7 +11,7 @@ use crate::descriptor;
 use calc_object_model::{
     AutoArray, AutoArrayShape, AutoError, AutoValue, Call, Descriptor, InterfaceId, InvokeKind, Member,
     ObjectModel, ObjectRef, ParamFlag,
-    descriptor::TypeRef,
+    descriptor::{TypeKind, TypeRef},
 };
 use calc_func::value::ExcelText;
 use calcvba_host_api::{
@@ -265,6 +265,10 @@ pub(crate) fn unwrap_host_document(reference: &VbaObjectRef) -> Option<HostObjec
     })
 }
 
+fn of_forms(id: InterfaceId) -> bool {
+    Descriptor::get().library(id).name == "MSForms"
+}
+
 fn interface_supports_iid(object_iface: InterfaceId, requested: VbaIid) -> bool {
     if requested == api::object::IDISPATCH {
         return true;
@@ -313,7 +317,7 @@ fn check_lease(lease: Option<u64>) -> Result<(), api::TypedFault> {
 }
 
 /// `Err` shows VBA's own text for a number that has one; `detail` describes the others.
-fn fault(number: i32, detail: impl Into<String>) -> api::TypedFault {
+pub(crate) fn fault(number: i32, detail: impl Into<String>) -> api::TypedFault {
     api::TypedFault {
         number,
         description: calcvba_runtime::vba_error::error_description(number, &detail.into()).into(),
@@ -855,8 +859,11 @@ impl ModelObject {
         };
         let invoke = || self.model.invoke_with_observation(&self.object, &call).map_err(|err| map_auto_error(&*self.model, err));
         let (result, observation) = match handed {
-            Some((_, given)) => match crate::run_values::calling(given, invoke) {
-                (Ok(_), Some(returned)) => return Ok(returned),
+            Some((name, given)) => match crate::run_values::calling(&crate::stand_in::given(given), invoke) {
+                (Ok(_), Some(returned)) => {
+                    let application = self.self_weak.upgrade().filter(|_| crate::stand_in::returns_one(name));
+                    return Ok(application.map_or_else(|| returned.clone(), |own| crate::stand_in::of(returned.clone(), &own)));
+                }
                 (result, _) => result?,
             },
             None => invoke()?,
@@ -889,6 +896,36 @@ impl ModelObject {
         }
     }
 
+    /// A member of the object's class, or one that the host gives this object beside it.
+    fn numbered(&self, dispid: i32, kind: InvokeKind) -> Option<&'static Member> {
+        lookup_member_by_dispid(self.object.interface, dispid, kind).or_else(|| self.own(kind, |own| own.dispid == dispid))
+    }
+
+    fn named(&self, name: Option<&str>, kind: InvokeKind) -> Option<&'static Member> {
+        lookup_member_by_name(self.object.interface, name, kind).or_else(|| {
+            let name = name?;
+            self.own(kind, |own| own.name.eq_ignore_ascii_case(name))
+        })
+    }
+
+    fn own(&self, kind: InvokeKind, is: impl Fn(&Member) -> bool) -> Option<&'static Member> {
+        let other = match kind {
+            InvokeKind::Get => InvokeKind::Method,
+            InvokeKind::Method => InvokeKind::Get,
+            InvokeKind::Putref => InvokeKind::Put,
+            InvokeKind::Put => InvokeKind::Putref,
+        };
+        let members = self.model.own_members(&self.object);
+        [kind, other].into_iter().find_map(|kind| members.iter().find(|own| own.invoke == kind && is(own)))
+    }
+
+    /// Whether a variable of this type takes a control of a form's design: `MSForms.Control` takes each.
+    fn is_control(&self, interface: VbaIid) -> bool {
+        let d = Descriptor::get();
+        let asked = d.by_guid(&descriptor::bytes_to_guid(interface)).map(|id| d.default_interface(id));
+        asked.is_some() && asked == d.id_in("MSForms", "IControl") && !self.model.own_members(&self.object).is_empty()
+    }
+
     fn early_member(
         &self,
         member_dispid: i32,
@@ -897,7 +934,7 @@ impl ModelObject {
         names: &[Option<&str>],
     ) -> Result<Variant, api::TypedFault> {
         let interface = self.object.interface;
-        if let Some(member) = lookup_member_by_dispid(interface, member_dispid, kind) {
+        if let Some(member) = self.numbered(member_dispid, kind) {
             return self.invoke_member(member, values, names);
         }
         // Office's declared dispatch IDs can be greater than our Application alias base.
@@ -943,7 +980,7 @@ impl ModelObject {
         values: &[Variant],
         names: &[Option<&str>],
     ) -> Result<Variant, api::TypedFault> {
-        if let Some(member) = lookup_member_by_name(self.object.interface, name, kind) {
+        if let Some(member) = self.named(name, kind) {
             // In OLE Automation / VBA, indexing a 0-arg object-valued property on a late-bound
             // receiver (e.g. `Worksheets("S").Range("A1:B2").Cells(2, 2)` or `wb.Worksheets("S")`)
             // evaluates the 0-arg getter and forwards the arguments to the returned object's
@@ -968,7 +1005,7 @@ impl ModelObject {
             && !values.is_empty()
             && (kind == InvokeKind::Put || (kind == InvokeKind::Putref && values.len() > 1))
             && let Some(getter) =
-                lookup_member_by_name(self.object.interface, name, InvokeKind::Get)
+                self.named(name, InvokeKind::Get)
         {
             let params = getter.arguments().count();
             if params == 0 && name.is_some() {
@@ -1132,7 +1169,9 @@ impl ModelObject {
             }
             return Ok(items);
         }
-        for i in 1..=count {
+        // The controls, pages and tabs of a form count from 0.
+        let first = i32::from(!of_forms(self.object.interface));
+        for i in first..first + count {
             items.push(self.collection_item(i)?);
         }
         Ok(items)
@@ -1200,14 +1239,24 @@ impl HostObjectServices for ModelObject {
     }
 
     fn type_name(&self) -> Option<String> {
-        let name = &Descriptor::get().ty(self.object.interface).name;
+        let d = Descriptor::get();
+        let name = &d.ty(self.object.interface).name;
+        // The library MSForms names its interfaces otherwise than the classes: IMdcText is a TextBox.
+        if of_forms(self.object.interface) {
+            let class = d.types().find(|(id, own)| {
+                own.kind == TypeKind::Coclass && of_forms(*id) && own.name != "NewFont" && d.default_interface(*id) == self.object.interface
+            });
+            if let Some((_, class)) = class {
+                return Some(class.name.clone());
+            }
+        }
         Some(name.trim_start_matches('_').to_owned())
     }
 
     /// For an outside COM object that asks for a member's number before it calls it.
     fn has_member(&self, name: &str) -> bool {
-        lookup_member_by_name(self.object.interface, Some(name), InvokeKind::Get).is_some()
-            || lookup_member_by_name(self.object.interface, Some(name), InvokeKind::Put).is_some()
+        self.named(Some(name), InvokeKind::Get).is_some()
+            || self.named(Some(name), InvokeKind::Put).is_some()
             || (d_is_application(self.object.interface)
                 && crate::descriptor::application_alias_members(Descriptor::get())
                     .into_iter()
@@ -1230,7 +1279,7 @@ impl HostObjectServices for ModelObject {
     }
 
     fn resolve_interface(&self, interface: VbaIid) -> Result<HostObject, i32> {
-        if interface_supports_iid(self.object.interface, interface)
+        if (interface_supports_iid(self.object.interface, interface) || self.is_control(interface))
             && let Some(inner) = self.self_weak.upgrade()
         {
             if self.lease.is_some() {
@@ -1251,10 +1300,10 @@ impl HostObjectServices for ModelObject {
         let kind = to_invoke_kind(call.kind);
         let names = names_from_specs(call.arguments);
         self.host_call(context, || {
-            self.early_member(call.member_id, kind, arguments, &names).inspect(|_| self.write_back(arguments, &names, || lookup_member_by_dispid(self.object.interface, call.member_id, kind))).map_err(|fault| failed(worded(fault, Some(call)), self.object.interface, Some(call.name), kind))
+            self.early_member(call.member_id, kind, arguments, &names).inspect(|_| self.write_back(arguments, &names, || self.numbered(call.member_id, kind))).map_err(|fault| failed(worded(fault, Some(call)), self.object.interface, Some(call.name), kind))
         })
         .inspect_err(|fault| {
-            let member = lookup_member_by_dispid(self.object.interface, call.member_id, kind).map_or("a member", |member| &member.name);
+            let member = self.numbered(call.member_id, kind).map_or("a member", |member| &member.name);
             self.note_failure(member, arguments, fault);
         })
     }
@@ -1268,7 +1317,7 @@ impl HostObjectServices for ModelObject {
         let kind = to_invoke_kind(call.kind);
         let names = names_from_specs(&call.arguments);
         self.host_call(context, || self.invoke_late(call.name.as_deref(), kind, arguments, &names)
-            .inspect(|_| self.write_back(arguments, &names, || lookup_member_by_name(self.object.interface, call.name.as_deref(), kind)))
+            .inspect(|_| self.write_back(arguments, &names, || self.named(call.name.as_deref(), kind)))
             .map_err(|fault| failed(worded(fault, None), self.object.interface, call.name.as_deref(), kind)))
             .inspect_err(|fault| self.note_failure(call.name.as_deref().unwrap_or("the default member"), arguments, fault))
     }

@@ -154,7 +154,7 @@ fn ids(change: &mut ShapeChange) -> Vec<&mut u32> {
         | C::Text { id, .. } | C::Macro { id, .. } | C::Body { id, .. } | C::Link { id, .. } | C::Follows { id, .. }
         | C::EditAs { id, .. } | C::Adjust { id, .. } | C::Fill { id, .. } | C::Look { id, .. } | C::Effects { id, .. } | C::Line { id, .. } | C::Rotate { id, .. }
         | C::Duplicate { id, .. } | C::Nudge { id, .. } | C::Flip { id, .. } | C::Order { id, .. } | C::Ungroup { id } | C::Slicer { id, .. }
-        | C::Disconnect { id, .. } | C::Reroute { id } | C::ConnectorKind { id, .. } | C::Reshape { id, .. } => vec![id],
+        | C::Disconnect { id, .. } | C::Reroute { id } | C::Preset { id, .. } | C::Reshape { id, .. } => vec![id],
     }
 }
 

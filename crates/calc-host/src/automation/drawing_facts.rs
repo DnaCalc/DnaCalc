@@ -241,6 +241,18 @@ pub(crate) fn auto_shape_name(preset: &str) -> &'static str {
     drawn.or_else(|| AUTO_SHAPES.iter().find(|(_, held, _)| *held == preset).map(|(_, _, name)| *name)).unwrap_or("Rectangle")
 }
 
+/// The name that a shape has when a macro has made another kind of it, where `name` is one that Excel gave it as `was`.
+pub(crate) fn name_of_kind(name: &str, was: Option<&str>, preset: &str) -> Option<String> {
+    let words = |preset: &str| AUTO_SHAPES.iter().find(|(_, held, _)| *held == preset).map(|(_, _, name)| *name);
+    let was = match was {
+        Some(was) => [Some(auto_shape_name(was)), words(was)],
+        None => [Some("Freeform"), None],
+    };
+    let number = was.into_iter().flatten().find_map(|words| name.strip_prefix(words)?.strip_prefix(' '))?;
+    let given = !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit());
+    Some(format!("{} {number}", words(preset)?)).filter(|_| given)
+}
+
 /// The class, the kind the file states and the first words of the name of each Forms control, by its XlFormControl number.
 fn control_class(number: i64) -> Option<(ControlClass, &'static str, &'static str)> {
     Some(match number {
@@ -1085,7 +1097,7 @@ impl WorkbookAutomation {
             });
         }
         for (member, kind) in [
-            ("Name", Put), ("Left", Put), ("Top", Put), ("Width", Put), ("Height", Put), ("Visible", Put), ("Rotation", Put), ("AlternativeText", Put), ("Title", Put),
+            ("Name", Put), ("AutoShapeType", Put), ("Left", Put), ("Top", Put), ("Width", Put), ("Height", Put), ("Visible", Put), ("Rotation", Put), ("AlternativeText", Put), ("Title", Put),
             ("LockAspectRatio", Put), ("Decorative", Put), ("BlackWhiteMode", Put), ("Delete", Method), ("IncrementLeft", Method), ("IncrementTop", Method), ("IncrementRotation", Method),
             ("Flip", Method), ("ScaleWidth", Method), ("ScaleHeight", Method),
         ] {
