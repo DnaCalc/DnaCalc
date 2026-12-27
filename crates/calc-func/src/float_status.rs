@@ -246,7 +246,8 @@ pub(crate) fn begin(entry: &CatalogueEntry, services: &EvalServices<'_>, argumen
         }
         starting(entry.spelling, services);
     }
-    if let Ok(at) = CUMULATIVE.binary_search_by(|(name, _)| (*name).cmp(entry.spelling))
+    if arguments.iter().any(CalcValue::is_excel_overflow)
+        && let Ok(at) = CUMULATIVE.binary_search_by(|(name, _)| (*name).cmp(entry.spelling))
         && let Some(cumulative) = arguments.get(CUMULATIVE[at].1)
     {
         tested(services, cumulative);

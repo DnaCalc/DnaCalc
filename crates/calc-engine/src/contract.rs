@@ -533,6 +533,15 @@ impl std::hash::Hash for OptionalReadDetails {
         std::hash::Hash::hash(&**self, state);
     }
 }
+impl ReadCertificate {
+    /// Whether this proves the reading of calculated cells and nothing else, so that it stands for as
+    /// long as they do ([`Progress::settled`]).
+    pub(crate) fn stands_while_settled(&self) -> bool {
+        self.details.0.is_none()
+            && self.volatile_inputs.is_none()
+            && self.dependencies.iter().all(|read| read.versions.pending == 0)
+    }
+}
 impl std::ops::Deref for ReadCertificate {
     type Target = ReadDetails;
     fn deref(&self) -> &ReadDetails {

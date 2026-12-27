@@ -1181,6 +1181,9 @@ pub(crate) struct Progress {
     /// Under what every step so far ran, while no staged result has been replaced, taken back or
     /// scheduled again and none fills cells beside its own ([`Progress::settled`]).
     settled: Settled,
+    /// The staged results that read more than cells, or read one before it was calculated: while
+    /// [`Self::settled`], only their proofs are looked at again.
+    unproved: Vec<NodeId>,
     observations: Mutex<ObservationSnapshots>,
     /// The lines its exact lookups have searched.
     pub(crate) lines: crate::lines::Lines,
@@ -1223,6 +1226,7 @@ impl Progress {
             footprints: crate::spill::Footprints::default(),
             spans: crate::span_memo::SpanMemo::default(),
             settled: Settled::Unread,
+            unproved: Vec::new(),
             observations: Mutex::default(),
             lines: Default::default(),
             journal: None,
@@ -1293,6 +1297,16 @@ impl Progress {
     pub(crate) fn settled(&self, view: crate::span_memo::SpanView) -> bool {
         self.settled == Settled::Under(view)
     }
+    /// The staged results whose proofs may have failed since they were staged, in slot order: all of
+    /// them unless [`Self::settled`] under `view`.
+    pub(crate) fn unproved(&self, view: crate::span_memo::SpanView) -> Vec<NodeId> {
+        if !self.settled(view) {
+            return self.staged_results().map(|(node, _)| node).collect();
+        }
+        let mut nodes = self.unproved.clone();
+        nodes.sort_unstable_by_key(|node| node.slot());
+        nodes
+    }
     /// Each step says under what it reads: the state may change between two.
     pub(crate) fn settle_under(&mut self, view: crate::span_memo::SpanView) {
         self.settled = match self.settled {
@@ -1321,6 +1335,9 @@ impl Progress {
         // A result staged before the first step was read under something else.
         if self.settled == Settled::Unread {
             self.settled = Settled::No;
+        }
+        if result.stamp().is_some_and(|stamp| !stamp.reads.stands_while_settled()) {
+            self.unproved.push(node);
         }
         self.staged.insert(node.slot(), (node, result));
         self.status.insert(node.slot(), EVALUATED);

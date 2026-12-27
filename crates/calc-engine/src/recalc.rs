@@ -642,7 +642,7 @@ pub(crate) struct EvalLocal {
     read_stamps: Vec<ReadSpan>,
     /// The reads of `read_stamps`, and how many of `value_reads` have been stamped: a formula that
     /// waits thousands of times goes on from there (dc-h25d7.6).
-    stamped: HashSet<(calc_fml::ReadRequest, GridArea)>,
+    stamped: Distinct<(calc_fml::ReadRequest, GridArea)>,
     stamped_reads: usize,
     name_reads: Vec<calc_fml::reference::NameBindingProof>,
     footprint: Footprint,
@@ -3670,8 +3670,8 @@ pub fn finish(
             revision: work.revision,
         });
     }
-    for (_, result) in work.progress.staged_results() {
-        if let Some(stamp) = result.stamp() {
+    for node in results_to_prove(state, inputs, &work) {
+        if let Some(stamp) = work.progress.staged(node).and_then(FormulaResult::stamp) {
             if !certificate_valid_at(
                 state,
                 inputs,
@@ -8395,6 +8395,28 @@ fn certificate_broken(
         })
 }
 
+/// The staged results whose proofs have to be looked at again: those of the others stand.
+fn results_to_prove(state: &EngineState, inputs: &ModelRoot, work: &RecalcWork) -> Vec<NodeId> {
+    if inputs.revision() != state.revision() {
+        return work.progress.staged_results().map(|(node, _)| node).collect();
+    }
+    let nodes = work
+        .progress
+        .unproved(crate::span_memo::SpanView::of(state, Some(&work.requirements)));
+    #[cfg(debug_assertions)]
+    {
+        let again: HashSet<NodeId> = nodes.iter().copied().collect();
+        for (node, _) in work.progress.staged_results().filter(|(node, _)| !again.contains(node)) {
+            debug_assert!(
+                !certificate_broken(state, inputs, work, node),
+                "the proof of {:?}, held to stand, does not",
+                live_anchor(state, node)
+            );
+        }
+    }
+    nodes
+}
+
 /// Only pure candidates, and calls that allow it
 /// ([`calc_fml::UserFunction::allows_concurrent_async`]), may be semantically evaluated again after a
 /// producer/footprint changes. An effectful cone needs a continuation; it never re-enters through this path.
@@ -8406,10 +8428,8 @@ fn queue_certificate_repairs(
     if work.failure.is_some() {
         return false;
     }
-    let invalid: Vec<_> = work
-        .progress
-        .staged_results()
-        .map(|(node, _)| node)
+    let invalid: Vec<_> = results_to_prove(state, inputs, work)
+        .into_iter()
         .filter(|node| certificate_broken(state, inputs, work, *node))
         .collect();
     if invalid.is_empty() {
@@ -8577,7 +8597,7 @@ fn evaluate_with(
         local.fact_reads.clear();
         local.value_reads.clear();
         local.read_stamps.clear();
-        local.stamped = HashSet::new();
+        local.stamped.clear();
         local.stamped_reads = 0;
         local.name_reads.clear();
         local.blank_reads.clear();
@@ -8612,7 +8632,7 @@ fn evaluate_with(
     let mut observed = new_reads > 0 || shared.progress.staged(node).is_some();
     for &(request, region) in &local.value_reads[new_reads..] {
         crate::work_count::add(|work| work.stamp_lookups += 1);
-        if local.stamped.insert((request, region)) {
+        if local.stamped.push((request, region)) {
             let found = crate::contract::shared_span_at(
                 state,
                 shared.progress,
@@ -8748,16 +8768,17 @@ fn evaluate_with(
             }
         }
     }
-    reads.dependencies = local.read_stamps.clone();
+    // Moved, not copied, into a list of just their number, as the result keeps them.
+    let dependencies: Vec<ReadSpan> = local.read_stamps.drain(..).collect();
     // Walk the same retained spans while filling the certificate's optional details.
-    for read in &local.read_stamps {
+    for read in &dependencies {
         for span in &read.boundary_caches {
             if !reads.boundary_caches.contains(span) {
                 reads.boundary_caches.push(span.clone());
             }
         }
     }
-    let ancestry = local.read_stamps.iter().flat_map(|read| {
+    let ancestry = dependencies.iter().flat_map(|read| {
         crate::contract::observation_ancestry_at(state, shared.progress, read.region)
     });
     if observed {
@@ -8769,6 +8790,7 @@ fn evaluate_with(
     } else {
         debug_assert_eq!(ancestry.count(), 0, "no formula read by {at:?} holds an observation");
     }
+    reads.dependencies = dependencies;
     if reads.observations.iter().any(|read| read.external_cache) {
         reads.external_cache = true;
         match &mut done.result {
@@ -9918,25 +9940,63 @@ fn place_value(
 /// footprint keeps one entry per distinct area, so its size is bounded by the areas read rather
 /// than the number of reads, and turning it into prerequisites takes time linear in that size.
 #[derive(Debug, Default)]
-pub(crate) struct Footprint {
-    areas: Vec<GridArea>,
-    seen: HashSet<GridArea>,
-}
+pub(crate) struct Footprint(Distinct<GridArea>);
 
 impl Footprint {
     pub(crate) fn push(&mut self, area: GridArea) {
-        if self.seen.insert(area) {
-            self.areas.push(area);
-        }
+        self.0.push(area);
     }
 
     pub(crate) fn areas(&self) -> &[GridArea] {
-        &self.areas
+        &self.0.items
     }
 
     pub(crate) fn clear(&mut self) {
-        self.areas.clear();
-        self.seen.clear();
+        self.0.clear();
+    }
+}
+
+/// Distinct items in the order they came. Most formulas read a few areas, which are compared one by
+/// one; only a longer list is also kept in a set.
+#[derive(Debug)]
+struct Distinct<T> {
+    items: Vec<T>,
+    /// The items, once there are more than [`Self::FEW`]; empty until then.
+    seen: HashSet<T>,
+}
+
+impl<T> Default for Distinct<T> {
+    fn default() -> Self {
+        Self { items: Vec::new(), seen: HashSet::new() }
+    }
+}
+
+impl<T: Copy + Eq + std::hash::Hash> Distinct<T> {
+    const FEW: usize = 8;
+
+    /// Adds `item` unless it is there already; whether it was added.
+    fn push(&mut self, item: T) -> bool {
+        let new = if self.items.len() <= Self::FEW {
+            !self.items.contains(&item)
+        } else {
+            if self.seen.is_empty() {
+                self.seen.extend(self.items.iter().copied());
+            }
+            self.seen.insert(item)
+        };
+        if new {
+            self.items.push(item);
+        }
+        new
+    }
+
+    /// Empties it. The room a formula with very many reads took is given back, as each formula
+    /// after it would clear it again.
+    fn clear(&mut self) {
+        self.items.clear();
+        if !self.seen.is_empty() {
+            self.seen = HashSet::new();
+        }
     }
 }
 

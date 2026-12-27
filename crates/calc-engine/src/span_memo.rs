@@ -76,6 +76,8 @@ impl SpanSummary {
 pub(crate) struct SpanView {
     generation: u64,
     epoch: u64,
+    environment: u64,
+    bindings: u64,
     /// The identity of the requirements read, or 0 for the state's own.
     cut: usize,
 }
@@ -85,6 +87,8 @@ impl SpanView {
         SpanView {
             generation: state.generation,
             epoch: state.contract.epoch(),
+            environment: state.contract.environment,
+            bindings: state.contract.bindings,
             cut: cut.map_or(0, RequirementCut::identity),
         }
     }

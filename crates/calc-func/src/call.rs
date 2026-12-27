@@ -1116,6 +1116,12 @@ fn prepare_eager(
     for index in 0..arguments.count() {
         evaluated.push(arguments.argument(index));
     }
+    // What follows is about references, LAMBDAs and arguments left out.
+    if evaluated[start..].iter().enumerate().all(|(index, value)| {
+        value.is_plain() && entry.parameter_class(index) != ParameterClass::Reference
+    }) {
+        return Ok(None);
+    }
     if let Some(refused) = not_a_reference(entry, &evaluated[start..]) {
         let result = Site::finish(refusal(entry, &evaluated[start..], refused, services));
         evaluated.truncate(start);
