@@ -267,7 +267,7 @@ pub(crate) fn dialog(
             }
             _ => return false,
         };
-        tell(json!({ "event": taken }));
+        tell(json!({ "event": taken, "id": focused }));
         true
     });
     let on_event = Callback::new(move |event| {

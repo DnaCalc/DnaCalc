@@ -34,7 +34,7 @@ pub(super) struct RegisteredMacros {
     due: RefCell<VecDeque<(Moment, u64, String)>>,
     /// Keys and command bar buttons that the person pressed, until the program runs their macros.
     pressed: RefCell<VecDeque<Pressed>>,
-    dialog_box: RefCell<Option<crate::c_api_macros::ShowDialog>>,
+    dialog_box: RefCell<Option<crate::c_api_macros::DialogScreen>>,
     message_box: RefCell<Option<calc_object_model::addin_calls::ShowMessage>>,
     missing: RefCell<Missing>,
 }
@@ -171,11 +171,11 @@ impl HostRuntime {
     }
 
     /// Give the way to show a dialog box of an add-in (`DIALOG.BOX`).
-    pub fn set_dialog_box(&self, show: crate::c_api_macros::ShowDialog) {
-        self.registered_macros.dialog_box.replace(Some(show));
+    pub fn set_dialog_box(&self, screen: crate::c_api_macros::DialogScreen) {
+        self.registered_macros.dialog_box.replace(Some(screen));
     }
 
-    pub(crate) fn dialog_box(&self) -> Option<crate::c_api_macros::ShowDialog> {
+    pub(crate) fn dialog_box(&self) -> Option<crate::c_api_macros::DialogScreen> {
         self.registered_macros.dialog_box.borrow().clone()
     }
 

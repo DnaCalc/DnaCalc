@@ -167,6 +167,10 @@
 /* A title can be wider than its form: the frame has the form's color, so no strip shows beside it. */
 .dna-workbook-dialog.dna-dialog.dna-dialog-drawn { background: var(--dna-bg); }
 .dna-addin-dialog > header { display: flex; align-items: center; justify-content: space-between; }
+/* The canvas has whole device pixels and can be part of one larger than its form: without this room that brings a scroll bar. */
+.dna-workbook-dialog.dna-dialog.dna-dialog-drawn.dna-addin-dialog { padding: 0 1px 1px 0; }
+/* As in a window's title bar: the form gives the width, and a longer title is cut. */
+.dna-dialog-drawn.dna-addin-dialog h2 { flex: 1 1 0; inline-size: 0; overflow: hidden; font-size: 0.875rem; text-overflow: ellipsis; white-space: nowrap; }
 .dna-addin-dialog > header button { margin: 0.2rem 0.4rem 0 0; padding: 0 0.45rem; border: 0; background: none; color: inherit; font-size: 1.1rem; line-height: 1.6; }
 .dna-addin-dialog > header button:hover { background: var(--dna-hover, rgb(128 128 128 / 20%)); }
 .dna-addin-dialog > p { margin: 0.4rem 0.6rem; max-inline-size: 24rem; }

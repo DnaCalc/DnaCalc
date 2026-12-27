@@ -136,7 +136,7 @@ pub struct Layout {
 }
 
 /// Which letter of a caption is its access key.
-fn marked(label: &str) -> (String, Option<usize>) {
+pub(super) fn marked(label: &str) -> (String, Option<usize>) {
     let (text, key) = caption(label);
     // `&&` is an ampersand; the first other mark names the key.
     let mut at = 0;

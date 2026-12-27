@@ -248,7 +248,8 @@ impl Control {
     fn is_same_control(&self, other: &Self) -> bool {
         let same_kind = self.kind == other.kind
             || matches!((&self.kind, &other.kind), (Kind::RibbonButton { .. }, Kind::RibbonButton { .. }) | (Kind::SheetTabs { .. }, Kind::SheetTabs { .. }));
-        same_kind && (&self.id, self.key, self.bold, self.is_drawn()) == (&other.id, other.key, other.bold, other.is_drawn())
+        let fixed = |own: &Self| (own.key, own.underlined, own.bold, own.close, own.is_drawn());
+        same_kind && self.id == other.id && self.font == other.font && fixed(self) == fixed(other)
     }
 
     fn is_drawn(&self) -> bool {
@@ -349,6 +350,7 @@ impl Board {
                 Kind::Slider { least, middle, most } => ("Slider", format!("{least},{middle},{most}")),
             };
             let [x, y, w, h] = placed(form, control);
+            let (font, size) = control.font.as_ref().map_or((FONT, FONT_SIZE), |(font, size)| (font.as_ref(), *size));
             self.runtime.call(
                 "Add",
                 &[
@@ -356,14 +358,17 @@ impl Board {
                     text(&control.id),
                     text(&control.caption),
                     text(&control.key.map(String::from).unwrap_or_default()),
+                    // CalcForms counts the letters from 1, in UTF-16 units.
+                    whole(control.underlined.map_or(0, |at| control.caption.chars().take(at).map(char::len_utf16).sum::<usize>() as i32 + 1)),
                     text(&extra),
                     number(x),
                     number(y),
                     number(w),
                     number(h),
-                    text(FONT),
-                    number(FONT_SIZE),
+                    text(font),
+                    number(size),
                     flag(control.bold),
+                    flag(control.close),
                 ],
             )?;
             self.fill(control)?;
@@ -2087,6 +2092,26 @@ mod tests {
         board.update(&form, Look::default()).unwrap();
         assert_eq!(press(&mut board, 60, 9), [Event::Pressed { id: "fill".into() }]);
         assert_eq!(press(&mut board, 95, 9), [Event::Unfolded { id: "fill".into() }]);
+    }
+
+    #[test]
+    fn a_form_says_which_letter_is_underlined_and_where_texts_start() {
+        let mut form = Form {
+            title: String::new(), width: 200.0, height: 60.0,
+            controls: vec![
+                Control { caption: "Create Chart".into(), key: Some('t'), ..control("go", Kind::Button { default: false }, 0.0, 0.0, 90.0, 18.0) },
+                Control { value: Value::Text("text".into()), ..control("text", Kind::Text { lines: false, secret: false, locked: false, most: 0 }, 0.0, 30.0, 90.0, 18.0) },
+            ],
+        };
+        let drawn = |form: &Form| Board::open(form, Look::default()).unwrap().drawing().unwrap().unwrap()["steps"].clone();
+        let first = drawn(&form);
+        form.controls[0].underlined = Some(4);
+        assert_eq!(drawn(&form), first);
+        form.controls[0].underlined = Some(11);
+        let last = drawn(&form);
+        assert_ne!(last, first);
+        form.controls[1].close = true;
+        assert_ne!(drawn(&form), last);
     }
 
     #[test]

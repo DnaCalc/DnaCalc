@@ -1,8 +1,27 @@
-use calc_value::{CalcValue, ReferenceLike, SheetId};
+use calc_value::{CalcValue, ReferenceLike, SheetId, fold_workbook_name};
+use std::{cell::RefCell, collections::BTreeMap};
 
 /// What `xlDnaPane` answers where no command of an add-in runs on a workbook that a page shows.
 pub fn no_panes() -> (i32, String) {
     (crate::INVALID_FUNCTION, "an add-in's panes are there in its commands".into())
+}
+
+/// The names of an add-in's own (`xlfSetName`), which no workbook shows.
+pub trait AddinNames {
+    fn value(&self, name: &str) -> Option<CalcValue>;
+    fn set(&self, name: &str, value: CalcValue);
+}
+
+/// Those names where an add-in's host keeps them, folded, and how it gets at them.
+pub struct OwnNames<'a, S>(pub &'a RefCell<S>, pub fn(&mut S) -> &mut BTreeMap<String, CalcValue>);
+
+impl<S> AddinNames for OwnNames<'_, S> {
+    fn value(&self, name: &str) -> Option<CalcValue> {
+        self.1(&mut self.0.borrow_mut()).get(&fold_workbook_name(name)).cloned()
+    }
+    fn set(&self, name: &str, value: CalcValue) {
+        self.1(&mut self.0.borrow_mut()).insert(fold_workbook_name(name), value);
+    }
 }
 
 /// The workbook an add-in's command works on while it runs. Its worksheet functions have none: they see what
@@ -25,10 +44,10 @@ pub trait MacroWorkbook {
         let _ = keep;
         false
     }
-    /// `DIALOG.BOX`: show the dialog box that the table describes, and wait. `lists` gives the values of a name that the
-    /// add-in set.
-    fn dialog(&self, table: &CalcValue, lists: &dyn Fn(&str) -> Option<CalcValue>) -> Result<CalcValue, (i32, String)> {
-        let _ = (table, lists);
+    /// `DIALOG.BOX`: show the dialog box that the table describes, and wait. Its lists are names that the add-in set, and
+    /// one with several choices sets one.
+    fn dialog(&self, table: &CalcValue, names: &dyn AddinNames) -> Result<CalcValue, (i32, String)> {
+        let _ = (table, names);
         Err((crate::INVALID_FUNCTION, "dc-yovfx: DIALOG.BOX needs a program with a window that waits".into()))
     }
     /// `xlfActiveCell`, `xlfSelection` and the information functions (`xlfGetCell` and the others). `Err` has the status that the add-in gets.
