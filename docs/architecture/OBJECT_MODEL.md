@@ -1456,6 +1456,26 @@ Found by running the macros of public workbooks.
   width.
 - Not measured in Excel: whether a later `AutoFilter` without `VisibleDropDown` shows a hidden arrow again (it does here).
 
+### 10zzl. New controls on a sheet, copying them, several areas (dc-m2mm5)
+
+- `OLEObjects.Add` by a macro takes the eleven classes of the Forms library that CalcForms draws on a sheet
+  (`Forms.CheckBox.1`, in any case and also without `.1`), at any macro level. A file, an icon and every other class are
+  refused. For an add-in the member still makes the control of its own (`SheetControlHost`).
+- The workbook keeps the control in `ActiveXChanges::added` (calc-doc) and its place as a drawing object with
+  `kept = "ActiveX control"`; its name is the drawing object's. The running control is made in the project that holds the
+  sheet's module (`CalcFormsHostAddControl`), so a sheet without a module takes none.
+- The macro uses the control at once through `OLEObject.Object`. The sheet's module gets a variable and events for it when
+  the macros start anew, which they do once the macro has ended; variables of modules lose their values then.
+- A save writes the ActiveX part with the control's state, the `controls` of the worksheet and the shape in the legacy
+  drawing, but no picture: Excel draws the control when it runs. A binary workbook with a new control is saved as .xlsx or
+  .xlsm only.
+- A sheet that holds Forms buttons or ActiveX controls is copied with them. The copy of an ActiveX control has the state that
+  the running control has at that moment, its own parts in the file and an identifier in a block of 1,024 of the new sheet,
+  as Excel numbers them. The code of the sheet is copied as before, so its event procedures belong to the new controls.
+- `Hidden`, `ColumnWidth`, `RowHeight` and `AutoFit` work on each area of a range with several.
+- Not measured in Excel: default sizes, how a file without the picture looks before the control runs, and when Excel resets
+  the variables.
+
 ## 11. Open items
 
 - Value date/currency conversion is measured in section 9 but not implemented in this profile yet.

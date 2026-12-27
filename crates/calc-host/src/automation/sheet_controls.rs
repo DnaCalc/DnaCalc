@@ -87,6 +87,9 @@ impl WorkbookAutomation {
     /// `OLEObjects.Add(ClassType, Filename, Link, DisplayAsIcon, IconFileName, IconIndex, IconLabel, Left, Top, Width, Height)`.
     fn ole_objects_add(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let (workbook, sheet, _) = Self::report_key(target)?;
+        if self.actor() == Actor::Macro {
+            return self.add_active_x(target, call);
+        }
         let host = self.runtime().controls.host.borrow().clone();
         // A macro of a workbook could load any control of this computer so.
         let (Some(host), AutoValue::Text(class), Actor::Face) = (host, call.arg(0), self.actor()) else {
@@ -96,12 +99,7 @@ impl WorkbookAutomation {
         if given(1) {
             return Err(not_modelled("OLEObjects.Add with a file"));
         }
-        let mut place = [0.0, 0.0, 72.0, 72.0];
-        for (side, at) in place.iter_mut().zip(7..) {
-            if given(at) {
-                *side = super::report_draw::number(call.arg(at))?;
-            }
-        }
+        let place = place_of(call)?;
         let class = class.to_string_lossy();
         // First the control, which can fail for any reason of its own.
         let control = host.create(&class)?;
@@ -110,9 +108,7 @@ impl WorkbookAutomation {
         let added = self.command(call, |session| {
             self.guard_drawing_objects(session, sheet)?;
             shape = Some(Self::next_shape(session, target)?.0);
-            let shapes = session.host().shapes(sheet);
-            let free = |name: &String| !shapes.iter().any(|shape| shape.name.eq_ignore_ascii_case(name));
-            let name = (1..).map(|number| format!("{}{number}", short(&class))).find(free).unwrap_or_default();
+            let name = free_name(session, sheet, short(&class));
             let change = ShapeChange::AddControl { class: class.clone(), name, left, top, width, height };
             Ok(WorkbookCommand::Shape { sheet, revision: session.host().revision().get(), change })
         });
@@ -123,6 +119,65 @@ impl WorkbookAutomation {
         self.runtime().controls.placed.borrow_mut().push(PlacedControl { control, workbook, sheet, shape });
         Ok(report(workbook, sheet, "OLEObject", ReportItem::PlacedControl(shape)))
     }
+
+    /// The same by a macro: a control of the Forms library, which the workbook keeps. The macro's host makes the running
+    /// one (calc-vba projection.rs).
+    fn add_active_x(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let (workbook, sheet, _) = Self::report_key(target)?;
+        if (1..7).any(|at| !matches!(call.arg(at), AutoValue::Missing | AutoValue::Empty | AutoValue::Bool(false))) {
+            return Err(not_modelled("OLEObjects.Add with a file or an icon"));
+        }
+        let class = match call.arg(0) {
+            AutoValue::Text(class) => super::active_x::forms_class(&class.to_string_lossy()),
+            _ => None,
+        };
+        let Some((class_id, short)) = class else {
+            return Err(not_modelled("OLEObjects.Add of this class"));
+        };
+        let place = place_of(call)?;
+        let [left, top, width, height] = place.map(Points::new);
+        let mut id = 0;
+        self.command(call, |session| {
+            self.guard_drawing_objects(session, sheet)?;
+            id = session.host().next_active_x_id(sheet);
+            let name = free_name(session, sheet, short);
+            let change = ShapeChange::AddActiveX { id, name, left, top, width, height };
+            Ok(WorkbookCommand::Shape { sheet, revision: session.host().revision().get(), change })
+        })?;
+        self.with_write(|session| {
+            let anchor = session.host().shapes(sheet).iter().find(|shape| shape.id == id).map(|shape| shape.anchor);
+            session.add_active_x(sheet, calc_doc::SheetActiveXControl {
+                id,
+                class_id: Some(format!("{{{class_id}}}")),
+                data: Some(Vec::new()),
+                data_part: Some(crate::state::new_active_x_part(sheet, id)),
+                prints: true,
+                anchor,
+                ..Default::default()
+            });
+            Ok(AutoValue::Empty)
+        })?;
+        self.runtime().note_new_control(workbook);
+        Ok(report(workbook, sheet, "OLEObject", ReportItem::PlacedControl(id)))
+    }
+}
+
+/// Left, top, width and height in points of a call to `OLEObjects.Add`.
+fn place_of(call: &Call<'_>) -> Result<[f64; 4], AutoError> {
+    let mut place = [0.0, 0.0, 72.0, 72.0];
+    for (side, at) in place.iter_mut().zip(7..) {
+        if !matches!(call.arg(at), AutoValue::Missing | AutoValue::Empty) {
+            *side = super::report_draw::number(call.arg(at))?;
+        }
+    }
+    Ok(place)
+}
+
+/// `CheckBox1`, or the next number that no object of the sheet has.
+fn free_name(session: &HostSession, sheet: SheetId, short: &str) -> String {
+    let shapes = session.host().shapes(sheet);
+    let free = |name: &String| !shapes.iter().any(|shape| shape.name.eq_ignore_ascii_case(name));
+    (1..).map(|number| format!("{short}{number}")).find(free).unwrap_or_default()
 }
 
 fn not_modelled(what: &str) -> AutoError {

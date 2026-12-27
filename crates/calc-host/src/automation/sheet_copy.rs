@@ -291,6 +291,10 @@ impl WorkbookAutomation {
                 sheets.next()
             }
         };
+        if from.is_none() {
+            // The copies of running controls are as those are now.
+            session.keep_controls();
+        }
         let mut copy = session.prepare_sheet_copy_from(from, source, before).map_err(copy_refusal)?;
         if from.is_some() {
             // The links that its formulas make number the sheets of the other workbook too, so they come first.

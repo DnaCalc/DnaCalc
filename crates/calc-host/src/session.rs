@@ -1700,6 +1700,12 @@ impl HostSession {
         }
     }
 
+    /// Adds a control to those that the next save writes. Its drawing object has the same identity
+    /// ([`crate::ShapeChange::AddActiveX`]); without one it doesn't count.
+    pub(crate) fn add_active_x(&mut self, sheet: SheetId, control: calc_doc::SheetActiveXControl) {
+        Arc::make_mut(&mut self.host.active_x).added.push((sheet, control));
+    }
+
     /// Sets where the next save puts the ActiveX control `id` of `sheet`, and whether it hides it.
     pub fn set_active_x_place(&mut self, sheet: SheetId, id: u32, place: calc_doc::ActiveXPlace) {
         if self.host.active_x_place(sheet, id) != Some(&place) {

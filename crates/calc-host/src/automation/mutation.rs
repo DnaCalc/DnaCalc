@@ -946,6 +946,25 @@ impl WorkbookAutomation {
             },
         )
     }
+    /// The areas of a range of several, for a write that Excel does to each of them. `None` for one area.
+    pub(super) fn several_areas(&self, target: &ObjectRef) -> Result<Option<Vec<ObjectRef>>, AutoError> {
+        let mut count = 0;
+        self.with_range(target, |_, _, range, _| {
+            count = range.area_count();
+            Ok(AutoValue::Empty)
+        })?;
+        if count < 2 {
+            return Ok(None);
+        }
+        let AutoValue::Object(areas) = self.invoke_named(target, "Areas", InvokeKind::Get, &[])? else {
+            return Err(geometry::type_mismatch());
+        };
+        let area = |number: usize| match self.invoke_named(&areas, "Item", InvokeKind::Get, &[AutoValue::I4(number as i32)])? {
+            AutoValue::Object(area) => Ok(area),
+            _ => Err(geometry::type_mismatch()),
+        };
+        (1..=count).map(area).collect::<Result<_, _>>().map(Some)
+    }
     /// A one-area write whose protection rule is not the locked-cells one: `guard` answers it (dc-irelq).
     pub(super) fn mutate_range_guarded(
         &self,
