@@ -5950,9 +5950,9 @@ End Function
             let outcome = project.run_procedure(&mut session, &format!("Api.{entry}"), &[]).outcome;
             assert!(matches!(outcome, Outcome::Success(_)), "{backend:?}: {entry}: {outcome:?}");
         }
-        // What Excel adds to a control on a sheet is only on its OLEObject.
+        // The file doesn't say where this control is.
         let place = project.run_procedure(&mut session, "Api.EmbeddedProperty", &[]).outcome;
-        assert!(matches!(&place, Outcome::Failed(reason) if reason.contains("TopLeftCell")), "{place:?}");
+        assert!(matches!(&place, Outcome::RuntimeError { number: 1004, .. }), "{place:?}");
         let wrong_sheet = project.run_procedure(&mut session, "Api.WrongSheet", &[]).outcome;
         assert!(matches!(&wrong_sheet, Outcome::Failed(reason) if reason.contains("RunButton"))
             || matches!(wrong_sheet, Outcome::RuntimeError { number: 438, .. }), "{wrong_sheet:?}");
@@ -5986,7 +5986,7 @@ fn workbook_with_controls(sheet_code: &str, module: &str, cells: &str, controls:
     let mut parts = Vec::new();
     for (index, (name, class, state, properties)) in controls.iter().enumerate() {
         let n = index + 1;
-        own.push_str(&format!(r#"<control shapeId="{}" name="{name}" r:id="ocx{n}"><controlPr {properties}><anchor><from><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>{n}</xdr:row><xdr:rowOff>0</xdr:rowOff></from><to><xdr:col>3</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>0</xdr:rowOff></to></anchor></controlPr></control>"#, 1024 + n, n + 1));
+        own.push_str(&format!(r#"<control shapeId="{}" name="{name}" r:id="ocx{n}"><controlPr {properties}><anchor moveWithCells="1"><from><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>{n}</xdr:row><xdr:rowOff>0</xdr:rowOff></from><to><xdr:col>3</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>0</xdr:rowOff></to></anchor></controlPr></control>"#, 1024 + n, n + 1));
         links.push_str(&format!(r#"<Relationship Id="ocx{n}" Type="{RELATIONSHIPS}/control" Target="../activeX/activeX{n}.xml"/>"#));
         types.push_str(&format!(r#"<Override PartName="/xl/activeX/activeX{n}.xml" ContentType="application/vnd.ms-office.activeX+xml"/><Override PartName="/xl/activeX/activeX{n}.bin" ContentType="application/vnd.ms-office.activeX"/>"#));
         parts.push((format!("xl/activeX/activeX{n}.xml"), format!(r#"<ax:ocx xmlns:ax="http://schemas.microsoft.com/office/2006/activeX" xmlns:r="{RELATIONSHIPS}" ax:classid="{{{class}}}" ax:persistence="persistStreamInit" r:id="rId1"/>"#).into_bytes()));
@@ -6153,7 +6153,7 @@ End Sub
                 "LateBound: Late|Late|True|True",
                 "Pressed: Go|True|1|2",
                 "Linked: False|True|3|fig|plum",
-                "AsObjects: 4|1RunButton 2Flag 3Pick 4Odd |Found|Forms.CheckBox.1|C1|2|False|False|True|$A$1|Controls!D1:D3|True|RunButton|1004",
+                "AsObjects: 4|1RunButton 2Flag 3Pick 4Odd |Found|Forms.CheckBox.1|C1|2|False|False|True|$B$3|Controls!D1:D3|True|RunButton|1004",
                 "Stops: Success(Empty)",
                 "Saved: CheckBox|Ready|True|True|3|pear|fig",
             ],
@@ -6285,6 +6285,130 @@ End Sub
         .with_context(calc_vba::LoadContext::default());
     let project = calc_host_vba::open_file_project(&placement, &grant, &mut again, name, 1_000_000, None).unwrap().unwrap();
     assert_eq!(run(&project, &mut again, "Now"), changed);
+}
+
+/// The cells a control is linked to and takes its list from, and whether it prints, set by macro: they work at once, follow
+/// a row that is inserted, and are in the saved file (dc-3zb90).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_save_keeps_the_cells_of_a_control() {
+    use calc_host_vba::{Outcome, ProcedureResult};
+    const API: &str = r#"
+Option Explicit
+Public Sub Change()
+    With Sheet1.OLEObjects("Flag")
+        .LinkedCell = "C4": .PrintObject = False: .AutoLoad = True
+    End With
+    With Sheet1.OLEObjects("Pick")
+        .ListFillRange = "D1:D2": .LinkedCell = "Controls!E1"
+    End With
+    Sheet1.Flag.Value = True
+End Sub
+Public Sub Insert()
+    Sheet1.Rows(1).Insert
+    Sheet1.Flag.Value = False
+End Sub
+Public Function Now() As String
+    Dim Item As OLEObject
+    For Each Item In Sheet1.OLEObjects
+        Now = Now & Item.Name & " " & Item.LinkedCell & " "
+        If Item.Name = "Pick" Then Now = Now & Item.ListFillRange
+        Now = Now & " " & Item.PrintObject & Item.AutoLoad & "|"
+    Next
+    Now = Now & Sheet1.Pick.ListCount & Sheet1.Pick.List(1) & "|" & Sheet1.Flag.Value & "|" & Sheet1.Range("C4").Value & "|" & Sheet1.Range("C5").Value
+End Function
+"#;
+    let cells = concat!(
+        r#"<row r="1"><c r="D1" t="inlineStr"><is><t>apple</t></is></c></row>"#,
+        r#"<row r="2"><c r="D2" t="inlineStr"><is><t>pear</t></is></c></row><row r="3"><c r="D3" t="inlineStr"><is><t>fig</t></is></c></row>"#,
+    );
+    let bytes = workbook_with_controls("Option Explicit\n", API, cells, &[
+        ("Flag", "8BD21D40-EC42-11CE-9E0D-00AA006002F3", &[], r#"linkedCell="C1""#),
+        ("Pick", "8BD21D30-EC42-11CE-9E0D-00AA006002F3", &[], r#"listFillRange="Controls!D1:D3""#),
+    ]);
+    let grant = calc_host_vba::ProjectGrant::trust_all("authored controls", calc_macro_security::VbaPolicy::Guarded);
+    let name = "Controls.xlsm";
+    let runtime = calc_host::automation::HostRuntime::new();
+    let open = |bytes: &[u8]| {
+        let mut session = opened(bytes, name);
+        let placement = calc_host_vba::Placement::new_book_in(&runtime)
+            .with_context(calc_vba::LoadContext::default());
+        let project = calc_host_vba::open_file_project(&placement, &grant, &mut session, name, 1_000_000, None).unwrap().unwrap();
+        (session, project)
+    };
+    let run = |project: &std::rc::Rc<calc_host_vba::WorkbookEvents>, session: &mut HostSession, entry: &str| {
+        match project.run_procedure(session, &format!("Api.{entry}"), &[]).outcome {
+            Outcome::Success(ProcedureResult::Text(text)) => text,
+            Outcome::Success(_) => String::new(),
+            other => format!("{other:?}"),
+        }
+    };
+    let (mut session, project) = open(&bytes);
+    assert_eq!(run(&project, &mut session, "Now"), "Flag C1  TrueFalse|Pick  Controls!D1:D3 TrueFalse|3pear|False||");
+    assert_eq!(run(&project, &mut session, "Change"), "");
+    let changed = "Flag C4  FalseTrue|Pick Controls!E1 D1:D2 TrueFalse|2pear|True|True|";
+    assert_eq!(run(&project, &mut session, "Now"), changed);
+    let mut saved = Vec::new();
+    session.save_copy(&Default::default(), &mut saved).unwrap();
+    let (mut again, second) = open(&saved);
+    assert_eq!(run(&second, &mut again, "Now"), changed);
+
+    assert_eq!(run(&project, &mut session, "Insert"), "");
+    let moved = "Flag C5  FalseTrue|Pick Controls!E2 D2:D3 TrueFalse|2pear|False||False";
+    assert_eq!(run(&project, &mut session, "Now"), moved);
+    let mut saved = Vec::new();
+    session.save(&Default::default(), &mut saved).unwrap();
+    let (mut again, third) = open(&saved);
+    assert_eq!(run(&third, &mut again, "Now"), moved);
+}
+
+/// `Sheet1.CheckBox1.LinkedCell`: a control on a sheet has members of its OLEObject beside those of its class (dc-3zb90).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_control_on_a_sheet_answers_for_its_ole_object() {
+    use calc_host_vba::{Outcome, ProcedureResult};
+    const CODE: &str = r#"
+Option Explicit
+Public Sub Change()
+    Flag.LinkedCell = "C4": Me.Flag.PrintObject = False: Flag.Placement = xlMove
+    Pick.ListFillRange = "D1:D2": Pick.AutoLoad = True
+    Flag.Value = True
+    Flag.BringToFront
+End Sub
+Public Function Now() As String
+    Dim Late As Object
+    Set Late = Me.OLEObjects("Flag").Object
+    Now = Flag.LinkedCell & " " & Flag.PrintObject & Flag.AutoLoad & " " & Flag.Placement & " " & Flag.TopLeftCell.Address & "|" & Pick.ListFillRange & " " & Pick.ListCount & Pick.AutoLoad
+    Now = Now & "|" & Me.Range("C4").Value & "|" & Late.LinkedCell & "|" & Me.OLEObjects("Flag").LinkedCell & Me.OLEObjects("Flag").Placement
+    On Error Resume Next
+    Flag.LinkedCell = "no cell"
+    Now = Now & "|" & Err.Number & " " & Flag.LinkedCell
+End Function
+"#;
+    let cells = concat!(
+        r#"<row r="1"><c r="D1" t="inlineStr"><is><t>apple</t></is></c></row>"#,
+        r#"<row r="2"><c r="D2" t="inlineStr"><is><t>pear</t></is></c></row><row r="3"><c r="D3" t="inlineStr"><is><t>fig</t></is></c></row>"#,
+    );
+    let bytes = workbook_with_controls(CODE, "Option Explicit\n", cells, &[
+        ("Flag", "8BD21D40-EC42-11CE-9E0D-00AA006002F3", &[], r#"linkedCell="C1""#),
+        ("Pick", "8BD21D30-EC42-11CE-9E0D-00AA006002F3", &[], r#"listFillRange="Controls!D1:D3""#),
+    ]);
+    let grant = calc_host_vba::ProjectGrant::trust_all("authored controls", calc_macro_security::VbaPolicy::Guarded);
+    let name = "Controls.xlsm";
+    for backend in backends() {
+        let mut session = opened(&bytes, name);
+        let runtime = calc_host::automation::HostRuntime::new();
+        let placement = calc_host_vba::Placement::new_book_in(&runtime).with_context(calc_vba::LoadContext::default());
+        let project = calc_host_vba::open_file_project(&placement, &grant, &mut session, name, 1_000_000, Some(backend)).unwrap().unwrap();
+        let mut run = |entry: &str| match project.run_procedure(&mut session, &format!("Sheet1.{entry}"), &[]).outcome {
+            Outcome::Success(ProcedureResult::Text(text)) => text,
+            Outcome::Success(_) => String::new(),
+            other => format!("{other:?}"),
+        };
+        assert_eq!(run("Now"), "C1 TrueFalse 2 $B$2|Controls!D1:D3 3False||C1|C12|1004 C1", "{backend:?}");
+        assert_eq!(run("Change"), "", "{backend:?}");
+        assert_eq!(run("Now"), "C4 FalseFalse 2 $B$2|D1:D2 2True|True|C4|C42|1004 C4", "{backend:?}");
+    }
 }
 
 /// Code gives controls another place, size and font, and hides and shows them: in the file they are so too, in

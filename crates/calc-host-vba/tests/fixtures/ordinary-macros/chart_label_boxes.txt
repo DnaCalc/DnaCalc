@@ -36,7 +36,7 @@ Dim s As Series: Range("A1:C4").Value = 5: Range("A2:A4").Value = "x": Set s = A
 s.Formula = "=SERIES(Data!$B$1,Data!$A$2:$A$4,Data!$B$2:$B$4,1)": r = s.FormulaR1C1
 s.FormulaR1C1 = "=SERIES(Data!R1C3,Data!R2C1:R4C1,Data!R2C3:R4C3,1)": r = r & "/" & s.Formula
 s.FormulaLocal = "=SERIES(""a,b"",Data!$A$2:$A$4,{1,2},1)": r = r & "/" & s.FormulaLocal
-# labels_from_cells | True good, 3;5;12.5%, 2;late, 6|again True better, 3;5;12.5%, 2;late, 6|better, 3North/False
+# labels_from_cells | True good, 3;, 5;12.5%, 2;late, 6|again True better, 3;, 5;12.5%, 2;late, 6|North/False
 Dim c As Chart, s As Series, w As Workbook, p, i
 For i = 1 To 4: Cells(i + 1, 1).Value = "P" & i: Cells(i + 1, 2).Value = Array(3, 5, 2, 6)(i - 1): Next i
 Range("B1").Value = "North": Range("C2").Value = "good": Range("C4").Value = 0.125: Range("C4").NumberFormat = "0.0%": Range("C5").Value = "late"

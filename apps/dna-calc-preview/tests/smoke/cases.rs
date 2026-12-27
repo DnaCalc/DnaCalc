@@ -10557,7 +10557,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                     return suggestion.closest('[data-cell=B3] [data-dna-editor]') !== null
                         && Math.abs(suggestion.getBoundingClientRect().left
                             - suggestion.previousElementSibling.getBoundingClientRect().right) < 1
-                        && getComputedStyle(suggestion).color !== getComputedStyle(suggestion.previousElementSibling).color;
+                        && getComputedStyle(suggestion).color !== getComputedStyle(suggestion.previousElementSibling).color
+                        && getComputedStyle(suggestion.previousElementSibling).color === getComputedStyle(suggestion.closest('td')).color;
                 })()
             "#)),
             Action::Keys("[data-dna-editor] textarea", "\u{e003}"),
@@ -21777,6 +21778,15 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Ribbon("h", &["TabHome.GroupFont.CellFillColorPicker", "TabHome.GroupFont.CellFillColorPicker.light-green"]),
             Action::Wait(Check::Js("B2 is light green", "getComputedStyle(document.querySelector('[data-cell=B2]')).backgroundColor === 'rgb(146, 208, 80)'")),
             Action::Wait(Check::Absent("[data-dnacalc='ribbon'] [role=menu]")),
+            // Text is typed on the cell's own fill in one colour. A formula has the colours of its parts, on paper.
+            Action::Keys("grid", "Hello World"),
+            Action::Wait(Check::Js("text is typed on the cell's fill", "(() => { const editor = document.querySelector('[data-cell=B2] .oc-editor'); return editor?.querySelector('pre').textContent.trim() === 'Hello World' && editor.querySelectorAll('pre span').length === 1 && getComputedStyle(editor).backgroundColor === 'rgb(146, 208, 80)' && getComputedStyle(editor.querySelector('pre')).color === getComputedStyle(editor.closest('td')).color; })()")),
+            Action::Keys("[data-dna-editor] textarea", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dna-editor]")),
+            Action::Keys("grid", "=A1"),
+            Action::Wait(Check::Js("a formula is typed on paper", "(() => { const editor = document.querySelector('[data-cell=B2] .oc-editor'); return editor?.querySelectorAll('pre span').length === 2 && getComputedStyle(editor).backgroundColor !== 'rgb(146, 208, 80)'; })()")),
+            Action::Keys("[data-dna-editor] textarea", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dna-editor]")),
             Action::Click("[data-cell=C3]"),
             Action::Ribbon("h", &["TabHome.GroupFont.CellFillColorPicker"]),
             Action::Wait(Check::Js("C3 has the last color", "getComputedStyle(document.querySelector('[data-cell=C3]')).backgroundColor === 'rgb(146, 208, 80)'")),

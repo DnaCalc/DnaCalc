@@ -1139,7 +1139,8 @@ impl HostState {
                 let on_cells = self.anchor_rectangle(sheet, &shape.anchor);
                 let on_cells = if quarter(shape.rotation) { swapped(on_cells) } else { on_cells };
                 let same = |a: f64, b: f64| (a - b).abs() < 0.01;
-                if !shape.made
+                // The picture of an ActiveX control states no transform.
+                if !shape.made && shape.extent != (0, 0)
                     || same(stated.0, on_cells.0) && same(stated.1, on_cells.1) && same(stated.2, on_cells.2) && same(stated.3, on_cells.3)
                 {
                     stated

@@ -361,8 +361,14 @@ impl WebView {
     /// has drawn something. A browser that is not visible to itself draws nothing, and would be empty at first.
     fn show_once_painted(&self) -> Result<(), String> {
         let (covered, controller, parent) = (self.covered.clone(), self.controller.clone(), self.parent as usize);
+        let begun = self.loading.clone();
         let hears = WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
             let Some(args) = args else { return Ok(()) };
+            // The test page can say it late, when the browser is out of sight again for the page that follows
+            // (`cover`). That page has not begun to load then, and it says it itself.
+            if begun.get().is_none() {
+                return Ok(());
+            }
             let mut message = PWSTR::null();
             // A message that is not text is the application's.
             if unsafe { args.TryGetWebMessageAsString(&mut message) }.is_ok()

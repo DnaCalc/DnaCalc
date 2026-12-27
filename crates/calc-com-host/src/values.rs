@@ -115,7 +115,10 @@ pub(crate) fn to_variant(objects: &dyn Objects, value: &AutoValue) -> Result<VAR
                 },
             ];
             let first = 2 - rank as usize;
-            let held = ArrayOwner::new(unsafe { SafeArrayCreate(VT_VARIANT, rank, bounds[first..].as_ptr()) })?;
+            // Numbers that are all Single make an array of Single, as `Shape.Vertices` answers.
+            let single = array.values.iter().all(|value| matches!(value, AutoValue::R4(_)));
+            let element = if single { VT_R4 } else { VT_VARIANT };
+            let held = ArrayOwner::new(unsafe { SafeArrayCreate(element, rank, bounds[first..].as_ptr()) })?;
             for row in 0..rows {
                 for column in 0..columns {
                     let value = to_variant(
@@ -126,18 +129,17 @@ pub(crate) fn to_variant(objects: &dyn Objects, value: &AutoValue) -> Result<VAR
                         lower_row.checked_add_unsigned(row).unwrap(),
                         lower_column.checked_add_unsigned(column).unwrap(),
                     ];
-                    unsafe {
-                        SafeArrayPutElement(
-                            held.0,
-                            indices[first..].as_ptr(),
-                            (&value as *const VARIANT).cast(),
-                        )
-                    }
+                    let number = match &array.values[row as usize * columns as usize + column as usize] {
+                        AutoValue::R4(number) if single => Some(*number),
+                        _ => None,
+                    };
+                    let place = number.as_ref().map_or((&value as *const VARIANT).cast(), |number| (number as *const f32).cast());
+                    unsafe { SafeArrayPutElement(held.0, indices[first..].as_ptr(), place) }
                     .map_err(status)?;
                 }
             }
             tagged(
-                VT_ARRAY | VT_VARIANT,
+                VARENUM(VT_ARRAY.0 | element.0),
                 VARIANT_0_0_0 {
                     parray: held.take(),
                 },
