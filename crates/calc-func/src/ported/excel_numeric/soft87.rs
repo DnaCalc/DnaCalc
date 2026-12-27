@@ -1849,12 +1849,14 @@ const LN2_F2XM1_INTEL: u128 = 0xB172_17F7_D1CF_79AB_C000_0000_0000_0000;
 /// The Intel F2XM1 series below 1/4, `e^t - 1 = t + t^2/2 + c3 t^3 + ... + c12 t^12`: the odd
 /// coefficients c3 to c11, 67 bits each. The INTEL-6-207 fit is refined by
 /// the rounding intervals on INTEL-6-60 (dc-gj1cr.4, docs/x87-atlas/CLAIMS.md).
+/// Simultaneous Horner crossings constrain the highest terms. The
+/// coefficient of the twelfth power still has a range.
 const F2XM1_INTEL_ODD: [Big; 5] = [
     Big { neg: false, e: -3, m: 0xAAAA_AAAA_AAAA_AAB1_C000_0000_0000_0000 },
     Big { neg: false, e: -7, m: 0x8888_8888_8887_B6C4_2000_0000_0000_0000 },
     Big { neg: false, e: -13, m: 0xD00D_00D0_2C76_8832_8000_0000_0000_0000 },
     Big { neg: false, e: -19, m: 0xB8EF_1B1C_0709_8E75_6000_0000_0000_0000 },
-    Big { neg: false, e: -26, m: 0xD751_6CB6_81F3_81E4_6000_0000_0000_0000 },
+    Big { neg: false, e: -26, m: 0xD751_6CB6_81F3_819D_0000_0000_0000_0000 },
 ];
 
 /// The even coefficients c4 to c12 of the same series.
@@ -1862,8 +1864,8 @@ const F2XM1_INTEL_EVEN: [Big; 5] = [
     Big { neg: false, e: -5, m: 0xAAAA_AAAA_AAAA_AAB1_6000_0000_0000_0000 },
     Big { neg: false, e: -10, m: 0xB60B_60B6_0B5F_A85E_8000_0000_0000_0000 },
     Big { neg: false, e: -16, m: 0xD00D_00D0_2BA3_6DB1_4000_0000_0000_0000 },
-    Big { neg: false, e: -22, m: 0x93F2_7C1D_E83A_C10B_E000_0000_0000_0000 },
-    Big { neg: false, e: -29, m: 0x8F8B_6D2B_A1A2_7590_A000_0000_0000_0000 },
+    Big { neg: false, e: -22, m: 0x93F2_7C1D_E83A_C10D_6000_0000_0000_0000 },
+    Big { neg: false, e: -29, m: 0x8F8B_6D2B_A1A2_5135_8000_0000_0000_0000 },
 ];
 
 /// Horner's rule in the Intel series. Only the leading coefficient enters a product
@@ -4234,6 +4236,22 @@ mod tests {
             (0x3ffa_e9e1_73ad_806e_a48d, 0x3fff_93fe_97b7_f27d_a1da, 0x173f, 0x3ffa_ca1e_54a0_b147_b23e),
         ] {
             assert_eq!(intel::ext_fpatan(&value(y), &value(x), cw), value(expected), "{y:x} {x:x}");
+        }
+    }
+
+    /// INTEL-6-60, simultaneous crossings in the small even and odd series.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn intel_f2xm1_small_inner_sums() {
+        let value = |h: u128| pack_raw(h >> 79 == 1, (h >> 64) as u16 & 0x7fff, h as u64);
+        for (x, cw, expected) in [
+            (0x3ffc_eaf6_44eb_8128_14cc, 0x1b3f, 0x3ffc_b087_8965_ffab_ee5d),
+            (0xbffc_e085_e3c0_017e_66dd, 0x1b3f, 0xbffc_9060_dd9c_c5a5_7511),
+            (0x3ffc_a67c_c951_1bb6_736c, 0x173f, 0x3ffb_f44e_ef1e_6c81_4959),
+            (0x3ffc_faa3_f6be_b59c_9f6d, 0x133f, 0x3ffc_bd56_987d_35bc_170b),
+            (0x3ffc_ad82_e31e_9ee3_fcc4, 0x133f, 0x3ffb_ff3b_a183_50e2_9949),
+        ] {
+            assert_eq!(intel::ext_f2xm1(&value(x), cw), value(expected), "{x:020x} {cw:04x}");
         }
     }
 

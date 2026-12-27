@@ -172,6 +172,21 @@ Under RD the processor returned `3ffa:a980e3dd24e33dbf` and the
 model `3ffa:a980e3dd24e33dc0`. The table change leaves that
 separate polynomial alone.
 
+### Intel F2XM1 small inner sums (2026-12-27)
+
+On INTEL-6-60, atlas seed 4824 exposed 28 different inputs below 1/4
+at which the answer differed. For each half of the series, follow the
+drift of the two outer sums relative to a ratio of 7/4 or 21/8,
+then keep the crossings that also expose the next sum. Work backwards
+through the rounded products to bound the last two coefficients.
+Relative to 648598b5f in units of the 67th bit, the tenth power moves
++12 and the eleventh moves −571. For the twelfth the interval was
+(−74464.46, −74449.50), so −74457 is provisional. The bounds assume
+the current evaluation order and the other coefficients.
+The earlier 28 inputs agree after the change. On 31 further crossings
+(seeds 4981 and 4982), comparing all four rounding modes, 3 differed
+before and 0 after. See also `intel_f2xm1_small_inner_sums`.
+
 ### Intel F2XM1 even table terms (2026-12-27)
 
 The earlier minimax values for powers 4 and 6 missed inputs near two
