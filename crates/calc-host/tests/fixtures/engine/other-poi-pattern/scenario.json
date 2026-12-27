@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-poi-pattern",
+  "shape": [
+    "poi"
+  ],
+  "source": {
+    "author": "Apache POI mailing list",
+    "url": "https://www.mail-archive.com/dev%40poi.apache.org/msg43244.html",
+    "section": "Bug 69878 / COUNTIF punctuation",
+    "statement": "A literal plus or backslash can change how a COUNTIF pattern is interpreted."
+  },
+  "description": "Mix plus, backslash and wildcard punctuation with an escaped question mark. Binary weights identify matches.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "a+b",
+          "A2": "ab",
+          "A3": "a?b",
+          "A4": "a\\b",
+          "A5": "a*b",
+          "B1": 1,
+          "B2": 2,
+          "B3": 4,
+          "B4": 8,
+          "B5": 16,
+          "C1": "a+b",
+          "D1": "=COUNTIF(A1:A5,C1)",
+          "D2": "=SUMIF(A1:A5,C1,B1:B5)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!C1","a\\b"],
+    ["set","Grid!C1","a~?b"],
+    ["set","Grid!C1","a~*b"],
+    ["set","Grid!C1","a?b"],
+    ["set","Grid!C1","a*"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-fj-negative-half",
+  "shape": [
+    "fj"
+  ],
+  "source": {
+    "author": "Formula.js issue tracker",
+    "url": "https://github.com/formulajs/formulajs/issues/228",
+    "section": "Formula.js #228",
+    "statement": "Negative half values may round toward zero."
+  },
+  "description": "Check both signs around a tie and at a negative digit position. Compare ROUND with MROUND of the magnitude.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": -10.5,
+          "A2": 0,
+          "B1": "=ROUND(A1,A2)",
+          "B2": "=SIGN(A1)*MROUND(ABS(A1),10^(-A2))",
+          "B3": "=ROUND(-A1,A2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",-10.4999999999999],
+    ["set","Grid!A1",-10.5000000000001],
+    ["set","Grid!A1",-15],
+    ["set","Grid!A2",-1],
+    ["set","Grid!A1",15],
+    ["calculate-full"]
+  ]
+}

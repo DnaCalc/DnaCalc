@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gc-vanish-manual",
+  "shape": [
+    "vanish"
+  ],
+  "source": {
+    "author": "GridCraft issue tracker",
+    "url": "https://github.com/storytold/gridcraft/issues/4469",
+    "section": "GridCraft #4469",
+    "statement": "INDIRECT readers may miss invalidation when a spill goes away."
+  },
+  "description": "Refresh the dependent sheet before the source. Retest it after a source-only calculation and compare the last occupied child with its direct reference.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Watch",
+        "cells": {
+          "A1": "=INDIRECT(\"Emit!A3\")",
+          "B1": "=Emit!A3",
+          "C1": "=ROWS(Emit!A1#)"
+        }
+      },
+      {
+        "name": "Emit",
+        "cells": {
+          "B1": 4,
+          "A1": "=SEQUENCE(B1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Emit!B1",1],
+    ["calculate-sheet","Watch"],
+    ["calculate-sheet","Emit"],
+    ["calculate-sheet","Watch"],
+    ["calculate"],
+    ["set","Emit!B1",3],
+    ["calculate-range","Emit!A1"],
+    ["calculate-sheet","Watch"],
+    ["calc-mode","automatic"],
+    ["calculate-full"]
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-cx-delete-first",
+  "shape": [
+    "cx"
+  ],
+  "source": {
+    "author": "ClosedXML issue tracker",
+    "url": "https://github.com/ClosedXML/ClosedXML/issues/2866",
+    "section": "ClosedXML #2866",
+    "statement": "A named range may incorrectly include the preceding row when its first row is deleted."
+  },
+  "description": "Put a sentinel above a two-row name. Delete the first row, then change the sentinel and the surviving value independently.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": 1024,
+          "A3": 3,
+          "A4": 5,
+          "B1": "=SUM(Subset)",
+          "C1": "=ROWS(Subset)",
+          "D1": "=SUM(A3:A4)",
+          "E1": "=ROW(INDEX(Subset,1))"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Subset",
+        "refers_to": "=Grid!$A$3:$A$4"
+      }
+    ]
+  },
+  "steps": [
+    ["delete-rows","Grid",3,1],
+    ["set","Grid!A2",2048],
+    ["set","Grid!A3",7],
+    ["calculate"],
+    ["calculate-rebuild"]
+  ]
+}

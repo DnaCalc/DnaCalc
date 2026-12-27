@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gc-vanish-early",
+  "shape": [
+    "vanish"
+  ],
+  "source": {
+    "author": "GridCraft issue tracker",
+    "url": "https://github.com/storytold/gridcraft/issues/5294",
+    "section": "GridCraft #5294",
+    "statement": "A text-based reference can retain a value after the spill that supplied it has shrunk."
+  },
+  "description": "Place the dynamic reader before its source. Compare it with a direct reader through growth, collapse, an unrelated edit and recalculation.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "F1": 0,
+          "C1": "=IF(F1=1,SEQUENCE(3,1,7),0)",
+          "A1": "=N(INDIRECT(\"C2\"))+N(INDIRECT(\"C3\"))",
+          "E1": "=N(C2)+N(C3)",
+          "E2": "=ISBLANK(C3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!F1",1],
+    ["set","Grid!F1",2],
+    ["set","Grid!G1",93],
+    ["calculate"],
+    ["set","Grid!F1",1],
+    ["set","Grid!F1",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

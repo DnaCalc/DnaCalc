@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ep-round-multiple",
+  "shape": [
+    "ep"
+  ],
+  "source": {
+    "author": "EPPlus issue tracker",
+    "url": "https://github.com/EPPlusSoftware/EPPlus/issues/2680",
+    "section": "EPPlus #2680",
+    "statement": "A decimal significance can yield a rounded value that is not the expected multiple."
+  },
+  "description": "Compare original, MATH and PRECISE forms with decimal significance and with a negative input.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 4.43,
+          "A2": 0.3,
+          "B1": "=CEILING(A1,A2)",
+          "B2": "=FLOOR(A1,A2)",
+          "B3": "=CEILING.MATH(A1,A2)",
+          "B4": "=FLOOR.MATH(A1,A2)",
+          "B5": "=CEILING.PRECISE(A1,A2)",
+          "B6": "=FLOOR.PRECISE(A1,A2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",4.5],
+    ["set","Grid!A1",-4.5],
+    ["set","Grid!A2",0.1],
+    ["set","Grid!A1",1.5],
+    ["set","Grid!A1",1.50000000000001],
+    ["calculate-rebuild"]
+  ]
+}

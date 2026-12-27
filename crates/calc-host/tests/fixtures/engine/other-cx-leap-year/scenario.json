@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-cx-leap-year",
+  "shape": [
+    "cx"
+  ],
+  "source": {
+    "author": "ClosedXML issue tracker",
+    "url": "https://github.com/ClosedXML/ClosedXML/issues/2920",
+    "section": "ClosedXML #2920",
+    "statement": "Actual/actual YEARFRAC and US 30/360 can differ at leap-year and February endpoints."
+  },
+  "description": "Move the finish by one day either side of the anniversary, then compare equal February dates across a leap day.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=DATE(2000,1,1)",
+          "A2": "=DATE(2001,1,1)",
+          "B1": "=YEARFRAC(A1,A2,1)",
+          "B2": "=YEARFRAC(A1,A2,0)",
+          "B3": "=A2-A1"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A2","=DATE(2000,12,31)"],
+    ["formula","Grid!A2","=DATE(2001,1,2)"],
+    ["formula","Grid!A1","=DATE(2019,2,28)"],
+    ["formula","Grid!A2","=A1"],
+    ["formula","Grid!A2","=DATE(2020,2,29)"],
+    ["calculate-full"]
+  ]
+}

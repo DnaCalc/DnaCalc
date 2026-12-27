@@ -1,0 +1,50 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "lo-manual-arrays",
+  "shape": [
+    "manual"
+  ],
+  "source": {
+    "author": "LibreOffice Bugzilla",
+    "url": "https://bugs.documentfoundation.org/show_bug.cgi?id=172989",
+    "section": "Calc #172989",
+    "statement": "Array formulas were reported to update with automatic calculation disabled."
+  },
+  "description": "Observe scalar, legacy array and spill readers of the same name before and after a partial calculation.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "B1": "=PairSum",
+          "D1": "=A1:A2+PairSum",
+          "E1": "=SUM(D1#)"
+        },
+        "arrays": [
+          [
+            "C1:C2",
+            "=A1:A2+PairSum"
+          ]
+        ]
+      }
+    ],
+    "names": [
+      {
+        "name": "PairSum",
+        "refers_to": "=SUM(Grid!$A$1:$A$2)"
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A1",8],
+    ["calculate-range","Grid!B1"],
+    ["calculate-range","Grid!C1:C2"],
+    ["calculate"],
+    ["set","Grid!A2",0],
+    ["calc-mode","automatic"],
+    ["calculate-rebuild"]
+  ]
+}

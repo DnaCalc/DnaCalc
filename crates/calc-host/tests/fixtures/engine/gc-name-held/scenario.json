@@ -1,0 +1,52 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gc-name-held",
+  "shape": [
+    "name"
+  ],
+  "source": {
+    "author": "GridCraft issue tracker",
+    "url": "https://github.com/storytold/gridcraft/issues/4999",
+    "section": "GridCraft #4999",
+    "statement": "A name retargeted in manual mode has both a dependency change and a held value to observe."
+  },
+  "description": "Use three distinct values and nested names. Recalculate only the direct reader after changing the definition. Mutate both targets and change back under automatic calculation.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 17,
+          "A2": 41,
+          "A3": 95,
+          "B1": "=SourceCell",
+          "C1": "=TimesTwo",
+          "D1": "=B1*2-C1"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "SourceCell",
+        "refers_to": "=Grid!$A$1"
+      },
+      {
+        "name": "TimesTwo",
+        "refers_to": "=2*SourceCell"
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["name","SourceCell","=Grid!$A$2"],
+    ["calculate-range","Grid!B1"],
+    ["set","Grid!A1",21],
+    ["set","Grid!A2",49],
+    ["calculate"],
+    ["name","SourceCell","=Grid!$A$3"],
+    ["calc-mode","automatic"],
+    ["set","Grid!A2",51],
+    ["set","Grid!A3",99],
+    ["calculate-rebuild"]
+  ]
+}

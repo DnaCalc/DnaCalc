@@ -1,0 +1,33 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-pf-random-reuse",
+  "shape": [
+    "pf"
+  ],
+  "source": {
+    "author": "formulas issue tracker",
+    "url": "https://github.com/vinci1it2000/formulas/issues/188",
+    "section": "formulas #188",
+    "statement": "Separate RAND calls can incorrectly share a result."
+  },
+  "description": "Observe equality only. Compare independent calls with two references to the same LET binding, then a closure invoked twice. Independent draws can coincide by chance.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=RAND()=RAND()",
+          "B1": "=LET(draw,RAND(),draw=draw)",
+          "C1": "=LET(draw,LAMBDA(RAND()),draw()=draw())"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calculate"],
+    ["set","Grid!D1",2],
+    ["calculate-full"],
+    ["calculate-rebuild"],
+    ["calculate"]
+  ]
+}

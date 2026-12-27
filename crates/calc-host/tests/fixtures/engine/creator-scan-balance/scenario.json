@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-scan-balance",
+  "shape": [
+    "scan"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "url": "https://exceljet.net/formulas/running-balance-with-debits-and-credits",
+    "section": "Dave Bruns / Running balance",
+    "statement": "SCAN can take SUM as a function or use a two-argument LAMBDA to accumulate changes."
+  },
+  "description": "Compare the two forms under cancellation, blank input and error recovery.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "A2": 8,
+          "A3": 2,
+          "B1": 5,
+          "B2": 7,
+          "B3": 1,
+          "C1": 10,
+          "D1": "=SCAN(C1,B1:B3-A1:A3,SUM)",
+          "E1": "=SCAN(C1,B1:B3-A1:A3,LAMBDA(t,v,t+v))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!C1",1000000000000000],
+    ["set","Grid!B2",0.1],
+    ["clear","Grid!A1"],
+    ["formula","Grid!A2","=NA()"],
+    ["set","Grid!A2",8],
+    ["calculate-full"]
+  ]
+}

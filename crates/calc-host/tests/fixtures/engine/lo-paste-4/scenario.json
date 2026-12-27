@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "lo-paste-4",
+  "shape": [
+    "paste"
+  ],
+  "source": {
+    "author": "LibreOffice Bugzilla",
+    "url": "https://bugs.documentfoundation.org/show_bug.cgi?id=120660",
+    "section": "Calc #120660",
+    "statement": "Copying only the inputs of a row gave different recalculation from copying its total too."
+  },
+  "description": "Copy 4 cells over a row, then edit one pasted input. Keep a second reader outside the paste.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": 1,
+          "B2": 2,
+          "C2": 3,
+          "D2": 4,
+          "E2": "=SUM(A2:D2)",
+          "A5": 9,
+          "B5": 8,
+          "C5": 7,
+          "D5": 6,
+          "E5": "=SUM(A5:D5)",
+          "F1": "=E2*3"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["copy","Grid!A5:D5","Grid!A2"],
+    ["set","Grid!C2",30],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

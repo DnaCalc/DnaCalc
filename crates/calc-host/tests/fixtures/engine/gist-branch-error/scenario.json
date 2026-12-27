@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gist-branch-error",
+  "shape": [
+    "branch"
+  ],
+  "source": {
+    "author": "jravier",
+    "url": "https://gist.github.com/jravier/d4474baa11d4439f9962767ccee2933a",
+    "section": "Conditional evaluation",
+    "statement": "IF, IFS and SWITCH have different evaluation strategies."
+  },
+  "description": "Inspect error visibility only. Change a zero denominator on an unselected branch and then select that branch.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 0,
+          "B1": "=IF(A1,7,1/A2)",
+          "B2": "=IFS(A1,7,TRUE,1/A2)",
+          "B3": "=SWITCH(A1,1,7,1/A2)",
+          "B4": "=CHOOSE(2-A1,7,1/A2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",0],
+    ["set","Grid!A2",2],
+    ["set","Grid!A1",1],
+    ["set","Grid!A2",0],
+    ["calculate-rebuild"]
+  ]
+}

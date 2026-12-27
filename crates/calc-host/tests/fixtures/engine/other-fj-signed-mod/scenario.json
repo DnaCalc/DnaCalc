@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-fj-signed-mod",
+  "shape": [
+    "fj"
+  ],
+  "source": {
+    "author": "Formula.js issue tracker",
+    "url": "https://github.com/formulajs/formulajs/issues/269",
+    "section": "Formula.js #269",
+    "statement": "A negative number or divisor can produce a remainder with the wrong sign, including at exact multiples."
+  },
+  "description": "Compare the built-in operation with the floor identity and a truncating quotient. Cross zero and decimal multiples.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": -6,
+          "A2": 3,
+          "B1": "=MOD(A1,A2)",
+          "B2": "=A1-A2*INT(A1/A2)",
+          "B3": "=QUOTIENT(A1,A2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",-10],
+    ["set","Grid!A2",-3],
+    ["set","Grid!A1",10],
+    ["set","Grid!A2",0],
+    ["set","Grid!A2",-0.1],
+    ["set","Grid!A1",0.3],
+    ["calculate-rebuild"]
+  ]
+}

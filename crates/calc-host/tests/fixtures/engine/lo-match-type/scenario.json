@@ -1,0 +1,35 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "lo-match-type",
+  "shape": [
+    "match"
+  ],
+  "source": {
+    "author": "LibreOffice Bugzilla",
+    "url": "https://bugs.documentfoundation.org/show_bug.cgi?id=147669",
+    "section": "Calc #147669",
+    "statement": "A number stored as text gave different exact MATCH results for constants and ranges."
+  },
+  "description": "Toggle lookup type, then turn one key into text while holding the inline numeric control fixed.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "B1": "=2&\"\"",
+          "C1": "=MATCH(B1,A1:A2,0)",
+          "D1": "=MATCH(B1,{2;3},0)",
+          "E1": "=MATCH(B1,A1:A2&\"\",0)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",2],
+    ["formula","Grid!A1","=2&\"\""],
+    ["formula","Grid!B1","=2&\"\""],
+    ["calculate-rebuild"]
+  ]
+}

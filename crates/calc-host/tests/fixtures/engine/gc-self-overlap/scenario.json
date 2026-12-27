@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gc-self-overlap",
+  "shape": [
+    "self"
+  ],
+  "source": {
+    "author": "GridCraft issue tracker",
+    "url": "https://github.com/storytold/gridcraft/issues/3401",
+    "section": "GridCraft #3401",
+    "statement": "A reference spilling back onto its input can change a child from numeric zero to text after full calculation."
+  },
+  "description": "Offset the output one column and two rows. Read a blank, text, and numeric input through a partial overlap, then replace the source with an acyclic one.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "start",
+          "B1": "tail",
+          "A2": 9,
+          "C2": 4,
+          "D8": "=D5",
+          "E8": "=TYPE(D5)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!B3","=A1:C5"],
+    ["set","Grid!A2",7],
+    ["set","Grid!B1","edit"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"],
+    ["formula","Grid!B3","=A1:C2"],
+    ["calculate-full"]
+  ]
+}

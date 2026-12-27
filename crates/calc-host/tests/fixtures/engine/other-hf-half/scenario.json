@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-hf-half",
+  "shape": [
+    "hf"
+  ],
+  "source": {
+    "author": "HyperFormula issue tracker",
+    "url": "https://github.com/handsontable/hyperformula/issues/1746",
+    "section": "HyperFormula #1746",
+    "statement": "A quotient just below a half can compare as a half yet round down."
+  },
+  "description": "Measure the stored quotient, equality, difference and rounded value across signs and near neighbours.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 21.9,
+          "A2": 0.2,
+          "B1": "=A1/A2",
+          "B2": "=ABS(B1)=109.5",
+          "B3": "=ABS(B1)-109.5",
+          "C1": "=ROUND(B1,0)",
+          "C2": "=ROUND(A1/A2,0)",
+          "C3": "=INT(ABS(B1)+0.5)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",21.8999999999999],
+    ["set","Grid!A1",21.9000000000001],
+    ["set","Grid!A1",-21.9],
+    ["set","Grid!A1",21.9],
+    ["calculate-full"]
+  ]
+}

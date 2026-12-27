@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-uf-tiny-round",
+  "shape": [
+    "uf"
+  ],
+  "source": {
+    "author": "Univer issue tracker",
+    "url": "https://github.com/dream-num/univer/issues/8576",
+    "section": "Univer #8576",
+    "statement": "Very small nonzero values can be treated as zero by ROUNDUP and CEILING."
+  },
+  "description": "Bracket the transition around machine epsilon, then try both signs at smaller magnitudes.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1e-16,
+          "B1": "=ROUNDUP(A1,0)",
+          "B2": "=ROUNDUP(A1,2)",
+          "B3": "=CEILING(A1,1)",
+          "B4": "=CEILING.MATH(A1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",2e-16],
+    ["set","Grid!A1",3e-16],
+    ["set","Grid!A1",1e-20],
+    ["set","Grid!A1",-1e-20],
+    ["set","Grid!A1",0],
+    ["calculate-full"]
+  ]
+}

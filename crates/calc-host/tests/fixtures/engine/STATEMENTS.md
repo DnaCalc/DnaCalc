@@ -2,6 +2,82 @@
 
 ## Summary
 
+The suite now contains **214 source-linked workbooks**. The [64 cases from
+ten more spreadsheet implementations](#other-spreadsheet-implementations)
+exposed a calculation difference even when the formula's own row is never
+selected. In [the shortest comparison](other-ep-excluded-sumif/scenario.json),
+Excel updates a total from 6 to 9. DNA Calc keeps 6 through a full rebuild.
+
+The [86 earlier workbooks](#deep-behaviour-tests) exposed 35 formula mismatches in
+six cases. The most useful numerical example is [a three-term running sum](gist-scan-plus/scenario.json).
+In SCAN and REDUCE, Excel returned zero where DNA Calc returned 0.125.
+Both engines returned zero for the same additions in separate worksheet cells.
+Three of the six cases show disagreements about overlapping spills and their readers.
+
+The [original 64 workbooks](#williams-and-microsoft) remain in the suite.
+[Run all 214 or select a group](#run-from-the-repository-root).
+
+## Other spreadsheet implementations
+
+The [47 source links](#other-implementation-sources) cover EPPlus, HyperFormula,
+IronCalc, ClosedXML, Excelize, Apache POI, Formula.js, Pycel, Python's
+`formulas` package and Univer. We wrote our own small workbooks based on the
+reported behaviours. The results compare DNA Calc with Excel for Windows.
+They do not measure these third-party implementations.
+
+### A conditional sum that includes its own address
+
+Start with [EPPlus #1687](https://github.com/EPPlusSoftware/EPPlus/issues/1687)
+and [the Excel readings](other-ep-excluded-sumif/excel.json). Iteration is off.
+
+| Row | A | B | C | D |
+|---|---|---|---|---|
+| 1 | in | 2 | `=B3+10` | `=SUMIF(A1:A2,"in",B1:B2)` |
+| 2 | in | 4 | | |
+| 3 | out | `=SUMIF(A1:A3,"in",B1:B3)` | | |
+
+Both totals start at 6. Replace B1 with 5. A3 stays `out` for the entire
+test, so B3 is never a selected input. Excel returns 9 in B3 and 19 in C1.
+DNA Calc returns 6 and 16. D1 returns 9 in both. B3 remains different after
+ordinary calculation, full calculation and dependency rebuild. At state 1
+the B3 binary64 values are `4022000000000000` and `4018000000000000`.
+
+| Excel readings | Failed formula observations | What changes |
+|---|---:|---|
+| [SUMIF](other-ep-excluded-sumif/excel.json), [SUMIFS](other-ep-excluded-sumifs/excel.json), [AVERAGEIF](other-ep-excluded-average/excel.json) | 48 | The formula row stays excluded. The first edit changes the average from 3 to 4.5 in Excel. DNA Calc keeps 3. |
+| [Enter after opening](other-ep-excluded-entry/excel.json) | 8 | B3 starts blank. When the formula is entered Excel returns 6 and DNA Calc returns 0. Shortening both ranges by one row restores agreement. |
+| [Toggle SUMIF](other-ep-conditional-sumif/excel.json), [toggle SUMIFS](other-ep-conditional-sumifs/excel.json) | 32 | The mismatch starts before the row is selected. After excluding it again Excel returns 13 and DNA Calc retains 6. |
+| [Two criteria in SUMIFS](other-ep-multi-sum/excel.json) and [AVERAGEIFS](other-ep-multi-average/excel.json) | 24 | One of the two tests always excludes the formula row. Reversing their order gives the same discrepancy. Both engines agree on the two-row control. |
+
+The [short range](other-ep-excluded-short/scenario.json), [IF guard](other-ep-conditional-guard/scenario.json)
+and [COUNTIFS](other-ep-multi-count/scenario.json) controls agree. These
+observations narrow the problem to how conditional aggregates handle potential
+self-references. They do not establish which internal calculation step is responsible.
+
+### Results for the additional 64 workbooks
+
+On 2026-12-27, Excel for Windows 16.0.20729.20116 (en-ZA) recorded 468 states.
+The DNA Calc scenario runner built from `13ca3626a` matched **1,662 of 1,774**
+formula observations, including 23 held values. The 112 mismatches above
+include repeated readings and dependent cells across eight workbooks. There
+were no refusals or missing states. All 2,009 constant observations, 1,774
+formula texts and 70 spill children matched. All 12 workbooks reopened in a
+fresh Excel session, including the eight with discrepancies, reproduced
+their recorded states exactly.
+
+The [RAND case](other-pf-random-reuse/scenario.json) compares Boolean
+relationships between draws. Independent draws could coincide by chance.
+The [formula replacement case](other-uf-replace-reader/scenario.json) checks
+sequential edits in manual mode. It does not simulate concurrent callbacks.
+
+To reproduce the difference alongside the short-range control, run
+
+```powershell
+cargo xtask scenario --case other-ep-excluded-sumif --case other-ep-excluded-short --case other-ep-excluded-entry --out target/conditional-sum
+```
+
+## Williams and Microsoft
+
 DNA Calc matched Excel on 2,387 of 2,414 formula observations (98.88%).
 Five workbooks exposed two differences across 537 workbook states.
 
@@ -23,7 +99,7 @@ the five affected workbooks, run this from the repository root.
 cargo xtask scenario --case cw-order-forward --case ms-order-block --case cw-lifting-width --case cw-lifting-legacy --case ms-choose-text --out target/statement-differences
 ```
 
-## Sources
+### Sources
 
 These 64 cases join the [engine corpus](README.md). They cover 33 sources. Each
 `scenario.json` pairs a paraphrased statement and a link with a workbook, the
@@ -41,8 +117,17 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay the 64 cases against saved Excel readings. Add -Group cw or -Group ms to narrow the run.
+# Replay all 214 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
+
+# Replay the 64 cases from the ten additional spreadsheet implementations.
+pwsh -File tools/excel-session/statement-cases.ps1 -Group other
+
+# Replay all 150 cases from trackers, mailing lists, Gists and creator posts.
+pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
+
+# For one source group, choose gc, lo, gist, creator, other, cw or ms.
+pwsh -File tools/excel-session/statement-cases.ps1 -Group gist
 
 # Reopen the same workbooks in a private Excel for Windows session, take new
 # readings and replay them. The checked-in readings stay intact.
@@ -70,7 +155,82 @@ registered per-case counts and hashes and the completeness of these readings.
 It permits improvements. A new difference can offset a repaired one in the
 same case, so use the full difference reports to check a repair.
 
+## Deep behaviour tests
+
+The 86 workbooks draw on 19 GridCraft reports, 23 LibreOffice Calc reports,
+seven Gists and ten articles. They are small examples written for this suite.
+An open or closed report suggests an experiment. Only Excel for Windows supplies
+the expected results. We did not run the other engines or use third-party workbooks.
+These cases test visible behaviour and do not reproduce every condition of the
+reports, such as a particular Calc threading configuration or the order of
+calls inside Excel. For Gists about evaluation, the recorded answers establish
+which errors and values reach cells.
+
+### What to compare
+
+- [A split cycle](lo-loop-split/scenario.json), [a single path](lo-loop-single/scenario.json)
+  and [a range sum](lo-loop-range/scenario.json) solve the same equation.
+  Check E2 against the positive root in F2 and the residual in G2 after
+  changing the input and changing it back. The workbook's iteration tolerance
+  controls when calculation stops. Comparison still uses every bit.
+- [Early](gc-vanish-early/scenario.json), [late](gc-vanish-late/scenario.json)
+  and [manual](gc-vanish-manual/scenario.json) readers use INDIRECT to read a
+  spill child. Watch the reader after that child disappears. The
+  [long chain](gc-chain-long/scenario.json) also tests whether a change
+  reaches a reader twelve spills away.
+- [Omitted arguments](gist-omitted-slot/scenario.json) distinguish a missing
+  position, a reference to a blank and an empty string. [Forwarding](gist-omitted-forward/scenario.json)
+  passes the argument through another function or a LET binding.
+- [SUMIFS over a spill](creator-sumifs-spill/scenario.json) and
+  [over an array in memory](creator-sumifs-memory/scenario.json) compare
+  ranges with arrays holding the same records. Excel rejected CHOOSECOLS
+  directly in the range slots during entry. The runnable probe uses LET to
+  pass the columns and checks reference identity separately.
+
+### New results
+
+On 2026-12-27 we recorded Excel for Windows 16.0.20729.20116, Current Channel,
+en-ZA. We reopened 20 of the workbooks in fresh Excel processes, including
+all eight with value or formula-text differences. Their recorded states
+repeated exactly. DNA Calc at `13ca3626a` opened the same saved workbooks.
+Each row counts a formula once per
+observed state, including the open at state 0. A spill with an incorrect child
+counts as a mismatch at its anchor even if the top-left values agree.
+
+| Source | Books | States | Formula observations | Matched | Failed | Differing spill cells | Differing formula texts |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| [GridCraft](#gridcraft-reports) | 24 | 222 | 1,071 | 1,061 | 10 | 85 | 0 |
+| [LibreOffice](#libreoffice-calc-reports) | 26 | 182 | 1,290 | 1,290 | 0 | 0 | 0 |
+| [Gists](#github-gists) | 19 | 127 | 518 | 493 | 25 | 10 | 0 |
+| [Creator posts](#creator-posts) | 17 | 109 | 453 | 453 | 0 | 0 | 14 |
+| Total | 86 | 640 | 3,332 | 3,297 | 35 | 95 | 14 |
+
+All 1,908 constant observations matched. There were 53 held matches, no
+refusals and no missing states. Spill counts overlap the formula counts.
+Repeated failures in one workbook can have the same cause.
+
+| Excel readings | States | What to inspect |
+|---|---|---|
+| [SCAN with addition](gist-scan-plus/excel.json) and [subtraction](gist-scan-minus/excel.json) | 0, 2, 3, 6 | B3, D1 and E1. Between 10¹⁵ and −10¹⁵, insert 0.125, 0.25, 0.5 or 0.1. Excel returns zero. DNA Calc retains 0.125, 0.25, 0.5 or 0.125 respectively. The engines agree with 1 and 2. They also agree on the worksheet recurrence in C1:C3 and the [SUM control](gist-scan-sum/excel.json). |
+| [Two-dimensional SCAN](gist-scan-direction/excel.json) | 0 | Excel returns 0 and 0.2 at D2:E2. DNA Calc returns 0.125 and 0.325. The transposed control agrees. |
+| [Spill into its own source](gc-self-overlap/excel.json) | 1–6 | B3 references A1:C5. Excel shows numeric zero without spill children. DNA Calc shows the text `start` and 14 children. The difference persists through rebuild and disappears when the source shrinks to A1:C2. |
+| [Competing spills](gc-unblock-shrink/excel.json) | 3 | After D1 returns from 2 to 4, Excel shows `#SPILL!` in B1 and F3 and removes B2. DNA Calc retains the two-cell spill with 1 and 2 and its sum of 3. |
+| [Fill across a spill](gc-fill-crossing/excel.json) | 4, 5 | After clearing B4, Excel's G2 reader of E3 still shows `#SPILL!` and DNA Calc shows zero. A normal calculation leaves the difference visible. |
+| [EDATE](creator-lift-edate/excel.json) and [EOMONTH](creator-lift-eomonth/excel.json) | 0–6 | Formula text only. DNA Calc renders the first argument of C1 as `@A1:A3` and Excel shows `A1:A3`. The values agree, including the unary-plus controls. |
+
+For a small reproduction of the numeric result, run
+
+```powershell
+cargo xtask scenario --case gist-scan-plus --case gist-scan-minus --case gist-scan-sum --out target/scan
+```
+
+In `target/scan/gist-scan-plus.json`, compare the state 0 readings for D1
+(REDUCE). The Excel bits are `0000000000000000` and the DNA Calc bits are
+`3fc0000000000000`. B1 is also flagged because of its child B3.
+
 ## What differed
+
+### Williams and Microsoft results
 
 The two runs on 2026-12-27 used Excel for Windows 16.0.20729.20116, Current
 Channel, en-ZA, and DNA Calc at `21b0eb35b` with the scenario changes here.
@@ -115,8 +275,8 @@ separate, change the dispatch of `Step::CalculateRowMajor` too.
   applied. Error codes, logical values, text and spill boundaries matter too.
   In `ms-fp-residue` the three inputs differ by one unit in the last place
   (the spacing between adjacent representable numbers) around 0.3.
-- The 43 observations on the `Draw` sheets of `cw-name-draw` and
-  `cw-volatile-chain` compare type and whether the value changed. The engines
+- The original set includes 43 observations on the `Draw` sheets of `cw-name-draw` and
+  `cw-volatile-chain` that compare type and whether the value changed. The engines
   have independent random streams. The other 2,371 formula observations use
   the regular exact comparison. Randomness also appears inside formulas that
   return exact Boolean relations, such as whether a branch reused a draw.
@@ -209,3 +369,187 @@ separate, change the dispatch of `Step::CalculateRowMajor` too.
 | [ms-sum-delete](ms-sum-delete/scenario.json) | Deleting a cell inside a SUM range can shrink the reference whereas explicit addition can retain a broken reference. | [Problems after deleting rows or columns](https://support.microsoft.com/en-us/excel/functions/sum-function) |
 | [ms-table-resize](ms-table-resize/scenario.json) | Structured references follow changes in the data area of a table. | [Structured reference syntax](https://support.microsoft.com/en-us/excel/using-structured-references-with-excel-tables) |
 | [ms-variance-2003](ms-variance-2003/scenario.json) | Excel 2003 also revised variance and standard deviation calculations to reduce cancellation. | [Conclusions, VAR and STDEV](https://learn.microsoft.com/en-us/office/troubleshoot/excel/statistical-functions-rsq) |
+
+## Deep behaviour index
+
+Each scenario includes the workbook definition, the sequence of operations
+and the purpose of its controls. Open the adjacent `excel.json` for readings.
+
+### GridCraft reports
+
+| Source | Scenario | What prompted the test |
+|---|---|---|
+| [GridCraft #2320](https://github.com/storytold/gridcraft/issues/2320) | [gc-chain-long](gc-chain-long/scenario.json) | A chain that reads only spill children can settle too early if propagation stops after a fixed number of passes. |
+| [GridCraft #2320](https://github.com/storytold/gridcraft/issues/2320) | [gc-chain-short](gc-chain-short/scenario.json) | A chain that reads only spill children can settle too early if propagation stops after a fixed number of passes. |
+| [GridCraft #964](https://github.com/storytold/gridcraft/issues/964) | [gc-contest-horizontal](gc-contest-horizontal/scenario.json) | The first of two intersecting spills may lose ownership of their shared cells on a full calculation. |
+| [GridCraft #1190](https://github.com/storytold/gridcraft/issues/1190) | [gc-contest-vertical](gc-contest-vertical/scenario.json) | The first of two intersecting spills may lose ownership of their shared cells on a full calculation. |
+| [GridCraft #5232](https://github.com/storytold/gridcraft/issues/5232) | [gc-contest-volatile](gc-contest-volatile/scenario.json) | Readers of the blocked anchor of overlapping volatile arrays can see its proposed value instead of an error. |
+| [GridCraft #4470](https://github.com/storytold/gridcraft/issues/4470) | [gc-cycle-direct](gc-cycle-direct/scenario.json) | A spill can depend on a future child through direct lookup. Recalculation may change the resulting values. |
+| [GridCraft #5234](https://github.com/storytold/gridcraft/issues/5234) | [gc-cycle-indirect](gc-cycle-indirect/scenario.json) | A spill can depend on a future child through indirect lookup. Recalculation may change the resulting values. |
+| [GridCraft #5234](https://github.com/storytold/gridcraft/issues/5234) | [gc-cycle-let](gc-cycle-let/scenario.json) | A spill can depend on a future child through let lookup. Recalculation may change the resulting values. |
+| [GridCraft #5234](https://github.com/storytold/gridcraft/issues/5234) | [gc-cycle-name](gc-cycle-name/scenario.json) | A spill can depend on a future child through name lookup. Recalculation may change the resulting values. |
+| [GridCraft #139](https://github.com/storytold/gridcraft/issues/139) | [gc-distance-64](gc-distance-64/scenario.json) | Clearing an obstruction 65 rows from the anchor may behave differently from clearing one 64 rows away. |
+| [GridCraft #139](https://github.com/storytold/gridcraft/issues/139) | [gc-distance-65](gc-distance-65/scenario.json) | Clearing an obstruction 65 rows from the anchor may behave differently from clearing one 64 rows away. |
+| [GridCraft #2480](https://github.com/storytold/gridcraft/issues/2480) | [gc-fill-crossing](gc-fill-crossing/scenario.json) | Filling formulas next to a transposed spill can leave the filled copies inconsistent with full calculation. |
+| [GridCraft #4282](https://github.com/storytold/gridcraft/issues/4282) | [gc-frequency-bins](gc-frequency-bins/scenario.json) | An empty bins range can yield an extra frequency bucket. |
+| [GridCraft #3952](https://github.com/storytold/gridcraft/issues/3952) | [gc-hash-errors](gc-hash-errors/scenario.json) | A spill reference may lose the original error at its anchor. |
+| [GridCraft #1491](https://github.com/storytold/gridcraft/issues/1491) | [gc-hash-singleton](gc-hash-singleton/scenario.json) | A dynamic result with one matching row can still be addressed with the hash operator. |
+| [GridCraft #4999](https://github.com/storytold/gridcraft/issues/4999) | [gc-name-held](gc-name-held/scenario.json) | A name retargeted in manual mode has both a dependency change and a held value to observe. |
+| [GridCraft #3401](https://github.com/storytold/gridcraft/issues/3401) | [gc-self-overlap](gc-self-overlap/scenario.json) | A reference spilling back onto its input can change a child from numeric zero to text after full calculation. |
+| [GridCraft #4088](https://github.com/storytold/gridcraft/issues/4088) | [gc-stack-error](gc-stack-error/scenario.json) | A one-cell error reference and a direct error expression can behave differently as a stacking argument. |
+| [GridCraft #133](https://github.com/storytold/gridcraft/issues/133) | [gc-structure-move](gc-structure-move/scenario.json) | Moving or deleting an anchor can leave obsolete spill children in the grid. |
+| [GridCraft #2335](https://github.com/storytold/gridcraft/issues/2335) | [gc-table-singleton](gc-table-singleton/scenario.json) | A calculated table column can accept a dynamic formula that returns only one value. |
+| [GridCraft #2340](https://github.com/storytold/gridcraft/issues/2340) | [gc-unblock-shrink](gc-unblock-shrink/scenario.json) | An array blocked by a spill may stay blocked when the other array is removed. |
+| [GridCraft #5294](https://github.com/storytold/gridcraft/issues/5294) | [gc-vanish-early](gc-vanish-early/scenario.json) | A text-based reference can retain a value after the spill that supplied it has shrunk. |
+| [GridCraft #4469](https://github.com/storytold/gridcraft/issues/4469) | [gc-vanish-late](gc-vanish-late/scenario.json) | A text-based reference can retain a value after the spill that supplied it has shrunk. |
+| [GridCraft #4469](https://github.com/storytold/gridcraft/issues/4469) | [gc-vanish-manual](gc-vanish-manual/scenario.json) | INDIRECT readers may miss invalidation when a spill goes away. |
+
+### LibreOffice Calc reports
+
+| Source | Scenario | What prompted the test |
+|---|---|---|
+| [Calc #117049](https://bugs.documentfoundation.org/show_bug.cgi?id=117049) | [lo-accumulator](lo-accumulator/scenario.json) | With one iteration an input pulse was counted twice. |
+| [Calc #137927](https://bugs.documentfoundation.org/show_bug.cgi?id=137927) | [lo-angle](lo-angle/scenario.json) | An angle change failed to propagate through RADIANS to TAN. |
+| [Calc #174265](https://bugs.documentfoundation.org/show_bug.cgi?id=174265) | [lo-binary](lo-binary/scenario.json) | Binary search can change when the sorted vector is multiplied by one. |
+| [Calc #102851](https://bugs.documentfoundation.org/show_bug.cgi?id=102851) | [lo-break-ledger](lo-break-ledger/scenario.json) | Replacing one running balance formula with a number affected downstream formulas. |
+| [Calc #111428](https://bugs.documentfoundation.org/show_bug.cgi?id=111428) | [lo-column-autocalc](lo-column-autocalc/scenario.json) | Inserting a column interrupted automatic updates. |
+| [Calc #137465](https://bugs.documentfoundation.org/show_bug.cgi?id=137465) | [lo-coupon](lo-coupon/scenario.json) | YIELD switches calculation in the last coupon period. |
+| [Calc #105044](https://bugs.documentfoundation.org/show_bug.cgi?id=105044) | [lo-criteria](lo-criteria/scenario.json) | SUMIF with a not-equal text criterion may treat blanks differently from an explicit empty criterion. |
+| [Calc #149071](https://bugs.documentfoundation.org/show_bug.cgi?id=149071) | [lo-criteria-sheet](lo-criteria-sheet/scenario.json) | Cross-sheet SUMIFS totals were lost when just one amount changed. |
+| [Calc #165389](https://bugs.documentfoundation.org/show_bug.cgi?id=165389) | [lo-decimal](lo-decimal/scenario.json) | Subtracting decimal amounts left a visible small residual. |
+| [Calc #172813](https://bugs.documentfoundation.org/show_bug.cgi?id=172813) | [lo-deleted-end](lo-deleted-end/scenario.json) | Deleting the last referenced row raised a reference error in a date difference. |
+| [Calc #170925](https://bugs.documentfoundation.org/show_bug.cgi?id=170925) | [lo-insert-ledger](lo-insert-ledger/scenario.json) | Inserting a transaction can leave the next balance pointing past the new row. |
+| [Calc #73410](https://bugs.documentfoundation.org/show_bug.cgi?id=73410) | [lo-integer](lo-integer/scenario.json) | Rounding functions can perturb large exact integers. |
+| [Calc #93328](https://bugs.documentfoundation.org/show_bug.cgi?id=93328) | [lo-loop-edit](lo-loop-edit/scenario.json) | Editing one formula in a circular chain can leave errors throughout the loop. |
+| [Calc #174111](https://bugs.documentfoundation.org/show_bug.cgi?id=174111) | [lo-loop-range](lo-loop-range/scenario.json) | A feedback loop with two paths can retain one stale contribution after an edit. |
+| [Calc #174111](https://bugs.documentfoundation.org/show_bug.cgi?id=174111) | [lo-loop-single](lo-loop-single/scenario.json) | A feedback loop with two paths can retain one stale contribution after an edit. |
+| [Calc #174111](https://bugs.documentfoundation.org/show_bug.cgi?id=174111) | [lo-loop-split](lo-loop-split/scenario.json) | A feedback loop with two paths can retain one stale contribution after an edit. |
+| [Calc #172989](https://bugs.documentfoundation.org/show_bug.cgi?id=172989) | [lo-manual-arrays](lo-manual-arrays/scenario.json) | Array formulas were reported to update with automatic calculation disabled. |
+| [Calc #147669](https://bugs.documentfoundation.org/show_bug.cgi?id=147669) | [lo-match-type](lo-match-type/scenario.json) | A number stored as text gave different exact MATCH results for constants and ranges. |
+| [Calc #167439](https://bugs.documentfoundation.org/show_bug.cgi?id=167439) | [lo-match-wildcard](lo-match-wildcard/scenario.json) | Inline and referenced lookup vectors behaved differently in wildcard tests. |
+| [Calc #100637](https://bugs.documentfoundation.org/show_bug.cgi?id=100637) | [lo-nested-if](lo-nested-if/scenario.json) | A scalar condition inside an array IF led to a different result. |
+| [Calc #97529](https://bugs.documentfoundation.org/show_bug.cgi?id=97529) | [lo-omitted](lo-omitted/scenario.json) | A trailing argument separator changes sample standard deviation. |
+| [Calc #120660](https://bugs.documentfoundation.org/show_bug.cgi?id=120660) | [lo-paste-4](lo-paste-4/scenario.json) | Copying only the inputs of a row gave different recalculation from copying its total too. |
+| [Calc #120660](https://bugs.documentfoundation.org/show_bug.cgi?id=120660) | [lo-paste-5](lo-paste-5/scenario.json) | Copying only the inputs of a row gave different recalculation from copying its total too. |
+| [Calc #104711](https://bugs.documentfoundation.org/show_bug.cgi?id=104711) | [lo-relative-end](lo-relative-end/scenario.json) | A relative name used as a range endpoint should follow a total row when a new row is inserted above it. |
+| [Calc #174266](https://bugs.documentfoundation.org/show_bug.cgi?id=174266) | [lo-row-recurrence](lo-row-recurrence/scenario.json) | A forward recurrence with a same-row MIN range gave a bad result during load. |
+| [Calc #166203](https://bugs.documentfoundation.org/show_bug.cgi?id=166203) | [lo-sum-holes](lo-sum-holes/scenario.json) | A blank replaced by zero changed the low bits of a mixed-sign sum. |
+
+### GitHub Gists
+
+| Source | Scenario | What prompted the test |
+|---|---|---|
+| [jravier / Deferred arguments](https://gist.github.com/jravier/d4474baa11d4439f9962767ccee2933a) | [gist-branch-defer](gist-branch-defer/scenario.json) | A zero-argument LAMBDA can delay producing a value. |
+| [jravier / Conditional evaluation](https://gist.github.com/jravier/d4474baa11d4439f9962767ccee2933a) | [gist-branch-error](gist-branch-error/scenario.json) | IF, IFS and SWITCH have different evaluation strategies. |
+| [jravier / AND and OR](https://gist.github.com/jravier/d4474baa11d4439f9962767ccee2933a) | [gist-branch-logical](gist-branch-logical/scenario.json) | A decisive first logical argument need not suppress an error in a later argument. |
+| [teleksterling / IfOmitted](https://gist.github.com/teleksterling/b1e7e130d0cfa5d110fbf1f9c959eb5c) | [gist-omitted-forward](gist-omitted-forward/scenario.json) | A helper LAMBDA can implement defaults for an omitted argument. |
+| [teleksterling / IfOmitted](https://gist.github.com/teleksterling/b1e7e130d0cfa5d110fbf1f9c959eb5c) | [gist-omitted-slot](gist-omitted-slot/scenario.json) | A missing argument can be detected independently from its fallback. |
+| [snth / Recursive closures](https://gist.github.com/snth/03a3622f5eaab58fb120520cf3d0e91e) | [gist-recur-capture](gist-recur-capture/scenario.json) | Inline recursion uses a function value passed as an argument. |
+| [snth / Passing a function to itself](https://gist.github.com/snth/03a3622f5eaab58fb120520cf3d0e91e) | [gist-recur-inline](gist-recur-inline/scenario.json) | A recursive function can receive itself as an explicit argument. |
+| [snth / Passing a function to itself](https://gist.github.com/snth/03a3622f5eaab58fb120520cf3d0e91e) | [gist-recur-named](gist-recur-named/scenario.json) | A recursive function can receive itself as an explicit argument. |
+| [over40dev / Recursive text cleaning](https://gist.github.com/over40dev/eaea8298d2491bf5f0bd438198bec117) | [gist-replace-chain](gist-replace-chain/scenario.json) | An empty entry can terminate repeated substitutions using a table. |
+| [licht1stein / Row lookup](https://gist.github.com/licht1stein/75212f44da8197d52f7aed76ea04c1d6) | [gist-row-search](gist-row-search/scenario.json) | BYROW can run an independent search in each row. |
+| [licht1stein / Running totals](https://gist.github.com/licht1stein/75212f44da8197d52f7aed76ea04c1d6) | [gist-scan-direction](gist-scan-direction/scenario.json) | A running total depends on the order of the input array. |
+| [licht1stein / Running totals](https://gist.github.com/licht1stein/75212f44da8197d52f7aed76ea04c1d6) | [gist-scan-gap](gist-scan-gap/scenario.json) | SCAN retains intermediate totals as a running array. |
+| [licht1stein / Running totals](https://gist.github.com/licht1stein/75212f44da8197d52f7aed76ea04c1d6) | [gist-scan-minus](gist-scan-minus/scenario.json) | A running total exposes intermediate results of an accumulation. |
+| [licht1stein / Running totals](https://gist.github.com/licht1stein/75212f44da8197d52f7aed76ea04c1d6) | [gist-scan-plus](gist-scan-plus/scenario.json) | A running total exposes intermediate results of an accumulation. |
+| [licht1stein / Running totals](https://gist.github.com/licht1stein/75212f44da8197d52f7aed76ea04c1d6) | [gist-scan-sum](gist-scan-sum/scenario.json) | A running total exposes intermediate results of an accumulation. |
+| [pbartxl / Deferred arrays of combinations](https://gist.github.com/pbartxl/0253416c8b83f4235ce381ca5bc711d9) | [gist-thunk-make](gist-thunk-make/scenario.json) | An array of zero-argument functions can hold results of unequal size until one is called. |
+| [pbartxl / Deferred arrays of combinations](https://gist.github.com/pbartxl/0253416c8b83f4235ce381ca5bc711d9) | [gist-thunk-map](gist-thunk-map/scenario.json) | An array of zero-argument functions can hold results of unequal size until one is called. |
+| [pbartxl / Deferred arrays of combinations](https://gist.github.com/pbartxl/0253416c8b83f4235ce381ca5bc711d9) | [gist-thunk-wrap](gist-thunk-wrap/scenario.json) | A function can wrap an already computed array in a zero-argument function for later selection. |
+| [lfrobert / Cleaning nonbreaking spaces](https://gist.github.com/lfrobert/d088f64a3748af421f0364016cd385f0) | [gist-whitespace](gist-whitespace/scenario.json) | Substituting a normal space before trimming changes how nonbreaking spaces collapse. |
+
+### Creator posts
+
+| Source | Scenario | What prompted the test |
+|---|---|---|
+| [Mark Proctor / Using range functions in Excel](https://www.icaew.com/technical/technology/excel-community/excel-community-articles/2025/using-range-functions-in-excel) | [creator-endpoint-index](creator-endpoint-index/scenario.json) | A function returning a reference can form one end of a range. |
+| [Mark Proctor / Using range functions in Excel](https://www.icaew.com/technical/technology/excel-community/excel-community-articles/2025/using-range-functions-in-excel) | [creator-endpoint-indirect](creator-endpoint-indirect/scenario.json) | A function returning a reference can form one end of a range. |
+| [Mark Proctor / Using range functions in Excel](https://www.icaew.com/technical/technology/excel-community/excel-community-articles/2025/using-range-functions-in-excel) | [creator-endpoint-offset](creator-endpoint-offset/scenario.json) | A function returning a reference can form one end of a range. |
+| [Excel Off The Grid / Intersection operator](https://exceloffthegrid.com/cell-ranges-basic-things-99-users-dont-know/) | [creator-intersect-spill](creator-intersect-spill/scenario.json) | A space between references selects their common cells. |
+| [Dave Bruns / Why some Excel functions won’t spill](https://exceljet.net/articles/why-some-excel-functions-wont-spill) | [creator-lift-edate](creator-lift-edate/scenario.json) | A unary plus can make EDATE spill where a range alone returns an error. |
+| [Dave Bruns / Why some Excel functions won’t spill](https://exceljet.net/articles/why-some-excel-functions-wont-spill) | [creator-lift-eomonth](creator-lift-eomonth/scenario.json) | A unary plus can make EOMONTH spill where a range alone returns an error. |
+| [Exceljet / Pairwise lifting](https://exceljet.net/glossary/pairwise-lifting) | [creator-lift-pair](creator-lift-pair/scenario.json) | When two arrays are supplied together, their elements can be paired by position. |
+| [Dave Bruns / Running balance](https://exceljet.net/formulas/running-balance-with-debits-and-credits) | [creator-scan-balance](creator-scan-balance/scenario.json) | SCAN can take SUM as a function or use a two-argument LAMBDA to accumulate changes. |
+| [Dave Bruns / Split comma-separated values](https://exceljet.net/formulas/split-comma-separated-values-to-multiple-columns) | [creator-split-ragged](creator-split-ragged/scenario.json) | Applying TEXTSPLIT across a range and stacking individual splits can give different results. |
+| [Excel Off The Grid / SUMIFS with arrays](https://exceloffthegrid.com/sumifs-with-arrays/) | [creator-sumifs-memory](creator-sumifs-memory/scenario.json) | INDEX applied to an in-memory stack may lose the range required by SUMIFS. |
+| [Excel Off The Grid / SUMIFS with arrays](https://exceloffthegrid.com/sumifs-with-arrays/) | [creator-sumifs-spill](creator-sumifs-spill/scenario.json) | INDEX can return a range from a spill where CHOOSECOLS returns values. |
+| [My Online Training Hub / TOCOL](https://www.myonlinetraininghub.com/excel-functions/excel-tocol-function) | [creator-tocol-columns](creator-tocol-columns/scenario.json) | TOCOL can skip blanks and errors and scan by row or by column. |
+| [My Online Training Hub / TOCOL](https://www.myonlinetraininghub.com/excel-functions/excel-tocol-function) | [creator-tocol-rows](creator-tocol-rows/scenario.json) | TOCOL can skip blanks and errors and scan by row or by column. |
+| [Dave Bruns / TRIMRANGE](https://exceljet.net/functions/trimrange-function) | [creator-trim-edges](creator-trim-edges/scenario.json) | Outer empty rows and columns can be trimmed independently. |
+| [Dave Bruns / TRIMRANGE](https://exceljet.net/functions/trimrange-function) | [creator-trim-ref](creator-trim-ref/scenario.json) | Trimming can express a dynamic reference as the occupied region changes. |
+| [Excel Off The Grid / Union operator](https://exceloffthegrid.com/cell-ranges-basic-things-99-users-dont-know/) | [creator-union-overlap](creator-union-overlap/scenario.json) | A comma inside an extra pair of parentheses joins references into one argument. |
+| [Excel Off The Grid / Advanced dynamic array techniques](https://exceloffthegrid.com/advanced-dynamic-array-formula-techniques/) | [creator-unique-totals](creator-unique-totals/scenario.json) | Distinct keys can drive per-key totals through a spill reference or inside one formula. |
+
+## Other implementation sources
+
+The source links describe the reported behaviour. Each scenario describes the
+independent workbook and the changes made to it. The adjacent `excel.json`
+contains the Excel readings, beginning with state 0 at open.
+
+| Report | Scenario | What prompted the test |
+|---|---|---|
+| [ClosedXML #2920](https://github.com/ClosedXML/ClosedXML/issues/2920) | [other-cx-binomial](other-cx-binomial/scenario.json) | A binomial probability can be representable even when the separate combination overflows. |
+| [ClosedXML #2866](https://github.com/ClosedXML/ClosedXML/issues/2866) | [other-cx-delete-first](other-cx-delete-first/scenario.json) | A named range may incorrectly include the preceding row when its first row is deleted. |
+| [ClosedXML #2920](https://github.com/ClosedXML/ClosedXML/issues/2920) | [other-cx-leap-year](other-cx-leap-year/scenario.json) | Actual/actual YEARFRAC and US 30/360 can differ at leap-year and February endpoints. |
+| [ClosedXML #2757](https://github.com/ClosedXML/ClosedXML/issues/2757) | [other-cx-name-shift](other-cx-name-shift/scenario.json) | Names below an inserted or deleted row may continue pointing at the original addresses. |
+| [ClosedXML #2920](https://github.com/ClosedXML/ClosedXML/issues/2920) | [other-cx-search](other-cx-search/scenario.json) | A star inside a SEARCH pattern may accidentally require a match up to the end of the input. |
+| [ClosedXML #2920](https://github.com/ClosedXML/ClosedXML/issues/2920) | [other-cx-text-limit](other-cx-text-limit/scenario.json) | A plain numeric format can be affected by the maximum date serial. |
+| [EPPlus #2679](https://github.com/EPPlusSoftware/EPPlus/issues/2679) | [other-ep-blank-pair](other-ep-blank-pair/scenario.json) | MAXIFS and MINIFS may pair values with the wrong criteria when one column contains gaps. |
+| [EPPlus #1687](https://github.com/EPPlusSoftware/EPPlus/issues/1687) | [other-ep-conditional-guard](other-ep-conditional-guard/scenario.json) | An apparent circular reference may depend on whether a condition actually selects the self-referencing cell. |
+| [EPPlus #1687](https://github.com/EPPlusSoftware/EPPlus/issues/1687) | [other-ep-conditional-sumif](other-ep-conditional-sumif/scenario.json) | An apparent circular reference may depend on whether a condition actually selects the self-referencing cell. |
+| [EPPlus #1687](https://github.com/EPPlusSoftware/EPPlus/issues/1687) | [other-ep-conditional-sumifs](other-ep-conditional-sumifs/scenario.json) | An apparent circular reference may depend on whether a condition actually selects the self-referencing cell. |
+| [EPPlus #2684](https://github.com/EPPlusSoftware/EPPlus/issues/2684) | [other-ep-direct-coercion](other-ep-direct-coercion/scenario.json) | Logical values, numeric text and omitted arguments may contribute differently as references and as direct arguments. |
+| [EPPlus #1687](https://github.com/EPPlusSoftware/EPPlus/issues/1687) | [other-ep-excluded-average](other-ep-excluded-average/scenario.json) | A conditional aggregate can include its own cell in the result range without selecting that row. |
+| [EPPlus #1687](https://github.com/EPPlusSoftware/EPPlus/issues/1687) | [other-ep-excluded-entry](other-ep-excluded-entry/scenario.json) | A candidate cycle in SUMIF may depend on the selected rows. |
+| [EPPlus #1687](https://github.com/EPPlusSoftware/EPPlus/issues/1687) | [other-ep-excluded-short](other-ep-excluded-short/scenario.json) | A conditional aggregate can include its own cell in the result range without selecting that row. |
+| [EPPlus #1687](https://github.com/EPPlusSoftware/EPPlus/issues/1687) | [other-ep-excluded-sumif](other-ep-excluded-sumif/scenario.json) | A conditional aggregate can include its own cell in the result range without selecting that row. |
+| [EPPlus #1687](https://github.com/EPPlusSoftware/EPPlus/issues/1687) | [other-ep-excluded-sumifs](other-ep-excluded-sumifs/scenario.json) | A conditional aggregate can include its own cell in the result range without selecting that row. |
+| [EPPlus #2683](https://github.com/EPPlusSoftware/EPPlus/issues/2683) | [other-ep-index-zero](other-ep-index-zero/scenario.json) | With a zero index on one axis, an invalid position on the other can read outside the specified array. |
+| [EPPlus #2329](https://github.com/EPPlusSoftware/EPPlus/issues/2329) | [other-ep-lambda-link](other-ep-lambda-link/scenario.json) | A dependent of a LAMBDA expression can produce an unexpected result when evaluated again. |
+| [EPPlus #2459](https://github.com/EPPlusSoftware/EPPlus/issues/2459) | [other-ep-multi-average](other-ep-multi-average/scenario.json) | Multiple criteria ranges can produce an incorrect dependency chain or apparent circular reference. |
+| [EPPlus #2459](https://github.com/EPPlusSoftware/EPPlus/issues/2459) | [other-ep-multi-count](other-ep-multi-count/scenario.json) | A conditional count with more than one criteria range may fail to update all its dependencies. |
+| [EPPlus #2459](https://github.com/EPPlusSoftware/EPPlus/issues/2459) | [other-ep-multi-sum](other-ep-multi-sum/scenario.json) | Multiple criteria ranges can produce an incorrect dependency chain or apparent circular reference. |
+| [EPPlus #2490](https://github.com/EPPlusSoftware/EPPlus/issues/2490) | [other-ep-name-left](other-ep-name-left/scenario.json) | A name on the left of a comparison against a range may be read before its formula target. |
+| [EPPlus #2700](https://github.com/EPPlusSoftware/EPPlus/issues/2700) | [other-ep-percent](other-ep-percent/scenario.json) | A postfix percent sign on a range may bind to the endpoint instead of the range. |
+| [EPPlus #2680](https://github.com/EPPlusSoftware/EPPlus/issues/2680) | [other-ep-round-multiple](other-ep-round-multiple/scenario.json) | A decimal significance can yield a rounded value that is not the expected multiple. |
+| [EPPlus #2674](https://github.com/EPPlusSoftware/EPPlus/issues/2674) | [other-ep-signed-criteria](other-ep-signed-criteria/scenario.json) | A comparison against a negative number or a decimal without a leading zero may silently miss matches. |
+| [EPPlus #2685](https://github.com/EPPlusSoftware/EPPlus/issues/2685) | [other-ep-singleton](other-ep-singleton/scenario.json) | A one-cell reference may behave differently from an explicit one-cell range in matrix and lookup functions. |
+| [Excelize #2574](https://github.com/qax-os/excelize/issues/2574) | [other-ex-digit-id](other-ex-digit-id/scenario.json) | Digit-only text identifiers can disappear from SUMIFS results. |
+| [Excelize #2556](https://github.com/qax-os/excelize/issues/2556) | [other-ex-inverse-tail](other-ex-inverse-tail/scenario.json) | Inverse chi-square and gamma functions can produce inaccurate values for large shape parameters. |
+| [Excelize #2590](https://github.com/qax-os/excelize/issues/2590) | [other-ex-mixed-criteria](other-ex-mixed-criteria/scenario.json) | An ordered number criterion can unexpectedly include logical or text values. |
+| [Excelize #2564](https://github.com/qax-os/excelize/issues/2564) | [other-ex-round-zero](other-ex-round-zero/scenario.json) | FLOOR and CEILING can disagree about the sign or zero value of the significance. |
+| [Excelize #2597](https://github.com/qax-os/excelize/issues/2597) | [other-ex-sample-gaps](other-ex-sample-gaps/scenario.json) | F.TEST and Z.TEST can count empty cells as zero observations. |
+| [Excelize #2554](https://github.com/qax-os/excelize/issues/2554) | [other-ex-unicode](other-ex-unicode/scenario.json) | UNICHAR can erroneously reject all code points above the start of the surrogate range. |
+| [Excelize #2416](https://github.com/qax-os/excelize/issues/2416) | [other-ex-value-blank](other-ex-value-blank/scenario.json) | A reference to a blank cell can be confused with an empty string in VALUE. |
+| [Formula.js #162](https://github.com/formulajs/formulajs/issues/162) | [other-fj-month-clip](other-fj-month-clip/scenario.json) | EDATE can roll past a short target month instead of clipping to its last day. |
+| [Formula.js #228](https://github.com/formulajs/formulajs/issues/228) | [other-fj-negative-half](other-fj-negative-half/scenario.json) | Negative half values may round toward zero. |
+| [Formula.js #269](https://github.com/formulajs/formulajs/issues/269) | [other-fj-signed-mod](other-fj-signed-mod/scenario.json) | A negative number or divisor can produce a remainder with the wrong sign, including at exact multiples. |
+| [HyperFormula #1963](https://github.com/handsontable/hyperformula/issues/1963) | [other-hf-annuity](other-hf-annuity/scenario.json) | RATE can converge to a root close to minus one for advance payments and zero future value. |
+| [HyperFormula #1744](https://github.com/handsontable/hyperformula/issues/1744) | [other-hf-formula-held](other-hf-formula-held/scenario.json) | FORMULATEXT may miss a formula edit. |
+| [HyperFormula #1744](https://github.com/handsontable/hyperformula/issues/1744) | [other-hf-formula-text](other-hf-formula-text/scenario.json) | A FORMULATEXT reader can stay stale after its target formula changes. |
+| [HyperFormula #1746](https://github.com/handsontable/hyperformula/issues/1746) | [other-hf-half](other-hf-half/scenario.json) | A quotient just below a half can compare as a half yet round down. |
+| [HyperFormula #1958](https://github.com/handsontable/hyperformula/issues/1958) | [other-hf-mixed-ends](other-hf-mixed-ends/scenario.json) | ROWS and COLUMNS can give the wrong extent when an absolute endpoint is mixed with a relative endpoint. |
+| [HyperFormula #1501](https://github.com/handsontable/hyperformula/issues/1501) | [other-hf-named-init](other-hf-named-init/scenario.json) | An initialized named expression can respond to a first write but miss a replacement. |
+| [IronCalc #2040](https://github.com/ironcalc/IronCalc/issues/2040) | [other-ic-indirect-name](other-ic-indirect-name/scenario.json) | INDIRECT can resolve a cell address but fail on the name of the same range. |
+| [IronCalc #1834](https://github.com/ironcalc/IronCalc/issues/1834) | [other-ic-name-column](other-ic-name-column/scenario.json) | A column insertion can split a direct reference from an equivalent named reference. |
+| [IronCalc #1888](https://github.com/ironcalc/IronCalc/issues/1888) | [other-ic-range-delete](other-ic-range-delete/scenario.json) | Deleting one endpoint of a range can break the reference instead of shrinking it. |
+| [IronCalc #1818](https://github.com/ironcalc/IronCalc/issues/1818) | [other-ic-short-sum](other-ic-short-sum/scenario.json) | SUMIF and AVERAGEIF can read beyond the written end of a short result range. |
+| [IronCalc #1981](https://github.com/ironcalc/IronCalc/issues/1981) | [other-ic-sum-pairs](other-ic-sum-pairs/scenario.json) | A missing or text member can change whether a pair contributes to a squared sum. |
+| [IronCalc #1818](https://github.com/ironcalc/IronCalc/issues/1818) | [other-ic-tail](other-ic-tail/scenario.json) | Trailing blanks can change the answer of an approximate lookup. |
+| [formulas #182](https://github.com/vinci1it2000/formulas/issues/182) | [other-pf-index-left](other-pf-index-left/scenario.json) | An INDEX reference on the left of the colon can start the range at the wrong cell. |
+| [formulas #188](https://github.com/vinci1it2000/formulas/issues/188) | [other-pf-random-reuse](other-pf-random-reuse/scenario.json) | Separate RAND calls can incorrectly share a result. |
+| [Apache POI / Bug 65059 / criteria arrays](https://www.mail-archive.com/dev%40poi.apache.org/msg45578.html) | [other-poi-array-criteria](other-poi-array-criteria/scenario.json) | A criteria range can ask for a whole array of answers, including inside another aggregation. |
+| [Apache POI / Bug 65059 / criteria arrays](https://www.mail-archive.com/dev%40poi.apache.org/msg45578.html) | [other-poi-array-grid](other-poi-array-grid/scenario.json) | An array in a criterion slot can produce multiple conditional results. |
+| [Apache POI / Element-wise IF in SUMPRODUCT](https://www.mail-archive.com/dev%40poi.apache.org/msg45575.html) | [other-poi-array-if](other-poi-array-if/scenario.json) | An IF feeding SUMPRODUCT can be evaluated once instead of per element. |
+| [Apache POI / Bug 69878 / COUNTIF punctuation](https://www.mail-archive.com/dev%40poi.apache.org/msg43244.html) | [other-poi-pattern](other-poi-pattern/scenario.json) | A literal plus or backslash can change how a COUNTIF pattern is interpreted. |
+| [Apache POI / Unary minus and powers](https://www.mail-archive.com/dev%40poi.apache.org/msg45450.html) | [other-poi-power](other-poi-power/scenario.json) | Negation binds before exponentiation and negative bases require care with fractional powers. |
+| [Pycel #148](https://github.com/dgorissen/pycel/issues/148) | [other-py-gaps](other-py-gaps/scenario.json) | Text MATCH in approximate mode can return a different position when blank keys separate sorted values. |
+| [Pycel #105](https://github.com/dgorissen/pycel/issues/105) | [other-py-negate](other-py-negate/scenario.json) | Consecutive unary operators may bind in the wrong order. |
+| [Pycel #111](https://github.com/dgorissen/pycel/issues/111) | [other-py-year-end](other-py-year-end/scenario.json) | US 30/360 can assign an incorrect fraction at a year-end boundary. |
+| [Univer #7305](https://github.com/dream-num/univer/issues/7305) | [other-uf-delete-other](other-uf-delete-other/scenario.json) | Deleting rows on another sheet can move formulas without adjusting their references. |
+| [Univer #7566](https://github.com/dream-num/univer/issues/7566) | [other-uf-offset-left](other-uf-offset-left/scenario.json) | A negative OFFSET height or width can extend backwards from the anchor. |
+| [Univer #7566](https://github.com/dream-num/univer/issues/7566) | [other-uf-offset-up](other-uf-offset-up/scenario.json) | A negative OFFSET height or width can extend backwards from the anchor. |
+| [Univer #8186](https://github.com/dream-num/univer/issues/8186) | [other-uf-replace-reader](other-uf-replace-reader/scenario.json) | A replaced reference formula can receive an old result. |
+| [Univer #8576](https://github.com/dream-num/univer/issues/8576) | [other-uf-tiny-erf](other-uf-tiny-erf/scenario.json) | ERF can lose most significant digits for very small inputs. |
+| [Univer #8576](https://github.com/dream-num/univer/issues/8576) | [other-uf-tiny-round](other-uf-tiny-round/scenario.json) | Very small nonzero values can be treated as zero by ROUNDUP and CEILING. |

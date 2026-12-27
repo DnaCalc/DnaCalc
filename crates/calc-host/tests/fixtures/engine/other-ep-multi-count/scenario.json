@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ep-multi-count",
+  "shape": [
+    "ep"
+  ],
+  "source": {
+    "author": "EPPlus issue tracker",
+    "url": "https://github.com/EPPlusSoftware/EPPlus/issues/2459",
+    "section": "EPPlus #2459",
+    "statement": "A conditional count with more than one criteria range may fail to update all its dependencies."
+  },
+  "description": "Use a formula in the second criteria column and reference the count in a third calculation. Edit only the second column source, then only the first.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 1,
+          "A3": 0,
+          "B1": 2,
+          "B2": 3,
+          "B3": 4,
+          "C1": "=B1*2",
+          "C2": "=B2*2",
+          "C3": "=B3*2",
+          "D1": "=COUNTIFS(A1:A3,1,C1:C3,\">5\")",
+          "D2": "=COUNTIFS(C1:C3,\">5\",A1:A3,1)",
+          "D3": "=D1+D2"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",7],
+    ["set","Grid!A3",1],
+    ["calc-mode","manual"],
+    ["set","Grid!B2",0],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-rebuild"]
+  ]
+}

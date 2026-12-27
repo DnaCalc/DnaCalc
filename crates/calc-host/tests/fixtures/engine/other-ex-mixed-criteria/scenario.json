@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ex-mixed-criteria",
+  "shape": [
+    "ex"
+  ],
+  "source": {
+    "author": "Excelize issue tracker",
+    "url": "https://github.com/qax-os/excelize/issues/2590",
+    "section": "Excelize #2590",
+    "statement": "An ordered number criterion can unexpectedly include logical or text values."
+  },
+  "description": "Use binary weights for an integer, a logical, text and a numeric string. Compare alignment across conditional aggregates.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "A2": true,
+          "A3": "z",
+          "A4": "=\"9\"",
+          "B1": 1,
+          "B2": 2,
+          "B3": 4,
+          "B4": 8,
+          "C1": ">2",
+          "D1": "=SUMIF(A1:A4,C1,B1:B4)",
+          "D2": "=COUNTIFS(A1:A4,C1)",
+          "D3": "=AVERAGEIFS(B1:B4,A1:A4,C1)",
+          "D4": "=MAXIFS(B1:B4,A1:A4,C1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!C1",">0"],
+    ["set","Grid!C1","<2"],
+    ["set","Grid!A2",false],
+    ["set","Grid!C1","<>2"],
+    ["calculate-full"]
+  ]
+}

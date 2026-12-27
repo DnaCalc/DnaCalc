@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gist-scan-gap",
+  "shape": [
+    "scan"
+  ],
+  "source": {
+    "author": "licht1stein",
+    "url": "https://gist.github.com/licht1stein/75212f44da8197d52f7aed76ea04c1d6",
+    "section": "Running totals",
+    "statement": "SCAN retains intermediate totals as a running array."
+  },
+  "description": "Contrast physical blanks and empty text in a running sum. Introduce and clear an error in the middle.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 7,
+          "A3": 2,
+          "A4": -1,
+          "B1": "=SCAN(0,A1:A4,LAMBDA(t,v,t+v))",
+          "C1": "=SUM(A1:A4)",
+          "D1": "=INDEX(B1#,4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A2","=\"\""],
+    ["formula","Grid!A2","=NA()"],
+    ["clear","Grid!A2"],
+    ["set","Grid!A2",0.25],
+    ["calculate-full"]
+  ]
+}

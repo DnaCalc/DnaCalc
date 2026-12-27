@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ex-digit-id",
+  "shape": [
+    "ex"
+  ],
+  "source": {
+    "author": "Excelize issue tracker",
+    "url": "https://github.com/qax-os/excelize/issues/2574",
+    "section": "Excelize #2574",
+    "statement": "Digit-only text identifiers can disappear from SUMIFS results."
+  },
+  "description": "Use distinct weights for padded text, unpadded text, a number and a decimal string. Change only the criterion type.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=\"0012\"",
+          "A2": "=\"12\"",
+          "A3": 12,
+          "A4": "=\"12.0\"",
+          "B1": 1,
+          "B2": 2,
+          "B3": 4,
+          "B4": 8,
+          "C1": "=\"0012\"",
+          "D1": "=SUMIFS(B1:B4,A1:A4,C1)",
+          "D2": "=COUNTIF(A1:A4,C1)",
+          "D3": "=SUMPRODUCT(--(A1:A4=C1),B1:B4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!C1",12],
+    ["formula","Grid!C1","=\"12\""],
+    ["formula","Grid!C1","=\"00*\""],
+    ["formula","Grid!C1","=\"0012\""],
+    ["calculate-full"]
+  ]
+}

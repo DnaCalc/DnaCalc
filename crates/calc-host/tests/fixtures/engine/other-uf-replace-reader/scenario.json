@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-uf-replace-reader",
+  "shape": [
+    "uf"
+  ],
+  "source": {
+    "author": "Univer issue tracker",
+    "url": "https://github.com/dream-num/univer/issues/8186",
+    "section": "Univer #8186",
+    "statement": "A replaced reference formula can receive an old result."
+  },
+  "description": "Use sequential edits in manual mode to test visible stale values without simulating concurrent callbacks. Switch between scalar and array readers and then replace the formula by a constant.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 5,
+          "B1": "=A1",
+          "C1": "=B1",
+          "C2": "=B2"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A1",7],
+    ["formula","Grid!B1","=A1:A2"],
+    ["calculate"],
+    ["formula","Grid!B1","=A2"],
+    ["set","Grid!A1",19],
+    ["calculate"],
+    ["set","Grid!B1",42],
+    ["calc-mode","automatic"],
+    ["calculate-rebuild"]
+  ]
+}

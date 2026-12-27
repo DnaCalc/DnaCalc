@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gc-stack-error",
+  "shape": [
+    "stack"
+  ],
+  "source": {
+    "author": "GridCraft issue tracker",
+    "url": "https://github.com/storytold/gridcraft/issues/4088",
+    "section": "GridCraft #4088",
+    "statement": "A one-cell error reference and a direct error expression can behave differently as a stacking argument."
+  },
+  "description": "Compare rows, columns, inline errors and an error inside a longer reference. Inspect the neighboring values as the error changes.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=NA()",
+          "A2": 41,
+          "C1": "=VSTACK(2,A1,5)",
+          "D1": "=VSTACK(2,NA(),5)",
+          "E1": "=VSTACK(2,A1:A2,5)",
+          "G1": "=HSTACK(2,A1,5)",
+          "G2": "=HSTACK(2,NA(),5)",
+          "G4": "=IFERROR(C2,77)+C3"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",12],
+    ["formula","Grid!A1","=1/0"],
+    ["set","Grid!A1",null],
+    ["formula","Grid!A1","=NA()"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ic-sum-pairs",
+  "shape": [
+    "ic"
+  ],
+  "source": {
+    "author": "IronCalc issue tracker",
+    "url": "https://github.com/ironcalc/IronCalc/issues/1981",
+    "section": "IronCalc #1981",
+    "statement": "A missing or text member can change whether a pair contributes to a squared sum."
+  },
+  "description": "Cycle a pair through text, zero, empty text, blank and error. Check a scalar pair and a shorter vector separately.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": "x",
+          "A3": 5,
+          "B1": 3,
+          "B2": 7,
+          "B3": 1,
+          "C1": "=SUMX2PY2(A1:A3,B1:B3)",
+          "C2": "=SUMX2MY2(A1:A3,B1:B3)",
+          "C3": "=SUMXMY2(A1:A3,B1:B3)",
+          "D1": "=SUMXMY2(A1,B1)",
+          "D2": "=SUMXMY2(A1:A3,B1:B2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",0],
+    ["formula","Grid!A2","=\"\""],
+    ["clear","Grid!A2"],
+    ["formula","Grid!A2","=NA()"],
+    ["set","Grid!A2",1],
+    ["calculate-full"]
+  ]
+}

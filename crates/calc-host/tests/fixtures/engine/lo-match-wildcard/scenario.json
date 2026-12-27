@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "lo-match-wildcard",
+  "shape": [
+    "match"
+  ],
+  "source": {
+    "author": "LibreOffice Bugzilla",
+    "url": "https://bugs.documentfoundation.org/show_bug.cgi?id=167439",
+    "section": "Calc #167439",
+    "statement": "Inline and referenced lookup vectors behaved differently in wildcard tests."
+  },
+  "description": "Compare exact and wildcard modes with a literal star, an escaped star and a single-character pattern.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Bat",
+          "A2": "B*",
+          "A3": "B",
+          "B1": "B*",
+          "C1": "=XMATCH(B1,A1:A3,0)",
+          "D1": "=XMATCH(B1,{\"Bat\";\"B*\";\"B\"},0)",
+          "E1": "=XMATCH(B1,A1:A3,2)",
+          "F1": "=XMATCH(B1,{\"Bat\";\"B*\";\"B\"},2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1","B~*"],
+    ["set","Grid!B1","B?"],
+    ["set","Grid!B1","B"],
+    ["calculate-rebuild"]
+  ]
+}

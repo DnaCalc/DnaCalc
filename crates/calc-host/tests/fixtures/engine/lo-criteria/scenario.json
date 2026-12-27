@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "lo-criteria",
+  "shape": [
+    "criteria"
+  ],
+  "source": {
+    "author": "LibreOffice Bugzilla",
+    "url": "https://bugs.documentfoundation.org/show_bug.cgi?id=105044",
+    "section": "Calc #105044",
+    "statement": "SUMIF with a not-equal text criterion may treat blanks differently from an explicit empty criterion."
+  },
+  "description": "Use distinct binary weights to identify included rows. Cycle a physical blank through empty text, zero and a clear.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "X",
+          "A3": "=\"\"",
+          "A4": "Y",
+          "A5": 0,
+          "B1": 1,
+          "B2": 2,
+          "B3": 4,
+          "B4": 8,
+          "B5": 16,
+          "C1": "=SUMIF(A1:A5,\"<>X\",B1:B5)",
+          "C2": "=SUMIFS(B1:B5,A1:A5,\"<>X\")",
+          "C3": "=SUMIF(A1:A5,\"=\",B1:B5)",
+          "C4": "=COUNTBLANK(A1:A5)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A2","=\"\""],
+    ["set","Grid!A2",0],
+    ["clear","Grid!A2"],
+    ["set","Grid!A1","x"],
+    ["calculate-full"]
+  ]
+}

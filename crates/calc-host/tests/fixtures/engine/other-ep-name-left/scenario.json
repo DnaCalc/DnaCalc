@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ep-name-left",
+  "shape": [
+    "ep"
+  ],
+  "source": {
+    "author": "EPPlus issue tracker",
+    "url": "https://github.com/EPPlusSoftware/EPPlus/issues/2490",
+    "section": "EPPlus #2490",
+    "statement": "A name on the left of a comparison against a range may be read before its formula target."
+  },
+  "description": "Compare both operand orders with a direct reference. Change the threshold across an empty FILTER result and recover.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=SUMPRODUCT(--(Cutoff>=B1:B3))",
+          "A2": "=SUMPRODUCT(--(B1:B3<=Cutoff))",
+          "A3": "=SUMPRODUCT(--(F1>=B1:B3))",
+          "B1": 2,
+          "B2": 6,
+          "B3": 9,
+          "C1": "=FILTER(B1:B3,Cutoff>=B1:B3)",
+          "D1": "=FILTER(B1:B3,B1:B3<=Cutoff)",
+          "F1": "=G1*2",
+          "G1": 3
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Cutoff",
+        "refers_to": "=Grid!$F$1"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!G1",0],
+    ["calculate"],
+    ["set","Grid!G1",5],
+    ["set","Grid!G1",1],
+    ["calculate-rebuild"]
+  ]
+}

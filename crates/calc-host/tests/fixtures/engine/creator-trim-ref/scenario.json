@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-trim-ref",
+  "shape": [
+    "trim"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "url": "https://exceljet.net/functions/trimrange-function",
+    "section": "Dave Bruns / TRIMRANGE",
+    "statement": "Trimming can express a dynamic reference as the occupied region changes."
+  },
+  "description": "Test the reference type and endpoint of a trimmed column when an interior gap opens or its last cell disappears.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": 3,
+          "A3": 2,
+          "A4": 4,
+          "C1": "=ISREF(TRIMRANGE(A1:A6))",
+          "C2": "=ROW(INDEX(TRIMRANGE(A1:A6),1))",
+          "C3": "=SUM(A1:INDEX(TRIMRANGE(A1:A6),2))",
+          "D1": "=TRIMRANGE(A1:A6)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["clear","Grid!A3"],
+    ["set","Grid!A6",8],
+    ["clear","Grid!A2"],
+    ["clear","Grid!A6"],
+    ["calculate-rebuild"]
+  ]
+}

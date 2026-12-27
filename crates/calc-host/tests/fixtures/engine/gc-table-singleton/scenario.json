@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gc-table-singleton",
+  "shape": [
+    "table"
+  ],
+  "source": {
+    "author": "GridCraft issue tracker",
+    "url": "https://github.com/storytold/gridcraft/issues/2335",
+    "section": "GridCraft #2335",
+    "statement": "A calculated table column can accept a dynamic formula that returns only one value."
+  },
+  "description": "Use an absolute input to grow and shrink a SEQUENCE in a table. Compare its spill eligibility with an ordinary anchor.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Key",
+          "B1": "Result",
+          "A2": 5,
+          "A3": 9,
+          "B2": "=SEQUENCE($D$1)",
+          "B3": "=SEQUENCE($D$1)",
+          "D1": 1,
+          "E1": "=SEQUENCE(D1)",
+          "G1": "=SUM(Totals[Result])"
+        },
+        "tables": [
+          {
+            "name": "Totals",
+            "ref": "A1:B3"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!D1",2],
+    ["calculate-full"],
+    ["set","Grid!D1",1],
+    ["set","Grid!D1",0],
+    ["set","Grid!D1",1],
+    ["calculate-rebuild"]
+  ]
+}

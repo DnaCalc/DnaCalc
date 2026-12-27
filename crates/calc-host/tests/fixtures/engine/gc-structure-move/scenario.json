@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gc-structure-move",
+  "shape": [
+    "structure"
+  ],
+  "source": {
+    "author": "GridCraft issue tracker",
+    "url": "https://github.com/storytold/gridcraft/issues/133",
+    "section": "GridCraft #133",
+    "statement": "Moving or deleting an anchor can leave obsolete spill children in the grid."
+  },
+  "description": "Shift the block vertically and horizontally. Watch direct, hash and text references through deletion of the anchor row and replacement.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "B3": "=SEQUENCE(A1,2)",
+          "E1": "=SUM(B3#)",
+          "F1": "=C5",
+          "G1": "=INDIRECT(\"C5\")"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["insert-rows","Grid",2,1],
+    ["insert-cols","Grid",2,1],
+    ["delete-cols","Grid",2,1],
+    ["delete-rows","Grid",2,1],
+    ["delete-rows","Grid",3,1],
+    ["formula","Grid!B3","=SEQUENCE(2,2,50)"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
