@@ -124,6 +124,13 @@ impl ChartLabels {
     pub fn shows(&self) -> bool {
         !self.deleted && (self.value || self.category || self.series || self.percent || self.cells || self.bubble_size || self.legend_key)
     }
+
+    /// What stands between two parts: the separator said, else a new line between the name and the share of a slice,
+    /// and a comma between any others (Excel 16.0.20729).
+    pub fn between(&self) -> &str {
+        let slice = self.category && self.percent && !self.value && !self.series;
+        self.separator.as_deref().unwrap_or(if slice { "\n" } else { ", " })
+    }
 }
 
 /// One `c:errBars` of a series (dc-zjsg.6), as the file states it.

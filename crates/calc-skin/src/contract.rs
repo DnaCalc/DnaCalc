@@ -342,6 +342,7 @@ pub const ADDED: &[Added] = &[
     Added { family: "ModelChange", variant: "ChooseSlicerItems", minor: 90, feature: None },
     Added { family: "ModelChange", variant: "ConnectSlicer", minor: 90, feature: None },
     Added { family: "WorkbookRequest", variant: "TellClick", minor: 91, feature: None },
+    Added { family: "WorkbookRequest", variant: "Press", minor: 109, feature: None },
     Added { family: "WorkbookReply", variant: "Clicked", minor: 91, feature: None },
     Added { family: "ViewRequest", variant: "FinishClick", minor: 91, feature: None },
     Added { family: "WorkbookQuery", variant: "PivotItemFormulas", minor: 92, feature: None },

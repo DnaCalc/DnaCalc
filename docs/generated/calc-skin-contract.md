@@ -59,6 +59,7 @@ Defined in `crates/calc-skin/src/wire.rs`.
 | `ReportScroll` | `sheet: Sheet`, `row: u32`, `column: u32`, `client_seq: u64`, `workbook?: Option<WorkbookId>` | 1.0 |  | The page's settled scroll position of `sheet` (HOST_LAYERS 5.7): the 1-based top left cell, sequenced by the client. |
 | `AskScroll` | `sheet: Sheet` | 1.0 |  | Ask where the runtime holds this connection's window scrolled on `sheet` (a reloaded page restores it). |
 | `TellClick` | `workbook: WorkbookId`, `areas: Vec<Area>`, `right: bool` | 1.91 |  | The person double-clicked a cell or right-clicked cells, and the page has done nothing about it yet: the macros and add-ins hear of it first, and may do something else instead. |
+| `Press` | `down: bool` | 1.109 |  | The person's mouse button went down on cells, headings or a sheet tab (`down`), or is up again. |
 | `TellLinkFollowed` | `workbook: WorkbookId`, `at: Key` | 1.97 |  | The person followed the link of a cell, and the page has shown its place or handed over its address: the macros and add-ins hear of it. |
 | `ReviewMacro` | `procedure?: Option<String>` | 1.0 |  |  |
 | `Preview` | `batch: Batch`, `depth: PreviewDepth` | 1.0 |  |  |

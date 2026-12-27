@@ -137,7 +137,7 @@ pub fn begin_calculated_save(
         axis_edits: host.axis_edits.clone(),
         mode: host.own_calc_mode(),
         calc_settings: (host.calculate_before_save(), host.precision_as_displayed()),
-        changed_parts: (host.vba_project.clone(), host.active_x.clone()),
+        changed_parts: (host.vba_project.clone(), host.active_x_to_save()),
         policy: crate::save::effective_save_policy(host, policy),
         functions: host.functions.bindings(),
         waiting_live,

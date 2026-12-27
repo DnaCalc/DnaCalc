@@ -1324,7 +1324,7 @@ impl HostState {
     pub(crate) fn shape_text_link(&self, sheet: SheetId, shape: &calc_doc_model::Shape) -> Option<String> {
         let link = shape.text_link.as_ref()?;
         let still = shape.made || self.axis_edits.is_empty();
-        Some(if still { link.clone() } else { self.moved_reference(self.model(), link, sheet) })
+        Some(if still { link.clone() } else { self.moved_reference(self.model(), link, sheet, 0) })
     }
 
     /// The shape as it shows: with the text of the cell it is linked to and the fill and shadow its style takes from the
@@ -1586,21 +1586,26 @@ impl HostState {
         let mut chart = chart.clone();
         // The model's text names the sheets as they are called now, with those added since the file was opened.
         for formula in chart.formulas_mut() {
-            *formula = self.moved_reference(self.model(), formula, sheet);
+            *formula = self.moved_reference(self.model(), formula, sheet, 0);
         }
         std::borrow::Cow::Owned(chart)
     }
 
     /// A reference the file wrote on `sheet`, rewritten through the session's row and column inserts and deletes.
     pub(crate) fn current_reference(&self, formula: &str, sheet: SheetId) -> String {
-        self.moved_reference(self.loaded.model(), formula, sheet)
+        self.moved_reference(self.loaded.model(), formula, sheet, 0)
+    }
+
+    /// A reference that was written on `sheet` when `edits` rows and columns had been inserted or deleted, as it is now.
+    pub(crate) fn reference_since(&self, edits: usize, formula: &str, sheet: SheetId) -> String {
+        self.moved_reference(self.model(), formula, sheet, edits)
     }
 
     /// [`Self::current_reference`] of a text that names the sheets as they are in `names`.
-    fn moved_reference(&self, names: &calc_doc_model::ModelRoot, formula: &str, sheet: SheetId) -> String {
+    fn moved_reference(&self, names: &calc_doc_model::ModelRoot, formula: &str, sheet: SheetId, from: usize) -> String {
         use calc_doc_model::{FormulaRewriter, NameScope, StructuralChange};
         let mut current = formula.to_owned();
-        for edit in &self.axis_edits {
+        for edit in self.axis_edits.iter().skip(from) {
             if let Some(next) = calc_engine::ReferenceRewriter.name(
                 names,
                 &current,

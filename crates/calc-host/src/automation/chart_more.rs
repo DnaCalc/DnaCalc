@@ -216,7 +216,14 @@ impl WorkbookAutomation {
             on(class, "ShowLegendKey", Get, |m, t, c| m.flag_get(t, c, |labels| labels.legend_key));
             on(class, "ShowLegendKey", Put, |m, t, c| m.flag_put(t, c, |labels, on| labels.legend_key = on));
             on(class, "ShowBubbleSize", Get, |m, t, c| m.flag_get(t, c, |labels| labels.bubble_size));
-            on(class, "ShowBubbleSize", Put, |m, t, c| m.flag_put(t, c, |labels, on| labels.bubble_size = on));
+            on(class, "ShowBubbleSize", Put, |m, t, c| {
+                let place = m.series_at(t)?.0;
+                let bubbles = m.real_chart(t, |chart| Self::series_location(chart, place).is_ok_and(|(plot, _)| chart.plots[plot].kind == "bubbleChart"))?;
+                if !bubbles && geometry::boolean(one(c)?)? {
+                    return Err(AutoError::excel(5, "Invalid procedure call or argument"));
+                }
+                m.flag_put(t, c, |labels, on| labels.bubble_size = on)
+            });
             on(class, "ShowRange", Get, |m, t, c| m.flag_get(t, c, |labels| labels.cells));
             on(class, "ShowRange", Put, |m, t, c| m.flag_put(t, c, |labels, on| labels.cells = on));
             // Where the lines of a text of several lines stand.
@@ -232,12 +239,12 @@ impl WorkbookAutomation {
             });
             on(class, "HorizontalAlignment", Put, |m, t, c| {
                 let align = match geometry::integer(one(c)?)? {
-                    -4131 => "l",
+                    -4131 | 1 => "l",
                     -4152 => "r",
                     -4108 => "ctr",
                     -4130 => "just",
                     -4117 => "dist",
-                    _ => return Err(AutoError::excel(440, "Automation error")),
+                    _ => return Err(super::chart_elements::method_failed(c)),
                 };
                 m.labels_edit(t, c, |labels| {
                     labels.align = Some(align.to_owned()).filter(|align| align != "ctr" || labels.align.is_some());
@@ -252,10 +259,7 @@ impl WorkbookAutomation {
             });
             on(class, "VerticalAlignment", Put, |m, t, c| {
                 m.labels_there(t)?;
-                match geometry::integer(one(c)?)? {
-                    -4107 | -4108 | -4117 | -4130 | -4160 => Ok(AutoValue::Empty),
-                    _ => Err(AutoError::excel(440, "Automation error")),
-                }
+                geometry::integer(one(c)?).map(|_| AutoValue::Empty)
             });
             for kind in [Get, Put] {
                 on(class, "NumberFormatLocal", kind, |m, t, c| m.invoke_named(t, "NumberFormat", c.member.invoke, &c.args));

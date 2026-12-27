@@ -1331,25 +1331,33 @@ Excel's 103 answers are in `fixtures/chart-lines` of calc-host-vba; all are equa
 
 ### 10zzf. Letters of legend entries, small members of charts, windows and cells (27 Dec 2026)
 
-Written from Microsoft's documentation and earlier answers. The questions are in `fixtures/chart-texts`; Excel has not answered them yet.
+Excel 16.0.20729 answered the 174 questions of `fixtures/chart-texts` on 27 December; `known.txt` has the lines that still differ.
 
 - **`LegendEntry.Font` and `Format`**: each entry's letters are in `c:legendEntry/c:txPr`, saved and drawn. `Left`, `Top`, `Width` and
   `Height` of an entry and of its key come from the drawing, so they need a page or an installed drawing of charts.
-- **`Interior.ColorIndex` and `Pattern`** of a chart's parts, `ChartArea.ClearFormats` and `ClearContents`, `PlotArea.ClearFormats`.
+  A font set on the whole legend reaches the entries that have one of their own too. The automatic color of an entry stays automatic (`tx1`).
+- **`Interior.ColorIndex` and `Pattern`** of a chart's parts: `Pattern = xlNone` hides the color and keeps it (`Color` −2, `Pattern` still 1),
+  `ColorIndex = xlNone` takes it away, and after color 56 the palette begins again. Not taken over: the interior of a series of lines, which
+  Excel reads without ever showing it, and the automatic color of one point of a series that has a color of its own.
+- **`ChartArea.ClearFormats`** clears the chart area alone, `ChartArea.Clear` everything (what it leaves in Excel is not known). The others answer Empty.
 - **`Window.DisplayRightToLeft`** is kept and saved, but sheets are still drawn from left to right.
-- **`Range.AutoComplete`, `PageSetup.PrintNotes`, `Pane.PointsToScreenPixelsX/Y`, `Window.ScrollIntoView`, `Shape.Vertices`.**
+- **`Range.AutoComplete`, `PageSetup.PrintNotes`, `Pane.PointsToScreenPixelsX/Y`, `Window.ScrollIntoView`, `Shape.Vertices`.** `Vertices` is an array of
+  Single, for VBA and for COM clients: any result whose values are all Single is one.
 
 ### 10zzg. Labels that show the text of cells (27 Dec 2026)
 
-The questions are in `fixtures/chart-labels`; Excel has not answered them yet. The form of the file follows [MS-ODRAWXML].
+Excel 16.0.20729 answered the questions of `fixtures/chart-labels` on 27 December. Its labels keep the old text of a cell until the chart is
+drawn again; ours follow at once, and these lines are in `known.txt`. The form of the file follows [MS-ODRAWXML].
 
 - **The cells** of a series' labels are `ChartSeries.label_cells` (`c15:datalabelsRange`), a source of the chart like its values: they follow
   inserted rows, renamed sheets and copies. `ChartLabels.cells` says whether labels show them (`c15:showDataLabelsRange`). A label shows
-  the text as its cell shows it, before the series' name, the category and the value. `ChartLabels` also has `legend_key` and `bubble_size`.
-- **`TextRange2.InsertChartField`** of all labels with `msoChartFieldRange` and a formula sets the cells; with another field it switches that
-  part on. Of one label it adds a field (`a:fld`) to the label's own text, which the model keeps as `[VALUE]` and the like, with their places in
+  the text as its cell shows it, before the series' name, the category and the value. An empty cell leaves an empty place, a cell beyond the range none. `ChartLabels` also has `legend_key` and `bubble_size`.
+- **`TextRange2.InsertChartField`** of all labels with `msoChartFieldRange` and a formula sets the cells, and with another field changes
+  nothing. A text that names no cells is taken and leaves none. Of one label it adds a field (`a:fld`) to the label's own text, where the first one
+  takes the place of what the label showed. A field that the chart has nothing for shows its name, `[PERCENTAGE]`. The model keeps fields as `[VALUE]` and the like, with their places in
   `ChartLabels.fields`. A field counts as one letter for `Position`. A shape's text refuses it.
-- **`HorizontalAlignment`, `VerticalAlignment` and `ReadingOrder`** of labels and titles are read, set and saved.
+- **`HorizontalAlignment`, `VerticalAlignment` and `ReadingOrder`** of labels and titles are read, set and saved. `VerticalAlignment` takes any number and stays centered.
+- **Between the parts** stands a comma, and a new line where a slice shows its name and its share without its value (`ChartLabels::between`).
 - **`DataLabels` of a series whose labels show nothing** still takes settings, and a setting that shows something brings the labels back (Excel).
 - **A data table** added by a macro to a chart of the older look has no letters or lines of its own (Excel: 10 points, black, gray lines).
 - Excel's 6,889 answers of 26 December about the parts of all kinds of charts (`fixtures/chart-parts`) were compared again: 5,650 are equal
@@ -1357,14 +1365,34 @@ The questions are in `fixtures/chart-labels`; Excel has not answered them yet. T
 
 ### 10zzh. Pies with a second plot, surfaces and pillars of other shapes (27 Dec 2026)
 
-The questions are in `fixtures/chart-kinds`; Excel has not answered them yet.
+Excel 16.0.20729 answered the 743 questions of `fixtures/chart-kinds` on 27 December; `known.txt` has the few lines that still differ.
 
 - **`ChartType`** makes and names pie of pie (68), bar of pie (71), the four surfaces (83 to 86) and cylinders, cones and pyramids (92 to 112).
   Bubbles in space (87) and stock charts with volumes (90, 91) are still refused. `space.rs` of calc-doc writes the first ones from a flat chart.
 - **A pie with a second plot** is drawn as two pies, or a pie and a column, with the lines between them. `ChartView`'s `second` says which
   slices stand there, by `ChartGroup.SplitType` and `SplitValue`. `Point.SecondaryPlot` moves one, which makes the split a custom one
-  (`custSplit`). ASSUMED: without a setting a third of the points, rounded up, stands there; the gap is `GapWidth` percent of the second radius.
+  (`custSplit`). Without a setting a third of the points, rounded up, stands there. A new `SplitType`
+  begins with the points that stand there now, with values below 1 or with shares below 10 percent. `Points` counts "Other" as one more.
+- **Where the slices stand** follows from Excel's 24 answers for sizes and gaps (`a_pie_and_its_second_plot_stand_as_in_excel` in calc-chart-render):
+  with the radius r, the gap is `GapWidth` percent of r between two pies and half of that before a column, whose width is `SecondPlotSize` percent of r.
+  The height of the area limits the first pie only. ASSUMED: how a column of more than 100% shares the height with the pie, known for 150% alone.
 - **A surface seen from above** is drawn as a flat grid. Cylinders, cones and pyramids are kept and saved, but drawn as the other pillars are.
+
+### 10zzi. Controls on a sheet: their cells and what else the sheet knows (27 Dec 2026)
+
+`OLEObject.LinkedCell`, `ListFillRange`, `PrintObject` and `AutoLoad` can be read and set, and a save writes them
+(`controlPr` in the worksheet). `Placement` is read from the file; another placement than the file's is refused.
+The same members, `TopLeftCell`, `BottomRightCell`, `BringToFront`, `SendToBack` and `Activate` are also members of the
+control itself (`CheckBox1.LinkedCell`), as in Excel: CalcForms asks the sheet for them (`SheetMember` in its
+`SheetControls.vba`). On a UserForm the same call gives error 438.
+
+- A linked cell follows inserted and deleted rows and columns at once, also in the middle of a macro. The controls are
+  told where their cells are before they read or write one (`WorkbookEvents::build_controls`), else a CheckBox whose cell
+  just moved away writes False into the empty cell that is there now.
+- A reference written without `$` moves as the same cell would, not as a relative reference in a name.
+- Not compared with Excel yet: how Excel writes `LinkedCell` after such a move, and what is left of it when its row is
+  deleted.
+- Not there: another placement, and `TopLeftCell` after code moved the control (it answers for the place in the file).
 
 ## 11. Open items
 

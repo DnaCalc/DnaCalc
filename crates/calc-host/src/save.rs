@@ -370,7 +370,7 @@ pub(crate) fn prepare_save_operation(
         &effective,
         calculation,
         (host.calculate_before_save(), host.precision_as_displayed()),
-        (host.vba_project.clone(), host.active_x.clone()),
+        (host.vba_project.clone(), host.active_x_to_save()),
         host.shown_chart_names(),
     )
 }
