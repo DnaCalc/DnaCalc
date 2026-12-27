@@ -114,6 +114,7 @@ pub(super) fn book_file(
         ("Saved", _) => {
             let [value] = call.args.as_slice() else { return Err(geometry::bad_count()) };
             session.set_saved(geometry::boolean(value)?);
+            runtime.publish(Actor::Macro, RuntimeEvent::Saved { workbook: id });
             Ok(AutoValue::Empty)
         }
         ("FileFormat", _) => {
@@ -270,7 +271,14 @@ fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSess
     // The save above did what comes with every save: its events, and the calculation before it.
     if let Some(format) = text {
         let sheet = session.selected_sheet().unwrap_or_else(|| session.host().sheets()[0].id());
-        bytes = match write_text_file(session.host(), sheet, format) {
+        // Without `Local:=True` a macro writes the file as US English shows the cells (Excel 16.0.20729).
+        let region = session.host().options().locale;
+        let local = how == "SaveAs" && matches!(call.arg(11), AutoValue::Bool(true));
+        let list = region.filter(|_| local).and_then(|region| region.list_separator.chars().next());
+        let written = session.shown_in(if local { region } else { crate::FormatProfile::for_culture("en-US") }, |host| {
+            write_text_file(host, sheet, format, list)
+        });
+        bytes = match written {
             Ok(bytes) => bytes,
             Err(why) => {
                 session.notify_after_save(false);
@@ -294,12 +302,25 @@ fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSess
             }));
         }
         if !same {
+            let macros = match format {
+                SaveFormat::Spreadsheet(format) if text.is_none() => format.macro_enabled(),
+                _ => session.host().model().definitions().macro_enabled(),
+            };
+            session.set_file_identity(book_name(&path), macros);
             session.set_file_location(files.program_path(path));
             runtime.set_book_read_only(id, false);
+            // Formulas read the workbook's name and folder, and the new ones stopped a calculation that was running.
+            if session.calc_mode() != crate::CalcMode::Manual {
+                session.dispatch(crate::SkinIntent::Recalculate);
+            }
         }
         session.file_was_written(&bytes);
         runtime.set_text_file(id, text);
+        if how == "SaveAs" && matches!(call.arg(8), AutoValue::Bool(true)) {
+            runtime.app.recent_files.borrow_mut().add(session.file_full_name());
+        }
         session.set_saved(true);
+        runtime.publish(Actor::Macro, RuntimeEvent::Saved { workbook: id });
     }
     session.notify_after_save(written.is_ok());
     written.map(|()| AutoValue::Empty)

@@ -1,0 +1,172 @@
+dates, 1900	A1 46024	Date 2026-01-02 00:00:00 | Double 46024 | 2026/01/02 | m/d/yyyy
+dates, 1900	A2 46024.2708333333	Date 2026-01-02 06:30:00 | Double 46024.2708333333 | 2026/01/02 06:30 | m/d/yyyy h:mm
+dates, 1900	A3 0.270833333333333	Double 0.270833333333333 | Double 0.270833333333333 | 06:30 | h:mm
+dates, 1900	A4 -1.5	Double -1.5 | Double -1.5 | ######################## | h:mm
+dates, 1900	A5 10	Double 10 | Double 10 | 10 | General
+dates, 1900	A6 =DATE(2026,1,2)	Date 2026-01-02 00:00:00 | Double 46024 | 2026/01/02 | m/d/yyyy
+dates, 1900	A7 =YEAR(A1)	Double 2026 | Double 2026 | 2026 | General
+dates, 1900	A8 =TEXT(0,"yyyy-mm-dd")	String 1900-01-00 | String 1900-01-00 | 1900-01-00 | General
+dates, 1900	A9 =DATEVALUE("2026-01-02")	Double 46024 | Double 46024 | 46024 | General
+dates, 1900	A10 =A1-DATE(2026,1,1)	Double 1 | Double 1 | 1 | General
+dates, 1900	A11 =WEEKDAY(A1)	Double 6 | Double 6 | 6 | General
+dates, 1900	A12 1	Date 1899-12-31 00:00:00 | Double 1 | 1900-01-01 | yyyy-mm-dd
+dates, 1900	A13 =DATE(1902,1,1)	Date 1902-01-01 00:00:00 | Double 732 | 1902/01/01 | m/d/yyyy
+dates, 1900	A14 =A3-A2	Double -46024 | Double -46024 | ######################## | h:mm
+dates, 1900	Date1904	Boolean False
+dates, set to 1904	Date1904 = Boolean True	Boolean True
+dates, set to 1904	Saved	Boolean False
+dates, set to 1904	A1 46024	Date 2030-01-03 00:00:00 | Double 46024 | 2030/01/03 | m/d/yyyy
+dates, set to 1904	A2 46024.2708333333	Date 2030-01-03 06:30:00 | Double 46024.2708333333 | 2030/01/03 06:30 | m/d/yyyy h:mm
+dates, set to 1904	A3 0.270833333333333	Double 0.270833333333333 | Double 0.270833333333333 | 06:30 | h:mm
+dates, set to 1904	A4 -1.5	Double -1.5 | Double -1.5 | -12:00 | h:mm
+dates, set to 1904	A5 10	Double 10 | Double 10 | 10 | General
+dates, set to 1904	A6 =DATE(2026,1,2)	Date 2030-01-03 00:00:00 | Double 46024 | 2030/01/03 | m/d/yyyy
+dates, set to 1904	A7 =YEAR(A1)	Double 2026 | Double 2026 | 2026 | General
+dates, set to 1904	A8 =TEXT(0,"yyyy-mm-dd")	String 1900-01-00 | String 1900-01-00 | 1900-01-00 | General
+dates, set to 1904	A9 =DATEVALUE("2026-01-02")	Double 46024 | Double 46024 | 46024 | General
+dates, set to 1904	A10 =A1-DATE(2026,1,1)	Double 1 | Double 1 | 1 | General
+dates, set to 1904	A11 =WEEKDAY(A1)	Double 6 | Double 6 | 6 | General
+dates, set to 1904	A12 1	Date 1904-01-02 00:00:00 | Double 1 | 1904-01-02 | yyyy-mm-dd
+dates, set to 1904	A13 =DATE(1902,1,1)	Date 1906-01-02 00:00:00 | Double 732 | 1906/01/02 | m/d/yyyy
+dates, set to 1904	A14 =A3-A2	Double -46024 | Double -46024 | -00:00 | h:mm
+dates, set to 1904	a date put now	Date 2026-01-02 00:00:00 | Double 44562 | 2026/01/02
+dates, set to 1904	a date as text put now	Date 2026-01-02 00:00:00 | Double 44562 | 2026/01/02
+dates, set to 1904	putting a date before 1904	error 1004 Application-defined or object-defined error
+dates, set to 1904	a date before 1904 put now	Empty  | Empty  | 
+dates, set to 1904	Evaluate DATE(2026,1,2)	Double 44562
+dates, set to 1904	WorksheetFunction.Text	String 1904-01-01
+dates, set to 1904	Application.Undo	error 1004 Application-defined or object-defined error
+dates, set to 1904	Date1904 after Undo	Boolean True
+dates, copied to a workbook that counts from 1900	A1	Double 46024 | ########
+dates, copied to a workbook that counts from 1900	A2	Double 46024.2708333333 | ########
+dates, copied to a workbook that counts from 1900	A3	Double 0.270833333333333 | 06:30
+dates, copied to a workbook that counts from 1900	A4	Double -1.5 | ########
+dates, copied to a workbook that counts from 1900	A5	Double 10 | 10
+dates, copied to a workbook that counts from 1900	A6	Double 46024 | ########
+dates, copied to a workbook that counts from 1900	a link to A1	Double 46024
+dates, values of other kinds	Date1904 = Boolean False	Boolean False
+dates, values of other kinds	A1 again	Date 2026-01-02 00:00:00 | Double 46024 | 2026/01/02
+dates, values of other kinds	Date1904 = Integer 1	Boolean True
+dates, values of other kinds	Date1904 = Integer 0	Boolean False
+dates, values of other kinds	Date1904 = String True	Boolean True
+dates, values of other kinds	Date1904 = String yes	error 13 Type mismatch
+dates, values of other kinds	Date1904 = Double 2.5	Boolean True
+dates, values of other kinds	Date1904 = Boolean False	Boolean False
+dates, values of other kinds	Date1904 = Boolean True	Boolean True
+dates, values of other kinds	Date1904 = Boolean False	Boolean False
+recent files	TypeName	RecentFiles of Application, Creator 1480803660
+recent files	Maximum	Long, Count Long
+recent files	saved without AddToMru	changes Count by 0
+recent files	Item(0)	error 9 Subscript out of range
+recent files	Item(Count + 1)	error 9 Subscript out of range
+recent files	Item(text)	error 13 Type mismatch
+recent files	Add of no file	RecentFile
+recent files	Count after it	changed by 0
+recent files	it stands at	1
+recent files	Add	RecentFile
+recent files	Count after it	changed by 0
+recent files	it stands at	1
+recent files	TypeName	RecentFile of RecentFiles
+recent files	Name	<folder>\Recent.xlsx
+recent files	Path	<folder>\Recent.xlsx
+recent files	Index	Long 1
+recent files	Add again	RecentFile, Count changed by 0
+recent files	Open	Workbook
+recent files	the active workbook	Recent.xlsx
+recent files	Delete	Empty 
+recent files	Count at the end	changed by 0
+watches	TypeName	Watches of Application, Count 0
+watches	Add a cell	Watch
+watches	then	1; [Book3]Sheet2!$B$2
+watches	Add it again	Watch
+watches	then	1; [Book3]Sheet2!$B$2
+watches	Add three cells	error 1004 Application-defined or object-defined error
+watches	then	1; [Book3]Sheet2!$B$2
+watches	Add two areas	error 1004 Application-defined or object-defined error
+watches	then	1; [Book3]Sheet2!$B$2
+watches	Add a text	Watch
+watches	then	2; [Book3]Sheet2!$B$2; [Book3]Sheet1!$C$1
+watches	Add a formula	Watch
+watches	then	3; [Book3]Sheet2!$B$2; [Book3]Sheet1!$C$1; [Book3]Sheet1!$C$2
+watches	Add an address of another sheet	Watch
+watches	then	4; [Book3]Sheet2!$B$2; [Book3]Sheet1!$C$1; [Book3]Sheet1!$C$2; [Book3]Sheet1!$C$3
+watches	Add a number	error 1004 Application-defined or object-defined error
+watches	then	4; [Book3]Sheet2!$B$2; [Book3]Sheet1!$C$1; [Book3]Sheet1!$C$2; [Book3]Sheet1!$C$3
+watches	Item(1)	Watch
+watches	Item(k), k = 1 passed by reference	Watch
+watches	Item(CLng(k))	Watch
+watches	Item(0)	Watch
+watches	Item(99)	error 1004 Application-defined or object-defined error
+watches	Item(a range)	Watch
+watches	Parent	Application, Creator 1480803660
+watches	a row inserted above	4; [Book3]Sheet2!$B$3; [Book3]Sheet1!$C$1; [Book3]Sheet1!$C$2; [Book3]Sheet1!$C$3
+watches	B3 cut to H9	4; [Book3]Sheet2!$H$9; [Book3]Sheet1!$C$1; [Book3]Sheet1!$C$2; [Book3]Sheet1!$C$3
+watches	row 2 deleted	4; [Book3]Sheet2!$H$8; [Book3]Sheet1!$C$1; [Book3]Sheet1!$C$2; [Book3]Sheet1!$C$3
+watches	Delete one	fine
+watches	then	3; [Book3]Sheet2!$H$8; [Book3]Sheet1!$C$2; [Book3]Sheet1!$C$3
+watches	Saved	Boolean False
+watches	Add a cell of another workbook	Watch
+watches	then	4; [Book3]Sheet2!$H$8; [Book3]Sheet1!$C$2; [Book3]Sheet1!$C$3; [Book4]Sheet1!$A$1
+watches	the sheet deleted	3; [Book3]Sheet1!$C$2; [Book3]Sheet1!$C$3; [Book4]Sheet1!$A$1
+watches	Delete all	fine
+watches	then	0
+watches	Delete all of none	fine
+watches	its workbook closed	0
+custom views	TypeName	CustomViews of Workbook, Count 0
+custom views	plain	active 1, zoom 100, selection A1, scrolled to 1/1, gridlines True, headings True, formulas False, view 1, frozen False, tabs True, formula bar True | 1: visible -1, row 3 False, row 5 False, column D False, height 2 15, filter False False, area , landscape False, header , titles  | 2: visible -1, row 3 False, row 5 False, column D False, height 2 15, filter False False, area , landscape False, header , titles 
+custom views	Add	CustomView
+custom views	then	1; Plain True True
+custom views	changed	active 1, zoom 80, selection B7, scrolled to 4/1, gridlines False, headings False, formulas False, view 1, frozen False, tabs True, formula bar True | 1: visible -1, row 3 True, row 5 True, column D True, height 2 0, filter True True, area $A$1:$B$9, landscape True, header Head, titles $1:$1 | 2: visible -1, row 3 False, row 5 True, column D False, height 2 15, filter False False, area , landscape False, header Second, titles 
+custom views	Add	CustomView
+custom views	then	2; Plain True True; Changed True True
+custom views	Add without settings	CustomView
+custom views	then	3; Plain True True; Changed True True; Bare False False
+custom views	Add with a name alone	CustomView
+custom views	then	4; Plain True True; Changed True True; Bare False False; alone True True
+custom views	Add a name that is there	CustomView
+custom views	then	4; Changed True True; Bare False False; alone True True; PLAIN False True
+custom views	Add a wrong name	error 5 Invalid procedure call or argument
+custom views	then	4; Changed True True; Bare False False; alone True True; PLAIN False True
+custom views	Add a long name	error 5 Invalid procedure call or argument
+custom views	Count	4
+custom views	Item by name	CustomView
+custom views	Item(1)	CustomView
+custom views	Item of none	error 5 Invalid procedure call or argument
+custom views	Item(99)	error 5 Invalid procedure call or argument
+custom views	a name	Sheet2!Print_Area True =Sheet2!$A$1:$B$9
+custom views	a name	Sheet2!Print_Titles True =Sheet2!$1:$1
+custom views	a name	Sheet2!Z_3CB2E593_7E89_4D62_98CF_3EA7680B1FB4_.wvu.Cols False =Sheet2!$D:$D
+custom views	a name	Sheet2!Z_3CB2E593_7E89_4D62_98CF_3EA7680B1FB4_.wvu.FilterData False =Sheet2!$A$1:$B$20
+custom views	a name	Sheet1!Z_3CB2E593_7E89_4D62_98CF_3EA7680B1FB4_.wvu.Rows False =Sheet1!$5:$5
+custom views	a name	Sheet2!Z_8365E051_F67E_4EE7_89B3_7B7332081FB3_.wvu.Cols False =Sheet2!$D:$D
+custom views	a name	Sheet2!Z_8365E051_F67E_4EE7_89B3_7B7332081FB3_.wvu.FilterData False =Sheet2!$A$1:$B$20
+custom views	a name	Sheet2!Z_8365E051_F67E_4EE7_89B3_7B7332081FB3_.wvu.PrintArea False =Sheet2!$A$1:$B$9
+custom views	a name	Sheet2!Z_8365E051_F67E_4EE7_89B3_7B7332081FB3_.wvu.PrintTitles False =Sheet2!$1:$1
+custom views	a name	Sheet1!Z_8365E051_F67E_4EE7_89B3_7B7332081FB3_.wvu.Rows False =Sheet1!$5:$5
+custom views	a name	Sheet2!Z_B2333BD1_8EDC_4C58_8D86_C366C0364FDE_.wvu.Cols False =Sheet2!$D:$D
+custom views	a name	Sheet2!Z_B2333BD1_8EDC_4C58_8D86_C366C0364FDE_.wvu.FilterData False =Sheet2!$A$1:$B$20
+custom views	a name	Sheet2!Z_B2333BD1_8EDC_4C58_8D86_C366C0364FDE_.wvu.PrintArea False =Sheet2!$A$1:$B$9
+custom views	a name	Sheet2!Z_B2333BD1_8EDC_4C58_8D86_C366C0364FDE_.wvu.PrintTitles False =Sheet2!$1:$1
+custom views	a name	Sheet1!Z_B2333BD1_8EDC_4C58_8D86_C366C0364FDE_.wvu.Rows False =Sheet1!$5:$5
+custom views	Show Plain	Empty 
+custom views	then	active 2, zoom 100, selection A1, scrolled to 1/1, gridlines True, headings True, formulas False, view 1, frozen False, tabs True, formula bar True | 1: visible -1, row 3 True, row 5 True, column D True, height 2 0, filter True True, area $A$1:$B$9, landscape True, header Head, titles $1:$1 | 2: visible -1, row 3 False, row 5 True, column D False, height 2 15, filter False False, area , landscape False, header Second, titles 
+custom views	Saved	Boolean False
+custom views	Show Changed	Empty 
+custom views	then	active 2, zoom 100, selection A1, scrolled to 1/1, gridlines True, headings True, formulas False, view 1, frozen False, tabs True, formula bar True | 1: visible -1, row 3 True, row 5 True, column D True, height 2 0, filter True True, area $A$1:$B$9, landscape True, header Head, titles $1:$1 | 2: visible -1, row 3 False, row 5 True, column D False, height 2 15, filter False False, area , landscape False, header Second, titles 
+custom views	Show alone	Empty 
+custom views	then	active 2, zoom 100, selection A1, scrolled to 1/1, gridlines True, headings True, formulas False, view 1, frozen False, tabs True, formula bar True | 1: visible -1, row 3 True, row 5 True, column D True, height 2 0, filter True True, area $A$1:$B$9, landscape True, header Head, titles $1:$1 | 2: visible -1, row 3 False, row 5 True, column D False, height 2 15, filter False False, area , landscape False, header Second, titles 
+custom views	undone by hand	active 2, zoom 100, selection A1, scrolled to 1/1, gridlines True, headings True, formulas False, view 1, frozen False, tabs True, formula bar True | 1: visible -1, row 3 False, row 5 False, column D False, height 2 30, filter False False, area $A$1:$B$9, landscape True, header , titles $1:$1 | 2: visible -1, row 3 False, row 5 True, column D False, height 2 15, filter False False, area , landscape False, header Second, titles 
+custom views	Show Bare	Empty 
+custom views	then	active 2, zoom 100, selection A1, scrolled to 1/1, gridlines True, headings True, formulas False, view 1, frozen False, tabs True, formula bar True | 1: visible -1, row 3 False, row 5 False, column D False, height 2 30, filter False False, area $A$1:$B$9, landscape True, header , titles $1:$1 | 2: visible -1, row 3 False, row 5 True, column D False, height 2 15, filter False False, area , landscape False, header Second, titles 
+custom views	Show Changed with a hidden sheet	Empty 
+custom views	then	active 2, zoom 100, selection A1, scrolled to 1/1, gridlines True, headings True, formulas False, view 1, frozen False, tabs True, formula bar True | 1: visible -1, row 3 True, row 5 True, column D True, height 2 0, filter True True, area $A$1:$B$9, landscape True, header Head, titles $1:$1 | 2: visible -1, row 3 False, row 5 True, column D False, height 2 15, filter False False, area , landscape False, header Second, titles 
+custom views	Show Changed on a protected sheet	Empty 
+custom views	then	active 2, zoom 100, selection A1, scrolled to 1/1, gridlines True, headings True, formulas False, view 1, frozen False, tabs True, formula bar True | 1: visible -1, row 3 True, row 5 True, column D True, height 2 0, filter True True, area $A$1:$B$9, landscape True, header Head, titles $1:$1 | 2: visible -1, row 3 False, row 5 True, column D False, height 2 15, filter False False, area , landscape False, header Second, titles 
+custom views	Show Changed after a row inserted	Empty 
+custom views	then	active 2, zoom 100, selection A1, scrolled to 1/1, gridlines True, headings True, formulas False, view 1, frozen False, tabs True, formula bar True | 1: visible -1, row 3 True, row 5 False, column D True, height 2 0, filter True True, area $A$1:$B$10, landscape True, header Head, titles $1:$1 | 2: visible -1, row 3 False, row 5 True, column D False, height 2 15, filter False False, area , landscape False, header Second, titles 
+custom views	after opening again	4; PLAIN False True; alone True True; Bare False False; Changed True True
+custom views	Delete	Empty 
+custom views	then	3; alone True True; Bare False False; Changed True True
+custom views	Add with a table	error 1004 Application-defined or object-defined error
+custom views	then	3; alone True True; Bare False False; Changed True True
+custom views	Show with a table	error 1004 Application-defined or object-defined error

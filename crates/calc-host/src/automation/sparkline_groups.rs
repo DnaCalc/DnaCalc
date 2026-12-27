@@ -25,7 +25,7 @@ fn failed(call: &Call<'_>, why: impl std::fmt::Display) -> AutoError {
     AutoError::excel(1004, format!("{} failed: {why}", call.label()))
 }
 
-fn area_of(target: crate::ReferenceTarget) -> Option<GridArea> {
+pub(super) fn area_of(target: crate::ReferenceTarget) -> Option<GridArea> {
     if let crate::ReferenceTarget::Area(area) = target { Some(area) } else { None }
 }
 

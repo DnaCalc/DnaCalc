@@ -242,6 +242,11 @@ pub enum SkinIntent {
     SetNumericMode(calc_doc_model::value::NumericMode),
     /// Answers as this version of Excel from now on, and calculates every formula again when it is another one.
     SetExcelVersion(calc_func::ExcelVersion),
+    /// Reads and shows numbers and dates in this region from now on, and calculates every formula again when it is another one.
+    SetRegion(crate::FormatProfile),
+    /// Counts the workbook's dates from 1904, or from 1900, from now on (`Workbook.Date1904`). No formula is calculated for it
+    /// and it can't be undone, as in Excel.
+    SetDate1904(bool),
     /// Sets `Workbook.PrecisionAsDisplayed` to false.
     SetFullPrecision,
     /// Enables `Workbook.PrecisionAsDisplayed` and rounds the workbook's numeric inputs.
@@ -728,6 +733,11 @@ impl HostSession {
     pub fn change_book_settings(&mut self, change: impl FnOnce(&mut calc_doc::BookSettings)) {
         change(Arc::make_mut(&mut self.host.settings));
         self.set_saved(false);
+    }
+
+    /// What `read` makes of the cells as `region` shows their values.
+    pub(crate) fn shown_in<T>(&mut self, region: Option<crate::FormatProfile>, read: impl FnOnce(&HostState) -> T) -> T {
+        self.host.shown_in(region, read)
     }
 
     /// Sets the worksheet view's mode (Normal, Page Layout, Page Break Preview).
@@ -2723,6 +2733,24 @@ impl HostSession {
                     self.host.set_excel_version(version);
                     calculate_full(&mut self.host);
                     self.recalculate(&mut receipt);
+                }
+                Ok(())
+            }
+            SkinIntent::SetRegion(region) => {
+                if self.host.options.locale != Some(region) {
+                    self.host.revoke_calculation_handles();
+                    self.host.set_region(region);
+                    calculate_full(&mut self.host);
+                    self.recalculate(&mut receipt);
+                }
+                Ok(())
+            }
+            SkinIntent::SetDate1904(on) => {
+                if self.host.declared_date1904() != on {
+                    self.host.revoke_calculation_handles();
+                    self.host.set_date1904(on);
+                    self.discard_undo_history();
+                    self.set_saved(false);
                 }
                 Ok(())
             }

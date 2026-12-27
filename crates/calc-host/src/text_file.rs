@@ -61,9 +61,9 @@ impl TextFormat {
 }
 
 /// The text file of `sheet`: what its cells show, from the first cell in use to the last (Excel 16.0.20625: a sheet
-/// with B2 and D4 gives three rows of three fields).
-pub fn write_text_file(host: &HostState, sheet: SheetId, format: TextFormat) -> Result<Vec<u8>, String> {
-    let delimiter = format.delimiter();
+/// with B2 and D4 gives three rows of three fields). `list` stands between the fields in place of a comma.
+pub fn write_text_file(host: &HostState, sheet: SheetId, format: TextFormat, list: Option<char>) -> Result<Vec<u8>, String> {
+    let delimiter = list.filter(|_| format.delimiter() == ',').unwrap_or(format.delimiter());
     let mut text = String::new();
     if let Some(used) = host.used_area(sheet) {
         let columns = used.first().column()..=used.last().column();

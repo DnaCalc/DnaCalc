@@ -183,6 +183,8 @@ mod corpus_batch;
 #[cfg(not(target_arch = "wasm32"))]
 mod corpus_summary;
 #[cfg(not(target_arch = "wasm32"))]
+mod differences;
+#[cfg(not(target_arch = "wasm32"))]
 mod evidence;
 #[cfg(not(target_arch = "wasm32"))]
 mod evidence_labels;
@@ -285,6 +287,8 @@ fn main() -> ExitCode {
         Some((command, rest)) if command == "fuzz" => fuzz::run(rest),
         #[cfg(not(target_arch = "wasm32"))]
         Some((command, rest)) if command == "cells" => cell_context::run(rest),
+        #[cfg(not(target_arch = "wasm32"))]
+        Some((command, rest)) if command == "differences" => differences::run(rest),
         #[cfg(not(target_arch = "wasm32"))]
         Some((command, rest)) if command == "excel-hangs" => excel_hangs::run(rest),
         #[cfg(not(target_arch = "wasm32"))]

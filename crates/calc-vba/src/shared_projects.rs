@@ -7,11 +7,13 @@
 //! An argument that the procedure changes has to come back, which `Application.Run` doesn't do. Therefore a project that can be
 //! referred to has an entry beside each public procedure ([`with_entries`]), which answers with the arguments too.
 //!
+//! A user-defined type fits into no Variant. It crosses as an array of its fields ([`Names::write_packing`]).
+//!
 //! An object of a class crosses as it is ([`crate::stand_in`]). For the project that refers, such a class is `Object`.
 
 use calc_object_model::Descriptor;
 use calcvba_symbol::manifest as sym;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
 /// The module with the user-defined types of the projects that this one refers to.
@@ -56,7 +58,7 @@ enum Class {
     Object,
     /// A `DefInt` or the like decides.
     Unsaid,
-    /// A user-defined type. It fits into no Variant, so it can't cross.
+    /// A user-defined type.
     Record,
 }
 
@@ -94,7 +96,8 @@ struct Module {
 #[derive(Default)]
 struct Names {
     classes: BTreeSet<String>,
-    records: BTreeSet<String>,
+    /// The user-defined types, with their fields as they are written.
+    records: BTreeMap<String, Vec<String>>,
     enums: BTreeSet<String>,
 }
 
@@ -200,7 +203,7 @@ impl Names {
             Class::Plain
         } else if own == "variant" {
             Class::Variant
-        } else if self.records.contains(last) {
+        } else if self.records.contains_key(last) {
             Class::Record
         } else if ["Excel", "Office", "VBA"].iter().any(|library| is_enumeration(library, last)) || last.starts_with("vb") {
             Class::Plain
@@ -345,10 +348,21 @@ impl Names {
     }
 
     fn add_types(&mut self, source: &str) {
+        let mut within: Option<String> = None;
         for line in statements(source) {
+            if let Some(record) = &within {
+                if after(&line, "End").is_some_and(|what| starts(what, "Type")) {
+                    within = None;
+                } else if let Some(fields) = self.records.get_mut(record) {
+                    fields.push(line);
+                }
+                continue;
+            }
             let rest = after(&line, "Public").or_else(|| after(&line, "Private")).unwrap_or(&line);
             if let Some(name) = after(rest, "Type") {
-                self.records.insert(word(name).0.to_ascii_lowercase());
+                let name = word(name).0.to_ascii_lowercase();
+                self.records.insert(name.clone(), Vec::new());
+                within = Some(name);
             } else if let Some(name) = after(rest, "Enum") {
                 self.enums.insert(word(name).0.to_ascii_lowercase());
             }
@@ -356,9 +370,101 @@ impl Names {
     }
 }
 
+/// How a field of a user-defined type crosses.
+enum Field {
+    Value(Declared),
+    Record(String, String),
+    /// An array with the bounds that follow, which takes no other array, only its elements.
+    Fixed(Declared, String),
+}
+
+impl Names {
+    /// The fields of the user-defined type `record`, or nothing where one of them can't cross: an array of such types, or one
+    /// with bounds of its own and more than one dimension.
+    fn fields(&self, record: &str) -> Option<Vec<Field>> {
+        self.records.get(record)?.iter().map(|line| {
+            let own = self.declared(line, Class::Variant)?;
+            match own.class {
+                Class::Record if own.array => None,
+                Class::Record => {
+                    let inner = own.record()?;
+                    // A type can't hold itself, but a file may say so.
+                    (inner != record && self.fields(&inner).is_some()).then_some(Field::Record(own.name, inner))
+                }
+                _ if own.array => {
+                    let bounds = bracketed(word(line).1).0.unwrap_or_default().trim();
+                    match cut(bounds, ',').len() {
+                        _ if bounds.is_empty() => Some(Field::Value(own)),
+                        1 => Some(Field::Fixed(own, bounds.to_owned())),
+                        _ => None,
+                    }
+                }
+                _ => Some(Field::Value(own)),
+            }
+        }).collect()
+    }
+
+    /// What makes an array of each user-defined type of `procedures` and the type of such an array, for their module.
+    fn write_packing<'a>(&self, procedures: impl Iterator<Item = &'a Procedure>, out: &mut String) {
+        let mut needed: Vec<String> = procedures.filter(|own| own.crosses(self))
+            .flat_map(|own| own.parameters.iter().chain(&own.answer)).filter_map(Declared::record).collect();
+        let mut done = BTreeSet::new();
+        while let Some(record) = needed.pop() {
+            let Some(fields) = self.fields(&record).filter(|_| done.insert(record.clone())) else { continue };
+            let (mut values, mut ready, mut back) = (Vec::new(), String::new(), String::new());
+            for (at, field) in fields.into_iter().enumerate() {
+                let from = format!("CalcVbaFields({at})");
+                match field {
+                    Field::Value(own) => {
+                        let _ = writeln!(back, "{}", own.assign(&format!("CalcVbaRecord.{}", own.name), &from));
+                        values.push(format!("CalcVbaRecord.{}", own.name));
+                    }
+                    Field::Record(name, inner) => {
+                        let _ = writeln!(back, "{ENTRY}Unpack_{inner} {from}, CalcVbaRecord.{name}");
+                        values.push(format!("{ENTRY}Pack_{inner}(CalcVbaRecord.{name})"));
+                        needed.push(inner);
+                    }
+                    Field::Fixed(own, bounds) => {
+                        let one = Declared { array: false, ..own.clone() };
+                        let _ = writeln!(
+                            back, "For CalcVbaAt = LBound({from}) To UBound({from})\n{}\nNext",
+                            one.assign(&format!("CalcVbaRecord.{}(CalcVbaAt)", own.name), &format!("{from}(CalcVbaAt)")),
+                        );
+                        let _ = writeln!(
+                            ready, "Dim CalcVbaList{at} As Variant\nReDim CalcVbaList{at}({bounds})\n\
+                             For CalcVbaAt = LBound(CalcVbaList{at}) To UBound(CalcVbaList{at})\n{}\nNext",
+                            one.assign(&format!("CalcVbaList{at}(CalcVbaAt)"), &format!("CalcVbaRecord.{}(CalcVbaAt)", own.name)),
+                        );
+                        values.push(format!("CalcVbaList{at}"));
+                    }
+                }
+            }
+            let _ = writeln!(out, "\
+Private Function {ENTRY}Pack_{record}(CalcVbaRecord As {record}) As Variant
+Dim CalcVbaAt As Long
+{ready}{ENTRY}Pack_{record} = VBA.Array({})
+End Function
+Private Sub {ENTRY}Unpack_{record}(CalcVbaFields As Variant, CalcVbaRecord As {record})
+Dim CalcVbaAt As Long
+{back}End Sub", values.join(", "));
+        }
+    }
+}
+
 impl Declared {
-    fn crosses(&self) -> bool {
-        self.class != Class::Record
+    fn crosses(&self, names: &Names) -> bool {
+        self.class != Class::Record || !self.array && self.record().is_some_and(|record| names.fields(&record).is_some())
+    }
+
+    /// The name of the user-defined type, in lower case and without its project's.
+    fn record(&self) -> Option<String> {
+        let ty = self.ty.as_ref().filter(|_| self.class == Class::Record)?.to_ascii_lowercase();
+        Some(ty.rsplit('.').next().unwrap_or(&ty).to_owned())
+    }
+
+    /// The value of `name`, one of these, as it crosses.
+    fn packed(&self, name: &str) -> String {
+        self.record().map_or_else(|| name.to_owned(), |record| format!("{ENTRY}Pack_{record}({name})"))
     }
 
     fn with_type(&self, brackets: &str) -> String {
@@ -368,6 +474,9 @@ impl Declared {
 
     /// As a parameter of the entry: what the procedure itself declares.
     fn of_entry(&self) -> String {
+        if self.class == Class::Record {
+            return format!("{} As Variant", self.name);
+        }
         let default = self.default.as_ref().map(|value| format!(" = {value}")).unwrap_or_default();
         format!("{}{}{default}", if self.optional { "Optional " } else { "" }, self.with_type(if self.array { "()" } else { "" }))
     }
@@ -392,6 +501,9 @@ impl Declared {
 
     /// The statement that gives `target` the value of `from`, an element of an answer.
     fn assign(&self, target: &str, from: &str) -> String {
+        if let Some(record) = self.record() {
+            return format!("{ENTRY}Unpack_{record} {from}, {target}");
+        }
         match self.class {
             Class::Object if !self.array => format!("Set {target} = {from}"),
             Class::Variant if !self.array => format!("If IsObject({from}) Then Set {target} = {from} Else {target} = {from}"),
@@ -401,8 +513,8 @@ impl Declared {
 }
 
 impl Procedure {
-    fn crosses(&self) -> bool {
-        self.parameters.iter().chain(&self.answer).all(Declared::crosses)
+    fn crosses(&self, names: &Names) -> bool {
+        self.parameters.iter().chain(&self.answer).all(|own| own.crosses(names))
     }
 
     /// The name of the entry. A procedure that takes any number of arguments has none, and is called itself.
@@ -416,31 +528,38 @@ impl Procedure {
         (!self.parameters.iter().any(|own| own.rest)).then(|| format!("{ENTRY}{kind}_{}", self.name))
     }
 
-    fn names(&self) -> Vec<&str> {
-        self.parameters.iter().map(|own| own.name.as_str()).collect()
-    }
-
-    fn write_entry(&self, out: &mut String) {
-        let Some(entry) = self.entry().filter(|_| self.crosses()) else { return };
-        let names = self.names();
+    fn write_entry(&self, types: &Names, out: &mut String) {
+        let Some(entry) = self.entry().filter(|_| self.crosses(types)) else { return };
+        // A user-defined type comes as an array, and the procedure gets a variable of the type.
+        let own_name = |own: &Declared| if own.class == Class::Record { format!("CalcVbaRecord_{}", own.name) } else { own.name.clone() };
+        let names: Vec<_> = self.parameters.iter().map(own_name).collect();
         let name = &self.name;
         let declared: Vec<_> = self.parameters.iter().map(Declared::of_entry).collect();
         let _ = writeln!(out, "Public Function {entry}({}) As Variant\nDim CalcVbaAnswer As Variant", declared.join(", "));
-        let given = |names: &[&str]| if names.is_empty() { String::new() } else { format!("({})", names.join(", ")) };
+        for own in self.parameters.iter().filter(|own| own.class == Class::Record) {
+            let _ = writeln!(out, "Dim {0} As {1}\n{2}", own_name(own), own.ty.as_deref().unwrap_or_default(), own.assign(&own_name(own), &own.name));
+        }
+        let given = |names: &[String]| if names.is_empty() { String::new() } else { format!("({})", names.join(", ")) };
         let call = match self.kind {
-            Kind::Function | Kind::Get => format!("CalcVbaAnswer = VBA.Array({name}{})", given(&names)),
+            Kind::Function | Kind::Get => match self.answer.as_ref().filter(|own| own.class == Class::Record) {
+                Some(own) => format!(
+                    "Dim CalcVbaResult As {}\nCalcVbaResult = {name}{}\nCalcVbaAnswer = VBA.Array({})",
+                    own.ty.as_deref().unwrap_or_default(), given(&names), own.packed("CalcVbaResult"),
+                ),
+                None => format!("CalcVbaAnswer = VBA.Array({name}{})", given(&names)),
+            },
             Kind::Sub => format!("{name} {}\nCalcVbaAnswer = VBA.Array(Empty)", names.join(", ")),
             Kind::Let | Kind::Set => {
-                let (value, indexes) = names.split_last().map_or(("Empty", &[][..]), |(value, indexes)| (*value, indexes));
+                let (value, indexes) = names.split_last().map_or(("Empty", &[][..]), |(value, indexes)| (value.as_str(), indexes));
                 let set = if self.kind == Kind::Set { "Set " } else { "" };
                 format!("{set}{name}{} = {value}\nCalcVbaAnswer = VBA.Array(Empty)", given(indexes))
             }
         };
-        let answers: String = names.iter().map(|name| format!(", {name}")).collect();
+        let answers: String = self.parameters.iter().map(|own| format!(", {}", own.packed(&own_name(own)))).collect();
         let _ = writeln!(out, "{call}\n{entry} = VBA.Array(CalcVbaAnswer(0){answers})\nEnd Function");
     }
 
-    fn write_stand_in(&self, module: &str, out: &mut String) {
+    fn write_stand_in(&self, types: &Names, module: &str, out: &mut String) {
         let (what, end) = match self.kind {
             Kind::Sub => ("Sub", "Sub"),
             Kind::Function => ("Function", "Function"),
@@ -453,9 +572,9 @@ impl Procedure {
         let ty = answer.and_then(|own| own.known("Object").map(|ty| format!(" As {ty}{}", if own.array { "()" } else { "" }))).unwrap_or_default();
         let name = &self.name;
         let _ = writeln!(out, "Public {what} {name}({}){ty}", declared.join(", "));
-        if !self.crosses() {
+        if !self.crosses(types) {
             let _ = writeln!(
-                out, "Err.Raise 13, , \"{name} takes or returns a user-defined type, which DNA Calc can't hand to another project\"\nEnd {end}",
+                out, "Err.Raise 13, , \"{name} takes or returns an array of a user-defined type, which DNA Calc can't hand to another project\"\nEnd {end}",
             );
             return;
         }
@@ -466,7 +585,7 @@ impl Procedure {
             let names: String = names.iter().map(|name| format!(", {name}")).collect();
             format!("Application.Run({target}{names})")
         };
-        let mut names: Vec<_> = self.names().into_iter().map(str::to_owned).collect();
+        let mut names: Vec<_> = self.parameters.iter().map(|own| own.packed(&own.name)).collect();
         if entry.is_none() {
             let rest = names.pop().unwrap_or_default();
             let _ = writeln!(out, "Select Case UBound({rest})\nCase -1: CalcVbaAnswer = VBA.Array({})", run(&names));
@@ -496,7 +615,7 @@ impl Procedure {
 
 /// A public variable of a module as the properties that read and change it.
 fn as_properties(own: &Declared) -> Vec<Procedure> {
-    if !own.crosses() {
+    if own.class == Class::Record {
         return Vec::new();
     }
     let value = |ty: Option<String>, class, array| Declared {
@@ -523,8 +642,9 @@ pub(crate) fn with_entries(source: &str, sources: &[&str]) -> String {
     let own = names.read(source);
     let mut out = String::new();
     if !own.private {
-        own.procedures.iter().for_each(|procedure| procedure.write_entry(&mut out));
-        own.variables.iter().flat_map(as_properties).for_each(|procedure| procedure.write_entry(&mut out));
+        own.procedures.iter().for_each(|procedure| procedure.write_entry(&names, &mut out));
+        own.variables.iter().flat_map(as_properties).for_each(|procedure| procedure.write_entry(&names, &mut out));
+        names.write_packing(own.procedures.iter().filter(|procedure| procedure.entry().is_some()), &mut out);
     }
     crate::calcforms::own_lines(&out)
 }
@@ -550,8 +670,9 @@ impl SharedProject {
                 return None;
             }
             let mut out: String = own.kept.concat();
-            own.variables.iter().flat_map(as_properties).for_each(|procedure| procedure.write_stand_in(name, &mut out));
-            own.procedures.iter().for_each(|procedure| procedure.write_stand_in(name, &mut out));
+            own.variables.iter().flat_map(as_properties).for_each(|procedure| procedure.write_stand_in(&names, name, &mut out));
+            own.procedures.iter().for_each(|procedure| procedure.write_stand_in(&names, name, &mut out));
+            names.write_packing(own.procedures.iter(), &mut out);
             Some(unit(name, out))
         }).collect();
         // The enumerations and types that classes declare, and what opens the workbook.
@@ -601,7 +722,7 @@ End Function
         for (_, source) in &self.modules {
             for kept in names.read(source).kept {
                 let Some(name) = after(kept.strip_prefix("Public ").unwrap_or(&kept), "Type").map(|rest| word(rest).0.to_owned()) else { continue };
-                if !own.records.contains(&name.to_ascii_lowercase()) && !out.iter().any(|(other, _)| other.eq_ignore_ascii_case(&name)) {
+                if !own.records.contains_key(&name.to_ascii_lowercase()) && !out.iter().any(|(other, _)| other.eq_ignore_ascii_case(&name)) {
                     out.push((name, self.without_classes(&kept)));
                 }
             }

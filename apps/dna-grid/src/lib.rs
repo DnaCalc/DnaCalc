@@ -241,6 +241,17 @@ fn display_metrics(geometry: &calc_skin::WorksheetGeometry) -> calc_skin::metric
     calc_skin::metrics::GridMetrics { header_w: plain.header_w, header_h: plain.header_h, ..whole.scaled_for_display(zoom, 1.) }
 }
 
+/// What was dragged stays where it was let go until the sheet shows what the workbook made of it. A refused change lets
+/// it go back.
+fn settle_drags(session: Session) {
+    Effect::new(move |_| if !session.change_on_its_way() {
+        object_drag::settle(session);
+        open_notes::settle(session);
+        chart_parts::settle(session);
+        chart_ranges::settle(session);
+    });
+}
+
 fn worksheet_display_zoom(zoom: u16) -> f64 {
     if zoom == 0 { 1.0 } else { f64::from(zoom) / 100.0 }
 }
@@ -2673,6 +2684,7 @@ fn worksheet(
     if editable {
         scroll.scrolled.set(false);
         paging::watch_presses(session);
+        session.on_scroll_to(move |first, show_active| paging::place(session, first, show_active));
         // A cell that becomes active is scrolled into view, as Excel's arrow keys, Enter and Tab
         // do: the grid's scroll position is kept when the drawn window changes (dc-necv1).
         Effect::new(move |previous: Option<Option<Key>>| {
@@ -3066,6 +3078,7 @@ fn worksheet(
                                 paging::shown(session, area);
                                 paging::restore(session, area);
                                 paging::show_fitted(session);
+                                paging::place_window(session);
                             }
                             if let (Some(excerpt), Some(geometry)) = (excerpt, &frame.geometry) {
                                 excerpt.shown(area, geometry, focus);
@@ -3937,6 +3950,7 @@ fn worksheet(
             {editable.then(|| object_menu::view(session))}
             {editable.then(|| live_controls::keys(session, focus))}
             {editable.then(|| form_controls::follow(session))}
+            {editable.then(|| settle_drags(session))}
             {editable.then(|| object_draw::chooser(session))}
             {editable.then(|| cell_menu::view(session, worksheet_window))}
             {editable.then(|| addin_menus::popup(session, move || worksheet_menu::focus_grid(session)))}

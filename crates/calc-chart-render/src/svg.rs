@@ -194,10 +194,14 @@ fn behind(svg: &mut String, chart: &ChartView, target: &str, (x, y): (f64, f64),
         (None, fill) => fill.as_ref().map(|fill| format!("#{fill}")),
     };
     let line = paint.line.as_ref().filter(|_| !paint.no_line);
-    if fill.is_none() && line.is_none() {
+    if fill.is_none() && line.is_none() && paint.shadow.is_none() {
         return;
     }
     let turn = if turn == 0. { String::new() } else { format!(" transform=\"rotate({turn:.1} {:.1} {:.1})\"", x + width / 2., y + height / 2.) };
+    box_shadow(svg, paint.shadow.as_ref(), (x, y), (width, height), &turn);
+    if fill.is_none() && line.is_none() {
+        return;
+    }
     let line_width = paint.width.unwrap_or(1.);
     let _ = write!(
         svg,
@@ -315,7 +319,7 @@ fn plot_line(paint: &calc_host::chart::PaintView) -> String {
         return "stroke=\"none\"".into();
     }
     let width = paint.width.unwrap_or(1.);
-    format!("stroke=\"#{}\" stroke-width=\"{width}\"{}", paint.line.as_deref().unwrap_or("000000"), dashes(paint.dash.as_deref(), width))
+    format!("stroke=\"#{}\" stroke-width=\"{width}\"{}", paint.line.as_deref().unwrap_or("000000"), dashes(paint.dash.as_deref(), width)) + &shadow_look(paint.shadow.as_ref())
 }
 /// The minor values between the major ones of a linear scale: the axis' own unit, or a fifth of the major one.
 fn minor_ticks(chart: &ChartView, id: u32, scale: &calc_host::chart::ChartScale) -> Vec<f64> {
@@ -435,7 +439,110 @@ fn filled(paint: &calc_host::chart::PaintView, own: Option<&calc_host::chart::Pa
         }
         _ => String::new(),
     };
-    format!("fill=\"{fill}\"{opacity}{stroke}")
+    let shadow = shadow_look(own.and_then(|own| own.shadow.as_ref()).or(paint.shadow.as_ref()));
+    format!("fill=\"{fill}\"{opacity}{stroke}{shadow}")
+}
+/// What stands for a shadow until [`with_shadows`] defines it: of a mark, and of a box.
+const SHADOW: &str = "shadow:";
+const BOX_SHADOW: &str = "box-shadow:";
+/// Where the shadows of the marks that follow are drawn, beneath all of them (Excel 16.0.20729's pictures of 27 December).
+const SHADOWS: &str = "<g data-dnacalc=\"chart-shadows\"/>";
+fn shadow_words(shadow: &calc_host::chart::ShadowView) -> String {
+    format!("{:.2},{:.2},{:.2},{},{:.3}", shadow.offset.0, shadow.offset.1, shadow.blur, shadow.color, shadow.opacity)
+}
+/// The attribute that gives a mark its shadow; empty for none.
+fn shadow_look(shadow: Option<&calc_host::chart::ShadowView>) -> String {
+    shadow.map_or_else(String::new, |shadow| format!(" filter=\"{SHADOW}{}\"", shadow_words(shadow)))
+}
+/// The shadow of a box, drawn around it alone: what is behind a box without a fill shows no shadow (the same pictures).
+fn box_shadow(svg: &mut String, shadow: Option<&calc_host::chart::ShadowView>, (x, y): (f64, f64), (width, height): (f64, f64), turn: &str) {
+    if let Some(shadow) = shadow {
+        let _ = write!(
+            svg,
+            "<rect data-dnacalc=\"chart-shadow\" x=\"{x:.1}\" y=\"{y:.1}\" width=\"{width:.1}\" height=\"{height:.1}\" fill=\"#000000\" filter=\"{BOX_SHADOW}{}\"{turn}/>",
+            shadow_words(shadow)
+        );
+    }
+}
+/// The markup with its shadows: each mark that has one is drawn once more beneath all marks, as its shadow alone, and
+/// what the shadows look like is defined once.
+///
+/// The region of a filter is said in numbers for the whole chart, of `width` by `height`: a percentage would be of the
+/// plot area, which is a drawing of its own.
+fn with_shadows(svg: String, width: f64, height: f64) -> String {
+    if !svg.contains(SHADOW) {
+        return svg.replace(SHADOWS, "");
+    }
+    let mut known: Vec<String> = Vec::new();
+    let mut place_of = |words: &str| {
+        known.iter().position(|one| one == words).unwrap_or_else(|| {
+            known.push(words.to_owned());
+            known.len() - 1
+        })
+    };
+    let mark = format!(" filter=\"{SHADOW}");
+    let mut parts = svg.split(SHADOWS).enumerate();
+    let mut drawn = String::with_capacity(svg.len() * 2);
+    for (at, part) in svg.split(SHADOWS).enumerate() {
+        // What comes before the first place for shadows has none of its marks.
+        let (mut shadows, mut marks) = (String::new(), String::with_capacity(part.len()));
+        let mut rest = part;
+        while let Some(found) = rest.find(&mark) {
+            let words = &rest[found + mark.len()..];
+            let (Some(start), Some(quote)) = (rest[..found].rfind('<'), words.find('"')) else { break };
+            let after = &words[quote + 1..];
+            marks.push_str(&rest[..found]);
+            if at > 0 {
+                let _ = write!(shadows, "{}", without_data(&rest[start..found]));
+                let _ = write!(shadows, " filter=\"url(#shadow-{})\"", place_of(&words[..quote]));
+                let tail = &after[..after.find('>').unwrap_or(after.len())];
+                shadows.push_str(&without_data(tail.trim_end_matches('/')));
+                shadows.push_str("/>");
+            }
+            rest = after;
+        }
+        marks.push_str(rest);
+        if !shadows.is_empty() {
+            let _ = write!(drawn, "<g data-dnacalc=\"chart-shadows\">{shadows}</g>");
+        }
+        drawn.push_str(&marks);
+    }
+    let named = format!("\"{BOX_SHADOW}");
+    let mut boxes = drawn.split(&named);
+    let mut whole = boxes.next().unwrap_or_default().to_owned();
+    for part in boxes {
+        let (words, rest) = part.split_once('"').unwrap_or((part, ""));
+        let _ = write!(whole, "\"url(#shadow-{})\"{rest}", place_of(&format!("{BOX_SHADOW}{words}")));
+    }
+    let mut defs = String::new();
+    for (at, words) in known.iter().enumerate() {
+        let around = words.strip_prefix(BOX_SHADOW);
+        let mut words = around.unwrap_or(words).split(',');
+        let mut next = || words.next().unwrap_or("0");
+        let (across, down, blur, color, opacity) = (next(), next(), next().parse::<f64>().unwrap_or(0.), next(), next());
+        let _ = write!(
+            defs,
+            "<filter id=\"shadow-{at}\" filterUnits=\"userSpaceOnUse\" x=\"{:.0}\" y=\"{:.0}\" width=\"{:.0}\" height=\"{:.0}\" color-interpolation-filters=\"sRGB\"><feGaussianBlur in=\"SourceAlpha\" stdDeviation=\"{:.2}\"/><feOffset dx=\"{across}\" dy=\"{down}\" result=\"cast\"/><feFlood flood-color=\"#{color}\" flood-opacity=\"{opacity}\"/><feComposite in2=\"cast\" operator=\"in\"/>{}</filter>",
+            -width / 2., -height / 2., width * 2., height * 2.,
+            // The shadow fades out at Excel's blur radius (measured in its pictures of 27 December).
+            blur / 3.,
+            if around.is_some() { "<feComposite in2=\"SourceAlpha\" operator=\"out\"/>" } else { "" }
+        );
+    }
+    if let Some(start) = whole.find('>') {
+        whole.insert_str(start + 1, &format!("<defs>{defs}</defs>"));
+    }
+    whole
+}
+/// A part of a tag without the attributes that say what it stands for.
+fn without_data(tag: &str) -> String {
+    let mut words = tag.split(" data-");
+    let mut kept = words.next().unwrap_or_default().to_owned();
+    for word in words {
+        // The attribute ends at its second quotation mark.
+        kept.push_str(word.splitn(3, '"').nth(2).unwrap_or_default());
+    }
+    kept
 }
 /// The paint of a column or bar below zero, where the series gives it one.
 fn negative_paint(series: &calc_host::chart::SeriesView, point: usize) -> Option<&calc_host::chart::PaintView> {
@@ -520,6 +627,7 @@ fn line_svg(
             let paint = calc_host::chart::PaintView {
                 width: own.and_then(|own| own.width).or(series.paint.width),
                 dash: own.and_then(|own| own.dash.clone()).or_else(|| series.paint.dash.clone()),
+                shadow: own.and_then(|own| own.shadow.clone()).or_else(|| series.paint.shadow.clone()),
                 no_line: own.map_or(series.paint.no_line, |own| own.no_line || own.line.is_none() && series.paint.no_line),
                 ..Default::default()
             };
@@ -585,7 +693,7 @@ fn line_stroke(chart: &ChartView, series: &calc_host::chart::SeriesView, color: 
 }
 fn stroke_of(chart: &ChartView, paint: &calc_host::chart::PaintView, color: &str) -> Option<String> {
     let width = paint.width.unwrap_or(chart.defaults.series_width);
-    (!paint.no_line).then(|| format!("stroke=\"#{color}\" stroke-width=\"{width}\"{}", dashes(paint.dash.as_deref(), width)))
+    (!paint.no_line).then(|| format!("stroke=\"#{color}\" stroke-width=\"{width}\"{}{}", dashes(paint.dash.as_deref(), width), shadow_look(paint.shadow.as_ref())))
 }
 /// About how wide `text` is, at `pixels` high: enough for the fonts of charts, whose measures the drawing doesn't have.
 pub(crate) fn text_width(text: &str, pixels: f64) -> f64 {
@@ -1107,6 +1215,7 @@ fn moved_labels(svg: String, chart: &ChartView, width: f64, height: f64) -> Stri
     if moved.is_empty() {
         return svg;
     }
+    let all: Vec<_> = chart.plots.iter().flat_map(|plot| &plot.series).map(|series| series.labels.as_ref()).collect();
     let mut result = String::with_capacity(svg.len());
     let mut rest = svg.as_str();
     while let Some(start) = rest.find("<text data-dnacalc=\"chart-") {
@@ -1119,12 +1228,106 @@ fn moved_labels(svg: String, chart: &ChartView, width: f64, height: f64) -> Stri
         {
             svg_attribute(&mut tag, "x", &format!("{:.1}", x + dx));
             svg_attribute(&mut tag, "y", &format!("{:.1}", y + dy));
+            if let Some(from) = tag.find(LEADER)
+                && let Some(length) = tag[from + LEADER.len()..].find('"')
+            {
+                let words = tag[from + LEADER.len()..][..length].to_owned();
+                tag.replace_range(from..from + LEADER.len() + length + 1, "");
+                let text = rest[end + 1..].split("</text>").next().unwrap_or_default();
+                if dx.hypot(*dy) > 0.5
+                    && let Some((series, point)) = point_of(&tag)
+                    && let Some(labels) = all.get(series).copied().flatten()
+                {
+                    let size = label_size(labels, point);
+                    result.push_str(&leader_svg(chart, labels, &words, label_box(&tag, (x + dx, y + dy), text, size)));
+                }
+            }
         }
         result.push_str(&tag);
         rest = &rest[end + 1..];
     }
     result.push_str(rest);
     result
+}
+
+/// What says, on a label that was moved and has a line to its point, where that point is and what stands there.
+const LEADER: &str = " data-leader=\"";
+/// The attribute for the label of point `j`: the place its line goes to, then its mark: a slice as its middle, two radii,
+/// start and sweep, or the left, top, right and bottom of a bar.
+fn leader_of(series: &calc_host::chart::SeriesView, j: usize, (x, y): (f64, f64), mark: &[f64]) -> String {
+    let labels = series.labels.as_ref().filter(|labels| labels.leaders);
+    if labels.is_none_or(|labels| !labels.points.iter().any(|(at, own)| *at as usize == j && own.moved.is_some())) {
+        return String::new();
+    }
+    let mark: String = mark.iter().map(|number| format!(" {number:.4}")).collect();
+    format!("{LEADER}{x:.1} {y:.1}{mark}\"")
+}
+/// How large the text of a point's label is, in pixels.
+fn label_size(labels: &calc_host::ChartLabels, point: usize) -> f64 {
+    let own = labels.points.iter().find(|(at, _)| *at as usize == point).map_or(labels, |(_, own)| own);
+    own.text.size.or(labels.text.size).map_or(12., |size| f64::from(size) / 75.)
+}
+/// The box of a label written at a place: its left, top, right and bottom, a little outside the text.
+fn label_box(tag: &str, (x, y): (f64, f64), text: &str, size: f64) -> [f64; 4] {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let width = lines.iter().map(|line| text_width(line, size)).fold(0., f64::max) + size * 0.7;
+    let height = size * (1.2 * lines.len() as f64 + 0.35);
+    let left = match (tag.contains("text-anchor=\"middle\""), tag.contains("text-anchor=\"end\"")) {
+        (true, _) => x - width / 2.,
+        (_, true) => x - width + size * 0.35,
+        _ => x - size * 0.35,
+    };
+    let top = y - size * 0.36 - height / 2.;
+    [left, top, left + width, top + height]
+}
+/// The line from a moved label to its point, as Excel 16.0.20729's pictures of 27 December have it: five points straight
+/// out of the label's side, then to the point; from the middle of its top or bottom where the point is not beside it.
+/// A label that lies on its own mark has none, nor has one whose line would cross its own slice of a pie.
+fn leader_svg(chart: &ChartView, labels: &calc_host::ChartLabels, words: &str, [left, top, right, bottom]: [f64; 4]) -> String {
+    const STUB: f64 = 20. / 3.;
+    let numbers: Vec<f64> = words.split(' ').filter_map(|word| word.parse().ok()).collect();
+    let [x, y, ref mark @ ..] = numbers[..] else { return String::new() };
+    if labels.leader_paint.no_line {
+        return String::new();
+    }
+    let middle = (top + bottom) / 2.;
+    let (from, bend) = if x < left - STUB {
+        ((left, middle), Some((left - STUB, middle)))
+    } else if x > right + STUB {
+        ((right, middle), Some((right + STUB, middle)))
+    } else if y > bottom {
+        (((left + right) / 2., bottom), None)
+    } else if y < top {
+        (((left + right) / 2., top), None)
+    } else {
+        return String::new();
+    };
+    // Whether a place is on the mark, `deep` pixels inside its edge.
+    let on_mark = |px: f64, py: f64, deep: f64| match *mark {
+        [l, t, r, b] => px > l + deep && px < r - deep && py > t + deep && py < b - deep,
+        [cx, cy, hole, r, start, sweep] => {
+            let away = (px - cx).hypot(py - cy);
+            let turned = ((px - cx).atan2(cy - py) - start).rem_euclid(std::f64::consts::TAU);
+            away > hole + deep && away < r - deep && turned < sweep
+        }
+        _ => false,
+    };
+    let part = |k: i32, from: f64, to: f64| from + (to - from) * f64::from(k) / 8.;
+    if (0..=8).any(|k| (0..=8).any(|n| on_mark(part(k, left, right), part(n, top, bottom), 0.))) {
+        return String::new();
+    }
+    let (bx, by) = bend.unwrap_or(from);
+    if matches!(*mark, [_, _, 0., ..]) && mark.len() == 6 && (0..8).any(|k| on_mark(part(k, bx, x), part(k, by, y), 2.)) {
+        return String::new();
+    }
+    let width = labels.leader_paint.width.map_or(1., |emu| f64::from(emu) / 9525.);
+    let bend = bend.map_or_else(String::new, |(x, y)| format!("L{x:.1} {y:.1}"));
+    format!(
+        "<path data-dnacalc=\"chart-leader-line\" d=\"M{:.1} {:.1}{bend}L{x:.1} {y:.1}\" fill=\"none\" stroke=\"#{}\" stroke-width=\"{width:.2}\"{}/>",
+        from.0, from.1,
+        labels.leader_paint.line.as_deref().unwrap_or(&chart.defaults.axis),
+        dashes(labels.leader_paint.dash.as_deref(), width)
+    )
 }
 
 /// The labels that are turned, each about its middle.
@@ -1188,22 +1391,17 @@ fn behind_labels(svg: String, chart: &ChartView) -> String {
             let own = labels.points.iter().find(|(at, _)| *at as usize == point).map_or(labels, |(_, own)| own);
             let fill = own.paint.fill.as_ref().filter(|_| !own.paint.no_fill);
             let line = own.paint.line.as_ref().filter(|_| !own.paint.no_line);
-            if fill.is_some() || line.is_some() {
-                let size = own.text.size.or(labels.text.size).map_or(12., |size| f64::from(size) / 75.);
-                let lines: Vec<&str> = rest[open + 1..end].split('\n').collect();
-                let width = lines.iter().map(|line| text_width(line, size)).fold(0., f64::max) + size * 0.7;
-                let height = size * (1.2 * lines.len() as f64 + 0.35);
-                let left = match (tag.contains("text-anchor=\"middle\""), tag.contains("text-anchor=\"end\"")) {
-                    (true, _) => x - width / 2.,
-                    (_, true) => x - width + size * 0.35,
-                    _ => x - size * 0.35,
-                };
+            let shadow = own.paint.shadow.as_ref().and_then(calc_host::chart::ShadowView::of);
+            if fill.is_some() || line.is_some() || shadow.is_some() {
+                let [left, top, right, bottom] = label_box(tag, (x, y), &rest[open + 1..end], label_size(labels, point));
+                let (width, height) = (right - left, bottom - top);
+                box_shadow(&mut result, shadow.as_ref(), (left, top), (width, height), "");
                 let stroke = own.paint.width.map_or(1., |emu| f64::from(emu) / 9525.);
                 let clear = own.paint.alpha.map(|alpha| format!(" fill-opacity=\"{:.2}\"", f64::from(alpha) / 100_000.)).unwrap_or_default();
                 let _ = write!(
                     result,
                     "<rect data-dnacalc=\"chart-label-paint\" x=\"{left:.1}\" y=\"{:.1}\" width=\"{width:.1}\" height=\"{height:.1}\" fill=\"{}\"{clear} stroke=\"{}\" stroke-width=\"{stroke:.2}\"{}/>",
-                    y - size * 0.36 - height / 2.,
+                    top,
                     fill.map_or_else(|| "none".to_owned(), |color| format!("#{color}")),
                     line.map_or_else(|| "none".to_owned(), |color| format!("#{color}")),
                     dashes(own.paint.dash.as_deref(), stroke),
@@ -1247,7 +1445,7 @@ fn marks(chart: &ChartView, width: f64, height: f64) -> Places {
 /// The chart's markup, `width` by `height` pixels.
 pub fn chart_svg(chart: &ChartView, width: f64, height: f64) -> String {
     PLACES.with_borrow_mut(Places::clear);
-    let mut svg = lines_of_labels(turned_labels(behind_labels(moved_labels(with_gradients(render_chart(chart, width, height, None)), chart, width, height), chart), chart));
+    let mut svg = with_shadows(lines_of_labels(turned_labels(behind_labels(moved_labels(with_gradients(render_chart(chart, width, height, None)), chart, width, height), chart), chart)), width, height);
     if !chart.shapes.is_empty()
         && let Some(end) = svg.rfind("</svg>")
     {
@@ -1300,7 +1498,7 @@ pub fn chart_comparison_svg(
     }).collect();
     let mut combined = chart.clone();
     combined.plots[0].series.extend(overlays);
-    Some(with_gradients(render_chart(&combined, width, height, Some(mark))))
+    Some(with_shadows(with_gradients(render_chart(&combined, width, height, Some(mark))), width, height))
 }
 
 fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usize>) -> String {
@@ -1509,7 +1707,7 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
             format!("<line x1=\"1\" y1=\"{middle:.1}\" x2=\"{key_width}\" y2=\"{middle:.1}\" {color}/>")
         }
         Some(series) if series.paint.no_fill && series.marker.is_none() => {
-            format!("<rect x=\"0\" y=\"{:.1}\" width=\"7\" height=\"7\" {}/>", middle - 3.5, filled(&series.paint, None, color))
+            format!("<rect x=\"0\" y=\"{:.1}\" width=\"7\" height=\"7\" {}/>", middle - 3.5, filled(&calc_host::chart::PaintView { shadow: None, ..series.paint.clone() }, None, color))
         }
         Some(series) => {
             let mut key = String::new();
@@ -2421,6 +2619,7 @@ fn plot_background(svg: &mut String, chart: &ChartView, (x0, y0): (f64, f64), (x
     let paint = &chart.plot_paint;
     let fill = paint.fill.as_ref().filter(|_| !paint.no_fill);
     let line = paint.line.as_ref().filter(|_| !paint.no_line);
+    box_shadow(svg, paint.shadow.as_ref(), (x0, y0), (x1 - x0, y1 - y0), "");
     if fill.is_none() && line.is_none() {
         return;
     }
@@ -2774,6 +2973,7 @@ fn category_marks(
         scale.reversed,
         window((x0, y0), (x1, y1), plot)
     );
+    svg.push_str(SHADOWS);
     let varies = varied(chart, plot, baseline);
     let totals = calc_host::chart::stack_totals(plot);
     // A bar chart runs upwards: its first series is the lowest of a category, as its first category is. A reversed axis
@@ -2828,9 +3028,11 @@ fn category_marks(
                     let composed = own_label(series, j, v);
                     if let Some(label) = composed.as_ref().or(series.value_labels.get(j).and_then(Option::as_ref)) {
                         if horizontal {
+                            let x0 = x;
                             let (x, anchor) = if v >= 0. { (to - 4., "end") } else { (to + 4., "start") };
-                            let _ = write!(data_labels, "<text data-dnacalc=\"chart-value-label\" data-series=\"{}\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"{anchor}\"{}>{}</text>", i + offset, y + h / 2. + 4., label_look(series, j), escape(label));
+                            let _ = write!(data_labels, "<text data-dnacalc=\"chart-value-label\" data-series=\"{}\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"{anchor}\"{}{}>{}</text>", i + offset, y + h / 2. + 4., label_look(series, j), leader_of(series, j, (to, y + h / 2.), &[x0, y, x0 + w, y + h]), escape(label));
                         } else {
+                            let top = y;
                             // A column's label sits past its end (outEnd) unless the file puts it inside (Excel's default,
                             // dw2 Windows item 8), at the middle or at the base.
                             let y = match label_position(series, j).or(if plot.stacked { Some("ctr") } else { None }) {
@@ -2839,7 +3041,7 @@ fn category_marks(
                                 Some("inBase") => if v >= 0. { from - 4. } else { from + 12. },
                                 _ => if v >= 0. { to - 4. } else { to + 12. },
                             };
-                            let _ = write!(data_labels, "<text data-dnacalc=\"chart-value-label\" data-series=\"{}\" data-point=\"{j}\" x=\"{:.1}\" y=\"{y:.1}\" text-anchor=\"middle\"{}>{}</text>", i + offset, x + w / 2., label_look(series, j), escape(label));
+                            let _ = write!(data_labels, "<text data-dnacalc=\"chart-value-label\" data-series=\"{}\" data-point=\"{j}\" x=\"{:.1}\" y=\"{y:.1}\" text-anchor=\"middle\"{}{}>{}</text>", i + offset, x + w / 2., label_look(series, j), leader_of(series, j, (x + w / 2., to), &[x, top, x + w, top + h]), escape(label));
                         }
                     }
                 }
@@ -2903,9 +3105,9 @@ fn category_marks(
                     shapes.push_str(&marker_svg(chart, series, varies, j, *x, *y));
                     mark(&mut shapes, i, j, v);
                     shapes.push_str("/>");
-                    let composed = own_label(series, j, v);
-                    if plot.kind == ChartKind::Line && let Some(label) = composed.as_ref().or(series.value_labels.get(j).and_then(Option::as_ref)) {
-                        let _ = write!(data_labels, "<text data-dnacalc=\"chart-value-label\" data-series=\"{i}\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"middle\"{}>{}</text>", y - 4., label_look(series, j), escape(label));
+                    // Right of the marker unless the file says otherwise (Excel 16.0.20729's pictures of 27 December).
+                    if plot.kind == ChartKind::Line {
+                        point_label(&mut data_labels, series, (i, j), v, (*x, *y), marker_reach(series));
                     }
                     if plot.stacked {
                         base[j] += v / totals[j];
@@ -3664,6 +3866,7 @@ fn radar_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area)
             escape(&text)
         );
     }
+    svg.push_str(SHADOWS);
     let filled = plot.style.as_deref() == Some("filled");
     let mut data_labels = String::new();
     for (i, series) in plot.series.iter().enumerate() {
@@ -3735,6 +3938,7 @@ fn pie_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: &Area, 
     let inner = if doughnut { outer * plot.hole } else { 0.0 };
     let ring = (outer - inner) / rings.len().max(1) as f64;
     let mut labels = String::new();
+    svg.push_str(SHADOWS);
     for (k, series) in rings.iter().enumerate() {
         let hole = inner + ring * k as f64;
         pie_ring(svg, &mut labels, chart, plot, (k, offset), ((cx, cy), hole, hole + ring), |j| moved(series, j) * outer);
@@ -3807,7 +4011,10 @@ fn pie_ring(
         // The slice's label (dc-zjsg.6): inside, or past its edge for `outEnd`. Where Excel moves the label of a narrow
         // slice outside is not known, so it stays inside here.
         if let Some(text) = label_text(series, j, v, Some(shown_share(chart, series, j, v / total)), &series.name) {
-            let reach = match label_position(series, j) {
+            // Excel writes `bestFit` for a label that was moved, and measures the way from where its series puts it.
+            let place = label_position(series, j).filter(|place| *place != "bestFit")
+                .or_else(|| series.labels.as_ref().and_then(|labels| labels.position.as_deref()));
+            let reach = match place {
                 Some("outEnd") => r + 12.0,
                 Some("ctr") => (r + hole) / 2.0,
                 Some("inEnd") => r * 0.8,
@@ -3818,9 +4025,10 @@ fn pie_ring(
             let anchor = if reach > r { if x >= cx { "start" } else { "end" } } else { "middle" };
             let _ = write!(
                 labels,
-                "<text data-dnacalc=\"chart-data-label\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"{anchor}\"{}>{}</text>",
+                "<text data-dnacalc=\"chart-data-label\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"{anchor}\"{}{}>{}</text>",
                 y + 4.0,
                 label_look(series, j),
+                leader_of(series, j, point(angle + sweep / 2.0, if hole > 0.0 { (hole + r) / 2.0 } else { r }), &[cx, cy, hole, r, angle, sweep]),
                 escape(&text)
             );
         }
@@ -3938,6 +4146,7 @@ fn own_label(series: &calc_host::chart::SeriesView, j: usize, value: f64) -> Opt
 fn point_label(out: &mut String, series: &calc_host::chart::SeriesView, (i, j): (usize, usize), value: f64, (x, y): (f64, f64), reach: f64) {
     let composed = own_label(series, j, value);
     let Some(text) = composed.as_ref().or(series.value_labels.get(j).and_then(Option::as_ref)) else { return };
+    let leader = leader_of(series, j, (x, y), &[]);
     let (x, y, anchor) = match label_position(series, j) {
         Some("ctr") => (x, y + 4., "middle"),
         Some("t") => (x, y - reach - 4., "middle"),
@@ -3947,7 +4156,7 @@ fn point_label(out: &mut String, series: &calc_host::chart::SeriesView, (i, j): 
     };
     let _ = write!(
         out,
-        "<text data-dnacalc=\"chart-value-label\" data-series=\"{i}\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{y:.1}\" text-anchor=\"{anchor}\"{}>{}</text>",
+        "<text data-dnacalc=\"chart-value-label\" data-series=\"{i}\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{y:.1}\" text-anchor=\"{anchor}\"{}{leader}>{}</text>",
         label_look(series, j),
         escape(text)
     );
@@ -4099,6 +4308,7 @@ fn scatter_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
         "<svg data-dnacalc=\"chart-plot\" data-x-min=\"{xmin}\" data-x-max=\"{xmax}\" data-y-min=\"{ymin}\" data-y-max=\"{ymax}\" {} overflow=\"hidden\">",
         window((x0, y0), (x1, y1), plot)
     );
+    svg.push_str(SHADOWS);
     // A bubble plot's largest bubble is 29.5 % of the plot's smaller side across at a scale of 100% (Excel-measured), its others by area (or by width), negative and zero sizes not shown.
     let bubble = plot.kind == ChartKind::Bubble;
     let varies = varied(chart, plot, None);
@@ -6040,6 +6250,68 @@ mod ui29_chart_tests {
         chart.legend_hidden.insert(0);
         let without = chart_svg(&chart, 640., 360.);
         assert!(!without.contains(&format!(">{name}</text>")), "{without}");
+    }
+
+    /// The shadows of marks lie beneath all marks of the plot and the legend's keys have none; a box shows its shadow around
+    /// it alone (Excel 16.0.20729's pictures of 27 December).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn shadows_lie_beneath_the_marks_and_around_boxes() {
+        let mut chart = small_chart();
+        (chart.title, chart.legend) = (Some("Turnover".into()), Some("r".into()));
+        let plain = chart_svg(&chart, 640., 360.);
+        assert!(!plain.contains("shadow"), "{plain}");
+        let shadow = calc_host::chart::ShadowView { offset: (3., 4.), blur: 5., color: "102030".into(), opacity: 0.4 };
+        for series in &mut chart.plots[0].series {
+            series.paint.shadow = Some(shadow.clone());
+        }
+        let svg = chart_svg(&chart, 640., 360.);
+        let marks = svg.matches("data-dnacalc=\"chart-mark\"").count();
+        assert_eq!(svg.matches("filter=\"url(#shadow-0)\"").count(), marks, "{svg}");
+        assert_eq!(svg.matches("<filter ").count(), 1);
+        assert!(svg.contains("flood-color=\"#102030\" flood-opacity=\"0.400\"") && svg.contains("dx=\"3.00\" dy=\"4.00\"") && svg.contains("stdDeviation=\"1.67\""), "{svg}");
+        assert!(svg.rfind("url(#shadow-0)").unwrap() < svg.find("data-dnacalc=\"chart-mark\"").unwrap(), "{svg}");
+        let marks_of = |svg: &str| svg.split('<').filter(|tag| tag.contains("chart-mark\"")).map(str::to_owned).collect::<Vec<_>>();
+        assert_eq!(marks_of(&svg), marks_of(&plain), "the marks themselves stay");
+
+        for series in &mut chart.plots[0].series {
+            series.paint.shadow = None;
+        }
+        chart.element_paint.insert("title".into(), calc_host::chart::PaintView { shadow: Some(shadow), ..Default::default() });
+        let boxed = chart_svg(&chart, 640., 360.);
+        assert!(boxed.contains("data-dnacalc=\"chart-shadow\"") && boxed.contains("operator=\"out\"") && !boxed.contains("chart-element-paint"), "{boxed}");
+        assert!(boxed.find("data-dnacalc=\"chart-shadow\"").unwrap() < boxed.find(">Turnover<").unwrap());
+    }
+
+    /// A label that was moved has a line to its point: out of its side where the point is beside it, else from its bottom or
+    /// top, and none where it lies on its own mark (Excel 16.0.20729's pictures of 27 December).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn moved_labels_have_lines_to_their_points() {
+        let mut chart = small_chart();
+        let labels = |moved: (f64, f64), leaders| calc_host::ChartLabels {
+            value: true, leaders, position: Some("outEnd".into()),
+            points: vec![(0, calc_host::ChartLabels {
+                value: true, position: Some("outEnd".into()),
+                moved: Some(((moved.0 / 640.).to_string(), (moved.1 / 360.).to_string())), ..Default::default()
+            })],
+            ..Default::default()
+        };
+        chart.plots[0].series.iter_mut().for_each(|series| series.value_labels = series.values.iter().map(|value| value.map(|value| value.to_string())).collect());
+        let mut lines = |moved, leaders| {
+            chart.plots[0].series[0].labels = Some(labels(moved, leaders));
+            let svg = chart_svg(&chart, 640., 360.);
+            assert!(!svg.contains("data-leader"), "{svg}");
+            svg.split("data-dnacalc=\"chart-leader-line\" d=\"").skip(1).map(|rest| rest.split('"').next().unwrap().to_owned()).collect::<Vec<_>>()
+        };
+        assert_eq!(lines((0., 0.), true), Vec::<String>::new());
+        assert_eq!(lines((40., -30.), false), Vec::<String>::new());
+        let beside = lines((40., -30.), true);
+        assert_eq!(beside.len(), 1, "{beside:?}");
+        assert_eq!(beside[0].matches('L').count(), 2, "{beside:?}");
+        let above = lines((3., -30.), true);
+        assert_eq!((above.len(), above[0].matches('L').count()), (1, 1), "{above:?}");
+        assert_eq!(lines((0., 40.), true), Vec::<String>::new(), "on its own column");
     }
 
     /// dc-zjsg.6: every kind of chart that Insert makes besides the first ones is drawn, saved and read again as the

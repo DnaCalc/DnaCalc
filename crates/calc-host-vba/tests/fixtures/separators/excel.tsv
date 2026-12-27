@@ -1,0 +1,313 @@
+before	Version	16.0 20729
+before	country of Windows	Double 27
+before	UseSystemSeparators	Boolean True
+before	DecimalSeparator	String . (46)
+before	ThousandsSeparator	String , (44)
+before	International(xlDecimalSeparator)	String . (46)
+before	International(xlThousandsSeparator)	String   (32)
+before	International(xlListSeparator)	String , (44)
+before	International(xlColumnSeparator)	String , (44)
+before	International(xlRowSeparator)	String ; (59)
+point and comma	UseSystemSeparators	Boolean False
+point and comma	DecimalSeparator	String . (46)
+point and comma	ThousandsSeparator	String , (44)
+point and comma	International(xlDecimalSeparator)	String . (46)
+point and comma	International(xlThousandsSeparator)	String , (44)
+point and comma	International(xlListSeparator)	String , (44)
+point and comma	International(xlColumnSeparator)	String , (44)
+point and comma	International(xlRowSeparator)	String ; (59)
+point and comma	shows 1234567.5 as General	1234567.5
+point and comma	shows 1234567.5 as 0.00	1234567.50
+point and comma	shows 1234567.5 as #,##0.00	1,234,567.50
+point and comma	shows 1234567.5 as 0.0,	1234.6
+point and comma	shows 1234567.5 as 0.00E+00	1.23E+06
+point and comma	shows 1234567.5 as # ?/?	1234567 1/2
+point and comma	shows 1234567.5 as $#,##0.00	R1,234,567.50
+point and comma	shows 1234567.5 as 0"x.y,z"0.0	123456x.y,z7.5
+point and comma	shows 1234567.5 as @	1234567.5
+point and comma	gives =1234.5&""	String 1234.5
+point and comma	gives =TEXT(1234.5,"#,##0.00")	String 1,234.50
+point and comma	gives =TEXT(1234.5,"#.##0,00")	String 1234.5000
+point and comma	gives =VALUE("1,5")	Error 2015
+point and comma	gives =VALUE("1.5")	Double 1.5
+point and comma	gives ="1,5"+1	Error 2015
+point and comma	gives =FIXED(1234.5,1)	String 1,234.5
+point and comma	gives =DOLLAR(1234.5)	String R1,234.50
+point and comma	gives =NUMBERVALUE("1.234,5")	Error 2015
+point and comma	gives =VALUE("1.234,5")	Error 2015
+point and comma	gives =LEN(1.5)	Double 3
+point and comma	gives =SUM("1.5",1)	Double 2.5
+point and comma	NumberFormatLocal of #,##0.00	#,##0.00
+point and comma	NumberFormatLocal of $#,##0.00	R#,##0.00
+point and comma	FormulaLocal	=SUM(1.5,A1,{1.5,2;3,4})
+point and comma	Value = String 1.5	Double 1.5, format General, formula 1.5, shown 1.5
+point and comma	FormulaLocal = String 1.5	Double 1.5, format General, formula 1.5, shown 1.5
+point and comma	Value = String 1,5	String 1,5, format General, formula 1,5, shown 1,5
+point and comma	FormulaLocal = String 1,5	String 1,5, format General, formula 1,5, shown 1,5
+point and comma	Value = String 1.234,5	String 1.234,5, format General, formula 1.234,5, shown 1.234,5
+point and comma	FormulaLocal = String 1.234,5	String 1.234,5, format General, formula 1.234,5, shown 1.234,5
+point and comma	Value = String 1,234.5	Double 1234.5, format #,##0.00, formula 1234.5, shown 1,234.50
+point and comma	FormulaLocal = String 1,234.5	Double 1234.5, format #,##0.00, formula 1234.5, shown 1,234.50
+point and comma	Value = String 1 234,5	String 1 234,5, format General, formula 1 234,5, shown 1 234,5
+point and comma	FormulaLocal = String 1 234,5	String 1 234,5, format General, formula 1 234,5, shown 1 234,5
+point and comma	Value = String 12,5%	String 12,5%, format General, formula 12,5%, shown 12,5%
+point and comma	FormulaLocal = String 12,5%	String 12,5%, format General, formula 12,5%, shown 12,5%
+point and comma	Value = String 12.5%	Double .125, format 0.00%, formula 0.125, shown 12.50%
+point and comma	FormulaLocal = String 12.5%	Double .125, format 0.00%, formula 0.125, shown 12.50%
+point and comma	Value = String $1,234.50	Currency 1234.5, format $#,##0.00_);[Red]($#,##0.00), formula 1234.5, shown R1,234.50
+point and comma	FormulaLocal = String $1,234.50	String $1,234.50, format General, formula $1,234.50, shown $1,234.50
+point and comma	Value = String 1.5e3	Double 1500, format 0.00E+00, formula 1500, shown 1.50E+03
+point and comma	FormulaLocal = String 1.5e3	Double 1500, format 0.00E+00, formula 1500, shown 1.50E+03
+point and comma	Value = String 1,5e3	String 1,5e3, format General, formula 1,5e3, shown 1,5e3
+point and comma	FormulaLocal = String 1,5e3	String 1,5e3, format General, formula 1,5e3, shown 1,5e3
+point and comma	Value = String 1/2	Date 2026/01/02, format d-mmm, formula 46024, shown 02-Jan
+point and comma	FormulaLocal = String 1/2	Date 2026/01/02, format d-mmm, formula 46024, shown 02-Jan
+point and comma	Value = String 1.2.2026	String 1.2.2026, format General, formula 1.2.2026, shown 1.2.2026
+point and comma	FormulaLocal = String 1.2.2026	String 1.2.2026, format General, formula 1.2.2026, shown 1.2.2026
+point and comma	Value = String 1,234	Double 1234, format #,##0, formula 1234, shown 1,234
+point and comma	FormulaLocal = String 1,234	Double 1234, format #,##0, formula 1234, shown 1,234
+point and comma	Value = Double 1234.5	Double 1234.5, format General, formula 1234.5, shown 1234.5
+point and comma	Formula = String =1.5+1	Double 2.5, format General, formula =1.5+1, shown 2.5
+point and comma	FormulaLocal = String =1,5+1	error 1004 Application-defined or object-defined error Empty , format General, formula , shown 
+point and comma	FormulaLocal = String =1.5+1	Double 2.5, format General, formula =1.5+1, shown 2.5
+point and comma	FormulaLocal = String =SUM(1;2)	error 1004 Application-defined or object-defined error Empty , format General, formula , shown 
+point and comma	FormulaLocal = String =SUM(1,2)	Double 3, format General, formula =SUM(1,2), shown 3
+point and comma	NumberFormatLocal = #.##0,00	#.##000, shown 1234.5000
+point and comma	Evaluate("1.5+1")	Double 2.5
+point and comma	Evaluate("VALUE(""1,5"")")	Error 2015
+point and comma	WorksheetFunction.Text	String 1,234.50
+point and comma	CStr(1.5)	1.5
+point and comma	Format(1234.5, "#,##0.00")	1 234.50
+point and comma	CDbl("1,5")	error 13
+point and comma	CDbl("1.5")	1.5
+one at a time	DecimalSeparator = String , (44)	fine
+one at a time	UseSystemSeparators	Boolean False
+one at a time	DecimalSeparator	String , (44)
+one at a time	ThousandsSeparator	String , (44)
+one at a time	International(xlDecimalSeparator)	String , (44)
+one at a time	International(xlThousandsSeparator)	String , (44)
+one at a time	International(xlListSeparator)	String ; (59)
+one at a time	International(xlColumnSeparator)	String \ (92)
+one at a time	International(xlRowSeparator)	String ; (59)
+one at a time	ThousandsSeparator = String . (46)	fine
+one at a time	UseSystemSeparators	Boolean False
+one at a time	DecimalSeparator	String , (44)
+one at a time	ThousandsSeparator	String . (46)
+one at a time	International(xlDecimalSeparator)	String , (44)
+one at a time	International(xlThousandsSeparator)	String . (46)
+one at a time	International(xlListSeparator)	String ; (59)
+one at a time	International(xlColumnSeparator)	String \ (92)
+one at a time	International(xlRowSeparator)	String ; (59)
+comma and point, before calculating	shows 1234567.5 as General	1234567,5
+comma and point, before calculating	shows 1234567.5 as 0.00	1234567,50
+comma and point, before calculating	shows 1234567.5 as #,##0.00	1.234.567,50
+comma and point, before calculating	shows 1234567.5 as 0.0,	1234,6
+comma and point, before calculating	shows 1234567.5 as 0.00E+00	1,23E+06
+comma and point, before calculating	shows 1234567.5 as # ?/?	1234567 1/2
+comma and point, before calculating	shows 1234567.5 as $#,##0.00	R1.234.567,50
+comma and point, before calculating	shows 1234567.5 as 0"x.y,z"0.0	123456x.y,z7,5
+comma and point, before calculating	shows 1234567.5 as @	1234567,5
+comma and point, before calculating	gives =1234.5&""	String 1234,5
+comma and point, before calculating	gives =TEXT(1234.5,"#,##0.00")	String 1234,5000
+comma and point, before calculating	gives =TEXT(1234.5,"#.##0,00")	String 1.234,50
+comma and point, before calculating	gives =VALUE("1,5")	Double 1.5
+comma and point, before calculating	gives =VALUE("1.5")	Error 2015
+comma and point, before calculating	gives ="1,5"+1	Double 2.5
+comma and point, before calculating	gives =FIXED(1234.5,1)	String 1.234,5
+comma and point, before calculating	gives =DOLLAR(1234.5)	String R1.234,50
+comma and point, before calculating	gives =NUMBERVALUE("1.234,5")	Double 1234.5
+comma and point, before calculating	gives =VALUE("1.234,5")	Double 1234.5
+comma and point, before calculating	gives =LEN(1.5)	Double 3
+comma and point, before calculating	gives =SUM("1.5",1)	Error 2015
+comma and point, after Calculate	shows 1234567.5 as General	1234567,5
+comma and point, after Calculate	shows 1234567.5 as 0.00	1234567,50
+comma and point, after Calculate	shows 1234567.5 as #,##0.00	1.234.567,50
+comma and point, after Calculate	shows 1234567.5 as 0.0,	1234,6
+comma and point, after Calculate	shows 1234567.5 as 0.00E+00	1,23E+06
+comma and point, after Calculate	shows 1234567.5 as # ?/?	1234567 1/2
+comma and point, after Calculate	shows 1234567.5 as $#,##0.00	R1.234.567,50
+comma and point, after Calculate	shows 1234567.5 as 0"x.y,z"0.0	123456x.y,z7,5
+comma and point, after Calculate	shows 1234567.5 as @	1234567,5
+comma and point, after Calculate	gives =1234.5&""	String 1234,5
+comma and point, after Calculate	gives =TEXT(1234.5,"#,##0.00")	String 1234,5000
+comma and point, after Calculate	gives =TEXT(1234.5,"#.##0,00")	String 1.234,50
+comma and point, after Calculate	gives =VALUE("1,5")	Double 1.5
+comma and point, after Calculate	gives =VALUE("1.5")	Error 2015
+comma and point, after Calculate	gives ="1,5"+1	Double 2.5
+comma and point, after Calculate	gives =FIXED(1234.5,1)	String 1.234,5
+comma and point, after Calculate	gives =DOLLAR(1234.5)	String R1.234,50
+comma and point, after Calculate	gives =NUMBERVALUE("1.234,5")	Double 1234.5
+comma and point, after Calculate	gives =VALUE("1.234,5")	Double 1234.5
+comma and point, after Calculate	gives =LEN(1.5)	Double 3
+comma and point, after Calculate	gives =SUM("1.5",1)	Error 2015
+comma and point	UseSystemSeparators	Boolean False
+comma and point	DecimalSeparator	String , (44)
+comma and point	ThousandsSeparator	String . (46)
+comma and point	International(xlDecimalSeparator)	String , (44)
+comma and point	International(xlThousandsSeparator)	String . (46)
+comma and point	International(xlListSeparator)	String ; (59)
+comma and point	International(xlColumnSeparator)	String \ (92)
+comma and point	International(xlRowSeparator)	String ; (59)
+comma and point	shows 1234567.5 as General	1234567,5
+comma and point	shows 1234567.5 as 0.00	1234567,50
+comma and point	shows 1234567.5 as #,##0.00	1.234.567,50
+comma and point	shows 1234567.5 as 0.0,	1234,6
+comma and point	shows 1234567.5 as 0.00E+00	1,23E+06
+comma and point	shows 1234567.5 as # ?/?	1234567 1/2
+comma and point	shows 1234567.5 as $#,##0.00	R1.234.567,50
+comma and point	shows 1234567.5 as 0"x.y,z"0.0	123456x.y,z7,5
+comma and point	shows 1234567.5 as @	1234567,5
+comma and point	gives =1234.5&""	String 1234,5
+comma and point	gives =TEXT(1234.5,"#,##0.00")	String 1234,5000
+comma and point	gives =TEXT(1234.5,"#.##0,00")	String 1.234,50
+comma and point	gives =VALUE("1,5")	Double 1.5
+comma and point	gives =VALUE("1.5")	Error 2015
+comma and point	gives ="1,5"+1	Double 2.5
+comma and point	gives =FIXED(1234.5,1)	String 1.234,5
+comma and point	gives =DOLLAR(1234.5)	String R1.234,50
+comma and point	gives =NUMBERVALUE("1.234,5")	Double 1234.5
+comma and point	gives =VALUE("1.234,5")	Double 1234.5
+comma and point	gives =LEN(1.5)	Double 3
+comma and point	gives =SUM("1.5",1)	Error 2015
+comma and point	NumberFormatLocal of #,##0.00	#.##0,00
+comma and point	NumberFormatLocal of $#,##0.00	R#.##0,00
+comma and point	FormulaLocal	=SUM(1,5;A1;{1,5\2;3\4})
+comma and point	Value = String 1.5	Double 1.5, format General, formula 1.5, shown 1,5
+comma and point	FormulaLocal = String 1.5	String 1.5, format General, formula 1.5, shown 1.5
+comma and point	Value = String 1,5	String 1,5, format General, formula 1,5, shown 1,5
+comma and point	FormulaLocal = String 1,5	Double 1.5, format General, formula 1.5, shown 1,5
+comma and point	Value = String 1.234,5	String 1.234,5, format General, formula 1.234,5, shown 1.234,5
+comma and point	FormulaLocal = String 1.234,5	Double 1234.5, format #,##0.00, formula 1234.5, shown 1.234,50
+comma and point	Value = String 1,234.5	Double 1234.5, format #,##0.00, formula 1234.5, shown 1.234,50
+comma and point	FormulaLocal = String 1,234.5	String 1,234.5, format General, formula 1,234.5, shown 1,234.5
+comma and point	Value = String 1 234,5	String 1 234,5, format General, formula 1 234,5, shown 1 234,5
+comma and point	FormulaLocal = String 1 234,5	String 1 234,5, format General, formula 1 234,5, shown 1 234,5
+comma and point	Value = String 12,5%	String 12,5%, format General, formula 12,5%, shown 12,5%
+comma and point	FormulaLocal = String 12,5%	Double .125, format 0.00%, formula 0.125, shown 12,50%
+comma and point	Value = String 12.5%	Double .125, format 0.00%, formula 0.125, shown 12,50%
+comma and point	FormulaLocal = String 12.5%	String 12.5%, format General, formula 12.5%, shown 12.5%
+comma and point	Value = String $1,234.50	Currency 1234.5, format $#,##0.00_);[Red]($#,##0.00), formula 1234.5, shown R1.234,50
+comma and point	FormulaLocal = String $1,234.50	String $1,234.50, format General, formula $1,234.50, shown $1,234.50
+comma and point	Value = String 1.5e3	Double 1500, format 0.00E+00, formula 1500, shown 1,50E+03
+comma and point	FormulaLocal = String 1.5e3	String 1.5e3, format General, formula 1.5e3, shown 1.5e3
+comma and point	Value = String 1,5e3	String 1,5e3, format General, formula 1,5e3, shown 1,5e3
+comma and point	FormulaLocal = String 1,5e3	Double 1500, format 0.00E+00, formula 1500, shown 1,50E+03
+comma and point	Value = String 1/2	Date 2026/01/02, format d-mmm, formula 46024, shown 02-Jan
+comma and point	FormulaLocal = String 1/2	Date 2026/01/02, format d-mmm, formula 46024, shown 02-Jan
+comma and point	Value = String 1.2.2026	String 1.2.2026, format General, formula 1.2.2026, shown 1.2.2026
+comma and point	FormulaLocal = String 1.2.2026	String 1.2.2026, format General, formula 1.2.2026, shown 1.2.2026
+comma and point	Value = String 1,234	Double 1234, format #,##0, formula 1234, shown 1.234
+comma and point	FormulaLocal = String 1,234	Double 1.234, format General, formula 1.234, shown 1,234
+comma and point	Value = Double 1234.5	Double 1234.5, format General, formula 1234.5, shown 1234,5
+comma and point	Formula = String =1.5+1	Double 2.5, format General, formula =1.5+1, shown 2,5
+comma and point	FormulaLocal = String =1,5+1	Double 2.5, format General, formula =1.5+1, shown 2,5
+comma and point	FormulaLocal = String =1.5+1	error 1004 Application-defined or object-defined error Empty , format General, formula , shown 
+comma and point	FormulaLocal = String =SUM(1;2)	Double 3, format General, formula =SUM(1,2), shown 3
+comma and point	FormulaLocal = String =SUM(1,2)	Double 1.2, format General, formula =SUM(1.2), shown 1,2
+comma and point	NumberFormatLocal = #.##0,00	#,##0.00, shown 1.234,50
+comma and point	Evaluate("1.5+1")	Double 2.5
+comma and point	Evaluate("VALUE(""1,5"")")	Error 2015
+comma and point	WorksheetFunction.Text	String 1,234.50
+comma and point	CStr(1.5)	1.5
+comma and point	Format(1234.5, "#,##0.00")	1 234.50
+comma and point	CDbl("1,5")	error 13
+comma and point	CDbl("1.5")	1.5
+comma and point, a file	CSV, Local:=False	1.5,"1,234.50"\r\n
+comma and point, a file	CSV, Local:=True	1,5;1.234,50\r\n
+text to columns	B1	Double 1.5
+text to columns	C1	Double 1234.5
+text to columns	D1	String 1.5
+system again, others kept	UseSystemSeparators = Boolean True	fine
+system again, others kept	UseSystemSeparators	Boolean True
+system again, others kept	DecimalSeparator	String , (44)
+system again, others kept	ThousandsSeparator	String . (46)
+system again, others kept	International(xlDecimalSeparator)	String . (46)
+system again, others kept	International(xlThousandsSeparator)	String   (32)
+system again, others kept	International(xlListSeparator)	String , (44)
+system again, others kept	International(xlColumnSeparator)	String , (44)
+system again, others kept	International(xlRowSeparator)	String ; (59)
+system again, others kept	shown	1 234.50
+set while the system's are in use	DecimalSeparator = String ' (39)	fine
+set while the system's are in use	UseSystemSeparators	Boolean True
+set while the system's are in use	DecimalSeparator	String ' (39)
+set while the system's are in use	ThousandsSeparator	String . (46)
+set while the system's are in use	International(xlDecimalSeparator)	String . (46)
+set while the system's are in use	International(xlThousandsSeparator)	String   (32)
+set while the system's are in use	International(xlListSeparator)	String , (44)
+set while the system's are in use	International(xlColumnSeparator)	String , (44)
+set while the system's are in use	International(xlRowSeparator)	String ; (59)
+set while the system's are in use	shown	1 234.50
+own again	UseSystemSeparators = Boolean False	fine
+own again	UseSystemSeparators	Boolean False
+own again	DecimalSeparator	String ' (39)
+own again	ThousandsSeparator	String . (46)
+own again	International(xlDecimalSeparator)	String ' (39)
+own again	International(xlThousandsSeparator)	String . (46)
+own again	International(xlListSeparator)	String , (44)
+own again	International(xlColumnSeparator)	String , (44)
+own again	International(xlRowSeparator)	String ; (59)
+own again	shown	1.234'50
+odd values	DecimalSeparator = String 	fine
+odd values	read again	String . (46), shown 1,234.50
+odd values	ThousandsSeparator = String 	fine
+odd values	read again	String , (44), shown 1,234.50
+odd values	DecimalSeparator = String ab	fine
+odd values	read again	String a (97), shown 1,234a50
+odd values	ThousandsSeparator = String ab	fine
+odd values	read again	String a (97), shown 1a234.50
+odd values	DecimalSeparator = String   (32)	fine
+odd values	read again	String   (32), shown 1,234 50
+odd values	ThousandsSeparator = String   (32)	fine
+odd values	read again	String   (32), shown 1 234.50
+odd values	DecimalSeparator = String 5 (53)	fine
+odd values	read again	String 5 (53), shown 1,234550
+odd values	ThousandsSeparator = String 5 (53)	fine
+odd values	read again	String 5 (53), shown 15234.50
+odd values	DecimalSeparator = String ; (59)	fine
+odd values	read again	String ; (59), shown 1,234;50
+odd values	ThousandsSeparator = String ; (59)	fine
+odd values	read again	String ; (59), shown 1;234.50
+odd values	DecimalSeparator = String - (45)	fine
+odd values	read again	String - (45), shown 1,234-50
+odd values	ThousandsSeparator = String - (45)	fine
+odd values	read again	String - (45), shown 1-234.50
+odd values	DecimalSeparator = String x (120)	fine
+odd values	read again	String x (120), shown 1,234x50
+odd values	ThousandsSeparator = String x (120)	fine
+odd values	read again	String x (120), shown 1x234.50
+odd values	DecimalSeparator = String " (34)	fine
+odd values	read again	String " (34), shown 1,234"50
+odd values	ThousandsSeparator = String " (34)	fine
+odd values	read again	String " (34), shown 1"234.50
+odd values	DecimalSeparator = String / (47)	fine
+odd values	read again	String / (47), shown 1,234/50
+odd values	ThousandsSeparator = String / (47)	fine
+odd values	read again	String / (47), shown 1/234.50
+odd values	DecimalSeparator = String : (58)	fine
+odd values	read again	String : (58), shown 1,234:50
+odd values	ThousandsSeparator = String : (58)	fine
+odd values	read again	String : (58), shown 1:234.50
+odd values	DecimalSeparator = String e (101)	fine
+odd values	read again	String e (101), shown 1,234e50
+odd values	ThousandsSeparator = String e (101)	fine
+odd values	read again	String e (101), shown 1e234.50
+odd values	DecimalSeparator = Integer 1	fine
+odd values	read again	String 1 (49), shown 1,234150
+odd values	ThousandsSeparator = Integer 1	fine
+odd values	read again	String 1 (49), shown 11234.50
+odd values	DecimalSeparator = Boolean True	fine
+odd values	read again	String T (84), shown 1,234T50
+odd values	ThousandsSeparator = Boolean True	fine
+odd values	read again	String T (84), shown 1T234.50
+both the same	DecimalSeparator = String , (44)	fine
+both the same	shown	1,234,50
+both the same	FormulaLocal = String 1,5	Double 1.5, format General, formula 1.5, shown 1,5
+both the same	FormulaLocal = String 1,234	Double 1234, format #,##0, formula 1234, shown 1,234
+after	UseSystemSeparators	Boolean True
+after	DecimalSeparator	String . (46)
+after	ThousandsSeparator	String , (44)
+after	International(xlDecimalSeparator)	String . (46)
+after	International(xlThousandsSeparator)	String   (32)
+after	International(xlListSeparator)	String , (44)
+after	International(xlColumnSeparator)	String , (44)
+after	International(xlRowSeparator)	String ; (59)

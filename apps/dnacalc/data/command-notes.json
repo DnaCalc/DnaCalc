@@ -702,6 +702,7 @@
   "grid.shape-outline": "Gives the outline of the selected shapes and pictures the given color.",
   "grid.shape-outline-dash": "Breaks the outline of the selected objects into dashes or dots, or makes it whole.",
   "grid.shape-outline-weight": "Makes the outline of the selected shapes and pictures as wide as the given number of points.",
+  "grid.shape-shadow": "Puts a shadow under the selected objects or the chosen part of a chart, or takes it away.",
   "grid.sheet-start": "Moves the active cell to the start of the sheet.",
   "grid.show-all-notes": "Shows every note of the worksheet in a box beside its cell, until it is chosen again. The window keeps the choice; the workbook does not.",
   "grid.show-detail": "Shows the rows or columns of the selected outline group. For a range of cells it asks rows or columns.",

@@ -98,6 +98,8 @@ pub struct ChartLabels {
     pub moved: Option<(String, String)>,
     /// `showLeaderLines`: lines from labels that were moved to their points.
     pub leaders: bool,
+    /// `leaderLines/spPr`: what those lines are drawn with.
+    pub leader_paint: ChartPaint,
     /// `txPr/a:bodyPr rot`: how far the text is turned, in 60000ths of a degree clockwise.
     pub turn: Option<i32>,
 }
@@ -157,6 +159,8 @@ pub struct ChartPaint {
     pub width: Option<u32>,
     /// `a:prstDash val`.
     pub dash: Option<String>,
+    /// `a:effectLst`'s `a:outerShdw`.
+    pub shadow: Option<crate::ShapeShadow>,
 }
 
 /// Where someone put an element of a chart (`c:manualLayout`). The numbers stay as the file writes them.

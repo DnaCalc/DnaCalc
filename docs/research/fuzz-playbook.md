@@ -197,7 +197,7 @@ no-losses rule; review every landing with Neon; close only on a clean live re-sw
 ## Cluster triage cadence (`dc-ztvv.26.4`)
 
 How the standing sweep's output became closed, reviewed fixes until December 2026. Today findings go to the
-function sweep's list, `crates/calc-func/function-leftovers.tsv`, and a wrong answer to everyday input is a P1 bead:
+list of what differs (`docs/maintenance/RESULTS.md`), and a wrong answer to everyday input is a P1 bead:
 
 1. **Intake and pre-triage filter (`sweep` -> `fuzz-sweep-cluster`).** On `dna-firehorse`, `tmux`
    session `sweep` (`~/codex-runs/sweep/run.sh`) runs `cargo xtask fuzz sweep --runs 20` in a loop,

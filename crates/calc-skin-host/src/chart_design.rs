@@ -342,6 +342,7 @@ pub(crate) fn change(edit: &ChartEdit) -> Result<ChartDesign, Refusal> {
                 // A quarter of a point is 3175 EMU.
                 ChartLook::OutlineWidth(quarters) => PartLook::Width(u32::from(*quarters) * 3_175),
                 ChartLook::OutlineDash(dash) => PartLook::Dash(crate::drawing_edit::dash_name(*dash).into()),
+                ChartLook::Shadow(place) => PartLook::Shadow(place.map(crate::drawing_edit::shadow)),
                 ChartLook::Font(font) => {
                     if font.underline == Some(true) || font.across.is_some() || font.down.is_some() {
                         return Err(Refusal::NotModelled { owner: "dc-zjsg.6".into(), what: "Underlining or aligning the texts of a chart".into() });

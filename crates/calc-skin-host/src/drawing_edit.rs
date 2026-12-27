@@ -3,7 +3,7 @@
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use calc_doc_model::ShapeColour;
 use calc_host::{DrawingChange, NewObject, ShapeFontChange, ShapeOrder};
-use calc_skin::{BlendStyle, ColorBlend, DrawingEdit, FormatColor, HorizontalAlignment, LineDash, NewDrawing, Refusal, TextLook, VerticalAlignment};
+use calc_skin::{BlendStyle, ColorBlend, DrawingEdit, FormatColor, HorizontalAlignment, LineDash, NewDrawing, Refusal, ShadowPlace, TextLook, VerticalAlignment};
 
 /// The largest picture file taken, in bytes.
 const LARGEST: usize = 32 << 20;
@@ -120,6 +120,31 @@ fn font(look: &TextLook) -> Result<ShapeFontChange, Refusal> {
     })
 }
 
+/// Excel's outer shadow of a place, as Excel 16.0.20729 gives its numbered shadows 21 to 29 to a shape.
+pub(crate) fn shadow(place: ShadowPlace) -> calc_doc_model::ShapeShadow {
+    let (direction, align) = match place {
+        ShadowPlace::BottomRight => (45, "tl"),
+        ShadowPlace::Bottom => (90, "t"),
+        ShadowPlace::BottomLeft => (135, "tr"),
+        ShadowPlace::Right => (0, "l"),
+        ShadowPlace::Center => (0, "ctr"),
+        ShadowPlace::Left => (180, "r"),
+        ShadowPlace::TopRight => (315, "bl"),
+        ShadowPlace::Top => (270, "b"),
+        ShadowPlace::TopLeft => (225, "br"),
+    };
+    let around = place == ShadowPlace::Center;
+    calc_doc_model::ShapeShadow {
+        blur: if around { 63_500 } else { 50_800 },
+        distance: if around { 0 } else { 38_100 },
+        direction: direction * 60_000,
+        scale: if around { (102_000, 102_000) } else { (100_000, 100_000) },
+        align: Some(align.into()),
+        rotate_with_shape: true,
+        colour: ShapeColour::Modified(Box::new(ShapeColour::Rgb(0)), vec![("alpha".into(), 40_000)]),
+    }
+}
+
 pub(crate) fn change(edit: &DrawingEdit) -> Result<DrawingChange, Refusal> {
     let shown = |wanted: &Option<FormatColor>| wanted.map(color).transpose();
     Ok(match edit {
@@ -140,6 +165,7 @@ pub(crate) fn change(edit: &DrawingEdit) -> Result<DrawingChange, Refusal> {
         DrawingEdit::OutlineWidth(quarters) => DrawingChange::OutlineWidth(f64::from(*quarters) / 4.0),
         DrawingEdit::OutlineDash(dash) => DrawingChange::OutlineDash(dash_name(*dash)),
         DrawingEdit::Font(look) => DrawingChange::Font(font(look)?),
+        DrawingEdit::Shadow(place) => DrawingChange::Shadow(place.map(shadow)),
         DrawingEdit::Arrows { start, end } => DrawingChange::Arrows { start: *start, end: *end },
     })
 }

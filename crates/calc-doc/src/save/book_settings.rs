@@ -8,6 +8,7 @@ use crate::opc::Package;
 use crate::xml::{XmlEvent, XmlPart};
 use crate::BookSettings;
 use crate::book_settings::book_numbers;
+use calc_doc_model::ModelRoot;
 use std::collections::BTreeSet;
 
 const CUSTOM_PROPERTY: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/customProperty";
@@ -20,6 +21,15 @@ const AFTER: [&str; 13] = [
     "controls", "webPublishItems", "tableParts", "extLst",
 ];
 
+/// What follows `customWorkbookViews` in the workbook, and `customSheetViews` in a sheet.
+const AFTER_VIEWS: [&str; 8] =
+    ["pivotCaches", "smartTagPr", "smartTagTypes", "webPublishing", "fileRecoveryPr", "webPublishObjects", "extLst", "AlternateContent"];
+const AFTER_LOOKS: [&str; 26] = [
+    "mergeCells", "phoneticPr", "conditionalFormatting", "dataValidations", "hyperlinks", "printOptions", "pageMargins", "pageSetup",
+    "headerFooter", "rowBreaks", "colBreaks", "customProperties", "cellWatches", "ignoredErrors", "smartTags", "drawing", "legacyDrawing",
+    "legacyDrawingHF", "drawingHF", "picture", "oleObjects", "controls", "webPublishItems", "tableParts", "extLst", "AlternateContent",
+];
+
 /// The elements whose text is a formula.
 const FORMULAS: [&str; 7] =
     ["f", "formula", "formula1", "formula2", "definedName", "calculatedColumnFormula", "totalsRowFormula"];
@@ -29,7 +39,8 @@ type Named = Vec<((usize, usize), u32)>;
 
 /// Writes `settings` after everything else; `sheets` gives the part of every sheet that is saved.
 pub(super) fn write(
-    package: &Package, workbook: &str, settings: &BookSettings, sheets: &[std::borrow::Cow<'_, crate::LoadedSheet>], out: &mut Changes,
+    package: &Package, workbook: &str, settings: &BookSettings, sheets: &[std::borrow::Cow<'_, crate::LoadedSheet>], model: Option<&ModelRoot>,
+    out: &mut Changes,
 ) -> Result<(), SaveRefusal> {
     if !settings.attributes.is_empty() {
         let changes: Vec<_> = settings.attributes.iter().map(|(name, value)| (*name, value.as_deref())).collect();
@@ -61,6 +72,11 @@ pub(super) fn write(
     }
     if let Some(queries) = &settings.queries {
         super::queries::write(package, workbook, sheets, queries, out)?;
+    }
+    if let Some(views) = &settings.custom_views
+        && let Some(model) = model
+    {
+        custom_views(package, workbook, views, sheets, model, out)?;
     }
     if !settings.broken_links.is_empty() {
         leave_links_out(package, workbook, &settings.broken_links, out)?;
@@ -187,6 +203,64 @@ fn root_element(xml: &XmlPart, root: &str, name: &str, changes: &[(&str, Option<
         splice.replace((at, at), &RawTag::parse(empty.as_bytes()).rebuilt(changes, true));
     }
     Ok(splice.finish())
+}
+
+/// Writes the custom views anew: the list in the workbook, and in each sheet how they show it.
+fn custom_views(
+    package: &Package, workbook: &str, views: &[crate::CustomView], sheets: &[std::borrow::Cow<'_, crate::LoadedSheet>], model: &ModelRoot,
+    out: &mut Changes,
+) -> Result<(), SaveRefusal> {
+    let xml = parts::current_part(package, out, workbook, b"")?;
+    let mut reader = Reader::new(&xml);
+    let (_, root) = reader.root("workbook")?;
+    let prefix = String::from_utf8_lossy(RawTag::parse(&xml.bytes()[root.0..root.1]).prefix()).into_owned();
+    // The numbers that the file has for its sheets, by their relationships.
+    let mut numbers = Vec::new();
+    while let Some((event, _)) = reader.next()? {
+        if let XmlEvent::Start(element) = event
+            && element.name.is(MAIN_NAMESPACE, "sheet")
+            && let Some(number) = element.attribute("sheetId")
+            && let Some(link) = element.attributes.iter().find(|own| own.name.local == "id" && own.name.namespace.is_some())
+        {
+            numbers.push((link.value.clone(), number.to_owned()));
+        }
+    }
+    let number_of = |id| {
+        let sheet = sheets.iter().find(|sheet| Some(sheet.id()) == id)?;
+        numbers.iter().find(|(link, _)| link == sheet.relationship()).map(|(_, number)| number.as_str())
+    };
+    let first = numbers.first().map_or("1", |(_, number)| number.as_str());
+    let mut list = Vec::new();
+    // Excel writes the newest first.
+    for view in views.iter().rev() {
+        crate::custom_views::view_xml(&prefix, view, number_of(view.active).unwrap_or(first), &mut list);
+    }
+    let around = |prefix: &str, name: &str, list: Vec<u8>| {
+        if list.is_empty() { list } else { [format!("<{prefix}{name}>").into_bytes(), list, format!("</{prefix}{name}>").into_bytes()].concat() }
+    };
+    let bytes = parts::root_child(&xml, "workbook", "customWorkbookViews", &around(&prefix, "customWorkbookViews", list), &AFTER_VIEWS)?;
+    parts::put_part(package, out, workbook, bytes);
+    for sheet in sheets {
+        let part = sheet.part().name();
+        let xml = parts::current_part(package, out, part, b"")?;
+        let mut reader = Reader::new(&xml);
+        let Some((XmlEvent::Start(root), span)) = reader.next()? else { continue };
+        let root = root.name.local.clone();
+        if !matches!(root.as_str(), "worksheet" | "chartsheet") {
+            continue;
+        }
+        let prefix = String::from_utf8_lossy(RawTag::parse(&xml.bytes()[span.0..span.1]).prefix()).into_owned();
+        let mut list = Vec::new();
+        for view in views.iter().rev() {
+            if let Some(look) = view.sheets.get(&sheet.id()) {
+                crate::custom_views::look_xml(&prefix, &view.guid, look, model.definitions(), &mut list);
+            }
+        }
+        let after = if root == "chartsheet" { &["pageMargins", "pageSetup", "headerFooter", "drawing"] } else { &AFTER_LOOKS[..] };
+        let bytes = parts::root_child(&xml, &root, "customSheetViews", &around(&prefix, "customSheetViews", list), after)?;
+        parts::put_part(package, out, part, bytes);
+    }
+    Ok(())
 }
 
 /// Writes the custom properties of one sheet anew: the list in the sheet, and a part for each value.

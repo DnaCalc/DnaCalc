@@ -367,7 +367,8 @@ pub(super) fn render_with_datetime_tokens(
     // Literals and repetitions of the elapsed unit need no calendar.
     // Other fields require a representable date even in a negative section.
     let needs_date = parts.iter().filter_map(token_kind).any(|kind| elapsed_unit(kind).is_none());
-    if needs_date && value < 0.0 {
+    // Counted from 1904, a negative time shows with its sign.
+    if needs_date && value < 0.0 && date_system != WorkbookDateSystem::System1904 {
         return Err(Value);
     }
     let value = value.abs();

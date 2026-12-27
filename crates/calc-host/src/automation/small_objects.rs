@@ -95,17 +95,11 @@ impl WorkbookAutomation {
             });
         }
         use InvokeKind::{Get, Method};
-        for member in ["AutoCorrect", "Speech", "RecentFiles"] {
+        for member in ["AutoCorrect", "Speech"] {
             handlers.on("Application", member, Get, |m, t, c| {
                 no_args(c)?;
                 m.with_app_target(t, |_| Ok(AutoValue::Object(object(&c.member.name, ObjectKey::Application))))
             });
-        }
-        // No list of recent files is kept here, and nothing speaks.
-        handlers.on("RecentFiles", "Count", Get, |_, _, c| no_args(c).map(|()| AutoValue::I4(0)));
-        handlers.on("RecentFiles", "Maximum", Get, |_, _, c| no_args(c).map(|()| AutoValue::I4(0)));
-        for member in ["Item", "_Default"] {
-            handlers.on("RecentFiles", member, Get, |_, _, _| Err(subscript()));
         }
         // Every file opens for editing, so there is never a Protected View window.
         handlers.on("Application", "ProtectedViewWindows", Get, |m, t, c| {
@@ -148,16 +142,6 @@ impl WorkbookAutomation {
                 m.with_target(t, |_, meta| Ok(AutoValue::Object(object(&c.member.name, ObjectKey::BookPart { workbook: meta.workbook, part: part.clone() }))))
             });
         }
-        // The custom views of a file are kept as they are, and not read: only a workbook without any has a count.
-        handlers.on("CustomViews", "Count", Get, |m, t, c| {
-            no_args(c)?;
-            m.with_target(t, |access, _| {
-                if Self::session_of(access, c)?.host().loaded().has_custom_views() {
-                    return Err(AutoError::not_modelled("CustomViews of a file that has some", RANGES));
-                }
-                Ok(AutoValue::I4(0))
-            })
-        });
         Self::register_document_properties(handlers);
         Self::register_cell_objects(handlers);
     }

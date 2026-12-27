@@ -262,6 +262,17 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
     .args(Args::Schema(json!({
         "enum": ["solid", "sysDot", "sysDash", "dash", "dashDot", "lgDash", "lgDashDot", "lgDashDotDot"],
     }))));
+    commands.push(ViewCommand::new(view, "grid.shape-shadow", "Shadow", &[], move |invocation| {
+        let place = match invocation.args.as_str() {
+            Some("none") => None,
+            _ => Some(serde_json::from_value(invocation.args.clone()).map_err(|_| "Choose a shadow from the list.")?),
+        };
+        change(session, "Shadow", DrawingEdit::Shadow(place))
+    })
+    .when(object)
+    .args(Args::Schema(json!({
+        "enum": ["none", "bottomRight", "bottom", "bottomLeft", "right", "center", "left", "topRight", "top", "topLeft"],
+    }))));
     commands.push(ViewCommand::new(view, "grid.line-arrows", "Arrows", &[], move |invocation| {
         let (start, end) = match invocation.args.as_str() {
             Some("none") => (false, false),

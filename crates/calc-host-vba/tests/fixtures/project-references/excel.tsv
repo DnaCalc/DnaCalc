@@ -1,0 +1,57 @@
+a button alone	True 1 button:One False 
+another button, both without a tag	
+another button with the same tag	button:Three False 
+another button with another tag	
+a button with a macro	button:One False macro 
+CancelDefault	button:One False 
+two listeners	button:One False button:One False macro 
+EnableEvents is False	button:One False macro 
+nobody listens	macro 
+CommandBarEvents	macro 
+CommandBarEvents, handled	macro 
+CommandBarEvents, CancelDefault	macro 
+both kinds	button:Two False macro 
+both kinds, CancelDefault	button:Two False 
+a combo box, ListIndex	
+a combo box, Text	
+a combo box, Execute	
+a reference added	added:Scripting of 5 
+a reference removed	removed: of 5 Scripting 
+the end	
+the add-in is open before	False
+the add-in is open after AddFromFile	True
+new: Name	Tools
+new: Type	1
+new: IsBroken	False
+new: BuiltIn	False
+new: Description	
+new: Guid	
+new: Major	0
+new: Minor	0
+qualified names	8 10 12 14
+arguments by reference	4 !! 17
+ParamArray	-1 a;2;;4.5;3
+a property	41
+an object of its class	the lamps Thing
+an array and a range	7.5 $C$3 $C$3
+constants	30 6 5
+a type	3two
+a type as an argument	3 4
+variables	7 any 9
+an error	error 5 Tools no half
+AddFromFile again	32813 Name conflicts with existing module, project, or object library
+AddFromFile of no file	48 Error in loading DLL
+closing the add-in in use	1004 This workbook is currently referenced by another workbook and cannot be closed. open True
+closing the add-in afterwards	1004 This workbook is currently referenced by another workbook and cannot be closed. open True
+the add-in is open after its user opens	True
+opened: Name	Tools
+opened: Type	1
+opened: IsBroken	False
+opened: BuiltIn	False
+opened: Description	
+opened: Guid	
+opened: Major	0
+opened: Minor	0
+a call after opening	8 10 12 14
+the add-in is open after a call	True
+the add-in is open after Remove	True

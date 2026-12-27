@@ -696,10 +696,17 @@ impl WorkbookAutomation {
     fn put_name_formula(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let [value] = call.args.as_slice() else { return Err(geometry::bad_count()) };
         let formula = self.formula_argument(value).ok_or_else(geometry::type_mismatch)??;
+        let formula = if call.member.name.ends_with("Local") { self.formula_of_region(&formula)? } else { formula };
         if call.member.name.contains("R1C1") && !matches!(value, AutoValue::Object(_)) {
             return Err(AutoError::not_modelled(format!("{} given as R1C1 text", call.label()), "dc-jiaqa"));
         }
         self.change_name(target, call, |definition| definition.formula.clone_from(&formula))
+    }
+
+    /// `formula` in US English, given as the region writes it.
+    pub(super) fn formula_of_region(&self, formula: &str) -> Result<String, AutoError> {
+        super::local_text::read(self.metadata()?.formats.profile, formula)
+            .ok_or_else(|| AutoError::excel(1004, "Application-defined or object-defined error"))
     }
 
     fn put_name_text(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -756,14 +763,8 @@ impl WorkbookAutomation {
     fn name_formula(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_name(target, call, |_, meta, definition| {
             let member = call.member.name.as_str();
-            if member.ends_with("Local")
-                && !super::formula::local_formula_syntax_is_invariant(meta.formats.profile)
-            {
-                return Err(AutoError::not_modelled(
-                    format!("{} for this language or separators", call.label()),
-                    OWNER,
-                ));
-            }
+            let region = meta.formats.profile.filter(|_| member.ends_with("Local"));
+            let text = |text: String| Ok(AutoValue::text(&super::local_text::shown(region, text)));
             if matches!(member, "RefersToR1C1" | "RefersToR1C1Local") {
                 use calc_fml::reference::ReferenceNotation::{A1, R1C1};
 
@@ -781,9 +782,9 @@ impl WorkbookAutomation {
                     &meta.model, &definition.formula, origin, A1, R1C1,
                 )
                 .ok_or_else(|| AutoError::not_modelled(format!("{} formula syntax", call.label()), OWNER))?;
-                return Ok(AutoValue::text(&crate::shown_name(&meta.model, &formula)));
+                return text(crate::shown_name(&meta.model, &formula));
             }
-            Ok(AutoValue::text(&crate::shown_name(&meta.model, &definition.formula)))
+            text(crate::shown_name(&meta.model, &definition.formula))
         })
     }
     fn name_application(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {

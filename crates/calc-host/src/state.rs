@@ -144,6 +144,11 @@ pub(crate) struct SheetViewOverride {
 }
 
 impl SheetViewOverride {
+    /// `cell` (row, column) becomes the first one of the window, or with `frozen` panes of the part that scrolls.
+    pub(crate) fn scroll_to(&mut self, frozen: bool, cell: (u32, u32)) {
+        *if frozen { &mut self.pane_top_left } else { &mut self.top_left } = Some(cell);
+    }
+
     fn apply_zoom(&self, view: &mut calc_doc::SheetView) {
         if let Some(mode) = self.mode {
             view.set_mode(mode);
@@ -1135,6 +1140,20 @@ impl HostState {
         self.engine.set_environment(Some(self.entry_environment()));
     }
 
+    /// What `read` makes of the cells as `region` shows their values.
+    pub(crate) fn shown_in<T>(&mut self, region: Option<crate::FormatProfile>, read: impl FnOnce(&Self) -> T) -> T {
+        let own = std::mem::replace(&mut self.options.locale, region);
+        let made = read(self);
+        self.options.locale = own;
+        made
+    }
+
+    /// Reads and shows numbers and dates in `region` from now on. The caller has every formula calculated.
+    pub(crate) fn set_region(&mut self, region: crate::FormatProfile) {
+        self.options.locale = Some(region);
+        self.engine.set_environment(Some(self.entry_environment()));
+    }
+
     /// Sets the clock NOW and TODAY read, as a 1900-system serial date and time. The evaluator
     /// converts it to the workbook's declared date system. The application supplies the clock;
     /// calc-host reads no clock of its own. `None` refuses them again. Every recalculation calculates the formulas that call a
@@ -1925,14 +1944,20 @@ impl HostState {
             .then(|| format!("#{}", rgb.to_ascii_lowercase()))
     }
 
-    /// Whether the package's workbook part declares the 1904 date system (`workbookPr`'s
-    /// `date1904`), as calc-doc loaded it; no command changes it. Every recalculation applies it
+    /// Counts the workbook's dates from 1904 or from 1900. No formula is calculated for it.
+    pub(crate) fn set_date1904(&mut self, on: bool) {
+        std::sync::Arc::make_mut(&mut self.settings).attributes.insert("date1904", on.then(|| "1".to_owned()));
+        self.engine.set_environment_from_now_on(self.entry_environment());
+    }
+
+    /// Whether the workbook counts its dates from 1904 (`workbookPr`'s `date1904`): as set since opening, else as the
+    /// file says. Every recalculation applies it
     /// ([`HostState::recalc_context`]). calc-doc reads `calcPr`'s iteration settings, which the
     /// host applies, and not its precision as displayed.
     pub fn declared_date1904(&self) -> bool {
-        match self.loaded.date_system() {
-            DateSystem::Date1900 => false,
-            DateSystem::Date1904 => true,
+        match self.settings.attributes.get("date1904") {
+            Some(set) => set.is_some(),
+            None => self.loaded.date_system() == DateSystem::Date1904,
         }
     }
 }
@@ -2044,7 +2069,7 @@ impl HostState {
         self.set_copied_view(from.sheet_view(source), added);
     }
 
-    fn set_copied_view(&mut self, view: Option<crate::SheetView>, added: SheetId) {
+    pub(crate) fn set_copied_view(&mut self, view: Option<crate::SheetView>, added: SheetId) {
         let Some(view) = view else {
             return;
         };
@@ -2109,6 +2134,11 @@ impl HostState {
     /// The connections and query tables: those set since opening, else the file's.
     pub fn queries(&self) -> Result<calc_doc::Queries, calc_doc::PartReadError> {
         self.settings.queries.as_ref().map_or_else(|| self.loaded.queries(), |set| Ok(set.clone()))
+    }
+
+    /// The custom views: those set since opening, else the file's.
+    pub fn custom_views(&self) -> Result<Vec<calc_doc::CustomView>, calc_doc::PartReadError> {
+        self.settings.custom_views.as_ref().map_or_else(|| self.loaded.custom_views(), |set| Ok(set.clone()))
     }
 
     /// An attribute of the workbook's `workbookPr`: as set since opening, else the file's.
