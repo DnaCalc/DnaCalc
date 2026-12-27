@@ -210,6 +210,10 @@ struct State {
     /// The highest `Book` number given to a new workbook.
     new_books: u32,
     save_revision: u64,
+    /// The sheet that code scrolled last in this window, and whether it selected a cell after that.
+    scrolled: Option<(calc_host::value::SheetId, bool)>,
+    /// Counts the scrolls by code.
+    scroll_seq: u64,
     /// What the last Save As wrote; until then the workbook is in the format it was opened in.
     save_format: Option<calc_host::SpreadsheetFormat>,
     baseline: Option<comparison::Baseline>,
@@ -404,6 +408,19 @@ impl State {
                     Actor::User => SelectionCause::Open,
                     Actor::Macro | Actor::Face | Actor::Hosting => SelectionCause::Macro { procedure: String::new() },
                 });
+                if let Some((_, selected)) = &mut self.scrolled {
+                    *selected = true;
+                }
+            }
+            if let RuntimeEvent::Scroll { workbook, window, sheet } = entry.event
+                && workbook == self.workbook
+                && window == self.window_number()
+            {
+                self.scrolled = Some((sheet, false));
+                self.scroll_seq += 1;
+            }
+            if let RuntimeEvent::Saved { workbook } = entry.event {
+                self.saved_by_code(workbook);
             }
         }
         // A macro can mark the very cells the page did.
@@ -827,6 +844,8 @@ impl SkinHost {
                 journaled: opened_at.model,
                 new_books: 0,
                 save_revision: 0,
+                scrolled: None,
+                scroll_seq: 0,
                 save_format: None,
                 baseline: None,
                 baseline_revision: 0,
@@ -885,6 +904,7 @@ impl SkinHost {
                 last_controls: 0,
                 last_baseline: 0,
                 last_save: 0,
+                last_scroll: 0,
                 last_look: state.look_revision,
                 last_proposal: 0,
                 last_addins: 0,
@@ -1174,6 +1194,7 @@ struct Local {
     last_controls: u64,
     last_baseline: u64,
     last_save: u64,
+    last_scroll: u64,
     last_look: u64,
     last_proposal: u64,
     last_addins: u64,
@@ -2588,6 +2609,15 @@ impl WorkbookPort for Connection {
                 cause,
             });
         }
+        // The first frame needs none: a new page asks where its window stands.
+        if local.last_stamp.is_some()
+            && local.last_scroll != state.scroll_seq
+            && self.follows_scrolls()
+            && let Some((sheet, show_active)) = state.scrolled
+            && let Some((_, (row, column))) = state.runtime.window_view(state.workbook, state.window_number(), sheet)
+        {
+            events.push(Event::MacroView(ViewRequest::ScrollTo { sheet: Sheet::of(sheet), row, column, show_active }));
+        }
         if local.last_look != state.look_revision {
             local.last_look = state.look_revision;
             if matches!(self.origin, Origin::User { .. })
@@ -2603,6 +2633,7 @@ impl WorkbookPort for Connection {
         local.last_controls = state.controls.revision;
         local.last_baseline = state.baseline_revision;
         local.last_save = state.save_revision;
+        local.last_scroll = state.scroll_seq;
         local.last_proposal = state.proposal_revision;
         local.last_addins = addins;
         local.last_functions = state.shelf.functions();
@@ -2713,6 +2744,11 @@ impl Connection {
     /// A person's page, which presses the keys that macros send.
     fn presses_keys(&self) -> bool {
         matches!(self.origin, Origin::User { .. }) && self.agreement.borrow().as_ref().is_some_and(|agreed| agreed.minor >= 96)
+    }
+
+    /// Whether this connection's page shows the window and knows [`ViewRequest::ScrollTo`].
+    fn follows_scrolls(&self) -> bool {
+        matches!(self.origin, Origin::User { .. }) && self.agreement.borrow().as_ref().is_some_and(|agreed| agreed.minor >= 107)
     }
 
     /// Settle this build's own version and features on the connection, exactly as a client's Hello with them
@@ -2921,6 +2957,7 @@ impl Connection {
             || local.last_rtd != session.host().rtd_revision()
             || local.last_baseline != state.baseline_revision
             || local.last_save != state.save_revision
+            || local.last_scroll != state.scroll_seq
             || local.last_look != state.look_revision
             || local.last_macro != state.macros.epoch
             || local.last_proposal != state.proposal_revision

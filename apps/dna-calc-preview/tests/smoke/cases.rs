@@ -23898,8 +23898,13 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-cell=A5]"),
             Action::Wait(Check::Rendered("[data-note=B2]", true)),
             // The box goes where the mouse takes it, its handles change its size, and the arrow keys move it.
+            Action::Wait(Check::Js("its way is noted", "(() => { window.noteWay = []; const note = () => { const at = document.querySelector('[data-note=B2]')?.getBoundingClientRect(); \
+                if (window.noteWay) { if (at) window.noteWay.push(Math.round(at.left) + ',' + Math.round(at.top)); requestAnimationFrame(note); } }; note(); return true; })()")),
             Action::Drag("[data-note-hold=B2]", "[data-cell=F12]"),
             Action::Wait(Check::Js("the note stands around F12", "(() => { const at = (name => document.querySelector(name).getBoundingClientRect()); const [note, cell] = [at('[data-note=B2]'), at('[data-cell=F12]')]; window.noteWidth = note.width; return document.querySelector('[data-held]') !== null && Math.abs(note.x + note.width / 2 - cell.x - cell.width / 2) < 4 && Math.abs(note.y + note.height / 2 - cell.y - cell.height / 2) < 4; })()")),
+            Action::Wait(Check::Js("the workbook has the place", "performance.now() - (window.noteSince ??= performance.now()) > 1500")),
+            Action::Wait(Check::Js("it did not jump back when it was let go", "(() => { const way = window.noteWay ?? window.noteWent; window.noteWent = way; window.noteWay = null; \
+                const left = way.findIndex((at) => at !== way[0]); return left > 0 && !way.slice(left).includes(way[0]); })()")),
             Action::Drag("[data-note-handle='1,1']", "[data-cell=I17]"),
             Action::Wait(Check::Js("the note is larger", "(() => { const at = (name => document.querySelector(name).getBoundingClientRect()); const [note, cell] = [at('[data-note=B2]'), at('[data-cell=I17]')]; window.noteLeft = note.x; return note.width > window.noteWidth + 60 && Math.abs(note.right - cell.x - cell.width / 2) < 4 && Math.abs(note.bottom - cell.y - cell.height / 2) < 4; })()")),
             Action::Keys("[data-note-hold=B2]", "\u{e014}"),
@@ -24667,10 +24672,23 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("dialog-ok"),
             Action::Wait(Check::Js("the title is drawn", "[...document.querySelectorAll('[data-worksheet-chart]')].some((chart) => (chart.title + (atob(chart.querySelector('img')?.src.split(',')[1] ?? ''))).includes('Harvest'))")),
             Action::Wait(Check::Js("its place is noted", "(() => { const at = document.querySelector('[data-worksheet-chart]').getBoundingClientRect(); window.dnaChartAt = [at.left, at.top, at.width, at.height]; return true; })()")),
-            Action::Drag("[data-worksheet-chart]", "[data-cell=F14]"),
+            // Its handles go along while the button is down, and nothing jumps back when it is let go.
+            Action::Wait(Check::Js("its way is noted", "(() => { \
+                window.dnaHandles = (box) => { const at = box.getBoundingClientRect(); const all = [...document.querySelectorAll('[data-object-handle]')]; \
+                    return all.length === 8 && all.every((handle) => { const [x, y] = handle.dataset.objectHandle.split(',').map(Number); const own = handle.getBoundingClientRect(); \
+                        return Math.abs(own.left + own.width / 2 - at.left - at.width * (x + 1) / 2) < 2 && Math.abs(own.top + own.height / 2 - at.top - at.height * (y + 1) / 2) < 2; }); }; \
+                window.dnaWay = []; const note = () => { const at = document.querySelector('[data-worksheet-chart]')?.getBoundingClientRect(); \
+                    if (window.dnaWay) { if (at) window.dnaWay.push(Math.round(at.left) + ',' + Math.round(at.top)); requestAnimationFrame(note); } }; note(); return true; })()")),
+            Action::DragHeld("[data-worksheet-chart]", "[data-cell=F14]", Check::Js("the handles are at the chart that is dragged", "(() => { \
+                const chart = document.querySelector('[data-worksheet-chart]'); const at = chart.getBoundingClientRect(); \
+                return Math.abs(at.left - window.dnaChartAt[0]) + Math.abs(at.top - window.dnaChartAt[1]) > 10 && window.dnaHandles(chart); })()")),
             Action::Wait(Check::Js("the drag moved it and kept its size", "(() => { const at = document.querySelector('[data-worksheet-chart]').getBoundingClientRect(); const [left, top, width, height] = window.dnaChartAt; return Math.abs(at.left - left) + Math.abs(at.top - top) > 10 && Math.abs(at.width - width) < 1.5 && Math.abs(at.height - height) < 1.5; })()")),
-            Action::Wait(Check::Js("its size is noted", "(() => { const at = document.querySelector('[data-worksheet-chart]').getBoundingClientRect(); window.dnaChartAt = [at.left, at.top, at.width, at.height]; return true; })()")),
-            Action::Drag("[data-object-handle='1,1']", "[data-cell=F14]"),
+            Action::Wait(Check::Js("the drag is over and the workbook has the place", "performance.now() - (window.dnaSince ??= performance.now()) > 1500 && window.dnaHandles(document.querySelector('[data-worksheet-chart]'))")),
+            Action::Wait(Check::Js("it was at its first place only before the drag", "(() => { const way = window.dnaWay ?? window.dnaWent; window.dnaWent = way; \
+                const left = way.findIndex((at) => at !== way[0]); return left > 0 && !way.slice(left).includes(way[0]); })()")),
+            Action::Wait(Check::Js("its size is noted", "(() => { window.dnaWay = null; const at = document.querySelector('[data-worksheet-chart]').getBoundingClientRect(); window.dnaChartAt = [at.left, at.top, at.width, at.height]; return true; })()")),
+            Action::DragHeld("[data-object-handle='1,1']", "[data-cell=F14]", Check::Js("the handles are at the outline that is pulled",
+                "document.querySelector('.dna-object-outline') && window.dnaHandles(document.querySelector('.dna-object-outline'))")),
             Action::Wait(Check::Js("the handle made it smaller", "(() => { const at = document.querySelector('[data-worksheet-chart]').getBoundingClientRect(); const [left, top, width, height] = window.dnaChartAt; return Math.abs(at.left - left) < 1.5 && Math.abs(at.top - top) < 1.5 && at.width < width - 10 && at.height < height - 10; })()")),
             Action::ContextClick("[data-worksheet-chart]", false),
             Action::Wait(Check::Rendered("[data-dnacalc=worksheet-object-menu] [data-command='classic.chart-kind']", true)),
@@ -28043,7 +28061,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "\u{e009}z\u{e000}"),
             Action::Wait(Check::Js("an Undo gives the title its place back", "window.dnaChart() === window.dnaMade")),
             // The legend keeps its size there, and so both of its entries.
-            Action::Drag("[data-dnacalc=chart-parts] [data-entry] text", "[data-dnacalc=chart-parts] [data-chart-text^='axis:']"),
+            Action::DragHeld("[data-dnacalc=chart-parts] [data-entry] text", "[data-dnacalc=chart-parts] [data-chart-text^='axis:']", Check::Js("its frame and its grips go along", "(() => { \
+                const at = document.querySelector('.dna-chart-pulled')?.getBoundingClientRect(); const grips = [...document.querySelectorAll('.dna-chart-grip')]; \
+                return at && grips.length === 8 && grips.every((grip) => { const [x, y] = JSON.parse(grip.dataset.grip); const own = grip.getBoundingClientRect(); \
+                    return Math.abs(own.left + own.width / 2 - at.left - at.width * (x + 1) / 2) < 3 && Math.abs(own.top + own.height / 2 - at.top - at.height * (y + 1) / 2) < 3; }); })()")),
             Action::Wait(Check::Js("the legend stands somewhere else with both entries", "(() => { const now = window.dnaChart(); \
                 return now !== window.dnaMade && now.split('data-dnacalc=\"chart-legend\"').length === 3 && !now.includes('chart-legend-overflow'); })()")),
             Action::Keys("grid", "\u{e009}z\u{e000}"),

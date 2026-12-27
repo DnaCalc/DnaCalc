@@ -144,6 +144,11 @@ pub(crate) struct SheetViewOverride {
 }
 
 impl SheetViewOverride {
+    /// `cell` (row, column) becomes the first one of the window, or with `frozen` panes of the part that scrolls.
+    pub(crate) fn scroll_to(&mut self, frozen: bool, cell: (u32, u32)) {
+        *if frozen { &mut self.pane_top_left } else { &mut self.top_left } = Some(cell);
+    }
+
     fn apply_zoom(&self, view: &mut calc_doc::SheetView) {
         if let Some(mode) = self.mode {
             view.set_mode(mode);

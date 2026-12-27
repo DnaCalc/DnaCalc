@@ -5238,15 +5238,26 @@ fn run_request(request: &Request) -> Result<ExitCode, String> {
                 "this run is on the reference class {REFERENCE_CLASS}: its lines belong in {STATUS}; judge without --class-status"
             ));
         }
-        let (reference, class) = route_lines(
+        let (mut reference, class) = route_lines(
             &ws.root,
             request.bank,
             request.class_status,
             &platform_class,
             &statuses,
         );
+        let brand = platform_report["fingerprint"]["brand"]
+            .as_str()
+            .filter(|_| platform_class.starts_with("hard/"));
+        let lines: Vec<ClassLine> = class
+            .iter()
+            .map(|s| class_line(s, &judged[&s.function], &banks.sources, brand))
+            .collect();
         if !request.class_status {
-            let kept: BTreeSet<String> = class.iter().map(|s| s.function.clone()).collect();
+            // Every row reads here as on the reference class, so this run speaks for that class too.
+            let same = |line: &ClassLine| line.differs == 0 && line.equal_reference == line.rows;
+            let (as_reference, apart): (Vec<_>, Vec<_>) = class.iter().zip(&lines).partition(|(_, line)| same(line));
+            reference.extend(as_reference.into_iter().map(|(status, _)| *status));
+            let kept: BTreeSet<String> = apart.into_iter().map(|(status, _)| status.function.clone()).collect();
             write_status_keeping(&ws.root, bank, &reference, only, &platform_class, &kept)?;
             println!("xtask witness: wrote {STATUS} ({bank}, judged on {platform_class})");
             if !kept.is_empty() {
@@ -5261,13 +5272,6 @@ fn run_request(request: &Request) -> Result<ExitCode, String> {
                 println!("xtask witness: wrote {DIFFERENCES}");
             }
         }
-        let brand = platform_report["fingerprint"]["brand"]
-            .as_str()
-            .filter(|_| platform_class.starts_with("hard/"));
-        let lines: Vec<ClassLine> = class
-            .iter()
-            .map(|s| class_line(s, &judged[&s.function], &banks.sources, brand))
-            .collect();
         if !lines.is_empty() {
             write_class_status(
                 &ws.root,
