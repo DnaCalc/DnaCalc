@@ -1232,7 +1232,7 @@ impl HostState {
     }
 
     /// The text of the cell a linked title shows as it is now; `None` for another title and a cell that cannot be read.
-    fn linked_title(&self, sheet: SheetId, formula: Option<&String>) -> Option<String> {
+    pub(crate) fn linked_title(&self, sheet: SheetId, formula: Option<&String>) -> Option<String> {
         let source = ChartData { formula: Some(formula?.clone()), ..ChartData::default() };
         let origin = CellKey::new(sheet, 1, 1).ok()?;
         let read = self.source_values(&source, origin, None);
@@ -2166,6 +2166,12 @@ fn one_size(host: &HostState, sheet: SheetId, values: Option<&ChartData>) -> Opt
         },
     };
     Some(ChartData { cache: vec![Some("1".into()); count], numeric: true, ..Default::default() })
+}
+
+/// The one cell that `=Sheet1!A1` names, as `Sheet1!$A$1`.
+pub(crate) fn one_cell(host: &HostState, sheet: SheetId, formula: &str) -> Result<String, String> {
+    Ok(range_data(host, CellKey::new(sheet, 1, 1).unwrap(), formula, false, true)
+        .map_err(|_| "A title shows the text of one cell, as in =Sheet1!A1.")?.formula.unwrap_or_default())
 }
 
 /// The parts of `=SERIES(name, categories, values, order)`, split at the commas outside quotes and brackets.

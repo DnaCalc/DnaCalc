@@ -530,6 +530,67 @@ fn a_macro_opens_a_workbook_with_its_macros_off() {
     }
 }
 
+/// `Application.Run` hands objects from one workbook to another and back, as add-ins give out theirs.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_macro_works_with_objects_of_another_workbook() {
+    use calc_doc::{SourceModule, SourceModuleKind};
+    use calc_host::automation::HostRuntime;
+    use std::{cell::RefCell, rc::Rc};
+
+    let class = SourceModuleKind::Class;
+    let addin = calc_doc::source_vba_package(&[
+        SourceModule { name: "ThisWorkbook", kind: SourceModuleKind::Workbook, source: "Public Function Greets(ByVal Who As String) As String\n Greets = \"Hello \" & Who\nEnd Function\n" },
+        SourceModule { name: "Module1", kind: SourceModuleKind::Standard, source: include_str!("fixtures/shared-objects/Addin.bas") },
+        SourceModule { name: "Thing", kind: class, source: include_str!("fixtures/shared-objects/Thing.cls") },
+    ]).unwrap();
+    let caller = calc_doc::source_vba_package(&[
+        SourceModule { name: "ThisWorkbook", kind: SourceModuleKind::Workbook, source: "Public Counted As Long\nPrivate Sub Workbook_Open()\n Ask\nEnd Sub\n" },
+        SourceModule { name: "Module1", kind: SourceModuleKind::Standard, source: include_str!("fixtures/shared-objects/Caller.bas") },
+        SourceModule { name: "Listener", kind: class, source: include_str!("fixtures/shared-objects/Listener.cls") },
+        SourceModule { name: "Thing", kind: class, source: "Public Name As String\n" },
+    ]).unwrap();
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let addin = addin.clone();
+        let session = Rc::new(RefCell::new(HostSession::open(
+            Arc::new(MemorySource::new(caller.clone()).named("Caller.xlsm")), &OpenPolicy::default(), HostOptions::default(),
+        ).unwrap()));
+        let runtime = HostRuntime::new();
+        let id = runtime.adopt(session.clone());
+        calc_host_vba::install_application_in(&runtime, calc_host_vba::ApplicationOptions {
+            max_steps: 1_000_000,
+            backend: Some(backend),
+            loader: Some(Rc::new(move |_: &str| Ok(addin.clone()))),
+            saver: None,
+            grant: Some(grant()),
+            context: Default::default(),
+        });
+        let project = calc_host_vba::prepare_file_project(
+            &calc_host_vba::Placement::in_runtime(&runtime, id), &grant(), session.borrow().host(), "Caller.xlsm", 1_000_000, Some(backend),
+        ).unwrap().unwrap();
+        project.clone().install(&mut session.borrow_mut());
+        project.adopt_shared(session.clone(), true);
+        session.borrow_mut().notify_workbook_open();
+        let failed = session.borrow().workbook_event_failures();
+        let session = session.borrow();
+        let answers: Vec<String> = (1..)
+            .map_while(|row| {
+                let at = calc_host::value::CellKey::new(session.host().sheets()[0].id(), row, 1).unwrap();
+                match session.host().model().cell(at) {
+                    Some(calc_host::CellInput::Text(text)) => Some(text.text().to_string_lossy()),
+                    _ => None,
+                }
+            })
+            .collect();
+        assert!(failed.failures.is_empty(), "{backend:?}: {failed:?} after {answers:#?}");
+        // What makes this work is in no list of functions.
+        let functions: Vec<_> = project.functions().registrations().filter(|(_, name)| name.starts_with("CalcVba")).map(|(_, name)| name.to_owned()).collect();
+        assert_eq!(functions, Vec::<String>::new());
+        let expected: Vec<&str> = include_str!("fixtures/shared-objects/answers.txt").lines().collect();
+        assert_eq!(answers, expected, "{backend:?}");
+    }
+}
+
 /// Excel has one set of regional settings for the application: a workbook a macro makes or opens,
 /// and an add-in's own sheet, format and read text as the workbook that opened them does.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

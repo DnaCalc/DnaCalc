@@ -94,6 +94,8 @@ pub struct ChangedCode {
     pub waits: bool,
     /// What runs the changed modules while the project before them is running.
     pub beside: Option<Rc<dyn std::any::Any>>,
+    /// What ran them before they changed again: the running macro may hold objects of it.
+    pub before: Vec<Rc<dyn std::any::Any>>,
     /// Why the changed macros don't run.
     pub failed: Option<String>,
 }
@@ -159,6 +161,7 @@ impl WorkbookAutomation {
                 }
             };
             if let Some(now) = runtime.app.changed_code.borrow_mut().get_mut(&id) {
+                now.before.extend(now.beside.take());
                 (now.beside, now.failed) = match renewed {
                     Ok(beside) => (beside, None),
                     Err(why) => (None, Some(why)),
