@@ -3599,7 +3599,7 @@ impl Run<'_, '_> {
                 frame: self.locals.len(),
                 stack_base,
                 cost: 0,
-                cursor: BlockCursor::default(),
+                cursor: BlockCursor { base: Some(stack_base), ..BlockCursor::default() },
                 name: None,
                 named: false,
                 lambda: None,

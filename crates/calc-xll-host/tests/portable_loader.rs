@@ -490,6 +490,7 @@ fn functions_with_the_old_operand_types_answer_as_in_excel() {
     for (row, value) in [(1, "1"), (2, "2"), (4, "text"), (70000, "6")] {
         enter(&mut session, row, 1, value);
     }
+    enter(&mut session, 1, 3, "=LAMBDA(x,x)");
     let cases = [
         ("Seen(1.5)", "num 1.5"),
         ("Seen(\"\u{e9}t\u{e9}\")", "str 3 e9"),
@@ -524,6 +525,8 @@ fn functions_with_the_old_operand_types_answer_as_in_excel() {
         ("Any(SUM)", "err 15"),
         ("Any(HSTACK(1,LAMBDA(x,x)))", "last err 15"),
         ("Seen(LAMBDA(x,x))", "err 15"),
+        ("Any(C1)", "err 15"),
+        ("Seen(C1)", "err 15"),
         ("ERROR.TYPE(Real(LAMBDA(x,x)))", "3"),
         ("Whole(0.5)", "int 1"),
         ("Whole(-0.5)", "int 0"),
@@ -531,12 +534,11 @@ fn functions_with_the_old_operand_types_answer_as_in_excel() {
         ("Whole(-2147483648.9)", "int -2147483648"),
         ("ERROR.TYPE(Whole(-2147483649))", "6"),
         ("ERROR.TYPE(Whole(2147483647.5))", "6"),
-        ("Half("2.7")", "short 3"),
+        ("Half(\"2.7\")", "short 3"),
         ("ERROR.TYPE(Half(32767.5))", "6"),
         ("Bare(-0.5)", "ushort 1"),
         ("Bare(-32769)", "ushort 32769"),
         ("ERROR.TYPE(Bare(65535.5))", "6"),
-        ("(Real("1 Mar")="double "&DATEVALUE("1 Mar"))", "TRUE"),
         ("ERROR.TYPE(Odd(1))", "6"),
         // A function called through a value.
         ("LET(g,Real,g(4))", "double 4"),

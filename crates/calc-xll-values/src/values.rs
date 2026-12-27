@@ -471,3 +471,26 @@ pub fn normalize_return(value: CalcValue) -> CalcValue {
         value
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Text for a function that takes a number, on a South African PC (Excel 16.0.20729, 2026-12-27).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn text_becomes_a_number_in_the_language_and_the_year_of_the_calculation() {
+        let number = |text: &str| {
+            let value = CalcValue::text(calc_value::ExcelText::from_utf16_code_units(text.encode_utf16().collect()));
+            coerce(value, XL_NUM).ok().and_then(|value| value.as_number())
+        };
+        assert_eq!((number("$5"), number("R 5"), number("1/2")), (Some(5.), None, None));
+        let mut environment = reading();
+        environment.profile = calc_func::locale::FormatProfile::for_culture("en-ZA");
+        environment.now = Some(46383.5);
+        let here = reading_with(Some(environment));
+        assert_eq!((number("$5"), number("R 5"), number("1/2")), (None, Some(5.), Some(46024.)));
+        drop(here);
+        assert_eq!(number("$5"), Some(5.));
+    }
+}

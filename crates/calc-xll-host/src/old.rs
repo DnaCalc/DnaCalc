@@ -107,7 +107,7 @@ impl Operands {
             CoreRef::Number(number) if number.is_finite() => OldOper::new(XL_NUM, Value { number }),
             CoreRef::Number(_) => return Err("nonfinite XLL argument".into()),
             CoreRef::Logical(yes) => OldOper::word(XL_BOOL, u16::from(yes)),
-            CoreRef::Error(error) => OldOper::error(error).ok_or("dc-snz.2: unsupported XLL worksheet error")?,
+            CoreRef::Error(error) => OldOper::word(XL_ERR, error_operand_code(error) as u16),
             CoreRef::Empty => OldOper::word(XL_NIL, 0),
             CoreRef::Missing => OldOper::word(XL_MISSING, 0),
             CoreRef::Text(text) => {

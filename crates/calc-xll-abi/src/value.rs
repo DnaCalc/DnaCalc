@@ -101,9 +101,8 @@ impl Arena {
             CoreRef::Number(n) if n.is_finite() => XlOper12::number(n),
             CoreRef::Number(_) => return Err("nonfinite XLL argument".into()),
             CoreRef::Logical(b) => XlOper12::boolean(b),
-            CoreRef::Error(e) => {
-                XlOper12::error(error_number(e).ok_or("dc-snz.2: unsupported XLL worksheet error")?)
-            }
+            // A newer error is #VALUE! to it: Excel 16.0.20729 for the #CALC! of a cell that holds a LAMBDA.
+            CoreRef::Error(e) => XlOper12::error(error_operand_code(e)),
             CoreRef::Empty => XlOper12::default(),
             CoreRef::Missing => XlOper12 {
                 xltype: XL_MISSING,

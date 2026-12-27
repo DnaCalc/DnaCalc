@@ -78,7 +78,7 @@ impl Out {
                 self.u8(3);
                 self.units(units);
             }
-            CoreRef::Error(code) => self.error(error_number(code).ok_or("dc-snz.2: unsupported XLL worksheet error")?),
+            CoreRef::Error(code) => self.error(error_operand_code(code)),
             CoreRef::Missing => self.u8(6),
             CoreRef::Array(array) => {
                 let shape = array.shape();

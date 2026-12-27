@@ -653,7 +653,9 @@ impl XllFunction {
                 let flags = raw.map_or(0, |raw| {
                     u32::from_le_bytes([raw[24], raw[25], raw[26], raw[27]])
                 });
-                let copy =
+                let copy = if raw.is_some() && no_cell_shows(flags) {
+                    Ok(CalcValue::error(WorksheetErrorCode::Num))
+                } else {
                     unsafe { from_oper(ptr, &self.state.borrow().sheets, sheet) }.map_err(|why| {
                         match &raw {
                             Some(raw) => format!(
@@ -662,7 +664,8 @@ impl XllFunction {
                             ),
                             None => why,
                         }
-                    });
+                    })
+                };
                 if flags & DLL_FREE != 0 {
                     match r.module.auto_free12() {
                         Ok(address) => *auto_free = Some((address, ptr)),
@@ -741,12 +744,8 @@ impl XllFunction {
             return Ok(CalcValue::error(WorksheetErrorCode::Num));
         }
         Ok(match kind {
-            // #NUM! for a type that no cell can show, as for an `XLOPER` (Excel 16.0.20729).
             XllType::Oper12 | XllType::Oper12Reference
-                if !matches!(
-                    unsafe { (pointer as *const XlOper12).read_unaligned() }.xltype & TYPE_MASK,
-                    0 | XL_NUM | XL_STR | XL_BOOL | XL_REF | XL_ERR | XL_MULTI | XL_MISSING | XL_NIL | XL_SREF | XL_INT | XL_BIG_DATA
-                ) =>
+                if no_cell_shows(unsafe { (pointer as *const XlOper12).read_unaligned() }.xltype) =>
             {
                 CalcValue::error(WorksheetErrorCode::Num)
             }
@@ -802,6 +801,15 @@ impl XllFunction {
             _ => return Err(format!("dc-snz.2: return ABI {kind:?} not modelled")),
         })
     }
+}
+
+/// Whether an `XLOPER12` with these flags has a type that Excel doesn't take from a function: the formula shows #NUM!
+/// (Excel 16.0.20729), as for an `XLOPER`.
+fn no_cell_shows(flags: u32) -> bool {
+    !matches!(
+        flags & TYPE_MASK,
+        0 | XL_NUM | XL_STR | XL_BOOL | XL_REF | XL_ERR | XL_MULTI | XL_MISSING | XL_NIL | XL_SREF | XL_INT | XL_BIG_DATA
+    )
 }
 
 fn marshal(
