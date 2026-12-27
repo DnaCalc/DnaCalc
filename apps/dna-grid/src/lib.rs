@@ -2665,6 +2665,7 @@ fn worksheet(
     if editable {
         scroll.scrolled.set(false);
         paging::watch_presses(session);
+        session.on_scroll_to(move |first, show_active| paging::place(session, first, show_active));
         // A cell that becomes active is scrolled into view, as Excel's arrow keys, Enter and Tab
         // do: the grid's scroll position is kept when the drawn window changes (dc-necv1).
         Effect::new(move |previous: Option<Option<Key>>| {
@@ -3058,6 +3059,7 @@ fn worksheet(
                                 paging::shown(session, area);
                                 paging::restore(session, area);
                                 paging::show_fitted(session);
+                                paging::place_window(session);
                             }
                             if let (Some(excerpt), Some(geometry)) = (excerpt, &frame.geometry) {
                                 excerpt.shown(area, geometry, focus);

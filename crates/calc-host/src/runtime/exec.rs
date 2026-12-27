@@ -414,7 +414,8 @@ impl HostRuntime {
                 if !(1..=1_048_576).contains(row) || !(1..=16_384).contains(column) {
                     return Err(AutoError::excel(1004, "Scroll of Window class failed"));
                 }
-                session.host.overrides().borrow_mut().entry(*sheet).or_default().top_left = Some((*row, *column));
+                let frozen = session.host.sheet_view(*sheet).is_some_and(|view| view.frozen.is_some());
+                session.host.overrides().borrow_mut().entry(*sheet).or_default().scroll_to(frozen, (*row, *column));
                 Ok(())
             }
             ViewCommand::Activate { sheet, .. } => {
@@ -479,7 +480,11 @@ impl HostRuntime {
                 if !(1..=1_048_576).contains(row) || !(1..=16_384).contains(column) {
                     return Err(AutoError::excel(1004, "Scroll of Window class failed"));
                 }
-                cell.borrow_mut().entry(*sheet).or_default().top_left = Some((*row, *column));
+                let session = self.domain.borrow().shared(crate::DomainWorkbookId::of_book(workbook))
+                    .ok_or_else(|| AutoError::excel(1004, "The workbook is not open"))?;
+                let frozen = session.try_borrow().map_err(|_| busy())?.host().sheet_view_with(*sheet, &cell)
+                    .is_some_and(|view| view.frozen.is_some());
+                cell.borrow_mut().entry(*sheet).or_default().scroll_to(frozen, (*row, *column));
             }
             _ => return Err(AutoError::excel(1004, "The command acts on the workbook's first window")),
         }
@@ -600,6 +605,7 @@ impl HostRuntime {
 
     /// The zoom (percent) and top left cell (row, column; 1-based) window `window` of `workbook` holds for `sheet`;
     /// `None` when the window is not open or the workbook's session is in use. A view nothing set reads 100 and (1, 1).
+    /// With frozen panes the cell is that of the part that scrolls.
     pub fn window_view(&self, workbook: u64, window: u32, sheet: calc_value::SheetId) -> Option<(u16, (u32, u32))> {
         let id = crate::runtime::window_table::WindowId { workbook, number: window };
         if !self.windows.exists(id) {
@@ -612,7 +618,8 @@ impl HostRuntime {
         } else {
             held.host().sheet_view_with(sheet, &self.windows.view_cell(id))
         }?;
-        Some((view.display_zoom(), view.top_left.unwrap_or((1, 1))))
+        let first = if view.frozen.is_some() { view.pane_top_left } else { view.top_left };
+        Some((view.display_zoom(), first.unwrap_or((1, 1))))
     }
 
     /// Change the group around the current worksheet without moving its cell selection.

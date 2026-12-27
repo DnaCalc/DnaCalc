@@ -145,7 +145,7 @@ impl SkinHost {
         let mut session = session.try_borrow_mut().map_err(|_| "A macro is using the workbook.")?;
         let saved = save_session(&self.runtime(), id, &mut session, full_name, (format, drop_macros), write);
         if saved == Ok(true) {
-            self.state.borrow_mut().shelf.saved(id, &session, format);
+            self.state.borrow_mut().shelf.saved(id, &session, Some(format));
         }
         saved
     }
@@ -156,7 +156,7 @@ impl SkinHost {
 }
 
 /// The workbook format that a file's extension names.
-fn format_of(full_name: &str) -> Option<SpreadsheetFormat> {
+pub(crate) fn format_of(full_name: &str) -> Option<SpreadsheetFormat> {
     match SaveFormat::of_file(full_name)? {
         SaveFormat::Spreadsheet(format) => Some(format),
         _ => None,
