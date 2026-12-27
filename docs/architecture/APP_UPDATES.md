@@ -35,7 +35,8 @@ One folder for each product, `https://dnacalc.com/updates/dna-calc-windows-x64/`
 | `<name>.<old sha>-<new sha>.patch` | What makes the new file of an old one |
 
 A DNA Calc built before 28 December 2026 takes at most 100 files. A release with more puts the others in `more`, a second part of the list. Such a
-program passes over it and becomes the new DNA Calc without those files, and the release after brings them. The files beside the
+program passes over it and becomes the new DNA Calc without those files. That one finds that files of its own build are not there,
+and offers them as an update of their own. The files beside the
 program are in the first part, and a folder never comes in part. Names have only letters, digits and `. _ -`, so no folder of the program can have a space.
 
 The names of the last two say what is in them, so they never change once they are there. The list and its signature change

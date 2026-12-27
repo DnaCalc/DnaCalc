@@ -12,7 +12,7 @@ pub const MOST_LIST: u64 = 1 << 20;
 pub const MOST_SENT: u64 = 256 << 20;
 const MOST_FILE: u64 = 2 << 30;
 /// The most files that a DNA Calc of before 28 December 2026 takes. A release with more names the others under `more`, which
-/// such a program passes over: it becomes the new DNA Calc without them, and gets them with the release after.
+/// such a program passes over: it becomes the new DNA Calc without them, and fetches them itself (`Place::wants`).
 pub const FIRST_FILES: usize = 100;
 const MOST_FILES: usize = 4000;
 

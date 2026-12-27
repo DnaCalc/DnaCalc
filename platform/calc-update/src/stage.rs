@@ -28,7 +28,7 @@ pub enum Found {
 }
 
 impl Place {
-    /// Looks for a release above this program's build, and prepares it.
+    /// Looks for a release above this program's build, or for files of this build that are not here, and prepares it.
     pub fn check(&self, get: &Get<'_>) -> Result<Found, String> {
         let site = &self.program.site;
         // Before the first release's list is out there is none.
@@ -36,7 +36,7 @@ impl Place {
         let signature = get(&format!("{site}{SIGNATURE}"), MOST_LIST)?.ok_or("the list of the update has no signature")?;
         let keys: Vec<_> = self.program.keys.iter().map(String::as_str).collect();
         let release = read_signed(&list, &signature, &keys, &self.program.product)?;
-        if release.build <= self.program.build || self.has_refused(release.build) {
+        if !self.wants(&release) {
             return Ok(Found::Nothing);
         }
         if !release.files.iter().any(|file| file.name == self.exe) {
@@ -59,8 +59,11 @@ impl Place {
         for file in &release.files {
             let installed = sha256_of(&self.install.join(&file.name)).unwrap_or_default();
             // The program itself is always there: it is what finishes the update.
-            if installed != file.sha256 || file.name == self.exe {
+            if installed != file.sha256 {
                 self.prepare(file, &installed, &coming, get)?;
+            } else if file.name == self.exe {
+                let new = coming.join(&file.name);
+                fs::create_dir_all(new.parent().unwrap_or(&coming)).and_then(|()| fs::copy(self.install.join(&file.name), &new)).map_err(failed)?;
             }
         }
         fs::write(coming.join(SIGNATURE), &signature).map_err(failed)?;

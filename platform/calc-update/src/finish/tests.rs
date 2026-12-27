@@ -175,6 +175,8 @@ fn an_update_fetches_the_patches_of_what_changed() {
     // Asked again, it is prepared already.
     assert_eq!(it.check(&place), Ok(Found::Ready(release)));
     assert_eq!(it.asked.borrow().len(), 2);
+    fs::create_dir_all(it.installed("share/new")).unwrap();
+    fs::write(it.installed("share/new/Tool.dll"), bulk("a new file")).unwrap();
     assert_eq!(it.check(&it.place(2)), Ok(Found::Nothing), "the program is this release already");
 }
 
@@ -267,6 +269,23 @@ fn an_older_release_is_no_update() {
     let mut it = Try::new("older");
     it.publish_usual();
     assert_eq!(it.check(&it.place(3)), Ok(Found::Nothing));
+}
+
+/// Native-only: an updater that knew no `more` installs this build without those files, and the new program fetches them,
+/// and only them.
+#[test]
+fn files_that_an_older_updater_left_out_come_afterwards() {
+    let mut it = Try::new("left-out");
+    it.publish_usual();
+    fs::write(it.installed("dna-calc"), bulk("new program")).unwrap();
+    fs::write(it.installed("XLCALL32.DLL"), bulk("new library")).unwrap();
+    let place = it.place(2);
+    assert!(matches!(it.check(&place), Ok(Found::Ready(_))));
+    assert_eq!(*it.asked.borrow(), [LIST, SIGNATURE, "share-new-Tool.dll.whole"]);
+    drop(place.enter(Kind::Window, &[]).unwrap());
+    assert_eq!(finish(&it.finisher(&place), How::Closed, &QUICK), Outcome::Updated);
+    assert_eq!(fs::read(it.installed("share/new/Tool.dll")).unwrap(), bulk("a new file"));
+    assert_eq!(it.check(&place), Ok(Found::Nothing));
 }
 
 /// Native-only: where the person may not write, the update is only told of.
