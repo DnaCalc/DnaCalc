@@ -89,7 +89,9 @@ fn a_call_within_a_call_keeps_each_choice() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn the_choice_in_use_is_named_and_this_processor_is_refused_where_it_is_not_used() {
-    assert_eq!(Processor::default().numeric_mode(), Ok(NumericMode::Fast));
+    let apple = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+    let expected = if apple { mode(Processor::Intel) } else { NumericMode::Fast };
+    assert_eq!(Processor::default().numeric_mode(), Ok(expected));
     assert_eq!(Processor::in_use(&mode(Processor::Intel)), Processor::Intel);
     assert_eq!(Processor::in_use(&mode(Processor::Amd)), Processor::Amd);
     let by_default = Processor::in_use(&NumericMode::Fast);

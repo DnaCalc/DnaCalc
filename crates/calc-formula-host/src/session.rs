@@ -303,7 +303,7 @@ impl Session {
             compiled: Default::default(),
             scratch: EvalScratch::new(),
             environment: None,
-            numeric: NumericMode::Fast,
+            numeric: calc_func::Processor::Default.numeric_mode().expect("the default is there on every machine"),
             form: FormulaForm::Dynamic,
             plain: false,
             options: SessionOptions::default(),

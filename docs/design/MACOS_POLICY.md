@@ -79,8 +79,8 @@ that gap is most of the Mac work too.
 Facts about ARM:
 
 - **Numbers should match to the last bit.** Excel's x87 arithmetic is emulated in software on ARM, as it is in the
-  browser. On an emulated ARM processor CalcFunc's tests, which hold Excel's recorded answers, all pass (2026-12-24). An M
-  processor is still to be tried: [MAC_PLAN.md](../plan/MAC_PLAN.md), section 4.
+  browser. On an M3 they give the same bits as on Intel processors (2026-12-26). By default a Mac emulates Excel for Windows
+  on Intel, and AMD can be chosen; Excel for Mac has other last digits: [MAC_PLAN.md](../plan/MAC_PLAN.md), section 4.
 - **No code names ARM.** Nothing in either repository is written for `aarch64`.
 - **A known trap.** The VBA JIT uses "the calling convention is System V" to mean "not Windows"
   (CalcVBA `calcvba-jit/src/native.rs`, three places). Apple silicon's convention is neither, so a Mac

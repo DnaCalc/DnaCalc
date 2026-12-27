@@ -828,8 +828,12 @@ pub struct TableTyping {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProcessorFacts {
     pub in_use: Processor,
-    /// Whether [`Processor::This`] can be chosen: not in a browser, which does not reach those instructions.
+    /// Whether [`Processor::This`] can be chosen: not in a browser, which does not reach those instructions, nor on a
+    /// Mac with an Apple processor, which has none.
     pub this_available: bool,
+    /// What is in use until someone chooses: Intel on a Mac with an Apple processor. New in 1.110.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<Processor>,
 }
 
 /// The Excel version choice of the application now, each version by the name Microsoft gives it: 2611. New in 1.93.

@@ -64,9 +64,13 @@ processor. So one build answers in all three ways, chosen by the caller (dc-vnkx
 
 | `calc_func::Processor` | The four | `NumericMode` |
 |---|---|---|
-| `Default` | the processor on x86, the AMD model elsewhere | `Fast` |
+| `Default` | the processor on x86, the Intel model on a Mac with an Apple processor, the AMD model elsewhere | `Fast`; on that Mac `Model(Intel)` |
 | `This` | the processor; `ProcessorUnavailable` where the build does not use it | `Fast` |
 | `Amd`, `Intel` | that maker's software model on every machine, also on a machine of that maker, so the answers are the same on every platform | `Model(ProcessorModel)` |
+
+The default on a Mac is Govert's choice of 2026-12-27: emulate Excel for Windows on Intel, with AMD as the option. Excel for Mac
+rounds once and uses Apple's functions, so it follows neither; a setting for it is left open ([tools/mac-batch](../../tools/mac-batch/README.md)).
+`NumericMode::Fast` itself stays the AMD model there, so CalcFunc's tests compare with the recorded answers of Excel on AMD.
 
 `Processor::numeric_mode` gives the mode and `Processor::in_use` names whose answers a mode gives.
 The mode is a value the caller supplies, for the life of an engine or application: `HostOptions::numeric`

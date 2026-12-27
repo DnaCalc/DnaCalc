@@ -785,13 +785,15 @@ pub(crate) fn own_processor(chosen: calc_skin::Processor) -> calc_func::Processo
 
 fn processor(state: &State) -> calc_skin::ProcessorFacts {
     use calc_func::Processor as Own;
+    let shown = |own| match own {
+        Own::Intel => calc_skin::Processor::Intel,
+        Own::Amd => calc_skin::Processor::Amd,
+        Own::This | Own::Default => calc_skin::Processor::This,
+    };
     calc_skin::ProcessorFacts {
-        in_use: match state.runtime.processor() {
-            Own::Intel => calc_skin::Processor::Intel,
-            Own::Amd => calc_skin::Processor::Amd,
-            Own::This | Own::Default => calc_skin::Processor::This,
-        },
+        in_use: shown(state.runtime.processor()),
         this_available: Own::This.numeric_mode().is_ok(),
+        default: Own::Default.numeric_mode().ok().map(|mode| shown(Own::in_use(&mode))),
     }
 }
 

@@ -13,11 +13,12 @@ use std::fmt;
 use std::sync::Arc;
 
 /// What a host is opened with besides the package.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HostOptions {
     /// The numeric mode every calculation of the workbook runs under, for as long as it is open.
     /// [`calc_func::Processor::numeric_mode`] gives the one that calculates as a processor's maker.
     /// A saved file does not hold it, and values read from a file stand until they are recalculated.
+    /// By default that of [`calc_func::Processor::Default`].
     pub numeric: NumericMode,
     /// The version of Excel whose answers the workbook's functions give, for as long as it is open. A saved
     /// file does not hold it either.
@@ -40,6 +41,21 @@ pub struct HostOptions {
     pub locale: Option<FormatProfile>,
     /// Pad the hour of built-in date-time format 22, independently of the short date.
     pub time_leading_zero: bool,
+}
+
+impl Default for HostOptions {
+    fn default() -> Self {
+        HostOptions {
+            numeric: calc_func::Processor::Default.numeric_mode().expect("the default is there on every machine"),
+            excel_version: Default::default(),
+            formula_cell_budget: None,
+            calc_mode: None,
+            calculate_before_save: None,
+            precision_as_displayed: None,
+            locale: None,
+            time_leading_zero: false,
+        }
+    }
 }
 
 impl HostOptions {
