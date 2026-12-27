@@ -2646,6 +2646,16 @@ impl Session {
             Some(crate::commands::StateBinding::Pivot(_)) => pivot.get_untracked(),
             _ => None,
         };
+        // With an object selected the Home tab shows how its text looks.
+        use crate::commands::StateBinding as Binding;
+        let lettered = matches!(
+            spec.state,
+            Some(Binding::Bold | Binding::Italic | Binding::Underline | Binding::FontName | Binding::FontSize | Binding::Horizontal(_) | Binding::Vertical(_))
+        );
+        let text = (lettered && cells.is_none()).then(|| {
+            let text = || crate::charts::object_text(self);
+            if aim { text() } else { untrack(text) }
+        }).flatten().map(|look| dna_skin_runtime::edits::as_format(&look));
         let mut state = spec.state(&context, &StateFacts {
             sparkline: sparkline.as_deref(),
             pivot: pivot.as_deref(),
@@ -2653,7 +2663,7 @@ impl Session {
             chart: chart.as_deref().map(|chart| &chart.facts),
             stamp,
             selection_seq: selection.as_ref().map_or(0, |selection| selection.seq),
-            format: fact(&format, |facts| Some(facts.active) == active),
+            format: text.as_ref().map_or_else(|| fact(&format, |facts| Some(facts.active) == active), Fact::Known),
             geometry: fact(&geometry, |_| on_sheet),
             selected: match cells.as_ref().map(|(areas, _)| areas.as_slice()) { Some([one]) => Some(*one), _ => None },
             sheet_protected: protected(crate::dialogs::protection::sheet_protected),
@@ -2677,6 +2687,10 @@ impl Session {
                 let mode = || self.summary().and_then(|book| book.calculation);
                 if aim { mode() } else { untrack(mode) }
             },
+            chart_part: {
+                let part = || crate::charts::chosen_part(self);
+                if aim { part() } else { untrack(part) }
+            },
             border_tool: {
                 let tool = || self.local::<crate::border_pen::BorderPen>().tool.get();
                 if aim { tool() } else { untrack(tool) }
@@ -2687,6 +2701,20 @@ impl Session {
                 Fact::Unsupported => Fact::Unsupported,
             },
         });
+        if state.enabled && lettered && cells.is_none() {
+            let chart = self.local::<crate::charts::ActiveChart>().0;
+            let chart = if aim { chart.with(Option::is_some) } else { chart.with_untracked(Option::is_some) };
+            let why = if text.is_none() {
+                Some(dna_skin_runtime::edits::NO_TEXT)
+            } else if chart && matches!(spec.state, Some(Binding::Underline | Binding::Horizontal(_) | Binding::Vertical(_))) {
+                Some("The texts of a chart cannot be underlined or aligned yet.")
+            } else {
+                None
+            };
+            if let Some(why) = why {
+                (state.enabled, state.reason) = (false, Some(why.into()));
+            }
+        }
         if inner.commands.borrow().is_declared(&spec.id) {
             (state.enabled, state.reason) = (false, Some(crate::commands::NOT_IN_THIS_WINDOW.into()));
         }

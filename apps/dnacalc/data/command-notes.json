@@ -346,6 +346,7 @@
   "grid.chart-data-table-legend-keys": "Shows the numbers of the selected chart in a table under it, with each series' key beside its name.",
   "grid.chart-data-table-no-legend-keys": "Shows the numbers of the selected chart in a table under it, without the series' keys.",
   "grid.chart-data-table-none": "Takes the table of numbers off the selected chart.",
+  "grid.chart-part": "Chooses a part of the selected chart by its name, such as Chart Title, Legend or Series \"Sales\". Chart Area chooses the chart itself.",
   "grid.format-chart-part": "Opens the settings of the chosen part of the selected chart: Format Axis, Format Data Series or Format Data Labels.",
   "grid.chart-formula": "Gives the chosen series of a chart another =SERIES formula, or lets the chosen title show a cell, such as =Sheet1!A1.",
   "grid.chart-element": "Shows an element of the selected chart, or takes it away: axes, axis-titles, title, labels, table, error-bars, gridlines, legend, lines, trendline or up-down-bars.",

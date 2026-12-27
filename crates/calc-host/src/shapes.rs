@@ -1850,6 +1850,11 @@ pub(crate) fn changed(
                 (height * EMU_PER_POINT).round() as i64,
             );
             (shape.flip_horizontal, shape.flip_vertical) = flips;
+            if kind != ShapeKind::Connector {
+                // As a new shape is written: text ends at its sides.
+                let clip = Some("clip".to_owned());
+                (shape.body.vertical_overflow, shape.body.horizontal_overflow) = (clip.clone(), clip);
+            }
             shapes.push(shape);
         }
         ShapeChange::Slicer { id, slicer } => {

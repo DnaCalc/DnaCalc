@@ -7,6 +7,7 @@ use calc_skin::{
     SourceRef, Trendline, TrendlineKind, WorksheetObjects,
 };
 use dna_kit::charts::{self, ActiveChart, AskedTrendline, SelectedChart};
+use dna_kit::chart_parts;
 use dna_kit::commands::{Args, ChartState, StateBinding};
 use dna_kit::{Session, ViewCommand};
 use leptos::prelude::*;
@@ -109,6 +110,14 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         .when("!editing && writable")
         .args(Args::Schema(json!({ "type": "string" })))
         .state(StateBinding::Chart(ChartState::Any)),
+        ViewCommand::new(view, charts::PART, "Chart Elements", &[], move |invocation| {
+            let chart = session.local::<ActiveChart>().0.get_untracked().ok_or("Select one chart.")?;
+            charts::choose_part(session, chart_parts::part(&chart.facts, invocation.args.as_str().unwrap_or_default())?);
+            Ok(())
+        })
+        .when("!editing")
+        .args(Args::Schema(json!({ "type": "string" })))
+        .state(StateBinding::Chart(ChartState::Part)),
         ViewCommand::new(view, "grid.format-chart-part", "Format Selection", &[], move |_| {
             let open = opened(untrack(|| dna_kit::charts::chosen_part(session))).ok_or("Choose an axis, a series, its labels, a trendline or error bars in the chart first.")?;
             session.command(open).map(|_| ()).map_err(|_| "There is nothing to format there.".into())
@@ -151,7 +160,7 @@ fn edit(state: ChartState, chart: &SelectedChart) -> ChartEdit {
         ChartSide::Vertical => facts.vertical.clone(),
     }.unwrap_or_default();
     match state {
-        ChartState::Any => ChartEdit::SwitchRowColumn,
+        ChartState::Any | ChartState::Part => ChartEdit::SwitchRowColumn,
         ChartState::Title(shown) => ChartEdit::Title(shown.then(|| facts.title.clone().unwrap_or_else(|| "Chart Title".into()))),
         ChartState::Axis(axis) => ChartEdit::Axis { axis, shown: !on(axis).shown },
         ChartState::AxisTitle(axis) => ChartEdit::AxisTitle { axis, title: on(axis).title.is_none().then(|| "Axis Title".into()) },

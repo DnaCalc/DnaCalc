@@ -2748,7 +2748,7 @@ impl Connection {
 
     /// Whether this connection's page shows the window and knows [`ViewRequest::ScrollTo`].
     fn follows_scrolls(&self) -> bool {
-        matches!(self.origin, Origin::User { .. }) && self.agreement.borrow().as_ref().is_some_and(|agreed| agreed.minor >= 105)
+        matches!(self.origin, Origin::User { .. }) && self.agreement.borrow().as_ref().is_some_and(|agreed| agreed.minor >= 106)
     }
 
     /// Settle this build's own version and features on the connection, exactly as a client's Hello with them

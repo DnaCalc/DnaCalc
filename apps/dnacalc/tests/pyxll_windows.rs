@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 const SAMPLE: &str = r#"
 import asyncio
 import pandas
-from pyxll import RTD, XLCell, xl_app, xl_event, xl_func, xl_macro
+from pyxll import RTD, Formatter, XLCell, xl_app, xl_event, xl_func, xl_macro
 
 changed = []
 
@@ -36,6 +36,15 @@ def dna_name(kept):
 async def dna_later(x):
     await asyncio.sleep(0.2)
     return x * 2
+
+@xl_func(": float", formatter=Formatter(bold=True))
+def dna_bold():
+    return 7
+
+@xl_macro
+def dna_look():
+    sheet = xl_app().ActiveSheet
+    sheet.Range("H6").Value = str(sheet.Range("AD8").Font.Bold)
 
 class Answer(RTD):
     def connect(self):
@@ -102,13 +111,19 @@ fn pyxll_functions_and_macros_run_in_the_engine() {
     // Cargo starts a test in the folder of its package.
     let source = "../dna-calc-preview/tests/fixtures/diff.xlsx";
 
+    let made = folder.join("made.xlsx");
+    let made = made.to_str().unwrap();
     let report = engine(&folder, &[
-        "set", source, "--wait", "10",
+        "set", source, "--wait", "10", "--out", made, "AD8", "=dna_bold()",
         "AA1", "who", "AB1", "what", "AA2", "ann", "AB2", "1", "AA3", "bo", "AB3", "2", "AA4", "ann", "AB4", "4",
         "AD1", "=dna_area(6,7)", "AD2", "=SUM(INDEX(dna_turned(AB2:AB4),1,0))", "AD3", "=INDEX(dna_totals(AA1:AB4),2,2)",
         "AD4", "=dna_name(dna_kept(\"Ann\"))", "AD5", "=dna_later(21)", "AD6", "=dna_live()", "AD7", "=ERROR.TYPE(dna_wrong(1))",
     ]);
-    assert_eq!(json!(values(&report)[8..]), json!([42.0, 7.0, 5.0, "Ann", 42.0, "live", 3.0]), "{report}");
+    assert_eq!(json!(values(&report)[9..]), json!([42.0, 7.0, 5.0, "Ann", 42.0, "live", 3.0]), "{report}");
+
+    // PyXLL formats a cell of its own after the calculation, and the file has that.
+    let report = engine(&folder, &["run", made, "--macro", "dna_look", "H6"]);
+    assert_eq!(json!(values(&report)), json!([true]), "{report}");
 
     // Excel's objects over COM, the C API's cells, and an event that the macro's own changes raise.
     let report = engine(&folder, &["run", source, "--macro", "dna_fill", "H3", "H4", "I2", "L2", "H5"]);

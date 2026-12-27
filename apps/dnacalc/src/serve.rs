@@ -1022,6 +1022,7 @@ impl Owner {
             Entry::Skin(skin, _) => skin.host().has_pending_calculation(),
             Entry::Office(_) => false,
         });
+        self.addins.take_messages();
         let polled = self.addins.poll(evaluating);
         if polled.is_empty() {
             return;
@@ -1067,6 +1068,7 @@ impl Owner {
         let Some((id, channel)) = self.active else {
             return;
         };
+        self.addins.take_messages();
         if !self.addins.has_queued_macros() {
             return;
         }

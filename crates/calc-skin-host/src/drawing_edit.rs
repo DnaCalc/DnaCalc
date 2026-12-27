@@ -2,8 +2,8 @@
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use calc_doc_model::ShapeColour;
-use calc_host::{DrawingChange, NewObject, ShapeOrder};
-use calc_skin::{BlendStyle, ColorBlend, DrawingEdit, FormatColor, LineDash, NewDrawing, Refusal};
+use calc_host::{DrawingChange, NewObject, ShapeFontChange, ShapeOrder};
+use calc_skin::{BlendStyle, ColorBlend, DrawingEdit, FormatColor, HorizontalAlignment, LineDash, NewDrawing, Refusal, TextLook, VerticalAlignment};
 
 /// The largest picture file taken, in bytes.
 const LARGEST: usize = 32 << 20;
@@ -83,6 +83,43 @@ pub(crate) fn dash_name(dash: LineDash) -> &'static str {
     }
 }
 
+/// A size in points as text, in hundredths of a point.
+pub(crate) fn hundredths(size: &str) -> Result<u32, Refusal> {
+    size.trim().parse::<f64>().ok().filter(|points| (1.0..=409.0).contains(points)).map(|points| (points * 100.0).round() as u32)
+        .ok_or_else(|| excel("Font size must be between 1 and 409 points."))
+}
+
+/// The color of a text, or none for the one it has without a setting.
+pub(crate) fn letters(wanted: FormatColor) -> Result<Option<ShapeColour>, Refusal> {
+    (wanted != FormatColor::Automatic).then(|| color(wanted)).transpose()
+}
+
+fn font(look: &TextLook) -> Result<ShapeFontChange, Refusal> {
+    let across = look.across.map(|across| Ok(match across {
+        HorizontalAlignment::Left | HorizontalAlignment::General => "l",
+        HorizontalAlignment::Center => "ctr",
+        HorizontalAlignment::Right => "r",
+        HorizontalAlignment::Justify => "just",
+        _ => return Err(excel("The text of an object cannot stand this way.")),
+    }));
+    let down = look.down.map(|down| Ok(match down {
+        VerticalAlignment::Top => "t",
+        VerticalAlignment::Center => "ctr",
+        VerticalAlignment::Bottom => "b",
+        _ => return Err(excel("The text of an object cannot stand this way.")),
+    }));
+    Ok(ShapeFontChange {
+        face: look.face.clone(),
+        size: look.size.as_deref().map(hundredths).transpose()?.map(i64::from),
+        bold: look.bold,
+        italic: look.italic,
+        underline: look.underline,
+        color: look.color.map(letters).transpose()?,
+        across: across.transpose()?,
+        down: down.transpose()?,
+    })
+}
+
 pub(crate) fn change(edit: &DrawingEdit) -> Result<DrawingChange, Refusal> {
     let shown = |wanted: &Option<FormatColor>| wanted.map(color).transpose();
     Ok(match edit {
@@ -102,6 +139,7 @@ pub(crate) fn change(edit: &DrawingEdit) -> Result<DrawingChange, Refusal> {
         DrawingEdit::Outline(wanted) => DrawingChange::Outline(shown(wanted)?),
         DrawingEdit::OutlineWidth(quarters) => DrawingChange::OutlineWidth(f64::from(*quarters) / 4.0),
         DrawingEdit::OutlineDash(dash) => DrawingChange::OutlineDash(dash_name(*dash)),
+        DrawingEdit::Font(look) => DrawingChange::Font(font(look)?),
         DrawingEdit::Arrows { start, end } => DrawingChange::Arrows { start: *start, end: *end },
     })
 }
