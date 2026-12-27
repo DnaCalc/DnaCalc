@@ -641,7 +641,7 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn dc_zjsg_6__a_part_stays_within_the_chart_while_it_is_dragged() {
-        let pull = |grip| Pull { part: ChartPart::Legend, pointer: 1, from: (0., 0.), grip, frame: [300., 100., 80., 60.], whole: (400., 200.), now: None };
+        let pull = |grip| Pull { part: ChartPart::Legend, pointer: Some(1), from: (0., 0.), grip, frame: [300., 100., 80., 60.], whole: (400., 200.), now: None };
         assert_eq!(pull((0, 0)).moved(-50., 10.), [250., 110., 80., 60.]);
         assert_eq!(pull((0, 0)).moved(500., -500.), [320., 0., 80., 60.]);
         assert_eq!(pull((-1, 0)).moved(-100., 30.), [200., 100., 180., 60.]);
