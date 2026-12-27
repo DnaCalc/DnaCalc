@@ -52,6 +52,7 @@ encodings, NaN payloads and flags are dc-r8tc9 and no Excel chain reaches them):
 | Intel FPATAN | The direct and table paths now form the cube separately and round within the even and odd polynomials. On 8,388,608 fresh rows, 1,161 differed before and 0 after across three roundings ([measurements](../x87-atlas/CLAIMS.md#rounding-inside-the-arctangent-polynomials-2026-12-27)) |
 | Intel, nine CalcFunc call shapes | On INTEL-6-60, 0 of 1,048,576 fresh inputs differed per shape and rounding mode (nearest, down and up), seed `0x2726abcd`. The three FYL2X shapes were unchanged ([map](../x87-atlas/CLAIMS.md#intel-call-shapes-on-2026-12-27)) |
 | Intel FSINCOS | Outside Excel's chains. Both results agreed across three roundings on 2,097,152 fresh inputs. On the special canary set 11 of 47 differed ([measurements](../x87-atlas/CLAIMS.md#intel-fsincos-dc-gj1cr8)) |
+| Intel FSIN and FCOS | Outside Excel's chains. Each instruction gave 0 differences on 4,194,304 fresh inputs across three roundings. They can differ from FSINCOS for small reduced angles ([measurements](../x87-atlas/CLAIMS.md#intel-fsin-and-fcos-dc-gj1cr8)) |
 | both | precision control is ignored, as on the hardware; rounding control is honoured |
 
 The 220 recorded Excel answers with scalar arguments that the default build misses on an Intel

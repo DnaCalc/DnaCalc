@@ -175,6 +175,8 @@ fn mem_value(form: sets::Form, b: &Ext80) -> Option<Ext80> {
 fn intel_trig(name: &str, x: &Ext80, cw: u16) -> Option<(Ext80, Option<Ext80>)> {
     use soft87::intel;
     match name {
+        "FSIN" => Some((intel::ext_sin(x, cw), None)),
+        "FCOS" => Some((intel::ext_cos(x, cw), None)),
         "FSINCOS" => {
             let (sin, cos) = intel::ext_sincos(x, cw);
             let e = parts(x).0 & 0x7fff;

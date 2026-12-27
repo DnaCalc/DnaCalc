@@ -1106,3 +1106,33 @@ small argument. Count a row if either answer differs in RN, RD or RU.
 The atlas canary matched all 4,096 random rows under each of six control
 words, all 4,096 walks under RN, RD and RU and all 4,096 wide inputs under
 RN. On the special set 11 of 47 differed under each control word.
+
+## Intel FSIN and FCOS (dc-gj1cr.8)
+
+FSIN and FCOS can differ from FSINCOS on the same input. On INTEL-6-60
+this occurs below 1/4 in the magnitude of the reduced angle. There the
+standalone instructions evaluate the two halves of H and G separately.
+For `z = cut67(r r)`, `v = cut67(z trunc64(z))`, evaluate the polynomials
+of the even and odd coefficients in v, rounding each Horner sum to 64 bits.
+Add the products with z and v respectively, each cut to 67 bits. For H,
+cut the result to 67 bits to get the cosine correction. For G, round to
+64 bits before multiplying by r and cutting to 67 bits. Select the signs
+and exchange the results according to the quadrant before final rounding.
+
+The two paths constrain the same G. Varying the last four coefficients
+within the earlier FPTAN intervals and applying the new FSIN constraints
+gave 0 differences on 21,294 selected FSIN rows near the two halves'
+rounding boundaries and 0 on 131,077 earlier FPTAN probes. After the
+change, 0 of 2,097,152 fresh FPTAN inputs on [1/32, 1/4) in magnitude
+differed (seed `0x8a27a`), as before. Both FSINCOS sets above still gave
+0 differences, as did a further 1,048,576 rows with seed `0x8a279`.
+
+Fresh rows differing under any of RN, RD or RU, with the same baseline as
+FSINCOS above. The two shorter ranges draw uniformly with both signs.
+
+| Instruction | Seed | Distribution | Rows | Before | After |
+|---|---|---|---:|---:|---:|
+| FSIN | `0x8a275` | 2026-12-27 capture | 2,097,152 | 1,038,051 | 0 |
+| FCOS | `0x8a276` | 2026-12-27 capture | 2,097,152 | 1,018,126 | 0 |
+| FSIN | `0x8a277` | [1/32, 1/4) | 2,097,152 | 8,037 | 0 |
+| FCOS | `0x8a278` | [1/32, 1/4) | 2,097,152 | 28,779 | 0 |
