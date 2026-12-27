@@ -1533,8 +1533,12 @@ fn prepare_project_compiled(
 }
 
 impl WorkbookEvents {
-    /// Tell the project one host event, a handler of which may wait for the page.
-    fn delivering<T>(&self, tell: impl FnOnce() -> T) -> T {
+    /// Tell the project one host event, a handler of which may wait for the page. A handler that raises its own
+    /// event again without end (a Change that writes the changed cell) stops here, before the native stack is full.
+    fn delivering<T>(&self, tell: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+        let Some(_depth) = command::RunDepth::enter() else {
+            return Err("Out of stack space: the handler raises its own event again without end".into());
+        };
         let (told, paused) = self.project.deliver_event(self.resumes.take(), &self.page, self.max_steps, tell);
         self.paused.set(paused);
         if paused {

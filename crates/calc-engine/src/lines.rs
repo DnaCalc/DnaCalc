@@ -16,6 +16,9 @@
 //! blank cells it met. A SUM whose read did anything but give values keeps nothing, and neither does one
 //! that met an error. The next SUM of the range takes the total for its own.
 //!
+//! So are the cells of a range that SUMIFS, COUNTIF and the functions like them read, from the second read on:
+//! a report asks the same few columns for each of its names.
+//!
 //! The lines go with the recalculation's work when it ends, and hold at most [`MOST_CELLS`] values.
 //!
 //! [`Progress`]: crate::read::Progress
@@ -49,6 +52,16 @@ pub(crate) struct Lines {
     lines: Mutex<HashMap<Place, Option<Arc<Mutex<Line>>>>>,
     held: AtomicUsize,
     sums: Mutex<HashMap<GridArea, calc_fml::reference::AreaSum>>,
+    cells: Mutex<HashMap<GridArea, Cells>>,
+}
+
+/// What a whole range's reads by conditional functions left.
+#[derive(Debug)]
+enum Cells {
+    ReadOnce,
+    Kept(calc_fml::reference::AreaCells),
+    /// Too much to keep: each reads the range itself.
+    TooMuch,
 }
 
 impl Lines {
@@ -68,6 +81,43 @@ impl Lines {
         if sums.len() < MOST_LINES {
             sums.insert(area, sum);
         }
+    }
+
+    pub(crate) fn cells(&self, area: GridArea) -> Option<calc_fml::reference::AreaCells> {
+        if area.cell_count() <= SHORT {
+            return None;
+        }
+        match self.cells.lock().expect("no read panics").get(&area) {
+            Some(Cells::Kept(read)) => Some(read.clone()),
+            _ => None,
+        }
+    }
+
+    /// Notes a read of `area`, and whether it was read before and is not kept.
+    pub(crate) fn wants_cells(&self, area: GridArea) -> bool {
+        if area.cell_count() <= SHORT {
+            return false;
+        }
+        let mut cells = self.cells.lock().expect("no read panics");
+        match cells.get(&area) {
+            Some(read) => matches!(read, Cells::ReadOnce),
+            None => {
+                if cells.len() < MOST_LINES {
+                    cells.insert(area, Cells::ReadOnce);
+                }
+                false
+            }
+        }
+    }
+
+    pub(crate) fn keep_cells(&self, area: GridArea, read: calc_fml::reference::AreaCells) {
+        let mut cells = self.cells.lock().expect("no read panics");
+        // Another thread may have kept it meanwhile.
+        if matches!(cells.get(&area), Some(Cells::Kept(_))) {
+            return;
+        }
+        let few = read.blanks.len() <= MOST_BLANKS && self.admit(read.cells.cells().len());
+        cells.insert(area, if few { Cells::Kept(read) } else { Cells::TooMuch });
     }
 
     /// The line `area`, from its second search on.
@@ -96,11 +146,9 @@ impl Lines {
 
     /// Drops every line: a value one of them was made from may have changed.
     pub(crate) fn forget(&mut self) {
-        let lines = self.lines.get_mut().expect("no search panics");
-        if !lines.is_empty() {
-            lines.clear();
-            *self.held.get_mut() = 0;
-        }
+        self.lines.get_mut().expect("no search panics").clear();
+        self.cells.get_mut().expect("no read panics").clear();
+        *self.held.get_mut() = 0;
         self.sums.get_mut().expect("no sum panics").clear();
     }
 }

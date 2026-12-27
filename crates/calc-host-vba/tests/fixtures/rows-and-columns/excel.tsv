@@ -1,0 +1,60 @@
+version	16.0.20729 27
+Range	count 12 B2 C2 D2 B3, each 12, item 2 C2, first B2 count 1, item 1,2 C2, rows 4, columns 3, cells 12, large 12
+Range.Rows	count 4 B2:D2 B3:D3 B4:D4 B5:D5, each 4, item 2 B3:D3, first B2:D2 count 1, item 1,2 error 1004, rows 4, columns 3, cells 12, large 4
+Range.Columns	count 3 B2:B5 C2:C5 D2:D5, each 3, item 2 C2:C5, first B2:B5 count 1, item 1,2 error 1004, rows 4, columns 3, cells 12, large 3
+Range.Cells	count 12 B2 C2 D2 B3, each 12, item 2 C2, first B2 count 1, item 1,2 C2, rows 4, columns 3, cells 12, large 12
+Range.Rows.Cells	count 12 B2 C2 D2 B3, each 12, item 2 C2, first B2 count 1, item 1,2 C2, rows 4, columns 3, cells 12, large 12
+Range.Rows.Rows	count 4 B2:D2 B3:D3 B4:D4 B5:D5, each 4, item 2 B3:D3, first B2:D2 count 1, item 1,2 error 1004, rows 4, columns 3, cells 12, large 4
+Range.Rows.Columns	count 3 B2:B5 C2:C5 D2:D5, each 3, item 2 C2:C5, first B2:B5 count 1, item 1,2 error 1004, rows 4, columns 3, cells 12, large 3
+Range.Columns.Rows	count 4 B2:D2 B3:D3 B4:D4 B5:D5, each 4, item 2 B3:D3, first B2:D2 count 1, item 1,2 error 1004, rows 4, columns 3, cells 12, large 4
+Range.Rows(2)	count 1 B3:D3, each 1, item 2 B4:D4, first B3:D3 count 1, item 1,2 error 1004, rows 1, columns 3, cells 3, large 1
+Range.Columns(2)	count 1 C2:C5, each 1, item 2 D2:D5, first C2:C5 count 1, item 1,2 error 1004, rows 4, columns 1, cells 4, large 1
+Range.Rows.Item(2)	count 1 B3:D3, each 1, item 2 B4:D4, first B3:D3 count 1, item 1,2 error 1004, rows 1, columns 3, cells 3, large 1
+Range.Rows("2:3")	count 2 B3:D3 B4:D4, each 2, item 2 B4:D4, first B3:D3 count 1, item 1,2 error 1004, rows 2, columns 3, cells 6, large 2
+Range.Columns("A:B")	count 2 B2:B5 C2:C5, each 2, item 2 C2:C5, first B2:B5 count 1, item 1,2 error 1004, rows 4, columns 2, cells 8, large 2
+Range.Rows(2).Cells	count 3 B3 C3 D3, each 3, item 2 C3, first B3 count 1, item 1,2 C3, rows 1, columns 3, cells 3, large 3
+Range.Rows(2, 2)	not made, error 1004 Application-defined or object-defined error
+Sheet.Rows(3)	count 1 3:3, each 1, item 2 4:4, first 3:3 count 1, item 1,2 error 1004, rows 1, columns 16384, cells 16384, large 1
+Sheet.Rows("3:4")	count 2 3:3 4:4, each 2, item 2 4:4, first 3:3 count 1, item 1,2 error 1004, rows 2, columns 16384, cells 32768, large 2
+Sheet.Columns(2)	count 1 B:B, each 1, item 2 C:C, first B:B count 1, item 1,2 error 1004, rows 1048576, columns 1, cells 1048576, large 1
+Sheet.Columns("B")	count 1 B:B, each 1, item 2 C:C, first B:B count 1, item 1,2 error 1004, rows 1048576, columns 1, cells 1048576, large 1
+Sheet.Columns("B:C")	count 2 B:B C:C, each 2, item 2 C:C, first B:B count 1, item 1,2 error 1004, rows 1048576, columns 2, cells 2097152, large 2
+Range("3:4")	count 32768 A3 B3 C3 D3, each 32768, item 2 B3, first A3 count 1, item 1,2 B3, rows 2, columns 16384, cells 32768, large 32768
+Range("B:C")	count 2097152 B1 C1 B2 C2, each 40001, item 2 C1, first B1 count 1, item 1,2 C1, rows 1048576, columns 2, cells 2097152, large 2097152
+Rows(3)	count 1 3:3, each 1, item 2 4:4, first 3:3 count 1, item 1,2 error 1004, rows 1, columns 16384, cells 16384, large 1
+Columns("B:C")	count 2 B:B C:C, each 2, item 2 C:C, first B:B count 1, item 1,2 error 1004, rows 1048576, columns 2, cells 2097152, large 2
+Sheet.Rows(3).Rows	count 1 3:3, each 1, item 2 4:4, first 3:3 count 1, item 1,2 error 1004, rows 1, columns 16384, cells 16384, large 1
+Sheet.Rows(3).Cells	count 16384 A3 B3 C3 D3, each 16384, item 2 B3, first A3 count 1, item 1,2 B3, rows 1, columns 16384, cells 16384, large 16384
+Sheet.Rows(3).Columns	count 16384 A3 B3 C3 D3, each 16384, item 2 B3, first A3 count 1, item 1,2 error 1004, rows 1, columns 16384, cells 16384, large 16384
+Range.EntireRow	count 4 2:2 3:3 4:4 5:5, each 4, item 2 3:3, first 2:2 count 1, item 1,2 error 1004, rows 4, columns 16384, cells 65536, large 4
+Range.EntireColumn	count 3 B:B C:C D:D, each 3, item 2 C:C, first B:B count 1, item 1,2 error 1004, rows 1048576, columns 3, cells 3145728, large 3
+Range.EntireRow.Rows	count 4 2:2 3:3 4:4 5:5, each 4, item 2 3:3, first 2:2 count 1, item 1,2 error 1004, rows 4, columns 16384, cells 65536, large 4
+cell.EntireRow	count 1 3:3, each 1, item 2 4:4, first 3:3 count 1, item 1,2 error 1004, rows 1, columns 16384, cells 16384, large 1
+cell.EntireColumn	count 1 C:C, each 1, item 2 D:D, first C:C count 1, item 1,2 error 1004, rows 1048576, columns 1, cells 1048576, large 1
+Range.Rows.EntireRow	count 4 2:2 3:3 4:4 5:5, each 4, item 2 3:3, first 2:2 count 1, item 1,2 error 1004, rows 4, columns 16384, cells 65536, large 4
+Range.Rows.Offset	count 4 B3:D3 B4:D4 B5:D5 B6:D6, each 4, item 2 B4:D4, first B3:D3 count 1, item 1,2 error 1004, rows 4, columns 3, cells 12, large 4
+Range.Rows.Resize	count 2 B2:D2 B3:D3, each 2, item 2 B3:D3, first B2:D2 count 1, item 1,2 error 1004, rows 2, columns 3, cells 6, large 2
+Range.Rows(2).Offset	count 1 B4:D4, each 1, item 2 B5:D5, first B4:D4 count 1, item 1,2 error 1004, rows 1, columns 3, cells 3, large 1
+Range.Rows(2).Resize	count 2 B3:D3 B4:D4, each 2, item 2 B4:D4, first B3:D3 count 1, item 1,2 error 1004, rows 2, columns 3, cells 6, large 2
+Range.Rows.Areas(1)	count 12 B2 C2 D2 B3, each 12, item 2 C2, first B2 count 1, item 1,2 C2, rows 4, columns 3, cells 12, large 12
+Areas range	count 8 A1 B1 A2 B2, each 8, item 2 B1, first A1 count 1, item 1,2 B1, rows 2, columns 2, cells 8, large 8
+Areas range.Rows	count 2 A1:B1 A2:B2 D1 D2, each 6, item 2 A2:B2, first A1:B1 count 1, item 1,2 error 1004, rows 2, columns 2, cells 8, large 2
+Areas range.Columns	count 2 A1:A2 B1:B2 D1:D3 F7, each 4, item 2 B1:B2, first A1:A2 count 1, item 1,2 error 1004, rows 2, columns 2, cells 8, large 2
+Areas range.Rows(2)	count 1 A2:B2, each 1, item 2 A3:B3, first A2:B2 count 1, item 1,2 error 1004, rows 1, columns 2, cells 2, large 1
+Union of rows	count 32768 A3 B3 C3 D3, each 32768, item 2 B3, first A3 count 1, item 1,2 B3, rows 1, columns 16384, cells 32768, large 32768
+Union of a range's rows	count 6 B2 C2 D2 B4, each 6, item 2 C2, first B2 count 1, item 1,2 C2, rows 1, columns 3, cells 6, large 6
+Intersect with a row	count 3 B3 C3 D3, each 3, item 2 C3, first B3 count 1, item 1,2 C3, rows 1, columns 3, cells 3, large 3
+Intersect of rows	count 12 B2 C2 D2 B3, each 12, item 2 C2, first B2 count 1, item 1,2 C2, rows 4, columns 3, cells 12, large 12
+Rows in a variable	count 4 B2:D2 B3:D3 B4:D4 B5:D5, each 4, item 2 B3:D3, first B2:D2 count 1, item 1,2 error 1004, rows 4, columns 3, cells 12, large 4
+Rows selected	count 12 B2 C2 D2 B3, each 12, item 2 C2, first B2 count 1, item 1,2 C2, rows 4, columns 3, cells 12, large 12
+Sheet rows selected	count 32768 A3 B3 C3 D3, each 32768, item 2 B3, first A3 count 1, item 1,2 B3, rows 2, columns 16384, cells 32768, large 32768
+Rows by a name	count 12 B2 C2 D2 B3, each 12, item 2 C2, first B2 count 1, item 1,2 C2, rows 4, columns 3, cells 12, large 12
+Range of Rows	count 3 B2:D2 B3:D3 B4:D4, each 3, item 2 B3:D3, first B2:D2 count 1, item 1,2 error 1004, rows 3, columns 3, cells 9, large 3
+UsedRange.Rows	count 1 A1, each 1, item 2 A2, first A1 count 1, item 1,2 error 1004, rows 1, columns 1, cells 1, large 1
+ListRow.Range	count 2 H2 I2, each 2, item 2 I2, first H2 count 1, item 1,2 I2, rows 1, columns 2, cells 2, large 2
+DataBodyRange.Rows	count 3 H2:I2 H3:I3 H4:I4, each 3, item 2 H3:I3, first H2:I2 count 1, item 1,2 error 1004, rows 3, columns 2, cells 6, large 3
+sheet rows count	1048576 16384 1048576
+Sum of Rows	12 3 Variant() 4 3
+cells of each row	4
+Cells of each row	12
+end	done

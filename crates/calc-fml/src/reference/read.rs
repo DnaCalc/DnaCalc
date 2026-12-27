@@ -15,6 +15,13 @@ pub struct AreaSum {
     pub blanks: Vec<(u64, u64)>,
 }
 
+/// The cells of a whole area that hold a value, and the runs of blank cells there as [`AreaSum`] gives them.
+#[derive(Clone, Debug, Default)]
+pub struct AreaCells {
+    pub cells: std::sync::Arc<calc_func::HeldCells>,
+    pub blanks: Vec<(u64, u64)>,
+}
+
 /// Supplies the cells of grid areas.
 pub trait ReferenceReader {
     /// Allows an evaluator to reuse a successful read within one synchronous function call.
@@ -102,6 +109,20 @@ pub trait ReferenceReader {
 
     /// Offers what the read of the whole of `area` just made came to.
     fn keep_sum(&mut self, _area: GridArea, _sum: AreaSum) {}
+
+    /// The cells of the whole of `area` from an earlier read ([`calc_func::CellReader::shared_cells`]), as
+    /// [`ReferenceReader::shared_sum`] gives a sum.
+    fn shared_cells(&mut self, _request: ReadRequest, _area: GridArea) -> Option<AreaCells> {
+        None
+    }
+
+    /// Whether the read of `area` about to be made is worth keeping: another was asked for before it.
+    fn wants_cells(&mut self, _area: GridArea) -> bool {
+        false
+    }
+
+    /// Offers the cells the read of the whole of `area` just made gave.
+    fn keep_cells(&mut self, _area: GridArea, _cells: AreaCells) {}
 
     /// The one cell `at`: what [`ReferenceReader::read_area`] of that cell's area reports, as
     /// one value (dc-dxm: a single-cell reference, the most common read, then passes through no

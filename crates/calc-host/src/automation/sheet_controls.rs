@@ -55,6 +55,15 @@ fn short(class: &str) -> &str {
 impl WorkbookAutomation {
     pub(super) fn register_sheet_controls(handlers: &mut Handlers<Self>) {
         handlers.on("OLEObjects", "Add", Method, Self::ole_objects_add);
+        // The same by the drawing objects, with the same arguments. The answer is the control's shape.
+        handlers.on("Shapes", "AddOLEObject", Method, |m, t, c| {
+            if m.actor() != Actor::Macro {
+                return Err(not_modelled("Shapes.AddOLEObject"));
+            }
+            let made = m.add_active_x(t, c)?;
+            let AutoValue::Object(made) = &made else { return Ok(made) };
+            Ok(AutoValue::Object(m.ole_shape(made)?))
+        });
         handlers.on("OLEObject", "Object", Get, |m, t, c| {
             no_args(c)?;
             let (host, placed) = m.placed_control(t)?;
@@ -128,17 +137,23 @@ impl WorkbookAutomation {
             return Err(not_modelled("OLEObjects.Add with a file or an icon"));
         }
         let class = match call.arg(0) {
-            AutoValue::Text(class) => super::active_x::forms_class(&class.to_string_lossy()),
+            // With its version only.
+            AutoValue::Text(class) => Some(class.to_string_lossy()).filter(|class| class.ends_with(".1")).and_then(|class| super::active_x::forms_class(&class)),
             _ => None,
         };
         let Some((class_id, short)) = class else {
-            return Err(not_modelled("OLEObjects.Add of this class"));
+            return Err(match call.arg(0) {
+                AutoValue::Missing | AutoValue::Empty => AutoError::excel(1004, "Add method of OLEObjects class failed"),
+                AutoValue::Text(class) if class.to_string_lossy().to_ascii_lowercase().starts_with("forms.") && !KNOWN_ONLY.iter()
+                    .any(|known| class.to_string_lossy().split('.').nth(1).is_some_and(|name| name.eq_ignore_ascii_case(known))) =>
+                    AutoError::excel(1004, "Cannot insert object."),
+                _ => not_modelled("OLEObjects.Add of this class"),
+            });
         };
-        let place = place_of(call)?;
-        let [left, top, width, height] = place.map(Points::new);
+        let [left, top, width, height] = self.control_place(call, short)?.map(Points::new);
         let mut id = 0;
         self.command(call, |session| {
-            self.guard_drawing_objects(session, sheet)?;
+            self.guard_drawing_objects(session, sheet).map_err(|_| AutoError::excel(1004, "Cannot insert object."))?;
             id = session.host().next_active_x_id(sheet);
             let name = free_name(session, sheet, short);
             let change = ShapeChange::AddActiveX { id, name, left, top, width, height };
@@ -162,7 +177,50 @@ impl WorkbookAutomation {
     }
 }
 
-/// Left, top, width and height in points of a call to `OLEObjects.Add`.
+/// Classes of the Forms library that DNA Calc puts on no sheet yet.
+const KNOWN_ONLY: [&str; 3] = ["Frame", "TabStrip", "MultiPage"];
+
+/// The size in pixels that Excel 16.0.20729 gives a new control of a class (fixtures/new-controls).
+fn usual_size(short: &str) -> [f64; 2] {
+    match short {
+        "CheckBox" | "OptionButton" => [144.0, 28.0],
+        "ComboBox" | "Label" | "TextBox" => [96.0, 24.0],
+        "CommandButton" => [96.0, 32.0],
+        "ScrollBar" => [17.0, 85.0],
+        "SpinButton" => [17.0, 34.0],
+        "ToggleButton" => [48.0, 53.0],
+        _ => [96.0, 96.0],
+    }
+}
+
+impl WorkbookAutomation {
+    /// Where a new control stands: at the active cell unless the call says it, on whole pixels, in its class's own size
+    /// where the call gives none above zero.
+    fn control_place(&self, call: &Call<'_>, short: &str) -> Result<[f64; 4], AutoError> {
+        let given = |at: usize| match call.arg(at) {
+            AutoValue::Missing | AutoValue::Empty => Ok(None),
+            value => super::report_draw::number(value).map(Some),
+        };
+        let pixels = |points: f64| (points * 4.0 / 3.0 + 1e-9).floor();
+        let mut place = [0.0; 4];
+        for (side, (member, usual)) in [("Left", usual_size(short)[0]), ("Top", usual_size(short)[1])].into_iter().enumerate() {
+            let start = match given(7 + side)? {
+                Some(start) => start,
+                None => match self.invoke_named(&self.application(), "ActiveCell", Get, &[])? {
+                    AutoValue::Object(cell) => super::report_draw::number(&self.invoke_named(&cell, member, Get, &[])?)?,
+                    _ => 0.0,
+                },
+            };
+            let size = given(9 + side)?.unwrap_or(0.0);
+            let first = pixels(start.min(start + size)).max(0.0);
+            let size = if size > 0.0 { (pixels(start + size) - first).max(1.0) } else { usual };
+            (place[side], place[2 + side]) = (first * 0.75, size * 0.75);
+        }
+        Ok(place)
+    }
+}
+
+/// Left, top, width and height in points of a call to `OLEObjects.Add` by an add-in.
 fn place_of(call: &Call<'_>) -> Result<[f64; 4], AutoError> {
     let mut place = [0.0, 0.0, 72.0, 72.0];
     for (side, at) in place.iter_mut().zip(7..) {

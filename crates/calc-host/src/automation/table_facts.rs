@@ -93,8 +93,10 @@ impl WorkbookAutomation {
             });
         }
         handlers.on("ListObject", "ShowAutoFilter", Put, |m, t, c| m.show_table_filter(t, c));
-        handlers.on("ListObject", "ShowAutoFilterDropDown", Get, |m, t, c| m.table(t, c, |table| AutoValue::Bool(table.filter.is_some())));
-        handlers.on("ListObject", "ShowAutoFilterDropDown", Put, |m, t, c| m.show_table_filter(t, c));
+        handlers.on("ListObject", "ShowAutoFilterDropDown", Get, |m, t, c| {
+            m.table(t, c, |table| AutoValue::Bool(table.filter.as_ref().is_some_and(|filter| filter.hidden_buttons.is_empty())))
+        });
+        handlers.on("ListObject", "ShowAutoFilterDropDown", Put, |m, t, c| m.show_filter_arrows(t, c));
 
         handlers.on("ListColumn", "Range", Get, |m, t, c| {
             no_args(c)?;
@@ -327,6 +329,28 @@ impl WorkbookAutomation {
                 change: if on { FilterChange::Enable { area: held.area } } else { FilterChange::Remove },
             })
         })
+    }
+
+    /// Without its arrows a table keeps its filter and the rows that it hides (Excel's answers in
+    /// fixtures/filters-and-sheets).
+    fn show_filter_arrows(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let shown = geometry::boolean(call.arg(0))?;
+        let part = Self::table_part(target)?;
+        let (_, sheet, _) = Self::report_key(target)?;
+        let held = self.read_host(target, |session, sheet, _| Ok(Self::table_of(session, sheet, &part)?))?;
+        let Some(filter) = held.filter else {
+            return if shown { self.show_table_filter(target, call) } else { Ok(AutoValue::Empty) };
+        };
+        for column in filter.area.first().column()..=filter.area.last().column() {
+            if filter.hidden_buttons.contains(&column) != shown {
+                continue;
+            }
+            self.command(call, |session| {
+                let change = FilterChange::WithButton { column, shown, change: Box::new(FilterChange::Reapply) };
+                Ok(WorkbookCommand::TableFilter { sheet, revision: session.host().revision().get(), part: part.clone(), change })
+            })?;
+        }
+        Ok(AutoValue::Empty)
     }
 
     /// The `AutoFilter` object, Nothing where no filter is on.

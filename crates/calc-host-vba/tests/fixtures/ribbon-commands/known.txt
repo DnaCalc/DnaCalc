@@ -1,0 +1,7 @@
+GetEnabledMso PictureCorrectionsDialog	Boolean True
+pressed Bold	True
+bar hidden by command Width	Long 1424
+bar shown by command Width	Long 1424
+bar hidden by SHOW.TOOLBAR Width	Long 1424
+bar then the command Width	Long 1424
+bar shown by SHOW.TOOLBAR Width	Long 1424

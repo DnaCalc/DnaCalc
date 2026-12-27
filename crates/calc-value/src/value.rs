@@ -907,6 +907,21 @@ impl CalcValue {
         }
     }
 
+    /// Whether this is a number, a text, a logical, an error or an empty value and nothing more: no
+    /// reference, array or left out argument, and nothing told of it besides
+    /// ([`Self::is_excel_overflow`], [`Self::unread_cell`] and the others). Most values are.
+    pub fn is_plain(&self) -> bool {
+        self.metadata.is_none()
+            && matches!(
+                self.core,
+                CoreValue::Number(_)
+                    | CoreValue::Text(_)
+                    | CoreValue::Logical(_)
+                    | CoreValue::Error(_)
+                    | CoreValue::Empty
+            )
+    }
+
     /// Wraps the supplied binary64 number.
     pub fn number(value: f64) -> Self {
         Self::new(CoreValue::Number(value))

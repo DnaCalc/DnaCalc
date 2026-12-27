@@ -11,6 +11,8 @@ use std::time::Instant;
 /// A spreadsheet program that a route reaches.
 pub trait Program {
     fn about(&self) -> String;
+    /// Loads an XLL.
+    fn addin(&mut self, path: &Path) -> Result<(), String>;
     fn open(&mut self, path: &Path) -> Result<(), String>;
     fn write(&mut self, sheet: &str, area: [u32; 4], cells: &[Cell]) -> Result<(), String>;
     fn enter(&mut self, sheet: &str, area: [u32; 4], text: &str) -> Result<(), String>;
@@ -27,6 +29,8 @@ struct Options {
     route: String,
     out: PathBuf,
     library: Option<PathBuf>,
+    /// The folder with the XLLs that cases name.
+    addins: Option<PathBuf>,
     processor: u32,
     threads: Option<u32>,
     repeat: Option<u64>,
@@ -35,7 +39,7 @@ struct Options {
 
 fn options(args: &[String]) -> Result<Options, String> {
     let (mut cases, mut route, mut out) = (None, None, None);
-    let mut read = Options { cases: PathBuf::new(), route: String::new(), out: PathBuf::new(), library: None, processor: 0, threads: None, repeat: None, rounds: 1 };
+    let mut read = Options { cases: PathBuf::new(), route: String::new(), out: PathBuf::new(), library: None, addins: None, processor: 0, threads: None, repeat: None, rounds: 1 };
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         let mut next = || args.next().cloned().ok_or_else(|| format!("{arg} needs a value"));
@@ -44,6 +48,7 @@ fn options(args: &[String]) -> Result<Options, String> {
             "--route" => route = Some(next()?),
             "--out" => out = Some(PathBuf::from(next()?)),
             "--library" => read.library = Some(next()?.into()),
+            "--addins" => read.addins = Some(next()?.into()),
             "--processor" => read.processor = number(next()?)?,
             "--threads" => read.threads = Some(number(next()?)?.max(1)),
             "--repeat" => read.repeat = Some(number(next()?)?.max(1).into()),
@@ -167,6 +172,10 @@ fn one(options: &Options, case: &Case) -> Result<(Value, String), String> {
     let began = Instant::now();
     let mut program = start(options, case)?;
     let started = microseconds(began);
+    for name in &case.addins {
+        let folder = options.addins.as_ref().ok_or("--addins names the folder of the XLLs")?;
+        program.addin(&std::path::absolute(folder.join(name)).map_err(|why| format!("{name}: {why}"))?)?;
+    }
     let began = Instant::now();
     program.open(&case.workbook)?;
     let opened = microseconds(began);
@@ -229,7 +238,15 @@ pub fn cases(at: &Path) -> Result<Vec<PathBuf>, String> {
 pub fn main(args: &[String]) -> Result<bool, String> {
     let options = options(args)?;
     std::fs::create_dir_all(&options.out).map_err(|why| format!("{}: {why}", options.out.display()))?;
-    let cases = cases(&options.cases)?.iter().map(|path| case::read(path)).collect::<Result<Vec<_>, _>>()?;
+    let mut cases = cases(&options.cases)?.iter().map(|path| case::read(path)).collect::<Result<Vec<_>, _>>()?;
+    if options.addins.is_none() {
+        cases.retain(|case| {
+            if !case.addins.is_empty() {
+                eprintln!("{}: left out, it needs --addins with {}", case.name, case.addins.join(", "));
+            }
+            case.addins.is_empty()
+        });
+    }
     let mut runs: BTreeMap<&str, Vec<Value>> = BTreeMap::new();
     let mut answers: BTreeMap<&str, String> = BTreeMap::new();
     let mut good = true;

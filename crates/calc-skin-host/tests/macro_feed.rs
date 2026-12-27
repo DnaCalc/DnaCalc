@@ -683,7 +683,7 @@ Public Sub First()
 End Sub
 Public Sub Listen()
     Set ThisWorkbook.App = Application
-    Application.StatusBar = ""
+    Application.StatusBar = "heard "
 End Sub
 Public Sub Hide()
     Workbooks("Book1").IsAddin = True
@@ -790,7 +790,7 @@ End Sub
     page.run(Operation::SwitchWorkbook { to: named("Book2") }).unwrap();
     assert_eq!(
         host.runtime().status_bar().as_deref(),
-        Some("window left Book.xlsm; left Book.xlsm; entered Book2; window entered Book2; ")
+        Some("heard window left Book.xlsm; left Book.xlsm; entered Book2; window entered Book2; ")
     );
     page.run(Operation::SwitchWorkbook { to: main }).unwrap();
     frames();

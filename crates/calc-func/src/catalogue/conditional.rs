@@ -65,7 +65,7 @@
 use super::aggregate::{read_reference, reader};
 use super::comparison::{self, Want};
 use super::wildcard::{self, Pattern};
-use crate::call::{EvalServices, FunctionFault, KeptRange};
+use crate::call::{EvalServices, FunctionFault, HeldCells, KeptRange};
 use crate::coerce;
 use crate::kernel::{Exit, Site, Step};
 use crate::value::CalcArray;
@@ -74,6 +74,7 @@ use crate::value::{
     WorksheetErrorCode,
 };
 use std::cmp::Ordering;
+use std::sync::Arc;
 
 /// The longest criterion text, operator and escapes included, in UTF-16 code units: a longer one
 /// is #VALUE! (a 255-character criterion from a cell or a concatenation is read, 256 is #VALUE!).
@@ -417,6 +418,11 @@ impl Range {
         Range { index, area, width: area.column_count() }
     }
 
+    /// Whether its cells' offsets count in the area's own columns.
+    fn is_whole(self) -> bool {
+        self.width == self.area.column_count()
+    }
+
     fn shape(self) -> (u32, u32) {
         (self.area.row_count(), self.area.column_count())
     }
@@ -734,38 +740,53 @@ fn offset(area: GridArea, width: u32, key: CellKey) -> u64 {
     u64::from(key.row() - first.row()) * u64::from(width) + u64::from(key.column() - first.column())
 }
 
-/// Reads `range` through the cell reader, calling `visit` with the offset and value of each cell
-/// visited with a value, in increasing offset order. A reader that visits a cell outside the area
-/// or out of row-major order cannot supply it.
+/// The cells of `range` as an earlier read of all of it gave them: one for another criterion of this call
+/// ([`EvalServices::kept_ranges`]), or one of another call that left them with the reader.
+fn held_cells(services: &mut EvalServices<'_>, range: Range) -> Option<Arc<HeldCells>> {
+    if range.area.cell_count() < 2 {
+        return None;
+    }
+    let same = |known: &&KeptRange| known.area == range.area && known.width == range.width;
+    if let Some(known) = services.kept_ranges.iter().flatten().find(same) {
+        return Some(known.held.clone());
+    }
+    let held = services.cells().filter(|_| range.is_whole())?.shared_cells(range.area)?;
+    if let Some(kept) = &mut services.kept_ranges {
+        kept.push(KeptRange { area: range.area, width: range.width, held: held.clone() });
+    }
+    Some(held)
+}
+
+/// Reads `range` through the cell reader, which has no earlier read of it ([`held_cells`]), calling `visit`
+/// with the offset and value of each cell visited with a value, in increasing offset order. A reader that
+/// visits a cell outside the area or out of row-major order cannot supply it. What was read is kept where
+/// another criterion or another call will ask for it again.
 fn read_range(
     site: &Site<'_>,
     services: &mut EvalServices<'_>,
     range: Range,
     visit: &mut dyn FnMut(u64, &CalcValue) -> Step<()>,
 ) -> Step<()> {
-    // A call for each of several criteria reads the same cells for each: they are read once.
-    if range.area.cell_count() > 1
-        && let Some(mut kept) = services.kept_ranges.take()
-    {
-        let known = kept.iter().position(|known| known.area == range.area && known.width == range.width);
-        let step = match known {
-            Some(known) => kept[known].held.iter().try_for_each(|(at, value)| visit(*at, value)),
-            None => {
-                let mut held = Vec::new();
-                let step = read_range_cells(site, services, range, &mut |at, value| {
-                    held.push((at, value.clone()));
-                    visit(at, value)
-                });
-                if step.is_ok() {
-                    kept.push(KeptRange { area: range.area, width: range.width, held, first_alike: Vec::new() });
-                }
-                step
-            }
-        };
-        services.kept_ranges = Some(kept);
-        return step;
+    let shares = range.area.cell_count() > 1
+        && range.is_whole()
+        && services.cells().is_some_and(|cells| cells.wants_cells(range.area));
+    let again = range.area.cell_count() > 1 && services.kept_ranges.is_some();
+    if !shares && !again {
+        return read_range_cells(site, services, range, visit);
     }
-    read_range_cells(site, services, range, visit)
+    let mut held = Vec::new();
+    read_range_cells(site, services, range, &mut |at, value| {
+        held.push((at, value.clone()));
+        visit(at, value)
+    })?;
+    let held = Arc::new(HeldCells::new(held));
+    if shares && let Some(cells) = services.cells() {
+        cells.keep_cells(range.area, held.clone());
+    }
+    if let Some(kept) = &mut services.kept_ranges {
+        kept.push(KeptRange { area: range.area, width: range.width, held });
+    }
+    Ok(())
 }
 
 fn read_range_cells(
@@ -800,7 +821,7 @@ fn read_range_cells(
 }
 
 /// For each of `cells` the index of the first that a criterion cannot tell from it.
-fn first_alike(cells: &[(u64, CalcValue)]) -> Vec<usize> {
+pub(crate) fn first_alike(cells: &[(u64, CalcValue)]) -> Vec<usize> {
     #[derive(PartialEq, Eq, Hash)]
     enum Same<'a> {
         Number(u64, bool),
@@ -835,37 +856,29 @@ fn verdicts(
     mut kept: Option<&mut Vec<(u64, Used)>>,
 ) -> Step<Verdicts> {
     let mut held: Vec<(u64, Match)> = Vec::new();
-    // Of the cells read for an earlier criterion, those that hold the same value are tested once.
-    if kept.is_none()
-        && let Some(known) = services
-            .kept_ranges
-            .as_mut()
-            .and_then(|ranges| ranges.iter_mut().find(|known| known.area == range.area && known.width == range.width))
-    {
-        if known.first_alike.is_empty() {
-            known.first_alike = first_alike(&known.held);
-        }
-        held.reserve_exact(known.held.len());
-        for (index, ((at, value), &first)) in known.held.iter().zip(&known.first_alike).enumerate() {
-            let verdict =
-                if first < index { held[first].1 } else { criterion.verdict(site, range.index, value)? };
-            held.push((*at, verdict));
-        }
-        return Ok(Verdicts {
-            index: range.index,
-            held,
-            blank: criterion.verdict(site, range.index, &CalcValue::empty())?,
-        });
-    }
-    read_range(site, services, range, &mut |at, value| {
-        held.push((at, criterion.verdict(site, range.index, value)?));
+    let mut keep = |value: &CalcValue, at: u64| -> Step<()> {
         if let Some(kept) = kept.as_deref_mut()
             && let Some(cell) = used(site, range.index, value)?
         {
             kept.push((at, cell));
         }
         Ok(())
-    })?;
+    };
+    // Of the cells of an earlier read, those that hold the same value are tested once.
+    if let Some(known) = held_cells(services, range) {
+        held.reserve_exact(known.cells().len());
+        for (index, ((at, value), &first)) in known.cells().iter().zip(known.first_alike()).enumerate() {
+            let verdict =
+                if first < index { held[first].1 } else { criterion.verdict(site, range.index, value)? };
+            held.push((*at, verdict));
+            keep(value, *at)?;
+        }
+    } else {
+        read_range(site, services, range, &mut |at, value| {
+            held.push((at, criterion.verdict(site, range.index, value)?));
+            keep(value, at)
+        })?;
+    }
     Ok(Verdicts {
         index: range.index,
         held,
@@ -882,12 +895,16 @@ fn target_cells(
     target: Range,
 ) -> Step<Vec<(u64, Used)>> {
     let mut kept = Vec::new();
-    read_range(site, services, target, &mut |at, value| {
+    let mut keep = |at: u64, value: &CalcValue| -> Step<()> {
         if let Some(cell) = used(site, target.index, value)? {
             kept.push((at, cell));
         }
         Ok(())
-    })?;
+    };
+    match held_cells(services, target) {
+        Some(held) => held.cells().iter().try_for_each(|(at, value)| keep(*at, value))?,
+        None => read_range(site, services, target, &mut keep)?,
+    }
     Ok(kept)
 }
 

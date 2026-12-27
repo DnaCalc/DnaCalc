@@ -3716,6 +3716,16 @@ fn range_data(
     single: bool,
 ) -> Result<ChartData, String> {
     let text = text.trim().trim_start_matches('=').trim();
+    // Several ranges in brackets are one source, read one after the other.
+    let areas = if text.starts_with('(') && !single { host.chart_areas(text, origin) } else { Vec::new() };
+    if areas.len() > 1 {
+        let lines = areas.iter().all(|area| area.row_count() == 1 || area.column_count() == 1);
+        if !lines || areas.iter().map(|area| area.cell_count()).sum::<u64>() > crate::validation::LIST_LIMIT as u64 {
+            return Err("Each range of a chart must be one row or column, together at most 32,767 cells (dc-zjsg)".into());
+        }
+        let texts = areas.iter().map(|area| reference_text(host, *area)).collect::<Option<Vec<_>>>().ok_or("The source worksheet is unavailable")?;
+        return Ok(ChartData { formula: Some(format!("({})", texts.join(","))), cache: Vec::new(), numeric });
+    }
     let crate::ReferenceTarget::Area(area) = host.resolve_reference_text(origin, text) else {
         return Err(
             "Use a single worksheet cell or a one-row or one-column A1 range (dc-zjsg)".into(),

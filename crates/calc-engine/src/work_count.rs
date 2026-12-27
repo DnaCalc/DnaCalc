@@ -26,6 +26,8 @@ pub struct SpillWork {
     pub indexed_searches: u64,
     /// Sums taken from an earlier SUM of the same range.
     pub shared_sums: u64,
+    /// Ranges a conditional function took from an earlier one's read of the same cells.
+    pub shared_cells: u64,
     /// Lookups of an evaluation's reads among the reads already stamped.
     pub stamp_lookups: u64,
 }

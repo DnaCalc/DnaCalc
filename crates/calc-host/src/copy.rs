@@ -596,6 +596,17 @@ impl CopySnapshot {
                     (cell.at(), value)
                 })
                 .collect();
+        let styles: BTreeMap<_, _> = cells.iter().map(|&at| (at, host.cell_style(at))).collect();
+        let mut by_style = BTreeMap::new();
+        let mut shown = BTreeMap::new();
+        for (&at, &style) in &styles {
+            let kind = *by_style
+                .entry(style)
+                .or_insert_with(|| fill_shown(host.style_number_format(host.styles(), style).unwrap_or("")));
+            if kind != FillShown::Number {
+                shown.insert(at, kind);
+            }
+        }
         Ok(Self {
             shape,
             named: None,
@@ -603,12 +614,8 @@ impl CopySnapshot {
             merges: Vec::new(),
             model: Arc::clone(&host.model),
             values,
-            styles: cells.iter().map(|&at| (at, host.cell_style(at))).collect(),
-            shown: cells
-                .iter()
-                .map(|&at| (at, fill_shown(host.number_format(at).unwrap_or(""))))
-                .filter(|(_, shown)| *shown != FillShown::Number)
-                .collect(),
+            styles,
+            shown,
             spills: spill_areas(host).collect(),
         })
     }
@@ -745,6 +752,11 @@ impl CopySnapshot {
             whole = Some((&self.shape, to));
             to = used;
         }
+        // Whole rows and columns that are held whole.
+        let bounds = self.shape.bounds;
+        if whole.is_none() && !transpose && (bounds.row_count() == calc_value::MAX_ROWS || bounds.column_count() == calc_value::MAX_COLUMNS) {
+            whole = Some((&self.shape, to));
+        }
         check_destination(host, to, mode.base())?;
         if cut && !foreign {
             check_destination(host, self.area(), PasteMode::All)?;
@@ -865,17 +877,23 @@ fn used_corner(host: &HostState, whole_columns: bool) -> (u32, u32) {
     used
 }
 
-/// The widths of whole columns and the heights of whole rows go with them (Excel 16.0.20729, 26 December 2026). Each
-/// place keeps its outline level.
+/// The widths of whole columns and the heights of whole rows go with them, with their formats alone too (Excel
+/// 16.0.20729, 26 and 27 December 2026). Each place keeps its outline level, except in a copy of a whole worksheet,
+/// which brings its levels and its standard width.
 fn whole_axes(host: &HostState, source: &calc_doc_model::ModelRoot, shape: &CopyShape, to: GridArea) -> Vec<CellEdit> {
     use calc_doc_model::{Axis, AxisFormatEdit};
     let (from, layouts) = (shape.bounds.sheet(), host.model().definitions().axis_layouts());
     let own = source.definitions().axis_layouts();
     let (rows, columns) = shape.size();
     let mut edits = Vec::new();
+    let all = shape.bounds.column_count() == calc_value::MAX_COLUMNS && shape.bounds.row_count() == calc_value::MAX_ROWS;
+    if all && own.default_column_width(from) != layouts.default_column_width(to.sheet()) {
+        edits.push(CellEdit::DefaultColumnWidth { sheet: to.sheet(), width: own.default_column_width(from) });
+    }
     let mut follow = |axis, index: u32, source: u32| {
         let (before, copied) = (layouts.get(to.sheet(), axis, index), own.get(from, axis, source));
-        let after = before.with_size(copied.size(), copied.custom()).map(|layout| layout.with_best_fit(copied.best_fit()).with_hidden(copied.hidden()));
+        let after = before.with_size(copied.size(), copied.custom()).map(|layout| layout.with_best_fit(copied.best_fit()).with_hidden(copied.hidden()))
+            .and_then(|layout| if all { layout.with_outline(copied.outline_level(), copied.collapsed()) } else { Some(layout) });
         if let Some(after) = after.filter(|after| *after != before) {
             edits.extend(AxisFormatEdit::new(to.sheet(), axis, index, after).map(CellEdit::AxisFormat));
         }
@@ -885,7 +903,7 @@ fn whole_axes(host: &HostState, source: &calc_doc_model::ModelRoot, shape: &Copy
             follow(Axis::Columns, to.first().column() + offset, shape.source(0, offset % columns).column());
         }
     }
-    if shape.bounds.column_count() == calc_value::MAX_COLUMNS && shape.bounds.row_count() == calc_value::MAX_ROWS {
+    if all {
         // The whole worksheet: only the rows that say something of their own, here or there.
         let own: BTreeSet<u32> = layouts.bands(to.sheet(), Axis::Rows).chain(source.definitions().axis_layouts().bands(from, Axis::Rows))
             .map(|(row, _)| row).collect();
@@ -2212,7 +2230,7 @@ fn copy_edits_from(
             bands = true;
         }
     }
-    if !transpose && mode == PasteMode::All && let Some((shape, _)) = whole {
+    if !transpose && matches!(mode, PasteMode::All | PasteMode::Formats) && let Some((shape, _)) = whole {
         edits.extend(whole_axes(host, source_model, shape, named_to));
     }
     if bands || spliced_table.cell_formats.len() != styles_before {

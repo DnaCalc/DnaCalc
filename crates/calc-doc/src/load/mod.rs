@@ -1420,7 +1420,7 @@ impl LoadedWorkbook {
                                     "f" => {
                                         parent == Some("c")
                                             && e.attributes.iter().all(|a| {
-                                                a.name.namespace.is_none()
+                                                a.name.is("http://www.w3.org/XML/1998/namespace", "space") || a.name.namespace.is_none()
                                                     && match (
                                                         e.attribute("t"),
                                                         a.name.local.as_str(),

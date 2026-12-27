@@ -44,6 +44,8 @@ pub struct Case {
     pub workbook: PathBuf,
     pub repeat: u64,
     pub macros: bool,
+    /// XLL files by name, loaded before the workbook.
+    pub addins: Vec<String>,
     pub setup: Vec<Op>,
     pub each: Vec<Op>,
     /// Ranges read in full before the first repetition and after the last.
@@ -85,6 +87,9 @@ pub fn read(path: &Path) -> Result<Case, String> {
         let steps = held[name].as_array().map(Vec::as_slice).unwrap_or_default();
         steps.iter().map(op).collect::<Result<Vec<_>, _>>().map_err(fault)
     };
+    let texts = |name: &str| -> Vec<String> {
+        held[name].as_array().map(|all| all.iter().filter_map(|one| one.as_str().map(str::to_owned)).collect()).unwrap_or_default()
+    };
     let name = held["case"].as_str().ok_or_else(|| fault("it has no name".into()))?.to_owned();
     let book = held["workbook"].as_str().ok_or_else(|| fault("it names no workbook".into()))?;
     let folder = path.parent().filter(|at| !at.as_os_str().is_empty()).unwrap_or(Path::new("."));
@@ -94,12 +99,10 @@ pub fn read(path: &Path) -> Result<Case, String> {
         workbook: folder.join(book),
         repeat: held["repeat"].as_u64().unwrap_or(1),
         macros: held["macros"].as_bool().unwrap_or(false),
+        addins: texts("addins"),
         setup: steps("setup")?,
         each: steps("each")?,
-        whole: held["whole"]
-            .as_array()
-            .map(|all| all.iter().filter_map(|one| one.as_str().map(str::to_owned)).collect())
-            .unwrap_or_default(),
+        whole: texts("whole"),
     })
 }
 

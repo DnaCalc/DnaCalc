@@ -1,0 +1,276 @@
+version	16.0.20729 27
+GetLabelMso Bold	String Bold
+GetEnabledMso Bold	Boolean True
+GetVisibleMso Bold	Boolean True
+GetPressedMso Bold	Boolean False
+GetImageMso Bold	Picture 1
+GetLabelMso Copy	String Copy
+GetEnabledMso Copy	Boolean True
+GetVisibleMso Copy	Boolean True
+GetPressedMso Copy	error 5 Invalid procedure call or argument
+GetImageMso Copy	Picture 1
+GetLabelMso Cut	String Cut
+GetEnabledMso Cut	Boolean True
+GetVisibleMso Cut	Boolean True
+GetPressedMso Cut	error 5 Invalid procedure call or argument
+GetImageMso Cut	Picture 1
+GetLabelMso Paste	String Paste
+GetEnabledMso Paste	Boolean False
+GetVisibleMso Paste	Boolean True
+GetPressedMso Paste	error 5 Invalid procedure call or argument
+GetImageMso Paste	Picture 1
+GetLabelMso PasteValues	String Values
+GetEnabledMso PasteValues	Boolean False
+GetVisibleMso PasteValues	Boolean True
+GetPressedMso PasteValues	error 5 Invalid procedure call or argument
+GetImageMso PasteValues	Picture 1
+GetLabelMso Undo	String Undo
+GetEnabledMso Undo	Boolean False
+GetVisibleMso Undo	Boolean True
+GetPressedMso Undo	error 5 Invalid procedure call or argument
+GetImageMso Undo	Picture 1
+GetLabelMso Redo	String Redo
+GetEnabledMso Redo	Boolean False
+GetVisibleMso Redo	Boolean True
+GetPressedMso Redo	error 5 Invalid procedure call or argument
+GetImageMso Redo	Picture 1
+GetLabelMso MinimizeRibbon	String Collapse the Ribbon
+GetEnabledMso MinimizeRibbon	Boolean True
+GetVisibleMso MinimizeRibbon	Boolean True
+GetPressedMso MinimizeRibbon	Boolean False
+GetImageMso MinimizeRibbon	Picture 1
+GetLabelMso FileSave	String Save
+GetEnabledMso FileSave	Boolean True
+GetVisibleMso FileSave	Boolean True
+GetPressedMso FileSave	error 5 Invalid procedure call or argument
+GetImageMso FileSave	Picture 1
+GetLabelMso FormatCellsDialog	String Format Cells...
+GetEnabledMso FormatCellsDialog	Boolean True
+GetVisibleMso FormatCellsDialog	Boolean True
+GetPressedMso FormatCellsDialog	error 5 Invalid procedure call or argument
+GetImageMso FormatCellsDialog	Picture 1
+GetLabelMso TabHome	String Home
+GetEnabledMso TabHome	error 5 Invalid procedure call or argument
+GetVisibleMso TabHome	Boolean True
+GetPressedMso TabHome	error 5 Invalid procedure call or argument
+GetImageMso TabHome	Picture 1
+GetLabelMso GroupFont	String Font
+GetEnabledMso GroupFont	error 5 Invalid procedure call or argument
+GetVisibleMso GroupFont	Boolean True
+GetPressedMso GroupFont	error 5 Invalid procedure call or argument
+GetImageMso GroupFont	Picture 1
+GetLabelMso FontSize	String Font Size:
+GetEnabledMso FontSize	Boolean True
+GetVisibleMso FontSize	Boolean True
+GetPressedMso FontSize	error 5 Invalid procedure call or argument
+GetImageMso FontSize	Picture 1
+GetLabelMso ViewFreezePanesGallery	String Freeze Panes
+GetEnabledMso ViewFreezePanesGallery	Boolean True
+GetVisibleMso ViewFreezePanesGallery	Boolean True
+GetPressedMso ViewFreezePanesGallery	error 5 Invalid procedure call or argument
+GetImageMso ViewFreezePanesGallery	Picture 1
+GetLabelMso GridlinesExcel	String View
+GetEnabledMso GridlinesExcel	Boolean True
+GetVisibleMso GridlinesExcel	Boolean True
+GetPressedMso GridlinesExcel	Boolean True
+GetImageMso GridlinesExcel	Picture 1
+GetLabelMso PivotTableRefresh	error 5 Invalid procedure call or argument
+GetEnabledMso PivotTableRefresh	error 5 Invalid procedure call or argument
+GetVisibleMso PivotTableRefresh	error 5 Invalid procedure call or argument
+GetPressedMso PivotTableRefresh	error 5 Invalid procedure call or argument
+GetImageMso PivotTableRefresh	error 5 Invalid procedure call or argument
+GetLabelMso PictureCorrectionsDialog	String Picture Corrections Options...
+GetEnabledMso PictureCorrectionsDialog	Boolean False
+GetVisibleMso PictureCorrectionsDialog	Boolean True
+GetPressedMso PictureCorrectionsDialog	error 5 Invalid procedure call or argument
+GetImageMso PictureCorrectionsDialog	Picture 1
+GetLabelMso NoSuchCommand	error 5 Invalid procedure call or argument
+GetEnabledMso NoSuchCommand	error 5 Invalid procedure call or argument
+GetVisibleMso NoSuchCommand	error 5 Invalid procedure call or argument
+GetPressedMso NoSuchCommand	error 5 Invalid procedure call or argument
+GetImageMso NoSuchCommand	error 5 Invalid procedure call or argument
+GetLabelMso 	error 5 Invalid procedure call or argument
+GetEnabledMso 	error 5 Invalid procedure call or argument
+GetVisibleMso 	error 5 Invalid procedure call or argument
+GetPressedMso 	error 5 Invalid procedure call or argument
+GetImageMso 	error 5 Invalid procedure call or argument
+GetLabelMso bold	error 5 Invalid procedure call or argument
+GetEnabledMso bold	error 5 Invalid procedure call or argument
+GetVisibleMso bold	error 5 Invalid procedure call or argument
+GetPressedMso bold	error 5 Invalid procedure call or argument
+GetImageMso bold	error 5 Invalid procedure call or argument
+run Bold	done, at once: A1 bold True mode 0 C1  used A1:A2
+run Bold later	A1 bold True mode 0 C1  used A1:A2
+pressed Bold	False
+run Bold	done, at once: A1 bold False mode 0 C1  used A1:A2
+run Bold later	A1 bold False mode 0 C1  used A1:A2
+run Copy	done, at once: A1 bold False mode 1 C1  used A1:A2
+run Copy later	A1 bold False mode 1 C1  used A1:A2
+run PasteValues	done, at once: C1 bold False mode 1 C1 2 used A1:C2
+run PasteValues later	C1 bold False mode 1 C1 2 used A1:C2
+run PasteValues	error -2147467259 Method 'ExecuteMso' of object '_CommandBars' failed, at once: C1 bold False mode 0 C1 2 used A1:C2
+run PasteValues later	C1 bold False mode 0 C1 2 used A1:C2
+run Copy	done, at once: A1 bold False mode 1 C1 2 used A1:C2
+run Copy later	A1 bold False mode 1 C1 2 used A1:C2
+run Paste	done, at once: C1 bold False mode 1 C1 =1+1 used A1:C2
+run Paste later	C1 bold False mode 1 C1 =1+1 used A1:C2
+run GridlinesExcel	done, at once: C1 bold False mode 0 C1 =1+1 used A1:C2
+run GridlinesExcel later	C1 bold False mode 0 C1 =1+1 used A1:C2
+gridlines	False
+run GridlinesExcel	done, at once: C1 bold False mode 0 C1 =1+1 used A1:C2
+run GridlinesExcel later	C1 bold False mode 0 C1 =1+1 used A1:C2
+gridlines	True
+run NoSuchCommand	error 5 Invalid procedure call or argument, at once: C1 bold False mode 0 C1 =1+1 used A1:C2
+run NoSuchCommand later	C1 bold False mode 0 C1 =1+1 used A1:C2
+run TabHome	error 5 Invalid procedure call or argument, at once: C1 bold False mode 0 C1 =1+1 used A1:C2
+run TabHome later	C1 bold False mode 0 C1 =1+1 used A1:C2
+run PivotTableRefresh	error 5 Invalid procedure call or argument, at once: C1 bold False mode 0 C1 =1+1 used A1:C2
+run PivotTableRefresh later	C1 bold False mode 0 C1 =1+1 used A1:C2
+run SortDescendingExcel	done, at once: A2 bold False mode 0 C1 =1+1 used A1:C2
+run SortDescendingExcel later	A2 bold False mode 0 C1 =1+1 used A1:C2
+bar at first Name	String Ribbon
+bar at first NameLocal	String Ribbon
+bar at first Type	Long 0
+bar at first Position	Long 1
+bar at first Visible	Boolean True
+bar at first Enabled	Boolean True
+bar at first BuiltIn	Boolean True
+bar at first Left	Long 0
+bar at first Top	Long 0
+bar at first Width	Long 1424
+bar at first Height	Long 178
+bar at first RowIndex	Long 1
+bar at first Protection	Long 63
+bar at first HideRibbon	False 0
+bar at first MinimizeRibbon	False 0
+bar at first GET.TOOLBAR	True 0
+run MinimizeRibbon	done, at once: A2 bold False mode 0 C1 =1+1 used A1:C2
+run MinimizeRibbon later	A2 bold False mode 0 C1 =1+1 used A1:C2
+bar collapsed Name	String Ribbon
+bar collapsed NameLocal	String Ribbon
+bar collapsed Type	Long 0
+bar collapsed Position	Long 1
+bar collapsed Visible	Boolean True
+bar collapsed Enabled	Boolean True
+bar collapsed BuiltIn	Boolean True
+bar collapsed Left	Long 0
+bar collapsed Top	Long 0
+bar collapsed Width	Long 1424
+bar collapsed Height	Long 78
+bar collapsed RowIndex	Long 1
+bar collapsed Protection	Long 63
+bar collapsed HideRibbon	False 0
+bar collapsed MinimizeRibbon	True 0
+bar collapsed GET.TOOLBAR	True 0
+run MinimizeRibbon	done, at once: A2 bold False mode 0 C1 =1+1 used A1:C2
+run MinimizeRibbon later	A2 bold False mode 0 C1 =1+1 used A1:C2
+bar back Name	String Ribbon
+bar back NameLocal	String Ribbon
+bar back Type	Long 0
+bar back Position	Long 1
+bar back Visible	Boolean True
+bar back Enabled	Boolean True
+bar back BuiltIn	Boolean True
+bar back Left	Long 0
+bar back Top	Long 0
+bar back Width	Long 1424
+bar back Height	Long 178
+bar back RowIndex	Long 1
+bar back Protection	Long 63
+bar back HideRibbon	False 0
+bar back MinimizeRibbon	False 0
+bar back GET.TOOLBAR	True 0
+run HideRibbon	done, at once: A2 bold False mode 0 C1 =1+1 used A1:C2
+run HideRibbon later	A2 bold False mode 0 C1 =1+1 used A1:C2
+bar hidden by command Name	String Ribbon
+bar hidden by command NameLocal	String Ribbon
+bar hidden by command Type	Long 0
+bar hidden by command Position	Long 1
+bar hidden by command Visible	Boolean True
+bar hidden by command Enabled	Boolean True
+bar hidden by command BuiltIn	Boolean True
+bar hidden by command Left	Long 0
+bar hidden by command Top	Long 0
+bar hidden by command Width	Long 1920
+bar hidden by command Height	Long 21
+bar hidden by command RowIndex	Long 1
+bar hidden by command Protection	Long 63
+bar hidden by command HideRibbon	True 0
+bar hidden by command MinimizeRibbon	False 0
+bar hidden by command GET.TOOLBAR	True 0
+run HideRibbon	done, at once: A2 bold False mode 0 C1 =1+1 used A1:C2
+run HideRibbon later	A2 bold False mode 0 C1 =1+1 used A1:C2
+bar shown by command Name	String Ribbon
+bar shown by command NameLocal	String Ribbon
+bar shown by command Type	Long 0
+bar shown by command Position	Long 1
+bar shown by command Visible	Boolean True
+bar shown by command Enabled	Boolean True
+bar shown by command BuiltIn	Boolean True
+bar shown by command Left	Long 0
+bar shown by command Top	Long 0
+bar shown by command Width	Long 1920
+bar shown by command Height	Long 178
+bar shown by command RowIndex	Long 1
+bar shown by command Protection	Long 63
+bar shown by command HideRibbon	False 0
+bar shown by command MinimizeRibbon	False 0
+bar shown by command GET.TOOLBAR	True 0
+bar hidden by SHOW.TOOLBAR Name	String Ribbon
+bar hidden by SHOW.TOOLBAR NameLocal	String Ribbon
+bar hidden by SHOW.TOOLBAR Type	Long 0
+bar hidden by SHOW.TOOLBAR Position	Long 1
+bar hidden by SHOW.TOOLBAR Visible	Boolean False
+bar hidden by SHOW.TOOLBAR Enabled	Boolean True
+bar hidden by SHOW.TOOLBAR BuiltIn	Boolean True
+bar hidden by SHOW.TOOLBAR Left	Long 0
+bar hidden by SHOW.TOOLBAR Top	Long 0
+bar hidden by SHOW.TOOLBAR Width	Long 1920
+bar hidden by SHOW.TOOLBAR Height	Long 178
+bar hidden by SHOW.TOOLBAR RowIndex	Long 1
+bar hidden by SHOW.TOOLBAR Protection	Long 63
+bar hidden by SHOW.TOOLBAR HideRibbon	False 0
+bar hidden by SHOW.TOOLBAR MinimizeRibbon	False 0
+bar hidden by SHOW.TOOLBAR GET.TOOLBAR	False 0
+run HideRibbon	done, at once: A2 bold False mode 0 C1 =1+1 used A1:C2
+run HideRibbon later	A2 bold False mode 0 C1 =1+1 used A1:C2
+bar then the command Name	String Ribbon
+bar then the command NameLocal	String Ribbon
+bar then the command Type	Long 0
+bar then the command Position	Long 1
+bar then the command Visible	Boolean False
+bar then the command Enabled	Boolean True
+bar then the command BuiltIn	Boolean True
+bar then the command Left	Long 0
+bar then the command Top	Long 0
+bar then the command Width	Long 1920
+bar then the command Height	Long 178
+bar then the command RowIndex	Long 1
+bar then the command Protection	Long 63
+bar then the command HideRibbon	True 0
+bar then the command MinimizeRibbon	False 0
+bar then the command GET.TOOLBAR	False 0
+bar shown by SHOW.TOOLBAR Name	String Ribbon
+bar shown by SHOW.TOOLBAR NameLocal	String Ribbon
+bar shown by SHOW.TOOLBAR Type	Long 0
+bar shown by SHOW.TOOLBAR Position	Long 1
+bar shown by SHOW.TOOLBAR Visible	Boolean True
+bar shown by SHOW.TOOLBAR Enabled	Boolean True
+bar shown by SHOW.TOOLBAR BuiltIn	Boolean True
+bar shown by SHOW.TOOLBAR Left	Long 0
+bar shown by SHOW.TOOLBAR Top	Long 0
+bar shown by SHOW.TOOLBAR Width	Long 1920
+bar shown by SHOW.TOOLBAR Height	Long 178
+bar shown by SHOW.TOOLBAR RowIndex	Long 1
+bar shown by SHOW.TOOLBAR Protection	Long 63
+bar shown by SHOW.TOOLBAR HideRibbon	True 0
+bar shown by SHOW.TOOLBAR MinimizeRibbon	False 0
+bar shown by SHOW.TOOLBAR GET.TOOLBAR	True 0
+ribbon height	True True
+run MinimizeRibbon	error -2147467259 Method 'ExecuteMso' of object '_CommandBars' failed, at once: A2 bold False mode 0 C1 =1+1 used A1:C2
+run MinimizeRibbon later	A2 bold False mode 0 C1 =1+1 used A1:C2
+ribbon	False True
+run MinimizeRibbon	error -2147467259 Method 'ExecuteMso' of object '_CommandBars' failed, at once: A2 bold False mode 0 C1 =1+1 used A1:C2
+run MinimizeRibbon later	A2 bold False mode 0 C1 =1+1 used A1:C2
+ribbon	False True
+end	

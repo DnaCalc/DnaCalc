@@ -358,16 +358,18 @@ fn dc_971p_40__a_sort_leaves_the_rows_that_a_sheet_hides_by_default() {
     holds(&mut book, |book| shown(book, "A1 A2 A3"), "2 - 1", "1 - 2");
 }
 
-/// The first cell of a rule is lost when an earlier change of the same step moved it under a deleted row.
+/// A rule stays when an earlier change of the same step moved its first cell under a deleted row.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 fn dc_971p_40__two_changes_of_rows_do_not_lose_the_first_cell_of_a_rule() {
     let mut book = book(&pair("B2 D5", "$A2=7"));
     put(&mut book, &[("A5", "7"), ("D5", "1")]);
     let edits = [(AxisChange::Insert, 1), (AxisChange::Delete, 3)].map(|(change, row)| axis(&book, Axis::Rows, change, row)).to_vec();
-    assert!(!book.dispatch(SkinIntent::Edit { edits }).accepted());
-    assert_eq!(rules(&book, "D5"), "syes");
-    // The row that the first cell has left can go.
+    edit(&mut book, edits);
+    holds(&mut book, |book| rules(book, "D5"), "syes", "syes");
+    // The row that the first cell has left can go as well.
+    let mut book = self::book(&pair("B2 D5", "$A2=7"));
+    put(&mut book, &[("A5", "7"), ("D5", "1")]);
     let edits = [(AxisChange::Insert, 1), (AxisChange::Delete, 2)].map(|(change, row)| axis(&book, Axis::Rows, change, row)).to_vec();
     edit(&mut book, edits);
     holds(&mut book, |book| rules(book, "D5"), "syes", "syes");

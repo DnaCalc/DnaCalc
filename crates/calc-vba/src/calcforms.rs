@@ -329,7 +329,8 @@ fn focus_events(source: &str, controls: &SheetControls) -> String {
 }
 
 const OLE_MEMBER: &str = "CalcFormsHostOleMember";
-/// Reads or sets a property of a sheet's control. `Member` "" gives the class.
+/// Reads or sets a property of a sheet's control. `Member` "" gives the class, and "First" sets what Excel gives a new
+/// control on a sheet: the font of the workbook's Normal style on whole pixels, and the colors of a window.
 const OLE_MEMBER_SOURCE: &str = "\
 Public Function CalcFormsHostOleMember(ByVal Sheet As String, ByVal Name As String, ByVal Member As String, ByVal Puts As Boolean, ByVal Value As Variant) As Variant
     Dim Control As Object
@@ -340,6 +341,27 @@ Public Function CalcFormsHostOleMember(ByVal Sheet As String, ByVal Name As Stri
         Dim Own As MSForms.IOxControl
         Set Own = Control
         Own.Core.Name = Value
+    ElseIf Puts And Member = \"First\" Then
+        On Error Resume Next
+        Control.Caption = Name
+        With ThisWorkbook.Styles(\"Normal\").Font
+            Control.Font.Name = .Name
+            Control.Font.Size = Round(.Size * 4 / 3) * 0.75
+        End With
+        Select Case TypeName(Control)
+        Case \"CheckBox\", \"OptionButton\"
+            Control.BackColor = &H80000005
+            Control.ForeColor = &H80000008
+            Control.GroupName = Value
+        Case \"Label\"
+            Control.BackColor = &H80000005
+            Control.ForeColor = &H80000008
+        Case \"ScrollBar\"
+            Control.Max = 32767
+        Case \"Image\"
+            Control.BorderStyle = 1
+        End Select
+        Err.Clear
     ElseIf Puts Then
         VBA.CallByName Control, Member, VBA.vbLet, Value
     Else
@@ -807,6 +829,9 @@ pub(crate) fn ole_member(space: usize, object: &ObjectKey, member: &Member, valu
             Ok(Variant::from_string(format!("Forms.{class}.1").as_str()))
         }
         (_, true) => call(own, true, values.last()?.clone())?.map(|_| Variant::empty()),
+        // The workbook gives these as Doubles, the running control as Singles.
+        ("Left" | "Top" | "Width" | "Height", false) => call(own, false, Variant::empty())?
+            .map(|side| side.as_f32().map_or(side.clone(), |side| Variant::from_f64(side.into()))),
         (_, false) => call(own, false, Variant::empty())?,
     };
     Some(answer.map_err(|_| (1004, format!("Unable to {} the {} property of the OLEObject class", if puts { "set" } else { "get" }, member.name))))
@@ -831,11 +856,26 @@ pub(crate) fn takes_controls(space: usize, sheet: &ObjectKey) -> bool {
 
 /// Make the running control for a new `OLEObject` of the workbook: its class as `Forms.CheckBox.1`, its name, and its left,
 /// top, width and height in points. Whether that worked.
-pub(crate) fn add_sheet_control(space: usize, sheet: &ObjectKey, class: &str, name: &str, place: [f64; 4]) -> bool {
+pub(crate) fn add_sheet_control(space: usize, sheet: &ObjectKey, sheet_name: &str, class: &str, name: &str, place: [f64; 4]) -> bool {
     let Some((session, module)) = control_sheet(space, sheet) else { return false };
+    // The running form takes a name only once, also after a rename or a deletion. So a control gets its name when it is there.
+    static MADE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let own = |what: &str| format!("{what}_{}", MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    if sheet_control(space, sheet, name).is_some() {
+        // Of a control that the sheet no longer has.
+        let gone = own("Deleted");
+        let _ = call_ole_member(&session, &module, name, "Name", true, Variant::from_string(gone.as_str()));
+        let _ = call_ole_member(&session, &module, &gone, "Visible", true, Variant::from_bool(false));
+    }
     let place = place.map(|side| side.to_string()).join(" ");
-    let args = [module.as_str(), class, name, place.as_str()].map(Variant::from_string);
-    matches!(call_procedure(&session, sheet::SHEET_CONTROLS_MODULE, sheet::ADD_SHEET_CONTROL, &args), Some(Ok(_)))
+    let first = own("Made");
+    let args = [module.as_str(), class, first.as_str(), place.as_str()].map(Variant::from_string);
+    let made = matches!(call_procedure(&session, sheet::SHEET_CONTROLS_MODULE, sheet::ADD_SHEET_CONTROL, &args), Some(Ok(_)));
+    if made {
+        rename_sheet_control(space, sheet, &first, name);
+        let _ = call_ole_member(&session, &module, name, "First", true, Variant::from_string(sheet_name));
+    }
+    made
 }
 
 /// The control `from` of a sheet that a macro made is called `to` now.

@@ -679,7 +679,7 @@ impl WhatIf<'_> {
 }
 
 /// The cells of `area`, row by row.
-fn cells_of(area: GridArea) -> impl Iterator<Item = CellKey> {
+pub(crate) fn cells_of(area: GridArea) -> impl Iterator<Item = CellKey> {
     let (first, last) = (area.first(), area.last());
     (first.row()..=last.row()).flat_map(move |row| {
         (first.column()..=last.column())

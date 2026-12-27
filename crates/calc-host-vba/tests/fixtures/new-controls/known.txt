@@ -1,0 +1,33 @@
+CheckBox shape id block	2 and 1
+CheckBox.Object.SpecialEffect	error 438 Object doesn't support this property or method
+CheckBox.Object.GroupName	error 438 Object doesn't support this property or method
+ComboBox shape id block	2 and 2
+CommandButton shape id block	2 and 3
+Label shape id block	2 and 4
+ListBox.Height	Double 70.5
+ListBox shape id block	2 and 5
+OptionButton shape id block	2 and 6
+OptionButton.Object.SpecialEffect	error 438 Object doesn't support this property or method
+ScrollBar shape id block	2 and 7
+SpinButton shape id block	2 and 8
+TextBox shape id block	2 and 9
+ToggleButton shape id block	2 and 10
+ToggleButton.Object.SpecialEffect	error 438 Object doesn't support this property or method
+ToggleButton.Object.GroupName	error 438 Object doesn't support this property or method
+Image shape id block	2 and 11
+placed.Index	Long 12
+placed.ZOrder	Long 12
+placed shape id block	2 and 12
+placed.Object.SpecialEffect	error 438 Object doesn't support this property or method
+placed.Object.GroupName	error 438 Object doesn't support this property or method
+outside.Index	Long 14
+outside.ZOrder	Long 14
+outside shape id block	2 and 14
+outside.Object.SpecialEffect	error 438 Object doesn't support this property or method
+outside.Object.GroupName	error 438 Object doesn't support this property or method
+by shapes.Index	Long 15
+by shapes.ZOrder	Long 15
+by shapes shape id block	2 and 15
+by shapes.Object.SpecialEffect	error 438 Object doesn't support this property or method
+by shapes.Object.GroupName	error 438 Object doesn't support this property or method
+count	15 15

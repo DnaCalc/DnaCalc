@@ -1015,6 +1015,19 @@ impl WorkbookAutomation {
             intent,
         )
     }
+    /// A write to every area of the range, none of whose cells may be locked on a protected sheet.
+    pub(super) fn mutate_locked_areas(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+        mut intent: impl FnMut(&HostSession, ReferenceLike) -> Result<SessionCommand, AutoError>,
+    ) -> Reply {
+        self.mutate_pre(target, call, OWNER, |_, _| Ok(PreWrite::Same), |session, reference| {
+            let range = reference.ok_or_else(geometry::type_mismatch)?;
+            self.guard_locked(session, &range)?;
+            intent(session, range)
+        })
+    }
     /// A write to every area of the range whose protection rule `guard` answers.
     pub(super) fn mutate_areas_guarded(
         &self,
@@ -1070,25 +1083,12 @@ impl WorkbookAutomation {
             ));
         }
         let multi_area = areas.len() > 1;
-        // Each area takes the array as a single-area put does (E11, ww7: Excel 16.0.20527 put
-        // arrays into two areas): a 1x1 array fills it, a larger one is laid from its top left and
-        // leaves #N/A in the cells it does not reach. Measured only for an area at least the
-        // array's size; a one-row or one-column array into an area with more rows or columns
-        // (ww7 laid a 1x3 row out differently in its second area) is refused.
-        let broadcast = array.is_some_and(|a| a.grid_size() == (1, 1));
+        let origin = areas[0].first();
         let (rows, columns) = array.map_or((1, 1), |a| a.grid_size());
+        let one_dimension = array.is_some_and(|a| matches!(a.shape, calc_object_model::AutoArrayShape::Vector { .. }));
         if let Some(a) = array {
-            if u64::from(rows) * u64::from(columns) != a.values.len() as u64
-                || (!broadcast
-                    && areas.iter().any(|area| {
-                        let (r, c) = (area.row_count(), area.column_count());
-                        rows > r || columns > c || (rows == 1 && r > 1) || (columns == 1 && c > 1)
-                    }))
-            {
-                return Err(AutoError::not_modelled(
-                    "Range.Value array/target shape difference (E11)",
-                    "dc-1nbp.6",
-                ));
+            if u64::from(rows) * u64::from(columns) != a.values.len() as u64 {
+                return Err(geometry::type_mismatch());
             }
             if multi_area
                 && session
@@ -1128,7 +1128,7 @@ impl WorkbookAutomation {
         // What asks its cell for a number format: a text or a date.
         let mut formatted = BTreeMap::new();
         let not_reached = Put::Input(Some(CellInput::Error(WorksheetErrorCode::NA)));
-        for area in areas {
+        for (index, area) in areas.iter().enumerate() {
             for row in 0..area.row_count() {
                 for column in 0..area.column_count() {
                     let at = CellKey::new(
@@ -1137,13 +1137,8 @@ impl WorkbookAutomation {
                         area.first().column() + column,
                     )
                     .unwrap();
-                    let value = if broadcast || array.is_none() {
-                        &values[0]
-                    } else if row < rows && column < columns {
-                        &values[(row * columns + column) as usize]
-                    } else {
-                        &not_reached
-                    };
+                    let value = super::formula::laid(rows, columns, one_dimension, index, row, column)
+                        .map_or(&not_reached, |(row, column)| &values[(row * columns + column) as usize]);
                     let (input, format) = match value {
                         Put::Input(input) => (input.clone(), None),
                         Put::Text(text) if mode == RangeValueMode::Records => {
@@ -1182,25 +1177,18 @@ impl WorkbookAutomation {
                         formatted.insert(at, crate::TypedEntry { text, format, edits, route: crate::EntryRoute::Entered });
                     }
                     let edit = match input {
-                        Some(input @ CellInput::Formula(_)) => {
-                            // Whether Excel calculates a formula entered through Range.Value
-                            // in Manual mode, as it does a typed one (dc-hpng4), is unmeasured.
-                            if session.host().calc_mode() == crate::CalcMode::Manual {
-                                return Err(AutoError::not_modelled(
-                                    "Range.Value text that enters a formula in Manual calculation (E11)",
-                                    "dc-1nbp.6",
-                                ));
-                            }
-                            let edit = CellEdit::Set { at, input };
-                            // Which form Range.Value enters a formula that can return an
-                            // array in (legacy or dynamic) has not been measured.
-                            if matches!(session.authored(edit.clone()), CellEdit::SetArray { .. }) {
-                                return Err(AutoError::not_modelled(
-                                    "Range.Value text that enters a formula able to return an array (E11)",
-                                    "dc-1nbp.6",
-                                ));
-                            }
-                            edit
+                        // A formula is entered as Range.Formula enters it: it takes one value where it could give
+                        // several, and one text for the whole range is relative to the range's first cell.
+                        Some(CellInput::Formula(formula)) => {
+                            let formula = calc_doc_model::FormulaText::with_form(formula.text().clone(), calc_doc_model::FormulaForm::Legacy)
+                                .expect("a formula has a text");
+                            let formula = if array.is_some() || at == origin {
+                                formula
+                            } else {
+                                calc_engine::relocate_formula(session.host().model(), &formula, origin, at)
+                                    .ok_or_else(|| AutoError::excel(1004, "Application-defined or object-defined error"))?
+                            };
+                            CellEdit::Set { at, input: CellInput::Formula(formula) }
                         }
                         Some(input) => CellEdit::Set { at, input },
                         None => CellEdit::Clear {
@@ -1245,6 +1233,13 @@ impl WorkbookAutomation {
     pub fn calculate_here(&self, kind: AppCalculate) -> Result<(), AutoError> {
         self.with_write(|session| {
             let endings = session.host.calculation_endings;
+            // Excel has calculated an opened workbook before its caller can ask for a full calculation, which is then a
+            // second one: a loop goes on from what the first left. One that waits or fails is taken over, as before.
+            if kind != AppCalculate::Dirty {
+                while session.has_pending_calculation()
+                    && matches!(session.advance_calculation(), HostProgress::Calculating { .. } | HostProgress::Published(_))
+                {}
+            }
             let intent = match kind {
                 AppCalculate::Dirty => SessionCommand::Recalculate,
                 AppCalculate::Full => SessionCommand::Calculate {
