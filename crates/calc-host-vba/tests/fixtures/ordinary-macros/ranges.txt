@@ -197,3 +197,8 @@ Range("B8").ClearFormats: r = r & "/" & Range("B8").Font.Bold
 Range("A5").Value = 12
 On Error Resume Next
 Range("A5").Characters(1, 1).Font.Bold = True: r = Err.Number
+# the rows of a table, and cells within it, filter the table | False True True False|True False|False|True False
+Dim t As ListObject, i: Range("A1:B1").Value = Array("a", "b"): For i = 2 To 5: Cells(i, 1).Value = i: Cells(i, 2).Value = Array(0, 0, 9, 1, 2, 8)(i): Next
+Set t = ActiveSheet.ListObjects.Add(1, Range("A1:B5"), , 1): t.Name = "Held": Range("Held").AutoFilter Field:=2, Criteria1:=">4"
+For i = 2 To 5: r = r & Rows(i).Hidden & " ": Next: r = Trim(r) & "|" & t.AutoFilter.Filters(2).On & " " & ActiveSheet.AutoFilterMode
+Range("Held").Select: Selection.AutoFilter: r = r & "|" & t.ShowAutoFilter: Range("A3:A4").AutoFilter: r = r & "|" & t.ShowAutoFilter & " " & Rows(3).Hidden

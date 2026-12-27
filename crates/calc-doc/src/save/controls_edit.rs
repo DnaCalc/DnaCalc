@@ -196,6 +196,8 @@ fn vml_changes(before: &FormControl, after: &FormControl) -> Vec<(&'static str, 
         }
     };
     put(before.anchor != after.anchor, "Anchor", Some(vml_anchor(after)));
+    put(before.edit_as != after.edit_as, "MoveWithCells", flag(after.edit_as.as_deref() == Some("absolute")));
+    put(before.edit_as != after.edit_as, "SizeWithCells", flag(after.edit_as.is_some()));
     put(before.link != after.link, "FmlaLink", after.link.as_deref().map(escape));
     put(before.range != after.range, "FmlaRange", after.range.as_deref().map(escape));
     put(before.macro_name != after.macro_name, "FmlaMacro", after.macro_name.as_deref().map(|name| escape(&file_macro(name))));
@@ -501,6 +503,12 @@ fn change(
                 if old.anchor != new.anchor {
                     let ChartAnchor::TwoCell { from, to } = &new.anchor else { unreachable!("checked") };
                     anchor_edits(properties, from, to, &mut edits);
+                }
+                if old.edit_as != new.edit_as {
+                    let moves = (new.edit_as.as_deref() != Some("absolute")).then_some("1");
+                    let sizes = new.edit_as.is_none().then_some("1");
+                    edits.extend(all(properties, "anchor").into_iter()
+                        .map(|anchor| retag(source, anchor, &[("moveWithCells", moves), ("sizeWithCells", sizes)])));
                 }
             }
         }

@@ -160,11 +160,11 @@ pub(super) fn first_buttons(controls: &[FormControl]) -> Vec<u32> {
 
 fn anchor(control: &FormControl) -> (String, String) {
     let ChartAnchor::TwoCell { from, to } = &control.anchor else { unreachable!("checked") };
-    (sheet_anchor(from, to), vml_points(from, to))
+    (sheet_anchor(from, to, control.edit_as.as_deref()), vml_points(from, to))
 }
 
 /// The `anchor` of a worksheet's `controlPr`.
-pub(super) fn sheet_anchor(from: &calc_doc_model::DrawingPoint, to: &calc_doc_model::DrawingPoint) -> String {
+pub(super) fn sheet_anchor(from: &calc_doc_model::DrawingPoint, to: &calc_doc_model::DrawingPoint, edit_as: Option<&str>) -> String {
     let point = |p: &calc_doc_model::DrawingPoint| {
         format!(
             "<xdr:col>{}</xdr:col><xdr:colOff>{}</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>{}</xdr:rowOff>",
@@ -174,7 +174,12 @@ pub(super) fn sheet_anchor(from: &calc_doc_model::DrawingPoint, to: &calc_doc_mo
     // The marker children are in the spreadsheetDrawing namespace (Excel 16.0.20625 refuses the file when they are in the
     // worksheet namespace), so the prefix is declared where it is used.
     format!(
-        "<anchor moveWithCells=\"1\"><from xmlns:xdr=\"{XDR}\">{}</from><to xmlns:xdr=\"{XDR}\">{}</to></anchor>",
+        "<anchor{}><from xmlns:xdr=\"{XDR}\">{}</from><to xmlns:xdr=\"{XDR}\">{}</to></anchor>",
+        match edit_as {
+            None => " moveWithCells=\"1\" sizeWithCells=\"1\"",
+            Some("oneCell") => " moveWithCells=\"1\"",
+            Some(_) => "",
+        },
         point(from),
         point(to)
     )
@@ -271,7 +276,12 @@ pub(super) fn item_list(control: &FormControl) -> String {
 
 pub(crate) fn vml_shape(control: &FormControl, first: bool) -> String {
     let (_, vml_anchor) = anchor(control);
-    let mut data = String::from("<x:MoveWithCells/><x:SizeWithCells/>");
+    // These elements say that it does not move or size with its cells.
+    let mut data = String::from(match control.edit_as.as_deref() {
+        None => "",
+        Some("oneCell") => "<x:SizeWithCells/>",
+        Some(_) => "<x:MoveWithCells/><x:SizeWithCells/>",
+    });
     data.push_str(&format!("<x:Anchor>{vml_anchor}</x:Anchor>{}", if control.locked { "" } else { "<x:Locked>False</x:Locked>" }));
     if let Some(macro_name) = &control.macro_name {
         data.push_str(&format!("<x:FmlaMacro>{}</x:FmlaMacro>", escape(&file_macro(macro_name))));

@@ -351,6 +351,15 @@ fn vml_font(textbox: &Node) -> Option<ControlFont> {
     })
 }
 
+/// How an object follows its cells, as a drawing's `editAs` says it.
+fn with_cells(moves: bool, sizes: bool) -> Option<String> {
+    match (moves, sizes) {
+        (true, true) => None,
+        (true, false) => Some("oneCell".into()),
+        (false, _) => Some("absolute".into()),
+    }
+}
+
 /// The Forms control that a legacy drawing's `shape` with the client data `data` states; `None` for any other object.
 fn vml_form_control(shape: &Node, data: &Node, id: u32, caption: Option<&str>, hidden: bool) -> Option<FormControl> {
     let kind = match data.attribute("ObjectType")? {
@@ -390,6 +399,8 @@ fn vml_form_control(shape: &Node, data: &Node, id: u32, caption: Option<&str>, h
         id,
         name,
         anchor: ChartAnchor::TwoCell { from: point(left, left_offset, top, top_offset), to: point(right, right_offset, bottom, bottom_offset) },
+        // Here the elements say that it does not.
+        edit_as: with_cells(!flag("MoveWithCells"), !flag("SizeWithCells")),
         kind: kind.to_owned(),
         caption: caption.filter(|_| matches!(kind, "Button" | "CheckBox" | "Radio" | "GBox" | "Label")),
         hidden,
@@ -614,11 +625,7 @@ fn form_controls(package: &Package, relationships: Option<&crate::opc::Relations
         if relationship.is_some_and(|r| r.kind.ends_with("/control")) {
             let mut shape = Shape::new(id, name, ShapeKind::Picture, position);
             shape.kept = Some("ActiveX control".into());
-            shape.edit_as = match (anchor.flag("moveWithCells"), anchor.flag("sizeWithCells")) {
-                (true, true) => None,
-                (true, false) => Some("oneCell".into()),
-                (false, _) => Some("absolute".into()),
-            };
+            shape.edit_as = with_cells(anchor.flag("moveWithCells"), anchor.flag("sizeWithCells"));
             shape.picture = properties.attribute("r:id").map(str::to_owned);
             shape.media = Some(ShapePicture::default());
             resolve_media(package, relationships, &mut shape, &mut kept);
@@ -632,6 +639,7 @@ fn form_controls(package: &Package, relationships: Option<&crate::opc::Relations
             id,
             name,
             anchor: position,
+            edit_as: with_cells(anchor.flag("moveWithCells"), anchor.flag("sizeWithCells")),
             kind: pr.attribute("objectType").unwrap_or("Button").to_owned(),
             caption: None,
             hidden: false,

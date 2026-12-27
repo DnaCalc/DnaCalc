@@ -75,7 +75,7 @@ impl Asking<'_> {
                 }
                 DrawingItem::Control(id) => {
                     let control = controls.iter().find(|own| own.control.id == id)?.control.clone();
-                    Object { name: control.name.clone(), id: Some(id), place: host.anchor_rectangle(sheet, &control.anchor), kind: Kind::Control(control) }
+                    Object { name: control.name.clone(), id: Some(id), place: host.control_rectangle(sheet, &control), kind: Kind::Control(control) }
                 }
             })
         }).collect()

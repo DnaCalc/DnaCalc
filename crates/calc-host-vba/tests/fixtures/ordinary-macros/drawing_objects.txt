@@ -107,6 +107,23 @@ r = Trim(r): Set c = ActiveSheet.DrawingObjects(Array("cb1", 3)): r = r & "|" & 
 r = r & "|" & ActiveSheet.CheckBoxes(1).Value & " " & ActiveSheet.CheckBoxes(2).Value & " " & ActiveSheet.CheckBoxes(3).Value
 On Error Resume Next: ActiveSheet.CheckBoxes(Array("cb1", "nothere")).Visible = True: r = r & "|" & Err.Number: On Error GoTo 0
 ActiveSheet.TextBoxes.Add 200, 10, 40, 20: ActiveSheet.TextBoxes(Array(1)).Delete: c.Delete: r = r & "|" & ActiveSheet.TextBoxes.Count & " " & ActiveSheet.CheckBoxes.Count
+# a button follows its cells as Placement says | 2|75 20|90 20|1 90 35|3 90 35|3 90 35 True|2 90 35|105 35
+Dim b, p, w: p = ThisWorkbook.Path & "\placed.xlsx": Workbooks.Add: Rows("1:20").RowHeight = 15
+Set b = ActiveSheet.Buttons.Add(20, 30, 80, 20): r = ActiveSheet.Shapes(1).Placement
+Rows(2).RowHeight = 60: r = r & "|" & b.Top & " " & b.Height
+Rows(1).Insert: Rows(1).RowHeight = 15: r = r & "|" & b.Top & " " & b.Height
+b.Placement = xlMoveAndSize: Rows(5).Insert: Rows(5).RowHeight = 15: r = r & "|" & ActiveSheet.Shapes(1).Placement & " " & b.Top & " " & b.Height
+ActiveSheet.Shapes(1).Placement = xlFreeFloating: Rows(1).Delete: r = r & "|" & b.Placement & " " & b.Top & " " & b.Height
+ActiveWorkbook.SaveAs p, 51: ActiveWorkbook.Close False: Set w = Workbooks.Open(p): Set b = w.Sheets(1).Buttons(1)
+r = r & "|" & b.Placement & " " & b.Top & " " & b.Height & " " & (b.Left = 20): b.Placement = xlMove
+w.Save: w.Close False: Set w = Workbooks.Open(p): Set b = w.Sheets(1).Buttons(1)
+r = r & "|" & b.Placement & " " & b.Top & " " & b.Height: Rows(1).Insert: Rows(1).RowHeight = 15: r = r & "|" & b.Top & " " & b.Height: w.Close False
+# a list's cells and link after rows moved, as they are saved | $C$6 $E$3 $E$4 $B$9|$C$6 $E$3 $E$4 $B$9
+Dim d, p, w, e: p = ThisWorkbook.Path & "\moved links.xlsx": Workbooks.Add: Set d = ActiveSheet.DropDowns.Add(20, 60, 80, 20)
+d.LinkedCell = "$C$5": d.ListFillRange = "$E$2:$E$3": Rows(1).Insert: Set e = ActiveSheet.CheckBoxes.Add(20, 90, 80, 20): e.LinkedCell = "$B$9"
+r = d.LinkedCell & " " & Replace(d.ListFillRange, ":", " ") & " " & e.LinkedCell
+ActiveWorkbook.SaveAs p, 51: ActiveWorkbook.Close False: Set w = Workbooks.Open(p): Set d = w.Sheets(1).DropDowns(1)
+r = r & "|" & d.LinkedCell & " " & Replace(d.ListFillRange, ":", " ") & " " & w.Sheets(1).CheckBoxes(1).LinkedCell: w.Close False
 # every check box off at once | 1 1|-4146 -4146 -4146|False|0
 ActiveSheet.CheckBoxes.Add 10, 10, 80, 20: ActiveSheet.CheckBoxes.Add 10, 40, 80, 20
 ActiveSheet.CheckBoxes.Value = xlOn: r = ActiveSheet.CheckBoxes(1).Value & " " & ActiveSheet.CheckBoxes(2).Value

@@ -177,7 +177,7 @@ pub(crate) fn worksheet_objects(
         .filter(|display| {
             let control = &display.view.control;
             print.is_none_or(|regions| {
-                control.prints && host.frame_place(id, &control.anchor, None, false).is_none_or(|place| regions.intersects(place, 0))
+                control.prints && host.frame_place(id, &control.anchor, control.edit_as.as_deref(), false).is_none_or(|place| regions.intersects(place, 0))
             })
         })
         .map(|display| {
@@ -193,7 +193,7 @@ pub(crate) fn worksheet_objects(
                 id: control.id,
                 name: control.name,
                 kind: control.kind.clone(),
-                frame: host.frame_place(id, &control.anchor, None, false).map(frame),
+                frame: host.frame_place(id, &control.anchor, control.edit_as.as_deref(), false).map(frame),
                 caption: control.caption,
                 linked_cell,
                 linked_value: linked_cell.and(view.linked.as_ref().map(raw)),
