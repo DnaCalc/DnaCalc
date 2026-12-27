@@ -32,6 +32,10 @@ pub(super) enum RangeValueMode {
 pub(super) fn refused_edit(reason: String, owner: &'static str) -> AutoError {
     match crate::tables::says::found_in(&reason) {
         Some(sentence) => AutoError::excel(1004, sentence),
+        // `=SUM(1;2)`, `=1+`: no formula in Excel either.
+        None if reason.contains("sets a formula the parser reads with a diagnostic") => {
+            AutoError::excel(1004, "Application-defined or object-defined error")
+        }
         None => AutoError::not_modelled(reason, owner),
     }
 }
@@ -92,7 +96,7 @@ impl WorkbookAutomation {
                     _ => Ok(operand.clone()),
                 });
                 let operands = operands.collect::<Result<Vec<_>, _>>()?;
-                super::function_on(session, strict, target, name, &operands, now)
+                super::function_on(session, strict, target, name, &operands, now, None)
             }
             super::Access::Invocation(_) => Err(AutoError::not_modelled("a worksheet function of a macro in a formula", "dc-snz.2")),
         })
@@ -1246,7 +1250,7 @@ impl WorkbookAutomation {
         self.settle_setting("Application.DnaCalcExcelVersion", SessionCommand::SetExcelVersion(version))
     }
     /// Give this workbook a setting that calculates it again, to the end.
-    fn settle_setting(&self, label: &str, setting: SessionCommand) -> Result<(), AutoError> {
+    pub(super) fn settle_setting(&self, label: &str, setting: SessionCommand) -> Result<(), AutoError> {
         self.with_write(|session| {
             let receipt = session.execute(setting.clone());
             Self::settle_as(session, receipt.recalc, label)?;

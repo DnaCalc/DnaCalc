@@ -153,6 +153,8 @@ pub enum ObjectKey {
     Workbooks,
     /// An add-in of `AddIns` or `AddIns2`, by its file in full (dc-m990x).
     AddIn(String),
+    /// A file of `RecentFiles`, by its path. (dc-3zb90)
+    RecentFile(String),
     /// The ribbon control that an add-in of its own program passes on to a macro, as its callback got it.
     RibbonControl { id: String, tag: String },
     /// A workbook of the session, by the host's workbook identity.
@@ -485,6 +487,8 @@ pub enum BookPart {
     Connection(u32),
     /// `Workbook.CustomViews`.
     CustomViews,
+    /// One of them, by its identity. (dc-yw6b7)
+    CustomView(String),
     /// `Workbook.TableStyles`.
     TableStyles,
     /// One of them, by its name.
@@ -854,6 +858,8 @@ pub enum ReportItem {
     ShapeTextColour(u32),
     /// A freeform being built (`Shapes.BuildFreeform`), by its number, and the drawing it is for.
     Freeform(u32, Box<ReportItem>),
+    /// A cell of the worksheet that Watch Window follows, by its row and column. (dc-3zb90)
+    Watch(u32, u32),
     /// The worksheet's scenarios, and one of them by its name.
     Scenarios,
     Scenario(String),

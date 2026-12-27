@@ -2180,6 +2180,9 @@ fn copy_edits_from(
             transpose,
             &mut edits,
         )?;
+        if cut {
+            edits.extend(crate::watches::cut(host, named_from, named_to));
+        }
     }
     // The pivots draw their own cells; the ordinary cut moves the others.
     if let Some(moved) = pivot {

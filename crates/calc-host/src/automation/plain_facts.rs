@@ -113,7 +113,6 @@ const METHODS: &[(&str, &str, Fact)] = &[
 const LISTS: &[(&str, &str, &str)] = &[
     ("Application", "ODBCErrors", "ODBCErrors"),
     ("Application", "OLEDBErrors", "OLEDBErrors"),
-    ("Application", "Watches", "Watches"),
     ("Workbook", "XmlMaps", "XmlMaps"),
     ("Workbook", "XmlNamespaces", "XmlNamespaces"),
 ];

@@ -97,6 +97,8 @@
 mod alternate_styles;
 mod blank;
 mod book_settings;
+mod custom_views;
+pub use custom_views::{CustomView, SheetLook};
 mod queries;
 pub use book_settings::{BookPassword, BookSettings, names_book};
 pub use queries::{Attributes, Connection, Queries, QueryTable, TextColumn};

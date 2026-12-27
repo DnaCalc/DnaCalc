@@ -83,6 +83,7 @@ impl WorkbookAutomation {
                     },
                     BookPart::IconSet(_) => ("IconSets", BookPart::IconSets),
                     BookPart::Icon(set, _) => ("IconSet", BookPart::IconSet(*set)),
+                    BookPart::CustomView(_) => ("CustomViews", BookPart::CustomViews),
                     BookPart::Query(_) => ("Queries", BookPart::Queries),
                     _ => return self.book_parent(target, *workbook),
                 };
@@ -129,7 +130,7 @@ impl WorkbookAutomation {
             ObjectKey::Host(_) if class_name(target).starts_with("FileDialog") && class_name(target) != "FileDialog" => {
                 small_objects::picker_owner(target)
             }
-            ObjectKey::Application | ObjectKey::AddIn(_) | ObjectKey::Windows(_) | ObjectKey::MultiThreadedCalculation | ObjectKey::Host(_) => {
+            ObjectKey::Application | ObjectKey::AddIn(_) | ObjectKey::RecentFile(_) | ObjectKey::Windows(_) | ObjectKey::MultiThreadedCalculation | ObjectKey::Host(_) => {
                 self.owned_application(target, call)
             }
             _ => Err(AutoError::not_modelled(call.label(), OWNERSHIP)),
@@ -155,6 +156,9 @@ impl WorkbookAutomation {
             Paint::Point(series, point) => ("Point", Item::Point(part.clone(), *series, *point)),
         };
         let sorted = |place: &SortPlace| ("Sort", Item::Sort(place.clone()));
+        if matches!(item, Item::Watch(..)) {
+            return Ok(AutoValue::Object(self.application()));
+        }
         let (class, owner) = match item {
             // Charts. A legend is held by its chart's key.
             Item::Chart(_) | Item::ChartSheet if class == "Chart" => {
