@@ -414,8 +414,9 @@ impl WorkbookAutomation {
             if c.args.is_empty() {
                 return Err(geometry::bad_count());
             }
-            let AutoValue::Object(_) = c.arg(0) else { return Err(geometry::type_mismatch()) };
-            m.code(t, |_| Ok(part("CommandBarEvents", place(t)?.0, P::BarEvents)))
+            let AutoValue::Object(own) = c.arg(0) else { return Err(geometry::type_mismatch()) };
+            let ObjectKey::Host(control) = own.key else { return Err(geometry::type_mismatch()) };
+            m.code(t, |_| Ok(part("CommandBarEvents", 0, P::BarEvents(control))))
         });
     }
 }

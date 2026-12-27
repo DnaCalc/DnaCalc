@@ -1043,7 +1043,18 @@ with `Handlers::on_in`.
   as Microsoft documents it. `Properties("Font").Value` is a `Properties` of its own there, and the font here.
 - **The editor's windows** (`automation/macro_editor.rs`). There are none: what a macro does with a pane, a window's place or the
   active project is remembered and answered, and nothing shows. `Addins` and `LinkedWindows` are empty.
-- **Not there.** The events of `VBE.Events`, a reference to the project of another workbook, pictures on a design, the members
+- **A reference to another workbook's project** (Tools > References to an .xlam). Each project keeps its own session. The project that
+  refers is compiled against a stand-in of the other (calc-vba `shared_projects.rs`): its constants, enumerations and types, and
+  for each public procedure and variable of its standard modules one that calls `Application.Run`, which opens the other file
+  at the first call when it is not open. A project that can be referred to gets a function `CalcVbaEntry_Name` for each of them, which gives back
+  the result and the arguments, so ByRef arguments come back. Its classes are `Object` there. Not there: a user-defined type as an
+  argument (error 13), more than 20 arguments of a ParamArray. The source comes from the open workbook, or from the file unless the macro is Guarded.
+- **Events of Office and of the editor.** `WithEvents` of `Office.CommandBarButton` (`Click`), `Office.CommandBarComboBox` (`Change`),
+  `VBIDE.CommandBarEvents` (`Click`) and `VBIDE.ReferencesEvents` (`ItemAdded`, `ItemRemoved`); COM add-ins hear the same. They travel as
+  `DocumentEvent::BarPressed` and `Reference`, and `object_events` says who hears them and with what. `EnableEvents = False` does not stop them. As
+  Office documents it, a press is told to the listeners of all controls with the same Id and Tag. The events come before the macro of
+  `OnAction`, which `CancelDefault = True` keeps from running, and `ItemRemoved` before the reference goes. That order was not measured in Excel.
+- **Not there.** Pictures on a design, the members
   for projects of Visual Basic itself (`SaveAs`, `VBProjects.Add`: they fail as in Excel). `CodePanes` lists every module, where Excel counts
   those that were opened.
 
