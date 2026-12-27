@@ -913,7 +913,7 @@ fn run_workbook_with_code(
         source,
         &OpenPolicy::default(),
         HostOptions {
-            excel_version: calc_func::ExcelVersion::NEWEST,
+            excel_version: crate::cell_context::excel_version(capture_setting(capture, "excel_build_number")),
             numeric: numeric.clone(),
             formula_cell_budget: None,
             // The capture's Excel recalculates every formula (CalculateFullRebuild) whatever mode
