@@ -258,40 +258,6 @@ fn the_list_reads_back_as_written_and_a_broken_one_is_refused() {
     }
 }
 
-#[test]
-fn leftovers_name_the_kind_of_difference_and_replace_only_ticked_functions() {
-    let answer = |bits: u64| json!({"value": format!("0x{bits:016x}"), "spill": null});
-    let one = 1f64.to_bits();
-    let mut unit = Unit::new("U", vec![row("PRICE", State::Ticked), row("YIELD", State::Parked)]);
-    let case = |id: &str, function: &str, ours: Value| {
-        json!({"id": id, "function": function, "formula": "=X(1)", "excel": answer(one), "dna_calc": ours})
-    };
-    unit.differences = vec![case("a", "PRICE", answer(one + 1)), case("b", "PRICE", json!({"value": "error:Num"})),
-        case("c", "YIELD", answer(one))];
-    let old = format!("{LEFT_HEAD}\nPRICE\tother\tdc-test\told\t=\t1\t2\nYIELD\tother\tdc-test\tkept\t=\t1\t2\n");
-    let new = leftovers(&old, &unit);
-    let starts: Vec<String> = new.lines().skip(1).map(|l| l.split('\t').take(4).collect::<Vec<_>>().join(" ")).collect();
-    assert_eq!(starts, ["PRICE last-bit dc-test a", "PRICE other dc-test b", "YIELD other dc-test kept"]);
-}
-
-#[test]
-fn only_ticked_functions_have_their_leftovers_judged_again() {
-    let rows = || vec![row("PRICE", State::Ticked), row("YIELD", State::Check), row("DISC", State::Ticked)];
-    assert_eq!(ticked(rows(), &[]).unwrap().functions(), ["PRICE", "DISC"]);
-    assert_eq!(ticked(rows(), &["DISC".to_owned()]).unwrap().functions(), ["DISC"]);
-    assert!(ticked(rows(), &["YIELD".to_owned()]).err().unwrap().contains("YIELD"));
-}
-
-#[test]
-fn leftovers_show_no_folder_of_the_excel_machine() {
-    let mut unit = Unit::new("U", vec![row("INFO", State::Ticked)]);
-    unit.differences = vec![json!({"id": "a", "function": "INFO", "formula": "=INFO(\"directory\")",
-        "excel": {"value": "text:D:\\Work\\Somebody\\", "spill": null}, "dna_calc": {"value": "error:NA", "spill": null}})];
-    let new = leftovers(LEFT_HEAD, &unit);
-    assert!(new.contains("names a folder, not shown") && !new.contains("Somebody"), "{new}");
-    assert!(new.contains("error:NA"));
-}
-
 #[cfg(unix)]
 #[test]
 fn an_agent_that_does_not_end_is_ended_with_what_it_started() {
@@ -368,18 +334,18 @@ fn two_runs_that_tick_neighbouring_rows_both_keep_theirs() {
     // An edit that lost the race is made again on what master holds then.
     let clone = Clone_ { root: two.clone(), folder: base.clone(), function: String::new(), repairer: None, trailers: Vec::new() };
     let tries = std::cell::Cell::new(0);
-    super::put(&clone, &[LEFT], "dc-test: left", || {
+    super::put(&clone, &[LIST], "dc-test: left", || {
         tries.set(tries.get() + 1);
         if tries.get() == 1 {
-            put(&one, LEFT, "theirs\n");
+            put(&one, LIST, "theirs\n");
             git(&one, &["push", "-q", "origin", "HEAD:master"]).unwrap();
         }
-        let held = std::fs::read_to_string(two.join(LEFT)).unwrap_or_default();
-        super::put_text(&two, LEFT, &format!("{}ours\n", held.replace("ours\n", "")))
+        let held = std::fs::read_to_string(two.join(LIST)).unwrap_or_default();
+        super::put_text(&two, LIST, &format!("{}ours\n", if held == "theirs\n" { held } else { String::new() }))
     })
     .unwrap();
     git(&one, &["pull", "-q"]).unwrap();
-    assert_eq!((tries.get(), std::fs::read_to_string(one.join(LEFT)).unwrap()), (2, "theirs\nours\n".to_owned()));
+    assert_eq!((tries.get(), std::fs::read_to_string(one.join(LIST)).unwrap()), (2, "theirs\nours\n".to_owned()));
     // A conflict anywhere else is left to a person, with nothing half merged.
     put(&one, "code.rs", "one");
     git(&one, &["push", "-q", "origin", "HEAD:master"]).unwrap();

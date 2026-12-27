@@ -1,0 +1,544 @@
+{
+ "causes": [
+  {
+   "id": "sum-tiny-first-reading",
+   "decision": "recording",
+   "functions": [
+    "SUM"
+   ],
+   "bead": "",
+   "decided": "2026-12-27",
+   "reader": "A recorded #NUM! that Excel did not give again.",
+   "why": "=SUM(G1,G2) with a number below the normal range and its opposite. Asked again on two fresh sheets (stats-r11-s17b 0002, stats-r11-s17d 0000), in both orders, Excel gives 0 as we do.",
+   "match": [
+    {
+     "case": "functions/stats-r11-s17 0050"
+    }
+   ],
+   "cases": 1
+  },
+  {
+   "id": "weeknum-week-start",
+   "decision": "varies",
+   "functions": [
+    "WEEKNUM"
+   ],
+   "bead": "",
+   "decided": "2026-12-27",
+   "reader": "With a second argument Excel does not list, such as 99 or 30, Excel uses the week start that the WEEKNUM before it left behind, or gives #NUM!. The same formula therefore gives different answers in different workbooks. DNA Calc follows the WEEKNUM before it where the order is certain.",
+   "why": "The sets weeknum-pass, money-r13-ed5, -ed6 and -lf1 show the state; which functions between two WEEKNUMs clear it is only partly known.",
+   "match": [
+    {
+     "formula": "*WEEKNUM(*"
+    },
+    {
+     "function": "WEEKNUM"
+    }
+   ],
+   "cases": 38
+  },
+  {
+   "id": "fieldvalue-of-an-error",
+   "decision": "version",
+   "functions": [
+    "FIELDVALUE"
+   ],
+   "bead": "",
+   "decided": "2026-12-27",
+   "reader": "Given an error, Excel 2611 and earlier answer #FIELD!; from version 2612 Excel passes the error on. DNA Calc does what the chosen version does, and the newest is the default.",
+   "why": "excel_version.rs, Change::FieldValueError. The recorded workbook cells are from the older version.",
+   "match": [
+    {
+     "source": "workbook",
+     "formula": "*FIELDVALUE(*"
+    }
+   ],
+   "cases": 3
+  },
+  {
+   "id": "info-of-this-session",
+   "decision": "varies",
+   "functions": [
+    "INFO"
+   ],
+   "bead": "",
+   "decided": "2026-12-27",
+   "reader": "INFO(\"numfile\") counts the sheets that are open in Excel, and INFO(\"directory\") names a folder of the computer, so the answers belong to the session.",
+   "why": "money-r14-n18 was asked in an Excel with other workbooks open.",
+   "match": [
+    {
+     "function": "INFO"
+    }
+   ],
+   "cases": 2
+  },
+  {
+   "id": "amordegrc-part-of-a-period",
+   "decision": "varies",
+   "functions": [
+    "AMORDEGRC"
+   ],
+   "bead": "dc-ymjf.2.42",
+   "decided": "2026-12-27",
+   "reader": "For a period below 1, Excel gives a number left over from what it calculated before: the same formula gave four different answers in one run. DNA Calc declines instead of making one up.",
+   "why": "Sixteen repeats of one call gave four answers (dc-ymjf.2.42). Which earlier call decides is known in part; nothing stable can be matched.",
+   "match": [
+    {
+     "function": "AMORDEGRC",
+     "kind": "refused"
+    }
+   ],
+   "cases": 7
+  },
+  {
+   "id": "text-calendar-month",
+   "decision": "varies",
+   "functions": [
+    "TEXT"
+   ],
+   "bead": "",
+   "decided": "2026-12-27",
+   "reader": "For a few calendars chosen by a number in the format, such as [$-80000], the short month name (mmmmm) past the last month depends on the computer Excel runs on. DNA Calc declines.",
+   "why": "Asked on one computer only; the letter does not follow from the date or the format.",
+   "match": [
+    {
+     "formula": "*TEXT(*",
+     "kind": "refused"
+    }
+   ],
+   "cases": 26
+  },
+  {
+   "id": "randarray-past-the-largest-number",
+   "decision": "documented",
+   "functions": [
+    "RANDARRAY"
+   ],
+   "bead": "",
+   "decided": "2026-12-27",
+   "reader": "When a bound is the result of an overflow, Excel gives numbers that lie outside the bounds asked for. DNA Calc declines.",
+   "why": "The answers are random, so no rule can be checked against them, and no workbook can use them.",
+   "match": [
+    {
+     "function": "RANDARRAY",
+     "kind": "refused"
+    }
+   ],
+   "cases": 8
+  },
+  {
+   "id": "japanese-byte-functions",
+   "decision": "repair",
+   "functions": [
+    "ASC",
+    "DBCS",
+    "PHONETIC",
+    "FINDB",
+    "LEFTB",
+    "LENB",
+    "MIDB",
+    "REPLACEB",
+    "RIGHTB",
+    "SEARCHB"
+   ],
+   "bead": "dc-nq3s7",
+   "decided": "2026-12-27",
+   "reader": "Under a Japanese Windows region these functions count and convert double-byte characters. DNA Calc declines there; under other regions it gives Excel's answers.",
+   "why": "Answers are kept in the region-ja-JP and fuzz-ja-JP sets.",
+   "match": [
+    {
+     "function": "ASC",
+     "kind": "refused"
+    },
+    {
+     "function": "DBCS",
+     "kind": "refused"
+    },
+    {
+     "function": "PHONETIC",
+     "kind": "refused"
+    },
+    {
+     "function": "FINDB",
+     "kind": "refused"
+    },
+    {
+     "function": "LEFTB",
+     "kind": "refused"
+    },
+    {
+     "function": "LENB",
+     "kind": "refused"
+    },
+    {
+     "function": "MIDB",
+     "kind": "refused"
+    },
+    {
+     "function": "REPLACEB",
+     "kind": "refused"
+    },
+    {
+     "function": "RIGHTB",
+     "kind": "refused"
+    },
+    {
+     "function": "SEARCHB",
+     "kind": "refused"
+    }
+   ],
+   "cases": 68
+  },
+  {
+   "id": "turkish-dotted-i",
+   "decision": "repair",
+   "functions": [
+    "LOWER",
+    "UPPER",
+    "PROPER",
+    "SEARCH",
+    "SORT",
+    "-"
+   ],
+   "bead": "dc-h066q",
+   "decided": "2026-12-27",
+   "reader": "Under a Turkish Windows region Excel treats i and ı as two letters, each with its own capital. DNA Calc does not do that yet.",
+   "why": "Answers are kept in the set region-tr-TR.",
+   "match": [
+    {
+     "case": "functions/region-tr-TR *"
+    }
+   ],
+   "cases": 9
+  },
+  {
+   "id": "ets-almost-equal-times",
+   "decision": "documented",
+   "functions": [
+    "FORECAST.ETS.STAT",
+    "FORECAST.ETS.SEASONALITY",
+    "FORECAST.ETS"
+   ],
+   "bead": "dc-mdn6p.12",
+   "decided": "2026-12-27",
+   "reader": "When points of the timeline lie closer together than the rounding of their numbers, Excel's answer depends on that rounding, and DNA Calc can give another number or another error.",
+   "why": "Gaps below the last digit of the times: no timeline of dates or steps has them.",
+   "match": [
+    {
+     "case": "functions/ets-nearly-equal-times *"
+    },
+    {
+     "case": "functions/stats-r11-s01b *"
+    },
+    {
+     "case": "functions/fuzz-20261223T2342-2 *"
+    },
+    {
+     "case": "functions/sweep-FORECAST.ETS.STAT-20261224T1616-2 *"
+    },
+    {
+     "case": "functions/fuzz-20261226T0733-3 0002"
+    },
+    {
+     "case": "functions/fuzz-20261226T0733-3 0003"
+    },
+    {
+     "case": "functions/fuzz-20261226T0733-3 0004"
+    },
+    {
+     "case": "functions/fuzz-20261226T0733-3 0007"
+    },
+    {
+     "case": "functions/fuzz-20261226T0733-3 0008"
+    }
+   ],
+   "cases": 26
+  },
+  {
+   "id": "ets-stat-short-season",
+   "decision": "repair",
+   "functions": [
+    "FORECAST.ETS.STAT"
+   ],
+   "bead": "dc-mdn6p.12",
+   "decided": "2026-12-27",
+   "reader": "For four points with uneven gaps and a season of 2 given, the smoothing value differs from Excel's.",
+   "why": "=FORECAST.ETS.STAT(B1:B4,C1:C4,1,2) over month ends (43890, 43920, 43950, 44000): Excel 0.998, ours 0.501. An ordinary question, found by the fuzzer on 26 December.",
+   "match": [
+    {
+     "case": "functions/fuzz-20261226T0733-3 0006"
+    }
+   ],
+   "cases": 1
+  },
+  {
+   "id": "ets-close-seasons",
+   "decision": "documented",
+   "functions": [
+    "FORECAST.ETS.SEASONALITY",
+    "FORECAST.ETS"
+   ],
+   "bead": "dc-mdn6p.27",
+   "decided": "2026-12-27",
+   "reader": "When a history has no clear season, two season lengths can fit almost equally well, and Excel and DNA Calc then sometimes choose different ones. In histories with a visible season they agree.",
+   "why": "What is left are random walks and near ties: 599 of 600 ordinary histories agree, and 210 of the bank's rows are ties in the last digits. Two reviews (docs/research, seasons) found no further rule.",
+   "match": [
+    {
+     "function": "FORECAST.ETS.SEASONALITY",
+     "excel": "0x*",
+     "ours": "0x*"
+    },
+    {
+     "formula": "=FORECAST.ETS.SEASONALITY(*",
+     "excel": "0x*",
+     "ours": "0x*"
+    }
+   ],
+   "cases": 266
+  },
+  {
+   "id": "ets-very-far-ahead",
+   "decision": "documented",
+   "functions": [
+    "FORECAST.ETS"
+   ],
+   "bead": "dc-mdn6p.12",
+   "decided": "2026-12-27",
+   "reader": "For a forecast a billion or more steps ahead, the answer can differ in the last binary digit.",
+   "why": "Seen from 2^30 steps on; the rule for a gap of 2^31 steps is Excel's own.",
+   "match": [
+    {
+     "function": "FORECAST.ETS",
+     "kind": "last-bit"
+    }
+   ],
+   "cases": 4
+  },
+  {
+   "id": "ets-confint-near-overflow",
+   "decision": "repair",
+   "functions": [
+    "FORECAST.ETS.CONFINT"
+   ],
+   "bead": "dc-mdn6p.12",
+   "decided": "2026-12-27",
+   "reader": "With values around 1E+154, whose squares are near the largest number, the interval differs.",
+   "why": "One kept case, ets-confint-edges.",
+   "match": [
+    {
+     "function": "FORECAST.ETS.CONFINT"
+    }
+   ],
+   "cases": 1
+  },
+  {
+   "id": "mod-below-the-normal-range",
+   "decision": "repair",
+   "functions": [
+    "MOD"
+   ],
+   "bead": "dc-mdn6p.24",
+   "decided": "2026-12-27",
+   "reader": "With parts below the smallest ordinary number (2.2E-308), Excel gives a remainder and DNA Calc gives #NUM!.",
+   "why": "",
+   "match": [
+    {
+     "function": "MOD"
+    }
+   ],
+   "cases": 5
+  },
+  {
+   "id": "nth-of-the-largest-number",
+   "decision": "repair",
+   "functions": [
+    "LARGE",
+    "SMALL",
+    "PERCENTILE",
+    "PERCENTILE.INC"
+   ],
+   "bead": "dc-mdn6p.25",
+   "decided": "2026-12-27",
+   "reader": "When a range holds numbers at the very top of what Excel can hold (1.79E+308), Excel gives a number and DNA Calc #NUM!.",
+   "why": "",
+   "match": [
+    {
+     "function": "LARGE",
+     "ours": "error:Num"
+    },
+    {
+     "function": "SMALL",
+     "ours": "error:Num"
+    },
+    {
+     "function": "PERCENTILE",
+     "ours": "error:Num"
+    },
+    {
+     "function": "PERCENTILE.INC",
+     "ours": "error:Num"
+    }
+   ],
+   "cases": 4
+  },
+  {
+   "id": "percentrank-many-digits",
+   "decision": "repair",
+   "functions": [
+    "PERCENTRANK.EXC"
+   ],
+   "bead": "dc-mdn6p.29",
+   "decided": "2026-12-27",
+   "reader": "Asked for 300 digits, the answer differs in the last binary digits.",
+   "why": "",
+   "match": [
+    {
+     "function": "PERCENTRANK.EXC"
+    }
+   ],
+   "cases": 1
+  },
+  {
+   "id": "xirr-that-does-not-settle",
+   "decision": "repair",
+   "functions": [
+    "XIRR"
+   ],
+   "bead": "dc-mdn6p.7",
+   "decided": "2026-12-27",
+   "reader": "For one set of payments Excel gives up with #NUM! where DNA Calc still finds a rate.",
+   "why": "The kept case is fuzz-20261223T0428-1 0000.",
+   "match": [
+    {
+     "function": "XIRR"
+    }
+   ],
+   "cases": 1
+  },
+  {
+   "id": "let-names-like-cells",
+   "decision": "repair",
+   "functions": [
+    "LET"
+   ],
+   "bead": "dc-mdn6p.21",
+   "decided": "2026-12-27",
+   "reader": "With a name that is also a cell address, such as =LET(B2,5,C3), Excel gives one value and DNA Calc several.",
+   "why": "",
+   "match": [
+    {
+     "function": "LET"
+    }
+   ],
+   "cases": 3
+  },
+  {
+   "id": "linest-many-columns",
+   "decision": "ask",
+   "functions": [
+    "LINEST"
+   ],
+   "bead": "dc-mdn6p.10",
+   "decided": "2026-12-27",
+   "reader": "With 65 columns the recorded answer is one value where DNA Calc fills a range. The recording may have lost the rest.",
+   "why": "The first value agrees. The Excel service reads 64 rows of a range (dc-c6431), so the question goes back to Excel with fewer columns.",
+   "match": [
+    {
+     "function": "LINEST"
+    }
+   ],
+   "cases": 2
+  },
+  {
+   "id": "mdeterm-of-an-overflow",
+   "decision": "repair",
+   "functions": [
+    "MDETERM"
+   ],
+   "bead": "dc-mdn6p.4",
+   "decided": "2026-12-27",
+   "reader": "The determinant of one number that is itself an overflow is #NUM! in Excel; DNA Calc hands the overflow on.",
+   "why": "",
+   "match": [
+    {
+     "function": "MDETERM"
+    }
+   ],
+   "cases": 2
+  },
+  {
+   "id": "wrapcols-text-padding",
+   "decision": "repair",
+   "functions": [
+    "WRAPCOLS"
+   ],
+   "bead": "dc-mdn6p.28",
+   "decided": "2026-12-27",
+   "reader": "With text as the padding of a range that holds mixed values, DNA Calc declines a few layouts.",
+   "why": "",
+   "match": [
+    {
+     "function": "WRAPCOLS"
+    }
+   ],
+   "cases": 5
+  },
+  {
+   "id": "placed-at-the-edge",
+   "decision": "documented",
+   "functions": [
+    "-"
+   ],
+   "bead": "",
+   "decided": "2026-12-27",
+   "reader": "Results that would run past the edge of the sheet are too large to be read back from Excel, so they are not compared.",
+   "why": "Two tests of where a result is placed, not of a function. The error Excel shows is compared in the other cases of the set.",
+   "match": [
+    {
+     "case": "functions/spill-placement/*"
+    },
+    {
+     "case": "*spill-placement*"
+    }
+   ],
+   "cases": 2
+  },
+  {
+   "id": "textsplit-no-room",
+   "decision": "recording",
+   "functions": [
+    "TEXTSPLIT"
+   ],
+   "bead": "",
+   "decided": "2026-12-27",
+   "reader": "Rows in which Excel said #SPILL! because the sheet beside the formula was in use.",
+   "why": "Asked again on an empty sheet, Excel gives the whole range as we do: migration/evidence/dc-1943-textsplit-replay.json.gz.",
+   "match": [
+    {
+     "function": "TEXTSPLIT",
+     "excel": "error:Spill",
+     "kind": "excluded"
+    }
+   ],
+   "cases": 2
+  },
+  {
+   "id": "ets-questions-not-asked",
+   "decision": "ask",
+   "functions": [
+    "-"
+   ],
+   "bead": "dc-mdn6p.12",
+   "decided": "2026-12-27",
+   "reader": "Ten cells of a test workbook wait for Excel's answer.",
+   "why": "The section prefix_metadata of dcj9k_r38_ets has no capture for this workbook.",
+   "match": [
+    {
+     "source": "workbook",
+     "kind": "not-asked"
+    }
+   ],
+   "cases": 1
+  }
+ ]
+}
