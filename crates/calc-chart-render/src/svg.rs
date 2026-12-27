@@ -1061,7 +1061,9 @@ fn text_colour(svg: String, chart: &ChartView) -> String {
         if target.as_deref() == Some("title") && let Some(bold) = chart.text_style.bold {
             svg_attribute(&mut tag, "font-weight", if bold { "700" } else { "400" });
         }
-        if let Some(style) = target.as_ref().and_then(|key| chart.element_text.get(key)) {
+        // An entry of the legend can have letters of its own.
+        let entry = tag.split(" data-chart-entry=\"").nth(1).and_then(|s| s.split('"').next()).map(|entry| format!("legend-entry:{entry}"));
+        for style in [&target, &entry].into_iter().flatten().filter_map(|key| chart.element_text.get(key)) {
             if let Some(size) = style.size.filter(|n| (100..=40900).contains(n)) {
                 svg_attribute(
                     &mut tag,
@@ -1245,6 +1247,45 @@ fn moved_labels(svg: String, chart: &ChartView, width: f64, height: f64) -> Stri
         }
         result.push_str(&tag);
         rest = &rest[end + 1..];
+    }
+    result.push_str(rest);
+    result
+}
+
+/// The labels that show the key of their series, each with the key before its text.
+fn keyed_labels(svg: String, chart: &ChartView) -> String {
+    const KEY: f64 = 7.;
+    let all: Vec<_> = chart.plots.iter().flat_map(|plot| plot.series.iter().map(move |series| (plot, series))).collect();
+    if !all.iter().filter_map(|(_, series)| series.labels.as_ref()).any(|labels| labels.legend_key || labels.points.iter().any(|(_, own)| own.legend_key)) {
+        return svg;
+    }
+    let mut result = String::with_capacity(svg.len());
+    let mut rest = svg.as_str();
+    while let Some(start) = rest.find("<text data-dnacalc=\"chart-") {
+        let Some((end, close)) = rest[start..].find('>').zip(rest[start..].find("</text>")).map(|(end, close)| (start + end + 1, start + close)) else { break };
+        result.push_str(&rest[..start]);
+        let tag = &rest[start..end];
+        if (tag.contains("chart-value-label") || tag.contains("chart-data-label"))
+            && let Some((at, point)) = point_of(tag)
+            && let Some((plot, series)) = all.get(at)
+            && let Some(labels) = &series.labels
+            && labels.points.iter().find(|(own, _)| *own as usize == point).map_or(labels, |(_, own)| own).legend_key
+            && let (Some(x), Some(y)) = (number_in(tag, "x"), number_in(tag, "y"))
+        {
+            let [left, top, _, bottom] = label_box(tag, (x, y), &rest[end..close], label_size(labels, point));
+            let color = point_paint(series, point).and_then(|paint| paint.fill.clone()).unwrap_or_else(|| {
+                if plot.vary_colors && !series.explicit_color { calc_host::chart::automatic_colour(&chart.palette, point, series.values.len()) } else { series.color.clone() }
+            });
+            // The key of a line is a line.
+            let height = if matches!(plot.kind, ChartKind::Line | ChartKind::Scatter) { 2. } else { KEY };
+            let _ = write!(
+                result,
+                "<rect data-dnacalc=\"chart-label-key\" x=\"{:.1}\" y=\"{:.1}\" width=\"{KEY}\" height=\"{height}\" fill=\"#{color}\"/>",
+                left - KEY, (top + bottom - height) / 2.
+            );
+        }
+        result.push_str(&rest[start..close]);
+        rest = &rest[close..];
     }
     result.push_str(rest);
     result
@@ -1445,7 +1486,7 @@ fn marks(chart: &ChartView, width: f64, height: f64) -> Places {
 /// The chart's markup, `width` by `height` pixels.
 pub fn chart_svg(chart: &ChartView, width: f64, height: f64) -> String {
     PLACES.with_borrow_mut(Places::clear);
-    let mut svg = with_shadows(lines_of_labels(turned_labels(behind_labels(moved_labels(with_gradients(render_chart(chart, width, height, None)), chart, width, height), chart), chart)), width, height);
+    let mut svg = with_shadows(lines_of_labels(keyed_labels(turned_labels(behind_labels(moved_labels(with_gradients(render_chart(chart, width, height, None)), chart, width, height), chart), chart), chart)), width, height);
     if !chart.shapes.is_empty()
         && let Some(end) = svg.rfind("</svg>")
     {
@@ -1856,12 +1897,17 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
                     Some(_) => (x + widths[..i].iter().sum::<f64>(), y, widths[i]),
                     None => (x + col as f64 * slot, y + row as f64 * row_height, slot),
                 };
+                let (number, middle) = (number_of(shown[i]), baseline - legend_pixels * 0.32);
+                note(&format!("legend-entry:{number}"), [x, y, (key_width + 4. + text_width(name, legend_pixels)).min(slot), row_height]);
+                note(&format!("legend-key:{number}"), [x, y + middle - 3.5, key_width, 7.]);
                 let _ = write!(
                     svg,
-                    "<g data-dnacalc=\"chart-legend\" data-position=\"{position}\" data-entry=\"{}\" aria-label=\"{}\"><svg x=\"{x:.1}\" y=\"{y:.1}\" width=\"{slot:.1}\" height=\"{row_height:.1}\" overflow=\"hidden\">{}<text data-chart-text=\"legend\" x=\"{:.0}\" y=\"{baseline:.1}\" fill=\"{TEXT}\">{}</text></svg></g>",
-                    number_of(shown[i]),
+                    "<g data-dnacalc=\"chart-legend\" data-position=\"{position}\" data-entry=\"{}\" aria-label=\"{}\"><svg x=\"{x:.1}\" y=\"{y:.1}\" width=\"{slot:.1}\" height=\"{row_height:.1}\" overflow=\"hidden\">{}<text data-chart-text=\"legend\"{} x=\"{:.0}\" y=\"{baseline:.1}\" fill=\"{TEXT}\">{}</text></svg></g>",
+                    number,
                     escape(name),
-                    key(shown[i], color, baseline - legend_pixels * 0.32),
+                    key(shown[i], color, middle),
+                    Some(number).filter(|entry| chart.element_text.contains_key(&format!("legend-entry:{entry}")))
+                        .map_or_else(String::new, |entry| format!(" data-chart-entry=\"{entry}\"")),
                     key_width + 4.,
                     escape(name)
                 );
@@ -4097,23 +4143,41 @@ fn label_text(series: &calc_host::chart::SeriesView, j: usize, value: f64, share
     if labels.deleted {
         return None;
     }
-    if let Some(shown) = shown_cell(series, j) {
+    let category = || series.categories.get(j).cloned().flatten().map(|v| text_of(&v)).unwrap_or_else(|| (j + 1).to_string());
+    let value = || shown_value(series, j).unwrap_or_else(|| label(value, 0.0));
+    let cell = || series.label_cells.get(j).cloned().flatten();
+    let size = || series.sizes.get(j).copied().flatten().map(|size| label(size, 0.0));
+    if let Some(mut shown) = shown_cell(series, j) {
+        if labels.fields {
+            for (field, text) in [
+                ("[CELLRANGE]", cell()), ("[SERIESNAME]", Some(name.to_owned())), ("[CATEGORYNAME]", Some(category())), ("[XVALUE]", Some(category())),
+                ("[VALUE]", Some(value())), ("[YVALUE]", Some(value())), ("[BUBBLESIZE]", size()), ("[PERCENTAGE]", share.clone()),
+            ] {
+                shown = shown.replace(field, &text.unwrap_or_default());
+            }
+        }
         return Some(shown);
     }
     let mut parts = Vec::new();
+    if labels.cells && let Some(cell) = cell() {
+        parts.push(cell);
+    }
     if labels.series {
         parts.push(name.to_owned());
     }
     if labels.category {
-        parts.push(series.categories.get(j).cloned().flatten().map(|v| text_of(&v)).unwrap_or_else(|| (j + 1).to_string()));
+        parts.push(category());
     }
     if labels.value {
-        parts.push(shown_value(series, j).unwrap_or_else(|| label(value, 0.0)));
+        parts.push(value());
+    }
+    if labels.bubble_size && let Some(size) = size() {
+        parts.push(size);
     }
     if labels.percent && let Some(share) = share {
         parts.push(share);
     }
-    (!parts.is_empty()).then(|| parts.join(labels.separator.as_deref().unwrap_or(", ")))
+    (!parts.is_empty() || labels.legend_key).then(|| parts.join(labels.separator.as_deref().unwrap_or(", ")))
 }
 
 /// The value of the point `j` in the number format of its label, else as its cell shows it.
@@ -6312,6 +6376,24 @@ mod ui29_chart_tests {
         let above = lines((3., -30.), true);
         assert_eq!((above.len(), above[0].matches('L').count()), (1, 1), "{above:?}");
         assert_eq!(lines((0., 40.), true), Vec::<String>::new(), "on its own column");
+    }
+
+    /// A label shows the text of its cell before its other parts, and its key before its text.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn labels_show_their_cells_and_keys() {
+        let mut chart = small_chart();
+        let series = &mut chart.plots[0].series[0];
+        series.label_cells = vec![Some("good & new".into())];
+        let without = chart_svg(&chart, 640., 360.);
+        assert!(!without.contains("good"), "{without}");
+        chart.plots[0].series[0].labels = Some(calc_host::ChartLabels { value: true, cells: true, ..Default::default() });
+        let cells = chart_svg(&chart, 640., 360.);
+        assert!(cells.contains(">good &amp; new, "), "{cells}");
+        chart.plots[0].series[0].labels = Some(calc_host::ChartLabels { cells: true, legend_key: true, ..Default::default() });
+        let keyed = chart_svg(&chart, 640., 360.);
+        assert!(keyed.contains(">good &amp; new<"), "{keyed}");
+        assert!(keyed.matches("<rect").count() > cells.matches("<rect").count(), "{keyed}");
     }
 
     /// dc-zjsg.6: every kind of chart that Insert makes besides the first ones is drawn, saved and read again as the

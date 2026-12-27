@@ -293,6 +293,8 @@ pub struct SeriesView {
     pub label_values: Vec<Option<String>>,
     /// The same for each point whose labels have a number format of their own.
     pub formatted_values: Vec<Option<String>>,
+    /// The texts of the cells that the labels can show, by point.
+    pub label_cells: Vec<Option<String>>,
 }
 
 /// One plot of a chart.
@@ -920,11 +922,7 @@ impl HostState {
                                     .or_else(|| plot.labels.clone())
                                     .filter(|l| {
                                         !l.deleted
-                                            && (l.value
-                                                || l.category
-                                                || l.series
-                                                || l.percent
-                                                || !l.points.is_empty())
+                                            && (l.shows() || !l.points.is_empty())
                                     })
                                     .map(|mut labels| {
                                         written(&mut labels.text);
@@ -944,7 +942,7 @@ impl HostState {
                                         labels
                                     });
                                 let label_values = if chart.data_table.is_some() || labels.as_ref().is_some_and(|l| {
-                                    l.value || l.points.iter().any(|(_, p)| p.value)
+                                    l.value || l.points.iter().any(|(_, p)| p.value || p.fields)
                                 }) {
                                     self.simple_value_labels(
                                         series.values.as_ref(),
@@ -1045,6 +1043,7 @@ impl HostState {
                                     labels,
                                     label_values,
                                     formatted_values,
+                                    label_cells: self.label_cells(series.label_cells.as_ref(), origin, layouts, &mut saved),
                                     error_bars,
                                     trendlines,
                                     sizes,
@@ -1333,6 +1332,29 @@ impl HostState {
             (area.cell_count() == 1).then(|| self.formatted_number(area.first(), value))?
         })();
         shown.unwrap_or_else(|| text_of(value))
+    }
+
+    /// The texts of the cells that data labels show, as the cells show them.
+    fn label_cells(&self, data: Option<&ChartData>, origin: CellKey, layouts: Option<&AxisLayouts>, saved: &mut bool) -> Vec<Option<String>> {
+        let Some(data) = data else { return Vec::new() };
+        let read = self.source_values(data, origin, layouts);
+        *saved |= read.saved;
+        let cells: Vec<_> = data.formula.as_deref().filter(|_| !read.stored).into_iter()
+            .flat_map(|formula| self.chart_areas(formula, origin))
+            .flat_map(|area| {
+                let columns = area.first().column()..=area.last().column();
+                (area.first().row()..=area.last().row()).flat_map(move |row| columns.clone().map(move |column| (area.sheet(), row, column)))
+            })
+            .filter_map(|(sheet, row, column)| CellKey::new(sheet, row, column).ok())
+            .filter(|cell| layouts.is_none_or(|layouts| layouts.cell_visible(*cell)))
+            .take(read.values.len())
+            .collect();
+        read.values.iter().enumerate()
+            .map(|(at, value)| {
+                let value = value.as_ref()?;
+                Some(cells.get(at).and_then(|cell| self.formatted_number(*cell, value)).unwrap_or_else(|| text_of(value)))
+            })
+            .collect()
     }
 
     /// The number `value` of the cell at `at` as the cell's own format shows it; `None` for one that has none.
@@ -3684,6 +3706,7 @@ pub(crate) fn forget_removed(chart: &mut calc_doc_model::Chart) {
     if chart.legend.is_none() {
         gone.push("legend".into());
         chart.legend_hidden.clear();
+        gone.extend(chart.element_text.keys().filter(|key| key.starts_with("legend-entry:")).cloned());
     }
     crate::chart_styles::dress_added(chart);
     for part in gone {
@@ -3691,6 +3714,7 @@ pub(crate) fn forget_removed(chart: &mut calc_doc_model::Chart) {
         chart.element_paint.remove(&part);
         chart.element_turn.remove(&part);
         chart.element_place.remove(&part);
+        chart.settings.retain(|name, _| !name.strip_prefix(&part).is_some_and(|rest| rest.starts_with('/')));
     }
 }
 
@@ -3922,9 +3946,10 @@ pub(crate) fn make_series(
         SourceShape::Bubbles => count.div_ceil(2),
         SourceShape::First | SourceShape::Counted | SourceShape::Levels => 1,
     };
-    // Several category lines over several points are multi-level categories, which only the hierarchy charts take.
-    if categories > 1 && points > 1 && !matches!(shape, SourceShape::Levels | SourceShape::Counted) {
-        return Err(fail("Multi-level categories are not modelled"));
+    // Several category lines over several points are names in levels, which points in a plane do not have.
+    let levels = categories > 1 && points > 1 && matches!(shape, SourceShape::Series | SourceShape::First);
+    if categories > 1 && points > 1 && scatter {
+        return Err(fail("X values in several columns are not modelled"));
     }
     let cats = if shape == SourceShape::Counted {
         None
@@ -3981,8 +4006,18 @@ pub(crate) fn make_series(
             smooth: false,
             invert: false,
             invert_color: None,
+            label_cells: None,
             points: Vec::new(),
         });
+    }
+    if levels {
+        for series in &mut series {
+            let (names, outer) = host.category_levels(series, area.first(), None).ok_or_else(|| fail("Select the names beside the values"))?;
+            if let Some(held) = &mut series.categories {
+                held.cache = names.values.iter().map(|name| name.as_ref().map(text_of).filter(|name| !name.is_empty())).collect();
+            }
+            series.outer_levels = outer;
+        }
     }
     Ok(series)
 }

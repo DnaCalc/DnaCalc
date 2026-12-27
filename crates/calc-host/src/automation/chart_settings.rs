@@ -327,22 +327,22 @@ impl WorkbookAutomation {
         });
         add("ChartGroup", "HasSeriesLines", Put, |m, t, c| {
             let value = geometry::boolean(one(c)?)?;
-            m.put_group_setting(t, c, "serLines", value.then(|| "1".to_owned()))
+            m.put_group_lines(t, c, "HasSeriesLines", value)
         });
         add("ChartGroup", "SeriesLines", Get, |m, t, c| {
             no_args(c)?;
             let shown = m.group_read(t, |plot| plot.settings.contains_key("serLines") && (round(plot) || matches!(plot.grouping.as_deref(), Some("stacked" | "percentStacked"))))?;
-            if shown { Ok(AutoValue::Object(object("SeriesLines", t.key.clone()))) } else { Err(no_value()) }
+            if !shown {
+                return Err(no_value());
+            }
+            let (part, (workbook, sheet, _)) = (Self::chart_token(t)?, Self::report_key(t)?);
+            let lines = calc_object_model::ChartElement::Group(calc_object_model::GroupPart::SeriesLines, Self::plot_of(t)?);
+            Ok(report(workbook, sheet, "SeriesLines", ReportItem::ChartElement(part, lines, calc_object_model::ElementFace::Itself)))
         });
-        add("SeriesLines", "Name", Get, |m, t, c| {
-            no_args(c)?;
-            m.group_read(t, |_| AutoValue::text("Seriesline 1"))
-        });
-        add("SeriesLines", "Delete", Method, |m, t, c| {
-            no_args(c)?;
-            m.put_group_setting(t, c, "serLines", None)?;
-            Ok(AutoValue::Bool(true))
-        });
+        // `chart_element_member` answers these.
+        for (member, kind) in [("Name", Get), ("Border", Get), ("Format", Get), ("Select", Method), ("Delete", Method)] {
+            add("SeriesLines", member, kind, |_, _, _| Err(geometry::type_mismatch()));
+        }
         add("ChartGroup", "ShowNegativeBubbles", Get, |m, t, c| {
             no_args(c)?;
             Ok(AutoValue::Bool(m.group_read(t, |plot| on(&plot.settings, "showNegBubbles", false))?))
@@ -543,16 +543,20 @@ impl WorkbookAutomation {
             });
             add(class, "ReadingOrder", Get, |m, t, c| {
                 no_args(c)?;
-                m.labels_shown(t)?;
-                Ok(AutoValue::I4(-5002))
+                let said = m.labels_shown(t)?.and_then(|labels| labels.right_to_left);
+                Ok(AutoValue::I4(match said { None => -5002, Some(false) => -5003, Some(true) => -5004 }))
             });
             add(class, "ReadingOrder", Put, |m, t, c| {
-                m.labels_shown(t)?;
-                match geometry::integer(one(c)?)? {
-                    -5002 | -5003 => Ok(AutoValue::Empty),
-                    -5004 => Err(AutoError::not_modelled(c.label(), OWNER)),
-                    _ => Err(no_value()),
-                }
+                let said = match geometry::integer(one(c)?)? {
+                    -5002 => None,
+                    -5003 => Some(false),
+                    -5004 => Some(true),
+                    _ => return Err(no_value()),
+                };
+                m.labels_edit(t, c, |labels| {
+                    labels.right_to_left = said;
+                    labels.points.iter_mut().for_each(|(_, own)| own.right_to_left = None);
+                })
             });
         }
         add("DataLabels", "Type", Put, |m, t, c| {
@@ -565,6 +569,17 @@ impl WorkbookAutomation {
             let series = object("Series", ObjectKey::Report { workbook, sheet, item: ReportItem::Series(chart, Self::held_series(t)?) });
             m.invoke_named(&series, "ApplyDataLabels", Method, &[AutoValue::I4(value as i32)])?;
             Ok(AutoValue::Empty)
+        });
+        add("DataLabel", "Type", Put, |m, t, c| {
+            let value = geometry::integer(one(c)?)?;
+            let (plot, _) = m.series_plot(t)?;
+            if !matches!(value, -4142 | 2..=5) || matches!(value, 3 | 5) && !m.real_chart(t, |chart| round(&chart.plots[plot]))? {
+                return Err(AutoError::excel(5, "Invalid procedure call or argument"));
+            }
+            m.labels_edit(t, c, |labels| {
+                (labels.value, labels.category, labels.percent) = (value == 2, matches!(value, 4 | 5), matches!(value, 3 | 5));
+                (labels.series, labels.cells, labels.bubble_size, labels.legend_key) = (false, false, false, false);
+            })
         });
         add("DataLabels", "AutoText", Get, |m, t, c| {
             no_args(c)?;
@@ -662,6 +677,24 @@ impl WorkbookAutomation {
         Ok(report(workbook, sheet, "LegendKey", item.ok_or_else(plain_failure)?))
     }
 
+    /// The number of the entry in the legend that a key belongs to.
+    pub(super) fn key_number(&self, target: &ObjectRef) -> Result<u32, AutoError> {
+        let ObjectKey::Report { item, .. } = &target.key else { return Err(geometry::type_mismatch()) };
+        if let ReportItem::Point(_, _, point) = item {
+            return Ok(*point);
+        }
+        let (own, _) = self.series_at(target)?;
+        let own = own as usize;
+        self.real_chart(target, |chart| {
+            let shown: Vec<_> = chart.plots.iter().flat_map(|plot| &plot.series).enumerate().filter(|(_, series)| !series.filtered).collect();
+            let place = shown.iter().position(|(at, _)| *at == own)?;
+            Some(match item {
+                ReportItem::Trendline(_, _, line) => shown.len() + shown[..place].iter().map(|(_, series)| series.trendlines.len()).sum::<usize>() + *line as usize,
+                _ => place,
+            } as u32)
+        })?.ok_or_else(plain_failure)
+    }
+
     fn put_setting(&self, target: &ObjectRef, call: &Call<'_>, setting: &str, value: String) -> Reply {
         self.change_chart(target, call, |chart| {
             chart.settings.insert(setting.to_owned(), value.clone());
@@ -694,7 +727,7 @@ impl WorkbookAutomation {
     }
 
     /// The cells that a range or a formula names, as the file writes them: `Sheet1!$C$3:$C$10`.
-    fn cells_formula(&self, value: &AutoValue) -> Result<String, AutoError> {
+    pub(super) fn cells_formula(&self, value: &AutoValue) -> Result<String, AutoError> {
         let bad = || AutoError::excel(5, "Invalid procedure call or argument");
         let range = match value {
             AutoValue::Object(range) if class_name(range) == "Range" => range.clone(),

@@ -342,6 +342,7 @@ fn source_with_xml(
             (retained.bar_gap, retained.bar_overlap) = (old.bar_gap, old.bar_overlap);
         }
         looks::retain_plot(old, &mut retained).map_err(invalid)?;
+        analysis::retain_lines(old, &mut retained).map_err(invalid)?;
         if retained != *old || !valid_plot_type(old, new) {
             return Err(invalid(
                 "Changing these plot properties is not modelled (dc-zjsg)",
@@ -415,6 +416,7 @@ fn source_with_xml(
                 keep.fill = original.fill.clone();
                 keep.line = original.line.clone();
                 keep.labels = original.labels.clone();
+                keep.label_cells.clone_from(&original.label_cells);
                 keep.show_values = original.show_values;
                 keep.value_labels_source_linked = original.value_labels_source_linked;
                 keep.filtered = original.filtered;
@@ -1428,7 +1430,11 @@ fn plot_series(
                 insert = Some(end);
             }
             (XmlEvent::Start(e), span) => {
-                let end = reader.element_end()?;
+                let lines = if converted { None } else { analysis::patch_lines(xml, reader, &e.name, span, before, after, patches)? };
+                let end = match lines {
+                    Some(end) => end,
+                    None => reader.element_end()?,
+                };
                 if ["barDir", "grouping", "varyColors", "scatterStyle", "radarStyle", "ofPieType"].iter().any(|n| e.name.is(C, n)) {
                     insert = Some(end);
                 }
@@ -1585,16 +1591,16 @@ fn label_group(labels: &calc_doc_model::ChartLabels) -> Vec<(&'static str, Vec<u
         return std::iter::once(("delete", fresh_number("delete", "1"))).chain(gone).collect();
     }
     let shown = |name, on: bool| (name, fresh_number(name, if on { "1" } else { "0" }));
-    let [value, category, series, percent] = label_parts(labels);
+    let [value, category, series, percent, ..] = label_parts(labels);
     vec![
         ("delete", Vec::new()),
         ("dLblPos", labels.position.as_deref().map(|at| fresh_number("dLblPos", at)).unwrap_or_default()),
-        shown("showLegendKey", false),
+        shown("showLegendKey", labels.legend_key),
         shown(value.0, value.1),
         shown(category.0, category.1),
         shown(series.0, series.1),
         shown(percent.0, percent.1),
-        shown("showBubbleSize", false),
+        shown("showBubbleSize", labels.bubble_size),
         ("separator", labels.separator.as_deref().map(separator_xml).unwrap_or_default()),
     ]
 }
@@ -1626,7 +1632,7 @@ fn point_xml(idx: u32, labels: &calc_doc_model::ChartLabels) -> Vec<u8> {
         }
         bytes.extend(label_paint_xml(labels));
         if labels.text != Default::default() && !own_words(labels) {
-            bytes.extend(font::fresh(&labels.text));
+            bytes.extend(font::fresh_labels(labels));
         }
     }
     bytes.extend(labels_group(labels));
@@ -1747,7 +1753,7 @@ fn labels_patch(
                     changes.push(("tx", label_source_xml(point)));
                 }
                 if before.text != point.text && !own_words(point) {
-                    changes.push(("txPr", font::fresh(&point.text)));
+                    changes.push(("txPr", font::fresh_labels(point)));
                 }
                 put_label_children(&retained.children, retained.close, changes, patches);
             }
@@ -1828,7 +1834,6 @@ fn label_changes(
                 changes.push((name, fresh_number(name, if now { "1" } else { "0" })));
             }
         }
-        changes.extend(["showLegendKey", "showBubbleSize"].into_iter().filter(|name| !stated(name)).map(|name| (name, fresh_number(name, "0"))));
     }
     if before.leaders != after.leaders {
         changes.push(("showLeaderLines", fresh_number("showLeaderLines", if after.leaders { "1" } else { "0" })));
@@ -1838,8 +1843,11 @@ fn label_changes(
     }
     changes
 }
-fn label_parts(labels: &calc_doc_model::ChartLabels) -> [(&'static str, bool); 4] {
-    [("showVal", labels.value), ("showCatName", labels.category), ("showSerName", labels.series), ("showPercent", labels.percent)]
+fn label_parts(labels: &calc_doc_model::ChartLabels) -> [(&'static str, bool); 6] {
+    [
+        ("showVal", labels.value), ("showCatName", labels.category), ("showSerName", labels.series), ("showPercent", labels.percent),
+        ("showLegendKey", labels.legend_key), ("showBubbleSize", labels.bubble_size),
+    ]
 }
 /// `c:layout` of a point's label that was moved.
 fn label_layout_xml(moved: Option<&(String, String)>) -> Vec<u8> {
@@ -1856,7 +1864,7 @@ fn label_source_xml(labels: &calc_doc_model::ChartLabels) -> Vec<u8> {
     if source.formula.is_some() {
         return data_xml_with("tx", Some(source), true);
     }
-    font::words("tx", source.cache.first().and_then(Option::as_deref).unwrap_or_default(), &labels.text)
+    font::words("tx", source.cache.first().and_then(Option::as_deref).unwrap_or_default(), &labels.text, labels.fields)
 }
 fn data_xml(slot: &str, data: Option<&ChartData>) -> Vec<u8> {
     data_xml_with(slot, data, false)

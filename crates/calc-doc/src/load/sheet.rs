@@ -1737,6 +1737,7 @@ fn read_view(events: &mut Events<'_>) -> Result<super::geometry::SheetView, Load
                 view.show_row_col_headers = xml_bool("showRowColHeaders");
                 view.show_formulas = xml_bool("showFormulas");
                 view.show_zeros = xml_bool("showZeros");
+                view.right_to_left = xml_bool("rightToLeft");
                 view.show_outline_symbols = xml_bool("showOutlineSymbols");
                 view.grid_color = element.attribute("colorId").and_then(|own| own.trim().parse::<u8>().ok())
                     .filter(|own| *own < 64 && xml_bool("defaultGridColor") == Some(false));
