@@ -203,6 +203,7 @@ pub(crate) fn prepare(host: &HostState, selected: GridArea, rule: &ValidationRul
         error: text(&rule.error_message),
         prompt_title: text(&rule.input_title),
         prompt: text(&rule.input_message),
+        ime_mode: base.as_ref().and_then(|rule| rule.ime_mode.clone()),
         formula1,
         formula2,
     };

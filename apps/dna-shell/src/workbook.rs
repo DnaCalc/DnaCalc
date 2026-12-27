@@ -696,6 +696,7 @@ fn tip_path_changed(
             let previous_button = previous.strip_prefix(path.as_str())
                 .map(str::trim)
                 .filter(|key| !key.is_empty())
+                .filter(|key| !key.contains(['\'', '\\']))
                 .and_then(|key| tips.query_selector(&format!("[data-key-tip='{key}'], [data-key-tip^='{key} ']")).ok().flatten());
             focus_tip(previous_button.or_else(|| tips.first_element_child()));
         }
@@ -1493,7 +1494,7 @@ pub fn workbook(
                         {shortcut_help(session)}
                     </Show>
                 </div>
-                <div class="dna-book-dock-right">{right_docks}{chrome.studio.dock_pages(session, DockSide::Right)}{dna_kit::office_panes::mount(session)}{dna_kit::form_panes::mount(session)}</div>
+                <div class="dna-book-dock-right">{right_docks}{chrome.studio.dock_pages(session, DockSide::Right)}{dna_kit::office_panes::mount(session)}{dna_kit::form_panes::mount(session)}{dna_kit::addin_dialog::mount(session)}{dna_kit::userform_picks::mount(session)}</div>
                 <div class="dna-book-dock-bottom">{bottom_docks}{chrome.studio.dock_pages(session, DockSide::Bottom)}</div>
             </main>
             <Show when=move || tabs.get()>{sheet_tabs::sheet_tabs(session, sheet_tabs::SheetTabs::default())}</Show>

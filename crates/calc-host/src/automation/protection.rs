@@ -3,6 +3,7 @@
 //! profile; the file's own `sheetProtection` (a sheet that loaded protected) counts as contents-protected too.
 use super::*;
 use crate::sheet_protection::HeldProtection;
+use calc_object_model::ReportItem;
 use crate::{Allow, Editor, HostState, ProtectSheet, ProtectedEdit, ProtectionRefusal};
 
 const OWNER: &str = "dc-9b7zd";
@@ -72,7 +73,7 @@ fn wrong_password() -> AutoError {
     )
 }
 
-fn protection_refusal(refusal: ProtectionRefusal) -> AutoError {
+pub(super) fn protection_refusal(refusal: ProtectionRefusal) -> AutoError {
     match refusal {
         ProtectionRefusal::WrongPassword => wrong_password(),
         ProtectionRefusal::PasswordNeeded => AutoError::not_modelled("The password prompt of a protected sheet or workbook", OWNER),
@@ -136,11 +137,80 @@ impl WorkbookAutomation {
         handlers.on("Workbook", "ProtectStructure", InvokeKind::Get, Self::workbook_protect_structure);
     }
 
-    pub(super) fn guard_drawing_objects(&self, session: &HostSession, sheet: SheetId) -> Result<(), AutoError> {
-        if session.host().held_protection(sheet)
-            .is_some_and(|protection| protection.objects && !protection.user_interface_only)
+    /// What a macro may not do to the shapes and charts of a protected sheet (docs/plan/windows-evidence/mvf1 and
+    /// calc-host-vba tests/fixtures/chart-sheets): it moves, colors, names, hides and shows them, but it adds and deletes
+    /// none and changes no text, unless `UserInterfaceOnly` or `DrawingObjects:=False` was set. The settings of a chart
+    /// stay as they are with `UserInterfaceOnly` too, all but its data and what `Format` gives, and a new chart is refused
+    /// under any protection.
+    pub(super) fn guard_objects(&self, target: &ObjectRef, call: &Call<'_>) -> Result<(), AutoError> {
+        let ObjectKey::Report { sheet, ref item, .. } = target.key else { return Ok(()) };
+        let page_member = |name: &str| crate::print_members::MEMBERS.contains(&name) || matches!(name, "Pages" | "Count" | "Parent" | "Creator" | "Application");
+        if matches!(item, ReportItem::ChartPage(_)) && !page_member(&call.member.name) {
+            return Err(AutoError::not_modelled(format!("{} of a chart on a worksheet", call.label()), "dc-3zb90"));
+        }
+        if call.member.invoke == InvokeKind::Get {
+            return Ok(());
+        }
+        let label = call.label();
+        let (class, member) = label.trim_start_matches('_').split_once('.').unwrap_or_default();
+        let is = |words: &[&str]| words.contains(&class);
+        let failed = |number, text: &str| Some(AutoError::excel(number, text));
+        const RANGE: &str = "The specified value is out of range.";
+        const FAILED: &str = "Application-defined or object-defined error";
+        let framed = matches!(item, ReportItem::ChartObject(_) | ReportItem::ChartShape(_) | ReportItem::ChartShapes(_) | ReportItem::ChartPage(_));
+        let of_a_chart = item.chart_part().is_some() && !framed;
+        let new_chart = is(&["ChartObjects"]) && member == "Add" || is(&["Shapes"]) && !of_a_chart && member.starts_with("AddChart");
+        // Whether it is refused under `UserInterfaceOnly` too.
+        let mut always = false;
+        let refusal = if new_chart {
+            failed(1004, FAILED)
+        } else if of_a_chart {
+            always = true;
+            let allowed = is(&["FillFormat", "LineFormat", "ColorFormat", "ChartFormat", "ShadowFormat", "GlowFormat", "SoftEdgeFormat", "ThreeDFormat"])
+                || class.contains("2")
+                || class == "Chart" && (matches!(member, "Name" | "Visible") || member.starts_with("Protect"));
+            if call.member.invoke != InvokeKind::Method && !allowed {
+                Some(AutoError::excel(-2147467259, format!("Method '{member}' of object '{class}' failed")))
+            } else {
+                None
+            }
+        } else if matches!(item, ReportItem::ChartShapes(_)) {
+            None
+        } else if is(&["Shapes", "Buttons", "CheckBoxes", "OptionButtons", "DropDowns", "ListBoxes", "Spinners", "ScrollBars", "GroupBoxes", "Labels", "Pictures", "TextBoxes", "DrawingObjects"])
+            && ["Add", "Build", "Insert", "Paste"].iter().any(|word| member.starts_with(word))
         {
-            return Err(AutoError::not_modelled("Changing a drawing object on a protected sheet", OWNER));
+            if is(&["Shapes"]) { failed(1004, RANGE) } else { Some(AutoError::excel(1004, format!("{member} method of {class} class failed"))) }
+        } else if member == "Duplicate" {
+            always = true;
+            failed(1004, FAILED)
+        } else if member == "Caption" && is(&["Button", "CheckBox", "OptionButton", "Label", "GroupBox"]) {
+            always = true;
+            Some(AutoError::excel(1004, format!("Unable to set the Caption property of the {class} class")))
+        } else if class == "Characters" && matches!(member, "Text" | "Caption") {
+            Some(AutoError::excel(1004, format!("Unable to set the {member} property of the Characters class")))
+        } else if ["Shape", "ShapeRange", "ChartObject", "ChartObjects", "Picture", "Button", "CheckBox", "OptionButton", "TextBox", "DropDown", "ListBox", "Label"].contains(&class)
+            && matches!(member, "Delete" | "Cut")
+            || class.starts_with("TextRange") && !matches!(member, "Select" | "Copy")
+            || class == "TextBox" && matches!(member, "Text" | "Caption")
+            || class == "ChartObject" && matches!(member, "Width" | "Height" | "Left" | "Top")
+        {
+            failed(-2147024809, RANGE)
+        } else {
+            None
+        };
+        let Some(refusal) = refusal else { return Ok(()) };
+        let held = self.with_target(target, |access, _| {
+            let held = Self::session_of(access, call)?.host().held_protection(sheet);
+            let program = held.as_ref().is_some_and(|held| held.objects && (always || !held.user_interface_only));
+            Ok(AutoValue::Bool(program || new_chart && held.is_some()))
+        })?;
+        if matches!(held, AutoValue::Bool(true)) { Err(refusal) } else { Ok(()) }
+    }
+
+    /// Whether a macro may put new objects on the sheet by a way that names none: a paste, a slicer.
+    pub(super) fn guard_drawing_objects(&self, session: &HostSession, sheet: SheetId) -> Result<(), AutoError> {
+        if session.host().held_protection(sheet).is_some_and(|held| held.objects && !held.user_interface_only) {
+            return Err(protected_sheet());
         }
         Ok(())
     }
@@ -310,6 +380,9 @@ impl WorkbookAutomation {
             return Err(geometry::bad_count());
         }
         let password = Self::new_password(call.arg(0))?;
+        let ObjectKey::Worksheet { workbook, .. } = target.key else { return Err(geometry::type_mismatch()) };
+        let runtime = self.runtime();
+        let was_person_only = runtime.app.person_only.borrow().contains(&(workbook, sheet));
         let flag = |index: usize, default: bool| match call.arg(index) {
             AutoValue::Missing | AutoValue::Empty => Ok(default),
             AutoValue::Bool(b) => Ok(*b),
@@ -320,7 +393,8 @@ impl WorkbookAutomation {
             objects: flag(1, true)?,
             contents: flag(2, true)?,
             scenarios: flag(3, true)?,
-            user_interface_only: flag(4, false)?,
+            // Where it is left out, it stays as the sheet's last protection had it, also after an Unprotect.
+            user_interface_only: flag(4, was_person_only)?,
             allow: {
                 let mut allow = [false; 11];
                 for (offset, slot) in allow.iter_mut().enumerate() {
@@ -342,14 +416,20 @@ impl WorkbookAutomation {
                     session.protect_sheet(sheet, &protect).map_err(protection_refusal)?;
                 }
                 // Protecting a sheet that is already protected without a password leaves its protection as it is.
-                Some(held) if protect.user_interface_only && !held.user_interface_only => {
+                Some(held) if protect.user_interface_only && !call.arg(4).is_missing() && !held.user_interface_only => {
                     return Err(AutoError::not_modelled(
                         "Worksheet.Protect with UserInterfaceOnly on a sheet already protected",
                         ALLOW_OWNER,
                     ));
                 }
-                Some(_) => {}
+                Some(_) => return Ok(AutoValue::Empty),
                 None => session.protect_sheet(sheet, &protect).map_err(protection_refusal)?,
+            }
+            let mut person_only = runtime.app.person_only.borrow_mut();
+            if protect.user_interface_only {
+                person_only.insert((workbook, sheet));
+            } else {
+                person_only.remove(&(workbook, sheet));
             }
             Ok(AutoValue::Empty)
         })

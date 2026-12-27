@@ -391,6 +391,15 @@ impl WorkbookAutomation {
             };
             // Whole columns go as such; the cells from one down to the last row, as many as there are.
             let to = pasted_part("PasteSpecial", marked.area(), snapshot.area(), to)?;
+            // Values keep the merged cell they go to, so they must be as large as it is (Excel 16.0.20729).
+            if mode == PasteMode::Values && to.cell_count() == 1 {
+                let merged = session.host().merged_areas(to.sheet()).iter().copied().find(|merge| merge.contains(to.first()));
+                let from = snapshot.area();
+                let turned = if transpose { (from.column_count(), from.row_count()) } else { (from.row_count(), from.column_count()) };
+                if from.cell_count() > 1 && merged.is_some_and(|merge| (merge.row_count(), merge.column_count()) != turned) {
+                    return Err(AutoError::excel(1004, NOT_THE_SAME_SIZE));
+                }
+            }
             // The paste writes its destination, and a Cut also clears its source.
             self.guard_area(
                 session,
@@ -418,13 +427,13 @@ impl WorkbookAutomation {
             if combine.link && clip.cut {
                 return Err(AutoError::excel(1004, "Paste method of Worksheet class failed"));
             }
-            let plan = prepare_paste_oriented(
-                session.host(),
-                if combine.link { PasteSource::Link(snapshot) } else { PasteSource::Snapshot { snapshot, cut: clip.cut } },
-                to,
-                mode,
-                transpose,
-            )
+            let plan = if combine.link {
+                prepare_paste_oriented(session.host(), PasteSource::Link(snapshot), to, mode, transpose)
+            } else if combine.options == PasteCellOptions::default() {
+                session.host().prepare_range_transfer(snapshot, to, clip.cut, transpose, mode)
+            } else {
+                prepare_paste_oriented(session.host(), PasteSource::Snapshot { snapshot, cut: clip.cut }, to, mode, transpose)
+            }
             .map_err(|why| AutoError::excel(1004, format!("{member} failed: {why}")))?;
             let plan = if combine.options != PasteCellOptions::default() {
                 if clip.cut {

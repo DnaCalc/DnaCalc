@@ -2,10 +2,10 @@
 use super::chart_parts::one;
 use super::report_draw::number;
 use super::*;
-use InvokeKind::{Get, Method};
+use InvokeKind::{Get, Method, Put};
 
 /// The row headings and the column headings of a new window, and what stands above them, in pixels at 96 dpi.
-const HEADINGS: (f64, f64) = (26.0, 20.0);
+pub(super) const HEADINGS: (f64, f64) = (26.0, 20.0);
 
 impl WorkbookAutomation {
     pub(super) fn register_everyday(handlers: &mut Handlers<Self>) {
@@ -101,6 +101,57 @@ impl WorkbookAutomation {
             })?;
             Ok(AutoValue::Bool(true))
         });
+        // Kept for the file; the grid draws every sheet from the left.
+        handlers.on("Worksheet", "DisplayRightToLeft", Get, |m, t, c| {
+            no_args(c)?;
+            let ObjectKey::Worksheet { sheet, .. } = t.key else { return Err(geometry::type_mismatch()) };
+            m.with_target(t, |access, _| {
+                let view = Self::session_of(access, c)?.host().sheet_view(sheet).unwrap_or_default();
+                Ok(AutoValue::Bool(view.right_to_left == Some(true)))
+            })
+        });
+        handlers.on("Worksheet", "DisplayRightToLeft", Put, |m, t, c| {
+            let on = geometry::boolean(one(c)?)?;
+            let ObjectKey::Worksheet { sheet, .. } = t.key else { return Err(geometry::type_mismatch()) };
+            m.with_target(t, |access, _| {
+                Self::session_of(access, c)?.host().overrides().borrow_mut().entry(sheet).or_default().right_to_left = Some(on);
+                Ok(AutoValue::Empty)
+            })
+        });
+        // The one text of the cells that join this one above and below that begins so.
+        handlers.on("Range", "AutoComplete", Method, |m, t, c| {
+            let begin = super::report::text_arg(one(c)?)?.to_lowercase();
+            let mut found: Option<String> = None;
+            for step in [-1, 1] {
+                for away in 1..=10_000 {
+                    let Ok(AutoValue::Object(cell)) = m.invoke_named(t, "Offset", Get, &[AutoValue::I4(step * away), AutoValue::I4(0)]) else { break };
+                    match m.invoke_named(&cell, "Value2", Get, &[])? {
+                        AutoValue::Empty => break,
+                        value @ AutoValue::Text(_) => {
+                            let text = value.as_text().unwrap_or_default();
+                            if !text.to_lowercase().starts_with(&begin) {
+                                continue;
+                            }
+                            if found.as_ref().is_some_and(|found| found.to_lowercase() != text.to_lowercase()) {
+                                return Ok(AutoValue::text(""));
+                            }
+                            found.get_or_insert(text);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Ok(AutoValue::text(&found.unwrap_or_default()))
+        });
+        // The older way to say it: notes at the end of the sheet.
+        handlers.on("PageSetup", "PrintNotes", Get, |m, t, c| {
+            no_args(c)?;
+            Ok(AutoValue::Bool(geometry::integer(&m.invoke_named(t, "PrintComments", Get, &[])?)? != -4142))
+        });
+        handlers.on("PageSetup", "PrintNotes", Put, |m, t, c| {
+            let on = geometry::boolean(one(c)?)?;
+            m.invoke_named(t, "PrintComments", Put, &[AutoValue::I4(if on { 1 } else { -4142 })])
+        });
         // How far the frozen part reaches, in points.
         for member in ["SplitHorizontal", "SplitVertical"] {
             handlers.on("Window", member, Get, |m, t, c| {
@@ -112,22 +163,6 @@ impl WorkbookAutomation {
                 m.with_target(&sheet, |access, _| {
                     let corner = Self::session_of(access, c)?.host().cell_corner(id, if across { 1 } else { bands + 1 }, if across { bands + 1 } else { 1 });
                     Ok(AutoValue::R8(if across { corner.0 } else { corner.1 } + 0.0))
-                })
-            });
-        }
-        for member in ["DefaultTableStyle", "DefaultPivotTableStyle"] {
-            handlers.on("Workbook", member, Get, |m, t, c| {
-                no_args(c)?;
-                m.with_target(t, |access, meta| {
-                    let styles = Self::session_of(access, c)?.host().styles();
-                    let held = styles.table_styles.as_ref();
-                    let (held, own) = if c.member.name == "DefaultTableStyle" {
-                        (held.and_then(|held| held.default_table_style.as_deref()), "TableStyleMedium2")
-                    } else {
-                        (held.and_then(|held| held.default_pivot_style.as_deref()), "PivotStyleLight16")
-                    };
-                    let part = calc_object_model::BookPart::TableStyle(held.unwrap_or(own).to_owned());
-                    Ok(AutoValue::Object(object("TableStyle", ObjectKey::BookPart { workbook: meta.workbook, part })))
                 })
             });
         }

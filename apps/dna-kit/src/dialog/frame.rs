@@ -189,6 +189,15 @@ pub(super) struct Host {
     /// The tab each dialog showed when it last closed: Excel reopens a dialog on it.
     last_tab: RwSignal<Vec<(&'static str, &'static str)>>,
     pub(super) element: NodeRef<leptos::html::Dialog>,
+    /// The dialog is folded to the box that takes cells.
+    pub(super) folded: RwSignal<bool>,
+    /// The box that takes cells now.
+    pub(super) pointing: RwSignal<Option<FieldId>>,
+}
+
+/// Whether the dialog has a box that takes cells: it leaves the worksheet in reach.
+pub(super) fn picks(spec: &Spec) -> bool {
+    spec.tabs.iter().flat_map(|tab| &tab.fields).any(|field| field.picks.is_some())
 }
 
 #[derive(Clone, Copy)]
@@ -274,6 +283,8 @@ pub(crate) fn open_with_target(
     close(session);
     session.local::<DialogDraft>().0.set_value(session.draft_insertion());
     let mut state = State::new((family.spec)(&target), []);
+    let sheets = untrack(|| session.summary()).map(|book| book.sheets).unwrap_or_default();
+    state.sheets = sheets.into_iter().filter(|sheet| sheet.worksheet).map(|sheet| (sheet.sheet, sheet.name)).collect();
     if let Some((_, tab)) = host.last_tab.get_untracked().into_iter().find(|(id, _)| *id == family.id)
         && let Some(index) = state.spec.tabs.iter().position(|candidate| candidate.id == tab)
     {
@@ -599,6 +610,8 @@ pub fn close(session: Session) -> bool {
     host.confirmation.set(None);
     host.failure.set(None);
     host.early.set(Vec::new());
+    host.folded.set(false);
+    host.pointing.set(None);
     session.local::<DialogDraft>().0.set_value(None);
     session.dismiss_key_tips();
     true
@@ -669,12 +682,21 @@ fn mount_where(session: Session, modal: bool) -> impl IntoView {
 }
 
 fn frame(session: Session, host: Host, family: &'static Family) -> AnyView {
-    if family.modal {
+    let picks = host.state.with_untracked(|state| state.as_ref().is_some_and(|state| self::picks(&state.spec)));
+    if family.modal && !picks {
         super::show_modal(host.element);
     } else {
         super::show_docked(host.element);
     }
     Effect::new(move |_| poll(session));
+    let pick = session.local::<crate::range_pick::RangePick>();
+    let folded = Memo::new(move |was| {
+        let folded = picks && (host.folded.get() || pick.drawing());
+        if folded && was != Some(&true) {
+            super::pin(host.element);
+        }
+        folded
+    });
     let spec: Spec = host.state.with_untracked(|state| state.as_ref().map(|state| state.spec.clone())).unwrap_or(Spec {
         id: family.id,
         title: family.label,
@@ -700,9 +722,10 @@ fn frame(session: Session, host: Host, family: &'static Family) -> AnyView {
             }
         })
     };
-    let body = super::canvas::body(session, host, family, waiting.into_any(), message.into_any());
+    let body = super::canvas::body(session, host, family, folded, waiting.into_any(), message.into_any());
     view! {
         <dialog class="dna-workbook-dialog dna-dialog dna-dialog-drawn" class:dna-dialog-docked=!family.modal node_ref=host.element
+            class:dna-dialog-picks=picks class:dna-dialog-folded=move || folded.get()
             data-dnacalc="dialog" data-dialog=family.id
             data-dna-action-field aria-labelledby="dna-dialog-title"
             data-dialog-ready=move || if ready() { "true" } else { "false" }
@@ -715,7 +738,7 @@ fn frame(session: Session, host: Host, family: &'static Family) -> AnyView {
                 }
             }
             on:keyup=move |event: leptos::ev::KeyboardEvent| event.stop_propagation()>
-            <h2 id="dna-dialog-title">{spec.title}</h2>
+            {super::heading("dna-dialog-title", host.element, move || spec.title.to_owned())}
             {body}
         </dialog>
     }.into_any()

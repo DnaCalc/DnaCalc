@@ -124,8 +124,9 @@ fn dc_s9mzo__a_workbooks_own_style_is_read_and_drawn() {
     let border = look.border.unwrap();
     assert_eq!(border.left.unwrap().color.unwrap().rgb.as_deref(), Some("FFAA0000"));
     assert_eq!(border.right.unwrap().color.unwrap().rgb.as_deref(), Some("FF00BB00"));
-    // A style for PivotTables only does not dress a table.
-    assert!(TableDress::new(&style("Pivots"), styles, &theme).is_none());
+    // `table="0"` says only that the style is not offered for tables: one that has it is dressed (Excel 16.0.20729,
+    // "The header's color" in calc-host-vba's fixtures/table-styles/excel.tsv).
+    assert!(TableDress::new(&style("Pivots"), styles, &theme).is_some());
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

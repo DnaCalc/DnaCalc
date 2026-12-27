@@ -16,7 +16,7 @@ use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
     ptr,
-    rc::Rc,
+    rc::{Rc, Weak},
     sync::{Arc, atomic::Ordering},
 };
 use windows::{
@@ -36,6 +36,7 @@ pub(crate) struct State {
     foreign: RefCell<HashMap<u64, Foreign>>,
     next_foreign: Cell<u64>,
     unused: RefCell<Option<Rc<dyn Fn()>>>,
+    sheet_controls: RefCell<Option<Rc<crate::sheet_controls::SheetControls>>>,
 }
 struct Foreign {
     dispatch: IDispatch,
@@ -189,12 +190,19 @@ impl State {
     ) -> Result<AutoValue, AutoError> {
         self.apartment.check()?;
         let _screen = calc_xll_abi::AddinScreen::program();
-        if self.office.handles(target, call) {
+        let reply = if self.office.handles(target, call) {
             self.office.invoke(target, call)
         } else {
             let model = self.model.borrow().clone();
             model.invoke(target, call)
-        }
+        };
+        calc_xll_abi::log(|| {
+            let short = |value: &dyn std::fmt::Debug| format!("{value:?}").chars().take(160).collect::<String>();
+            let args: Vec<_> = call.args.iter().map(|own| short(own)).collect();
+            let name = crate::dispatch::type_name(target);
+            format!("{name}.{} {:?} ({}) -> {}", call.member.name, call.member.invoke, args.join(", "), short(&reply))
+        });
+        reply
     }
     pub fn own_members(&self, target: &ObjectRef) -> &'static [calc_object_model::Member] {
         let model = self.model.borrow().clone();
@@ -290,6 +298,7 @@ impl Projection {
             foreign: RefCell::default(),
             next_foreign: Cell::new(1),
             unused: RefCell::default(),
+            sheet_controls: RefCell::default(),
         });
         Ok(Self { state, services })
     }
@@ -311,6 +320,10 @@ impl Projection {
     }
     pub fn event_source(&self) -> &dyn EventSource {
         self
+    }
+    /// Hands a workbook's events to the add-ins and COM clients, as long as this is there.
+    pub fn workbook_events(self: &Rc<Self>) -> Rc<dyn EventSource> {
+        Rc::new(Heard(Rc::downgrade(self)))
     }
     pub fn application(&self) -> Result<IDispatch, String> {
         self.state.wrap(&self.state.application()).map_err(message)
@@ -352,6 +365,9 @@ impl Projection {
         unsafe { window.query(&runtime::guid(runtime::id("Window")), &mut raw) }
             .ok()
             .map_err(|e| e.to_string())?;
+        if raw.is_null() {
+            return Err("the COM window gives no interface".into());
+        }
         drop(unsafe { IUnknown::from_raw(raw) });
         Ok(())
     }
@@ -518,6 +534,11 @@ impl Projection {
 
     pub fn close_addins(&self) -> Result<(), String> {
         self.state.apartment.check().map_err(message)?;
+        self.state.office.end_pane_windows();
+        let controls = self.state.sheet_controls.take();
+        if let Some(controls) = controls {
+            controls.end_all();
+        }
         let xll = self.state.host.close();
         let office = self.state.office.close().map_err(message);
         xll.and(office)
@@ -530,6 +551,13 @@ impl Projection {
     /// Who shows the custom task panes of add-ins. Without it an add-in gets no factory for them.
     pub fn set_task_panes(&self, panes: Rc<dyn crate::TaskPanes>) {
         self.state.office.set_task_panes(panes);
+    }
+
+    /// Who makes the ActiveX controls that add-ins put on sheets, for the object model. `windows` holds their windows.
+    pub fn sheet_controls(&self, windows: Rc<dyn crate::SheetControlWindows>) -> Rc<dyn calc_object_model::sheet_controls::SheetControlHost> {
+        let controls = Rc::new(crate::sheet_controls::SheetControls::new(Rc::downgrade(&self.state), windows));
+        self.state.sheet_controls.replace(Some(controls.clone()));
+        controls
     }
 
     /// The person changed where the pane `pane` is, and the add-in's handlers hear it.
@@ -583,6 +611,27 @@ impl EventSource for Projection {
         self.state.raise_event(source, interface, event, args, Some(cancel))
     }
 }
+
+/// Hands a workbook's events to the add-ins and COM clients. The thread's runtime keeps its workbooks to the end of
+/// the process, and the COM objects have to go before COM does: so a workbook does not keep them.
+struct Heard(Weak<Projection>);
+
+impl EventSource for Heard {
+    fn raise(&self, source: &ObjectRef, interface: &str, event: &str, args: &[AutoValue]) -> Result<(), AutoError> {
+        self.0.upgrade().map_or(Ok(()), |to| to.raise(source, interface, event, args))
+    }
+    fn raise_with_cancel(
+        &self,
+        source: &ObjectRef,
+        interface: &str,
+        event: &str,
+        args: &[AutoValue],
+        cancel: &mut bool,
+    ) -> Result<(), AutoError> {
+        self.0.upgrade().map_or(Ok(()), |to| to.raise_with_cancel(source, interface, event, args, cancel))
+    }
+}
+
 impl Drop for Projection {
     fn drop(&mut self) {
         if let Err(why) = self.close_addins() {

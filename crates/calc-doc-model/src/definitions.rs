@@ -237,6 +237,9 @@ pub enum TableSource {
 pub struct Table {
     pub id: u32,
     pub style: TableStyle,
+    /// What a person or a macro wrote about the table: the comment, and the title and the description of its alternative
+    /// text. Empty where there is none.
+    pub words: TableWords,
     pub filter: Option<crate::AutoFilter>,
     pub totals_functions: Vec<Option<String>>,
     pub totals_labels: Vec<Option<String>>,
@@ -280,6 +283,13 @@ pub struct Table {
     pub columns: Vec<String>,
 }
 
+/// The texts about a table that no cell shows.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct TableWords {
+    pub comment: String,
+    pub title: String,
+    pub description: String,
+}
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct TableStyle {
     pub name: Option<String>,
@@ -401,10 +411,16 @@ pub struct DataTable {
 }
 
 impl DataTable {
+    /// The most cells the tables of a workbook hold together: a limit of this engine, which works
+    /// out each cell on its own.
+    pub const CELL_LIMIT: u64 = 1 << 20;
+
     /// A data table over `area`, whose top-left cell is not in the first row or column (the
-    /// values and the formulas stand above and left of it). `None` otherwise.
+    /// values and the formulas stand above and left of it) and which has at most
+    /// [`Self::CELL_LIMIT`] cells. `None` otherwise.
     pub fn new(area: GridArea, inputs: DataTableInputs) -> Option<DataTable> {
-        (area.first().row() > 1 && area.first().column() > 1).then_some(DataTable { area, inputs })
+        (area.first().row() > 1 && area.first().column() > 1 && area.cell_count() <= Self::CELL_LIMIT)
+            .then_some(DataTable { area, inputs })
     }
 
     /// The cells the table's results fill.

@@ -89,10 +89,32 @@ fn excel_host(host: &str) -> bool {
 /// Load by content: a document starting with `{` is unified JSON, otherwise XML.
 pub fn load(text: &str) -> Result<AddinManifest, String> {
     let text = text.trim_start_matches('\u{feff}').trim_start();
-    if text.starts_with('{') {
-        load_json(text)
-    } else {
-        load_xml(text)
+    // Microsoft's own are a few hundred lines.
+    if text.len() > MOST_BYTES {
+        return Err("the manifest is too long".into());
+    }
+    let manifest = if text.starts_with('{') { load_json(text)? } else { load_xml(text)? };
+    let functions = manifest.custom_functions.iter().flat_map(|functions| [&functions.script_url, &functions.metadata_url]);
+    let panes = manifest.commands.iter().filter_map(|command| match &command.action {
+        CommandAction::ShowTaskpane { url } => Some(url),
+        CommandAction::ExecuteFunction { url, .. } => url.as_ref(),
+    });
+    let addresses = manifest.task_pane_url.iter().chain(&manifest.function_file_url).chain(functions).chain(panes);
+    if let Some(address) = addresses.into_iter().find(|address| !names_page(address)) {
+        return Err(format!("{address:?} is no address of a page"));
+    }
+    Ok(manifest)
+}
+
+const MOST_BYTES: usize = 1024 * 1024;
+
+/// Whether an add-in may name its page or script so: a web address, or a file beside the manifest.
+fn names_page(address: &str) -> bool {
+    let address = address.trim();
+    let scheme = address.split(['/', '\\', '?', '#']).next().and_then(|start| start.split_once(':'));
+    match scheme {
+        Some((scheme, _)) => scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http"),
+        None => !address.starts_with("//") && !address.starts_with('\\'),
     }
 }
 

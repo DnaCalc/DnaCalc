@@ -95,17 +95,11 @@ impl WorkbookAutomation {
             });
         }
         use InvokeKind::{Get, Method};
-        for member in ["AutoCorrect", "Speech", "RecentFiles"] {
+        for member in ["AutoCorrect", "Speech"] {
             handlers.on("Application", member, Get, |m, t, c| {
                 no_args(c)?;
                 m.with_app_target(t, |_| Ok(AutoValue::Object(object(&c.member.name, ObjectKey::Application))))
             });
-        }
-        // No list of recent files is kept here, and nothing speaks.
-        handlers.on("RecentFiles", "Count", Get, |_, _, c| no_args(c).map(|()| AutoValue::I4(0)));
-        handlers.on("RecentFiles", "Maximum", Get, |_, _, c| no_args(c).map(|()| AutoValue::I4(0)));
-        for member in ["Item", "_Default"] {
-            handlers.on("RecentFiles", member, Get, |_, _, _| Err(subscript()));
         }
         // Every file opens for editing, so there is never a Protected View window.
         handlers.on("Application", "ProtectedViewWindows", Get, |m, t, c| {
@@ -148,54 +142,8 @@ impl WorkbookAutomation {
                 m.with_target(t, |_, meta| Ok(AutoValue::Object(object(&c.member.name, ObjectKey::BookPart { workbook: meta.workbook, part: part.clone() }))))
             });
         }
-        // The custom views of a file are kept as they are, and not read: only a workbook without any has a count.
-        handlers.on("CustomViews", "Count", Get, |m, t, c| {
-            no_args(c)?;
-            m.with_target(t, |access, _| {
-                if Self::session_of(access, c)?.host().loaded().has_custom_views() {
-                    return Err(AutoError::not_modelled("CustomViews of a file that has some", RANGES));
-                }
-                Ok(AutoValue::I4(0))
-            })
-        });
-        for member in ["Item", "_Default"] {
-            handlers.on("TableStyles", member, if member == "Item" { Method } else { Get }, |m, t, c| {
-                let [name] = c.args.as_slice() else { return Err(geometry::bad_count()) };
-                m.with_target(t, |access, meta| {
-                    let names = Self::table_style_names(Self::session_of(access, c)?);
-                    let found = match name {
-                        AutoValue::Text(name) => {
-                            let name = name.to_string_lossy();
-                            names.into_iter().find(|held| held.eq_ignore_ascii_case(&name))
-                        }
-                        index => usize::try_from(geometry::integer(index)? - 1).ok().and_then(|at| names.into_iter().nth(at)),
-                    };
-                    let part = BookPart::TableStyle(found.ok_or_else(subscript)?);
-                    Ok(AutoValue::Object(object("TableStyle", ObjectKey::BookPart { workbook: meta.workbook, part })))
-                })
-            });
-        }
-        handlers.on("TableStyles", "Count", Get, |m, t, c| {
-            no_args(c)?;
-            m.with_target(t, |access, _| Ok(AutoValue::I4(Self::table_style_names(Self::session_of(access, c)?).len() as i32)))
-        });
-        for member in ["Name", "NameLocal", "_Default", "BuiltIn"] {
-            handlers.on("TableStyle", member, Get, |m, t, c| {
-                no_args(c)?;
-                let ObjectKey::BookPart { part: BookPart::TableStyle(name), .. } = &t.key else { return Err(geometry::type_mismatch()) };
-                m.with_target(t, |_, _| Ok(match c.member.name.as_str() {
-                    "BuiltIn" => AutoValue::Bool(calc_doc::table_style::built_in_table_styles().any(|held| held == name)),
-                    _ => AutoValue::text(name),
-                }))
-            });
-        }
         Self::register_document_properties(handlers);
         Self::register_cell_objects(handlers);
-    }
-
-    fn table_style_names(session: &HostSession) -> Vec<String> {
-        let own = session.host().styles().table_styles.iter().flat_map(|styles| &styles.custom).filter(|style| style.table);
-        own.map(|style| style.name.clone()).chain(calc_doc::table_style::built_in_table_styles().map(str::to_owned)).collect()
     }
 
     fn register_file_dialog(handlers: &mut Handlers<Self>) {
@@ -562,19 +510,29 @@ impl WorkbookAutomation {
                 Ok(AutoValue::Object(object("DisplayFormat", ObjectKey::RangeFormat(reference))))
             })
         });
-        for member in ["Interior", "Font", "Borders", "NumberFormat", "HorizontalAlignment", "VerticalAlignment", "WrapText", "Locked", "Style"] {
+        for member in ["Interior", "Font", "Borders", "NumberFormat", "HorizontalAlignment", "VerticalAlignment", "WrapText", "Locked", "Style",
+            "AddIndent", "FormulaHidden", "IndentLevel", "MergeCells", "NumberFormatLocal", "Orientation", "ReadingOrder", "ShrinkToFit", "Characters"] {
             handlers.on("DisplayFormat", member, Get, |m, t, c| {
                 let ObjectKey::RangeFormat(reference) = &t.key else { return Err(geometry::type_mismatch()) };
                 let range = object("Range", ObjectKey::Range(reference.clone()));
                 let mut ruled = None;
+                let mut dressed = None;
                 m.with_range(&range, |access, _, cells, _| {
-                    let rules = Self::session_of(access, c)?.host().model().definitions().conditional_rules(cells.areas()[0].sheet());
-                    if rules.iter().flat_map(|rule| &rule.areas).any(|area| cells.areas().iter().any(|cells| cells.intersection(*area).is_some())) {
+                    let definitions = Self::session_of(access, c)?.host().model().definitions();
+                    let sheet = cells.areas()[0].sheet();
+                    let rules = definitions.conditional_rules(sheet);
+                    let meets = |area: GridArea| cells.areas().iter().any(|cells| cells.intersection(area).is_some());
+                    let in_table = definitions.tables().iter().any(|table| table.sheet == sheet && meets(table.area))
+                        || definitions.pivots().sheet(sheet).is_some_and(|sheet| sheet.tables.iter().any(|table| meets(table.area)));
+                    if rules.iter().flat_map(|rule| &rule.areas).any(|area| meets(*area)) {
                         ruled = Some(m.retain_range(access, cells)?);
+                    } else if in_table {
+                        dressed = Some(m.retain_range(access, cells)?);
                     }
                     Ok(AutoValue::Empty)
                 })?;
-                match (ruled, c.member.name.as_str()) {
+                let whole = matches!(c.member.name.as_str(), "Interior" | "Font");
+                match (ruled.or(dressed.filter(|_| whole)), c.member.name.as_str()) {
                     (Some(shown), "Interior" | "Font") => {
                         no_args(c)?;
                         Ok(AutoValue::Object(object(&c.member.name, ObjectKey::ShownFormat(shown))))
@@ -583,6 +541,60 @@ impl WorkbookAutomation {
                     (Some(_), "Borders") => Err(AutoError::not_modelled("DisplayFormat.Borders of cells with conditional formats", RANGES)),
                     _ => m.invoke_named(&range, &c.member.name, Get, &c.args),
                 }
+            });
+        }
+        // Checkboxes in cells: CellControl, and RemoveControls takes them away.
+        handlers.on("Range", "CellControl", Get, |m, t, c| {
+            no_args(c)?;
+            m.with_range(t, |access, _, range, _| {
+                let reference = m.retain_range(access, range)?;
+                Ok(AutoValue::Object(object("CellControl", ObjectKey::RangeFormat(reference))))
+            })
+        });
+        // XlCellControlType: none, unknown, checkbox; Empty where the cells differ.
+        handlers.on("CellControl", "Type", Get, |m, t, c| {
+            no_args(c)?;
+            let ObjectKey::RangeFormat(reference) = &t.key else { return Err(geometry::type_mismatch()) };
+            m.with_range(&object("Range", ObjectKey::Range(reference.clone())), |access, _, range, _| {
+                let host = Self::session_of(access, c)?.host();
+                let mut shown = None;
+                for area in range.areas() {
+                    for run in crate::format_regions(host, *area).map_err(|reason| AutoError::not_modelled(reason, RANGES))? {
+                        let own = host.style_checkbox(run.format);
+                        if shown.is_some_and(|shown| shown != own) {
+                            return Ok(AutoValue::Empty);
+                        }
+                        shown = Some(own);
+                    }
+                }
+                Ok(AutoValue::I4(if shown == Some(true) { 2 } else { 0 }))
+            })
+        });
+        for (class, member) in [("CellControl", "SetCheckbox"), ("Range", "RemoveControls")] {
+            handlers.on(class, member, InvokeKind::Method, |m, t, c| {
+                no_args(c)?;
+                let range = match &t.key {
+                    ObjectKey::RangeFormat(reference) => object("Range", ObjectKey::Range(reference.clone())),
+                    _ => t.clone(),
+                };
+                let mut areas = Vec::new();
+                m.with_range(&range, |_, _, range, _| {
+                    areas = range.areas().to_vec();
+                    Ok(AutoValue::Empty)
+                })?;
+                let change = if c.member.name == "SetCheckbox" { crate::CheckboxChange::Insert } else { crate::CheckboxChange::Remove };
+                m.mutate_with_owner(&range, c, RANGES, |session, _| {
+                    let Some(sheet) = areas.first().map(|area| area.sheet()) else { return Err(geometry::type_mismatch()) };
+                    // Excel gives cells of a protected sheet checkboxes, and does not take them away (16.0.20729).
+                    if c.member.name == "RemoveControls"
+                        && session.host().protection_refuses(sheet, crate::ProtectedEdit::Format).map_err(|reason| AutoError::not_modelled(reason, RANGES))?
+                    {
+                        return Err(AutoError::excel(1004, "Application-defined or object-defined error"));
+                    }
+                    let edits = crate::prepare_checkboxes(session.host(), &areas, change).map_err(|reason| AutoError::not_modelled(reason, RANGES))?;
+                    Ok(crate::SessionCommand::Edit { edits })
+                })?;
+                Ok(AutoValue::Empty)
             });
         }
         // Characters(Start, Length) of a cell's text.

@@ -29,7 +29,7 @@ mod arithmetic;
 mod arrays;
 mod bonds;
 mod comparison;
-pub(crate) use comparison::text_order;
+pub(crate) use comparison::{text_bucket, text_order};
 mod conditional;
 pub use conditional::{ConditionalObserver, CriterionVerdict};
 mod cube_functions;
@@ -731,6 +731,12 @@ impl<'c> FunctionCallTarget<'c> {
     /// The entry's measured behavior.
     pub fn traits(self) -> EntryTraits {
         self.entry.traits
+    }
+
+    /// Whether the entry is a D function, whose criteria may be formulas that run as it does
+    /// ([`crate::CallableInvoker::criterion`]).
+    pub fn runs_criteria(self) -> bool {
+        self.entry.id.family() == calc_catalogue::ported::database::CODE
     }
 
     /// Whether argument `index`, which the arity admits, is a criterion

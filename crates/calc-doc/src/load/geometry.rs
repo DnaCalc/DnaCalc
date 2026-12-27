@@ -130,6 +130,8 @@ pub struct SheetView {
     pub show_formulas: Option<bool>,
     /// Whether zero values are shown (`showZeros`; Excel defaults to true).
     pub show_zeros: Option<bool>,
+    /// Whether the first column stands at the right (`rightToLeft`). It is kept; the grid draws every sheet from the left.
+    pub right_to_left: Option<bool>,
     /// Whether outline symbols are shown (`showOutlineSymbols`; Excel defaults to true).
     pub show_outline_symbols: Option<bool>,
     /// The colour of the gridlines as an index of the workbook's colours (`colorId`); none where it is automatic.

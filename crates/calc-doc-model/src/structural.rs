@@ -1146,6 +1146,7 @@ mod tests {
             column_formulas: vec![],
             column_formats: vec![],
             column_ids: vec![],
+            words: Default::default(),
             last_column_id: 0,
             source: None,
             totals_formulas: vec![],

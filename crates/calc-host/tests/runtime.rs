@@ -67,7 +67,7 @@ impl automation::BookRunner for Runner {
     fn close(&self) -> Result<bool, AutoError> {
         Ok(true)
     }
-    fn keep_sheets(&self, _: Vec<String>) -> Result<(), AutoError> {
+    fn keep_sheets(&self, _: Vec<String>, _: String) -> Result<(), AutoError> {
         Ok(())
     }
     fn calculate(&self, _: automation::AppCalculate) -> Result<(), AutoError> {
@@ -867,13 +867,13 @@ fn two_callers_of_one_workbook_share_its_state() {
     assert_eq!(runtime.range_lease_count(), before + 1);
     let app = vba.application();
     member(&vba, &app, "Goto", InvokeKind::Method, vec![AutoValue::Object(range)]);
-    // Goto with no Reference returns to the area the other scope went to.
-    member(&com, &com.application(), "Goto", InvokeKind::Method, vec![]);
-    let selection = obj_of(get(&com, "Selection"));
-    assert_eq!(
-        member(&com, &selection, "Address", InvokeKind::Get, vec![]).as_text().as_deref(),
-        Some("$C$3:$D$4")
-    );
+    // Goto with no Reference goes back to what was selected before, whichever scope went on from there: the cell the
+    // workbook opened on, and then the area again.
+    for (scope, back) in [(&com, "$A$1"), (&vba, "$C$3:$D$4")] {
+        member(scope, &scope.application(), "Goto", InvokeKind::Method, vec![]);
+        let selection = obj_of(get(&com, "Selection"));
+        assert_eq!(member(&com, &selection, "Address", InvokeKind::Get, vec![]).as_text().as_deref(), Some(back));
+    }
 }
 
 /// dc-w9w0r: a workbook's file name is the runtime's record of it, not a scope's cache: a Save As the VBA scope

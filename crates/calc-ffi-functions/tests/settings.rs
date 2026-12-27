@@ -77,7 +77,7 @@ fn logarithm(engine: *mut f::Engine) -> u64 {
             f::dna_call(engine, name.as_ptr(), &given, 1, &mut answer),
             OK
         );
-        let bits = (*(*answer).cells).payload.number.to_bits();
+        let bits = (*(*answer).at.cells).payload.number.to_bits();
         f::dna_free(answer);
         bits
     }
@@ -122,7 +122,7 @@ fn an_engine_answers_as_the_version_of_excel_it_was_given() {
         unsafe {
             assert_eq!(f::dna_excel_version(engine), used);
             assert_eq!(f::dna_call(engine, name.as_ptr(), given.as_ptr(), 3, &mut answer), OK);
-            let cell = &*(*answer).cells;
+            let cell = &*(*answer).at.cells;
             assert_eq!((cell.kind == 1).then(|| cell.payload.number), day, "{asked}");
             f::dna_free(answer);
             f::dna_engine_free(engine);

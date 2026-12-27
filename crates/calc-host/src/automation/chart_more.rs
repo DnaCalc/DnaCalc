@@ -58,6 +58,14 @@ impl WorkbookAutomation {
             if !offered {
                 return Err(failed(c, "Chart"));
             }
+            // A chart in Excel's older look has a table without settings of its own.
+            if shown && m.real_chart(t, |chart| chart.looks.style <= 48 && !crate::chart::page_look(chart))? {
+                return m.change_chart(t, c, |chart| {
+                    let table = ChartDataTable { horizontal: true, vertical: true, outline: true, keys: true, ..Default::default() };
+                    chart.data_table = Some(table);
+                    Ok(())
+                });
+            }
             m.design_chart(t, c, &[crate::ChartDesign::DataTable(shown.then_some(true))])
         });
         on("Chart", "DataTable", Get, |m, t, c| {
@@ -93,14 +101,10 @@ impl WorkbookAutomation {
             no_args(c)?;
             m.real_chart(t, |_| AutoValue::Empty)
         });
+        // The chart stays the active one, and Selection what it was (Excel 16.0.20729).
         on("Chart", "Deselect", Method, |m, t, c| {
             no_args(c)?;
             m.real_chart(t, |_| ())?;
-            m.with_write(|session| {
-                session.set_selected_chart(None);
-                Ok(AutoValue::Empty)
-            })?;
-            m.runtime().app.selected_drawing.borrow_mut().take();
             Ok(AutoValue::Empty)
         });
         on("Chart", "ApplyDataLabels", Method, |m, t, c| {
@@ -115,14 +119,34 @@ impl WorkbookAutomation {
         });
 
         // A chart sheet is a sheet of the workbook.
-        for (member, kind) in [("Delete", Method), ("Move", Method), ("Index", Get), ("Next", Get), ("Previous", Get), ("Tab", Get), ("CodeName", Get)] {
+        for (member, kind) in [("Delete", Method), ("Move", Method), ("Copy", Method), ("Protect", Method), ("_Protect", Method), ("Unprotect", Method), ("Index", Get), ("Next", Get), ("Previous", Get), ("Tab", Get), ("CodeName", Get)] {
             on("Chart", member, kind, |m, t, c| {
                 let (workbook, sheet, _) = Self::report_key(t)?;
                 let own = m.with_target(t, |_, meta| Ok(AutoValue::Bool(meta.chart_sheets.contains(&sheet))))?;
                 if !matches!(own, AutoValue::Bool(true)) {
                     return Err(AutoError::excel(1004, format!("Method '{}' of object '_Chart' failed", c.member.name)));
                 }
-                m.invoke_named(&object("Worksheet", ObjectKey::Worksheet { workbook, sheet }), &c.member.name, c.member.invoke, &c.args)
+                m.invoke_named(&object("Worksheet", ObjectKey::Worksheet { workbook, sheet }), c.member.name.trim_start_matches('_'), c.member.invoke, &c.args)
+            });
+        }
+        for (member, kind) in [("PageSetup", Get), ("PrintPreview", Method), ("PrintOut", Method), ("_PrintOut", Method), ("__PrintOut", Method)] {
+            on("Chart", member, kind, |m, t, c| {
+                m.real_chart(t, |_| ())?;
+                let (workbook, sheet, _) = Self::report_key(t)?;
+                let own = m.with_target(t, |_, meta| Ok(AutoValue::Bool(meta.chart_sheets.contains(&sheet))))?;
+                if !matches!(own, AutoValue::Bool(true)) {
+                    if c.member.name == "PageSetup" {
+                        no_args(c)?;
+                        return Ok(report(workbook, sheet, "PageSetup", ReportItem::ChartPage(Self::chart_token(t)?)));
+                    }
+                    return Err(AutoError::not_modelled(format!("{} of a chart on a worksheet", c.label()), "dc-3zb90"));
+                }
+                if c.member.name == "PageSetup" {
+                    no_args(c)?;
+                    return Ok(report(workbook, sheet, "PageSetup", ReportItem::PageSetup));
+                }
+                let name = if c.member.name == "PrintPreview" { "PrintPreview" } else { "PrintOut" };
+                m.invoke_named(&object("Worksheet", ObjectKey::Worksheet { workbook, sheet }), name, Method, &c.args)
             });
         }
 
@@ -189,28 +213,50 @@ impl WorkbookAutomation {
 
         // Labels.
         for class in ["DataLabels", "DataLabel"] {
-            for member in ["ShowLegendKey", "ShowBubbleSize", "ShowRange", "Shadow"] {
-                on(class, member, Get, |m, t, c| {
-                    no_args(c)?;
-                    m.labels_there(t)?;
-                    Ok(AutoValue::Bool(false))
-                });
-                on(class, member, Put, |m, t, c| {
-                    m.labels_there(t)?;
-                    if geometry::boolean(one(c)?)? { Err(AutoError::not_modelled(c.label(), OWNER)) } else { Ok(AutoValue::Empty) }
-                });
-            }
-            for member in ["HorizontalAlignment", "VerticalAlignment"] {
-                on(class, member, Get, |m, t, c| {
-                    no_args(c)?;
-                    m.labels_there(t)?;
-                    Ok(AutoValue::I4(-4108))
-                });
-                on(class, member, Put, |m, t, c| {
-                    m.labels_there(t)?;
-                    if geometry::integer(one(c)?)? == -4108 { Ok(AutoValue::Empty) } else { Err(AutoError::not_modelled(c.label(), OWNER)) }
-                });
-            }
+            on(class, "ShowLegendKey", Get, |m, t, c| m.flag_get(t, c, |labels| labels.legend_key));
+            on(class, "ShowLegendKey", Put, |m, t, c| m.flag_put(t, c, |labels, on| labels.legend_key = on));
+            on(class, "ShowBubbleSize", Get, |m, t, c| m.flag_get(t, c, |labels| labels.bubble_size));
+            on(class, "ShowBubbleSize", Put, |m, t, c| m.flag_put(t, c, |labels, on| labels.bubble_size = on));
+            on(class, "ShowRange", Get, |m, t, c| m.flag_get(t, c, |labels| labels.cells));
+            on(class, "ShowRange", Put, |m, t, c| m.flag_put(t, c, |labels, on| labels.cells = on));
+            // Where the lines of a text of several lines stand.
+            on(class, "HorizontalAlignment", Get, |m, t, c| {
+                no_args(c)?;
+                Ok(AutoValue::I4(match m.labels_read(t, |labels| labels.align.clone())?.as_deref() {
+                    Some("l") => -4131,
+                    Some("r") => -4152,
+                    Some("just") => -4130,
+                    Some("dist") => -4117,
+                    _ => -4108,
+                }))
+            });
+            on(class, "HorizontalAlignment", Put, |m, t, c| {
+                let align = match geometry::integer(one(c)?)? {
+                    -4131 => "l",
+                    -4152 => "r",
+                    -4108 => "ctr",
+                    -4130 => "just",
+                    -4117 => "dist",
+                    _ => return Err(AutoError::excel(440, "Automation error")),
+                };
+                m.labels_edit(t, c, |labels| {
+                    labels.align = Some(align.to_owned()).filter(|align| align != "ctr" || labels.align.is_some());
+                    labels.points.iter_mut().for_each(|(_, own)| own.align = None);
+                })
+            });
+            // Excel takes one of these, and still says that the text is in the middle (16.0.20729).
+            on(class, "VerticalAlignment", Get, |m, t, c| {
+                no_args(c)?;
+                m.labels_there(t)?;
+                Ok(AutoValue::I4(-4108))
+            });
+            on(class, "VerticalAlignment", Put, |m, t, c| {
+                m.labels_there(t)?;
+                match geometry::integer(one(c)?)? {
+                    -4107 | -4108 | -4117 | -4130 | -4160 => Ok(AutoValue::Empty),
+                    _ => Err(AutoError::excel(440, "Automation error")),
+                }
+            });
             for kind in [Get, Put] {
                 on(class, "NumberFormatLocal", kind, |m, t, c| m.invoke_named(t, "NumberFormat", c.member.invoke, &c.args));
             }
@@ -224,11 +270,6 @@ impl WorkbookAutomation {
             let place = m.series_at(t)?.0;
             m.real_chart(t, |chart| chart.plots.iter().flat_map(|plot| &plot.series).nth(place).map(|series| series.index))?
                 .map(|index| AutoValue::I4(index as i32 + 1)).ok_or_else(|| AutoError::excel(424, "Object required"))
-        });
-        on("Series", "Shadow", Get, |m, t, c| {
-            no_args(c)?;
-            m.series_at(t)?;
-            Ok(AutoValue::Bool(false))
         });
     }
 

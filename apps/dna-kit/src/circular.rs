@@ -16,7 +16,7 @@ pub(crate) fn choices(session: Session, at: Option<Key>) -> StyleChoices {
         let cell = crate::dialogs::absolute_area(Area(at, at));
         let name = format!("{}!{cell}", quoted_sheet(&sheet));
         let here = session.active().is_some_and(|active| (active.0, active.1) == (at.0, at.1));
-        Some(StyleChoice { label: if here { cell } else { name.clone() }, name, heading: String::new(), samples: Vec::new() })
+        Some(StyleChoice { label: if here { cell } else { name.clone() }, name, heading: String::new(), samples: Vec::new(), picture: None })
     });
     StyleChoices { chosen: None, styles: entry.into_iter().collect() }
 }

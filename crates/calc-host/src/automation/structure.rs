@@ -82,51 +82,29 @@ impl WorkbookAutomation {
         }
     }
 
-    /// A Before or After worksheet of this workbook. One of another workbook is a typed refusal: its sheet identity
-    /// means nothing here (Excel copies or moves into that workbook).
+    /// A Before or After argument: a worksheet of this workbook or the chart of one of its chart sheets. One of another
+    /// workbook is a typed refusal: its sheet identity means nothing here (Excel copies or moves into that workbook).
     pub(super) fn local_sheet_argument(
         &self,
         arg: &AutoValue,
         what: &str,
     ) -> Result<Option<SheetId>, AutoError> {
-        if let AutoValue::Object(ObjectRef {
-            key: ObjectKey::Worksheet { workbook, .. },
-            ..
-        }) = arg
-        {
-            if *workbook != self.workbook_identity()? {
-                return Err(AutoError::not_modelled(
-                    "Worksheet.Copy or Move Before/After a worksheet of another workbook",
-                    "dc-fa8cx",
-                ));
-            }
+        let AutoValue::Object(ObjectRef { key, .. }) = arg else { return Self::sheet_argument(arg, what) };
+        let (workbook, sheet) = match key {
+            ObjectKey::Worksheet { workbook, sheet } => (*workbook, *sheet),
+            ObjectKey::Report { workbook, sheet, item: ReportItem::Chart(_) | ReportItem::ChartSheet, .. } => (*workbook, *sheet),
+            _ => return Self::sheet_argument(arg, what),
+        };
+        if workbook != self.workbook_identity()? {
+            return Err(AutoError::not_modelled(
+                "Worksheet.Copy or Move Before/After a worksheet of another workbook",
+                "dc-fa8cx",
+            ));
         }
-        Self::sheet_argument(arg, what)
-    }
-
-    /// A Before or After argument: a worksheet or a chart sheet's Chart.
-    fn sheet_or_chart_argument(
-        &self,
-        meta: &BookView,
-        arg: &AutoValue,
-        what: &str,
-    ) -> Result<Option<SheetId>, AutoError> {
-        match arg {
-            AutoValue::Object(ObjectRef {
-                key: ObjectKey::Worksheet { .. },
-                ..
-            }) => self.local_sheet_argument(arg, what),
-            AutoValue::Object(ObjectRef {
-                key:
-                    ObjectKey::Report {
-                        sheet,
-                        item: ReportItem::Chart(_) | ReportItem::ChartSheet,
-                        ..
-                    },
-                ..
-            }) if meta.chart_sheets.contains(sheet) => Ok(Some(*sheet)),
-            other => Self::sheet_argument(other, what),
+        if !matches!(key, ObjectKey::Worksheet { .. }) && !self.metadata()?.chart_sheets.contains(&sheet) {
+            return Self::sheet_argument(arg, what);
         }
+        Ok(Some(sheet))
     }
 
     /// A new chart sheet is named `Chart<n>`, n the lowest not in use (an assumption until the Windows run).
@@ -160,13 +138,11 @@ impl WorkbookAutomation {
         let reply = self.with_write(|session| {
             let meta = self.metadata()?;
             self.validate(target, &meta)?;
-            let before = self.sheet_or_chart_argument(
-                &meta,
+            let before = self.local_sheet_argument(
                 call.arg(0),
                 "Sheets.Add Before as other than a worksheet",
             )?;
-            let after = self.sheet_or_chart_argument(
-                &meta,
+            let after = self.local_sheet_argument(
                 call.arg(1),
                 "Sheets.Add After as other than a worksheet",
             )?;
@@ -208,8 +184,10 @@ impl WorkbookAutomation {
                     AutoError::excel(1004, "Application-defined or object-defined error")
                 })
             };
-            // Before the active sheet unless told otherwise.
+            // Before the active sheet unless told otherwise. A new chart sheet never stands behind the last sheet: it goes before
+            // that one (Excel 16.0.20729).
             let position = match (before, after) {
+                (None, Some(sheet)) if chart && order.last() == Some(&sheet) => order.len(),
                 (Some(sheet), _) => position_of(sheet)? + 1,
                 (_, Some(sheet)) => position_of(sheet)? + 2,
                 _ => {
@@ -522,6 +500,10 @@ impl WorkbookAutomation {
 
     fn worksheet_move(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let sheet = Self::worksheet_sheet(target)?;
+        if let Some(book) = self.may_leave(call, 1)? {
+            let names = self.sheets_to_another_book(target, |_| vec![sheet], true, call)?.unwrap_or_default();
+            return self.sheets_leave(&[sheet], &names, &book, call);
+        }
         let (before, after) = self.move_anchors(call)?;
         self.with_write(|session| {
             let meta = self.metadata()?;
@@ -548,19 +530,20 @@ impl WorkbookAutomation {
                 "dc-oxh8w.57",
             ));
         }
+        let mut sheets = Vec::new();
+        self.with_target(target, |_, meta| {
+            sheets = self.listed(target, meta).iter().map(|s| s.id()).collect();
+            Ok(AutoValue::Empty)
+        })?;
+        if let Some(book) = self.may_leave(call, sheets.len())? {
+            let names = self.sheets_to_another_book(target, |_| sheets.clone(), true, call)?.unwrap_or_default();
+            return self.sheets_leave(&sheets, &names, &book, call);
+        }
         let (before, after) = self.move_anchors(call)?;
         self.with_write(|session| {
             let meta = self.metadata()?;
             self.validate(target, &meta)?;
             let listed: Vec<SheetId> = self.listed(target, &meta).iter().map(|s| s.id()).collect();
-            if matches!(target.key, ObjectKey::Charts(_))
-                || listed.iter().any(|s| meta.chart_sheets.contains(s))
-            {
-                return Err(AutoError::not_modelled(
-                    "Sheets.Move of chart sheets",
-                    OWNER,
-                ));
-            }
             if before.is_none() && after.is_none() {
                 return self.copy_to_new_book(session, &listed, true, call);
             }
@@ -680,7 +663,6 @@ impl WorkbookAutomation {
             AutoValue::Missing => true,
             stated => super::drawing_facts::truth(stated)?,
         };
-        // The names of functions and the separators are those of the workbook's language here, which is English.
         let name = if call.arg(0).is_missing() { call.arg(6) } else { call.arg(0) }
             .as_text()
             .ok_or_else(|| AutoError::not_modelled("Names.Add without a Name text", OWNER))?;
@@ -698,6 +680,7 @@ impl WorkbookAutomation {
         let formula = self.formula_argument(call.arg(formula_argument.0)).ok_or_else(|| {
             AutoError::not_modelled(format!("Names.Add {} of this kind", formula_argument.1), OWNER)
         })??;
+        let formula = if formula_argument.0 == 7 { self.formula_of_region(&formula)? } else { formula };
         let made = self.define_name_in(target, call, &name, &formula, r1c1)?;
         if !visible && let AutoValue::Object(own) = &made {
             self.invoke_named(own, "Visible", InvokeKind::Put, &[AutoValue::Bool(false)])?;
@@ -850,7 +833,9 @@ impl WorkbookAutomation {
 
 /// The name of a new chart sheet: `Chart` and the first free number.
 pub(crate) fn new_chart_sheet_name(model: &ModelRoot) -> String {
-    (1u32..)
+    // The number counts the chart sheets there are, whatever their names (Excel 16.0.20729).
+    let charts = model.sheets().iter().filter(|sheet| sheet.kind() == calc_doc_model::SheetKind::Chart).count() as u32;
+    (charts + 1..)
         .map(|n| format!("Chart{n}"))
         .find(|name| {
             !model.sheets().iter().any(|s| {

@@ -210,6 +210,15 @@ pub enum EvalFault {
     RecursionBudget,
 }
 
+const TOO_DEEP: &str = "LAMBDA calls or defined names nested more deeply than this package evaluates";
+
+impl EvalFault {
+    /// Whether the evaluation met the call depth this thread stops at ([`set_call_depth_limit`]).
+    pub fn is_call_depth(&self) -> bool {
+        matches!(self, EvalFault::NotModelled { construct, .. } if *construct == TOO_DEEP)
+    }
+}
+
 /// The argument a lazy kernel receives after one of its arguments faulted. The call's result is
 /// discarded and the fault reported, so this value is never published. An error makes IF stop
 /// without asking for another argument; IFERROR asks for its fallback, which receives this value
@@ -624,6 +633,13 @@ fn spill_blocked_over_itself(
     };
     if area.cell_count() <= 1 || area.sheet() != at.sheet() || !area.contains(at) {
         return Ok(false);
+    }
+    if spill_past_edge(at, *area) {
+        return Ok(true);
+    }
+    // The cells are asked one by one. A larger range could not be read as an array either.
+    if area.cell_count() > super::cells::MAX_LIFTED_CELLS {
+        return Err(super::cells::too_large_to_lift());
     }
     let (rows, cols) = (area.row_count(), area.column_count());
     let host = ReaderHost { shared: reader };
@@ -3585,9 +3601,7 @@ impl Run<'_, '_> {
 
     fn check_depth(&self) -> Result<(), EvalFault> {
         if self.depth >= call_depth_limit() {
-            Err(not_modelled(
-                "LAMBDA calls or defined names nested more deeply than this package evaluates",
-            ))
+            Err(not_modelled(TOO_DEEP))
         } else {
             Ok(())
         }
@@ -7889,9 +7903,10 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
         /// The C API's statuses "failed" and "a cell is not calculated yet".
         const FAILED: i32 = 32;
         const UNCALCED: i32 = 64;
-        let mut host = ReaderHost { shared: self.run.reader };
         let without = || (FAILED, format!("dc-9x1fr: macro function {function} needs a workbook"));
-        let facts = host.workbook_facts().ok_or_else(without)?;
+        // Not a fact that the formula rests on: Excel does not calculate it again when the answer changes, and a function
+        // that draws a plot beside its cell would otherwise run again after each step of drawing it.
+        let facts = self.run.reader.unrecorded_workbook_facts().ok_or_else(without)?;
         let view = self.run.user_view.clone();
         let mut waits = false;
         let answer = facts.information(function, operands, home, view, &mut |cell| {
@@ -8062,6 +8077,12 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
     }
     fn caller(&self) -> Option<CellKey> {
         self.run.reader.caller()
+    }
+    fn caller_area(&self) -> Option<calc_func::value::GridArea> {
+        let at = self.run.reader.caller()?;
+        // An array entered over other cells is a formula entered again, so this is no fact to record.
+        let array = self.run.reader.unrecorded_workbook_facts().and_then(|facts| facts.array_area(at));
+        Some(array.unwrap_or(calc_func::value::GridArea::cell(at)))
     }
     fn environment(&self) -> Option<calc_func::locale::CalcEnvironment> {
         self.run.reader.environment()
@@ -8265,8 +8286,12 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
                 FormulaForm::Dynamic,
             ),
         };
-        let plan = compiled
-            .map_err(|_| self.refuse_by("expression rejected by the formula compiler", owner))?;
+        let plan = match compiled {
+            Ok(plan) => plan,
+            // Excel's EVALUATE gives #VALUE! for what Excel would not take as a formula.
+            Err(super::CompileError::Rejected { .. }) => return Ok(CalcValue::error(WorksheetErrorCode::Value)),
+            Err(_) => return Err(self.refuse_by("expression rejected by the formula compiler", owner)),
+        };
         // A dynamically compiled name needs its own binding certificate. Refuse
         // those forms until the callback contract can retain that evidence.
         // Constant expressions still use the ordinary parser, instructions,
@@ -8367,6 +8392,17 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
         arguments: &[CalcValue],
         owner: &'static str,
     ) -> Result<CalcValue, String> {
+        // `WorksheetFunction.RTD` in a function: the calling formula reads the topic, as with a typed RTD().
+        if name.eq_ignore_ascii_case("RTD") {
+            let mut values = Vec::with_capacity(arguments.len());
+            for argument in arguments {
+                values.push(match argument.as_reference() {
+                    Some(reference) => self.argument_values_of(reference)?,
+                    None => argument.clone(),
+                });
+            }
+            return calc_func::read_rtd_call(self, &values, true).map(|read| read.value);
+        }
         let target = calc_func::catalogue()
             .resolve_surface(calc_func::Notation::Call, &name.to_ascii_uppercase())
             .map_err(|_| self.refuse_by("an unknown worksheet callback", owner))?;

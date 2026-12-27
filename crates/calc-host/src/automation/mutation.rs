@@ -32,6 +32,10 @@ pub(super) enum RangeValueMode {
 pub(super) fn refused_edit(reason: String, owner: &'static str) -> AutoError {
     match crate::tables::says::found_in(&reason) {
         Some(sentence) => AutoError::excel(1004, sentence),
+        // `=SUM(1;2)`, `=1+`: no formula in Excel either.
+        None if reason.contains("sets a formula the parser reads with a diagnostic") => {
+            AutoError::excel(1004, "Application-defined or object-defined error")
+        }
         None => AutoError::not_modelled(reason, owner),
     }
 }
@@ -92,7 +96,7 @@ impl WorkbookAutomation {
                     _ => Ok(operand.clone()),
                 });
                 let operands = operands.collect::<Result<Vec<_>, _>>()?;
-                super::function_on(session, strict, target, name, &operands, now)
+                super::function_on(session, strict, target, name, &operands, now, None)
             }
             super::Access::Invocation(_) => Err(AutoError::not_modelled("a worksheet function of a macro in a formula", "dc-snz.2")),
         })
@@ -292,7 +296,21 @@ impl WorkbookAutomation {
         );
     }
 
+    /// The queries first, then the PivotTables that may stand on them.
     fn refresh_all(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        if self.refresh_text_queries(target)? {
+            let AutoValue::Object(caches) = self.invoke_named(target, "PivotCaches", InvokeKind::Method, &[])? else {
+                return Err(AutoError::excel(1004, "Method 'RefreshAll' of object '_Workbook' failed"));
+            };
+            let count = geometry::integer(&self.invoke_named(&caches, "Count", InvokeKind::Get, &[])?)?;
+            for at in 1..=count {
+                if let AutoValue::Object(cache) = self.invoke_named(&caches, "Item", InvokeKind::Method, &[AutoValue::I4(at as i32)])? {
+                    self.invoke_named(&cache, "Refresh", InvokeKind::Method, &[])?;
+                }
+            }
+            return Ok(AutoValue::Empty);
+        }
         let nothing = |meta: &BookView| {
             let definitions = meta.model.definitions();
             definitions.data_model().is_none() && definitions.pivots().tables().next().is_none()
@@ -389,7 +407,9 @@ impl WorkbookAutomation {
             if call.args.is_empty() || call.args.len() > 2 {
                 return Err(geometry::bad_count());
             }
-            if call.args.len() == 2 && !matches!(call.arg(0), AutoValue::Missing | AutoValue::Empty)
+            // 10 is xlRangeValueDefault.
+            if call.args.len() == 2
+                && !matches!(call.arg(0), AutoValue::Missing | AutoValue::Empty | AutoValue::I4(10))
             {
                 return Err(AutoError::not_modelled(
                     "Range.Value RangeValueDataType put",
@@ -1230,7 +1250,7 @@ impl WorkbookAutomation {
         self.settle_setting("Application.DnaCalcExcelVersion", SessionCommand::SetExcelVersion(version))
     }
     /// Give this workbook a setting that calculates it again, to the end.
-    fn settle_setting(&self, label: &str, setting: SessionCommand) -> Result<(), AutoError> {
+    pub(super) fn settle_setting(&self, label: &str, setting: SessionCommand) -> Result<(), AutoError> {
         self.with_write(|session| {
             let receipt = session.execute(setting.clone());
             Self::settle_as(session, receipt.recalc, label)?;
@@ -1327,6 +1347,8 @@ impl WorkbookAutomation {
                         OWNER,
                     ));
                 }
+                // Excel holds the caller until the asynchronous functions have returned.
+                Some(HostProgress::Waiting { .. }) if session.await_async_returns() => {}
                 Some(HostProgress::Waiting { .. } | HostProgress::Cancelled) => {
                     return Err(AutoError::not_modelled(
                         format!("{label} synchronous calculation is unfinished"),
@@ -1335,7 +1357,7 @@ impl WorkbookAutomation {
                 }
                 _ => {}
             }
-            if !session.has_pending_calculation() {
+            if !session.has_pending_calculation() && !(session.has_unfinished_calculation() && session.await_async_returns()) {
                 break;
             }
             progress = Some(session.advance_calculation());

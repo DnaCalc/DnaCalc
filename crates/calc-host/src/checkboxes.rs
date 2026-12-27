@@ -17,6 +17,8 @@ const LIMIT: u64 = 100_000;
 pub enum CheckboxChange {
     /// Give the cells checkboxes. An empty cell becomes FALSE, and any other keeps its value.
     Insert,
+    /// Take the checkboxes away and leave the values.
+    Remove,
     /// Tick the checkboxes of the range, or clear them.
     Set(bool),
 }
@@ -69,6 +71,10 @@ pub fn prepare_checkboxes(host: &HostState, areas: &[GridArea], change: Checkbox
             let mut edits = crate::format::prepare_groups(host, [(areas, &patch)])?;
             edits.extend(free);
             Ok(edits)
+        }
+        CheckboxChange::Remove => {
+            let patch = FormatPatch { checkbox: Some(false), ..FormatPatch::default() };
+            crate::format::prepare_groups(host, [(areas, &patch)])
         }
         CheckboxChange::Set(on) => {
             let holds = |at: &CellKey| match host.model().cell(*at) {

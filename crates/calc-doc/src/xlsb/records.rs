@@ -58,6 +58,10 @@ pub(crate) fn records(data: &[u8]) -> Read<Vec<Record<'_>>> {
             body: &data[at..end],
         });
         at = end;
+        // A record takes more room here than in the file, so a part of empty ones is not read to its end.
+        if out.len() > 1 << 20 && at / out.len() < 4 {
+            return Err(Malformed("a part of more than a million records that are nearly all empty".into()));
+        }
     }
     Ok(out)
 }

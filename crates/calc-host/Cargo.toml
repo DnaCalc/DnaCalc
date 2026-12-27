@@ -32,7 +32,9 @@ sxd-document = "0.3.2"
 sxd-xpath = "0.4.2"
 calc-doc = { path = "../calc-doc" }
 # Reads and writes the VBA project for macros that change macro code (`Workbook.VBProject`).
-calcvba-office = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "14f58576f2380bb853c54176fc4adad1c4b7ec7c", default-features = false }
+calcvba-office = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5dc87d5fda419eabc1faf9dde3de7e3d69722f0f", default-features = false }
+calcforms-designer = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "9f39eb08c1720767e3528c8137ad7fdc74992172" }
+calcforms-formfile = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "9f39eb08c1720767e3528c8137ad7fdc74992172" }
 calc-doc-model = { path = "../calc-doc-model" }
 calc-engine = { path = "../calc-engine" }
 calc-fml = { path = "../calc-fml" }
@@ -40,6 +42,8 @@ calc-object-model = { path = "../calc-object-model" }
 calc-formula-kernel = { path = "../calc-formula-kernel" }
 calc-session-types = { path = "../calc-session-types" }
 scoped-tls-hkt = "0.1.5"
+# The form of an add-in's dialog box, and what the person does in it (dc-yovfx).
+serde_json = "=1.0.154"
 # The SHA-512 password hash a sheetProtection element holds (dc-9b7zd).
 sha2 = "=0.10.9"
 
@@ -49,8 +53,8 @@ sha2 = "=0.10.9"
 [dev-dependencies]
 calc-vba = { path = "../calc-vba" }
 calc-verdict = { path = "../../tools/calc-verdict" }
-# Read the retained P14 raw observations without rewriting their expected values.
-serde_json = "=1.0.154"
+# The page reads the forms of add-ins' dialog boxes with it.
+dna-forms = { path = "../../apps/dna-forms", default-features = false }
 # Reuse CalcDoc's independent ZIP fixture reader for the actual Host XLSB save test.
 miniz_oxide = "=0.8.9"
 

@@ -16,7 +16,7 @@ use windows::Win32::System::Variant::VARIANT;
 use windows::core::{GUID, HSTRING, IUnknown, Interface, PCWSTR};
 use windows_sys::Win32::{
     Foundation::*,
-    Graphics::Gdi::{COLOR_3DFACE, COLOR_BTNTEXT, COLOR_WINDOW, HBRUSH, SYS_COLOR_INDEX},
+    Graphics::Gdi::{COLOR_3DFACE, COLOR_BTNTEXT, COLOR_WINDOW, CreateRectRgn, HBRUSH, SYS_COLOR_INDEX, SetWindowRgn},
     System::LibraryLoader::{
         GetModuleHandleW, GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
     },
@@ -46,6 +46,8 @@ pub struct TaskPane {
     /// ATL's side of the control.
     container: Option<IUnknown>,
     shown: Cell<Option<[i32; 4]>>,
+    /// The part of the window that shows, from its corner: left, top, right and bottom. `None` for all of it.
+    seen: Cell<Option<[i32; 4]>>,
 }
 
 /// Until it drops, windows of this thread are made as Office makes those of its panes.
@@ -70,10 +72,16 @@ fn atl() -> Result<Attach, i32> {
             std::ptr::null_mut(),
             LOAD_LIBRARY_SEARCH_SYSTEM32,
         );
+        // Of no library, `GetProcAddress` would search the program itself.
+        if atl.is_null() {
+            return Err(E_FAIL);
+        }
         let start = GetProcAddress(atl, windows_sys::core::s!("AtlAxWinInit"));
         let attach = GetProcAddress(atl, windows_sys::core::s!("AtlAxAttachControl"));
         let (Some(start), Some(attach)) = (start, attach) else { return Err(E_FAIL) };
-        std::mem::transmute::<unsafe extern "system" fn() -> isize, Start>(start)();
+        if std::mem::transmute::<unsafe extern "system" fn() -> isize, Start>(start)() == 0 {
+            return Err(E_FAIL);
+        }
         Ok(std::mem::transmute::<
             unsafe extern "system" fn() -> isize,
             Attach,
@@ -112,8 +120,9 @@ impl TaskPane {
                 WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
                 0,
                 0,
-                300,
-                300,
+                // Office's has no size either until it lays the pane out, and add-ins read it (dc-3s093).
+                0,
+                0,
                 root as HWND,
                 std::ptr::null_mut(),
                 instance,
@@ -121,7 +130,11 @@ impl TaskPane {
             )
         };
         if window.is_null() {
-            return Err(unsafe { GetLastError() } as i32);
+            // As HRESULT_FROM_WIN32.
+            return Err(match unsafe { GetLastError() } {
+                0 => E_FAIL,
+                code => (0x8007_0000 | (code & 0xffff)) as i32,
+            });
         }
         PANES.with_borrow_mut(|panes| panes.push(window));
         let mut pane = Self {
@@ -129,6 +142,7 @@ impl TaskPane {
             control,
             container: None,
             shown: Cell::new(None),
+            seen: Cell::new(None),
         };
         let mut container = std::ptr::null_mut();
         let attached = unsafe { attach(pane.control.as_raw(), window, &mut container) };
@@ -150,6 +164,18 @@ impl TaskPane {
 
     pub fn control(&self) -> IUnknown {
         self.control.clone()
+    }
+
+    /// Shows only the part `seen` of the control's window: left, top, right and bottom from its corner.
+    pub fn clip(&self, seen: Option<[i32; 4]>) {
+        if self.seen.replace(seen) == seen {
+            return;
+        }
+        unsafe {
+            let region = seen.map_or(std::ptr::null_mut(), |[left, top, right, bottom]| CreateRectRgn(left, top, right, bottom));
+            // The region is the window's own from here on.
+            SetWindowRgn(self.window, region, 1);
+        }
     }
 
     /// Puts the control at `place`: left, top, width and height in pixels of the outermost window's inside, or out of

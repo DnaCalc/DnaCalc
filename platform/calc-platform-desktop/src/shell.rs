@@ -133,9 +133,15 @@ fn paint_start(hwnd: HWND, look: &StartLook) {
         if dc.is_null() {
             return;
         }
-        let ground = CreateSolidBrush(color(look.ground));
-        FillRect(dc, &RECT { left: 0, top: 0, right: width, bottom: height }, ground);
-        DeleteObject(ground);
+        let fill = |left, top, width, height, filled| {
+            let brush = CreateSolidBrush(color(filled));
+            FillRect(dc, &RECT { left, top, right: left + width, bottom: top + height }, brush);
+            DeleteObject(brush);
+        };
+        fill(0, 0, width, height, look.ground);
+        let (left, top) = ((width - px(place::BAR_WIDTH)) / 2, height / 2 + px(place::BAR_TOP));
+        fill(left, top, px(place::BAR_WIDTH), px(place::BAR_HEIGHT), look.track());
+        fill(left, top, px(place::BAR_FILLED), px(place::BAR_HEIGHT), look.accent);
         let size = px(place::MARK);
         // The program's own icon (icon resource 1). A program without one shows its name alone.
         let icon = LoadImageW(
@@ -202,7 +208,7 @@ unsafe extern "system" fn chain_window(hwnd: HWND, message: u32, w: WPARAM, l: L
     if message == WM_SIZE {
         size_chain_child(hwnd);
     }
-    if message == WM_DPICHANGED {
+    if message == WM_DPICHANGED && l != 0 {
         let frame = unsafe { &*(l as *const RECT) };
         unsafe {
             SetWindowPos(
@@ -331,8 +337,9 @@ impl Shell {
         size_chain_child(root);
         let slot = Box::<Slot>::default();
         unsafe {
-            SetWindowLongPtrW(parent, GWLP_USERDATA, (&*slot as *const Slot) as isize);
-            SetWindowLongPtrW(root, GWLP_USERDATA, (&*slot as *const Slot) as isize);
+            // On 32-bit Windows this value is an `i32`, elsewhere an `isize`.
+            SetWindowLongPtrW(parent, GWLP_USERDATA, (&*slot as *const Slot) as _);
+            SetWindowLongPtrW(root, GWLP_USERDATA, (&*slot as *const Slot) as _);
         }
         Ok(Self {
             root,
@@ -493,6 +500,15 @@ pub fn window_inside(hwnd: usize) -> Option<(i32, i32, f64)> {
     (dots != 0).then(|| (width, height, f64::from(dots) / 96.))
 }
 
+/// How wide the screen is that has most of the window `hwnd`, in pixels, and how many of them a CSS pixel has.
+pub fn screen_width(hwnd: usize) -> Option<(i32, f64)> {
+    use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
+    let (.., scale) = window_inside(hwnd)?;
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let known = unsafe { GetMonitorInfoW(MonitorFromWindow(hwnd as HWND, MONITOR_DEFAULTTONEAREST), &mut info) };
+    (known != 0).then(|| (info.rcMonitor.right - info.rcMonitor.left, scale))
+}
+
 /// Sets the title of the window `hwnd` (a handle as [`Shell::hwnd`] gives it), from a closure that
 /// cannot hold the shell.
 pub fn set_window_title(hwnd: usize, title: &str) {
@@ -504,14 +520,29 @@ pub fn window_visible(hwnd: usize) -> bool {
     unsafe { IsWindowVisible(hwnd as HWND) != 0 }
 }
 
-/// Whether the window takes the mouse and the keyboard: not while a dialog of another window is open.
-pub fn enable_window(hwnd: usize, enabled: bool) {
-    unsafe { EnableWindow(hwnd as HWND, i32::from(enabled)) };
+/// Whether the window takes the mouse and the keyboard: not while a dialog of another window is open. Gives whether it
+/// did before.
+pub fn enable_window(hwnd: usize, enabled: bool) -> bool {
+    unsafe { EnableWindow(hwnd as HWND, i32::from(enabled)) == 0 }
 }
 
 /// Whether the person works in the window `hwnd`: it is the one in the foreground.
 pub fn window_active(hwnd: usize) -> bool {
     unsafe { GetForegroundWindow() == hwnd as HWND }
+}
+
+/// The Esc key, while a window of this program is in the foreground: whether it is down, and whether it was pressed since
+/// the last question. This takes no window message, so a running calculation can ask.
+pub fn escape_key() -> (bool, bool) {
+    let mut process = 0;
+    unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(GetForegroundWindow(), &mut process);
+        let key = windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(i32::from(VK_ESCAPE)) as u16;
+        if process != windows_sys::Win32::System::Threading::GetCurrentProcessId() {
+            return (false, false);
+        }
+        (key & 0x8000 != 0, key & 1 != 0)
+    }
 }
 
 /// Shows (and brings forward) or hides the window `hwnd`, from a closure that cannot hold the shell.
@@ -549,16 +580,34 @@ pub fn client_size(window: HWND) -> Option<(i32, i32)> {
         .then(|| (rect.right - rect.left, rect.bottom - rect.top))
 }
 
-/// Dispatches every message waiting for this thread.
+/// Dispatches every message waiting for this thread. What is for its own message loop, the program's end and a finished
+/// [`crate::Background`] job, that loop gets afterwards.
 pub fn pump_pending() {
     let mut message: MSG = unsafe { std::mem::zeroed() };
+    let (mut quits, mut finished) = (None, false);
     while unsafe { PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) } != 0 {
+        if message.message == WM_QUIT {
+            quits = Some(message.wParam as i32);
+            continue;
+        }
+        if message.hwnd.is_null() && message.message == crate::WM_BACKGROUND {
+            finished = true;
+            continue;
+        }
         if crate::task_pane::takes(&message) {
             continue;
         }
         unsafe {
             TranslateMessage(&message);
             DispatchMessageW(&message);
+        }
+    }
+    unsafe {
+        if finished {
+            PostThreadMessageW(windows_sys::Win32::System::Threading::GetCurrentThreadId(), crate::WM_BACKGROUND, 0, 0);
+        }
+        if let Some(code) = quits {
+            PostQuitMessage(code);
         }
     }
 }
@@ -659,13 +708,17 @@ mod tests {
             let (left, top) = (width / 2 - 100, height / 2 + place::NAME_TOP);
             let ink = (0..200 * place::NAME_LINE)
                 .any(|at| GetPixel(dc, left + at % 200, top + at / 200) & 0xFF > 200);
+            // The bar, near its two ends.
+            let bar = [10, place::BAR_WIDTH - 10]
+                .map(|at| GetPixel(dc, (width - place::BAR_WIDTH) / 2 + at, height / 2 + place::BAR_TOP + 1));
             ReleaseDC(window, dc);
-            (corner, ink)
+            (corner, ink, bar)
         };
-        assert_eq!(seen(), (0x3C_28_14, true));
+        let whole = (0x3C_28_14, true, [0x00_00_00, 0x55_46_36]);
+        assert_eq!(seen(), whole);
         shell.size(900, 700);
         shell.pump_for(Duration::from_millis(50));
-        assert_eq!(seen(), (0x3C_28_14, true));
+        assert_eq!(seen(), whole);
     }
 
     /// Native-only: a COM-started program sizes its window chain hidden, and shows it when a

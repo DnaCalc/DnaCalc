@@ -12,9 +12,12 @@ use calc_doc_model::SheetKind;
 use calc_object_model::descriptor::Member;
 use calc_object_model::{BookPart, CodePlace, Handler};
 use calcvba_office::{Module, ModuleKind, Project, Reference, ReferenceKind};
+use calcforms_formfile::FormFile;
+use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
-const CODE: &str = "dc-oxh8w.41";
+pub(super) const CODE: &str = "dc-oxh8w.41";
 
 /// What a `VBComponent.Properties` of the workbook lists.
 const BOOK_PROPERTIES: &str = "\
@@ -81,23 +84,35 @@ pub(crate) struct OpenCode {
     /// The change since the file was opened that this was read from or written as.
     held: Option<Arc<[u8]>>,
     sheets: Vec<SheetId>,
-    project: Project,
+    pub(super) project: Project,
     /// Its code cannot be seen.
     locked: bool,
     /// The number and the lines of each module.
-    units: Vec<Unit>,
+    pub(super) units: Vec<Unit>,
     /// The modules of the workbook (`None`) and its sheets.
     documents: Vec<(String, Option<SheetId>)>,
+    /// The forms whose design the last change changed, in lower case.
+    redrawn: BTreeSet<String>,
 }
 
 #[derive(Clone)]
-struct Unit {
-    id: u32,
-    lines: Vec<String>,
+pub(super) struct Unit {
+    pub(super) id: u32,
+    pub(super) lines: Vec<String>,
     /// What `CodePane.SetSelection` chose.
-    chosen: [i32; 4],
+    pub(super) chosen: [i32; 4],
+    /// `CodePane.TopLine`.
+    pub(super) top: i32,
     /// Changed since the workbook was saved.
     changed: bool,
+    /// The design of a form, once a macro looked at it.
+    design: RefCell<Option<Arc<FormFile>>>,
+}
+
+impl Unit {
+    fn new(id: u32, changed: bool) -> Unit {
+        Unit { id, lines: Vec::new(), chosen: [1; 4], top: 1, changed, design: RefCell::default() }
+    }
 }
 
 /// A library that a project refers to.
@@ -119,12 +134,26 @@ fn bad_call() -> AutoError {
     AutoError::excel(5, "Invalid procedure call or argument")
 }
 
-fn unread(why: impl std::fmt::Display) -> AutoError {
+pub(super) fn unread(why: impl std::fmt::Display) -> AutoError {
     AutoError::not_modelled(format!("The macros of this workbook: {why}"), CODE)
 }
 
-fn part(interface: &str, workbook: u64, place: CodePlace) -> AutoValue {
+pub(super) fn part(interface: &str, workbook: u64, place: CodePlace) -> AutoValue {
     AutoValue::Object(named(interface, workbook, place))
+}
+
+/// An event of an object of Office or of the VBA editor.
+pub struct ObjectEvent {
+    /// The object that a listener holds.
+    pub source: ObjectRef,
+    /// The interface of its events.
+    pub interface: &'static str,
+    /// The event.
+    pub name: &'static str,
+    /// The first arguments.
+    pub about: Vec<ObjectRef>,
+    /// How many Booleans follow. The last of them is CancelDefault.
+    pub flags: usize,
 }
 
 fn named(interface: &str, workbook: u64, place: CodePlace) -> ObjectRef {
@@ -132,36 +161,55 @@ fn named(interface: &str, workbook: u64, place: CodePlace) -> ObjectRef {
     ObjectRef::new(Descriptor::get().default_interface(id), ObjectKey::BookPart { workbook, part: BookPart::Code(place) })
 }
 
-fn place(target: &ObjectRef) -> Result<(u64, &CodePlace), AutoError> {
+pub(super) fn place(target: &ObjectRef) -> Result<(u64, &CodePlace), AutoError> {
     match &target.key {
         ObjectKey::BookPart { workbook, part: BookPart::Code(place) } => Ok((*workbook, place)),
         _ => Err(geometry::type_mismatch()),
     }
 }
 
-fn module_id(target: &ObjectRef) -> Result<u32, AutoError> {
+pub(super) fn module_id(target: &ObjectRef) -> Result<u32, AutoError> {
     match place(target)?.1 {
-        CodePlace::Component(id) | CodePlace::Module(id) | CodePlace::Properties(id) | CodePlace::Property(id, _) | CodePlace::Pane(id)
+        CodePlace::Component(id) | CodePlace::Design(id) | CodePlace::Module(id) | CodePlace::Properties(id) | CodePlace::Property(id, _) | CodePlace::Pane(id)
         | CodePlace::Window(Some(id)) => Ok(*id),
         _ => Err(geometry::type_mismatch()),
     }
 }
 
-fn given<'a>(call: &'a Call<'_>, at: usize) -> Option<&'a AutoValue> {
+pub(super) fn given<'a>(call: &'a Call<'_>, at: usize) -> Option<&'a AutoValue> {
     Some(call.arg(at)).filter(|value| !matches!(value, AutoValue::Missing))
 }
 
-fn text_of(call: &Call<'_>, at: usize) -> Result<String, AutoError> {
+pub(super) fn text_of(call: &Call<'_>, at: usize) -> Result<String, AutoError> {
     given(call, at).ok_or_else(|| AutoError::excel(449, "Argument not optional"))?.as_text().ok_or_else(geometry::type_mismatch)
 }
 
-fn number_of(call: &Call<'_>, at: usize) -> Result<i32, AutoError> {
+pub(super) fn number_of(call: &Call<'_>, at: usize) -> Result<i32, AutoError> {
     let value = geometry::integer(given(call, at).ok_or_else(|| AutoError::excel(449, "Argument not optional"))?)?;
     i32::try_from(value).map_err(|_| AutoError::excel(6, "Overflow"))
 }
 
 fn split(text: &str) -> Vec<String> {
     text.replace("\r\n", "\n").replace('\r', "\n").split('\n').map(str::to_owned).collect()
+}
+
+/// The path in a reference to a project: `*\CC:\Add-ins\Tools.xlam`, where the letter says of which kind the project is.
+fn path_of(reference: &str) -> &str {
+    reference.strip_prefix("*\\").and_then(|path| path.get(1..)).unwrap_or(reference)
+}
+
+fn file_of(path: &str) -> &str {
+    path.rsplit(['\\', '/']).next().unwrap_or(path)
+}
+
+/// The files of the projects to which the workbook's project refers.
+fn referred_files(host: &crate::HostState) -> Vec<String> {
+    let Ok(Some(part)) = host.vba_project(&calc_doc::VbaReadPolicy::default()) else { return Vec::new() };
+    let Ok(project) = Project::read_bin_for_execution(&part.bytes, &calcvba_office::ReadLimits::default()) else { return Vec::new() };
+    project.references.iter().filter_map(|own| match &own.kind {
+        ReferenceKind::Project { absolute, .. } => Some(path_of(absolute).to_owned()),
+        _ => None,
+    }).collect()
 }
 
 /// The lines of text that is put into a module.
@@ -171,14 +219,22 @@ fn entered(text: &str) -> Vec<String> {
     lines
 }
 
+/// The project of macros in the workbook file `bytes`, as the file holds it.
+pub fn macros_of_file(bytes: Vec<u8>) -> Option<Arc<[u8]>> {
+    let document = calc_doc::open(Arc::new(calc_doc::MemorySource::new(bytes)), &calc_doc::OpenPolicy::default()).ok()?;
+    let loaded = calc_doc::load(&document, &mut crate::value::IdAllocator::new()).ok()?;
+    Some(loaded.vba_project(&calc_doc::VbaReadPolicy::default()).ok()??.bytes.into())
+}
+
 fn library(reference: &Reference) -> Library {
     let libid = match &reference.kind {
         ReferenceKind::Registered { libid } => libid.as_str(),
         ReferenceKind::Control { original, extended, .. } => original.as_deref().unwrap_or(extended),
-        ReferenceKind::Project { absolute, major, minor, .. } => {
-            let path = absolute.trim_start_matches("*\\").get(1..).unwrap_or(absolute).to_owned();
+        ReferenceKind::Project { absolute, .. } => {
+            let path = path_of(absolute).to_owned();
             return Library {
-                name: reference.name.clone(), guid: String::new(), major: *major, minor: u32::from(*minor), path,
+                // Excel gives a project no version, whatever its file says.
+                name: reference.name.clone(), guid: String::new(), major: 0, minor: 0, path,
                 description: String::new(), built_in: false,
             };
         }
@@ -286,13 +342,14 @@ impl OpenCode {
         let units = project.modules.iter().map(|module| {
             let mut unit = held_by(&module.name).unwrap_or_else(|| {
                 *next += 1;
-                Unit { id: *next, lines: Vec::new(), chosen: [1; 4], changed: false }
+                Unit::new(*next, false)
             });
             unit.lines = module.code().lines().map(str::to_owned).collect();
             unit.changed &= held.is_some();
+            unit.design.take();
             unit
         }).collect();
-        Ok(OpenCode { held, sheets, project, locked, units, documents: names })
+        Ok(OpenCode { held, sheets, project, locked, units, documents: names, redrawn: BTreeSet::new() })
     }
 
     /// Whether this is still the workbook's project.
@@ -309,11 +366,11 @@ impl OpenCode {
         self.project.modules.iter().position(|module| module.name.eq_ignore_ascii_case(name))
     }
 
-    fn at(&self, id: u32) -> Result<usize, AutoError> {
+    pub(super) fn at(&self, id: u32) -> Result<usize, AutoError> {
         self.units.iter().position(|unit| unit.id == id).ok_or(AutoError::Disconnected)
     }
 
-    fn module(&self, id: u32) -> Result<&Module, AutoError> {
+    pub(super) fn module(&self, id: u32) -> Result<&Module, AutoError> {
         Ok(&self.project.modules[self.at(id)?])
     }
 
@@ -357,25 +414,71 @@ impl OpenCode {
         Ok(())
     }
 
-    fn rename(&mut self, at: usize, name: &str) -> Result<(), AutoError> {
+    pub(super) fn rename(&mut self, at: usize, name: &str) -> Result<(), AutoError> {
         if !module_text::valid_name(name) {
             return Err(error(50132));
         }
         if self.taken(name, Some(at)) {
             return Err(error(32813));
         }
-        let module = &mut self.project.modules[at];
+        let module = &self.project.modules[at];
         // A module that differs from its name in case only keeps it.
         if module.name.eq_ignore_ascii_case(name) {
             return Ok(());
         }
-        let was = std::mem::replace(&mut module.name, name.to_owned());
-        module.stream_name = name.to_owned();
-        module.source = renamed(&module.source, name);
+        let was = module.name.clone();
+        self.project.rename_module(&was, name).map_err(unread)?;
+        if self.project.modules[at].kind == ModuleKind::Form {
+            self.redrawn.insert(name.to_ascii_lowercase());
+            self.units[at].design.take();
+        }
         if let Some(own) = self.documents.iter_mut().find(|(own, _)| own.eq_ignore_ascii_case(&was)) {
             own.0 = name.to_owned();
         }
         Ok(())
+    }
+
+    /// The design of a form.
+    pub(super) fn design(&self, id: u32) -> Result<Arc<FormFile>, AutoError> {
+        let at = self.at(id)?;
+        if let Some(own) = self.units[at].design.borrow().clone() {
+            return Ok(own);
+        }
+        let (frm, frx) = self.project.form_files(&self.project.modules[at].name).map_err(unread)?;
+        let own = Arc::new(FormFile::open(frm.as_bytes(), &frx, true).map_err(unread)?);
+        *self.units[at].design.borrow_mut() = Some(own.clone());
+        Ok(own)
+    }
+
+    pub(super) fn keep_design(&mut self, id: u32, file: FormFile) -> Result<(), AutoError> {
+        let at = self.at(id)?;
+        let name = self.project.modules[at].name.clone();
+        let (_, frx) = file.encode().map_err(unread)?;
+        self.project.put_form(&name, &file.header.text(), &frx).map_err(unread)?;
+        self.units[at].changed = true;
+        *self.units[at].design.borrow_mut() = Some(Arc::new(file));
+        self.redrawn.insert(name.to_ascii_lowercase());
+        Ok(())
+    }
+
+    /// A new form with this name, and the library that its controls are from.
+    fn add_form(&mut self, id: u32, name: &str, frm: &str, frx: &[u8]) -> Result<(), AutoError> {
+        self.project.put_form(name, frm, frx).map_err(unread)?;
+        let own = self.project.modules.last().ok_or(AutoError::Disconnected)?;
+        let mut unit = Unit::new(id, true);
+        unit.lines = own.code().lines().map(str::to_owned).collect();
+        self.units.push(unit);
+        self.redrawn.insert(name.to_ascii_lowercase());
+        let forms = LIBRARIES.iter().find(|(name, ..)| *name == "MSForms").expect("in the list");
+        if !self.libraries().iter().any(|own| own.name.eq_ignore_ascii_case(forms.0)) {
+            self.refer_to(forms);
+        }
+        Ok(())
+    }
+
+    fn refer_to(&mut self, (name, guid, major, minor, path, description): &(&str, &str, u32, u32, &str, &str)) {
+        let libid = format!("*\\G{guid}#{major:x}.{minor:x}#0#{path}#{description}");
+        self.project.references.push(Reference { name: (*name).to_owned(), kind: ReferenceKind::Registered { libid } });
     }
 
     fn libraries(&self) -> Vec<Library> {
@@ -434,12 +537,32 @@ impl WorkbookAutomation {
         }
     }
 
+    /// Whether code that the caller writes into `target`, a workbook, runs there Unguarded.
+    pub(super) fn runs_code_written_into(&self, target: &ObjectRef) -> bool {
+        let ObjectKey::Workbook(id) = target.key else { return false };
+        if self.may_reach_code().is_err() {
+            return false;
+        }
+        if self.workbook_identity().is_ok_and(|own| own != id) {
+            return self.runtime().automation_of(id).is_some_and(|other| other.runs_code_written_into(target));
+        }
+        let mut has_project = true;
+        let read = self.with_target(target, |access, _| {
+            if let Access::Session(session, _) = access {
+                has_project = session.host().has_vba_project();
+            }
+            Ok(AutoValue::Empty)
+        });
+        // The first code of a workbook without macros runs as the caller does (`Factory::changed_project`).
+        read.is_ok() && (!has_project || self.runtime().code_is_written(id) || self.factory().is_ok_and(|factory| factory.runs_unguarded(id)))
+    }
+
     /// The name of a sheet's or the workbook's module, once a macro looked at the project.
     pub(super) fn seen_code_name(&self, workbook: u64, sheet: Option<SheetId>) -> Option<String> {
         self.runtime().app.macro_code.borrow().get(&workbook)?.document(sheet).map(str::to_owned)
     }
 
-    fn code<T>(&self, target: &ObjectRef, read: impl FnOnce(&OpenCode) -> Result<T, AutoError>) -> Result<T, AutoError> {
+    pub(super) fn code<T>(&self, target: &ObjectRef, read: impl FnOnce(&OpenCode) -> Result<T, AutoError>) -> Result<T, AutoError> {
         self.may_reach_code()?;
         let (workbook, _) = place(target)?;
         let runtime = self.runtime();
@@ -462,7 +585,7 @@ impl WorkbookAutomation {
     }
 
     /// Reads what a project that is locked does not show.
-    fn seen<T>(&self, target: &ObjectRef, read: impl FnOnce(&OpenCode) -> Result<T, AutoError>) -> Result<T, AutoError> {
+    pub(super) fn seen<T>(&self, target: &ObjectRef, read: impl FnOnce(&OpenCode) -> Result<T, AutoError>) -> Result<T, AutoError> {
         self.code(target, |code| {
             if code.locked {
                 return Err(AutoError::excel(50289, "Can't perform operation since the project is protected"));
@@ -472,8 +595,9 @@ impl WorkbookAutomation {
     }
 
     /// Changes the project and the workbook with it; where the change fails neither is changed.
-    fn change<T>(&self, target: &ObjectRef, change: impl FnOnce(&mut OpenCode) -> Result<T, AutoError>) -> Result<T, AutoError> {
+    pub(super) fn change<T>(&self, target: &ObjectRef, change: impl FnOnce(&mut OpenCode) -> Result<T, AutoError>) -> Result<T, AutoError> {
         let mut code = self.seen(target, |code| Ok(code.clone()))?;
+        code.redrawn.clear();
         let answer = change(&mut code)?;
         let bytes: Arc<[u8]> = code.project.to_bin().map_err(unread)?.into();
         let mut written = false;
@@ -502,6 +626,13 @@ impl WorkbookAutomation {
             changed.modules.insert(module.name.to_ascii_lowercase());
             changed.events |= module.kind != ModuleKind::Standard;
         }
+        // A form's design is no part of its source.
+        changed.modules.extend(now.redrawn.iter().cloned());
+        changed.events |= !now.redrawn.is_empty();
+        if !now.redrawn.is_empty() {
+            // The module that makes forms knows their names.
+            changed.modules.insert("calcformsworkbooklifetime".to_owned());
+        }
         changed.revision += 1;
         changed.written |= written;
         changed.waits = true;
@@ -509,7 +640,7 @@ impl WorkbookAutomation {
     }
 
     /// The member of a collection that an index or a name asks for.
-    fn picked(call: &Call<'_>, names: &[String]) -> Result<usize, AutoError> {
+    pub(super) fn picked(call: &Call<'_>, names: &[String]) -> Result<usize, AutoError> {
         let missing = || AutoError::excel(9, "Subscript out of range");
         match call.arg(0) {
             AutoValue::Text(name) => {
@@ -521,20 +652,15 @@ impl WorkbookAutomation {
     }
 
     /// The open workbooks, whose projects the editor shows.
-    fn coded_books(&self) -> Result<Vec<u64>, AutoError> {
+    pub(super) fn coded_books(&self) -> Result<Vec<u64>, AutoError> {
         Ok(self.open_books()?.iter().map(|book| book.id).collect())
     }
 
     fn module_added(&self, target: &ObjectRef, name: String, kind: ModuleKind, source: Option<String>) -> Reply {
         let id = self.change(target, |code| {
             code.project.put_module(&name, kind, "").map_err(unread)?;
-            let id = {
-                let runtime = self.runtime();
-                let id = runtime.app.next_module.get() + 1;
-                runtime.app.next_module.set(id);
-                id
-            };
-            let mut unit = Unit { id, lines: Vec::new(), chosen: [1; 4], changed: true };
+            let id = self.new_module();
+            let mut unit = Unit::new(id, true);
             if let Some(source) = source && let Some(module) = code.project.modules.last_mut() {
                 // What only a file of the editor lacks: the class identity.
                 let base = module.source.lines().find(|line| line.starts_with("Attribute VB_Base")).map(str::to_owned);
@@ -551,11 +677,32 @@ impl WorkbookAutomation {
         Ok(part("VBComponent", place(target)?.0, CodePlace::Component(id)))
     }
 
+    fn new_module(&self) -> u32 {
+        let runtime = self.runtime();
+        let id = runtime.app.next_module.get() + 1;
+        runtime.app.next_module.set(id);
+        id
+    }
+
+    fn form_added(&self, target: &ObjectRef, name: &str, file: &FormFile) -> Reply {
+        let id = self.change(target, |code| {
+            let id = self.new_module();
+            let (_, frx) = file.encode().map_err(unread)?;
+            code.add_form(id, name, &file.header.text(), &frx)?;
+            Ok(id)
+        })?;
+        Ok(part("VBComponent", place(target)?.0, CodePlace::Component(id)))
+    }
+
     fn add_component(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let (start, kind) = match number_of(call, 0)? {
             1 => ("Module", ModuleKind::Standard),
             2 => ("Class", ModuleKind::Class),
-            3 => return Err(AutoError::not_modelled("VBComponents.Add of a UserForm", CODE)),
+            3 => {
+                let name = self.seen(target, |code| Ok(code.free_name("UserForm")))?;
+                let form = calcforms_designer::blank(&name, 240.0, 180.0).map_err(unread)?;
+                return self.form_added(target, &name, &form);
+            }
             _ => return Err(AutoError::excel(440, "Automation error")),
         };
         let name = self.seen(target, |code| Ok(code.free_name(start)))?;
@@ -567,7 +714,7 @@ impl WorkbookAutomation {
         let text = self.code_file(&text_of(call, 0)?)?;
         let first = text.lines().next().unwrap_or("").trim().to_ascii_uppercase();
         if first.starts_with("VERSION 5") {
-            return Err(AutoError::not_modelled("VBComponents.Import of a UserForm", CODE));
+            return self.import_form(target, &text_of(call, 0)?);
         }
         let kind = if first.starts_with("VERSION ") { ModuleKind::Class } else { ModuleKind::Standard };
         let start = if kind == ModuleKind::Class { text.find("Attribute VB_").ok_or_else(bad_call)? } else { 0 };
@@ -586,6 +733,25 @@ impl WorkbookAutomation {
         self.module_added(target, name, kind, Some(source))
     }
 
+    /// A `.frm` file, with the `.frx` beside it that it names.
+    fn import_form(&self, target: &ObjectRef, path: &str) -> Reply {
+        let read = |path: &str| self.read_file(&self.full_path(path)).and_then(Result::ok).ok_or_else(|| AutoError::excel(53, "File not found"));
+        let frm = read(path)?;
+        let text = module_text::western(&frm);
+        let blob = text.lines().find_map(|line| line.trim().strip_prefix("OleObjectBlob")).and_then(|line| line.split('"').nth(1));
+        let folder = path.rfind(['\\', '/']).map_or("", |at| &path[..=at]);
+        let frx = read(&format!("{folder}{}", blob.ok_or_else(bad_call)?))?;
+        let file = FormFile::open(&frm, &frx, false).map_err(unread)?;
+        let own = file.header.name.clone();
+        // Unlike a module, a form does not take another name.
+        if self.seen(target, |code| Ok(code.taken(&own, None)))? {
+            let log = self.full_path(path);
+            let log = log.rfind('.').map_or(log.as_str(), |at| &log[..at]);
+            return Err(AutoError::excel(60061, format!("Errors during load. Refer to '{log}.log' for details")));
+        }
+        self.form_added(target, &own, &file)
+    }
+
     /// The text of a file with code.
     fn code_file(&self, path: &str) -> Result<String, AutoError> {
         let missing = || AutoError::excel(53, "File not found");
@@ -598,11 +764,27 @@ impl WorkbookAutomation {
 
     fn export_component(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let id = module_id(target)?;
+        let path = text_of(call, 0)?;
+        let form = self.seen(target, |code| Ok(if code.module(id)?.kind == ModuleKind::Form { Some(code.project.form_files(&code.module(id)?.name).map_err(unread)?) } else { None }))?;
+        if let Some((text, frx)) = form {
+            // The file with the design stands beside it, under the same name.
+            let start = path.rfind(['\\', '/']).map_or(0, |at| at + 1);
+            let stem = &path[..path[start..].rfind('.').map_or(path.len(), |at| start + at)];
+            let lines = text.split_inclusive('\n').map(|line| {
+                if line.trim_start().starts_with("OleObjectBlob") {
+                    format!("   OleObjectBlob   =   \"{}.frx\":0000\r\n", &stem[start..])
+                } else {
+                    line.to_owned()
+                }
+            });
+            self.host.write_file(&self.full_path(&path), &calc_func::windows_1252(&lines.collect::<String>()))?;
+            self.host.write_file(&self.full_path(&format!("{stem}.frx")), &frx)?;
+            return Ok(AutoValue::Empty);
+        }
         let text = self.seen(target, |code| {
             let module = code.module(id)?;
             Ok(match module.kind {
                 ModuleKind::Standard => module.source.clone(),
-                ModuleKind::Form => return Err(AutoError::not_modelled("VBComponent.Export of a UserForm", CODE)),
                 _ => {
                     let own = ["Attribute VB_Base", "Attribute VB_TemplateDerived", "Attribute VB_Customizable"];
                     let lines = module.source.split_inclusive('\n').filter(|line| !own.iter().any(|name| line.starts_with(name)));
@@ -610,7 +792,7 @@ impl WorkbookAutomation {
                 }
             })
         })?;
-        self.host.write_file(&self.full_path(&text_of(call, 0)?), &calc_func::windows_1252(&text))?;
+        self.host.write_file(&self.full_path(&path), &calc_func::windows_1252(&text))?;
         Ok(AutoValue::Empty)
     }
 
@@ -625,7 +807,11 @@ impl WorkbookAutomation {
             if code.project.modules[at].kind == ModuleKind::Document {
                 return Err(bad_call());
             }
-            code.project.modules.remove(at);
+            let (name, form) = (code.project.modules[at].name.clone(), code.project.modules[at].kind == ModuleKind::Form);
+            code.project.remove_module(&name).map_err(unread)?;
+            if form {
+                code.redrawn.insert(name.to_ascii_lowercase());
+            }
             code.units.remove(at);
             Ok(AutoValue::Empty)
         })
@@ -746,16 +932,25 @@ impl WorkbookAutomation {
                 (ModuleKind::Document, Some(None)) => BOOK_PROPERTIES,
                 (ModuleKind::Document, _) => SHEET_PROPERTIES,
                 (ModuleKind::Class, _) => "Name Instancing",
+                (ModuleKind::Form, _) => super::form_design::FORM_PROPERTIES,
                 _ => "Name",
             };
             Ok(names.split_ascii_whitespace().map(str::to_owned).collect())
         })
     }
 
+    pub(super) fn is_form(&self, target: &ObjectRef) -> Result<bool, AutoError> {
+        let id = module_id(target)?;
+        self.seen(target, |code| Ok(code.module(id)?.kind == ModuleKind::Form))
+    }
+
     fn property_value(&self, target: &ObjectRef) -> Reply {
         let CodePlace::Property(id, name) = place(target)?.1 else { return Err(geometry::type_mismatch()) };
         if let Some(own) = self.document_object(target)? && !name.ends_with("CodeName") {
             return self.invoke_named(&own, name, InvokeKind::Get, &[]);
+        }
+        if self.is_form(target)? {
+            return self.form_property(place(target)?.0, *id, name);
         }
         self.seen(target, |code| {
             let module = code.module(*id)?;
@@ -771,6 +966,9 @@ impl WorkbookAutomation {
         let CodePlace::Property(id, name) = place(target)?.1 else { return Err(geometry::type_mismatch()) };
         if let Some(own) = self.document_object(target)? && !name.ends_with("CodeName") {
             return self.invoke_named(&own, name, InvokeKind::Put, std::slice::from_ref(value));
+        }
+        if self.is_form(target)? {
+            return self.set_form_property(place(target)?.0, *id, name, value);
         }
         if name == "Instancing" {
             let exposed = match geometry::integer(value)? {
@@ -796,16 +994,128 @@ impl WorkbookAutomation {
     }
 
     fn add_library(&self, target: &ObjectRef, own: &(&str, &str, u32, u32, &str, &str)) -> Reply {
-        let (name, guid, major, minor, path, description) = own;
+        let name = own.0;
         self.change(target, |code| {
             if code.libraries().iter().any(|own| own.name.eq_ignore_ascii_case(name)) {
                 return Err(AutoError::excel(32813, "Name conflicts with existing module, project, or object library"));
             }
-            let libid = format!("*\\G{guid}#{major:x}.{minor:x}#0#{path}#{description}");
-            code.project.references.push(Reference { name: (*name).to_owned(), kind: ReferenceKind::Registered { libid } });
+            code.refer_to(own);
             Ok(())
         })?;
-        Ok(part("Reference", place(target)?.0, CodePlace::Reference((*name).to_owned())))
+        self.reference_added(target, name)
+    }
+
+    /// A reference to the macros of the workbook file `path`.
+    fn add_project(&self, target: &ObjectRef, path: &str) -> Reply {
+        let Some(Ok(bytes)) = self.read_file(path) else { return Err(AutoError::excel(48, "Error in loading DLL")) };
+        let Some(bytes) = macros_of_file(bytes) else {
+            return Err(AutoError::not_modelled("References.AddFromFile of a library that DNA Calc does not know", CODE));
+        };
+        let other = Project::read_bin_for_execution(&bytes, &calcvba_office::ReadLimits::default()).map_err(unread)?;
+        let name = other.properties.name;
+        self.change(target, |code| {
+            if code.project.properties.name.eq_ignore_ascii_case(&name) || code.find(&name).is_some()
+                || code.libraries().iter().any(|own| own.name.eq_ignore_ascii_case(&name))
+            {
+                return Err(AutoError::excel(32813, "Name conflicts with existing module, project, or object library"));
+            }
+            let file = format!("*\\C{path}");
+            code.project.references.push(Reference {
+                name: name.clone(),
+                kind: ReferenceKind::Project {
+                    absolute: file.clone(), relative: file, major: other.properties.version_major, minor: other.properties.version_minor,
+                },
+            });
+            Ok(())
+        })?;
+        // Excel opens the file that is referred to, and the workbook that was active stays so.
+        self.open_beside(path)?;
+        self.reference_added(target, &name)
+    }
+
+    /// Opens the file `path`, if it is not open, and leaves the active workbook as it is.
+    fn open_beside(&self, path: &str) -> Result<(), AutoError> {
+        if !matches!(self.locate_book(file_of(path)), Ok(BookTarget::Closed)) {
+            return Ok(());
+        }
+        let runtime = self.runtime();
+        let before = runtime.active_workbook();
+        let books = self.invoke_named(&self.application(), "Workbooks", InvokeKind::Get, &[])?;
+        let AutoValue::Object(books) = books else { return Err(AutoError::Disconnected) };
+        // The workbook that refers to it may be lent to this call, so its changed macros can't start anew yet.
+        let waits = runtime.app.code_waits.replace(false);
+        let opened = self.invoke_named(&books, "Open", InvokeKind::Method, &[AutoValue::text(path)]);
+        runtime.app.code_waits.set(waits || runtime.app.code_waits.get());
+        opened?;
+        if let Some(before) = before.filter(|before| runtime.active_workbook() != Some(*before)) {
+            runtime.activate_workbook(before);
+        }
+        Ok(())
+    }
+
+    /// Opens the workbooks to whose macros those of workbook `id`, just opened, refer. One that is no longer where the reference
+    /// says opens at the first call of its macros (Excel 16.0.20729).
+    pub(super) fn open_referred(&self, id: u64) {
+        let session = self.runtime().session_of(id);
+        let files = session.and_then(|session| session.try_borrow().ok().map(|session| referred_files(session.host()))).unwrap_or_default();
+        for path in files {
+            if self.host.workbook_files().is_some_and(|files| files.exists(&path)) {
+                // A file that does not open leaves the reference broken, and no error.
+                let _ = self.open_beside(&path);
+            }
+        }
+    }
+
+    /// Whether the macros of another open workbook refer to those of the workbook `id`, whose file is named `name`.
+    pub(super) fn code_is_referred_to(&self, id: u64, name: &str) -> bool {
+        let runtime = self.runtime();
+        let ask = |id: u64, ask: &dyn Fn(&crate::HostState) -> bool| {
+            if self.metadata().is_ok_and(|own| own.workbook == id)
+                && let Some(answer) = self.with_lent_session(|session| ask(session.host()))
+            {
+                return answer;
+            }
+            runtime.session_of(id).is_some_and(|session| session.try_borrow().is_ok_and(|session| ask(session.host())))
+        };
+        let refers = |host: &crate::HostState| referred_files(host).iter().any(|path| file_of(path).eq_ignore_ascii_case(name));
+        ask(id, &|host| host.has_vba_project()) && runtime.open_workbook_ids().into_iter().any(|other| other != id && ask(other, &refers))
+    }
+
+    /// The new reference `name`, of which the listeners of `ReferencesEvents` hear.
+    fn reference_added(&self, target: &ObjectRef, name: &str) -> Reply {
+        let workbook = place(target)?.0;
+        self.runtime().tell_of(workbook, crate::DocumentEvent::Reference { workbook, name: name.to_owned(), added: true });
+        Ok(part("Reference", workbook, CodePlace::Reference(name.to_owned())))
+    }
+
+    /// Who hears of `event`, a [`DocumentEvent::is_of_office`](crate::DocumentEvent::is_of_office), and with what.
+    pub fn object_events(&self, event: &crate::DocumentEvent) -> Vec<ObjectEvent> {
+        match event {
+            crate::DocumentEvent::Reference { workbook, name, added } => vec![ObjectEvent {
+                source: named("ReferencesEvents", *workbook, CodePlace::ReferencesEvents),
+                interface: "_dispReferencesEvents",
+                name: if *added { "ItemAdded" } else { "ItemRemoved" },
+                about: vec![named("Reference", *workbook, CodePlace::Reference(name.clone()))],
+                flags: 0,
+            }],
+            crate::DocumentEvent::BarPressed { control, .. } => {
+                let Some((pressed, _, heard)) = self.runtime().command_bars.listeners(*control) else { return Vec::new() };
+                let button = Descriptor::get().ty(pressed.interface).name == "_CommandBarButton";
+                let (interface, name, flags) =
+                    if button { ("_CommandBarButtonEvents", "Click", 1) } else { ("_CommandBarComboBoxEvents", "Change", 0) };
+                heard.into_iter().map(|own| ObjectEvent {
+                    source: ObjectRef::new(pressed.interface, ObjectKey::Host(own)), interface, name, about: vec![pressed.clone()], flags,
+                }).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Whether the project or library `own` is not there. DNA Calc has the libraries that it knows itself.
+    fn is_missing(&self, own: &Library) -> bool {
+        let there = |file: &str| self.host.workbook_files().is_some_and(|files| files.exists(file))
+            || !matches!(self.locate_book(file.rsplit(['\\', '/']).next().unwrap_or(file)), Ok(BookTarget::Closed) | Err(_));
+        own.guid.is_empty() && !there(&own.path)
     }
 
     fn remove_library(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -814,6 +1124,10 @@ impl WorkbookAutomation {
         if OWN_LIBRARIES.iter().any(|(own, ..)| own == name) {
             return Err(AutoError::excel(57101, "Can't remove default reference"));
         }
+        if self.code(target, |code| Ok(code.libraries().iter().any(|own| own.name == *name)))? {
+            let workbook = place(target)?.0;
+            self.runtime().tell_of(workbook, crate::DocumentEvent::Reference { workbook, name: name.clone(), added: false });
+        }
         self.change(target, |code| {
             code.project.references.retain(|own| own.name != *name);
             Ok(AutoValue::Empty)
@@ -821,6 +1135,8 @@ impl WorkbookAutomation {
     }
 
     pub(super) fn register_macro_code(handlers: &mut Handlers<Self>) {
+        Self::register_form_design(handlers);
+        Self::register_macro_editor(handlers);
         use CodePlace as P;
         use InvokeKind::{Get, Method, Put};
         handlers.on("Workbook", "VBProject", Get, |m, t, c| {
@@ -855,7 +1171,7 @@ impl WorkbookAutomation {
                 })
             };
         }
-        let ways: [Way; 34] = [
+        let ways: [Way; 33] = [
             way!("VBProject", "VBComponents", "VBComponents", |_t| P::Components),
             way!("VBProject", "References", "References", |_t| P::References),
             way!("VBProject", "Collection", "VBProjects", |_t| P::Projects),
@@ -887,7 +1203,6 @@ impl WorkbookAutomation {
             way!("Reference", "Collection", "References", |_t| P::References),
             way!("Reference", "VBE", "VBE", |_t| P::Editor),
             way!("VBE", "VBProjects", "VBProjects", |_t| P::Projects),
-            way!("VBE", "ActiveVBProject", "VBProject", |_t| P::Project),
             way!("VBE", "CodePanes", "CodePanes", |_t| P::Panes),
             way!("VBE", "MainWindow", "Window", |_t| P::Window(None)),
         ];
@@ -903,72 +1218,6 @@ impl WorkbookAutomation {
             no_args(c)?;
             m.invoke_named(&m.application(), "CommandBars", Get, &[])
         });
-        // Nothing is chosen in an editor that no macro sees.
-        handlers.on("VBE", "SelectedVBComponent", Get, |m, t, c| {
-            no_args(c)?;
-            m.code(t, |_| Ok(AutoValue::Empty))
-        });
-        handlers.on("VBE", "ActiveCodePane", Get, |m, t, c| {
-            no_args(c)?;
-            m.code(t, |_| Ok(AutoValue::Empty))
-        });
-        handlers.on("VBE", "ActiveWindow", Get, |m, t, c| {
-            no_args(c)?;
-            m.code(t, |_| Ok(AutoValue::Empty))
-        });
-        handlers.on_in("VBIDE", "Window", "Caption", Get, |m, t, c| {
-            no_args(c)?;
-            let P::Window(own) = place(t)?.1 else { return Err(geometry::type_mismatch()) };
-            m.code(t, |code| match own {
-                Some(id) => Ok(AutoValue::text(&format!("{} (Code)", code.module(*id)?.name))),
-                None => Ok(AutoValue::text("Microsoft Visual Basic for Applications")),
-            })
-        });
-        handlers.on_in("VBIDE", "Window", "Type", Get, |m, t, c| {
-            no_args(c)?;
-            let own = matches!(place(t)?.1, P::Window(Some(_)));
-            m.code(t, |_| Ok(AutoValue::I4(if own { 0 } else { 12 })))
-        });
-        // Macros hide the editor while they work. There is none to show.
-        handlers.on_in("VBIDE", "Window", "Visible", Get, |m, t, c| {
-            no_args(c)?;
-            m.code(t, |_| Ok(AutoValue::Bool(false)))
-        });
-        handlers.on_in("VBIDE", "Window", "Visible", Put, |m, t, c| {
-            geometry::boolean(c.arg(0))?;
-            m.code(t, |_| Ok(AutoValue::Empty))
-        });
-        // The window of each module's code, as they are listed; none of them is on show.
-        handlers.on("VBE", "Windows", Get, |m, t, c| {
-            no_args(c)?;
-            m.seen(t, |_| Ok(part("Windows", place(t)?.0, P::Windows)))
-        });
-        handlers.on_in("VBIDE", "Windows", "Count", Get, |m, t, c| {
-            no_args(c)?;
-            m.seen(t, |code| Ok(AutoValue::I4(code.units.len() as i32)))
-        });
-        handlers.on_in("VBIDE", "Windows", "Item", Method, |m, t, c| {
-            let id = m.seen(t, |code| {
-                let names: Vec<_> = code.project.modules.iter().map(|module| format!("{} (Code)", module.name)).collect();
-                Ok(code.units[Self::picked(c, &names)?].id)
-            })?;
-            Ok(part("Window", place(t)?.0, P::Window(Some(id))))
-        });
-        handlers.on("VBE", "Addins", Get, |m, t, c| {
-            no_args(c)?;
-            m.code(t, |_| Ok(part("Addins", place(t)?.0, P::Tools)))
-        });
-        handlers.on_in("VBIDE", "Addins", "Count", Get, |m, t, c| {
-            no_args(c)?;
-            m.code(t, |_| Ok(AutoValue::I4(0)))
-        });
-        for member in ["SetFocus", "Close"] {
-            handlers.on_in("VBIDE", "Window", member, Method, |m, t, c| {
-                no_args(c)?;
-                m.code(t, |_| Ok(AutoValue::Empty))
-            });
-        }
-
         handlers.on("VBProjects", "Count", Get, |m, _, c| {
             no_args(c)?;
             m.may_reach_code()?;
@@ -1005,7 +1254,7 @@ impl WorkbookAutomation {
             // The macro that asks is running, but Excel says 0 (run mode) of any project.
             ("Mode", |m, t, _| m.code(t, |_| Ok(AutoValue::I4(0)))),
             ("Saved", |m, t, _| m.code(t, |code| Ok(AutoValue::Bool(!code.units.iter().any(|unit| unit.changed))))),
-            ("BuildFileName", |m, t, _| m.code(t, |code| Ok(AutoValue::text(&format!("{}.DLL", code.project.properties.name))))),
+            ("BuildFileName", |m, t, _| m.build_file(t)),
             ("FileName", |m, t, _| {
                 m.may_reach_code()?;
                 let book = object("Workbook", ObjectKey::Workbook(place(t)?.0));
@@ -1017,6 +1266,25 @@ impl WorkbookAutomation {
         ] {
             handlers.on("VBProject", member, Get, read);
         }
+        // The members for the projects of Visual Basic itself. A workbook holds its project, so there is none to add or save alone.
+        for member in ["SaveAs", "MakeCompiledFile"] {
+            handlers.on("VBProject", member, Method, |m, _, _| {
+                m.may_reach_code()?;
+                Err(error(748))
+            });
+        }
+        for member in ["Add", "Remove", "Open"] {
+            handlers.on("VBProjects", member, Method, |m, _, _| {
+                m.may_reach_code()?;
+                Err(AutoError::excel(440, "Automation error"))
+            });
+        }
+        handlers.on("VBProject", "BuildFileName", Put, |m, t, c| {
+            let name = text_of(c, 0)?;
+            m.code(t, |_| Ok(()))?;
+            m.set_build_file(place(t)?.0, name);
+            Ok(AutoValue::Empty)
+        });
         handlers.on("VBProject", "Name", Put, |m, t, c| {
             let name = text_of(c, 0)?;
             m.change(t, |code| {
@@ -1063,7 +1331,14 @@ impl WorkbookAutomation {
             })?;
             Ok(part("VBComponent", place(t)?.0, P::Component(id)))
         });
-        handlers.on("VBComponents", "Add", Method, Self::add_component);
+        // The editor opens what a macro adds.
+        handlers.on("VBComponents", "Add", Method, |m, t, c| {
+            let added = m.add_component(t, c)?;
+            if let AutoValue::Object(own) = &added {
+                m.show_code(own, m.is_form(own)?)?;
+            }
+            Ok(added)
+        });
         handlers.on("VBComponents", "Import", Method, Self::import_component);
         handlers.on("VBComponents", "Remove", Method, Self::remove_component);
         handlers.on("VBComponents", "AddCustom", Method, |m, t, c| {
@@ -1101,24 +1376,14 @@ impl WorkbookAutomation {
             no_args(c)?;
             m.seen(t, |code| Ok(AutoValue::Bool(!code.units[code.at(module_id(t)?)?].changed)))
         });
-        handlers.on("VBComponent", "HasOpenDesigner", Get, |m, t, c| {
-            no_args(c)?;
-            m.seen(t, |_| Ok(AutoValue::Bool(false)))
-        });
         handlers.on("VBComponent", "Designer", Get, |m, t, c| {
             no_args(c)?;
-            m.seen(t, |code| match code.module(module_id(t)?)?.kind {
-                ModuleKind::Form => Err(AutoError::not_modelled("VBComponent.Designer of a UserForm", CODE)),
-                _ => Ok(AutoValue::Empty),
-            })
+            let form = m.is_form(t)?;
+            Ok(if form { super::form_design::designer_of(place(t)?.0, module_id(t)?) } else { AutoValue::Empty })
         });
         handlers.on("VBComponent", "DesignerID", Get, |m, t, c| {
             no_args(c)?;
             m.seen(t, |code| Ok(AutoValue::text(if code.module(module_id(t)?)?.kind == ModuleKind::Form { "Forms.Form" } else { "" })))
-        });
-        handlers.on("VBComponent", "Activate", Method, |m, t, c| {
-            no_args(c)?;
-            m.seen(t, |_| Ok(AutoValue::Empty))
         });
         handlers.on("VBComponent", "Export", Method, Self::export_component);
 
@@ -1128,7 +1393,11 @@ impl WorkbookAutomation {
         });
         handlers.on("Properties", "Item", Method, |m, t, c| {
             let mut names = m.property_names(t)?;
-            let at = Self::picked(c, &names)?;
+            // A form's say in their own way that there is none.
+            let at = Self::picked(c, &names).map_err(|error| match (c.arg(0), m.is_form(t)) {
+                (AutoValue::Text(_), Ok(true)) => AutoError::excel(438, "Object doesn't support this property or method"),
+                _ => error,
+            })?;
             Ok(part("Property", place(t)?.0, P::Property(module_id(t)?, names.swap_remove(at))))
         });
         handlers.on("Property", "Name", Get, |m, t, c| {
@@ -1138,20 +1407,28 @@ impl WorkbookAutomation {
         });
         handlers.on("Property", "Value", Get, |m, t, c| {
             no_args(c)?;
-            match m.property_value(t)? {
-                AutoValue::Object(_) => Err(AutoError::not_modelled("Property.Value that is an object", CODE)),
-                value => Ok(value),
-            }
+            m.property_value(t)
         });
         handlers.on("Property", "Value", Put, |m, t, c| m.set_property(t, c.arg(0)));
         handlers.on("Property", "Object", Get, |m, t, c| {
             no_args(c)?;
-            m.property_value(t)
+            match m.property_value(t)? {
+                own @ (AutoValue::Object(_) | AutoValue::Empty) => Ok(own),
+                _ => Err(geometry::type_mismatch()),
+            }
         });
         handlers.on("Property", "NumIndices", Get, |m, t, c| {
             no_args(c)?;
             m.seen(t, |_| Ok(AutoValue::I2(0)))
         });
+
+        // No property of a module takes an index.
+        for kind in [Get, Put] {
+            handlers.on("Property", "IndexedValue", kind, |m, t, _| {
+                m.seen(t, |_| Err(bad_call()))
+            });
+        }
+        handlers.on("Property", "Object", InvokeKind::Putref, |m, t, c| m.set_property(t, c.arg(0)));
 
         handlers.on("CodeModule", "CountOfLines", Get, |m, t, c| {
             no_args(c)?;
@@ -1220,37 +1497,6 @@ impl WorkbookAutomation {
         handlers.on("CodeModule", "CreateEventProc", Method, Self::create_event);
         handlers.on("CodeModule", "Find", Method, Self::find_code);
 
-        handlers.on("CodePanes", "Count", Get, |m, t, c| {
-            no_args(c)?;
-            m.seen(t, |code| Ok(AutoValue::I4(code.units.len() as i32)))
-        });
-        handlers.on("CodePanes", "Item", Method, |m, t, c| {
-            let id = m.seen(t, |code| Ok(code.units[Self::picked(c, &vec![String::new(); code.units.len()])?].id))?;
-            Ok(part("CodePane", place(t)?.0, P::Pane(id)))
-        });
-        handlers.on("CodePane", "Show", Method, |m, t, c| {
-            no_args(c)?;
-            m.seen(t, |_| Ok(AutoValue::Empty))
-        });
-        handlers.on("CodePane", "GetSelection", Method, |m, t, _| {
-            let id = module_id(t)?;
-            let chosen = m.seen(t, |code| Ok(code.units[code.at(id)?].chosen))?;
-            *m.runtime().app.changed_arguments.borrow_mut() = chosen.iter().enumerate().map(|(at, value)| (at, AutoValue::I4(*value))).collect();
-            Ok(AutoValue::Empty)
-        });
-        handlers.on("CodePane", "SetSelection", Method, |m, t, c| {
-            let id = module_id(t)?;
-            let mut chosen = [1; 4];
-            for (at, place) in chosen.iter_mut().enumerate() {
-                *place = number_of(c, at)?;
-            }
-            let at = m.seen(t, |code| code.at(id))?;
-            if let Some(code) = m.runtime().app.macro_code.borrow_mut().get_mut(&place(t)?.0) {
-                code.units[at].chosen = chosen;
-            }
-            Ok(AutoValue::Empty)
-        });
-
         handlers.on("References", "Count", Get, |m, t, c| {
             no_args(c)?;
             m.seen(t, |code| Ok(AutoValue::I4(code.libraries().len() as i32)))
@@ -1277,10 +1523,7 @@ impl WorkbookAutomation {
             let file = |path: &str| path.trim_end_matches("\\3").rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
             match LIBRARIES.iter().find(|(.., own, _)| file(own) == file(&path)) {
                 Some(own) => m.add_library(t, own),
-                None if m.read_file(&m.full_path(&path)).is_some_and(|read| read.is_ok()) => {
-                    Err(AutoError::not_modelled("References.AddFromFile of a library or project that DNA Calc does not know", CODE))
-                }
-                None => Err(AutoError::excel(48, "Error in loading DLL")),
+                None => m.add_project(t, &m.full_path(&path)),
             }
         });
         handlers.on("References", "Remove", Method, Self::remove_library);
@@ -1292,7 +1535,10 @@ impl WorkbookAutomation {
             ("FullPath", |m, t, _| m.library_of(t, |own| AutoValue::text(&own.path))),
             ("Description", |m, t, _| m.library_of(t, |own| AutoValue::text(&own.description))),
             ("BuiltIn", |m, t, _| m.library_of(t, |own| AutoValue::Bool(own.built_in))),
-            ("IsBroken", |m, t, _| m.library_of(t, |_| AutoValue::Bool(false))),
+            ("IsBroken", |m, t, _| {
+                let own = m.library_of(t, |own| own)?;
+                Ok(AutoValue::Bool(m.is_missing(&own)))
+            }),
             ("Type", |m, t, _| m.library_of(t, |own| AutoValue::I4(i32::from(own.guid.is_empty())))),
         ] {
             handlers.on("Reference", member, Get, read);

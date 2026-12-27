@@ -42,6 +42,9 @@ mod places;
 mod styles;
 mod tables;
 mod charts;
+mod chart_buttons;
+mod chart_parts;
+mod chart_ranges;
 mod checkboxes;
 mod reviews;
 mod column_completion;
@@ -179,6 +182,25 @@ struct SelectionDrag {
     subtract_from: Option<Key>,
 }
 
+/// A press of the mouse on a cell. The selection moves as the button goes down, as in Excel, and the click that
+/// follows does only what a click does besides. After an entry that is still on its way the selection waits for it.
+#[derive(Clone, Copy)]
+struct Press {
+    /// Tells this press from a later one.
+    serial: u64,
+    key: Key,
+    /// The press was on the cell's filter arrow. The selection can put an arrow where there was none.
+    on_arrow: bool,
+    /// The selection has moved to the cell.
+    selected: bool,
+    /// Where the pointer has gone since, while the selection waits.
+    to: Key,
+}
+
+/// The button that selects cells or headings is down: the sheet does not scroll under the pointer until it is let go.
+#[derive(Clone, Copy, Default)]
+struct SelectingHeld(RwSignal<bool>);
+
 /// What a drag that points for a formula began on.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Pointing {
@@ -206,6 +228,8 @@ struct HeadingToggle {
 struct HeadingDragState {
     current: RwSignal<Option<HeadingDrag>>,
     moved: RwSignal<bool>,
+    /// The press has selected the heading, so the click that follows does not.
+    pressed: RwSignal<bool>,
 }
 
 /// The Selection Pane's placement in the shared workbook shell.
@@ -236,6 +260,17 @@ fn display_metrics(geometry: &calc_skin::WorksheetGeometry) -> calc_skin::metric
     let whole = worksheet_metrics(geometry);
     let plain = whole.scaled(zoom);
     calc_skin::metrics::GridMetrics { header_w: plain.header_w, header_h: plain.header_h, ..whole.scaled_for_display(zoom, 1.) }
+}
+
+/// What was dragged stays where it was let go until the sheet shows what the workbook made of it. A refused change lets
+/// it go back.
+fn settle_drags(session: Session) {
+    Effect::new(move |_| if !session.change_on_its_way() {
+        object_drag::settle(session);
+        open_notes::settle(session);
+        chart_parts::settle(session);
+        chart_ranges::settle(session);
+    });
 }
 
 fn worksheet_display_zoom(zoom: u16) -> f64 {
@@ -1427,7 +1462,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
 /// Close a worksheet gesture through the shell's Escape command.
 pub fn cancel_interaction(session: Session) -> bool {
     if axis_resize::cancel_active(session) || fill_handle::cancel_active(session)
-        || range_drop::cancel(session) || range_drag::cancel_active(session) || object_drag::cancel(session) || open_notes::cancel(session) || object_draw::cancel(session)
+        || range_drop::cancel(session) || range_drag::cancel_active(session) || object_drag::cancel(session) || chart_ranges::cancel(session) || chart_buttons::cancel(session) || chart_parts::cancel(session) || open_notes::cancel(session) || object_draw::cancel(session)
         || object_select::cancel(session)
         || column_entries::cancel(session) || object_menu::cancel(session)
         || cell_menu::escape(session) || border_pen::cancel(session)
@@ -1954,24 +1989,26 @@ fn heading_point_down(
     session: Session,
     fields: PointFields,
     drag: RwSignal<Option<Pointing>>,
-    event: leptos::ev::PointerEvent,
+    event: &leptos::ev::PointerEvent,
     band: PointBand,
-) {
+) -> bool {
     let mode = session.mode();
     if !mode.editing() || event.button() != 0
         || event.pointer_type() != "mouse" || targets_divider(event.target())
     {
-        return;
+        return true;
     }
-    let picked = fields.pick(|editor| editor.point_band(band, point_gesture(&event)));
+    let picked = fields.pick(|editor| editor.point_band(band, point_gesture(event)));
     drag.set(picked.then_some(match band {
         PointBand::Row(_) => Pointing::Rows,
         PointBand::Column(_) => Pointing::Columns,
         PointBand::Worksheet => Pointing::Cells,
     }));
-    if picked || mode == InputMode::Point {
+    let taken = picked || mode == InputMode::Point;
+    if taken {
         event.prevent_default();
     }
+    taken
 }
 
 fn heading_point_enter(
@@ -1994,12 +2031,13 @@ fn heading_ready_down(
 ) {
     state.current.set(None);
     state.moved.set(false);
+    state.pressed.set(false);
     let control = event.ctrl_key() || event.meta_key();
-    if event.button() != 0 || event.pointer_type() != "mouse"
-        || event.shift_key() || event.alt_key()
-        || (!control && (session.adding_selection() || session.extending_selection()))
-        || targets_divider(event.target())
-    {
+    if event.button() != 0 || event.pointer_type() != "mouse" || opens_menu(&event) || targets_divider(event.target()) {
+        return;
+    }
+    if event.shift_key() || event.alt_key() || (!control && (session.adding_selection() || session.extending_selection())) {
+        heading_press(session, state, &event, Some((rows, index)));
         return;
     }
     if let Some(at) = session.active() {
@@ -2010,6 +2048,31 @@ fn heading_ready_down(
         });
         state.current.set(Some(HeadingDrag { sheet: Sheet(at.0, at.1), rows, anchor: index, toggle }));
     }
+    heading_press(session, state, &event, Some((rows, index)));
+}
+
+/// A press on a heading, or on the corner of the sheet: it selects at once, as in Excel. An entry being typed goes to its
+/// cell first, and one still on its way is waited for.
+fn heading_press(session: Session, state: HeadingDragState, event: &leptos::ev::MouseEvent, heading: Option<(bool, u32)>) {
+    let Some(action) = heading_action(session, event, heading) else { return };
+    state.pressed.set(true);
+    session.mounted::<SelectingHeld>().0.set(true);
+    let select = move || {
+        // The pointer went on to another heading meanwhile, and that is selected.
+        if !state.moved.get_untracked() {
+            select_pressed_heading(session, heading, action);
+        }
+    };
+    if session.mode().editing() && !session.awaiting_input() {
+        session.commit_edit_then(select);
+    } else {
+        session.after_input(select);
+    }
+}
+
+/// A press that brings the menu: on a Mac, Control with the only button.
+fn opens_menu(event: &leptos::ev::MouseEvent) -> bool {
+    dna_kit::mac::on_mac() && event.ctrl_key()
 }
 
 fn heading_ready_enter(
@@ -2039,23 +2102,30 @@ fn heading_drag_to(session: Session, state: HeadingDragState, drag: HeadingDrag,
 }
 
 fn heading_click(session: Session, event: leptos::ev::MouseEvent, heading: Option<(bool, u32)>) {
-    if event.button() != 0 || session.mode() != InputMode::Ready {
+    let state = session.mounted::<HeadingDragState>();
+    let pressed = state.pressed.get_untracked();
+    state.pressed.set(false);
+    if pressed || event.button() != 0 || session.mode() != InputMode::Ready {
         return;
     }
     if targets_divider(event.target()) {
         return;
     }
-    if heading.is_some() {
-        let moved = session.mounted::<HeadingDragState>().moved;
-        if moved.get_untracked() {
-            moved.set(false);
-            return;
-        }
+    if heading.is_some() && state.moved.get_untracked() {
+        state.moved.set(false);
+        return;
     }
+    if let Some(action) = heading_action(session, &event, heading) {
+        select_pressed_heading(session, heading, action);
+    }
+}
+
+/// What a click on a heading does to the selection.
+fn heading_action(session: Session, event: &leptos::ev::MouseEvent, heading: Option<(bool, u32)>) -> Option<&'static str> {
     let toggle = event.ctrl_key() || event.meta_key();
     let action = if toggle && event.shift_key() {
         refuse_selection(session, "Selecting worksheet headings with Control and Shift together");
-        return;
+        return None;
     } else if toggle {
         "toggle"
     } else if event.shift_key() || session.extending_selection() {
@@ -2067,8 +2137,12 @@ fn heading_click(session: Session, event: leptos::ev::MouseEvent, heading: Optio
     };
     if heading.is_none() && action != "replace" {
         refuse_selection(session, "Selecting the worksheet corner with a selection modifier");
-        return;
+        return None;
     }
+    Some(action)
+}
+
+fn select_pressed_heading(session: Session, heading: Option<(bool, u32)>, action: &str) {
     let _ = session.run(&Invocation {
         command: CommandId::new("grid.select-heading"),
         args: serde_json::json!([heading, action, null]),
@@ -2251,8 +2325,10 @@ fn worksheet(
         };
         match geometry { Live::Ready(answer) => Some(answer.body), _ => None }
     });
+    let measures = Memo::new(move |_| geometry.with(|geometry| geometry.as_ref().map(|geometry| std::sync::Arc::new(worksheet_metrics(geometry)))));
     let bands = Memo::new(move |_| {
         let area @ Area(first, last) = page.get()?;
+        let measures = measures.get();
         let (frozen_rows, frozen_columns) = geometry.with(|geometry| geometry.as_ref().map_or((0, 0), |g| {
             (g.frozen_rows.min(PAGE_ROWS), g.frozen_columns.min(PAGE_COLUMNS))
         }));
@@ -2265,10 +2341,15 @@ fn worksheet(
             let block = ((band.0 - 1) / HELD_ROWS * HELD_ROWS + 1, (band.1.div_ceil(HELD_ROWS) * HELD_ROWS).min(LAST_ROW));
             let columns: u64 = column_bands.iter().map(|&(left, right)| u64::from(right - left + 1)).sum();
             let above = if row_bands.len() > 1 { frozen_rows + 1 } else { 1 };
-            if u64::from(block.1 - block.0 + 1 + frozen_rows) * columns <= TABLE_CELLS {
+            let shown = measures.as_ref().map_or(u64::from(block.1 - block.0 + 1), |measures| measures.count_rows(block.0, block.1));
+            if (shown + u64::from(frozen_rows)) * columns <= TABLE_CELLS {
                 *band = (block.0.max(above), block.1);
             }
         }
+        let held_rows = geometry.with(|geometry| match (geometry, &measures) {
+            (Some(geometry), Some(measures)) => rows::to_read(&held_rows, measures, &geometry.merges),
+            _ => held_rows,
+        });
         Some(Bands { area, frozen_rows, frozen_columns, row_bands, held_rows, column_bands })
     });
     let cells = held_cells(session, move || bands.with(|bands| {
@@ -2344,6 +2425,7 @@ fn worksheet(
         let size = Memo::new(move |_| drawn.selected_size(session));
         let shown_size = session.local::<dna_kit::charts::ObjectSize>().0;
         Effect::new(move |_| shown_size.set(size.get()));
+        let text = session.local::<dna_kit::charts::ObjectText>().0;
         let sparkline = session.local::<ActiveSparkline>().0;
         // It stays known while its cell is scrolled out of the window.
         let held = Memo::new(move |previous: Option<&Option<(Key, Option<std::sync::Arc<calc_skin::Sparkline>>)>>| {
@@ -2395,12 +2477,20 @@ fn worksheet(
                     Live::Ready(answer) => {
                         let selected = charts::selected(&answer.body, sheet, names).map(std::sync::Arc::new);
                         if chart.with_untracked(|held| *held != selected) {
+                            let name = |chart: &Option<std::sync::Arc<dna_kit::charts::SelectedChart>>| chart.as_ref().map(|chart| (chart.sheet, chart.name.clone()));
+                            if chart.with_untracked(name) != name(&selected) {
+                                dna_kit::charts::choose_part(session, None);
+                            }
                             chart.set(selected);
                         }
                         let alone = |name: &String| answer.body.drawings.iter().find(|drawing| drawing.name == *name);
                         let selected = names.iter().filter(|_| names.len() == 1).find_map(alone);
                         if drawing.with_untracked(|held| held.as_deref() != selected) {
                             drawing.set(selected.cloned().map(std::sync::Arc::new));
+                        }
+                        let look = object_arrange::text_look(&answer.body, names);
+                        if text.with_untracked(|held| *held != look) {
+                            text.set(look);
                         }
                         Some(objects::target_kinds(&answer.body, names))
                     }
@@ -2413,7 +2503,11 @@ fn worksheet(
                 charts::drawn(session, sheet, &answer.body);
             }
             if kinds.is_none() && chart.with_untracked(Option::is_some) {
+                dna_kit::charts::choose_part(session, None);
                 chart.set(None);
+            }
+            if kinds.is_none() && text.with_untracked(Option::is_some) {
+                text.set(None);
             }
             if kinds.is_none() && drawing.with_untracked(Option::is_some) {
                 drawing.set(None);
@@ -2548,13 +2642,31 @@ fn worksheet(
     } else {
         HeadingDragState::default()
     };
+    let press = RwSignal::new(None::<Press>);
+    let presses = StoredValue::new(0_u64);
+    let held_down = session.mounted::<SelectingHeld>().0;
     let end_drag = move |_: leptos::ev::PointerEvent| {
+        if editable && held_down.get_untracked() {
+            // A drag leaves the view where it went. Otherwise the pressed cell comes fully into view now.
+            let dragged = dragging.get_untracked().is_some() && press.get_untracked().is_some_and(|press| press.to != press.key)
+                || heading_drag.current.get_untracked().is_some() && heading_drag.moved.get_untracked();
+            if dragged {
+                session.mounted::<ViewportScroll>().reveal_active.set(None);
+            }
+            held_down.set(false);
+        }
         dragging.set(None);
         pointing_drag.set(None);
         heading_drag.current.set(None);
     };
     // The pointer that selects cells has come to `key`.
     let select_to = move |key: Key| {
+        if held_down.get_untracked() {
+            press.update(|press| if let Some(press) = press { press.to = key; });
+            if press.get_untracked().is_some_and(|press| !press.selected) {
+                return;
+            }
+        }
         let Some(drag) = dragging.get_untracked() else { return };
         if let Some(previous) = drag.previous {
             dragged_addition.set(true);
@@ -2569,6 +2681,54 @@ fn worksheet(
             if editable && drag.anchor != key && dna_kit::paste_special::painter_active(session) {
                 painted_drag.set(true);
             }
+        }
+    };
+    // The button went down on a cell: the selection moves there, and a drag goes on from it.
+    let press_cell = move |key: Key, merge: Option<Area>, on_arrow: bool, event: &leptos::ev::PointerEvent| {
+        let serial = presses.get_value() + 1;
+        presses.set_value(serial);
+        press.set(Some(Press { serial, key, on_arrow, selected: false, to: key }));
+        held_down.set(true);
+        dragging.set(None);
+        let entering = session.mode().editing();
+        let (shift, control) = (event.shift_key(), event.ctrl_key() || event.meta_key());
+        let select = move || {
+            let now = press.try_get_untracked().flatten().filter(|press| press.serial == serial);
+            press.try_update(|press| if let Some(press) = press.as_mut().filter(|press| press.serial == serial) { press.selected = true; });
+            // A press that leaves an entry only selects. An object that was selected gives way to the cell.
+            let ready = !entering && session.mode() == InputMode::Ready;
+            let add = ready && !shift && (control || session.adding_selection());
+            let extend = ready && !add && (shift || session.extending_selection());
+            let drag = if add {
+                session.mounted::<AddSelection>().0.set(None);
+                let previous = selected_areas(session);
+                let subtract_from = if control && contains_cell(&previous, key) { session.active() } else { None };
+                let _ = session.run(&Invocation { command: CommandId::new("grid.add-selection"), args: serde_json::json!(key) });
+                SelectionDrag { anchor: key, previous: Some(previous), subtract_from }
+            } else if extend {
+                let anchor = session.active().unwrap_or(key);
+                select_range(session, anchor, key);
+                SelectionDrag { anchor, previous: None, subtract_from: None }
+            } else {
+                // A press in any pane selects the complete merge, like arrow navigation.
+                match merge {
+                    Some(merge) => select_areas(session, merge.0, vec![merge]),
+                    None => session.select_cell(key),
+                }
+                SelectionDrag { anchor: key, previous: None, subtract_from: None }
+            };
+            // The button may be up already when the entry before it has arrived.
+            if let Some(now) = now.filter(|_| held_down.get_untracked()) {
+                dragging.set(Some(drag));
+                if now.to != key {
+                    select_to(now.to);
+                }
+            }
+        };
+        if entering && !session.awaiting_input() {
+            session.commit_edit_then(select);
+        } else {
+            session.after_input(select);
         }
     };
     let paint_dragged = move |event: &leptos::ev::PointerEvent| {
@@ -2625,6 +2785,10 @@ fn worksheet(
         edge_scroll::watch(session, focus, held, reach);
         let moved = window_event_listener(leptos::ev::pointermove, move |event| {
             fill_handle::update(session, &event);
+            if event.buttons() & 1 == 0 && held_down.get_untracked() {
+                // The button was let go where the page could not see it.
+                held_down.set(false);
+            }
             if focus.try_get_untracked().flatten().is_some_and(|grid| event.target()
                 .and_then(|target| target.dyn_into::<leptos::web_sys::Node>().ok())
                 .is_some_and(|target| grid.contains(Some(&target))))
@@ -2650,6 +2814,7 @@ fn worksheet(
     if editable {
         scroll.scrolled.set(false);
         paging::watch_presses(session);
+        session.on_scroll_to(move |first, show_active| paging::place(session, first, show_active));
         // A cell that becomes active is scrolled into view, as Excel's arrow keys, Enter and Tab
         // do: the grid's scroll position is kept when the drawn window changes (dc-necv1).
         Effect::new(move |previous: Option<Option<Key>>| {
@@ -2670,10 +2835,18 @@ fn worksheet(
             }
             at
         });
+        // The arrow keys of a box that takes cells went to this one.
+        let picked = session.local::<dna_kit::range_pick::RangePick>();
+        Effect::new(move |_| if let Some(at) = picked.reached() {
+            untrack(|| paging::bring(session, at));
+        });
         Effect::new(move |_| {
             let Some(target) = scroll.reveal_active.get() else {
                 return;
             };
+            if held_down.get() {
+                return;
+            }
             if session.active() != Some(target) {
                 scroll.reveal_active.set(None);
                 return;
@@ -2962,8 +3135,8 @@ fn worksheet(
                         on:pointerdown=move |event| {
                             if editable && session.mode() == InputMode::Ready {
                                 heading_ready_down(session, heading_drag, event, false, column);
-                            } else if editable {
-                                heading_point_down(session, point_fields, pointing_drag, event, PointBand::Column(column));
+                            } else if editable && !heading_point_down(session, point_fields, pointing_drag, &event, PointBand::Column(column)) {
+                                heading_press(session, heading_drag, &event, Some((false, column)));
                             }
                         }
                         on:pointerenter=move |event| {
@@ -3043,6 +3216,7 @@ fn worksheet(
                                 paging::shown(session, area);
                                 paging::restore(session, area);
                                 paging::show_fitted(session);
+                                paging::place_window(session);
                             }
                             if let (Some(excerpt), Some(geometry)) = (excerpt, &frame.geometry) {
                                 excerpt.shown(area, geometry, focus);
@@ -3495,8 +3669,8 @@ fn worksheet(
                             on:pointerdown=move |event| {
                                 if editable && session.mode() == InputMode::Ready {
                                     heading_ready_down(session, heading_drag, event, true, row);
-                                } else if editable {
-                                    heading_point_down(session, point_fields, pointing_drag, event, PointBand::Row(row));
+                                } else if editable && !heading_point_down(session, point_fields, pointing_drag, &event, PointBand::Row(row)) {
+                                    heading_press(session, heading_drag, &event, Some((true, row)));
                                 }
                             }
                             on:pointerenter=move |event| {
@@ -3551,6 +3725,10 @@ fn worksheet(
                 let pivot_frames = move || pivot_frame::layer(frame_geometry.as_ref()?, active, objects::Viewport {
                     page: layer_page.get(), layout: &frame_layout, column_scale, frozen_rows, frozen_columns, scroll: chart_scroll, range,
                 });
+                let ranges_layout = layout.clone();
+                let chart_ranges = editable.then(|| move || chart_ranges::layer(session, objects::Viewport {
+                    page: layer_page.get(), layout: &ranges_layout, column_scale, frozen_rows, frozen_columns, scroll: chart_scroll, range,
+                }));
                 let drawing_layout = layout.clone();
                 let drawing = move || object_draw::surface(session, objects::Viewport {
                     page: layer_page.get(), layout: &drawing_layout, column_scale, frozen_rows, frozen_columns, scroll: chart_scroll, range,
@@ -3586,8 +3764,11 @@ fn worksheet(
                             <th class="dna-sheet-corner dna-c0" aria-label="Row headings"
                                 title=editable.then_some("Select all cells")
                                 on:pointerdown=move |event| {
-                                    if editable {
-                                        heading_point_down(session, point_fields, pointing_drag, event, PointBand::Worksheet);
+                                    heading_drag.pressed.set(false);
+                                    let press = event.button() == 0 && event.pointer_type() == "mouse" && !opens_menu(&event) && !targets_divider(event.target());
+                                    let ready = session.mode() == InputMode::Ready;
+                                    if editable && press && (ready || !heading_point_down(session, point_fields, pointing_drag, &event, PointBand::Worksheet)) {
+                                        heading_press(session, heading_drag, &event, None);
                                     }
                                 }
                                 on:click=move |event| {
@@ -3598,6 +3779,8 @@ fn worksheet(
                         // away, at every row scrolled past, than the cell itself.
                         <tbody role="rowgroup" style:padding-block-start=pixels(layout.row_start(frozen_rows + 1))
                         on:pointerdown=move |event: leptos::ev::PointerEvent| {
+                            // The click after this belongs to this press, and to no earlier one.
+                            press.set(None);
                             if let Some((row, column)) = waiting_cell(&event) {
                                 // A press right after a scroll, before the row has its cells: it selects at once, because the
                                 // click would find another element there.
@@ -3609,23 +3792,34 @@ fn worksheet(
                                 }
                                 return;
                             }
-                            let Some(CellHit { key, drawn, merge, link, .. }) = hit(&event) else { return };
+                            let Some(CellHit { key, drawn, merge, link, element, .. }) = hit(&event) else { return };
                             let (has_hyperlink, row, column) = (link.is_some(), key.2, key.3);
                             if excerpt.is_some() {
                                 return;
                             }
-                            let press = has_hyperlink && event.button() == 0 && session.mode() == InputMode::Ready;
-                            link_press.set(press.then(|| (key, event.time_stamp())));
+                            let on_link = has_hyperlink && event.button() == 0 && session.mode() == InputMode::Ready;
+                            link_press.set(on_link.then(|| (key, event.time_stamp())));
                             if event.pointer_type() != "mouse" {
                                 return;
                             }
                             let mode = session.mode();
-                            if event.button() != 0 {
+                            if event.button() == 2 || event.button() == 0 && opens_menu(&event) {
                                 if event.button() == 2 && editable && mode == InputMode::Ready
                                     && range_drag::begin(session, drawn, &event)
                                 {
                                     event.prevent_default();
+                                } else if editable && mode == InputMode::Ready && !session.awaiting_input()
+                                    && !contains_cell(&selected_areas(session), key)
+                                {
+                                    // The menu comes when the button is let go, for the cell that is selected now.
+                                    match merge {
+                                        Some(merge) => select_areas(session, merge.0, vec![merge]),
+                                        None => session.select_cell(key),
+                                    }
                                 }
+                                return;
+                            }
+                            if event.button() != 0 {
                                 return;
                             }
                             if editable && mode.editing() {
@@ -3652,7 +3846,7 @@ fn worksheet(
                                 event.prevent_default();
                                 return;
                             }
-                            if mode != InputMode::Ready || editable
+                            if mode == InputMode::Ready && editable
                                 && !dna_kit::paste_special::painter_active(session)
                                 && range_drag::begin(session, drawn, &event)
                             {
@@ -3661,31 +3855,10 @@ fn worksheet(
                             }
                             dragged_addition.set(false);
                             painted_drag.set(false);
-                            let modifier_add = event.ctrl_key() || event.meta_key();
-                            if event.shift_key() && modifier_add {
+                            if mode.editing() && session.edit().is_some_and(|draft| draft.at == key) {
                                 return;
                             }
-                            if !event.shift_key() && (modifier_add || session.adding_selection()) {
-                                session.mounted::<AddSelection>().0.set(None);
-                                let previous = selected_areas(session);
-                                let subtract_from = if modifier_add && contains_cell(&previous, key) {
-                                    session.active()
-                                } else {
-                                    None
-                                };
-                                dragging.set(Some(SelectionDrag {
-                                    anchor: key,
-                                    previous: Some(previous),
-                                    subtract_from,
-                                }));
-                            } else {
-                                let anchor = if event.shift_key() || session.extending_selection() {
-                                    session.active().unwrap_or(key)
-                                } else {
-                                    key
-                                };
-                                dragging.set(Some(SelectionDrag { anchor, previous: None, subtract_from: None }));
-                            }
+                            press_cell(key, merge, editable && column_entries::on_arrow(&element, &event), &event);
                         }
                         on:pointerover=move |event: leptos::ev::PointerEvent| {
                             // The row under the pointer has its cells before a press can come.
@@ -3717,8 +3890,11 @@ fn worksheet(
                         }
                         on:click=move |event: leptos::ev::MouseEvent| {
                             let Some(CellHit { key, drawn, merge, link: hyperlink, on_checkbox, on_button, element }) = hit(&event) else { return };
+                            // The press has moved the selection already. A finger, a pen and a click made by a program have none.
+                            let pressed = press.try_update(Option::take).flatten().filter(|press| press.key == key);
                             // A click in any pane selects the complete merge, like arrow navigation.
                             let select_drawn = move || match merge {
+                                _ if pressed.is_some() => {}
                                 Some(merge) => select_areas(session, merge.0, vec![merge]),
                                 None => session.select_cell(key),
                             };
@@ -3729,7 +3905,7 @@ fn worksheet(
                                 if let Some(grid) = focus.get() { let _ = grid.focus(); }
                                 return;
                             }
-                            let on_arrow = editable && column_entries::on_arrow(&element, &event);
+                            let on_arrow = pressed.map_or_else(|| editable && column_entries::on_arrow(&element, &event), |press| press.on_arrow);
                             // A click made while the last change is still on its way takes effect after it, a filter
                             // arrow's too.
                             let on_checkbox = on_checkbox && !event.shift_key() && !event.ctrl_key() && !event.meta_key();
@@ -3758,10 +3934,14 @@ fn worksheet(
                             // the draft, which then refused ("The selection changed during this
                             // edit.", Windows 2026-12-11). A click that picked a reference has
                             // already returned at pointerdown.
-                            if editable && session.mode().editing()
+                            if editable && pressed.is_none() && session.mode().editing()
                                 && session.edit().is_some_and(|draft| draft.at != key)
                             {
                                 session.commit_edit_then(select_drawn);
+                                return;
+                            }
+                            if pressed.is_some() && session.mode().editing() {
+                                // The entry could not go to its cell: it is still being typed.
                                 return;
                             }
                             if let Some(grid) = focus.get() { let _ = grid.focus(); }
@@ -3787,12 +3967,15 @@ fn worksheet(
                                 && session.mode() == InputMode::Ready
                             {
                                 if let Some(stamp) = worksheet_window.with_untracked(|shown| shown.as_ref().map(|shown| shown.stamp(session))) {
-                                    hyperlinks::follow(session, stamp, link);
+                                    hyperlinks::follow(session, stamp, link, Some(key));
                                 }
                                 return;
                             }
                             if (on_arrow || on_checkbox || on_button.is_some()) && session.mode() == InputMode::Ready {
                                 click_drawn();
+                                return;
+                            }
+                            if pressed.is_some() {
                                 return;
                             }
                             if editable && preferences::cell_dragging(session).enabled()
@@ -3824,7 +4007,10 @@ fn worksheet(
                                     });
                                 } else {
                                     let caret = alignment::caret(&event);
-                                    session.click(vec![Area(key, key)], false, move || double_clicked(session, key, caret));
+                                    // Its first press may still wait for an entry on its way, and this comes after it.
+                                    session.after_input(move || {
+                                        session.click(vec![Area(key, key)], false, move || double_clicked(session, key, caret));
+                                    });
                                 }
                             }
                         }
@@ -3835,6 +4021,7 @@ fn worksheet(
                     </div>
                     {reach}
                     {pivot_frames}
+                    {chart_ranges}
                     {selection}
                     {picking}
                     {move || {
@@ -3903,12 +4090,14 @@ fn worksheet(
             </div>
             <div class="dna-sheet-overlays" contenteditable=editable.then_some("false")>
             {editable.then(|| axis_resize::tooltip(session))}
+            {editable.then(|| axis_resize::picked_size(session))}
             {editable.then(|| fill_handle::menu(session))}
             {editable.then(|| range_drop::view(session))}
             {editable.then(|| column_entries::view(session))}
             {editable.then(|| object_menu::view(session))}
             {editable.then(|| live_controls::keys(session, focus))}
             {editable.then(|| form_controls::follow(session))}
+            {editable.then(|| settle_drags(session))}
             {editable.then(|| object_draw::chooser(session))}
             {editable.then(|| cell_menu::view(session, worksheet_window))}
             {editable.then(|| addin_menus::popup(session, move || worksheet_menu::focus_grid(session)))}

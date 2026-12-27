@@ -10,18 +10,22 @@ saves `.xlsx`, `.xlsm` and `.xlsb` files itself, without Excel, in a window that
 
 ## Install
 
-Download `dna-calc-omarchy-bin-0.2.0-1-x86_64.pkg.tar.zst` from the
-[release](https://github.com/DnaCalc/DnaCalc/releases/tag/omarchy-v0.2.0), then:
+Download `dna-calc-omarchy-bin-0.3.0-1-x86_64.pkg.tar.zst` from the
+[release](https://github.com/DnaCalc/DnaCalc/releases/tag/omarchy-v0.3.0), then:
 
 ```sh
-sudo pacman -U dna-calc-omarchy-bin-0.2.0-1-x86_64.pkg.tar.zst
+sudo pacman -U dna-calc-omarchy-bin-0.3.0-1-x86_64.pkg.tar.zst
 ```
 
 DNA Calc then stands among the apps (Super+Alt+Space), and `dna-calc book.xlsx` opens a workbook from a terminal. To remove it:
 `sudo pacman -R dna-calc-omarchy-bin`.
 
-To build the package yourself, put [`PKGBUILD`](https://github.com/DnaCalc/DnaCalc/releases/download/omarchy-v0.2.0/PKGBUILD)
+To build the package yourself, put [`PKGBUILD`](https://github.com/DnaCalc/DnaCalc/releases/download/omarchy-v0.3.0/PKGBUILD)
 in an empty folder and run `makepkg -si`. It downloads the release's program and checks its checksum.
+
+DNA Calc looks for a newer version when it starts and every few hours, and sends nothing about you or your workbooks. When there is one, a
+button **New version** stands at the top. It changes nothing by itself, because pacman looks after the program: install the new package as
+above. To stop the looking, choose File, Options, Updates.
 
 ## It takes your theme
 
@@ -45,6 +49,7 @@ and turn off "Use the desktop's colors".
 
 - **In a small tile** the menus and toolbars step aside, and the cells, the formula bar and the sheet tabs stay. Ctrl+Shift+F1 switches
   between this and the full window at any size.
+- **Each workbook has a window of its own**, so a second one gets a tile of its own.
 - **To find a command** press Alt+Q and type a part of its name, such as "sort". The arrow keys and Enter choose one. A cell address or a
   name in the workbook goes there.
 - **Excel's shortcuts work**, and so does Alt, which shows a letter on each menu and button to press next. In a small tile Alt brings the
@@ -67,8 +72,8 @@ how to choose.
 |---|---|---|
 | Written in VBA: `.xlam`, `.xla` | Loads as it is. Its functions work, its ribbon buttons do not appear | Guarded, or Unguarded if you choose it for this add-in |
 | Office Add-in, the kind from Microsoft's store: a `.zip`, or `manifest.xml` beside its files | Loads as it is, with its functions, panels and ribbon buttons. Its dialogs and signing in do not work | Guarded |
-| `.xll`, made in C, C++, C# or Python | The Windows file does not load. [Built again for Linux](../../../docs/architecture/LINUX_ADDINS.md) from its source, it can | Unguarded: it is a program with all your rights, so DNA Calc asks you before it loads it |
-| COM add-in | Does not load. It needs Windows | |
+| `.xll`, made in C, C++, C# or Python | [Built again for Linux](../../../docs/architecture/LINUX_ADDINS.md) from its source, it can load. The Windows file does not, except some made with Excel-DNA, see below | Unguarded: it is a program with all your rights, so DNA Calc asks you before it loads it |
+| COM add-in | Some made with .NET can be tried, see below. The others need Windows | Unguarded, as above |
 
 To load one, press Alt+Q, type `add-ins`, press Enter and choose Browse. DNA Calc loads it again at the next start. The package has a small
 Office Add-in to try and change:
@@ -80,6 +85,11 @@ dna-calc --addin /usr/share/dna-calc/first-addin/manifest.xml --macros guarded
 Then `=FIRST.GROSS(100)` in a cell gives 115, and the button Prices at the end of the Home tab opens its panel.
 
 ![An add-in's panel beside the worksheet](pictures/add-in.png)
+
+**An add-in made for Windows, as it is.** You can try an `.xll` made with Excel-DNA, or a COM add-in made with .NET, without building it
+again. This needs .NET (`sudo pacman -S dotnet-runtime`). Choose the add-in in the same window, tick **Windows compatibility** and press
+Load. DNA Calc then stands in for some of what Windows would give the add-in. It may work, work in part or not work.
+[Windows compatibility](../../../docs/user/add-ins.md#windows-compatibility) says what to expect.
 
 [Add-ins in DNA Calc](../../../docs/user/add-ins.md) helps you find out which kind you have, and
 [the guide for Linux](../../../docs/guide/LINUX.md#4-add-ins) shows how to write one.
@@ -136,12 +146,13 @@ WEBKIT_DISABLE_DMABUF_RENDERER=1 dna-calc
 
 ## What was tried
 
-Version 0.2.0 was installed with pacman, new and over 0.1.0, in clean Arch containers (WebKitGTK 2.54.6). It was used there under Sway, on
+Version 0.3.0 was installed with pacman, new and over 0.2.0, in clean Arch containers (WebKitGTK 2.54.6). It was used there under Sway, on
 a virtual screen:
 
 - the four themes above, changed while it ran, with a workbook and its chart, and an edit saved to it;
+- a second workbook, which opened in a tile of its own;
 - the Office Add-in of the package: its functions, its button on the ribbon, and its panel, with the mouse;
-- an `.xll` add-in in C, built on Arch, with `dnacalc`;
+- with `dnacalc`: an `.xll` add-in in C, built on Arch, and two Windows `.xll` files made with Excel-DNA, on Arch's .NET 11;
 - `dnacalc tui` in the terminal foot in the four themes, and `git diff` of a changed workbook.
 
 The small tile, finding a command, Excel's shortcuts and the print preview were tried so with version 0.1.0.

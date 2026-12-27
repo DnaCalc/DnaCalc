@@ -33,15 +33,18 @@ fn xlam_with(module: &str, book: &str, ribbon: Option<&str>) -> Vec<u8> {
 const BESIDE: &str =
     "Public Function Beside() As String\n Beside = ThisWorkbook.Path & \"|\" & ThisWorkbook.Name\nEnd Function\n";
 
+/// An empty folder of its own for each call: the tests run at the same time, and two may choose the same name.
 fn folder(name: &str) -> PathBuf {
-    let folder = std::env::temp_dir().join(format!("dnacalc-addins-{name}-{}", std::process::id()));
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let folder = std::env::temp_dir().join(format!("dnacalc-addins-{name}-{}-{number}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::canonicalize(folder).unwrap()
 }
 
 /// The program as its window runs it, without the window: one workbook, the file the person chooses next, and the
-/// COM add-ins it was asked to connect.
+/// COM add-ins it was asked to connect or that got a press.
 struct Program {
     #[cfg(windows)]
     _shell: calc_platform_desktop::Shell,
@@ -78,7 +81,8 @@ impl AddinProgram for Program {
         Ok(())
     }
     fn press_com(&self, progid: &str, press: &RibbonPress) -> Result<(), String> {
-        Err(format!("{progid}: {press:?}"))
+        self.connected.borrow_mut().push((format!("{progid} {}", press.control), true));
+        Ok(())
     }
     fn run_command(&self, addin: &str, command: &str, workbook: WorkbookId) -> Result<(), String> {
         run_on(&self.native, &self.macros, &self.host, addin, command, workbook)
@@ -471,7 +475,7 @@ fn com_add_ins_load_when_their_person_admits_them() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_com_add_in_is_a_file_off_windows() {
-    let (folder, level) = (folder("com"), MacroSecurity::Unguarded);
+    let (folder, level) = (folder("com-file"), MacroSecurity::Unguarded);
     let program = Program::start(&folder, level);
     assert_eq!(program.list().way(AddinKind::Com), Some(&AddinWay::Browse));
     let library = folder.join("AddIn.dll");
@@ -479,7 +483,8 @@ fn a_com_add_in_is_a_file_off_windows() {
     program.browse(&library, level);
     let refused = program.only();
     assert_eq!((refused.kind, refused.state, refused.windows_compatibility), (AddinKind::Com, AddinState::Failed, Some(false)));
-    assert!(refused.error.unwrap().contains("Windows compatibility"));
+    let error = refused.error.unwrap();
+    assert!(error.contains("Windows compatibility"), "{error}");
     std::fs::remove_dir_all(folder).unwrap();
 }
 
@@ -656,7 +661,7 @@ fn a_native_add_ins_commands_edit_the_workbook_and_show_panes() {
 
     program.browse(&library, level);
     let loaded = program.only();
-    assert_eq!(loaded.features.commands, ["FillSquares", "OrdersEvent", "ShowOrders", "ShowWeb", "WebEvent"], "{loaded:?}");
+    assert_eq!(loaded.features.commands, ["DockOrders", "FillSquares", "OrdersEvent", "ShowOrders", "ShowWeb", "WebEvent"], "{loaded:?}");
     let run = |command: &str| {
         program.addins().desk.ask_run(loaded.id.clone(), command.into(), program.host.workbook()).unwrap();
         program.settle();
@@ -797,9 +802,105 @@ fn a_recompiled_xll_has_buttons_on_the_ribbon() {
     page.press("Say it", Invocation::Click);
     assert_eq!(program.shown(1), "from the menu");
 
+    // On Windows an XLL can bring a COM add-in, whose ribbon stands beside its own.
+    let xml = br#"<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui"><ribbon><tabs><tab id="t" label="From COM">
+        <group id="g" label="Work"><button id="mine" label="Ask COM" onAction="Go"/></group></tab></tabs></ribbon>
+        <contextMenus><contextMenu idMso="ContextMenuCell"><button id="entry" label="Cell entry" onAction="Go"/></contextMenu></contextMenus></customUI>"#;
+    let of_com = |file: &Path| crate::addins::XllComRibbon {
+        file: file.into(),
+        progid: "Own.Ribbon".into(),
+        ribbon: calc_doc::RibbonDocument::parse(&calc_doc::XmlPart::from_bytes("ribbon", xml.to_vec())).unwrap(),
+        wrong: Vec::new(),
+    };
+    program.addins.as_ref().unwrap().set_xll_com_ribbons(vec![of_com(&library)]);
+    page.tick();
+    assert!(page.find("Go again").is_some() && page.find("Ask COM").is_some() && page.find("Cell entry").is_some());
+    page.press("Go again", Invocation::Click);
+    page.tick();
+    assert!(page.find("Cell entry").is_some(), "a press of the XLL's own button keeps the others");
+    page.press("Cell entry", Invocation::Click);
+    assert_eq!(program.connected.take(), [("Own.Ribbon entry".to_owned(), true)]);
+    program.addins.as_ref().unwrap().set_xll_com_ribbons(Vec::new());
+    page.tick();
+    assert!(page.find("Ask COM").is_none());
+
     program.ask(AddinCommand::Unload { id: program.only().id }, MacroSecurity::Unguarded).unwrap();
     page.tick();
     assert!(page.shown.borrow().is_empty(), "{:?}", page.shown);
+}
+
+/// Native-only: an add-in in C has a toolbar on the Add-ins tab, asks with a dialog box, waits for Escape and asks with
+/// message boxes.
+#[cfg(unix)]
+#[test]
+fn a_recompiled_xll_has_a_toolbar_and_a_dialog_box() {
+    use calc_host::c_api_macros::{DialogScreen, DialogStep};
+    use calc_skin::Invocation;
+    use std::cell::Cell;
+    let folder = folder("dialog");
+    let library = build(&folder, "crates/calc-xll-host/tests/fixtures/dialog_addin.c");
+    let program = Program::start(&folder, MacroSecurity::Unguarded);
+    let runtime = program.host.runtime();
+    // The events of each dialog box, until it closes.
+    let person = Rc::new(RefCell::new(Vec::<&str>::new()));
+    let events = person.clone();
+    let show = Rc::new(move |form: &str, hear: &mut dyn FnMut(&str) -> DialogStep| {
+        assert!(form.contains(r#""focus":"item3""#) && form.contains("Saute"), "{form}");
+        events.borrow_mut().drain(..).any(|event| hear(event) == DialogStep::Close)
+    });
+    runtime.set_dialog_box(DialogScreen { show, files: true });
+    let cell = |row| match program.shown(row) {
+        own if own.contains("Logical(true)") => "TRUE".to_owned(),
+        own if own.contains("Logical(false)") => "FALSE".to_owned(),
+        own if own.contains("Error(NA)") => "#N/A".to_owned(),
+        own => own,
+    };
+    let page = RibbonPage::open(&program);
+    program.browse(&library, MacroSecurity::Unguarded);
+    page.tick();
+    *person.borrow_mut() = vec![
+        r#"{"event":"changed","id":"item3","value":"Cake"}"#, r#"{"event":"changed","id":"item5","value":"1.5"}"#,
+        r#"{"event":"pressed","id":"item1"}"#, r#"{"event":"changed","id":"item5","value":"40"}"#, r#"{"event":"changed","id":"item7","value":"b3"}"#,
+        r#"{"event":"changed","id":"item11","value":true}"#, r#"{"event":"changed","id":"item17","value":[1]}"#, r#"{"event":"accept"}"#,
+    ];
+    page.press("Order", Invocation::Click);
+    let shown: Vec<_> = [1, 4, 6, 8, 11, 14, 15, 16, 17, 18].map(cell).into();
+    assert_eq!(shown, ["1", "Cake", "40", "R3C2", "1", "TRUE", "2", "3", "Broil", "#N/A"]);
+    *person.borrow_mut() = vec![r#"{"event":"cancel"}"#];
+    page.press("Order", Invocation::Click);
+    assert_eq!(cell(1), "FALSE");
+
+    let pumped = Cell::new(0);
+    runtime.set_wait_pump(move || pumped.replace(pumped.get() + 1) == 3);
+    page.press("Wait for Esc", Invocation::Click);
+    assert_eq!(cell(1), "1110");
+    let asked = Cell::new(0);
+    runtime.set_message_box(Rc::new(move |_, _, buttons| {
+        assert_eq!(buttons, 33);
+        Some(asked.replace(asked.get() + 1) + 1)
+    }));
+    page.press("Ask twice", Invocation::Click);
+    assert_eq!((cell(1), cell(2)), ("TRUE".to_owned(), "FALSE".to_owned()));
+
+    // A cell's function hears of Escape too: the key is down at first. FALSE forgets it.
+    let keys = RefCell::new(vec![(false, false), (false, false), (false, false), (true, true)]);
+    let watch = crate::addins::escape_watch(move || keys.borrow_mut().pop().unwrap_or_default(), std::time::Duration::from_secs(60));
+    program.native.borrow().native().set_escape_watch(watch);
+    program.enter(1, "=EscapeSeen()");
+    program.settle();
+    assert_eq!(program.shown(1), "1110");
+
+    program.ask(AddinCommand::Unload { id: program.only().id }, MacroSecurity::Unguarded).unwrap();
+    page.tick();
+    assert!(page.shown.borrow().is_empty(), "{:?}", page.shown);
+}
+
+/// A press of Escape from before the function began to ask doesn't stop it. One made while it runs does.
+#[test]
+fn an_old_escape_stops_no_function() {
+    let keys = RefCell::new(vec![(false, false), (false, true), (false, true)]);
+    let watch = crate::addins::escape_watch(move || keys.borrow_mut().pop().unwrap_or_default(), std::time::Duration::from_secs(60));
+    assert_eq!([watch(false), watch(false), watch(false)], [false, true, false]);
 }
 
 /// Native-only: the VBA of an add-in file says what its tab and its entries of the cell menu show, fills a menu each time
@@ -1406,7 +1507,8 @@ fn a_windows_excel_dna_add_in_loads_with_windows_compatibility() {
     program.settle();
     let refused = program.only();
     assert_eq!((refused.state, refused.windows_compatibility), (AddinState::Failed, Some(false)));
-    assert!(refused.error.unwrap().contains("Windows compatibility"));
+    let error = refused.error.unwrap();
+    assert!(error.contains("Windows compatibility"), "{error}");
 
     program.ask(AddinCommand::WindowsCompatibility { id: refused.id.clone(), on: true }, level).unwrap();
     program.settle();
@@ -1546,6 +1648,8 @@ fn a_com_add_in_has_a_task_pane() {
     page.until("its pane", |page| page.panes.borrow().len() == 1);
     // Its properties, then what each event found.
     page.until("its start", |page| page.program.shown_at(1, 1) == "Prices 0 300 0 False PriceControl");
+    // Excel's sizes: new, too narrow, at the top, floating.
+    assert_eq!(program.shown_at(6, 1), "sizes 0 0, 80, 0 80, 216 242");
     assert_eq!(program.shown_at(2, 1), "shown True");
     assert_eq!(program.shown_at(4, 1), "The ActiveX control Shell.Explorer.2 is refused.");
 
@@ -1559,6 +1663,16 @@ fn a_com_add_in_has_a_task_pane() {
     post(json!({ "ready": true }));
     post(json!({ "number": 1, "event": { "event": "pressed", "id": "tea" } }));
     page.until("what the button writes", |page| page.program.shown_at(3, 1) == "tea");
+
+    // The person moves it and makes it wider, closes it, which only hides it, and the add-in shows it again.
+    let placed = |number: u32, visible: bool| json!({ "number": number, "event": { "event": "placed", "visible": visible, "dock": "right", "width": 300, "height": 300 } });
+    post(placed(2, true));
+    page.until("where the person put it", |page| page.program.shown_at(5, 1) == "moved 2 400 0");
+    post(placed(3, false));
+    page.until("hidden by the person", |page| page.program.shown_at(2, 1) == "shown False");
+    page.press("Pane", Invocation::Click);
+    page.until("back", |page| page.program.shown_at(2, 1) == "shown True");
+    assert_eq!(page.panes.borrow().len(), 1);
 
     page.press("Pane", Invocation::Click);
     page.until("hidden", |page| page.panes.borrow().is_empty() && page.program.shown_at(2, 1) == "shown False");

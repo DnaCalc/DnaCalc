@@ -3,6 +3,7 @@
 //! or the provisional one before Classic's page connects); the `--engine` harness holds its
 //! `HostSession` directly. Member semantics live in `calc_host::automation`.
 use calc_addin_host::AddinHost;
+use calc_object_model::EventSource;
 use std::{
     cell::{Cell, RefCell},
     rc::{Rc, Weak},
@@ -205,6 +206,10 @@ impl calc_host::automation::AutomationHost for DesktopAutomationHost {
     }
 }
 
+fn heard(addins: &AddinHost) -> Rc<dyn EventSource> {
+    addins.projection_handle().workbook_events()
+}
+
 type Bound = (Rc<calc_host::automation::WorkbookAutomation>, Rc<dyn calc_host::WorkbookEventObserver>);
 
 /// Binds the workbook profile into the add-ins' projection, before any add-in is loaded. The
@@ -218,7 +223,7 @@ pub(crate) fn bind_automation(
 ) -> Result<Bound, String> {
     let model = object_model(addins, session, runtime, workbook)?;
     attach_automation(addins, &model)?;
-    let observer = model.observer(addins.projection_handle());
+    let observer = model.observer(heard(addins));
     Ok((model, observer))
 }
 
@@ -232,7 +237,7 @@ pub(crate) fn hear_new_workbook(
 ) -> Result<Bound, String> {
     let session = runtime.session_of(workbook).ok_or("the workbook has closed")?;
     let model = object_model(addins, SessionAccess::Session(Rc::downgrade(&session)), runtime, workbook)?;
-    let events = addins.projection_handle();
+    let events = heard(addins);
     let person = by == calc_host::automation::MadeBy::Person;
     let observer = if person { model.observer_after_open(events.clone()) } else { model.observer_from_start(events.clone()) };
     let mut held = session.try_borrow_mut().map_err(|_| "the workbook is busy")?;
@@ -292,6 +297,12 @@ pub(crate) fn attach_automation(
     model: &Rc<calc_host::automation::WorkbookAutomation>,
 ) -> Result<(), String> {
     addins.projection_handle().bind_model(model.clone())?;
+    let shown = Rc::downgrade(model);
+    let objects = Rc::default();
+    addins.native().set_shown_workbook(Rc::new(move || {
+        let model = shown.upgrade()?;
+        Some(Rc::new(calc_host::c_api_macros::AddinWorkbook::new(model, Rc::clone(&objects), None)))
+    }));
     let workbook = Rc::downgrade(model);
     // The workbook that a command of the add-in brought to the front. The sheets the add-in is told of are still those
     // of `model`, so that a write would go to the wrong workbook. The program binds the new one when the command ends.
@@ -329,6 +340,7 @@ pub(crate) fn attach_automation(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use calc_object_model::{AutoError, AutoValue, ObjectRef};
 
     fn blank() -> Rc<RefCell<calc_host::HostSession>> {
         Rc::new(RefCell::new(

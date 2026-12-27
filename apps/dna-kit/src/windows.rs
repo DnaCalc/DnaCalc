@@ -28,6 +28,7 @@ pub(crate) fn choices(open: &OpenWorkbooks) -> StyleChoices {
         label: format!("{} {}", place + 1, book.name),
         heading: String::new(),
         samples: Vec::new(),
+        picture: None,
     });
     StyleChoices { chosen: Some(open.shown.0.to_string()), styles: styles.collect() }
 }

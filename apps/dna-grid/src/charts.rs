@@ -7,6 +7,7 @@ use calc_skin::{
     SourceRef, Trendline, TrendlineKind, WorksheetObjects,
 };
 use dna_kit::charts::{self, ActiveChart, AskedTrendline, SelectedChart};
+use dna_kit::chart_parts;
 use dna_kit::commands::{Args, ChartState, StateBinding};
 use dna_kit::{Session, ViewCommand};
 use leptos::prelude::*;
@@ -95,7 +96,55 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         })
         .when("!editing && writable")
         .state(StateBinding::Chart(ChartState::Any)),
+        ViewCommand::new(view, "grid.chart-layout", "Quick Layout", &[], move |invocation| {
+            let layout = invocation.args.as_str().and_then(|layout| layout.parse().ok()).ok_or("Choose a layout.")?;
+            design(session, "Chart Layout", |_| ChartEdit::Layout(layout))
+        })
+        .when("!editing && writable")
+        .args(Args::Schema(json!({ "type": "string" })))
+        .state(StateBinding::Chart(ChartState::Any)),
+        ViewCommand::new(view, "grid.chart-style", "Chart Styles", &[], move |invocation| {
+            let style = invocation.args.as_str().and_then(|style| style.parse().ok()).ok_or("Choose a chart style.")?;
+            design(session, "Chart Style", |_| ChartEdit::Style(style))
+        })
+        .when("!editing && writable")
+        .args(Args::Schema(json!({ "type": "string" })))
+        .state(StateBinding::Chart(ChartState::Any)),
+        ViewCommand::new(view, charts::PART, "Chart Elements", &[], move |invocation| {
+            let chart = session.local::<ActiveChart>().0.get_untracked().ok_or("Select one chart.")?;
+            charts::choose_part(session, chart_parts::part(&chart.facts, invocation.args.as_str().unwrap_or_default())?);
+            Ok(())
+        })
+        .when("!editing")
+        .args(Args::Schema(json!({ "type": "string" })))
+        .state(StateBinding::Chart(ChartState::Part)),
+        ViewCommand::new(view, "grid.format-chart-part", "Format Selection", &[], move |invocation| {
+            // A menu names the part to format; otherwise it is the chosen one.
+            if let Some(wanted) = invocation.args.as_str() {
+                let chart = session.local::<ActiveChart>().0.get_untracked().ok_or("Select one chart.")?;
+                charts::choose_part(session, chart_parts::first(&chart.facts, wanted)?);
+            }
+            let open = opened(untrack(|| dna_kit::charts::chosen_part(session))).ok_or("This part of a chart has no settings of its own.")?;
+            session.command(open).map(|_| ()).map_err(|_| "There is nothing to format there.".into())
+        })
+        .when("!editing && writable")
+        .args(Args::Schema(json!({ "type": ["string", "null"] })))
+        .state(StateBinding::Chart(ChartState::Any)),
+        ViewCommand::new(view, "grid.chart-match-style", "Reset to Match Style", &[], move |_| {
+            let part = untrack(|| dna_kit::charts::chosen_part(session));
+            design(session, "Reset to Match Style", |_| ChartEdit::MatchStyle(part))
+        })
+        .when("!editing && writable")
+        .state(StateBinding::Chart(ChartState::Any)),
+        ViewCommand::new(view, "grid.chart-colors", "Change Colors", &[], move |invocation| {
+            let colors = invocation.args.as_str().and_then(|colors| colors.parse().ok()).ok_or("Choose a palette.")?;
+            design(session, "Change Colors", |_| ChartEdit::Colors(colors))
+        })
+        .when("!editing && writable")
+        .args(Args::Schema(json!({ "type": "string" })))
+        .state(StateBinding::Chart(ChartState::Any)),
     ];
+    commands.extend(super::chart_buttons::commands(view, session));
     commands.extend(SETS.into_iter().chain(SHOWS).map(|(id, label, state)| {
         ViewCommand::new(view, id, label, &[], move |_| design(session, label, |chart| edit(state, chart)))
             .when("!editing && writable")
@@ -117,7 +166,7 @@ fn edit(state: ChartState, chart: &SelectedChart) -> ChartEdit {
         ChartSide::Vertical => facts.vertical.clone(),
     }.unwrap_or_default();
     match state {
-        ChartState::Any => ChartEdit::SwitchRowColumn,
+        ChartState::Any | ChartState::Part => ChartEdit::SwitchRowColumn,
         ChartState::Title(shown) => ChartEdit::Title(shown.then(|| facts.title.clone().unwrap_or_else(|| "Chart Title".into()))),
         ChartState::Axis(axis) => ChartEdit::Axis { axis, shown: !on(axis).shown },
         ChartState::AxisTitle(axis) => ChartEdit::AxisTitle { axis, title: on(axis).title.is_none().then(|| "Axis Title".into()) },
@@ -136,7 +185,7 @@ fn edit(state: ChartState, chart: &SelectedChart) -> ChartEdit {
 }
 
 /// Adds a trendline to the only series that can have one. Of several the dialog asks for one.
-fn trendline(session: Session, label: &str, kind: TrendlineKind, forward: Option<&str>) -> Result<(), String> {
+pub(super) fn trendline(session: Session, label: &str, kind: TrendlineKind, forward: Option<&str>) -> Result<(), String> {
     let chart = session.local::<ActiveChart>().0.get_untracked().ok_or("Select one chart.")?;
     let mut can = chart.facts.series.iter().enumerate().filter(|(_, series)| series.trendlines.is_some()).map(|(at, _)| at);
     let series = can.next().ok_or("This kind of chart has no trendlines.")?;
@@ -148,7 +197,43 @@ fn trendline(session: Session, label: &str, kind: TrendlineKind, forward: Option
     design(session, label, |_| ChartEdit::Trendline(Some(line)))
 }
 
-fn design(session: Session, label: &str, change: impl FnOnce(&SelectedChart) -> ChartEdit) -> Result<(), String> {
+/// The dialog of the parts that have none of their own.
+pub(super) const PART_WINDOW: &str = "classic.format-chart-part";
+
+/// What the menu of the selected chart calls that dialog.
+pub(super) fn part_entry(part: Option<calc_skin::ChartPart>) -> &'static str {
+    use calc_skin::ChartPart as Part;
+    match part {
+        Some(Part::Title) => "Format Chart Title...",
+        Some(Part::Legend) => "Format Legend...",
+        Some(Part::PlotArea) => "Format Plot Area...",
+        Some(Part::DataTable) => "Format Data Table...",
+        Some(Part::AxisTitle(_)) => "Format Axis Title...",
+        Some(Part::Gridlines { .. }) => "Format Gridlines...",
+        Some(Part::DropLines) => "Format Drop Lines...",
+        Some(Part::HighLowLines) => "Format High-Low Lines...",
+        Some(Part::UpDownBars) => "Format Up/Down Bars...",
+        _ => "Format Chart Area...",
+    }
+}
+
+/// The dialog for the settings of a part, or of the chart itself.
+pub(super) fn opened(part: Option<calc_skin::ChartPart>) -> Option<&'static str> {
+    use calc_skin::ChartPart as Part;
+    let Some(part) = part else { return Some(PART_WINDOW) };
+    match part {
+        Part::Axis(_) => Some("classic.format-axis"),
+        Part::Series(_) | Part::Point { .. } => Some("classic.format-series"),
+        Part::Labels(_) | Part::Label { .. } => Some("classic.format-labels"),
+        Part::Trendline { .. } => Some("classic.format-trendline"),
+        Part::ErrorBars(_) => Some("classic.format-error-bars"),
+        Part::LegendEntry(_) => None,
+        Part::Title | Part::Legend | Part::PlotArea | Part::DataTable | Part::AxisTitle(_) | Part::Gridlines { .. }
+        | Part::DropLines | Part::HighLowLines | Part::UpDownBars => Some(PART_WINDOW),
+    }
+}
+
+pub(super) fn design(session: Session, label: &str, change: impl FnOnce(&SelectedChart) -> ChartEdit) -> Result<(), String> {
     let chart = session.local::<ActiveChart>().0.get_untracked().ok_or("Select one chart.")?;
     let stamp = session.stamp().ok_or("The workbook is unavailable.")?;
     let change = ModelChange::ChangeChart { sheet: chart.sheet, name: chart.name.clone(), change: change(&chart) };

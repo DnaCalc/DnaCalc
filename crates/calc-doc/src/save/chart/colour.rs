@@ -1,11 +1,14 @@
 //! Preserve shape/line attributes and unrelated DrawingML while replacing an authored colour.
 use super::*;
+use calc_doc_model::{ChartPaint, ShapeShadow};
 
 /// In the place of a color: a fill that is stated to be none.
 pub(super) const NO_FILL: &str = "none";
 
 /// In the place of a gradient's angle: a pattern's preset.
 const PATTERN: &str = "pattern=";
+/// In the same place: a gradient from elsewhere than the middle, its left, top, right and bottom.
+const FOCUS: &str = "path=";
 
 pub(super) fn fill(color: Option<&str>) -> Vec<u8> {
     if color == Some(NO_FILL) {
@@ -27,6 +30,12 @@ pub(super) fn fill(color: Option<&str>) -> Vec<u8> {
         out += &match angle {
             "" => String::new(),
             "path" => "<a:path path=\"circle\"><a:fillToRect l=\"50000\" t=\"50000\" r=\"50000\" b=\"50000\"/></a:path>".into(),
+            path if path.starts_with(FOCUS) => {
+                let mut sides = path[FOCUS.len()..].split(',').map(|side| side.parse::<u32>().unwrap_or(0));
+                let sides = ["l", "t", "r", "b"].map(|name| (name, sides.next().unwrap_or(0)));
+                let sides: String = sides.iter().filter(|(_, side)| *side != 0).map(|(name, side)| format!(" {name}=\"{side}\"")).collect();
+                format!("<a:path path=\"rect\"><a:fillToRect{sides}/></a:path>")
+            }
             angle => format!("<a:lin ang=\"{angle}\" scaled=\"0\"/>"),
         };
         return (out + "</a:gradFill>").into_bytes();
@@ -44,7 +53,9 @@ pub(super) fn of_paint(paint: &calc_doc_model::ChartPaint) -> Option<String> {
     }
     match &paint.gradient {
         Some(gradient) => {
-            let angle = if let Some(preset) = &gradient.pattern { format!("{PATTERN}{preset}") } else if gradient.path { "path".into() } else { gradient.angle.map(|angle| angle.to_string()).unwrap_or_default() };
+            let angle = if let Some(preset) = &gradient.pattern { format!("{PATTERN}{preset}") } else if let Some([left, top, right, bottom]) = gradient.focus.filter(|_| gradient.path) {
+                format!("{FOCUS}{left},{top},{right},{bottom}")
+            } else if gradient.path { "path".into() } else { gradient.angle.map(|angle| angle.to_string()).unwrap_or_default() };
             let stops = gradient.stops.iter().filter_map(|(at, color)| Some(format!("|{at}:{}", color.as_ref()?)));
             Some(format!("{GRADIENT}{angle}{}", stops.collect::<String>()))
         }
@@ -130,6 +141,67 @@ pub(super) fn replace(
 pub(super) struct AreaEdit<'a> {
     pub fill: Option<Option<&'a str>>,
     pub border: Option<(&'a ChartBorder, &'a ChartBorder)>,
+    /// The shadow it is to have (`None` leaves the stored one, `Some(None)` takes it away).
+    pub shadow: Option<Option<&'a ShapeShadow>>,
+}
+
+/// The change from one shadow to the other, for an [`AreaEdit`].
+pub(super) fn shadow_edit<'a>(before: &ChartPaint, after: &'a ChartPaint) -> Option<Option<&'a ShapeShadow>> {
+    (before.shadow != after.shadow).then_some(after.shadow.as_ref())
+}
+
+/// The `a:outerShdw` of a shadow, with the namespace it needs.
+fn shadow_xml(shadow: &ShapeShadow) -> Result<Vec<u8>, &'static str> {
+    let mut out = Vec::new();
+    crate::save::shapes::outer_shadow(shadow, &mut out)?;
+    let tag = b"<a:outerShdw";
+    debug_assert!(out.starts_with(tag));
+    out.splice(tag.len()..tag.len(), format!(" xmlns:a=\"{A}\"").into_bytes());
+    Ok(out)
+}
+
+/// A whole `a:effectLst` with this shadow alone; empty where it can't be written.
+fn effects_xml(shadow: &ShapeShadow) -> Vec<u8> {
+    let Ok(own) = shadow_xml(shadow) else { return Vec::new() };
+    let mut out = format!("<a:effectLst xmlns:a=\"{A}\">").into_bytes();
+    out.extend(own);
+    out.extend(b"</a:effectLst>");
+    out
+}
+
+/// A whole `c:spPr` as [`fresh_fill`] and its like write it, or nothing, with the shadow added.
+pub(super) fn with_shadow(mut bytes: Vec<u8>, shadow: Option<&ShapeShadow>) -> Vec<u8> {
+    let Some(effects) = shadow.map(effects_xml).filter(|effects| !effects.is_empty()) else { return bytes };
+    let close = b"</c:spPr>";
+    if bytes.is_empty() {
+        bytes = format!("<c:spPr xmlns:c=\"{C}\" xmlns:a=\"{A}\"></c:spPr>").into_bytes();
+    }
+    debug_assert!(bytes.ends_with(close));
+    let at = bytes.len() - close.len();
+    bytes.splice(at..at, effects);
+    bytes
+}
+
+/// The stored `a:effectLst` that starts at `span` with this shadow in the place of its own; its other effects stay.
+fn stated_shadow(
+    xml: &XmlPart, reader: &mut Reader<'_>, span: (usize, usize), shadow: Option<&ShapeShadow>,
+) -> Result<(usize, Vec<u8>), SaveRefusal> {
+    let (found, (close, end)) = looks::children(reader, |_, _, _| Ok(None))?;
+    if looks::empty(xml, span) {
+        return Ok((end, shadow.map_or_else(|| xml.bytes()[span.0..span.1].to_vec(), effects_xml)));
+    }
+    let own = match shadow {
+        Some(shadow) => shadow_xml(shadow).map_err(|detail| reader.invalid(detail))?,
+        None => Vec::new(),
+    };
+    let held = found.iter().find(|(name, _)| name.is(A, "outerShdw")).map(|(_, at)| *at);
+    let (from, to) = held.unwrap_or_else(|| {
+        let at = found.iter().find(|(name, _)| ["prstShdw", "reflection", "softEdge"].iter().any(|next| name.is(A, next))).map_or(close, |(_, at)| at.0);
+        (at, at)
+    });
+    let mut splice = Splice::new(&xml.bytes()[span.0..end]);
+    splice.replace((from - span.0, to - span.0), &own);
+    Ok((end, splice.finish()))
 }
 
 /// [`replace`] for the fill and outline of a chart or plot area; everything else stays as stored.
@@ -165,7 +237,12 @@ pub(super) fn border_xml(border: &ChartBorder) -> Vec<u8> {
     out.into_bytes()
 }
 
-/// A whole `c:spPr` holding only a solid fill.
+/// What the chart's or the plot's area is filled with, as [`fill`] takes it: its color, or a gradient or nothing stated.
+pub(super) fn of_area(color: &Option<String>, paint: &calc_doc_model::ChartPaint) -> Option<String> {
+    color.clone().or_else(|| of_paint(paint).filter(|_| paint.no_fill || paint.gradient.is_some()))
+}
+
+/// A whole `c:spPr` holding only a fill and an outline.
 pub(super) fn fresh_fill(color: Option<&str>, border: &ChartBorder) -> Vec<u8> {
     let f = String::from_utf8(fill(color)).expect("RGB XML");
     let ln = String::from_utf8(border_xml(border)).expect("XML");
@@ -247,6 +324,7 @@ fn replace_with(
 ) -> Result<(usize, Vec<u8>), SaveRefusal> {
     let keep_line = area.is_some();
     let mut line_span = None;
+    let mut effects_seen = false;
     let tag = RawTag::parse(&xml.bytes()[span.0..span.1]);
     let mut children = Vec::new();
     let mut patches = Vec::new();
@@ -267,6 +345,11 @@ fn replace_with(
                         patches.push(((s.0, end), bytes));
                     }
                     line_span = Some((s.0, end));
+                    end
+                } else if let Some(shadow) = area.as_ref().and_then(|area| area.shadow).filter(|_| e.name.is(A, "effectLst")) {
+                    let (end, bytes) = stated_shadow(xml, reader, s, shadow)?;
+                    patches.push(((s.0, end), bytes));
+                    effects_seen = true;
                     end
                 } else if !outline && !keep_line && e.name.is(A, "ln") {
                     if line {
@@ -328,6 +411,13 @@ fn replace_with(
     }
     if let Some((_, border)) = area.as_ref().and_then(|a| a.border).filter(|_| line_span.is_none()) {
         inserts.entry(line_at).or_default().extend(border_xml(border));
+    }
+    if let Some(shadow) = area.as_ref().and_then(|area| area.shadow).flatten().filter(|_| !effects_seen) {
+        let at = children
+            .iter()
+            .find(|(n, _)| ["scene3d", "sp3d", "extLst"].iter().any(|next| n.is(A, next)) || n.namespace.as_deref() != Some(A))
+            .map_or(close, |(_, s)| s.0);
+        inserts.entry(at).or_default().extend(effects_xml(shadow));
     }
     if !outline && !line && !keep_line && color.is_some() {
         let bytes = inserts.entry(line_at).or_default();
@@ -407,7 +497,7 @@ mod tests {
             );
             let mut r = Reader::new(&xml);
             let (_, span) = r.expect().unwrap();
-            let (_, bytes) = replace_area(&xml, &mut r, span, AreaEdit { fill: Some(Some("123ABC")), border: None }).unwrap();
+            let (_, bytes) = replace_area(&xml, &mut r, span, AreaEdit { fill: Some(Some("123ABC")), border: None, shadow: None }).unwrap();
             let text = String::from_utf8(bytes).unwrap().replace(&format!("<a:solidFill xmlns:a=\"{A}\">"), "<a:solidFill>");
             assert!(text.contains(line), "{text}");
             assert!(text.contains(fills) && text.find(fills) < text.find("<a:ln"), "{text}");
@@ -432,7 +522,7 @@ mod tests {
             );
             let mut r = Reader::new(&xml);
             let (_, span) = r.expect().unwrap();
-            let edit = AreaEdit { fill: None, border: Some((&before, &border)) };
+            let edit = AreaEdit { fill: None, border: Some((&before, &border)), shadow: None };
             let (_, bytes) = replace_area(&xml, &mut r, span, edit).unwrap();
             let text = String::from_utf8(bytes).unwrap();
             assert!(text.contains(fill) && text.contains("<a:effectLst/>"), "{text}");

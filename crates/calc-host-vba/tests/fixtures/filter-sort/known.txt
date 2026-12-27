@@ -1,0 +1,12 @@
+Criteria1.Color put	255 error 1004 Unable to set the Color property of the Interior class
+a year alone, Criteria1	 error 91 Object variable or With block variable not set
+a year alone, Criteria2	 error 91 Object variable or With block variable not set
+a year alone, operator	 error 91 Object variable or With block variable not set
+level 6, Criteria1	 error 91 Object variable or With block variable not set
+level 6, Criteria2	 error 91 Object variable or With block variable not set
+level 6, operator	 error 91 Object variable or With block variable not set
+texts as numbers	14 8 3 7 10 2 1 4 6 9 13 5 15 11 12 
+texts as numbers, down	11 15 5 13 9 4 6 1 2 10 7 3 8 14 12 
+uneven, Criteria1	 error 91 Object variable or With block variable not set
+uneven, Criteria2	 error 91 Object variable or With block variable not set
+uneven, operator	 error 91 Object variable or With block variable not set

@@ -9,6 +9,7 @@
 //! native UI would have to redo. The window chain, the WebView2 host and its bridge are
 //! `calc-platform-desktop`'s; the add-in set is `calc-addin-host`'s.
 mod closing;
+mod dialog_wait;
 mod files;
 mod macro_tools;
 mod manage_addins;
@@ -21,6 +22,8 @@ mod classic_com;
 mod com;
 #[cfg(windows)]
 mod native_panes;
+#[cfg(windows)]
+mod sheet_controls;
 #[cfg(not(windows))]
 #[path = "app/no_com.rs"]
 mod com;
@@ -236,6 +239,8 @@ struct App {
     addin_list: crate::addins::Addins,
     fetch: Rc<ThreadedFetch>,
     quit: Cell<bool>,
+    /// The workbook's revision when live-data topics that no formula reads were last let go.
+    topics_kept_at: Cell<Option<calc_host::AuthoredRevision>>,
     /// A hidden COM start whose page has not connected by then shows its window rather than keep
     /// the client waiting for a server that is never published.
     show_by: Cell<Option<Instant>>,
@@ -269,6 +274,8 @@ struct App {
     /// What the pages and the workbooks' forms tell each other, and the window that shows each open form.
     forms: RefCell<Option<Rc<calc_vba::calcforms::MessageLink>>>,
     form_homes: RefCell<std::collections::BTreeMap<u64, std::rc::Weak<Window>>>,
+    /// The other windows wait while one of these forms is open, which a macro waits for.
+    modal_forms: RefCell<std::collections::BTreeMap<u64, windows::Asking>>,
     /// What Finder and the menu bar asked for and the page has not been told yet.
     #[cfg(target_os = "macos")]
     asked: RefCell<VecDeque<calc_platform_desktop::Asked>>,
@@ -316,7 +323,9 @@ fn vba_pump(window: std::rc::Weak<Window>) -> Box<dyn FnMut(crate::vba_debug::St
 thread_local! {
     /// Whether a macro's `Application.Wait` holds this thread and the pump below dispatches its messages.
     static HOLDING: Cell<bool> = const { Cell::new(false) };
-    /// Whether an add-in's message box waits for the person, while the add-in's macro has the workbook.
+    /// Whether the page told of Escape while the pump dispatched its messages.
+    static ESCAPED: Cell<bool> = const { Cell::new(false) };
+    /// Whether an add-in's message box or dialog box waits for the person, while the add-in's macro has the workbook.
     static ASKING: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -324,10 +333,11 @@ thread_local! {
 /// of the page's own workbook is parked instead, and the page goes on meanwhile. Escape stops the wait, as it
 /// interrupts a macro in Excel, and so does closing the window.
 fn wait_pump(closed: impl Fn() -> bool) -> bool {
-    HOLDING.set(true);
+    let held = HOLDING.replace(true);
     let escaped = calc_platform_desktop::pump_window_messages();
-    HOLDING.set(false);
-    escaped || closed()
+    HOLDING.set(held);
+    // With WebView2 the keys go to the browser's process, and only the page sees them.
+    ESCAPED.take() || escaped || closed()
 }
 
 /// An add-in's message box. The program takes no other work until the person answers it, as the add-in's macro has the
@@ -434,7 +444,9 @@ impl App {
         session.set_calculation_budget(calc_host::WorkBudget::evaluations(64));
         session.set_fetch_route(self.fetch.clone());
         session.set_import_route(Rc::new(LocalFiles));
-        session.set_rtd_connector(crate::office::beside(&self.addin_list.office.borrow(), self.rtd.clone()));
+        if let Ok(addins) = self.addins.try_borrow() {
+            session.set_async_source(crate::addins::async_source(Rc::downgrade(&addins.native_handle())));
+        }
         session.set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(level));
         // The workbook joins the program's runtime, which COM clients and add-ins reach (dc-7e5b6).
         let runtime = calc_host::automation::HostRuntime::thread_default();
@@ -452,6 +464,8 @@ impl App {
         wire.host().set_wall_clock(calc_platform_desktop::local_serial_clock);
         wire.host().set_function_info_reader(calc_addin_host::function_info_beside);
         wire.host().set_number_shortcuts(crate::carrier::computer_shortcuts());
+        // Before the functions, whose cells may read live data. Each workbook that opens later gets it too.
+        wire.host().set_rtd_connector(crate::office::beside(&self.addin_list.office.borrow(), self.rtd.clone()));
         if let Some(functions) = self.functions.borrow().clone() {
             wire.host().set_external_functions(functions)?;
         }
@@ -498,6 +512,9 @@ impl App {
             let Ok(mut session) = session.try_borrow_mut() else { return };
             session.set_fetch_route(self.fetch.clone());
             session.set_import_route(Rc::new(LocalFiles));
+            if let Ok(addins) = self.addins.try_borrow() {
+                session.set_async_source(crate::addins::async_source(Rc::downgrade(&addins.native_handle())));
+            }
         }
         self.window().workbook.set(Some(shown));
         self.switch_classic_automation();
@@ -518,6 +535,13 @@ impl App {
 
     /// One message from the page.
     fn request(&self, message: &str) {
+        if dialog_wait::takes(message) {
+            return;
+        }
+        if message == "desktop:escape" {
+            // Elsewhere the window saw the key itself.
+            return ESCAPED.set(cfg!(windows) && HOLDING.get());
+        }
         if HOLDING.get() {
             // The waiting macro may hold the workbook: the page is answered when it has gone on.
             return self.break_held.borrow_mut().push_back((self.window(), message.to_owned()));
@@ -527,6 +551,11 @@ impl App {
         }
         match message.strip_prefix(FORM_MARK) {
             Some(message) => self.form_message(message),
+            // An add-in's dialog or a call to another program pumps this message while the window's workbook answers
+            // an earlier one or calculates. The program's own commands see to that themselves.
+            None if !message.starts_with("desktop:") && self.window().skin.try_borrow_mut().is_err() => {
+                return self.break_held.borrow_mut().push_back((self.window(), message.to_owned()));
+            }
             None => self.request_to_server(message),
         }
         self.sync_vba_debugging();
@@ -565,10 +594,14 @@ impl App {
 
     /// The page's messages held while VBA was stopped or held the thread, once the stopped call returned, in order.
     fn deliver_held(&self) {
-        if self.in_vba_break() || self.replaying.replace(true) {
+        if self.in_vba_break() || HOLDING.get() || self.replaying.replace(true) {
             return;
         }
         loop {
+            // A window that is still busy would only hold its message again.
+            if self.break_held.borrow().front().is_some_and(|(window, _)| window.skin.try_borrow_mut().is_err()) {
+                break;
+            }
             let next = self.break_held.borrow_mut().pop_front();
             let Some((window, message)) = next else { break };
             let _for = self.serving(&window);
@@ -730,12 +763,18 @@ impl App {
             }
             return;
         }
+        #[cfg(windows)]
+        if let Some(places) = message.strip_prefix("desktop:sheet-controls:") {
+            return self.com.sheet_controls.placed(window.shell.hwnd(), places);
+        }
         // Classic's page asks the program to open or save its file (dc-7e5b6).
         if let Some(command) = message.strip_prefix("desktop:") {
             return self.desktop_command(command);
         }
         if is_skin_handshake(message) {
             note("the page connects");
+            #[cfg(windows)]
+            self.com.page_connects();
             // A page that loads again gets an empty workbook, and the one it had goes.
             let had = window.workbook.get();
             let given = window.given.take();
@@ -821,7 +860,9 @@ impl App {
     fn fetched(&self) {
         let completed: Vec<_> =
             self.fetch.take().into_iter().map(|(request, kind, reply)| (request, reply.into_value(kind))).collect();
-        self.complete_async(&completed);
+        if !completed.is_empty() {
+            self.complete_async(&completed);
+        }
     }
 
     /// Hands answers to the cells that wait for them. The numbers of the requests are the program's, so each finds the
@@ -877,7 +918,11 @@ impl App {
     /// Native returns, RTD, calculation and the windows' sizes, once per tick.
     fn tick_server(&self) {
         self.update_ribbon();
+        // Windows can drop the message that says so.
+        self.fetched();
+        self.follow_registrations();
         self.take_in_from_addins();
+        self.let_topics_go();
         // Classic's workbook calculates in the carrier's tick; the provisional one here.
         if let Ok(provisional) = self.provisional.try_borrow()
             && let Some(host) = provisional.as_ref()
@@ -903,7 +948,10 @@ impl App {
             let _for = self.serving(window);
             self.with_shown_host(|host| host.has_pending_calculation()).unwrap_or(false)
         });
-        let rtd_inputs = addins.poll_rtd(evaluating).unwrap_or_default();
+        let rtd_inputs = addins.poll_rtd(evaluating).unwrap_or_else(|why| {
+            eprintln!("RTD: {why}");
+            Vec::new()
+        });
         if !returned.is_empty() {
             let answers: Vec<_> = returned
                 .into_iter()
@@ -931,6 +979,28 @@ impl App {
         }
     }
 
+    /// A server hears soon that the last cell with its topic was cleared, as in Excel. A topic's cells do not say which
+    /// workbook they are in, so with more than one open it waits until the server's add-in goes.
+    fn let_topics_go(&self) {
+        let Ok(addins) = self.addins.try_borrow() else { return };
+        let Some(rtd) = addins.rtd() else { return };
+        if self.open_windows().len() != 1 || rtd.callers().is_empty() {
+            return;
+        }
+        self.with_shown_host(|host| {
+            host.with_session(calc_skin::SelectionCause::Open, |session| {
+                let revision = Some(session.host().revision());
+                if self.topics_kept_at.get() == revision || session.has_pending_calculation() || rtd.has_pending_inputs() {
+                    return;
+                }
+                match crate::addins::release_unread(rtd, session) {
+                    Ok(()) => self.topics_kept_at.set(revision),
+                    Err(why) => eprintln!("dna-calc-desktop: live data: {why}"),
+                }
+            })
+        });
+    }
+
     /// One window's share of a tick: its size, its workbook's calculation and what its page gets.
     fn tick_window(&self, window: &Window) {
         if let Some(web) = &window.web {
@@ -948,12 +1018,14 @@ impl App {
             addins.native().tell_calculations(ended.cancelled, ended.completed);
         }
         let elapsed = window.skin_tick.replace(Instant::now()).elapsed();
-        let Ok(carrier) = window.skin.try_borrow() else { return };
-        for (channel, control, bytes) in carrier.tick(elapsed, Duration::from_millis(6)) {
+        // Posting can bring a message of the page in at once, so nothing is held then.
+        let (packets, connected) = {
+            let Ok(carrier) = window.skin.try_borrow() else { return };
+            (carrier.tick(elapsed, Duration::from_millis(6)), carrier.primary().is_some())
+        };
+        for (channel, control, bytes) in packets {
             self.post_to(channel, &control, bytes.as_deref());
         }
-        let connected = carrier.primary().is_some();
-        drop(carrier);
         // The macros of a workbook that opened into this new window can show their forms now, in opening order.
         let earlier_loads = self.open_windows().iter().take_while(|open| !std::ptr::eq(Rc::as_ptr(open), window))
             .any(|open| open.given.borrow().is_some());
@@ -964,6 +1036,8 @@ impl App {
         }
         #[cfg(windows)]
         self.follow_native_panes();
+        #[cfg(windows)]
+        self.follow_sheet_controls();
     }
 }
 
@@ -1074,6 +1148,8 @@ Open the download page now?"
         runtime.set_wait_pump(move || wait_pump(|| calc_platform_desktop::client_size(frame).is_none()));
         runtime.set_scheduled_macro_clock(calc_host_vba::files::native_vba_clock());
         runtime.set_message_box(Rc::new(move |text, title, buttons| ask_for_addin(frame, text, title, buttons)));
+        #[cfg(windows)]
+        set.native().set_escape_watch(crate::addins::escape_watch(calc_platform_desktop::escape_key, Duration::from_secs(3)));
         let opening = Rc::downgrade(&runtime);
         set.native().set_opening_handler(Rc::new(move |command, operands| {
             let runtime = opening.upgrade().ok_or((calc_xll_abi::FAILED, "DNA Calc is closing".to_owned()))?;
@@ -1097,6 +1173,7 @@ Open the download page now?"
         set.enable_async_continuations()?;
         let rtd: Rc<dyn calc_host::RtdConnector> = set.enable_rtd()?;
         session.borrow_mut().set_rtd_connector(rtd.clone());
+        session.borrow_mut().set_async_source(crate::addins::async_source(Rc::downgrade(&set.native_handle())));
         if !o.xlls.is_empty() {
             let table = vba_addins.functions(&set.callables()?)?;
             session.borrow_mut().set_user_functions(table.clone());
@@ -1138,6 +1215,7 @@ Open the download page now?"
         addin_list,
         fetch,
         quit: Cell::new(false),
+        topics_kept_at: Cell::new(None),
         show_by: Cell::new(
             (o.embedding && !o.headless).then(|| Instant::now() + Duration::from_secs(15)),
         ),
@@ -1157,6 +1235,7 @@ Open the download page now?"
         updates: Rc::new(updates),
         forms: RefCell::default(),
         form_homes: RefCell::default(),
+        modal_forms: RefCell::default(),
         #[cfg(target_os = "macos")]
         asked: RefCell::default(),
     });
@@ -1169,6 +1248,9 @@ Open the download page now?"
             let _others = app.asking();
             ask_for_addin(app.window().frame, text, title, buttons)
         }));
+        let weak = Rc::downgrade(&app);
+        let show = Rc::new(move |form: &str, hear: &mut dyn FnMut(&str) -> calc_host::c_api_macros::DialogStep| weak.upgrade().is_some_and(|app| app.show_addin_dialog(form, hear)));
+        runtime.set_dialog_box(calc_host::c_api_macros::DialogScreen { show, files: true });
     }
     runtime.let_macros_quit();
     #[cfg(not(windows))]
@@ -1243,8 +1325,12 @@ Open the download page now?"
     #[cfg(not(windows))]
     app.close_com_addins();
     let shutdown = app.addins.borrow().close_addins();
+    #[cfg(windows)]
+    calc_xll_abi::log(|| format!("add-ins closed: {shutdown:?}"));
     let updates = app.updates.clone();
     drop(app);
+    #[cfg(windows)]
+    calc_xll_abi::log(|| "windows and workbooks closed".into());
     drop(shell);
     // Last, because an update takes the program's files from here on.
     updates.leave();

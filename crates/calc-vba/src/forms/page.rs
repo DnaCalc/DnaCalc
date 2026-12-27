@@ -26,6 +26,9 @@ pub trait PageLink {
     }
 }
 
+/// The input kept for other forms. More than a person gives, also when a page names forms that aren't there.
+const MOST_STASHED: usize = 4096;
+
 /// The page that shows the forms of this thread's workbooks.
 pub struct PageForms {
     link: RefCell<Option<Rc<dyn PageLink>>>,
@@ -65,7 +68,13 @@ impl PageForms {
                 .and_then(|value| value.get("form").and_then(serde_json::Value::as_u64));
             match target {
                 Some(id) if id == form => return Some(text),
-                Some(id) => self.stash.borrow_mut().push_back((id, text)),
+                Some(id) => {
+                    let mut stash = self.stash.borrow_mut();
+                    if stash.len() == MOST_STASHED {
+                        stash.pop_front();
+                    }
+                    stash.push_back((id, text));
+                }
                 None => {}
             }
         }
@@ -147,6 +156,10 @@ impl FormView for PageForm {
 
     fn repeat(&self, delay: i32) -> Result<(), String> {
         self.send(serde_json::json!({ "state": { "form": self.id, "repeat": delay } }))
+    }
+
+    fn picks(&self, told: &serde_json::Value) -> Result<(), String> {
+        self.send(serde_json::json!({ "state": { "form": self.id, "picks": told } }))
     }
 
     fn copy(&self, text: &str) -> Result<(), String> {

@@ -205,6 +205,11 @@ pub trait ObjectModel {
     fn take_changed_arguments(&self) -> Vec<(usize, AutoValue)> {
         Vec::new()
     }
+    /// Whether code that the caller writes into the project of `workbook` runs there with every right, so that it may
+    /// call libraries. `false` where the caller may not write any.
+    fn runs_written_code(&self, _workbook: &ObjectRef) -> bool {
+        false
+    }
     /// Go on with the event the last member call raised, whose handler waited for an answer.
     fn resume_events(&self) {}
     /// The projection released its last wrapper of `target` (a Range releases its tracker slot).

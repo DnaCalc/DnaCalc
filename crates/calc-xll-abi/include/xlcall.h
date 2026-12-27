@@ -311,9 +311,11 @@ typedef struct xloper {
  *                                 be called too, and nothing shows until visible is true. A pane that has had such a
  *                                 call is hidden and not closed when the person closes it, and the add-in hears
  *                                 {"event":"placed","visible":...,"dock":...,"width":...,"height":...} when the person
- *                                 changes any of it. dock is "right" or "floating"; left, top and bottom are shown at
- *                                 the right for now, and the event says so. restrict is "none" or "noChange":
- *                                 the person can't make the pane float or dock it.
+ *                                 changes any of it. dock is "left", "top", "right", "bottom" or "floating". width counts
+ *                                 at the left and right, height at the top and bottom, and both while the pane floats.
+ *                                 The person drags the title, or double clicks it, to move the pane; restrict is
+ *                                 "none", "noChange", "noHorizontal" (not at the top or bottom) or "noVertical" (not
+ *                                 at the left or right).
  *   (name, title, "dialog:" and a form, command)
  *                                 Show the form as a dialog box over the window. Enter gives {"event":"accept"},
  *                                 Escape {"event":"cancel"} and the box's own close button {"event":"closing"}:
@@ -1356,7 +1358,7 @@ typedef struct xloper {
  */
 int __cdecl Excel12v(int xlfn, LPXLOPER12 operRes, int count, LPXLOPER12 opers[]);
 int __cdecl Excel12(int xlfn, LPXLOPER12 operRes, int count, ...);
-/* Excel 2003's: always xlretFailed in DNA Calc. XLCallVer is 0x0C00, for the C API of Excel 2007 and later. */
+/* Excel 2003's; in WebAssembly always xlretFailed. XLCallVer is 0x0C00, for the C API of Excel 2007 and later. */
 int __cdecl Excel4(int xlfn, LPXLOPER operRes, int count, ...);
 int __stdcall Excel4v(int xlfn, LPXLOPER operRes, int count, LPXLOPER opers[]);
 int __stdcall XLCallVer(void);

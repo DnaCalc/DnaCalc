@@ -172,6 +172,8 @@
   DesktopWorker.prototype.terminate = function () {
     receivers.delete(this._channel);
     host.removeEventListener("message", this._receive);
+    // The window keeps its first workbook until it closes.
+    if (!socketCarrier && this._channel !== 0) { host.postMessage(this._prefix + "bye"); }
     if (socketCarrier) {
       if (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING) {
         host.postMessage(this._prefix + "bye");
@@ -181,7 +183,8 @@
     }
   };
   window.Worker = DesktopWorker;
-  // VBA UserForms (userform.js) travel on their own `@form` mark, apart from every Worker channel.
+  // VBA UserForms (userform.js) travel on their own `@form` mark, apart from every Worker channel, and so do the dialog
+  // boxes of add-ins, whose messages begin with `dialog:` (dna_kit::addin_dialog).
   var FORM_MARK = "@form" + CHANNEL_MARK;
   window.__dnacalcFormCarrier = {
     send: function (text) { host.postMessage(FORM_MARK + text); },
@@ -280,6 +283,11 @@
     var UPDATE_MARK = DESKTOP_MARK + "update:";
     // What the program did about the workbook's macros in a code editor (dna_kit::macro_editor::hear, as JSON).
     var MACROS_MARK = DESKTOP_MARK + "macros:";
+    // An add-in's command can ask whether the person pressed Escape (xlAbort). The program hears of it from here where it
+    // doesn't see the page's keys itself.
+    window.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && !event.repeat) { host.postMessage(DESKTOP_MARK + "escape"); }
+    }, true);
     // A command of the page that the person chose in the program's own menu bar (a Mac's File menu).
     var RUN_MARK = DESKTOP_MARK + "run:";
     host.addEventListener("message", function (event) {

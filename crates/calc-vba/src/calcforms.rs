@@ -28,7 +28,7 @@ use std::{
 };
 
 pub use calcforms_calcvba_adapter::office::{ControlKind, PersistedControl, PersistedPage, SavedForm};
-pub use calcforms_calcvba_adapter::session::FormInput;
+pub use calcforms_calcvba_adapter::session::{FormInput, Picking};
 pub use sheet::{SheetControls, SheetState, read_control as read_sheet_control, write_control as write_sheet_control};
 pub use calcforms_calcvba_adapter::surface::SharedShaper;
 pub use calc_form_drawing::{LetterWidths, PageLetters};
@@ -44,6 +44,9 @@ pub const DECLARED_LINE: &str = " ' DNA Calc: a control of the form";
 const PUMP_PROG_ID: &str = "CalcForms.Pump";
 /// The module of CalcForms' procedures that the host calls between macros.
 pub(crate) const LIFETIME_MODULE: &str = "CalcFormsWorkbookLifetime";
+/// What loads and unloads a form that another project of the workbook made.
+pub(crate) const LOAD_FORM: &str = "CalcFormsWorkbookLifetime.CalcFormsHostLoad";
+pub(crate) const UNLOAD_FORM: &str = "CalcFormsWorkbookLifetime.CalcFormsHostUnload";
 /// What one input to a form, or the work of its modeless windows between macros, may run.
 const TURN_BLOCKS: u64 = 50_000_000;
 
@@ -173,7 +176,8 @@ impl FormDesign {
         let is_name = |name: &&String| {
             name.starts_with(char::is_alphabetic) && name.chars().all(|letter| letter.is_alphanumeric() || letter == '_')
         };
-        own.chain(self.saved.missing.iter().filter(is_name)).map(String::as_str)
+        // They come from the file and go into the text of a module.
+        own.chain(&self.saved.missing).filter(is_name).map(String::as_str)
     }
 }
 
@@ -216,6 +220,13 @@ pub fn compose(module: &ProjectModule, design: &FormDesign) -> Result<ProjectMod
         }
     }
     Ok(ProjectModule { name: module.name.clone(), source, kind: ModuleKind::Form })
+}
+
+/// Code that the VBA editor does not show.
+pub(crate) fn own_lines(code: &str) -> String {
+    let mut source = String::new();
+    code.lines().for_each(|line| push_own_line(&mut source, line));
+    source
 }
 
 /// Add a line that the VBA editor does not show. The mark at its end is a comment, which can't
@@ -328,18 +339,141 @@ pub fn sheet_controls_module(sheets: &[SheetControls]) -> ProjectModule {
 }
 
 /// The modules a project with CalcForms forms has beside them. `forms` are the names of its forms.
-pub fn support_modules<'f>(forms: impl IntoIterator<Item = &'f str>) -> impl Iterator<Item = ProjectModule> {
-    office::support_modules(forms).into_iter().map(|unit| ProjectModule {
+///
+/// A project that `writes_forms` asks its changed self for a form it does not know.
+pub fn support_modules<'f>(forms: impl IntoIterator<Item = &'f str>, writes_forms: bool) -> impl Iterator<Item = ProjectModule> {
+    office::support_modules(forms).into_iter().map(move |unit| if writes_forms { with_written_forms(unit) } else { unit }).map(|unit| ProjectModule {
         name: unit.module_name,
-        source: unit.source.lines().fold(String::new(), |mut source, line| {
-            push_own_line(&mut source, line);
-            source
-        }),
+        source: own_lines(&unit.source),
         kind: match unit.module_kind {
             calcvba_symbol::manifest::ModuleKind::Procedural => ModuleKind::Standard,
             _ => ModuleKind::Class,
         },
     })
+}
+
+/// A project that a macro is changing goes on as it began, and what the macro wrote runs in the changed one. So the running
+/// project asks that one for each form, which may be new or drawn again, and to load or unload a form of its. Where nothing
+/// changed, `Application.Run` stays in this project.
+fn with_written_forms(mut unit: calcvba_symbol::manifest::ModuleUnit) -> calcvba_symbol::manifest::ModuleUnit {
+    let mut source = unit.source.replace("\r\n", "\n");
+    if unit.module_name == "CalcFormsUserForms" {
+        source = source
+            .replace("    Set Add = NewForm(LCase$(Name))\n    Load Add\n", &format!(
+                "    Set Add = Application.Run(\"{LIFETIME_MODULE}.CalcFormsHostMake\", Name)\n    \
+                 If Not TypeOf Add Is ICalcFormsLifecycle Then Asked = True\n",
+            ))
+            .replace("    Count = Forms.Count\n", &format!("    Count = Forms.Count\n    If Asked Then Count = Count + Application.Run(\"{LIFETIME_MODULE}.CalcFormsHostCount\")\n"))
+            .replace("    If Index < 0 Or Index >= Forms.Count Then Err.Raise 9\n", &format!(
+                "    If Asked And Index >= Forms.Count Then\n        \
+                 Set Item = Application.Run(\"{LIFETIME_MODULE}.CalcFormsHostItem\", Index - Forms.Count)\n        Exit Property\n    End If\n    \
+                 If Index < 0 Or Index >= Forms.Count Then Err.Raise 9\n",
+            ))
+            .replace("Private Forms As Collection\n", "Private Forms As Collection\nPrivate Asked As Boolean\n");
+        source.push_str("\
+Public Function CalcFormsHostNew(ByVal Name As String) As Object
+    Set CalcFormsHostNew = NewForm(LCase$(Name))
+    Load CalcFormsHostNew
+End Function
+");
+    } else if unit.module_name == LIFETIME_MODULE {
+        for (member, call) in [("Load", "Load"), ("Unload", "Unload")] {
+            let head = format!("Public Sub {member}(ByVal Form As Object)\n");
+            source = source.replace(&head, &format!(
+                "{head}    If Not Form Is Nothing Then\n        If Not TypeOf Form Is ICalcFormsLifecycle Then\n            \
+                 Application.Run \"{LIFETIME_MODULE}.CalcFormsHost{call}\", Form\n            Exit Sub\n        End If\n    End If\n",
+            ));
+        }
+        source.push_str("\
+Public Function CalcFormsHostMake(ByVal Name As String) As Object
+    Set CalcFormsHostMake = UserForms.CalcFormsHostNew(Name)
+End Function
+Public Function CalcFormsHostCount() As Long
+    CalcFormsHostCount = UserForms.Count
+End Function
+Public Function CalcFormsHostItem(ByVal Index As Long) As Object
+    Set CalcFormsHostItem = UserForms.Item(Index)
+End Function
+Public Sub CalcFormsHostLoad(ByVal Form As Object)
+    Dim Lifecycle As ICalcFormsLifecycle
+    If Not TypeOf Form Is ICalcFormsLifecycle Then Err.Raise 361
+    Set Lifecycle = Form
+    Load Form
+End Sub
+Public Sub CalcFormsHostUnload(ByVal Form As Object)
+    If Not TypeOf Form Is ICalcFormsLifecycle Then Err.Raise 361
+    Unload Form
+End Sub
+");
+    }
+    unit.source = source;
+    unit
+}
+
+/// The modules of a project without forms whose macros make forms and show them.
+pub fn written_forms_modules() -> impl Iterator<Item = ProjectModule> {
+    support_modules([], true).map(|mut module| {
+        // LoadPicture needs CalcForms itself.
+        if let Some(from) = module.source.find("Public Function LoadPicture")
+            && let Some(to) = module.source[from..].find("End Function")
+        {
+            module.source.replace_range(from..from + to + "End Function".len(), "");
+        }
+        module
+    })
+}
+
+/// Whether macros with this code may show a form that they made: they reach the project's modules and `UserForms`.
+pub fn writes_forms(source: &str) -> bool {
+    let source = source.to_ascii_lowercase();
+    source.contains("vbcomponents") && source.contains("userforms")
+}
+
+/// A form's design is an object of the object model, and the controls of a running form are classes of CalcForms. A module that
+/// works on designs may hold either in a variable of a type of MSForms, so there these are plain object variables.
+pub fn design_variables(source: &str) -> String {
+    if !source.to_ascii_lowercase().contains(".designer") {
+        return source.to_owned();
+    }
+    source.split_inclusive('\n').map(|line| {
+        const TYPE: &str = " as msforms.";
+        let lower = line.to_ascii_lowercase();
+        let mut out = String::new();
+        let mut from = 0;
+        while let Some(at) = lower[from..].find(TYPE).map(|at| at + from) {
+            let name = at + TYPE.len();
+            let end = lower[name..].find(|c: char| !c.is_ascii_alphanumeric()).map_or(line.len(), |end| end + name);
+            // Constants of MSForms are numbers.
+            let kept = line[..at].matches('"').count() % 2 == 1 || lower[..at].contains("withevents ") || lower[name..].starts_with("fm");
+            out.push_str(&line[from..at]);
+            out.push_str(if kept { &line[at..end] } else { " As Object" });
+            from = end;
+        }
+        out + &line[from..]
+    }).collect()
+}
+
+/// `VBA.UserForms` and the like name what a project with forms has in modules of its own. Text in quotes stays as it is.
+pub fn own_operations(source: &str) -> String {
+    source.split_inclusive('\n').map(|line| {
+        let lower = line.to_ascii_lowercase();
+        if !lower.contains("vba.") {
+            return line.to_owned();
+        }
+        let mut out = line.to_owned();
+        for name in ["vba.userforms", "vba.unload", "vba.load "] {
+            let mut from = 0;
+            while let Some(at) = lower[from..].find(name).map(|at| at + from) {
+                from = at + name.len();
+                let quoted = line[..at].matches('"').count() % 2 == 1;
+                let inside = at > 0 && lower.as_bytes()[at - 1].is_ascii_alphanumeric();
+                if !quoted && !inside {
+                    out.replace_range(at..at + 4, "    ");
+                }
+            }
+        }
+        out
+    }).collect()
 }
 
 /// Whether `prog_id` is one of the two objects that [`create`] makes.
@@ -489,6 +623,15 @@ fn pump(member: &str, args: &[Variant], context: &mut TypedContext) -> Result<Va
             }
             Ok(Variant::empty())
         }
+        "picks" => {
+            if let Some(view) = view(whole(0)) {
+                view.picks(&Picking::read(&text(1)).map_or(serde_json::Value::Null, |box_| serde_json::json!({
+                    "name": box_.name, "folded": box_.folded, "selection": [box_.selection.0, box_.selection.1],
+                    "place": box_.place, "text": box_.text,
+                })))?;
+            }
+            Ok(Variant::empty())
+        }
         "pointer" => {
             if let Some(view) = view(whole(0)) {
                 view.show_pointer(whole(1))?;
@@ -551,7 +694,7 @@ fn view(id: i32) -> Option<Rc<dyn FormView>> {
 /// Tell a window its caption, its size and its drawing, each where it changed. Gives whether the
 /// drawing did: what a screen reader hears of the form then differs too.
 fn changed(id: i32, caption: String, size: [f64; 2]) -> Result<bool, String> {
-    let scene = if DRAWN.with(|drawn| drawn.replace(false)) { surface().snapshot()?.scene } else { None };
+    let scene = if DRAWN.with(|drawn| drawn.replace(false)) { surface().scene()? } else { None };
     let (view, new_caption, post, pictures) = WINDOWS.with(|windows| {
         let mut windows = windows.borrow_mut();
         let window = windows
@@ -717,11 +860,11 @@ pub(crate) fn draw_sheet(
     let scene = if known.is_some_and(|known| known.scene == now.scene) {
         None
     } else {
-        let mut scene = surface().snapshot().ok()?.scene;
+        let mut scene = surface().scene().ok()?;
         if scene.as_ref().is_none_or(|scene| scene.frame_hash != now.scene) {
             // Another form drew since.
             now = turn("repaint")?;
-            scene = surface().snapshot().ok()?.scene;
+            scene = surface().scene().ok()?;
         }
         scene
     };

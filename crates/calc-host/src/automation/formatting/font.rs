@@ -50,6 +50,9 @@ impl WorkbookAutomation {
     }
 
     fn get_font_property(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if let Some(value) = self.sought_color(target, call)? {
+            return Ok(value);
+        }
         if super::conditions::is_condition_part(target) {
             return self.condition_font_get(target, call);
         }
@@ -128,6 +131,9 @@ impl WorkbookAutomation {
     }
 
     fn put_font_property(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if let Some(value) = self.sought_color(target, call)? {
+            return Ok(value);
+        }
         if super::conditions::is_condition_part(target) {
             return self.condition_font_put(target, call);
         }
@@ -250,15 +256,11 @@ pub(super) fn parse_font_patch(call: &Call<'_>) -> Result<FormatPatch, AutoError
             patch.font_color = Some(format!("{:06X}", reverse_rgb(rgb as u32 & 0x00FF_FFFF)));
         }
         "ColorIndex" => match integral_format_arg(call)? {
-            AUTOMATIC_COLOR => patch.font_color = Some(String::new()),
-            NO_COLOR => {
-                return Err(AutoError::not_modelled(
-                    "Font.ColorIndex xlColorIndexNone",
-                    OWNER,
-                ));
-            }
+            // No color and 0 are the automatic one, and -1 is black (Excel 16.0.20729, dc-jiaqa).
+            AUTOMATIC_COLOR | NO_COLOR | 0 => patch.font_color = Some(String::new()),
+            -1 => patch.font_color_indexed = Some(8),
             index @ 1..=56 => patch.font_color_indexed = Some(index as u8 + 7),
-            _ => return Err(format_error()),
+            _ => return Err(index_error()),
         },
         "ThemeColor" => {
             patch.font_color_theme = Some(theme_color_arg(call)?);

@@ -1,0 +1,5817 @@
+{
+ "format": "dnacalc-cell-context/1",
+ "family": "functions",
+ "layouts": {
+  "empty": {
+   "names": {},
+   "sheets": [
+    {
+     "name": "D",
+     "cells": {}
+    }
+   ]
+  }
+ },
+ "cases": [
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(33))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00033 0",
+   "layout": "empty",
+   "layout_sha": "1c3d6c942958c9173dc4fefbe69536ce37bc2f736550d570372f38d699ad896d"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(33))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00033 1",
+   "layout": "empty",
+   "layout_sha": "9f872762ec338dc1d76ea91d0823f04358130f697db051deafc89ce82d131e7f"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(33))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00033 2",
+   "layout": "empty",
+   "layout_sha": "d53f40d90e805b800147c8ce81c3ecac15f5298afc9f30f67735d2cc9702126b"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(33),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00033 3",
+   "layout": "empty",
+   "layout_sha": "0e0884847fa51fe5b2c67e1e41c3fbaac481f1ebeb071caab138cfae3fec417f"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(33))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00033 4",
+   "layout": "empty",
+   "layout_sha": "3f3a4648264852590b853b4f278416a6052cb1ff3a666235e4551cd91abb40ef"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(34))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00034 0",
+   "layout": "empty",
+   "layout_sha": "39237b275e9fe8491ba86d662ea5942bf118eaf209ffbd9d1adab8f63e91ecf4"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(34))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00034 1",
+   "layout": "empty",
+   "layout_sha": "836c4ea1dd6dd90a2dd1dfd803241bf7d078f352f497fb125e6a39c1853158ac"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(34))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00034 2",
+   "layout": "empty",
+   "layout_sha": "0dfa5cc393bd0f58dee2aa39b63339a0e68a36d67a924203cb7727615a208dfb"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(34),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00034 3",
+   "layout": "empty",
+   "layout_sha": "c7f4a6c0abe8584b6689be424d93f0bc16d1f5e44a8ba04dd9aa33deebad1cce"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(34))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00034 4",
+   "layout": "empty",
+   "layout_sha": "1f0eac7ffaebce4441f768d077a521ff7116cb4cd5aa3dbef561128478bfc034"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(35))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00035 0",
+   "layout": "empty",
+   "layout_sha": "3d49e2eb2a017cab2e3901207f671a296062ba92d9e65083386f03770633d8d9"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(35))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00035 1",
+   "layout": "empty",
+   "layout_sha": "148f6618f54edc931ad78df04f1644cb88c65ad1f5f536fe41237eca0f6383d0"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(35))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00035 2",
+   "layout": "empty",
+   "layout_sha": "ae83df05beb4df50120a2313512f86343100351ea90a99ffcb9e2a8de97c5ea0"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(35),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00035 3",
+   "layout": "empty",
+   "layout_sha": "6ca22c53d38a5dff62397f51f1d13a4a2c529911f0c22c02701ffcb13c62801b"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(35))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00035 4",
+   "layout": "empty",
+   "layout_sha": "6577883b69b8610f36e41fd85edb483e9933e52dc4b055115ef50eceab6b4a8d"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(36))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00036 0",
+   "layout": "empty",
+   "layout_sha": "23303d3bdcf3d20b6f9d52d82f673553c38531ab752164b18313cb541b6ab184"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(36))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00036 1",
+   "layout": "empty",
+   "layout_sha": "651ca04b9c2be16a8277146aed8834518912634eb63962662369a6218f208816"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(36))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00036 2",
+   "layout": "empty",
+   "layout_sha": "3c101d39990b2331f4f8517a6972bbf64a2b518f0e927f50b66a44a774a05b58"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(36),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00036 3",
+   "layout": "empty",
+   "layout_sha": "d453179b4c7480dc9b687713e533eaa27afa438082a32476b54196929aee86cb"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(36))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00036 4",
+   "layout": "empty",
+   "layout_sha": "56597c9911137662eb517af31c19d8c60c8ded52fe813a58eba8b673eb7276ea"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(37))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00037 0",
+   "layout": "empty",
+   "layout_sha": "548a2173c0bafccc91e996b88baf199c4d22bc3b7ec11e816f6a941267a5929a"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(37))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00037 1",
+   "layout": "empty",
+   "layout_sha": "33a776cb47f0a8d07cf3d0a756dc56a51ab4010b5f6e7a4e8a7a0fb5ab1c7c47"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(37))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00037 2",
+   "layout": "empty",
+   "layout_sha": "56f05cc96b4a63a04bd15316bdfd85658dacb6d3152b7f23274d81be7777f966"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(37),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00037 3",
+   "layout": "empty",
+   "layout_sha": "f473ccb0615256b28136c184a10e640e5d561dc388f80b940d63beac5b38fd1a"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(37))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00037 4",
+   "layout": "empty",
+   "layout_sha": "a950da0d07dea1de1ac2da6ea53afd763689ee4898e1281fa8c980d6f4e2ef43"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(38))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00038 0",
+   "layout": "empty",
+   "layout_sha": "cda050a0b3854cd4717c4c13626bf72ab62c018c9c2a9508d85ac9095632f079"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(38))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00038 1",
+   "layout": "empty",
+   "layout_sha": "29e92056615d65dd91cfec0bd201b3ddfa981a80ee208ebe1208ca4ff4242206"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(38))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00038 2",
+   "layout": "empty",
+   "layout_sha": "38ad17a436918458b81a86732b2af483edb710f05a8a43d8dcd8cded9a12aae3"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(38),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00038 3",
+   "layout": "empty",
+   "layout_sha": "97cacd206116a084570c4014d992a36f4f447d2423adb336c02ab1b306b0c954"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(38))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00038 4",
+   "layout": "empty",
+   "layout_sha": "ad9281a49764f86379cb3153cb5b1c82a9df306247bca3a1cbfa7a58091b0644"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(39))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00039 0",
+   "layout": "empty",
+   "layout_sha": "dab93db6b9bbc5282343a0fae928d47f137feaa6871fc385bc60b9d7ab84264f"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(39))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00039 1",
+   "layout": "empty",
+   "layout_sha": "c4996bbccb7d21429ef1747b629b7a07bc82b8cc1efd23de31330ded5236f8fa"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(39))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00039 2",
+   "layout": "empty",
+   "layout_sha": "4c3fe0d9052d593b4ccc484771a0e0580186dc3ea7c813797652d48840900906"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(39),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00039 3",
+   "layout": "empty",
+   "layout_sha": "36f2bdc1f84bdfe52035f1c1ee706d13287393169357b8f7dcddf2a409a6cc5c"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(39))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00039 4",
+   "layout": "empty",
+   "layout_sha": "25dfa60e1118848e8705999899a22931f42c485ebb09cc6168f2998c75f90625"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(40))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00040 0",
+   "layout": "empty",
+   "layout_sha": "c74a3c1dadf42c3771494c8ccf8009218a30781c54b6e7fde19e0c6d1f3e5fd2"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(40))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00040 1",
+   "layout": "empty",
+   "layout_sha": "1ad1db25c70e7bf3da0308fd1d439f272ab1863e24e3a0742646a8d43559b2b5"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(40))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00040 2",
+   "layout": "empty",
+   "layout_sha": "870e3b2b0d863f43fb44acff77a28ac0603d3800629c0395284a5a2579426fab"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(40),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00040 3",
+   "layout": "empty",
+   "layout_sha": "6f265f526876062027424aa75d67949482701bfeb5e689d805f105dca192dcda"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(40))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00040 4",
+   "layout": "empty",
+   "layout_sha": "83f74a0230c9fec4cb692423a82f078d6ab492d076a59fc69d973325e4ec2408"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(41))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00041 0",
+   "layout": "empty",
+   "layout_sha": "79e505820e5f72c15d5e925c1c16f0fe5168ce7cb19ec241f0914a6e4a2f2364"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(41))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00041 1",
+   "layout": "empty",
+   "layout_sha": "1a84ebb9c40e1f507ddd3a048f39515ba26382eba31c7452b43135ed462567ae"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(41))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00041 2",
+   "layout": "empty",
+   "layout_sha": "08f9df2aca27905809d258896479957fc6497e4c07f713bdf57f66416dcaebba"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(41),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00041 3",
+   "layout": "empty",
+   "layout_sha": "ac96775441d9367722f05200415dc66ff3dfac6eb56816b8d3c22852b91c06fc"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(41))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00041 4",
+   "layout": "empty",
+   "layout_sha": "ced1e9aa02559386f563150149394dcc47f38e2dc35b19914f997074e42b0148"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(42))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00042 0",
+   "layout": "empty",
+   "layout_sha": "28f4c1efe1852420629672015950575a9ab68601dc1404b2d210386c2f6259db"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(42))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00042 1",
+   "layout": "empty",
+   "layout_sha": "bee096f49e369610971f43db0466712b148a06d3fd02141b5a452de87800b0b7"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(42))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00042 2",
+   "layout": "empty",
+   "layout_sha": "91da32aa772daa4125c16322beb8f98626954f1790715083cf289fe5efacb3b4"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(42),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00042 3",
+   "layout": "empty",
+   "layout_sha": "3e8778f4721e129e00f24d590baff11a908e5010bad6c05bd7ab781429953c03"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(42))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00042 4",
+   "layout": "empty",
+   "layout_sha": "cd829cc33292982c801c941e7bf7d970d1180359b68605121e2f2658ca1647d1"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(43))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00043 0",
+   "layout": "empty",
+   "layout_sha": "e1071d506527cb21885db0e2526d0c4576240c893c68009f50d55ef8c43a6595"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(43))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00043 1",
+   "layout": "empty",
+   "layout_sha": "98c5f34265fd23613c16d0bc501bda013a765c08283c1dd9a4186d3ec0d816cf"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(43))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00043 2",
+   "layout": "empty",
+   "layout_sha": "e96e4a502dd47d9379948b2d518fba47a95d37d85aa98364b46dfacedebc4a31"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(43),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00043 3",
+   "layout": "empty",
+   "layout_sha": "d4d455a689b190f95cc637b59ff9e58a2d0d489b61bf103d39153f89203aec0f"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(43))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00043 4",
+   "layout": "empty",
+   "layout_sha": "5fc260e73173d2ff2630bae97d9433890b3e887098c25728ccaaad949ccda6ed"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(44))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00044 0",
+   "layout": "empty",
+   "layout_sha": "f1421b4e8a01bf37cb2e006645174ddaf6fd6d4589327dc6d14b4d97d3ea2930"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(44))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00044 1",
+   "layout": "empty",
+   "layout_sha": "d100fde87e1f65797ae42a559783601bcca99cef085669a76a874ab193a1243e"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(44))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00044 2",
+   "layout": "empty",
+   "layout_sha": "9c8406662f79c2005b5714c36a39a34ced1780c02671408a9fc4027a3ceb6d5a"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(44),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00044 3",
+   "layout": "empty",
+   "layout_sha": "078b619b56011d1e4531d0d8dfd24fc805a35a3d2a5089e2f9f326ed09d3b596"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(44))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00044 4",
+   "layout": "empty",
+   "layout_sha": "5e3460c9011e40f466e638745e0497fe6a48c1af1ee8a68ad0290215882de0d5"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(45))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00045 0",
+   "layout": "empty",
+   "layout_sha": "120e8796f3375eaa2fab000ab15e758d8cb9eba3c3f0e223ab91e3c31a2be732"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(45))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00045 1",
+   "layout": "empty",
+   "layout_sha": "feadd551350a592aea5d153f7804c7582729a0d97c22a3b10301f9e74f016442"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(45))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00045 2",
+   "layout": "empty",
+   "layout_sha": "c05a21d4af748ef074953273d86f3b2fe4fedac0a0d7fb34f17ed04ccc258d6b"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(45),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00045 3",
+   "layout": "empty",
+   "layout_sha": "39e940898936935f443cad88e151093c1434060e1164c39e7010b8800d475b9e"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(45))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00045 4",
+   "layout": "empty",
+   "layout_sha": "90b4cd448f73e1eb5bc7fef434260b95d4f1d9cafc3a90a05f1d75ddaf571a70"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(46))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00046 0",
+   "layout": "empty",
+   "layout_sha": "df552e56e9ac464bdb070f841c46a966e78ae55d0bebf6c29dc736d76a7d74f3"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(46))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00046 1",
+   "layout": "empty",
+   "layout_sha": "8f03335c5358160bf61dea58f2a67bd9ea5acdca48247b4c7f7af2de5dc0ba2c"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(46))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00046 2",
+   "layout": "empty",
+   "layout_sha": "dbd3871d18953fdc50790d9672714c15134cc63d80928184b9b28ec693e14156"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(46),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00046 3",
+   "layout": "empty",
+   "layout_sha": "e8cdcef0ed296c2dc7919d0ba46f5a7aa2932a1366cac761fb7e5c827d7780e8"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(46))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00046 4",
+   "layout": "empty",
+   "layout_sha": "ef823c6f904aceb71ef6f1a6222bc73e365b03056fc6a89e2e9881f82541fd47"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(47))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00047 0",
+   "layout": "empty",
+   "layout_sha": "16ae88bd99505bb4133018bd695dd05ff8268416e8b340c845262c1795da0169"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(47))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00047 1",
+   "layout": "empty",
+   "layout_sha": "d0e9b64d15c2c25d5992a750965090ecefe06da5a2534f033152a37de945e3c4"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(47))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00047 2",
+   "layout": "empty",
+   "layout_sha": "85abb2e3a6c0c9726b6bffa5f913d0d81dc80ebdf57c7e1a4d265d54ac7ad092"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(47),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00047 3",
+   "layout": "empty",
+   "layout_sha": "09a87fc44d5578299d2f661a3966bcea2be15c87c320d0ec19f8a51ee7bbdd43"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(47))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00047 4",
+   "layout": "empty",
+   "layout_sha": "4781c356f493dd9d4fc610913420fda652b7c4ae661de26983ae041df2d13534"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(48))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00048 0",
+   "layout": "empty",
+   "layout_sha": "152c1778924965b93856c817d4bc78a83df920292bb2d9bf27b28194d98716b5"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(48))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00048 1",
+   "layout": "empty",
+   "layout_sha": "a8aafb79ebfa0d883e960eea7d8635d33196d4fd0042c28402d93f6cb7d95808"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(48))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00048 2",
+   "layout": "empty",
+   "layout_sha": "2afdd1097134bc1643c894861502e6d471fee590e1e89048bfd6ffc5fe63346c"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(48),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00048 3",
+   "layout": "empty",
+   "layout_sha": "94ff4d36dc3ef0e002124d984179fcd66bc58abe899d40da74edf89db9a85fdd"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(48))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00048 4",
+   "layout": "empty",
+   "layout_sha": "b8eb0676f50688ec03c20eb112fdbf7405b698d952c41fd6a2bd23ddc3f672e8"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(49))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00049 0",
+   "layout": "empty",
+   "layout_sha": "3785014439893d547578a7335bccf54c74083a54483be32bd7cf05fe0d12d9e5"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(49))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00049 1",
+   "layout": "empty",
+   "layout_sha": "e4cc3b0c1538994401acb4a995e54ca2d97697a25fefa17c12ae3fcce33d9635"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(49))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00049 2",
+   "layout": "empty",
+   "layout_sha": "843824741616fc650f529a663da2348a22e1fbaa52613e99cdeed939e3683815"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(49),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00049 3",
+   "layout": "empty",
+   "layout_sha": "36c720f6a9ea92e81fe4f5b140e946ef0ea6b5fe2c04f5d0141c6084648e69cc"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(49))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00049 4",
+   "layout": "empty",
+   "layout_sha": "3c970d36b63fc76745e532e963264b79cc3fcc15563564853fe36bc63848de54"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(50))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00050 0",
+   "layout": "empty",
+   "layout_sha": "410d2ddd84231db44af104f1c728f917dfe300018bffdfc303fb2a4bb1ddfad8"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(50))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00050 1",
+   "layout": "empty",
+   "layout_sha": "647184214d34e571f18e5bd8cb8f06b87bc0b6a53d91b5e60adb7b0a267f50be"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(50))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00050 2",
+   "layout": "empty",
+   "layout_sha": "376fbdea38372514400dfd24bc3c01c9a64779fb9fd5f61f315f4245a676d219"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(50),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00050 3",
+   "layout": "empty",
+   "layout_sha": "d6a885caab94684a8bd7bfc0b799254f04cd5a2bc223b3c375ffc4b90f239b56"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(50))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00050 4",
+   "layout": "empty",
+   "layout_sha": "e005936f974c984abb62d85f84c1c4dc6e3411ee6104f54ef78f3ef62c57e180"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(51))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00051 0",
+   "layout": "empty",
+   "layout_sha": "0c656f745590a733b37651de311d651b29831c0a7db005da80719e9e72008693"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(51))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00051 1",
+   "layout": "empty",
+   "layout_sha": "fb49a16aa8e5d5dcd53bf318c10886d38cbf71c52f744555c407b1d8c48fa3a6"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(51))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00051 2",
+   "layout": "empty",
+   "layout_sha": "019dbf89da35701c31237b9352871996485a91a107be6dda2cd1b6fa5f5aad84"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(51),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00051 3",
+   "layout": "empty",
+   "layout_sha": "3485a32998252b4cbe0e022a8b9da164458ff6020b9829fb9e5f04707722cc90"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(51))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00051 4",
+   "layout": "empty",
+   "layout_sha": "36de98dc161c069b41f781674946d56f2d9103f4bb2641f4048e726415281cc6"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(52))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00052 0",
+   "layout": "empty",
+   "layout_sha": "3f919269388ee091d0207608ff447cda3a74d02f1b59900898ca347c67b0b0d2"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(52))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00052 1",
+   "layout": "empty",
+   "layout_sha": "3df47d869719c1750905e94e5f5e850708b7bcf0e14a558c8bfe478732d40297"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(52))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00052 2",
+   "layout": "empty",
+   "layout_sha": "7f73f9b2b9e3091df1400676164b1eaae403226e78d61ef385ee1e1bdbd839d6"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(52),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00052 3",
+   "layout": "empty",
+   "layout_sha": "806992430a6dfbcc4a9033ec5d0ed97a0af5b255b9a152631065c55d8017d97e"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(52))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00052 4",
+   "layout": "empty",
+   "layout_sha": "b1aa6a81f718e630e646f64923b10d192cea8962c9411a460d26eaa08ed062c8"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(53))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00053 0",
+   "layout": "empty",
+   "layout_sha": "066e7223635c712f7e148e219cbf8e7f39b36416c999e0bee0e2a661323d61bb"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(53))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00053 1",
+   "layout": "empty",
+   "layout_sha": "79ddaba836a53db87bb8aeb8cd40ae3e27cf30fd6a4f2b62c49d74a0002e594c"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(53))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00053 2",
+   "layout": "empty",
+   "layout_sha": "cac70413731f06b24fd6e8518c1de17a15f97a35d0296a5eed6f98c9c6123997"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(53),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00053 3",
+   "layout": "empty",
+   "layout_sha": "6557a184be56c3e85390a4f81ad4b339c6f7a511685c7ed6566143e428ea82d4"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(53))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00053 4",
+   "layout": "empty",
+   "layout_sha": "c6438baed7f1f3456fbf374a8a5732cf08642049e09281cea3b23fc3bd78916e"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(54))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00054 0",
+   "layout": "empty",
+   "layout_sha": "468a553a38c9d920cc9d20be498088d5bbb49d8be0791730a97c7ec948dfd0a3"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(54))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00054 1",
+   "layout": "empty",
+   "layout_sha": "429e878ed58c8a649a84495edf2b27581c41402dfc9f813481b199ae66af7275"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(54))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00054 2",
+   "layout": "empty",
+   "layout_sha": "6f9a76bed905270a67b97e5218035fd9323c5fb5dda84ab9436cf73b60ca1996"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(54),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00054 3",
+   "layout": "empty",
+   "layout_sha": "c10f5a97463d28ab7bb0261b1dfbb4f0f371f610cf0a1a4d0aecc25a2b7723fc"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(54))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00054 4",
+   "layout": "empty",
+   "layout_sha": "3f3a87f5f469e90adb029a083f843a744f9385e1281815b25a6f91bf1fc1e227"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(55))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00055 0",
+   "layout": "empty",
+   "layout_sha": "3bd3e61af21a5ac0a09a8a2accd611caea9e0b6b10cfb03499096a06a5e9379a"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(55))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00055 1",
+   "layout": "empty",
+   "layout_sha": "e01183f179c32a8d4b5e40bfb51efac8e446e70587a0259d66ef3a886cfe0640"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(55))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00055 2",
+   "layout": "empty",
+   "layout_sha": "5b61339b58c0fb2661c300946947ad295bac182f0e81e3eae3f7a71661549921"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(55),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00055 3",
+   "layout": "empty",
+   "layout_sha": "dda30c1c14a1fe1bc500e67b4e473914aab6990715784e2a32a98c3c6d2b769c"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(55))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00055 4",
+   "layout": "empty",
+   "layout_sha": "2e0bf44d86a7e8f9e2f172ce400192b3d544c2e3fac2bd7d74496e69bd612cb2"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(56))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00056 0",
+   "layout": "empty",
+   "layout_sha": "56d161b8c9ec696e6f955bda1c66eb397fc27a314ed0736b5172c91576f89ecc"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(56))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00056 1",
+   "layout": "empty",
+   "layout_sha": "7230e3a215df605e6bbaadddb4da5d12c3fadc07ac2cb452494daffe645bd902"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(56))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00056 2",
+   "layout": "empty",
+   "layout_sha": "d5c4b7e857ec48c78a2a34e1e370cca896380174402de8b769a35ebb640924ba"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(56),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00056 3",
+   "layout": "empty",
+   "layout_sha": "fe4514a8884eefc1b38d7c1b2d831e3ffd641f0dd156136a68b499d113f0432a"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(56))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00056 4",
+   "layout": "empty",
+   "layout_sha": "0e96dbb2e6d57745295e470fcff33846faa2ec0fe01d005887a2a36936f3912c"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(57))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00057 0",
+   "layout": "empty",
+   "layout_sha": "db7503d2cde59b91501ad38fb995961503beadcf41146830ba36aa969cc8650d"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(57))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00057 1",
+   "layout": "empty",
+   "layout_sha": "94a7c3b941463c6256ad2ee22a0e3cfe6d594bd967c87f0888dbca3f6585292d"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(57))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00057 2",
+   "layout": "empty",
+   "layout_sha": "478452329311d106d477c537a7b59f97c4dea5ab11f46b4cc90c29205259975a"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(57),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00057 3",
+   "layout": "empty",
+   "layout_sha": "9585f0c7f88eb8a85d18d8abb5a75a950d4bd1e1fe21001e5ac74b2da5e67106"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(57))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00057 4",
+   "layout": "empty",
+   "layout_sha": "0994d2cfdb37f89dcfcda9016a4b60678fefc1d328ef13053c909d7bef170973"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(58))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00058 0",
+   "layout": "empty",
+   "layout_sha": "932621c8e95edc507c9876b73bb9ae8eb36940db1d36b5c40d7ce19a660fb49c"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(58))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00058 1",
+   "layout": "empty",
+   "layout_sha": "760bff385ca67792c170a37a047d0d8717e9bc0a9fd08d2e920263b043af43a8"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(58))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00058 2",
+   "layout": "empty",
+   "layout_sha": "d8e7d3556b4ca6f9362a5ba74e7cc327bb5a5ce03c7720087d19ae63a73c3014"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(58),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00058 3",
+   "layout": "empty",
+   "layout_sha": "944a6236b9a16de6705602cdebf38f80074c72310cf084d060d4ac813a9cb1da"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(58))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00058 4",
+   "layout": "empty",
+   "layout_sha": "5062154f6bcf7107a8d0223c4b878789750c88d6b110e6a33eaab7d9506516bf"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(59))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00059 0",
+   "layout": "empty",
+   "layout_sha": "7ed2e5d647de028f1bcee394834d99e99f174903dd30d84f086c250b80eeef74"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(59))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00059 1",
+   "layout": "empty",
+   "layout_sha": "3235dc3a5e458303fcf953b423ef4aeb2f368cde164ba0e9bd1365c3c8e96d36"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(59))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00059 2",
+   "layout": "empty",
+   "layout_sha": "decfc155b91e3baa30d8d0a924354ec34be246fd65fb0771dd0b21924b40bf7d"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(59),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00059 3",
+   "layout": "empty",
+   "layout_sha": "f2d08fe30b069a0f0d51e8a80b82a40792bbf9529ed72af9b2ebbacaf3bbd442"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(59))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00059 4",
+   "layout": "empty",
+   "layout_sha": "0d486e0dd725a76c973806dc97ea717782b5df95c98fc77502784f1888b2f0c6"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(60))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00060 0",
+   "layout": "empty",
+   "layout_sha": "c71f4b6494b57b1f6040e6fb52b6fbfc325a3f8fec9353d7930dc197c149a1c8"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(60))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00060 1",
+   "layout": "empty",
+   "layout_sha": "ed060ed6991a7502e7fbc1042d97769c5c5d748de89f291bf34301189559facb"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(60))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00060 2",
+   "layout": "empty",
+   "layout_sha": "3ab2e68f504621e5c86762ce8afa194f9a9f61b950950b6f165884022e98ab3a"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(60),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00060 3",
+   "layout": "empty",
+   "layout_sha": "f4d509f887610f51c7dcf5ff32d170abc4c4afbbde85465cddfa91750779d052"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(60))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00060 4",
+   "layout": "empty",
+   "layout_sha": "1b5bae4fdce391ed366de5042d88b68c506d4803731692881a556e74d51c497b"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(61))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00061 0",
+   "layout": "empty",
+   "layout_sha": "c3724f3e398e65bc63dbc53a42dfb863215f9202c5cb18fb5346840e8ffd85ad"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(61))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00061 1",
+   "layout": "empty",
+   "layout_sha": "540cb0865112ad983eebc48b8b6d233e415c4773089659400d9cfa1f10280dd2"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(61))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00061 2",
+   "layout": "empty",
+   "layout_sha": "dee7e9c53a1490e0fc8deb77f95cb583974b78c4e45d99cd8f14b0237898a697"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(61),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00061 3",
+   "layout": "empty",
+   "layout_sha": "35f94641f040657c7b8e9b005d2242dcb5c6c303bc717768ed116b83d4d5a06b"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(61))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00061 4",
+   "layout": "empty",
+   "layout_sha": "6512f3ebee2490f567ebf1a6be92fe867b11e8cc114920bca500cd6dd797f774"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(62))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00062 0",
+   "layout": "empty",
+   "layout_sha": "f047d9901b9880cf92458ec7d98311cf8ad6a0d0b53a357bf73b3f6b5dbe4fae"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(62))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00062 1",
+   "layout": "empty",
+   "layout_sha": "1ed9e9c5f9c207a759174d2e6e76a82188de16eb362d3d1dbd7fcee3d896b90a"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(62))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00062 2",
+   "layout": "empty",
+   "layout_sha": "a8acde4a396be9c3d58a7a55e9f8f6b945e2ce0723182dea0b71cb2b9651e4aa"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(62),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00062 3",
+   "layout": "empty",
+   "layout_sha": "ae50ac8dd8ea3957d19ddaa762e375e4250d112f9cf06c1e4d6201f0d9ad92dd"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(62))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00062 4",
+   "layout": "empty",
+   "layout_sha": "cd5e7559b3fb9fd56c36d5dd67a5d1ef427a80f603b15cd302b38946b5b2c180"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(63))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00063 0",
+   "layout": "empty",
+   "layout_sha": "0501af9279e17f633146158762027a67b9912bacc32e3ddf35e09e2df516b8d7"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(63))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00063 1",
+   "layout": "empty",
+   "layout_sha": "9fa48afc41b663019a2694377f0660d0aa6b32171072c24de5ba73cbe7982e09"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(63))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00063 2",
+   "layout": "empty",
+   "layout_sha": "2a9a33b097a742016865b458f78652c7b72c6fbec1623114987e8babb79fefc9"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(63),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00063 3",
+   "layout": "empty",
+   "layout_sha": "c3258da4f51b6b3b0588f95c3f99132ab645cc22dcc856319f2c2a044a4375fd"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(63))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00063 4",
+   "layout": "empty",
+   "layout_sha": "31c02374525a306507dbdfb08b31a503e6772453ccf170dd281cad53e984feb4"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(64))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00064 0",
+   "layout": "empty",
+   "layout_sha": "f53587b4e39d090869ba4c80c31c3cebfda89080cd2fadd0d672294a283c22f5"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(64))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00064 1",
+   "layout": "empty",
+   "layout_sha": "69db34ab0d170a46f9511c5c95d9352011894b8845f51700a021d30e2dec6394"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(64))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00064 2",
+   "layout": "empty",
+   "layout_sha": "82af7791e7a12ae94b98d4f0e83c483589fd14c9cf0469e789e726e7498238f1"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(64),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00064 3",
+   "layout": "empty",
+   "layout_sha": "bf4e55818f133505df889194547a09391587639868d735fa90998e05a10277b1"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(64))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00064 4",
+   "layout": "empty",
+   "layout_sha": "2a10c54589a53fcc241ef5161e87af05d037c7530e82966d9f0078b62c0b9110"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(65))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00065 0",
+   "layout": "empty",
+   "layout_sha": "69ac0b6843e52117b0deb9c4f2730d45c5285cf2584a69c43f77cc06203bf4d5"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(65))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00065 1",
+   "layout": "empty",
+   "layout_sha": "f1dd48589eef6220deabb00f225d49a1ecd4821658006ea33b0b728995f1fa66"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(65))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00065 2",
+   "layout": "empty",
+   "layout_sha": "96ee89f22ab15b7900677dc9d343414f8f88f6f906f7187b2d98857e5b8f11d4"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(65),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00065 3",
+   "layout": "empty",
+   "layout_sha": "0a1b828f65ef281ed9f4f83124919685c99ecdf2573d746acacce5bb43aca568"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(65))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00065 4",
+   "layout": "empty",
+   "layout_sha": "94db4000f52229b4d3cec4c6cab28733e98d878a37821d0b7942d453a983ce5b"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(66))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00066 0",
+   "layout": "empty",
+   "layout_sha": "d6bea5c1d9dc40335829beaffd1d982a85bf759992a56d8d7df68f524951d521"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(66))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00066 1",
+   "layout": "empty",
+   "layout_sha": "700a8fd0a69f807e7a31a9e977efbbb45b8ffcc4908a15bc5a4b86bffe17dc83"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(66))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00066 2",
+   "layout": "empty",
+   "layout_sha": "2a0d6e841ca190df510f9e5fa7a9469e979e518b9dfe3cb59a2bcbf9a8b793b4"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(66),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00066 3",
+   "layout": "empty",
+   "layout_sha": "28403672fc40885ced028bfc8dd73812d32cccebe38bd39b5f5554524d81550f"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(66))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00066 4",
+   "layout": "empty",
+   "layout_sha": "f5a93ee5d440b9d4fd72768fb658d8c7a0cad844f1e3232143ad7f5be67ec01a"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(67))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00067 0",
+   "layout": "empty",
+   "layout_sha": "728dc5e9e042a223abf2d28a9e034d2a423a5a2672517c87ba1c72f12c104ca8"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(67))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00067 1",
+   "layout": "empty",
+   "layout_sha": "6664f35c8e72b8650059f85de49834f093df4f733e97c6fa4cd0b9aba94914f6"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(67))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00067 2",
+   "layout": "empty",
+   "layout_sha": "4fa637a8d508e8fa6842ffae009c150a6c9fca0c2efb69dae163b7ec4177f981"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(67),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00067 3",
+   "layout": "empty",
+   "layout_sha": "a798d7336cbc1079923c96b98b7377774f3909ae3b1a0b6c1718039bf12b75f1"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(67))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00067 4",
+   "layout": "empty",
+   "layout_sha": "cffc122c63a857c993db34d64d0c3b40d42d896ab65a66a5939230907a76645c"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(68))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00068 0",
+   "layout": "empty",
+   "layout_sha": "a7008e185e5df17c4784f71871e7679d28f2c152c8e3d0f26bb0361e4fec08f0"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(68))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00068 1",
+   "layout": "empty",
+   "layout_sha": "c7913d4a6ac4314100fcce64e6214b41fc0092b80b6112b659690d874a04cda6"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(68))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00068 2",
+   "layout": "empty",
+   "layout_sha": "922238dbe7434853a095291134067a67635eee1891feeaddf63d28c63ae2c721"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(68),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00068 3",
+   "layout": "empty",
+   "layout_sha": "745a0f874614f08237fc8f50d6131961e71843e762aa41e0c581bd5cb236ca21"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(68))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00068 4",
+   "layout": "empty",
+   "layout_sha": "a6508319126561067aa9d6776ed124b09316199093f626d8338a2e76c20e573a"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(69))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00069 0",
+   "layout": "empty",
+   "layout_sha": "56bdb5b9ff4f471c5c3bb6166e46d1e8582a18ac3186d65a69a6ca66943db907"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(69))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00069 1",
+   "layout": "empty",
+   "layout_sha": "91e3ece20304646a788afd4cf3b816782dd237c4af37ac9f8d29a03f738f3d13"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(69))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00069 2",
+   "layout": "empty",
+   "layout_sha": "274a8cadda5452a457d27495aa2d2e700439a5d53367afe74822fd0f31a01fa2"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(69),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00069 3",
+   "layout": "empty",
+   "layout_sha": "d9faac4a271ed7ecfc37e77d173fc08d9b59c2f0bce59c0b7fae0affca3f0f4c"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(69))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00069 4",
+   "layout": "empty",
+   "layout_sha": "d3318e70a06210caa28fe8083d0374d2c884faf8ebb9f3f37132fd5798b416e0"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(70))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00070 0",
+   "layout": "empty",
+   "layout_sha": "6136f5de87ad0a70aa9e6d3707e57e5841b03aa4d7837ff4aa65191e7d9dc536"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(70))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00070 1",
+   "layout": "empty",
+   "layout_sha": "e70d29a51fb1a8b374263ce62a2e31df818cd5df1dc7deeb6313a60f69c2f3ed"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(70))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00070 2",
+   "layout": "empty",
+   "layout_sha": "5f7e122c5699273c2e3f8fe0b2f0f37028208768c2ef64eaaf23ea6ca7c8e3cd"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(70),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00070 3",
+   "layout": "empty",
+   "layout_sha": "5dacd4a120040cb070f16652551fcc5fb7b81b10f87688a728d71afa56a3d781"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(70))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00070 4",
+   "layout": "empty",
+   "layout_sha": "91e0edb18a98b7b31ee6e007f7dee4db10106c7f07d8bdb7352e82266b4b5219"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(71))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00071 0",
+   "layout": "empty",
+   "layout_sha": "0846eec750e219811d91718a766fc8f15683705d2a12bbde49ac18fe84e0fd60"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(71))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00071 1",
+   "layout": "empty",
+   "layout_sha": "68ad271a24ed4333e1b4761a795b983c4ae4769684ab367279a17ae8e9b9b888"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(71))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00071 2",
+   "layout": "empty",
+   "layout_sha": "3fb3ebc47d2b806783990a051d26b55dfb3d7e011253632624ed89e62a5a3eed"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(71),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00071 3",
+   "layout": "empty",
+   "layout_sha": "e1f21198874f520d38d4dafe2b23fb215bfff6b8b11b653cbe1139edeb894ca1"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(71))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00071 4",
+   "layout": "empty",
+   "layout_sha": "2c3de40bc673244068fd9c84e2c889c93d9a5ab1bae1ca05530e32de6d50217a"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(72))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00072 0",
+   "layout": "empty",
+   "layout_sha": "8bfeb765a47d5675449148d5a12dc7ca9fd7c4717c8892725549beb6add77f30"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(72))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00072 1",
+   "layout": "empty",
+   "layout_sha": "95646a7d9049e8beee9a8a20716fdc64b1e5cad89e4cc9694e82f62a458d28c1"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(72))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00072 2",
+   "layout": "empty",
+   "layout_sha": "ce55a1f014c9bf3407991e2c1fa116caf290f58c9d7027b4ce78cab4f46dd2a0"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(72),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00072 3",
+   "layout": "empty",
+   "layout_sha": "66af3bf4809fd7659dc91acb1fe43c5901cb5318ae69c99320ba0e661c1da6c5"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(72))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00072 4",
+   "layout": "empty",
+   "layout_sha": "48f46dd937af1b59a4dc103a0070cbcedc60dda19c9daa1c8f38878314f9ddc6"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(73))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00073 0",
+   "layout": "empty",
+   "layout_sha": "b388f1c1678173847db0e40b42505956c087f0904fbf1435157daf6af2c05a7b"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(73))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00073 1",
+   "layout": "empty",
+   "layout_sha": "2a50f2c2dd7ec32ada40213878bec77826c083e35f5afebd8b504150a4a6afde"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(73))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00073 2",
+   "layout": "empty",
+   "layout_sha": "296b0fbe8588aefe5a9530b37d19e4d08e40c6d56b330603c1267627f602b688"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(73),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00073 3",
+   "layout": "empty",
+   "layout_sha": "7d3eb5a7f1ea8db2acaf5b7200a84db459096be27d4b1827c13835f53b87a406"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(73))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00073 4",
+   "layout": "empty",
+   "layout_sha": "e210a5be582c1473f5752610d33ce3692ed152ea95f6e1e1ad53e5e4deea3056"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(74))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00074 0",
+   "layout": "empty",
+   "layout_sha": "e56e20c366b7fc7ca2902d1e72ce35c192be51eb9ed3335e2a838bc6fc144454"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(74))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00074 1",
+   "layout": "empty",
+   "layout_sha": "97a737c8eeaf872b6fcb616b29e93bb91b6e0c7bafee91ef8aa038264d8b9859"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(74))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00074 2",
+   "layout": "empty",
+   "layout_sha": "9950d5216811267ef59e1640a42d88e61dd5ac16046c7f9a3119b2747c31081b"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(74),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00074 3",
+   "layout": "empty",
+   "layout_sha": "e840ed2a791e7d5fa3859afcd896a5cdb9c9e3e820089a4ada3196d518b905a8"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(74))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00074 4",
+   "layout": "empty",
+   "layout_sha": "eb172ecacc993a0e747ed80060ab802ed6d1bd02ffb2cd53f4cad58582c85fe6"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(75))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00075 0",
+   "layout": "empty",
+   "layout_sha": "15653564144e8a807693ab43cf6b9c229a46027caed89b0a0878150024cb1029"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(75))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00075 1",
+   "layout": "empty",
+   "layout_sha": "3a63e224fddd8cafe01413379579af942b1d976242411fe71c5eea04378f3ff2"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(75))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00075 2",
+   "layout": "empty",
+   "layout_sha": "7b578468cf19ca08f6fc07c7eb25d80a9fa656d57e121f2c43e1bec8f0e69fe2"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(75),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00075 3",
+   "layout": "empty",
+   "layout_sha": "cfa22d573e83063981e521be3b97e456d72f1cac08c7e22044b0b16d420ade35"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(75))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00075 4",
+   "layout": "empty",
+   "layout_sha": "18c01aa53cbbd11b426d948c38f6f324988317a5ed5e96ba4d9343b31aa3fb95"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(76))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00076 0",
+   "layout": "empty",
+   "layout_sha": "b9a95b053eaa43a2d1511df89090b8fd1ff65965c34018e9af9dfb04786e019d"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(76))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00076 1",
+   "layout": "empty",
+   "layout_sha": "2ea7b45a939e96ff8c8e92b2797d130da3447754c87b87c63570583a573240d9"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(76))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00076 2",
+   "layout": "empty",
+   "layout_sha": "4ec9ce42619c0b3de193c3a9851c8efb6ae24b060b2477534d7d21b346a9283b"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(76),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00076 3",
+   "layout": "empty",
+   "layout_sha": "34449b7bb4213c8d7afadb6a5c6557c2f06103c83ca1e97526ccaf6aab071f7a"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(76))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00076 4",
+   "layout": "empty",
+   "layout_sha": "b2e7b7e35891e9bcab39b8864c22eb1e26b1f4d0beedfb4fac635de7c095a542"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(77))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00077 0",
+   "layout": "empty",
+   "layout_sha": "6e1be8433c875efc6ce718e81f334bcaf4faa130a03dc50acf5d5706ab888a36"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(77))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00077 1",
+   "layout": "empty",
+   "layout_sha": "72d300dd8efd2e1cc12327ef88a4241f3c102663cdd0e9ffa978fb02c57f3ed4"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(77))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00077 2",
+   "layout": "empty",
+   "layout_sha": "33404b55f6f1d26bd2ae60a4ad72c5d7faa7075bd75bbebb3927abb98a806440"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(77),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00077 3",
+   "layout": "empty",
+   "layout_sha": "ea34933b2d5bc87b2fe2f147bd4d01943a4dcd43cb02c424b11e6a32223427ef"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(77))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00077 4",
+   "layout": "empty",
+   "layout_sha": "5c19ec9027abd178559e689957d8339ed17608b5a56a5fdabddddb6839a88f7c"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(78))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00078 0",
+   "layout": "empty",
+   "layout_sha": "cf5efdbcd30728df5b1996350fd7c5850579b9ef80d8b758f2c56c506808ae7d"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(78))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00078 1",
+   "layout": "empty",
+   "layout_sha": "0e10db478d75a4c2312730de0745dc57e17ebdc1ddaf5f377d1a545e49c1c208"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(78))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00078 2",
+   "layout": "empty",
+   "layout_sha": "f0145085829f41774ad16bb08bddb7b090ba77508fc2f6d4a8b30b319dfe00e7"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(78),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00078 3",
+   "layout": "empty",
+   "layout_sha": "5063855bb7e586d4a164dd12ba1e5ac5de82d162e4cb56fc1a47e9b5b3fc7493"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(78))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00078 4",
+   "layout": "empty",
+   "layout_sha": "66a8530d41ad04d74014dc42379fc3bb655fc5615a6c7d4ec958c6846855f3f3"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(79))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00079 0",
+   "layout": "empty",
+   "layout_sha": "243df3dc000b1fa19bcac7ea98735a3bbaee2f9a62656d80d440245c0a9c1595"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(79))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00079 1",
+   "layout": "empty",
+   "layout_sha": "5b6baf325f6831724716b51d95a4a06b31f9df85352865ebac04ac6820af59f1"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(79))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00079 2",
+   "layout": "empty",
+   "layout_sha": "0f91f59256bb293c9481b9f1a0e66751accbdb3a9c1ab61768acd805af5b94ba"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(79),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00079 3",
+   "layout": "empty",
+   "layout_sha": "1cd8c47ffbc8afb271b143f7d5def704a2f6827ac94ef70fc1c6348a60a678e0"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(79))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00079 4",
+   "layout": "empty",
+   "layout_sha": "d91311337d6ea91b680d31ee392bb19ed66a16600ebbf89082a9f80e1892b902"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(80))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00080 0",
+   "layout": "empty",
+   "layout_sha": "8e46ccfbf1b62e7be534babf389286f90c403bccefa9d71c955ab7dc8dddbd26"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(80))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00080 1",
+   "layout": "empty",
+   "layout_sha": "ba91b95cb2deb432f897b31004380e0618f3e5215031e6d35ad468f6f869f52e"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(80))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00080 2",
+   "layout": "empty",
+   "layout_sha": "2fd2b17a9ac77d6d881fad10119de3bd2f48331f4d59073d8680fe1ed65d683f"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(80),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00080 3",
+   "layout": "empty",
+   "layout_sha": "b574f6292bd1841179c50e596615c8de63774203d4851383ab129d29ff2d08db"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(80))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00080 4",
+   "layout": "empty",
+   "layout_sha": "29041e180f8375590b92fd4a09b45f49178dd3812e0e599301e142987a508ba9"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(81))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00081 0",
+   "layout": "empty",
+   "layout_sha": "b773732fd2bcb9221d47db39848fdca0affd42d9fdf45f5bb8a700d40a8daeaf"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(81))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00081 1",
+   "layout": "empty",
+   "layout_sha": "cdb7b8dae96c2a12084b49ba31076c3e95d0950d2ccb944eafb8d0692c3043bf"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(81))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00081 2",
+   "layout": "empty",
+   "layout_sha": "63deac08b446d220c2e5a8a8a65f708f66b1fa3880a7e67c6f22b2cd8f6c5652"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(81),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00081 3",
+   "layout": "empty",
+   "layout_sha": "e0f136abb1e71b561fab95aa77dffb00fa55e73c1fc86fd3b66079fcbc88fe58"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(81))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00081 4",
+   "layout": "empty",
+   "layout_sha": "71b838cbc7e75da4d9c3b88383731da724d512a9809b05494314850b650ab3e7"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(82))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00082 0",
+   "layout": "empty",
+   "layout_sha": "ffdcf03ea6fe8d28a3fea032277dc4cc2ba991ac8f386968e61b144ebd5d5b30"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(82))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00082 1",
+   "layout": "empty",
+   "layout_sha": "44494607b076cc4efdf09c4533db298ba9fccf3c28fa75cf82929f2c917ec747"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(82))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00082 2",
+   "layout": "empty",
+   "layout_sha": "d9b5845b39e3c1aea43849ea4110bd7243e57f486bb2080d5e0760f8243b0b08"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(82),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00082 3",
+   "layout": "empty",
+   "layout_sha": "49f7f218b8cd5133546121a82a5f7384a406f45d7435d7d5d7a6a482d42866a2"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(82))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00082 4",
+   "layout": "empty",
+   "layout_sha": "dd80e0efc661fbfd0fabcdd4bf2b35ddc07d6dc3c5bc3bab779a4f214a1964f0"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(83))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00083 0",
+   "layout": "empty",
+   "layout_sha": "0da8c5218fbe5b17122c06c82afe91fbe915e1154337a9583174ab89f796c25a"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(83))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00083 1",
+   "layout": "empty",
+   "layout_sha": "018f5fdbf619679dfea9c97898efeda986f1566381efb609f3ecfc8303942d82"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(83))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00083 2",
+   "layout": "empty",
+   "layout_sha": "6c6f7004adc4d9231256d896aee006acafce3d4aaca7e79a629666f6998fc9f7"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(83),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00083 3",
+   "layout": "empty",
+   "layout_sha": "5a8320c4f268c7eee386960cb3d8152d91c51762ac84a5ff25df6a3dc07205c6"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(83))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00083 4",
+   "layout": "empty",
+   "layout_sha": "d841ea4bf69f6a7c35756b74f76481aae4fd2e3d0615476fbfe4d6e6f31d6224"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(84))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00084 0",
+   "layout": "empty",
+   "layout_sha": "0511b360734a1f44b301da814365757cf7949ece00678f6152cdb0827160f044"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(84))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00084 1",
+   "layout": "empty",
+   "layout_sha": "78ac3a01e28a4a7d2f28452fabbe4398a3f9a5eab32ed0750dc9e238dfee6391"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(84))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00084 2",
+   "layout": "empty",
+   "layout_sha": "f1370de60db7126fd387e679c4ad8ce309fcfba206b5fcbfc24bf1e13b83baf7"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(84),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00084 3",
+   "layout": "empty",
+   "layout_sha": "916184b29102d75d6a465b2b8aeaab03aaa51e1a603069433c07cc1f0294de70"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(84))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00084 4",
+   "layout": "empty",
+   "layout_sha": "3e41e94832a9a9511bd4ef2ef0d02157fa5e95f7f4da39e0690fb3759d50897e"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(85))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00085 0",
+   "layout": "empty",
+   "layout_sha": "aff9224a81aac132b50dd6bb54bac7d13297b2496e9d9541212d301568373263"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(85))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00085 1",
+   "layout": "empty",
+   "layout_sha": "a74c55b1e468d44b6f5696f4f863c1274cbf197c270fd6afd04a08a76c13c2bf"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(85))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00085 2",
+   "layout": "empty",
+   "layout_sha": "122365bf7e2a07eaaf5956e03f5fd1eb00d2b252a8933c2b6c92ee7acf94f674"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(85),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00085 3",
+   "layout": "empty",
+   "layout_sha": "b207b9cb4c409f88d9aa2cb65b4582f3f17cbabd33d96c9aaa1c3b3489090dfa"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(85))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00085 4",
+   "layout": "empty",
+   "layout_sha": "58790b6d05724fd359451ebd5e38dbfbd28b5b3973a28808a50e6ddbd659f0f1"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(86))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00086 0",
+   "layout": "empty",
+   "layout_sha": "4e6e6b83ae671f462bbb1ebccc5fb6cdf865f6af3aa0f2713ff9e8287358920c"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(86))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00086 1",
+   "layout": "empty",
+   "layout_sha": "e66925c3805926b5dcc080669560b5661a55c8122328025e765521516ae0243d"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(86))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00086 2",
+   "layout": "empty",
+   "layout_sha": "e3dff618cad1883c38af93234bf67cef393c455bc3eea614fc048770bf6939bf"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(86),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00086 3",
+   "layout": "empty",
+   "layout_sha": "bd503c1de5b13490d9a0635df4363edae41fb20677055a93ef5d132155052711"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(86))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00086 4",
+   "layout": "empty",
+   "layout_sha": "fa1789594eab21e9a3fb12c98ed0e943d59fbb3ed95ec31e883110cf9fcd27a1"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(87))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00087 0",
+   "layout": "empty",
+   "layout_sha": "74f03ac4f56a73a6b8c1d9a3429954173ce55537d9ec13c89144136eea590e21"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(87))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00087 1",
+   "layout": "empty",
+   "layout_sha": "b452154a1d7037d33268f12d22f022faa77f428a499225f4c1956089d5e43abe"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(87))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00087 2",
+   "layout": "empty",
+   "layout_sha": "cb8f58e4ad7cbde717052b2c884b6ffde1d139f2fb0c5db1c1ecab690b8f6d11"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(87),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00087 3",
+   "layout": "empty",
+   "layout_sha": "50c3dfb462a6f1d8d7bedf28e809717bf77e41313f56d7b45538c49713fac158"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(87))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00087 4",
+   "layout": "empty",
+   "layout_sha": "79b8568077cd49d358b80d3ed7973e239ff879057cf5c2b2b71fa97bfa61f1e4"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(88))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00088 0",
+   "layout": "empty",
+   "layout_sha": "befe4e59cd854a025526c4e2b974479062827976184a3298c71478618a90ba44"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(88))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00088 1",
+   "layout": "empty",
+   "layout_sha": "7c57828a43bf7869b8820f42272ab607f5868ba6126fcfcbdb2b404aacc45186"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(88))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00088 2",
+   "layout": "empty",
+   "layout_sha": "3a1d432d5065efe0037b1f6020762d8ce4f214e43fafb33ce49d93149decd6eb"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(88),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00088 3",
+   "layout": "empty",
+   "layout_sha": "0b05d1f2e80fff43f00ffb74b1a4dd857ea5c084b5a1d09a323b3401b644f032"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(88))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00088 4",
+   "layout": "empty",
+   "layout_sha": "182ad117ff7bb4e9eb4d6a651ea7e1e7c4cf4b510c76982441ca1903361674e0"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(89))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00089 0",
+   "layout": "empty",
+   "layout_sha": "bfd18b4c491130cf606b62403815040d5e6e51c4a43d64dae21db6295d4666ef"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(89))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00089 1",
+   "layout": "empty",
+   "layout_sha": "037a330540a8e402ba7d35db9928045307045fc673e05973c948340c706839f3"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(89))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00089 2",
+   "layout": "empty",
+   "layout_sha": "7f770c96984e1428a78be1b5c02c5b0a3fa91aa178f3158020a11c778dcb5674"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(89),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00089 3",
+   "layout": "empty",
+   "layout_sha": "1a5a5ec4fb4840d55ca480fbb9fe24b2ab51ad8620dbf79a389fb40e72ca92b7"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(89))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00089 4",
+   "layout": "empty",
+   "layout_sha": "a24130995eb580c55b7e6ccada3d525653743a79b10c3e8602588c9bf7a40f5d"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(90))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00090 0",
+   "layout": "empty",
+   "layout_sha": "6918df82ca236678e538a83585dfa6bd7db17d83eec3313d8b1bced5dbfbc851"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(90))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00090 1",
+   "layout": "empty",
+   "layout_sha": "e6703551dfe32ff758d8931745f0108b5960b818cd6c1b72d5e2ca7c91eabed8"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(90))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00090 2",
+   "layout": "empty",
+   "layout_sha": "10ee663b09c6a33cd9a8167ce10fb478ae7fae511a400eb07f3e23d83129746e"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(90),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00090 3",
+   "layout": "empty",
+   "layout_sha": "9433c3978af33f3474cc4b08a0c032a9a6a607ef00e9900752b44a4864c6112e"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(90))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00090 4",
+   "layout": "empty",
+   "layout_sha": "abdac5a6d5ed136d8a1f2a5bd8b2b3071e8982cc7ff28a64d04fdb0ac25f3ed9"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(91))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00091 0",
+   "layout": "empty",
+   "layout_sha": "6e61cef53b797b9b32fafdcba12cbda05f796e5f883e67b983f8c28e414f46f6"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(91))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00091 1",
+   "layout": "empty",
+   "layout_sha": "dda3e7d0d8fcfc5fcb87915f9247cc6534074b1a3bf321109ac1d0e9df147579"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(91))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00091 2",
+   "layout": "empty",
+   "layout_sha": "3e6a414c7c42544e3fd55cc20950c557d8bf4ccfcf95a10ccfde8eaa45ed2fcb"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(91),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00091 3",
+   "layout": "empty",
+   "layout_sha": "3629018e57610a64b774a538bbc4c5585163e5ea9ea59b4a8895658a44af3a40"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(91))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00091 4",
+   "layout": "empty",
+   "layout_sha": "df0b11b22010baed065e7004cd3a386a24b046511a2d08aa31eaefea50bbd0f2"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(92))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00092 0",
+   "layout": "empty",
+   "layout_sha": "ebff453da51c2e0ce3d91c273f404c5c0c10ae4d22ee67c0449259b3469f5df8"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(92))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00092 1",
+   "layout": "empty",
+   "layout_sha": "7647d5f15ac8cabdf2a4a290e711a041ab71266e2fda332a202458a449eba7e5"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(92))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00092 2",
+   "layout": "empty",
+   "layout_sha": "25431081e76cc924e0cd39643194373e50c7bec4e85e62468e66de7e099d5980"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(92),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00092 3",
+   "layout": "empty",
+   "layout_sha": "98ddc1761e9cd41f218611a38a8f30150abc5818c2ce0ae65e72f135918cdacd"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(92))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00092 4",
+   "layout": "empty",
+   "layout_sha": "8542493b70155d2934594476719c653266b0ba10a543ae00f40b49a4fe1141fc"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(93))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00093 0",
+   "layout": "empty",
+   "layout_sha": "96f41c970e04c28f446af5c3ce7137a04446d3fdb91fbca473403f885f76f80b"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(93))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00093 1",
+   "layout": "empty",
+   "layout_sha": "cc2f67a9a6691ebf621edffebc2617a392bf555748ce50687f4ccb3402d87102"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(93))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00093 2",
+   "layout": "empty",
+   "layout_sha": "98070e34d614186383e69d84263bfffae250c95d3ea94af2a734996eb2dc1cf8"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(93),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00093 3",
+   "layout": "empty",
+   "layout_sha": "e0a2438c4be3356dbffc213abcea4127d4f8877830aa200b884eac51319cdb79"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(93))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00093 4",
+   "layout": "empty",
+   "layout_sha": "c2e47f59e7eaffd3655311849cede4b5eef870e6f6d7c57a811e53f955513b6e"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(94))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00094 0",
+   "layout": "empty",
+   "layout_sha": "a4be69c2aa19eee44c9a749a6be46ccbb8fa663f6ea365e8be776d2acea7da6c"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(94))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00094 1",
+   "layout": "empty",
+   "layout_sha": "aac0ca9c0432632e2b3980db337cbd3eff8a19c03478e01be368538684e93d3a"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(94))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00094 2",
+   "layout": "empty",
+   "layout_sha": "4b8711e4562f2d1a8e6db3ceba18a7a27aa5317ae48442e81fc12cb4aa0fc932"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(94),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00094 3",
+   "layout": "empty",
+   "layout_sha": "a0e3a938a6e3de5b6418c6aa0b8ddf0cf9095a790ef3b69efca96eb9fc261951"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(94))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00094 4",
+   "layout": "empty",
+   "layout_sha": "afadc961eaf89abb7e6cc4b0eb5a7b8d783ac219b4894be1b2702529146228b3"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(95))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00095 0",
+   "layout": "empty",
+   "layout_sha": "21e92398cef858913bf630dd9b7184c197b66949f6478b4350c378bd03c201fd"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(95))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00095 1",
+   "layout": "empty",
+   "layout_sha": "d2c16cf521f04234c08281e1fd8a2b9a4063809dac343480206f9f512c05e349"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(95))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00095 2",
+   "layout": "empty",
+   "layout_sha": "2e881f0105517ef0f4c97eb942eed99cd3f5d39c316edcac9a3f79132bade274"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(95),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00095 3",
+   "layout": "empty",
+   "layout_sha": "cd68ac7de02d5c9bd7feb70e197e2b588088e6b2117155783c72dc4f37e0a176"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(95))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00095 4",
+   "layout": "empty",
+   "layout_sha": "d27728ead5641a261852bc7e4673c87c978f2d54d51788cdf5fadec913125cc8"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(96))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00096 0",
+   "layout": "empty",
+   "layout_sha": "4e35f62421637412fd2ae74e8a94d892bbac5d74c3e2ebe62109f93e33a15325"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(96))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00096 1",
+   "layout": "empty",
+   "layout_sha": "812eb0b1c491777d0a006d075bb6bef2ab328f5659f842e73ef6c04e569e8f89"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(96))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00096 2",
+   "layout": "empty",
+   "layout_sha": "6b22d0192c2c5a424ed3c0e2e08eb0b9763ba62de5b6a0eea5ebaf0b74885b84"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(96),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00096 3",
+   "layout": "empty",
+   "layout_sha": "797de1483aad2d731b2ebc5513f2be2ade5dc47c9cfd7f441ebe388e32b2cb46"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(96))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00096 4",
+   "layout": "empty",
+   "layout_sha": "4698ca67b612bf581105bd01b9e0d816c84ca80f18c498fe89d9468751aac7bd"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(97))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00097 0",
+   "layout": "empty",
+   "layout_sha": "48a428825e418710fb1a633b6f1f80cee1e48ba7d5b5f09255914e73db82cbf8"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(97))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00097 1",
+   "layout": "empty",
+   "layout_sha": "bbb746e7f3aca7a0196c48e7a93053f2ba6682e603d3b2453f9ac32cf38a78a1"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(97))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00097 2",
+   "layout": "empty",
+   "layout_sha": "cefcbfc7217448c3f2d1d247958c3813b14b2e18f2acb85b69429bfd9d28992f"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(97),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00097 3",
+   "layout": "empty",
+   "layout_sha": "339762397c34ab3db4119d828dd5d36875c257a2e45acad947bb16ea0ac6399b"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(97))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00097 4",
+   "layout": "empty",
+   "layout_sha": "125b9802479193331bb2e19a6e1cdf1e8ac563a09ea51553d4ef05a25b902f17"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(98))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00098 0",
+   "layout": "empty",
+   "layout_sha": "d321ab6ff5e1fe55e6613dbb5cc9c65a582c0975cc7b8d7b85285ec655ca5531"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(98))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00098 1",
+   "layout": "empty",
+   "layout_sha": "aac4fa86a95ca81ac44faba3467d556174e1273ff7aa565291c462c79bfa08f2"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(98))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00098 2",
+   "layout": "empty",
+   "layout_sha": "38c58d47ecec25d3bae342cc1911ed3b8703a78a153eda4e96fcff672e7c2b49"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(98),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00098 3",
+   "layout": "empty",
+   "layout_sha": "7b28f8755498d90fcbda1dedc50306589d7d9dc86a0f56e0c1fed4a822e295f3"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(98))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00098 4",
+   "layout": "empty",
+   "layout_sha": "da30ce08a76d71ca3fd0837521caf29e544fef9af0523bf0e789ce28dccbbf8f"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(99))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00099 0",
+   "layout": "empty",
+   "layout_sha": "7bb58d0950059877462e45b9e76a454a620f5ea8f83d405a6ebdb1a47df706d6"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(99))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00099 1",
+   "layout": "empty",
+   "layout_sha": "38d972d40ae28b1e3050e0ff07b86d9a98946c3bf814d9acb8623ac40682373d"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(99))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00099 2",
+   "layout": "empty",
+   "layout_sha": "29fbbccd13b203e5527604f2eb1a1351a73d3acade758784738161b5638ad8b7"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(99),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00099 3",
+   "layout": "empty",
+   "layout_sha": "2c95467b6ed563f274d918a929823d7c27bc5d585c1ed71b6b1a3c53191cf6ac"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(99))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00099 4",
+   "layout": "empty",
+   "layout_sha": "321eb53c4834f1eb6f7d40ad417e328e5eb8b98f8bbc9e24393e6df8b6a13b26"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(100))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00100 0",
+   "layout": "empty",
+   "layout_sha": "2ecfa8662f9ef19cd557eaf8731531e7125daf74f78e674f7a948a787dd5e3d0"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(100))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00100 1",
+   "layout": "empty",
+   "layout_sha": "53b7304f2a6756b0c3e52c6f876707d61d6ed0272488dbc309ccfb8dc0abedce"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(100))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00100 2",
+   "layout": "empty",
+   "layout_sha": "51937b51154e756fa4de2a177a34f5e4b8f21851a621cfffee1e0e33cf4ef462"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(100),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00100 3",
+   "layout": "empty",
+   "layout_sha": "b14eac18d43207e165c1a32d68770577a301f23396939ee36cec5d037ddded2b"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(100))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00100 4",
+   "layout": "empty",
+   "layout_sha": "bd9dd3232d37fa073b05d60d5cd2f6d267372c6b344b4fa7948a2e5130f75c16"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(101))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00101 0",
+   "layout": "empty",
+   "layout_sha": "b62d19535759b860b8732e672b0f933295df6b7c69fc296fcbe6ece1e4ca6ca5"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(101))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00101 1",
+   "layout": "empty",
+   "layout_sha": "81de4d976a1a4d02267581dbad2b7798e1a34b3fa55cf486fcdb1f40d0c96bb6"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(101))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00101 2",
+   "layout": "empty",
+   "layout_sha": "fc76b7ebc88dd71fbea233bb15ea71de0dde6240988c1f74eef2900532d871cf"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(101),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00101 3",
+   "layout": "empty",
+   "layout_sha": "9e217945ac3678eede12217fa4d48601291ff1aab87acdbc782ac29a1cf90186"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(101))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00101 4",
+   "layout": "empty",
+   "layout_sha": "db938f812a2c3e92490d896da8b28c6fff03f64c4f8f4195de38bdc5de631e82"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(102))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00102 0",
+   "layout": "empty",
+   "layout_sha": "92546400472bebd339001001a0590930bbbd88f1718ee439eb3d576db913903f"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(102))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00102 1",
+   "layout": "empty",
+   "layout_sha": "27e37ccc21d95448da358679b99f93f98edb106f27fc41dc6d8b91b20e6619af"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(102))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00102 2",
+   "layout": "empty",
+   "layout_sha": "578cd6d47339f56818490c50690b08506ad10b49af21de312579673a6c677d85"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(102),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00102 3",
+   "layout": "empty",
+   "layout_sha": "3b31184b3e190915e8c551d3b28598e3c46e19c17aae2178f66700b8ea6b7d67"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(102))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00102 4",
+   "layout": "empty",
+   "layout_sha": "1cf480b78bf5309fce238eff88fcb84e40f4a17742fae0d2715f1560f39f9701"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(103))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00103 0",
+   "layout": "empty",
+   "layout_sha": "a8a458f0a852e62af6a8f090397bf880fe61e285f2cc936c2f29a4931a7e01f5"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(103))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00103 1",
+   "layout": "empty",
+   "layout_sha": "b7001a38120e1a3d5042e60cfc46ebb21ac7a273e6906b2448cef0a68bc83693"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(103))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00103 2",
+   "layout": "empty",
+   "layout_sha": "e69ea4188593d6d5531cad74bb9f943f765140fa59e420909e1f4c99fda838ca"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(103),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00103 3",
+   "layout": "empty",
+   "layout_sha": "88d68d9545eca28290db6e1193ec0098101bc1daa04e44d3ecebbbb7a3aa6f5d"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(103))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00103 4",
+   "layout": "empty",
+   "layout_sha": "0a7b74fba8131f9e5fbcfd19645308a2a0309120a1c3eccedc410ec72f9e3345"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(104))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00104 0",
+   "layout": "empty",
+   "layout_sha": "80310a2828118b5d716b33f8706acd6ea219ee006ee4b4cea0bd848b94ba99fc"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(104))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00104 1",
+   "layout": "empty",
+   "layout_sha": "b9f77c5e9f0d6c8e35b5e9d06cc6af6372a7ff98af18a44aced846f41160a521"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(104))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00104 2",
+   "layout": "empty",
+   "layout_sha": "6c8cdd444a7500f8b987cb658577b67199e719b773387cd7e35ff114229121df"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(104),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00104 3",
+   "layout": "empty",
+   "layout_sha": "924f5325cfab20a8d90089f7b9f0cd6341441fdb11d9c2460465f3c2283ca9c2"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(104))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00104 4",
+   "layout": "empty",
+   "layout_sha": "4485d075ead2b413b3457ec1ab9563a77afa0bac7b08f279a7bb1fc85d4a76df"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(105))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00105 0",
+   "layout": "empty",
+   "layout_sha": "da1f46e48cc8e385fc5204380e7c70fd9694e7c32c884274a7a51aef2a9f1027"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(105))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00105 1",
+   "layout": "empty",
+   "layout_sha": "9d8f09f771ddf052e65bb9abc933b140c44e534a321abcaae52bca714ce50fac"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(105))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00105 2",
+   "layout": "empty",
+   "layout_sha": "7de79ab43f7a629d25bc3eec4a022c0ab71eb4635c187e5c7613e5c282c77cd7"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(105),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00105 3",
+   "layout": "empty",
+   "layout_sha": "b444adb141fd30bdf65bd4c3a00e986f4084a8312003eb4034546a1239bf281c"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(105))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00105 4",
+   "layout": "empty",
+   "layout_sha": "76a2601a598cc6cb872965510377d12cbccfa73010fad18a0e0efe01d723469f"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(106))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00106 0",
+   "layout": "empty",
+   "layout_sha": "48a2462d8f29bc29dbd41d9bc886cb1b9adfd87589d7ab6c9b4bcef7383180d7"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(106))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00106 1",
+   "layout": "empty",
+   "layout_sha": "bb33babe6c2e99c7ebc7e6efc6bdebd118dfad4bdb238461d5dba95f171bbab5"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(106))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00106 2",
+   "layout": "empty",
+   "layout_sha": "57eb88820d9e0c8303e33b9b20178369436da318cf95b1dd89607575aa282425"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(106),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00106 3",
+   "layout": "empty",
+   "layout_sha": "954649fb35084e0cdcc94df1da896a05346a31b7add2d498315d675ef45eaee7"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(106))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00106 4",
+   "layout": "empty",
+   "layout_sha": "287a434676722a1366caf802317d702427fa0a45914037075df115315d82493d"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(107))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00107 0",
+   "layout": "empty",
+   "layout_sha": "83501ea2997cbb043e8615c095326bf8ca66183b2b801061aec19ab51b4f678f"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(107))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00107 1",
+   "layout": "empty",
+   "layout_sha": "553a749cad453e9cd73a306c2c76ab21d4e580491855b887b2ec7a19d04fa707"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(107))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00107 2",
+   "layout": "empty",
+   "layout_sha": "f2f0c71af62052135771638913bee5e789dcc482c34d89ecda29e752333be524"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(107),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00107 3",
+   "layout": "empty",
+   "layout_sha": "6aa9229225fc5ec6c75d44eceb89021d1837f5b2fb6387f9444005ee97b2331b"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(107))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00107 4",
+   "layout": "empty",
+   "layout_sha": "bfff6ea2f63dd63ecd7e27cfb1b628e7ca1663c7264cc9f9e33110580ba50a82"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(108))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00108 0",
+   "layout": "empty",
+   "layout_sha": "722bbf71970949a589e60f7947630aac3289afde4f8496fafda12e555b4ee183"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(108))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00108 1",
+   "layout": "empty",
+   "layout_sha": "933553be935ba0d8ed5298ffaa60c2a93d3e82228ce2a462225e9952e8997eef"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(108))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00108 2",
+   "layout": "empty",
+   "layout_sha": "e285c4abdd62358f44d3122dfb4d508c13b104a667e7516e6f07dc8c5220924d"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(108),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00108 3",
+   "layout": "empty",
+   "layout_sha": "c8535fd00e493ab3c938d229d9c544f117323f90047aef670759fed901fea147"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(108))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00108 4",
+   "layout": "empty",
+   "layout_sha": "e709597528e114019373f3a6c7c2a8b9e5953a204d8f79bb30b82b9e80dead0e"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(109))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00109 0",
+   "layout": "empty",
+   "layout_sha": "fb5bddd23c8c0ed7006a1c7ea612740a1eca01bfc3324389ed2b392321f50443"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(109))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00109 1",
+   "layout": "empty",
+   "layout_sha": "1d42e5106a3ef6e479c4a2850c1920a030fec86a95d8873176cdfec6b57c239c"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(109))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00109 2",
+   "layout": "empty",
+   "layout_sha": "c683af9b0346da8eab717f57e034d05476112b4ec5105384e8a57151a8b7305e"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(109),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00109 3",
+   "layout": "empty",
+   "layout_sha": "8acdaabb8c250f9e3f329dd7d61b009fe4422279de23debdc7cbd559294c6c3a"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(109))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00109 4",
+   "layout": "empty",
+   "layout_sha": "0b9dc8fc746287679c1e70f80b7da509d910a5f0840faad530c5f44e52099cf2"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(110))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00110 0",
+   "layout": "empty",
+   "layout_sha": "631a76b7ca7a02f0baaa63385c6dbcab6dfa0a0969782eef3dd55cb1e4909db7"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(110))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00110 1",
+   "layout": "empty",
+   "layout_sha": "fdc9d5ac0a7a321c7048421f3b8122dd85b6f1d8d7ddb4adc20020a27bd55f8b"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(110))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00110 2",
+   "layout": "empty",
+   "layout_sha": "b0a58ab715469fd6988feca620c4f7d2cea74664de39bf44a6244de1f76dbbf3"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(110),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00110 3",
+   "layout": "empty",
+   "layout_sha": "bf32950fa8e70234700f356f6e8a12ae1cfbadc3c0a4126998858ceae3c0f4eb"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(110))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00110 4",
+   "layout": "empty",
+   "layout_sha": "c70199bc99dcc7850f130e721fa1c762dab818d60d8199c89ca6e7a217aa58b4"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(111))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00111 0",
+   "layout": "empty",
+   "layout_sha": "9f9e7758b79fd52d8a71943c8383fc79b01b165e34d98cc0e2974a4defad428f"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(111))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00111 1",
+   "layout": "empty",
+   "layout_sha": "f2516d7e419f62569feff6284434ad2e4a3f1893eee3607098ab0d69666718a1"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(111))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00111 2",
+   "layout": "empty",
+   "layout_sha": "219ed8188ef4be466d62ffc5f1e228549b1ce762c417efa80d3da7355e4d074c"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(111),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00111 3",
+   "layout": "empty",
+   "layout_sha": "28d6f9b7a262aa4434c73abb478fd42b94d99b5aacac90ac2450079c9d35f9c3"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(111))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00111 4",
+   "layout": "empty",
+   "layout_sha": "a4c99babf57714f3219b07803568d814e66d82a7d26e904fa2832b50dfc12fae"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(112))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00112 0",
+   "layout": "empty",
+   "layout_sha": "e14373ae144bfa7165ffb8eb1bf1c0836724b23644ea0b5792c4d2062e3973a7"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(112))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00112 1",
+   "layout": "empty",
+   "layout_sha": "fecdb4e621ed75574df8a8bd38d68ac766a7b3c6814bd947446f8d31a99c42fd"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(112))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00112 2",
+   "layout": "empty",
+   "layout_sha": "15878d51af4b0c1b7cfe7d27ee9223b8e1b78b37ba2e8c5400f9def66671de9a"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(112),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00112 3",
+   "layout": "empty",
+   "layout_sha": "f9568e3e6416e71add135e93cad99835a7b74056d5b63daae5bbe0aedde07495"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(112))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00112 4",
+   "layout": "empty",
+   "layout_sha": "649a09e16856db18ae931449de1a4b726a90843164f6c5c108fe3701f00cfce3"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(113))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00113 0",
+   "layout": "empty",
+   "layout_sha": "903db44e869d9749295f416357a7f7603c7f304f50c52230cda919af3eebe662"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(113))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00113 1",
+   "layout": "empty",
+   "layout_sha": "00e0d18235dcdf66720189a04491aa3ef7e43b7e023d607a8fe7b3b962e93fe7"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(113))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00113 2",
+   "layout": "empty",
+   "layout_sha": "b6d7bf32e5f3b879589a1d382513f203c44897b151082902d3a8b345a6fa65c9"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(113),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00113 3",
+   "layout": "empty",
+   "layout_sha": "2fe67cdbf1c2620bb9ad1b688253e82cf36b3016aec6f8d8ac3a0e98208088be"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(113))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00113 4",
+   "layout": "empty",
+   "layout_sha": "cce0afb05d72a88c5aacfef9fa06d31f89d5ff6492018e5949feedebe9d98511"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(114))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00114 0",
+   "layout": "empty",
+   "layout_sha": "4968405542e14debbe72441a18823f5905535d4cde0855a8777c52a55d4f12ac"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(114))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00114 1",
+   "layout": "empty",
+   "layout_sha": "a254ebe60f110133790663474b00082d4c43a93d869dc6ed455dc6c917307d11"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(114))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00114 2",
+   "layout": "empty",
+   "layout_sha": "2360c5cfeafd8ca447bb17ec4500ee112f19789c93ef2e0a8bb5ca719089b16d"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(114),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00114 3",
+   "layout": "empty",
+   "layout_sha": "61f6f0f148ec566e6d6f58e13b1fc6edaccdd357dc18829491d28f9f44024f94"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(114))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00114 4",
+   "layout": "empty",
+   "layout_sha": "6ca649b6913dcc1ab28950a0e1015cc93a7f1c6c41c4733722a9be8f66ae77a1"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(115))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00115 0",
+   "layout": "empty",
+   "layout_sha": "c9eab91b85d241744db7f2ac63d16f6c5f4871427f2f3e49edcd287e5dcf7786"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(115))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00115 1",
+   "layout": "empty",
+   "layout_sha": "b1fb2a252b771a1c7ed9a49a538c145965188b8578eb6e18cbfca5dda77fbebe"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(115))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00115 2",
+   "layout": "empty",
+   "layout_sha": "3432c9ef5ab0e5621c18d397c03dda4ea4e879c863127f9102f3c1b274b36260"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(115),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00115 3",
+   "layout": "empty",
+   "layout_sha": "a0b18ba80caace0a976c14758eed2e6a5184a856a6a5fe31a6de43a03c18490f"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(115))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00115 4",
+   "layout": "empty",
+   "layout_sha": "a4e9f98d6f40fce94b5cda3682ed81fe036442f3a3cedc95ac321c156981c259"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(116))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00116 0",
+   "layout": "empty",
+   "layout_sha": "a71c48ad3ee2c56daa2d3203cd66b6b35c399a92c69ef302aaf37fb6b985f8a2"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(116))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00116 1",
+   "layout": "empty",
+   "layout_sha": "dbc8c701ba8c0b5862d07068abf844e5ad9ca4d35aa41c31425db221e9c35944"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(116))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00116 2",
+   "layout": "empty",
+   "layout_sha": "6a6292e0b68ad09b4102014bb97c926f7eb8e86777b9671f0644dd349096bc71"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(116),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00116 3",
+   "layout": "empty",
+   "layout_sha": "0cdb2932da7d6a78fb7f25ea5d6c1174c874f4ffb5aee9cbb70b4b0bb7310783"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(116))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00116 4",
+   "layout": "empty",
+   "layout_sha": "d5064c43646958af52d14c5eb8f710264077a1fddea31de4fda8ab966ee0fbcd"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(117))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00117 0",
+   "layout": "empty",
+   "layout_sha": "aed40919bfdb91ce10da10b2729e77f0ce04cefb30c6a5d3d1284a818ef41cd8"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(117))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00117 1",
+   "layout": "empty",
+   "layout_sha": "9f168677aa077beb5109562b2ce3e72e39ac4a8c621f7de8de9db0e01317bd05"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(117))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00117 2",
+   "layout": "empty",
+   "layout_sha": "593da1ea0468d3fb564714035db0a582676a465297a5bbefa438886ff516228c"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(117),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00117 3",
+   "layout": "empty",
+   "layout_sha": "a004188374dad9a3891f75932d967d896b9f751be1b6b6ec7b68c357f3de9dc2"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(117))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00117 4",
+   "layout": "empty",
+   "layout_sha": "f95717e52ae78768536ef037bf78fb9b79d91cba3e036b6e3ab83956adfd95d4"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(118))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00118 0",
+   "layout": "empty",
+   "layout_sha": "72d4f495545b062d92c4fbe36db34bd5b43d576ebfaea8cddf05a9b9a25d42f2"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(118))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00118 1",
+   "layout": "empty",
+   "layout_sha": "496d6bbcec894e85a05a9fffbc8b5429bf31398824718ef23e051cc26c71b79f"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(118))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00118 2",
+   "layout": "empty",
+   "layout_sha": "e74250bbcc0603179adc64e9072f44d0b297c70f59fd0e13b52fc5b9143009ba"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(118),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00118 3",
+   "layout": "empty",
+   "layout_sha": "4ee99d046b7a87c5600558ca3ec3929f72ac5cb46a551309ba5f3cd2696604f9"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(118))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00118 4",
+   "layout": "empty",
+   "layout_sha": "42aca62b69feff73f1f7dab911c7f4a0daaa7c162eeb40a89a4b1b89c2edb385"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(119))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00119 0",
+   "layout": "empty",
+   "layout_sha": "add6f346c6901975d34d39b2dfae7604358e9fc592683432d7bec4749dd2b368"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(119))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00119 1",
+   "layout": "empty",
+   "layout_sha": "7f2bf8be6cf0bbf3d9e1bf996fffe363ea8cdf8373102fa8b68ce4f63af45612"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(119))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00119 2",
+   "layout": "empty",
+   "layout_sha": "62433d3dd358a0a9ce9521d770fcf8d2d4c5a61d22f155065d12f35a44a00286"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(119),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00119 3",
+   "layout": "empty",
+   "layout_sha": "fee551906e13dd03378ae72b94a59c293082daaf15412055ef6f0b85d01e4daf"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(119))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00119 4",
+   "layout": "empty",
+   "layout_sha": "2e55624ecca4f0d1401d569b37e9e90d6de0e29d4545736d0006462cd36d52da"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(120))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00120 0",
+   "layout": "empty",
+   "layout_sha": "00942346753953567b11089bc6ff7b9fde59ef54c495567f22a1e2f733842923"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(120))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00120 1",
+   "layout": "empty",
+   "layout_sha": "c4e638e746541646fae4b3bc79faea8e22cba44c639c4162817b3d85a0fa32cb"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(120))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00120 2",
+   "layout": "empty",
+   "layout_sha": "dbb498d43ef0cfb2e851f08599e4c21a3e88e28a5b0c42932409cfc791879d70"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(120),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00120 3",
+   "layout": "empty",
+   "layout_sha": "fa3f315359842c04794e5272db42a5386c46e83f2ebb90d65038110868e73d5a"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(120))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00120 4",
+   "layout": "empty",
+   "layout_sha": "e18af5ac1aed5f6c9d93deda6d4e43ee400a5c86f051d81e4a1019bfa6a49b3e"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(121))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00121 0",
+   "layout": "empty",
+   "layout_sha": "2a6d0501a4b271cf37563ffbf5109dc8d372d899ee4e6fe2b8a9f78b43640edb"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(121))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00121 1",
+   "layout": "empty",
+   "layout_sha": "c96b707904d14cec2f3faf87ba59a2141ac58a76c7698219185785f6a03557df"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(121))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00121 2",
+   "layout": "empty",
+   "layout_sha": "a3ae565e0cd23113db6c32601b9525a426b317f09c6c034dd124388ae3999dda"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(121),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00121 3",
+   "layout": "empty",
+   "layout_sha": "40f394fa39c353f12733417042f888e8bd9623779cab8f401090e77bdfb17c57"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(121))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00121 4",
+   "layout": "empty",
+   "layout_sha": "c22a9f800518242cdf4cd369f6d7ba77d3de6e8b283d204cf4d7d3f46bf5ec57"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(122))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00122 0",
+   "layout": "empty",
+   "layout_sha": "bf8adcf1844fbac4f90d062c9fb7182943d62c8aaf24190b53416e449dd2f00b"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(122))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00122 1",
+   "layout": "empty",
+   "layout_sha": "72e4a1062bb171fc2a172681a38bef53ceb9be9c0ddcc496cc3679726f7bdd7c"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(122))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00122 2",
+   "layout": "empty",
+   "layout_sha": "08409eee995d9874aacabefa2fc4524739fed358799981ab48163e6eb27fde5d"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(122),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00122 3",
+   "layout": "empty",
+   "layout_sha": "ef9d27300a8b99fe66605fa4b3d87703bdf8d1fd91ac35937539f4e7bc14a684"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(122))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00122 4",
+   "layout": "empty",
+   "layout_sha": "2b21537f3260d1ec13e0cc2f47734fc93607dd589446e4593f9975119cd8432f"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(123))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00123 0",
+   "layout": "empty",
+   "layout_sha": "fd534700da70c8e97734576b02e028ffd154f68ba248a10ba75ead5958449b30"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(123))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00123 1",
+   "layout": "empty",
+   "layout_sha": "20e20d167016cdbe5ffe53edd9bd250a66d1350b987bdfb527c99f1b44120677"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(123))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00123 2",
+   "layout": "empty",
+   "layout_sha": "666514c188c1aa7b34893af9773e07b981b2c140b06678e8e050e8ad04063ecc"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(123),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00123 3",
+   "layout": "empty",
+   "layout_sha": "2f6dddd1673f4659ccc0268254cbfec6464607330e8f92a9cba6f64e9a6f172e"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(123))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00123 4",
+   "layout": "empty",
+   "layout_sha": "d1c9c24ed397de2487a2bfee42b2afc57ebfd54cb92c2650aa719371b517640d"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(124))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00124 0",
+   "layout": "empty",
+   "layout_sha": "baaa957c812b05151514d4582be26ab9eed8d4fbc5118194db40fe6817bd9952"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(124))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00124 1",
+   "layout": "empty",
+   "layout_sha": "ef564fd87f4bd6a7d1e1c87bfd698aab0403ef8d56f611368d487208833b0c62"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(124))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00124 2",
+   "layout": "empty",
+   "layout_sha": "3a8dca6f5359bcdb9f7a10b25f4fca8e6452be565fa5ddcd8e3a71bc1c734300"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(124),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00124 3",
+   "layout": "empty",
+   "layout_sha": "c087b74434c6f26c73b4c05ea73758150779fb581f7df4258e985f13f0048c2e"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(124))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00124 4",
+   "layout": "empty",
+   "layout_sha": "1e6f9199e4428514bfeff35559cc5f06519f64f6e63c4c41058230449ef3c0fb"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(125))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00125 0",
+   "layout": "empty",
+   "layout_sha": "dff2e4c6ac75a48077878aa8bd12bb64d9632792f13671c7dc32e75d0ab48897"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(125))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00125 1",
+   "layout": "empty",
+   "layout_sha": "d1f5f70f58699a2e74f3a07f66daa6065729e2ca005ec619392748ed086891a2"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(125))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00125 2",
+   "layout": "empty",
+   "layout_sha": "4d2e15027b127bca1c117d89a95d51460bbf3770990da703054cc9f2117eb70a"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(125),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00125 3",
+   "layout": "empty",
+   "layout_sha": "a9ab50c1b9eb11bda3e4519513f727c1c7b422df60e0fd7cbce296ea516b2f03"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(125))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00125 4",
+   "layout": "empty",
+   "layout_sha": "26eee2a4663834ac3f7018b37f582db558e2f271a42218e04c9a90f7829a7141"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(126))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00126 0",
+   "layout": "empty",
+   "layout_sha": "da6a3d8f2307955533aeed045dd1e42dbaec6edf0009469cc1b6358972bef97f"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(126))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00126 1",
+   "layout": "empty",
+   "layout_sha": "4c4fead319e157a3d0d7a3b2d077af1627595ff5910094e1cb663976cf860c0f"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(126))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00126 2",
+   "layout": "empty",
+   "layout_sha": "e954af955420e96b4828b5941b6328ae137c43e3aa2ae3400fd2c89c10a50829"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(126),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00126 3",
+   "layout": "empty",
+   "layout_sha": "f1f9b149a57d3c73f877dba81cf0c80c33c30dc4eb1fbd9bccb2f18b9a7b1b53"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(126))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00126 4",
+   "layout": "empty",
+   "layout_sha": "f4bab511fdf80ed40467c360b8d5427cfa6e407cb266d352ecdc54a5874af0ec"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(127))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00127 0",
+   "layout": "empty",
+   "layout_sha": "b88f7d4984c9301646dc6f272b730dbcc164b3dc4258b65e3ec6592325a5da9c"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(127))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00127 1",
+   "layout": "empty",
+   "layout_sha": "7429aee3180505ba6fc01b76df896898d7b361ccbfe76d7dcd5f4d6a36be52da"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(127))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00127 2",
+   "layout": "empty",
+   "layout_sha": "e98cc48fdcf5a70a2f3fae0cca3e3be386aa8374a551b09eed8d690cae31be25"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(127),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00127 3",
+   "layout": "empty",
+   "layout_sha": "6aa74eec6b4b452080aded6afe4773040938b6655297c4ddf5d51d387d52d82a"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(127))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00127 4",
+   "layout": "empty",
+   "layout_sha": "f124140ed4892188b56d148ead49cba29394e64649289eda949dcff74effccad"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(192))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00192 0",
+   "layout": "empty",
+   "layout_sha": "1ce92fd7e5cfe739c92d603dc747d1c04e7d3887da93cc32cda8b9e2a92dd967"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(192))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00192 1",
+   "layout": "empty",
+   "layout_sha": "6dd0ed0d8d2359009cbeb9a084200cba0c6cc4c11f7a2e3cc2d120f66b4b1f8f"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(192))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00192 2",
+   "layout": "empty",
+   "layout_sha": "b8353e5240ca4fccf96313692005f4ca841f36b91d6d0f0fd232dae3b59d5450"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(192),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00192 3",
+   "layout": "empty",
+   "layout_sha": "b1fe876fc74d8675e2b61c42a9e88fcbf3b0c8e1e82edf7844311454cfb9df85"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(192))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00192 4",
+   "layout": "empty",
+   "layout_sha": "41cc14e7947234f364bc67e0eba5e0d2b66c011baf1e56fa9391e3e9828ad9fc"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(193))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00193 0",
+   "layout": "empty",
+   "layout_sha": "1c5f32aa13152eac2f173feb70b7e10f8645e54d752c2aa95f1f4c1656608e8b"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(193))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00193 1",
+   "layout": "empty",
+   "layout_sha": "fca04e31d6d3d082a64ea656f27d10503dc5db042dd2df6f8a9d15913ba0032f"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(193))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00193 2",
+   "layout": "empty",
+   "layout_sha": "7af56cdefed2417f29e6de9b81ca48849c67572fee765ccd4a46478bf3f6095f"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(193),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00193 3",
+   "layout": "empty",
+   "layout_sha": "eb8e05179f4000e71e64984cac795544ebd964f715f704919719225bcff5acab"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(193))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00193 4",
+   "layout": "empty",
+   "layout_sha": "e40c527bc2ebc3cc1196f0b061ea17cc4f8ff215f2a087385de6a7f3f78ee2ac"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(194))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00194 0",
+   "layout": "empty",
+   "layout_sha": "6b143346865cb8670b6f707e1cfe86c08db60fba5c479c3b3e16bf094d5867a3"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(194))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00194 1",
+   "layout": "empty",
+   "layout_sha": "2f9a2039fd82e12628a75d8fab7deb5ebfac250aa6541dadb099fc878cf35cfd"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(194))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00194 2",
+   "layout": "empty",
+   "layout_sha": "e12b764610d53f2bc16b4acdd4523fd44cab69b62539aad00ba92b835b645ce0"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(194),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00194 3",
+   "layout": "empty",
+   "layout_sha": "6477aa7297c77e0a76c10f4a400b33c1802eee508cd87e112ebe913b51a60994"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(194))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00194 4",
+   "layout": "empty",
+   "layout_sha": "fad169934023ff34e04cc3f193f5e4329f8bed6e4de9c152b64cbe69351530fe"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(195))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00195 0",
+   "layout": "empty",
+   "layout_sha": "ad02963e86a4b7eacee44f631d1f23de8c9f7002732979fb5000459175aa6291"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(195))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00195 1",
+   "layout": "empty",
+   "layout_sha": "73f4d01c2f1b53863b9f939b1ee7de9e71c5e7c52df15bc6d19d6927922f95c2"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(195))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00195 2",
+   "layout": "empty",
+   "layout_sha": "7d4ff0c7a2530b6a4b71840208833049e07b1cd73aef710e637d07adeb868fdf"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(195),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00195 3",
+   "layout": "empty",
+   "layout_sha": "1d70fb5537ca7840af443db0e63a2a8dfc3145527942d902bc7117810f63afe5"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(195))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00195 4",
+   "layout": "empty",
+   "layout_sha": "0823e545d850a4e3a00057bd91cd7d6be5db9b7fe65020c7d7b44c6e336ebd03"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(196))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00196 0",
+   "layout": "empty",
+   "layout_sha": "a480cde52c166d164ae33c79d466d134fdc0ce91576d2d0440a105a01e1c2aa4"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(196))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00196 1",
+   "layout": "empty",
+   "layout_sha": "3d5eacda8102e8462acfea968816594b9f394f92ae412a4969316df9ea44e2ae"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(196))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00196 2",
+   "layout": "empty",
+   "layout_sha": "cfadf161e5633ecf817938c01d1bc9416f59f434fb1929e54f296515003f4734"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(196),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00196 3",
+   "layout": "empty",
+   "layout_sha": "23616caa3c50c884771eed207ce24d72f1c3d9ed95d5a8f7ab2c6688b44acfc1"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(196))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00196 4",
+   "layout": "empty",
+   "layout_sha": "d7327e61a552c6363a752ccd619b5ca447d8dadcecfbd40548723d07b7f05cb9"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(200))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00200 0",
+   "layout": "empty",
+   "layout_sha": "bc0042e5407f46daf204451211660b5603ff9a1c3046c861c0ef05b2baca1c95"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(200))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00200 1",
+   "layout": "empty",
+   "layout_sha": "7399e909b6c9fd21ca366a62849b6ede384b443298d8d260114fcb3d1e51a79e"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(200))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00200 2",
+   "layout": "empty",
+   "layout_sha": "75999cdcd071cf64765ea7fc7f0f3fda80a019f666ffd8355a0bf7739c2e0069"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(200),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00200 3",
+   "layout": "empty",
+   "layout_sha": "33d8a2e6031c333c78ae86fb6f4ec80d90bf4b4bf5d6c2be35e91f9780b316f0"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(200))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00200 4",
+   "layout": "empty",
+   "layout_sha": "2488894f14a135c7713d6e944e02947d75b9239954d11a243417d07f8cf7ca16"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(208))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00208 0",
+   "layout": "empty",
+   "layout_sha": "a11423a343c1fe2f09cf6f30c8f3885cddaffa6a1c7c0a61610bc179fc0273c6"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(208))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00208 1",
+   "layout": "empty",
+   "layout_sha": "92cf1c7c3f249a230b169fd927a749e7d8057ab99ca0eaf2356a8c32bcfb6fe0"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(208))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00208 2",
+   "layout": "empty",
+   "layout_sha": "3ef9c1e780d6dcccf1ed6bdeef88e88976cf5b98bd5e1a4d41d0bfad179375fa"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(208),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00208 3",
+   "layout": "empty",
+   "layout_sha": "ceaa7236eb5cf064aa4c1057d365edaaab8c2e15d6450f245734202a39ed105f"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(208))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00208 4",
+   "layout": "empty",
+   "layout_sha": "a7113f90c301d1e43c1cda11728df274a270c90719f0d60ecbbfb65ac3311313"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(240))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00240 0",
+   "layout": "empty",
+   "layout_sha": "2f163eb0a28dd0eb046722c996e759ba74e827d53747d0b40f6c1941f2f5bc4f"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(240))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00240 1",
+   "layout": "empty",
+   "layout_sha": "ccc63ee0fa6b38e259f93a8bfbf9fe844f1a0f130a7bfc8587ae142342b0d418"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(240))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00240 2",
+   "layout": "empty",
+   "layout_sha": "9073c420aa0c89cf30b8a309080171eee7a1c74223014101eefc0d3da193ad8b"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(240),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00240 3",
+   "layout": "empty",
+   "layout_sha": "0a68695c610313d65dae074afb90c1c230ed10b3bd29a08b1e607435368d1997"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(240))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00240 4",
+   "layout": "empty",
+   "layout_sha": "a546549eaa3bb6937f2e0831eb9b5dbd25e96a734f58b1318f63ee208e9070b9"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(260))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00260 0",
+   "layout": "empty",
+   "layout_sha": "4c49640433f36715cd1e2ddd19ff1ed23e9e8293652feccac44b485d8e114132"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(260))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00260 1",
+   "layout": "empty",
+   "layout_sha": "8fd80364ff875fa0b30206cc4b58b98b02398592ce1c1857fd3deeed50aa743a"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(260))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00260 2",
+   "layout": "empty",
+   "layout_sha": "4811c351c6d1e360c77250b51018ada521f1e925228d9d7cfe3c04ad0b08dc65"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(260),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00260 3",
+   "layout": "empty",
+   "layout_sha": "9d2e76d5c28caaf467916439f718323c053a381247c0d7657004929bd4eb00cc"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(260))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00260 4",
+   "layout": "empty",
+   "layout_sha": "c6039282e4a5cea2ad9e149d269107ccf86929d3f6f7234fe5f5b8036a62cca7"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(261))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00261 0",
+   "layout": "empty",
+   "layout_sha": "33104fcef1f174c0ea59f38e8aec276b60c3b777243a51c4f3b76e499cd544e5"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(261))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00261 1",
+   "layout": "empty",
+   "layout_sha": "7ea24c57d3f1b2dae2ceb5fae32d4f68ad7f78330e47c015d3eeac0fb0dba312"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(261))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00261 2",
+   "layout": "empty",
+   "layout_sha": "92f6c7dae42e9a0b7bb67aa38a6a6b4325d7816a4f21b5d53e412d88c40a7a9e"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(261),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00261 3",
+   "layout": "empty",
+   "layout_sha": "6206ae80bc554b0aded370fc8d51f07fd816e6b64e84cc094e5c4a422b409f16"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(261))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00261 4",
+   "layout": "empty",
+   "layout_sha": "07c06f09ccc0ffdb258736e376f9115e83aad5981d11a2bf6096180e0981ee54"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(270))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00270 0",
+   "layout": "empty",
+   "layout_sha": "016a592b0caafd08b6438c9ece888fae97f5218ff9d5038e529242cc80c2014b"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(270))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00270 1",
+   "layout": "empty",
+   "layout_sha": "f5afca96d4cc6e688af93d9aa35db20b36483df4919d34983fa02685c3ad794c"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(270))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00270 2",
+   "layout": "empty",
+   "layout_sha": "ec124ae52a89d7db3d11946fcf59ea778b52c817e160feb85fc63477bd5d7c84"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(270),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00270 3",
+   "layout": "empty",
+   "layout_sha": "2c97bd7e1f80638e2dcafeb87bf6dbdefd48127cae17069115f5d00e4657aac7"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(270))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00270 4",
+   "layout": "empty",
+   "layout_sha": "3d89e6298f1f5ebd24b6f46a3951b38805160a1bede116a02683f26fcf1ce633"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(271))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00271 0",
+   "layout": "empty",
+   "layout_sha": "5e21470e7ece6ec989cc065648d23ed50809f4540cbcfc3281afd4bb56150ad2"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(271))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00271 1",
+   "layout": "empty",
+   "layout_sha": "f9e81fc3c034869c2b7547fdfda1d73378402eb67b95002b3f7b23148170830c"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(271))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00271 2",
+   "layout": "empty",
+   "layout_sha": "8b047746ad6a304f8e7d98b08809c3e297a72f78f10cb2626646bd68b11947a7"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(271),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00271 3",
+   "layout": "empty",
+   "layout_sha": "7834a7f1d89f97ce6224be17b309c8426ec94898e4a6639e19c5cec52012b0b7"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(271))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00271 4",
+   "layout": "empty",
+   "layout_sha": "23686185f82dfd39f43cfdf618c398308cb30ddfe1e0b940665336c0b40a4cd2"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(272))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00272 0",
+   "layout": "empty",
+   "layout_sha": "97e02a04ac4b30c92b84ab1f6b7e5afcd5d66fe7a37c841e77701ae4ab7c7eb8"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(272))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00272 1",
+   "layout": "empty",
+   "layout_sha": "d631f6363a068474c28f3320e2f33ad95a89084b1ceca74d67965929b889e791"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(272))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00272 2",
+   "layout": "empty",
+   "layout_sha": "f62180660451a1f7b086ed953b8fcdaf5e2ceb612189fc1d9e5ad899e1f82f23"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(272),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00272 3",
+   "layout": "empty",
+   "layout_sha": "10f9a15c816571146f25d40fe602ce5bfebef9095772a02b4bd0938bdd0e8b2f"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(272))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00272 4",
+   "layout": "empty",
+   "layout_sha": "10fa58db66605c3fe7752bae4e9ef5be9b95d006f3357186de23d48e090b547e"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(280))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00280 0",
+   "layout": "empty",
+   "layout_sha": "f374fda32aeb0e2b87ef85a8c9ba2744f8cdd0a95aa7fb8a5f6c6227133ccd51"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(280))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00280 1",
+   "layout": "empty",
+   "layout_sha": "63f63879c9fdd0776e3a17395d9c9256e171504458399967ba15630410868568"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(280))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00280 2",
+   "layout": "empty",
+   "layout_sha": "1ee427d1d1eaca28b7065c868c43e0d26031ca1799565565ca12732f73b18168"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(280),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00280 3",
+   "layout": "empty",
+   "layout_sha": "28bf12a72ea7bb33cdd69d2932280705104c3f3e7054726507b18f8644e10dc0"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(280))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00280 4",
+   "layout": "empty",
+   "layout_sha": "4ff7e7b4c038c3a34147ee423851ce706d149d58b9604230fdbb7e317f3a98b9"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(281))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00281 0",
+   "layout": "empty",
+   "layout_sha": "e8777db63c20ccda1d8845902e5a9290c5135b234bf88a79113aaae860922e25"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(281))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00281 1",
+   "layout": "empty",
+   "layout_sha": "c347bf7a1091bfec99096161180aa733040c68f5b769c9e538f0ffc644fb5d28"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(281))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00281 2",
+   "layout": "empty",
+   "layout_sha": "72d254107ab439d23f3d70a2bb3ad772a4ecb047716a9ea68f85b32ff0e3c8f8"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(281),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00281 3",
+   "layout": "empty",
+   "layout_sha": "991b7e4558f638f434654fd0b62fd9efedb95d6818786ecc43f00ad24725d52b"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(281))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00281 4",
+   "layout": "empty",
+   "layout_sha": "2f7cd5316b98a26858272fb410c1e75bb460a6a5df2af1eadb048d4ead02e9ac"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(284))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00284 0",
+   "layout": "empty",
+   "layout_sha": "1c018b1a8088d6ef1b86a9c7c62186ce93e9a48c013fbc449e6b9a4e7f68742b"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(284))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00284 1",
+   "layout": "empty",
+   "layout_sha": "a55ab870c165e81594f9f9f88a47b17a467f250d274f5472390c477daa9a72eb"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(284))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00284 2",
+   "layout": "empty",
+   "layout_sha": "bd7d2702060723c5e32199e28533ca0a07d990705a91b702eab80be91f9a2a8d"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(284),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00284 3",
+   "layout": "empty",
+   "layout_sha": "1a003a189fe0a15447c0244a9c281b3b86547b36e429f4801baf4889fc0972fd"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(284))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00284 4",
+   "layout": "empty",
+   "layout_sha": "1fe9669f3604e236ab9a5f8520d8dada8007a626872f43fc122da05791541932"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(285))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00285 0",
+   "layout": "empty",
+   "layout_sha": "687745c1636d87d0972227bee3111f8d45c4e26212ee7e82c9f6d34162394c19"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(285))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00285 1",
+   "layout": "empty",
+   "layout_sha": "93bd51e2d99eba4fe54b1132114f46d6471ce22316ce348251175ea845f82ee3"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(285))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00285 2",
+   "layout": "empty",
+   "layout_sha": "9c743dcdb4d834723cef24cf2306c2b9a191264539fd31b588868e2f5cc77798"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(285),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00285 3",
+   "layout": "empty",
+   "layout_sha": "663be30b8eda07b841452e23255a08a77b8bef5d49c4c67682e9ee8d469887b4"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(285))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00285 4",
+   "layout": "empty",
+   "layout_sha": "9443c790ccd417b306b66cb3cc2fbb39eb28a08d0963f523f5dd0a3d84428c96"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(286))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00286 0",
+   "layout": "empty",
+   "layout_sha": "abe4df69c1d75b33ae61cd1c4367af1b52eff68e1acc5d6e7f9fd03b4524a6ec"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(286))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00286 1",
+   "layout": "empty",
+   "layout_sha": "bc5a995a9d7a2fb54f0e27292ac2cbd8a88cd16cf07c51970fee713f16f8ef97"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(286))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00286 2",
+   "layout": "empty",
+   "layout_sha": "7fe39e8e258596660435a4f4d99f5f2e79e24599afc040671bffc184b96209ec"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(286),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00286 3",
+   "layout": "empty",
+   "layout_sha": "80cc5e3ef90f65d88d87afa8d2c5f85277192ca68857f37735a287e04b0cb1f6"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(286))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00286 4",
+   "layout": "empty",
+   "layout_sha": "60d4955816d4a6c958af8a72fa786856bf3861ecc18436332678b092d0c3061c"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(287))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00287 0",
+   "layout": "empty",
+   "layout_sha": "4b83998f9f5d6c8910fc85240b70768b6127cce5e0bdb30f617f45acdc96f262"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(287))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00287 1",
+   "layout": "empty",
+   "layout_sha": "5a222ff4756b2784273d73712877db56d5b6bad7b36ee81bc184274c6d036e6a"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(287))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00287 2",
+   "layout": "empty",
+   "layout_sha": "087fb81940e6a665ea8cdb9dbaa0e5c4f4d607e6201971090a9af94b7cd45fda"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(287),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00287 3",
+   "layout": "empty",
+   "layout_sha": "d7e922c9ec03d63392c8b3109d3aae046e36cb314f7c804860cda4ba520c902a"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(287))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00287 4",
+   "layout": "empty",
+   "layout_sha": "28335c49b524dab5bc292659a7fdae9b46cba59c5c740c21261e391b0de1e081"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(323))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00323 0",
+   "layout": "empty",
+   "layout_sha": "6006f129e74e49cdf97e4919472946106c33f733f5bd0232a502b297a21c0de4"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(323))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00323 1",
+   "layout": "empty",
+   "layout_sha": "01eee5de076f3dfe2c6ba820386ad9ebac37ccdf1ed963e5237bb89509f40336"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(323))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00323 2",
+   "layout": "empty",
+   "layout_sha": "6ce0d6b26e4dd66a3be517aece1a4b31a32afdf826dac5625191c965045930de"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(323),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00323 3",
+   "layout": "empty",
+   "layout_sha": "3cbbb69f5639d1ceadd1e001f8af395e945dc64f9eceb977f146e2425fcee3ae"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(323))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00323 4",
+   "layout": "empty",
+   "layout_sha": "c3886247b17511ed3c5da6b9ffce8d66c4f61b7b8ff20b521c5df383f02b08dc"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(324))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00324 0",
+   "layout": "empty",
+   "layout_sha": "fef2fb6e78c9130024eace1fd7ac763a35bb07b0ac77a67852d4a690deb1e174"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(324))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00324 1",
+   "layout": "empty",
+   "layout_sha": "a8a06b2330920c43feecc5b864a169509c5d304f6c76861660b1d16f171f6106"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(324))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00324 2",
+   "layout": "empty",
+   "layout_sha": "d18617170cb466f33c8cd55dcc8cdc9a2c9897d333f2fe09dc8a95a25321d1e0"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(324),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00324 3",
+   "layout": "empty",
+   "layout_sha": "6bb04afc5f9bfd7d645e6a1413da03a2e65728ba59489eb68c2de3cb935952ac"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(324))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00324 4",
+   "layout": "empty",
+   "layout_sha": "03463c3dfa9b70e211e83816ceb660fb319b7d38c81de908b44c11a2cf81ce92"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(340))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00340 0",
+   "layout": "empty",
+   "layout_sha": "244df7046997cd79115aef035bb0b217a89a5fa704bdbfdc39b050c8ab9bde1c"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(340))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00340 1",
+   "layout": "empty",
+   "layout_sha": "86aa0456e3db4829b6c64377b9e3908f73cdb3fcc341d40c62accfb0ce9068ec"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(340))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00340 2",
+   "layout": "empty",
+   "layout_sha": "3bfb92ff690f755696a01a223bd3bc26059ca2fe379065a9a4e976edd77ce543"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(340),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00340 3",
+   "layout": "empty",
+   "layout_sha": "d4e9a56ddf5ef4107d392221c4ce080cdfc36feb775b53a3773693122202aee3"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(340))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00340 4",
+   "layout": "empty",
+   "layout_sha": "8aa9d2f309ee0a58a0d8ea6ee9c23c9520ac76a6ba6c21d451c089b2f5c56b1c"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(341))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00341 0",
+   "layout": "empty",
+   "layout_sha": "ce8c0542cd485a5f58a7f477cdd8712e24a1496d1547d990b697bfd059db66cf"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(341))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00341 1",
+   "layout": "empty",
+   "layout_sha": "22403763c9574a31e815b1f53706e758bea137bcac3d8ca9d71940cbacad3d39"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(341))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00341 2",
+   "layout": "empty",
+   "layout_sha": "f8d63971c913bf5928461e0adb317b6d4494b5bdab22c7c8160e90c960da4cc5"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(341),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00341 3",
+   "layout": "empty",
+   "layout_sha": "a680ae43af45d7cf1a119497f22f399933c04b70964a68bc5718c3ef769ffa82"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(341))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00341 4",
+   "layout": "empty",
+   "layout_sha": "5617469f421cfefcfa628c2d9bbe31ade27b699c454ea8f3267586c57c4a9e2e"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(342))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00342 0",
+   "layout": "empty",
+   "layout_sha": "ad486f081cfb1214feef865b580a77cac2514292c00353e8e6dfaec26eae6e8a"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(342))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00342 1",
+   "layout": "empty",
+   "layout_sha": "cdbca2dbf07393d721ffa1483eb097d00c699142b6c1a57d0d3d32c448c81b6c"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(342))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00342 2",
+   "layout": "empty",
+   "layout_sha": "7f6327c21821c6b7794141dc3bc1b36974341f5308a3674c248338fedabdfb21"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(342),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00342 3",
+   "layout": "empty",
+   "layout_sha": "30f5aea6c5f77618a0dc8473fcc5667d2f84c8277b1542b3aab2a8773c4b926a"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(342))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00342 4",
+   "layout": "empty",
+   "layout_sha": "1d20154de741c86ceea71916e8e29c523648add16f26902f367739c3848c4fae"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(343))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00343 0",
+   "layout": "empty",
+   "layout_sha": "5143e21b15332a90d042ba2a45593a496e051b43f94de24a6bd310ff7b88c032"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(343))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00343 1",
+   "layout": "empty",
+   "layout_sha": "7688e4e90a71dc45abc14a9e9bfdfb31680daec76e65698b3860d4baa65610e0"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(343))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00343 2",
+   "layout": "empty",
+   "layout_sha": "e3bb1d4f4cf4587fa45b6a4fcbc412cc128b8f3a2f146d720c6eb18ace293d0d"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(343),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00343 3",
+   "layout": "empty",
+   "layout_sha": "bcdcb8f199cd6f26357aa7dccdf0ae8c7a6c91ba89d067e6763155b022ea9d5f"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(343))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00343 4",
+   "layout": "empty",
+   "layout_sha": "c8bc1342e1722d882f643ff7d6d52598142d7830761ed8483d26e40ec538ad80"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(344))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00344 0",
+   "layout": "empty",
+   "layout_sha": "acc927c9fd8024ee95325b58ec8b44204c47e8eb73fda0cc2350e85852093f12"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(344))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00344 1",
+   "layout": "empty",
+   "layout_sha": "0db29a0f3fea628c96dd7711369afe24f73b8deeb7e90e7986abe025cf4cbc52"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(344))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00344 2",
+   "layout": "empty",
+   "layout_sha": "401270f20fc1ac94a3375c98dba29f6c2b6df978e64a596af899ad603bc68810"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(344),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00344 3",
+   "layout": "empty",
+   "layout_sha": "aefbb0e6b3130fdf2c1724d6df597b95249c7e8ce8bdbeb3cb442a88cd5f3c17"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(344))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00344 4",
+   "layout": "empty",
+   "layout_sha": "d085fb706bae67edb0d47faec45a33f9dfcb57fabb612682caec68fba6b7ce8b"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(346))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00346 0",
+   "layout": "empty",
+   "layout_sha": "f06c7c5052dcc963f155032fce3b6a2b5d5635e6cb4589adb05ac1155338045d"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(346))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00346 1",
+   "layout": "empty",
+   "layout_sha": "22b5652f21d18ee94efd3574acdc4b91f818e1d3cdd6a5881c739f75179bcdd6"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(346))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00346 2",
+   "layout": "empty",
+   "layout_sha": "d711f6a1df4415ac9ac19abef096f33b9b01c808f17c8f636e7191315dd6dd47"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(346),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00346 3",
+   "layout": "empty",
+   "layout_sha": "af701070e0c1084342319aa089578a8ee5b4de7c346564034ef012ae12d05c31"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(346))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00346 4",
+   "layout": "empty",
+   "layout_sha": "655e65624e486581632b20ce3adf150a0ec3468db8e32e9f13964c45f9555ffb"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(347))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00347 0",
+   "layout": "empty",
+   "layout_sha": "6530ecb071ea14e1e947fa4335f086ed6eb968c3a049550ecbe3ce1375f57959"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(347))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00347 1",
+   "layout": "empty",
+   "layout_sha": "a04fd3112f8e2910c65a29096a2f932af047a033084ec5280b813dd5ba3b7dd7"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(347))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00347 2",
+   "layout": "empty",
+   "layout_sha": "05974f10891624d6c55208214c4d2426839884b0ff3e453c77c22f58fa0aa94b"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(347),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00347 3",
+   "layout": "empty",
+   "layout_sha": "67a5572599d4d0a2ba109f85a3ed0e4e169b6e266217e94ebb92f0d9a170bc12"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(347))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00347 4",
+   "layout": "empty",
+   "layout_sha": "80c990dbf2b2ccfe6e30da275ba1ef2da5838f41ff28459ba5db4629692d9b0a"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(348))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00348 0",
+   "layout": "empty",
+   "layout_sha": "ccd45fe1b5aacec29ba3fe2d4344bf8cce18259d0bcaba9d7f2f8331412a0507"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(348))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00348 1",
+   "layout": "empty",
+   "layout_sha": "0a74e9482cfe71949df4f33eab700e52ed80051ff0e0f975bd3f50da350f05b6"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(348))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00348 2",
+   "layout": "empty",
+   "layout_sha": "9e3b32c48ac094f8ef6aafa7b6bc33007cb9a105f9ffdced3202c60fc77cbcf4"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(348),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00348 3",
+   "layout": "empty",
+   "layout_sha": "0321cf81ae070a54fb3433bdc88d9dab7e30927939481c8a5a36852f79b95dd5"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(348))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00348 4",
+   "layout": "empty",
+   "layout_sha": "d205a05a0f9780c76a4496a11b5194f1595cff55bd18fbabd7cb5bc43d121fdd"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(349))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00349 0",
+   "layout": "empty",
+   "layout_sha": "2f468ae78600f4eaccbdf6aaa1a6a1bab91a49e2f3063d3b030b4a0956dde2d4"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(349))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00349 1",
+   "layout": "empty",
+   "layout_sha": "61c6f03b630c00e79356a8eea55cd12247371a619bf9008bddb9191d69a451ba"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(349))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00349 2",
+   "layout": "empty",
+   "layout_sha": "ab7a2335bdfbcb271a63bea86c54f658252d45adea34f1e7a1fd02bdd4e50b60"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(349),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00349 3",
+   "layout": "empty",
+   "layout_sha": "b770b16f3d5b3091687733f7526ef77767a37adde6511121b4702e8172f41a33"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(349))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00349 4",
+   "layout": "empty",
+   "layout_sha": "e749383a891536014cb0c27683a279124eefe38383453c8ac9fd4e3b089c0967"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(350))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00350 0",
+   "layout": "empty",
+   "layout_sha": "a03e0bb3b130878f0bc559bd68c38c2c23c87504b8ece5a02ad737a3a9d1a084"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(350))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00350 1",
+   "layout": "empty",
+   "layout_sha": "4284bad30cb8bd0ed1dedaa6e647d54fdbf4db9c63e0cd095fa1780767783cec"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(350))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00350 2",
+   "layout": "empty",
+   "layout_sha": "7e5d9f4ace4109b494a8f41a6a4f0abf47a81d0d3fe628c2c551077c6e65e62c"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(350),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00350 3",
+   "layout": "empty",
+   "layout_sha": "ae940247553ba04194c1748229403b7f00185c09d1a31e12d682dd5f5de2f37b"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(350))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00350 4",
+   "layout": "empty",
+   "layout_sha": "b358eb7bde1893ca69fa2d78362e6645da2866ddfecfa02a61dbdc7cf4f03ab4"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(351))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00351 0",
+   "layout": "empty",
+   "layout_sha": "486ee7fff0c93c6d06252918c2717f6c5eb5a8dc8ca6a149f602d3354365052f"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(351))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00351 1",
+   "layout": "empty",
+   "layout_sha": "c2e1c5a7756f6753f7aa915ee094a3761c9233d5c2d6e17233b710c9c31c9ca7"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(351))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00351 2",
+   "layout": "empty",
+   "layout_sha": "0c7e4aea7732b287f9c275950a8a2c2189a89ef5327211d8e84ca0bed5ce16b8"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(351),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00351 3",
+   "layout": "empty",
+   "layout_sha": "df41402a0ed294ddc2f55517207907effb94cf51de91ba3f69e87f42107cb6ce"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(351))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00351 4",
+   "layout": "empty",
+   "layout_sha": "1e1d084da170ba78223c6e8df7c0d6b8a0da4214210e3372a175bf93bcd2d62b"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(384))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00384 0",
+   "layout": "empty",
+   "layout_sha": "009788db19968d8b5ab93c2a8224390ac54e2dacca75a86731c0cd69c5746bba"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(384))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00384 1",
+   "layout": "empty",
+   "layout_sha": "d14f5b12edd2661390f044347bd310472ddc86b3e2500477826c5a2230e88628"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(384))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00384 2",
+   "layout": "empty",
+   "layout_sha": "e9f073c353f8bb1660b5243435aa15e9a34b1dbb77d1fdfbe089f90b3bf693bc"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(384),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00384 3",
+   "layout": "empty",
+   "layout_sha": "a0dcf8f2663092fb7a93320e59d41a3c6abc07f09e0cf1fb44a6d9d7fb73a096"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(384))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00384 4",
+   "layout": "empty",
+   "layout_sha": "0b9792b42175b9e474538d2616743d41a5219b71b9db82983c8bc2f70c90eaa9"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(385))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00385 0",
+   "layout": "empty",
+   "layout_sha": "14815ca15499c4f20b8326fffa1443450bffd964e60da616082c7821e806f1ca"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(385))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00385 1",
+   "layout": "empty",
+   "layout_sha": "2467ff6e463fa841f7c6a8c70a8ac40749308cea0d23218d81be9f18cceefecb"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(385))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00385 2",
+   "layout": "empty",
+   "layout_sha": "eb53486f7f3ecedb5dbc025dd6add69e36c3b214dfeb0db46923b897f98f6734"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(385),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00385 3",
+   "layout": "empty",
+   "layout_sha": "c2a0f3a1def14ac6d28e644c8076ebbf40e8c1564b8707eb825e40cfe2928899"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(385))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00385 4",
+   "layout": "empty",
+   "layout_sha": "9534d5c80fefe634757b63de20298459b313ba429a56ef88a70fae48687543f3"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(386))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00386 0",
+   "layout": "empty",
+   "layout_sha": "165dd73419dc158f8c5087fa224d9f2e078f9c5b03a67dfd587ff7c84d962c95"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(386))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00386 1",
+   "layout": "empty",
+   "layout_sha": "551382566576e89483b349ecb22f5ed57ae22d78675ba715e0a0507eafe46963"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(386))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00386 2",
+   "layout": "empty",
+   "layout_sha": "393899cd7396eec706d0d9feb04cc11c8d3545881454c6dc95e3f83c29895357"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(386),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00386 3",
+   "layout": "empty",
+   "layout_sha": "002d4aca112cce4b72a169417534583b8e8ee0b52ba8772b0b6f0371aaae39f7"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(386))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00386 4",
+   "layout": "empty",
+   "layout_sha": "fd8288d3410dbc2cfa0d3c649412db502e5215fb49553fa2b586dfa13bda4c63"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(387))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00387 0",
+   "layout": "empty",
+   "layout_sha": "2439435d5931642a9a646f5947752be221d3f70a377b6a182c97280f45cea370"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(387))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00387 1",
+   "layout": "empty",
+   "layout_sha": "8db62e546fde7fa05b9fbe872714494599b55de8b7e2933a8d9774d8ecdc4ffc"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(387))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00387 2",
+   "layout": "empty",
+   "layout_sha": "eb99133cebdb3756c4b8d0c084e131f759afadf750ddecb1c6fe2983c7096baa"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(387),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00387 3",
+   "layout": "empty",
+   "layout_sha": "147df5ee7118de7cc1f5db559486b9d3ee2f5c46de24a5bd6f7b6ff6c64052e7"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(387))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00387 4",
+   "layout": "empty",
+   "layout_sha": "eb1eb9469b650ad0d3dc1a3e2a47ec19200a581e7168885b29db0a628a6dbb24"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(388))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00388 0",
+   "layout": "empty",
+   "layout_sha": "5f93dd9deee1dd6c9546a5cd93d9bf801e7247b8334513ec5350b58c971c8a4e"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(388))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00388 1",
+   "layout": "empty",
+   "layout_sha": "a1f6a70041b4f4a260001607007e86c084fb3d2cb9ee75b4dddef184e951af7d"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(388))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00388 2",
+   "layout": "empty",
+   "layout_sha": "27500fbbcbfb26e9e2c59fdf3f879e843fca1992072040213fcab5fef9ddabf2"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(388),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00388 3",
+   "layout": "empty",
+   "layout_sha": "8e52890e207a535e81abacf4a7a7be15f5250658119af1fa5d618c5cee47c1f0"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(388))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00388 4",
+   "layout": "empty",
+   "layout_sha": "5e29f3776a359bdec8b0b6ca8388499d53e074c3d4364200b9ee549ef46d94c3"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(412))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00412 0",
+   "layout": "empty",
+   "layout_sha": "812acf53b3d3cbafc486050992a0cadcb6d57c35a7c08fe04cb55bf0f9f9cbf6"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(412))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00412 1",
+   "layout": "empty",
+   "layout_sha": "45651124edc138e4c74f0dd55551e3606d0e20ebbbea1da411c80cdcae111fd6"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(412))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00412 2",
+   "layout": "empty",
+   "layout_sha": "c573683887d08395ec4935ae81ff23bd61f413d2b569187dfc706e2074ad6c63"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(412),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00412 3",
+   "layout": "empty",
+   "layout_sha": "ab5e25cd452eeff1ac87fde4176a30ba6da28398542fdc6b11afb80fba68cf35"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(412))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00412 4",
+   "layout": "empty",
+   "layout_sha": "9429d81440ae28094fa581871d9b794aaa6d4426c57fd8ef6c56fb20a4fcffe0"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(623))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00623 0",
+   "layout": "empty",
+   "layout_sha": "68f9874ccca29f7daf1216143efa3465831df6b77fe8492feadac0613e88f733"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(623))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00623 1",
+   "layout": "empty",
+   "layout_sha": "0590c389938de0a2db843c5abcbcfc7a54e8282922ef8f974161f7cfb8e78480"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(623))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00623 2",
+   "layout": "empty",
+   "layout_sha": "12bdd088653d2e421de76d8e44da6b5e7df9137d9c222aefe305042b039a30c8"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(623),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00623 3",
+   "layout": "empty",
+   "layout_sha": "4c038ec071f85dd89986d9223c2c373174a89b029c29aca31972561f718f4fe5"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(623))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00623 4",
+   "layout": "empty",
+   "layout_sha": "4e102133d6f8fd94204920690e0b03bbe762ef1c60542d0b39366e2bf3c50f23"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(624))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00624 0",
+   "layout": "empty",
+   "layout_sha": "46febd4ea18d4aa89c480dd2c1d09d7dfe11a91a85270e53e6f54a792af8e061"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(624))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00624 1",
+   "layout": "empty",
+   "layout_sha": "4200442a8def48fda6bd9c0fac7dbdc0e2380356dab84a41a8ac54d7aec5ee2f"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(624))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00624 2",
+   "layout": "empty",
+   "layout_sha": "63cd2ee2cbeda2dc97d638423870d6fcfdb3cfa57c9d683e653dd10f14756132"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(624),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00624 3",
+   "layout": "empty",
+   "layout_sha": "9ddbdfc2e9e8af253f8159525b0ed1c64d1b4aed0240d15a90fda34e8ac2a0c2"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(624))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00624 4",
+   "layout": "empty",
+   "layout_sha": "8e1837efc042570d6c01a0528944c12fd4189e5bb9b50c34f81d5c52a3f6d442"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(625))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00625 0",
+   "layout": "empty",
+   "layout_sha": "67efbb02eabfc375c02b78536ba967143d28ccd2a50afe2f9b918eebc1de6b6f"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(625))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00625 1",
+   "layout": "empty",
+   "layout_sha": "a934fa85aad4d0e55962041c6dae86a0b039fb672792ad9fdd5fbfc8c760bc30"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(625))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00625 2",
+   "layout": "empty",
+   "layout_sha": "bd2ea123100b8e0faee5a6dbf1e3957016b529c46b6f14e5f5552cb8f1830005"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(625),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00625 3",
+   "layout": "empty",
+   "layout_sha": "3fd5fd632544ddefca6352970121431f77a3f4bbca9317702bdb49fcb3a34fcc"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(625))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00625 4",
+   "layout": "empty",
+   "layout_sha": "218d86c37db0408dc86de22791c2ff3651c80e429ce6ae9e50cef71c2da57b52"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(7742))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 07742 0",
+   "layout": "empty",
+   "layout_sha": "98c13488c301d773547c538aeb0d96352223ec0f5646921d2fe29d29c51885df"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(7742))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 07742 1",
+   "layout": "empty",
+   "layout_sha": "fcba766666f0e8a67928cd79e703b3f87c0e60a46ff1c3f7a3788da59f9715cf"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(7742))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 07742 2",
+   "layout": "empty",
+   "layout_sha": "42da0e21d62fdf0662000bbb29b227127ffbf67e496a0d91a1ea190ee3eb22ad"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(7742),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 07742 3",
+   "layout": "empty",
+   "layout_sha": "168de615fe635b3d834dc21541a6c0dc4617721a2703bc7efa8209811cf503ec"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(7742))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 07742 4",
+   "layout": "empty",
+   "layout_sha": "c8e165a4c6f8e9f711420c9d8f98971a66f2c37ac3760336c384bb8db8a76408"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(894))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00894 0",
+   "layout": "empty",
+   "layout_sha": "72758fbd555ce83ad446e91521fdf65ab396e53caeeb835d99765aea4802969e"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(894))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00894 1",
+   "layout": "empty",
+   "layout_sha": "ef78194e2d38df8aac80068e73a823d5111be375455f7eb00e411123fa678bd3"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(894))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00894 2",
+   "layout": "empty",
+   "layout_sha": "616cb8fd01efc5bfff3c06e5cdd6029092f7defd383cc19a4ca8071a871d1f97"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(894),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00894 3",
+   "layout": "empty",
+   "layout_sha": "d134dedcb58f553c8a19e7e46f6ae0837a9715412d5d53ed2c97eeb1d92a3275"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(894))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 00894 4",
+   "layout": "empty",
+   "layout_sha": "dfdd42d1574cccc5aaf9ea2c515f8dd43aa31ec79d437175eb56469024371813"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(3623))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03623 0",
+   "layout": "empty",
+   "layout_sha": "c00b57e5b64365225341a954f9dcbcdfa7b3d9ef6cb6b8ffe5632947df61f012"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(3623))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03623 1",
+   "layout": "empty",
+   "layout_sha": "f881ee8daf8d0cabd10825dfa9fbb97b79803e36e8189550299556c70db97c6e"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(3623))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03623 2",
+   "layout": "empty",
+   "layout_sha": "12fe5bd15055daf5e58b4a78b2cd1f788887206822009ea9e1ab4db32d41029e"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(3623),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03623 3",
+   "layout": "empty",
+   "layout_sha": "3d0f6117de7b6225f0834af7cb8585defcb3ab14bffd98bcd3ee68ba5a58946b"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(3623))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03623 4",
+   "layout": "empty",
+   "layout_sha": "06b50a05f85eec25442c7a5a948e323a73b4346836604b74e397361b24bc8143"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(3604))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03604 0",
+   "layout": "empty",
+   "layout_sha": "54792655b4af8f8625deffd27375d14d49969673bc9345dad506fbaf453cec90"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(3604))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03604 1",
+   "layout": "empty",
+   "layout_sha": "61a443e3585f53bfe560396b5ecfd44917359acad209a49852a29b746162cb3a"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(3604))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03604 2",
+   "layout": "empty",
+   "layout_sha": "318a777068b0ea8fadb520c3157634a82687865560fa1178b0eb6723ea3ea29b"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(3604),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03604 3",
+   "layout": "empty",
+   "layout_sha": "a2481aae2b9d85e92182af3c52584a614edb5e6e8812ca9eb6c287a372c4dd5e"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(3604))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03604 4",
+   "layout": "empty",
+   "layout_sha": "d4a818f28893466bedd7e9cb99741fdac6d8ecbb13322f7fc3a773bc6e391e70"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(3611))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03611 0",
+   "layout": "empty",
+   "layout_sha": "9f71659843f8927760990219793d1ae36e363d44d1f39c734790293d92b08187"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(3611))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03611 1",
+   "layout": "empty",
+   "layout_sha": "90bbde633cd1b8f6e92f392ef90e96ddb4973fe1cdbcf8fbd2074d0a7834e467"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(3611))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03611 2",
+   "layout": "empty",
+   "layout_sha": "dd99955301085f4418450e3d8b926eaf51fda7d807a93e7b241df91d56160b1b"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(3611),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03611 3",
+   "layout": "empty",
+   "layout_sha": "0d7236bc3ae53ff288102529e5a2eba6a619d9b1a8c40cafeef0be22846fffa5"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(3611))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03611 4",
+   "layout": "empty",
+   "layout_sha": "f330470c278c677f2a15c9579309ac1bacac1b97b49147e6917bea8363707ec2"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(3588))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03588 0",
+   "layout": "empty",
+   "layout_sha": "e6447fc411fae557886d8395725781a5ed15b601c88be69ecf2b9009af1eeb40"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(3588))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03588 1",
+   "layout": "empty",
+   "layout_sha": "b6c142f9b749507db7f844061eeba61cde6fc52cf2f191191a78690844780f35"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(3588))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03588 2",
+   "layout": "empty",
+   "layout_sha": "a910e513a256fc5d8b1389eb81dc24805f97381d747f71775568dab3bd8fab36"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(3588),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03588 3",
+   "layout": "empty",
+   "layout_sha": "cda8a1653284f7306ecf54d05cbc6f80dc02e2750a30b6d8903fd0baf6c81316"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(3588))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03588 4",
+   "layout": "empty",
+   "layout_sha": "dc903a46c0c2dae15a42f3a76e448a6a79e84ec90feeeb56b51535fb778ba1ab"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(3594))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03594 0",
+   "layout": "empty",
+   "layout_sha": "954df566e449b822230f9539940e1408bd24c7987db54ace1718bb53fd02dac9"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(3594))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03594 1",
+   "layout": "empty",
+   "layout_sha": "a61c1ab42e80fe9798f18c048771ca3070efd7455d9defc483dcd21a11f22be1"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(3594))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03594 2",
+   "layout": "empty",
+   "layout_sha": "13a202636c8242f1be6f290f6034dda26b67e6f216cd790a0757b81e55372dad"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(3594),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03594 3",
+   "layout": "empty",
+   "layout_sha": "485fc3ef802e2eee3fa87830a5ea5f3bc84ad362c96d393d1f4b551706fd22e2"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(3594))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03594 4",
+   "layout": "empty",
+   "layout_sha": "5abd677f9503dd6e1fc6ea7c4f533cd184d4368d006afe91b50e77574d74f344"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(3609))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03609 0",
+   "layout": "empty",
+   "layout_sha": "1f60ce048affa67ae8c4dc3fe19045c50db54724982fabe87a8b00a69e4f0100"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(3609))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03609 1",
+   "layout": "empty",
+   "layout_sha": "0a2077f29a440b438c9786a227b3a55f3546c2e6a1c9b3621c5f101fc5ddeb6f"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(3609))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03609 2",
+   "layout": "empty",
+   "layout_sha": "5bbf53df3e30de84833ddd8d50f7acc54ccbd2f13457f2a263cbee7992bc2b3d"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(3609),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03609 3",
+   "layout": "empty",
+   "layout_sha": "4b52ddafd985ccbf75e32ed406217c2c308b7719e67b3f668e5e43a7008c564b"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(3609))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03609 4",
+   "layout": "empty",
+   "layout_sha": "9460132b33149b32e88b3044c5db928cfbe528c1ed2a3819df22aa1cde4530ef"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(1.5,\"0.00\"&UNICHAR(3607))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03607 0",
+   "layout": "empty",
+   "layout_sha": "8114f5438a9e3eda7c75586d5ccd2cbbcce167225db4bb3717269676e52b7259"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,\"yyyy\"&UNICHAR(3607))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03607 1",
+   "layout": "empty",
+   "layout_sha": "e60e729920c432c00fc367362a5f92b18d3a5aa7e60772e4ab34d81372489dfe"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,UNICHAR(3607))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03607 2",
+   "layout": "empty",
+   "layout_sha": "4f1fe794c83a932774046707723e5f7fee65200adbd2cfad5a63349207266314"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(45000.5,REPT(UNICHAR(3607),4))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03607 3",
+   "layout": "empty",
+   "layout_sha": "1c5edea8f700d42bc96cfa22f3cafb3ae269abcf7dd92a94b9132e02e6e1d278"
+  },
+  {
+   "at": "D!AC1",
+   "formula": "=TEXT(\"t\",\"@\"&UNICHAR(3607))",
+   "function": "TEXT",
+   "id": "text-letters-pl-PL 03607 4",
+   "layout": "empty",
+   "layout_sha": "0e8bbbd7af7a73cf3e28b6a0858e32a6ea819cbb3012501e6493f8b9461f02f0"
+  }
+ ]
+}

@@ -84,10 +84,10 @@ impl State {
             let control = host.model().definitions().controls(sheet).iter().find(|control| control.id == id);
             let shape = calc_host_vba::shown_shape(host.shapes(sheet), &|shape| shape.id == id);
             let assigned = match control {
-                Some(control) => control.macro_name.is_some(),
-                None => shape.is_some_and(|shape| shape.macro_name.is_some()),
+                Some(control) => control.macro_name.clone(),
+                None => shape.and_then(|shape| shape.macro_name.clone()),
             };
-            if edits.is_none() && !assigned {
+            if edits.is_none() && assigned.is_none() {
                 return Err(invalid("This object is no longer on the sheet."));
             }
             for edit in edits.iter().flatten() {
@@ -100,7 +100,8 @@ impl State {
         if !edits.is_empty() {
             super::dispatch(self, SkinIntent::Edit { edits })?;
         }
-        if !assigned {
+        let Some(assigned) = assigned else { return Ok(Vec::new()) };
+        if self.runtime.ask_object_command(self.workbook, &assigned) {
             return Ok(Vec::new());
         }
         let Some(project) = self.macros.project.clone() else {

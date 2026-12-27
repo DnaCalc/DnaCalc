@@ -2,6 +2,8 @@
 
 Independent, read-only, 4-pass hierarchical review of the DNA Calc Rust stack and its cross-platform realizations across **121 crates (~1.14M LOC)**.
 
+Each finding has an answer in the [response](../2026-12-25-baseline-review-response/README.md).
+
 ## Audited Revisions
 
 | Repository | Audited Commit | Crates | Scope |

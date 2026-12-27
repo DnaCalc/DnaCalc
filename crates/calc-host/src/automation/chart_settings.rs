@@ -22,6 +22,7 @@ fn old_type(plot: &ChartPlot) -> (i32, i32) {
         (_, Some("percentStacked")) => 3,
         ("bubbleChart", _) => 2,
         ("radarChart", _) if plot.style.as_deref() == Some("filled") => 2,
+        ("ofPieChart", _) if plot.settings.get("ofPieType").is_some_and(|kind| kind == "bar") => 3,
         ("ofPieChart", _) => 2,
         _ => 1,
     };
@@ -44,12 +45,22 @@ fn old_type(plot: &ChartPlot) -> (i32, i32) {
     (kind, subtype)
 }
 
+/// The shapes of pillars as the file names them, by the numbers of `XlBarShape`.
+const PILLARS: [&str; 6] = ["box", "pyramid", "pyramidToMax", "cylinder", "cone", "coneToMax"];
+
+/// The number of the shape that the pillars of a chart in space have.
+fn pillars(chart: &Chart) -> Option<i32> {
+    let plot = chart.plots.iter().find(|plot| plot.kind == "bar3DChart")?;
+    let shape = plot.settings.get("shape").map_or("box", String::as_str);
+    PILLARS.iter().position(|known| *known == shape).map(|at| at as i32)
+}
+
 fn round(plot: &ChartPlot) -> bool {
     matches!(plot.kind.as_str(), "pieChart" | "doughnutChart" | "ofPieChart" | "pie3DChart")
 }
 
 fn in_space(chart: &Chart) -> bool {
-    chart.plots.iter().any(|plot| plot.kind.contains("3D"))
+    chart.plots.iter().any(|plot| plot.kind.contains("3D") || plot.kind == "surfaceChart")
 }
 
 fn plain_failure() -> AutoError {
@@ -116,7 +127,7 @@ fn constant(class: &str, member: &str) -> Option<AutoValue> {
         ("Series" | "Point" | "LegendKey", "PictureType") => AutoValue::I4(1),
         ("Series" | "Point" | "LegendKey", "PictureUnit" | "PictureUnit2") => AutoValue::R8(0.),
         ("Series", "BarShape") => AutoValue::I4(0),
-        ("Point" | "LegendKey" | "ChartObject", "Shadow") => AutoValue::Bool(false),
+        ("ChartObject", "Shadow") => AutoValue::Bool(false),
         _ => return None,
     })
 }
@@ -222,12 +233,14 @@ impl WorkbookAutomation {
             ("Chart", "HasHiddenContent"), ("Chart", "HasPivotFields"), ("Chart", "ShowAllFieldButtons"), ("Chart", "ShowWindow"), ("Chart", "SizeWithWindow"),
             ("Chart", "ProtectGoalSeek"), ("Chart", "PrintedCommentPages"), ("Chart", "SeriesNameLevel"), ("ChartGroup", "Has3DShading"),
             ("Series", "Has3DEffect"), ("Series", "PictureType"), ("Series", "PictureUnit"), ("Series", "PictureUnit2"), ("Series", "BarShape"),
-            ("Point", "Has3DEffect"), ("Point", "PictureType"), ("Point", "PictureUnit"), ("Point", "PictureUnit2"), ("Point", "Shadow"), ("ChartObject", "Shadow"),
+            ("Point", "Has3DEffect"), ("Point", "PictureType"), ("Point", "PictureUnit"), ("Point", "PictureUnit2"), ("ChartObject", "Shadow"),
         ] {
             if !(class == "Point" && member == "PictureUnit") {
                 add(class, member, Get, |m, t, c| {
                     no_args(c)?;
-                    m.real_chart(t, |_| ())?;
+                    if let Some(shape) = m.real_chart(t, pillars)?.filter(|_| c.member.name == "BarShape") {
+                        return Ok(AutoValue::I4(shape));
+                    }
                     Ok(constant(class_name(t), &c.member.name).expect("a member of the list"))
                 });
             }
@@ -265,6 +278,22 @@ impl WorkbookAutomation {
                 m.invoke_named(&object("Worksheet", ObjectKey::Worksheet { workbook, sheet }), &c.member.name, Get, &[])
             });
         }
+        // The shape of the pillars of a chart in space, `XlBarShape`.
+        add("Chart", "BarShape", Get, |m, t, c| {
+            no_args(c)?;
+            m.real_chart(t, pillars)?.map(AutoValue::I4).ok_or_else(plain_failure)
+        });
+        add("Chart", "BarShape", Put, |m, t, c| {
+            let shape = geometry::integer(one(c)?)?;
+            let name = usize::try_from(shape).ok().and_then(|shape| PILLARS.get(shape)).ok_or_else(plain_failure)?;
+            if m.real_chart(t, pillars)?.is_none() {
+                return Err(plain_failure());
+            }
+            m.change_chart(t, c, |chart| {
+                chart.plots.iter_mut().filter(|plot| plot.kind == "bar3DChart").for_each(|plot| drop(plot.settings.insert("shape".into(), (*name).into())));
+                Ok(())
+            })
+        });
         add("Chart", "CategoryLabelLevel", Get, |m, t, c| {
             no_args(c)?;
             m.real_chart(t, |chart| AutoValue::I4(match chart.plots.first().map(|plot| plot.kind.as_str()) {
@@ -327,22 +356,22 @@ impl WorkbookAutomation {
         });
         add("ChartGroup", "HasSeriesLines", Put, |m, t, c| {
             let value = geometry::boolean(one(c)?)?;
-            m.put_group_setting(t, c, "serLines", value.then(|| "1".to_owned()))
+            m.put_group_lines(t, c, "HasSeriesLines", value)
         });
         add("ChartGroup", "SeriesLines", Get, |m, t, c| {
             no_args(c)?;
             let shown = m.group_read(t, |plot| plot.settings.contains_key("serLines") && (round(plot) || matches!(plot.grouping.as_deref(), Some("stacked" | "percentStacked"))))?;
-            if shown { Ok(AutoValue::Object(object("SeriesLines", t.key.clone()))) } else { Err(no_value()) }
+            if !shown {
+                return Err(no_value());
+            }
+            let (part, (workbook, sheet, _)) = (Self::chart_token(t)?, Self::report_key(t)?);
+            let lines = calc_object_model::ChartElement::Group(calc_object_model::GroupPart::SeriesLines, Self::plot_of(t)?);
+            Ok(report(workbook, sheet, "SeriesLines", ReportItem::ChartElement(part, lines, calc_object_model::ElementFace::Itself)))
         });
-        add("SeriesLines", "Name", Get, |m, t, c| {
-            no_args(c)?;
-            m.group_read(t, |_| AutoValue::text("Seriesline 1"))
-        });
-        add("SeriesLines", "Delete", Method, |m, t, c| {
-            no_args(c)?;
-            m.put_group_setting(t, c, "serLines", None)?;
-            Ok(AutoValue::Bool(true))
-        });
+        // `chart_element_member` answers these.
+        for (member, kind) in [("Name", Get), ("Border", Get), ("Format", Get), ("Select", Method), ("Delete", Method)] {
+            add("SeriesLines", member, kind, |_, _, _| Err(geometry::type_mismatch()));
+        }
         add("ChartGroup", "ShowNegativeBubbles", Get, |m, t, c| {
             no_args(c)?;
             Ok(AutoValue::Bool(m.group_read(t, |plot| on(&plot.settings, "showNegBubbles", false))?))
@@ -448,8 +477,38 @@ impl WorkbookAutomation {
             no_args(c)?;
             let (plot, _) = m.series_plot(t)?;
             match m.real_chart(t, |chart| chart.plots[plot].kind.clone())?.as_str() {
-                "ofPieChart" => Err(AutoError::not_modelled(c.label(), OWNER)),
+                "ofPieChart" => {
+                    let point = Self::point_of(t).ok_or_else(plain_failure)? as usize;
+                    let points = m.second_points(t, plot)?;
+                    Ok(AutoValue::Bool(points.contains(&point)))
+                }
                 "pieChart" | "doughnutChart" | "pie3DChart" => Ok(AutoValue::Bool(false)),
+                _ => Err(plain_failure()),
+            }
+        });
+        add("Point", "SecondaryPlot", Put, |m, t, c| {
+            let value = geometry::boolean(one(c)?)?;
+            let (plot, _) = m.series_plot(t)?;
+            match m.real_chart(t, |chart| chart.plots[plot].kind.clone())?.as_str() {
+                "ofPieChart" => {
+                    let point = Self::point_of(t).ok_or_else(plain_failure)? as usize;
+                    let mut points = m.second_points(t, plot)?;
+                    if points.contains(&point) == value {
+                        return Ok(AutoValue::Empty);
+                    }
+                    points.retain(|held| *held != point);
+                    if value {
+                        points.push(point);
+                        points.sort_unstable();
+                    }
+                    let points = points.iter().map(usize::to_string).collect::<Vec<_>>().join(",");
+                    m.change_chart(t, c, |chart| {
+                        chart.plots[plot].settings.insert("splitType".into(), "cust".into());
+                        chart.plots[plot].settings.insert("custSplit".into(), points.clone());
+                        Ok(())
+                    })
+                }
+                "pieChart" | "doughnutChart" | "pie3DChart" => Ok(AutoValue::Empty),
                 _ => Err(plain_failure()),
             }
         });
@@ -543,16 +602,20 @@ impl WorkbookAutomation {
             });
             add(class, "ReadingOrder", Get, |m, t, c| {
                 no_args(c)?;
-                m.labels_shown(t)?;
-                Ok(AutoValue::I4(-5002))
+                let said = m.labels_shown(t)?.and_then(|labels| labels.right_to_left);
+                Ok(AutoValue::I4(match said { None => -5002, Some(false) => -5003, Some(true) => -5004 }))
             });
             add(class, "ReadingOrder", Put, |m, t, c| {
-                m.labels_shown(t)?;
-                match geometry::integer(one(c)?)? {
-                    -5002 | -5003 => Ok(AutoValue::Empty),
-                    -5004 => Err(AutoError::not_modelled(c.label(), OWNER)),
-                    _ => Err(no_value()),
-                }
+                let said = match geometry::integer(one(c)?)? {
+                    -5002 => None,
+                    -5003 => Some(false),
+                    -5004 => Some(true),
+                    _ => return Err(no_value()),
+                };
+                m.labels_edit(t, c, |labels| {
+                    labels.right_to_left = said;
+                    labels.points.iter_mut().for_each(|(_, own)| own.right_to_left = None);
+                })
             });
         }
         add("DataLabels", "Type", Put, |m, t, c| {
@@ -565,6 +628,17 @@ impl WorkbookAutomation {
             let series = object("Series", ObjectKey::Report { workbook, sheet, item: ReportItem::Series(chart, Self::held_series(t)?) });
             m.invoke_named(&series, "ApplyDataLabels", Method, &[AutoValue::I4(value as i32)])?;
             Ok(AutoValue::Empty)
+        });
+        add("DataLabel", "Type", Put, |m, t, c| {
+            let value = geometry::integer(one(c)?)?;
+            let (plot, _) = m.series_plot(t)?;
+            if !matches!(value, -4142 | 2..=5) || matches!(value, 3 | 5) && !m.real_chart(t, |chart| round(&chart.plots[plot]))? {
+                return Err(AutoError::excel(5, "Invalid procedure call or argument"));
+            }
+            m.labels_edit(t, c, |labels| {
+                (labels.value, labels.category, labels.percent) = (value == 2, matches!(value, 4 | 5), matches!(value, 3 | 5));
+                (labels.series, labels.cells, labels.bubble_size, labels.legend_key) = (false, false, false, false);
+            })
         });
         add("DataLabels", "AutoText", Get, |m, t, c| {
             no_args(c)?;
@@ -662,10 +736,37 @@ impl WorkbookAutomation {
         Ok(report(workbook, sheet, "LegendKey", item.ok_or_else(plain_failure)?))
     }
 
+    /// The number of the entry in the legend that a key belongs to.
+    pub(super) fn key_number(&self, target: &ObjectRef) -> Result<u32, AutoError> {
+        let ObjectKey::Report { item, .. } = &target.key else { return Err(geometry::type_mismatch()) };
+        if let ReportItem::Point(_, _, point) = item {
+            return Ok(*point);
+        }
+        let (own, _) = self.series_at(target)?;
+        let own = own as usize;
+        self.real_chart(target, |chart| {
+            let shown: Vec<_> = chart.plots.iter().flat_map(|plot| &plot.series).enumerate().filter(|(_, series)| !series.filtered).collect();
+            let place = shown.iter().position(|(at, _)| *at == own)?;
+            Some(match item {
+                ReportItem::Trendline(_, _, line) => shown.len() + shown[..place].iter().map(|(_, series)| series.trendlines.len()).sum::<usize>() + *line as usize,
+                _ => place,
+            } as u32)
+        })?.ok_or_else(plain_failure)
+    }
+
     fn put_setting(&self, target: &ObjectRef, call: &Call<'_>, setting: &str, value: String) -> Reply {
         self.change_chart(target, call, |chart| {
             chart.settings.insert(setting.to_owned(), value.clone());
             Ok(())
+        })
+    }
+
+    /// The points of a pie's series that stand in its second plot.
+    fn second_points(&self, target: &ObjectRef, plot: usize) -> Result<Vec<usize>, AutoError> {
+        let part = Self::chart_token(target)?;
+        self.read_host(target, |session, sheet, _| {
+            let view = session.host().chart_view_by_part(sheet, &part, true).ok_or_else(|| AutoError::excel(424, "Object required"))?;
+            Ok(view.plots.get(plot).and_then(|plot| plot.second.as_ref()).map(|second| second.points.clone()).unwrap_or_default())
         })
     }
 
@@ -694,7 +795,7 @@ impl WorkbookAutomation {
     }
 
     /// The cells that a range or a formula names, as the file writes them: `Sheet1!$C$3:$C$10`.
-    fn cells_formula(&self, value: &AutoValue) -> Result<String, AutoError> {
+    pub(super) fn cells_formula(&self, value: &AutoValue) -> Result<String, AutoError> {
         let bad = || AutoError::excel(5, "Invalid procedure call or argument");
         let range = match value {
             AutoValue::Object(range) if class_name(range) == "Range" => range.clone(),

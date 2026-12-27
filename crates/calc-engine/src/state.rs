@@ -2192,6 +2192,12 @@ impl EngineState {
         self.clock = clock;
     }
 
+    /// Has formulas calculated from now on follow `environment`, and leaves the results there are as they stand: what
+    /// Excel does when the workbook's date system changes.
+    pub fn set_environment_from_now_on(&mut self, environment: CalcEnvironment) {
+        self.environment = Some(environment.into());
+    }
+
     /// Notes that the clock goes to another day, if it does.
     fn turn_day(&mut self, clock: Option<f64>) {
         if self.clock.map(f64::floor) != clock.map(f64::floor) {
@@ -2430,6 +2436,18 @@ impl EngineState {
     ) -> Vec<NodeId> {
         let mut out = BTreeSet::new();
         self.index.dependents_of_cell(inputs, at, &mut out);
+        out.difference(leaving).copied().collect()
+    }
+
+    /// The live nodes that read a cell of `area`, those of `leaving` left out.
+    pub(crate) fn dependents_of_area(
+        &self,
+        inputs: &ModelRoot,
+        area: GridArea,
+        leaving: &BTreeSet<NodeId>,
+    ) -> Vec<NodeId> {
+        let mut out = BTreeSet::new();
+        self.index.dependents_of_area(inputs, area, &mut out);
         out.difference(leaving).copied().collect()
     }
 

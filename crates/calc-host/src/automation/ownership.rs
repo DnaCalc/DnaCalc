@@ -12,7 +12,7 @@
 use super::formatting::condition_rule_class;
 use super::report::report;
 use super::*;
-use calc_object_model::{BookPart, ElementFace, Handler, NotePart, ThreadPart, Paint, PaintLevel, PivotFieldKey, ReportItem, ShapeLook, SortPlace, SparkPart, SparkPlace, VisualPart, XmlPlace};
+use calc_object_model::{BookPart, ElementFace, Handler, NotePart, ThreadPart, Paint, PaintLevel, PivotFieldKey, ReportItem, ShapeLook, SortPlace, SparkPart, SparkPlace, StylePart, VisualPart, XmlPlace};
 
 const OWNERSHIP: &str = "dc-3zb90";
 
@@ -67,8 +67,12 @@ impl WorkbookAutomation {
                 let (class, collection) = match part {
                     BookPart::Xml(XmlPlace::Part(_)) => ("CustomXMLParts", BookPart::Xml(XmlPlace::Parts(None))),
                     BookPart::Xml(_) => return self.xml_parent(target),
-                    BookPart::Connection(_) if class_name(target) == "TextConnection" => ("WorkbookConnection", part.clone()),
+                    BookPart::Connection(_) if matches!(class_name(target), "TextConnection" | "OLEDBConnection" | "ODBCConnection" | "Ranges") => ("WorkbookConnection", part.clone()),
                     BookPart::TableStyle(_) => ("TableStyles", BookPart::TableStyles),
+                    BookPart::StyleElements(name) => ("TableStyle", BookPart::TableStyle(name.clone())),
+                    BookPart::StyleElement(name, _, StylePart::Itself) => ("TableStyleElements", BookPart::StyleElements(name.clone())),
+                    BookPart::StyleElement(name, kind, StylePart::Border(_)) => ("Borders", BookPart::StyleElement(name.clone(), *kind, StylePart::Borders)),
+                    BookPart::StyleElement(name, kind, _) => ("TableStyleElement", BookPart::StyleElement(name.clone(), *kind, StylePart::Itself)),
                     BookPart::Slicers(place) => match super::slicer_objects::parent_of(place) {
                         Some((class, place)) => (class, BookPart::Slicers(place)),
                         None => return self.slicer_parent(target, call),
@@ -78,6 +82,9 @@ impl WorkbookAutomation {
                         None => return self.book_parent(target, *workbook),
                     },
                     BookPart::IconSet(_) => ("IconSets", BookPart::IconSets),
+                    BookPart::Icon(set, _) => ("IconSet", BookPart::IconSet(*set)),
+                    BookPart::CustomView(_) => ("CustomViews", BookPart::CustomViews),
+                    BookPart::Query(_) => ("Queries", BookPart::Queries),
                     _ => return self.book_parent(target, *workbook),
                 };
                 let key = ObjectKey::BookPart { workbook: *workbook, part: collection };
@@ -123,7 +130,7 @@ impl WorkbookAutomation {
             ObjectKey::Host(_) if class_name(target).starts_with("FileDialog") && class_name(target) != "FileDialog" => {
                 small_objects::picker_owner(target)
             }
-            ObjectKey::Application | ObjectKey::AddIn(_) | ObjectKey::Windows(_) | ObjectKey::MultiThreadedCalculation | ObjectKey::Host(_) => {
+            ObjectKey::Application | ObjectKey::AddIn(_) | ObjectKey::RecentFile(_) | ObjectKey::Windows(_) | ObjectKey::MultiThreadedCalculation | ObjectKey::Host(_) => {
                 self.owned_application(target, call)
             }
             _ => Err(AutoError::not_modelled(call.label(), OWNERSHIP)),
@@ -149,6 +156,9 @@ impl WorkbookAutomation {
             Paint::Point(series, point) => ("Point", Item::Point(part.clone(), *series, *point)),
         };
         let sorted = |place: &SortPlace| ("Sort", Item::Sort(place.clone()));
+        if matches!(item, Item::Watch(..)) {
+            return Ok(AutoValue::Object(self.application()));
+        }
         let (class, owner) = match item {
             // Charts. A legend is held by its chart's key.
             Item::Chart(_) | Item::ChartSheet if class == "Chart" => {
@@ -182,7 +192,8 @@ impl WorkbookAutomation {
                     "TextRange2" => ("TextFrame2", of(ElementFace::Itself)),
                     "Font2" => ("TextRange2", of(ElementFace::Itself)),
                     "FillFormat" if *face == ElementFace::Text => ("Font2", of(ElementFace::Itself)),
-                    "FillFormat" | "LineFormat" => ("ChartFormat", of(ElementFace::Itself)),
+                    "FillFormat" | "LineFormat" | "ShadowFormat" => ("ChartFormat", of(ElementFace::Itself)),
+                    "ColorFormat" if *face == ElementFace::ShadowColor => ("ShadowFormat", of(ElementFace::Shadow)),
                     "ColorFormat" if *face == ElementFace::Line => ("LineFormat", of(*face)),
                     "ColorFormat" => ("FillFormat", of(*face)),
                     _ => Self::element_owner(part, *element, class),
@@ -206,12 +217,13 @@ impl WorkbookAutomation {
                 PaintLevel::Line if class == "Border" => painted(part, paint),
                 PaintLevel::Fill | PaintLevel::Line | PaintLevel::Shadow => ("ChartFormat", Item::ChartPaint(part.clone(), *paint, PaintLevel::Format)),
                 PaintLevel::ForeColor | PaintLevel::Stops => ("FillFormat", Item::ChartPaint(part.clone(), *paint, PaintLevel::Fill)),
+                PaintLevel::ShadowColor => ("ShadowFormat", Item::ChartPaint(part.clone(), *paint, PaintLevel::Shadow)),
                 PaintLevel::LineColor => ("LineFormat", Item::ChartPaint(part.clone(), *paint, PaintLevel::Line)),
             },
 
             // Drawings. A shape's frames and formats are held by the shape's key or its number.
             Item::Shape(id) | Item::FormControl(id) => match class {
-                "TextFrame" | "TextFrame2" | "OLEFormat" => ("Shape", item.clone()),
+                "TextFrame" | "TextFrame2" | "TextEffectFormat" | "OLEFormat" => ("Shape", item.clone()),
                 "Font" if matches!(item, Item::Shape(_)) => ("Characters", item.clone()),
                 "Characters" | "Font" | "Interior" | "Border" => {
                     (self.read_host(target, |session, sheet, item| Self::drawing_class(session, sheet, item))?, item.clone())
@@ -246,6 +258,9 @@ impl WorkbookAutomation {
             // Tables, filters and sorting.
             Item::ListColumns(part) | Item::ListColumn(part, _) | Item::ListRows(part) | Item::ListRow(part, _)
             | Item::AutoFilter(Some(part)) | Item::Sort(SortPlace::Table(part)) => ("ListObject", Item::ListObject(part.clone())),
+            // The color a filter or a sort key looks for.
+            Item::Filter(..) if class != "Filter" => ("Filter", item.clone()),
+            Item::SortField(..) if class != "SortField" => ("SortField", item.clone()),
             Item::Filters(of) | Item::Filter(of, _) => ("AutoFilter", Item::AutoFilter(of.clone())),
             Item::Sort(SortPlace::Filter) => ("AutoFilter", Item::AutoFilter(None)),
             Item::SortFields(place) => sorted(place),
@@ -266,7 +281,7 @@ impl WorkbookAutomation {
             Item::HeaderPicture(None, _) => ("PageSetup", Item::PageSetup),
             Item::HeaderPicture(Some(first), at) => ("HeaderFooter", Item::HeaderText(*first, *at)),
 
-            Item::ChartShapes(part) => ("Chart", Item::Chart(part.clone())),
+            Item::ChartShapes(part) | Item::ChartPage(part) => ("Chart", Item::Chart(part.clone())),
             Item::ShapeLink(id) => ("Shape", Item::Shape(*id)),
 
             // Threaded comments.

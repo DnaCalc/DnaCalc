@@ -3,7 +3,7 @@
 //! The dialog opens on the active sheet's settings and commits only what was changed, as one
 //! `ModelChange::PageSetup`: one workbook edit and one Undo.
 
-use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target, Value};
+use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Picks, Spec, State, Tab, Target, Value};
 use crate::edits;
 pub use crate::edits::{PAPERS, PrintArea};
 use crate::{Live, Session, ViewCommand};
@@ -323,11 +323,11 @@ fn spec(_: &Target) -> Spec {
                 id: "sheet",
                 label: "Sheet",
                 fields: vec![
-                    text("sheet.area", "Print &area:"),
+                    text("sheet.area", "Print &area:").picks(Picks::Cells),
                     Field::new("sheet.use-area", "Use current selection", Kind::Button),
-                    text("sheet.rows", "&Rows to repeat at top:").in_group("Print titles"),
+                    text("sheet.rows", "&Rows to repeat at top:").picks(Picks::Rows).in_group("Print titles"),
                     Field::new("sheet.use-rows", "Use selected rows", Kind::Button).in_group("Print titles"),
-                    text("sheet.columns", "&Columns to repeat at left:").in_group("Print titles"),
+                    text("sheet.columns", "&Columns to repeat at left:").picks(Picks::Columns).in_group("Print titles"),
                     Field::new("sheet.use-columns", "Use selected columns", Kind::Button)
                         .in_group("Print titles"),
                     Field::new(GROUPED, "", Kind::Check),

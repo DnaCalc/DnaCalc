@@ -1,5 +1,6 @@
 //! Descriptor decoding for vtables and IDispatch. Both produce the same Call.
 use crate::{
+    enumeration::NEW_ENUM,
     projection::State,
     runtime::{Wrapper, abi, error},
     values::{self, Objects},
@@ -14,7 +15,7 @@ use windows::{
         Foundation::*,
         System::{Com::*, Variant::*},
     },
-    core::{GUID, HRESULT, Interface, PCWSTR},
+    core::{GUID, HRESULT, IUnknown, Interface, PCWSTR},
 };
 
 fn pick(interface: InterfaceId, dispid: i32, flags: u16) -> Option<&'static Member> {
@@ -67,7 +68,7 @@ pub(crate) unsafe extern "system" fn names(
             Ok(state) => state,
             Err(e) => return error(&e, ptr::null_mut()),
         };
-        if count == 0 {
+        if count == 0 || count as usize > isize::MAX as usize / size_of::<PCWSTR>() {
             return E_INVALIDARG;
         }
         let descriptor = Descriptor::get();
@@ -84,8 +85,10 @@ pub(crate) unsafe extern "system" fn names(
             .iter()
             .find(|member| member.name.eq_ignore_ascii_case(&first))
         else {
+            calc_xll_abi::log(|| format!("{}.{first}: no such member", type_name(&wrapper.target)));
             return DISP_E_UNKNOWNNAME;
         };
+        calc_xll_abi::log(|| format!("{}.{first} is member {}", type_name(&wrapper.target), member.dispid));
         ids[0] = member.dispid;
         let mut result = S_OK;
         for (name, out) in names.iter().zip(ids.iter_mut()).skip(1) {
@@ -105,11 +108,34 @@ pub(crate) unsafe extern "system" fn names(
             if let Some(position) = found {
                 *out = position as i32;
             } else {
+                calc_xll_abi::log(|| format!("{}.{first}: no argument {text}", type_name(&wrapper.target)));
                 result = DISP_E_UNKNOWNNAME;
             }
         }
         result
     })
+}
+
+/// Some add-ins (PyXLL) count the closing NULs of a name, an address or a format in its BSTR.
+fn drop_closing_nuls(member: &calc_object_model::Member, argument: &mut AutoValue) {
+    if let AutoValue::Text(text) = argument
+        && !matches!(member.name.as_str(), "Value" | "Value2")
+        && let units = text.utf16_code_units()
+        && units.last() == Some(&0)
+    {
+        let length = units.iter().rposition(|unit| *unit != 0).map_or(0, |at| at + 1);
+        *argument = AutoValue::Text(calc_value::ExcelText::from_utf16_code_units(units[..length].to_vec()));
+    }
+}
+
+pub(crate) fn type_name(target: &calc_object_model::ObjectRef) -> &'static str {
+    let mut types = Descriptor::get().types();
+    types.find(|(id, _)| *id == target.interface).map_or("?", |(_, own)| own.name.as_str())
+}
+fn log_failure(target: &calc_object_model::ObjectRef, member: &Member, result: &Result<(), AutoError>) {
+    if let Err(why) = result {
+        calc_xll_abi::log(|| format!("{}.{} {:?} failed: {why:?}", type_name(target), member.name, member.invoke));
+    }
 }
 
 pub(crate) unsafe extern "system" fn invoke(
@@ -150,12 +176,37 @@ pub(crate) unsafe extern "system" fn invoke(
             {
                 return DISP_E_BADPARAMCOUNT;
             }
+            calc_xll_abi::log(|| format!("{}: no member {dispid} for {flags:#x}", type_name(&wrapper.target)));
             return DISP_E_MEMBERNOTFOUND;
         };
+        calc_xll_abi::log(|| format!("{}.{} {flags:#x} asked", type_name(&wrapper.target), member.name));
+        if member.dispid == NEW_ENUM && let Some(items) = unsafe { enumerator(this) } {
+            if !output.is_null() {
+                unsafe { output.write(items.into()) };
+            }
+            return S_OK;
+        }
         let result = (|| {
             let _lease = state.office.prepare(&wrapper.target, member)?;
             let _arguments = state.argument_scope();
             let params = unsafe { &*params };
+            // `Workbooks("Book1")` in one call: a property without arguments of its own hands them
+            // to the default member of the object it returns, as a type library's Invoke does.
+            let mut target = wrapper.target.clone();
+            let mut member = member;
+            let between;
+            let mut _held = None;
+            if params.cArgs > 0 && member.invoke == InvokeKind::Get && member.arguments().next().is_none() {
+                let call = Call { interface: target.interface, member, args: Vec::new(), lcid };
+                between = state.call(&target, &call)?;
+                _held = Some(state.result_values(std::slice::from_ref(&between)));
+                let AutoValue::Object(object) = &between else {
+                    return Err(AutoError::Status(DISP_E_BADPARAMCOUNT.0));
+                };
+                member = pick(object.interface, 0, DISPATCH_PROPERTYGET.0)
+                    .ok_or(AutoError::Status(DISP_E_BADPARAMCOUNT.0))?;
+                target = object.clone();
+            }
             if params.cNamedArgs > params.cArgs
                 || params.cArgs as usize > member.arguments().count()
             {
@@ -191,22 +242,16 @@ pub(crate) unsafe extern "system" fn invoke(
                     unsafe { *arg_error = raw_index as u32 };
                 }
                 args[slot] = values::from_variant(&state, raw_value)?;
+                drop_closing_nuls(member, &mut args[slot]);
             }
-            let value = state.call(
-                &wrapper.target,
-                &Call {
-                    interface: wrapper.target.interface,
-                    member,
-                    args,
-                    lcid,
-                },
-            )?;
+            let value = state.call(&target, &Call { interface: target.interface, member, args, lcid })?;
             let objects = state.result_values(std::slice::from_ref(&value));
             if !output.is_null() {
                 unsafe { output.write(values::result_variant(&objects, &value, member)?) };
             }
             Ok(())
         })();
+        log_failure(&wrapper.target, member, &result);
         match result {
             Ok(()) => S_OK,
             Err(e) => {
@@ -215,6 +260,14 @@ pub(crate) unsafe extern "system" fn invoke(
             }
         }
     })
+}
+
+/// What `For Each` over the object goes through.
+unsafe fn enumerator(this: *mut Wrapper) -> Option<IUnknown> {
+    let interface = unsafe { &*this }.target.interface;
+    let raw = this.cast::<c_void>();
+    let collection = unsafe { IDispatch::from_raw_borrowed(&raw) }?.clone();
+    crate::enumeration::items(interface, collection)
 }
 
 pub(crate) unsafe fn decode_slot(
@@ -231,6 +284,17 @@ pub(crate) unsafe fn decode_slot(
     let Some(member) = Descriptor::get().member_by_slot(interface, slot) else {
         return E_UNEXPECTED;
     };
+    // `_NewEnum` has only its result.
+    if member.dispid == NEW_ENUM && let Some(items) = unsafe { enumerator(this) } {
+        let place = member.params.iter().zip(raw).find(|(param, _)| param.has(ParamFlag::Retval));
+        return match place {
+            Some((_, &place)) if place != 0 => {
+                unsafe { (place as usize as *mut *mut c_void).write(items.into_raw()) };
+                S_OK
+            }
+            _ => E_POINTER,
+        };
+    }
     let result = (|| {
         let _lease = state.office.prepare(&wrapper.target, member)?;
         let _arguments = state.argument_scope();
@@ -259,7 +323,9 @@ pub(crate) unsafe fn decode_slot(
                 }
                 args.push(AutoValue::Missing);
             } else {
-                args.push(unsafe { read_abi(&state, value, &param.type_ref())? });
+                let mut value = unsafe { read_abi(&state, value, &param.type_ref())? };
+                drop_closing_nuls(member, &mut value);
+                args.push(value);
             }
         }
         let value = state.call(
@@ -277,6 +343,7 @@ pub(crate) unsafe fn decode_slot(
         }
         Ok(())
     })();
+    log_failure(&wrapper.target, member, &result);
     match result {
         Ok(()) => S_OK,
         Err(e) => {
@@ -317,9 +384,10 @@ unsafe fn read_abi(state: &Rc<State>, value: u64, ty: &TypeRef) -> Result<AutoVa
             match &*inner {
                 TypeRef::Named(_) => {
                     let raw = raw as *mut c_void;
-                    let object = unsafe { IDispatch::from_raw_borrowed(&raw) }
+                    let object = unsafe { IUnknown::from_raw_borrowed(&raw) }
                         .ok_or(AutoError::Status(E_POINTER.0))?
-                        .clone();
+                        .cast::<IDispatch>()
+                        .map_err(values::status)?;
                     state.identify(&object)?
                 }
                 TypeRef::Base(base) if base == "VARIANT" => {
@@ -393,7 +461,7 @@ unsafe fn write_abi(
                     return values::mismatch();
                 };
                 (raw as *mut windows::core::BSTR)
-                    .write(windows::core::BSTR::from_wide(text.utf16_code_units()));
+                    .write(values::bstr(text.utf16_code_units()));
             }
             TypeRef::Base(base) => match base.as_str() {
                 "BOOL" => {

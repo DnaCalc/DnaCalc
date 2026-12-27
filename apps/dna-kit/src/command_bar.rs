@@ -221,22 +221,29 @@ enum Reader {
     Pivots(Watch<query::PivotStylesAt>),
     Cells(Watch<query::CellStylesAt>),
     Sparklines(Watch<query::SparklineStylesAt>),
+    ChartLayouts(Watch<query::ChartLayoutsOf>),
+    ChartStyles(Watch<query::ChartStylesOf>),
+    ChartColors(Watch<query::ChartColorsOf>),
     Names(Watch<query::Inventory>, Key),
     Circular(Watch<query::CalcState>),
     Windows(Watch<query::OpenWorkbooksOf>),
 }
 
 impl Reader {
-    fn start(session: Session, gallery: Gallery, at: Key) -> Self {
-        match gallery {
+    fn start(session: Session, gallery: Gallery, at: Key) -> Option<Self> {
+        let chart = || session.local::<crate::charts::ActiveChart>().0.get_untracked().map(|chart| (chart.sheet, chart.name.clone()));
+        Some(match gallery {
             Gallery::Tables => Self::Tables(session.watch(query::TableStylesAt { at })),
             Gallery::Pivots => Self::Pivots(session.watch(query::PivotStylesAt { at })),
             Gallery::Cells => Self::Cells(session.watch(query::CellStylesAt { at })),
             Gallery::Sparklines => Self::Sparklines(session.watch(query::SparklineStylesAt { at })),
+            Gallery::ChartLayouts => chart().map(|(sheet, name)| Self::ChartLayouts(session.watch(query::ChartLayoutsOf { sheet, name })))?,
+            Gallery::ChartStyles => chart().map(|(sheet, name)| Self::ChartStyles(session.watch(query::ChartStylesOf { sheet, name })))?,
+            Gallery::ChartColors => chart().map(|(sheet, name)| Self::ChartColors(session.watch(query::ChartColorsOf { sheet, name })))?,
             Gallery::Names => Self::Names(crate::dialogs::paste_name::watch(session), at),
             Gallery::Circular => Self::Circular(session.watch(query::CalcState)),
             Gallery::Windows => Self::Windows(session.watch(query::OpenWorkbooksOf {})),
-        }
+        })
     }
 
     fn answer(self, session: Session) -> Option<(Gallery, StyleChoices)> {
@@ -245,6 +252,9 @@ impl Reader {
             Self::Pivots(watch) => (Gallery::Pivots, session.read(watch)),
             Self::Cells(watch) => (Gallery::Cells, session.read(watch)),
             Self::Sparklines(watch) => (Gallery::Sparklines, session.read(watch)),
+            Self::ChartLayouts(watch) => (Gallery::ChartLayouts, session.read(watch)),
+            Self::ChartStyles(watch) => (Gallery::ChartStyles, session.read(watch)),
+            Self::ChartColors(watch) => (Gallery::ChartColors, session.read(watch)),
             Self::Names(watch, at) => {
                 return match session.read(watch) {
                     Live::Ready(answer) => Some((Gallery::Names, crate::dialogs::paste_name::choices(answer.body, Sheet(at.0, at.1)))),
@@ -276,6 +286,9 @@ impl Reader {
             Self::Pivots(watch) => session.unwatch(watch),
             Self::Cells(watch) => session.unwatch(watch),
             Self::Sparklines(watch) => session.unwatch(watch),
+            Self::ChartLayouts(watch) => session.unwatch(watch),
+            Self::ChartStyles(watch) => session.unwatch(watch),
+            Self::ChartColors(watch) => session.unwatch(watch),
             Self::Names(watch, _) => session.unwatch(watch),
             Self::Circular(watch) => session.unwatch(watch),
             Self::Windows(watch) => session.unwatch(watch),
@@ -494,7 +507,7 @@ fn bar_view(
         Effect::new(move |_| {
             stop();
             if let Some((gallery, at)) = choosing.get().zip(untrack(|| session.active())) {
-                reading.set(Some(Reader::start(session, gallery, at)));
+                reading.set(Reader::start(session, gallery, at));
             }
         });
         Effect::new(move |_| {
@@ -521,7 +534,8 @@ fn bar_view(
             BarKind::Group => {
                 let filled = functions.then(|| recent.with(|recent| functions::with_functions(tree, recent)));
                 let themed = theme.with(|theme| with_theme(filled.as_deref().unwrap_or(tree), theme));
-                styles.with(|styles| styles.iter().fold(themed, |tree, (gallery, styles)| style_gallery::with_styles(&tree, *gallery, styles)))
+                let styled = styles.with(|styles| styles.iter().fold(themed, |tree, (gallery, styles)| style_gallery::with_styles(&tree, *gallery, styles)));
+                crate::charts::with_parts(session, styled)
             }
             BarKind::Menu | BarKind::ViewMenu | BarKind::Context => tree.clone(),
         })
@@ -608,7 +622,7 @@ fn bar_view(
 
     let focus_node = move |id: &str| {
         let node = root.get_untracked()
-            .and_then(|bar| bar.query_selector(&format!("[data-node='{id}']")).ok().flatten())
+            .and_then(|bar| bar.query_selector(&format!("[data-node='{}']", quoted(&id))).ok().flatten())
             .and_then(|node| node.dyn_into::<web_sys::HtmlElement>().ok());
         node.is_some_and(|node| node.focus().is_ok())
     };
@@ -950,11 +964,24 @@ fn caption(label: &str, mnemonic: Option<char>) -> AnyView {
     }
 }
 
+/// `value` as it stands between the quotes of a selector. The entry of a cell style has the name that a workbook gave it.
+fn quoted(value: &str) -> String {
+    let mut out = String::new();
+    for c in value.chars() {
+        match c {
+            '\'' | '\\' => out.extend(['\\', c]),
+            _ if c.is_control() => out.push_str(&format!("\\{:x} ", u32::from(c))),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
 /// Puts the caret in the box at a place of the ribbon, as its key tip asks. In a narrow window the box can stand in the
 /// menu of its group, which is opened first.
 pub(crate) fn enter_box(place: String) {
     let element = |attribute: &str, id: &str| {
-        document().query_selector(&format!("[{attribute}='{id}']")).ok().flatten()?.dyn_into::<web_sys::HtmlElement>().ok()
+        document().query_selector(&format!("[{attribute}='{}']", quoted(id))).ok().flatten()?.dyn_into::<web_sys::HtmlElement>().ok()
     };
     request_animation_frame(move || {
         if let Some(field) = element("data-node", &place) {
@@ -1473,7 +1500,7 @@ pub fn ribbon_with(
         event.prevent_default();
         event.stop_propagation();
         let tab = strip.get_untracked()
-            .and_then(|strip| strip.query_selector(&format!("[data-ribbon-tab='{}']", ids[to])).ok().flatten())
+            .and_then(|strip| strip.query_selector(&format!("[data-ribbon-tab='{}']", quoted(&ids[to]))).ok().flatten())
             .and_then(|tab| tab.dyn_into::<web_sys::HtmlElement>().ok());
         if let Some(tab) = tab {
             let _ = tab.focus();

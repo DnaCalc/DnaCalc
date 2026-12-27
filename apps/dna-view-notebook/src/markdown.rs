@@ -2,7 +2,7 @@
 //! with live workbook values where the text says `{=Name}`.
 
 use super::*;
-use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag};
 
 /// One piece of a text, ready to draw. Raw HTML stays visible as text: it never becomes part of the page.
 #[derive(Clone, Debug, PartialEq)]
@@ -71,16 +71,21 @@ fn push_text(pieces: &mut Vec<Piece>, text: &str) {
     }
 }
 
-fn pieces(events: &mut dyn Iterator<Item = Event<'_>>) -> Vec<Piece> {
+/// How deep one part stands in another. The text of what is deeper still stands in the last of them.
+const DEEPEST: usize = 32;
+
+fn pieces(events: &mut dyn Iterator<Item = Event<'_>>, room: usize) -> Vec<Piece> {
+    let mut beyond = 0usize;
     let mut pieces = Vec::new();
     while let Some(event) = events.next() {
         match event {
+            Event::Start(_) if room == 0 => beyond += 1,
+            Event::End(_) if beyond > 0 => beyond -= 1,
             Event::Start(tag) => {
                 let part = part(tag);
-                let inside = self::pieces(events);
+                let inside = self::pieces(events, room - 1);
                 pieces.push(Piece::Part(part, inside));
             }
-            Event::End(TagEnd::HtmlBlock) => return pieces,
             Event::End(_) => return pieces,
             Event::Text(text) | Event::Html(text) | Event::InlineHtml(text) => push_text(&mut pieces, &text),
             Event::Code(text) => pieces.push(Piece::Code(text.into_string())),
@@ -96,7 +101,7 @@ fn pieces(events: &mut dyn Iterator<Item = Event<'_>>) -> Vec<Piece> {
 
 fn read(text: &str) -> Vec<Piece> {
     let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
-    pieces(&mut Parser::new_ext(text, options))
+    pieces(&mut Parser::new_ext(text, options), DEEPEST)
 }
 
 /// Only addresses that open a page or a mail; anything else stays plain text.
@@ -185,5 +190,20 @@ mod tests {
         assert_eq!(read("a <img src=x> b"), [Piece::Part(Part::Paragraph, vec![text("a <img src=x> b")])]);
         assert!(safe("https://dnacalc.com") && safe("MAILTO:a@b.c"));
         assert!(!safe("javascript:alert(1)") && !safe("data:text/html,x"));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_text_of_endless_quotes_keeps_its_words() {
+        let pieces = read(&format!("{}deep\n\nafter", "> ".repeat(5_000)));
+        assert_eq!(pieces.len(), 2);
+        let mut at = &pieces[0];
+        let mut depth = 1;
+        while let Piece::Part(_, inside) = at {
+            let Some(first) = inside.first() else { break };
+            at = first;
+            depth += 1;
+        }
+        assert_eq!((depth, at), (DEEPEST + 1, &Piece::Text("deep".into())));
     }
 }

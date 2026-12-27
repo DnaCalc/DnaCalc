@@ -4,7 +4,7 @@
 //! Excel has OK, Cancel and Apply. The Windows users who need no password (Permissions) are not offered.
 
 use super::protection::Password;
-use crate::dialog::{self, Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target, open_with_target};
+use crate::dialog::{self, Choice, Commit, Family, Field, FieldId, Kind, Picks, Spec, State, Tab, Target, open_with_target};
 use crate::{Live, Session};
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::{EditRange, EditRangeChange, Operation, PASSWORD_LIMIT, Refusal, SheetSummary, SourceRef, Stamp};
@@ -174,7 +174,7 @@ pub static FAMILY: Family = {
 fn range_fields() -> Vec<Field> {
     vec![
         Field::new(TITLE, "&Title:", EDIT),
-        Field::new(CELLS, "&Refers to cells:", EDIT),
+        Field::new(CELLS, "&Refers to cells:", EDIT).picks(Picks::Reference),
         Field::new(PASSWORD, "Range &password:", SECRET),
         Field::new(NOTE, "", Kind::Note),
         Field::new(HELD, "", Kind::Check),

@@ -522,6 +522,8 @@ pub struct Descriptor {
     types: Vec<TypeInfo>,
     /// The members of each type by what calls them, made when the type is first called.
     member_indexes: Vec<OnceLock<MemberIndex>>,
+    direct: Vec<OnceLock<Vec<Member>>>,
+    direct_forms: Option<DirectForms>,
     library_of: Vec<usize>,
     by_name: HashMap<String, InterfaceId>,
     by_guid: HashMap<Guid, InterfaceId>,
@@ -542,8 +544,20 @@ const ACCESSIBILITY: &[u8] = include_bytes!("../descriptor/accessibility.json");
 const MSFORMS: &[u8] = include_bytes!("../descriptor/msforms.json");
 const VBIDE: &[u8] = include_bytes!("../descriptor/vbide.json");
 
+const EXCEL_DIRECT: &[u8] = include_bytes!("../descriptor/excel.direct.json");
+
 const REACH: &[u8] = include_bytes!("../descriptor/reach.json");
 const NEEDS: &[u8] = include_bytes!("../descriptor/needs.json");
+
+/// `excel.direct.json`: how the hidden interfaces of Excel's type library differ from the rule in
+/// [`Descriptor::direct_members`].
+#[derive(Clone, Debug, Deserialize)]
+struct DirectForms {
+    /// The dispatch interfaces that have none.
+    without: Vec<String>,
+    /// The slots with an `[lcid]` parameter.
+    lcid: HashMap<String, Vec<u16>>,
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, bound(deserialize = "T: Deserialize<'de>"))]
@@ -571,6 +585,8 @@ impl Descriptor {
                 text(VBIDE),
             ])
             .expect("committed object-model descriptor is valid JSON");
+            descriptor.direct_forms =
+                Some(serde_json::from_slice(EXCEL_DIRECT).expect("committed direct forms are valid JSON"));
             let reach = descriptor.load_overlay(REACH, "reach", |member, values| member.reach = values)
                 .expect("committed reach overlay matches the descriptor");
             descriptor.xlc_reach = reach.xlc;
@@ -592,6 +608,8 @@ impl Descriptor {
             enums: Vec::new(),
             types: Vec::new(),
             member_indexes: Vec::new(),
+            direct: Vec::new(),
+            direct_forms: None,
             library_of: Vec::new(),
             by_name: HashMap::new(),
             by_guid: HashMap::new(),
@@ -618,6 +636,7 @@ impl Descriptor {
                     .or_insert(id);
                 descriptor.types.push(ty);
                 descriptor.member_indexes.push(OnceLock::new());
+                descriptor.direct.push(OnceLock::new());
                 descriptor.library_of.push(library);
             }
         }
@@ -708,6 +727,10 @@ impl Descriptor {
     pub fn ty(&self, id: InterfaceId) -> &TypeInfo {
         &self.types[id.0 as usize]
     }
+    /// The number of the first item of a collection: zero for `Watches` (Excel 16.0.20729), and one for the others.
+    pub fn first_item(&self, id: InterfaceId) -> i32 {
+        i32::from(self.ty(id).name != "Watches")
+    }
     /// Iterate over type IDs and declarations in descriptor order.
     pub fn types(&self) -> impl Iterator<Item = (InterfaceId, &TypeInfo)> {
         self.types.iter().enumerate().map(|(i, ty)| (InterfaceId(i as u32), ty))
@@ -769,7 +792,50 @@ impl Descriptor {
     }
     /// Find the member occupying a vtable slot, including inherited slots.
     pub fn member_by_slot(&self, id: InterfaceId, slot: u16) -> Option<&Member> {
-        self.members(id).into_iter().find(|m| m.slot == Some(slot))
+        match self.direct_members(id) {
+            Some(members) => members.get(usize::from(slot.checked_sub(7)?)),
+            None => self.members(id).into_iter().find(|m| m.slot == Some(slot)),
+        }
+    }
+    /// The vtable slots of a type, with those of the direct form of a dispatch interface of Excel.
+    pub fn vtable_slots(&self, id: InterfaceId) -> Option<u16> {
+        match self.direct_members(id) {
+            Some(members) => Some(7 + members.len() as u16),
+            None => self.ty(id).vtable_slots,
+        }
+    }
+    /// The members of the hidden interface that Excel's type library has for a dispatch interface, such as IInterior
+    /// for Interior, in slot order from slot 7. Excel's objects answer both, and PyXLL calls the hidden one without
+    /// asking for it. Its GUID is the other's with 1 as `data2`.
+    pub fn direct_members(&self, id: InterfaceId) -> Option<&[Member]> {
+        let forms = self.direct_forms.as_ref()?;
+        let ty = self.ty(id);
+        if !ty.dispatch_only || self.library_of[id.0 as usize] != 0 || forms.without.contains(&ty.name) {
+            return None;
+        }
+        let members = self.direct[id.0 as usize].get_or_init(|| {
+            let lcid = forms.lcid.get(&ty.name).map_or(&[][..], Vec::as_slice);
+            let param = |name: &str, ty: String, flags| Param { name: Some(name.into()), ty, flags, default: None };
+            ty.members.iter().zip(7..).map(|(member, slot)| {
+                let mut direct = member.clone();
+                direct.slot = Some(slot);
+                if member.name.starts_with("_Dummy") {
+                    return direct;
+                }
+                if lcid.contains(&slot) {
+                    // Before the value that a property is given, else after all of them.
+                    let value = matches!(member.invoke, InvokeKind::Put | InvokeKind::Putref) as usize;
+                    let at = direct.params.len() - value;
+                    direct.params.insert(at, param("lcid", "I4".into(), vec![ParamFlag::In, ParamFlag::Lcid]));
+                }
+                let ret = std::mem::replace(&mut direct.ret, "HRESULT".into());
+                if ret != "VOID" {
+                    direct.params.push(param("RHS", format!("{ret}*"), vec![ParamFlag::Out, ParamFlag::Retval]));
+                }
+                direct
+            }).collect()
+        });
+        Some(members)
     }
     /// Every DISPID a name maps to on `id` (GetIDsOfNames), case-insensitive.
     pub fn dispid_of(&self, id: InterfaceId, name: &str) -> Option<i32> {

@@ -6,7 +6,7 @@ use super::report::{report, text_arg};
 use super::*;
 use crate::chart_source;
 use crate::{ChartSeriesSource, Points, ShapeChange, WorkbookCommand};
-use calc_doc_model::{ChartAnchor, FormControl, Shape, ShapeColour, ShapeFill, ShapeKind, ShapeLine};
+use calc_doc_model::{ChartAnchor, ChartData, FormControl, Shape, ShapeColour, ShapeFill, ShapeKind, ShapeLine};
 use calc_fml::CalcEnvironment;
 use calc_object_model::ReportItem;
 
@@ -79,7 +79,7 @@ fn colour_to_rgb(hex: u32) -> i64 {
     ((v >> 16) & 0xFF) | (v & 0xFF00) | ((v & 0xFF) << 16)
 }
 
-fn literal_series_source(
+pub(super) fn literal_series_source(
     array: &AutoArray,
     values: bool,
     environment: &CalcEnvironment,
@@ -90,10 +90,12 @@ fn literal_series_source(
             CHARTS,
         )
     };
-    if !matches!(
-        array.shape,
-        calc_object_model::AutoArrayShape::Vector { .. }
-    ) || array.values.is_empty()
+    // The values of a range one row or one column wide are a list too.
+    let list = match array.shape {
+        calc_object_model::AutoArrayShape::Vector { .. } => true,
+        calc_object_model::AutoArrayShape::Matrix { rows, columns, .. } => rows == 1 || columns == 1,
+    };
+    if !list || array.values.is_empty()
     {
         return Err(unsupported());
     }
@@ -161,44 +163,32 @@ impl WorkbookAutomation {
     /// The chart part a chart-valued report object denotes.
     pub(super) fn chart_token(target: &ObjectRef) -> Result<String, AutoError> {
         match &target.key {
-            ObjectKey::Report {
-                item:
-                    ReportItem::ChartObject(part)
-                    | ReportItem::Chart(part)
-                    | ReportItem::ChartTitle(part)
-                    | ReportItem::ChartShape(part)
-                    | ReportItem::ChartShapes(part)
-                    | ReportItem::SeriesCollection(part)
-                    | ReportItem::FullSeriesCollection(part)
-                    | ReportItem::Series(part, _)
-                    | ReportItem::DataLabels(part, _)
-                    | ReportItem::DataLabel(part, ..)
-                    | ReportItem::ChartGroups(part, _)
-                    | ReportItem::ChartGroup(part, _)
-                    | ReportItem::Points(part, _)
-                    | ReportItem::Point(part, ..)
-                    | ReportItem::Trendlines(part, _)
-                    | ReportItem::Trendline(part, ..)
-                    | ReportItem::ErrorBars(part, _)
-                    | ReportItem::ChartArea(part)
-                    | ReportItem::PlotArea(part)
-                    | ReportItem::ChartPaint(part, ..)
-                    | ReportItem::ChartBorder(part, _)
-                    | ReportItem::SeriesInterior(part, _)
-                    | ReportItem::SeriesBorder(part, _)
-                    | ReportItem::Axis(part, _)
-                    | ReportItem::AxisTitle(part, _)
-                    | ReportItem::TickLabels(part, _)
-                    | ReportItem::ChartElement(part, ..)
-                    | ReportItem::LegendEntry(part, _),
-                ..
-            } => Ok(part.clone()),
             ObjectKey::Report { item: ReportItem::ChartSheet, .. } => Err(AutoError::not_modelled(
                 "the plot of this imported chart sheet",
                 "dc-zjsg",
             )),
+            ObjectKey::Report { item, .. } => item.chart_part().map(str::to_owned).ok_or_else(geometry::type_mismatch),
             _ => Err(geometry::type_mismatch()),
         }
+    }
+
+    /// The same object of the chart that took the place of `target`'s: a chart of a file gets another part when it
+    /// becomes one of another kind, and a macro goes on with the object it has. `None` where nothing changed.
+    pub(super) fn of_renewed_chart(&self, target: &ObjectRef) -> Option<ObjectRef> {
+        let runtime = self.runtime();
+        let renewed = runtime.app.renewed_charts.borrow();
+        let ObjectKey::Report { workbook, sheet, item } = &target.key else { return None };
+        let mut part = renewed.get(&(*workbook, item.chart_part()?.to_owned()))?;
+        // An undo brings the first one back.
+        if self.real_chart(target, |_| ()).is_ok() {
+            return None;
+        }
+        while let Some(next) = renewed.get(&(*workbook, part.clone())) {
+            part = next;
+        }
+        let mut item = item.clone();
+        item.chart_part_mut()?.clone_from(part);
+        Some(ObjectRef { key: ObjectKey::Report { workbook: *workbook, sheet: *sheet, item }, ..target.clone() })
     }
 
     fn charts_of(session: &HostSession, sheet: SheetId) -> Vec<calc_doc_model::Chart> {
@@ -346,7 +336,14 @@ impl WorkbookAutomation {
                 name: name.clone(),
                 place: side.map(|_| rect.map(Points::new)),
             })
-        })
+        })?;
+        if matches!(side, Some((Side::Width | Side::Height, _))) {
+            self.with_write(|session| {
+                session.notify_document_event(crate::DocumentEvent::Chart { sheet, part: part.clone(), event: crate::ChartEvent::Resize });
+                Ok(AutoValue::Empty)
+            })?;
+        }
+        Ok(AutoValue::Empty)
     }
     /// A chart's rectangle in points (left, top, width, height) from its anchor.
     pub(super) fn chart_rectangle(
@@ -481,6 +478,7 @@ impl WorkbookAutomation {
             }
             if was_selected && session.set_selected_chart(None) {
                 self.runtime().announce_selection(self.actor(), meta.workbook);
+                session.notify_active_chart(None, false);
             }
             self.context_changed(session);
             Ok(AutoValue::Empty)
@@ -493,18 +491,30 @@ impl WorkbookAutomation {
         if !call.arg(0).is_missing() && !geometry::boolean(call.arg(0))? {
             return Err(AutoError::not_modelled("ChartObject.Select Replace:=False", "dc-oxh8w.3"));
         }
-        self.select_embedded_chart(target, false)
+        self.select_embedded_chart(target, false, None)
     }
 
     pub(super) fn chart_object_activate(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        self.select_embedded_chart(target, true)
+        self.select_embedded_chart(target, true, None)
     }
 
-    fn select_embedded_chart(&self, target: &ObjectRef, activate: bool) -> Reply {
+    /// The chart, as the source of an event.
+    pub fn event_chart(&self, sheet: SheetId, part: &str) -> Result<ObjectRef, AutoError> {
+        match report(self.workbook_identity()?, sheet, "Chart", ReportItem::Chart(part.to_owned())) {
+            AutoValue::Object(chart) => Ok(chart),
+            _ => unreachable!("a chart is an object"),
+        }
+    }
+
+    /// Makes the chart of `target` the active one. `chosen` is the part of it that is selected then, and how its `Select`
+    /// event names that; without it the chart object is.
+    pub(super) fn select_embedded_chart(&self, target: &ObjectRef, activate: bool, chosen: Option<(&ObjectRef, Option<[i32; 3]>)>) -> Reply {
         let part = Self::chart_token(target)?;
-        self.runtime().app.selected_drawing.borrow_mut().take();
         let (workbook, sheet, _) = Self::report_key(target)?;
+        let element = chosen.and_then(|(_, element)| element);
+        // The handlers find it selected.
+        let choose = || *self.runtime().app.selected_drawing.borrow_mut() = chosen.map(|(object, _)| (workbook, sheet, object.clone()));
         self.with_write(|session| {
             let meta = self.metadata()?;
             self.validate(target, &meta)?;
@@ -525,10 +535,12 @@ impl WorkbookAutomation {
                 }
                 self.activate_in_session(session, sheet, "ChartObject", "Activate")?;
             }
+            choose();
             if session.set_selected_chart(Some((sheet, part.clone()))) {
                 self.runtime().announce_selection(self.actor(), workbook);
                 self.context_changed(session);
             }
+            session.notify_active_chart(element, true);
             Ok(if activate { AutoValue::Empty } else { AutoValue::Bool(true) })
         })
     }
@@ -593,6 +605,8 @@ impl WorkbookAutomation {
                 Some((true, _)) => 1,
                 Some((false, _)) => 2,
                 None if chart.unique_next > 0 => 0,
+                // The series the file has were taken away since it was opened (Excel 16.0.20729).
+                None if s.host().loaded().model().definitions().charts(sheet).iter().any(|held| held.part == part && held.plots.iter().any(|plot| !plot.series.is_empty())) => 2,
                 None => 1,
             })
         })
@@ -666,6 +680,35 @@ impl WorkbookAutomation {
         }
         let kinds = [(53, "column-percent"), (59, "bar-percent"), (63, "line-stacked"), (64, "line-percent"), (77, "area-percent"),
             (15, "bubble"), (-4151, "radar"), (81, "radar-markers"), (82, "radar-filled")];
+        let kinds: Vec<_> = kinds.into_iter().chain(IN_SPACE).collect();
+        if matches!(xl, 88 | 89) {
+            // High, low and closing prices, with the opening ones before them for the second.
+            if self.real_chart(target, |chart| chart.plots.iter().map(|plot| plot.series.len()).sum::<usize>())? as i64 != xl - 85 {
+                return Err(AutoError::excel(-2147467259, "Method 'ChartType' of object '_Chart' failed"));
+            }
+            return self.design_chart(target, call, &[crate::ChartDesign::Kind("stock".into())]);
+        }
+        if matches!(xl, 92..=112) {
+            // Columns and bars in space whose pillars are cylinders, cones or pyramids.
+            let whole = [54, 55, 56, 60, 61, 62, -4100][(xl as usize - 92) % 7];
+            let shape = ["cylinder", "cone", "pyramid"][(xl as usize - 92) / 7];
+            self.invoke_named(target, "ChartType", InvokeKind::Put, &[AutoValue::I4(whole)])?;
+            return self.change_chart(target, call, |chart| {
+                chart.plots.iter_mut().for_each(|plot| drop(plot.settings.insert("shape".into(), shape.into())));
+                Ok(())
+            });
+        }
+        if matches!(xl, 69 | 70 | 80) {
+            // The slices stand apart.
+            let whole = match xl { 69 => 5, 70 => -4102, _ => -4120 };
+            self.invoke_named(target, "ChartType", InvokeKind::Put, &[AutoValue::I4(whole)])?;
+            return self.change_chart(target, call, |chart| {
+                for series in chart.plots.iter_mut().flat_map(|plot| &mut plot.series) {
+                    series.exploded = vec![(None, 25)];
+                }
+                Ok(())
+            });
+        }
         if let Some((_, kind)) = kinds.iter().find(|(known, _)| *known == xl) {
             return self.design_chart(target, call, &[crate::ChartDesign::Kind((*kind).into())]);
         }
@@ -739,10 +782,7 @@ impl WorkbookAutomation {
     /// Whether the chart shows a title: one it holds, or the automatic title of a chart with a
     /// single series that has not had its title removed.
     pub(super) fn shows_title(c: &calc_doc_model::Chart) -> bool {
-        c.title.is_some()
-            || c.title_formula.is_some()
-            || c.automatic_title()
-            || !c.auto_title_deleted && c.plots.iter().map(|p| p.series.len()).sum::<usize>() == 1
+        crate::chart_design::shows_title(c)
     }
     pub(super) fn chart_plot_visible_only(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
@@ -899,6 +939,9 @@ impl WorkbookAutomation {
         };
         self.command(call, |s| {
             let kept = Self::chart_orientation(s, sheet, &part);
+            // A chart from a file keeps the side its series run along (Excel 16.0.20729).
+            let from_file = Self::charts_of(s, sheet).iter().any(|chart| chart.part == part && crate::chart::from_file(s.host(), chart));
+            let explicit = explicit.or(kept.filter(|_| from_file));
             let layout = chart_source::source_layout(s.host(), area, explicit, kept);
             Ok(WorkbookCommand::ChartSource {
                 sheet,
@@ -1149,13 +1192,22 @@ impl WorkbookAutomation {
             let place = Self::series_place(chart, key)?;
             let (plot, index) = Self::series_location(chart, place)?;
             let series = &chart.plots[plot].series[index];
-            let data = if values { &series.values } else { &series.categories };
-            let Some(data) = data else {
-                return Ok(None);
-            };
             let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
             let layouts = host.chart_source_layouts(chart.plot_visible_only);
-            Ok(Some(host.chart_data_values(data, origin, layouts.as_ref()).0))
+            let read = |data: &Option<ChartData>| data.as_ref().map(|data| host.chart_data_values(data, origin, layouts.as_ref()).0);
+            if values {
+                return Ok(read(&series.values));
+            }
+            // A series without names has those of the first one, or its points are counted: in text along X values
+            // (Excel 16.0.20729).
+            let along = matches!(chart.plots[plot].kind.as_str(), "scatterChart" | "bubbleChart");
+            let count = read(&series.values).map_or(0, |points| points.len());
+            let counted = || (1..=count).map(|at| Some(if along { CalcValue::text(calc_value::ExcelText::from_interop_assignment(&at.to_string())) } else { CalcValue::number(at as f64) })).collect();
+            let shared = || chart.plots[plot].series.first().filter(|_| !along).and_then(|first| read(&first.categories)).map(|mut names| {
+                names.resize(count, None);
+                names
+            });
+            Ok(Some(read(&series.categories).or_else(shared).unwrap_or_else(counted)))
         })??;
         let Some(points) = result else {
             return Ok(AutoValue::Empty);
@@ -1216,11 +1268,8 @@ impl WorkbookAutomation {
                         .map(|x| x.name().text().to_string_lossy())
                         .ok_or_else(geometry::type_mismatch)?;
                     let qualifier = format!("'{}'!", name.replace('\'', "''"));
-                    ChartSeriesSource::Reference(geometry::address(
-                        &ReferenceLike::area(*area),
-                        AddressOptions::default(),
-                        Some(&qualifier),
-                    )?)
+                    let cells = geometry::address(&ReferenceLike::area(*area), AddressOptions::default(), None)?;
+                    ChartSeriesSource::Reference(format!("{qualifier}{cells}"))
                 }
                 (None, Some(source)) => source.clone(),
                 _ => return Err(geometry::type_mismatch()),
@@ -1345,23 +1394,27 @@ impl WorkbookAutomation {
             .into_iter()
             .filter_map(|item| match item {
                 crate::DrawingItem::Shape(id) if seen.insert(id) => shapes.iter().find(|shape| {
-                    shape.id == id && matches!(shape.kept.as_deref(), Some("ActiveX control" | "OLE object"))
+                    shape.id == id && (shape.control.is_some() || matches!(shape.kept.as_deref(), Some("ActiveX control" | "OLE object")))
                 }),
                 _ => None,
             })
             .collect()
     }
-    fn ole_name(target: &ObjectRef) -> Result<&str, AutoError> {
+    fn is_ole_object(target: &ObjectRef, shape: &Shape) -> bool {
         match &target.key {
-            ObjectKey::Report { item: ReportItem::OleObject(name), .. } => Ok(name),
-            _ => Err(geometry::type_mismatch()),
+            ObjectKey::Report { item: ReportItem::OleObject(name), .. } => shape.name.eq_ignore_ascii_case(name),
+            ObjectKey::Report { item: ReportItem::PlacedControl(id), .. } => shape.id == *id,
+            _ => false,
         }
     }
-    fn ole_object<T>(&self, target: &ObjectRef, read: impl Fn(usize, &Shape) -> T) -> Result<T, AutoError> {
-        let name = Self::ole_name(target)?;
+    /// What `OLEObjects` gives for `shape`.
+    pub(super) fn ole_item(shape: &Shape) -> ReportItem {
+        if shape.control.is_some() { ReportItem::PlacedControl(shape.id) } else { ReportItem::OleObject(shape.name.clone()) }
+    }
+    pub(super) fn ole_object<T>(&self, target: &ObjectRef, read: impl Fn(usize, &Shape) -> T) -> Result<T, AutoError> {
         self.read_host(target, |session, sheet, _| {
             let objects = Self::ole_objects_of(session, sheet);
-            let at = objects.iter().position(|shape| shape.name.eq_ignore_ascii_case(name));
+            let at = objects.iter().position(|shape| Self::is_ole_object(target, shape));
             at.map(|at| read(at, objects[at])).ok_or_else(|| AutoError::excel(424, "Object required"))
         })
     }
@@ -1395,7 +1448,7 @@ impl WorkbookAutomation {
             };
             let found = found
                 .ok_or_else(|| AutoError::excel(1004, "Unable to get the OLEObjects property of the Worksheet class"))?;
-            Ok(report(workbook, sheet, "OLEObject", ReportItem::OleObject(found.name.clone())))
+            Ok(report(workbook, sheet, "OLEObject", Self::ole_item(found)))
         })
     }
     pub(super) fn ole_object_name(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -1413,17 +1466,18 @@ impl WorkbookAutomation {
     pub(super) fn ole_object_top_left_cell(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.shape_top_left_cell(&self.ole_shape(target)?, call)
     }
+    /// Excel gives the place of these objects as a Double, and a shape's as a Single.
     pub(super) fn ole_object_left(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.shape_left(&self.ole_shape(target)?, call)
+        self.shape_left(&self.ole_shape(target)?, call).map(double)
     }
     pub(super) fn ole_object_top(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.shape_top(&self.ole_shape(target)?, call)
+        self.shape_top(&self.ole_shape(target)?, call).map(double)
     }
     pub(super) fn ole_object_width(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.shape_width(&self.ole_shape(target)?, call)
+        self.shape_width(&self.ole_shape(target)?, call).map(double)
     }
     pub(super) fn ole_object_height(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.shape_height(&self.ole_shape(target)?, call)
+        self.shape_height(&self.ole_shape(target)?, call).map(double)
     }
 
     // --- shapes ---------------------------------------------------------------------------------
@@ -1601,6 +1655,7 @@ impl WorkbookAutomation {
         let (kind, stacked, then) = match chart_kind(if xl == -1 { 51 } else { xl }) {
             Ok((kind, stacked)) => (kind, stacked, None),
             Err(_) if matches!(xl, 53 | 59 | 63..=67 | 77 | 81 | 82 | -4151) => ("column", false, Some(xl)),
+            Err(_) if matches!(xl, 69 | 70 | 80) || IN_SPACE.iter().any(|(known, _)| *known == xl) => ("column", false, Some(xl)),
             Err(_) if matches!(xl, 72..=75) => ("scatter", false, Some(xl)),
             Err(error) => return Err(error),
         };
@@ -1828,7 +1883,7 @@ impl WorkbookAutomation {
             1 => ("straightConnector1", None),
             2 => ("bentConnector3", Some("Elbow Connector")),
             3 => ("curvedConnector3", Some("Curved Connector")),
-            _ => return Err(AutoError::excel(-2147024809, "The specified value is out of range.")),
+            _ => return Err(AutoError::excel(1004, "The specified value is out of range.")),
         };
         self.add_shape(
             target,
@@ -1910,7 +1965,6 @@ impl WorkbookAutomation {
             let (_, sheet, _) = Self::report_key(target)?;
             return self.command(call, |session| {
                 Self::control_of(session, sheet, id)?;
-                self.guard_drawing_objects(session, sheet)?;
                 Ok(WorkbookCommand::FormControlVisibility { sheet, id, visible })
             });
         }
@@ -2114,7 +2168,8 @@ impl WorkbookAutomation {
             let shape = Self::shape_of(s, sheet, id)?;
             // The standard's file has no upArrow; it is a downArrow upside down.
             let geometry = shape.geometry.map(|own| if own == "upArrow" { "downArrow".to_owned() } else { own });
-            let geometry = geometry.ok_or_else(|| AutoError::not_modelled("Adjustments of a freeform", SHAPES))?;
+            // Drawn from points: nothing to adjust.
+            let Some(geometry) = geometry else { return Ok((String::new(), Vec::new())) };
             let preset = calc_doc_model::preset_geometry::preset(&geometry, &shape.adjust)
                 .ok_or_else(|| AutoError::not_modelled(format!("Adjustments of the preset {geometry}"), SHAPES))?;
             let values = preset.adjust.into_iter()
@@ -2516,10 +2571,9 @@ impl WorkbookAutomation {
     pub(super) fn connector_end_site(&self, t: &ObjectRef, c: &Call<'_>) -> Reply {
         self.connector_end_state(t, c, false, Self::site_of)
     }
-    /// The 1-based connection site an end is glued to; an unglued end has none.
+    /// The 1-based connection site an end is glued to; an unglued end reads -1 (Excel 16.0.20729).
     fn site_of(end: Option<calc_doc_model::ShapeConnection>) -> Result<AutoValue, AutoError> {
-        end.map(|e| AutoValue::I4(e.site as i32 + 1))
-            .ok_or_else(|| AutoError::excel(1004, "Application-defined or object-defined error"))
+        Ok(AutoValue::I4(end.map_or(-1, |e| e.site as i32 + 1)))
     }
     fn connector_end_shape(&self, target: &ObjectRef, call: &Call<'_>, begin: bool) -> Reply {
         no_args(call)?;
@@ -2597,6 +2651,13 @@ impl WorkbookAutomation {
     }
 }
 
+/// `XlChartType` of the charts in space that DNA Calc makes, by the chart commands' kinds.
+const IN_SPACE: [(i64, &str); 18] = [
+    (54, "column-3d"), (55, "column-3d-stacked"), (56, "column-3d-percent"), (-4100, "column-3d-deep"), (60, "bar-3d"), (61, "bar-3d-stacked"),
+    (62, "bar-3d-percent"), (-4101, "line-3d"), (-4098, "area-3d"), (78, "area-3d-stacked"), (79, "area-3d-percent"), (-4102, "pie-3d"),
+    (68, "pie-of-pie"), (71, "bar-of-pie"), (83, "surface"), (84, "surface-wireframe"), (85, "contour"), (86, "contour-wireframe"),
+];
+
 /// Whether `value` is a member of `XlChartType`.
 pub(super) fn is_xl_chart_type(value: i64) -> bool {
     matches!(value, 1 | 4 | 5 | 15 | 51..=123 | 140)
@@ -2627,4 +2688,11 @@ fn chart_kind(xl_type: i64) -> Result<(&'static str, bool), AutoError> {
             ));
         }
     })
+}
+
+fn double(value: AutoValue) -> AutoValue {
+    match value {
+        AutoValue::R4(value) => AutoValue::R8(value.into()),
+        other => other,
+    }
 }

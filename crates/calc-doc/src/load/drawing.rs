@@ -1156,6 +1156,8 @@ fn object_shape(node: &Node, anchor: ChartAnchor) -> Option<Shape> {
         tip: link.attribute("tooltip").map(str::to_owned),
     });
     shape.title = identity.attribute("title").map(str::to_owned);
+    shape.decorative = identity.child("extLst").into_iter().flat_map(|list| &list.children)
+        .filter_map(|ext| ext.child("decorative")).any(|own| own.flag("val"));
     shape.lock_aspect = non_visual.children.iter()
         .flat_map(|own| &own.children)
         .any(|locks| locks.local.ends_with("Locks") && locks.flag("noChangeAspect"));
@@ -1341,6 +1343,7 @@ fn colour(fill: &Node) -> Option<ShapeColour> {
     let base = match c.local.as_str() {
         "srgbClr" => ShapeColour::Rgb(u32::from_str_radix(c.attribute("val")?, 16).ok()?),
         "schemeClr" => ShapeColour::Scheme(c.attribute("val")?.to_owned()),
+        "prstClr" => ShapeColour::Rgb(preset_colour(c.attribute("val")?)?),
         _ => return None,
     };
     // The modifiers (`a:lumMod`, `a:tint`, `a:alpha`, ...) in file order; one without a value is kept out.
@@ -1350,6 +1353,29 @@ fn colour(fill: &Node) -> Option<ShapeColour> {
         .filter_map(|m| Some((m.local.clone(), m.number("val")?)))
         .collect();
     Some(if modifiers.is_empty() { base } else { ShapeColour::Modified(Box::new(base), modifiers) })
+}
+
+/// A color by its name (`a:prstClr`): the sixteen of HTML, of which shadows use black.
+pub(super) fn preset_colour(name: &str) -> Option<u32> {
+    Some(match name {
+        "black" => 0,
+        "white" => 0xFF_FFFF,
+        "silver" => 0xC0_C0C0,
+        "gray" | "grey" => 0x80_8080,
+        "red" => 0xFF_0000,
+        "maroon" => 0x80_0000,
+        "yellow" => 0xFF_FF00,
+        "olive" => 0x80_8000,
+        "lime" => 0x00_FF00,
+        "green" => 0x00_8000,
+        "aqua" | "cyan" => 0x00_FFFF,
+        "teal" => 0x00_8080,
+        "blue" => 0x00_00FF,
+        "navy" => 0x00_0080,
+        "fuchsia" | "magenta" => 0xFF_00FF,
+        "purple" => 0x80_0080,
+        _ => return None,
+    })
 }
 
 /// `a:outerShdw` of an `a:effectLst`.
@@ -1463,6 +1489,9 @@ fn custom_geometry(node: &Node) -> CustomGeometry {
 }
 
 fn shape_properties(shape: &mut Shape, properties: &Node) {
+    // One of the schema's words, as it goes back into the file.
+    shape.black_white = properties.attribute("bwMode")
+        .filter(|mode| mode.bytes().all(|b| b.is_ascii_alphabetic())).map(str::to_owned);
     if let Some(xfrm) = properties.child("xfrm") {
         shape.rotation = xfrm.number("rot").unwrap_or(0);
         shape.flip_horizontal = xfrm.flag("flipH");

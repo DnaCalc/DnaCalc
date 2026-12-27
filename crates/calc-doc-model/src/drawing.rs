@@ -567,6 +567,10 @@ pub struct Shape {
     pub description: Option<String>,
     /// `cNvPr title`.
     pub title: Option<String>,
+    /// Only decoration: a screen reader passes it over (`adec:decorative` of `cNvPr`).
+    pub decorative: bool,
+    /// `bwMode` of the object's properties: how it looks in black and white.
+    pub black_white: Option<String>,
     /// `noChangeAspect` of the object's locks: sizing one side sizes the other. (dc-3zb90)
     pub lock_aspect: bool,
     /// The saved DrawingML macro assignment, if any.
@@ -629,6 +633,9 @@ pub struct Shape {
     /// (its fallback picture), `ink` (its fallback picture), `SmartArt` (the drawing Excel caches) or `OLE object`
     /// (its picture). `None` for an ordinary object.
     pub kept: Option<String>,
+    /// The class of the ActiveX control that an add-in put here while the program runs (`OLEObjects.Add`). The program shows
+    /// the control's own window over the object's place, and a save leaves the object out.
+    pub control: Option<String>,
     /// An equation's OMML (`a14:m`'s `m:oMathPara` or `m:oMath`), for drawing it from its own markup.
     pub math: Option<DrawingNode>,
     /// What a [`ShapeKind::Slicer`] shows.
@@ -656,6 +663,8 @@ impl Shape {
             name,
             description: None,
             title: None,
+            decorative: false,
+            black_white: None,
             lock_aspect: false,
             macro_name: None,
             link: None,
@@ -690,6 +699,7 @@ impl Shape {
             end: None,
             children: Vec::new(),
             kept: None,
+            control: None,
             math: None,
             slicer: None,
             source_part: None,

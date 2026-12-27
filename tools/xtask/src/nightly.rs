@@ -10,9 +10,11 @@
 //! ~/nightly-build/CalcVBA      the clone for step 5
 //! ~/nightly-build/nights.tsv   one line a night
 //! ~/nightly-build/logs/        <date>.check.log, .repair.md, .repair.patch, .publish.log,
-//!                              .calcvba.log, .addins.log
+//!                              .calcvba.log, .addins.log, .differences.log
 //! ~/nightly-build/libraries/   the packages of the libraries for other languages, from the last night
 //! ~/nightly-build/linux-addins/  sources and builds of step 7; packages/ holds what add-in authors need
+//! ~/nightly-build/CalcFunc-Evidence  every kept Excel answer, for step 8
+//! ~/nightly-build/measured/    what step 8 found, for the Handbook: the reports, and `pin`, the commit that holds the lists
 //! ```
 //!
 //! 1. Pull master, build the workspace and run every test (`check --all`).
@@ -24,7 +26,8 @@
 //! 4. After a pass, dnacalc.com is packed from exactly that commit, opened in a browser, published
 //!    and compared with what was packed. `site publish --checked` asks the web server
 //!    itself and puts the previous release back when it differs. A second look the way a visitor
-//!    comes, through https://dnacalc.com, only reports.
+//!    comes, through https://dnacalc.com, only reports. While the web server has another header file
+//!    than the release, the release is packed and tried but waits for `--publish`.
 //!
 //! 5. Last, whatever DNA Calc's result, CalcVBA's master is tested in ~/nightly-build/CalcVBA:
 //!    natively and as WebAssembly in Node (its GitHub checks are off). That result has a column
@@ -38,6 +41,10 @@
 //!    That has a column of its own and publishes nothing. It downloads .NET and the sources, so a file
 //!    ~/nightly-build/addins.hold, whose first line says why, keeps it off.
 //!
+//! 8. Last, when DNA Calc passed, it is compared with every kept Excel answer (`cargo xtask differences measure`), and the
+//!    lists of what differs are pushed. A column of its own; it holds nothing back. docs/maintenance/RESULTS.md says
+//!    what happens to a difference.
+//!
 //! A red night files nothing here: the morning loose-ends run reads the line (AGENTS.md, "Red
 //! master").
 use crate::cargo::{self, Workspace};
@@ -49,8 +56,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::time::Instant;
 
-pub const USAGE: &str = "usage: cargo xtask nightly [--no-repair] [--no-publish] | --commit <commit> [--hold] | --publish | --calcvba\n       (--commit takes that commit of master instead of its tip and repairs nothing; --hold packs and\n       tries the site but leaves the publish to --publish; --calcvba only tests CalcVBA; both of these\n       put their result in the newest night)";
-const HEADER: &str = "date\tcommit\tresult\tpassed\tfailed\tminutes\tnote\trepaired\tpublished\tcalcvba\tlibraries\taddins";
+pub const USAGE: &str = "usage: cargo xtask nightly [--no-repair] [--no-publish] | --commit <commit> [--hold] | --publish | --calcvba | --differences\n       (--commit takes that commit of master instead of its tip and repairs nothing; --hold packs and\n       tries the site but leaves the publish to --publish; --calcvba only tests CalcVBA, and\n       --differences only compares with Excel's kept answers; these three\n       put their result in the newest night)";
+const HEADER: &str = "date\tcommit\tresult\tpassed\tfailed\tminutes\tnote\trepaired\tpublished\tcalcvba\tlibraries\taddins\tdifferences";
 const FREE_GB: u64 = 30;
 /// CalcVBA's build output was 18 GB with debug information, which this build leaves out.
 const CALCVBA_FREE_GB: u64 = 25;
@@ -58,6 +65,16 @@ const CALCVBA_FREE_GB: u64 = 25;
 const LIBRARIES_FREE_GB: u64 = 20;
 /// .NET, both libraries, the samples and the test programs of four packages.
 const ADDINS_FREE_GB: u64 = 25;
+/// Two builds of the harness, and the reports of three comparisons.
+const DIFFERENCES_FREE_GB: u64 = 25;
+/// What a comparison writes in the repository.
+const MEASURED: [&str; 5] = [
+    "crates/calc-func/witness-status.tsv",
+    "crates/calc-func/class-status.tsv",
+    "crates/calc-func/witness-differences.tsv",
+    "crates/calc-func/differences.tsv",
+    "docs/plan/RELEASES.md",
+];
 /// The tests that cannot pass as WebAssembly in Node, one name a line, in CalcVBA's repository.
 const CALCVBA_KNOWN: &str = "scripts/run-wasm-known-failures.txt";
 /// More failures than this is not small breakage.
@@ -83,6 +100,8 @@ pub struct Night {
     pub libraries: String,
     /// Excel-DNA and xlOil on Linux: `passed: ...`, `failed: ...` or `-`.
     pub addins: String,
+    /// The comparison with Excel's kept answers: how many cases differ and how many are new, why it did not run, or `-`.
+    pub differences: String,
 }
 
 impl Night {
@@ -104,12 +123,13 @@ impl Night {
             clean(&self.calcvba),
             clean(&self.libraries),
             clean(&self.addins),
+            clean(&self.differences),
         ]
         .join("\t")
     }
 
     /// Lines written before 22 December 2026 have seven columns, before the 24th nine, before the 25th ten,
-    /// before the 26th eleven.
+    /// before the 26th eleven, before the 28th twelve.
     fn parse(line: &str) -> Option<Self> {
         let f: Vec<&str> = line.split('\t').collect();
         if f.len() < 7 || !f[0].starts_with("20") {
@@ -129,6 +149,7 @@ impl Night {
             calcvba: rest(9),
             libraries: rest(10),
             addins: rest(11),
+            differences: rest(12),
         })
     }
 }
@@ -270,15 +291,7 @@ needs.",
     }
 
     fn push(&self) -> Result<(), String> {
-        let mut last = String::new();
-        for _ in 0..3 {
-            git(&self.root, &["pull", "--no-rebase", "--no-edit", "-q"])?;
-            match git(&self.root, &["push", "-q", "origin", "master"]) {
-                Ok(_) => return Ok(()),
-                Err(e) => last = e,
-            }
-        }
-        Err(last)
+        push(&self.root)
     }
 
     /// One `cargo xtask site` command, its output added to the night's publish log.
@@ -318,6 +331,27 @@ needs.",
 
     /// Publishes the release `prepare` made. The result is the release, and what a visitor would
     /// see differently.
+    /// Whether the web server on this host still has another header file than the release. Then the live site can't pass
+    /// its check, and a publish would only show it for a moment (26 December 2026). Installing the file is root's work.
+    fn headers_are_old(&self, sha: &str) -> bool {
+        let live = fs::read_to_string("/etc/caddy/dnacalc/headers.caddy");
+        let own = git(&self.root, &["show", &format!("{sha}:deploy/caddy/headers.caddy")]);
+        matches!((live, own), (Ok(live), Ok(own)) if !same_text(&live, &own))
+    }
+
+    /// Removes the build output, which is 16 to 45 GB on a host with little room. A release that waits for `--publish`
+    /// stays until the next night.
+    fn clear_target(&self) {
+        let target = self.root.join("target");
+        let kept = self.dir.join("ready-site");
+        let site = target.join("site");
+        let keep = self.night.published.starts_with("ready") && fs::rename(&site, &kept).is_ok();
+        let _ = fs::remove_dir_all(&target);
+        if keep {
+            let _ = fs::create_dir_all(&target).and_then(|()| fs::rename(&kept, &site));
+        }
+    }
+
     fn publish(&self, sha: &str) -> Result<String, String> {
         git(&self.root, &["checkout", "-q", "--detach", sha])?;
         let result = newest_release(&self.root.join("target/site/content")).and_then(|release| {
@@ -415,6 +449,9 @@ needs.",
             let prepared = self.prepare(&sha);
             self.night.published = match prepared {
                 Ok(release) if hold => format!("ready, not published: {release}"),
+                Ok(release) if self.headers_are_old(&sha) => format!(
+                    "ready, not published: {release}; the web server's headers.caddy is not this release's (install it, then --publish)"
+                ),
                 Ok(_) => self.publish(&sha).unwrap_or_else(|e| format!("not published: {e}")),
                 Err(e) => format!("not published: {e}"),
             };
@@ -422,6 +459,65 @@ needs.",
         }
         Ok(())
     }
+}
+
+fn push(root: &Path) -> Result<(), String> {
+    let mut last = String::new();
+    for _ in 0..3 {
+        git(root, &["pull", "--no-rebase", "--no-edit", "-q"])?;
+        match git(root, &["push", "-q", "origin", "master"]) {
+            Ok(_) => return Ok(()),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
+}
+
+/// The comparison with Excel. When it fails, the clone goes back to where it was: a half-made merge or commit would stop
+/// the next night.
+fn differences(root: &Path, dir: &Path, log: &Path) -> Result<String, String> {
+    let before = git(root, &["rev-parse", "HEAD"])?;
+    let result = compare(root, dir, log);
+    if result.is_err() {
+        git(root, &["reset", "--hard", "-q", &before])?;
+    }
+    result
+}
+
+/// Compares master with every kept Excel answer, pushes the lists of what differs, and says how many cases that is.
+fn compare(root: &Path, dir: &Path, log: &Path) -> Result<String, String> {
+    let evidence = dir.join("CalcFunc-Evidence");
+    if !evidence.join(".git").exists() {
+        return Ok("-".into());
+    }
+    let free = free_gb()?;
+    if free < DIFFERENCES_FREE_GB {
+        return Ok(format!("did not run: only {free} GB free, {DIFFERENCES_FREE_GB} needed"));
+    }
+    git(&evidence, &["pull", "--ff-only", "-q"])?;
+    git(root, &["pull", "--no-rebase", "--no-edit", "-q"])?;
+    let measured = dir.join("measured");
+    let _ = fs::remove_dir_all(&measured);
+    let xtask = std::env::current_exe().map_err(|e| e.to_string())?;
+    let mut command = Command::new("timeout");
+    command.arg("3h").arg(&xtask).args(["differences", "measure"]).arg(&measured).env("CARGO_PROFILE_RELEASE_LTO", "false");
+    let (code, text) = check::run_logged(root, &mut command, log)?;
+    if code != Some(0) {
+        git(root, &[&["checkout", "--"], &MEASURED[..]].concat())?;
+        let last = text.lines().rfind(|l| !l.trim().is_empty() && !l.starts_with("END ")).unwrap_or_default();
+        return Ok(format!("failed: {last}"));
+    }
+    let found = text.lines().rfind(|l| l.contains(" cases differ")).unwrap_or("no count was printed");
+    let found = found.split(" (list").next().unwrap_or_default().to_owned();
+    git(root, &[&["add", "--"], &MEASURED[..]].concat())?;
+    if !git(root, &["diff", "--cached", "--name-only"])?.is_empty() {
+        git(root, &["commit", "-q", "-m", &format!("dc-1lmbf: the night's comparison with Excel's kept answers: {found}")])?;
+    }
+    let pin = git(root, &["rev-parse", "HEAD"])?;
+    push(root)?;
+    // Written last: the Handbook takes its figures from here once the commit is on master.
+    fs::write(measured.join("pin"), pin).map_err(|e| e.to_string())?;
+    Ok(found)
 }
 
 /// Tests CalcVBA's master and says how it went.
@@ -634,6 +730,11 @@ fn names(report: &Report) -> String {
     out.join(", ")
 }
 
+/// The same text, whatever its line ends and what blank lines follow it.
+fn same_text(a: &str, b: &str) -> bool {
+    a.trim_end().lines().eq(b.trim_end().lines())
+}
+
 fn newest_release(dir: &Path) -> Result<PathBuf, String> {
     fs::read_dir(dir)
         .map_err(|e| format!("{}: {e}", dir.display()))?
@@ -666,6 +767,13 @@ fn start(raw: &[String]) -> Result<(), String> {
         println!("NIGHTLY calcvba {}", night.calcvba);
         return record(&nights, &night, false);
     }
+    if raw.iter().any(|a| a == "--differences") {
+        let mut night = read_nights(&nights)?.pop().ok_or("no night is recorded")?;
+        let log = dir.join("logs").join(format!("{}.differences.log", night.date));
+        night.differences = differences(&root, &dir, &log)?;
+        println!("NIGHTLY differences {}", night.differences);
+        return record(&nights, &night, false);
+    }
     if raw.iter().any(|a| a == "--publish") {
         let night = read_nights(&nights)?.pop().ok_or("no night is recorded")?;
         if night.result != "green" || !night.published.starts_with("ready") {
@@ -690,6 +798,7 @@ fn start(raw: &[String]) -> Result<(), String> {
             calcvba: "-".into(),
             libraries: "-".into(),
             addins: "-".into(),
+            differences: "-".into(),
             ..Default::default()
         },
         root,
@@ -709,25 +818,30 @@ fn start(raw: &[String]) -> Result<(), String> {
     if hold {
         return result; // --publish needs the packed release; the next night removes it
     }
-    // Build output is 16 to 45 GB and the host has little room.
-    let _ = fs::remove_dir_all(run.root.join("target"));
+    run.clear_target();
     run.night.calcvba = calcvba(&run.dir, &run.log("calcvba.log"))
         .unwrap_or_else(|e| format!("did not run: {e}"));
     record(&nights, &run.night, false)?;
     run.night.libraries = libraries(&run.root, &run.dir).unwrap_or_else(|e| format!("failed: {e}"));
     record(&nights, &run.night, false)?;
-    let _ = fs::remove_dir_all(run.root.join("target"));
+    run.clear_target();
     run.night.addins = addins(&run.root, &run.dir, &run.log("addins.log"))
         .unwrap_or_else(|e| format!("did not run: {e}"));
     record(&nights, &run.night, false)?;
-    let _ = fs::remove_dir_all(run.root.join("target"));
+    run.clear_target();
+    if run.night.result == "green" {
+        run.night.differences = differences(&run.root, &run.dir, &run.log("differences.log"))
+            .unwrap_or_else(|e| format!("did not run: {e}"));
+        record(&nights, &run.night, false)?;
+        run.clear_target();
+    }
     result
 }
 
 pub fn run(raw: &[String]) -> ExitCode {
     let args: Vec<&str> = raw.iter().map(String::as_str).collect();
     let known = match args.as_slice() {
-        ["--calcvba"] | ["--publish"] => true,
+        ["--calcvba"] | ["--publish"] | ["--differences"] => true,
         ["--commit", commit, rest @ ..] => {
             commit.len() >= 9 && commit.chars().all(|c| c.is_ascii_hexdigit()) && matches!(rest, [] | ["--hold"])
         }
@@ -765,6 +879,7 @@ mod tests {
             calcvba: "passed 47d356512: 5444 native and 1324 WebAssembly tests".into(),
             libraries: "failed: C# guide; not run: PowerShell (no pwsh)".into(),
             addins: "passed: 25 tests, 22 samples built".into(),
+            differences: "191 cases differ, 2 of them new".into(),
         };
         let read = Night::parse(&night.line()).unwrap();
         assert_eq!(read.note, "a tab and a newline");
@@ -772,9 +887,16 @@ mod tests {
         assert_eq!(read.calcvba, night.calcvba);
         assert_eq!(read.libraries, night.libraries);
         assert_eq!(read.addins, night.addins);
+        assert_eq!(read.differences, night.differences);
         let old = Night::parse("2026-12-20\td1a8e99ee\tred\t1\t0\t14\t-").unwrap();
         assert_eq!((old.repaired.as_str(), old.published.as_str()), ("-", "-"));
         assert!(Night::parse(HEADER).is_none());
+    }
+
+    #[test]
+    fn a_header_file_differs_by_its_lines_only() {
+        assert!(same_text("a\r\nb\r\n", "a\nb"));
+        assert!(!same_text("a\nb\n", "a\nc\n"));
     }
 
     #[test]

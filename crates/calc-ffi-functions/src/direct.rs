@@ -41,9 +41,8 @@ impl Cells {
             .sheets
             .iter()
             .find(|(sheet, ..)| *sheet == cell.sheet())?;
-        (cell.column() <= *columns)
-            .then(|| values.get(((cell.row() - 1) * columns + cell.column() - 1) as usize))
-            .flatten()
+        let at = u64::from(cell.row() - 1) * u64::from(*columns) + u64::from(cell.column() - 1);
+        values.get(usize::try_from(at).ok()?).filter(|_| cell.column() <= *columns)
     }
 
     /// The values a reference names: one value of one cell, an array of more.

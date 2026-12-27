@@ -131,6 +131,7 @@ struct Inner {
     after_commit: RefCell<Option<Box<dyn FnOnce(Stamp)>>>,
     type_ahead: TypeAhead,
     macro_view: RefCell<Option<Rc<dyn Fn(ViewRequest)>>>,
+    scroll_to: RefCell<Option<Rc<dyn Fn(Key, bool)>>>,
     /// What the last click does by itself, while its macro may wait at a question.
     waiting_click: RefCell<Option<Box<dyn FnOnce()>>>,
     /// Keys that macros sent and the page has yet to press.
@@ -142,6 +143,11 @@ struct Inner {
     editor_selection: RefCell<Option<EditorSelection>>,
     /// The crash-recovery journal of this session, when the host gave it a store.
     journal: RefCell<Option<dna_skin_runtime::journal::Writer>>,
+    /// The change that the workbook works on now, by its turn, and how many there were.
+    changing: Cell<Option<u64>>,
+    change_turns: Cell<u64>,
+    /// What the workbook is after the last change, until the page shows it.
+    unshown: Cell<Option<Stamp>>,
 }
 
 /// The format and permission watches of one selection, shared by every command that shows state.
@@ -233,6 +239,7 @@ pub struct Session {
     edit: RwSignal<u64>,
     navigation_flags: RwSignal<u64>,
     seam: RwSignal<u64>,
+    working: RwSignal<bool>,
     notice: RwSignal<u64>,
     look: RwSignal<u64>,
     status: RwSignal<u64>,
@@ -264,6 +271,9 @@ impl FormulaPort for Session {
         });
     }
 }
+
+/// How long a change may take before the status bar says "Working".
+const WORKING_AFTER: std::time::Duration = std::time::Duration::from_secs(1);
 
 fn tick(signal: impl Update<Value = u64>) {
     signal.update(|count| *count = count.wrapping_add(1));
@@ -308,12 +318,16 @@ impl Session {
                 after_commit: RefCell::new(None),
                 type_ahead: TypeAhead::default(),
                 macro_view: RefCell::new(None),
+                scroll_to: RefCell::new(None),
                 waiting_click: RefCell::new(None),
                 sent_keys: RefCell::default(),
                 pressing: Cell::new(false),
                 alt_tap: Cell::new(false),
                 alt_letter: RefCell::default(),
                 editor_selection: RefCell::new(None),
+                changing: Cell::new(None),
+                change_turns: Cell::new(0),
+                unshown: Cell::new(None),
                 journal: RefCell::new(None),
             })),
             stamp: RwSignal::new(0),
@@ -322,6 +336,7 @@ impl Session {
             edit: RwSignal::new(0),
             navigation_flags: RwSignal::new(0),
             seam: RwSignal::new(0),
+            working: RwSignal::new(false),
             notice: RwSignal::new(0),
             look: RwSignal::new(0),
             status: RwSignal::new(0),
@@ -427,6 +442,7 @@ impl Session {
         }
         self.replay_type_ahead(&inner);
         self.press_sent_keys();
+        self.time_change(&inner, changes.committed);
     }
 
     fn replay_type_ahead(self, inner: &Inner) {
@@ -813,6 +829,13 @@ impl Session {
             self.press_sent_keys();
             return;
         }
+        if let ViewRequest::ScrollTo { sheet, row, column, show_active } = request {
+            let handle = self.inner().scroll_to.borrow().clone();
+            if let Some(handle) = handle {
+                handle(Key(sheet.0, sheet.1, row, column), show_active);
+            }
+            return;
+        }
         let handle = self.inner().macro_view.borrow().clone();
         if let Some(handle) = handle {
             handle(request);
@@ -871,6 +894,12 @@ impl Session {
     /// The shell owns presentation requests. The session holds them while a text draft is active.
     pub fn on_macro_view(self, handle: impl Fn(ViewRequest) + 'static) {
         self.inner().macro_view.replace(Some(Rc::new(handle)));
+    }
+
+    /// The grid scrolls itself where code scrolls its window: to this first cell, and then to the active cell where
+    /// that is out of view and the second value is true.
+    pub fn on_scroll_to(self, handle: impl Fn(Key, bool) + 'static) {
+        self.inner().scroll_to.replace(Some(Rc::new(handle)));
     }
 
     /// Shows a failure the carrier met (a worker that would not start, a file that would not read).
@@ -968,6 +997,56 @@ impl Session {
     /// A page-local revision for discarding asynchronous work when the draft changes.
     pub fn draft_revision(self) -> u64 {
         self.edit.get()
+    }
+
+    /// Whether a change to the workbook has taken longer than [`WORKING_AFTER`] and isn't on the page yet.
+    pub fn working(self) -> bool {
+        self.working.get()
+    }
+
+    /// Whether a change that was sent is still without its answer, or the page doesn't show yet what it made.
+    pub fn change_on_its_way(self) -> bool {
+        self.seam.track();
+        self.stamp.track();
+        !self.peek(|client| matches!(client.seam(), Seam::Idle)) || self.inner().unshown.get().is_some()
+    }
+
+    /// Follows how long the workbook takes over a change, for [`Self::working`].
+    fn time_change(self, inner: &Inner, committed: Option<Stamp>) {
+        if committed.is_some() {
+            inner.unshown.set(committed);
+        }
+        let changing = {
+            let client = inner.client.borrow();
+            let waits = inner.unshown.get().zip(client.stamp()).is_some_and(|(made, shown)| {
+                shown.workbook == made.workbook && (shown.model < made.model || shown.view < made.view)
+            });
+            if !waits {
+                inner.unshown.set(None);
+            }
+            waits || client.changing()
+        };
+        if changing == inner.changing.get().is_some() {
+            return;
+        }
+        if !changing {
+            inner.changing.set(None);
+            if self.working.get_untracked() {
+                self.working.set(false);
+            }
+            return;
+        }
+        let turn = inner.change_turns.get().wrapping_add(1);
+        inner.change_turns.set(turn);
+        inner.changing.set(Some(turn));
+        if cfg!(target_arch = "wasm32") {
+            set_timeout(move || {
+                let same = self.inner.try_get_value().is_some_and(|inner| inner.changing.get() == Some(turn));
+                if same {
+                    self.working.set(true);
+                }
+            }, WORKING_AFTER);
+        }
     }
 
     pub fn mode(self) -> InputMode {
@@ -1652,6 +1731,16 @@ impl Session {
             client.tell_click(areas, right, complete);
             Changes::default()
         });
+    }
+
+    /// The link of the cell `at` was followed: a macro or an add-in that listens hears of it.
+    pub fn link_followed(self, at: Key) {
+        if untrack(|| self.summary()).is_some_and(|summary| summary.heard_clicks.links) {
+            self.update(|client| {
+                client.tell_link_followed(at);
+                Changes::default()
+            });
+        }
     }
 
     /// Keep subsequent worksheet input in order while a command obtains the
@@ -2564,6 +2653,16 @@ impl Session {
             Some(crate::commands::StateBinding::Pivot(_)) => pivot.get_untracked(),
             _ => None,
         };
+        // With an object selected the Home tab shows how its text looks.
+        use crate::commands::StateBinding as Binding;
+        let lettered = matches!(
+            spec.state,
+            Some(Binding::Bold | Binding::Italic | Binding::Underline | Binding::FontName | Binding::FontSize | Binding::Horizontal(_) | Binding::Vertical(_))
+        );
+        let text = (lettered && cells.is_none()).then(|| {
+            let text = || crate::charts::object_text(self);
+            if aim { text() } else { untrack(text) }
+        }).flatten().map(|look| dna_skin_runtime::edits::as_format(&look));
         let mut state = spec.state(&context, &StateFacts {
             sparkline: sparkline.as_deref(),
             pivot: pivot.as_deref(),
@@ -2571,7 +2670,7 @@ impl Session {
             chart: chart.as_deref().map(|chart| &chart.facts),
             stamp,
             selection_seq: selection.as_ref().map_or(0, |selection| selection.seq),
-            format: fact(&format, |facts| Some(facts.active) == active),
+            format: text.as_ref().map_or_else(|| fact(&format, |facts| Some(facts.active) == active), Fact::Known),
             geometry: fact(&geometry, |_| on_sheet),
             selected: match cells.as_ref().map(|(areas, _)| areas.as_slice()) { Some([one]) => Some(*one), _ => None },
             sheet_protected: protected(crate::dialogs::protection::sheet_protected),
@@ -2595,6 +2694,10 @@ impl Session {
                 let mode = || self.summary().and_then(|book| book.calculation);
                 if aim { mode() } else { untrack(mode) }
             },
+            chart_part: {
+                let part = || crate::charts::chosen_part(self);
+                if aim { part() } else { untrack(part) }
+            },
             border_tool: {
                 let tool = || self.local::<crate::border_pen::BorderPen>().tool.get();
                 if aim { tool() } else { untrack(tool) }
@@ -2605,6 +2708,20 @@ impl Session {
                 Fact::Unsupported => Fact::Unsupported,
             },
         });
+        if state.enabled && lettered && cells.is_none() {
+            let chart = self.local::<crate::charts::ActiveChart>().0;
+            let chart = if aim { chart.with(Option::is_some) } else { chart.with_untracked(Option::is_some) };
+            let why = if text.is_none() {
+                Some(dna_skin_runtime::edits::NO_TEXT)
+            } else if chart && matches!(spec.state, Some(Binding::Underline | Binding::Horizontal(_) | Binding::Vertical(_))) {
+                Some("The texts of a chart cannot be underlined or aligned yet.")
+            } else {
+                None
+            };
+            if let Some(why) = why {
+                (state.enabled, state.reason) = (false, Some(why.into()));
+            }
+        }
         if inner.commands.borrow().is_declared(&spec.id) {
             (state.enabled, state.reason) = (false, Some(crate::commands::NOT_IN_THIS_WINDOW.into()));
         }

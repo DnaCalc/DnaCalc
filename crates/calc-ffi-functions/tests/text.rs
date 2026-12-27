@@ -38,7 +38,7 @@ fn call(engine: *mut Engine, function: &str, given: &[Value]) -> Vec<u16> {
             ),
             OK
         );
-        let cell = &*(*answer).cells;
+        let cell = &*(*answer).at.cells;
         assert_eq!(cell.kind, TEXT);
         let units = std::slice::from_raw_parts(cell.payload.text, cell.length as usize).to_vec();
         assert_eq!(*cell.payload.text.add(units.len()), 0);
@@ -74,6 +74,13 @@ fn a_name_with_half_a_pair_is_refused_and_says_why() {
             String::from_utf16(units).unwrap(),
             "a text has half of a surrogate pair"
         );
+        // Another thread can do nothing with the engine.
+        let at = engine as usize;
+        std::thread::spawn(move || {
+            let why = f::dna_last_error(at as *const Engine);
+            assert_eq!(f::dna_length(why), 34);
+            f::dna_engine_free(at as *mut Engine);
+        }).join().unwrap();
         f::dna_engine_free(engine);
     }
 }

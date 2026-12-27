@@ -662,6 +662,32 @@ pub struct LoadedWorkbook {
     repairs: Vec<LoadRepair>,
     /// The workbook-scoped defined names no layout save removes.
     fixed_names: Vec<String>,
+    answers: Arc<Answers>,
+}
+
+/// What was read from the file's worksheet parts for one command, for the next: a long list takes seconds to read.
+#[derive(Debug, Default)]
+struct Answers {
+    sortable: Answer<bool>,
+    places: Answer<Option<places::SheetPlaces>>,
+    /// Whether the part has any hyperlink, read or not.
+    linked: Answer<bool>,
+}
+
+#[derive(Debug, Default)]
+struct Answer<T>(std::sync::Mutex<BTreeMap<SheetId, T>>);
+
+impl<T: Clone> Answer<T> {
+    fn of(&self, sheet: SheetId, read: impl FnOnce() -> T) -> T {
+        let held = self.0.lock().ok().and_then(|held| held.get(&sheet).cloned());
+        held.unwrap_or_else(|| {
+            let answer = read();
+            if let Ok(mut held) = self.0.lock() {
+                held.insert(sheet, answer.clone());
+            }
+            answer
+        })
+    }
 }
 
 /// Whether `sheet` has formulas that only its part holds.
@@ -760,17 +786,19 @@ impl LoadedWorkbook {
         pivot::read_records(&self.package, cache, max_records)
     }
 
-    /// Preflight the same print-element writer used by Save.
+    /// Preflight the same print-element writer used by Save. `chart_sheet` says that a sheet without a part is one.
     pub fn check_page_setup(
         &self,
         sheet: SheetId,
+        chart_sheet: bool,
         old: &calc_doc_model::PageSetup,
         new: &calc_doc_model::PageSetup,
     ) -> Result<(), crate::SaveRefusal> {
-        let name = self
-            .sheet(sheet)
-            .map(|s| s.part().name())
-            .unwrap_or("new-worksheet.xml");
+        let name = match self.sheet(sheet) {
+            Some(sheet) => sheet.part().name(),
+            None if chart_sheet => "/chartsheets/new-chart-sheet.xml",
+            None => "new-worksheet.xml",
+        };
         if self
             .sheets
             .iter()
@@ -924,6 +952,13 @@ impl LoadedWorkbook {
         links: &[calc_doc_model::ReviewLink],
     ) -> Result<(), crate::SaveRefusal> {
         if let Some(source) = self.sheet(sheet) {
+            if links.is_empty() && source.review().links.is_empty() && !self.answers.linked.of(sheet, || {
+                self.package.read_xml(source.part().name()).map_or(true, |xml| {
+                    std::str::from_utf8(xml.bytes()).map_or(true, |text| text.contains("hyperlink"))
+                })
+            }) {
+                return Ok(());
+            }
             let xml = self.package.read_xml(source.part().name()).map_err(|e| {
                 crate::SaveRefusal::InvalidPart {
                     part: source.part().name().into(),
@@ -956,6 +991,7 @@ impl LoadedWorkbook {
         previous: &ModelRoot,
     ) -> Result<(), calc_doc_model::ApplyError> {
         self.model = previous.with_imported_worksheets(&self.model)?;
+        self.answers = Arc::default();
         Ok(())
     }
     /// Whether the review drawing is shared.
@@ -1118,7 +1154,9 @@ impl LoadedWorkbook {
     /// The objects and extension settings that stand on cells of `sheet`, by the cells of the file. `None` where one
     /// can't be read.
     pub fn sheet_places(&self, sheet: SheetId) -> Option<places::SheetPlaces> {
-        self.sheet(sheet).map_or(Some(Default::default()), |loaded| places::read(&self.package, loaded.part().name()))
+        self.answers.places.of(sheet, || {
+            self.sheet(sheet).map_or(Some(Default::default()), |loaded| places::read(&self.package, loaded.part().name()))
+        })
     }
 
     fn cell_position_metadata_supported(
@@ -1192,6 +1230,10 @@ impl LoadedWorkbook {
         if notes && self.check_sorted_note_shapes(sheet, self.model().definitions().review_notes(sheet)).is_err() {
             return false;
         }
+        self.answers.sortable.of(sheet, || self.cells_can_be_sorted(sheet))
+    }
+
+    fn cells_can_be_sorted(&self, sheet: SheetId) -> bool {
         let Some(sheet) = self.sheet(sheet) else {
             return true;
         };
@@ -1779,6 +1821,11 @@ impl LoadedWorkbook {
         crate::queries::held(&self.package, &self.workbook_part, &self.sheets)
     }
 
+    /// The workbook's custom views (`Workbook.CustomViews`).
+    pub fn custom_views(&self) -> Result<Vec<crate::CustomView>, crate::PartReadError> {
+        crate::custom_views::held(&self.package, &self.workbook_part, &self.sheets)
+    }
+
     /// The workbook's custom XML items as `Workbook.CustomXMLParts` lists them, without DNA Calc's own.
     pub fn custom_xml_parts(&self) -> Result<Vec<crate::CustomXmlPart>, crate::PartReadError> {
         Ok(crate::custom_xml::held_parts(&self.package)?.into_iter().map(|held| held.part).collect())
@@ -1850,7 +1897,12 @@ impl LoadedWorkbook {
                 WorkbookOp::Clear { area } => own_sheet(area.sheet())?,
                 WorkbookOp::SetArray { array, .. } => own_sheet(array.area().sheet())?,
                 WorkbookOp::SetDataTable(table) => own_sheet(table.area().sheet())?,
-                WorkbookOp::SetPageSetup { sheet, .. } => own_sheet(*sheet)?,
+                // A chart sheet's part takes what it prints with.
+                WorkbookOp::SetPageSetup { sheet, .. } => {
+                    if self.sheet(*sheet).is_none_or(|sheet| sheet.preserved_kind() != Some("chart sheet")) {
+                        own_sheet(*sheet)?;
+                    }
+                }
                 WorkbookOp::SetFormat { at, .. } => own_sheet(at.sheet())?,
                 WorkbookOp::SetAxisFormat(edit) => own_sheet(edit.sheet())?,
                 WorkbookOp::SetScenarios { sheet, .. } => own_sheet(*sheet)?,
@@ -2758,6 +2810,7 @@ fn load_as_it_is(
     let mut scenarios = Vec::new();
     let mut watches = Vec::new();
     let mut data_tables = Vec::new();
+    let mut data_table_cells = 0;
     let mut hidden_rows: Vec<(SheetId, u32, Option<(u32, u32, u32, u32)>)> = Vec::new();
     let mut repairs = Vec::new();
     // The cached chart points every sheet's charts take from (dc-pun36).
@@ -2800,7 +2853,11 @@ fn load_as_it_is(
                 sheet_inputs.push(loaded.inputs);
                 repairs.extend(loaded.repairs);
                 arrays.extend(loaded.arrays);
-                data_tables.extend(loaded.data_tables.iter().copied());
+                // The tables past the limit stay as the file has them, with their saved values.
+                data_tables.extend(loaded.data_tables.iter().copied().take_while(|table| {
+                    data_table_cells += table.area().cell_count();
+                    data_table_cells <= calc_doc_model::DataTable::CELL_LIMIT
+                }));
                 hidden_rows.extend(
                     loaded
                         .hidden_rows
@@ -3142,6 +3199,7 @@ fn load_as_it_is(
         model.with_view_part(Arc::new(view_part))
     };
     Ok(LoadedWorkbook {
+        answers: Arc::default(),
         package: Arc::clone(document.package_arc()),
         model,
         workbook_part: workbook,

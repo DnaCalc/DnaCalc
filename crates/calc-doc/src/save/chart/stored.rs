@@ -68,15 +68,19 @@ fn flatten<'a>(shapes: &'a [Shape], out: &mut BTreeMap<u32, &'a Shape>) {
 /// object changed outside its editable geometry, visibility, name, text, fill and outline is refused, as is any edit of a
 /// kept object (an equation, ink, SmartArt, OLE object: it stays as stored).
 pub(crate) fn plan<'a>(original: &'a [Shape], shapes: &'a [Shape]) -> Result<StoredPlan<'a>, SaveRefusal> {
+    // What an add-in's control stands on lives as long as the program.
+    let saved = |all: &'a [Shape]| all.iter().filter(|shape| shape.control.is_none());
     let mut originals = BTreeMap::new();
-    flatten(original, &mut originals);
+    for shape in saved(original) {
+        flatten(std::slice::from_ref(shape), &mut originals);
+    }
     let sources = originals.clone();
-    let top: BTreeMap<u32, &Shape> = original.iter().map(|s| (s.id, s)).collect();
+    let top: BTreeMap<u32, &Shape> = saved(original).map(|s| (s.id, s)).collect();
     let mut edits = BTreeMap::new();
     let mut new = Vec::new();
     let mut order = Vec::new();
     let mut kept_ids = BTreeSet::new();
-    for now in shapes {
+    for now in saved(shapes) {
         match top.get(&now.id) {
             Some(stored) if stored.kind == now.kind && !kept_ids.contains(&now.id) => {
                 kept_ids.insert(now.id);
@@ -95,7 +99,7 @@ pub(crate) fn plan<'a>(original: &'a [Shape], shapes: &'a [Shape]) -> Result<Sto
             }
         }
     }
-    for stored in original {
+    for stored in saved(original) {
         if !kept_ids.contains(&stored.id) {
             if stored.kept.is_some() {
                 return Err(refuse("Removing a kept drawing object is not modelled"));
@@ -104,7 +108,7 @@ pub(crate) fn plan<'a>(original: &'a [Shape], shapes: &'a [Shape]) -> Result<Sto
         }
     }
     // The order is the plain one when the stored objects keep theirs and every new one comes after them.
-    let stored_order: Vec<u32> = original.iter().map(|s| s.id).filter(|id| kept_ids.contains(id)).collect();
+    let stored_order: Vec<u32> = saved(original).map(|s| s.id).filter(|id| kept_ids.contains(id)).collect();
     let plain: Vec<Slot> = stored_order.iter().map(|&id| Slot::Stored(id)).chain((0..new.len()).map(Slot::New)).collect();
     let layout = (order != plain).then_some(order);
     let mut found: BTreeMap<u32, usize> = BTreeMap::new();
@@ -152,10 +156,19 @@ fn rewritable(stored: &Shape, now: &Shape) -> bool {
     {
         same.crop = stored.crop;
     }
+    // The image that fills a shape comes and goes with its fill.
+    if now.kind != ShapeKind::Picture {
+        (same.media, same.picture) = (stored.media.clone(), stored.picture.clone());
+    }
+    (same.decorative, same.black_white) = (stored.decorative, stored.black_white.clone());
     // A connector unglued (its shape deleted) or glued anew.
     (same.begin, same.end) = (stored.begin, stored.end);
-    // An elbow rerouted to another class takes other adjust values with it.
-    if stored.kind == ShapeKind::Connector {
+    // The points of a freeform.
+    if stored.custom_geometry.is_some() {
+        same.custom_geometry = stored.custom_geometry.clone();
+    }
+    // An elbow rerouted to another class takes other adjust values with it, and a shape can become another one.
+    if matches!(stored.kind, ShapeKind::Connector | ShapeKind::Shape | ShapeKind::TextBox) {
         (same.geometry, same.adjust) = (stored.geometry.clone(), stored.adjust.clone());
     }
     let children = stored.children.len() == now.children.len()
@@ -385,7 +398,7 @@ fn object_patches(
     let line_changed = now.line != stored.line;
     let mut fill_bytes = Vec::new();
     if fill_changed {
-        shapes::fill(&now.fill, &mut fill_bytes).map_err(refuse)?;
+        shapes::fill(&now.fill, remap.fills.get(&now.id), &mut fill_bytes).map_err(refuse)?;
     }
     let effects_el = ix.child(props, "effectLst");
     let effects_bytes = if (&now.shadow, &now.effects) == (&stored.shadow, &stored.effects) {
@@ -403,7 +416,7 @@ fn object_patches(
     };
     if p.empty() {
         // `<xdr:spPr/>`: written whole.
-        let mut body = format!("<{}>", p.name).into_bytes();
+        let mut body = with_attributes(&format!("<{}>", p.name), &[("bwMode", now.black_white.clone())]).into_bytes();
         if placed {
             body.extend(whole.as_bytes());
         }
@@ -420,6 +433,10 @@ fn object_patches(
             }
             None if placed => out.push(((p.tag_end, p.tag_end), whole.into_bytes())),
             _ => {}
+        }
+        if now.black_white != stored.black_white {
+            let tag = String::from_utf8_lossy(&ix.source[p.start..p.tag_end]);
+            out.push(((p.start, p.tag_end), with_attributes(&tag, &[("bwMode", now.black_white.clone())]).into_bytes()));
         }
         let geometry = ix.child(props, "prstGeom").or_else(|| ix.child(props, "custGeom")).or(xfrm);
         let after = geometry.map_or(p.tag_end, |g| ix.els[g].end);
@@ -461,8 +478,9 @@ fn object_patches(
         }
     }
     if (&now.geometry, &now.adjust) != (&stored.geometry, &stored.adjust) {
-        let (Some(name), Some(g)) = (&now.geometry, ix.child(props, "prstGeom")) else {
-            return Err(refuse("A connector's geometry is rewritten only where the file states a preset"));
+        let held = ix.child(props, "prstGeom").or_else(|| ix.child(props, "custGeom"));
+        let (Some(name), Some(g)) = (&now.geometry, held) else {
+            return Err(refuse("A shape's geometry is rewritten only where the file states a preset"));
         };
         let mut element = format!("<a:prstGeom prst=\"{name}\"><a:avLst>");
         for (guide, value) in &now.adjust {
@@ -470,6 +488,12 @@ fn object_patches(
         }
         element.push_str("</a:avLst></a:prstGeom>");
         out.push(((ix.els[g].start, ix.els[g].end), element.into_bytes()));
+    }
+    if now.custom_geometry != stored.custom_geometry && now.geometry.is_none() {
+        let (Some(own), Some(g)) = (&now.custom_geometry, ix.child(props, "custGeom")) else {
+            return Err(refuse("The points of a shape are rewritten only where the file states them"));
+        };
+        out.push(((ix.els[g].start, ix.els[g].end), shapes::own_geometry(own).into_bytes()));
     }
     if now.text != stored.text {
         text_patches(ix, at, obj, stored, now, out)?;
@@ -510,7 +534,7 @@ fn object_patches(
         lock_patch(ix, at, now.lock_aspect, out)?;
     }
     let crop = |shape: &Shape| shape.media.as_ref().map_or([0; 4], |media| media.crop);
-    if crop(now) != crop(stored) {
+    if now.kind == ShapeKind::Picture && crop(now) != crop(stored) {
         let fill = ix.child(at, "blipFill").ok_or_else(|| refuse("Only a picture is cropped"))?;
         let [l, t, r, b] = crop(now);
         let element = format!("<a:srcRect l=\"{l}\" t=\"{t}\" r=\"{r}\" b=\"{b}\"/>").into_bytes();
@@ -535,6 +559,9 @@ fn object_patches(
     }
     if now.link != stored.link {
         link_patch(ix, at, now, remap, out)?;
+    }
+    if now.decorative != stored.decorative {
+        decorative_patch(ix, at, now.decorative, out)?;
     }
     let name = |shape: &Shape| calc_doc_model::file_macro(shape.macro_name.as_deref().unwrap_or_default()).to_string();
     let link = |shape: &Shape| shape.text_link.clone().unwrap_or_default();
@@ -683,6 +710,50 @@ fn link_patch(ix: &Index<'_>, at: usize, now: &Shape, names: &shapes::Names, out
         tag.extend(&link);
     }
     out.push((place, tag));
+    Ok(())
+}
+
+/// Whether the object is only decoration, in the extensions of its `cNvPr`. It follows what [`link_patch`] wrote.
+fn decorative_patch(ix: &Index<'_>, at: usize, on: bool, out: &mut Vec<Patch>) -> Result<(), SaveRefusal> {
+    let own = ix.children(at).find(|&c| ix.els[c].local.starts_with("nv")).and_then(|nv| ix.child(nv, "cNvPr"))
+        .ok_or_else(|| refuse("The stored object has no cNvPr to change"))?;
+    let list = ix.child(own, "extLst");
+    let held = list.and_then(|list| ix.children(list).find_map(|ext| ix.child(ext, "decorative")));
+    if let Some(held) = held {
+        let e = &ix.els[held];
+        let tag = String::from_utf8_lossy(&ix.source[e.start..e.tag_end]);
+        out.push(((e.start, e.tag_end), with_attributes(&tag, &[("val", Some(u8::from(on).to_string()))]).into_bytes()));
+        return Ok(());
+    }
+    if !on {
+        return Ok(());
+    }
+    if let Some(end) = list.and_then(|list| ix.children(list).last()).map(|last| ix.els[last].end) {
+        out.push(((end, end), shapes::DECORATIVE.as_bytes().to_vec()));
+        return Ok(());
+    }
+    let whole = format!("<a:extLst>{}</a:extLst>", shapes::DECORATIVE);
+    let e = &ix.els[own];
+    if let Some(end) = ix.children(own).last().map(|last| ix.els[last].end) {
+        out.push(((end, end), whole.into_bytes()));
+        return Ok(());
+    }
+    let place = (e.start, e.tag_end);
+    let mut tag = match out.iter().position(|(held, _)| *held == place) {
+        Some(at) => String::from_utf8(out.remove(at).1).expect("the tag is UTF-8"),
+        None => String::from_utf8_lossy(&ix.source[place.0..place.1]).into_owned(),
+    };
+    let close = format!("</{}>", e.name);
+    if tag.ends_with("/>") {
+        tag.truncate(tag.len() - 2);
+        tag.push_str(&format!(">{whole}{close}"));
+    } else if e.empty() {
+        // The link has opened it.
+        tag.insert_str(tag.len() - close.len(), &whole);
+    } else {
+        tag.push_str(&whole);
+    }
+    out.push((place, tag.into_bytes()));
     Ok(())
 }
 

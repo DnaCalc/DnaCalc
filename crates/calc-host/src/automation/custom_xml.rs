@@ -175,7 +175,7 @@ fn all_prefixes(tree: &XmlTree) -> Vec<(String, String)> {
 }
 
 fn opened(content: &[u8]) -> Result<OpenItem, AutoError> {
-    let tree = if content.is_empty() { XmlTree::default() } else { XmlTree::parse(content).map_err(|_| failed())? };
+    let tree = if content.is_empty() { XmlTree::default() } else { XmlTree::parse(&calc_doc::as_utf8(content)).map_err(|_| failed())? };
     let prefixes = all_prefixes(&tree);
     Ok(OpenItem { content: content.to_vec(), tree, prefixes })
 }
@@ -692,6 +692,15 @@ impl WorkbookAutomation {
     }
 
     fn with_item(&self, target: &ObjectRef, work: impl FnOnce(&mut OpenItem) -> Reply) -> Reply {
+        // The tree of a part that was read again (after an undo) can hold fewer nodes than one an object still names.
+        let named = match place(target)?.1 {
+            XmlPlace::Node(_, node) => vec![*node],
+            XmlPlace::Nodes(_, nodes) => nodes.clone(),
+            _ => Vec::new(),
+        };
+        let work = |item: &mut OpenItem| {
+            if named.iter().all(|node| item.tree.has(*node)) { work(item) } else { Err(failed()) }
+        };
         let (workbook, id) = part_id(target)?;
         if let Some(part) = self.xml_parts(target)?.into_iter().find(|part| part.id == id) {
             return self.open_item(workbook, &part, work);

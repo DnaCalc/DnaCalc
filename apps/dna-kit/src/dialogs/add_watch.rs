@@ -1,6 +1,6 @@
 //! Add Watch: the cells that Watch Window is to follow.
 
-use crate::dialog::{Commit, Family, Field, FieldId, Kind, Spec, Tab, Target};
+use crate::dialog::{Commit, Family, Field, FieldId, Kind, Picks, Spec, Tab, Target};
 use calc_skin::ModelChange;
 
 const CELLS: FieldId = "add-watch.cells";
@@ -23,7 +23,7 @@ pub(super) static FAMILY: Family = Family {
                 CELLS,
                 "Select the cells that you would like to watch the value of:",
                 Kind::Edit { max_length: 255 },
-            )],
+            ).picks(Picks::Cells)],
         }],
     },
     begin: Family::no_read,

@@ -33,8 +33,9 @@ impl Pool {
             .map(usize::from)
             .unwrap_or(1)
             .clamp(1, 4);
+        // A computer that gives no more threads calculates with fewer. With none, a call is refused.
         let threads = (0..count)
-            .map(|index| {
+            .filter_map(|index| {
                 let receiver = receiver.clone();
                 std::thread::Builder::new()
                     .name(format!("xll-calculation-{index}"))
@@ -42,14 +43,14 @@ impl Pool {
                         // Once for the thread, not for each call.
                         let _screen = calc_xll_abi::AddinScreen::addin();
                         loop {
-                            let job = receiver.lock().unwrap().recv();
+                            let job = receiver.lock().unwrap_or_else(std::sync::PoisonError::into_inner).recv();
                             match job {
                                 Ok(job) => job(),
                                 Err(_) => break,
                             }
                         }
                     })
-                    .expect("create native calculation worker")
+                    .ok()
             })
             .collect();
         Self {
@@ -77,6 +78,7 @@ enum Request {
     Worksheet(String, Vec<CalcValue>, &'static str, Reply),
     Refuse(&'static str, &'static str),
     Volatile(bool),
+    CallerArea(Sender<Option<calc_value::GridArea>>),
     /// The call returned, after this long; `true` when it asked xlfRtd, which a calculation
     /// thread refuses.
     Done(Result<CalcValue, String>, Vec<String>, bool, Duration),
@@ -145,6 +147,11 @@ fn value_read(read: calc_func::ReferenceRead) -> Result<CalcValue, String> {
 impl UserFunctionContext for Reader {
     fn caller(&self) -> Option<CellKey> {
         self.caller
+    }
+    fn caller_area(&self) -> Option<calc_value::GridArea> {
+        let (reply, area) = mpsc::channel();
+        self.sender.send(Request::CallerArea(reply)).ok()?;
+        area.recv().ok()?
     }
     fn set_volatile(&mut self, value: bool) {
         let _ = self.sender.send(Request::Volatile(value));
@@ -310,13 +317,16 @@ pub(crate) fn submit(
                     thread: crate::sys::current_thread_id(),
                     closed,
                     status: None,
+                    escape: None,
                     xl_set: None,
                     xlc: None,
                     worksheet: None,
                     opening: None,
                     early: Vec::new(),
                     function_objects: None,
+                    vba: None,
                     workbook: None,
+                    shown: None,
                     workers: None,
                     pending_async: BTreeMap::new(),
                     async_continuations: false,
@@ -327,6 +337,7 @@ pub(crate) fn submit(
                     rtd_refused_on_calculation_thread: false,
                     ribbons: Default::default(),
                     ribbon_revision: 0,
+                    registered_revision: 0,
                 }));
                 let cif = crate::invoke::call_interface(&info.signature);
                 let registration = Rc::new(Registration {
@@ -453,6 +464,9 @@ impl PoolCall {
                 if let Some(c) = context {
                     c.refuse_by(reason, owner);
                 }
+            }
+            Request::CallerArea(reply) => {
+                let _ = reply.send(context.as_ref().and_then(|own| own.caller_area()));
             }
             Request::Volatile(value) => {
                 if let Some(c) = context {

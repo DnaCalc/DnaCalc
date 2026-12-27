@@ -57,7 +57,7 @@ pub(crate) struct Registration {
     pub module: Rc<Module>,
     pub origin: Rc<Module>,
     pub uses: Cell<u32>,
-    pub cif: Option<libffi::middle::Cif>,
+    pub cif: libffi::middle::Cif,
     /// A thread-safe function that asked xlfRtd on a calculation thread runs on the owner's
     /// thread from then on (dc-8lrg4): Excel serves a connected topic there.
     pub rtd_on_owner: Cell<bool>,
@@ -84,6 +84,7 @@ pub(crate) struct State {
     pub thread: u32,
     pub closed: bool,
     pub status: Option<Rc<dyn crate::StatusSink>>,
+    pub escape: Option<Rc<crate::EscapeWatch>>,
     pub xl_set: Option<Rc<crate::XlSetHandler>>,
     pub xlc: Option<Rc<crate::XlcHandler>>,
     pub worksheet: Option<Rc<crate::WorksheetHandler>>,
@@ -92,7 +93,11 @@ pub(crate) struct State {
     pub early: Vec<(i32, Vec<CalcValue>)>,
     /// Answers `xlDnaObject` for a worksheet function.
     pub function_objects: Option<Rc<crate::FunctionObjectHandler>>,
+    /// What VBA runs, for an add-in whose library that VBA calls.
+    pub vba: Option<RunningVba>,
     pub workbook: Option<Rc<dyn MacroWorkbook>>,
+    /// The workbook that a macro only looks at where `workbook` gives none.
+    pub shown: Option<ShownWorkbook>,
     pub workers: Option<Rc<crate::worker::Pool>>,
     pub pending_async: BTreeMap<usize, crate::callbacks::PendingOwner>,
     pub async_continuations: bool,
@@ -108,10 +113,27 @@ pub(crate) struct State {
     pub ribbons: BTreeMap<PathBuf, AddinRibbon>,
     /// Counts the changes of `ribbons`.
     pub ribbon_revision: u64,
+    /// Counts the functions and commands registered and unregistered.
+    pub registered_revision: u64,
     /// On a calculation thread: the call asked xlfRtd, which Excel refuses there (dc-8lrg4).
     pub rtd_refused_on_calculation_thread: bool,
 }
+/// Gives the workbook in front, or none.
+pub type ShownWorkbook = Rc<dyn Fn() -> Option<Rc<dyn MacroWorkbook>>>;
+
+/// The VBA that runs on this thread.
+#[derive(Clone)]
+pub struct RunningVba {
+    /// Lends the call of the formula whose VBA function runs. `false` when no formula calls VBA.
+    pub formula: Rc<dyn Fn(&mut dyn FnMut(&mut dyn UserFunctionContext)) -> bool>,
+    /// The workbook whose macro runs.
+    pub workbook: ShownWorkbook,
+}
 impl State {
+    /// The workbook that the information functions of a macro read.
+    pub fn looked_at(&self) -> Option<Rc<dyn MacroWorkbook>> {
+        self.workbook.clone().or_else(|| self.shown.as_ref()?())
+    }
     pub fn refusal(&mut self, why: impl Into<String>) {
         self.diagnostics.push(why.into());
     }
@@ -120,6 +142,8 @@ pub(crate) type Shared = Rc<RefCell<State>>;
 pub(crate) struct CallbackAllocation {
     pub owner: usize,
     pub _arena: Arena,
+    /// The memory of a result that `Excel4` gave out.
+    pub _old: crate::old::Operands,
 }
 // SAFETY: the arena is plain heap storage that native code reaches only through the raw
 // pointers handed out with it; the host never dereferences them after publication. Moving the
@@ -156,13 +180,16 @@ impl XllHost {
                 thread: crate::sys::current_thread_id(),
                 closed: false,
                 status: None,
+                escape: None,
                 xl_set: None,
                 xlc: None,
                 worksheet: None,
                 opening: None,
                 early: Vec::new(),
                 function_objects: None,
+                vba: None,
                 workbook: None,
+                shown: None,
                 workers: Some(Rc::new(crate::worker::Pool::new())),
                 pending_async: BTreeMap::new(),
                 async_continuations: false,
@@ -173,6 +200,7 @@ impl XllHost {
                 rtd_refused_on_calculation_thread: false,
                 ribbons: BTreeMap::new(),
                 ribbon_revision: 0,
+                registered_revision: 0,
             })),
         }
     }
@@ -337,7 +365,7 @@ impl XllHost {
         state
             .allocations
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .retain(|_, allocation| allocation.owner != module.handle as usize);
     }
     pub fn functions(&self) -> Result<UserFunctions, String> {
@@ -431,6 +459,9 @@ impl XllHost {
                 registration: registration.clone(),
                 bound: true,
             });
+            // The key is folded; formulas show the name as the add-in spells it.
+            let own = &registration.info.name;
+            let name = if calc_value::fold_workbook_name(own) == *name { own } else { name };
             functions.register_provider(
                 calc_fml::CallableProvider::Xll,
                 None,
@@ -452,6 +483,7 @@ impl XllHost {
         name: &str,
         arguments: &[CalcValue],
     ) -> Result<(CalcValue, bool), String> {
+        calc_xll_abi::log(|| format!("run {name}"));
         let registration = {
             let state = self.state.borrow();
             let id = state
@@ -585,6 +617,10 @@ impl XllHost {
         state.status = Some(sink);
         Ok(())
     }
+    /// Sets what answers `xlAbort` for a worksheet function. Without it the answer is FALSE.
+    pub fn set_escape_watch(&self, watch: Rc<crate::EscapeWatch>) {
+        self.state.borrow_mut().escape = Some(watch);
+    }
     /// Connect registered macro xlSet calls to their owning workbook profile. A later call
     /// replaces the handler: the workbook bound last owns the callbacks, as when DNA Calc moves
     /// its object model from the start workbook to Classic's (dc-7e5b6).
@@ -600,6 +636,12 @@ impl XllHost {
     /// [`Self::try_with_workbook_context`].
     pub fn set_function_object_handler(&self, handler: Rc<crate::FunctionObjectHandler>) {
         self.state.borrow_mut().function_objects = Some(handler);
+    }
+    /// Give what VBA runs, for an add-in's library that VBA calls with a `Declare`: the C API answers there as in a command
+    /// or in a worksheet function. The host that was given it last serves the VBA of this thread.
+    pub fn set_running_vba(&self, running: RunningVba) {
+        self.state.borrow_mut().vba = Some(running);
+        crate::callbacks::serve_macros(&self.state);
     }
     /// What answers Excel's commands (`xlc...`) that an add-in calls while it opens or closes, such as `xlcOnKey`. Those
     /// that came before are given to it now.
@@ -635,6 +677,11 @@ impl XllHost {
     pub fn set_macro_workbook(&self, workbook: Option<Rc<dyn MacroWorkbook>>) -> Option<Rc<dyn MacroWorkbook>> {
         std::mem::replace(&mut self.state.borrow_mut().workbook, workbook)
     }
+    /// Give the workbook that macros look at (`GET.DOCUMENT`, `SELECTION`, `xlCoerce`) where [`Self::set_macro_workbook`]
+    /// gave none.
+    pub fn set_shown_workbook(&self, shown: ShownWorkbook) {
+        self.state.borrow_mut().shown = Some(shown);
+    }
     /// What the add-in at `path` has on the ribbon.
     pub fn ribbon(&self, path: &Path) -> Vec<RibbonText> {
         self.state.borrow().ribbons.get(&whole(path)).map(AddinRibbon::texts).unwrap_or_default()
@@ -643,12 +690,16 @@ impl XllHost {
     pub fn tell_ribbon(&self, path: &Path, event: String) {
         self.state.borrow_mut().ribbons.entry(whole(path)).or_default().tell(event);
     }
+    /// Counts what the add-ins have registered and unregistered.
+    pub fn registered_revision(&self) -> u64 {
+        self.state.borrow().registered_revision
+    }
     /// Counts the changes of what the add-ins have on the ribbon.
     pub fn ribbon_revision(&self) -> u64 {
         self.state.borrow().ribbon_revision
     }
     pub fn live_callback_allocations(&self) -> usize {
-        self.state.borrow().allocations.lock().unwrap().len()
+        self.state.borrow().allocations.lock().unwrap_or_else(std::sync::PoisonError::into_inner).len()
     }
     pub fn runtime_delay_releases(&self) -> usize {
         XLOIL_DELAY_RELEASES.load(Ordering::Acquire)
@@ -674,16 +725,20 @@ impl XllHost {
     /// Return messages only. The composition must resolve each request to its complete
     /// owner-issued P07 token and call HostSession::complete_async before resuming.
     pub fn take_async_returns(&self) -> Vec<AsyncReturn> {
+        self.take_async_returns_of(|_| true)
+    }
+    /// [`Self::take_async_returns`] of the requests that `wanted` names. The others stay to be taken.
+    pub fn take_async_returns_of(&self, wanted: impl Fn(u64) -> bool) -> Vec<AsyncReturn> {
         self.reap_cancelled_async();
         self.state
             .borrow()
             .pending_async
             .iter()
             .filter_map(|(&request, held)| {
-                if !held.completion.active.load(Ordering::Acquire) {
+                if !held.completion.active.load(Ordering::Acquire) || !wanted(request as u64) {
                     return None;
                 }
-                let value = held.completion.result.lock().unwrap().clone()?;
+                let value = held.completion.result.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()?;
                 (!held.completion.forwarded.swap(true, Ordering::AcqRel)).then_some(AsyncReturn {
                     request: request as u64,
                     value: value.map(calc_xll_values::normalize_return),
@@ -733,6 +788,9 @@ impl XllHost {
         let modules = self.state.borrow().modules.clone();
         let mut failures = Vec::new();
         for module in modules.iter().rev() {
+            // The program ends: threads that an add-in or its libraries started may still run their code (Python's
+            // numeric libraries keep some), so the module stays loaded.
+            module.async_issued.set(true);
             if let Err(why) = self.unload_module(module, false) {
                 failures.push(why);
             }
@@ -848,6 +906,11 @@ impl XllHost {
 }
 impl Drop for XllHost {
     fn drop(&mut self) {
+        if self.state.try_borrow_mut().is_err() {
+            // A panic ends a call that uses the state. What the state holds stays loaded.
+            std::mem::forget(self.state.clone());
+            return;
+        }
         if let Err(e) = self.close() {
             self.state.borrow_mut().refusal(e);
             // A parked invocation can outlive its host handle. Keep native code
@@ -893,6 +956,9 @@ pub(crate) fn refuse_native_error(context: &mut dyn UserFunctionContext, why: &s
     }
 }
 impl UserFunction for XllFunction {
+    fn register_id(&self) -> Option<u64> {
+        Some(self.registration.info.id)
+    }
     fn permits_early_execution(&self) -> bool {
         self.early
     }

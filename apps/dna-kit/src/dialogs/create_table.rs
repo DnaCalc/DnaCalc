@@ -1,10 +1,10 @@
 //! Create Table (`Ctrl+T`, `Ctrl+L`): Excel asks whether the table has headers, then makes the table
 //! over the selected range, or over the current region of a single cell.
 
-use crate::dialog::{Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
+use crate::dialog::{Commit, Family, Field, FieldId, Kind, Picks, Spec, State, Tab, Target};
 use crate::{Live, Session, Watch};
 use calc_skin::grid::Area;
-use calc_skin::{ModelChange, query};
+use calc_skin::{ModelChange, SpecialCells, query};
 use leptos::prelude::*;
 
 pub const OPEN: &str = "classic.create-table";
@@ -41,7 +41,7 @@ pub static FAMILY: Family = Family {
             id: "create-table",
             label: "Create Table",
             fields: vec![
-                Field::new(RANGE, "Where is the &data for your table?", Kind::Edit { max_length: 255 }),
+                Field::new(RANGE, "Where is the &data for your table?", Kind::Edit { max_length: 255 }).picks(Picks::Cells),
                 Field::new(HEADERS, "My table has &headers", Kind::Check),
                 Field::new(STYLE, "", Kind::Edit { max_length: 0 }),
             ],
@@ -65,11 +65,13 @@ pub static FAMILY: Family = Family {
 
 /// The range around a single cell.
 #[derive(Clone, Copy, Default)]
-struct Around(RwSignal<Option<Watch<query::DuplicatesIn>>>);
+struct Around(RwSignal<Option<Watch<query::SpecialCellsOf>>>);
 
 fn begin(session: Session, target: &Target) {
     unwatch(session);
-    let watch = session.watch(query::DuplicatesIn { selected: target.areas[0], columns: Vec::new(), header: Some(true) });
+    let watch = session.watch(query::SpecialCellsOf {
+        areas: target.areas.clone(), active: target.active, kind: SpecialCells::CurrentRegion,
+    });
     session.local::<Around>().0.set(Some(watch));
 }
 
@@ -84,7 +86,7 @@ fn unwatch(session: Session) {
 fn poll(session: Session, target: &Target, state: &mut State) -> Live<()> {
     let Some(watch) = session.local::<Around>().0.get() else { return Live::Loading };
     let area = match session.read(watch) {
-        Live::Ready(answer) => answer.body.area,
+        Live::Ready(answer) => answer.body.areas.first().copied().unwrap_or(target.areas[0]),
         // Empty cells, for one, make a table too.
         Live::Refused(_) => target.areas[0],
         _ => return Live::Loading,
@@ -106,9 +108,9 @@ fn one_area(session: Session) -> Result<Target, String> {
     Ok(target)
 }
 
-/// The range as Excel shows it in the dialog: `=$A$1:$B$3`.
+/// The range as Excel shows it in the dialog: `$A$1:$B$3`.
 fn absolute(area: Area) -> String {
-    format!("={}", super::absolute_area(area))
+    super::absolute_area(area)
 }
 
 fn commit(state: &State, target: &Target) -> Result<Commit, String> {
@@ -141,7 +143,7 @@ mod tests {
         state.set_text(RANGE, absolute(target().areas[0]));
         state.set_flag(HEADERS, true);
         state.settle();
-        assert_eq!(state.text(RANGE), "=$B$2:$C$4");
+        assert_eq!(state.text(RANGE), "$B$2:$C$4");
         let Ok(Commit::Edit(batch)) = commit(&state, &target()) else { panic!("an edit") };
         assert_eq!(
             batch.changes,

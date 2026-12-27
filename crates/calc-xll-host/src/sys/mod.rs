@@ -9,4 +9,6 @@ mod windows;
 #[cfg(unix)]
 pub(crate) use unix::*;
 #[cfg(windows)]
+pub use windows::end_process;
+#[cfg(windows)]
 pub(crate) use windows::*;

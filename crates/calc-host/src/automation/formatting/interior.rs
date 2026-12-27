@@ -81,6 +81,9 @@ impl WorkbookAutomation {
         target: &ObjectRef,
         call: &Call<'_>,
     ) -> Reply {
+        if let Some(value) = self.sought_color(target, call)? {
+            return Ok(value);
+        }
         if super::conditions::is_condition_part(target) {
             return self.condition_interior_get(target, call);
         }
@@ -114,6 +117,9 @@ impl WorkbookAutomation {
         target: &ObjectRef,
         call: &Call<'_>,
     ) -> Reply {
+        if let Some(value) = self.sought_color(target, call)? {
+            return Ok(value);
+        }
         if super::conditions::is_condition_part(target) {
             return self.condition_interior_put(target, call);
         }
@@ -211,10 +217,10 @@ pub(super) fn parse_interior_patch(call: &Call<'_>) -> Result<InteriorPatch, Aut
         }
         // ww36 cmh1 cases 2–7: automatic sets the pattern colour, and none clears the fill.
         "PatternColorIndex" => match integral_format_arg(call)? {
-            NO_COLOR => patch.pattern = Some("none".into()),
+            NO_COLOR | 0 => patch.pattern = Some("none".into()),
             AUTOMATIC_COLOR => patch.pattern_color = Some(FillColor::Automatic),
             index @ 1..=56 => patch.pattern_color = Some(FillColor::Indexed(index as u8 + 7)),
-            _ => return Err(format_error()),
+            _ => return Err(index_error()),
         },
         "Pattern" => match integral_format_arg(call)? {
             // ww23/ww24: xlAutomatic reads back xlSolid and keeps the cell colour.
@@ -232,10 +238,11 @@ pub(super) fn parse_interior_patch(call: &Call<'_>) -> Result<InteriorPatch, Aut
             }
         },
         "ColorIndex" => match integral_format_arg(call)? {
-            NO_COLOR => patch.pattern = Some("none".into()),
-            AUTOMATIC_COLOR => patch.pattern = Some("none".into()),
+            // Automatic is a solid fill of the window's color; 0 clears the fill (Excel 16.0.20729, dc-jiaqa).
+            NO_COLOR | 0 => patch.pattern = Some("none".into()),
+            AUTOMATIC_COLOR | -1 => patch.color = Some(FillColor::Automatic),
             index @ 1..=56 => patch.color = Some(FillColor::Indexed(index as u8 + 7)),
-            _ => return Err(format_error()),
+            _ => return Err(index_error()),
         },
         _ => unreachable!("registered interior property"),
     }
@@ -307,7 +314,8 @@ pub(in crate::automation) fn color_index(host: &HostState, color: Option<&StyleC
         .and_then(|index| index.parse::<i32>().ok())
     {
         Some(index @ 8..=63) => return Ok(index - 7),
-        Some(64) => return Ok(AUTOMATIC_COLOR),
+        // The text color and the color of the window.
+        Some(64 | 65) => return Ok(AUTOMATIC_COLOR),
         _ => {}
     }
     if let Some(rgb) = host.resolved_style_color(color) {
@@ -321,9 +329,9 @@ pub(in crate::automation) fn color_index(host: &HostState, color: Option<&StyleC
         }
     }
     // Outside the palette Excel reads the nearest of the colors that its Fill Color button offers, so none of the chart
-    // colors 17 to 32. Nearest goes by hue, saturation and brightness: weighted 2, 2 and 3 all twelve answers fit (0x123456 is
-    // 52, theme colors 14, 40, 42 and 49, the colors of new bars and scales 36, 38, 42, 46 and 50; Excel 16.0.20625 and
-    // 16.0.20729), which no distance between red, green and blue does. What it answers is the first index with that color,
+    // colors 17 to 32. Nearest goes by hue, saturation and brightness: weighted 4, 1 and 4 all answers fit (0x123456 is 52,
+    // RGB(200, 30, 40) is 53, theme colors 14, 40, 42 and 49, the colors of new bars and scales 36, 38, 42, 46 and 50;
+    // Excel 16.0.20625 and 16.0.20729), which no distance between red, green and blue does. What it answers is the first index with that color,
     // so 20 where 34 is nearest.
     let rgb = host
         .resolved_style_color(color)
@@ -342,7 +350,7 @@ pub(in crate::automation) fn color_index(host: &HostState, color: Option<&StyleC
             let have = hue_saturation_brightness(u32::from_str_radix(text.strip_prefix('#')?, 16).ok()?);
             let hue = (want[0] - have[0]).abs();
             let hue = hue.min(1.0 - hue);
-            Some((2.0 * hue * hue + 2.0 * (want[1] - have[1]).powi(2) + 3.0 * (want[2] - have[2]).powi(2), index))
+            Some((4.0 * hue * hue + (want[1] - have[1]).powi(2) + 4.0 * (want[2] - have[2]).powi(2), index))
         })
         .min_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(_, nearest)| {

@@ -277,12 +277,14 @@ pub fn explicit_legacy_intersections<'a>(
 /// A one-cell rectangle still takes an explicit intersection in Formula2.
 fn spelled_reference_is_range(node: &SyntaxNode) -> Option<bool> {
     use crate::reference::{ReferenceNotation, is_cell_callee};
+    // `A!A!A!A1` holds each qualifier in the next.
+    let mut node = node;
+    while node.kind() == SyntaxKind::QualifiedReferenceExpr {
+        node = node.child_nodes().last()?;
+    }
     match node.kind() {
         SyntaxKind::IdentifierExpr if is_cell_callee(&node.text(), ReferenceNotation::A1) => {
             Some(false)
-        }
-        SyntaxKind::QualifiedReferenceExpr => {
-            spelled_reference_is_range(node.child_nodes().last()?)
         }
         SyntaxKind::RangeExpr
             if node.child_nodes().count() == 2
@@ -433,6 +435,18 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
         self.visit(result, place, Admission::Lift, depth + 1)
     }
 
+    /// A call of an add-in's or a VBA function can give an array, and takes its own arguments whole:
+    /// `=@Own(D1:D2)`, `=1+@Own()`, `=SUM(Own(2,2))` (Excel 16.0.20729).
+    fn own_function(&mut self, name: &str, args: &SyntaxNode, depth: usize) -> Option<Shape> {
+        if self.indirect || name.starts_with("_XLFN.") {
+            return None;
+        }
+        for argument in args.child_nodes() {
+            self.visit(argument, Place::Unknown, Admission::Lift, depth + 1)?;
+        }
+        Some(Shape::Array)
+    }
+
     fn call(&mut self, node: &SyntaxNode, place: Place, depth: usize) -> Option<Shape> {
         use calc_catalogue::{FileShapeRule, LegacyPlace, file_shape_rule};
         let [SyntaxChild::Token(name), SyntaxChild::Node(args)] = node.children() else {
@@ -445,7 +459,9 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
             self.variables.truncate(scope);
             return shape;
         }
-        let entry = calc_catalogue::named(&name)?;
+        let Some(entry) = calc_catalogue::named(&name) else {
+            return self.own_function(&name, args, depth);
+        };
         let file_form = entry.file_form()?;
         let lazy = entry.demand().is_lazy();
         let args: Vec<_> = args.child_nodes().collect();

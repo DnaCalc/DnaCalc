@@ -118,6 +118,15 @@ pub(crate) fn written_format(text: &str) -> DifferentialFormat {
     format
 }
 
+/// The format that a built-in table or PivotTable style gives the part `element` (`ST_TableStyleType`), if it gives one.
+pub fn built_in_element(style: &str, element: &str) -> Option<DifferentialFormat> {
+    let table = || {
+        let region = Region::named(element)?;
+        BUILT_IN.iter().find(|(name, _)| name.eq_ignore_ascii_case(style))?.1.get(&region).map(|(_, format)| format.clone())
+    };
+    table().or_else(|| crate::pivot_style::built_in_part(style, element))
+}
+
 /// The names of the built-in table styles, in Excel's order: Light, Medium, Dark.
 pub fn built_in_table_styles() -> impl Iterator<Item = &'static str> {
     BUILT_IN.iter().map(|(name, _)| name.as_str())
@@ -163,12 +172,15 @@ impl TableDress {
     pub fn new(table: &TableStyle, styles: &StyleTable, theme: &[String]) -> Option<Self> {
         let name = table.name.as_deref()?;
         let own = styles.table_styles.as_ref()
-            .and_then(|styles| styles.custom.iter().find(|style| style.table && style.name.eq_ignore_ascii_case(name)));
+            .and_then(|styles| styles.custom.iter().find(|style| style.name.eq_ignore_ascii_case(name)));
         let formats: Formats = match own {
             Some(own) => own.elements.iter()
                 .filter_map(|element| {
-                    let format = styles.differential_formats.get(element.format? as usize)?;
-                    Some((Region::named(&element.region)?, (element.size.max(1), format.clone())))
+                    let format = match element.format {
+                        Some(at) => styles.differential_formats.get(at as usize)?.clone(),
+                        None => DifferentialFormat::default(),
+                    };
+                    Some((Region::named(&element.region)?, (element.size.max(1), format)))
                 })
                 .collect(),
             None => BUILT_IN.iter().find(|(built_in, _)| built_in.eq_ignore_ascii_case(name))?.1.clone(),

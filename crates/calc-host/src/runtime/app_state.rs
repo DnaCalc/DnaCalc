@@ -81,6 +81,8 @@ pub(crate) struct AppState {
     /// The add-ins that the program lists, and those that macros added to them.
     pub addin_source: RefCell<Option<crate::automation::AddinSource>>,
     pub added_addins: RefCell<Vec<crate::automation::KnownAddin>>,
+    /// `Application.RecentFiles`.
+    pub recent_files: RefCell<crate::automation::RecentFiles>,
     /// Application properties that only a window would show, as a program set them: they read back and do nothing else.
     pub kept: RefCell<BTreeMap<crate::automation::kept::KeptKey, calc_object_model::AutoValue>>,
     /// The `Sort` objects a program has filled in.
@@ -89,12 +91,22 @@ pub(crate) struct AppState {
     pub asked_splits: RefCell<BTreeMap<(u64, u32, calc_value::SheetId), (u32, u32)>>,
     /// `Application.FileDialog`, by its type.
     pub file_dialogs: RefCell<BTreeMap<i32, crate::automation::small_objects::PickerState>>,
+    /// The sheets that were last protected with `UserInterfaceOnly`, which the next `Protect` keeps where it leaves it out.
+    pub person_only: RefCell<std::collections::BTreeSet<(u64, calc_value::SheetId)>>,
+    /// The queries that macros asked for, by workbook and name; an object holds its place here.
+    pub queries: RefCell<Vec<(u64, String)>>,
+    /// What macros publish as web pages; an object holds its place here.
+    pub published: RefCell<Vec<crate::automation::web_publishing::Published>>,
+    /// The sheets that one workbook sends to another, while the other takes them in.
+    pub arriving: RefCell<Option<crate::automation::sheets_between::Arriving>>,
     /// The custom XML items a program has opened as trees, by workbook and item ID.
     pub custom_xml: RefCell<BTreeMap<(u64, String), crate::automation::custom_xml::OpenItem>>,
     /// The macros of the workbooks as macros read and change them, and whether a person allows that.
     pub macro_code: RefCell<BTreeMap<u64, crate::automation::macro_code::OpenCode>>,
     pub macro_code_access: Cell<bool>,
     pub next_module: Cell<u32>,
+    /// What macros did with the windows of the VBA editor.
+    pub editor: RefCell<crate::automation::macro_editor::Editor>,
     /// The workbooks whose macros a macro has changed.
     pub changed_code: RefCell<BTreeMap<u64, crate::automation::books::ChangedCode>>,
     /// Whether one of them has changed since its macros were last made to run.
@@ -106,6 +118,8 @@ pub(crate) struct AppState {
     /// What the last member call changed of its arguments.
     pub changed_arguments: RefCell<Vec<(usize, calc_object_model::AutoValue)>>,
     /// The shape or Forms control a program selected (`Shape.Select`), with its workbook and sheet, until cells are selected.
+    /// The part of a chart that took the place of another, by workbook and the other part.
+    pub renewed_charts: RefCell<BTreeMap<(u64, String), String>>,
     pub selected_drawing: RefCell<Option<(u64, calc_value::SheetId, calc_object_model::ObjectRef)>>,
     /// The slicer caches that programs added and that no slicer uses yet, with their workbook.
     pub new_slicer_caches: RefCell<Vec<(u64, crate::automation::slicer_objects::HeldCache)>>,
@@ -127,6 +141,8 @@ pub(crate) struct AppState {
     pub default_file_path: Rc<RefCell<Option<String>>>,
     /// The application's regional settings ([`crate::HostOptions::regional`]), from the workbook last bound to it.
     pub regional: RefCell<crate::HostOptions>,
+    /// `Application.UseSystemSeparators`, `DecimalSeparator` and `ThousandsSeparator`.
+    pub separators: RefCell<super::separators::Separators>,
     /// The settings `Range.Find` saves for the next call and for FindNext / FindPrevious.
     pub find: RefCell<find::FindState>,
     /// What the last Range.Copy or Range.Cut without a Destination left (dc-oxh8w.15): the marked copy.
@@ -136,6 +152,16 @@ pub(crate) struct AppState {
     /// The areas the last `Application.Goto` selected, with the workbook that holds them: `Goto` without a Reference
     /// returns to them (dc-oxh8w.49). One per application, as Excel's is.
     pub last_goto: RefCell<Option<(u64, calc_func::StoredReference)>>,
+    /// What was selected before the last times `Goto` went somewhere: workbook, sheet and address, the latest first.
+    pub previous: RefCell<Vec<(String, String, String)>>,
+    /// `Application.AutomationSecurity`, an MsoAutomationSecurity. At 3, force disable, what a macro opens runs no macros of
+    /// its own. The other two let nothing run that the person's own choice does not.
+    pub automation_security: Cell<i32>,
+    /// The workbooks that a macro opened so.
+    pub opened_without_macros: RefCell<std::collections::BTreeSet<u64>>,
+    /// The ranges people may change that got another title while a macro held them: the workbook, the sheet and the title
+    /// before, and the one since.
+    pub retitled_ranges: RefCell<Vec<((u64, calc_value::SheetId, String), String)>>,
     /// Application.OnKey, held here even when another workbook is active.
     pub shortcut_bindings: RefCell<BTreeMap<String, (u64, String)>>,
     pub shortcut_generation: Cell<u64>,
@@ -168,20 +194,27 @@ impl Default for AppState {
             file_dialogs_shown: Cell::default(),
             addin_source: RefCell::default(),
             added_addins: RefCell::default(),
+            recent_files: RefCell::default(),
             kept: RefCell::default(),
             sorts: RefCell::default(),
             asked_splits: RefCell::default(),
             file_dialogs: RefCell::default(),
+            person_only: RefCell::default(),
+            queries: RefCell::default(),
+            published: RefCell::default(),
+            arriving: RefCell::default(),
             custom_xml: RefCell::default(),
             macro_code: RefCell::default(),
             macro_code_access: Cell::new(false),
             next_module: Cell::new(0),
+            editor: RefCell::default(),
             changed_code: RefCell::default(),
             code_waits: Cell::new(false),
             takes_keys: Cell::new(false),
             sent_keys: RefCell::default(),
             changed_arguments: RefCell::default(),
             range_ids: RefCell::default(),
+            renewed_charts: RefCell::default(),
             selected_drawing: RefCell::default(),
             new_slicer_caches: RefCell::default(),
             freeforms: RefCell::default(),
@@ -192,10 +225,15 @@ impl Default for AppState {
             focus_cell: Cell::new(false),
             default_file_path: Rc::default(),
             regional: RefCell::default(),
+            separators: RefCell::default(),
             find: RefCell::default(),
             clipboard: RefCell::new(None),
             copied_objects: RefCell::new(None),
             last_goto: RefCell::new(None),
+            previous: RefCell::new(Vec::new()),
+            automation_security: Cell::new(1),
+            opened_without_macros: RefCell::default(),
+            retitled_ranges: RefCell::new(Vec::new()),
             shortcut_bindings: RefCell::default(),
             shortcut_generation: Cell::new(0),
             custom_undo: RefCell::default(),

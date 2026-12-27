@@ -1,6 +1,6 @@
 //! What COM clients and COM add-ins have of the program. `no_com.rs` stands in for it where there is no COM.
 use super::App;
-use crate::addins::{ComAdmission, ComEntry};
+use crate::addins::{ComAdmission, ComEntry, XllComRibbon};
 use crate::automation::SessionAccess;
 use calc_addin_host::AddinHost;
 use calc_host::automation::{HostRuntime, WorkbookAutomation};
@@ -21,6 +21,7 @@ pub(super) struct Com {
     ribbons_shown: RefCell<Option<(ComAdmission, u64)>>,
     /// The ribbon of each add-in as the page shows it, by its programmatic id.
     ribbons: RefCell<BTreeMap<String, calc_host_vba::RibbonDocument>>,
+    registered_revision: Cell<u64>,
     /// The object model COM clients and add-ins reach: bound to the provisional workbook at start,
     /// and to Classic's workbook once Classic's page connects (dc-7e5b6).
     pub(super) automation: RefCell<Rc<WorkbookAutomation>>,
@@ -39,6 +40,7 @@ pub(super) struct Com {
     /// (dc-4ov5z): it acts again only after a new one.
     clients_answered: Cell<usize>,
     pub(super) panes: Rc<super::native_panes::NativePanes>,
+    pub(super) sheet_controls: Rc<super::sheet_controls::SheetControlPanes>,
 }
 
 impl Com {
@@ -55,6 +57,8 @@ impl Com {
     ) -> Result<Self, String> {
         let panes = Rc::new(super::native_panes::NativePanes::new(window));
         addins.projection_handle().set_task_panes(panes.clone());
+        let sheet_controls = Rc::new(super::sheet_controls::SheetControlPanes::new(window));
+        runtime.set_sheet_control_host(Some(addins.projection_handle().sheet_controls(sheet_controls.clone())));
         let access = SessionAccess::Session(Rc::downgrade(session));
         let (automation, observer) = crate::automation::bind_automation(addins, access, runtime, book)?;
         session.borrow_mut().set_workbook_event_observer(Some(observer.clone()));
@@ -65,6 +69,7 @@ impl Com {
             ribbon_busy: Cell::new(false),
             ribbons_shown: RefCell::default(),
             ribbons: RefCell::default(),
+            registered_revision: Cell::new(0),
             automation: RefCell::new(automation),
             observer: RefCell::new(observer),
             kept: RefCell::default(),
@@ -73,7 +78,13 @@ impl Com {
             listed: RefCell::new(None),
             clients_answered: Cell::new(0),
             panes,
+            sheet_controls,
         })
+    }
+
+    /// A page connects, which has no sheet control's place yet.
+    pub(super) fn page_connects(&self) {
+        self.sheet_controls.page_connects();
     }
 
     /// Whether a COM client waits for the page to connect.
@@ -198,6 +209,21 @@ impl App {
         true
     }
 
+    /// Once per tick: the workbooks get the functions that a macro of an add-in registered, as PyXLL's Reload does.
+    pub(super) fn follow_registrations(&self) {
+        let Ok(addins) = self.addins.try_borrow() else { return };
+        let revision = addins.native().registered_revision();
+        drop(addins);
+        let calculating = || self.with_shown_host(|host| host.has_pending_calculation()).unwrap_or(true);
+        if revision == self.com.registered_revision.get() || calculating() {
+            return;
+        }
+        match self.addin_list.registered_again(self) {
+            Ok(()) => self.com.registered_revision.set(revision),
+            Err(why) => eprintln!("dna-calc-desktop: {why}"),
+        }
+    }
+
     /// Give the page what the COM add-ins have on the ribbon and in its context menus, where that changed.
     pub(super) fn update_ribbon(&self) {
         // Each belongs to an add-in on the list.
@@ -210,9 +236,16 @@ impl App {
             self.com.ribbons_shown.replace(listed);
             match projection.com_ribbons() {
                 Ok(ribbons) => {
-                    for shown in &ribbons {
+                    let (of_xlls, own): (Vec<_>, Vec<_>) = ribbons.iter().partition(|shown| shown.xll.is_some());
+                    for shown in own {
                         self.addin_list.show_com_ribbon(&shown.progid, &shown.ribbon, &shown.errors);
                     }
+                    self.addin_list.set_xll_com_ribbons(of_xlls.into_iter().filter_map(|shown| Some(XllComRibbon {
+                        file: shown.xll.clone()?,
+                        progid: shown.progid.clone(),
+                        ribbon: shown.ribbon.clone(),
+                        wrong: shown.errors.clone(),
+                    })).collect());
                     self.com.ribbons.replace(ribbons.into_iter().map(|shown| (shown.progid, shown.ribbon)).collect());
                 }
                 Err(why) => eprintln!("dna-calc-desktop: COM ribbon: {why}"),

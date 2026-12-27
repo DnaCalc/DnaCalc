@@ -132,10 +132,10 @@ impl Shelf {
     }
 
     /// Workbook `id` was saved while it was not on show.
-    pub(crate) fn saved(&mut self, id: u64, session: &HostSession, format: SpreadsheetFormat) {
+    pub(crate) fn saved(&mut self, id: u64, session: &HostSession, format: Option<SpreadsheetFormat>) {
         if let Some(held) = self.held.get_mut(&id) {
             held.saved_at = session.host().skin_stamp();
-            held.save_format = Some(format);
+            held.save_format = format.or(held.save_format);
             held.macros.edited = false;
         }
     }
@@ -218,6 +218,24 @@ impl State {
     pub(crate) fn own_entry(&self) -> OpenWorkbook {
         let session = self.session();
         entry(&session, self.macros.edited || session.host().skin_stamp().model != self.saved_at.model)
+    }
+
+    /// Code saved open workbook `id` or set whether it counts as saved: what the window shows of it is told anew.
+    pub(crate) fn saved_by_code(&mut self, id: u64) {
+        let Some(session) = self.runtime.session_of(id) else { return };
+        let Ok(session) = session.try_borrow() else { return };
+        // What changed since the save is still to be saved.
+        if session.is_saved() {
+            let format = session.file_location().and_then(crate::file::format_of);
+            if id == self.workbook {
+                self.saved_at = session.host().skin_stamp();
+                self.macros.edited = false;
+                self.save_format = format.or(self.save_format);
+            } else {
+                self.shelf.saved(id, &session, format);
+            }
+        }
+        self.save_revision += 1;
     }
 
     /// The person picks an open workbook to be shown.
@@ -388,6 +406,10 @@ impl State {
     fn show(&mut self, id: u64, opened: Option<Opened>) -> surfaces::Settled {
         let Some(session) = self.runtime.session_of(id) else { return Vec::new() };
         let left = self.workbook;
+        // The panes close with the workbook, and listen to it no longer.
+        for pane in std::mem::take(&mut self.panes).into_values() {
+            pane.detach(&self.session);
+        }
         let held = self.shelf.held.remove(&id);
         let first = held.is_none();
         let stamp = {
@@ -452,6 +474,7 @@ impl State {
         self.proposal_revision += 1;
         self.baseline_revision += 1;
         self.save_revision += 1;
+        self.scrolled = None;
         self.touches.clear();
         self.calc_touches.clear();
         self.calculation_changes = None;
@@ -514,17 +537,18 @@ impl State {
             return;
         }
         self.shelf.given = self.shelf.functions;
+        // First: a cell that a function calculates may read live data at once.
+        if let Some(connector) = self.rtd_connector.clone() {
+            match &self.clock {
+                Some(clock) => clock.set_fallback(connector),
+                None => { self.session_mut().set_rtd_connector(connector); }
+            }
+        }
         if let Some(mut functions) = self.external_functions.clone() {
             let added = self.macros.installed_functions().map_or(Ok(()), |own| functions.put_over(&own));
             match added {
                 Ok(()) => { self.session_mut().set_user_functions(functions); }
                 Err(why) => eprintln!("The add-ins' functions are not in this workbook: {why}"),
-            }
-        }
-        if let Some(connector) = self.rtd_connector.clone() {
-            match &self.clock {
-                Some(clock) => clock.set_fallback(connector),
-                None => { self.session_mut().set_rtd_connector(connector); }
             }
         }
     }

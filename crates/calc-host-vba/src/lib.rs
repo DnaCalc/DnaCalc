@@ -23,6 +23,7 @@ pub mod macro_files;
 mod application_events;
 use calc_host::automation::ApplicationEvent;
 mod ribbon;
+mod referenced;
 mod forms;
 mod trust;
 pub use calc_vba::policy::OutsideCall;
@@ -67,6 +68,8 @@ pub struct WorkbookEvents {
     click_cancelled: Cell<bool>,
     /// A macro the application started waits at this prompt.
     waiting_macro: std::cell::RefCell<Option<(DialogQuestion, PausedMacro)>>,
+    /// What the projects of other workbooks may know of this one.
+    shared: std::cell::OnceCell<Rc<calc_vba::shared_projects::SharedProject>>,
 }
 
 pub use command::{shown_shape, 
@@ -625,6 +628,11 @@ pub fn dormant_references(
     })
 }
 
+/// Lend the call of the formula whose VBA function runs. `false` when no formula calls VBA.
+pub fn lend_formula(call: &mut dyn FnMut(&mut dyn calc_func::UserFunctionContext)) -> bool {
+    calc_vba::with_active_invocation(call).is_some()
+}
+
 /// Procedure status counts `(runs, may_stop, cannot_run)` from a portability analysis.
 pub fn portability_counts(
     analysis: Option<&calc_vba::office::PortabilityAnalysis>,
@@ -768,6 +776,9 @@ fn prepare_file_project_selected(
     };
     let mut references =
         calc_vba::events::ProjectReferences::of(&project).map_err(FileProjectError::Preparation)?;
+    let shared = referenced::shared(&project, name);
+    references.set_shared(shared.is_some());
+    referenced::find(placement, grant, &project, name).into_iter().for_each(|other| references.add_project(other));
     let mut form_designs = BTreeMap::new();
     let mut sheet_designs = Vec::new();
     let mut documents = BTreeMap::new();
@@ -877,7 +888,12 @@ fn prepare_file_project_selected(
         Some(grant.clone()),
         automatic_events,
     )
-    .map(Some)
+    .map(|project| {
+        if let Some(shared) = shared {
+            let _ = project.shared.set(Rc::new(shared));
+        }
+        Some(project)
+    })
     .map_err(FileProjectError::Preparation)
 }
 
@@ -996,6 +1012,7 @@ impl WorkbookEvents {
         {
             session.set_formula_policy(calc_host::FormulaPolicy::guarded());
         }
+        calc_vba::region::set_region(self.automation.runtime().region_of_code(session.host().entry_environment().profile));
         self.sync_current_directory(session);
         // The project is what this workbook offers the other open workbooks' qualified calls (dc-snz.9).
         session.set_project_functions(Some(self.functions()));
@@ -1243,6 +1260,8 @@ fn prepare_project_compiled(
     let is_form = |module: &&ModuleSource| module.target == ModuleTarget::Form;
     let calcforms = modules.iter().any(|module| is_form(&module))
         || on_calcforms.iter().any(|(own, _)| !own.controls.is_empty());
+    // Macros without a form may make one and show it.
+    let writes_forms = modules.iter().any(|module| calcforms::writes_forms(&module.source));
     // The controls that stay with the MSForms type library, whose members are not modelled.
     let mut references = references.clone();
     let mut worksheet_controls = BTreeMap::new();
@@ -1299,6 +1318,8 @@ fn prepare_project_compiled(
                 Some((_, controls)) => calcforms::compose_sheet(&module.source, controls)?,
                 None => module.source.clone(),
             };
+            let source = if calcforms || writes_forms { calcforms::own_operations(&source) } else { source };
+            let source = if calcforms { calcforms::design_variables(&source) } else { source };
             Ok(ProjectModule {
                 name: module.name.clone(),
                 source,
@@ -1307,11 +1328,12 @@ fn prepare_project_compiled(
         })
         .chain(
             calcforms
-                .then(|| calcforms::support_modules(modules.iter().filter(is_form).map(|module| module.name.as_str())))
+                .then(|| calcforms::support_modules(modules.iter().filter(is_form).map(|module| module.name.as_str()), writes_forms))
                 .into_iter()
                 .flatten()
                 .map(Ok),
         )
+        .chain((writes_forms && !calcforms).then(calcforms::written_forms_modules).into_iter().flatten().map(Ok))
         .collect::<Result<Vec<_>, String>>()?;
     let control_modules: Vec<_> = sheet_controls
         .iter()
@@ -1331,6 +1353,7 @@ fn prepare_project_compiled(
     if !sheet_controls.is_empty() {
         modules.push(calcforms::sheet_controls_module(&sheet_controls));
     }
+    modules.extend(calc_vba::stand_in::helper_module(&modules));
     // One WorkbookAutomation instance owns every Excel/Office member call for this project.
     // The grant's policy wraps every host built for this load (CalcVBA's PolicyHost); a Guarded placement stays
     // Guarded.
@@ -1423,6 +1446,7 @@ fn prepare_project_compiled(
         paused: Cell::new(false),
         click_cancelled: Cell::new(false),
         waiting_macro: Default::default(),
+        shared: Default::default(),
     };
     // Attach all new identities before replacing any live registration. A failed
     // attachment drops only the new project; its handlers have never been raised.
@@ -1439,7 +1463,7 @@ fn prepare_project_compiled(
         }
         let source = EventSource::for_object(automation.clone(), obj)?;
         owner.project.attach_document(&module, &source)?;
-        if kind == ModuleKind::Worksheet {
+        if matches!(kind, ModuleKind::Worksheet | ModuleKind::Chart) {
             owner.sheets.insert(sheet, source);
         }
     }
@@ -1452,7 +1476,10 @@ fn prepare_project_compiled(
     if calcforms {
         owner.project.attach_calcforms();
     }
+    let model: Rc<dyn calc_object_model::ObjectModel> = automation.clone();
+    owner.project.share_objects(&model);
     let owner = Rc::new(owner);
+    command::may_be_called(&owner);
     *application.owner.borrow_mut() = Rc::downgrade(&owner);
     automation.set_lent_runner(Rc::new(book::LentBook(Rc::downgrade(&owner))));
     Ok(owner)
@@ -1576,6 +1603,38 @@ impl WorkbookEvents {
                 let told = if right { ApplicationEvent::SheetBeforeRightClick { target } } else { ApplicationEvent::SheetBeforeDoubleClick { target } };
                 tell(session, told, &mut cancel)?;
             }
+            E::Chart { sheet, ref part, event } => {
+                let chart = self.automation.event_chart(sheet, part).map_err(|error| error.description())?;
+                if let Some(source) = EventSource::heard(self.automation.clone(), chart) {
+                    let (name, numbers) = event.parts();
+                    self.lend(session, || source.numbers_event(name, numbers, steps))?;
+                }
+            }
+            E::QueryTable { sheet, key, success } => {
+                let query = self.automation.event_query(sheet, key).map_err(|error| error.description())?;
+                if let Some(source) = EventSource::heard(self.automation.clone(), query) {
+                    match success {
+                        None => cancel = self.lend(session, || source.before_refresh(steps))?,
+                        Some(success) => self.lend(session, || source.after_refresh(success, steps))?,
+                    }
+                }
+            }
+            E::BarPressed { .. } | E::Reference { .. } => self.tell_objects(&self.automation, session, event, &mut cancel)?,
+            E::FollowHyperlink { at } => {
+                let link = |session: &calc_host::HostSession| {
+                    self.automation.event_hyperlink(session, at).map_err(|error| error.description())
+                };
+                if let Some(source) = self.sheets.get(&at.sheet()) {
+                    let link = link(session)?;
+                    self.lend(session, || source.link_followed(None, link, steps))?;
+                }
+                if self.events_on(session) && let Some(book) = &self.book {
+                    let link = link(session)?;
+                    let sheet = self.automation.worksheet_object(at.sheet()).map_err(|error| error.description())?;
+                    self.lend(session, || book.link_followed(Some(sheet), link, steps))?;
+                }
+                tell(session, ApplicationEvent::SheetFollowHyperlink { at }, &mut cancel)?;
+            }
             E::NewSheet { sheet } => {
                 if let Some(book) = &self.book {
                     self.automation.context_changed(session);
@@ -1597,6 +1656,11 @@ impl WorkbookEvents {
                     self.lend(session, || {
                         source.plain_model(own, steps)
                     })?;
+                } else if let Some(source) = self.automation.sheet_object(sheet).ok()
+                    .and_then(|sheet| EventSource::heard(self.automation.clone(), sheet))
+                {
+                    // A chart sheet that a macro made has no module.
+                    self.lend(session, || source.plain_model(own, steps))?;
                 }
                 if self.events_on(session)
                     && let Some(book) = &self.book
@@ -1648,6 +1712,10 @@ impl WorkbookEventHandler for WorkbookEvents {
         let of_any = EventSource::click_event(right, true);
         self.sheets.values().any(|sheet| sheet.is_heard(EventSource::click_event(right, false)))
             || self.book.iter().chain(&self.application_events).any(|source| source.is_heard(of_any))
+    }
+    fn hears_links(&self) -> bool {
+        self.sheets.values().any(|sheet| sheet.is_heard("FollowHyperlink"))
+            || self.book.iter().chain(&self.application_events).any(|source| source.is_heard("SheetFollowHyperlink"))
     }
     fn resume(&self) {
         self.resumes.set(true);
@@ -1772,7 +1840,7 @@ impl WorkbookEventHandler for WorkbookEvents {
         self.require_automatic_events()?;
         // What a handler may cancel is decided before the host goes on, so these do not wait. Only the call of a
         // macro that prints is made again.
-        if matches!(event, E::BeforeClose)
+        if matches!(event, E::BeforeClose | E::QueryTable { success: None, .. } | E::BarPressed { decides: true, .. } | E::Reference { added: false, .. })
             || matches!(event, E::BeforePrint) && !calc_vba::dialog::call_can_wait()
         {
             self.document_events(session, event)

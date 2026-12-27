@@ -97,11 +97,15 @@
 mod alternate_styles;
 mod blank;
 mod book_settings;
+mod custom_views;
+pub use custom_views::{CustomView, SheetLook};
 mod queries;
 pub use book_settings::{BookPassword, BookSettings, names_book};
 pub use queries::{Attributes, Connection, Queries, QueryTable, TextColumn};
 mod custom_xml;
-pub use custom_xml::{CustomXmlItem, CustomXmlPart};
+mod mashup;
+pub use mashup::{MASHUP, Mashup, MashupQuery};
+pub use custom_xml::{CustomXmlItem, CustomXmlPart, as_utf8};
 mod edit;
 mod encryption;
 mod formula_sources;
@@ -335,7 +339,7 @@ fn decrypted(
     let Some(bytes) = legacy_bytes(source, policy)? else {
         return Ok(None);
     };
-    encryption::decrypt(&bytes, password, &policy.package).map_err(|why| match why {
+    encryption::decrypt(&bytes, password, policy).map_err(|why| match why {
         DecryptError::WrongPassword if password.is_some() => OpenError::WrongPassword,
         DecryptError::WrongPassword => OpenError::PasswordRequired,
         DecryptError::TooLarge { length, limit } => OpenError::PackageTooLarge { length, limit },

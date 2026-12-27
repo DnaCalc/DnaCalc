@@ -117,14 +117,18 @@
 
 mod actions;
 mod between_books;
+mod blend;
 mod runtime;
 pub mod automation;
 pub mod c_api_commands;
+mod c_api_dialog;
+pub mod dialog_page;
 pub mod c_api_macros;
 mod formula_policy;
 mod navigation;
 mod page_setup;
 mod chart_shapes;
+pub(crate) mod chart_quick;
 pub(crate) mod chart_styles;
 mod rich_text;
 mod sort_columns;
@@ -137,6 +141,7 @@ pub use calc_doc_model::{PageBreak, PageSetup};
 pub use formula_policy::{FormulaAuditRecord, FormulaPolicy};
 pub use page_setup::{PageSetupChange, print_name, print_references};
 mod outline;
+pub use blend::{blend_of_cell, cell_blend, drawn_blend};
 mod templates;
 pub use outline::OutlineChange;
 mod filter;
@@ -159,6 +164,8 @@ pub use pivot_slicers::{pivot_part_at, pivot_slicer_items, pivot_slicer_tables, 
 pub use slicers::{SlicerItem, SlicerItems, slicer_items};
 mod special_cells;
 pub mod text_file;
+pub mod watches;
+pub mod custom_views;
 pub use special_cells::{SpecialKind, SpecialLimits, SpecialRefusal, ValueKinds, current_array, rectangles, special_cells};
 mod consolidate;
 pub use consolidate::Consolidation;
@@ -200,8 +207,10 @@ mod drawing_edit;
 pub mod picture_size;
 mod object_copy;
 pub use object_copy::{ChartDestination, ObjectCopy};
-pub use drawing_edit::{DrawingChange, NewObject};
-pub use chart_design::{ChartDesign, ObjectsChange, SeriesPlot, label_places, on_secondary, plot_lines, primary_axis, series_lines};
+pub use drawing_edit::{DrawingChange, NewObject, ShapeFontChange};
+pub use chart_quick::{laid_out as chart_laid_out, layouts_of as chart_layouts_of};
+pub use chart_styles::{is_color as is_chart_color, is_style as is_chart_style, restyle as restyle_chart, shown_colors as shown_chart_colors, style_of as chart_style_of, styles_of as chart_styles_of};
+pub use chart_design::{Automatic, ShownColor, ShownLook, chart_looks, FontChange, ShownFont, chart_font, ChartDesign, ChartPiece, ObjectsChange, PartLook, AxisSettings, SeriesSettings, SeriesEntry, SeriesPlot, label_places, on_secondary, plot_lines, primary_axis, series_lines};
 mod chart_source;
 mod command;
 mod domain;
@@ -214,7 +223,7 @@ mod events;
 pub use envelope::{CommandJournal, CommandRefusal, CommandStamp};
 pub use events::{
     CalculationEndings,
-    DocumentEvent, MacroObservation, ObservedProvenance, WorkbookEvent, WorkbookEventFailure,
+    ChartEvent, DocumentEvent, MacroObservation, ObservedProvenance, WorkbookEvent, WorkbookEventFailure,
     WorkbookEventFailures, WorkbookEventHandler, WorkbookEventObserver, WorkbookEventObserverId,
 };
 pub use navigation::{adjacent_column_area, data_edge, sheet_boundary};
@@ -222,7 +231,7 @@ mod flash_fill;
 mod paste;
 pub mod search;
 pub use actions::{
-    ChartSeriesSource, ConditionalChange, PivotValueField, SheetChange, SortKey, SortOptions,
+    ChartSeriesSource, ConditionalChange, PivotValueField, SheetChange, SortKey, SortMark, SortOptions,
     StyleChange, WorkbookCommand, conditional_fill, prepare_axis_sizes, prepare_column_visibility, prepare_default_column_width,
     prepare_row_visibility, prepare_sort_on_top, prepare_sort_rows, stored_axis_size,
 };
@@ -263,7 +272,7 @@ pub mod trendline;
 pub use trial::{CalculationTrial, TrialError, TrialGraph, TrialUnavailable};
 pub mod validation;
 
-pub use chart::{ChartCorner, ChartKind, ChartPlace, ChartView, PlotView, SeriesView};
+pub use chart::{ChartCorner, ChartKind, ChartPlace, ChartView, PlotView, SeriesView, amounts_text, series_texts, sizes_text};
 pub use command::{CellEdit, CommandError, CommandReceipt, HostCommand, dispatch, dispatch_slice};
 pub use conditional::{BarLook, CellLook, ConditionalFormats, IconLook, LookColor, LookUnderline};
 pub use copy::{COPY_LIMIT, CopyRefusal, CopySnapshot, PasteMode, check_destination, keep_locks, shows_date};
@@ -293,7 +302,7 @@ pub use save_calculation::{
     begin_calculated_save,
 };
 pub use session::{
-    BeforePaste, CalculationWatch, CommandIngress, DeltaCause, DeltaGap, DeltaMirror, DeltaSink, FileWritten, HostDelta, HostSession,
+    AsyncSource, BeforePaste, CalculationWatch, CommandIngress, DeltaCause, DeltaGap, DeltaMirror, DeltaSink, FileWritten, HostDelta, HostSession,
     INTENT_LOG_LIMIT, IntentError, IntentReceipt, IntentRecord, Interest, MacroHistory, ReplayOutcome,
     SkinEditUnit, SkinIntent, SkinMove, SubscriptionId, UNDO_LIMIT, replay, watch_calculations,
 };

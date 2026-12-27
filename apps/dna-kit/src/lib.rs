@@ -32,6 +32,8 @@ pub mod workbook_open;
 pub mod worksheet_menu;
 pub mod focus_cell;
 pub mod form_panes;
+mod form_picks;
+pub mod addin_dialog;
 mod pane_place;
 mod pane_web;
 pub mod formula_bar;
@@ -48,6 +50,7 @@ pub mod page;
 mod page_key;
 pub mod paste_special;
 pub mod range_pick;
+pub mod userform_picks;
 pub mod menu_form;
 pub mod pane_form;
 mod ribbon_form;
@@ -66,7 +69,7 @@ pub use view::{
     ViewCommand, ViewLayout, ViewSpec, WayForward,
 };
 /// The runtime types a view meets through the session, so a view crate needs no second import.
-pub use dna_skin_runtime::Live;
+pub use dna_skin_runtime::{Live, chart_parts};
 pub use dna_skin_runtime::client::{DRAWING_BUDGET, EditSession, EditSurface, LIST_BUDGET, PAGE_BUDGET, Seam, Watch, refusal_text};
 pub use dna_skin_runtime::commands::{self, InputMode, Invocation, KeyInput};
 /// The command surface of an Office build as data: tabs, groups, key tips and Office identifiers.

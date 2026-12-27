@@ -64,6 +64,8 @@ struct Paging {
     held: RwSignal<bool>,
     /// The cells Zoom to Selection shows once the sheet is drawn at the zoom it chose.
     fitting: RwSignal<Option<(Area, u32)>>,
+    /// The first cell that code scrolled the window to, until the sheet is drawn, and whether to go on to the active cell.
+    placing: RwSignal<Option<(Key, bool)>>,
     /// When the window that follows a scroll was asked for (ms).
     followed: RwSignal<f64>,
     /// When the body last jumped to rows or columns that were not drawn (ms).
@@ -318,7 +320,8 @@ pub(super) fn fill(area: Area, geometry: &WorksheetGeometry, (width, height): (i
     let columns = measures.col_at(measures.col_start(first.3) + 1.5 * f64::from(width.max(0)) / scale, super::LAST_COLUMN);
     let (mut last_row, mut last_column) = (last.2.max(rows), last.3.max(columns));
     let frozen = (geometry.frozen_rows.min(super::PAGE_ROWS), geometry.frozen_columns.min(super::PAGE_COLUMNS));
-    let rows = |last: u32| read(first.2, last, frozen.0);
+    // Hidden rows are not read: few rows that a filter left can stand far apart.
+    let rows = |last: u32| measures.count_rows(first.2, last) + u64::from(frozen.0.min(first.2 - 1));
     let columns = |last: u32| read(first.3, last, frozen.1);
     let mut budget = super::TABLE_CELLS;
     if large {
@@ -333,8 +336,8 @@ pub(super) fn fill(area: Area, geometry: &WorksheetGeometry, (width, height): (i
         }
     }
     if rows(last_row) * columns(last_column) > budget {
-        let over = rows(last_row).saturating_sub((budget / columns(last_column)).max(1)) as u32;
-        last_row = last_row.saturating_sub(over).max(last.2);
+        let most = (budget / columns(last_column)).saturating_sub(u64::from(frozen.0.min(first.2 - 1)));
+        last_row = measures.row_after(first.2, last_row, most).max(last.2);
     }
     if rows(last_row) * columns(last_column) > budget {
         let over = columns(last_column).saturating_sub((budget / rows(last_row)).max(1)) as u32;
@@ -852,7 +855,9 @@ impl Position {
         };
         let frozen = (self.rows.first_scrolling - 1, self.columns.first_scrolling - 1);
         let columns = |Area(first, last): Area| read(first.3, last.3, frozen.1);
-        let cells = |area: Area| read(area.0.2, area.1.2, frozen.0) * columns(area);
+        // Hidden rows are not read.
+        let rows = |Area(first, last): Area| self.measures.count_rows(first.2, last.2) + u64::from(frozen.0.min(first.2 - 1));
+        let cells = |area: Area| rows(area) * columns(area);
         // A very large screen, or a very small zoom, has less room around it than one request may ask for.
         let parts = || [1.0, 0.5, 0.2].into_iter().map(|part| within((around.0 * part, around.1 * part)));
         let kept = keep.into_iter().flat_map(|(left, right)| parts().map(move |mut area| {
@@ -864,8 +869,8 @@ impl Position {
             .unwrap_or_else(|| {
                 let mut area = within((0.0, 0.0));
                 let most = if self.large { super::GRID_BUDGET.cells } else { super::TABLE_CELLS };
-                let rows = (most / columns(area)).saturating_sub(u64::from(frozen.0)).max(1) as u32;
-                area.1.2 = area.1.2.min(area.0.2 + rows - 1);
+                let rows = (most / columns(area)).saturating_sub(u64::from(frozen.0));
+                area.1.2 = self.measures.row_after(area.0.2, area.1.2, rows);
                 area
             })
     }
@@ -1118,6 +1123,30 @@ pub(super) fn scrolled(session: Session) {
     model.settling.set(handle);
 }
 
+/// Scrolls no further than it takes to show `at`, which need not be the active cell.
+pub(super) fn bring(session: Session, at: Key) {
+    let Some(position) = Position::read(session).filter(|position| (position.at.0, position.at.1) == (at.0, at.1)) else { return };
+    let ((left, top), (right, bottom)) = position.edges(Area(at, at));
+    let to = |span: Span, index: u32, start: f64, end: f64| {
+        let shown = start >= span.offset && end <= span.offset + span.available;
+        if index < span.first_scrolling || shown {
+            span.offset
+        } else if start < span.offset || end - start > span.available {
+            start
+        } else {
+            end - span.available
+        }
+    };
+    let target = (to(position.columns, at.3, left, right), to(position.rows, at.2, top, bottom));
+    if target != (position.columns.offset, position.rows.offset) {
+        wheel::stop(session);
+        let model = session.mounted::<Paging>();
+        position.measure(session);
+        model.offset.set(target);
+        position.jump(session, target);
+    }
+}
+
 /// The cells the worksheet window shows now.
 pub(super) fn in_view(session: Session) -> Option<Area> {
     Some(Position::read(session)?.in_view())
@@ -1136,6 +1165,40 @@ pub(super) fn room_for(session: Session, area: Area) -> Option<f64> {
 pub(super) fn show_at_zoom(session: Session, area: Area, percent: u16) {
     session.mounted::<Paging>().fitting.set(Some((area, u32::from(percent))));
     show_fitted(session);
+}
+
+/// Code scrolled the window: `first` becomes its first scrolling cell. A sheet still to be drawn is scrolled then.
+pub(super) fn place(session: Session, first: Key, show_active: bool) {
+    session.mounted::<Paging>().placing.set(Some((first, show_active)));
+    place_window(session);
+}
+
+/// The sheet was drawn: scrolls to the cell where code put its window meanwhile.
+pub(super) fn place_window(session: Session) {
+    let model = session.mounted::<Paging>();
+    if model.placing.get_untracked().is_none() {
+        return;
+    }
+    // After the effects that follow the selection.
+    request_animation_frame(move || {
+        let Some(Some((first, show_active))) = model.placing.try_get_untracked() else { return };
+        // Another sheet has become active: it is asked where it stands when it is drawn.
+        if session.active().is_some_and(|at| (at.0, at.1) != (first.0, first.1)) {
+            model.placing.set(None);
+            return;
+        }
+        let Some(position) = Position::read(session) else { return };
+        model.placing.set(None);
+        wheel::stop(session);
+        let target = position.edges(Area(first, first)).0;
+        session.mounted::<super::ViewportScroll>().reveal_active.set(None);
+        position.measure(session);
+        model.offset.set(target);
+        position.jump(session, target);
+        if show_active {
+            super::reveal(session, position.at);
+        }
+    });
 }
 
 /// The sheet was drawn: scrolls to the cells that waited for this zoom.

@@ -20,7 +20,7 @@ use std::collections::VecDeque;
 use std::rc::{Rc, Weak};
 
 /// The events that can be listened to, by the interface that an object's events have.
-pub const EVENTS: [(&str, &str, &[&str]); 3] = [
+pub const EVENTS: [(&str, &str, &[&str]); 5] = [
     (
         "_Application",
         "AppEvents",
@@ -28,7 +28,7 @@ pub const EVENTS: [(&str, &str, &[&str]); 3] = [
             "SheetChange", "SheetCalculate", "SheetSelectionChange", "AfterCalculate", "WindowActivate", "WindowDeactivate",
             "NewWorkbook", "WorkbookOpen", "WorkbookBeforeSave", "WorkbookAfterSave", "WorkbookBeforeClose", "WorkbookBeforePrint",
             "WorkbookNewSheet", "SheetActivate", "SheetDeactivate", "SheetBeforeDoubleClick", "SheetBeforeRightClick",
-            "WorkbookActivate", "WorkbookDeactivate",
+            "WorkbookActivate", "WorkbookDeactivate", "SheetFollowHyperlink",
         ],
     ),
     (
@@ -37,10 +37,12 @@ pub const EVENTS: [(&str, &str, &[&str]); 3] = [
         &[
             "SheetChange", "SheetCalculate", "SheetSelectionChange", "WindowActivate", "WindowDeactivate", "BeforeSave", "AfterSave",
             "BeforeClose", "BeforePrint", "NewSheet", "SheetActivate", "SheetDeactivate", "SheetBeforeDoubleClick", "SheetBeforeRightClick", "Activate",
-            "Deactivate",
+            "Deactivate", "SheetFollowHyperlink",
         ],
     ),
-    ("_Worksheet", "DocEvents", &["Change", "Calculate", "SelectionChange", "Activate", "Deactivate", "BeforeDoubleClick", "BeforeRightClick"]),
+    ("_Chart", "ChartEvents", &["Activate", "Deactivate", "Select", "Resize"]),
+    ("_QueryTable", "RefreshEvents", &["BeforeRefresh", "AfterRefresh"]),
+    ("_Worksheet", "DocEvents", &["Change", "Calculate", "SelectionChange", "Activate", "Deactivate", "BeforeDoubleClick", "BeforeRightClick", "FollowHyperlink"]),
 ];
 
 /// Whether `event` waits for its handlers, which can cancel what follows it.

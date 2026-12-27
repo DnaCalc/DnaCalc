@@ -1,7 +1,7 @@
 # Excel C API command inventory
 
 The Microsoft Excel 2013 XLL SDK header defines 403 `xlc*` commands. An add-in's macro can run
-these 32 in DNA Calc (dc-17spk.17):
+these 34 in DNA Calc (dc-17spk.17):
 
 - cells: `xlcFormula`, `xlcFormulaArray`, `xlcClear`, `xlcInsert`, `xlcEditDelete`, `xlcCopy`, `xlcCut`, `xlcPaste`,
   `xlcPasteSpecial`, `xlcCancelCopy`;
@@ -11,7 +11,7 @@ these 32 in DNA Calc (dc-17spk.17):
 - calculation: `xlcCalculateNow`, `xlcCalculateDocument`, `xlcOptionsCalculation` (its first four operands);
 - workbooks: `xlcNew` (1, a workbook of one worksheet; 5, a workbook; a text, a template file) and `xlcFileClose`;
 - macros: `xlcOnKey`, `xlcOnTime`, `xlcOnRecalc`;
-- program: `xlcEcho`, `xlcMessage` (not in a page).
+- program: `xlcEcho`, `xlcMessage` (not in a page), `xlcAlert` (in a program with a window, and in a page), `xlcShowToolbar` (the add-in's own toolbars).
 
 For the others the add-in gets status 32 (`xlretFailed`) and `#VALUE!`, what Excel gives for a command that failed. DNA Calc
 names each such command once: in the Add-ins window with the add-in's notes, or in `excel_commands_missing` of

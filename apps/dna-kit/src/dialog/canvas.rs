@@ -2,7 +2,7 @@
 //! says what the person did. A family can place the controls of a part itself.
 
 use super::controls::{self, Asked};
-use super::frame::{Family, Host, cancel, read};
+use super::frame::{Family, Host, cancel, picks, read};
 use super::layout::{Layout, Part, Sizes, layout};
 use super::model::{FieldId, KeyAction, Kind};
 use super::controls::Pieces;
@@ -61,19 +61,70 @@ pub(crate) fn warm_after(wait: std::time::Duration, failed: impl FnOnce(String) 
     }, wait);
 }
 
-/// The dialog's tabs, fields, messages and buttons.
-pub(super) fn body(session: Session, host: Host, family: &'static Family, waiting: AnyView, message: AnyView) -> AnyView {
+/// Lets the person point at cells for the dialog's boxes that ask for them.
+fn take_cells(session: Session, host: Host, handle: Handle) -> crate::range_pick::PickKeys {
+    // The box with the focus, when it takes cells.
+    let at = Memo::new(move |_| {
+        let control = handle.focused().get();
+        read(session, |state| {
+            let super::Focus::Field(id) = controls::focus(state, control.as_deref()) else { return None };
+            let field = state.field(id)?;
+            Some((field.id, field.picks?))
+        }).flatten()
+    });
+    let keys = crate::range_pick::start(session, crate::range_pick::Taker {
+        beside: false,
+        inside: super::while_open(host.element),
+        takes: Box::new(move || {
+            let (id, picks) = at.try_get_untracked().flatten().filter(|_| host.ready.get_untracked())?;
+            if host.pointing.get_untracked() != Some(id) {
+                host.pointing.set(Some(id));
+            }
+            Some((id.to_owned(), picks))
+        }),
+        text: Box::new(move |id| super::state(session).map(|state| state.text(id).to_owned())),
+        caret: Box::new(crate::range_pick::page_caret),
+        put: Box::new(move |id, text, end| {
+            let Some(id) = host.pointing.get_untracked().filter(|field| *field == id) else { return };
+            host.change(id, super::model::Value::Text(text));
+            handle.put_caret(id, end);
+        }),
+        focus: Box::new(move || {
+            if let Some(id) = handle.focused().get_untracked() {
+                handle.focus(&id);
+            }
+        }),
+    });
+    // The cells that the box names are outlined, typed or picked.
+    let pick = session.local::<crate::range_pick::RangePick>();
+    Effect::new(move |_| {
+        let own = session.active_sheet();
+        let areas = at.get().zip(own).and_then(|((id, _), own)| {
+            read(session, |state| crate::range_pick::read(state.text(id), &state.sheets, own)).flatten()
+        });
+        pick.outline(areas.unwrap_or_default());
+    });
+    keys
+}
+
+/// The dialog's tabs, fields, messages and buttons, or while it is `folded` only the box that takes cells.
+pub(super) fn body(session: Session, host: Host, family: &'static Family, folded: Memo<bool>, waiting: AnyView, message: AnyView) -> AnyView {
     // The dialog shows its title before the library holds the page, where it is not compiled yet.
     let broken = RwSignal::new(None::<String>);
     warm_after(std::time::Duration::from_millis(20), move |reason| {
         let _ = broken.try_set(Some(reason));
     });
     let handle = Handle::default();
+    let pointing = host.state.with_untracked(|state| state.as_ref().is_some_and(|state| picks(&state.spec)))
+        .then(|| take_cells(session, host, handle));
     // The layout is worked out again only when a field, a caption or the size of a part changes.
     let seen = Memo::new(move |_| read(session, |state| {
         let ids: Vec<FieldId> = state.spec.tabs.iter().flat_map(|tab| &tab.fields).map(|field| field.id)
             .filter(|id| (family.shown)(state, id)).collect();
-        (state.spec.clone(), ids)
+        let said: BTreeMap<FieldId, String> = state.spec.tabs.iter().flat_map(|tab| &tab.fields)
+            .filter(|field| field.kind == Kind::Note && field.label.trim().is_empty() && ids.contains(&field.id))
+            .map(|field| (field.id, state.text(field.id).to_owned())).collect();
+        (state.spec.clone(), ids, said)
     }));
     for own in host.state.with_untracked(|state| state.as_ref().map(owns).unwrap_or_default()) {
         (own.1.start)(session);
@@ -82,7 +133,7 @@ pub(super) fn body(session: Session, host: Host, family: &'static Family, waitin
         if !dna_forms::ready() {
             return Pieces::new();
         }
-        let owns = seen.with(|seen| seen.as_ref().map(|(spec, shown)| {
+        let owns = seen.with(|seen| seen.as_ref().map(|(spec, shown, _)| {
             fields(spec).filter(|(id, _)| shown.contains(id)).collect::<Vec<_>>()
         }));
         owns.unwrap_or_default().into_iter().map(|(id, own)| (id, (own.draw)(session))).collect()
@@ -95,19 +146,23 @@ pub(super) fn body(session: Session, host: Host, family: &'static Family, waitin
             return None;
         }
         seen.with(|seen| {
-            let (spec, shown) = seen.as_ref()?;
+            let (spec, shown, said) = seen.as_ref()?;
             let sizes = sizes.get();
             let text = |text: &str| dna_forms::text_size(text, false, None).0 as f32;
             let own = |id: FieldId| sizes.get(id).copied();
-            Some(layout(spec, &|id| shown.contains(&id), Sizes { text: &text, own: &own }))
+            Some(layout(spec, &|id| shown.contains(&id), Sizes { text: &text, own: &own, said: &|id| said.get(id).cloned() }))
         })
     });
     let ready = move || host.ready.get() && !host.applying(session);
     let form = Memo::new(move |_| {
-        placed.with(|placed| {
+        let whole = placed.with(|placed| {
             let placed = placed.as_ref()?;
             read(session, |state| pieces.with(|pieces| controls::form(state, placed, pieces, &|id| (family.enabled)(state, id), ready())))
-        }).unwrap_or_default()
+        }).unwrap_or_default();
+        match host.pointing.get().filter(|_| folded.get()) {
+            Some(id) => whole.folded_to(id),
+            None => whole,
+        }
     });
     let started = StoredValue::new(false);
     Effect::new(move |_| {
@@ -141,6 +196,11 @@ pub(super) fn body(session: Session, host: Host, family: &'static Family, waitin
             if let Some(more) = more_colors(host, id) {
                 more.click();
             }
+        }
+        Asked::Fold(id) => {
+            host.pointing.set(Some(id));
+            host.folded.update(|folded| *folded = !*folded);
+            handle.focus(id);
         }
         Asked::Show(tab) => host.state.update(|state| {
             if let Some(state) = state {
@@ -177,6 +237,17 @@ pub(super) fn body(session: Session, host: Host, family: &'static Family, waitin
             return true;
         }
         if super::opening_takes(session, &input) {
+            return true;
+        }
+        // Where a dialog has tabs, Ctrl+Page Down is for them.
+        let turns = input.ctrl && matches!(input.key.as_str(), "PageDown" | "PageUp") && !host.folded.get_untracked()
+            && host.state.with_untracked(|state| state.as_ref().is_some_and(|state| state.spec.tabs.len() > 1));
+        if !turns && pointing.is_some_and(|pointing| pointing.key(&input)) {
+            return true;
+        }
+        // While it is folded, Enter and Escape bring the dialog back.
+        if matches!(input.key.as_str(), "Enter" | "Escape") && host.folded.get_untracked() {
+            host.folded.set(false);
             return true;
         }
         // Enter on Cancel is Cancel's own.
@@ -239,8 +310,9 @@ pub(super) fn body(session: Session, host: Host, family: &'static Family, waitin
         }).collect_view())
     });
     let shown = Memo::new(move |_| form.with(|form: &Form| !form.controls.is_empty()));
+    let size = |of: fn(&Form) -> f64| move || form.with(|form| (!form.controls.is_empty()).then(|| format!("{}pt", of(form))));
     view! {
-        <div class="dna-dialog-form" style:width=points(|at| at.width) style:height=points(|at| at.height)>
+        <div class="dna-dialog-form" style:width=size(|form| form.width) style:height=size(|form| form.height)>
             <Show when=move || shown.get()>
                 <FormView form=form handle=handle on_event=on_event on_key=on_key/>
             </Show>

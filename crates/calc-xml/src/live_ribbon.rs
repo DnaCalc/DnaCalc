@@ -85,6 +85,8 @@ pub struct LiveRibbon {
     set: RefCell<BTreeMap<String, (&'static str, String)>>,
     /// The dynamic menus that the person has opened since the add-in last asked to be asked again.
     opened: RefCell<BTreeSet<String>>,
+    /// Those of them whose add-in asked to be asked again while it gave their content: at their next opening.
+    again: RefCell<BTreeSet<String>>,
     revision: Cell<u64>,
 }
 
@@ -111,7 +113,7 @@ fn getter_of(attribute: &str) -> Option<&'static str> {
 
 impl LiveRibbon {
     pub fn new(definition: RibbonDocument) -> Self {
-        Self { definition, answers: RefCell::default(), pictures: RefCell::default(), set: RefCell::default(), opened: RefCell::default(), revision: Cell::new(0) }
+        Self { definition, answers: RefCell::default(), pictures: RefCell::default(), set: RefCell::default(), opened: RefCell::default(), again: RefCell::default(), revision: Cell::new(0) }
     }
 
     /// The ribbon as the add-in's XML declares it.
@@ -132,7 +134,9 @@ impl LiveRibbon {
     pub fn invalidate(&self, id: Option<&str>) {
         self.changed();
         self.answers.borrow_mut().retain(|(known, ..), _| id.is_some_and(|id| known != id));
-        self.opened.borrow_mut().retain(|known| id.is_some_and(|id| known != id));
+        for menus in [&self.opened, &self.again] {
+            menus.borrow_mut().retain(|known| id.is_some_and(|id| known != id));
+        }
     }
 
     /// A menu is about to open. A dynamic menu gets its content now, as in Excel, and not before: an add-in may be
@@ -266,7 +270,19 @@ impl LiveRibbon {
             element.set_attribute(FILLS, "true".into());
             return Ok(());
         }
-        if let Some(xml) = self.answer(element, id, "getContent", None, ask)?.filter(|xml| !xml.trim().is_empty()) {
+        let content = self.answer(element, id, "getContent", None, ask);
+        if !self.answers.borrow().contains_key(&(id.to_owned(), "getContent", None)) {
+            // The add-in asked to be asked again while it answered, as Microsoft's Data Streamer does each time. This
+            // is still the content of the menu that is open now.
+            self.answers.borrow_mut().insert((id.to_owned(), "getContent", None), content.clone());
+            if self.opened.borrow_mut().insert(id.to_owned()) {
+                self.again.borrow_mut().insert(id.to_owned());
+            }
+        }
+        if self.again.borrow().contains(id) {
+            element.set_attribute("invalidateContentOnDrop", "true".into());
+        }
+        if let Some(xml) = content?.filter(|xml| !xml.trim().is_empty()) {
             element.children = RibbonElement::parse_menu(&xml)?.children;
         }
         Ok(())
@@ -382,6 +398,32 @@ mod tests {
         assert_eq!(told(&ribbon.snapshot(&mut ask).0.root), "(((Go 7 Follow+ Recent(Run 5 More(Go 4)) Fixed)))");
         ribbon.invalidate(None);
         assert_eq!(told(&ribbon.snapshot(&mut ask).0.root), "(((Go 8 Follow Recent Fixed)))");
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_menu_whose_add_in_invalidates_it_while_it_answers_keeps_that_content_until_it_opens_again() {
+        let ribbon = ribbon(
+            r#"<ribbon><tabs><tab id="t"><group id="g"><dynamicMenu id="devices" label="Connect" getContent="Devices"/></group></tab></tabs></ribbon>"#,
+        );
+        let asked = Cell::new(0);
+        let mut ask = |_: RibbonQuestion<'_>| {
+            asked.set(asked.get() + 1);
+            ribbon.invalidate(Some("devices"));
+            Ok(Some(format!(r#"<menu xmlns="http://schemas.microsoft.com/office/2006/01/customui"><button id="d" label="COM{}"/></menu>"#, asked.get())))
+        };
+        let (mut shown, _) = ribbon.snapshot(&mut ask);
+        assert_eq!((told(&shown.root), asked.get()), ("(((((Connect)))))".into(), 0));
+        for opening in 1..=2 {
+            assert!(ribbon.opens(&shown, "devices"));
+            for _ in 0..3 {
+                shown = ribbon.snapshot(&mut ask).0;
+                assert_eq!((told(&shown.root), asked.get()), (format!("(((((Connect(COM{opening}))))))"), opening));
+            }
+        }
+        // Later it is as with any menu: empty until it opens.
+        ribbon.invalidate(Some("devices"));
+        assert_eq!((told(&ribbon.snapshot(&mut ask).0.root), asked.get()), ("(((((Connect)))))".into(), 2));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

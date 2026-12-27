@@ -449,6 +449,13 @@ impl Client {
         self.complete(request, move |reply| complete(!matches!(reply, Ok(WorkbookReply::Clicked { goes_on: false }))));
     }
 
+    /// Tells the macros and add-ins that the link of the cell `at` was followed ([`WorkbookRequest::TellLinkFollowed`]).
+    pub fn tell_link_followed(&mut self, at: Key) {
+        if let Some(stamp) = self.stamp() {
+            self.complete(WorkbookRequest::TellLinkFollowed { workbook: stamp.workbook, at }, |_| {});
+        }
+    }
+
     /// Asks once and gives the typed answer to `complete`. A dialog's OK uses this where its
     /// outcome is read from the workbook, as Go To Special's is.
     pub fn ask_once<Q: Query>(&mut self, query: Q, complete: impl FnOnce(Result<Answer<Q::Answer>, Refusal>) + 'static) {
@@ -1284,6 +1291,12 @@ impl Client {
         self.landing |= matches!(target, Target::Source(SourceRef::Cells { .. }) | Target::Typed(SourceRef::Cells { .. })
             | Target::Sheet(_) | Target::Boundary(_) | Target::ExtendToBoundary(_) | Target::DataEdge { .. });
         self.send(WorkbookRequest::Navigate(target), None, Pending::Navigate);
+    }
+
+    /// A change, or the Undo or Redo of one, was sent to the workbook and hasn't been answered yet.
+    pub fn changing(&self) -> bool {
+        self.pending.values().any(|pending| matches!(pending, Pending::Preview | Pending::Commit { .. }
+            | Pending::Run { operation: Operation::Undo | Operation::Redo | Operation::PasteCut { .. }, .. }))
     }
 
     /// The workbook was asked to go somewhere, and the selection shown is still the one from before.
@@ -2926,8 +2939,10 @@ mod tests {
         assert!(changes.edit && !changes.selection);
         assert_eq!(client.mode(), InputMode::Enter);
         client.edit_text("=21*2+0".into());
+        assert!(!client.changing());
         client.commit_edit();
         assert_eq!(client.seam(), &Seam::Previewing);
+        assert!(client.changing());
         let (request, preview_request) = sent(&mut client).pop().unwrap();
         let WorkbookRequest::Preview { batch, depth } = preview_request else {
             panic!("expected a preview")
@@ -2942,6 +2957,7 @@ mod tests {
 
         client.deliver(reply(request, preview(&[], None)));
         assert_eq!(client.seam(), &Seam::Committing);
+        assert!(client.changing());
         let (request, commit) = sent(&mut client).pop().unwrap();
         assert_eq!(commit, WorkbookRequest::Commit(batch));
         let changes = client.deliver(failure(request, Refusal::ReadOnly));
@@ -2957,6 +2973,7 @@ mod tests {
         assert!(changes.edit && changes.seam);
         assert!(client.edit().is_none());
         assert_eq!((client.seam(), client.notice()), (&Seam::Idle, ""));
+        assert!(!client.changing());
         assert_eq!(client.mode(), InputMode::Ready);
     }
 
@@ -3246,6 +3263,7 @@ mod tests {
             WorkbookRequest::Navigate(Target::Source(cell_source(B2)))
         );
         client.run(Operation::Undo, Some("Undid · Entered Sheet1!B2".into()));
+        assert!(client.changing());
         let (request, _) = sent(&mut client).pop().unwrap();
         assert!(client.deliver(reply(request, WorkbookReply::Stamp(stamp(1, 2)))).notice);
         assert_eq!(client.notice(), "Undid · Entered Sheet1!B2");

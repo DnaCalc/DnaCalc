@@ -137,6 +137,7 @@ pub(crate) struct SheetViewOverride {
     pub show_row_col_headers: Option<bool>,
     pub show_formulas: Option<bool>,
     pub show_zeros: Option<bool>,
+    pub right_to_left: Option<bool>,
     pub show_outline_symbols: Option<bool>,
     /// The color of the gridlines as an index of the workbook's colors; 64 is the automatic one.
     pub grid_color: Option<u8>,
@@ -144,6 +145,11 @@ pub(crate) struct SheetViewOverride {
 }
 
 impl SheetViewOverride {
+    /// `cell` (row, column) becomes the first one of the window, or with `frozen` panes of the part that scrolls.
+    pub(crate) fn scroll_to(&mut self, frozen: bool, cell: (u32, u32)) {
+        *if frozen { &mut self.pane_top_left } else { &mut self.top_left } = Some(cell);
+    }
+
     fn apply_zoom(&self, view: &mut calc_doc::SheetView) {
         if let Some(mode) = self.mode {
             view.set_mode(mode);
@@ -254,8 +260,9 @@ pub struct HostState {
     pub(crate) mode_followed: Option<CalcMode>,
     /// The workbook left Manual calculation since it was last calculated.
     pub(crate) resume_requested: bool,
-    /// Every RTD value admitted since the owner last asked, in admission order.
-    pub(crate) rtd_admissions: Vec<crate::RtdAdmission>,
+    /// The RTD values admitted since the owner last asked, in admission order: the latest
+    /// [`crate::recalc::MOST_ADMISSIONS`] of them.
+    pub(crate) rtd_admissions: std::collections::VecDeque<crate::RtdAdmission>,
     pub(crate) rtd_receipts:
         std::collections::BTreeMap<calc_fml::TopicKey, (calc_fml::RtdLease, crate::RtdReceipt)>,
     pub(crate) observation_clock: Option<fn() -> Option<u64>>,
@@ -465,7 +472,7 @@ impl HostState {
         let source = formula.rendered();
         let text = String::from_utf16(source.utf16_code_units()).ok()?;
         calc_engine::convert_formula_notation(&self.model, &text, at, A1, R1C1)
-            .map(|body| format!("={body}"))
+            .map(|body| self.own_add_in_names(format!("={body}")))
     }
 
     /// A read-only source cut for another workbook's engine context. Imported and
@@ -857,7 +864,7 @@ impl HostState {
             rtd_connector: None,
             user_view: None,
             rtd_connected: Default::default(),
-            rtd_admissions: Vec::new(),
+            rtd_admissions: std::collections::VecDeque::new(),
             rtd_receipts: Default::default(),
             observation_clock: None,
             pivot_refresh_times: Default::default(),
@@ -1131,6 +1138,20 @@ impl HostState {
     /// Answers as `version` of Excel from the next recalculation on. The caller has every formula calculated.
     pub(crate) fn set_excel_version(&mut self, version: calc_func::ExcelVersion) {
         self.options.excel_version = version;
+        self.engine.set_environment(Some(self.entry_environment()));
+    }
+
+    /// What `read` makes of the cells as `region` shows their values.
+    pub(crate) fn shown_in<T>(&mut self, region: Option<crate::FormatProfile>, read: impl FnOnce(&Self) -> T) -> T {
+        let own = std::mem::replace(&mut self.options.locale, region);
+        let made = read(self);
+        self.options.locale = own;
+        made
+    }
+
+    /// Reads and shows numbers and dates in `region` from now on. The caller has every formula calculated.
+    pub(crate) fn set_region(&mut self, region: crate::FormatProfile) {
+        self.options.locale = Some(region);
         self.engine.set_environment(Some(self.entry_environment()));
     }
 
@@ -1924,14 +1945,20 @@ impl HostState {
             .then(|| format!("#{}", rgb.to_ascii_lowercase()))
     }
 
-    /// Whether the package's workbook part declares the 1904 date system (`workbookPr`'s
-    /// `date1904`), as calc-doc loaded it; no command changes it. Every recalculation applies it
+    /// Counts the workbook's dates from 1904 or from 1900. No formula is calculated for it.
+    pub(crate) fn set_date1904(&mut self, on: bool) {
+        std::sync::Arc::make_mut(&mut self.settings).attributes.insert("date1904", on.then(|| "1".to_owned()));
+        self.engine.set_environment_from_now_on(self.entry_environment());
+    }
+
+    /// Whether the workbook counts its dates from 1904 (`workbookPr`'s `date1904`): as set since opening, else as the
+    /// file says. Every recalculation applies it
     /// ([`HostState::recalc_context`]). calc-doc reads `calcPr`'s iteration settings, which the
     /// host applies, and not its precision as displayed.
     pub fn declared_date1904(&self) -> bool {
-        match self.loaded.date_system() {
-            DateSystem::Date1900 => false,
-            DateSystem::Date1904 => true,
+        match self.settings.attributes.get("date1904") {
+            Some(set) => set.is_some(),
+            None => self.loaded.date_system() == DateSystem::Date1904,
         }
     }
 }
@@ -2004,6 +2031,9 @@ impl HostState {
             if let Some(v) = o.show_zeros {
                 view.show_zeros = Some(v);
             }
+            if let Some(v) = o.right_to_left {
+                view.right_to_left = Some(v);
+            }
             if let Some(v) = o.show_outline_symbols {
                 view.show_outline_symbols = Some(v);
             }
@@ -2034,7 +2064,17 @@ impl HostState {
     /// Show the sheet `added` as this workbook's first window shows `source`: view mode, zooms, scroll position and
     /// display settings.
     pub(crate) fn copy_sheet_view(&mut self, source: SheetId, added: SheetId) {
-        let Some(view) = self.sheet_view(source) else {
+        let view = self.sheet_view(source);
+        self.set_copied_view(view, added);
+    }
+
+    /// The same for a sheet of the workbook `from`.
+    pub(crate) fn take_sheet_view(&mut self, from: &Self, source: SheetId, added: SheetId) {
+        self.set_copied_view(from.sheet_view(source), added);
+    }
+
+    pub(crate) fn set_copied_view(&mut self, view: Option<crate::SheetView>, added: SheetId) {
+        let Some(view) = view else {
             return;
         };
         let mut zooms = view.zooms;
@@ -2051,6 +2091,7 @@ impl HostState {
             show_row_col_headers: view.show_row_col_headers,
             show_formulas: view.show_formulas,
             show_zeros: view.show_zeros,
+            right_to_left: view.right_to_left,
             show_outline_symbols: view.show_outline_symbols,
             grid_color: view.grid_color,
             mode: view.mode,
@@ -2098,6 +2139,11 @@ impl HostState {
     /// The connections and query tables: those set since opening, else the file's.
     pub fn queries(&self) -> Result<calc_doc::Queries, calc_doc::PartReadError> {
         self.settings.queries.as_ref().map_or_else(|| self.loaded.queries(), |set| Ok(set.clone()))
+    }
+
+    /// The custom views: those set since opening, else the file's.
+    pub fn custom_views(&self) -> Result<Vec<calc_doc::CustomView>, calc_doc::PartReadError> {
+        self.settings.custom_views.as_ref().map_or_else(|| self.loaded.custom_views(), |set| Ok(set.clone()))
     }
 
     /// An attribute of the workbook's `workbookPr`: as set since opening, else the file's.

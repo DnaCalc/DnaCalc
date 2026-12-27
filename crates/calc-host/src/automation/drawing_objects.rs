@@ -59,9 +59,9 @@ impl WorkbookAutomation {
         let (class, item) = self.read_host(target, |session, sheet, _| {
             if let ReportItem::Shape(id) = &item {
                 let shapes = session.host().shapes(sheet);
-                let kept = shapes.iter().find(|shape| shape.id == *id).filter(|shape| shape.kept.is_some());
-                if let Some(shape) = kept.filter(|shape| matches!(shape.kept.as_deref(), Some("ActiveX control" | "OLE object"))) {
-                    return Ok(("OLEObject", ReportItem::OleObject(shape.name.clone())));
+                let is_ole = |shape: &&crate::Shape| shape.control.is_some() || matches!(shape.kept.as_deref(), Some("ActiveX control" | "OLE object"));
+                if let Some(shape) = shapes.iter().find(|shape| shape.id == *id).filter(is_ole) {
+                    return Ok(("OLEObject", Self::ole_item(shape)));
                 }
             }
             let object = match &item {

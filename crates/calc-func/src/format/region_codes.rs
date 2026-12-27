@@ -20,6 +20,27 @@ pub(super) const MINUTE: char = '\u{E001}';
 /// A slash that is no date separator.
 pub(super) const SLASH: char = '\u{E002}';
 
+/// Whether the region decides what an unquoted character of `code` is: a Thai letter of a date's field, and a letter
+/// with a mark that some languages have as a letter of their own.
+pub(crate) fn reads_region(code: &str) -> bool {
+    !code.contains(['"', '\\'])
+        && code.chars().any(|c| super::thai_letters::field(c).is_some() || c.to_lowercase().any(|c| "ñğşęńśšêđếềểễệ".contains(c)))
+}
+
+/// The letters with a mark that are letters of their own in the region's language, and so no token of a code
+/// (Excel 16.0.20729 under each of these regions, asked for 1,158 characters).
+fn own_letters(id: LocaleId) -> &'static str {
+    match id {
+        LocaleId::EsEs => "ñ",
+        LocaleId::DaDk | LocaleId::SvSe => "åä",
+        LocaleId::TrTr => "ğş",
+        LocaleId::HuHu => "öő",
+        LocaleId::PlPl => "ąęńś",
+        LocaleId::CsCz => "řš",
+        _ => "",
+    }
+}
+
 struct Letters {
     /// The words that write the General format. The first is the region's own; where Excel has not been asked
     /// whether it reads the invariant word too, that one is kept.
@@ -31,7 +52,17 @@ struct Letters {
 impl Letters {
     fn field(&self, c: char) -> Option<char> {
         let find = |c| self.fields.iter().find(|&&(letter, _)| letter == c).map(|&(_, field)| field);
-        find(c).or_else(|| find(c.to_lowercase().next()?))
+        // `N` is no field where `n` is one (Turkey's second, Hungary's day).
+        find(c).or_else(|| if c == 'N' { None } else { find(c.to_lowercase().next()?) })
+    }
+
+    /// The field of a letter with a mark, or of the letter without the mark that the region's has: `ä` is the
+    /// Spanish year, `ţ` the German day, `ḿ` the German month (never the minute) and `o` the Hungarian hour.
+    fn marked(&self, c: char, own: &str) -> Option<char> {
+        if matches!(c, 'N' | 'e' | 'E' | 'b' | 'B' | 'g' | 'G') {
+            return None;
+        }
+        self.fields.iter().find(|&&(letter, _)| !own.contains(letter) && super::accents::marks(c, letter)).map(|&(_, field)| field)
     }
 }
 
@@ -42,7 +73,7 @@ impl Letters {
 /// `TT:MM` in Danish and Norwegian, `P.K.VVVV` in Finnish, `DD. MM. RRRR` in Czech, `ÉÉÉÉ.HH.NN.` and `ÓÓ:PP` in
 /// Hungarian, `ДД.ММ.ГГ` and `ЧЧ:ММ` in Russian. Values that Excel saved in public workbooks agree: `mmm/aa` is
 /// "set/25" in Brazil, `dd/mm/aaaa` "06/11/2026" in Portugal and "19/09/2026" in Mexico, `gg/mm/aaaa` "00/01/1900"
-/// in Italy, `d.mm.rrrr` "23.06.2025" in Poland and `ÅÅÅÅ` "2016" in Sweden. The Swedish and Finnish pages write the hour
+/// in Italy, `d.mm.rrrr` "23.06.2025" in Poland and `ÅÅÅÅ` "2016" in Sweden. The Finnish page writes the hour
 /// as `T` in one place and `H` in another; both are read.
 ///
 /// The German page writes the minute as `MM` beside the hour or the second (`H:MM AM/PM`), and a workbook saved under
@@ -73,8 +104,9 @@ fn letters(id: LocaleId) -> Option<Letters> {
         LocaleId::ItIt => (&["Standard", "General"], &[('g', 'd'), ('m', 'm'), ('a', 'y'), ('h', 'h'), ('s', 's')]),
         LocaleId::PlPl => (&["Standardowy", "General"], &[('d', 'd'), ('m', 'm'), ('r', 'y'), ('g', 'h'), ('s', 's')]),
         LocaleId::NlNl => (&["Standaard", "General"], &[('d', 'd'), ('m', 'm'), ('j', 'y'), ('u', 'h'), ('s', 's')]),
+        // Excel itself (16.0.20729): `h` is a literal, and `m` the minute alone, as in Germany.
         LocaleId::SvSe => {
-            (&["Standard", "General"], &[('d', 'd'), ('m', 'm'), ('å', 'y'), ('t', 'h'), ('h', 'h'), ('s', 's')])
+            (&["Standard", "General"], &[('d', 'd'), ('M', 'm'), ('m', MINUTE), ('å', 'y'), ('t', 'h'), ('s', 's')])
         }
         LocaleId::DaDk | LocaleId::NbNo | LocaleId::NnNo => {
             (&["Standard", "General"], &[('d', 'd'), ('m', 'm'), ('å', 'y'), ('t', 'h'), ('s', 's')])
@@ -99,11 +131,24 @@ fn letters(id: LocaleId) -> Option<Letters> {
 /// Excel 16.0.20625, kept set functions-text-letter-n).
 pub(crate) fn invariant<'a>(profile: &FormatProfile, code: &'a str) -> Result<Cow<'a, str>, Failure> {
     let region = letters(profile.id);
-    if region.is_none() && !code.contains(['n', 'N']) {
+    let mark = |c: char| matches!(c, MONTH | MINUTE | SLASH);
+    if region.is_none() && !code.contains(|c| matches!(c, 'n' | 'N') || mark(c)) {
         return Ok(Cow::Borrowed(code));
     }
     let general = region.as_ref().map_or(&["General"][..], |region| region.general);
-    let field = region.as_ref().map(|region| |c| region.field(c));
+    let own = own_letters(profile.id);
+    let is_own = |c: char| !c.is_ascii() && c.to_lowercase().all(|c| own.contains(c));
+    let field = region.as_ref().map(|region| move |c| {
+        region.field(c).or_else(|| if is_own(c) { None } else { region.marked(c, own) })
+    });
+    // Where the point is the date separator it is what `:` is: a run of it is one and no digit follows it, so
+    // "0.00" is #VALUE! in Hungary, Poland and Czechia, whatever the number.
+    let date_point = profile.date_separator == "."
+        && profile.format_code_decimal_token != "."
+        && profile.format_code_group_token != ".";
+    // Japan's own escape is `!`, and its `\\` is the yen sign, as it was in the Japanese character set.
+    let japan = profile.id == LocaleId::JaJp;
+    let mut after_point = false;
     let chars: Vec<char> = code.chars().collect();
     let begins = |at: usize, word: &str| {
         let mut rest = chars[at..].iter();
@@ -119,7 +164,31 @@ pub(crate) fn invariant<'a>(profile: &FormatProfile, code: &'a str) -> Result<Co
         let c = chars[at];
         let taken = match c {
             '"' => chars[at + 1..].iter().position(|&c| c == '"').map_or(chars.len() - at, |end| end + 2),
+            '!' if japan => {
+                out.push('\\');
+                out.extend(chars.get(at + 1));
+                at += 2;
+                continue;
+            }
+            '\\' if japan => {
+                out.extend(['\\', '\u{a5}']);
+                at += 1;
+                continue;
+            }
             '\\' | '_' | '*' => 2,
+            '.' if date_point => {
+                after_point = true;
+                out.push('.');
+                at += chars[at..].iter().take_while(|&&x| x == '.').count();
+                continue;
+            }
+            '0'..='9' | '#' | '?' if after_point => return Err(Failure::Value),
+            // A character of the marks' own is a literal.
+            _ if mark(c) => {
+                out.extend(['\\', c]);
+                at += 1;
+                continue;
+            }
             '[' => {
                 let end = chars[at..].iter().position(|&c| c == ']').map_or(chars.len() - at, |end| end + 1);
                 // [h], [mm] and [ss] in the region's letter.
@@ -155,14 +224,25 @@ pub(crate) fn invariant<'a>(profile: &FormatProfile, code: &'a str) -> Result<Co
             continue;
         }
         let run = chars[at..].iter().take_while(|&&x| x == c).count();
-        in_date = c != ';' && (in_date || field.is_some_and(|field| field(c).is_some()));
+        // Spain, whose `a` is the year, writes the weekday with `o`: "oooo" is miércoles. That three write the short
+        // name, as three `a` do elsewhere, has not been asked.
+        if profile.id == LocaleId::EsEs && run >= 3 && super::accents::marks(c, 'o') {
+            in_date = true;
+            out.extend(std::iter::repeat_n('a', run));
+            at += run;
+            continue;
+        }
+        after_point &= c != ';';
+        in_date = c != ';' && (in_date || super::thai_letters::field(c).is_some() || field.is_some_and(|field| field(c).is_some()));
         match field.and_then(|field| field(c)) {
             // A run of minutes shows two digits at most: "mmmm" is 00.
             Some(MINUTE) => out.extend(std::iter::repeat_n(MINUTE, run.min(2))),
             Some(letter) => out.extend(std::iter::repeat_n(letter, run)),
             None if matches!(c, 'n' | 'N') => return Err(Failure::Value),
             None if own_slash && in_date && c == '/' => out.extend(std::iter::repeat_n(SLASH, run)),
-            None if field.is_some() && "dmyhsDMYHS".contains(c) => {
+            None if field.is_some()
+                && (is_own(c) || "dmyhsDMYHS".contains(super::accents::letter(c).filter(|_| !c.is_ascii()).unwrap_or(c))) =>
+            {
                 for _ in 0..run {
                     out.extend(['\\', c]);
                 }

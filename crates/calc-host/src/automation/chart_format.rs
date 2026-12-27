@@ -122,6 +122,15 @@ impl WorkbookAutomation {
             return Ok(answer);
         }
         let border = self.border_state(&Self::line_border(target)?)?;
+        if matches!(Self::element_of(target), Some(calc_object_model::ChartElement::Group(..))) {
+            match (member, border.none) {
+                ("Weight", true) => return Ok(AutoValue::R4(i32::MIN as f32)),
+                ("DashStyle", true) => return Ok(AutoValue::I4(-2)),
+                ("RGB", true) => return Ok(AutoValue::I4(0xFF_FF_FF)),
+                ("RGB", false) if border.color.is_none() => return Ok(AutoValue::I4(0)),
+                _ => {}
+            }
+        }
         let unstated = || AutoError::not_modelled(format!("LineFormat.{member} of a line in the chart's own style"), "dc-yship");
         // Without a line of its own a line chart's series answers three points, and a column's a width that is no width and
         // black (Excel 16.0.20625).
@@ -314,6 +323,9 @@ impl WorkbookAutomation {
 
     /// `Interior.Color` of a series: the colour the chart draws it in, as the BGR number VBA uses.
     pub(super) fn interior_color(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if let Some(value) = self.sought_color(target, call)? {
+            return Ok(value);
+        }
         if matches!(
             target.key,
             ObjectKey::RangeFormat(_) | ObjectKey::ShownFormat(_) | ObjectKey::Style { .. }
@@ -332,6 +344,9 @@ impl WorkbookAutomation {
     }
 
     pub(super) fn interior_put_color(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if let Some(value) = self.sought_color(target, call)? {
+            return Ok(value);
+        }
         if matches!(
             target.key,
             ObjectKey::RangeFormat(_) | ObjectKey::ShownFormat(_) | ObjectKey::Style { .. }
@@ -503,6 +518,7 @@ impl WorkbookAutomation {
             return Ok(answer);
         }
         let border = self.border_state(target)?;
+        let group = matches!(Self::element_of(target), Some(calc_object_model::ChartElement::Group(..)));
         let series = matches!(
             target.key,
             ObjectKey::Report {
@@ -526,7 +542,8 @@ impl WorkbookAutomation {
                 if series && border == calc_doc_model::ChartBorder::default() {
                     return Ok(AutoValue::I4(-4105));
                 }
-                let code = border.dash.as_deref().map_or(Some(1), |d| {
+                // Excel writes the dashes of leader lines long.
+                let code = border.dash.as_deref().map(|dash| if dash == "lgDash" { "dash" } else { dash }).map_or(Some(1), |d| {
                     LINE_STYLES
                         .iter()
                         .find(|(_, p)| *p == Some(d))
@@ -546,6 +563,8 @@ impl WorkbookAutomation {
                     .map_or(2, |(c, _)| *c);
                 Ok(AutoValue::I4(pick))
             }
+            "Color" | "ColorIndex" if group && border.none => Ok(AutoValue::I4(if call.member.name == "Color" { -2 } else { -4142 })),
+            "Color" if group && border.color.is_none() => Ok(AutoValue::I4(0)),
             "Color" | "ColorIndex" => {
                 if call.member.name == "ColorIndex" && !border.none && border.color.is_none() {
                     return Ok(AutoValue::I4(-4105));
@@ -587,6 +606,7 @@ impl WorkbookAutomation {
         }
         let number = number as i32;
         let mut border = self.border_state(target)?;
+        let group = matches!(Self::element_of(target), Some(calc_object_model::ChartElement::Group(..)));
         match member {
             "LineStyle" => match LINE_STYLES
                 .iter()
@@ -598,9 +618,9 @@ impl WorkbookAutomation {
                 Some(dash) => {
                     border.none = false;
                     border.dash = Some(dash.to_owned());
-                    border
-                        .color
-                        .get_or_insert_with(|| DEFAULT_BORDER_COLOR.to_owned());
+                    if !group {
+                        border.color.get_or_insert_with(|| DEFAULT_BORDER_COLOR.to_owned());
+                    }
                 }
             },
             "Weight" => {
@@ -613,9 +633,9 @@ impl WorkbookAutomation {
                 );
                 if border.none {
                     border.none = false;
-                    border
-                        .color
-                        .get_or_insert_with(|| DEFAULT_BORDER_COLOR.to_owned());
+                    if !group {
+                        border.color.get_or_insert_with(|| DEFAULT_BORDER_COLOR.to_owned());
+                    }
                 }
             }
             "ColorIndex" => {

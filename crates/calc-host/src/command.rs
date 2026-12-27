@@ -1186,14 +1186,18 @@ fn stage_slice<T>(
                             calc_value::GridArea::new(first, last).is_err() || t > b || l > r
                         })
                         || rule.source.as_ref().is_some_and(|source| {
-                            // Range/formula transforms are authored, while source-backed alert
-                            // attributes retain their imported contract until an editor owns them.
+                            // A rule that DNA Calc can write anew may change in every way. Any other keeps what the
+                            // file says, but for its cells and formulas.
                             !host
                                 .loaded
                                 .sheets()
                                 .iter()
                                 .flat_map(|s| s.validations())
                                 .any(|old| {
+                                    if old.source.as_ref() == Some(source) && crate::validation_editable(old) {
+                                        // A rule between two limits keeps both.
+                                        return old.formula2.is_none() || rule.formula2.is_some() || old.operator != rule.operator || old.kind != rule.kind;
+                                    }
                                     if old.source.as_ref() != Some(source)
                                         || old.formula1.is_some() != rule.formula1.is_some()
                                         || old.formula2.is_some() != rule.formula2.is_some()
@@ -1221,14 +1225,14 @@ fn stage_slice<T>(
         if let WorkbookOp::SetPageSetup { sheet, setup } = op {
             if host.model.sheet_by_id(*sheet).is_none()
                 || host.loaded.sheet(*sheet).is_some_and(|s| s.is_macro_sheet())
-                || host.sheet_edit_refused(*sheet)
+                || !host.edited_by_a_program() && host.sheet_edit_refused(*sheet)
             {
                 return Err(CommandError::Document(EditError::SheetOperation(
                     "Page setup needs an editable worksheet (dc-971p)".into(),
                 )));
             }
             host.loaded
-                .check_page_setup(*sheet, &host.model.definitions().page_setup(*sheet), setup)
+                .check_page_setup(*sheet, crate::chart::is_chart_sheet(host, *sheet), &host.model.definitions().page_setup(*sheet), setup)
                 .map_err(|e| CommandError::Document(EditError::SheetOperation(e.to_string())))?;
         }
         if let WorkbookOp::SetTabColor { sheet, .. } = op {
@@ -1250,7 +1254,7 @@ fn stage_slice<T>(
             // A sheet added in this session has no loaded record; a save writes its drawing part too.
             if host.model.sheet_by_id(*sheet).is_none()
                 || host.loaded.sheet(*sheet).is_some_and(|s| s.is_macro_sheet())
-                || host.protection_refuses(*sheet, crate::ProtectedEdit::Objects).unwrap_or(true)
+                || host.objects_are_protected(*sheet)
             {
                 return Err(CommandError::Document(EditError::SheetOperation(
                     "Chart editing requires an editable worksheet (dc-zjsg)".into(),

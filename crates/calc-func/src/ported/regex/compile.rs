@@ -1,5 +1,8 @@
 //! The tree compiled to instructions for the backtracking matcher.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use super::PatternError::{self, Invalid, Unsupported};
 use super::class::{Caseless, Set};
 use super::parse::{Assertion, Cond, Node, Parsed, Settings, Verb};
@@ -120,6 +123,7 @@ struct Compiler<'a> {
     /// assertion begins.
     enclosing: Vec<Option<u32>>,
     parsed: &'a Parsed,
+    widths: Widths<'a>,
     /// The pattern holds (*THEN): PCRE2 then takes a frame for every branch of every group.
     has_then: bool,
     /// The pattern holds a subroutine call, so no repeat is known to end the pattern.
@@ -465,7 +469,7 @@ impl Compiler<'_> {
     }
 
     fn can_be_empty(&self, node: &Node) -> bool {
-        self.width(node, 0).is_ok_and(|(low, _)| low == 0)
+        self.widths.width(node, 0).is_ok_and(|(low, _)| low == 0)
     }
 
     fn look(&mut self, behind: bool, negate: bool, atomic: bool, cond_else: Option<usize>, body: &Node) -> Result<(), PatternError> {
@@ -488,7 +492,7 @@ impl Compiler<'_> {
             };
             let mut widths = Vec::new();
             for branch in &branches {
-                let (min, max) = self.width(branch, 0)?;
+                let (min, max) = self.widths.width(branch, 0)?;
                 let max = max.ok_or(Invalid)?;
                 // A branch of one length may be long; one of several lengths is held to 255
                 // (Excel: "(?<=a{256})x" compiles, "(?<=a{1,256})x" is #VALUE!).
@@ -556,93 +560,112 @@ impl Compiler<'_> {
         Ok(())
     }
 
-    /// The fewest and most characters a node matches, for lookbehinds: [`width`].
-    fn width(&self, node: &Node, depth: usize) -> Result<(usize, Option<usize>), PatternError> {
-        width(&self.parsed.root, node, depth)
-    }
 }
 
-/// The fewest and most characters a node matches (`None` when unbounded), for lookbehinds.
-pub(super) fn width(root: &Node, node: &Node, depth: usize) -> Result<(usize, Option<usize>), PatternError> {
-    if depth > 1000 {
-        return Err(Invalid);
+/// The fewest and most characters.
+type Width = Result<(usize, Option<usize>), PatternError>;
+
+/// How wide the nodes and groups of the pattern under `root` are.
+pub(super) struct Widths<'n> {
+    root: &'n Node,
+    groups: RefCell<HashMap<usize, Width>>,
+}
+
+impl<'n> Widths<'n> {
+    pub(super) fn of(root: &'n Node) -> Self {
+        Widths { root, groups: RefCell::default() }
     }
-    Ok(match node {
-        Node::Empty | Node::Assert(_) | Node::Look { .. } | Node::Verb { .. } | Node::Keep => (0, Some(0)),
-        Node::Char { .. } | Node::Set(_) | Node::AnyChar | Node::NotNewline => (1, Some(1)),
-        Node::Linebreak { .. } => (1, Some(2)),
-        Node::Grapheme => (1, None),
-        Node::Seq(items) => {
-            let mut total = (0usize, Some(0usize));
-            for item in items {
-                // A branch ends at (*ACCEPT) (Excel: "(?<=a(*ACCEPT)x)bc" finds "bc" in "abc").
-                if matches!(item, Node::Verb { verb: Verb::Accept(_), .. }) {
-                    break;
+
+    /// The fewest and most characters a node matches (`None` when unbounded), for lookbehinds.
+    pub(super) fn width(&self, node: &Node, depth: usize) -> Width {
+        if depth > 1000 {
+            return Err(Invalid);
+        }
+        Ok(match node {
+            Node::Empty | Node::Assert(_) | Node::Look { .. } | Node::Verb { .. } | Node::Keep => (0, Some(0)),
+            Node::Char { .. } | Node::Set(_) | Node::AnyChar | Node::NotNewline => (1, Some(1)),
+            Node::Linebreak { .. } => (1, Some(2)),
+            Node::Grapheme => (1, None),
+            Node::Seq(items) => {
+                let mut total = (0usize, Some(0usize));
+                for item in items {
+                    // A branch ends at (*ACCEPT) (Excel: "(?<=a(*ACCEPT)x)bc" finds "bc" in "abc").
+                    if matches!(item, Node::Verb { verb: Verb::Accept(_), .. }) {
+                        break;
+                    }
+                    let (low, high) = self.width(item, depth + 1)?;
+                    total = (total.0.saturating_add(low), total.1.zip(high).map(|(a, b)| a.saturating_add(b)));
                 }
-                let (low, high) = width(root, item, depth + 1)?;
-                total = (total.0 + low, total.1.zip(high).map(|(a, b)| a + b));
+                total
             }
-            total
-        }
-        Node::Alt(items) => {
-            let mut range = (usize::MAX, Some(0usize));
-            for item in items {
-                let (low, high) = width(root, item, depth + 1)?;
-                range = (range.0.min(low), range.1.zip(high).map(|(a, b)| a.max(b)));
+            Node::Alt(items) => {
+                let mut range = (usize::MAX, Some(0usize));
+                for item in items {
+                    let (low, high) = self.width(item, depth + 1)?;
+                    range = (range.0.min(low), range.1.zip(high).map(|(a, b)| a.max(b)));
+                }
+                range
             }
-            range
-        }
-        Node::Capture { body, .. } | Node::Atomic(body) | Node::ScriptRun { body, .. } => width(root, body, depth + 1)?,
-        Node::Scan { .. } => (0, Some(0)),
-        Node::Repeat { body, min, max, .. } => {
-            let (low, high) = width(root, body, depth + 1)?;
-            let high = match (high, max) {
-                (Some(0), _) => Some(0),
-                (Some(high), Some(max)) => Some(high.saturating_mul(*max as usize)),
-                _ => None,
-            };
-            (low.saturating_mul(*min as usize), high)
-        }
-        Node::Backref { target, .. } => {
-            let mut range: Option<(usize, Option<usize>)> = None;
-            for &group in target.groups() {
-                let width = group_width(root, group, depth)?;
-                range = Some(match range {
-                    None => width,
-                    Some(r) => (r.0.min(width.0), r.1.zip(width.1).map(|(a, b)| a.max(b))),
-                });
+            Node::Capture { body, .. } | Node::Atomic(body) | Node::ScriptRun { body, .. } => self.width(body, depth + 1)?,
+            Node::Scan { .. } => (0, Some(0)),
+            Node::Repeat { body, min, max, .. } => {
+                let (low, high) = self.width(body, depth + 1)?;
+                let high = match (high, max) {
+                    (Some(0), _) => Some(0),
+                    (Some(high), Some(max)) => Some(high.saturating_mul(*max as usize)),
+                    _ => None,
+                };
+                (low.saturating_mul(*min as usize), high)
             }
-            let range = range.unwrap_or((0, Some(0)));
-            // A reference in a lookbehind must have a fixed length.
-            if Some(range.0) != range.1 {
-                return Err(Invalid);
+            Node::Backref { target, .. } => {
+                let mut range: Option<(usize, Option<usize>)> = None;
+                for &group in target.groups() {
+                    let width = self.group_width(group, depth)?;
+                    range = Some(match range {
+                        None => width,
+                        Some(r) => (r.0.min(width.0), r.1.zip(width.1).map(|(a, b)| a.max(b))),
+                    });
+                }
+                let range = range.unwrap_or((0, Some(0)));
+                // A reference in a lookbehind must have a fixed length.
+                if Some(range.0) != range.1 {
+                    return Err(Invalid);
+                }
+                range
             }
-            range
-        }
-        Node::Call(target) => group_width(root, target.groups()[0], depth)?,
-        // A DEFINE group matches nothing where it stands: its group is only called (r14 s15:
-        // REGEXTEST("bc","(?<=(?(DEFINE)a+)b)c") is TRUE). Any other condition is either branch,
-        // a VERSION test too ("(?<=(?(VERSION>=1)a|b+))c" is #VALUE!).
-        Node::Cond { cond: Cond::Define, .. } => (0, Some(0)),
-        Node::Cond { yes, no, .. } => {
-            let (a, b) = (width(root, yes, depth + 1)?, width(root, no, depth + 1)?);
-            (a.0.min(b.0), a.1.zip(b.1).map(|(x, y)| x.max(y)))
-        }
-    })
-}
-
-/// The width of a group, for a call or reference in a lookbehind. A number given to more
-/// than one group by `(?|...)` does not compile there (Excel: "(?|(a)|(b))(?<=\1)x" is
-/// #VALUE!).
-fn group_width(root: &Node, group: usize, depth: usize) -> Result<(usize, Option<usize>), PatternError> {
-    if group == 0 {
-        return Err(Invalid);
+            Node::Call(target) => self.group_width(target.groups()[0], depth)?,
+            // A DEFINE group matches nothing where it stands: its group is only called (r14 s15:
+            // REGEXTEST("bc","(?<=(?(DEFINE)a+)b)c") is TRUE). Any other condition is either branch,
+            // a VERSION test too ("(?<=(?(VERSION>=1)a|b+))c" is #VALUE!).
+            Node::Cond { cond: Cond::Define, .. } => (0, Some(0)),
+            Node::Cond { yes, no, .. } => {
+                let (a, b) = (self.width(yes, depth + 1)?, self.width(no, depth + 1)?);
+                (a.0.min(b.0), a.1.zip(b.1).map(|(x, y)| x.max(y)))
+            }
+        })
     }
-    let mut bodies = Vec::new();
-    find_groups(root, group, &mut bodies);
-    match bodies.as_slice() {
-        [body] => width(root, body, depth + 1),
-        _ => Err(Invalid),
+
+    /// The width of a group, for a call or reference in a lookbehind. A number given to more
+    /// than one group by `(?|...)` does not compile there (Excel: "(?|(a)|(b))(?<=\1)x" is
+    /// #VALUE!).
+    fn group_width(&self, group: usize, depth: usize) -> Width {
+        if group == 0 {
+            return Err(Invalid);
+        }
+        // Worked out once: groups that each call the one before them twice would double the work with every group.
+        // A group met again while it is worked out calls itself and has no width.
+        if let Some(known) = self.groups.borrow().get(&group) {
+            return *known;
+        }
+        self.groups.borrow_mut().insert(group, Err(Invalid));
+        let mut bodies = Vec::new();
+        find_groups(self.root, group, &mut bodies);
+        let width = match bodies.as_slice() {
+            [body] => self.width(body, depth + 1),
+            _ => Err(Invalid),
+        };
+        self.groups.borrow_mut().insert(group, width);
+        width
     }
 }
 
@@ -809,6 +832,7 @@ pub(super) fn compile(written: &Parsed) -> Result<Program, PatternError> {
         alternations: 0,
         enclosing: Vec::new(),
         parsed,
+        widths: Widths::of(&parsed.root),
         has_then: any_node(&parsed.root, &|node| matches!(node, Node::Verb { verb: Verb::Then, .. })),
         has_call: has_call(&parsed.root),
         comparisons: 999,

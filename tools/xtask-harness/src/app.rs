@@ -268,7 +268,8 @@ const BINDGEN_VERSION: &str = "wasm-bindgen 0.2.117";
 const PROFILE: &str = "web";
 
 /// `DNACALC_WEB_PROFILE=dev` builds the page in the development profile: minutes instead of the release
-/// build's half hour, for looking at a change. Published pages never set it.
+/// build's half hour, for looking at a change. Published pages never set it. Set it also for a run
+/// over a page built that way (`--bundle`), so that the cases wait as long as such a page needs.
 fn profile() -> String {
     std::env::var("DNACALC_WEB_PROFILE").ok().filter(|name| !name.is_empty()).unwrap_or_else(|| PROFILE.into())
 }
@@ -292,7 +293,17 @@ fn settle() -> Duration {
         } else {
             SETTLE_SECONDS
         },
-    )
+    ) * slow_page()
+}
+
+/// How many times longer a page in the development profile may take. Its calculation is unoptimised: on
+/// 26 December 2026 the Sales notebook group took 332 seconds on one machine and 52 on another there, and 20
+/// in an optimised page; opening the Inherited workbook took 63 seconds against 24. With the release waits
+/// eight cases of the views failed on such a page that pass on an optimised one.
+const DEV_PAGE: u32 = 8;
+
+fn slow_page() -> u32 {
+    if profile() == "dev" { DEV_PAGE } else { 1 }
 }
 
 /// How long a step over a workbook from outside the repository may take.
@@ -1516,6 +1527,9 @@ pub enum Action {
     /// Drag to an element and hold the button there until the check passes.
     DragHeld(&'static str, &'static str, Check),
     ShiftDrag(&'static str, &'static str),
+    /// Press the primary button on an element, with this modifier key held ("": none), and keep it down until the
+    /// check passes.
+    PressHeld(&'static str, &'static str, Check),
     RightDrag(&'static str, &'static str),
     /// Drag the existing selection border, with optional Ctrl-copy or Escape cancellation.
     DragSelectionToCell(u32, &'static str, bool, bool),
@@ -2624,6 +2638,23 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             mouse(json!([{"type":"pointerUp","button":0}]))?;
             error.map_or(Ok(()), Err)
         }
+        Action::PressHeld(name, modifier, check) => {
+            let element = session.element(&select(app, name))?;
+            let act = |keys: Value, moves: Value| {
+                let mut actions = vec![json!({"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":moves})];
+                if !modifier.is_empty() {
+                    actions.push(json!({"type":"key","id":"modifiers","actions":keys}));
+                }
+                session.post("/actions", json!({"actions":actions}))
+            };
+            act(json!([{"type":"keyDown","value":modifier}]), json!([
+                {"type":"pointerMove","duration":0,"origin":{"element-6066-11e4-a52e-4f735466cecf":element},"x":0,"y":0},
+                {"type":"pointerDown","button":0}
+            ]))?;
+            let error = wait_for(app, session, check, Duration::from_secs(10));
+            act(json!([{"type":"pause"},{"type":"keyUp","value":modifier}]), json!([{"type":"pointerUp","button":0}]))?;
+            error.map_or(Ok(()), Err)
+        }
         Action::DragThumb(name, rows, check) => {
             let selector = serde_json::to_string(&select(app, name)).unwrap();
             let points = session.script(&format!(
@@ -2821,7 +2852,7 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             Ok(())
         }
         Action::Wait(check) => wait_for(app, session, check, settle()).map_or(Ok(()), Err),
-        Action::WaitWorkbook(check) => wait_for(app, session, check, Duration::from_secs(120)).map_or(Ok(()), Err),
+        Action::WaitWorkbook(check) => wait_for(app, session, check, Duration::from_secs(120) * slow_page()).map_or(Ok(()), Err),
         Action::Print(selection) => {
             act_click(app, session, "[data-ribbon-tab=f]")?;
             const ITEM: &str = "[data-dnacalc=file-page] [data-command='file.print']";

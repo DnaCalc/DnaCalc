@@ -17,12 +17,19 @@ const SHOW_PANE: &str = "grid.object-menu.selection-pane";
 const CLIPBOARD: [(&str, &str); 3] = [("classic.cut-cells", "Cut"), ("classic.copy-cells", "Copy"), (paste_special::PASTE, "Paste")];
 
 /// The entries for one selected chart, in Excel's order.
-const CHART: [(&str, &str); 6] = [
+const CHART: [(&str, &str); 12] = [
     ("grid.delete-objects", "Delete"),
     ("classic.chart-kind", "Change Chart Type..."),
     ("classic.chart-data", "Select Data..."),
     ("classic.chart-titles", "Edit Titles..."),
     ("classic.move-chart", "Move Chart..."),
+    // Its name says which part is chosen.
+    (super::charts::PART_WINDOW, ""),
+    ("classic.format-axis", "Format Axis..."),
+    ("classic.format-series", "Format Data Series..."),
+    ("classic.format-labels", "Format Data Labels..."),
+    ("classic.format-trendline", "Format Trendline..."),
+    ("classic.format-error-bars", "Format Error Bars..."),
     ("classic.alt-text", "View Alt Text..."),
 ];
 
@@ -60,9 +67,12 @@ fn entries(session: Session) -> Vec<(&'static str, &'static str)> {
     let offered = |(command, _): &(&'static str, &'static str)| {
         session.command_state(&CommandId::new(*command)).is_some_and(|state| state.enabled)
     };
+    let part = dna_kit::charts::chosen_part(session);
+    let window = super::charts::opened(part);
+    let named = move |(command, label)| (command, if command == super::charts::PART_WINDOW { super::charts::part_entry(part) } else { label });
     let clipboard = CLIPBOARD.into_iter()
         .filter(|(command, _)| copied && (*command != paste_special::PASTE || paste_special::can_paste(session, false)));
-    clipboard.chain(CHART.into_iter().filter(|_| chart)).chain(drawn).chain(slicer).filter(offered).chain([(SHOW_PANE, "Selection Pane")]).collect()
+    clipboard.chain(CHART.into_iter().filter(|(command, _)| chart && (!command.starts_with("classic.format-") || window == Some(*command))).map(named)).chain(drawn).chain(slicer).filter(offered).chain([(SHOW_PANE, "Selection Pane")]).collect()
 }
 
 /// What Office calls the menu of the selected objects, for the entries of add-ins.

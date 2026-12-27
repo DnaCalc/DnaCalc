@@ -6,6 +6,7 @@
 
 use super::piece::Piece;
 use crate::Session;
+use calc_skin::grid::{Area, Sheet};
 use dna_forms::Event;
 use dna_skin_runtime::commands::KeyInput;
 use std::collections::BTreeMap;
@@ -71,7 +72,7 @@ pub enum Kind {
     Toggle,
     /// Controls that the family places itself.
     Own(&'static Own),
-    /// Text the dialog shows.
+    /// Text the dialog shows. Without words of its own it says the text of its field, in at least the room of its empty lines.
     Note,
 }
 
@@ -130,6 +131,38 @@ pub struct Field {
     pub flow: Flow,
     /// The dialog opens with the focus here and not in its first field.
     pub begins: bool,
+    /// The box takes cells that the person points at on the sheet.
+    pub picks: Option<Picks>,
+}
+
+/// How a box writes the cells that the person points at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Picks {
+    /// `$B$2:$C$4`
+    Cells,
+    /// `=$B$2:$C$4`
+    Reference,
+    /// `Data!$B$2:$C$4`, for the RefEdit of a workbook's form, which has no other text beside it.
+    Sheet,
+    /// `=$B$2:$C$4`, but within a formula where the caret stands.
+    Formula,
+    /// The same with the sheet always named, for the formula of a chart: `=SERIES(Data!$B$1,…)`.
+    Chart,
+    /// Whole rows: `$1:$3`
+    Rows,
+    /// Whole columns: `$A:$B`
+    Columns,
+}
+
+impl Picks {
+    /// The cells that a pick of `spot`, its first and last row and column, stands for.
+    pub(crate) fn widened(self, (top, left, bottom, right): (u32, u32, u32, u32)) -> (u32, u32, u32, u32) {
+        match self {
+            Self::Rows => (top, 1, bottom, 16_384),
+            Self::Columns => (1, left, 1_048_576, right),
+            _ => (top, left, bottom, right),
+        }
+    }
 }
 
 /// Where a field stands after the one before it.
@@ -152,7 +185,14 @@ impl Field {
             group: "",
             flow: Flow::Under,
             begins: false,
+            picks: None,
         }
+    }
+
+    /// The box takes cells that the person points at.
+    pub fn picks(mut self, picks: Picks) -> Self {
+        self.picks = Some(picks);
+        self
     }
 
     pub fn begins(mut self) -> Self {
@@ -257,6 +297,8 @@ pub struct State {
     pub message: Option<String>,
     /// Whether OK can be chosen now. A family's `changed` clears it for values that OK is grey for.
     pub accepts: bool,
+    /// The worksheets of the workbook and their names, for the boxes that name cells of another sheet.
+    pub sheets: Vec<(Sheet, String)>,
 }
 
 impl State {
@@ -287,6 +329,17 @@ impl State {
             values: all,
             message: None,
             accepts: true,
+            sheets: Vec::new(),
+        }
+    }
+
+    /// The cells that a box names, on the sheet that stands before the `!` or on `own`.
+    pub fn area(&self, id: &str, own: Sheet) -> Option<Area> {
+        let text = self.text(id).trim();
+        match text.rsplit_once('!') {
+            None => crate::dialogs::parse_range(text, own),
+            Some((_, cells)) => crate::dialogs::parse_range(cells, own)
+                .and_then(|_| crate::range_pick::read(text, &self.sheets, own)).filter(|areas| areas.len() == 1).map(|areas| areas[0]),
         }
     }
 

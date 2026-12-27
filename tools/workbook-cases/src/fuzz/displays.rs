@@ -79,6 +79,7 @@ fn shown(session: &mut HostSession, sheet: &str, column: u32) -> Option<Shown> {
         in_cell_dropdown: true,
         error_style: "stop".to_owned(),
         error_title: None,
+        ime_mode: None,
         error: None,
         prompt_title: None,
         prompt: None,

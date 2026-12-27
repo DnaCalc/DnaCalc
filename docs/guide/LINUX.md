@@ -14,24 +14,30 @@ Both are for 64-bit Intel and AMD processors. There is no build for ARM yet.
 
 ## 1. Install
 
-Download the files from [version 0.2.0](https://github.com/DnaCalc/DnaCalc/releases/tag/linux-v0.2.0), a preview.
+Download the files from [version 0.3.0](https://github.com/DnaCalc/DnaCalc/releases/tag/linux-v0.3.0), a preview.
 
 The app needs Ubuntu 24.04 or later, or Debian 13:
 
 ```sh
-sudo apt install ./dna-calc_0.2.0_amd64.deb
+sudo apt install ./dna-calc_0.3.0_amd64.deb
 dna-calc                     # or choose DNA Calc among your applications
 ```
 
 On another distribution, install WebKitGTK 4.1 (`webkit2gtk-4.1` on Fedora and Arch), then unpack
-`dna-calc-0.2.0-linux-x64.tar.gz` anywhere and run its `bin/dna-calc`. On Arch and Omarchy there is
+`dna-calc-0.3.0-linux-x64.tar.gz` anywhere and run its `bin/dna-calc`. On Arch and Omarchy there is
 [a package of its own](../../deploy/linux/omarchy/README.md).
 
 The command line needs nothing but the system's own C library (glibc 2.31, from 2020, or later): install
-`dnacalc_0.2.0_amd64.deb`, or unpack `dnacalc-0.2.0-linux-x64.tar.gz` and put `dnacalc` on your `PATH`.
+`dnacalc_0.3.0_amd64.deb`, or unpack `dnacalc-0.3.0-linux-x64.tar.gz` and put `dnacalc` on your `PATH`.
 
 Both keep their settings in `~/.config/dnacalc`. The app keeps the page's own data in `~/.local/share/dnacalc/webview`.
-Neither sends anything anywhere: a workbook reaches the network only by its own formulas, such as WEBSERVICE.
+A workbook reaches the network only by its own formulas, such as WEBSERVICE, and by the add-ins and macros you allow.
+
+The app looks for a newer version of itself a few seconds after it starts and every three hours. The request says nothing about you,
+your computer or your workbooks, and nothing is installed without your click. Where you unpacked the `.tar.gz` in a folder of your own,
+the app can then update itself. Where it was installed from the `.deb`, its button **New version** leads to the download page.
+**File**, **Options**, **Updates…** switches this off, and so does `DNACALC_UPDATES=off` in the environment. `dnacalc`, the command
+line, never looks.
 
 To build them from this repository: [deploy/linux/package-desktop.sh](../../deploy/linux/package-desktop.sh) and
 [deploy/linux/package.sh](../../deploy/linux/package.sh) say what they need in their first lines.
@@ -168,14 +174,14 @@ A program that stops leaves its reason on the terminal it was started from. Send
 
 ## What works and what does not
 
-As of 25 December 2026. "Works" means tried in the window or from the command line on Ubuntu 24.04, not only compiled.
-It describes version 0.2.0.
+As of 27 December 2026. "Works" means tried in the window or from the command line on Ubuntu 24.04, not only compiled.
+It describes version 0.3.0.
 
 | | State |
 |---|---|
 | Open, edit, calculate and save `.xlsx`, `.xlsm`, `.xlsb` | works |
 | The same calculation as on Windows, to the last bit | works: the same engine and tests |
-| VBA macros and workbook events | work, apart from the parts of Excel's object model that are missing. Of 168 workbooks with macros taken from public web sites, version 0.2.0 loads the macros of 167, and in 158 the macros that start by themselves ran without a fault (`dnacalc run BOOK --open --macro-level guarded`). |
+| VBA macros and workbook events | work, apart from the parts of Excel's object model that are missing. Of 168 workbooks with macros taken from public web sites, version 0.3.0 loads the macros of 167, and in 158 the macros that start by themselves ran without a fault (`dnacalc run BOOK --open --macro-level guarded`). |
 | UserForms and controls on sheets | work, drawn by CalcForms |
 | VBA add-ins (`.xlam`) | their functions work. Their ribbon buttons do not appear |
 | Office Add-ins | functions (also streaming ones and ones that answer later), task panes and ribbon buttons work. The buttons stand on the tab, group and menu that the manifest names, with its pictures. Dialogs (`displayDialogAsync`) and signing in do not work |

@@ -8,7 +8,7 @@ use calc_object_model::{
     AutoError, Descriptor, InterfaceId, InvokeKind, ParamFlag,
     descriptor::{TypeKind, TypeRef},
 };
-use std::{cell::RefCell, collections::HashMap, ptr};
+use std::{cell::RefCell, collections::HashMap, mem::ManuallyDrop, ptr};
 use windows::{
     Win32::System::{Com::*, Ole::*, Variant::*},
     core::{GUID, Interface, PCWSTR},
@@ -20,7 +20,8 @@ struct Types {
     _libraries: Vec<ICreateTypeLib2>,
     interfaces: HashMap<InterfaceId, ITypeInfo>,
 }
-thread_local! { static TYPES: RefCell<Option<Result<Types, AutoError>>> = const { RefCell::new(None) }; }
+// Never let go: a thread ends after it has left COM.
+thread_local! { static TYPES: ManuallyDrop<RefCell<Option<Result<Types, AutoError>>>> = const { ManuallyDrop::new(RefCell::new(None)) }; }
 pub(crate) fn get(id: InterfaceId) -> Result<ITypeInfo, AutoError> {
     TYPES.with(|cache| {
         let mut cache = cache.borrow_mut();
@@ -69,6 +70,9 @@ fn build(saved: Option<&Saved>) -> Result<Types, AutoError> {
                 .map_err(status)?;
             libraries.push((String::new(), library));
         }
+        // The dispinterfaces of a compiled library derive from the IDispatch of OLE's own library, which comtypes checks.
+        const STDOLE: GUID = GUID::from_u128(0x00020430_0000_0000_c000_000000000046);
+        let dispatch = LoadRegTypeLib(&STDOLE, 2, 0, 0).and_then(|library| library.GetTypeInfoOfGuid(&IDispatch::IID)).ok();
         let mut creates = HashMap::new();
         let mut interfaces = HashMap::new();
         let mut used = std::collections::HashSet::from([".dnacalcobjects".to_owned(), ".dnacalcapplication".to_owned()]);
@@ -111,6 +115,11 @@ fn build(saved: Option<&Saved>) -> Result<Types, AutoError> {
             create
                 .SetTypeFlags(TYPEFLAG_FDISPATCHABLE.0 as u32)
                 .map_err(status)?;
+            if let Some(dispatch) = &dispatch {
+                let mut href = 0u32;
+                create.AddRefTypeInfo(dispatch, &mut href).map_err(status)?;
+                create.AddImplType(0, href).map_err(status)?;
+            }
             interfaces.insert(id, create.cast::<ITypeInfo>().map_err(status)?);
             creates.insert(id, create);
         }

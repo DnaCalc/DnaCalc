@@ -1,0 +1,22 @@
+error bars, columns	ranges	, True
+error bars, columns	plus alone	, True
+error bars, columns	minus alone, given as the minus values	, True
+error bars, columns	fewer amounts	, True
+error bars, columns	two areas	error 1004 Application-defined or object-defined error
+error bars, columns	along X	, True
+error bars, columns	at the end	, True
+error bars, points	ranges	, True
+error bars, points	plus alone	, True
+error bars, points	minus alone, given as the minus values	, True
+error bars, points	fewer amounts	, True
+error bars, points	two areas	error 1004 Application-defined or object-defined error
+error bars, points	along X	, True
+error bars, points	none	, True
+error bars, points	at the end	, True
+source data	scatter, one column	type -4169, by 2, title True, legend True | =SERIES(Data!$B$1,,Data!$B$2:$B$6,1) one x1=String 1 of 5 color 0 marker -4105
+source data	scatter, one column without a name	type -4169, by 2, title True, legend True | =SERIES(,,Data!$B$2:$B$6,1) Series1 x1=String 1 of 5 color 0 marker -4105
+source data	scatter, names beside the values	type -4169, by 2, title True, legend True | =SERIES(Data!$H$1,Data!$G$2:$G$6,Data!$H$2:$H$6,1) v x1=String n2 of 5 color 0 marker -4105
+source data	scatter, by rows	type -4169, by 1, title False, legend True | =SERIES(,Data!$A$1:$C$1,Data!$A$2:$C$2,1) Series1 x1=String k of 3 color 0 marker -4105 | =SERIES(,Data!$A$1:$C$1,Data!$A$3:$C$3,2) Series2 x1=String k of 3 color 0 marker -4105 | =SERIES(,Data!$A$1:$C$1,Data!$A$4:$C$4,3) Series3 x1=String k of 3 color 0 marker -4105 | =SERIES(,Data!$A$1:$C$1,Data!$A$5:$C$5,4) Series4 x1=String k of 3 color 0 marker -4105 | =SERIES(,Data!$A$1:$C$1,Data!$A$6:$C$6,5) Series5 x1=String k of 3 color 0 marker -4105
+source data of a chart from a file	scatter	type -4169, by 1, title False, legend True | =SERIES(,Data!$A$1:$D$1,Data!$A$2:$D$2,1) Series1 x1=String k of 4 color 0 marker -4105 | =SERIES(,Data!$A$1:$D$1,Data!$A$3:$D$3,2) Series2 x1=String k of 4 color 0 marker -4105 | =SERIES(,Data!$A$1:$D$1,Data!$A$4:$D$4,3) Series3 x1=String k of 4 color 0 marker -4105 | =SERIES(,Data!$A$1:$D$1,Data!$A$5:$D$5,4) Series4 x1=String k of 4 color 0 marker -4105 | =SERIES(,Data!$A$1:$D$1,Data!$A$6:$D$6,5) Series5 x1=String k of 4 color 0 marker -4105
+source data of a chart from a file	scatter, one column	type -4169, by 2, title False, legend True | =SERIES(,Data!$D$1,Data!$D$2,1) Series1 x1=String three of 1 color 0 marker -4105 | =SERIES(,Data!$D$1,Data!$D$3,2) Series2 x1=String three of 1 color 0 marker -4105 | =SERIES(,Data!$D$1,Data!$D$4,3) Series3 x1=String three of 1 color 0 marker -4105 | =SERIES(,Data!$D$1,Data!$D$5,4) Series4 x1=String three of 1 color 0 marker -4105 | =SERIES(,Data!$D$1,Data!$D$6,5) Series5 x1=String three of 1 color 0 marker -4105
+source data of a chart from a file	two again	type 51, by 2, title True, legend True | =SERIES(Data!$B$1,,Data!$B$2:$B$6,1) one x1=Double 1 of 5 color 8544277 marker -4142 | =SERIES(Data!$C$1,,Data!$C$2:$C$6,2) two x1=Double 1 of 5 color 65280 marker -4142

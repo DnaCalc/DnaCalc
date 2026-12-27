@@ -35,6 +35,13 @@ const PLOT: &[&str] = &[
 ];
 /// The extension of a series with the color of what is below zero.
 const INVERTED: &str = "{6F2FDCE9-48DA-4B69-8628-5D25D57E5C99}";
+/// The extensions of labels, and of a series with the cells whose texts its labels show.
+const LABEL_EXTENSION: &str = "{CE6537A1-D6FC-4f65-9D91-7224C49458BB}";
+const LABEL_CELLS: &str = "{02D57815-91ED-43cb-92C2-25804820EDAC}";
+const C15: &str = crate::load::chart::FILTER_CHART_NAMESPACE;
+/// The floor and the walls of a chart in space, and their records.
+pub(super) const WALLS: [&str; 3] = ["floor", "sideWall", "backWall"];
+const WALL: &[&str] = &["thickness", "spPr", "pictureOptions", "extLst"];
 const LINES: &[&str] = &["spPr"];
 /// The records of the labels of a series, and of one of them.
 const LABELS: &[&str] = &[
@@ -56,7 +63,7 @@ const GROUPED: [(&str, &[&str]); 2] = [
 /// Whether a plot of this kind has an element for the setting.
 fn holds(kind: &str, setting: &str) -> bool {
     match setting {
-        "splitType" | "splitPos" | "secondPieSize" => kind == "ofPieChart",
+        "ofPieType" | "splitType" | "splitPos" | "custSplit" | "secondPieSize" => kind == "ofPieChart",
         "serLines" => matches!(kind, "ofPieChart" | "barChart"),
         "showNegBubbles" => kind == "bubbleChart",
         "gapDepth" => matches!(kind, "bar3DChart" | "line3DChart" | "area3DChart"),
@@ -134,6 +141,7 @@ pub(super) fn retain_axis(before: &ChartAxis, retained: &mut ChartAxis) -> Resul
     retained.minor_unit.clone_from(&before.minor_unit);
     (retained.label_skip, retained.mark_skip) = (before.label_skip, before.mark_skip);
     retained.display_unit.clone_from(&before.display_unit);
+    retained.settings.clone_from(&before.settings);
     retained.display_unit_label = before.display_unit_label;
     retained.base_unit.clone_from(&before.base_unit);
     retained.major_time_unit.clone_from(&before.major_time_unit);
@@ -184,9 +192,12 @@ pub(super) fn created(chart: &Chart, excel: bool, major_tick: &str, crosses: imp
         for series in &mut plot.series {
             series.invert_color = None;
             for labels in &mut series.labels {
-                labels.turn = None;
-                labels.points.iter_mut().for_each(|(_, own)| own.turn = None);
+                for labels in std::iter::once(&mut labels.points).flatten().map(|(_, own)| own) {
+                    (labels.turn, labels.align, labels.right_to_left, labels.cells) = (None, None, None, false);
+                }
+                (labels.turn, labels.align, labels.right_to_left, labels.cells) = (None, None, None, false);
             }
+            series.label_cells = None;
         }
     }
     let plain = |paint: &mut ChartPaint| *paint = ChartPaint { line: paint.line.clone(), no_line: paint.no_line, width: paint.width, ..ChartPaint::default() };
@@ -301,6 +312,43 @@ impl Element<'_> {
         })
     }
 
+    /// Says in the extension of labels whether they show the texts of cells. What else that extension holds stays.
+    fn label_cells(&mut self, on: bool) -> Result<(), SaveRefusal> {
+        let flag = format!("<c15:showDataLabelsRange xmlns:c15=\"{C15}\" val=\"{}\"/>", u8::from(on));
+        let mut held = false;
+        self.change(None, |xml, reader, _, patches| {
+            looks::children(reader, |reader, e, at| {
+                if !e.name.is(C, "extLst") || looks::empty(xml, at) {
+                    return Ok(None);
+                }
+                looks::children(reader, |reader, e, at| {
+                    if !e.name.is(C, "ext") || !e.attribute("uri").is_some_and(|uri| uri.eq_ignore_ascii_case(LABEL_EXTENSION)) || looks::empty(xml, at) {
+                        return Ok(None);
+                    }
+                    held = true;
+                    let (mut own, mut next) = (None, None);
+                    let (_, (close, end)) = looks::children(reader, |reader, e, at| {
+                        let end = reader.element_end()?;
+                        match e.name.local.as_str() {
+                            "showDataLabelsRange" => own = Some((at.0, end)),
+                            "showLeaderLines" | "leaderLines" | "autoCat" => _ = next.get_or_insert(at.0),
+                            _ => {}
+                        }
+                        Ok(Some(end))
+                    })?;
+                    let at = next.unwrap_or(close);
+                    patches.push((own.unwrap_or((at, at)), flag.clone().into_bytes()));
+                    Ok(Some(end))
+                }).map(|(_, (_, end))| Some(end))
+            })?;
+            Ok(())
+        })?;
+        if held {
+            return Ok(());
+        }
+        self.extend(LABEL_EXTENSION, format!("<c:ext xmlns:c=\"{C}\" uri=\"{LABEL_EXTENSION}\" xmlns:c15=\"{C15}\">{flag}</c:ext>"))
+    }
+
     /// Gives the element, or the gridlines `within` it, this fill and outline.
     fn paint(&mut self, within: Option<&str>, before: &ChartPaint, after: &ChartPaint) -> Result<(), SaveRefusal> {
         if before == after {
@@ -324,9 +372,13 @@ impl Element<'_> {
 
     /// Turns the text of the element.
     fn turn(&mut self, turn: Option<i32>) -> Result<(), SaveRefusal> {
-        let order = self.order;
         let text = turn.map(|turn| turn.to_string());
-        let attributes = [("rot", text.as_deref()), ("vert", text.as_ref().map(|_| "horz"))];
+        self.text_record("bodyPr", &[("rot", text.as_deref()), ("vert", text.as_ref().map(|_| "horz"))])
+    }
+
+    /// Gives each `a:bodyPr` or `a:pPr` of the element's text these attributes.
+    fn text_record(&mut self, record: &str, attributes: &[(&str, Option<&str>)]) -> Result<(), SaveRefusal> {
+        let order = self.order;
         self.change(None, |xml, reader, _, patches| {
             let mut stated = false;
             let mut path: Vec<bool> = Vec::new();
@@ -340,10 +392,10 @@ impl Element<'_> {
                     match reader.expect()? {
                         (XmlEvent::Start(e), at) => {
                             path.push(true);
-                            if e.name.is(A, "bodyPr") {
+                            if e.name.is(A, record) {
                                 stated = true;
                                 let tag = RawTag::parse(&xml.bytes()[at.0..at.1]);
-                                patches.push((at, tag.rebuilt(&attributes, tag.is_empty())));
+                                patches.push((at, tag.rebuilt(attributes, tag.is_empty())));
                             }
                         }
                         (XmlEvent::End(_), (_, end)) => {
@@ -356,9 +408,11 @@ impl Element<'_> {
                     }
                 }
             })?;
-            if let (false, Some(turn)) = (stated, turn) {
+            if !stated && attributes.iter().any(|(_, value)| value.is_some()) {
+                let said: String = attributes.iter().filter_map(|(name, value)| Some(format!(" {name}=\"{}\"", super::plain_text((*value)?)))).collect();
+                let (body, lines) = if record == "bodyPr" { (said.as_str(), "") } else { ("", said.as_str()) };
                 let bytes = format!(
-                    "<c:txPr xmlns:c=\"{C}\" xmlns:a=\"{A}\"><a:bodyPr rot=\"{turn}\" vert=\"horz\"/><a:lstStyle/><a:p><a:pPr><a:defRPr/></a:pPr><a:endParaRPr lang=\"en-US\"/></a:p></c:txPr>"
+                    "<c:txPr xmlns:c=\"{C}\" xmlns:a=\"{A}\"><a:bodyPr{body}/><a:lstStyle/><a:p><a:pPr{lines}><a:defRPr/></a:pPr><a:endParaRPr lang=\"en-US\"/></a:p></c:txPr>"
                 );
                 looks::put(&found, close, "txPr", following(order, "txPr"), bytes.into_bytes(), patches);
             }
@@ -475,6 +529,11 @@ fn put_in(
     Ok(())
 }
 
+/// The attributes of the paragraphs of a label's text.
+pub(super) fn lines(labels: &calc_doc_model::ChartLabels) -> [(&'static str, Option<String>); 2] {
+    [("algn", labels.align.clone()), ("rtl", labels.right_to_left.map(|on| if on { "1".into() } else { "0".into() }))]
+}
+
 /// The part with these records of `after` in the place of those of `before`.
 pub(super) fn apply(xml: &XmlPart, bytes: Vec<u8>, before: &Chart, after: &Chart) -> Result<Vec<u8>, SaveRefusal> {
     let mut bytes = bytes;
@@ -509,6 +568,13 @@ pub(super) fn apply(xml: &XmlPart, bytes: Vec<u8>, before: &Chart, after: &Chart
         ] {
             if old != new {
                 element.number(name, new.as_deref())?;
+            }
+        }
+        for name in ["lblAlgn", "lblOffset", "noMultiLvlLbl"] {
+            // The value axis has none in a file, and a date axis only the distance.
+            let kept = axis.kind == "catAx" || axis.kind == "dateAx" && name == "lblOffset";
+            if kept && held.settings.get(name) != axis.settings.get(name) {
+                element.number(name, axis.settings.get(name).map(String::as_str))?;
             }
         }
         if (&held.display_unit, held.display_unit_label) != (&axis.display_unit, axis.display_unit_label) {
@@ -609,7 +675,11 @@ pub(super) fn apply(xml: &XmlPart, bytes: Vec<u8>, before: &Chart, after: &Chart
             }
             let mut element = Element { part: xml, bytes, target: format!("group:{place}"), order: GROUP };
             match (*name, value) {
-                ("serLines", Some(_)) => element.put(name, format!("<c:serLines xmlns:c=\"{C}\"/>").into_bytes())?,
+                ("serLines", Some(_)) => element.put(name, super::analysis::bars_xml(name, &plot.series_lines_paint))?,
+                ("custSplit", Some(points)) => {
+                    let points: String = points.split(',').filter_map(|point| point.parse::<u32>().ok()).map(|point| format!("<c:secondPiePt val=\"{point}\"/>")).collect();
+                    element.put(name, format!("<c:custSplit xmlns:c=\"{C}\">{points}</c:custSplit>").into_bytes())?;
+                }
                 (_, value) => element.number(name, value.map(String::as_str))?,
             }
             bytes = element.bytes;
@@ -660,13 +730,62 @@ pub(super) fn apply(xml: &XmlPart, bytes: Vec<u8>, before: &Chart, after: &Chart
             bytes = element.bytes;
         }
     }
+    // Where the lines of the labels stand, and whether they show the texts of cells.
+    let said = |chart: &Chart| {
+        let labels = chart.plots.iter().flat_map(|plot| &plot.series).filter_map(|series| Some((series.index, series.labels.as_ref()?)));
+        labels.flat_map(|(index, labels)| {
+            std::iter::once((format!("labels:{index}"), labels)).chain(labels.points.iter().map(move |(point, own)| (format!("label:{index}:{point}"), own)))
+                .filter(|(_, labels)| !labels.deleted).map(|(target, labels)| (target, (lines(labels), labels.cells))).collect::<Vec<_>>()
+        }).collect::<BTreeMap<_, _>>()
+    };
+    let held = said(before);
+    for (target, (lines, cells)) in said(after) {
+        let (old_lines, old_cells) = held.get(&target).cloned().unwrap_or_else(|| (lines.clone().map(|(name, _)| (name, None)), false));
+        let mut element = Element { part: xml, bytes, target, order: LABELS };
+        if old_lines != lines {
+            element.text_record("pPr", &lines.each_ref().map(|(name, value)| (*name, value.as_deref())))?;
+        }
+        if old_cells != cells {
+            element.label_cells(cells)?;
+        }
+        bytes = element.bytes;
+    }
+    let cells = |chart: &Chart| chart.plots.iter().flat_map(|plot| &plot.series).map(|series| (series.index, series.label_cells.clone())).collect::<BTreeMap<_, _>>();
+    let held = cells(before);
+    for (index, cells) in cells(after) {
+        if held.get(&index).cloned().flatten() == cells {
+            continue;
+        }
+        let extension = cells.as_ref().map(|cells| {
+            let points: String = cells.cache.iter().enumerate()
+                .filter_map(|(at, text)| Some(format!("<c:pt idx=\"{at}\"><c:v>{}</c:v></c:pt>", super::plain_text(text.as_deref()?)))).collect();
+            format!(
+                "<c:ext xmlns:c=\"{C}\" uri=\"{LABEL_CELLS}\" xmlns:c15=\"{C15}\"><c15:datalabelsRange><c15:f>{}</c15:f><c15:dlblRangeCache><c:ptCount val=\"{}\"/>{points}</c15:dlblRangeCache></c15:datalabelsRange></c:ext>",
+                super::plain_text(cells.formula.as_deref().unwrap_or_default()), cells.cache.len()
+            )
+        });
+        let mut element = Element { part: xml, bytes, target: format!("series:{index}"), order: GROUP };
+        element.extend(LABEL_CELLS, extension.unwrap_or_default())?;
+        bytes = element.bytes;
+    }
     // A title or legend that goes takes along what it said.
     let stays = |target: &str| match target {
         "title" => after.title.is_some() || after.title_formula.is_some() || after.automatic_title(),
         "legend" => after.legend.is_some(),
         "plot" => true,
+        "floor" | "sideWall" | "backWall" => after.plots.iter().any(|plot| plot.kind.contains("3D")),
         _ => after.axes.iter().any(|axis| target == format!("axis:{}", axis.id) || axis.title.is_some() && target == format!("axis-title:{}", axis.id)),
     };
+    // Where the lines of the titles stand.
+    for target in after.settings.keys().chain(before.settings.keys()).filter_map(|name| Some(name.rsplit_once('/')?.0)).filter(|name| name.contains("title")).collect::<BTreeSet<_>>() {
+        let of = |chart: &Chart| ["algn", "rtl"].map(|name| (name, chart.settings.get(&format!("{target}/{name}")).cloned()));
+        let lines = of(after);
+        if of(before) != lines && stays(target) {
+            let mut element = Element { part: xml, bytes, target: target.to_owned(), order: TITLE };
+            element.text_record("pPr", &lines.each_ref().map(|(name, value)| (*name, value.as_deref())))?;
+            bytes = element.bytes;
+        }
+    }
     for (target, order, over) in [
         ("title", TITLE, (before.looks.title_over, after.looks.title_over)),
         ("legend", LEGEND, (before.looks.legend_over, after.looks.legend_over)),
@@ -677,7 +796,24 @@ pub(super) fn apply(xml: &XmlPart, bytes: Vec<u8>, before: &Chart, after: &Chart
         }
         bytes = element.bytes;
     }
-    let order = |target: &str| if target == "legend" { LEGEND } else if target == "plot" { PLOT } else if target.starts_with("axis:") { AXIS } else { TITLE };
+    for wall in WALLS {
+        let thickness = |chart: &Chart| chart.settings.get(&format!("{wall}/thickness")).cloned();
+        let thick = thickness(before) != thickness(after);
+        if !stays(wall) || !thick && before.element_paint.get(wall) == after.element_paint.get(wall) {
+            continue;
+        }
+        if font::element_span(&xml.with_bytes(bytes.clone()), wall)?.is_none() {
+            let mut element = Element { part: xml, bytes, target: "chart".into(), order: CHART };
+            element.put(wall, format!("<c:{wall} xmlns:c=\"{C}\"><c:thickness val=\"0\"/></c:{wall}>").into_bytes())?;
+            bytes = element.bytes;
+        }
+        if thick {
+            let mut element = Element { part: xml, bytes, target: wall.into(), order: WALL };
+            element.number("thickness", thickness(after).as_deref())?;
+            bytes = element.bytes;
+        }
+    }
+    let order = |target: &str| if WALLS.contains(&target) { WALL } else if target == "legend" { LEGEND } else if target == "plot" { PLOT } else if target.starts_with("axis:") { AXIS } else { TITLE };
     let nothing = ChartPaint::default();
     for target in before.element_paint.keys().chain(after.element_paint.keys()).collect::<BTreeSet<_>>() {
         let (old, new) = (before.element_paint.get(target).unwrap_or(&nothing), after.element_paint.get(target).unwrap_or(&nothing));

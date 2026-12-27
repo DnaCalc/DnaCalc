@@ -488,8 +488,7 @@ impl State {
         MenuItem {
             token,
             label: entry.caption.to_string_lossy(),
-            enabled: self.access(token).is_ok()
-                && (children.is_some() || entry.choices.is_some() || entry.builtin_id.is_some() || !entry.action.utf16_code_units().is_empty()),
+            enabled: self.access(token).is_ok(),
             separator_before: entry.begin_group,
             children,
             pressed: entry.pressed == BUTTON_DOWN,
@@ -577,6 +576,9 @@ pub struct TurnedEntry {
     /// A line stands before it, which Excel doesn't have there.
     pub line: bool,
 }
+
+/// Excel's button for the design mode of the controls on its sheets.
+const DESIGN_MODE: i32 = 1605;
 
 /// One of Excel's own controls.
 struct BuiltIn {
@@ -1114,10 +1116,19 @@ impl CommandBars {
     /// The macro behind `control`, which `CommandBarControl.Execute` runs, with the workbook that made it. `None`: it has none.
     pub fn macro_of(&self, control: &ObjectRef) -> Result<Option<(u64, u64, String)>, AutoError> {
         let ObjectKey::Host(token) = control.key else { return Err(AutoError::Disconnected) };
-        let state = self.state();
+        let mut state = self.state();
         let entry = state.entries.get(&token).ok_or(AutoError::Disconnected)?;
         if !entry.enabled {
             return Err(AutoError::Status(FAILED));
+        }
+        // On or off is all there is to it here: the controls on a sheet work in both. An add-in turns it on to change its
+        // own control, as PyXLL does.
+        if entry.builtin && entry.builtin_id == Some(DESIGN_MODE) {
+            let pressed = if entry.pressed == 0 { -1 } else { 0 };
+            for own in state.entries.values_mut().filter(|own| own.builtin_id == Some(DESIGN_MODE)) {
+                own.pressed = pressed;
+            }
+            return Ok(None);
         }
         if entry.builtin {
             return Err(AutoError::not_modelled(format!("CommandBarControl.Execute of Excel's own control {}", entry.builtin_id.unwrap_or_default()), "dc-1r82v"));
@@ -1177,22 +1188,35 @@ impl CommandBars {
         }
     }
 
-    /// Resolve a live menu press to the workbook and procedure that registered it.
-    pub fn action(&self, token: u64, opening: Option<u64>) -> Result<(u64, String), AutoError> {
+    /// Resolve a live menu press to the workbook and procedure that registered it. `None`: only its events tell of it.
+    pub fn action(&self, token: u64, opening: Option<u64>) -> Result<Option<(u64, String)>, AutoError> {
         let mut state = self.state();
         if state.access(token)? != opening {
             return Err(AutoError::excel(1004, "This command is unavailable"));
         }
         let entry = &state.entries[&token];
         let call = entry.action.to_string_lossy();
-        let Some(workbook) = entry.owner.filter(|_| matches!(entry.kind, Kind::Button | Kind::Combo) && !call.is_empty()) else {
+        if !matches!(entry.kind, Kind::Button | Kind::Combo) || entry.owner.is_none() {
             return Err(AutoError::excel(1004, "This command has no assigned macro"));
-        };
+        }
+        let action = entry.owner.filter(|_| !call.is_empty()).map(|workbook| (workbook, call));
         if opening.is_some() {
             state.popup = None;
             state.revision += 1;
         }
-        Ok((workbook, call))
+        Ok(action)
+    }
+
+    /// The control `token`, the workbook that made it, and every control whose listeners hear of a press of it: Office
+    /// tells those of all controls with the same Id and Tag.
+    pub fn listeners(&self, token: u64) -> Option<(ObjectRef, Option<u64>, Vec<u64>)> {
+        let state = self.state();
+        let entry = state.entries.get(&token)?;
+        let alike = |other: &Entry| {
+            other.kind == entry.kind && other.builtin_id == entry.builtin_id && other.tag == entry.tag && !entry.tag.utf16_code_units().is_empty()
+        };
+        let heard = state.entries.iter().filter(|(own, other)| **own == token || alike(other)).map(|(own, _)| *own).collect();
+        Some((state.object(token).ok()?, entry.owner, heard))
     }
 
     /// Remove workbook-owned menus when the workbook leaves the application.
@@ -1469,7 +1493,7 @@ mod tests {
         let command = &shown.menu.items[0];
         assert_eq!(command.label, "Record");
         assert!(command.enabled);
-        assert_eq!(bars.action(command.token, Some(shown.token)).unwrap(), (11, "RecordSelection".into()));
+        assert_eq!(bars.action(command.token, Some(shown.token)).unwrap(), Some((11, "RecordSelection".into())));
         assert!(bars.popup().is_none());
         assert!(bars.action(command.token, Some(shown.token)).is_err());
         invoke(&bar, "ShowPopup", Method, vec![]).unwrap();
@@ -1527,7 +1551,7 @@ mod tests {
         assert_eq!(menus[0].name, "Menu Commands");
         assert_eq!(menus[0].items.len(), 1);
         assert_eq!(menus[0].items[0].label, "Record");
-        assert_eq!(bars.action(menus[0].items[0].token, None).unwrap(), (11, "RecordSelection".into()));
+        assert_eq!(bars.action(menus[0].items[0].token, None).unwrap(), Some((11, "RecordSelection".into())));
         bars.detach(11);
         assert!(bars.menus().is_empty());
         let found = object(invoke(&bar, "FindControl", Method, vec![AutoValue::Missing, AutoValue::I4(30007)]));

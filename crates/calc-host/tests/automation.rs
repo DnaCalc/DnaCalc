@@ -385,6 +385,45 @@ fn dc_17spk_12_formula_array_enters_a_fixed_extent() {
     assert_eq!(array.area().last(), last);
 }
 
+/// The address of `Application.Caller`, as the running function reads it.
+struct CallerProbe(std::rc::Weak<WorkbookAutomation>);
+impl std::fmt::Debug for CallerProbe {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("CallerProbe")
+    }
+}
+impl UserFunction for CallerProbe {
+    fn call(&self, _: &[CalcValue]) -> Result<CalcValue, String> {
+        panic!("invocation required")
+    }
+    fn call_with_context(&self, _: &[CalcValue], context: &mut dyn UserFunctionContext) -> Result<CalcValue, String> {
+        let loan = Loan(RefCell::new(context));
+        INVOCATION.set(&loan, || {
+            let model = self.0.upgrade().unwrap();
+            let caller = obj(invoke(&model, &model.application(), "Caller", vec![]).unwrap());
+            Ok(CalcValue::text(calc_value::ExcelText::from_interop_assignment(&text(&model, &caller, "Address"))))
+        })
+    }
+}
+
+/// A function in an array formula is called from all cells of the array (Microsoft's reference on Application.Caller).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_function_in_an_array_formula_is_called_from_the_whole_array() {
+    let (host, model, _) = blank_report();
+    let mut functions = CallableTable::new();
+    functions.register("CallerProbe", Rc::new(CallerProbe(Rc::downgrade(&model)))).unwrap();
+    host.session.borrow_mut().set_user_functions(functions);
+    model.context_changed(&host.session.borrow());
+    let source = || vec![AutoValue::text("=CallerProbe()")];
+    invoke_kind(&model, &range(&model, "B2:C4"), "FormulaArray", InvokeKind::Put, source()).unwrap();
+    invoke_kind(&model, &range(&model, "E2"), "Formula", InvokeKind::Put, source()).unwrap();
+    invoke_kind(&model, &model.application(), "CalculateFull", InvokeKind::Method, vec![]).unwrap();
+    for (cell, area) in [("B2", "$B$2:$C$4"), ("C4", "$B$2:$C$4"), ("E2", "$E$2")] {
+        assert_eq!(text(&model, &range(&model, cell), "Value2"), area, "{cell}");
+    }
+}
+
 /// Columns with a sheet at both ends, entered through Formula2 in E7 (Excel 16.0.20625, dc-qm205; the sheet
 /// is Data there).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -696,6 +735,70 @@ fn dc_17spk_12_formula2_reads_the_ww36_saved_operators() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A control that an add-in puts on a sheet is there while the program runs, under the name the add-in gives it, and a save
+/// leaves it out.
+#[test]
+fn an_add_in_puts_a_control_on_a_sheet() {
+    #[derive(Default)]
+    struct Controls(RefCell<Vec<String>>);
+    impl calc_object_model::sheet_controls::SheetControlHost for Controls {
+        fn create(&self, class: &str) -> Result<u64, AutoError> {
+            if class == "No.Such" {
+                return Err(AutoError::Status(-2147221005));
+            }
+            self.0.borrow_mut().push(format!("made {class}"));
+            Ok(7)
+        }
+        fn object(&self, control: u64) -> Reply {
+            Ok(AutoValue::text(&format!("control {control}")))
+        }
+        fn end(&self, control: u64) {
+            self.0.borrow_mut().push(format!("ended {control}"));
+        }
+    }
+    let (host, model) = setup();
+    let runtime = calc_host::automation::HostRuntime::thread_default();
+    let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+    let objects = obj(invoke_kind(&model, &sheet, "OLEObjects", InvokeKind::Method, vec![]).unwrap());
+    let add = |class: &str| {
+        let mut args = vec![AutoValue::text(class)];
+        args.extend((0..6).map(|_| AutoValue::Empty));
+        args.extend([48.0, 45.0, 400.0, 300.0].map(AutoValue::R8));
+        invoke_kind(&model, &objects, "Add", InvokeKind::Method, args)
+    };
+    assert!(matches!(add("Own.Web.1"), Err(AutoError::NotModelled { .. })), "without a program to hold the control");
+    let controls = Rc::new(Controls::default());
+    runtime.set_sheet_control_host(Some(controls.clone()));
+    assert!(matches!(add("No.Such"), Err(AutoError::Status(-2147221005))));
+    let object = obj(add("Own.Web.1").unwrap());
+    assert_eq!(text(&model, &object, "Name"), "Web1");
+    assert_eq!(text(&model, &object, "progID"), "Own.Web.1");
+    assert_eq!(text(&model, &object, "Object"), "control 7");
+    invoke_kind(&model, &object, "Name", InvokeKind::Put, vec![AutoValue::text("Chart of B3")]).unwrap();
+    invoke_kind(&model, &object, "Width", InvokeKind::Put, vec![AutoValue::R8(200.0)]).unwrap();
+    assert_eq!(text(&model, &object, "Name"), "Chart of B3");
+    let by_name = obj(invoke_kind(&model, &objects, "Item", InvokeKind::Method, vec![AutoValue::text("Chart of B3")]).unwrap());
+    assert_eq!(by_name, object);
+    // To the nearest pixel.
+    let width = invoke(&model, &by_name, "Width", vec![]).unwrap();
+    assert!(matches!(width, AutoValue::R8(width) if (width - 200.0).abs() < 0.4), "{width:?}");
+    let placed = runtime.placed_controls();
+    assert_eq!(placed.iter().map(|one| one.control).collect::<Vec<_>>(), [7]);
+
+    let mut saved = Vec::new();
+    host.session.borrow_mut().save(&SavePolicy::default(), &mut saved).unwrap();
+    let again = HostSession::open(Arc::new(MemorySource::new(saved)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+    assert!(again.host().shapes(again.host().sheets()[0].id()).iter().all(|shape| shape.name != "Chart of B3"));
+
+    invoke_kind(&model, &object, "Delete", InvokeKind::Method, vec![]).unwrap();
+    assert!(invoke_kind(&model, &objects, "Item", InvokeKind::Method, vec![AutoValue::text("Chart of B3")]).is_err());
+    runtime.end_control(7);
+    assert!(runtime.placed_controls().is_empty());
+    runtime.set_sheet_control_host(None);
+    assert_eq!(*controls.0.borrow(), ["made Own.Web.1", "ended 7"]);
+    host.session.borrow_mut().save(&SavePolicy::default(), &mut Vec::new()).unwrap();
 }
 
 /// Excel writes a hidden shape beside each embedded object, with the same identifier: OLEObjects has the object once.
@@ -1426,7 +1529,7 @@ fn dc_oxh8w_2_font_color_index_preserves_palette_identity() {
     ));
     assert_eq!(
         excel_error(put_font(&model, &cell, "ColorIndex", AutoValue::I4(57))).0,
-        1004
+        9
     );
     put_font(&model, &cell, "ColorIndex", AutoValue::I4(3)).unwrap();
     let reopened = reopen_formatting(&host);
@@ -2330,6 +2433,12 @@ impl UserFunction for Probe {
                 Err(AutoError::Excel { number: 1004, .. })
             ));
             assert_eq!(text(&model, &caller, "Address"), "$E$20");
+            // The function reads the formula of its own cell and of others.
+            let own = invoke(&model, &caller, "Formula", vec![]).unwrap();
+            assert!(own.as_text().is_some_and(|text| text.starts_with('=') && text.to_uppercase().contains("PROBE()")), "{own:?}");
+            let other = range(&model, "A3");
+            assert_eq!(text(&model, &other, "Formula"), "45322");
+            model.released(&other);
             let read = range(&model, "A10");
             assert!(matches!(
                 invoke_kind(
@@ -3364,7 +3473,7 @@ fn name_r1c1_formula_uses_the_stored_definition_origin() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn name_refers_to_local_requires_supported_formula_syntax() {
+fn name_refers_to_local_has_the_regions_separators() {
     let (_, model) = setup_session(
         HostSession::open(
             Arc::new(MemorySource::new(blank_package())),
@@ -3386,11 +3495,9 @@ fn name_refers_to_local_requires_supported_formula_syntax() {
         vec![AutoValue::text("LocalTotal"), AutoValue::text("=SUM(1.5,2)")],
     ).unwrap());
     assert_eq!(text(&model, &name, "RefersTo"), "=SUM(1.5,2)");
+    // The region's separators, with English function names (Excel 16.0.20729, 27 December 2026).
     for property in ["RefersToLocal", "RefersToR1C1Local"] {
-        assert!(matches!(
-            invoke(&model, &name, property, vec![]),
-            Err(AutoError::NotModelled { what, .. }) if what.contains("language or separators")
-        ));
+        assert_eq!(text(&model, &name, property), "=SUM(1,5;2)");
     }
 }
 
@@ -3610,8 +3717,14 @@ fn dc_xepkm__range_value_is_a_currency_where_the_format_holds_the_regions_symbol
             .unwrap(),
         )
     };
-    let put = |model: &WorkbookAutomation, cell: &ObjectRef, member, value| {
-        invoke_kind(model, cell, member, InvokeKind::Put, vec![value])
+    // The program that asked Excel said South Africa's locale with each call, so `$` is no currency of the region for it.
+    let call = |model: &WorkbookAutomation, cell: &ObjectRef, member, kind, args| {
+        let member = Descriptor::get().member(cell.interface, member, kind).unwrap();
+        model.invoke(cell, &Call { interface: cell.interface, member, args, lcid: 0x1C09 })
+    };
+    let put = |model: &WorkbookAutomation, cell: &ObjectRef, member, value| call(model, cell, member, InvokeKind::Put, vec![value]);
+    let format_of = |model: &WorkbookAutomation, cell: &ObjectRef| {
+        call(model, cell, "NumberFormat", InvokeKind::Get, vec![]).unwrap().as_text().unwrap()
     };
     let (_host, model) = open(LocaleId::EnZa);
     let cell = range(&model, "A1");
@@ -3659,7 +3772,7 @@ fn dc_xepkm__range_value_is_a_currency_where_the_format_holds_the_regions_symbol
     put(&model, &written, "Value", AutoValue::Currency(1_234_567)).unwrap();
     assert_e6(invoke(&model, &written, "Value2", vec![]), &Ok(AutoValue::R8(123.46)));
     assert_e6(invoke(&model, &written, "Value", vec![]), &Ok(AutoValue::Currency(1_234_600)));
-    assert_eq!(text(&model, &written, "NumberFormat"), plain);
+    assert_eq!(format_of(&model, &written), plain);
     let dollars = range(&model, "D1");
     put(&model, &dollars, "NumberFormat", AutoValue::text("$#,##0.00")).unwrap();
     put(&model, &dollars, "Value", AutoValue::Currency(1_234_567)).unwrap();
@@ -3687,9 +3800,16 @@ fn dc_xepkm__range_value_is_a_currency_where_the_format_holds_the_regions_symbol
             put(model, &cell, "NumberFormat", AutoValue::text("@")).unwrap();
             put(model, &cell, "Value", AutoValue::Currency(units)).unwrap();
             assert_eq!(text(model, &cell, "Value2"), shown);
-            assert_eq!(text(model, &cell, "NumberFormat"), format);
+            assert_eq!(format_of(model, &cell), format);
         }
     }
+
+    // A macro's `$` is the region's currency.
+    let macros = range(&model, "G1");
+    invoke_kind(&model, &macros, "NumberFormat", InvokeKind::Put, vec![AutoValue::text("$#,##0.00")]).unwrap();
+    put(&model, &macros, "Value2", AutoValue::R8(1.5)).unwrap();
+    assert_e6(invoke(&model, &macros, "Value", vec![]), &Ok(AutoValue::Currency(15_000)));
+    assert_eq!((text(&model, &macros, "NumberFormat").as_str(), format_of(&model, &macros).as_str()), ("$#,##0.00", "R#,##0.00"));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -14294,17 +14414,17 @@ fn dc_oxh8w_15__range_find_next_previous() {
     ));
     assert!(matches!(
         find("Find", vec![t("apple"), cell("E5")]),
-        Err(AutoError::Excel { number: 1004, .. })
+        Err(AutoError::Status(_))
     ));
     assert!(matches!(
         find("Find", vec![t("apple"), cell("A1:B2")]),
-        Err(AutoError::Excel { number: 1004, .. })
+        Err(AutoError::Status(_))
     ));
-    // Comments and formats are refused typed.
-    assert!(matches!(
-        find("Find", vec![t("a"), m(), AutoValue::I4(-4144)]),
-        Err(AutoError::NotModelled { .. })
-    ));
+    // No cell has a note.
+    assert_eq!(
+        found("Find", vec![t("a"), m(), AutoValue::I4(-4144)]),
+        format!("{:?}", AutoValue::Empty)
+    );
 }
 
 /// dc-oxh8w.15: Range.Copy / Cut without a Destination fill the application's clipboard; Range.PasteSpecial
@@ -15093,10 +15213,10 @@ fn dc_oxh8w_33_interior_color_index_uses_the_palette() {
     assert_eq!(i4(&model, &cell, "ColorIndex"), 3);
     assert_eq!(i4(&model, &cell, "Color"), 255);
     assert_eq!(i4(&model, &cell, "Pattern"), 1);
-    for bad in [0, 57, -4143] {
+    for bad in [57, 100] {
         assert_eq!(
             excel_error(put_font(&model, &cell, "ColorIndex", AutoValue::I4(bad))).0,
-            1004
+            9
         );
     }
     let reopened = reopen_formatting(&host);
@@ -15201,10 +15321,10 @@ fn dc_oxh8w_33_border_edges_read_defaults_and_refuse_bad_indexes() {
     assert_eq!(i4(&model, &edge, "ColorIndex"), -4142);
 }
 
-/// Excel's Border.ColorIndex and Borders.ColorIndex accept xlColorIndexNone.
+/// xlColorIndexNone gives a border's line the automatic color (Excel 16.0.20729, 26 December 2026, dc-jiaqa).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn border_color_index_none_removes_the_line() {
+fn border_color_index_none_keeps_the_line() {
     let (host, model, _) = blank_report();
     let cell = range(&model, "B2");
     let borders = obj(invoke(&model, &cell, "Borders", vec![]).unwrap());
@@ -15212,16 +15332,16 @@ fn border_color_index_none_removes_the_line() {
     put_font(&model, &borders, "ColorIndex", AutoValue::I4(-4142)).unwrap();
     for index in 7..=10 {
         let edge = border(&model, "B2", index);
-        assert_eq!(i4(&model, &edge, "LineStyle"), -4142);
-        assert_eq!(i4(&model, &edge, "ColorIndex"), -4142);
+        assert_eq!(i4(&model, &edge, "LineStyle"), 1);
+        assert_eq!(i4(&model, &edge, "ColorIndex"), -4105);
     }
 
     let edge = border(&model, "C4", 9);
     put_font(&model, &edge, "Color", AutoValue::I4(255)).unwrap();
     put_font(&model, &edge, "ColorIndex", AutoValue::I4(-4142)).unwrap();
     let reopened = reopen_formatting(&host);
-    assert_eq!(i4(&reopened, &border(&reopened, "C4", 9), "LineStyle"), -4142);
-    assert_eq!(i4(&reopened, &border(&reopened, "C5", 8), "LineStyle"), -4142);
+    assert_eq!(i4(&reopened, &border(&reopened, "C4", 9), "LineStyle"), 1);
+    assert_eq!(i4(&reopened, &border(&reopened, "C5", 8), "LineStyle"), 1);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -21263,9 +21383,10 @@ fn dc_oxh8w_43__range_auto_filter_sets_criteria() {
         filter("A1:B5", vec![AutoValue::I4(1), t("x"), AutoValue::I4(20)]),
         Err(AutoError::Excel { number: 1004, .. })
     ));
+    // No color is named so.
     assert!(matches!(
         filter("A1:B5", vec![AutoValue::I4(1), t("x"), AutoValue::I4(8)]),
-        Err(AutoError::NotModelled { .. })
+        Err(AutoError::Excel { .. })
     ));
     // No Field again switches it off; AutoFilterMode = False does the same, True is an error.
     filter("A1:B5", vec![]).unwrap();
@@ -23933,11 +24054,10 @@ fn dc_y7tqj__paste_special_column_widths_and_comments_edges() {
         .expect("xlPasteValidation must not be blocked by unread CF container");
 }
 
-/// dc-y7tqj (rw12 finding 17d): valid XlAutoFilterOperator values 12..=14 refuse as NotModelled
-/// (not 1004).
+/// dc-y7tqj (rw12 finding 17d): XlAutoFilterOperator 12 to 14 ask for cells without a color or icon of their own.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_y7tqj__autofilter_operators_12_to_14_refuse_typed() {
+fn dc_y7tqj__autofilter_operators_12_to_14_need_no_criterion() {
     let (host, model) = setup_session(
         HostSession::open(
             Arc::new(MemorySource::new(blank_package())),
@@ -23959,10 +24079,7 @@ fn dc_y7tqj__autofilter_operators_12_to_14_refuse_typed() {
             InvokeKind::Method,
             vec![AutoValue::I4(1), AutoValue::Missing, AutoValue::I4(op)],
         );
-        assert!(
-            matches!(&res, Err(AutoError::NotModelled { owner, .. }) if *owner == "dc-oxh8w.43"),
-            "XlAutoFilterOperator {op} must refuse as NotModelled(dc-oxh8w.43), got {res:?}"
-        );
+        assert!(matches!(&res, Ok(AutoValue::Bool(true))), "XlAutoFilterOperator {op}: {res:?}");
     }
     let bad = invoke_kind(
         &model,
@@ -26142,20 +26259,13 @@ fn dc_xki2a__stored_drawing_only_protection_guards_forms_buttons() {
         invoke(&model, &tab, "ProtectDrawingObjects", vec![]),
         Ok(AutoValue::Bool(true))
     ));
-    let hide = || {
-        invoke_kind(
-            &model,
-            &button,
-            "Visible",
-            InvokeKind::Put,
-            vec![AutoValue::I4(0)],
-        )
-    };
-    assert!(matches!(hide(), Err(AutoError::NotModelled { .. })));
-    assert_eq!(i4(&model, &button, "Visible"), -1);
-    invoke_kind(&model, &tab, "Unprotect", InvokeKind::Method, vec![]).unwrap();
-    hide().unwrap();
+    // A macro hides and shows a button there, but does not take it away (mvf1).
+    let gone = || invoke_kind(&model, &button, "Delete", InvokeKind::Method, vec![]);
+    assert!(matches!(gone(), Err(AutoError::Excel { number: -2147024809, .. })));
+    invoke_kind(&model, &button, "Visible", InvokeKind::Put, vec![AutoValue::I4(0)]).unwrap();
     assert_eq!(i4(&model, &button, "Visible"), 0);
+    invoke_kind(&model, &tab, "Unprotect", InvokeKind::Method, vec![]).unwrap();
+    gone().unwrap();
 }
 
 /// Excel 16.0.20625, mac1 Windows case 64.
@@ -26994,7 +27104,9 @@ fn dc_pybuk__a_macro_hides_the_rows_to_the_end_and_shows_them_again() {
     assert_eq!(shown(&model), [true, false, true]);
     assert!(hidden(&model, "24:24") && !hidden(&model, "25:25"));
     // More rows before it than a command may list.
-    assert!(put_font(&model, &range(&model, "40000:1048576"), "Hidden", AutoValue::Bool(true)).is_err());
+    assert!(put_font(&model, &range(&model, "300000:1048576"), "Hidden", AutoValue::Bool(true)).is_err());
+    put_font(&model, &range(&model, "40000:1048576"), "Hidden", AutoValue::Bool(true)).unwrap();
+    assert!(!hidden(&model, "39999:39999") && hidden(&model, "40000:40000"));
     let all = obj(invoke(&model, &range(&model, "1:1048576"), "Rows", vec![]).unwrap());
     put_font(&model, &all, "Hidden", AutoValue::Bool(false)).unwrap();
     assert_eq!(shown(&model), [true; 3]);

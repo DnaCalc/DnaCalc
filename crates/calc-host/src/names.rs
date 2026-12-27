@@ -348,7 +348,7 @@ impl HostState {
     ) -> Option<(String, Vec<(calc_fml::syntax::TextSpan, NameId)>)> {
         let (stored, uses) =
             calc_engine::cell_name_uses(&self.model, at, &self.user_function_bindings())?;
-        let text = crate::shown::shown_formula_text(&self.model, at, &stored);
+        let text = self.shown_formula_text(at, &stored);
         if text == stored {
             let links = uses
                 .into_iter()

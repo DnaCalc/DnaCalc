@@ -249,7 +249,8 @@ fn read_zip64_end(source: &dyn PackageRead, place: &mut Directory) -> Result<boo
         return Err(OpenError::Zip64Archive);
     }
     let record = read(source, offset, ZIP64_END_LEN).map_err(OpenError::Source)?;
-    if le32(&record, 0) != ZIP64_END_SIGNATURE || offset.checked_add(12 + le64(&record, 4)) != Some(locator_offset) {
+    let end = le64(&record, 4).checked_add(12).and_then(|size| offset.checked_add(size));
+    if le32(&record, 0) != ZIP64_END_SIGNATURE || end != Some(locator_offset) {
         return Err(OpenError::Zip64Archive);
     }
     *place = Directory {
@@ -407,10 +408,16 @@ fn read_central_directory(
             "the central directory holds bytes past the records its end record counts",
         ));
     }
-    if declared_total > limits.max_expanded_bytes {
+    // Many entries, each small enough to escape the check of its own ratio, are held to it together.
+    let compressed_total: u64 = entries.iter().map(|entry| u64::from(entry.compressed_size)).sum();
+    let limit = compressed_total
+        .saturating_mul(limits.max_expansion_ratio)
+        .saturating_add(limits.expansion_ratio_floor)
+        .min(limits.max_expanded_bytes);
+    if declared_total > limit {
         return Err(OpenError::PackageExpansionTooLarge {
             declared: declared_total,
-            limit: limits.max_expanded_bytes,
+            limit,
         });
     }
     Ok(entries)
@@ -558,10 +565,10 @@ pub(crate) fn each_chunk<E: From<SourceError>>(
     end: u64,
     mut visit: impl FnMut(&[u8]) -> Result<(), E>,
 ) -> Result<(), E> {
-    let mut buffer = vec![0; ((end - start) as usize).min(CHUNK)];
+    let mut buffer = vec![0; (end - start).min(CHUNK as u64) as usize];
     let mut offset = start;
     while offset < end {
-        let len = ((end - offset) as usize).min(CHUNK);
+        let len = (end - offset).min(CHUNK as u64) as usize;
         source.read_at(offset, &mut buffer[..len])?;
         visit(&buffer[..len])?;
         offset += len as u64;

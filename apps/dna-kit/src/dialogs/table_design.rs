@@ -1,6 +1,6 @@
 //! The two dialogs of the Table Design tab: Resize Table and Convert to Range.
 
-use crate::dialog::{Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
+use crate::dialog::{Commit, Family, Field, FieldId, Kind, Picks, Spec, State, Tab, Target};
 use crate::{Live, Session};
 use calc_skin::grid::Area;
 use calc_skin::{ModelChange, TableEdit, TableFacts};
@@ -56,7 +56,7 @@ pub static RESIZE: Family = family("resize-table", "classic.resize-table", "Resi
         id: "resize-table",
         label: "Resize Table",
         fields: vec![
-            Field::new(RANGE, "&Select the new data range for your table:", Kind::Edit { max_length: 255 }),
+            Field::new(RANGE, "&Select the new data range for your table:", Kind::Edit { max_length: 255 }).picks(Picks::Reference),
             Field::new(
                 "resize-table.note",
                 "Note: The headers must remain in the same row, and the resulting table range must overlap the original table range.",

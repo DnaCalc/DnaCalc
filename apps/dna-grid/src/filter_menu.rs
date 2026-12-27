@@ -13,6 +13,7 @@ use calc_skin::{
 use dna_kit::{
     Session, dialog::Target, dialogs::column_filter, menu_form::{self, Event, MenuItem, MenuRow}, sort_dialog, worksheet_menu,
 };
+use dna_skin_runtime::commands::KeyInput;
 use leptos::{
     ev::KeyboardEvent,
     prelude::*,
@@ -44,6 +45,9 @@ pub(super) struct Open {
 pub(super) struct Menu {
     pub(super) draft: RwSignal<Draft>,
     pub(super) open: RwSignal<Vec<Open>>,
+    /// The keys after a letter whose entry isn't drawn yet, and then those that go to the list of values.
+    waiting: RwSignal<Option<Vec<KeyInput>>>,
+    pub(super) early: RwSignal<Vec<KeyInput>>,
 }
 
 /// An entry of the menu, or a line or a heading between them.
@@ -194,6 +198,8 @@ pub(super) fn submenus(
 pub(super) fn begin(session: Session, choices: ColumnFilterChoices) {
     let menu = session.mounted::<Menu>();
     menu.open.set(Vec::new());
+    menu.waiting.set(None);
+    menu.early.set(Vec::new());
     menu.draft.set(Draft::new(choices));
 }
 
@@ -456,9 +462,16 @@ pub(super) fn on_key(session: Session, event: &KeyboardEvent) {
     let Some(target) = event.target().and_then(|target| target.dyn_into::<Element>().ok()) else { return };
     let Some(panel) = target.closest("[data-dnacalc]").ok().flatten() else { return };
     let depth: usize = panel.get_attribute("data-depth").and_then(|depth| depth.parse().ok()).unwrap_or(0);
-    let open = session.mounted::<Menu>().open;
+    let Menu { open, waiting, early, .. } = session.mounted();
     let button = target.tag_name() == "BUTTON";
     let key = event.key();
+    if !matches!(key.as_str(), "Escape" | "Shift" | "Control" | "Alt" | "Meta") && waiting.with_untracked(Option::is_some) {
+        let input = dna_kit::session::key_input(event);
+        waiting.update(|waiting| waiting.get_or_insert_default().push(input));
+        event.prevent_default();
+        event.stop_propagation();
+        return;
+    }
     let choosing = target.tag_name() == "SELECT";
     match key.as_str() {
         "ArrowDown" | "ArrowUp" | "ArrowLeft" | "ArrowRight" if choosing => {
@@ -488,16 +501,28 @@ pub(super) fn on_key(session: Session, event: &KeyboardEvent) {
             && letter.len() == 1 && letter.as_bytes()[0].is_ascii_alphabetic() =>
         {
             let entry = format!("[data-key='{}']", letter.to_ascii_uppercase());
-            // The entries may still have to be drawn.
-            let shown = panel.clone();
-            worksheet_menu::when_drawn(at_depth(0), move || shown.is_connected(), move |_| {
+            let act = move |panel: &Element| {
                 let found = panel.query_selector(&entry).ok().flatten().and_then(|entry| entry.dyn_into::<HtmlElement>().ok());
-                match found {
+                match &found {
                     Some(entry) if entry.tag_name() == "BUTTON" => entry.click(),
                     Some(entry) => drop(entry.focus()),
                     None => {}
                 }
-            });
+                found.is_some_and(|entry| entry.tag_name() != "BUTTON")
+            };
+            if panel.query_selector("[role^=menuitem]").ok().flatten().is_some() {
+                act(&panel);
+            } else {
+                // The entries still have to be drawn. The person types on meanwhile.
+                waiting.set(Some(Vec::new()));
+                let shown = panel.clone();
+                worksheet_menu::when_drawn(at_depth(0), move || shown.is_connected(), move |_| {
+                    let (typed, keys) = (act(&panel), waiting.try_update(Option::take).flatten().unwrap_or_default());
+                    if typed {
+                        early.try_set(keys);
+                    }
+                });
+            }
         }
         _ => {
             event.stop_propagation();

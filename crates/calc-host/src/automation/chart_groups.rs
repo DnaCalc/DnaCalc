@@ -2,13 +2,14 @@
 //! forms, `ChartGroup`, and of a series its type, its axes, its name, its formula and its deletion. A chart group is a plot
 //! of the chart. A change is one of the chart, checked as the saver writes it ([`WorkbookAutomation::change_chart`]).
 
+use crate::chart::series_arguments;
 use super::chart_parts::one;
 use super::report::{report, text_arg};
 use super::*;
 use crate::{ChartDesign, ChartSeriesSource, SeriesPlot, WorkbookCommand, on_secondary, plot_lines};
 use InvokeKind::{Get, Method, Put};
 use calc_doc_model::{Chart, ChartMarker, ChartPlot, ChartSeries};
-use calc_object_model::{Handler, ReportItem};
+use calc_object_model::{ChartElement, ElementFace, GroupPart, Handler, ReportItem};
 
 pub(super) const OWNER: &str = "dc-3zb90";
 
@@ -54,6 +55,15 @@ pub(super) fn marks(plot: &ChartPlot, series: &ChartSeries) -> bool {
     }
 }
 
+/// Whether the plot keeps a gap between its bars, or between its two pies.
+fn gapped(plot: &ChartPlot) -> bool {
+    matches!(plot.kind.as_str(), "barChart" | "bar3DChart" | "ofPieChart")
+}
+
+fn apart(plot: &ChartPlot) -> bool {
+    !plot.series.is_empty() && plot.series.iter().all(|series| series.exploded.iter().any(|(point, percent)| point.is_none() && *percent > 0))
+}
+
 /// The `XlChartType` of `series` in `plot`.
 pub(super) fn plot_type(plot: &ChartPlot, marks: bool) -> Option<i32> {
     let grouping = plot.grouping.as_deref();
@@ -73,8 +83,28 @@ pub(super) fn plot_type(plot: &ChartPlot, marks: bool) -> Option<i32> {
             Some("filled") => 82,
             _ => -4151,
         },
-        ("pieChart", _) => 5,
-        ("doughnutChart", _) => -4120,
+        // Slices that all stand apart are a type of their own.
+        ("pieChart", _) => if apart(plot) { 69 } else { 5 },
+        ("doughnutChart", _) => if apart(plot) { 80 } else { -4120 },
+        ("pie3DChart", _) => if apart(plot) { 70 } else { -4102 },
+        // Pillars that are round or pointed have numbers of their own.
+        ("bar3DChart", bars) if plot.settings.get("shape").is_some_and(|shape| shape != "box") => {
+            let first = match plot.settings["shape"].as_str() {
+                "cylinder" => 92,
+                "cone" | "coneToMax" => 99,
+                _ => 106,
+            };
+            first + if grouping == Some("standard") { 6 } else if bars == Some("bar") { of(3, 4, 5) } else { of(0, 1, 2) }
+        }
+        ("bar3DChart", _) if grouping == Some("standard") => -4100,
+        ("bar3DChart", Some("bar")) => of(60, 61, 62),
+        ("bar3DChart", _) => of(54, 55, 56),
+        ("ofPieChart", _) => if plot.settings.get("ofPieType").is_some_and(|kind| kind == "bar") { 71 } else { 68 },
+        ("surface3DChart", _) => if plot.wireframe { 84 } else { 83 },
+        ("surfaceChart", _) => if plot.wireframe { 86 } else { 85 },
+        ("line3DChart", _) => -4101,
+        ("stockChart", _) => if plot.up_down_bars { 89 } else { 88 },
+        ("area3DChart", _) => of(-4098, 78, 79),
         ("scatterChart", _) => match plot.series.first() {
             Some(series) if !crate::chart_styles::bare(series, true) => match (series.smooth, series.marker.as_ref().and_then(|marker| marker.symbol.as_deref()) != Some("none")) {
                 (true, true) => 72,
@@ -103,51 +133,8 @@ pub(super) fn series_mut(chart: &mut Chart, key: u32) -> Result<&mut ChartSeries
     chart.plots.iter_mut().flat_map(|plot| &mut plot.series).nth(place).ok_or_else(gone)
 }
 
-/// The parts of `=SERIES(name, categories, values, order)`, split at the commas outside quotes and brackets.
-fn series_arguments(formula: &str) -> Option<Vec<String>> {
-    let text = formula.trim().strip_prefix('=')?.trim();
-    let inner = text.get(..6).filter(|name| name.eq_ignore_ascii_case("SERIES")).and_then(|_| text[6..].trim().strip_prefix('('))?.strip_suffix(')')?;
-    let (mut parts, mut depth, mut quote) = (vec![String::new()], 0_i32, None);
-    for c in inner.chars() {
-        match (quote, c) {
-            (Some(open), _) if open == c => quote = None,
-            (None, '"' | '\'') => quote = Some(c),
-            (None, '(' | '{') => depth += 1,
-            (None, ')' | '}') => depth -= 1,
-            (None, ',') if depth == 0 => {
-                parts.push(String::new());
-                continue;
-            }
-            _ => {}
-        }
-        parts.last_mut()?.push(c);
-    }
-    (quote.is_none() && depth == 0).then(|| parts.into_iter().map(|part| part.trim().to_owned()).collect())
-}
-
-/// A reference, or an array constant such as `{1,2,3}`, of a series formula.
 fn formula_source(text: &str, numbers: bool) -> Result<Option<ChartSeriesSource>, AutoError> {
-    let bad = || AutoError::excel(1004, "Unable to set the Formula property of the Series class");
-    if text.is_empty() {
-        return Ok(None);
-    }
-    let Some(inner) = text.strip_prefix('{') else {
-        return Ok(Some(ChartSeriesSource::Reference(text.to_owned())));
-    };
-    let items = series_arguments(&format!("=SERIES({})", inner.strip_suffix('}').ok_or_else(bad)?)).ok_or_else(bad)?;
-    let words = items.iter().any(|item| item.starts_with('"'));
-    if words && numbers {
-        return Err(bad());
-    }
-    let item = |text: &String| match text.strip_prefix('"').and_then(|text| text.strip_suffix('"')) {
-        Some(text) => Ok(Some(text.replace("\"\"", "\""))),
-        // `#N/A` in the place of a number is a point without one.
-        None if numbers && text.eq_ignore_ascii_case("#N/A") => Ok(Some("#N/A".to_owned())),
-        None if words || text.parse::<f64>().is_ok_and(f64::is_finite) => Ok(Some(text.clone())),
-        None => Err(bad()),
-    };
-    let cache = items.iter().map(item).collect::<Result<Vec<_>, _>>()?;
-    Ok(Some(ChartSeriesSource::Literal(calc_doc_model::ChartData { cache, numeric: !words, ..Default::default() })))
+    crate::chart::source_of_text(text, numbers).map_err(|_| AutoError::excel(1004, "Unable to set the Formula property of the Series class"))
 }
 
 impl WorkbookAutomation {
@@ -188,14 +175,14 @@ impl WorkbookAutomation {
         });
         on("ChartGroup", "GapWidth", Get, |m, t, c| {
             // Lines, too, answer the width that columns have until it is set.
-            m.group_number(t, c, |plot| Some(if plot.kind == "barChart" { plot.bar_gap as i32 } else { 150 }))
+            m.group_number(t, c, |plot| Some(if gapped(plot) { plot.bar_gap as i32 } else { 150 }))
         });
         on("ChartGroup", "GapWidth", Put, |m, t, c| {
-            m.put_group_number(t, c, 0..=500, |plot, value| (plot.kind == "barChart").then(|| plot.bar_gap = value as u32))
+            m.put_group_number(t, c, 0..=500, |plot, value| gapped(plot).then(|| plot.bar_gap = value as u32))
         });
         on("ChartGroup", "Overlap", Get, |m, t, c| m.group_number(t, c, |plot| Some(match plot.kind.as_str() {
             "barChart" => plot.bar_overlap,
-            "pieChart" | "doughnutChart" => 0,
+            "pieChart" | "doughnutChart" | "ofPieChart" | "bar3DChart" | "surfaceChart" | "surface3DChart" => 0,
             _ => 100,
         })));
         on("ChartGroup", "Overlap", Put, |m, t, c| {
@@ -260,14 +247,23 @@ impl WorkbookAutomation {
                 if !shown {
                     return Err(failed(c, "ChartGroup"));
                 }
-                let class = ["DropLines", "HiLoLines", "UpBars", "DownBars"].into_iter().find(|class| *class == c.member.name).expect("a member above");
-                Ok(AutoValue::Object(object(class, t.key.clone())))
+                let part = match c.member.name.as_str() {
+                    "DropLines" => GroupPart::DropLines,
+                    "HiLoLines" => GroupPart::HiLoLines,
+                    "UpBars" => GroupPart::UpBars,
+                    _ => GroupPart::DownBars,
+                };
+                let (token, (workbook, sheet, _)) = (Self::chart_token(t)?, Self::report_key(t)?);
+                let item = ReportItem::ChartElement(token, ChartElement::Group(part, Self::plot_of(t)?), ElementFace::Itself);
+                Ok(report(workbook, sheet, super::chart_elements::group_class(part), item))
             });
-            on(member, "Delete", Method, match has {
-                "HasDropLines" => |m, t, c| m.delete_group_lines(t, c, "HasDropLines"),
-                "HasHiLoLines" => |m, t, c| m.delete_group_lines(t, c, "HasHiLoLines"),
-                _ => |m, t, c| m.delete_group_lines(t, c, "HasUpDownBars"),
-            });
+            // `chart_element_member` answers these.
+            for (own, kind) in [("Name", Get), ("Border", Get), ("Format", Get), ("Select", Method), ("Delete", Method)] {
+                on(member, own, kind, |_, _, _| Err(geometry::type_mismatch()));
+            }
+            if has == "HasUpDownBars" {
+                on(member, "Interior", Get, |_, _, _| Err(geometry::type_mismatch()));
+            }
         }
 
         // What a series is drawn as, and its place among the others.
@@ -312,13 +308,20 @@ impl WorkbookAutomation {
         for member in ["FormulaR1C1", "FormulaLocal", "FormulaR1C1Local"] {
             on("Series", member, Get, |m, t, c| {
                 no_args(c)?;
-                m.series_formula_in(t, c)?;
-                let formula = m.invoke_named(t, "Formula", Get, &[])?;
-                if !c.member.name.contains("R1C1") { Ok(formula) } else { m.series_notation(&text_arg(&formula)?, c, false).map(|text| AutoValue::text(&text)) }
+                m.series_at(t)?;
+                let mut formula = text_arg(&m.invoke_named(t, "Formula", Get, &[])?)?;
+                if c.member.name.contains("R1C1") {
+                    formula = m.series_notation(&formula, c, false)?;
+                }
+                let region = m.metadata()?.formats.profile.filter(|_| c.member.name.ends_with("Local"));
+                Ok(AutoValue::text(&super::local_text::shown(region, formula)))
             });
             on("Series", member, Put, |m, t, c| {
-                m.series_formula_in(t, c)?;
+                m.series_at(t)?;
                 let mut formula = text_arg(one(c)?)?;
+                if c.member.name.ends_with("Local") {
+                    formula = m.formula_of_region(&formula)?;
+                }
                 if c.member.name.contains("R1C1") {
                     formula = m.series_notation(&formula, c, true)?;
                 }
@@ -333,16 +336,6 @@ impl WorkbookAutomation {
             m.add_series(t, c, None, None, ChartSeriesSource::Literal(one))
         });
         on("SeriesCollection", "Add", Method, Self::series_add);
-    }
-
-    /// A series formula in the language of the region: refused where that has other names or separators.
-    fn series_formula_in(&self, target: &ObjectRef, call: &Call<'_>) -> Result<(), AutoError> {
-        self.series_at(target)?;
-        let profile = self.read_host(target, |session, _, _| Ok(session.host().entry_environment().profile))?;
-        if call.member.name.ends_with("Local") && !super::formula::local_formula_syntax_is_invariant(profile) {
-            return Err(AutoError::not_modelled(format!("{} for this language or separators", call.label()), OWNER));
-        }
-        Ok(())
     }
 
     /// `=SERIES(...)` with its references in the other notation; texts and array constants stay.
@@ -366,7 +359,7 @@ impl WorkbookAutomation {
     /// The zero-based plot a chart group, or a thing of one, denotes.
     pub(super) fn plot_of(target: &ObjectRef) -> Result<u32, AutoError> {
         match &target.key {
-            ObjectKey::Report { item: ReportItem::ChartGroup(_, plot), .. } => Ok(*plot),
+            ObjectKey::Report { item: ReportItem::ChartGroup(_, plot) | ReportItem::ChartElement(_, ChartElement::Group(_, plot), _), .. } => Ok(*plot),
             _ => Err(geometry::type_mismatch()),
         }
     }
@@ -436,8 +429,17 @@ impl WorkbookAutomation {
         self.change_group(target, call, |plot| put(plot, value))
     }
 
-    fn put_group_lines(&self, target: &ObjectRef, call: &Call<'_>, member: &str, on: bool) -> Reply {
+    pub(super) fn put_group_lines(&self, target: &ObjectRef, call: &Call<'_>, member: &str, on: bool) -> Reply {
         self.change_group(target, call, |plot| {
+            if member == "HasSeriesLines" {
+                if on {
+                    plot.settings.entry("serLines".into()).or_insert_with(|| "1".into());
+                } else {
+                    plot.settings.remove("serLines");
+                    plot.series_lines_paint = Default::default();
+                }
+                return Some(());
+            }
             let [drop, high_low, bars] = plot_lines(plot);
             let (can, shown) = match member {
                 "HasDropLines" => (drop, &mut plot.drop_lines),
@@ -448,14 +450,22 @@ impl WorkbookAutomation {
                 return None;
             }
             *shown = on;
+            if !on {
+                // Put back, they look as at first.
+                match member {
+                    "HasDropLines" => plot.drop_paint = Default::default(),
+                    "HasHiLoLines" => plot.high_low_paint = Default::default(),
+                    _ => (plot.up_paint, plot.down_paint) = Default::default(),
+                }
+            }
             Some(())
         })
     }
 
-    fn delete_group_lines(&self, target: &ObjectRef, call: &Call<'_>, member: &str) -> Reply {
+    pub(super) fn delete_group_lines(&self, target: &ObjectRef, call: &Call<'_>, member: &str) -> Reply {
         no_args(call)?;
         self.put_group_lines(target, call, member, false)?;
-        Ok(AutoValue::Bool(true))
+        Ok(AutoValue::Empty)
     }
 
     /// The plot of the series an object denotes or belongs to, and the series.
@@ -595,18 +605,7 @@ impl WorkbookAutomation {
         let place = self.series_at(target)?.0;
         self.change_chart(target, call, |chart| {
             let (at, index) = Self::series_location(chart, place)?;
-            let was_primary = !on_secondary(chart, &chart.plots[at]);
-            chart.plots[at].series.remove(index);
-            if chart.plots[at].series.is_empty() && chart.plots.len() > 1 {
-                let gone = chart.plots.remove(at);
-                // Those that stay move to the primary axes when nothing is left there.
-                if !chart.plots.iter().any(|plot| plot.axis_ids == gone.axis_ids) && was_primary {
-                    let old = chart.plots[0].axis_ids.clone();
-                    chart.plots.iter_mut().filter(|plot| plot.axis_ids == old).for_each(|plot| plot.axis_ids.clone_from(&gone.axis_ids));
-                }
-                let used: Vec<u32> = chart.plots.iter().flat_map(|plot| plot.axis_ids.clone()).collect();
-                chart.axes.retain(|axis| used.contains(&axis.id));
-            }
+            crate::chart_design::remove_series(chart, at, index);
             Ok(())
         })?;
         Ok(AutoValue::Bool(true))

@@ -1,0 +1,2 @@
+leader lines, pie	HasLeaderLines = True	error -2147024809 Parameter not valid, has True, color 0, index -4105, weight 2, style -4105, format -1 1. 0 1
+leader lines, columns	HasLeaderLines = True	error -2147024809 Parameter not valid, has True, color 0, index -4105, weight 2, style -4105, format -1 1. 0 1

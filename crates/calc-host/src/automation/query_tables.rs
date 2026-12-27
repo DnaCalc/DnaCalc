@@ -11,6 +11,9 @@ use crate::{CellEdit, SkinIntent};
 use calc_value::NameScope;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod connections;
+use connections::joined;
+
 /// Where a setting stands.
 #[derive(Clone, Copy, PartialEq)]
 enum At {
@@ -57,10 +60,9 @@ const CHOICES: [Choice; 3] = [
 ];
 
 /// Settings that are numbers: the member, the attribute, the value without it, and the smallest one.
-const NUMBERS: [(&str, At, &str, i64, i64); 4] = [
+const NUMBERS: [(&str, At, &str, i64, i64); 3] = [
     ("RefreshPeriod", At::Connection, "interval", 0, 0),
     ("TextFileStartRow", At::Text, "firstRow", 1, 1),
-    ("CommandType", At::Connection, ":commandType", 0, 0),
     ("TextFileVisualLayout", At::Text, ":visualLayout", 2, 1),
 ];
 
@@ -129,6 +131,7 @@ fn connection_text(connection: &Connection) -> String {
 
 impl WorkbookAutomation {
     pub(super) fn register_query_tables(handlers: &mut Handlers<Self>) {
+        Self::register_connections(handlers);
         handlers.on("Worksheet", "QueryTables", Get, |m, t, c| m.sheet_part(t, c, "QueryTables", ReportItem::QueryTables));
         handlers.on("QueryTables", "Count", Get, |m, t, c| {
             no_args(c)?;
@@ -169,12 +172,22 @@ impl WorkbookAutomation {
                 handlers.on(class, member, Get, |m, t, c| {
                     no_args(c)?;
                     let (_, at, name, default, opposite) = *FLAGS.iter().find(|(own, ..)| *own == c.member.name).ok_or_else(failed)?;
+                    if name == "backgroundRefresh" && m.query_setting(t, At::Connection, "type")?.as_deref() != Some(TEXT_FILE) {
+                        return m.background(t);
+                    }
+                    // The query of a table always has a row of names.
+                    if name == "headers" && m.query_table(t)?.list.is_some() {
+                        return Err(failed());
+                    }
                     let held = m.query_setting(t, at, name)?;
                     Ok(AutoValue::Bool(held.map_or(default, |text| on(&text)) != opposite))
                 });
                 handlers.on(class, member, Put, |m, t, c| {
                     let (_, at, name, default, opposite) = *FLAGS.iter().find(|(own, ..)| *own == c.member.name).ok_or_else(failed)?;
                     let value = geometry::boolean(one(c)?)? != opposite;
+                    if name == "backgroundRefresh" && m.query_setting(t, At::Connection, "type")?.as_deref() != Some(TEXT_FILE) {
+                        return m.put_background(t, value);
+                    }
                     m.set_query_setting(t, at, name, (value != default).then(|| if value { "1" } else { "0" }.to_owned()))
                 });
             }
@@ -206,9 +219,6 @@ impl WorkbookAutomation {
                 handlers.on(class, member, Put, |m, t, c| {
                     let (_, at, name, default, least) = *NUMBERS.iter().find(|(own, ..)| *own == c.member.name).ok_or_else(failed)?;
                     let value = geometry::integer(one(c)?)?;
-                    if name == ":commandType" && m.query_setting(t, At::Connection, "type")?.as_deref() == Some(TEXT_FILE) {
-                        return Err(AutoError::excel(5, "Invalid procedure call or argument"));
-                    }
                     if value < least || value > 1_048_576 {
                         return Err(failed());
                     }
@@ -321,11 +331,17 @@ impl WorkbookAutomation {
             let _ = attribute;
             handlers.on("QueryTable", member, Get, |m, t, c| {
                 no_args(c)?;
+                if m.query_setting(t, At::Connection, "type")?.as_deref() == Some("4") {
+                    return Err(AutoError::excel(7, "Out of memory"));
+                }
                 m.query_setting(t, At::Text, "command")?.map(|text| AutoValue::text(&text)).ok_or_else(failed)
             });
         }
         handlers.on("QueryTable", "Name", Get, |m, t, c| {
             no_args(c)?;
+            if m.query_table(t)?.list.is_some() {
+                return Err(failed());
+            }
             Ok(AutoValue::text(&m.query_setting(t, At::Query, "name")?.unwrap_or_default()))
         });
         handlers.on("QueryTable", "Name", Put, Self::rename_query);
@@ -358,11 +374,13 @@ impl WorkbookAutomation {
             if c.args.len() > 1 {
                 return Err(geometry::bad_count());
             }
-            m.refresh_query(t)?;
-            Ok(AutoValue::Bool(true))
+            Ok(AutoValue::Bool(m.refresh_query(t)?))
         });
         handlers.on("QueryTable", "Delete", Method, |m, t, c| {
             no_args(c)?;
+            if m.query_table(t)?.list.is_some() {
+                return Err(AutoError::not_modelled("QueryTable.Delete of the query of a table", QUERIES));
+            }
             m.drop_result_name(t, &m.query_table(t)?)?;
             m.change_query(t, |queries, place| {
                 if let Place::Query(index) = place {
@@ -387,7 +405,9 @@ impl WorkbookAutomation {
         });
         for (member, kind) in [("Item", Method), ("_Default", Get)] {
             handlers.on("Connections", member, kind, |m, t, c| {
-                let queries = m.held_queries(t)?;
+                let mut queries = m.held_queries(t)?;
+                // By their names, whatever their order in the file.
+                queries.connections.sort_by_key(|own| own.attributes.get("name").map(|name| calc_value::fold_workbook_name(name)));
                 let found = match one(c)? {
                     AutoValue::Text(name) => {
                         let name = name.to_string_lossy();
@@ -414,7 +434,7 @@ impl WorkbookAutomation {
                 let queries = m.held_queries(t)?;
                 let taken = queries.connections.iter().any(|own| own.attributes.get("name").is_some_and(|name| name.eq_ignore_ascii_case(&text)));
                 if text.is_empty() || taken {
-                    return Err(failed());
+                    return Err(AutoError::excel(5, "Invalid procedure call or argument"));
                 }
                 m.set_query_setting(t, At::Connection, "name", Some(text))
             });
@@ -461,13 +481,21 @@ impl WorkbookAutomation {
             let workbook = Self::queries_book(t)?;
             let id = connection_of(&queries, m.place_in(t, &queries)?).ok_or_else(failed)?.id;
             for table in queries.tables.iter().filter(|table| table.connection == id) {
-                m.refresh_query(&of_sheet(workbook, table.sheet, "QueryTable", ReportItem::QueryTable(table.key)))?;
+                // Excel raises no event here (16.0.20729).
+                let query = of_sheet(workbook, table.sheet, "QueryTable", ReportItem::QueryTable(table.key));
+                m.can_refresh(&query)?;
+                m.read_query(&query)?;
             }
             Ok(AutoValue::Empty)
         });
         handlers.on("WorkbookConnection", "Delete", Method, |m, t, c| {
             no_args(c)?;
-            // The cells keep what the query brought.
+            // The cells keep what the query brought, and its tables stay as tables of the sheet.
+            let queries = m.held_queries(t)?;
+            let id = connection_of(&queries, m.place_in(t, &queries)?).ok_or_else(failed)?.id;
+            for table in queries.tables.iter().filter(|table| table.connection == id && table.list.is_some()) {
+                m.unlink_list(t, table)?;
+            }
             m.change_query(t, |queries, place| {
                 if let Place::Connection(index) = place {
                     let gone = queries.connections.remove(index);
@@ -490,7 +518,7 @@ impl WorkbookAutomation {
 
     fn queries_book(target: &ObjectRef) -> Result<u64, AutoError> {
         match &target.key {
-            ObjectKey::Report { workbook, .. } | ObjectKey::BookPart { workbook, .. } => Ok(*workbook),
+            ObjectKey::Report { workbook, .. } | ObjectKey::BookPart { workbook, .. } | ObjectKey::Workbook(workbook) => Ok(*workbook),
             _ => Err(geometry::type_mismatch()),
         }
     }
@@ -498,7 +526,7 @@ impl WorkbookAutomation {
     /// The places of the sheet's query tables among the workbook's.
     fn queries_of_sheet(&self, target: &ObjectRef) -> Result<Vec<usize>, AutoError> {
         let (_, sheet, _) = Self::report_key(target)?;
-        Ok(self.held_queries(target)?.tables.iter().enumerate().filter(|(_, own)| own.sheet == sheet).map(|(at, _)| at).collect())
+        Ok(self.held_queries(target)?.tables.iter().enumerate().filter(|(_, own)| own.sheet == sheet && own.list.is_none()).map(|(at, _)| at).collect())
     }
 
     fn query_object(target: &ObjectRef, queries: &Queries, index: usize) -> Reply {
@@ -577,9 +605,13 @@ impl WorkbookAutomation {
     fn query_connection(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if call.member.invoke == Get {
             no_args(call)?;
+            self.of_its_kind(target)?;
             let queries = self.held_queries(target)?;
             let place = self.place_in(target, &queries)?;
             return Ok(AutoValue::text(&connection_text(connection_of(&queries, place).ok_or_else(failed)?)));
+        }
+        if self.query_setting(target, At::Connection, "type")?.as_deref() != Some(TEXT_FILE) {
+            return self.put_source(target, &one(call)?.as_text().ok_or_else(geometry::type_mismatch)?);
         }
         let path = text_source(one(call)?)?;
         self.set_query_setting(target, At::Text, "sourceFile", Some(path))
@@ -590,7 +622,9 @@ impl WorkbookAutomation {
         if !(2..=3).contains(&call.args.len()) {
             return Err(geometry::bad_count());
         }
-        let path = text_source(call.arg(0))?;
+        let given = joined(call.arg(0))?;
+        let known = connections::source_of(&given).filter(|(kind, ..)| *kind != TEXT_FILE);
+        let path = if known.is_some() { String::new() } else { text_source(call.arg(0))? };
         let AutoValue::Object(destination) = call.arg(1) else { return Err(geometry::type_mismatch()) };
         let at = self.query_area_of(destination)?.first();
         let (workbook, sheet, _) = Self::report_key(target)?;
@@ -598,6 +632,19 @@ impl WorkbookAutomation {
             return Err(AutoError::excel(1004, "The destination range is not on the same worksheet that the Query table is being created on."));
         }
         let mut queries = self.held_queries(target)?;
+        if let Some((kind, element, source)) = known {
+            let command = if call.arg(2).is_missing() { String::new() } else { joined(call.arg(2))? };
+            let mut connection = Self::new_connection(&queries, "", "", (kind, element, &source), &command, 2);
+            connection.attributes.insert("saveData".into(), "1".into());
+            if element == "webPr" {
+                connection.source.insert("htmlTables".into(), "1".into());
+            } else {
+                connection.attributes.insert("keepAlive".into(), "1".into());
+            }
+            let id = connection.id;
+            queries.connections.push(connection);
+            return self.add_table(target, queries, id, at);
+        }
         let stem = crate::text_file::sheet_name(&path);
         let taken = |name: &str| queries.connections.iter().any(|own| own.attributes.get("name").is_some_and(|held| held.eq_ignore_ascii_case(name)));
         let name = std::iter::once(stem.clone()).chain((1u32..).map(|number| format!("{stem}{number}"))).find(|name| !taken(name)).expect("a free name");
@@ -610,6 +657,13 @@ impl WorkbookAutomation {
             source: set(&[("sourceFile", &path), ("prompt", "0")]),
             columns: Vec::new(),
         });
+        self.add_table(target, queries, id, at)
+    }
+
+    /// The query table that fills the sheet from `at` with what the connection `id` reads.
+    fn add_table(&self, target: &ObjectRef, mut queries: Queries, id: u32, at: CellKey) -> Reply {
+        let (workbook, sheet, _) = Self::report_key(target)?;
+        let set = |pairs: &[(&str, &str)]| -> Attributes { pairs.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect() };
         let key = queries.tables.iter().map(|own| own.key).max().map_or(0, |key| key + 1);
         let own_name = self.free_query_name(&queries, sheet, "ExternalData");
         let mut attributes = set(&[
@@ -618,7 +672,7 @@ impl WorkbookAutomation {
         ]);
         attributes.insert(":preserveColumnInfo".into(), "0".into());
         attributes.insert(":destination".into(), format!("{},{}", at.row(), at.column()));
-        queries.tables.push(QueryTable { key, part: None, sheet, connection: id, attributes });
+        queries.tables.push(QueryTable { key, part: None, list: None, sheet, connection: id, attributes });
         self.set_queries(target, queries)?;
         Ok(report(workbook, sheet, "QueryTable", ReportItem::QueryTable(key)))
     }
@@ -636,6 +690,9 @@ impl WorkbookAutomation {
             return Err(failed());
         }
         let table = self.query_table(target)?;
+        if table.list.is_some() {
+            return Err(failed());
+        }
         if table.attributes.get("name") == Some(&wanted) {
             return Ok(AutoValue::Empty);
         }
@@ -666,6 +723,11 @@ impl WorkbookAutomation {
 
     /// The cells that the query filled last: those of the sheet's defined name.
     fn result_area(&self, target: &ObjectRef, table: &QueryTable) -> Result<Option<GridArea>, AutoError> {
+        if let Some(part) = &table.list {
+            return self.read_host(&of_sheet(Self::queries_book(target)?, table.sheet, "QueryTable", ReportItem::QueryTable(table.key)), |session, sheet, _| {
+                Ok(Self::table_of(session, sheet, part).ok().map(|table| table.area))
+            });
+        }
         let name = defined_name(table);
         let sheet = table.sheet;
         let mut found = None;
@@ -723,21 +785,85 @@ impl WorkbookAutomation {
     }
 
     /// Reads the text file again and puts its fields in the cells of the query.
-    fn refresh_query(&self, target: &ObjectRef) -> Result<(), AutoError> {
+    /// The query table, as the source of an event.
+    pub fn event_query(&self, sheet: SheetId, key: u32) -> Result<ObjectRef, AutoError> {
+        Ok(of_sheet(self.workbook_identity()?, sheet, "QueryTable", ReportItem::QueryTable(key)))
+    }
+
+    /// Tells the listeners of the query table. Answers whether one cancelled the refresh.
+    fn tell_refresh(&self, target: &ObjectRef, success: Option<bool>) -> Result<bool, AutoError> {
+        let (_, sheet, item) = Self::report_key(target)?;
+        let ReportItem::QueryTable(key) = item else { return Err(failed()) };
+        let mut cancelled = false;
+        self.with_write(|session| {
+            cancelled = session.notify_document_event(crate::DocumentEvent::QueryTable { sheet, key, success });
+            Ok(AutoValue::Empty)
+        })?;
+        Ok(cancelled)
+    }
+
+    /// Reads the query's file again. Answers false when a `BeforeRefresh` handler cancelled that.
+    fn refresh_query(&self, target: &ObjectRef) -> Result<bool, AutoError> {
+        self.can_refresh(target)?;
+        if self.tell_refresh(target, None)? {
+            return Ok(false);
+        }
+        // Excel asks before it looks at `EnableRefresh` (16.0.20729).
+        if self.query_table(target)?.attributes.get("disableRefresh").is_some_and(|text| on(text)) {
+            return Err(failed());
+        }
+        let read = self.read_query(target);
+        if !matches!(&read, Err(AutoError::NotModelled { .. })) {
+            self.tell_refresh(target, Some(read.is_ok()))?;
+        }
+        read.map(|()| true)
+    }
+
+    /// `Workbook.RefreshAll` for a workbook whose connections are all to text files. False where there are none, or others too.
+    pub(super) fn refresh_text_queries(&self, target: &ObjectRef) -> Result<bool, AutoError> {
+        let Ok(queries) = self.held_queries(target) else { return Ok(false) };
+        if queries.tables.is_empty() || queries.tables.iter().any(|own| own.list.is_some()) || queries.connections.iter().any(|own| own.element != "textPr") {
+            return Ok(false);
+        }
+        let workbook = Self::queries_book(target)?;
+        // The one made last goes first, and a file that is gone stops nothing (Excel 16.0.20729).
+        for table in queries.tables.iter().rev() {
+            let own = queries.connections.iter().find(|own| own.id == table.connection);
+            let left_out = own.is_none_or(|own| own.attributes.get(":refreshAll").is_some_and(|text| !on(text)));
+            if left_out || table.attributes.get("disableRefresh").is_some_and(|text| on(text)) {
+                continue;
+            }
+            let query = of_sheet(workbook, table.sheet, "QueryTable", ReportItem::QueryTable(table.key));
+            match self.refresh_query(&query) {
+                Err(AutoError::NotModelled { .. }) => return Ok(false),
+                Ok(_) | Err(_) => {}
+            }
+        }
+        Ok(true)
+    }
+
+    fn can_refresh(&self, target: &ObjectRef) -> Result<(), AutoError> {
         let queries = self.held_queries(target)?;
         let place = self.place_in(target, &queries)?;
         let Place::Query(index) = place else { return Err(failed()) };
         let table = &queries.tables[index];
         let connection = connection_of(&queries, place).ok_or_else(failed)?;
-        if connection.element != "textPr" {
+        if connection.element != "textPr" || table.list.is_some() {
             return Err(AutoError::not_modelled("QueryTable.Refresh of a query that reads no text file", QUERIES));
         }
         if table.attributes.get("rowNumbers").is_some_and(|text| on(text)) {
             return Err(AutoError::not_modelled("QueryTable.Refresh with RowNumbers", QUERIES));
         }
-        if table.attributes.get("disableRefresh").is_some_and(|text| on(text)) {
-            return Err(failed());
-        }
+        Ok(())
+    }
+
+    fn read_query(&self, target: &ObjectRef) -> Result<(), AutoError> {
+        // A handler of `BeforeRefresh` may have changed the query.
+        let queries = self.held_queries(target)?;
+        let place = self.place_in(target, &queries)?;
+        let Place::Query(index) = place else { return Err(failed()) };
+        let table = &queries.tables[index];
+        let connection = connection_of(&queries, place).ok_or_else(failed)?;
         let layout = text_layout(connection)?;
         let path = self.full_path(connection.source.get("sourceFile").map_or("", String::as_str));
         let missing = || AutoError::excel(1004, "Excel cannot find the text file to refresh this external data range.\n\nCheck to make sure the text file has not been moved or renamed, then try the refresh again.");
@@ -765,8 +891,7 @@ impl WorkbookAutomation {
         let style = table.attributes.get("growShrinkType").map_or("insertDelete", String::as_str);
         self.make_room(target, before, after, style)?;
         let AutoValue::Object(cells) = self.area_object(target, after)? else { return Err(failed()) };
-        self.invoke_named(&cells, "ClearContents", Method, &[])?;
-        self.put_fields(target, first, &read)?;
+        self.put_fields(target, after, &read)?;
         let name = table.attributes.get("name").cloned().unwrap_or_default();
         if before != Some(after) {
             self.name_result(target, &name, after)?;
@@ -836,10 +961,12 @@ impl WorkbookAutomation {
         Ok(())
     }
 
-    fn put_fields(&self, target: &ObjectRef, first: CellKey, read: &crate::text_file::TextFields) -> Result<(), AutoError> {
+    /// What was in `area` goes in the same change, so that a handler hears of one.
+    fn put_fields(&self, target: &ObjectRef, area: GridArea, read: &crate::text_file::TextFields) -> Result<(), AutoError> {
+        let first = area.first();
         let at = |(row, column): (u32, u32)| CellKey::new(first.sheet(), first.row() + row, first.column() + column).map_err(|_| failed());
         let mut formats: BTreeMap<&str, BTreeSet<(u32, u32)>> = BTreeMap::new();
-        let mut values = Vec::new();
+        let mut values = vec![CellEdit::Clear { area }];
         for field in &read.fields {
             if let Some(format) = &field.format {
                 formats.entry(format).or_default().insert((first.row() + field.row, first.column() + field.column));
@@ -857,6 +984,7 @@ impl WorkbookAutomation {
             self.invoke_named(&range, "NumberFormat", Put, &[AutoValue::text(format)])?;
         }
         self.with_write(|session| {
+            self.guard_locked(session, &ReferenceLike::from_areas(vec![area]).map_err(|_| failed())?)?;
             let receipt = session.dispatch(SkinIntent::Edit { edits: values.clone() });
             if receipt.accepted() { Ok(AutoValue::Empty) } else { Err(failed()) }
         })?;

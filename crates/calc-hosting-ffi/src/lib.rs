@@ -25,7 +25,7 @@ use dnacalc_formulas::functions::{
     BAD_ARGUMENT, Done, Engine, Fault, NOT_MODELLED, Part, REFUSED, bad, give, on, refused,
     system_clock, text, values,
 };
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, RefCell, RefMut};
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::rc::Rc;
@@ -297,6 +297,11 @@ impl Application {
 }
 
 impl Book {
+    /// The workbook for one call. A function of the program that a calculation of this book calls cannot use it.
+    fn session(&self) -> Done<RefMut<'_, HostSession>> {
+        self.session.try_borrow_mut().map_err(|_| bad("the workbook is calculating"))
+    }
+
     fn area(&self, session: &HostSession, address: &str) -> Done<GridArea> {
         let host = session.host();
         let sheet = host
@@ -337,7 +342,7 @@ impl Book {
             .as_ref()
             .expect("it has a workbook")
             .activate_workbook(self.id);
-        let mut session = self.session.borrow_mut();
+        let mut session = self.session()?;
         let answer =
             self.model
                 .with_event_session(&mut session, false, || -> Done<AutoValue> {
@@ -425,11 +430,11 @@ pub unsafe extern "system" fn dna_give_file(
     length: usize,
 ) {
     if let Some(sink) = unsafe { sink.cast::<Sink>().as_mut() } {
-        sink.0 = Some(if length == 0 {
-            Vec::new()
-        } else {
-            unsafe { std::slice::from_raw_parts(bytes.cast(), length) }.to_vec()
-        });
+        sink.0 = match length {
+            0 => Some(Vec::new()),
+            _ if bytes.is_null() || length > isize::MAX as usize => None,
+            _ => Some(unsafe { std::slice::from_raw_parts(bytes.cast(), length) }.to_vec()),
+        };
     }
 }
 
@@ -437,6 +442,7 @@ pub unsafe extern "system" fn dna_give_file(
 pub unsafe extern "system" fn dna_workbook_new(engine: *mut Engine, book: *mut *mut Book) -> i32 {
     unsafe {
         on(engine, |engine| {
+            place(book)?;
             let books = application(engine)?;
             let name = format!("Book{}", books.books.borrow().len() + 1);
             *book = books.keep(books.open(engine, &name, calc_host::blank_package())?);
@@ -453,6 +459,7 @@ pub unsafe extern "system" fn dna_workbook_open(
 ) -> i32 {
     unsafe {
         on(engine, |engine| {
+            place(book)?;
             let path = text(path)?;
             let bytes = std::fs::read(&path).map_err(|why| refused(format!("{path}: {why}")))?;
             let books = application(engine)?;
@@ -472,8 +479,9 @@ pub unsafe extern "system" fn dna_workbook_open_bytes(
 ) -> i32 {
     unsafe {
         on(engine, |engine| {
-            if bytes.is_null() {
-                return Err(bad("the workbook's bytes are null"));
+            place(book)?;
+            if bytes.is_null() || length > isize::MAX as usize {
+                return Err(bad("the workbook's bytes are null or too many"));
             }
             let books = application(engine)?;
             *book = books.keep(books.open(
@@ -486,8 +494,13 @@ pub unsafe extern "system" fn dna_workbook_open_bytes(
     }
 }
 
+/// Whether the program gave a place to write to.
+fn place<T>(to: *mut T) -> Done<()> {
+    if to.is_null() { Err(bad("there is no place for the answer")) } else { Ok(()) }
+}
+
 fn saved(book: &Book) -> Done<Vec<u8>> {
-    let mut session = book.session.borrow_mut();
+    let mut session = book.session()?;
     Book::settle(&mut session)?;
     let mut bytes = Vec::new();
     session
@@ -514,6 +527,8 @@ pub unsafe extern "system" fn dna_workbook_save_bytes(
 ) -> i32 {
     unsafe {
         on_book(book, |book| {
+            place(bytes)?;
+            place(length)?;
             *book.saved.borrow_mut() = saved(book)?;
             let held = book.saved.borrow();
             (*bytes, *length) = (held.as_ptr(), held.len());
@@ -562,7 +577,7 @@ pub unsafe extern "system" fn dna_enter(
 ) -> i32 {
     unsafe {
         on_book(book, |book| {
-            let mut session = book.session.borrow_mut();
+            let mut session = book.session()?;
             let at = book.area(&session, &text(address)?)?.first();
             let receipt = session.execute(SessionCommand::EnterCell {
                 at,
@@ -582,14 +597,14 @@ pub unsafe extern "system" fn dna_set(
 ) -> i32 {
     unsafe {
         on_book(book, |book| {
-            let mut session = book.session.borrow_mut();
+            let mut session = book.session()?;
             let area = book.area(&session, &text(address)?)?;
             let rows = (area.last().row() - area.first().row() + 1) as usize;
             let cols = (area.last().column() - area.first().column() + 1) as usize;
-            if rows * cols != count as usize || cells.is_null() {
+            if rows as u64 * cols as u64 != u64::from(count) || cells.is_null() {
                 return Err(bad(format!(
                     "{rows} rows of {cols} cells take {} values, and {count} were given",
-                    rows * cols
+                    rows as u64 * cols as u64
                 )));
             }
             let given = std::slice::from_raw_parts(cells, count as usize);
@@ -616,7 +631,7 @@ pub unsafe extern "system" fn dna_set(
 }
 
 fn projected(book: &Book, address: &str) -> Done<(u32, u32, Vec<ProjectedValue>)> {
-    let mut session = book.session.borrow_mut();
+    let mut session = book.session()?;
     Book::settle(&mut session)?;
     let area = book.area(&session, address)?;
     let (first, last) = (area.first(), area.last());
@@ -694,7 +709,7 @@ pub unsafe extern "system" fn dna_why(
 pub unsafe extern "system" fn dna_calculate(book: *mut Book, everything: i32) -> i32 {
     unsafe {
         on_book(book, |book| {
-            let mut session = book.session.borrow_mut();
+            let mut session = book.session()?;
             Book::settle(&mut session)?;
             if book.engine_ref().now.is_none() {
                 session.set_clock(Some(system_clock()));
@@ -722,18 +737,14 @@ fn formula(
     address: &str,
     look: impl FnOnce(&str, calc_host::FormulaInspection<'_>) -> Done<Table>,
 ) -> Done<Table> {
-    let mut session = book.session.borrow_mut();
+    let mut session = book.session()?;
     Book::settle(&mut session)?;
     let at = book.area(&session, address)?.first();
     let host = session.host();
     let Some(calc_doc_model::CellInput::Formula(held)) = host.model().cell(at) else {
         return Err(bad(format!("{address} has no formula")));
     };
-    let shown = calc_host::shown_formula_text(
-        host.model(),
-        at,
-        &format!("={}", held.text().to_string_lossy()),
-    );
+    let shown = host.shown_formula_text(at, &format!("={}", held.text().to_string_lossy()));
     look(&shown, host.inspect_formula(at).map_err(refused)?)
 }
 
@@ -904,13 +915,13 @@ mod tests {
                 assert_eq!(dna_formula_new(engine, logarithm.as_ptr(), &mut formula), 0);
                 assert_eq!(dna_formula_set(formula, a1.as_ptr(), &given, 1), 0);
                 assert_eq!(dna_formula_value(formula, &mut answer), 0);
-                assert_eq!((*(*answer).cells).payload.number.to_bits(), bits);
+                assert_eq!((*(*answer).at.cells).payload.number.to_bits(), bits);
                 dna_free(answer);
                 assert_eq!(dna_workbook_new(engine, &mut book), 0);
                 assert_eq!(dna_set(book, a1.as_ptr(), &given, 1), 0);
                 assert_eq!(dna_enter(book, b1.as_ptr(), logarithm.as_ptr()), 0);
                 assert_eq!(dna_get(book, b1.as_ptr(), &mut answer), 0);
-                assert_eq!((*(*answer).cells).payload.number.to_bits(), bits);
+                assert_eq!((*(*answer).at.cells).payload.number.to_bits(), bits);
                 dna_free(answer);
                 dna_engine_free(engine);
             }
@@ -918,10 +929,16 @@ mod tests {
     }
 
     unsafe extern "system" fn close_it(book: *mut c_void, _: *mut CallContext, _: *const Value, _: u32) {
-        unsafe { dna_workbook_close(*book.cast::<*mut Book>()) };
+        unsafe {
+            let (book, a1) = (*book.cast::<*mut Book>(), terminated("A1"));
+            dna_engine_free((*book).engine.cast_mut());
+            assert_eq!(dna_enter(book, a1.as_ptr(), a1.as_ptr()), BAD_ARGUMENT);
+            dna_workbook_close(book);
+        }
     }
 
-    /// Closing takes one workbook and leaves the others. A function that a calculation calls cannot close its workbook.
+    /// Closing takes one workbook and leaves the others. A function that a calculation calls cannot close its workbook,
+    /// change it or free the engine.
     #[test]
     fn a_workbook_closes_only_when_it_is_not_calculating() {
         let [mut engine, mut first, mut second] = [std::ptr::null_mut::<c_void>(); 3];
@@ -939,6 +956,7 @@ mod tests {
         unsafe {
             assert_eq!(dna_engine_new(&settings, (&raw mut engine).cast()), 0);
             assert_eq!(dna_define(engine.cast(), name.as_ptr(), Some(close_it), (&raw mut first).cast()), 0);
+            assert_eq!(dna_workbook_new(engine.cast(), std::ptr::null_mut()), BAD_ARGUMENT);
             assert_eq!(dna_workbook_new(engine.cast(), (&raw mut first).cast()), 0);
             assert_eq!(dna_workbook_new(engine.cast(), (&raw mut second).cast()), 0);
             assert_eq!(dna_enter(first.cast(), a1.as_ptr(), text.as_ptr()), 0);

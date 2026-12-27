@@ -166,13 +166,22 @@ fn run_level(
     locale: Option<calc_host::FormatProfile>, sheets: &[&str], parts: &str, body: &str, backend: calc_vba::Backend,
     level: calc_macro_security::VbaPolicy, macro_code: bool,
 ) -> String {
+    run_classes(locale, sheets, parts, ("Watcher", WATCHER), body, backend, level, macro_code)
+}
+
+/// The same with another class than the watcher.
+#[allow(clippy::too_many_arguments)]
+fn run_classes(
+    locale: Option<calc_host::FormatProfile>, sheets: &[&str], parts: &str, class: (&str, &str), body: &str, backend: calc_vba::Backend,
+    level: calc_macro_security::VbaPolicy, macro_code: bool,
+) -> String {
     let module = format!(
         "{parts}\nPrivate Function Body() As Variant\n Dim r As Variant\n{body}\n Body = r\nEnd Function\n\
          Public Function Answer() As String\n Dim r As Variant\n r = Body()\n If IsNull(r) Then Answer = \"Null\" Else Answer = CStr(r)\nEnd Function\n",
     );
     let module = calc_doc::SourceModule { name: "Module1", kind: calc_doc::SourceModuleKind::Standard, source: &module };
     let book = calc_doc::SourceModule { name: "ThisWorkbook", kind: calc_doc::SourceModuleKind::Workbook, source: BOOK };
-    let watcher = calc_doc::SourceModule { name: "Watcher", kind: calc_doc::SourceModuleKind::Class, source: WATCHER };
+    let watcher = calc_doc::SourceModule { name: class.0, kind: calc_doc::SourceModuleKind::Class, source: class.1 };
     let bytes = calc_doc::source_vba_package_for_sheets(sheets, &[module, book, watcher]).unwrap();
     // The macros' files are in memory, and the workbooks they make, open and save are there too.
     let name = r"C:\Users\Browser\Documents\macros.xlsm";
@@ -181,13 +190,17 @@ fn run_level(
     assert_eq!(files.read(name).as_ref(), Ok(&bytes));
     // A workbook that Excel saved, with a link to C:\Work\DnaCalc\cw-ceng\ylr\ylr-source.xlsx.
     files.write(r"C:\Users\Browser\Documents\linked.xlsx", include_bytes!("../../calc-host/tests/fixtures/dc_ylr/oracle.xlsx")).unwrap();
-    let options = HostOptions { locale, ..HostOptions::default() };
+    // A table that a Power Query formula fills.
+    files.write(r"C:\Users\Browser\Documents\list.xlsx", include_bytes!("fixtures/connections/list.xlsx")).unwrap();
+    // Windows says apart from the region's dates whether it writes the hour with two digits.
+    let time_leading_zero = locale.and_then(|region| region.system_time).is_some_and(|time| time.starts_with("hh"));
+    let options = HostOptions { locale, time_leading_zero, ..HostOptions::default() };
     let runtime = calc_host::automation::HostRuntime::new();
     runtime.set_regional_options(&options);
     runtime.set_macro_code_access(macro_code);
     let placement = calc_host_vba::Placement::new_book_in(&runtime).with_files(files.clone());
     let grant = calc_host_vba::ProjectGrant::trust_all("test", level);
-    let store = files.clone();
+    let (store, kept) = (files.clone(), files.clone());
     calc_host_vba::install_application_in(&runtime, calc_host_vba::ApplicationOptions {
         max_steps: 2_000_000,
         backend: Some(backend),
@@ -204,6 +217,7 @@ fn run_level(
     .unwrap()
     .unwrap();
     owner.clone().install(&mut session);
+    session.set_clock(calc_vba::files::native_vba_clock()());
     // The program measures the text for AutoFit; here every row and column fits one size.
     let sizes = |_: &calc_host::HostState, axis, _, cells: Vec<calc_value::CellKey>| {
         let size = |cell: &calc_value::CellKey| match axis {
@@ -213,10 +227,17 @@ fn run_level(
         Ok(cells.iter().map(size).collect::<std::collections::BTreeMap<_, _>>().into_iter().collect())
     };
     let run = || owner.run_procedure(&mut session, "Module1.Answer", &[]);
-    match calc_host::automation::with_autofit_measurement(&sizes, run).outcome {
+    let answer = match calc_host::automation::with_autofit_measurement(&sizes, run).outcome {
         Outcome::Success(ProcedureResult::Text(text)) => text,
         other => format!("{other:?}"),
+    };
+    // A workbook that the macro saved, to look at or to open in Excel.
+    if let (Ok(folder), Ok(saved)) = (std::env::var("DNACALC_ANSWERS"), std::env::var("DNACALC_SAVED"))
+        && let Ok(bytes) = kept.read(&format!(r"C:\Users\Browser\Documents\{saved}"))
+    {
+        std::fs::write(format!("{folder}/{saved}"), bytes).unwrap();
     }
+    answer
 }
 
 /// Every case of a file gives its result in both engines.
@@ -240,11 +261,132 @@ fn all_run_with(seed: &str, cases: &str) {
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// Numbers and dates as text under eleven regional settings, compared with Excel 16.0.20729 (vi-VN and th-TH were asked too, and
+/// have no profile here).
+#[test]
+fn numbers_and_dates_are_read_as_excel_reads_them_in_each_region() {
+    let answers = include_str!("fixtures/ordinary-macros/number_text_regions.tsv");
+    let mut rows = answers.lines().map(|line| line.split('\t').collect::<Vec<_>>());
+    let regions = rows.next().expect("the regions come first");
+    let rows: Vec<_> = rows.collect();
+    let ask = |row: &Vec<&str>| {
+        let question = row[0].replace("Maerz", "M\" & ChrW(228) & \"rz").replace(" EUR", " \" & ChrW(8364) & \"");
+        format!(
+            "Err.Clear: v = Empty: v = {question}\nIf Err.Number <> 0 Then s = \"error \" & Err.Number Else s = TypeName(v) & \" [\" & CStr(v) & \"]\"\nr = r & s & vbLf\n"
+        )
+    };
+    let body = format!("Dim v As Variant, s As String\nOn Error Resume Next\n{}r = r & Year(Now)", rows.iter().map(ask).collect::<String>());
+    let mut wrong = Vec::new();
+    for (column, region) in regions.iter().enumerate().skip(1) {
+        for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+            let given = run_in(region, "", &body, backend);
+            let given: Vec<_> = given.split('\n').collect();
+            assert_eq!(given.len(), rows.len() + 1, "{region} in {backend:?}: {given:?}");
+            let year = given[rows.len()];
+            for (row, given) in rows.iter().zip(&given) {
+                let expected = row[column].replace("{year}", year);
+                if *given != expected {
+                    wrong.push(format!("{} in {region}, {backend:?}: {given}, expected {expected}", row[0]));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// Macros that write macros, in both engines.
 #[test]
 fn macros_write_macros() {
+    all_run_on_code(include_str!("fixtures/ordinary-macros/macro_code.txt"));
+}
+
+/// A project calls another workbook's project that it refers to: its procedures with the arguments that they change, its
+/// properties, variables, constants and classes. First with the reference that a macro adds, then with the saved one.
+#[test]
+fn a_project_refers_to_the_macros_of_an_add_in() {
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let answer = run_on_code("", include_str!("fixtures/ordinary-macros/shared_projects.bas"), backend);
+        assert_eq!(answer.trim_end(), include_str!("fixtures/ordinary-macros/shared_projects.txt").trim_end(), "{backend:?}");
+    }
+}
+
+/// A macro listens to its own toolbar buttons and to the references of a project.
+#[test]
+fn a_macro_listens_to_buttons_and_references() {
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let answer = run_on_code("", include_str!("fixtures/ordinary-macros/office_events.bas"), backend);
+        assert_eq!(answer.trim_end(), include_str!("fixtures/ordinary-macros/office_events.txt").trim_end(), "{backend:?}");
+    }
+}
+
+/// The person fills in a form that the running macro has just made: the macro waits at `Show`, the form's own code hears the
+/// click, and the macro goes on with what was typed.
+#[test]
+fn a_macro_asks_with_the_form_that_it_made() {
+    use super::userforms::{Presenter, Script};
+    let body = "
+    Dim f As Object, w As Object
+    Set f = ThisWorkbook.VBProject.VBComponents.Add(3)
+    f.Properties(\"Width\") = 200: f.Properties(\"Height\") = 120
+    With f.Designer.Controls.Add(\"Forms.TextBox.1\", \"Given\")
+        .Left = 10: .Top = 10: .Width = 100: .Height = 18
+    End With
+    With f.Designer.Controls.Add(\"Forms.CommandButton.1\", \"Fine\")
+        .Left = 10: .Top = 40: .Width = 72: .Height = 24
+    End With
+    f.CodeModule.AddFromString \"Private Sub Fine_Click()\" & vbCrLf & \"Me.Tag = \"\"clicked\"\"\" & vbCrLf & \"Me.Hide\" & vbCrLf & \"End Sub\"
+    Set w = VBA.UserForms.Add(f.Name)
+    w.Caption = \"Who?\"
+    w.Show
+    r = w.Controls(\"Given\").Text & \" \" & w.Tag & \" \" & w.Visible
+    Unload w
+    ThisWorkbook.VBProject.VBComponents.Remove f
+    r = r & \" \" & UserForms.Count";
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let script = Rc::new(Script::default());
+        script.inputs.borrow_mut().extend(
+            ["mouse\tmousedown\t30\t18\t1\t0", "mouse\tmouseup\t30\t18\t1\t0", "char\tAda", "mouse\tmousedown\t30\t50\t1\t0", "mouse\tmouseup\t30\t50\t1\t0"]
+                .map(str::to_owned),
+        );
+        calc_vba::forms::set_form_presenter(Some(Rc::new(Presenter(script.clone()))));
+        let answer = run_on_code("", body, backend);
+        calc_vba::forms::set_form_presenter(None);
+        assert_eq!(answer, "Ada clicked False 0", "{backend:?}");
+        assert!(script.inputs.borrow().is_empty() && !script.open.get());
+    }
+}
+
+/// What forms and the editor's windows answer to the macros that build them, compared with Excel.
+#[test]
+fn form_questions() {
+    let code = include_str!("fixtures/form-design/FormQuestions.bas");
+    let (excel, known) = (include_str!("fixtures/form-design/excel.tsv"), include_str!("fixtures/form-design/known.txt"));
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        // By their labels: a macro says nothing of an object that it could not get.
+        let ours = answers(code, "Call AskForms", "form-questions.tsv", backend);
+        let (ours, excel) = (labelled(&ours), labelled(excel));
+        let paths = ["Files\tExport", "Windows\tSaveAs", "Windows\tOpen", "Windows\tbuild file\t"];
+        let missing: String = excel.keys().map(|(label, number)| (label, number)).filter(|own| !ours.contains_key(&(own.0.clone(), *own.1)))
+            .map(|(label, number)| format!("{label}\tno answer {number}\n")).collect();
+        let mut wrong: Vec<String> = ours.iter().filter(|(own, line)| excel.get(own) != Some(line))
+            .map(|(own, line)| (line, excel.get(own)))
+            .filter(|(line, _)| !paths.iter().any(|path| line.starts_with(path)) && !known.lines().any(|own| own == **line))
+            .map(|(line, held)| format!("{line}, Excel: {}", held.unwrap_or(&"no answer")))
+            .collect();
+        wrong.extend(missing.lines().filter(|line| !known.lines().any(|own| own == *line)).map(str::to_owned));
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// Macros that build UserForms, in both engines.
+#[test]
+fn macros_build_forms() {
+    all_run_on_code(include_str!("fixtures/ordinary-macros/form_design.txt"));
+}
+
+fn all_run_on_code(cases: &str) {
     let mut wrong = Vec::new();
-    for case in include_str!("fixtures/ordinary-macros/macro_code.txt").trim_start_matches("# ").split("\n# ") {
+    for case in cases.trim_start_matches("# ").split("\n# ") {
         let (head, body) = case.split_once('\n').expect("a case has a body");
         let (name, expected) = head.split_once(" | ").expect("a case has a result");
         for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
@@ -269,6 +411,236 @@ fn macro_code_is_closed_unless_the_person_opens_it() {
     ] {
         let given = run_level(None, &["Data"], "", body, calc_vba::Backend::Interpreter, level, allowed);
         assert_eq!(given, answer, "{level:?} {allowed}");
+    }
+}
+
+/// What the listeners of a query table hear when it is refreshed, in both engines, compared with Excel 16.0.20729.
+#[test]
+fn query_events() {
+    let code = |file: &str| file.split_once("Option Explicit").expect("the code follows its header").1.replace("\r\n", "\n");
+    let parts = format!("Public Trail As String\n{}", code(include_str!("fixtures/query-events/QueryEventQuestions.bas")));
+    let class = code(include_str!("fixtures/query-events/QueryListener.cls"));
+    let body = "Call AskQueryEvents: Open ThisWorkbook.Path & Application.PathSeparator & \"query-event-questions.tsv\" For Input As #7: r = Input(LOF(7), #7): Close #7";
+    let answers = include_str!("fixtures/query-events/query-event-answers.tsv");
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let ours = run_classes(None, &["Data"], &parts, ("QueryListener", &class), body, backend, calc_macro_security::VbaPolicy::Full, false);
+        assert_eq!(ours.replace("\r\n", "\n").trim_end(), answers.trim_end(), "{backend:?}");
+    }
+}
+
+/// A chart sheet keeps how it prints and what is protected in the file, and opens with it.
+#[test]
+fn saved_chart_sheets() {
+    let body = "Dim s As Worksheet, c As Chart, b As Workbook, f As String
+        Set s = ActiveSheet: s.Range(\"B1\").Value = 3: s.Range(\"B2\").Value = 5
+        Set c = ActiveWorkbook.Charts.Add(After:=s): c.SetSourceData s.Range(\"B1:B2\"): c.Name = \"Shown\"
+        r = c.PageSetup.Orientation
+        c.PageSetup.Orientation = 1: c.PageSetup.LeftMargin = 36: c.PageSetup.CenterHeader = \"&A\": c.PageSetup.PaperSize = 9
+        c.Protect \"secret\"
+        f = ThisWorkbook.Path & \"\\kept.xlsx\": Application.DisplayAlerts = False
+        c.Copy: Set b = ActiveWorkbook
+        r = r & b.Charts(1).ProtectContents: b.Charts(1).Protect \"secret\"
+        For i = 1 To 2
+            b.SaveAs f, 51: b.Close False: Set b = Workbooks.Open(f): Set c = b.Charts(1)
+            r = r & \" / \" & c.Name & \" \" & c.PageSetup.Orientation & \" \" & c.PageSetup.LeftMargin & \" \" & c.PageSetup.CenterHeader & \" \" & c.PageSetup.PaperSize _
+                & \" \" & c.ProtectContents & \" \" & c.ProtectDrawingObjects
+            On Error Resume Next
+            c.HasTitle = True: r = r & \" \" & Err.Number: Err.Clear
+            c.Unprotect \"other\": r = r & \" \" & Err.Number: Err.Clear
+            c.Unprotect \"secret\": r = r & \" \" & Err.Number & c.ProtectContents: Err.Clear
+            On Error GoTo 0
+            c.PageSetup.RightFooter = \"&P\": c.Protect \"secret\"
+        Next i
+        r = r & \" \" & c.PageSetup.RightFooter: b.Close False";
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        assert_eq!(
+            run_book(None, &["Data"], "Private i As Long", body, backend),
+            "2True / Shown 1 36 &A 9 True True -2147467259 1004 0False / Shown 1 36 &A 9 True True -2147467259 1004 0False &P", "{backend:?}"
+        );
+    }
+}
+
+/// The texts of queries: listed, added, changed and renamed by a macro, and kept in the file.
+#[test]
+fn workbook_queries() {
+    let body = "Dim q As WorkbookQuery, b As Workbook, f As String, t As String
+        Set b = Workbooks.Add: f = ThisWorkbook.Path & \"\\queries.xlsx\": Application.DisplayAlerts = False
+        r = b.Queries.Count
+        t = \"let\" & vbCrLf & \"    Source = \"\"a;b\"\"\" & vbCrLf & \"in\" & vbCrLf & \"    Source\"
+        Set q = b.Queries.Add(\"First one\", t, \"What it says\")
+        r = r & q.Name & (q.Formula = t) & q.Description & TypeName(q.Parent) & (q.Parent.Parent Is b)
+        b.Queries.Add \"Second\", \"1 + 1\"
+        q.Name = \"Renamed\": r = r & \" \" & q.Name & b.Queries(1).Name
+        On Error Resume Next
+        b.Queries.Add \"second\", \"2\": r = r & \" \" & Err.Number: Err.Clear
+        b.Queries.Add \"Open\", \"(2\": r = r & \" \" & Err.Number: Err.Clear
+        b.Queries.Add \"A.B\", \"2\": r = r & \" \" & Err.Number: Err.Clear
+        r = r & b.Queries(\"none\").Name & \" \" & Err.Number: Err.Clear
+        On Error GoTo 0
+        b.SaveAs f, 51: b.Close False: Set b = Workbooks.Open(f)
+        For Each q In b.Queries: r = r & \" / \" & q.Name & \"=\" & Len(q.Formula) & q.Description: Next q
+        b.Queries(\"Second\").Formula = \"3\": b.Queries(\"Renamed\").Delete: Set q = b.Queries(1)
+        r = r & \" / \" & b.Queries.Count & q.Name & q.Formula: b.Close False";
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        assert_eq!(
+            run_book(None, &["Data"], "", body, backend),
+            "0First oneTrueWhat it saysQueriesTrue RenamedRenamed 0 0 -2147024809 / Renamed=39What it says / Second=5 / second=1 / Open=2 / 3Second3", "{backend:?}"
+        );
+    }
+}
+
+/// A sheet copied or moved beside a sheet of another open workbook, with all that belongs to it.
+#[test]
+fn sheets_between_books() {
+    let body = r#"Dim a As Workbook, b As Workbook, s As Worksheet, t As Worksheet, o As Worksheet
+        Set a = Workbooks.Add: Set s = a.Worksheets(1): s.Name = "Data": Set o = a.Worksheets.Add(After:=s): o.Name = "Other": o.Range("A1").Value = 17
+        s.Range("A1").Value = 5: s.Range("A2").Formula = "=A1*2": s.Range("A3").Formula = "=Data!A1+Other!A1": s.Range("A4").Formula = "=Factor*A1"
+        a.Names.Add "Factor", "=Data!$B$1": s.Range("B1").Value = 3: s.Names.Add "Local", "=Data!$A$1": s.Range("A5").Formula = "=Local"
+        s.Range("D1").Value = "Item": s.Range("E1").Value = "Sum": s.Range("D2").Value = "x": s.Range("E2").Value = 4
+        s.ListObjects.Add(1, s.Range("D1:E2"), , 1).Name = "Items": s.Range("A6").Formula = "=SUM(Items[Sum])"
+        s.Range("A1").Interior.Color = 255: s.Range("A1").Font.Bold = True: s.Range("A1").NumberFormat = "0.00": s.Columns(1).ColumnWidth = 20
+        s.Range("A1").AddComment "Note": s.Range("A1").Validation.Add 1, 1, 1, "1", "9"
+        s.Range("A1:A6").FormatConditions.Add(1, 5, "=8").Interior.Color = 65535
+        s.Shapes.AddShape(1, 200, 100, 50, 20).Name = "Box": s.Shapes("Box").Fill.ForeColor.RGB = 65280
+        s.ChartObjects.Add(200, 150, 200, 100).Chart.SetSourceData s.Range("A1:A2")
+        s.PageSetup.Orientation = 2: s.Tab.Color = 255
+        o.Range("B1").Formula = "=Data!A1"
+        Set b = Workbooks.Add: b.Worksheets(1).Name = "First"
+        s.Copy After:=b.Worksheets(1)
+        Set t = ActiveSheet
+        r = ActiveWorkbook.Name = b.Name: r = r & " " & t.Name & t.Index & b.Worksheets.Count & a.Worksheets.Count
+        For i = 1 To 6: r = r & " " & t.Cells(i, 1).Formula & "=" & t.Cells(i, 1).Text: Next i
+        r = r & " / " & t.Range("A1").Interior.Color & t.Range("A1").Font.Bold & t.Columns(1).ColumnWidth & t.Range("A1").Comment.Text & t.Range("A1").Validation.Formula2
+        r = r & " " & t.Range("A1:A6").FormatConditions(1).Interior.Color & t.Shapes("Box").Fill.ForeColor.RGB & t.ChartObjects(1).Chart.SeriesCollection(1).Formula
+        r = r & " " & t.PageSetup.Orientation & t.Tab.Color & t.ListObjects(1).Name
+        For Each n In b.Names: r = r & " " & n.Name & n.RefersTo: Next n
+        s.Copy Before:=b.Worksheets(1): r = r & " / " & ActiveSheet.Name & ActiveSheet.Index & ActiveSheet.ListObjects(1).Name
+        s.Move Before:=b.Worksheets("First"): r = r & " / " & a.Worksheets.Count & ActiveSheet.Name & " " & o.Range("B1").Formula & "=" & o.Range("B1").Value
+        a.Close False: b.Close False"#;
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        assert_eq!(run_book(None, &["Data"], "Private i As Long, n As Name", body, backend),
+            "True Data222 5=5.00 =A1*2=10 =Data!A1+[Book1]Other!A1=22 =Factor*A1=15 =Local=5 =SUM(Items[Sum])=4 / 255True20Note9 \
+             6553565280=SERIES(,,Data!$A$1:$A$2,1) 2255Items Data!Local=Data!$A$1 Factor=Data!$B$1 / Data (2)1Items3 / 1Data (3) \
+             ='[Book2]Data (3)'!A1=5", "{backend:?}");
+    }
+}
+
+/// The lines by what they answer, and which time that was asked.
+fn labelled(text: &str) -> std::collections::BTreeMap<(String, usize), &str> {
+    let mut asked = std::collections::BTreeMap::new();
+    text.lines().map(|line| {
+        let mut parts = line.splitn(3, '\t');
+        let label = format!("{}\t{}", parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
+        let number = asked.entry(label.clone()).or_insert(0);
+        *number += 1;
+        ((label, *number), line)
+    }).collect()
+}
+
+/// What a macro of questions writes into its file.
+fn answers(code: &str, body: &str, file: &str, backend: calc_vba::Backend) -> String {
+    answers_in(calc_host::FormatProfile::for_culture("en-US"), code, body, file, backend)
+}
+
+fn answers_in(locale: Option<calc_host::FormatProfile>, code: &str, body: &str, file: &str, backend: calc_vba::Backend) -> String {
+    let code = code.split_once("Option Explicit").expect("the code follows its header").1.replace("\r\n", "\n");
+    let read = format!("Open ThisWorkbook.Path & Application.PathSeparator & \"{file}\" For Input As #7: r = Input(LOF(7), #7): Close #7");
+    let ours = run_level(locale, &["Sheet1"], &code, &format!("{body}: {read}"), backend, calc_macro_security::VbaPolicy::Full, true).replace('\r', "");
+    if let Ok(folder) = std::env::var("DNACALC_ANSWERS") {
+        std::fs::write(format!("{folder}/{file}"), &ours).unwrap();
+    }
+    ours
+}
+
+/// Runs a file of questions as it ran in Excel 16.0.20729 on 26 December 2026, and gives each answer that differs from
+/// Excel's, with what `known` lists of them taken out.
+fn questions(code: &str, body: &str, file: &str, excel: &str, known: &str, until: &str, backend: calc_vba::Backend) -> Vec<String> {
+    let ours = answers(code, body, file, backend);
+    let ours: Vec<_> = ours.lines().take_while(|line| until.is_empty() || !line.starts_with(until)).collect();
+    different(&ours, &excel.lines().collect::<Vec<_>>(), known)
+}
+
+/// The answers of ours that are not Excel's, without those that `known` lists.
+fn different(ours: &[&str], excel: &[&str], known: &str) -> Vec<String> {
+    let mut wrong: Vec<String> = ours.iter().zip(excel).filter(|(own, held)| own != held && !known.lines().any(|line| line == **own))
+        .map(|(own, held)| format!("{own}, Excel: {held}")).collect();
+    if ours.len() != excel.len() {
+        wrong.push(format!("{} answers, Excel gave {}", ours.len(), excel.len()));
+    }
+    wrong
+}
+
+/// Chart sheets: their page setup, protection and copies, and what protection leaves a macro to change of the shapes and
+/// charts of a worksheet. `known.txt` has the answers of ours that still differ. The PDF files need the application.
+#[test]
+fn chart_sheet_questions() {
+    let without = |text: &str| text.lines().filter(|line| !line.contains("ExportAsFixedFormat")).fold(String::new(), |all, line| all + line + "\n");
+    let code = without(include_str!("fixtures/chart-sheets/ChartSheetQuestions.bas"));
+    let excel = without(include_str!("fixtures/chart-sheets/excel.tsv"));
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(&code, "Call AskChartSheets", "chart-sheet-questions.tsv", &excel, include_str!("fixtures/chart-sheets/known.txt"), "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// Worksheets copied and moved to another open workbook and to a new one: their formulas, names, tables, looks, objects and
+/// what the workbooks read of each other afterwards. Left out are the questions that failed in Excel for a reason of their own,
+/// and what Excel counts as names and shapes for itself.
+#[test]
+fn sheets_between_books_questions() {
+    let left_out = |line: &str| line.starts_with("last ") || line.starts_with("copy both") || ["_xlfn.SINGLE", "Drop Down 1", "shape Comment "].iter().any(|part| line.contains(part));
+    let code = include_str!("fixtures/sheets-between-books/SheetsBetweenBooks.bas").split_once("Option Explicit").expect("the code follows its header").1.replace("\r\n", "\n");
+    let read = "Open ThisWorkbook.Path & Application.PathSeparator & \"sheets-between-books.tsv\" For Input As #7: r = Input(LOF(7), #7): Close #7";
+    let excel: Vec<_> = include_str!("fixtures/sheets-between-books/excel.tsv").lines().collect();
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let ours = run_book(None, &["Sheet1"], &code, &format!("Call AskSheetsBetweenBooks: {read}"), backend).replace('\r', "");
+        // By their labels, because Excel lists names in another order.
+        let label = |line: &str| line.split_once('\t').map_or_else(|| line.to_owned(), |(label, _)| label.to_owned());
+        let mut own: std::collections::BTreeMap<_, _> = ours.lines().filter(|line| !left_out(line)).map(|line| (label(line), line)).collect();
+        let answers: Vec<_> = excel.iter().map(|line| own.remove(&label(line)).unwrap_or("no answer")).collect();
+        let answers: Vec<_> = answers.into_iter().chain(own.into_values()).collect();
+        let wrong = different(&answers, &excel, include_str!("fixtures/sheets-between-books/known.txt"));
+        if let Ok(folder) = std::env::var("DNACALC_ANSWERS") {
+            std::fs::write(format!("{folder}/sheets-between-books.tsv"), &ours).unwrap();
+        }
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// Labels that show the texts of cells, legend keys and bubble sizes.
+#[test]
+fn chart_label_questions() {
+    let ours = answers(include_str!("fixtures/chart-labels/ChartLabelQuestions.bas"), "Call AskChartLabels", "chart-label-questions.tsv", calc_vba::Backend::Jit);
+    println!("{} answers", ours.lines().count());
+}
+
+/// Pies with a second plot, surfaces and pillars of other shapes: what they answer and where their slices stand.
+#[test]
+fn chart_kind_questions() {
+    let ours = answers(include_str!("fixtures/chart-kinds/ChartKindQuestions.bas"), "Call AskChartKinds", "chart-kind-questions.tsv", calc_vba::Backend::Jit);
+    println!("{} answers", ours.lines().count());
+}
+
+/// 6,889 questions about the parts of 22 kinds of charts.
+#[test]
+fn chart_part_questions() {
+    let ours = answers(include_str!("fixtures/chart-parts/ChartPartQuestions.bas"), "Call AskAll", "chart-part-questions.tsv", calc_vba::Backend::Jit);
+    println!("{} answers", ours.lines().count());
+}
+
+/// `Workbook.Queries`, and a workbook with queries saved and opened again.
+#[test]
+fn workbook_query_questions() {
+    let make = "Dim b As Workbook, t As String
+        Set b = Workbooks.Add: Application.DisplayAlerts = False
+        t = \"let\" & vbCrLf & \"    Source = \"\"a;b\"\" // said; so\" & vbCrLf & \"in\" & vbCrLf & \"    Source\"
+        b.Queries.Add \"Plain\", t: b.Queries.Add \"Two words\", \"1 + 1\", \"Says \"\"this\"\"\" & vbCrLf & \"and that\"
+        b.Queries.Add \"Reads\", \"Plain & \"\"!\"\"\"
+        b.SaveAs ThisWorkbook.Path & \"\\queries-by-dna.xlsx\", 51: b.Close False\nCall AskWorkbookQueries";
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(include_str!("fixtures/workbook-queries/WorkbookQueryQuestions.bas"), make, "workbook-query-questions.tsv",
+            include_str!("fixtures/workbook-queries/excel.tsv"), "", "open DNA Calc", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
     }
 }
 
@@ -555,6 +927,12 @@ fn chart_label_boxes() {
     all_run(include_str!("fixtures/ordinary-macros/chart_label_boxes.txt"));
 }
 
+/// The kinds of charts beside the plain ones: pies with a second plot, surfaces, cylinders, cones and pyramids (dc-3zb90).
+#[test]
+fn chart_kinds() {
+    all_run(include_str!("fixtures/ordinary-macros/chart_kinds.txt"));
+}
+
 /// Titles, axes, legends and their looks (dc-3zb90), also in a workbook that was saved and opened again.
 #[test]
 fn chart_elements() {
@@ -646,6 +1024,12 @@ fn sought_formats() {
     all_run(include_str!("fixtures/ordinary-macros/sought_formats.txt"));
 }
 
+/// `ColorIndex = 0` and its neighbours, and addresses in full-width characters: Excel's answers (16.0.20729, en-ZA, dc-jiaqa).
+#[test]
+fn colour_index() {
+    all_run(include_str!("fixtures/ordinary-macros/colour_index.txt"));
+}
+
 /// Members that recorded macros and add-ins use every day (dc-3zb90). Not asked of Excel yet.
 #[test]
 fn everyday() {
@@ -726,4 +1110,210 @@ fn drawing_objects() {
 #[test]
 fn moved_cells() {
     all_run(include_str!("fixtures/ordinary-macros/moved_cells.txt"));
+}
+/// A table that a query fills: what a macro reads and sets of its query, and that it stays a table without its connection.
+#[test]
+fn table_of_a_query() {
+    all_run(include_str!("fixtures/connections/table_of_a_query.txt"));
+}
+
+/// Connections with databases, and query tables of databases and pages, as Excel 16.0.20729 answered: nothing outside the
+/// workbook is read.
+#[test]
+fn connection_questions() {
+    let code = include_str!("fixtures/connections/ConnectionQuestions.bas");
+    let (excel, known) = (include_str!("fixtures/connections/excel.tsv"), include_str!("fixtures/connections/known.txt"));
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(code, "Call AskConnections", "connection-questions.tsv", excel, known, "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// Filters and sorting by color, icon and date, and small members, as Excel 16.0.20729 answered.
+#[test]
+fn filter_sort_questions() {
+    let code = include_str!("fixtures/filter-sort/FilterSortQuestions.bas");
+    let (excel, known) = (include_str!("fixtures/filter-sort/excel.tsv"), include_str!("fixtures/filter-sort/known.txt"));
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(code, "Call AskFilterSort", "filter-sort-questions.tsv", excel, known, "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+#[test]
+fn small_member_questions() {
+    let code = include_str!("fixtures/filter-sort/SmallMemberQuestions.bas");
+    let (excel, known) = (include_str!("fixtures/filter-sort/small.tsv"), include_str!("fixtures/filter-sort/small-known.txt"));
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(code, "Call AskSmallMembers", "small-member-questions.tsv", excel, known, "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// Table styles made by a macro, ranges that people may change on a protected sheet, the texts about a table, workbooks
+/// from a number, and formats pasted from merged cells.
+#[test]
+fn table_style_questions() {
+    let code = include_str!("fixtures/table-styles/StyleQuestions.bas");
+    let (excel, known) = (include_str!("fixtures/table-styles/excel.tsv"), include_str!("fixtures/table-styles/known.txt"));
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(code, "Call AskStyles", "style-questions.tsv", excel, known, "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// Ends and kinds of connectors, points of freeform shapes, checkboxes in cells, more of DisplayFormat, and the names of
+/// the built-in styles.
+#[test]
+fn connector_questions() {
+    let code = include_str!("fixtures/connectors/ConnectorQuestions.bas");
+    let (excel, known) = (include_str!("fixtures/connectors/excel.tsv"), include_str!("fixtures/connectors/known.txt"));
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(code, "Call AskConnectors", "connector-questions.tsv", excel, known, "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// A shape made another shape, the standard width of columns, and files that a macro opens with their macros off.
+#[test]
+fn shape_kind_questions() {
+    let code = include_str!("fixtures/shape-kinds/KindQuestions.bas");
+    let (excel, known) = (include_str!("fixtures/shape-kinds/excel.tsv"), include_str!("fixtures/shape-kinds/known.txt"));
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(code, "Call AskKinds", "kind-questions.tsv", excel, known, "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// The separators that a macro gives the application: numbers in cells and formulas, entries, `FormulaLocal`, text files. Excel ran
+/// under South Africa's settings with a point and a space.
+#[test]
+fn separator_questions() {
+    let code = include_str!("fixtures/separators/SeparatorQuestions.bas");
+    let (excel, known) = (include_str!("fixtures/separators/excel.tsv"), include_str!("fixtures/separators/known.txt"));
+    let region = calc_host::FormatProfile::for_culture("en-ZA").and_then(|region| region.with_separators(".", "\u{a0}"));
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let ours = answers_in(region, code, "Call AskSeparators", "separator-questions.tsv", backend);
+        let wrong = different(&ours.lines().collect::<Vec<_>>(), &excel.lines().collect::<Vec<_>>(), known);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// Projects that refer to each other's macros, and what happens to buttons and references.
+#[test]
+fn reference_questions() {
+    let code = include_str!("fixtures/project-references/ReferenceQuestions.bas");
+    let (excel, known) = (include_str!("fixtures/project-references/excel.tsv"), include_str!("fixtures/project-references/known.txt"));
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(code, "Call AskReferences", "reference-questions.tsv", excel, known, "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// Custom views have identities of their own each time, and their names stand in the order of those.
+fn views_alike(text: &str) -> Vec<String> {
+    const NAME: &str = "custom views\ta name\t";
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    let mut names: Vec<String> = lines.iter().filter(|line| line.starts_with(NAME)).cloned().collect();
+    for name in &mut names {
+        if let Some(at) = name.find("!Z_").filter(|at| name[at + 3..].len() > 36) {
+            name.replace_range(at + 3..at + 39, "view");
+        }
+    }
+    names.sort();
+    let mut names = names.into_iter();
+    for line in lines.iter_mut().filter(|line| line.starts_with(NAME)) {
+        *line = names.next().unwrap();
+    }
+    // Excel had made one workbook fewer before.
+    let watched = |line: &String| line.starts_with("watches\t");
+    if lines.iter().any(|line| watched(line) && line.contains("[Book5]")) {
+        for line in lines.iter_mut().filter(|line| watched(line)) {
+            *line = line.replace("[Book4]", "[Book3]").replace("[Book5]", "[Book4]");
+        }
+    }
+    lines
+}
+
+/// `Workbook.Date1904`, `RecentFiles`, `Watches` and `CustomViews` (Excel under South Africa's settings).
+/// `known.txt`: Excel's list of files was full already, and where the sheets are not in the order they were made in, Excel
+/// leaves the active sheet alone when a view is shown.
+#[test]
+fn small_area_questions() {
+    let code = include_str!("fixtures/small-areas/SmallAreaQuestions.bas");
+    let excel = views_alike(include_str!("fixtures/small-areas/excel.tsv"));
+    let region = calc_host::FormatProfile::for_culture("en-ZA").and_then(|region| region.with_separators(".", "\u{a0}"));
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let ours = views_alike(&answers_in(region, code, "Call AskSmallAreas", "small-area-questions.tsv", backend));
+        let known = include_str!("fixtures/small-areas/known.txt");
+        let wrong = different(&ours.iter().map(String::as_str).collect::<Vec<_>>(), &excel.iter().map(String::as_str).collect::<Vec<_>>(), known);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// `For Each` begins with the first watch, whose number is 0.
+#[test]
+fn watches_are_enumerated_from_the_first() {
+    let body = "Dim w As Watch, i As Long\nFor i = 1 To 3: Application.Watches.Add ActiveSheet.Cells(i, i): Next\n\
+        For Each w In Application.Watches: r = r & w.Source.Address(False, False) & \" \": Next\n\
+        r = r & Application.Watches(0).Source.Address(False, False)";
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        assert_eq!(run_book(None, &["Sheet1"], "", body, backend), "A1 B2 C3 A1");
+    }
+}
+
+/// What a custom view gives back: sheets, windows, rows, filters and print settings, also from a file and under protection.
+#[test]
+fn custom_view_questions() {
+    let code = include_str!("fixtures/small-areas/ViewQuestions.bas");
+    let (excel, known) = (include_str!("fixtures/small-areas/views-excel.tsv"), include_str!("fixtures/small-areas/views-known.txt"));
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(code, "Call AskViewsAgain", "view-questions.tsv", excel, known, "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// `Range.Find` in notes and threaded comments and over several areas, error bars with amounts of their own, and
+/// `Chart.SetSourceData`. Excel's lines with "error 13" had their Range handed on in a Variant.
+#[test]
+fn find_and_error_bar_questions() {
+    let code = include_str!("fixtures/find-error-bars/FindErrorBarQuestions.bas");
+    let excel = include_str!("fixtures/find-error-bars/excel.tsv");
+    let known = include_str!("fixtures/find-error-bars/known.txt");
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(code, "Call AskFindAndErrorBars", "find-error-bar-questions.tsv", excel, known, "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// The shadows of a chart's parts and the leader lines of its labels.
+#[test]
+fn chart_shadow_questions() {
+    let code = include_str!("fixtures/chart-shadows/ChartShadowQuestions.bas");
+    let excel = include_str!("fixtures/chart-shadows/excel.tsv");
+    // Two lines: `Err` after a function whose handler ran to its end is empty in Excel here, and kept by us.
+    let known = include_str!("fixtures/chart-shadows/known.txt");
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(code, "Call AskChartShadows", "chart-shadow-questions.tsv", excel, known, "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// Drop lines, high-low lines, up and down bars, the labels of an axis, and `ClearFormats` of trendlines and error bars.
+#[test]
+fn chart_line_questions() {
+    let code = include_str!("fixtures/chart-lines/ChartLineQuestions.bas");
+    let excel = include_str!("fixtures/chart-lines/excel.tsv");
+    let known = include_str!("fixtures/chart-lines/known.txt");
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(code, "Call AskChartLines", "chart-line-questions.tsv", excel, known, "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// Letters of legend entries, series lines, what clearing a chart takes, corner points, and small members of sheets and windows.
+#[test]
+fn chart_text_questions() {
+    let code = include_str!("fixtures/chart-texts/ChartTextQuestions.bas");
+    println!("{}", answers(code, "Call AskChartTexts", "chart-text-questions.tsv", calc_vba::Backend::Interpreter));
 }

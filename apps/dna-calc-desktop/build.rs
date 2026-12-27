@@ -3,6 +3,12 @@ include!("version-resource.rs");
 fn main() {
     link_executable_identity("dna-calc-desktop");
     println!("cargo:rerun-if-changed=icon/calc.ico");
+    println!("cargo:rerun-if-changed=app.manifest");
+    // The page, an add-in and the object model call each other in turn on this thread. An add-in's reload with a macro
+    // after it overflowed the 1 MB that Windows gives by default in an unoptimised build.
+    if std::env::var_os("CARGO_CFG_WINDOWS").is_some() && std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|env| env == "msvc") {
+        println!("cargo:rustc-link-arg-bin=dna-calc-desktop=/STACK:16777216");
+    }
     // `cargo xtask package onecalc` packs DNA Calc's built page and names the block here: the
     // executable then carries its page. Without it (everyday builds) the page comes from `--assets`,
     // `--url` or a `page` folder beside the executable.

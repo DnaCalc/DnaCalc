@@ -21,7 +21,6 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("ClearComments@comment", "*", "dc-oxh8w"),
     ("ClearFormats", "*", "dc-oxh8w"),
     ("ClearHyperlinks@link", "*", "dc-oxh8w"),
-    ("ClearNotes@comment", "*", "dc-oxh8w"),
     ("Hyperlinks.Add", "*", "dc-oxh8w"),
     ("Hyperlinks.Delete@link", "*", "dc-oxh8w"),
     ("NoteText", "*", "dc-oxh8w"),

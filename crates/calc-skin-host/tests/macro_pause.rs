@@ -241,6 +241,14 @@ impl Bench {
         };
         self.send(WorkbookRequest::Run(Operation::RunMacro { approval: review.approval.unwrap() }))
     }
+    /// Runs a macro that waits for nothing.
+    fn runs(&self, procedure: &str) {
+        match self.start(procedure).1 {
+            Some(Message::WorkbookReply(WorkbookReply::MacroRun(run))) => assert_eq!(run.error, None, "{procedure}"),
+            other => panic!("{procedure}: {other:?}"),
+        }
+        self.settle();
+    }
     fn packets(&self) -> Vec<(u64, Message)> {
         let packets = self.page.next_packets().unwrap();
         packets.into_iter().map(|packet| (packet.envelope.request, packet.envelope.message)).collect()
@@ -1350,6 +1358,62 @@ End Sub
     assert!(bench.failures().is_empty() && !bench.runtime.macro_waits(), "{:?}", bench.failures());
 }
 
+/// `OnEntry`, `OnSheetActivate`, `OnSheetDeactivate` and `OnDoubleClick` run a macro for what the person does, not for what
+/// a macro does. A sheet's own macro comes before its workbook's, and that before the application's.
+#[test]
+fn macros_named_by_on_properties_run_for_the_person() {
+    let bench = Bench::trusted(&(LOG.to_owned() + "
+Public Sub Arm()
+ Worksheets.Add After:=Worksheets(1)
+ Application.OnEntry = \"Typed\"
+ ActiveWorkbook.OnSheetActivate = \"Shown\"
+ Worksheets(1).OnSheetActivate = \"OwnShown\"
+ Worksheets(1).OnSheetDeactivate = \"Leaving\"
+ Worksheets(1).OnDoubleClick = \"Clicked\"
+ Worksheets(1).Activate
+ Range(\"B1\").Value2 = 5
+ Range(\"B2\").Value2 = Worksheets(1).OnSheetActivate & IsEmpty(Worksheets(2).OnSheetActivate) & IsEmpty(Application.OnSheetActivate)
+End Sub
+Public Sub Tell(ByVal text As String)
+ Worksheets(1).Range(\"E1\").Value2 = Worksheets(1).Range(\"E1\").Value2 & text & \" \"
+End Sub
+Public Sub Typed()
+ Tell \"typed\" & ActiveSheet.Index
+End Sub
+Public Sub Shown()
+ Tell \"shown\" & ActiveSheet.Index
+End Sub
+Public Sub OwnShown()
+ Tell \"own\"
+End Sub
+Public Sub Leaving()
+ Tell \"left\"
+End Sub
+Public Sub Clicked()
+ Tell \"clicked\"
+End Sub
+"), "", "");
+    let due = || while let Some(ran) = bench.runtime.run_due_scheduled_macro(true) { ran.unwrap(); bench.settle(); };
+    bench.start("Arm");
+    due();
+    assert_eq!((bench.cell(2, 2).as_str(), bench.cell(1, 5).as_str()), ("OwnShownTrueTrue", ""));
+    bench.enter(3, 1, "7").unwrap();
+    due();
+    assert_eq!(bench.cell(1, 5).trim(), "typed1");
+    let show = |at: usize| {
+        let sheet = bench.session.borrow().host().sheets()[at].id();
+        bench.session.borrow_mut().dispatch(calc_host::SkinIntent::Select(calc_host::Selection::cell(CellKey::new(sheet, 1, 1).unwrap())));
+        due();
+    };
+    show(1);
+    show(0);
+    assert_eq!(bench.cell(1, 5).trim(), "typed1 left shown2 own");
+    let sheet = bench.session.borrow().host().sheets()[0].id();
+    assert_eq!(bench.session.borrow_mut().notify_before_double_click(CellKey::new(sheet, 3, 1).unwrap()).unwrap(), Some(true));
+    due();
+    assert_eq!(bench.cell(1, 5).trim(), "typed1 left shown2 own clicked");
+}
+
 /// A double click and a right click reach the sheet, the workbook and the application before they do anything. A handler
 /// cancels what the click does, and one that asks first decides it when it has its answer.
 #[test]
@@ -1376,7 +1440,7 @@ Private Sub App_SheetBeforeRightClick(ByVal Sh As Object, ByVal Target As Range,
 End Sub
 ");
     let WorkbookReply::Answer(answer) = bench.summary().unwrap() else { panic!() };
-    assert_eq!(query::Summary::decode(answer).unwrap().body.heard_clicks, HeardClicks { double: true, right: true });
+    assert_eq!(query::Summary::decode(answer).unwrap().body.heard_clicks, HeardClicks { double: true, right: true, links: false });
     let click = |rows: (u32, u32), right: bool| {
         let Sheet(slot, generation) = bench.sheet();
         bench.packets();
@@ -1435,6 +1499,281 @@ End Sub
     let quiet = Bench::trusted(LOG, ASKS, BOOK);
     let WorkbookReply::Answer(answer) = quiet.summary().unwrap() else { panic!() };
     assert_eq!(query::Summary::decode(answer).unwrap().body.heard_clicks, HeardClicks::default());
+}
+
+/// What the listeners of two charts hear while a macro activates and selects them and their parts, as Excel 16.0.20729 told it
+/// (object-model-coverage, chart-events). What a handler finds selected stands in brackets.
+#[test]
+fn a_chart_tells_its_listeners_what_excel_does() {
+    let bench = Bench::trusted("Public heard As String
+Public Sub Hear(ByVal what As String)
+ heard = heard & what & \"; \"
+End Sub
+Public Function Chosen() As String
+ Chosen = TypeName(Selection)
+ If Chosen = \"Range\" Then Chosen = Chosen & \" \" & Selection.Address(0, 0)
+ If Not ActiveChart Is Nothing Then Chosen = Chosen & \" in \" & ActiveChart.ChartTitle.Text
+End Function
+Private Sub Note(ByVal what As String)
+ Static row As Long
+ row = row + 1
+ Application.EnableEvents = False
+ Cells(row, 8).Value2 = \"[\" & Trim(what) & \"]\"
+ Application.EnableEvents = True
+End Sub
+Private Function Added(ByVal title As String, ByVal left As Double) As Chart
+ With ActiveSheet.ChartObjects.Add(left, 80, 240, 150)
+  .Name = title
+  Set Added = .Chart
+ End With
+ Added.ChartType = 51
+ Added.SetSourceData Range(\"A1:C4\")
+ Added.HasTitle = True
+ Added.ChartTitle.Text = title
+ Added.HasLegend = True
+End Function
+Public Sub Steps()
+ Dim s As Worksheet, one As Chart, two As Chart
+ Set s = ActiveSheet
+ s.Range(\"A1:C4\").Value2 = 3
+ Set one = Added(\"One\", 200)
+ Set two = Added(\"Two\", 460)
+ s.Shapes.AddShape(1, 10, 80, 60, 30).Name = \"Box\"
+ s.Range(\"A1\").Select
+ Set ThisWorkbook.One = one
+ Set ThisWorkbook.Two = two
+ heard = \"\"
+ s.ChartObjects(1).Activate: Note heard: heard = \"\"
+ s.ChartObjects(1).Activate: Note heard: heard = \"\"
+ s.ChartObjects(2).Activate: Note heard: heard = \"\"
+ s.Range(\"B2\").Select: Note heard: heard = \"\"
+ s.ChartObjects(1).Select: Note heard: heard = \"\"
+ s.ChartObjects(1).Activate: Note heard: heard = \"\"
+ s.Shapes(\"Box\").Select: Note heard: heard = \"\"
+ s.Range(\"B2\").Activate: Note heard: heard = \"\"
+ one.ChartArea.Select: Note heard: heard = \"\"
+ s.ChartObjects(1).Activate: Note heard: heard = \"\"
+ one.PlotArea.Select: Note heard: heard = \"\"
+ one.ChartTitle.Select: Note heard: heard = \"\"
+ one.Legend.Select: Note heard: heard = \"\"
+ one.Axes(1).Select: Note heard: heard = \"\"
+ one.Axes(2).Select: Note heard: heard = \"\"
+ one.Axes(2).MajorGridlines.Select: Note heard: heard = \"\"
+ one.SeriesCollection(2).Select: Note heard: heard = \"\"
+ one.SeriesCollection(2).Points(3).Select: Note heard: heard = \"\"
+ one.Deselect: Note heard: heard = \"\"
+ s.Range(\"A1\").Select: Note heard: heard = \"\"
+ s.ChartObjects(1).Width = 260: Note heard: heard = \"\"
+ one.ChartArea.Height = 140: Note heard: heard = \"\"
+ s.ChartObjects(1).Activate: Note heard: heard = \"\"
+ s.Range(\"A1\").Select: Note heard: heard = \"\"
+ s.ChartObjects(1).Activate: Note heard: heard = \"\"
+ s.ChartObjects(1).Visible = False: Note heard: heard = \"\"
+ s.ChartObjects(1).Visible = True: Note heard: heard = \"\"
+ s.ChartObjects(1).Activate: Note heard: heard = \"\"
+ Application.EnableEvents = False: s.Range(\"A1\").Select: Application.EnableEvents = True: Note heard: heard = \"\"
+ s.ChartObjects(2).Activate: Note heard: heard = \"\"
+ s.ChartObjects(2).Delete: Note heard: heard = \"\"
+ s.Range(\"A1\").Select: Note heard: heard = \"\"
+End Sub
+", "Private Sub Worksheet_SelectionChange(ByVal Target As Range)
+ Hear \"Sh.SelectionChange \" & Target.Address(0, 0)
+End Sub
+", "Public WithEvents One As Chart
+Public WithEvents Two As Chart
+Private Sub One_Activate()
+ Hear \"One.Activate [\" & Chosen() & \"]\"
+End Sub
+Private Sub One_Deactivate()
+ Hear \"One.Deactivate [\" & Chosen() & \"]\"
+End Sub
+Private Sub One_Select(ByVal ElementID As Long, ByVal Arg1 As Long, ByVal Arg2 As Long)
+ Hear \"One.Select \" & ElementID & \",\" & Arg1 & \",\" & Arg2
+End Sub
+Private Sub One_Resize()
+ Hear \"One.Resize\"
+End Sub
+Private Sub Two_Activate()
+ Hear \"Two.Activate [\" & Chosen() & \"]\"
+End Sub
+Private Sub Two_Deactivate()
+ Hear \"Two.Deactivate [\" & Chosen() & \"]\"
+End Sub
+Private Sub Two_Select(ByVal ElementID As Long, ByVal Arg1 As Long, ByVal Arg2 As Long)
+ Hear \"Two.Select \" & ElementID & \",\" & Arg1 & \",\" & Arg2
+End Sub
+Private Sub Two_Resize()
+ Hear \"Two.Resize\"
+End Sub
+");
+    bench.runs("Steps");
+    let heard: Vec<_> = (1..=32).map(|row| bench.cell(row, 8)).collect();
+    let excel = [
+        "One.Activate [ChartObject in One]; One.Select 2,0,0;",
+        "One.Deactivate [ChartObject in One]; One.Activate [ChartObject in One];",
+        "One.Deactivate [ChartObject in Two]; Two.Activate [ChartObject in Two]; Two.Select 2,0,0;",
+        "Sh.SelectionChange B2; Two.Deactivate [Range B2];",
+        "One.Activate [ChartObject in One];",
+        "One.Deactivate [ChartObject in One]; One.Activate [ChartObject in One];",
+        "One.Deactivate [Rectangle];",
+        "",
+        "One.Activate [ChartArea in One];",
+        "One.Deactivate [ChartObject in One]; One.Activate [ChartObject in One];",
+        "One.Deactivate [PlotArea in One]; One.Activate [PlotArea in One]; One.Select 19,0,0;",
+        "One.Deactivate [ChartTitle in One]; One.Activate [ChartTitle in One]; One.Select 4,0,0;",
+        "One.Deactivate [Legend in One]; One.Activate [Legend in One]; One.Select 24,0,0;",
+        "One.Deactivate [Axis in One]; One.Activate [Axis in One]; One.Select 21,1,1;",
+        "One.Deactivate [Axis in One]; One.Activate [Axis in One]; One.Select 21,1,2;",
+        "One.Deactivate [Gridlines in One]; One.Activate [Gridlines in One]; One.Select 15,1,2;",
+        "One.Deactivate [Series in One]; One.Activate [Series in One]; One.Select 3,2,-1;",
+        "One.Deactivate [Point in One]; One.Activate [Point in One]; One.Select 3,2,3;",
+        "",
+        "Sh.SelectionChange A1; One.Deactivate [Range A1];",
+        "One.Resize;",
+        "One.Resize;",
+        "One.Activate [ChartObject in One]; One.Select 2,0,0;",
+        "One.Deactivate [Range A1];",
+        "One.Activate [ChartObject in One];",
+        "One.Deactivate [Range A1];",
+        "",
+        "One.Activate [ChartObject in One];",
+        "",
+        "Two.Activate [ChartObject in Two];",
+        "Two.Deactivate [Range A1];",
+        "",
+    ];
+    let differing: Vec<_> = heard.iter().zip(excel).enumerate()
+        .filter(|(_, (ours, excel))| **ours != format!("[{excel}]"))
+        .map(|(step, (ours, excel))| format!("step {}: {ours} for {excel}", step + 1))
+        .collect();
+    assert!(differing.is_empty(), "{}", differing.join("\n"));
+    assert!(bench.failures().is_empty(), "{:?}", bench.failures());
+}
+
+/// What a person selected on the sheet is what a macro finds in `Selection` and `ActiveChart`, and what a macro selects is
+/// selected on the page.
+#[test]
+fn a_macro_and_the_page_select_the_same_objects() {
+    let bench = Bench::trusted(&format!("{LOG}Public Sub Make()
+ Range(\"A1\").Value2 = 1
+ Dim box As Object
+ Set box = ActiveSheet.Shapes.AddShape(1, 10, 10, 60, 30)
+ box.Name = \"Box\"
+ Set box = ActiveSheet.Shapes.AddTextbox(1, 100, 10, 60, 30)
+ box.Name = \"Words\"
+ Set box = ActiveSheet.ChartObjects.Add(10, 60, 200, 100)
+ box.Name = \"Picture of it\"
+ box.Chart.SetSourceData Range(\"A1\")
+ Range(\"A1\").Select
+End Sub
+Public Sub Tell()
+ Dim said As String
+ said = TypeName(Selection)
+ If TypeName(Selection) <> \"Range\" Then
+  If ActiveChart Is Nothing Then said = said & \" \" & Selection.ShapeRange.Count
+ End If
+ If Not ActiveChart Is Nothing Then said = said & \" \" & ActiveChart.Parent.Name
+ Note said
+End Sub
+Public Sub Chart()
+ ActiveSheet.ChartObjects(1).Activate
+End Sub
+Public Sub Both()
+ ActiveSheet.Shapes.Range(Array(\"Box\", \"Words\")).Select
+End Sub
+Public Sub Cells1()
+ Range(\"B2\").Select
+End Sub
+"), "", "");
+    let watcher = bench.host.connect(Origin::User { view: ViewId("other".into()) }, WritePolicy::Commit);
+    watcher.welcome().unwrap();
+    let last = RefCell::new(None);
+    let shown = || {
+        while let Some(frame) = watcher.next_frame().unwrap() {
+            for event in frame.events {
+                if let Event::Selection { selection, .. } = event {
+                    last.replace(Some(selection.target));
+                }
+            }
+        }
+        last.borrow().clone().expect("a selection")
+    };
+    bench.runs("Make");
+    let sheet = bench.sheet();
+    let active = Some(Key(sheet.0, sheet.1, 1, 1));
+    let clicks = Cell::new(0);
+    let select = |target: SourceRef| {
+        clicks.set(clicks.get() + 1);
+        let selection = Selection { seq: 0, target, active, grouped: Vec::new(), item: None };
+        WorkbookPort::select(&bench.page, selection, clicks.get()).unwrap();
+    };
+    let object = |name: &str| SourceRef::Object { sheet, name: name.into() };
+    let both = SourceRef::Objects { sheet, names: vec!["Box".into(), "Words".into()] };
+    let cells = SourceRef::Cells { sheet, areas: vec![Area(active.unwrap(), active.unwrap())] };
+    for target in [object("Box"), object("Words"), object("Picture of it"), both.clone(), cells] {
+        select(target.clone());
+        bench.runs("Tell");
+        assert_eq!(shown(), target);
+    }
+    assert_eq!(bench.column(4), ["Rectangle 1", "TextBox 1", "ChartArea Picture of it", "DrawingObjects 2", "Range"]);
+    bench.runs("Chart");
+    assert_eq!(shown(), object("Picture of it"));
+    bench.runs("Both");
+    assert_eq!(shown(), both);
+    bench.runs("Cells1");
+    assert!(matches!(shown(), SourceRef::Cells { .. }));
+}
+
+/// The sheet, the workbook and the application hear of the followed link of a cell, and not of any other cell.
+#[test]
+fn macros_hear_of_a_followed_link() {
+    let bench = Bench::trusted(&format!("{LOG}Public Sub Follow()
+ Range(\"D1:D9\").ClearContents
+ Range(\"B2\").Hyperlinks(1).Follow
+ Note Selection.Address(0, 0)
+End Sub
+"), "Private Sub Worksheet_FollowHyperlink(ByVal Target As Hyperlink)
+ Note \"sheet \" & Target.SubAddress & \" \" & Target.Range.Address(0, 0)
+End Sub
+", "Private WithEvents App As Application
+Private Sub Workbook_Open()
+ Set App = Application
+End Sub
+Private Sub Workbook_SheetFollowHyperlink(ByVal Sh As Object, ByVal Target As Hyperlink)
+ Note \"book \" & Sh.Name & \" \" & Target.TextToDisplay
+End Sub
+Private Sub App_SheetFollowHyperlink(ByVal Sh As Object, ByVal Target As Hyperlink)
+ Note \"app \" & Target.Name
+End Sub
+");
+    let WorkbookReply::Answer(answer) = bench.summary().unwrap() else { panic!() };
+    assert_eq!(query::Summary::decode(answer).unwrap().body.heard_clicks, HeardClicks { links: true, ..HeardClicks::default() });
+    let at = {
+        let mut session = bench.session.borrow_mut();
+        let sheet = session.host().sheets()[0].id();
+        let at = CellKey::new(sheet, 2, 2).unwrap();
+        let link = calc_doc_model::ReviewLink {
+            area: calc_host::value::GridArea::cell(at),
+            location: Some("Cases!D1".into()),
+            display: Some("There".into()),
+            source: None,
+            target: None,
+            tooltip: None,
+        };
+        session.dispatch(calc_host::SkinIntent::Edit { edits: vec![calc_host::CellEdit::ReviewLinks { sheet, links: vec![link] }] });
+        at
+    };
+    let follow = |at: CellKey| {
+        let workbook = bench.session.borrow().host().skin_stamp().workbook;
+        bench.ask(WorkbookRequest::TellLinkFollowed { workbook, at: Key::of(at) }).unwrap();
+        bench.settle();
+    };
+    follow(at);
+    follow(CellKey::new(at.sheet(), 5, 5).unwrap());
+    assert_eq!(bench.column(4), ["sheet Cases!D1 B2", "book Cases ", "app There"]);
+    bench.runs("Follow");
+    assert_eq!(bench.column(4), ["sheet Cases!D1 B2", "book Cases ", "app There", "D1"]);
+    assert!(bench.failures().is_empty(), "{:?}", bench.failures());
 }
 
 /// Three `Application` variables, the one set last first. The second clears a variable and then asks: it goes
@@ -1844,7 +2183,8 @@ fn a_click_runs_the_macro_of_an_object() {
         list: Default::default(),
     };
     let controls = vec![control(1, "Go", "Button", "[0]!Clicked"), control(3, "Tick", "CheckBox", "Quick"), control(5, "Lost", "Button", "[0]!Gone"),
-        control(7, "Add", "Button", "[0]!'Named 4, \"by \"'"), control(9, "Few", "Button", "[0]!'Named 4'"), control(11, "Kept", "Button", "[0]!_xludf.Quick")];
+        control(7, "Add", "Button", "[0]!'Named 4, \"by \"'"), control(9, "Few", "Button", "[0]!'Named 4'"), control(11, "Kept", "Button", "[0]!_xludf.Quick"),
+        control(13, "Tool", "Button", "[0]!Addin.Clicked")];
     let edit = calc_host::SkinIntent::Edit { edits: vec![calc_host::CellEdit::Controls { sheet, controls }] };
     assert!(bench.session.borrow_mut().dispatch(edit).accepted());
 
@@ -1864,6 +2204,22 @@ fn a_click_runs_the_macro_of_an_object() {
     // Excel's file format marks a macro whose name could be a later function's.
     bench.use_object("Kept", ObjectUse::Press).unwrap();
     assert_eq!(bench.cell(3, 1), "Kept");
+    // A command of an add-in runs when the program has time.
+    struct Commands(RefCell<Vec<String>>);
+    impl calc_host::automation::AddinCommands for Commands {
+        fn knows(&self, name: &str) -> bool {
+            name.eq_ignore_ascii_case("ADDIN.CLICKED")
+        }
+        fn run(&self, name: &str) -> Result<(), String> {
+            self.0.borrow_mut().push(name.to_owned());
+            Ok(())
+        }
+    }
+    let commands = Rc::new(Commands(RefCell::default()));
+    bench.runtime.set_addin_commands(commands.clone());
+    bench.use_object("Tool", ObjectUse::Press).unwrap();
+    let _ = bench.runtime.run_due_scheduled_macro(true);
+    assert_eq!(*commands.0.borrow(), ["Addin.Clicked"]);
     assert_eq!(bench.failures(), Vec::<String>::new());
 }
 
@@ -2152,7 +2508,7 @@ End Sub
     assert_eq!(first.remove("ribbon").unwrap(), "tab  [group Menu Commands [menu Prices [button Change]], \
          group Custom Toolbars [button Row Height...541 is 541, comboBox Region=North [item North, item South], dropDown Month [item May, item June]]]");
     assert_eq!(first.remove("ContextMenuCell").unwrap(),
-        "contextMenu  [button Stamp this19, separator , menu More [toggleButton Ask, button Nothing off], separator ]");
+        "contextMenu  [button Stamp this19, separator , menu More [toggleButton Ask, button Nothing], separator ]");
     assert!(first.is_empty(), "{first:?}");
     press("Stamp this");
     assert_eq!(bench.column(4), ["stamp &Stamp this A1"]);
@@ -2170,10 +2526,85 @@ End Sub
 
     press("Change");
     let next = menus();
-    assert_eq!(next["ContextMenuCell"], "contextMenu  [separator , menu More [toggleButton Ask, button Nothing off], separator ]");
+    assert_eq!(next["ContextMenuCell"], "contextMenu  [separator , menu More [toggleButton Ask, button Nothing], separator ]");
     assert_eq!(next["ContextMenuWorkbookPly"], "contextMenu  off");
     assert_eq!(next["ShowPopup"], "contextMenu Mine [button Picked]");
     press("Picked");
     assert_eq!(bench.column(4)[5], "popup Picked A1");
     assert!(!menus().contains_key("ShowPopup"));
+}
+
+/// xlOil gives a workbook functions of its own: its command writes a module line by line, each function with unfinished code
+/// before its last line (`WorkbookScopeFunctions.cpp`). When the command is done, cells call them, whether a window shows the
+/// workbook or the command line has it open. The next time the module is emptied and written anew.
+#[test]
+fn cells_call_the_functions_that_an_add_in_writes_into_the_workbook() {
+    use calc_host::value::{CalcValue, ExcelText};
+    let text = |text: &str| CalcValue::text(ExcelText::from_interop_assignment(text));
+    let number = CalcValue::number;
+    for shown in [true, false] {
+        for level in [MacroSecurity::Unguarded, MacroSecurity::Guarded] {
+            let bench = Bench::at_level(level, calc_skin_host::MacroCarrier::Desktop, calc_host::blank_package().to_vec(), HostRuntime::new());
+            let macros = calc_skin_host::AddinMacros::default();
+            let access = RefCell::new(Vec::new());
+            let write = |factor: &str| {
+                let body = |workbook: Rc<dyn calc_host::c_api_macros::MacroWorkbook>| {
+                    let ask = |target: &CalcValue, member: &str, how: &str, given: &[CalcValue]| -> Vec<CalcValue> {
+                        let call = [&[target.clone(), text(member), text(how), text("")], given].concat();
+                        workbook.object(&call).as_array().unwrap().iter_row_major().cloned().collect()
+                    };
+                    let get = |target: &CalcValue, member: &str| ask(target, member, "get", &[])[1].clone();
+                    let book = get(&number(0.), "ActiveWorkbook");
+                    *access.borrow_mut() = ask(&book, "VBProject", "get", &[]);
+                    if access.borrow()[0] == text("x") {
+                        return Ok(());
+                    }
+                    let components = get(&access.borrow()[1], "VBComponents");
+                    let mut module = ask(&components, "Item", "call", &[text("xlOil_AutoGenerated")]);
+                    if module[0] == text("x") {
+                        module = ask(&components, "Add", "call", &[number(1.)]);
+                        assert_eq!(ask(&module[1], "Name", "put", &[text("xlOil_AutoGenerated")])[0], text("v"));
+                    }
+                    let code = get(&module[1], "CodeModule");
+                    ask(&code, "DeleteLines", "call", &[number(1.), get(&code, "CountOfLines")]);
+                    let lines = [
+                        "Declare PtrSafe Function localFunctionEntryPoint Lib \"xloil.dll\" (ByRef funcId as LongPtr,  ByRef ret as variant,  ByRef args as variant) as Long",
+                        "Public Function pySum(Optional x, _",
+                        "Optional y)",
+                        "  Dim xlo_args: xlo_args=Array(x,y)",
+                        &format!("  pySum = {factor} * (xlo_args(0) + xlo_args(1))"),
+                        "End Function",
+                        "Public Sub pyRun()",
+                        "  Dim dummy",
+                        "End Sub",
+                    ];
+                    for (at, line) in lines.iter().enumerate() {
+                        let answer = ask(&code, "InsertLines", "call", &[number(at as f64 + 1.), text(line)]);
+                        assert_ne!(answer[0], text("x"), "{line}: {answer:?}");
+                    }
+                    assert_eq!(get(&code, "CountOfLines"), number(lines.len() as f64));
+                    Ok(())
+                };
+                if shown {
+                    macros.run(&bench.host, None, "xlOil", body).unwrap();
+                } else {
+                    macros.run_unseen(&bench.runtime, &mut bench.session.borrow_mut(), level, "xlOil", body).unwrap();
+                }
+            };
+            write("1");
+            assert_eq!(access.borrow()[0], text("x"), "the person has not allowed it");
+            bench.runtime.set_macro_code_access(true);
+            write("1");
+            if level == MacroSecurity::Guarded {
+                assert_eq!(access.borrow()[0], text("x"), "never for Guarded code");
+                continue;
+            }
+            bench.enter(1, 1, "=pySum(2,3)").unwrap();
+            assert_eq!(bench.cell(1, 1), "5", "shown: {shown}");
+            write("10");
+            bench.enter(1, 2, "=pySum(2,A1)").unwrap();
+            bench.settle();
+            assert_eq!((bench.cell(1, 1), bench.cell(1, 2)), ("50".into(), "520".into()), "shown: {shown}");
+        }
+    }
 }

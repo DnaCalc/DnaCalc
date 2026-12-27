@@ -153,6 +153,8 @@ pub enum ObjectKey {
     Workbooks,
     /// An add-in of `AddIns` or `AddIns2`, by its file in full (dc-m990x).
     AddIn(String),
+    /// A file of `RecentFiles`, by its path. (dc-3zb90)
+    RecentFile(String),
     /// The ribbon control that an add-in of its own program passes on to a macro, as its callback got it.
     RibbonControl { id: String, tag: String },
     /// A workbook of the session, by the host's workbook identity.
@@ -351,6 +353,8 @@ pub enum PaintLevel {
     LineColor,
     /// `Format.Shadow` (`ShadowFormat`). (dc-3zb90)
     Shadow,
+    /// `Format.Shadow.ForeColor` (`ColorFormat`). (dc-3zb90)
+    ShadowColor,
     /// `Format.Fill.GradientStops`. (dc-3zb90)
     Stops,
 }
@@ -366,6 +370,8 @@ pub enum ChartElement {
     Title,
     /// The legend.
     Legend,
+    /// An entry of the legend, by the number the file knows it by.
+    LegendEntry(u32),
     /// The line of an axis.
     Axis(u8),
     /// The labels along an axis.
@@ -382,8 +388,42 @@ pub enum ChartElement {
     Trendline(u32, u32),
     /// The error bars of a series, by its key.
     ErrorBars(u32),
+    /// The lines from the labels of a series to its points, by its key.
+    LeaderLines(u32),
+    /// Lines or bars that a chart group has besides its series, by the place of its plot.
+    Group(GroupPart, u32),
     /// The data table under the plot.
     Table,
+    /// The floor or the walls of a chart in space.
+    Wall(Wall),
+}
+
+/// What a chart group draws besides its series. (dc-3zb90)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum GroupPart {
+    /// The lines from the points to the axis.
+    DropLines,
+    /// The lines from the highest to the lowest series.
+    HiLoLines,
+    /// The lines that join the parts of stacked bars, or a pie with the second one.
+    SeriesLines,
+    /// The bars where the last series is above the first.
+    UpBars,
+    /// The bars where it is below.
+    DownBars,
+}
+
+/// The surfaces around a chart in space. (dc-3zb90)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Wall {
+    /// The surface it stands on.
+    Floor,
+    /// The wall beside it.
+    Side,
+    /// The wall behind it.
+    Back,
+    /// Both walls: `Chart.Walls`.
+    Both,
 }
 
 /// Which side of a [`ChartElement`] an object is, where its interface does not tell. (dc-3zb90)
@@ -397,6 +437,10 @@ pub enum ElementFace {
     Line,
     /// `Font2.Fill` and its `ForeColor`.
     Text,
+    /// `Format.Shadow`.
+    Shadow,
+    /// `Format.Shadow.ForeColor`.
+    ShadowColor,
     /// `Characters(Start, Length)` of a part of the text, from a character on, counted from 0, and its `Font`.
     /// `Characters` without either has `u32::MAX` characters.
     Part(u32, u32),
@@ -470,10 +514,16 @@ pub enum BookPart {
     Connection(u32),
     /// `Workbook.CustomViews`.
     CustomViews,
+    /// One of them, by its identity. (dc-yw6b7)
+    CustomView(String),
     /// `Workbook.TableStyles`.
     TableStyles,
     /// One of them, by its name.
     TableStyle(String),
+    /// `TableStyle.TableStyleElements`, by the style's name. (dc-3zb90)
+    StyleElements(String),
+    /// One of them, by its `XlTableStyleElementType` number, or a part of its format.
+    StyleElement(String, u8, StylePart),
     /// `Workbook.Theme` or something in it. (dc-3zb90)
     Theme(ThemePlace),
     /// `BuiltinDocumentProperties` (`false`) or `CustomDocumentProperties`.
@@ -490,8 +540,31 @@ pub enum BookPart {
     IconSets,
     /// One of them, by its `XlIconSet` number.
     IconSet(u8),
+    /// One of its icons: the set, and the icon counted from one.
+    Icon(u8, u8),
+    /// `Workbook.PublishObjects`.
+    AllPublished,
+    /// One of them, by a number of its own.
+    Published(u32),
+    /// `Workbook.WebOptions`.
+    WebOptions,
     /// `Workbook.VBProject` or something in it, or `Application.VBE`. (dc-oxh8w.41)
     Code(CodePlace),
+    /// `Workbook.Queries`. (dc-3zb90)
+    Queries,
+    /// One of them, by a number of its own, because its name can change while a macro holds it.
+    Query(u32),
+}
+
+/// What a `TableStyleElement` holds. (dc-3zb90)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum StylePart {
+    Itself,
+    Interior,
+    Font,
+    Borders,
+    /// One of the borders, by its `XlBordersIndex`.
+    Border(i32),
 }
 
 /// The macros of a workbook as macros see them (the library VBIDE). A module goes by a number of its own, because its name
@@ -514,6 +587,18 @@ pub enum CodePlace {
     Properties(u32),
     /// One of them, by its name.
     Property(u32, String),
+    /// The `Designer` of a UserForm.
+    Design(u32),
+    /// A control or a page on it, by the number that the design gives it.
+    Control(u32, u32),
+    /// The `Controls` of the form (`None`), or of a frame or page on it.
+    Controls(u32, Option<u32>),
+    /// The font of the form or of a control.
+    DesignFont(u32, Option<u32>),
+    /// The `Pages` or `Tabs` of a control.
+    Tabs(u32, u32),
+    /// A tab of a TabStrip, counted from 0.
+    Tab(u32, u32, u32),
     /// `VBProject.References`.
     References,
     /// One of them, by its name.
@@ -528,6 +613,16 @@ pub enum CodePlace {
     Tools,
     /// The editor's window, or that of a module.
     Window(Option<u32>),
+    /// The window in which a UserForm is designed.
+    DesignWindow(u32),
+    /// The windows docked in the editor's window (`None`) or in a module's.
+    LinkedWindows(Option<u32>),
+    /// `VBE.Events`.
+    Events,
+    /// `Events.ReferencesEvents` of a project.
+    ReferencesEvents,
+    /// `Events.CommandBarEvents` of the control with this token. It is of no workbook.
+    BarEvents(u64),
 }
 
 /// `SlicerCaches` and the objects in it. A cache goes by its name, and an item by its value: `None` is the empty cells'.
@@ -641,6 +736,10 @@ pub enum ReportItem {
     Outline,
     /// What the sheet's protection allows.
     Protection,
+    /// The ranges of the sheet that people may change while it is protected. (dc-3zb90)
+    EditRanges,
+    /// One of them, by its title.
+    EditRange(String),
     /// The hyperlinks of the sheet.
     Hyperlinks,
     /// The filter of the worksheet, or of the table with that part.
@@ -649,6 +748,8 @@ pub enum ReportItem {
     Filters(Option<String>),
     /// The filter of one column, counted from zero.
     Filter(Option<String>, u32),
+    /// How the workbook's window with that number shows the sheet (`Window.SheetViews`).
+    View(u32),
     /// The `Sort` object of the worksheet, its filter or a table.
     Sort(SortPlace),
     /// The sort keys a program collects there.
@@ -707,6 +808,8 @@ pub enum ReportItem {
     ChartObject(String),
     /// The chart within a frame, identified by chart part or pending chart token.
     Chart(String),
+    /// The page setup of a chart on a worksheet, by chart part. (dc-3zb90)
+    ChartPage(String),
     /// A chart sheet retained from the workbook whose plot could not be loaded.
     ChartSheet,
     /// The title of the chart identified by chart part or pending chart token.
@@ -782,6 +885,8 @@ pub enum ReportItem {
     ShapeTextColour(u32),
     /// A freeform being built (`Shapes.BuildFreeform`), by its number, and the drawing it is for.
     Freeform(u32, Box<ReportItem>),
+    /// A cell of the worksheet that Watch Window follows, by its row and column. (dc-3zb90)
+    Watch(u32, u32),
     /// The worksheet's scenarios, and one of them by its name.
     Scenarios,
     Scenario(String),
@@ -789,6 +894,8 @@ pub enum ReportItem {
     OleObjects,
     /// An ActiveX control or embedded object of the worksheet, by its name.
     OleObject(String),
+    /// The same for a control that an add-in put on the sheet, by the number of its shape: its name can change.
+    PlacedControl(u32),
     /// The text frame of the shape identified by its drawing ID.
     TextFrame2(u32),
     /// The text range of the shape identified by its drawing ID.
@@ -835,4 +942,77 @@ pub enum ReportItem {
     ConditionVisual(u32, VisualPart),
     /// One page break: horizontal (`true`) or vertical, and the row or column after the break.
     PageBreak(bool, u32),
+}
+
+impl ReportItem {
+    /// The part of the chart that this is, or belongs to.
+    pub fn chart_part(&self) -> Option<&str> {
+        match self {
+            Self::ChartObject(part)
+            | Self::Chart(part)
+            | Self::ChartPage(part)
+            | Self::ChartTitle(part)
+            | Self::ChartShape(part)
+            | Self::ChartShapes(part)
+            | Self::SeriesCollection(part)
+            | Self::FullSeriesCollection(part)
+            | Self::Series(part, _)
+            | Self::DataLabels(part, _)
+            | Self::DataLabel(part, ..)
+            | Self::ChartGroups(part, _)
+            | Self::ChartGroup(part, _)
+            | Self::Points(part, _)
+            | Self::Point(part, ..)
+            | Self::Trendlines(part, _)
+            | Self::Trendline(part, ..)
+            | Self::ErrorBars(part, _)
+            | Self::ChartArea(part)
+            | Self::PlotArea(part)
+            | Self::ChartPaint(part, ..)
+            | Self::ChartBorder(part, _)
+            | Self::SeriesInterior(part, _)
+            | Self::SeriesBorder(part, _)
+            | Self::Axis(part, _)
+            | Self::AxisTitle(part, _)
+            | Self::TickLabels(part, _)
+            | Self::ChartElement(part, ..)
+            | Self::LegendEntry(part, _) => Some(part),
+            _ => None,
+        }
+    }
+    /// [`Self::chart_part`], to put another in its place.
+    pub fn chart_part_mut(&mut self) -> Option<&mut String> {
+        match self {
+            Self::ChartObject(part)
+            | Self::Chart(part)
+            | Self::ChartPage(part)
+            | Self::ChartTitle(part)
+            | Self::ChartShape(part)
+            | Self::ChartShapes(part)
+            | Self::SeriesCollection(part)
+            | Self::FullSeriesCollection(part)
+            | Self::Series(part, _)
+            | Self::DataLabels(part, _)
+            | Self::DataLabel(part, ..)
+            | Self::ChartGroups(part, _)
+            | Self::ChartGroup(part, _)
+            | Self::Points(part, _)
+            | Self::Point(part, ..)
+            | Self::Trendlines(part, _)
+            | Self::Trendline(part, ..)
+            | Self::ErrorBars(part, _)
+            | Self::ChartArea(part)
+            | Self::PlotArea(part)
+            | Self::ChartPaint(part, ..)
+            | Self::ChartBorder(part, _)
+            | Self::SeriesInterior(part, _)
+            | Self::SeriesBorder(part, _)
+            | Self::Axis(part, _)
+            | Self::AxisTitle(part, _)
+            | Self::TickLabels(part, _)
+            | Self::ChartElement(part, ..)
+            | Self::LegendEntry(part, _) => Some(part),
+            _ => None,
+        }
+    }
 }

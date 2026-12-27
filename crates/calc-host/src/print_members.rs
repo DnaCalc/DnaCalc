@@ -214,9 +214,10 @@ fn join(areas: impl Iterator<Item = String>) -> String {
 pub fn read(host: &HostState, sheet: SheetId, member: &str) -> Option<PrintValue> {
     use PrintValue::*;
     let s = host.model().definitions().page_setup(sheet);
+    let chart_sheet = crate::chart::is_chart_sheet(host, sheet);
     let fit = flag(&s, "pageSetUpPr", "fitToPage", false);
     Some(match member {
-        "Orientation" => Int(if s.get("pageSetup", "orientation") == Some("landscape") {
+        "Orientation" => Int(if s.get("pageSetup", "orientation").map_or(chart_sheet, |held| held == "landscape") {
             XL_LANDSCAPE
         } else {
             XL_PORTRAIT

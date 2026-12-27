@@ -30,6 +30,11 @@ pub(crate) fn guid(id: InterfaceId) -> GUID {
         data4: g.data4,
     }
 }
+/// Whether `iid` is the interface `at` itself, or the hidden one with its members in slots.
+fn is_interface(at: InterfaceId, iid: &GUID) -> bool {
+    let own = guid(at);
+    *iid == own || iid.data2 == 1 && *iid == GUID { data2: 1, ..own } && Descriptor::get().direct_members(at).is_some()
+}
 pub(crate) fn id(name: &str) -> InterfaceId {
     let descriptor = Descriptor::get();
     descriptor.default_interface(descriptor.id(name).expect("descriptor interface"))
@@ -95,6 +100,16 @@ struct TearOff {
 pub(crate) struct RawVtable<const N: usize>(pub [*const c_void; N]);
 // Every entry is an immutable function address, used only through its declared ABI.
 unsafe impl<const N: usize> Sync for RawVtable<N> {}
+/// The getter `D` where it returns its object directly: null for none, as there is no place for an error.
+unsafe extern "system" fn direct<const D: i32>(this: *mut Wrapper) -> *mut c_void {
+    let mut result = VARIANT::default();
+    let none = DISPPARAMS::default();
+    let status = unsafe {
+        invoke(this, D, &GUID::zeroed(), 0, DISPATCH_PROPERTYGET.0, &none, &mut result, ptr::null_mut(), ptr::null_mut())
+    };
+    let object = status.is_ok().then(|| IDispatch::try_from(&result).ok()).flatten();
+    object.map_or(ptr::null_mut(), IDispatch::into_raw)
+}
 include!(concat!(env!("OUT_DIR"), "/vtables.rs"));
 
 impl Wrapper {
@@ -120,7 +135,7 @@ pub(crate) fn wrap(state: &Rc<State>, target: &ObjectRef) -> Result<IDispatch, A
     // Incomplete inherited layouts still work through IDispatch. Their IID is never advertised.
     let table = generated_vtable(interface)
         .unwrap_or_else(|| generated_vtable(id("Window")).expect("complete IDispatch layout"));
-    let mut wrapper = Box::new(Wrapper {
+    let wrapper = Box::into_raw(Box::new(Wrapper {
         vtable: table.as_ptr(),
         references: AtomicU32::new(1),
         target: ObjectRef {
@@ -142,16 +157,16 @@ pub(crate) fn wrap(state: &Rc<State>, target: &ObjectRef) -> Result<IDispatch, A
             vtable: CONNECTION.0.as_ptr(),
             owner: ptr::null_mut(),
         },
-    });
-    let pointer = &mut *wrapper as *mut Wrapper;
-    wrapper.support.owner = pointer;
-    wrapper.container.owner = pointer;
-    wrapper.connection.owner = pointer;
-    state
-        .wrappers
-        .borrow_mut()
-        .insert(pointer as usize, wrapper.target.clone());
-    let dispatch = unsafe { IDispatch::from_raw(Box::into_raw(wrapper).cast()) };
+    }));
+    // The object itself holds these, so they come from the pointer that its clients get.
+    let target = unsafe {
+        (*wrapper).support.owner = wrapper;
+        (*wrapper).container.owner = wrapper;
+        (*wrapper).connection.owner = wrapper;
+        (*wrapper).target.clone()
+    };
+    state.wrappers.borrow_mut().insert(wrapper as usize, target);
+    let dispatch = unsafe { IDispatch::from_raw(wrapper.cast()) };
     if application {
         *state.application_wrapper.borrow_mut() = Some(dispatch.clone());
     }
@@ -174,7 +189,7 @@ pub(crate) unsafe fn query_raw(this: *mut Wrapper, iid: &GUID, out: *mut *mut c_
     let mut matches = *iid == IUnknown::IID || *iid == IDispatch::IID;
     while let Some(at) = interface {
         // DNA Calc's own library describes every interface as a dispatch interface.
-        matches |= generated_vtable(at).is_some() && *iid == guid(at) || *iid == typeinfo::own_iid(guid(at));
+        matches |= generated_vtable(at).is_some() && is_interface(at, iid) || *iid == typeinfo::own_iid(guid(at));
         interface = descriptor
             .ty(at)
             .base
@@ -192,6 +207,7 @@ pub(crate) unsafe fn query_raw(this: *mut Wrapper, iid: &GUID, out: *mut *mut c_
     } else if *iid == IExternalConnection::IID {
         (&wrapper.connection as *const TearOff).cast_mut().cast()
     } else {
+        calc_xll_abi::log(|| format!("{} has no interface {iid:?}", crate::dispatch::type_name(&wrapper.target)));
         return E_NOINTERFACE;
     };
     unsafe {
@@ -286,6 +302,10 @@ unsafe extern "system" fn type_info(
     out: *mut *mut c_void,
 ) -> HRESULT {
     abi(|| {
+        // Before the pointer is touched.
+        if index != 0 {
+            return DISP_E_BADINDEX;
+        }
         if out.is_null() {
             return E_POINTER;
         }
@@ -295,9 +315,6 @@ unsafe extern "system" fn type_info(
         let wrapper = unsafe { &*this };
         if let Err(e) = wrapper.state() {
             return error(&e, ptr::null_mut());
-        }
-        if index != 0 {
-            return DISP_E_BADINDEX;
         }
         match typeinfo::get(wrapper.target.interface) {
             Ok(info) => {
@@ -335,7 +352,7 @@ unsafe extern "system" fn supports(this: *mut TearOff, iid: *const GUID) -> HRES
         let descriptor = Descriptor::get();
         let mut interface = Some(owner.target.interface);
         while let Some(at) = interface {
-            if generated_vtable(at).is_some() && unsafe { *iid } == guid(at) {
+            if generated_vtable(at).is_some() && is_interface(at, unsafe { &*iid }) {
                 return S_OK;
             }
             interface = descriptor

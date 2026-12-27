@@ -18,6 +18,8 @@ using System.Runtime.Loader;
 using System.Text.Json;
 using ExcelDna.Integration;
 using Microsoft.Office.Interop.Excel;
+// Excel has a type of this name too, for smart tags.
+using Action = System.Action;
 
 namespace DnaCalc.ComAddIns
 {
@@ -115,8 +117,9 @@ namespace DnaCalc.ComAddIns
                 object told = XlCall.Excel(XlDnaPane, name);
                 string json = told is object[,] pieces ? string.Concat(pieces.Cast<object>()) : told as string;
                 if (string.IsNullOrEmpty(json)) return null;
-                if (!json.StartsWith("{\"event\":\"placed\"", StringComparison.Ordinal)) return json;
-                s_panes.Find(one => one.Name == name)?.Placed(json);
+                JsonElement what = JsonDocument.Parse(json).RootElement;
+                if (what.ValueKind != JsonValueKind.Object || !what.TryGetProperty("event", out JsonElement kind) || !kind.ValueEquals("placed")) return json;
+                s_panes.Find(one => one.Name == name)?.Placed(what);
             }
         }
 
@@ -146,7 +149,12 @@ namespace DnaCalc.ComAddIns
         readonly object _control;
         readonly Dictionary<string, Delegate> _handlers = new Dictionary<string, Delegate>();
         bool _visible, _deleted;
-        int _dock = Right, _restrict, _width, _height;
+        int _dock = Right, _restrict;
+        // The sizes are Excel's, as crates/calc-com-host/src/pane_sizes.rs has them for Windows: in pixels at 100 % scaling. A docked
+        // pane has one size of its own, its depth, and keeps it at another edge. A floating one has two.
+        const int First = 216, Least = 80;
+        const double Points = 0.75;
+        int _depth, _floatingWidth = First, _floatingHeight = 242;
 
         internal TaskPane(object control, string title, object application, object window)
         {
@@ -172,8 +180,9 @@ namespace DnaCalc.ComAddIns
                 if (value == _visible) return;
                 if (value)
                 {
+                    if (_depth == 0) _depth = First;
                     // Its place first, so that it doesn't jump.
-                    Place();
+                    Place(true);
                     Do("ShowInPane", Title);
                 }
                 else Do("ClosePane");
@@ -209,27 +218,31 @@ namespace DnaCalc.ComAddIns
             }
         }
 
-        // In points. Microsoft's description of the same members in VSTO: a pane at the side has no height of its own.
+        bool Flat => _dock is Top or Bottom;
+
+        // The side that follows the window can't be set. Excel answers how long it is, and here nobody tells: 0.
         public int Height
         {
-            get => _dock is Left or Right ? 0 : _height;
+            get => _dock == Floating ? _floatingHeight : Flat ? _depth : 0;
             set
             {
                 There();
-                if (_dock is Left or Right) throw new COMException("The height of a pane at the left or right can't be set.", unchecked((int)0x80004005));
-                _height = value;
+                if (_dock == Floating) _floatingHeight = Math.Max(value, 0);
+                else if (Flat) _depth = Math.Max(value, 0);
+                else throw new COMException("The specified height is invalid or cannot be set because of the current dock position.", unchecked((int)0x80004005));
                 Place();
             }
         }
 
         public int Width
         {
-            get => _dock is Top or Bottom ? 0 : _width;
+            get => _dock == Floating ? _floatingWidth : Flat ? 0 : _depth;
             set
             {
                 There();
-                if (_dock is Top or Bottom) throw new COMException("The width of a pane at the top or bottom can't be set.", unchecked((int)0x80004005));
-                _width = value;
+                if (Flat) throw new COMException("The specified width is invalid or cannot be set because of the current dock position.", unchecked((int)0x80004005));
+                if (_dock == Floating) _floatingWidth = Math.Max(value, 0);
+                else _depth = Math.Max(value, Least);
                 Place();
             }
         }
@@ -255,27 +268,28 @@ namespace DnaCalc.ComAddIns
             found.Invoke(_control, BindingFlags.DoNotWrapExceptions, null, arguments, null);
         }
 
-        void Place()
+        void Place() => Place(_visible);
+
+        void Place(bool visible)
         {
-            var place = new Dictionary<string, object> { ["dock"] = s_places[_dock], ["restrict"] = s_restricts[_restrict] };
-            if (_width > 0) place["width"] = _width;
-            if (_height > 0) place["height"] = _height;
+            var place = new Dictionary<string, object> { ["visible"] = visible, ["dock"] = s_places[_dock], ["restrict"] = s_restricts[_restrict] };
+            (int width, int height) = _dock == Floating ? (_floatingWidth, _floatingHeight) : (_depth, Flat ? _depth : _floatingHeight);
+            if (width > 0) place["width"] = width * Points;
+            if (height > 0) place["height"] = height * Points;
             PaneFactory.Place(Name, Title, JsonSerializer.Serialize(place));
         }
 
-        /// <summary>The person moved the pane or changed its size.</summary>
-        internal void Placed(string json)
+        /// <summary>The person moved the pane, changed its size or closed it, which only hides it.</summary>
+        internal void Placed(JsonElement now)
         {
-            JsonElement now = JsonDocument.Parse(json).RootElement;
-            int Points(string name, int before) => now.TryGetProperty(name, out JsonElement one) ? (int)Math.Round(one.GetDouble()) : before;
-            _width = Points("width", _width);
-            _height = Points("height", _height);
-            int dock = now.TryGetProperty("dock", out JsonElement at) ? Array.IndexOf(s_places, at.GetString()) : -1;
-            if (dock >= 0 && dock != _dock)
-            {
-                _dock = dock;
-                Tell("DockPositionStateChange");
-            }
+            int Pixels(string name, int before) => now.TryGetProperty(name, out JsonElement one) ? (int)Math.Round(one.GetDouble() / Points) : before;
+            int before = _dock;
+            if (now.TryGetProperty("dock", out JsonElement at) && Array.IndexOf(s_places, at.GetString()) is >= 0 and int dock) _dock = dock;
+            if (_dock == Floating) (_floatingWidth, _floatingHeight) = (Pixels("width", _floatingWidth), Pixels("height", _floatingHeight));
+            // At the top and bottom too: the page gives the depth as both.
+            else _depth = Pixels("width", _depth);
+            if (_dock != before) Tell("DockPositionStateChange");
+            if (now.TryGetProperty("visible", out JsonElement visible)) Shown(visible.GetBoolean());
         }
 
         void Shown(bool visible)

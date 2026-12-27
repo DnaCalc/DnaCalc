@@ -22,6 +22,8 @@ const BUTTON: (f32, f32) = (50. * ACROSS, 14. * DOWN);
 const BOX: f32 = 12. * DOWN;
 const CHECK: f32 = 11. * DOWN;
 const LINE: f32 = 8. * DOWN;
+/// A line of text that goes on over several: what Segoe UI needs, which is more than a [`LINE`].
+const TEXT_LINE: f32 = 12.;
 const TAB: f32 = 14. * DOWN;
 /// A check box or an option button with the space before its text.
 const MARK: f32 = 12. * ACROSS;
@@ -49,6 +51,8 @@ pub struct Sizes<'a> {
     /// The room of a field that the page draws itself, with its label, instead of the frame. A field of its
     /// family's own drawing is always one of these.
     pub own: &'a dyn Fn(FieldId) -> Option<(f32, f32)>,
+    /// What a note says that has no words of its own ([`Kind::Note`]).
+    pub said: &'a dyn Fn(FieldId) -> Option<String>,
 }
 
 /// The room of a part that nothing says the size of.
@@ -136,7 +140,7 @@ pub struct Layout {
 }
 
 /// Which letter of a caption is its access key.
-fn marked(label: &str) -> (String, Option<usize>) {
+pub(super) fn marked(label: &str) -> (String, Option<usize>) {
     let (text, key) = caption(label);
     // `&&` is an ampersand; the first other mark names the key.
     let mut at = 0;
@@ -151,6 +155,12 @@ fn marked(label: &str) -> (String, Option<usize>) {
         }
     });
     (text, mark)
+}
+
+/// How high a label or a note of `lines` lines is.
+fn text_height(lines: usize) -> f32 {
+    // The first line stands a little below the label's edge, and a page may draw the last one a pixel lower.
+    if lines < 2 { LINE } else { lines as f32 * TEXT_LINE + 1.5 }
 }
 
 /// `text` in lines no wider than `width`. A word that is wider has a line of its own.
@@ -336,7 +346,7 @@ fn place(field: &Field, x: f32, mut y: f32, width: f32, labels: f32, sizes: Size
                 wide -= labels + LABEL.0;
             } else if !label.is_empty() {
                 let lines = wrapped(&label, width, sizes);
-                let high = lines.len() as f32 * LINE;
+                let high = text_height(lines.len());
                 let mark = marked(field.label).1;
                 out.push(Placed { lines, mark, ..plain(id, Part::Label, Rect::new(x, y, width, high)) });
                 y += high + LABEL.1;
@@ -380,8 +390,9 @@ fn place(field: &Field, x: f32, mut y: f32, width: f32, labels: f32, sizes: Size
             y + high
         }
         Kind::Note => {
-            let lines = wrapped(field.label, width, sizes);
-            let high = lines.len() as f32 * LINE;
+            let own = field.label.trim().is_empty().then(|| (sizes.said)(id).unwrap_or_default());
+            let lines = wrapped(own.as_deref().unwrap_or(field.label), width, sizes);
+            let high = text_height(lines.len().max(field.label.lines().count()));
             out.push(Placed { lines, ..plain(id, Part::Note, Rect::new(x, y, width, high)) });
             y + high
         }
@@ -520,7 +531,7 @@ pub fn layout(spec: &Spec, shown: &dyn Fn(FieldId) -> bool, sizes: Sizes<'_>) ->
         moved(&mut placed, area.x + inset.0, area.y + inset.1);
         placed
     }).collect();
-    let message = Rect::new(MARGIN.0, area.bottom() + GAP.1, area.width, 2. * LINE);
+    let message = Rect::new(MARGIN.0, area.bottom() + GAP.1, area.width, text_height(2));
     let y = message.bottom() + GAP.1;
     let mut x = area.right() - footer;
     let buttons = captions.into_iter().map(|(part, text)| {
@@ -537,7 +548,7 @@ pub(crate) mod tests {
     use super::*;
 
     /// Every letter is five points wide.
-    pub(crate) const SIZES: Sizes<'static> = Sizes { text: &five, own: &|_| None };
+    pub(crate) const SIZES: Sizes<'static> = Sizes { text: &five, own: &|_| None, said: &|_| None };
 
     fn five(text: &str) -> f32 {
         text.chars().count() as f32 * 5.
@@ -599,6 +610,18 @@ pub(crate) mod tests {
         assert_eq!(shown.panels[0][0].lines.join(" "), text);
         assert!(shown.panels[0][0].lines.iter().all(|line| five(line) <= WIDEST));
         assert_eq!(shown.buttons.iter().map(|button| button.lines[0].as_str()).collect::<Vec<_>>(), ["OK"]);
+    }
+
+    #[test]
+    fn a_note_without_words_of_its_own_says_the_text_of_its_field() {
+        let spec = one(vec![Field::new("about", "\n\n\n", Kind::Note), Field::new("name", "Name", Kind::Edit { max_length: 255 })]);
+        let high = |said: &'static str| {
+            let shown = layout(&spec, &all, Sizes { said: &|_| Some(said.into()), ..SIZES });
+            assert_eq!(shown.panels[0][0].lines.join(" "), said);
+            shown.height
+        };
+        // It keeps the room of its empty lines, so a longer text moves nothing.
+        assert_eq!(high("Adds."), high("Adds two numbers, and says what they are together."));
     }
 
     #[test]

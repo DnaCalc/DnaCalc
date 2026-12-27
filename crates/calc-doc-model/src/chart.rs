@@ -98,8 +98,32 @@ pub struct ChartLabels {
     pub moved: Option<(String, String)>,
     /// `showLeaderLines`: lines from labels that were moved to their points.
     pub leaders: bool,
+    /// `leaderLines/spPr`: what those lines are drawn with.
+    pub leader_paint: ChartPaint,
     /// `txPr/a:bodyPr rot`: how far the text is turned, in 60000ths of a degree clockwise.
     pub turn: Option<i32>,
+    /// `c15:showDataLabelsRange`: the text of the cell in [`ChartSeries::label_cells`].
+    pub cells: bool,
+    /// `showLegendKey`: the series' key of the legend beside the text.
+    pub legend_key: bool,
+    /// `showBubbleSize`.
+    pub bubble_size: bool,
+    /// The text in `source` has fields, each written as its `a:fld type` in brackets: `[CELLRANGE]`, `[VALUE]`.
+    pub fields: bool,
+    /// `txPr/a:p/a:pPr algn`: `l`, `ctr`, `r`, `just` or `dist`.
+    pub align: Option<String>,
+    /// `txPr/a:p/a:pPr rtl`.
+    pub right_to_left: Option<bool>,
+}
+
+/// The fields that the text of a label can have, as the file names them (`a:fld type`).
+pub const LABEL_FIELDS: [&str; 8] = ["CELLRANGE", "SERIESNAME", "CATEGORYNAME", "VALUE", "XVALUE", "YVALUE", "BUBBLESIZE", "PERCENTAGE"];
+
+impl ChartLabels {
+    /// Whether there is anything to show.
+    pub fn shows(&self) -> bool {
+        !self.deleted && (self.value || self.category || self.series || self.percent || self.cells || self.bubble_size || self.legend_key)
+    }
 }
 
 /// One `c:errBars` of a series (dc-zjsg.6), as the file states it.
@@ -157,6 +181,8 @@ pub struct ChartPaint {
     pub width: Option<u32>,
     /// `a:prstDash val`.
     pub dash: Option<String>,
+    /// `a:effectLst`'s `a:outerShdw`.
+    pub shadow: Option<crate::ShapeShadow>,
 }
 
 /// Where someone put an element of a chart (`c:manualLayout`). The numbers stay as the file writes them.
@@ -188,8 +214,10 @@ pub struct ChartGradient {
     pub stops: Vec<(u32, Option<String>)>,
     /// `a:lin ang`, in 60000ths of a degree clockwise.
     pub angle: Option<i32>,
-    /// `a:path`: the colors run from the middle outward.
+    /// `a:path`: the colors run from the middle outward, or from `focus`.
     pub path: bool,
+    /// `a:fillToRect` `l`, `t`, `r`, `b` of a path in 100000ths; `None` for the middle.
+    pub focus: Option<[u32; 4]>,
     /// `a:pattFill`: no gradient but a pattern of this preset, whose lines have the first color and whose ground the second.
     pub pattern: Option<String>,
 }
@@ -256,6 +284,8 @@ pub struct ChartSeries {
     pub error_bars: Vec<ChartErrorBars>,
     /// What the series' `c:dLbls` shows, for drawing (dc-zjsg.6).
     pub labels: Option<ChartLabels>,
+    /// The cells whose texts the labels can show (`c15:datalabelsRange`).
+    pub label_cells: Option<ChartData>,
     /// The series' fill (`c:spPr/a:solidFill`): `RRGGBB` (`a:srgbClr`) or a scheme colour's name
     /// (`a:schemeClr`, e.g. `accent2`) with the modifiers it holds (`accent2+lumMod=60000`).
     pub fill: Option<String>,
@@ -307,6 +337,8 @@ pub struct ChartPlot {
     pub drop_lines: bool,
     /// The outline of the drop lines as the file states it.
     pub drop_paint: ChartPaint,
+    /// The outline of `c:serLines`, which the settings say are there.
+    pub series_lines_paint: ChartPaint,
     /// `c:upBars` and `c:downBars`, as the file paints them.
     pub up_paint: ChartPaint,
     pub down_paint: ChartPaint,
@@ -448,6 +480,7 @@ pub struct Chart {
     pub plot_border: ChartBorder,
     /// Multiple rich runs or paragraphs need a text-range editing model.
     pub element_text_complex: std::collections::BTreeSet<String>,
+    /// `legend-entry:` with a number is an entry of the legend, which says only what differs from the legend.
     pub element_text: std::collections::BTreeMap<String, ChartTextStyle>,
     /// The fill and the outline of the titles and of the legend (`c:spPr`), by the keys of `element_text`.
     pub element_paint: std::collections::BTreeMap<String, ChartPaint>,
@@ -476,7 +509,7 @@ impl ChartSeries {
     pub fn sources(&self) -> impl Iterator<Item = &ChartData> {
         let bars = self.error_bars.iter().flat_map(|bars| [&bars.plus, &bars.minus]);
         let labels = self.labels.iter().flat_map(|labels| &labels.points).map(|(_, point)| &point.source);
-        [&self.name, &self.categories, &self.values, &self.bubble_sizes].into_iter().chain(bars).chain(labels).flatten()
+        [&self.name, &self.categories, &self.values, &self.bubble_sizes].into_iter().chain(bars).chain(labels).chain([&self.label_cells]).flatten()
     }
 
     /// [`ChartSeries::sources`], to change.
@@ -484,7 +517,7 @@ impl ChartSeries {
         let bars = self.error_bars.iter_mut().flat_map(|bars| [&mut bars.plus, &mut bars.minus]);
         let labels = self.labels.iter_mut().flat_map(|labels| &mut labels.points).map(|(_, point)| &mut point.source);
         [&mut self.name, &mut self.categories, &mut self.values, &mut self.bubble_sizes]
-            .into_iter().chain(bars).chain(labels).flatten()
+            .into_iter().chain(bars).chain(labels).chain([&mut self.label_cells]).flatten()
     }
 }
 
@@ -649,6 +682,9 @@ pub struct ChartAxis {
     pub display_unit: Option<String>,
     /// `c:dispUnitsLbl`: the axis says in what its labels count.
     pub display_unit_label: bool,
+    /// Settings that nothing here is drawn by, as the file writes them, by the element's name: `lblAlgn`, `lblOffset`,
+    /// `noMultiLvlLbl`.
+    pub settings: std::collections::BTreeMap<String, String>,
 }
 
 impl ChartAxis {

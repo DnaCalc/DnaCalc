@@ -597,6 +597,11 @@ fn build_cube(data: &calc_doc_model::DataModel) -> calc_func::CubeLookup {
 }
 
 impl WorkbookFacts for HostFacts {
+    fn array_area(&self, cell: CellKey) -> Option<GridArea> {
+        let array = self.model.array_containing(cell)?;
+        (array.kind() == calc_doc_model::ArrayKind::Legacy).then(|| array.area())
+    }
+
     fn open_worksheets(&self) -> Option<u32> {
         Some(self.open_worksheets)
     }

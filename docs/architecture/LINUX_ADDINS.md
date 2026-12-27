@@ -4,7 +4,7 @@ For someone, or an agent, who has an add-in for Excel or wants to write one. An 
 Linux. The same source, built again, does: worksheet functions, functions that answer later, live data, commands, panes.
 Nothing here needs Windows, Excel or Wine.
 This is the portable way: what this page says works stays so. If you only want to try a Windows `.xll` made with Excel-DNA as it is, turn on
-[Windows compatibility](../user/add-ins.md#windows-compatibility), in DNA Calc after 0.2.0. That is best effort, and it changes from version to version.
+[Windows compatibility](../user/add-ins.md#windows-compatibility), in DNA Calc 0.3.0 or later. That is best effort, and it changes from version to version.
 
 | You write in | You need | Example |
 |---|---|---|
@@ -73,13 +73,13 @@ cc -shared -fPIC -fshort-wchar -I../../../../../crates/calc-xll-abi/include \
 - Two habits work only with Microsoft's compiler for Windows, and compile here without a word. A `va_list` is not an array of pointers, and the
   arguments of a function don't lie behind one another in memory (`&px1 + i`). Both crash or give wrong answers on Linux. Copy the arguments into
   an array first: `rgpx[i] = va_arg(list, LPXLOPER12)`, or `LPXLOPER12 rgpx[] = {px1, px2, px3}`.
-- `Excel4` compiles, and every call answers `xlretFailed`, on Windows as well. Use `Excel12`.
-- Functions may take and return the old `XLOPER` (types `P` and `R`). It holds what it holds in Excel: a text of more than 255 characters
+- `Excel4` and `Excel4v` work, so an add-in written for Excel 2003 loads without `Excel12`, and its functions may have the old types `C`,
+  `D`, `F`, `G`, `K`, `O`, `P` and `R`. An `XLOPER` holds what it holds in Excel: a text of more than 255 characters
   becomes `#N/A`, and a reference beyond `IV65536` `#REF!`. Its texts are in code page 1252, not in UTF-8. Not in the browser.
 - Leave out `-fshort-wchar` and `XLOPER12` strings are wrong without a message from the compiler. That is the first thing to check when text looks broken.
 
 **Excel's objects in C++.** Code that writes `sheet->Range[L"A1"]->NumberFormat = L"0.00"`, with the classes that Visual C++ makes by `#import`, keeps that
-code. In place of the `#import` lines it includes our `excel_classes.h`: all of Excel's and Office's classes and constants under the same names,
+code. In place of the `#import` lines it includes our `excel_classes.h`: all of Excel's, Office's and the VBA editor's (`VBIDE`) classes and constants under the same names,
 with `_variant_t`, `_bstr_t`, `SAFEARRAY`, the `...Ptr` types and `_com_error`. The example fills a table, sorts it, adds a chart and reads it back:
 [objects.cpp](../guide/linux/addins/cpp/objects.cpp).
 
@@ -95,12 +95,44 @@ clang++ -std=c++17 -shared -fPIC -fshort-wchar -fdeclspec -I$abi -Iexcel-cpp \
 - `DnaCalcApplication()` gives the `Application` of the running DNA Calc, in a command, an event or, to read, a worksheet function.
 - A member that DNA Calc doesn't have compiles, and throws a `_com_error` that names it when it is called.
 - An optional argument that you leave out is left out. Visual C++ passes the type library's default there. Give the ones that matter, on both systems.
+- Methods that answer an object have their `raw_` form too, such as `raw_Item`, which gives an `HRESULT` and throws nothing.
 - There are no events and no `CreateInstance`, and collections have `Count` and `Item`, without `_NewEnum`.
+
+**VBA that calls your library.** Macros of a workbook can call functions that your add-in exports, as in Excel: `Declare PtrSafe Function Price Lib "pricing.dll" (...)`.
+On Linux DNA Calc takes `pricing.so` or `libpricing.so` from the workbook's folder, or else the library of that name that an add-in has loaded, wherever it is.
+
+- It needs macro security at Unguarded, a setting of DNA Calc ([macros.md](../user/macros.md)).
+- A `Variant` is the `VARIANT` of `excel_com.h`, and texts and arrays in it are its `BSTR` and `SAFEARRAY`. Change or return them with its functions
+  (`SysAllocStringLen`, `VariantClear`, `SafeArrayCreate`), because VBA frees them. A cell that a formula passes is an `IDispatch`: `Excel::RangePtr cells(value.pdispVal)`.
+- The C API and `DnaCalcApplication()` answer while the library runs, as in a command. When a cell called the VBA function, they answer as in a worksheet
+  function. `xlfCall` fails there.
+- An add-in can write such VBA itself, through `Workbook.VBProject`, once the person allows changes of macro code. xlOil gives a workbook its own Python functions this way.
 
 The samples of Microsoft's Excel 2013 SDK were built this way in December 2026. `EXAMPLE.C` needs no change. `FRAMEWRK.C`, with its handy `Excel12f` and
 `TempStr12`, needs an array in place of its two `va_list` casts. `GENERIC.C` needs an array in `FuncSum`, and its native dialog box left out.
-File names are the other thing: Linux tells `FRAMEWRK.H` from `framewrk.h`. What they do that DNA Calc doesn't have: toolbars
-(`xlfAddToolbar`) and `xlfDialogBox`. For the rest, their functions and commands answer as in Excel 16.0.20729, compared there.
+File names are the other thing: Linux tells `FRAMEWRK.H` from `framewrk.h`. Their functions and commands answer as in Excel 16.0.20729, compared there. The toolbar that `GENERIC.C`
+describes never appears, in Excel either: its table is wrong, and `xlfAddToolbar` answers `#VALUE!`.
+
+### Dialog boxes, toolbars and Esc in C
+
+- `xlfDialogBox` shows the dialog box of a table in the desktop app, in a page of `dnacalc serve`, and in the browser. The
+  items stand where Excel 16.0.20729 puts them, to the pixel at 100%: `crates/calc-host/src/c_api_dialog/excel_places.txt` has 153 boxes that Excel
+  measured, among them the examples of [XlDialogBox](https://github.com/Excel-DNA/XlDialogBox). They work and answer as in Excel: buttons, texts, edit
+  boxes for a text, a number, a formula or a reference, options, check boxes, group boxes, icons, lists, drop-down lists, lists with an edit box, and
+  lists of files and folders, also with 100 added (the dialog ends there) or 200 (dimmed). A list has the name of an array that `xlfSetName` set, or
+  an array constant such as `{"A","B"}`. A list whose last column has a name takes several choices and gives that name the numbers of the chosen rows.
+- A click on cells, or a drag over them, writes their address in a box for a reference or a formula, as in Excel. While another window of DNA Calc
+  stands under the dialog box, such as the Add-ins window, the cells can't be reached.
+- A choice in the list of folders (item 19) moves the program's current folder, as add-ins expect. In a page those lists are empty: a page has no
+  folders, and `dnacalc serve` doesn't show the files of the computer it runs on to whoever is at the page.
+- Excel refuses picture buttons (item 23) in a table of the C API, and so does DNA Calc. `dnacalc run`, which has no window, refuses every dialog box.
+- In the browser a dialog box needs a page that is isolated from other sites (`crossOriginIsolated`), because the add-in waits in its own worker.
+- `xlfAddToolbar`, `xlcShowToolbar`, `xlfDeleteToolbar`, `xlfGetToolbar`, `xlfGetTool`, `xlfEnableTool` and `xlfPressTool` work on the add-in's own
+  toolbars. A visible one is on the Add-ins tab, as in Excel, in the group Custom Toolbars. Its buttons have words there and not a picture: the balloon
+  text, or the status text, or the macro's name. A button without a macro, one of Excel's own, is left out.
+- `xlAbort` in a command says whether the person pressed Esc in the desktop app since the command began. It stays so until `xlAbort` with `FALSE`. The
+  window answers during such a call only, so a long command should make one now and then. In a worksheet function it
+  works on Windows, while a window of DNA Calc is in the foreground, and elsewhere it is always `FALSE`.
 
 ### C# with Excel-DNA
 
@@ -178,6 +210,7 @@ tasks hand over (default 0). A streaming function gives its first value.
 | Commands that change the workbook | `xlSet`, `xlc...`: [C_API_COMMANDS.md](C_API_COMMANDS.md); C++: `excel_classes.h` | the same, and `Application`, `Workbook`, `Range` ... | `xlo.app()`, `active_workbook()`, `Range` ... |
 | Files through Excel's objects: `Workbooks.Open`, `SaveAs`, `Shapes.AddPicture2`, with Linux paths | `excel_classes.h`, `xlDnaObject` | `Application` ... | `xlo.app().to_com()` |
 | A picture beside the cell that calculates | | | `xlo.insert_cell_image`; return a matplotlib figure or a PIL image after `import xloil.matplotlib` or `xloil.pillow` |
+| Functions that only one workbook has | VBA in the workbook that calls the library, see above | | functions in a `.py` file beside the workbook, with the same name |
 | Work handed over by another thread | | `ExcelAsyncUtil.QueueAsMacro` | `xlo.excel_callback` |
 | [Events](#events) of the workbook and its sheets | | `Application`, `Workbook` and `Worksheet` events | `xlo.event` |
 | Tabs and buttons on the ribbon | [`xlDnaRibbon`](#the-ribbon), `xlfAddMenu`, `xlfAddCommand` | `ExcelRibbon`, `MenuName`, `MenuText` | `xlo.ExcelGUI` |
@@ -196,7 +229,7 @@ An add-in hears of what a person, a macro or another add-in does in the workbook
 | Cells written, calculated, selected | `SheetChange`, `SheetCalculate`, `SheetSelectionChange`, `AfterCalculate` | the same names |
 | A workbook opened, made new, shown or left | `WorkbookOpen`, `NewWorkbook`, `WorkbookActivate`, `WorkbookDeactivate` | the same names |
 | Asked first, and can be stopped | `WorkbookBeforeSave`, `WorkbookBeforeClose`, `WorkbookBeforePrint`, `SheetBeforeDoubleClick`, `SheetBeforeRightClick` | the same names |
-| Afterwards | `WorkbookAfterSave`, `WorkbookNewSheet`, `SheetActivate`, `SheetDeactivate`, `WindowActivate`, `WindowDeactivate` | the same names, without the two of windows |
+| Afterwards | `WorkbookAfterSave`, `WorkbookNewSheet`, `SheetActivate`, `SheetDeactivate`, `SheetFollowHyperlink`, `WindowActivate`, `WindowDeactivate` | the same names, without the two of windows |
 
 `Workbook` and `Worksheet` have theirs in C#: `BeforeSave`, `NewSheet`, `Activate` and so on. Listen in a macro, which `ExcelAsyncUtil.QueueAsMacro` gives in
 `AutoOpen`, because Excel's objects are not there yet while an add-in opens. Samples:
@@ -235,8 +268,8 @@ describes `xlDnaRibbon`, and [ribbon_addin.c](../../crates/calc-xll-host/tests/f
 All 19 can be called by their C API numbers (`xlfGetCell` and so on). 13 give real answers: `GET.CELL`, `GET.WORKBOOK`, `GET.DOCUMENT`,
 `GET.WORKSPACE`, `GET.WINDOW`, `GET.OBJECT`, `GET.NAME`, `GET.DEF`, `GET.FORMULA`, `GET.NOTE`, `GET.PIVOT.TABLE`, `GET.PIVOT.FIELD` and
 `GET.PIVOT.ITEM`. `GET.BAR` gives only the number of the active menu bar, and `GET.LINK.INFO` is `#VALUE!`, as in Excel for a workbook
-without DDE links. `GET.CHART.ITEM`, `GET.TOOL` and `GET.MOVIE` are always refused, and so is `GET.TOOLBAR`, but for a toolbar
-by name in a command: `#VALUE!`, as in Excel when there is none of that name. `DOCUMENTS`, `WINDOWS`, `NAMES`,
+without DDE links. `GET.CHART.ITEM` and `GET.MOVIE` are always refused. `GET.TOOLBAR` and `GET.TOOL` tell a command of the
+toolbars that the add-in made. `DOCUMENTS`, `WINDOWS`, `NAMES`,
 `LINKS` and `TEXTREF` answer too. A command may ask them, and a worksheet function that is a macro type (`#` in its type text, `IsMacroType = true` in
 Excel-DNA). Any other worksheet function gets `xlretInvXlfn`, as in Excel. A formula in a defined name may use them too.
 

@@ -41,9 +41,9 @@ pub use calc_xll_host::{Region, RtdClient, RtdInput};
 #[cfg(not(target_arch = "wasm32"))]
 pub use calc_fml::CallableTable;
 #[cfg(windows)]
-pub use calc_xll_host::{AsyncReturn, RegistrationInfo, RtdProvider, XllHost};
+pub use calc_xll_host::{AsyncReturn, RegistrationInfo, RtdProvider, RunningVba, XllHost};
 #[cfg(all(unix, not(target_arch = "wasm32")))]
-pub use calc_xll_host::{AsyncReturn, RegistrationInfo, RtdProvider, XllHost};
+pub use calc_xll_host::{AsyncReturn, RegistrationInfo, RtdProvider, RunningVba, XllHost};
 
 /// Must run before this process creates a thread or loads an add-in.
 ///

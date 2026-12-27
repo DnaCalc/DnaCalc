@@ -46,18 +46,24 @@ pub union Payload {
     pub number: f64,
     pub integer: i64,
     pub text: *const u16,
-    pub array: *const Table,
+    pub array: *const Cells,
     pub object: u64,
 }
 
 const _: () = assert!(size_of::<Value>() == 16);
 
-/// `dna_table` in its first three fields, and what it points to.
+/// `dna_table`: what a program gives and gets.
 #[repr(C)]
-pub struct Table {
+pub struct Cells {
     pub rows: u32,
     pub columns: u32,
     pub cells: *const Value,
+}
+
+/// A `dna_table` of the library's own, and what it points to.
+#[repr(C)]
+pub struct Table {
+    pub at: Cells,
     held: Vec<Value>,
     text: Vec<u16>,
     arrays: Vec<Box<Table>>,
@@ -191,16 +197,14 @@ impl Builder {
                         cell.payload.text = self.text.as_ptr().add(cell.payload.integer as usize)
                     }
                     ARRAY => {
-                        cell.payload.array = &raw const *self.arrays[cell.payload.integer as usize]
+                        cell.payload.array = &raw const self.arrays[cell.payload.integer as usize].at
                     }
                     _ => {}
                 }
             }
         }
         Table {
-            rows,
-            columns,
-            cells: self.cells.as_ptr(),
+            at: Cells { rows, columns, cells: self.cells.as_ptr() },
             held: self.cells,
             text: self.text,
             arrays: self.arrays,
@@ -220,6 +224,9 @@ impl Value {
         if unsafe { self.payload.text }.is_null() {
             return Err("a text is null".into());
         }
+        if self.length as usize > isize::MAX as usize / 2 {
+            return Err("a text is too long".into());
+        }
         Ok(ExcelText::from_utf16_code_units(
             unsafe { std::slice::from_raw_parts(self.payload.text, self.length as usize) }.to_vec(),
         ))
@@ -229,14 +236,14 @@ impl Value {
     ///
     /// # Safety
     /// The table and its cells are there for the length of the call.
-    pub unsafe fn table<'a>(&self) -> Result<(&'a Table, &'a [Value]), String> {
+    pub unsafe fn table<'a>(&self) -> Result<(&'a Cells, &'a [Value]), String> {
         let table = unsafe { self.payload.array.as_ref() }.ok_or("an array is null")?;
         if table.cells.is_null() || table.rows == 0 || table.columns == 0 {
             return Err("an array has no cells".into());
         }
-        Ok((table, unsafe {
-            std::slice::from_raw_parts(table.cells, table.rows as usize * table.columns as usize)
-        }))
+        let count = (table.rows as usize).checked_mul(table.columns as usize);
+        let count = count.filter(|count| *count <= isize::MAX as usize / size_of::<Value>()).ok_or("an array is too large")?;
+        Ok((table, unsafe { std::slice::from_raw_parts(table.cells, count) }))
     }
 
     /// # Safety

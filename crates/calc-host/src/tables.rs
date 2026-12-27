@@ -104,6 +104,17 @@ pub enum TableChange {
         /// New name of the existing table.
         name: String,
     },
+    /// `ListObject.Comment`, `AlternativeText` and `Summary`: the texts about the table that no cell shows.
+    Words {
+        /// Package part name identifying the existing table.
+        part: String,
+        /// The comment of the table.
+        comment: String,
+        /// The title of its alternative text.
+        title: String,
+        /// The description of its alternative text.
+        description: String,
+    },
     /// Convert to Range, `ListObject.Unlist`: as [`TableChange::Unlist`], and the cells keep what the table's style
     /// gave them as formats of their own.
     Convert {
@@ -924,6 +935,32 @@ fn total_writes(table: &Table, edits: &mut Vec<CellEdit>, only: Option<usize>) {
         }
     }
 }
+/// What becomes of the worksheet's own filter when a table is made over cells of it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SheetFilter {
+    /// It is elsewhere, or there is none.
+    Stays,
+    /// It is over exactly these cells: the table has it from now on, with its criteria and hidden rows.
+    TakenOver,
+    /// It is over fewer cells: it goes, and its rows come back.
+    Goes,
+}
+
+/// What a new table over `area` does to the worksheet's own filter, or why it cannot be made there (Excel 16.0.20729,
+/// 26 December 2026). With `new_header`, a row for the header comes in above the list.
+pub(crate) fn sheet_filter(host: &HostState, area: GridArea, new_header: bool) -> Result<SheetFilter, String> {
+    let Some(filter) = host.model().definitions().auto_filter(area.sheet()).filter(|filter| filter.area.intersection(area).is_some()) else {
+        return Ok(SheetFilter::Stays);
+    };
+    if !(area.contains(filter.area.first()) && area.contains(filter.area.last())) {
+        return Err("This will change a filtered range on your worksheet. To complete this task, please remove AutoFilters.".into());
+    }
+    if filter.unsupported {
+        return Err(refusal("The filter of this list has criteria that DNA Calc cannot read. Remove the filter first"));
+    }
+    Ok(if filter.area == area && !new_header { SheetFilter::TakenOver } else { SheetFilter::Goes })
+}
+
 fn bounds(host: &HostState, area: GridArea, part: Option<&str>) -> Result<(), String> {
     bounds_under(host, area, part, crate::ProtectedEdit::Sheet, None)
 }
@@ -956,7 +993,7 @@ fn bounds_under(
             .model()
             .definitions()
             .auto_filter(area.sheet())
-            .is_some_and(|f| f.area.intersection(area).is_some())
+            .is_some_and(|f| part.is_some() && f.area.intersection(area).is_some())
     {
         return Err(refusal("Table and AutoFilter ranges cannot overlap"));
     }
@@ -1158,6 +1195,7 @@ pub(crate) fn created(host: &HostState, tables: &[Table], area: GridArea, name: 
         column_formulas: vec![None; columns.len()],
         column_formats: vec![None; columns.len()],
         column_ids: (1..=columns.len() as u32).collect(),
+        words: Default::default(),
         last_column_id: columns.len() as u32,
         source: None,
         totals_formulas: vec![None; columns.len()],
@@ -1165,7 +1203,11 @@ pub(crate) fn created(host: &HostState, tables: &[Table], area: GridArea, name: 
         insert_row: false,
         columns,
         style: TableStyle {
-            name: Some("TableStyleMedium2".into()),
+            // The workbook's own choice, when it has made one.
+            name: match host.styles().table_styles.as_ref().and_then(|styles| styles.default_table_style.clone()) {
+                Some(none) if none == "None" => None,
+                own => Some(own.filter(|style| host.has_table_style(style)).unwrap_or_else(|| "TableStyleMedium2".into())),
+            },
             row_stripes: true,
             ..Default::default()
         },
@@ -1252,6 +1294,7 @@ pub(crate) fn prepare(
                 area
             };
             bounds(host, area, None)?;
+            let sheet_filter = sheet_filter(host, area, inserted)?;
             // Excel (dc-piw0.10 Q11): any non-empty name of at most 255 characters that no table has is
             // the table's Name, kept as written; the displayName is derived from it.
             if name.is_empty()
@@ -1267,6 +1310,12 @@ pub(crate) fn prepare(
             };
             let mut table = created(host, &tables, area, name, columns);
             table.insert_row = header_alone;
+            if sheet_filter == SheetFilter::TakenOver {
+                table.filter = host.model().definitions().auto_filter(area.sheet()).cloned();
+            }
+            if sheet_filter != SheetFilter::Stays {
+                edits.push(CellEdit::AutoFilter { sheet: area.sheet(), filter: None });
+            }
             let mut styles = calc_doc_model::StyleTable::clone(host.styles());
             let (first, last) = (area.first().row() + 1, area.last().row());
             // A header row that comes in moves the data down from where it stands now.
@@ -1330,6 +1379,7 @@ pub(crate) fn prepare(
                 | TableChange::Total { part, .. }
                 | TableChange::RenameColumn { part, .. }
                 | TableChange::Rename { part, .. }
+                | TableChange::Words { part, .. }
                 | TableChange::CalculatedColumn { part, .. } => part,
                 _ => unreachable!(),
             };
@@ -1799,6 +1849,9 @@ pub(crate) fn prepare(
                     table.totals_functions[i] = (!function.is_empty()).then_some(function);
                     table.totals_labels[i] = None;
                     table.totals_formulas[i] = None;
+                }
+                TableChange::Words { comment, title, description, .. } => {
+                    table.words = calc_doc_model::TableWords { comment, title, description };
                 }
                 TableChange::Rename { name, .. } => {
                     if name == old.name {

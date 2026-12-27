@@ -45,10 +45,10 @@ fn scrub_stack() {
     std::hint::black_box(&mut zeros);
 }
 
-pub(crate) fn call_interface(signature: &XllSignature) -> Option<Cif> {
-    fn native_type(kind: XllType) -> Option<Type> {
+pub(crate) fn call_interface(signature: &XllSignature) -> Cif {
+    fn native_type(kind: XllType) -> Type {
         use XllType::*;
-        Some(match kind {
+        match kind {
             Double => Type::f64(),
             Boolean | Short => Type::i16(),
             UShort => Type::u16(),
@@ -66,19 +66,24 @@ pub(crate) fn call_interface(signature: &XllSignature) -> Option<Cif> {
             | WideCountedString
             | WideStringInPlace
             | WideCountedStringInPlace
+            | CString
+            | CountedString
+            | CStringInPlace
+            | CountedStringInPlace
+            | Fp
             | Fp12
+            | Array
+            | Array12
             | AsyncHandle => Type::pointer(),
-            _ => return None,
-        })
+        }
     }
     let arguments = signature
         .arguments
         .iter()
-        .copied()
+        .flat_map(|kind| std::iter::repeat_n(*kind, crate::grid::width(*kind)))
         .map(native_type)
-        .collect::<Option<Vec<_>>>()?;
-    let result = native_type(signature.result)?;
-    Some(Cif::new(arguments, result))
+        .collect::<Vec<_>>();
+    Cif::new(arguments, native_type(signature.result))
 }
 
 impl XllFunction {
@@ -138,7 +143,13 @@ impl XllFunction {
         self.invoke_inline_as(arguments, context, false)
     }
     pub(crate) fn invoke_run(&self, arguments: &[CalcValue]) -> Result<(CalcValue, bool), String> {
-        match self.start_inline(arguments, None, true)? {
+        let ran = self.start_inline(arguments, None, true)?;
+        if let NativeReturn::Value(value, kind) = &ran {
+            calc_xll_abi::log(|| format!("run -> operand type {kind:#x}, {value:?}"));
+        }
+        match ran {
+            // Application.Run gives Null for it, where a formula gets 0 (PyXLL's macros without a result, Excel 16.0.20729).
+            NativeReturn::Value(_, XL_MISSING) => Ok((CalcValue::missing(), false)),
             NativeReturn::Value(value, kind) => Ok((value, kind == XL_INT)),
             NativeReturn::Pending(_) => {
                 Err("dc-snz.23: async Application.Run has no admitted continuation".into())
@@ -247,13 +258,13 @@ impl XllFunction {
                 context.set_volatile(true);
             }
         }
-        let cif = r
-            .cif
-            .as_ref()
-            .ok_or("dc-snz.2: registration uses an invocation ABI not yet modelled")?;
+        let cif = &r.cif;
         if matches!(
             signature.result,
-            XllType::WideStringInPlace | XllType::WideCountedStringInPlace
+            XllType::WideStringInPlace
+                | XllType::WideCountedStringInPlace
+                | XllType::CStringInPlace
+                | XllType::CountedStringInPlace
         ) || (signature.result == XllType::Void
             && !signature.asynchronous
             && r.info.macro_type != 2)
@@ -268,6 +279,7 @@ impl XllFunction {
         values.resize(expected, CalcValue::missing());
         let mut arena = Arena::new();
         let mut old = crate::old::Operands::default();
+        let mut grids = crate::grid::Grids::default();
         let mut slots = Vec::with_capacity(signature.arguments.len().max(4));
         let mut pending = signature
             .asynchronous
@@ -314,18 +326,22 @@ impl XllFunction {
             if value.is_missing() {
                 step(stage, argument - 1, "omitted");
             }
+            let not_entered = |stage: &mut Option<Record>| {
+                let value = CalcValue::error(WorksheetErrorCode::Value);
+                if let Some(record) = stage {
+                    record.decided = true;
+                    record.trace.outcome = CallOutcome::NotEntered {
+                        argument: argument - 1,
+                        value: value.clone(),
+                    };
+                }
+                Ok(NativeReturn::Value(value, XL_ERR))
+            };
+            // An array or area gives its first cell to a parameter that takes one value.
+            if kind.scalar().is_some() && let Some(first) = value.as_array().map(|own| own.get(0, 0).cloned()) {
+                value = first.unwrap_or_else(CalcValue::empty);
+            }
             if let Some(kind) = kind.scalar() {
-                let not_entered = |stage: &mut Option<Record>| {
-                    let value = CalcValue::error(WorksheetErrorCode::Value);
-                    if let Some(record) = stage {
-                        record.decided = true;
-                        record.trace.outcome = CallOutcome::NotEntered {
-                            argument: argument - 1,
-                            value: value.clone(),
-                        };
-                    }
-                    Ok(NativeReturn::Value(value, XL_ERR))
-                };
                 if value.as_error().is_some() {
                     return not_entered(stage);
                 }
@@ -347,16 +363,43 @@ impl XllFunction {
                     );
                 }
             }
+            if crate::grid::takes(*kind) {
+                match crate::grid::numbers(&value)? {
+                    Some(numbers) => value = numbers,
+                    None => return not_entered(stage),
+                }
+            }
+            let ansi = match kind {
+                XllType::CString | XllType::CStringInPlace => Some(false),
+                XllType::CountedString | XllType::CountedStringInPlace => Some(true),
+                _ => None,
+            };
+            let ansi = match (ansi, value.core_ref()) {
+                (Some(counted), calc_value::CoreRef::Text(text)) => match old.text(text.utf16_code_units(), counted) {
+                    Some(at) => Some(at as u64),
+                    None => return not_entered(stage),
+                },
+                _ => None,
+            };
             // Match cached calls by the values actually passed to native code,
             // after reference reads, missing-argument padding and ABI coercion.
             values[argument - 1] = value.clone();
             let current_named = sheet.is_some_and(|s| self.state.borrow().sheet_names.contains_key(&s));
             let sheets = &mut self.state.borrow_mut().sheets;
             let slot = match kind {
+                kind if crate::grid::takes(*kind) => grids.pass(*kind, &value).map(|all| {
+                    let last = all[all.len() - 1];
+                    slots.extend(&all[..all.len() - 1]);
+                    last
+                }),
+                _ if ansi.is_some() => Ok(ansi.unwrap_or_default()),
                 XllType::Oper | XllType::OperReference => {
                     old.pass(&value, sheets, sheet.filter(|_| current_named)).map(|at| at as u64)
                 }
-                _ => marshal(*kind, &value, &mut arena, sheets, sheet, current_named),
+                _ => {
+                    let filled = signature.result == XllType::InPlace(slots.len() as u8 + 1);
+                    marshal(*kind, &value, filled, &mut arena, sheets, sheet, current_named)
+                }
             };
             match slot {
                 Ok(slot) => {
@@ -388,7 +431,8 @@ impl XllFunction {
             None
         };
         let mut frame = Frame {
-            kind: if r.info.macro_type == 2 {
+            // Application.Run gives a function the rights of a command: PyXLL runs its macros by one.
+            kind: if as_run || r.info.macro_type == 2 {
                 callbacks::FrameKind::Macro
             } else {
                 callbacks::FrameKind::Entry
@@ -629,6 +673,8 @@ impl XllFunction {
                     let free = r.module.address("xlAutoFree");
                     let free = free.map_err(|why| format!("dc-snz.2: DLLFree result has no xlAutoFree: {why}"))?;
                     *auto_free = Some((free, ptr));
+                } else if result.word != 0 && unsafe { crate::old::flags(result.word) } & XL_FREE != 0 {
+                    unsafe { callbacks::free_old(&self.state, result.word) };
                 }
                 copy?
             }
@@ -661,13 +707,16 @@ impl XllFunction {
                     );
                 }
             }
-            XllType::InPlace(n) => unsafe {
-                self.pointer_return(
-                    r.info.signature.arguments[usize::from(n) - 1],
-                    slots[usize::from(n) - 1] as usize,
-                    sheet,
-                )?
-            },
+            XllType::InPlace(n) => {
+                let arguments = &r.info.signature.arguments;
+                let index = usize::from(n) - 1;
+                let kind = arguments[index];
+                let first: usize = arguments[..index].iter().map(|kind| crate::grid::width(*kind)).sum();
+                match kind {
+                    XllType::Array | XllType::Array12 => unsafe { crate::grid::read(kind, &slots[first..first + 3]) }?,
+                    kind => unsafe { self.pointer_return(kind, slots[first] as usize, sheet) }?,
+                }
+            }
             kind => unsafe { self.pointer_return(kind, result.word, sheet)? },
         };
         Ok(value)
@@ -728,40 +777,9 @@ impl XllFunction {
                 }
                 CalcValue::text(ExcelText::from_utf16_code_units(units))
             }
-            XllType::Fp12 => {
-                let fp = pointer as *const Fp12;
-                let (rows, columns) = unsafe {
-                    (
-                        std::ptr::addr_of!((*fp).rows).read_unaligned(),
-                        std::ptr::addr_of!((*fp).columns).read_unaligned(),
-                    )
-                };
-                let rows = usize::try_from(rows).map_err(|_| "negative FP12 rows")?;
-                let cols = usize::try_from(columns).map_err(|_| "negative FP12 columns")?;
-                let count = rows
-                    .checked_mul(cols)
-                    .filter(|n| *n > 0 && *n <= 1_048_576)
-                    .ok_or("oversized FP12 result")?;
-                let data: Vec<_> = (0..count)
-                    .map(|i| unsafe {
-                        (pointer as *const u8)
-                            .add(8)
-                            .cast::<f64>()
-                            .add(i)
-                            .read_unaligned()
-                    })
-                    .collect();
-                if data.iter().any(|n| !n.is_finite()) {
-                    return Err("nonfinite FP12 result".into());
-                }
-                CalcValue::array(
-                    calc_value::CalcArray::new(
-                        calc_value::ArrayShape { rows, cols },
-                        data.iter().map(|n| CalcValue::number(*n)).collect(),
-                    )
-                    .ok_or("invalid FP12 shape")?,
-                )
-            }
+            XllType::CString | XllType::CStringInPlace => unsafe { crate::old::text(pointer, false) },
+            XllType::CountedString | XllType::CountedStringInPlace => unsafe { crate::old::text(pointer, true) },
+            XllType::Fp | XllType::Fp12 => unsafe { crate::grid::read(kind, &[pointer as u64]) }?,
             _ => return Err(format!("dc-snz.2: return ABI {kind:?} not modelled")),
         })
     }
@@ -770,6 +788,8 @@ impl XllFunction {
 fn marshal(
     kind: XllType,
     value: &CalcValue,
+    // The function writes its result here, whatever the type says.
+    written: bool,
     arena: &mut Arena,
     sheets: &mut SheetMap,
     current_sheet: Option<calc_value::SheetId>,
@@ -851,12 +871,34 @@ fn marshal(
             arena.wide(
                 text.utf16_code_units(),
                 matches!(kind, WideCountedString | WideCountedStringInPlace),
-                matches!(kind, WideStringInPlace | WideCountedStringInPlace),
+                written || matches!(kind, WideStringInPlace | WideCountedStringInPlace),
             )? as u64
         }
-        Fp12 => arena.fp12(value)? as u64,
+        Fp12 => arena.fp12(&all_numbers(value)?)? as u64,
         _ => return Err(format!("dc-snz.2: argument ABI {kind:?} not modelled")),
     })
+}
+
+/// The numbers of an array argument (`K%`), as Excel gives them to a registered function: a blank cell is 0, TRUE is 1 and
+/// the text "7" is 7. Other text and errors make the call `#VALUE!`.
+fn all_numbers(value: &CalcValue) -> Result<CalcValue, String> {
+    let number = |value: &CalcValue| {
+        if value.is_empty() {
+            return Ok(CalcValue::number(0.));
+        }
+        if value.as_number().is_some() {
+            return Ok(value.clone());
+        }
+        if value.is_missing() || value.as_error().is_some() {
+            return Err("FP12 requires numbers".to_owned());
+        }
+        coerce(value.clone(), XL_NUM).map_err(|_| "FP12 requires numbers".to_owned())
+    };
+    let Some(array) = value.as_array() else { return number(value) };
+    let shape = array.shape();
+    let cells = (0..shape.rows).flat_map(|r| (0..shape.cols).map(move |c| (r, c)));
+    let numbers = cells.map(|(r, c)| number(array.get(r, c).unwrap())).collect::<Result<Vec<_>, _>>()?;
+    Ok(CalcValue::array(calc_value::CalcArray::new(shape, numbers).ok_or("invalid FP12 shape")?))
 }
 
 #[cfg(test)]
@@ -864,6 +906,22 @@ mod tests {
     use super::*;
     use crate::native::{Module, Registration, RegistrationInfo};
     use std::rc::Rc;
+
+    /// Measured in Excel 16.0.20729 with a function registered `QK%`.
+    #[test]
+    fn number_arrays_take_blanks_logicals_and_numeric_text() {
+        let text = |text: &str| CalcValue::text(calc_value::ExcelText::from_interop_assignment(text));
+        let shape = calc_value::ArrayShape { rows: 1, cols: 4 };
+        let row = |last: CalcValue| {
+            let cells = vec![CalcValue::empty(), CalcValue::logical(true), text("7"), last];
+            CalcValue::array(calc_value::CalcArray::new(shape, cells).unwrap())
+        };
+        let numbers = all_numbers(&row(CalcValue::number(5.))).unwrap();
+        let numbers: Vec<_> = (0..4).map(|c| numbers.as_array().unwrap().get(0, c).unwrap().as_number().unwrap()).collect();
+        assert_eq!(numbers, [0., 1., 7., 5.]);
+        assert!(all_numbers(&row(text("x"))).is_err());
+        assert!(all_numbers(&CalcValue::missing()).is_err());
+    }
 
     /// Native-only: dc-xiqbe.2. A reference argument on the caller's sheet is passed as XL_SREF
     /// only when xlSheetNm can name that sheet; otherwise as XL_REF carrying the sheet identity.
@@ -876,7 +934,7 @@ mod tests {
         for (named, expected) in [(true, XL_SREF), (false, XL_REF)] {
             let mut arena = Arena::new();
             let mut sheets = SheetMap::default();
-            let slot = marshal(XllType::Oper12Reference, &value, &mut arena, &mut sheets, Some(sheet), named).unwrap();
+            let slot = marshal(XllType::Oper12Reference, &value, false, &mut arena, &mut sheets, Some(sheet), named).unwrap();
             let oper = unsafe { (slot as *const XlOper12).read_unaligned() };
             assert_eq!(oper.xltype & TYPE_MASK, expected, "named={named}");
             if !named {

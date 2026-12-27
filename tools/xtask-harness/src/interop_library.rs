@@ -68,7 +68,7 @@ impl Interop {
     fn new() -> Self {
         let descriptor = Descriptor::get();
         let mut enumerations = BTreeSet::new();
-        for library in ["Excel", "Office"] {
+        for library in ["Excel", "Office", "VBIDE"] {
             enumerations.extend(descriptor.enumerations(library).iter().map(|one| (library.to_owned(), one.name.clone())));
         }
         let known = descriptor.types().map(|(id, ty)| (descriptor.library(id).name.clone(), ty.name.clone())).collect();
@@ -288,6 +288,7 @@ fn project(name: &str, references: &[&str]) -> String {
 pub fn files() -> Vec<(String, String)> {
     let mut interop = Interop::new();
     let excel = interop.library("Excel");
+    let vbide = interop.library("VBIDE");
     let office = interop.library("Office");
     let excel = excel + &interop.of_office();
     let unknown = |library: &str| -> String {
@@ -302,18 +303,48 @@ pub fn files() -> Vec<(String, String)> {
     };
     let excel = source("Excel", "15.0.0.0", excel + &unknown("Excel"));
     let office = source("Office", "15.0.0.0", office + &unknown("Office"));
-    let vbide = source("VBIDE", "15.0.0.0", unknown("VBIDE"));
+    let vbide = source("VBIDE", "15.0.0.0", vbide + &unknown("VBIDE"));
     let own = |name: &str, references: &[&str], text: &str| {
         [(format!("interop/{name}/{name}.csproj"), project(name, references)), (format!("interop/{name}/{name}.cs"), text.to_owned())]
     };
     [
         own("Extensibility", &[], include_str!("../../../crates/calc-object-model/dotnet/interop/Extensibility.cs")),
         own("stdole", &[], include_str!("../../../crates/calc-object-model/dotnet/interop/stdole.cs")),
-        own("Microsoft.Vbe.Interop", &[], &vbide),
+        own("Microsoft.Vbe.Interop", &["office", "stdole"], &vbide),
         own("office", &["stdole"], &office),
         own("Microsoft.Office.Interop.Excel", &["office", "stdole", "Microsoft.Vbe.Interop"], &excel),
     ]
     .into_iter()
     .flatten()
     .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The names that `text` writes as `global::<space>.Name`.
+    fn named<'a>(text: &'a str, space: &str) -> BTreeSet<&'a str> {
+        let start = format!("global::{space}.");
+        let end = |rest: &'a str| rest.split(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap_or_default();
+        text.split(start.as_str()).skip(1).map(end).collect()
+    }
+
+    #[test]
+    fn every_type_that_a_stand_in_names_is_in_one_of_them() {
+        let files = files();
+        for (_, space) in SPACES {
+            let (_, own) = files.iter().find(|(_, text)| text.contains(&format!("\nnamespace {space}\n"))).expect("each library has a file");
+            let declared: BTreeSet<&str> = own
+                .lines()
+                .filter_map(|line| line.trim_start().strip_prefix("public "))
+                .filter_map(|line| ["interface ", "enum "].iter().find_map(|kind| line.strip_prefix(kind)))
+                .filter_map(|line| line.split([' ', ':']).next())
+                .collect();
+            for (name, text) in files.iter().filter(|(name, _)| name.ends_with(".cs")) {
+                let missing: Vec<_> = named(text, space).into_iter().filter(|one| !declared.contains(one) && !one.ends_with("EventHandler")).collect();
+                assert!(missing.is_empty(), "{name} names types that {space} lacks: {missing:?}");
+            }
+        }
+    }
 }

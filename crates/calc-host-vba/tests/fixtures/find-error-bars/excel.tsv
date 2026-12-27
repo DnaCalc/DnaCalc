@@ -1,0 +1,77 @@
+find in comments	part, by rows	D1 B2 A5 G9
+find in comments	part, by columns	A5 B2 D1 G9
+find in comments	part, backwards	G9 A5 B2 D1
+find in comments	whole	A5
+find in comments	with a star	D1 B2 A5
+find in comments	threaded	B7
+find in comments	a reply	B7
+find in comments	a reply among the notes	Nothing
+find in comments	the text that stands in the cell	Nothing
+find in comments	in part of the sheet	B2 A5
+find in comments	in one cell	B2
+find in comments	LookIn 5	error 9 Subscript out of range
+find in several areas	two areas by rows	C2 C3 A2 A3 A4 C1
+find in several areas	two areas by columns	C2 C3 A2 A3 A4 C1
+find in several areas	two areas backwards	A4 A3 A2 C3 C2 C1
+find in several areas	areas side by side	A2 C1 C2 E1 E2 A1
+find in several areas	areas that overlap	C1 A2 C2 A3 C3 A1
+find in several areas	after a cell of the second area	A4
+find in several areas	after the last cell	C1
+find in several areas	after a cell outside	error 13 Type mismatch
+error bars, columns	ranges	error 13 Type mismatch
+error bars, columns	one range for both	error 13 Type mismatch
+error bars, columns	no amount	error 1004 Application-defined or object-defined error
+error bars, columns	plus alone	error 13 Type mismatch
+error bars, columns	minus alone, given as the amount	error 13 Type mismatch
+error bars, columns	minus alone, given as the minus values	error 13 Type mismatch
+error bars, columns	arrays	, True
+error bars, columns	fewer amounts	error 13 Type mismatch
+error bars, columns	one number	, True
+error bars, columns	a formula	, True
+error bars, columns	a formula as the recorder writes it	, True
+error bars, columns	constants	, True
+error bars, columns	a wrong text	error 1004 Application-defined or object-defined error
+error bars, columns	two areas	error 13 Type mismatch
+error bars, columns	negative amounts	, True
+error bars, columns	along X	error 13 Type mismatch
+error bars, columns	none	, False
+error bars, columns	at the end	error 13 Type mismatch
+error bars, points	ranges	error 13 Type mismatch
+error bars, points	one range for both	error 13 Type mismatch
+error bars, points	no amount	error 1004 Application-defined or object-defined error
+error bars, points	plus alone	error 13 Type mismatch
+error bars, points	minus alone, given as the amount	error 13 Type mismatch
+error bars, points	minus alone, given as the minus values	error 13 Type mismatch
+error bars, points	arrays	, True
+error bars, points	fewer amounts	error 13 Type mismatch
+error bars, points	one number	, True
+error bars, points	a formula	, True
+error bars, points	a formula as the recorder writes it	, True
+error bars, points	constants	, True
+error bars, points	a wrong text	error 1004 Application-defined or object-defined error
+error bars, points	two areas	error 13 Type mismatch
+error bars, points	negative amounts	, True
+error bars, points	along X	error 13 Type mismatch
+error bars, points	none	, False
+error bars, points	at the end	error 13 Type mismatch
+source data	scatter	type -4169, by 2, title False, legend True | =SERIES(Data!$B$1,Data!$A$2:$A$6,Data!$B$2:$B$6,1) one x1=Double 2 of 5 color 0 marker -4105 | =SERIES(Data!$C$1,Data!$A$2:$A$6,Data!$C$2:$C$6,2) two x1=Double 2 of 5 color 0 marker -4105
+source data	scatter, one column	type -4169, by 2, title False, legend True | =SERIES(Data!$B$1,,Data!$B$2:$B$6,1) one x1=String 1 of 5 color 0 marker -4105
+source data	scatter, one column without a name	type -4169, by 2, title False, legend True | =SERIES(,,Data!$B$2:$B$6,1) Series1 x1=String 1 of 5 color 0 marker -4105
+source data	scatter, names beside the values	type -4169, by 2, title False, legend True | =SERIES(Data!$H$1,Data!$G$2:$G$6,Data!$H$2:$H$6,1) v x1=String n2 of 5 color 0 marker -4105
+source data	scatter, by rows	type -4169, by 1, title False, legend True | =SERIES(,Data!$A$1:$C$1,Data!$A$2:$C$2,1) Series1 x1=Double 1 of 3 color 0 marker -4105 | =SERIES(,Data!$A$1:$C$1,Data!$A$3:$C$3,2) Series2 x1=Double 1 of 3 color 0 marker -4105 | =SERIES(,Data!$A$1:$C$1,Data!$A$4:$C$4,3) Series3 x1=Double 1 of 3 color 0 marker -4105 | =SERIES(,Data!$A$1:$C$1,Data!$A$5:$C$5,4) Series4 x1=Double 1 of 3 color 0 marker -4105 | =SERIES(,Data!$A$1:$C$1,Data!$A$6:$C$6,5) Series5 x1=Double 1 of 3 color 0 marker -4105
+source data	columns	type 51, by 2, title False, legend True | =SERIES(Data!$B$1,,Data!$B$2:$B$6,1) one x1=Double 1 of 5 color 8544277 marker -4142 | =SERIES(Data!$C$1,,Data!$C$2:$C$6,2) two x1=Double 1 of 5 color 3305961 marker -4142
+source data of a chart from a file	scatter	type -4169, by 1, title False, legend True | =SERIES(,Data!$A$1:$D$1,Data!$A$2:$D$2,1) Series1 x1=Double 1 of 4 color 0 marker -4105 | =SERIES(,Data!$A$1:$D$1,Data!$A$3:$D$3,2) Series2 x1=Double 1 of 4 color 0 marker -4105 | =SERIES(,Data!$A$1:$D$1,Data!$A$4:$D$4,3) Series3 x1=Double 1 of 4 color 0 marker -4105 | =SERIES(,Data!$A$1:$D$1,Data!$A$5:$D$5,4) Series4 x1=Double 1 of 4 color 0 marker -4105 | =SERIES(,Data!$A$1:$D$1,Data!$A$6:$D$6,5) Series5 x1=Double 1 of 4 color 0 marker -4105
+source data of a chart from a file	scatter, one column	type -4169, by 1, title False, legend True | =SERIES(,Data!$D$1,Data!$D$2,1) Series1 x1=Double 1 of 1 color 0 marker -4105 | =SERIES(,Data!$D$1,Data!$D$3,2) Series2 x1=Double 1 of 1 color 0 marker -4105 | =SERIES(,Data!$D$1,Data!$D$4,3) Series3 x1=Double 1 of 1 color 0 marker -4105 | =SERIES(,Data!$D$1,Data!$D$5,4) Series4 x1=Double 1 of 1 color 0 marker -4105 | =SERIES(,Data!$D$1,Data!$D$6,5) Series5 x1=Double 1 of 1 color 0 marker -4105
+source data of a chart from a file	as it was	type 51, by 2, title True, legend True | =SERIES(Data!$B$1,,Data!$B$2:$B$6,1) one x1=Double 1 of 5 color 255 marker -4142 | =SERIES(Data!$C$1,,Data!$C$2:$C$6,2) two x1=Double 1 of 5 color 65280 marker -4142
+source data of a chart from a file	more rows and columns	type 51, by 2, title True, legend True | =SERIES(Data!$B$1,,Data!$B$2:$B$5,1) one x1=Double 1 of 4 color 255 marker -4142 | =SERIES(Data!$C$1,,Data!$C$2:$C$5,2) two x1=Double 1 of 4 color 65280 marker -4142 | =SERIES(Data!$D$1,,Data!$D$2:$D$5,3) three x1=Double 1 of 4 color 2386713 marker -4142 | =SERIES(Data!$E$1,,Data!$E$2:$E$5,4) four x1=Double 1 of 4 color 13999631 marker -4142
+source data of a chart from a file	one series	type 51, by 2, title True, legend True | =SERIES(Data!$C$1,,Data!$C$2:$C$6,1) two x1=Double 1 of 5 color 65280 marker -4142
+source data of a chart from a file	two again	type 51, by 2, title True, legend True | =SERIES(Data!$B$1,,Data!$B$2:$B$6,1) one x1=Double 1 of 5 color 255 marker -4142 | =SERIES(Data!$C$1,,Data!$C$2:$C$6,2) two x1=Double 1 of 5 color 65280 marker -4142
+source data of a chart from a file	by rows	type 51, by 1, title True, legend True | =SERIES(,Data!$B$1:$C$1,Data!$B$2:$C$2,1) Series1 x1=String one of 2 color 8544277 marker -4142 | =SERIES(,Data!$B$1:$C$1,Data!$B$3:$C$3,2) Series2 x1=String one of 2 color 3305961 marker -4142 | =SERIES(,Data!$B$1:$C$1,Data!$B$4:$C$4,3) Series3 x1=String one of 2 color 2386713 marker -4142 | =SERIES(,Data!$B$1:$C$1,Data!$B$5:$C$5,4) Series4 x1=String one of 2 color 13999631 marker -4142 | =SERIES(,Data!$B$1:$C$1,Data!$B$6:$C$6,5) Series5 x1=String one of 2 color 9644960 marker -4142
+source data of a chart from a file	with names	type 51, by 1, title True, legend True | =SERIES(Data!$G$2,Data!$H$1,Data!$H$2,1) n2 x1=String v of 1 color 8544277 marker -4142 | =SERIES(Data!$G$3,Data!$H$1,Data!$H$3,2) n3 x1=String v of 1 color 3305961 marker -4142 | =SERIES(Data!$G$4,Data!$H$1,Data!$H$4,3) n4 x1=String v of 1 color 2386713 marker -4142 | =SERIES(Data!$G$5,Data!$H$1,Data!$H$5,4) n5 x1=String v of 1 color 13999631 marker -4142 | =SERIES(Data!$G$6,Data!$H$1,Data!$H$6,5) n6 x1=String v of 1 color 9644960 marker -4142
+source data of a chart from a file	an empty cell	type 51, by 2, title True, legend True
+source data of a chart from a file	after the empty cell	type 51, by 2, title True, legend True | =SERIES(Data!$B$1,,Data!$B$2:$B$6,1) one x1=Double 1 of 5 color 8544277 marker -4142 | =SERIES(Data!$C$1,,Data!$C$2:$C$6,2) two x1=Double 1 of 5 color 3305961 marker -4142
+every series deleted and new ones added	all deleted	type 51, by 2, title True, legend True
+every series deleted and new ones added	opened again without series	type 51, by 1, title True, legend True
+every series deleted and new ones added	one added	type 51, by 2, title True, legend True | =SERIES(Data!$D$1,Data!$G$2:$G$6,Data!$D$2:$D$6,1) three x1=String n2 of 5 color 8544277 marker -4142
+every series deleted and new ones added	two added	type 51, by 2, title True, legend True | =SERIES(Data!$D$1,Data!$G$2:$G$6,Data!$D$2:$D$6,1) three x1=String n2 of 5 color 8544277 marker -4142 | =SERIES("By hand",,{3,1,2},2) By hand x1=String n2 of 3 color 3305961 marker -4142
+every series deleted and new ones added	opened again	type 51, by 2, title True, legend True | =SERIES(Data!$D$1,Data!$G$2:$G$6,Data!$D$2:$D$6,1) three x1=String n2 of 5 color 8544277 marker -4142 | =SERIES("By hand",,{3,1,2},2) By hand x1=String n2 of 3 color 3305961 marker -4142

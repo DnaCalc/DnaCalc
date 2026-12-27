@@ -97,6 +97,10 @@ for q in ('queue', 'hqueue'):
     work = open(f).read().split() if mtime(f) else []
     if work and q + '.sh' not in alive:
         out['lanes'].append([q, (time.time() - mtime(f)) / 86400, [work[0] + ' waits in it and it is ' + ('stopped on purpose' if mtime(f[:-3] + 'stop') else 'not running')]])
+# 27 Dec: log rotation on dna-firehorse had failed every night since 14 October, and an updater most nights since 20 October
+units = lambda *a: subprocess.run(['systemctl', *a, '--no-legend', '--plain', '--no-pager'], capture_output=True, text=True).stdout
+out['failed'] = [u for who in ([], ['--user']) for u in re.findall(r'^(\S+)\.service', units(*who, 'list-units', '--state=failed'), re.M)
+                 if u + '.timer' in units(*who, 'list-timers', '--all')]
 s = os.statvfs('/'); out['free_gb'] = s.f_bavail * s.f_frsize / 1e9
 out['nightly'] = (open(H + '/nightly-build/nights.tsv').read().rstrip().splitlines() or [''])[-1].split('\t') if mtime(H + '/nightly-build/nights.tsv') else None
 out['green'] = ([l.split('\t') for l in open(H + '/nightly-build/nights.tsv').read().splitlines() if l.split('\t')[2:3] == ['green']] or [None])[-1] if mtime(H + '/nightly-build/nights.tsv') else None
@@ -151,6 +155,8 @@ def check_stopped(hosts, open_beads):
             yield age(s['newest']), f'the fuzzer last ran {day(age(s["newest"]))} ago' + (f' ({" and ".join(s["stopped"])})' if s['stopped'] else '')
         if h['free_gb'] < 12:
             yield 50, f'{name} has {h["free_gb"]:.0f} GB free'
+        if h.get('failed'):
+            yield 40, f'{name}: scheduled jobs whose last run failed: {", ".join(h["failed"])} (journalctl -u, or --user -u)'
     # 20 Dec: AGENTS.md said keepers checked all of master every ten minutes; the last one had stopped on 24 November.
     # Now the nightly build (tools/xtask/src/nightly.rs) runs once a night on dna-koderbot and writes one line.
     last = max((h['nightly'] for h in hosts.values() if h and h.get('nightly') and h['nightly'][0][:2] == '20'), default=None)
@@ -161,6 +167,10 @@ def check_stopped(hosts, open_beads):
     # 25 Dec: a second run of one commit that leaves the publish to later (--commit --hold) made this line cry wolf
     elif last and last[8:9] and last[8][:2] != '20' and not any(h and age(h.get('published') or '2000-01-01') < 2 for h in hosts.values()):
         yield 80, f'nightly build of {last[0]} passed, but dnacalc.com was {last[8]}; log dna-koderbot:~/nightly-build/logs/{last[0]}.publish.log'
+    # 27 Dec: the Claude app updated itself at 05:49 and took the Excel answer service with it; no check looked
+    excel = os.path.join(ROOT, '..', 'codex-runs', 'excel-service-v2')
+    if os.path.exists(os.path.join(excel, 'status.json')) and age_of(os.path.join(excel, 'status.json')) > 1 / 24 and not os.path.exists(os.path.join(excel, 'stop')):
+        yield 60, f'the Excel answer service on this PC has been down for {day(age_of(os.path.join(excel, "status.json")))}, and nobody asked it to stop'
     for pid_file in glob.glob(os.path.join(ROOT, '..', 'codex-runs', '*', 'loop.pid')):  # 10 Dec 2026: an app restart killed one
         lane = os.path.dirname(pid_file)
         with open(pid_file) as f:
@@ -197,9 +207,9 @@ def check_stale(hosts, open_beads):
     with open(os.path.join(ROOT, 'docs', 'plan', 'RELEASES.md'), encoding='utf-8') as f:
         commit = re.search(r'formula cells \(commit (\w+)\)', f.read())
     last = commit and run('git', '-C', ROOT, 'log', '-1', '--format=%cI', commit[1]).strip()
-    if last and age(last) > 14:
-        yield age(last), f'workbook corpus count on dnacalc.com/status: {day(age(last))} old (cargo xtask corpus --oracle on Linux, then docs/plan/RELEASES.md section 5)'
-    for path, limit, how in (('crates/calc-func/witness-status.tsv', 8, 'cargo xtask witness judge --bank full'),
+    if last and age(last) > 5:
+        yield age(last), f'workbook corpus count on dnacalc.com/status: {day(age(last))} old (the last step of the nightly build renews it)'
+    for path, limit, how in (('crates/calc-func/witness-status.tsv', 3, 'the last step of the nightly build renews it: see ~/nightly-build/logs/<date>.differences.log'),
                              ('docs/fun/function-bank-data.js', 8, 'docs/fun/tools/refresh_function_bank.py')):
         last = run('git', '-C', ROOT, 'log', '-1', '--format=%cI', '--', path).strip()
         if last and age(last) > limit:
@@ -263,6 +273,26 @@ def check_waiting(hosts, open_beads):
             yield age(b['updated_at']), f'{b["id"]} {b["title"][:80]}: parked {day(age(b["updated_at"]))}'
 
 
+def check_differences(hosts, open_beads):
+    """Differences from Excel that nobody has explained, and explanations that no longer hold: docs/maintenance/RESULTS.md.
+    `cargo xtask differences status` says the same with the cases."""
+    with open(os.path.join(ROOT, 'crates', 'calc-func', 'difference-causes.json'), encoding='utf-8') as f:
+        causes = {c['id']: c for c in json.load(f)['causes']}
+    with open(os.path.join(ROOT, 'crates', 'calc-func', 'differences.tsv'), encoding='utf-8') as f:
+        rows = list(csv.DictReader(f, delimiter='\t', quoting=csv.QUOTE_NONE))
+    cases, held = collections.Counter(r['cause'] for r in rows), {b['id'] for b in open_beads}
+    new = collections.Counter(r['function'] for r in rows if r['cause'] not in causes)
+    if new:
+        yield 100 + sum(new.values()), f'{sum(new.values())} new differences from Excel, most in {new.most_common(1)[0][0]}: give each a cause'
+    for id, cause in causes.items():
+        if not cases[id]:
+            yield 1, f'{id}: nothing shows this difference any more: take it out of difference-causes.json'
+        elif cases[id] > cause['cases']:
+            yield 50, f'{id}: {cases[id]} cases, and it was decided on {cause["cases"]}: look at the others'
+        elif cause['decision'] in ('repair', 'ask') and cause['bead'] not in held:
+            yield cases[id], f'{id}: {cases[id]} cases still differ from Excel and {cause["bead"]} is not open'
+
+
 def check_owner(hosts, open_beads):
     """What the owner asked for and what waits for the owner's answer (labels owner-asked and
     owner-question). These lived only in the coordinator's head. And what a lane wants the owner
@@ -322,7 +352,11 @@ def check_public(hosts, open_beads):
         rev = get('https://handbook.dnacalc.com/api/build.json')['source_revision']
         pin = get(f'https://raw.githubusercontent.com/DnaCalc/ExcelFunctionsHandbook/{rev}/tools/efh-engine/source.json')['revision']
         if not pin.startswith(good) and when(pin) < when(good):
-            yield (time.time() - when(pin)) / 86400, f'handbook.dnacalc.com computes with {pin[:9]}, not {good[:9]} (the newest nightly build that passed): pin it in ExcelFunctionsHandbook tools/efh-engine/source.json (revision and `git archive {good[:9]} | sha256sum` on dna-koderbot), push, run ~/codex-runs/handbook-daily/handbook-daily.sh there'
+            yield (time.time() - when(pin)) / 86400, f'handbook.dnacalc.com computes with {pin[:9]}, not {good[:9]} (the newest nightly build that passed): pin it in ExcelFunctionsHandbook tools/efh-engine/source.json (revision and `git archive {good[:9]} | sha256sum` on dna-koderbot) and make the Cargo.lock beside it from that commit\'s own, push, run ~/codex-runs/handbook-daily/handbook-daily.sh there'
+        # 27 Dec: its pages called 46 functions different from Excel, by figures of three days before
+        figures = get(f'https://raw.githubusercontent.com/DnaCalc/ExcelFunctionsHandbook/{rev}/data/calcfunc/pin.json')['commit']
+        if when(figures) and time.time() - when(figures) > 4 * 86400:
+            yield (time.time() - when(figures)) / 86400, f'handbook.dnacalc.com compares with Excel by the figures of {figures[:9]}: see why tools/efh-calcfunc/refresh.sh on dna-koderbot did not take the last night\'s (~/nightly-build/measured/refresh.log)'
     except Exception as e:
         yield 99, f'handbook.dnacalc.com engine: {e}'
     built = [os.path.getmtime(f) for f in glob.glob(os.path.join(ROOT, '..', 'codex-runs', '*', 'installer', '**', '*.msi'), recursive=True)]
@@ -375,7 +409,7 @@ def check_loose(hosts, open_beads):
 
 CHECKS = [('For the owner', check_owner), ('Stopped', check_stopped), ('Tests that are not testing', check_tests),
           ('Handovers', check_lanes), ('What people see', check_public), ('Out-of-date numbers', check_stale),
-          ('Work nobody holds', check_tracker), ('Parked', check_waiting), ('Fuzzer bugs', check_fuzz_bugs),
+          ('Differences from Excel', check_differences), ('Work nobody holds', check_tracker), ('Parked', check_waiting), ('Fuzzer bugs', check_fuzz_bugs),
           ('Docs and tests', check_docs), ('Loose work', check_loose)]
 
 

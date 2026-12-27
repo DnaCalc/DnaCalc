@@ -1143,6 +1143,46 @@ const MACRO_SHEET_NAMESPACE: &str = "http://schemas.microsoft.com/office/excel/2
 
 /// The records of a chart sheet or dialog sheet: its part, as it was read, and nothing of its
 /// cells.
+/// What a `sheetProtection` allows and protects.
+fn file_protection(element: &crate::xml::XmlElement) -> super::FileProtection {
+    let on = |name: &str| matches!(element.attribute(name), Some("1" | "true"));
+    let mut allow = [false; 11];
+    for (slot, name) in allow.iter_mut().zip([
+        "formatCells", "formatColumns", "formatRows", "insertColumns", "insertRows", "insertHyperlinks",
+        "deleteColumns", "deleteRows", "sort", "autoFilter", "pivotTables",
+    ]) {
+        // Every one of these commands is locked unless its attribute says 0.
+        *slot = matches!(element.attribute(name), Some("0" | "false"));
+    }
+    super::FileProtection {
+        password: crate::PasswordHash::of(element),
+        objects: on("objects"),
+        scenarios: on("scenarios"),
+        allow,
+        no_select: [on("selectLockedCells"), on("selectUnlockedCells")],
+    }
+}
+
+/// The protection of a chart sheet (ECMA-376 18.3.1.85's `CT_ChartsheetProtection`) and whether it keeps the chart from
+/// being changed.
+fn chart_sheet_protection(xml: &crate::xml::XmlPart) -> Result<Option<(super::FileProtection, bool)>, LoadError> {
+    let mut events = Events::new(xml);
+    let Some(XmlEvent::Start(root)) = events.next()? else { return Ok(None) };
+    if !root.name.is(MAIN_NAMESPACE, "chartsheet") {
+        return Ok(None);
+    }
+    while let Some(event) = events.next()? {
+        if let XmlEvent::Start(element) = event {
+            if element.name.is(MAIN_NAMESPACE, "sheetProtection") {
+                let content = matches!(element.attribute("content"), Some("1" | "true"));
+                return Ok(Some((file_protection(&element), content)));
+            }
+            events.skip()?;
+        }
+    }
+    Ok(None)
+}
+
 pub(super) fn preserved_sheet(package: &Package, part: &str) -> Result<SheetLoad, LoadError> {
     let found = package.part(part).ok_or_else(|| LoadError::MissingPart {
         part: part.to_owned(),
@@ -1153,8 +1193,17 @@ pub(super) fn preserved_sheet(package: &Package, part: &str) -> Result<SheetLoad
         found.size(),
     )));
     // A chart sheet's zoom. Nothing else of the view is shown, and a part that does not read keeps the default.
-    if let Ok(view) = super::read_xml(package, found.name()).and_then(|xml| view_from_xml(&xml)) {
+    let Ok(xml) = super::read_xml(package, found.name()) else { return Ok(load) };
+    if let Ok(view) = view_from_xml(&xml) {
         load.view = super::geometry::SheetView { zoom: view.zoom, zoom_to_fit: view.zoom_to_fit, ..Default::default() };
+    }
+    if let Ok(Some((protection, content))) = chart_sheet_protection(&xml) {
+        load.protected = content;
+        load.protection = Some(protection);
+    }
+    // How a chart sheet prints; a dialog sheet's stays in its part.
+    if found.name().contains("/chartsheets/") && let Ok(setup) = super::page_setup::read(&xml) {
+        load.page_setup = setup;
     }
     Ok(load)
 }
@@ -1336,22 +1385,7 @@ pub(super) fn load_sheet(
                 if element.name.is(MAIN_NAMESPACE, "sheetProtection") =>
             {
                 sheet.load.protected = matches!(element.attribute("sheet"), Some("1" | "true"));
-                let on = |name: &str| matches!(element.attribute(name), Some("1" | "true"));
-                let mut allow = [false; 11];
-                for (slot, name) in allow.iter_mut().zip([
-                    "formatCells", "formatColumns", "formatRows", "insertColumns", "insertRows", "insertHyperlinks",
-                    "deleteColumns", "deleteRows", "sort", "autoFilter", "pivotTables",
-                ]) {
-                    // Every one of these commands is locked unless its attribute says 0.
-                    *slot = matches!(element.attribute(name), Some("0" | "false"));
-                }
-                sheet.load.protection = Some(super::FileProtection {
-                    password: crate::PasswordHash::of(&element),
-                    objects: on("objects"),
-                    scenarios: on("scenarios"),
-                    allow,
-                    no_select: [on("selectLockedCells"), on("selectUnlockedCells")],
-                });
+                sheet.load.protection = Some(file_protection(&element));
                 events.skip()?;
             }
             Some(XmlEvent::Start(element)) if element.name.is(MAIN_NAMESPACE, "protectedRanges") => loop {
@@ -1703,6 +1737,7 @@ fn read_view(events: &mut Events<'_>) -> Result<super::geometry::SheetView, Load
                 view.show_row_col_headers = xml_bool("showRowColHeaders");
                 view.show_formulas = xml_bool("showFormulas");
                 view.show_zeros = xml_bool("showZeros");
+                view.right_to_left = xml_bool("rightToLeft");
                 view.show_outline_symbols = xml_bool("showOutlineSymbols");
                 view.grid_color = element.attribute("colorId").and_then(|own| own.trim().parse::<u8>().ok())
                     .filter(|own| *own < 64 && xml_bool("defaultGridColor") == Some(false));

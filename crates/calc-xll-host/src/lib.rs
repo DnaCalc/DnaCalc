@@ -19,11 +19,14 @@ pub use international::{
 mod region;
 pub use region::Region;
 mod invoke;
+mod grid;
 mod native;
 mod old;
 pub mod rtd;
 pub mod stage;
 mod sys;
+#[cfg(windows)]
+pub use sys::end_process;
 mod worker;
 pub use calc_fml::reference::format_workbook_sheet_qualifier;
 pub use calc_func::UserCallableIdentity as RtdProvider;
@@ -31,7 +34,7 @@ pub use calc_func::{RtdConnection, RtdConnector, RtdLease, TopicKey};
 pub use calc_xll_abi::error_number;
 pub use callbacks::{dispatch, md_callback12, post_macro12};
 pub use calc_xll_values::{LATER_WORKSHEET_FUNCTIONS, MacroWorkbook, RegistrationDocs};
-pub use native::{AsyncReturn, RegistrationInfo, XllHost};
+pub use native::{AsyncReturn, RegistrationInfo, RunningVba, ShownWorkbook, XllHost};
 
 /// The handle of the running program: `Application.Hinstance`, and what `xlGetInst` gives an add-in.
 pub fn program_instance() -> usize {
@@ -44,6 +47,9 @@ pub use stage::{ArgumentCrossing, CallOutcome, CallTrace, CallbackCrossing, Resu
 pub trait StatusSink {
     fn set_status_bar(&self, text: Option<String>);
 }
+/// Answers `xlAbort` for a worksheet function: whether the person pressed Esc. The argument says that a later call hears of
+/// it too.
+pub type EscapeWatch = dyn Fn(bool) -> bool;
 /// The owning workbook profile for a registered macro's xlSet callback.
 pub type XlSetHandler =
     dyn Fn(&calc_value::ReferenceLike, Option<&calc_value::CalcValue>) -> Result<(), String>;
@@ -123,7 +129,8 @@ mod tests {
             (-1, std::ptr::null(), INVALID_COUNT),
             (256, std::ptr::null(), INVALID_COUNT),
             (1, std::ptr::null(), INVALID_OPER),
-            (1, args.as_ptr(), INVALID_OPER),
+            // A null operand is an omitted argument, as in Excel.
+            (1, args.as_ptr(), FAILED),
             (0, std::ptr::null(), FAILED),
         ] {
             assert_eq!(

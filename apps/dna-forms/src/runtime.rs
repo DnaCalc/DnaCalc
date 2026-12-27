@@ -22,6 +22,9 @@ use std::sync::Arc;
 
 type Result<T> = std::result::Result<T, String>;
 
+/// After this many steps, minutes of work, a call of the forms library fails rather than hold the page for good.
+const MOST_STEPS: u64 = 10_000_000_000;
+
 /// The radius of the corners of buttons and fields, in points.
 const CORNER: f64 = 2.25;
 
@@ -108,7 +111,11 @@ fn runtime() -> Result<Rc<Runtime>> {
     Ok(made)
 }
 
-/// The width and height of a text in points, broken into lines no wider than `wrap`.
+/// What a label of several lines needs below them: it begins 0.75 points down (`OxControlPaint.bas`), and a page
+/// may draw its last line a pixel lower.
+const BELOW_LINES: f64 = 1.5;
+
+/// The width and height of a text in points, broken into lines no wider than `wrap`. A label this large shows all of it.
 pub fn text_size(text: &str, bold: bool, wrap: Option<f64>) -> (f64, f64) {
     let key = TextKey {
         font: FontFace::id(FONT, u8::from(bold)),
@@ -138,7 +145,7 @@ pub fn text_size(text: &str, bold: bool, wrap: Option<f64>) -> (f64, f64) {
         widest = widest.max(measure(&so_far).advance.into());
         lines += 1;
     }
-    (widest, height * f64::from(lines))
+    (widest, height * f64::from(lines) + if lines > 1 { BELOW_LINES } else { 0. })
 }
 
 fn text(value: &str) -> Variant {
@@ -196,7 +203,7 @@ impl Runtime {
 
     fn call(&self, name: &str, args: &[Variant]) -> Result<Variant> {
         let bound = self.calls.get(name).ok_or_else(|| format!("no procedure {name}"))?;
-        self.session.call_bound(bound, args, u64::MAX).map_err(|error| format!("{name}: {error}"))
+        self.session.call_bound(bound, args, MOST_STEPS).map_err(|error| format!("{name}: {error}"))
     }
 
     fn ask(&self, name: &str) -> Result<String> {
@@ -230,7 +237,12 @@ pub struct Board {
 
 impl Drop for Board {
     fn drop(&mut self) {
+        // No VBA while a panic unwinds: a second one would end the program.
+        if std::thread::panicking() {
+            return;
+        }
         let _ = self.runtime.call("Forget", &[whole(self.id)]);
+        // `Forget` leaves no form current, also when that was another one.
         self.runtime.current.set(-1);
     }
 }
@@ -239,8 +251,9 @@ impl Control {
     /// Whether `other` differs only in what a control can change while it is on a form.
     fn is_same_control(&self, other: &Self) -> bool {
         let same_kind = self.kind == other.kind
-            || matches!((&self.kind, &other.kind), (Kind::RibbonButton { .. }, Kind::RibbonButton { .. }) | (Kind::SheetTabs { .. }, Kind::SheetTabs { .. }));
-        same_kind && (&self.id, self.key, self.bold, self.is_drawn()) == (&other.id, other.key, other.bold, other.is_drawn())
+            || matches!((&self.kind, &other.kind), (Kind::RibbonButton { .. }, Kind::RibbonButton { .. }) | (Kind::Reference { .. }, Kind::Reference { .. }) | (Kind::SheetTabs { .. }, Kind::SheetTabs { .. }));
+        let fixed = |own: &Self| (own.key, own.underlined, own.bold, own.close, own.is_drawn());
+        same_kind && self.id == other.id && self.font == other.font && fixed(self) == fixed(other)
     }
 
     fn is_drawn(&self) -> bool {
@@ -292,6 +305,7 @@ impl Board {
                     }
                     ("TextBox", extra.join(" "))
                 }
+                Kind::Reference { folded } => ("RefEdit", if *folded { "folded".into() } else { String::new() }),
                 Kind::Check => ("CheckBox", String::new()),
                 Kind::Choice { group } => ("OptionButton", group.clone()),
                 Kind::Button { default } => ("CommandButton", if *default { "default".into() } else { String::new() }),
@@ -341,6 +355,7 @@ impl Board {
                 Kind::Slider { least, middle, most } => ("Slider", format!("{least},{middle},{most}")),
             };
             let [x, y, w, h] = placed(form, control);
+            let (font, size) = control.font.as_ref().map_or((FONT, FONT_SIZE), |(font, size)| (font.as_ref(), *size));
             self.runtime.call(
                 "Add",
                 &[
@@ -348,14 +363,17 @@ impl Board {
                     text(&control.id),
                     text(&control.caption),
                     text(&control.key.map(String::from).unwrap_or_default()),
+                    // CalcForms counts the letters from 1, in UTF-16 units.
+                    whole(control.underlined.map_or(0, |at| control.caption.chars().take(at).map(char::len_utf16).sum::<usize>() as i32 + 1)),
                     text(&extra),
                     number(x),
                     number(y),
                     number(w),
                     number(h),
-                    text(FONT),
-                    number(FONT_SIZE),
+                    text(font),
+                    number(size),
                     flag(control.bold),
+                    flag(control.close),
                 ],
             )?;
             self.fill(control)?;
@@ -407,9 +425,27 @@ impl Board {
                 _ => None,
             };
             let marked = marked.and_then(|marked| control.tree.iter().position(|row| row.id == marked.id));
-            let rows: Vec<String> = control.tree.iter().map(|row| tree_line(row, &tree_words(row))).collect();
+            // The rows that no closed one can hide, often thousands at the end, go at once.
+            let shown = control.tree.iter().rposition(|row| !row.open && !row.more).map_or(0, |last| {
+                let level = control.tree[last].level;
+                last + 1 + control.tree[last + 1..].iter().take_while(|row| row.level > level).count()
+            });
+            let (rows, shown) = control.tree.split_at(shown);
+            let rows: Vec<String> = rows.iter().map(|row| tree_line(row, &tree_words(row))).collect();
+            let mut list = String::new();
+            for row in shown {
+                if !list.is_empty() {
+                    list.push('\n');
+                }
+                let line = tree_line(row, &tree_words(row));
+                let (level, line) = line.split_once('\t').unwrap_or_default();
+                list.push_str(line);
+                if level != "0" {
+                    list.extend(["\t", level]);
+                }
+            }
             let marked = marked.map_or(-1, |row| row as i32);
-            return self.runtime.call("SetTree", &[text(&control.id), text(&rows.join("\n")), whole(marked)]).map(drop);
+            return self.runtime.call("SetTree", &[text(&control.id), text(&rows.join("\n")), text(&list), whole(marked)]).map(drop);
         }
         if let Kind::SheetTabs { add, moves } = control.kind {
             let active = |control: &Control| match &control.value {
@@ -462,7 +498,7 @@ impl Board {
         // The file says its size in pixels.
         let side = |name: &str| {
             let said = source.split_once(&format!(" {name}=\""))?.1.split_once('"')?.0;
-            said.parse::<f32>().ok().map(|pixels| pixels * 0.75)
+            said.parse::<f32>().ok().filter(|pixels| *pixels > 0.0 && pixels.is_finite()).map(|pixels| pixels * 0.75)
         };
         Picture::keep_svg(&source, side("width").unwrap_or(24.0), side("height").unwrap_or(24.0)).1.text()
     }
@@ -573,6 +609,9 @@ impl Board {
             if let (Kind::RibbonButton { large, arrow }, true) = (&new.kind, old.kind != new.kind) {
                 self.runtime.call("SetFace", &[id(), flag(*large), whole(arrow_code(*arrow))])?;
             }
+            if let (Kind::Reference { folded }, true) = (&new.kind, old.kind != new.kind) {
+                self.runtime.call("SetFolded", &[id(), flag(*folded)])?;
+            }
             let place = placed(form, new);
             if placed(&self.form, &old) != place {
                 let [x, y, w, h] = place.map(number);
@@ -586,13 +625,18 @@ impl Board {
                 self.fill(new)?;
             }
             let other_rows = old.tree.len() != new.tree.len()
-                || old.tree.iter().zip(&new.tree).any(|(old, new)| old.id != new.id || tree_line(old, "") != tree_line(new, ""));
+                || old.tree.iter().zip(&new.tree).any(|(old, new)| {
+                    (&old.id, old.level, &old.text, &old.detail, old.enabled) != (&new.id, new.level, &new.text, &new.detail, new.enabled)
+                });
             if other_rows {
                 self.fill(new)?;
             } else if old.tree != new.tree {
                 let changed = old.tree.iter().zip(&new.tree).map(|(old, new)| (tree_words(old), tree_words(new))).enumerate();
                 let changed: Vec<String> = changed.filter(|(_, (old, new))| old != new).map(|(at, (_, new))| format!("{at}\t{new}")).collect();
-                if !changed.is_empty() {
+                if changed.len() > 200 {
+                    // To give all rows again is faster than to go through these.
+                    self.fill(new)?;
+                } else if !changed.is_empty() {
                     self.runtime.call("ChangeTree", &[id(), text(&changed.join("\n"))])?;
                 }
             }
@@ -666,6 +710,11 @@ impl Board {
     pub fn choose_text(&mut self, id: &str) -> Result<Vec<Event>> {
         let length = self.form.controls.iter().find(|control| control.id == id).and_then(line_length);
         self.focus_at(id, (0, length.unwrap_or(-1)))
+    }
+
+    /// A text field has the focus, and its insertion point stands after this many UTF-16 units.
+    pub fn put_caret(&mut self, id: &str, after: u32) -> Result<Vec<Event>> {
+        self.focus_at(id, (after as i32, 0))
     }
 
     /// Where the insertion point of the text field with the focus is, and how much of the text is chosen.
@@ -826,7 +875,7 @@ impl Board {
             }]);
         }
         let value = match control.kind {
-            Kind::Text { .. } | Kind::Combo => Value::Text(value.into()),
+            Kind::Text { .. } | Kind::Reference { .. } | Kind::Combo => Value::Text(value.into()),
             Kind::Palette { .. } => {
                 let row = value.parse::<usize>().ok().and_then(|row| palette_rows(control).get(row).map(|row| row.0));
                 Value::Color(row.unwrap_or_default())
@@ -1045,12 +1094,12 @@ impl Board {
         if self.taken.as_ref() == Some(&number) {
             return Ok(None);
         }
-        let mut scene = self.runtime.surface.snapshot()?.scene;
+        let mut scene = self.runtime.surface.scene()?;
         if scene.as_ref().is_none_or(|scene| scene.frame_hash.to_string() != number) {
             // A form that has not changed since its last drawing does not draw, so the surface still holds another one's.
             self.runtime.call("Repaint", &[])?;
             number = self.runtime.ask("Drawn")?;
-            scene = self.runtime.surface.snapshot()?.scene;
+            scene = self.runtime.surface.scene()?;
         }
         self.taken = Some(number);
         Ok(scene)
@@ -1093,6 +1142,11 @@ impl Board {
                 Kind::Text { lines, secret, .. } => {
                     entry["lines"] = (*lines).into();
                     entry["secret"] = (*secret).into();
+                }
+                Kind::Reference { folded } => {
+                    entry["split"] = "end".into();
+                    entry["folded"] = (*folded).into();
+                    entry["arrowMarks"] = serde_json::json!(control.arrow_marks);
                 }
                 Kind::List { choose, .. } => {
                     entry["many"] = (*choose != Choose::One).into();
@@ -1146,7 +1200,7 @@ impl Board {
                     if closed.is_some_and(|level| row.level > level) {
                         continue;
                     }
-                    let holds = control.tree.get(at + 1).is_some_and(|next| next.level > row.level);
+                    let holds = control.tree.get(at + 1).is_some_and(|next| next.level > row.level) || row.more;
                     closed = (holds && !row.open).then_some(row.level);
                     place += 1;
                     // A list can have thousands of rows, so those far from the view have no elements.
@@ -1213,7 +1267,7 @@ impl Board {
 /// The length of a text that stands in one line, as CalcForms counts it.
 fn line_length(control: &Control) -> Option<i32> {
     match (&control.kind, &control.value) {
-        (Kind::Text { lines: false, .. } | Kind::Combo, Value::Text(text)) => Some(text.encode_utf16().count() as i32),
+        (Kind::Text { lines: false, .. } | Kind::Reference { .. } | Kind::Combo, Value::Text(text)) => Some(text.encode_utf16().count() as i32),
         _ => None,
     }
 }
@@ -1253,7 +1307,7 @@ fn tree_line(row: &TreeRow, words: &str) -> String {
 
 /// The letters for what changes most in a row.
 fn tree_words(row: &TreeRow) -> String {
-    let words = [(!row.open, 'o'), (row.checked == Some(true), 'c'), (row.checked.is_none(), 'p')];
+    let words = [(!row.open, 'o'), (row.more, 'm'), (row.checked == Some(true), 'c'), (row.checked.is_none(), 'p')];
     words.iter().filter(|word| word.0).map(|word| word.1).collect()
 }
 
@@ -1363,7 +1417,7 @@ fn kind_word(kind: &Kind) -> &'static str {
     match kind {
         Kind::Label { .. } => "label",
         Kind::Group => "group",
-        Kind::Text { .. } => "text",
+        Kind::Text { .. } | Kind::Reference { .. } => "text",
         Kind::Check => "check",
         Kind::Choice { .. } => "choice",
         Kind::Button { .. } => "button",
@@ -1523,6 +1577,8 @@ mod tests {
         assert_eq!(board.selection().unwrap(), Some((4, 0)), "it had the focus, so the insertion point stays");
         board.choose_text("text").unwrap();
         assert_eq!(board.selection().unwrap(), Some((0, 4)));
+        board.put_caret("text", 2).unwrap();
+        assert_eq!(board.selection().unwrap(), Some((2, 0)));
         // The spin arrows take no focus; after the list comes the drop-down.
         board.focus("list").unwrap();
         assert_eq!(board.key("keydown", 40, 0).unwrap(), [Event::Changed { id: "list".into(), value: Value::Rows(vec![2]) }]);
@@ -1609,13 +1665,80 @@ mod tests {
         assert_eq!(board.key("keydown", 32, 0).unwrap(), [Event::Checked { id: id(), row: "r401".into(), on: false }]);
     }
 
+    #[test]
+    fn dc_2y7n7__plain_rows_after_the_others_show_their_text_and_checks() {
+        let row = |id: &str, level: usize, checked| TreeRow {
+            id: id.into(), level, text: id.into(), open: true, enabled: true, checked, ..TreeRow::default()
+        };
+        // A closed row with a row below it, far out of view, has all rows read one by one.
+        let drawn = |closed: bool| {
+            let mut tree = vec![row("2026", 0, None), row("May", 1, Some(false)), row("0", 0, Some(true)), row("", 0, Some(false))];
+            tree.extend((0..1_000).map(|at| row(&format!("v{at}"), 0, Some(true))));
+            tree.push(TreeRow { open: !closed, ..row("last", 0, Some(true)) });
+            if closed {
+                tree.push(row("hidden", 1, Some(true)));
+            }
+            let place = Place { x: 0.0, y: 0.0, w: 120.0, h: 153.0 };
+            let tree = Control { tree, ..Control::new("tree", Kind::Tree { checks: true }, place) };
+            let mut form = Form { title: "Tree".into(), width: 120.0, height: 153.0, controls: vec![tree] };
+            let mut board = Board::open(&form, Look::default()).unwrap();
+            let first = board.drawing().unwrap().unwrap()["steps"].to_string();
+            for row in &mut form.controls[0].tree {
+                row.checked = Some(false);
+            }
+            board.update(&form, Look::default()).unwrap();
+            [first, board.drawing().unwrap().unwrap()["steps"].to_string()]
+        };
+        let [first, cleared] = drawn(false);
+        assert!(first.contains("v3") && first != cleared, "{first}");
+        assert_eq!([first, cleared], drawn(true));
+    }
+
+    #[test]
+    fn dc_2y7n7__the_rows_below_a_closed_one_can_come_when_it_opens() {
+        let row = |id: &str, level: usize, more: bool| TreeRow {
+            id: id.into(), level, text: id.into(), open: !more, more, enabled: true, checked: Some(true), ..TreeRow::default()
+        };
+        let place = Place { x: 0.0, y: 0.0, w: 120.0, h: 153.0 };
+        let tree = vec![row("2025", 0, true), row("2026", 0, true), row("Blanks", 0, false)];
+        let tree = Control { tree, ..Control::new("tree", Kind::Tree { checks: true }, place) };
+        let mut form = Form { title: "Tree".into(), width: 120.0, height: 153.0, controls: vec![tree] };
+        let mut board = Board::open(&form, Look::default()).unwrap();
+        board.drawing().unwrap();
+        let listed = |board: &Board| {
+            let said = board.described().unwrap();
+            let rows = said[0]["menu"].as_array().unwrap().iter();
+            rows.map(|row| (row["caption"].as_str().unwrap().to_owned(), row["open"].as_bool(), row["level"].as_u64().unwrap())).collect::<Vec<_>>()
+        };
+        let closed = [("2025".to_owned(), Some(false), 1), ("2026".to_owned(), Some(false), 1), ("Blanks".to_owned(), None, 1)];
+        assert_eq!(listed(&board), closed);
+        board.focus("tree").unwrap();
+        board.mark("tree", 1).unwrap();
+        let expanded = |open| Event::Expanded { id: "tree".into(), row: "2026".into(), open };
+        assert!(board.key("keydown", 39, 0).unwrap().contains(&expanded(true)));
+        form.controls[0].tree.splice(1..2, [row("2026", 0, false), row("May", 1, true), row("June", 1, false)]);
+        board.update(&form, Look::default()).unwrap();
+        let open = [("2025".to_owned(), Some(false), 1), ("2026".to_owned(), Some(true), 1), ("May".to_owned(), Some(false), 2),
+            ("June".to_owned(), None, 2), ("Blanks".to_owned(), None, 1)];
+        assert_eq!(listed(&board), open);
+        // The mark is still on its row: Right goes to the first below it, Left back, and Left once more closes it.
+        board.key("keydown", 39, 0).unwrap();
+        assert_eq!(board.menu_state("tree").unwrap().0, Some(2));
+        board.key("keydown", 37, 0).unwrap();
+        assert!(board.key("keydown", 37, 0).unwrap().contains(&expanded(false)));
+        form.controls[0].tree.splice(1..4, [row("2026", 0, true)]);
+        board.update(&form, Look::default()).unwrap();
+        assert_eq!(listed(&board), closed);
+        assert_eq!(board.menu_state("tree").unwrap().0, Some(1));
+    }
+
     /// `cargo test --release -p dna-forms -- --ignored --nocapture time_of`
     #[test]
     #[ignore = "a measurement"]
     fn time_of_a_long_tree() {
         let row = |at: usize| TreeRow { id: at.to_string(), text: format!("Value {at}"), open: true, enabled: true, checked: Some(true), ..TreeRow::default() };
         let place = Place { x: 0.0, y: 0.0, w: 120.0, h: 153.0 };
-        let tree = Control { tree: (0..10_000).map(row).collect(), ..Control::new("tree", Kind::Tree { checks: true }, place) };
+        let tree = Control { tree: (0..100_000).map(row).collect(), ..Control::new("tree", Kind::Tree { checks: true }, place) };
         let mut form = Form { title: "Tree".into(), width: 120.0, height: 153.0, controls: vec![tree] };
         let time = |what: &str, run: &mut dyn FnMut()| {
             let start = std::time::Instant::now();
@@ -1890,6 +2013,15 @@ mod tests {
     }
 
     #[test]
+    fn dc_2y7n7__a_form_works_on_after_another_one_closes() {
+        let mut ribbon = Board::open(&sample(), Look::default()).unwrap();
+        let menu = Board::open(&sample(), Look::default()).unwrap();
+        assert_eq!(click(&mut ribbon, "ok"), [Event::Pressed { id: "ok".into() }]);
+        drop(menu);
+        assert_eq!(click(&mut ribbon, "ok"), [Event::Pressed { id: "ok".into() }]);
+    }
+
+    #[test]
     fn an_open_list_says_so() {
         let palette = |drop| Kind::Palette {
             columns: 2, automatic: "Automatic".into(), automatic_color: 0, none: String::new(), more: String::new(), drop,
@@ -1976,9 +2108,29 @@ mod tests {
     }
 
     #[test]
+    fn a_form_says_which_letter_is_underlined_and_where_texts_start() {
+        let mut form = Form {
+            title: String::new(), width: 200.0, height: 60.0,
+            controls: vec![
+                Control { caption: "Create Chart".into(), key: Some('t'), ..control("go", Kind::Button { default: false }, 0.0, 0.0, 90.0, 18.0) },
+                Control { value: Value::Text("text".into()), ..control("text", Kind::Text { lines: false, secret: false, locked: false, most: 0 }, 0.0, 30.0, 90.0, 18.0) },
+            ],
+        };
+        let drawn = |form: &Form| Board::open(form, Look::default()).unwrap().drawing().unwrap().unwrap()["steps"].clone();
+        let first = drawn(&form);
+        form.controls[0].underlined = Some(4);
+        assert_eq!(drawn(&form), first);
+        form.controls[0].underlined = Some(11);
+        let last = drawn(&form);
+        assert_ne!(last, first);
+        form.controls[1].close = true;
+        assert_ne!(drawn(&form), last);
+    }
+
+    #[test]
     fn a_long_text_breaks_into_lines() {
         let (width, height) = text_size("one two three", false, None);
         let (narrow, higher) = text_size("one two three", false, Some(width / 2.0));
-        assert!(narrow <= width / 2.0 && higher > height * 1.5);
+        assert!(narrow <= width / 2.0 && higher >= height * 2.0 + BELOW_LINES);
     }
 }

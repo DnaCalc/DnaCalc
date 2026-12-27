@@ -190,6 +190,8 @@ struct State {
     chart_sheet: Option<Sheet>,
     // The selected chart and the underlying worksheet cursor remain distinct.
     object_selection: Option<SourceRef>,
+    /// The drawing objects that the runtime had selected when this was last looked at.
+    runtime_objects: Option<SourceRef>,
     selection_cause: SelectionCause,
     selection_sender: Option<u64>,
     touches: VecDeque<Touch>,
@@ -208,6 +210,10 @@ struct State {
     /// The highest `Book` number given to a new workbook.
     new_books: u32,
     save_revision: u64,
+    /// The sheet that code scrolled last in this window, and whether it selected a cell after that.
+    scrolled: Option<(calc_host::value::SheetId, bool)>,
+    /// Counts the scrolls by code.
+    scroll_seq: u64,
     /// What the last Save As wrote; until then the workbook is in the format it was opened in.
     save_format: Option<calc_host::SpreadsheetFormat>,
     baseline: Option<comparison::Baseline>,
@@ -314,6 +320,20 @@ impl State {
     fn selection_moved(&self) -> bool {
         let (selection, chart_sheet, grouped) = self.window_selection();
         self.selection != selection || self.chart_sheet != chart_sheet || self.grouped != grouped
+            || self.runtime_objects != self.chosen_objects()
+    }
+
+    /// The drawing objects that a macro finds selected now. They are those of the active window.
+    fn chosen_objects(&self) -> Option<SourceRef> {
+        if self.runtime.active_window(self.workbook) != self.window_number() {
+            return None;
+        }
+        let (sheet, mut names) = self.runtime.selected_objects(&self.session(), self.workbook)?;
+        let sheet = Sheet::of(sheet);
+        Some(match names.len() {
+            1 => SourceRef::Object { sheet, name: names.remove(0) },
+            _ => SourceRef::Objects { sheet, names },
+        })
     }
 
     /// The number of the window this connection's view commands act on now.
@@ -353,7 +373,8 @@ impl State {
 
     fn update_selection(&mut self, cause: SelectionCause) {
         (self.selection, self.chart_sheet, self.grouped) = self.window_selection();
-        self.object_selection = None;
+        self.runtime_objects = self.chosen_objects();
+        self.object_selection = self.runtime_objects.clone();
         self.selection_seq += 1;
         self.selection_cause = cause;
         self.selection_sender = None;
@@ -387,6 +408,19 @@ impl State {
                     Actor::User => SelectionCause::Open,
                     Actor::Macro | Actor::Face | Actor::Hosting => SelectionCause::Macro { procedure: String::new() },
                 });
+                if let Some((_, selected)) = &mut self.scrolled {
+                    *selected = true;
+                }
+            }
+            if let RuntimeEvent::Scroll { workbook, window, sheet } = entry.event
+                && workbook == self.workbook
+                && window == self.window_number()
+            {
+                self.scrolled = Some((sheet, false));
+                self.scroll_seq += 1;
+            }
+            if let RuntimeEvent::Saved { workbook } = entry.event {
+                self.saved_by_code(workbook);
             }
         }
         // A macro can mark the very cells the page did.
@@ -776,6 +810,7 @@ impl SkinHost {
                 grouped,
                 chart_sheet,
                 object_selection: None,
+                runtime_objects: None,
                 session,
                 runtime,
                 workbook,
@@ -809,6 +844,8 @@ impl SkinHost {
                 journaled: opened_at.model,
                 new_books: 0,
                 save_revision: 0,
+                scrolled: None,
+                scroll_seq: 0,
                 save_format: None,
                 baseline: None,
                 baseline_revision: 0,
@@ -867,6 +904,7 @@ impl SkinHost {
                 last_controls: 0,
                 last_baseline: 0,
                 last_save: 0,
+                last_scroll: 0,
                 last_look: state.look_revision,
                 last_proposal: 0,
                 last_addins: 0,
@@ -876,6 +914,7 @@ impl SkinHost {
                 next_watch: 1,
                 next_publication: 1,
                 awaiting_tiles: None,
+                previewed: None,
                 last_client_seq: 0,
                 last_scroll_seq: 0,
                 macro_review: Default::default(),
@@ -969,14 +1008,17 @@ impl SkinHost {
         }
         // The project of a macro that waits for something else runs nothing meanwhile, and neither do its forms.
         let before = {
-            let state = self.state.borrow();
+            // A message can come while a call of this workbook's waits: the form takes its input at the next one.
+            let Ok(state) = self.state.try_borrow() else { return Ok(false) };
             if state.runtime.macro_waits() {
                 return Ok(false);
             }
             state.stamp()
         };
         let taken = calc_host_vba::calcforms::serve_modeless();
-        self.state.borrow_mut().record_macro_changes(before, "UserForm");
+        if let Ok(mut state) = self.state.try_borrow_mut() {
+            state.record_macro_changes(before, "UserForm");
+        }
         self.show_waiting_prompt();
         taken.map(|()| true)
     }
@@ -1086,6 +1128,11 @@ impl SkinHost {
     }
 
     /// Lets the native application perform its existing file or automation operation on this session.
+    /// Look at the workbook. `None` while something else changes it.
+    pub fn read_session<R>(&self, read: impl FnOnce(&HostSession) -> R) -> Option<R> {
+        self.state.try_borrow().ok().map(|state| read(&state.session()))
+    }
+
     pub fn with_session<R>(
         &self,
         cause: SelectionCause,
@@ -1147,6 +1194,7 @@ struct Local {
     last_controls: u64,
     last_baseline: u64,
     last_save: u64,
+    last_scroll: u64,
     last_look: u64,
     last_proposal: u64,
     last_addins: u64,
@@ -1166,6 +1214,38 @@ struct Local {
     /// A password for the next operation that names it ([`WorkbookRequest::HoldSecret`]), and the last handle given.
     secret: Option<(calc_skin::SecretHandle, protection::Secret)>,
     last_secret: u64,
+    /// What the last preview prepared, for the commit of the same change. Any request that can change what a
+    /// preparation reads lets it go.
+    previewed: Option<Previewed>,
+}
+
+/// A change as a preview prepared it, and what that was made from.
+struct Previewed {
+    request: Batch,
+    base: Stamp,
+    selection_seq: u64,
+    copied: Option<CopiedCells>,
+    prepared: batch::Prepared,
+}
+
+impl Previewed {
+    /// The preparation, if `request` is the same change of the same workbook, selection and copy.
+    fn of(self, request: &Batch, state: &State, copied: Option<&CopiedCells>) -> Option<batch::Prepared> {
+        let same_copy = match (&self.copied, copied) {
+            (None, None) => true,
+            (Some(then), Some(now)) => {
+                (then.workbook, then.id) == (now.workbook, now.id) && Rc::ptr_eq(&then.snapshots, &now.snapshots)
+            }
+            _ => false,
+        };
+        let same = same_copy
+            && self.base == state.stamp()
+            && self.selection_seq == state.selection_seq
+            && (self.request.workbook, self.request.base) == (request.workbook, request.base)
+            && (&self.request.expects, self.request.selection_seq) == (&request.expects, request.selection_seq)
+            && self.request.changes == request.changes;
+        same.then_some(self.prepared)
+    }
 }
 
 struct CopiedCells {
@@ -1188,6 +1268,7 @@ fn dispatch(state: &mut State, intent: SkinIntent) -> Result<Stamp, Refusal> {
     {
         state.session_mut().set_clock(source());
     }
+    let steps = audit.is_some() || matches!(intent, SkinIntent::Undo | SkinIntent::Redo);
     let receipt = state.session_mut().dispatch(intent);
     if let Some(error) = receipt.error {
         return Err(batch::refusal(error));
@@ -1196,7 +1277,23 @@ fn dispatch(state: &mut State, intent: SkinIntent) -> Result<Stamp, Refusal> {
         state.session_mut().record_trail(vec![audit]).map_err(batch::refusal)?;
     }
     if state.selection_moved() {
+        // A chart or a shape whose change is undone stays selected; a step in the cells shows these.
+        let kept = state.object_selection.clone().filter(|target| steps
+            && receipt.committed.as_ref().is_none_or(|commit| commit.input_writes().is_empty())
+            && target.object_names().is_some_and(|(sheet, names)| {
+                state.session().selection().active.is_some_and(|at| Sheet::of(at.sheet()) == sheet) && state.has_objects(sheet, names)
+            }));
+        if let Some((sheet, names)) = kept.as_ref().and_then(SourceRef::object_names)
+            && state.runtime.active_window(state.workbook) == state.window_number()
+        {
+            state.session_mut().hold_chart_events(true);
+            state.runtime.select_objects(&mut state.session_mut(), state.workbook, sheet.id(), names);
+            state.session_mut().hold_chart_events(false);
+        }
         state.update_selection(SelectionCause::History);
+        if kept.is_some() {
+            state.object_selection = kept;
+        }
     }
     let pending = receipt
         .committed
@@ -1373,8 +1470,11 @@ impl Connection {
                 *area = calc_skin::grid::expand_for_merges(*area, merges.iter().copied());
             }
         }
+        if objects.is_some() {
+            state.session_mut().hold_chart_events(true);
+        }
         // A page's own gesture is a runtime command like any other face's (HOST_LAYERS 4.10, 5.5).
-        state
+        let selected = state
             .runtime
             .execute_view(
                 calc_host::automation::Actor::User,
@@ -1384,7 +1484,17 @@ impl Connection {
                     selection: HostSelection { active: Some(active), areas },
                 },
             )
-            .map_err(|error| Refusal::Excel { reason: error.description() })?;
+            .map_err(|error| Refusal::Excel { reason: error.description() });
+        if let Some((sheet, names)) = objects
+            && selected.is_ok()
+            && state.runtime.active_window(state.workbook) == state.window_number()
+        {
+            state.runtime.select_objects(&mut state.session_mut(), state.workbook, sheet.id(), names);
+        }
+        if objects.is_some() {
+            state.session_mut().hold_chart_events(false);
+        }
+        selected?;
         state.update_selection(cause);
         if objects.is_some() {
             state.object_selection = Some(target);
@@ -1484,6 +1594,7 @@ impl WorkbookPort for Connection {
                 // Object selection overlays the window's cells. They already
                 // contain the right areas and active cell, even after Tab.
                 if state.object_selection.is_some() {
+                    state.runtime.select_no_object(&mut state.session_mut());
                     state.update_selection(SelectionCause::Open);
                 }
                 return Ok(());
@@ -1574,7 +1685,8 @@ impl WorkbookPort for Connection {
     fn preview(&self, request: &Batch, depth: PreviewDepth) -> Result<Preview, Refusal> {
         let mut state = self.host.borrow_mut();
         let base = state.stamp();
-        let local = self.local.borrow();
+        let mut local = self.local.borrow_mut();
+        local.previewed = None;
         let access = if !state.read_only && self.policy == WritePolicy::Propose
             && matches!(self.origin, Origin::Agent { .. })
         {
@@ -1583,7 +1695,7 @@ impl WorkbookPort for Connection {
             self.check_write(&state)
         };
         let copied = copied_cells(&state);
-        let mut staged = match access.and_then(|()| self.holds_objects(&state, request)).and_then(|()| {
+        let staged = match access.and_then(|()| self.holds_objects(&state, request)).and_then(|()| {
             batch::prepare(&mut state, request, copied.as_ref())
         }) {
             Ok(staged) => staged,
@@ -1597,10 +1709,14 @@ impl WorkbookPort for Connection {
                 refusal: Some(refusal),
             }),
         };
+        let mut preview = staged.preview.clone();
         if let PreviewDepth::WithEffects { budget } = depth {
-            effects::append(state.session().host(), &mut staged.preview, staged.after, budget);
+            effects::append(state.session().host(), &mut preview, staged.after.clone(), budget);
         }
-        Ok(staged.preview)
+        local.previewed = Some(Previewed {
+            request: request.clone(), base, selection_seq: state.selection_seq, copied, prepared: staged,
+        });
+        Ok(preview)
     }
 
     fn commit(&self, request: Batch) -> Result<Stamp, Refusal> {
@@ -1629,10 +1745,14 @@ impl WorkbookPort for Connection {
             return receipt;
         }
         let copied = copied_cells(&state);
+        let previewed = local.previewed.take().and_then(|previewed| previewed.of(&request, &state, copied.as_ref()));
         let result =
             (|| {
                 self.holds_objects(&state, &request)?;
-                let mut prepared = batch::prepare(&mut state, &request, copied.as_ref())?;
+                let mut prepared = match previewed {
+                    Some(prepared) => prepared,
+                    None => batch::prepare(&mut state, &request, copied.as_ref())?,
+                };
                 let Some(kind) = prepared.preview.kind() else {
                     return Ok(before);
                 };
@@ -2341,9 +2461,15 @@ impl WorkbookPort for Connection {
     }
 
     fn next_frame(&self) -> Result<Option<Frame>, Refusal> {
-        {
+        let settled = {
             let mut state = self.host.borrow_mut();
             state.follow_active_workbook();
+            std::mem::take(&mut state.surface_settled)
+        };
+        surfaces::run(settled);
+        {
+            let mut state = self.host.borrow_mut();
+            state.follow_changed_code();
             state.follow_linked_books();
             state.follow_runtime();
             state.draw_sheet_controls();
@@ -2483,6 +2609,15 @@ impl WorkbookPort for Connection {
                 cause,
             });
         }
+        // The first frame needs none: a new page asks where its window stands.
+        if local.last_stamp.is_some()
+            && local.last_scroll != state.scroll_seq
+            && self.follows_scrolls()
+            && let Some((sheet, show_active)) = state.scrolled
+            && let Some((_, (row, column))) = state.runtime.window_view(state.workbook, state.window_number(), sheet)
+        {
+            events.push(Event::MacroView(ViewRequest::ScrollTo { sheet: Sheet::of(sheet), row, column, show_active }));
+        }
         if local.last_look != state.look_revision {
             local.last_look = state.look_revision;
             if matches!(self.origin, Origin::User { .. })
@@ -2498,6 +2633,7 @@ impl WorkbookPort for Connection {
         local.last_controls = state.controls.revision;
         local.last_baseline = state.baseline_revision;
         local.last_save = state.save_revision;
+        local.last_scroll = state.scroll_seq;
         local.last_proposal = state.proposal_revision;
         local.last_addins = addins;
         local.last_functions = state.shelf.functions();
@@ -2579,6 +2715,7 @@ impl Connection {
             local.awaiting_tiles = None;
             local.last_client_seq = 0;
             local.last_scroll_seq = 0;
+            local.secret = None;
         }
         let mut capabilities = query::capabilities(&state);
         capabilities.supported.retain(|capability| agreement.admits(capability).is_ok());
@@ -2607,6 +2744,11 @@ impl Connection {
     /// A person's page, which presses the keys that macros send.
     fn presses_keys(&self) -> bool {
         matches!(self.origin, Origin::User { .. }) && self.agreement.borrow().as_ref().is_some_and(|agreed| agreed.minor >= 96)
+    }
+
+    /// Whether this connection's page shows the window and knows [`ViewRequest::ScrollTo`].
+    fn follows_scrolls(&self) -> bool {
+        matches!(self.origin, Origin::User { .. }) && self.agreement.borrow().as_ref().is_some_and(|agreed| agreed.minor >= 107)
     }
 
     /// Settle this build's own version and features on the connection, exactly as a client's Hello with them
@@ -2665,6 +2807,12 @@ impl Connection {
         });
         if entered.is_ok() && gate.is_ok() && self.acts(&packet.envelope.message) {
             self.host.borrow().focus_scope();
+        }
+        if !matches!(packet.envelope.message, Message::WorkbookRequest(
+            WorkbookRequest::Preview { .. } | WorkbookRequest::Commit(_) | WorkbookRequest::Ask { .. } | WorkbookRequest::Watch { .. }
+            | WorkbookRequest::Unwatch(_) | WorkbookRequest::AcknowledgeTiles { .. } | WorkbookRequest::ReportScroll { .. }
+        )) && let Ok(mut local) = self.local.try_borrow_mut() {
+            local.previewed = None;
         }
         let result = match (packet.envelope.message, packet.bytes) {
             _ if entered.is_err() => Err(entered.as_ref().err().cloned().expect("refused")),
@@ -2809,6 +2957,7 @@ impl Connection {
             || local.last_rtd != session.host().rtd_revision()
             || local.last_baseline != state.baseline_revision
             || local.last_save != state.save_revision
+            || local.last_scroll != state.scroll_seq
             || local.last_look != state.look_revision
             || local.last_macro != state.macros.epoch
             || local.last_proposal != state.proposal_revision
@@ -3164,6 +3313,21 @@ impl Connection {
                 let goes_on = state.tell_click(areas, right)?;
                 self.local.borrow_mut().macro_ended = true;
                 WorkbookReply::Clicked { goes_on }
+            }
+            WorkbookRequest::TellLinkFollowed { workbook, at } => {
+                if !matches!(self.origin, Origin::User { .. }) {
+                    return Err(Refusal::PolicyRefused);
+                }
+                let mut state = self.host.borrow_mut();
+                self.check_write(&state)?;
+                if workbook != state.stamp().workbook {
+                    return Err(invalid("This link was in another workbook."));
+                }
+                let before = state.stamp();
+                state.session_mut().notify_hyperlink_followed(at.cell().ok_or_else(|| invalid("Invalid worksheet cell"))?);
+                state.record_macro_changes(before, "FollowHyperlink");
+                self.local.borrow_mut().macro_ended = true;
+                WorkbookReply::Accepted
             }
             WorkbookRequest::ReviewMacro { procedure } => {
                 WorkbookReply::MacroReview(self.review_macro(procedure)?)

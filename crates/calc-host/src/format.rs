@@ -1009,7 +1009,11 @@ pub(crate) fn interior_fill(before: &Fill, patch: &InteriorPatch) -> Result<Fill
     }
     if let Some(c) = &patch.color {
         // A new colour, theme or RGB, drops the old tint, as Excel does (mac1-answers-2 steps 10 and 25).
-        let c = c.style()?;
+        let c = match c {
+            // The window's own color: without one, a solid fill is black in the file.
+            FillColor::Automatic if matches!(kind(&fill).as_str(), "none" | "solid") => Some(StyleColor { indexed: Some("65".into()), ..Default::default() }),
+            c => c.style()?,
+        };
         match kind(&fill).as_str() {
             "none" => {
                 fill.pattern_type = Some("solid".into());

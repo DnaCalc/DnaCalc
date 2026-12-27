@@ -478,6 +478,119 @@ End Sub
     assert_eq!(read(4).as_number(), Some(5.));
 }
 
+/// `Application.AutomationSecurity` at 3: what a macro opens keeps its code and does not run it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_macro_opens_a_workbook_with_its_macros_off() {
+    use calc_doc::{SourceModule, SourceModuleKind};
+    use calc_host::automation::HostRuntime;
+    use std::{cell::RefCell, rc::Rc};
+
+    let package = |code: &str| calc_doc::source_vba_package(&[SourceModule {
+        name: "ThisWorkbook",
+        kind: SourceModuleKind::Workbook,
+        source: &format!("Private Sub Workbook_Open()\n{code}\nEnd Sub\n"),
+    }]).unwrap();
+    let opener = package(
+        " Dim Book As Workbook\n Set Book = Workbooks.Open(\"On.xlsm\")\n Range(\"B1\").Formula = \"=A1&1\"\n \
+         Application.AutomationSecurity = 3\n Set Book = Workbooks.Open(\"Off.xlsm\")\n Range(\"B1\").Formula = \"=A1&2\"\n \
+         Application.AutomationSecurity = 1",
+    );
+    let other = package(" ThisWorkbook.Worksheets(1).Range(\"A1\").Value = \"ran\"");
+    let opener = Rc::new(RefCell::new(HostSession::open(
+        Arc::new(MemorySource::new(opener).named("Opener.xlsm")), &OpenPolicy::default(), HostOptions::default(),
+    ).unwrap()));
+    let runtime = HostRuntime::new();
+    let id = runtime.adopt(opener.clone());
+    calc_host_vba::install_application_in(&runtime, calc_host_vba::ApplicationOptions {
+        max_steps: 100_000,
+        backend: None,
+        loader: Some(Rc::new(move |_: &str| Ok(other.clone()))),
+        saver: None,
+        grant: Some(grant()),
+        context: Default::default(),
+    });
+    let project = calc_host_vba::prepare_file_project(
+        &calc_host_vba::Placement::in_runtime(&runtime, id), &grant(), opener.borrow().host(), "Opener.xlsm", 100_000, None,
+    ).unwrap().unwrap();
+    project.clone().install(&mut opener.borrow_mut());
+    project.adopt_shared(opener.clone(), true);
+    opener.borrow_mut().notify_workbook_open();
+    let failed = opener.borrow().workbook_event_failures();
+    assert!(failed.failures.is_empty(), "{failed:?}");
+
+    let off = runtime.active_workbook().unwrap();
+    for (id, text, without) in [(off - 1, "ran1", false), (off, "2", true)] {
+        let session = runtime.session_of(id).expect("an open workbook");
+        full(&mut session.borrow_mut());
+        let session = session.borrow();
+        assert_eq!(value(&session, 1, 2).as_text().map(|text| text.to_string_lossy()), Some(text.to_owned()));
+        assert!(session.host().loaded().has_vba_project());
+        assert_eq!(runtime.was_opened_without_macros(id), without);
+    }
+}
+
+/// `Application.Run` hands objects from one workbook to another and back, as add-ins give out theirs.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_macro_works_with_objects_of_another_workbook() {
+    use calc_doc::{SourceModule, SourceModuleKind};
+    use calc_host::automation::HostRuntime;
+    use std::{cell::RefCell, rc::Rc};
+
+    let class = SourceModuleKind::Class;
+    let addin = calc_doc::source_vba_package(&[
+        SourceModule { name: "ThisWorkbook", kind: SourceModuleKind::Workbook, source: "Public Function Greets(ByVal Who As String) As String\n Greets = \"Hello \" & Who\nEnd Function\n" },
+        SourceModule { name: "Module1", kind: SourceModuleKind::Standard, source: include_str!("fixtures/shared-objects/Addin.bas") },
+        SourceModule { name: "Thing", kind: class, source: include_str!("fixtures/shared-objects/Thing.cls") },
+    ]).unwrap();
+    let caller = calc_doc::source_vba_package(&[
+        SourceModule { name: "ThisWorkbook", kind: SourceModuleKind::Workbook, source: "Public Counted As Long\nPrivate Sub Workbook_Open()\n Ask\nEnd Sub\n" },
+        SourceModule { name: "Module1", kind: SourceModuleKind::Standard, source: include_str!("fixtures/shared-objects/Caller.bas") },
+        SourceModule { name: "Listener", kind: class, source: include_str!("fixtures/shared-objects/Listener.cls") },
+        SourceModule { name: "Thing", kind: class, source: "Public Name As String\n" },
+    ]).unwrap();
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let addin = addin.clone();
+        let session = Rc::new(RefCell::new(HostSession::open(
+            Arc::new(MemorySource::new(caller.clone()).named("Caller.xlsm")), &OpenPolicy::default(), HostOptions::default(),
+        ).unwrap()));
+        let runtime = HostRuntime::new();
+        let id = runtime.adopt(session.clone());
+        calc_host_vba::install_application_in(&runtime, calc_host_vba::ApplicationOptions {
+            max_steps: 1_000_000,
+            backend: Some(backend),
+            loader: Some(Rc::new(move |_: &str| Ok(addin.clone()))),
+            saver: None,
+            grant: Some(grant()),
+            context: Default::default(),
+        });
+        let project = calc_host_vba::prepare_file_project(
+            &calc_host_vba::Placement::in_runtime(&runtime, id), &grant(), session.borrow().host(), "Caller.xlsm", 1_000_000, Some(backend),
+        ).unwrap().unwrap();
+        project.clone().install(&mut session.borrow_mut());
+        project.adopt_shared(session.clone(), true);
+        session.borrow_mut().notify_workbook_open();
+        let failed = session.borrow().workbook_event_failures();
+        let session = session.borrow();
+        let answers: Vec<String> = (1..)
+            .map_while(|row| {
+                let at = calc_host::value::CellKey::new(session.host().sheets()[0].id(), row, 1).unwrap();
+                match session.host().model().cell(at) {
+                    Some(calc_host::CellInput::Text(text)) => Some(text.text().to_string_lossy()),
+                    _ => None,
+                }
+            })
+            .collect();
+        assert!(failed.failures.is_empty(), "{backend:?}: {failed:?} after {answers:#?}");
+        // What makes this work is in no list of functions.
+        let functions: Vec<_> = project.functions().registrations().filter(|(_, name)| name.starts_with("CalcVba")).map(|(_, name)| name.to_owned()).collect();
+        assert_eq!(functions, Vec::<String>::new());
+        let expected: Vec<&str> = include_str!("fixtures/shared-objects/answers.txt").lines().collect();
+        assert_eq!(answers, expected, "{backend:?}");
+    }
+}
+
 /// Excel has one set of regional settings for the application: a workbook a macro makes or opens,
 /// and an add-in's own sheet, format and read text as the workbook that opened them does.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -4769,7 +4882,8 @@ fn legacy_chart_sheet_binds_its_document_when_the_plot_is_unavailable() {
 }
 
 /// An .xls with a worksheet Data (A1 = 17) and a chart sheet Trend whose VBA document module ChartProbe holds
-/// `chart_source`; Module1 has Probe, ProbeName (activates the chart sheet) and ReadMark (Data!B1).
+/// `chart_source`; Module1 has Probe, ProbeName (activates the worksheet, where a
+/// session before this one may have left the chart sheet in front, then the chart sheet) and ReadMark (Data!B1).
 fn legacy_chart_book(three_dimensional: bool, chart_source: &str) -> Vec<u8> {
     use calc_doc::{SourceModule, SourceModuleKind};
     use std::io::{Cursor, Read, Write};
@@ -4827,7 +4941,7 @@ fn legacy_chart_book(three_dimensional: bool, chart_source: &str) -> Vec<u8> {
             name: "Module1",
             kind: SourceModuleKind::Standard,
             source: "Public Function Probe() As Long\n Probe = ChartProbe.ChartType\nEnd Function\n\
-                     Public Function ProbeName() As String\n ChartProbe.Activate\n ProbeName = ActiveChart.Name\nEnd Function\n\
+                     Public Function ProbeName() As String\n Worksheets(\"Data\").Activate\n ChartProbe.Activate\n ProbeName = ActiveChart.Name\nEnd Function\n\
                      Public Function ReadMark() As Variant\n ReadMark = Worksheets(\"Data\").Range(\"B1\").Value\nEnd Function\n",
         },
         SourceModule {
@@ -4922,12 +5036,11 @@ fn check_legacy_chart_document(three_dimensional: bool) {
     }
 }
 
-/// mvr1 finding 5 (dc-u1il1): Excel runs a chart sheet module's `Chart_Activate` when the chart sheet is activated. DNA
-/// Calc must run it too, or refuse the project at admission; it must never admit the handler and skip it. Today it is
-/// refused at admission (an Excel event that is not raised here, dc-hsa5.12) on both backends.
+/// mvr1 finding 5 (dc-u1il1): Excel runs a chart sheet module's `Chart_Activate` when the chart sheet is activated, and so
+/// does DNA Calc on both backends. It must never admit a handler and skip it.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn chart_sheet_activate_handler_runs_or_the_project_is_refused() {
+fn chart_sheet_activate_handler_runs() {
     let bytes = legacy_chart_book(
         false,
         "Private Sub Chart_Activate()\n Worksheets(\"Data\").Range(\"B1\").Value = 7\nEnd Sub\n",
@@ -4944,20 +5057,14 @@ fn chart_sheet_activate_handler_runs_or_the_project_is_refused() {
             100_000,
             Some(backend),
         );
-        let project = match project {
-            Err(refusal) => {
-                assert!(refusal.to_string().contains("Chart_Activate"), "{backend:?}: {refusal}");
-                continue;
-            }
-            Ok(project) => project.expect("the file has a project"),
-        };
+        let project = project.unwrap_or_else(|refusal| panic!("{backend:?}: {refusal}")).expect("the file has a project");
         let shown = project.run_procedure(&mut session, "Module1.ProbeName", &[]).outcome;
         assert!(matches!(shown, calc_host_vba::Outcome::Success(_)), "{backend:?}: {shown:?}");
         let mark = project.run_procedure(&mut session, "Module1.ReadMark", &[]).outcome;
         assert_eq!(
             mark,
             calc_host_vba::Outcome::Success(calc_host_vba::ProcedureResult::Number(7.0)),
-            "{backend:?}: Chart_Activate was admitted and did not run"
+            "{backend:?}: Chart_Activate did not run"
         );
     }
 }
@@ -5035,6 +5142,56 @@ fn a_document_procedure_that_only_looks_like_an_event_is_an_ordinary_one() {
             "{backend:?}"
         );
     }
+}
+
+/// `Range("[Book]Sheet!A1")` is that workbook's range, whichever workbook is active.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_address_that_names_a_workbook_is_in_that_workbook() {
+    use std::{cell::RefCell, rc::Rc};
+    const SOURCE: &str = "Public Function Ask() As String
+ Dim a As Workbook, b As Workbook
+ Set a = Workbooks.Add
+ Set b = Workbooks.Add
+ a.Worksheets(1).Range(\"B2\").Value = 5
+ b.Activate
+ Range(\"[\" & a.Name & \"]Sheet1!C3\").Value = 7
+ Ask = Range(\"'[\" & a.Name & \"]Sheet1'!$B$2\").Value & \"/\" & a.Worksheets(1).Range(\"C3\").Value & \"/\" & (Range(\"[\" & a.Name & \"]Sheet1!B2\").Parent.Parent.Name = a.Name)
+ Ask = Ask & \"/\" & (Range(\"[\" & b.Name & \"]Sheet1!B2\").Parent.Parent.Name = b.Name) & \"/\" & (ActiveWorkbook.Name = b.Name)
+ On Error Resume Next
+ Ask = Ask & \"/\" & Range(\"[no such book]Sheet1!B2\").Value
+ Ask = Ask & Err.Number
+End Function
+";
+    let runtime = calc_host::automation::HostRuntime::new();
+    let session = Rc::new(RefCell::new(opened(LOCAL, "CallerBook.xlsm")));
+    runtime.adopt(session.clone());
+    calc_host_vba::install_application_in(&runtime, calc_host_vba::ApplicationOptions {
+        context: Default::default(),
+        max_steps: 1_000_000,
+        backend: None,
+        loader: None,
+        saver: None,
+        grant: Some(grant()),
+    });
+    let caller = calc_host_vba::prepare(
+        &calc_host_vba::Placement::new_book_in(&runtime),
+        session.borrow().host(),
+        "CallerBook.xlsm",
+        &[calc_host_vba::ModuleSource {
+            name: "Module1".into(),
+            target: calc_host_vba::ModuleTarget::Standard,
+            source: SOURCE.into(),
+        }],
+        1_000_000,
+        None,
+    )
+    .unwrap();
+    let record = caller.run_procedure(&mut session.borrow_mut(), "Module1.Ask", &[]);
+    assert_eq!(
+        record.outcome,
+        calc_host_vba::Outcome::Success(calc_host_vba::ProcedureResult::Text("5/7/True/True/True1004".into()))
+    );
 }
 
 /// dc-9spk9 (rw13 finding 3): a template whose `Workbook_Open` itself calls
@@ -6694,6 +6851,71 @@ fn dc_3ir9d_multipage_tabstrip_and_spin_button_from_a_saved_form() {
     assert_eq!(text(1), "2:Page2:0:2:Tab1:100");
     assert_eq!(text(2), "page 1 Page2");
     assert_eq!(text(3), "up 1");
+}
+
+/// A workbook whose form `Ev` holds Excel's RefEdit, as the bytes of MS-OFORMS 3.4's example save one. Its value is
+/// `A1:B2`, and it stands 48 by 60 points into the form.
+fn workbook_with_refedit(code: &str) -> Vec<u8> {
+    let bytes = |text: &str| -> Vec<u8> { text.split_whitespace().map(|pair| u8::from_str_radix(pair, 16).unwrap()).collect() };
+    let form = bytes(
+        "00 04 24 00 08 0C 10 0C 01 00 00 00 FF FF 00 00 01 00 00 00 00 7D 00 00 \
+         F2 16 00 00 31 12 00 00 9C 13 01 00 CE 89 00 00 \
+         03 52 E3 0B 91 8F CE 11 9D E3 00 AA 00 4B B8 51 01 00 00 00 90 01 44 42 01 00 07 56 65 72 64 61 6E 61 \
+         01 00 00 00 38 00 4B 00 00 00 00 00 00 00 \
+         12 45 02 00 00 00 00 00 C0 00 00 00 00 00 00 46 12 1D D2 8B 42 EC CE 11 9E 0D 00 AA 00 60 02 F3 \
+         18 45 02 00 00 00 00 00 C0 00 00 00 00 00 00 46 \
+         01 00 00 00 2C 00 00 00 00 01 9D 9D 00 00 24 00 E5 01 00 00 08 00 00 80 01 00 00 00 44 00 00 00 \
+         00 00 00 80 52 65 66 45 64 69 74 31 9D 06 00 00 45 08 00 00",
+    );
+    // The box, then its font.
+    let object = bytes(
+        "00 02 24 00 01 01 54 80 00 00 00 00 1B 48 80 2C 02 03 9D 9D 05 00 00 80 \
+         EC 09 00 00 7B 02 00 00 41 31 3A 42 32 9D 9D 9D \
+         00 02 18 00 35 00 00 00 06 00 00 80 A5 00 00 00 00 02 00 00 54 61 68 6F 6D 61 00 00",
+    );
+    vba_project::replace_with_streams(
+        include_bytes!("../../../apps/dnacalc/tests/fixtures/userforms/all-controls.xlsm"),
+        &[
+            ("Ev", code),
+            ("Module1", ""),
+            ("ThisWorkbook", include_str!("../../../apps/dnacalc/tests/fixtures/userforms/PagesWorkbook.bas")),
+            ("Sheet1", ""),
+        ],
+        &[("Ev/f", &form), ("Ev/o", &object)],
+    )
+}
+
+/// The form of apps/dnacalc/tests/fixtures/userforms/refedit.xlsm, which `DNACALC_WRITE_FIXTURE=<file>` makes this test
+/// write again.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1__a_saved_form_with_a_refedit_opens_and_takes_cells() {
+    let bytes = workbook_with_refedit(include_str!("../../../apps/dnacalc/tests/fixtures/userforms/RefEdit.bas"));
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(file) = std::env::var_os("DNACALC_WRITE_FIXTURE") {
+        std::fs::write(file, &bytes).unwrap();
+    }
+    let script = std::rc::Rc::new(crate::userforms::Script::default());
+    script.inputs.borrow_mut().extend(["pick\t9\t$A$2:$B$3", "close"].map(String::from));
+    calc_vba::forms::set_form_presenter(Some(std::rc::Rc::new(crate::userforms::Presenter(script.clone()))));
+    let name = "refedit.xlsm";
+    let runtime = calc_host::automation::HostRuntime::new();
+    let placement = calc_host_vba::Placement::new_book_in(&runtime);
+    let mut session = opened(&bytes, name);
+    let project = calc_host_vba::open_file_project(&placement, &grant(), &mut session, name, 1_000_000, Some(calc_vba::Backend::Interpreter))
+        .unwrap()
+        .unwrap();
+    project.clone().install(&mut session);
+    session.notify_workbook_open();
+    calc_vba::forms::set_form_presenter(None);
+    let text = |row: u32, column: u32| {
+        let at = calc_value::CellKey::new(session.host().model().sheets()[0].id(), row, column).unwrap();
+        match session.host().model().cell(at) {
+            Some(calc_host::CellInput::Text(text)) => text.text().to_string_lossy(),
+            other => format!("{other:?}"),
+        }
+    };
+    assert_eq!([text(1, 1), text(2, 1), text(1, 2)], ["RefEdit A1:B2", "$A$2:$B$3 has 4 cells", "after"]);
 }
 
 /// An assignment to a project's object-valued getter uses the returned Range's default Value.

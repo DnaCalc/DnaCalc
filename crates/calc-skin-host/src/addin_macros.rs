@@ -43,6 +43,16 @@ impl AddinMacros {
         self.objects.shows_messages(show);
     }
 
+    /// The workbook whose VBA macro or function runs, for an add-in's library that it calls with a `Declare`. The add-in has
+    /// it as that VBA has, and its objects have the numbers that its commands know.
+    pub fn vba_workbook(&self, runtime: &Rc<HostRuntime>) -> Rc<dyn Fn() -> Option<Rc<dyn MacroWorkbook>>> {
+        let (objects, runtime) = (self.objects.clone(), Rc::downgrade(runtime));
+        Rc::new(move || {
+            let model = runtime.upgrade()?.lent_automation()?;
+            Some(Rc::new(AddinWorkbook::new(model, objects.clone(), None)))
+        })
+    }
+
     /// Run `command`, which `name` calls, on the workbook of `host`: `run` enters the add-in's code with it. All
     /// it changes is one step of the workbook's history, as a VBA macro's changes are. `addin` is the add-in's
     /// number in the program's list, whose panes the command may show.
@@ -95,7 +105,14 @@ impl AddinMacros {
         let model = self.model(runtime, session.workbook_events_switch(), session.host().skin_stamp().workbook, level);
         let workbook = Rc::new(AddinWorkbook::new(model.clone(), self.objects.clone(), None));
         self.objects.runs("");
-        session.with_addin_history(name, |session| model.with_event_session(session, false, || run(workbook)))
+        session.with_addin_history(name, |session| {
+            model.with_event_session(session, false, || {
+                let ran = run(workbook);
+                // Cells call the functions that it wrote into the workbook's macros.
+                model.run_changed_code();
+                ran
+            })
+        })
     }
 
     /// Ask `desk` to run the commands that wait to hear of an event in the workbook of `host`. The program calls

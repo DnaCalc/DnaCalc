@@ -7,6 +7,11 @@
 //!     { "id": "save", "kind": "button", "place": [6, 48, 60, 20], "caption": "Save", "default": true } ] }
 //! ```
 //!
+//! `"font": "Tahoma", "size": 8.25` beside the title gives all texts other letters than DNA Calc's own, and `"picture"` of
+//! a label or a button is an SVG file as text, which stands in the place of the caption.
+//! `"close": true` there starts the texts of boxes and lists close to their edge, as the dialogs of Windows do. A letter of
+//! a caption is underlined with `"key": "t"`: the first such letter, or the one at `"underlined"`, counted from 0.
+//!
 //! A control of the kind `web` is a place that a web page fills: [`form`] leaves it out and [`webs`] tells of it.
 //!
 //! Its answers are `{ "event": "changed", "id": "customer", "value": "Fabrikam" }` and
@@ -48,14 +53,21 @@ fn name(json: &Json) -> Result<String> {
 /// Read a form. What it says that no form has is an error, so that a wrong name does not go unseen.
 pub fn form(text: &str) -> Result<Form> {
     let json: Json = serde_json::from_str(text).map_err(|error| error.to_string())?;
-    known(&json, &["title", "width", "height", "controls"])?;
+    known(&json, &["title", "width", "height", "font", "size", "close", "controls"])?;
+    let font = match words(&json, "font")? {
+        font if font.is_empty() => None,
+        font => Some((font.into(), number(&json, "size")?)),
+    };
+    let close = flag(&json, "close", false)?;
     let mut controls: Vec<Control> = Vec::new();
     for entry in json["controls"].as_array().ok_or("controls is not a list")? {
         let id = name(entry)?;
         if entry["kind"] == "web" {
             continue;
         }
-        let made = control(entry, id.clone()).map_err(|why| format!("{id}: {why}"))?;
+        let mut made = control(entry, id.clone()).map_err(|why| format!("{id}: {why}"))?;
+        made.font = font.clone();
+        made.close = close;
         if controls.iter().any(|other| other.id == id) {
             return Err(format!("two controls are called {id}"));
         }
@@ -108,15 +120,20 @@ fn known(json: &Json, names: &[&str]) -> Result<()> {
     }
 }
 
+/// The attribute of a [`Kind::Reference`] that says what it takes, and its two values.
+pub const PICKS: &str = "data-picks";
+pub const PICKS_REFERENCE: &str = "reference";
+pub const PICKS_FORMULA: &str = "formula";
+
 fn control(json: &Json, id: String) -> Result<Control> {
-    const COMMON: [&str; 11] =
-        ["id", "kind", "place", "parent", "caption", "key", "tip", "enabled", "shown", "bold", "value"];
+    const COMMON: [&str; 12] =
+        ["id", "kind", "place", "parent", "caption", "key", "underlined", "tip", "enabled", "shown", "bold", "value"];
     let word = words(json, "kind")?;
     let own: &[&str] = match word.as_str() {
-        "label" => &["wrap"],
-        "text" => &["lines", "secret", "locked", "most"],
+        "label" => &["wrap", "picture"],
+        "text" => &["lines", "secret", "locked", "most", "picks"],
         "choice" => &["group"],
-        "button" => &["default"],
+        "button" => &["default", "picture"],
         "list" => &["columns", "choose", "marks", "items"],
         "drop" | "combo" | "tabs" => &["items"],
         "group" | "check" | "toggle" | "spin" => &[],
@@ -125,6 +142,17 @@ fn control(json: &Json, id: String) -> Result<Control> {
     known(json, &[&COMMON, own].concat())?;
     let kind = match word.as_str() {
         "label" => Kind::Label { wrap: flag(json, "wrap", false)? },
+        // A box for cells, which its owner lets the person point at.
+        "text" if !json["picks"].is_null() => {
+            let picks = words(json, "picks")?;
+            if !matches!(picks.as_str(), PICKS_REFERENCE | PICKS_FORMULA) {
+                return Err(format!("picks is {PICKS_REFERENCE} or {PICKS_FORMULA}, not {picks}"));
+            }
+            if ["lines", "secret", "locked", "most"].iter().any(|name| !json[*name].is_null()) {
+                return Err("a text that picks has no lines, secret, locked or most".into());
+            }
+            Kind::Reference { folded: false }
+        }
         "text" => Kind::Text {
             lines: flag(json, "lines", false)?,
             secret: flag(json, "secret", false)?,
@@ -157,8 +185,8 @@ fn control(json: &Json, id: String) -> Result<Control> {
         cell => vec![shown(cell)],
     });
     let value = match (&kind, &json["value"]) {
-        (Kind::Text { .. } | Kind::Combo, Json::Null) => Value::Text(String::new()),
-        (Kind::Text { .. } | Kind::Combo, value) => Value::Text(shown(value)),
+        (Kind::Text { .. } | Kind::Reference { .. } | Kind::Combo, Json::Null) => Value::Text(String::new()),
+        (Kind::Text { .. } | Kind::Reference { .. } | Kind::Combo, value) => Value::Text(shown(value)),
         (Kind::Check | Kind::Toggle | Kind::Choice { .. }, value) => Value::Flag(Some(value.as_bool().unwrap_or(false))),
         (Kind::List { .. } | Kind::Drop | Kind::Tabs, Json::Array(rows)) => {
             Value::Rows(rows.iter().filter_map(Json::as_u64).map(|row| row as usize).collect())
@@ -172,12 +200,15 @@ fn control(json: &Json, id: String) -> Result<Control> {
         parent: Some(words(json, "parent")?).filter(|parent| !parent.is_empty()),
         caption: words(json, "caption")?,
         key: words(json, "key")?.chars().next(),
+        underlined: json["underlined"].as_u64().map(|at| at as usize),
         tip: words(json, "tip")?,
         enabled: flag(json, "enabled", true)?,
         shown: flag(json, "shown", true)?,
         bold: flag(json, "bold", false)?,
+        picture: Some(words(json, "picture")?).filter(|picture| !picture.is_empty()).map(Into::into),
         items: items.collect(),
         value,
+        marks: json["picks"].as_str().map(|picks| (PICKS.into(), picks.into())).into_iter().collect(),
         ..Control::new(id, kind, place)
     })
 }
@@ -259,6 +290,17 @@ mod tests {
         assert_eq!(one(r#"{ "id": "a", "kind": "text", "place": [0,0,1,1], "text": "x" }"#), "a: there is no text");
         assert_eq!(one(r#"{ "id": "a", "kind": "text" }"#), "a: place is not [left, top, width, height]");
         assert_eq!(one(r#"{ "id": "a", "kind": "check", "parent": "g", "place": [0,0,1,1] }"#), "a: no group g stands before it");
+    }
+
+    #[test]
+    fn dc_p1ef1__a_text_that_picks_is_a_box_for_cells() {
+        let one = |control: &str| form(&format!(r#"{{ "width": 1, "height": 1, "controls": [{control}] }}"#));
+        let made = one(r#"{ "id": "a", "kind": "text", "place": [0,0,90,18], "picks": "formula", "value": "=A1" }"#).unwrap();
+        assert_eq!((&made.controls[0].kind, &made.controls[0].value), (&Kind::Reference { folded: false }, &Value::Text("=A1".into())));
+        assert_eq!(made.controls[0].marks, [(PICKS.to_owned(), PICKS_FORMULA.to_owned())]);
+        let wrong = one(r#"{ "id": "a", "kind": "text", "place": [0,0,1,1], "picks": "cells" }"#).unwrap_err();
+        assert_eq!(wrong, "a: picks is reference or formula, not cells");
+        assert!(one(r#"{ "id": "a", "kind": "text", "place": [0,0,1,1], "picks": "formula", "lines": true }"#).is_err());
     }
 
     #[test]

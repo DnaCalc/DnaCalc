@@ -668,6 +668,7 @@ fn a_sub_mutates_the_workbook_and_a_function_returns() {
         let (mut session, owner) = project(calc_macro_security::VbaPolicy::Guarded, backend);
         let names: Vec<String> = owner.procedures().iter().map(|p| p.name.clone()).collect();
         assert!(names.contains(&"Fill".to_owned()) && names.contains(&"Add2".to_owned()), "{names:?}");
+        assert!(!names.iter().any(|name| name.starts_with("CalcVba")), "{names:?}");
         let fill = owner.run_procedure(&mut session, "Module1.Fill", &[]);
         assert_eq!(fill.outcome, Outcome::Success(ProcedureResult::Empty), "{fill:?}");
         assert!(fill.denials.is_empty());
@@ -871,7 +872,7 @@ Public Sub HidesTwo()
     On Error Resume Next
     For i = 1 To 3
         n = ActiveWorkbook.Research.Count
-        n = ActiveWorkbook.Queries.Count
+        n = ActiveWorkbook.Permission.Count
     Next
 End Sub
 
@@ -885,7 +886,7 @@ End Sub
     for backend in backends() {
         let (mut session, owner) = project_with(source, calc_macro_security::VbaPolicy::Guarded, backend);
         let run = owner.run_procedure(&mut session, "HidesTwo", &[]);
-        assert_eq!(run.missing, ["_Workbook.Research", "_Workbook.Queries"], "{backend:?}: {run:?}");
+        assert_eq!(run.missing, ["_Workbook.Research", "_Workbook.Permission"], "{backend:?}: {run:?}");
         let run = owner.run_procedure(&mut session, "NotInExcel", &[]);
         assert!(run.missing.is_empty(), "{backend:?}: {run:?}");
     }

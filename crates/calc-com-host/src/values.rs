@@ -13,6 +13,11 @@ use windows::{
 pub(crate) fn status(error: windows::core::Error) -> AutoError {
     AutoError::Status(error.code().0)
 }
+/// A text for a COM client. `BSTR::from_wide` makes a null pointer of an empty one, which .NET reads as `null`; Excel gives a
+/// text without characters.
+pub(crate) fn bstr(units: &[u16]) -> BSTR {
+    unsafe { SysAllocStringLen(Some(units)) }
+}
 pub(crate) fn mismatch<T>() -> Result<T, AutoError> {
     Err(AutoError::Status(DISP_E_TYPEMISMATCH.0))
 }
@@ -74,7 +79,7 @@ pub(crate) fn to_variant(objects: &dyn Objects, value: &AutoValue) -> Result<VAR
             },
         ),
         AutoValue::Date(value) => tagged(VT_DATE, VARIANT_0_0_0 { date: *value }),
-        AutoValue::Text(value) => BSTR::from_wide(value.utf16_code_units()).into(),
+        AutoValue::Text(value) => bstr(value.utf16_code_units()).into(),
         AutoValue::Error(number) => tagged(
             VT_ERROR,
             VARIANT_0_0_0 {
@@ -207,6 +212,9 @@ pub(crate) fn interface_result(
     unsafe { object.query(&iid, &mut raw) }
         .ok()
         .map_err(status)?;
+    if raw.is_null() {
+        return Err(AutoError::Status(E_NOINTERFACE.0));
+    }
     Ok(Some(unsafe { IUnknown::from_raw(raw) }))
 }
 
@@ -215,6 +223,7 @@ pub(crate) fn from_variant(
     objects: &dyn Objects,
     source: &VARIANT,
 ) -> Result<AutoValue, AutoError> {
+    let _nested = crate::nesting::enter()?;
     let mut value = VARIANT::default();
     unsafe { VariantCopyInd(&mut value, source) }.map_err(status)?;
     unsafe {
@@ -230,6 +239,9 @@ pub(crate) fn from_variant(
             VT_UI2 => AutoValue::I4(i32::from(data.uiVal)),
             VT_UI4 | VT_UINT if data.ulVal <= i32::MAX as u32 => AutoValue::I4(data.ulVal as i32),
             VT_UI4 | VT_UINT => AutoValue::R8(f64::from(data.ulVal)),
+            // A 64-bit program's sizes and counts (PyXLL's Range.Resize).
+            VT_I8 => whole(data.llVal),
+            VT_UI8 => i64::try_from(data.ullVal).map_or(AutoValue::R8(data.ullVal as f64), whole),
             VT_R4 => AutoValue::R4(data.fltVal),
             VT_R8 => AutoValue::R8(data.dblVal),
             VT_CY => AutoValue::Currency(data.cyVal.int64),
@@ -252,9 +264,17 @@ pub(crate) fn from_variant(
                     "dc-1nbp.6",
                 ));
             }
-            _ => return mismatch(),
+            kind => {
+                calc_xll_abi::log(|| format!("argument of VARIANT type {:#x} refused", kind.0));
+                return mismatch();
+            }
         })
     }
+}
+
+/// A 64-bit whole number: a Long where it fits, else a Double.
+fn whole(value: i64) -> AutoValue {
+    i32::try_from(value).map_or(AutoValue::R8(value as f64), AutoValue::I4)
 }
 
 pub(crate) unsafe fn from_array(
@@ -323,8 +343,14 @@ pub(crate) unsafe fn array_bounds(
     Ok((r, c, end_r, end_c))
 }
 
+/// An array made without a recorded element type (PyXLL's, from `SafeArrayAllocDescriptor`) is one of VARIANTs
+/// when its elements have their size; the VARIANT that brought it already said so.
 unsafe fn variant_array_type(array: *const SAFEARRAY) -> Result<(), AutoError> {
-    if unsafe { SafeArrayGetVartype(array) }.map_err(status)? != VT_VARIANT {
+    let kind = match unsafe { SafeArrayGetVartype(array) } {
+        Err(_) if unsafe { (*array).cbElements } as usize == size_of::<VARIANT>() => VT_VARIANT,
+        kind => kind.map_err(status)?,
+    };
+    if kind != VT_VARIANT {
         return Err(AutoError::not_modelled(
             "Automation SAFEARRAY element type (E11)",
             "dc-1nbp.6",
@@ -348,15 +374,11 @@ pub(crate) unsafe fn array_element(
 }
 
 unsafe fn variant_element(array: *const SAFEARRAY, indices: &[i32]) -> Result<VARIANT, AutoError> {
+    // SafeArrayGetElement copies an element bit by bit when the array does not record its type.
+    let mut place = std::ptr::null_mut();
+    unsafe { SafeArrayPtrOfIndex(array, indices.as_ptr(), &mut place) }.map_err(status)?;
     let mut value = VARIANT::default();
-    unsafe {
-        SafeArrayGetElement(
-            array,
-            indices.as_ptr(),
-            (&mut value as *mut VARIANT).cast(),
-        )
-    }
-    .map_err(status)?;
+    unsafe { VariantCopy(&mut value, place.cast::<VARIANT>()) }.map_err(status)?;
     Ok(value)
 }
 

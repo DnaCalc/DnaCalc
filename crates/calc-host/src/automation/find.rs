@@ -4,10 +4,13 @@
 //! and `~` syntax, always on for Find). LookIn, LookAt and SearchOrder are saved between calls the way
 //! Excel saves them, and FindNext / FindPrevious repeat the last What. A miss is Nothing.
 use super::*;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 const XL_FORMULAS: i64 = -4123;
 const XL_VALUES: i64 = -4163;
+/// xlComments, the notes, and xlCommentsThreaded.
+const XL_NOTES: i64 = -4144;
+const XL_THREADS: i64 = -4184;
 const XL_WHOLE: i64 = 1;
 const XL_PART: i64 = 2;
 const XL_BY_ROWS: i64 = 1;
@@ -86,6 +89,18 @@ fn error_1004() -> AutoError {
     AutoError::excel(1004, "Application-defined or object-defined error")
 }
 
+/// The texts of the notes or of the threaded comments of a sheet, by cell. `None` for a search in the cells themselves.
+fn comment_texts(host: &crate::HostState, sheet: SheetId, look_in: i64) -> Option<BTreeMap<CellKey, Vec<String>>> {
+    let threads = match look_in { XL_NOTES => false, XL_THREADS => true, _ => return None };
+    let mut texts: BTreeMap<CellKey, Vec<String>> = BTreeMap::new();
+    for note in host.model().definitions().review_notes(sheet) {
+        if !note.compatibility && note.source.as_ref().is_some_and(|source| source.threaded()) == threads {
+            texts.entry(note.at).or_default().push(note.text.clone());
+        }
+    }
+    Some(texts)
+}
+
 impl WorkbookAutomation {
     pub(super) fn register_find(handlers: &mut Handlers<Self>) {
         handlers.on("Range", "Find", InvokeKind::Method, Self::range_find);
@@ -134,8 +149,8 @@ impl WorkbookAutomation {
         let order = number(4, saved.order)?;
         let direction = number(5, XL_NEXT)?;
         let match_case = flag(6)?;
-        if look_in != XL_FORMULAS && look_in != XL_VALUES {
-            return Err(AutoError::not_modelled("Range.Find LookIn comments", OWNER));
+        if !matches!(look_in, XL_FORMULAS | XL_VALUES | XL_NOTES | XL_THREADS) {
+            return Err(AutoError::excel(9, "Subscript out of range"));
         }
         if look_at != XL_WHOLE && look_at != XL_PART || !matches!(order, XL_BY_ROWS | XL_BY_COLUMNS)
         {
@@ -238,16 +253,12 @@ impl WorkbookAutomation {
         let any = what.is_empty() && state.format;
         let mut hits = Vec::new();
         self.with_range(target, |access, _, range, _| {
-            if range.area_count() != 1 {
-                return Err(AutoError::not_modelled(
-                    "Range.Find over several areas",
-                    OWNER,
-                ));
-            }
-            let area = range.areas()[0];
+            // One area after another.
+            let areas = range.areas();
+            let sheet = areas[0].sheet();
             // After: one cell of the searched range.
             let start = match after {
-                AutoValue::Missing | AutoValue::Empty => area.first(),
+                AutoValue::Missing | AutoValue::Empty => areas[0].first(),
                 AutoValue::Object(ObjectRef {
                     key:
                         ObjectKey::Range(held)
@@ -265,10 +276,9 @@ impl WorkbookAutomation {
                     let cell = self.resolve(&mut Access::Session(session, false), held)?;
                     let inside = cell.area_count() == 1
                         && cell.areas()[0].cell_count() == 1
-                        && area.sheet() == cell.areas()[0].sheet()
-                        && area.contains(cell.areas()[0].first());
+                        && areas.iter().any(|area| area.contains(cell.areas()[0].first()));
                     if !inside {
-                        return Err(error_1004());
+                        return Err(geometry::type_mismatch());
                     }
                     cell.areas()[0].first()
                 }
@@ -281,85 +291,78 @@ impl WorkbookAutomation {
                 ));
             };
             let host = session.host();
-            let key = |at: CellKey| {
+            let key = |area: usize, at: CellKey| {
                 if state.order == XL_BY_ROWS {
-                    (at.row(), at.column())
+                    (area, at.row(), at.column())
                 } else {
-                    (at.column(), at.row())
+                    (area, at.column(), at.row())
                 }
             };
+            let comments = (!any).then(|| comment_texts(host, sheet, state.look_in)).flatten();
             // The occupied cells of the range, in search order.
-            let mut cells: BTreeSet<(u32, u32)> = BTreeSet::new();
+            let mut cells: BTreeSet<(usize, u32, u32)> = BTreeSet::new();
             let mut candidates: Vec<GridArea> = Vec::new();
             if any {
-                candidates.extend(host.used_extent(area.sheet()));
+                candidates.extend(host.used_extent(sheet));
+            } else if let Some(comments) = &comments {
+                candidates.extend(comments.keys().map(|at| GridArea::cell(*at)));
             } else if state.look_in == XL_FORMULAS {
                 candidates.extend(
-                    host.input_cells(area.sheet())
+                    host.input_cells(sheet)
                         .into_iter()
                         .map(GridArea::cell),
                 );
             } else {
-                candidates.extend(host.occupied_areas(area.sheet()));
+                candidates.extend(host.occupied_areas(sheet));
             }
             let mut count = 0u64;
-            for occupied in candidates {
-                let (Some(first), Some(last)) = (
-                    CellKey::new(
-                        area.sheet(),
-                        occupied.first().row().max(area.first().row()),
-                        occupied.first().column().max(area.first().column()),
-                    )
-                    .ok(),
-                    CellKey::new(
-                        area.sheet(),
-                        occupied.last().row().min(area.last().row()),
-                        occupied.last().column().min(area.last().column()),
-                    )
-                    .ok(),
-                ) else {
-                    continue;
-                };
-                if first.row() > last.row() || first.column() > last.column() {
-                    continue;
-                }
-                for row in first.row()..=last.row() {
-                    for column in first.column()..=last.column() {
+            for (number, part) in areas.iter().enumerate().flat_map(|(number, area)| {
+                candidates.iter().filter_map(move |occupied| Some((number, occupied.intersection(*area)?)))
+            }) {
+                for row in part.first().row()..=part.last().row() {
+                    for column in part.first().column()..=part.last().column() {
                         count += 1;
                         if count > FIND_CELLS {
-                            return Err(AutoError::not_modelled(
-                                "Range.Find materialization limit",
-                                OWNER,
-                            ));
+                            return Err(AutoError::not_modelled("Range.Find materialization limit", OWNER));
                         }
-                        cells
-                            .insert(key(CellKey::new(area.sheet(), row, column)
-                                .expect("cell in valid area")));
+                        // A cell of two areas is found in the first of them.
+                        let at = CellKey::new(sheet, row, column).expect("cell in valid area");
+                        if areas[..number].iter().any(|area| area.contains(at)) {
+                            continue;
+                        }
+                        cells.insert(key(number, at));
                     }
                 }
             }
-            let to_cell = |(a, b): (u32, u32)| {
+            let to_cell = |(_, a, b): (usize, u32, u32)| {
                 let (row, column) = if state.order == XL_BY_ROWS {
                     (a, b)
                 } else {
                     (b, a)
                 };
-                CellKey::new(area.sheet(), row, column).expect("cell in valid area")
+                CellKey::new(sheet, row, column).expect("cell in valid area")
             };
-            let pivot = key(start);
-            let mut order: Vec<(u32, u32)> = cells
+            let pivot = key(areas.iter().position(|area| area.contains(start)).unwrap_or(0), start);
+            let mut order: Vec<(usize, u32, u32)> = cells
                 .range((std::ops::Bound::Excluded(pivot), std::ops::Bound::Unbounded))
                 .copied()
                 .collect();
             order.extend(cells.range(..=pivot).copied());
             if previous {
                 // Before the start cell, nearest first, then the rest of the range from its end, the start cell last.
-                let mut backwards: Vec<(u32, u32)> = cells.range(..pivot).rev().copied().collect();
+                let mut backwards: Vec<(usize, u32, u32)> = cells.range(..pivot).rev().copied().collect();
                 backwards.extend(cells.range(pivot..).rev().copied());
                 order = backwards;
             }
             if any {
                 hits = order.iter().map(|&k| to_cell(k)).collect();
+                return Ok(AutoValue::Empty);
+            }
+            if let Some(comments) = &comments {
+                let found = order.iter().map(|&k| to_cell(k)).filter(|at| {
+                    comments[at].iter().any(|text| crate::search::matches(text, &what, state.match_case, state.look_at == XL_WHOLE, true))
+                });
+                hits = found.take(if every { usize::MAX } else { 1 }).collect();
                 return Ok(AutoValue::Empty);
             }
             let projected = crate::project(
@@ -369,11 +372,12 @@ impl WorkbookAutomation {
                 },
             )
             .map_err(|e| AutoError::not_modelled(e.to_string(), OWNER))?;
+            let own = super::formula::own_function_names(host);
             // Projection answers in the order asked; match each cell's text.
             for (cell, &k) in projected.cells().iter().zip(&order) {
                 let at = to_cell(k);
                 let text = if state.look_in == XL_FORMULAS {
-                    super::formula::formula_entry_text(cell.input())
+                    super::formula::formula_entry_text(cell.input(), &own)
                 } else {
                     Self::text_of_cell(host, cell, at)?
                 };

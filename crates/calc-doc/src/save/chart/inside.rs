@@ -6,7 +6,7 @@ use super::SaveRefusal;
 use crate::load::drawing::CHART_SHAPES;
 use crate::opc::{Package, TargetMode};
 use crate::xml::XmlEvent;
-use calc_doc_model::{Chart, ChartShape, ChartShapeEnd, ModelRoot, ShapeKind};
+use calc_doc_model::{Chart, ChartShape, ChartShapeEnd, ModelRoot, ShapeFill, ShapeKind};
 use std::collections::BTreeSet;
 
 const CHART: &str = "http://schemas.openxmlformats.org/drawingml/2006/chart";
@@ -136,7 +136,9 @@ fn without(xml: &crate::xml::XmlPart, gone: &BTreeSet<u32>) -> Result<Vec<u8>, S
 /// The anchor of a new shape, its picture put into the package.
 fn anchor(package: &Package, drawing: &str, held: &ChartShape, out: &mut Changes) -> Result<Vec<u8>, SaveRefusal> {
     let mut media = shapes::MediaRels::new();
-    if held.shape.kind == ShapeKind::Picture
+    let mut names = shapes::Names::default();
+    let fills = matches!(held.shape.fill, ShapeFill::Picture(_));
+    if (held.shape.kind == ShapeKind::Picture || fills)
         && let Some(image) = held.shape.media.as_ref().and_then(|media| media.image.as_ref())
     {
         let extension = shapes::media_extension(&image.content_type)
@@ -148,7 +150,11 @@ fn anchor(package: &Package, drawing: &str, held: &ChartShape, out: &mut Changes
         let id = parts::ensure_relationship_target(
             package, out, drawing, IMAGE, &super::super::author::relative_target(drawing, &part), TargetMode::Internal,
         )?;
-        media.insert(held.shape.id, (id, None, None));
+        if held.shape.kind == ShapeKind::Picture {
+            media.insert(held.shape.id, (id, None, None));
+        } else {
+            names.fills.insert(held.shape.id, id);
+        }
     }
     let share = |value: i64| format!("{:.5}", value as f64 / 1_000_000.0);
     let corner = |name: &str, (x, y): (i64, i64)| format!("<cdr:{name}><cdr:x>{}</cdr:x><cdr:y>{}</cdr:y></cdr:{name}>", share(x), share(y));
@@ -157,7 +163,7 @@ fn anchor(package: &Package, drawing: &str, held: &ChartShape, out: &mut Changes
         ChartShapeEnd::Size(width, height) => ("absSizeAnchor", format!("<cdr:ext cx=\"{width}\" cy=\"{height}\"/>")),
     };
     let mut bytes = format!("<cdr:{name} xmlns:cdr=\"{CHART_DRAWING}\" xmlns:a=\"{DRAWING}\" xmlns:r=\"{RELATIONSHIPS}\">{}{end}", corner("from", held.from)).into_bytes();
-    bytes.extend(shapes::in_chart(&held.shape, &media)?);
+    bytes.extend(shapes::in_chart(&held.shape, &names, &media)?);
     bytes.extend(format!("</cdr:{name}>").as_bytes());
     Ok(bytes)
 }

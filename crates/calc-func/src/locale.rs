@@ -537,6 +537,22 @@ pub struct FormatProfile {
 }
 
 impl FormatProfile {
+    /// The names of the months in this region, January first, as a date shows them.
+    pub fn month_names(&self, abbreviated: bool) -> [String; 12] {
+        std::array::from_fn(|month| crate::format::month_name(self, month as i64 + 1, abbreviated, None))
+    }
+
+    /// The names of the days of the week in this region, Sunday first, as a date shows them.
+    pub fn weekday_names(&self, abbreviated: bool) -> [String; 7] {
+        std::array::from_fn(|day| crate::format::weekday_name(self, day, abbreviated, None))
+    }
+
+    /// What this region's language writes for AM and PM.
+    pub fn day_halves(&self) -> [&'static str; 2] {
+        let key = self.id.excel_lcid().map(u32::from);
+        [true, false].map(|am| crate::format::tagged_designator(key, am).unwrap_or(if am { "AM" } else { "PM" }))
+    }
+
     /// Whether digits before the last three are grouped in pairs: 12,34,567 under en-IN.
     pub fn groups_in_pairs(&self) -> bool {
         self.id == LocaleId::EnIn
@@ -581,7 +597,7 @@ const fn short_date_pattern(id: LocaleId) -> &'static str {
     match id {
         LocaleId::EnUs | LocaleId::EnPh => "M/d/yyyy",
         LocaleId::EnGb | LocaleId::EnIe | LocaleId::EnIn => "dd/MM/yyyy",
-        LocaleId::EnAu | LocaleId::EsEs | LocaleId::EsAr | LocaleId::ElGr => "d/M/yyyy",
+        LocaleId::EnAu | LocaleId::EsAr | LocaleId::ElGr => "d/M/yyyy",
         LocaleId::EnNz | LocaleId::EsCo => "d/MM/yyyy",
         LocaleId::EnZa => "yyyy/MM/dd",
         LocaleId::EnCa | LocaleId::LtLt | LocaleId::SvSe => "yyyy-MM-dd",
@@ -601,7 +617,7 @@ const fn short_date_pattern(id: LocaleId) -> &'static str {
         LocaleId::TrTr | LocaleId::BgBg => "d.MM.yyyy",
         LocaleId::PlPl => "d.MM.yyyy",
         LocaleId::SkSk => "d. M. yyyy",
-        LocaleId::FrFr | LocaleId::PtPt | LocaleId::ItIt | LocaleId::PtBr | LocaleId::EsMx => "dd/MM/yyyy",
+        LocaleId::EsEs | LocaleId::FrFr | LocaleId::PtPt | LocaleId::ItIt | LocaleId::PtBr | LocaleId::EsMx => "dd/MM/yyyy",
         LocaleId::NlNl | LocaleId::DaDk | LocaleId::EsCl => "dd-MM-yyyy",
         LocaleId::JaJp => "yyyy/MM/dd",
         LocaleId::KoKr => "yyyy. M. d.",
@@ -629,7 +645,8 @@ const fn system_long_date(id: LocaleId) -> Option<&'static str> {
 }
 
 /// The system time as a format code, measured as [`system_long_date`] is
-/// (TEXT(45000.75,"[$-F400]h:mm") is "18:00:00", TEXT(0.25,"[$-x-systime]") "06:00:00").
+/// (TEXT(45000.75,"[$-F400]h:mm") is "18:00:00", TEXT(0.25,"[$-x-systime]") "06:00:00"). Denmark's, Sweden's, Poland's, Spain's, Hungary's
+/// and Czechia's are what CStr writes in a macro there (Excel 16.0.20729, dc-jiaqa).
 const fn system_time(id: LocaleId) -> Option<&'static str> {
     match id {
         LocaleId::EnZa
@@ -639,8 +656,11 @@ const fn system_time(id: LocaleId) -> Option<&'static str> {
         | LocaleId::DeDe
         | LocaleId::DeCh
         | LocaleId::FrFr
-        | LocaleId::TrTr => Some("hh:mm:ss"),
-        LocaleId::JaJp => Some("h:mm:ss"),
+        | LocaleId::TrTr
+        | LocaleId::DaDk
+        | LocaleId::SvSe
+        | LocaleId::PlPl => Some("hh:mm:ss"),
+        LocaleId::JaJp | LocaleId::EsEs | LocaleId::HuHu | LocaleId::CsCz => Some("h:mm:ss"),
         LocaleId::EnUs => Some("h:mm:ss AM/PM"),
         _ => None,
     }
@@ -1755,20 +1775,34 @@ impl FormatProfile {
     }
 
     /// This profile with the decimal and thousands separators a host's settings name (Windows
-    /// lets a user change both), or `None` for a separator outside the ones a profile holds.
+    /// lets a user change both), or `None` for one without a character. The first character counts, whatever it is.
     pub fn with_separators(self, decimal: &str, thousands: &str) -> Option<FormatProfile> {
         // A format code reads the separators the host uses (Excel on this machine, en-ZA with a
         // space as the group separator, read `#,##0` with `,` as a literal).
-        let (decimal, thousands) = (working_separator(decimal)?, working_separator(thousands)?);
+        let (decimal, thousands) = (any_separator(decimal)?, any_separator(thousands)?);
         Some(FormatProfile {
             decimal_separator: decimal,
             thousands_separator: thousands,
             format_code_decimal_token: decimal,
             format_code_group_token: thousands,
             format_code_token_policy: FormatCodeTokenPolicy::LocalizedExcel,
+            // Between arguments Excel uses a semicolon where the comma is the decimal separator.
+            list_separator: if decimal == "," { ";" } else { self.list_separator },
             ..self
         })
     }
+}
+
+/// [`working_separator`], or the first character of `text`: Excel separates numbers with a letter or a digit too, if told so.
+fn any_separator(text: &str) -> Option<&'static str> {
+    use std::sync::Mutex;
+    static MADE: Mutex<std::collections::BTreeMap<char, &'static str>> = Mutex::new(std::collections::BTreeMap::new());
+    let first = text.chars().next()?;
+    working_separator(first.encode_utf8(&mut [0; 4])).or_else(|| {
+        let mut made = MADE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        // One small text for each character that is ever used.
+        Some(*made.entry(first).or_insert_with(|| Box::leak(first.to_string().into_boxed_str())))
+    })
 }
 
 /// The separator Excel works with when a host's settings name `text`, or `None` for one outside

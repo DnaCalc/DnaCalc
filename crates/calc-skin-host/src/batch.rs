@@ -1602,7 +1602,7 @@ fn prepare_one(
                     require_current_model(request, base.model)?;
                     let add = add.iter().copied().map(grid_area).collect::<Result<Vec<_>, _>>()?;
                     let remove = remove.iter().copied().map(cell).collect::<Result<Vec<_>, _>>()?;
-                    let changed = crate::watched::change(state.session().host(), &add, &remove)?;
+                    let changed = calc_host::watches::change(state.session().host(), &add, &remove).map_err(|reason| Refusal::Excel { reason })?;
                     if changed.is_empty() {
                         return Err(invalid("The cells are watched already"));
                     }
@@ -1891,7 +1891,15 @@ fn prepare_one(
                         )
                         .expect("a row of the range");
                         let shift = calc_host::WorkbookCommand::ShiftCells { area: top, down: true, insert: true, from_after: false };
-                        edits.extend(state.session().prepare_workbook_command(shift).map_err(refusal)?);
+                        let bare = state.session().without_filter_under(area).map_err(|reason| Refusal::Excel { reason })?;
+                        let shift = match bare {
+                            Some((without, bare)) => {
+                                edits.extend(without);
+                                bare.prepare_workbook_command(shift)
+                            }
+                            None => state.session().prepare_workbook_command(shift),
+                        };
+                        edits.extend(shift.map_err(refusal)?);
                         let bottom = CellKey::new(area.sheet(), area.last().row() + 1, area.last().column())
                             .map_err(|_| invalid("The table does not fit on the worksheet"))?;
                         let area = GridArea::new(area.first(), bottom).expect("a taller range");
@@ -3083,7 +3091,7 @@ fn prepare_one(
                             descending: key.descending,
                         })
                     }).collect::<Result<Vec<_>, _>>()?;
-                    let options = SortOptions { case_sensitive: *case_sensitive, custom_orders: orders.clone() };
+                    let options = SortOptions { case_sensitive: *case_sensitive, custom_orders: orders.clone(), ..SortOptions::default() };
                     edits.extend(prepare_sort_rows(host, selected, &keys, *header, base.model.0, &options)
                         .map_err(|reason| Refusal::Excel { reason })?);
                     areas.push(selected);

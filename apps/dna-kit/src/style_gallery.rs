@@ -1,4 +1,4 @@
-//! The galleries of a ribbon whose entries the workbook gives: Format as Table, PivotTable Styles, Cell Styles, Sparkline Style, Use in Formula,
+//! The galleries of a ribbon whose entries the workbook gives: Format as Table, PivotTable Styles, Cell Styles, Sparkline Style, Quick Layout, Chart Styles, Change Colors, Use in Formula,
 //! Circular References and Switch Windows. A gallery is a menu with an entry of the gallery's command; while it is open, the workbook's styles or names stand in that entry's place.
 
 use calc_skin::{StyleChoices, StyleSample};
@@ -11,6 +11,9 @@ pub(crate) enum Gallery {
     Pivots,
     Cells,
     Sparklines,
+    ChartLayouts,
+    ChartStyles,
+    ChartColors,
     Names,
     Circular,
     Windows,
@@ -33,6 +36,9 @@ impl Gallery {
             "grid.pivot-style" => Some(Self::Pivots),
             "grid.cell-style" => Some(Self::Cells),
             "grid.sparkline-style" => Some(Self::Sparklines),
+            "grid.chart-layout" => Some(Self::ChartLayouts),
+            "grid.chart-style" => Some(Self::ChartStyles),
+            "grid.chart-colors" => Some(Self::ChartColors),
             crate::dialogs::paste_name::USE => Some(Self::Names),
             crate::circular::GO => Some(Self::Circular),
             crate::windows::SWITCH => Some(Self::Windows),
@@ -46,6 +52,9 @@ impl Gallery {
             Self::Pivots => "pivots",
             Self::Cells => "cells",
             Self::Sparklines => "sparklines",
+            Self::ChartLayouts => "chart-layouts",
+            Self::ChartStyles => "chart-styles",
+            Self::ChartColors => "chart-colors",
             Self::Names => "names",
             Self::Circular => "circular-references",
             Self::Windows => "windows",
@@ -74,9 +83,10 @@ pub(crate) fn with_styles(tree: &[CommandNode], gallery: Gallery, styles: &Style
                 }
                 let mark = if styles.chosen.as_ref() == Some(&style.name) { CHOSEN } else { SAMPLES };
                 entries.push(CommandNode {
-                    icon: match style.samples.is_empty() {
-                        true => (mark == CHOSEN).then(|| CHOSEN.to_owned()),
-                        false => serde_json::to_string(&style.samples).ok().map(|samples| format!("{mark}{samples}")),
+                    icon: match (&style.picture, style.samples.is_empty()) {
+                        (Some(picture), _) => Some(format!("{mark}{picture}")),
+                        (None, true) => (mark == CHOSEN).then(|| CHOSEN.to_owned()),
+                        (None, false) => serde_json::to_string(&style.samples).ok().map(|samples| format!("{mark}{samples}")),
                     },
                     command: command.clone(),
                     args: Value::String(style.name.clone()),
@@ -98,19 +108,36 @@ pub(crate) fn is_chosen(icon: &str) -> bool {
     icon.starts_with(CHOSEN)
 }
 
-/// The size of a cell style's picture and of the others, in points.
+/// The sizes of the pictures of a cell style, of a table style or sparkline style, of a chart and of a palette, in points.
 pub(crate) const CELL: (f64, f64) = (88.0, 15.0);
 pub(crate) const TABLE: (f64, f64) = (43.0, 30.0);
+pub(crate) const CHART: (f64, f64) = (90.0, 54.0);
+pub(crate) const COLORS: (f64, f64) = (96.0, 16.0);
+
+/// The size of a style's picture by its word.
+pub(crate) fn size(word: &str) -> (f64, f64) {
+    match word {
+        "cell-style" => CELL,
+        "chart-style" => CHART,
+        "chart-colors" => COLORS,
+        _ => TABLE,
+    }
+}
 
 /// A style's picture as an SVG file: a small table, a line with its points, or the name of a cell style in its own look.
 pub(crate) fn picture(node: &CommandNode) -> Option<(&'static str, String)> {
     let icon = node.icon.as_deref()?;
+    let drawn = icon.strip_prefix(CHOSEN).or_else(|| icon.strip_prefix(SAMPLES))?;
+    if drawn.starts_with('<') {
+        return Some(("chart-style", drawn.to_owned()));
+    }
     // An entry without samples is only marked as the one that is there now.
-    let samples: Vec<StyleSample> = serde_json::from_str(icon.strip_prefix(CHOSEN).or_else(|| icon.strip_prefix(SAMPLES))?).ok()?;
+    let samples: Vec<StyleSample> = serde_json::from_str(drawn).ok()?;
     let file = |inside: String| format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="70" viewBox="0 0 50 35" shape-rendering="crispEdges">{inside}</svg>"#);
     let paper = r##"<rect width="50" height="35" fill="#ffffff"/>"##;
     Some(match samples[..] {
         [cell] => ("cell-style", cell_look(&node.label, cell)),
+        _ if samples.len() == 6 => ("chart-colors", palette(&samples)),
         _ if samples.len() == 8 => ("sparkline-style", file(paper.to_owned() + &sparkline(&samples)).replace("crispEdges", "auto")),
         _ => ("table-style", file(paper.to_owned() + &table(&samples))),
     })
@@ -137,6 +164,15 @@ fn cell_look(name: &str, cell: StyleSample) -> String {
         rgb(cell.ink.unwrap_or_default())
     ));
     drawn
+}
+
+/// The six colors of a palette side by side.
+fn palette(inks: &[StyleSample]) -> String {
+    let (width, height) = COLORS;
+    let boxes: String = inks.iter().enumerate().map(|(at, ink)| {
+        format!(r#"<rect x="{}" y="1" width="14" height="{}" fill="{}"/>"#, at * 16 + 1, height - 2., rgb(ink.ink.unwrap_or_default()))
+    }).collect();
+    format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{}" height="{}" viewBox="0 0 {width} {height}">{boxes}</svg>"#, width * 2., height * 2.)
 }
 
 /// A line with every kind of point that a sparkline can show apart, each in the style's color.
@@ -199,7 +235,7 @@ mod tests {
         let tree = vec![menu];
         assert!(holds(&tree));
         let style = |name: &str, heading: &str| StyleChoice {
-            name: name.into(), label: name.into(), heading: heading.into(), samples: vec![StyleSample::default(); 5],
+            name: name.into(), label: name.into(), heading: heading.into(), samples: vec![StyleSample::default(); 5], picture: None,
         };
         let styles = StyleChoices { chosen: Some("B".into()), styles: vec![style("A", "Light"), style("B", "Light"), style("C", "Dark")] };
         let shown = with_styles(&tree, Gallery::Tables, &styles);

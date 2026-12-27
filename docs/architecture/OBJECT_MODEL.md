@@ -583,7 +583,11 @@ puts an object without a destination, and how far `Duplicate` moves a chart.
   and fixed widths, waits for it also with `BackgroundQuery:=True`, and moves the cells beside or below as `RefreshStyle`
   says. The cells filled are those of the sheet's defined name with the query's name. `TextFileTrailingMinusNumbers`,
   `TextFileVisualLayout`, `CommandType` and `RefreshWithRefreshAll` have no place in the file and are forgotten with it.
-  `Workbook.RefreshAll` still reads the file's own comma queries only.
+  `Workbook.RefreshAll` refreshes them one after another and then the PivotTables, when all connections are to text files.
+- `BeforeRefresh` and `AfterRefresh` reach a `WithEvents` variable of the workbook's own project and an add-in's listener
+  (`RefreshEvents`), for `QueryTable.Refresh` and `RefreshAll`, not for
+  `WorkbookConnection.Refresh`. The listener set last is asked first, and the next one sees the `Cancel` it left. 20 answers of
+  Excel 16.0.20729 are in tests/fixtures/query-events of calc-host-vba.
 - A shape or text box shows the text of a cell (`Shape::text_link`, the file's `textlink`), on the page and in macros
   (`Rectangle.Formula`, `TextBox.Formula`, reached through `Selection`). The reference follows inserted rows, moved cells,
   renamed and copied sheets. A text given to the shape ends it.
@@ -854,7 +858,8 @@ them. Text with a line feed that a macro enters turns `WrapText` on.
   `HostState::theme_colours` and `theme_typeface` answer from it for cells, charts and shapes alike. Fonts with a `scheme` get the
   new typeface.
 - A save writes only the colors and typefaces that differ (`save/theme_part.rs`), or a theme of its own in a workbook without one.
-- `Load` reads a color or font scheme from a file. Refused: typefaces for East Asian and complex scripts, `ApplyTheme`, effects.
+- `Load` reads a color or font scheme from a file, and `ApplyTheme` both, from a theme file (.thmx), a workbook or a theme's XML. The
+  workbook keeps its own effects then. Refused: typefaces for East Asian and complex scripts, effects.
 - Not yet compared with Excel: the errors, and whether cells follow a changed typeface at once.
 
 ## 10zd. The palette, macro sheets, and shapes that fit their text (dc-3zb90)
@@ -1012,10 +1017,49 @@ with `Handlers::on_in`.
   workbook whose macros are not running takes the new project whole, and its module variables start empty. A workbook whose own
   macro is running keeps that project and its variables: only the changed modules run in a second project beside it, until
   the macro ends. A file whose macros the person has not allowed does not get to run through a change.
-- **Not there.** UserForms can't be added, imported or exported this way; the values of a document module's properties that are
-  objects; the editor's own menus. `CodePanes` lists every module, where Excel counts those that were opened.
+- **UserForms.** `VBComponents.Add(3)`, `Import` and `Export` (`.frm` with `.frx`), `Remove`, `Properties` and `Designer`:
+  `automation/form_design.rs` gives the types of the library MSForms over the design in `vbaProject.bin`, which CalcForms reads
+  and writes (`calcforms-designer`, `calcforms-formfile`, as in the Forms Designer). A control has the members of its class and
+  those of `IControl`, which the type library lists apart (`ObjectModel::own_members`). A design holds hundredths of a
+  millimetre; lengths are read rounded to a twentieth of a point.
+- **A form that the running macro made.** It is part of the changed project, and the macro runs in the one before the change. A
+  project whose code names both `VBComponents` and `UserForms` asks the changed project for a form it does not know
+  (`with_written_forms` in calc-vba `calcforms.rs`), and gets the form itself, an object of another project (below). `Show` waits for
+  the person as any macro does.
+- **Objects of another project.** `Set t = Application.Run("Addin.xlam!NewThing")` gives the instance itself, so `Is`, collections and
+  arrays need nothing special. An instance runs only in the session that made it. When a macro calls one of another session, CalcVBA
+  asks for a stand-in (`calcvba_runtime::stand_in`), and calc-vba `stand_in.rs` makes each call an `Application.Run` of a helper in
+  the project that made it (`CalcVbaObjects`, hidden from the editor and from lists of functions). So the call has that project's rights, lends its workbook
+  and may wait for the person. ByRef arguments come back. `Workbooks("Addin.xlam").Greets` and `Worksheets("Data").Total` reach the public
+  procedures of the workbook's or sheet's own module the same way. An object of the Excel library that another project gives answers
+  through the object model of the project that uses it (`ModelObject::here`). Not there: more than 10 arguments, named arguments,
+  `WithEvents` of a class of another project. After its workbook closed, a call gives error 424 (not measured in Excel).
+- **`As MSForms.TextBox`.** In a project with forms these names are the classes of CalcForms, which run a form, and an object of a
+  design is none of them. In a module that names `.Designer` such variables hold any object (`design_variables`).
+- **What Excel does and one would not guess** (16.0.20729, 27 Dec 2026, 2,013 answers in `fixtures/form-design`; `known.txt` has
+  the 89 that differ). A control that a macro adds to a design has no caption. `Controls` lists them in the order in which they
+  were made, wherever they lie. The code and the design that a macro adds are open at once. Importing a form whose name is taken
+  fails with 60061, where a module takes another name. `Controls.Remove` with a name gives error 13; ours removes the control,
+  as Microsoft documents it. `Properties("Font").Value` is a `Properties` of its own there, and the font here.
+- **The editor's windows** (`automation/macro_editor.rs`). There are none: what a macro does with a pane, a window's place or the
+  active project is remembered and answered, and nothing shows. `Addins` and `LinkedWindows` are empty.
+- **A reference to another workbook's project** (Tools > References to an .xlam). Each project keeps its own session. The project that
+  refers is compiled against a stand-in of the other (calc-vba `shared_projects.rs`): its constants, enumerations and types, and
+  for each public procedure and variable of its standard modules one that calls `Application.Run`, which opens the other file
+  at the first call when it is not open. A project that can be referred to gets a function `CalcVbaEntry_Name` for each of them, which gives back
+  the result and the arguments, so ByRef arguments come back. Its classes are `Object` there. Not there: a user-defined type as an
+  argument (error 13), more than 20 arguments of a ParamArray. The source comes from the open workbook, or from the file unless the macro is Guarded.
+- **Events of Office and of the editor.** `WithEvents` of `Office.CommandBarButton` (`Click`), `Office.CommandBarComboBox` (`Change`),
+  `VBIDE.CommandBarEvents` (`Click`) and `VBIDE.ReferencesEvents` (`ItemAdded`, `ItemRemoved`); COM add-ins hear the same. They travel as
+  `DocumentEvent::BarPressed` and `Reference`, and `object_events` says who hears them and with what. `EnableEvents = False` does not stop them. As
+  Office documents it, a press is told to the listeners of all controls with the same Id and Tag. The events come before the macro of
+  `OnAction`, which `CancelDefault = True` keeps from running, and `ItemRemoved` before the reference goes. That order was not measured in Excel.
+- **Not there.** Pictures on a design, the members
+  for projects of Visual Basic itself (`SaveAs`, `VBProjects.Add`: they fail as in Excel). `CodePanes` lists every module, where Excel counts
+  those that were opened.
 
-Tests: `macro_code` in calc-host-vba tests/format_answers.rs replays Excel's answers, `macros_write_macros` runs whole macros.
+Tests: `macro_code` in calc-host-vba tests/format_answers.rs replays Excel's answers, `macros_write_macros` runs whole macros. For forms:
+`macros_build_forms`, `a_macro_asks_with_the_form_that_it_made` and `form_questions` in tests/ordinary_macros.rs.
 
 ### 10zo. Keys that a macro presses (26 Dec 2026)
 
@@ -1026,6 +1070,301 @@ or form, else behind the keys of the worksheet. `Wait` changes nothing. This is 
 even on Windows, and never the dialogs that say what macros may do. Text the notation does not allow gives error 5, a Guarded macro error 70,
 and a host without a page "not available". NumLock, CapsLock and ScrollLock are the person's and are left alone.
 `xlcSendKeys` stays refused.
+
+### 10zp. Charts in space, pictures as fills, macros named by On properties (26 Dec 2026)
+
+Compared with Excel 16.0.20729 unless it says otherwise.
+
+- **3-D charts.** `ChartType` makes columns, bars, lines, areas and pies in space. `InSpace` (chart_design.rs) makes the flat
+  chart and raises it, with the view that Excel writes for each kind; `save/chart/space.rs` writes the file. Exploded pies and
+  stock charts go the same way. Surfaces, cylinders, cones and pyramids stay refused.
+- **Floor and walls** are `ChartElement::Wall`. A pie in space has them too. A flat chart gives the objects, and each of their
+  members fails with 1004. `Chart.Walls` is both walls: what is set on it goes to each.
+- **A chart that becomes another one.** A chart of a file is written as a new part when its kind changes. `renewed_charts` in the
+  application's state leads the objects a macro holds to that part (`of_renewed_chart`).
+- **Fills.** `UserPicture` keeps the picture in the file and in copies; a missing file is error 440, a line error 5. `PresetGradient`
+  has the 24 tables that Excel writes, and `PresetGradientType` names one by its stops.
+- **`Decorative`, `BlackWhiteMode`** are kept and saved. Nothing draws the second.
+- **`TextEffect`** is the shape's own text. `AddTextEffect` stays refused: its letters have effects that a text run doesn't hold.
+- **`ChartWizard`** takes the galleries and formats that were measured, and refuses the others.
+- **`OnSheetActivate`, `OnSheetDeactivate`, `OnEntry`, `OnDoubleClick`** (registered_macros.rs) name a macro as `OnCalculate` does. An
+  unset one reads Empty. Excel ran none of them for what a macro does. That they run for the person, the sheet's own before
+  the workbook's and the application's, follows Microsoft's description and is not measured.
+
+### 10zq. A followed link (26 Dec 2026)
+
+`Worksheet_FollowHyperlink`, `Workbook_SheetFollowHyperlink` and `Application.SheetFollowHyperlink` run in that order after a
+person followed the link of a cell: the page first goes to the place, or hands the address to the browser, and then tells the
+runtime (`TellLinkFollowed`, contract 1.97), only where `HeardClicks::links` says that somebody listens. `Hyperlink.Follow` in
+a macro tells them too, with the new selection already there. A `HYPERLINK` formula and the link of a shape tell nobody (all
+from Excel 16.0.20729).
+
+### 10zr. What the person has selected (26 Dec 2026)
+
+`Selection` and `ActiveChart` know the drawing objects that a person selected on the page, and the page shows what a macro
+selects. The one place for it is `selected_drawing` in the application's state, with the window's `embedded_chart`:
+`HostRuntime::select_objects` writes it for the page, `selected_objects` reads it. A chart that a person selects gives its
+`ChartArea`, as a click on its area does in Excel; that part is not measured. A range that is selected again after a chart
+raises no `SelectionChange` when its cells are the ones selected before.
+
+### 10zs. Events of charts (26 Dec 2026)
+
+`Activate`, `Deactivate`, `Select` and `Resize` reach a `WithEvents` variable that holds a chart, the module of a chart sheet, and
+a listener in an add-in (`ChartEvents`). In the workbook's own project only: a variable of another project hears nothing yet. The
+other events of `ChartEvents` are refused by name when the variable is set, and in the module of a chart sheet.
+
+- `HostSession::notify_active_chart` is the one place that tells them. Excel tells the active chart `Deactivate` and `Activate`
+  each time a macro selects it or a part of it, also when it was active already. `Select` follows when the part is another one
+  than the last one of that chart; a chart that was never active had none, so its first `Activate` is followed by `Select 2,0,0`.
+- A handler finds the new selection in `Selection`. `SelectionChange` of the sheet comes before `Deactivate` of the chart. Between
+  two sheets the chart hears between `SheetDeactivate` and `SheetActivate`.
+- `Chart.Deselect` changes nothing that a macro can see. `Resize` comes after a new width or height.
+- Not done: Excel makes a chart active again when its sheet comes back, `Calculate` and `SeriesChange`, and the events of the mouse.
+- `Select` names a part by `XlChartItem` and two numbers (`chart_item`, automation/chart_elements.rs).
+
+### 10zt. Chart sheets and protection (26 Dec 2026)
+
+A chart sheet answers as a sheet: it is copied, moved, protected, hidden and named, and a `Chart` may be the Before or
+After of any sheet. `calc-host-vba/tests/fixtures/chart-sheets` holds the questions and Excel's answers, which the test
+`chart_sheet_questions` replays; `known.txt` lists the five of 421 that differ. What one would not guess:
+
+- `UserInterfaceOnly` stays with the sheet. A later `Protect` that leaves it out takes it over from the last one, also
+  after an `Unprotect` (`AppState::person_only`). It is not saved.
+- `UserInterfaceOnly` does not open a chart. While drawing objects are protected, a macro is refused every setting of a
+  chart with -2147467259 (type, titles, legend, scales, the colors of `Interior`), but `SetSourceData`, what `Format`
+  gives, `Name` and `Tab.Color` work. `Shape.Duplicate` and the caption of a button are refused too.
+- Under full protection a macro still moves, colors, names, hides and shows shapes. New ones are 1004; deleting one and
+  changing its text are -2147024809. A control that writes to a locked cell leaves the cell alone, without an error.
+- The page of a chart has no gridlines, headings, order or titles: `PageSetup` answers `CVErr(2042)` for them, and 1004
+  for the fit to pages and the print area. A chart on a worksheet has a `PageSetup` as well (`ReportItem::ChartPage`).
+  Excel takes every value and keeps the direction, the scale and the headers. Ours last until the workbook closes, and
+  nothing prints by them.
+
+The rules are in `automation/protection.rs` (`guard_objects`), one place for every shape and chart member.
+
+### 10zu. The texts of Power Query (26 Dec 2026)
+
+`Workbook.Queries` lists, adds, renames, changes and deletes the queries of the `DataMashup` item, and saves them with the
+workbook (`calc-doc` `mashup.rs`, after [MS-QDEFF]). Nothing here runs one: `Refresh` is refused by name. The test
+`workbook_query_questions` replays Excel's answers.
+
+- All queries are one text, a section of M. A formula that is not M would make every query unreadable to Excel, so Excel
+  holds it as `#!"..."` and `Formula` gives the text back. `mashup/language.rs` reads the grammar of M to tell the two
+  apart, and to find what a renamed query is called in the formulas of the others.
+- Names count capital letters. Only a point and a quotation mark are not allowed in them.
+- Excel shows no queries at all when the element `Package` of `Config/Package.xml` stands in a namespace, or when the
+  metadata of a query has no entries (`FillEnabled`, `QueryID` and the like).
+- Excel writes the item in UTF-16. A workbook whose queries nobody changed keeps the item byte for byte. After a change
+  the sealed privacy settings no longer fit the package, and Excel asks for them anew.
+
+### 10zv. Sheets that go to another open workbook (26 Dec 2026)
+
+`Copy` and `Move` take a sheet of another open workbook as Before or After (`automation/sheets_between.rs`). The workbook
+of the anchor makes the copy: formulas that read other sheets become links to the workbook they came from, styles are added
+to the target's own, and a table keeps its name where that is free. After a move, what read the sheet reads it in its new
+workbook. A copy to a new workbook links to the workbook of the sheets left behind in the same way. Refused by name: a sheet
+with a PivotTable, and a move out of a macro-enabled workbook (dc-2g5fn).
+
+Excel 16.0.20729 answered 26 December (`calc-host-vba/tests/fixtures/sheets-between-books/`; `known.txt` has what differs):
+
+- Every workbook name that reads the copied sheet comes along, used or not, with the names these use. A name that the target
+  has with another meaning stays; the copied sheet then has the source's meaning as a name of its own.
+- Sheets copied together read each other in the target. The first of them becomes active.
+- Moving the last sheet closes its workbook in Excel; here it is refused.
+- A new chart sheet never stands behind the last sheet, and its number counts the chart sheets there are.
+- Excel shows a table of another workbook as `Book!Table[Column]`; here the formula has its cells.
+
+### 10zw. Connections with databases and pages (26 Dec 2026)
+
+`WorkbookConnection.OLEDBConnection` and `ODBCConnection`, `Connections.Add` and `Add2`, query tables of databases and web
+pages, and the query of a table (`ListObject.QueryTable`, `SourceType`, `Unlink`): `automation/query_tables/connections.rs`.
+Settings are read, set and saved. Nothing here opens a database or a page, so `Refresh` is refused by name. Excel 16.0.20729's
+answers: `calc-host-vba/tests/fixtures/connections/`. What one would not guess:
+
+- `Connections` lists by name, whatever the order in the file. `Add2` takes only `OLEDB;` and `ODBC;` (error 5 otherwise).
+- `EnableRefresh` is False, and cannot be set, for a connection that no query of the workbook uses.
+- `Connection =` with the other kind's text changes the kind, and an object of the old kind is gone. A password is dropped
+  unless `SavePassword` is on.
+- A query of a database or a page that never brought anything is not saved, nor the connection made for it.
+- `Ranges` leaves out tables. A table's query has no `Name` and no `FieldNames`.
+- With `ServerCredentialsMethod = 3` Excel writes `credentials="prompt"` and then refuses its own file. It is refused here.
+- When a connection is deleted, the table that its query filled stays as a plain table.
+
+### 10zx. Filters and sorting by color, icon and date (26 Dec 2026)
+
+`Range.AutoFilter` with every `XlAutoFilterOperator`, `Filter.Operator`, `Count` and `Criteria1`, and `SortField.SortOnValue`,
+`SetIcon` and `DataOption`: `automation/autofilter.rs`, `table_facts.rs`, `sort_object.rs`. Excel 16.0.20729's answers:
+`calc-host-vba/tests/fixtures/filter-sort/`; `known.txt` there lists what still differs. What one would not guess:
+
+- Black that somebody chose is a font color of its own. The automatic color, which filter 13 keeps, is what a cell has
+  before anybody colors it, the text color of the theme included. A sort by font color without a color looks for black.
+- `Criteria1` is an `Interior` for a fill, a plain number for a font color, and Empty for "no icon". A filter for no fill
+  answers operator 12, and one for the automatic font color 13.
+- After a filter by dates (`Criteria2:=Array(2, "3/15/2025")`) `Operator` is 0 and both criteria are errors. True dates
+  are taken as well as texts. `Array("=")` as `Criteria1` lets the blank cells through too.
+- `-1` as a color is white. A refused filter says "AutoFilter method of Range class failed".
+- `SetIcon` works only on a key that sorts by icon.
+- Which texts count as numbers when sorting follows the region, so two of the answers differ from ours.
+
+### 10zy. Small members, and cells as web pages (26 Dec 2026)
+
+`automation/small_members.rs`, `more_members.rs` and `web_publishing.rs`; the page is written by
+`calc-page-export/src/web_page.rs`, so publishing works in `dnacalc` and the desktop app, not in a browser.
+Mail macros publish a range, read the page back and put it in a message. Its `div` carries
+`align=center x:publishsource=`, which those macros replace.
+
+- `MemoryFree`, `MemoryUsed` and `MemoryTotal` are type mismatches in Excel, and so here.
+- `PublishObjects.Add` looks for the sheet, the cells and the folder at once. `PublishObjects(1)` counts sheets before
+  cells, whatever was added first. The parent of an item is the workbook.
+- `Goto` without a range goes back to what was selected before the last `Goto`, when that one's range is still selected.
+- Without an input method for Asian languages Excel passes over `Validation.IMEMode`. Here it is kept and saved.
+- `RangeFromPoint` gave the cell under a shape that the same macro had just added. Here it gives the shape.
+- `Workbooks.Add(1)` makes a workbook of one sheet. Copy, Paste and Paste Special by macro keep merged cells.
+
+### 10zz. Table styles, ranges that people may change, and the texts about a table (26 Dec 2026)
+
+`automation/table_styles.rs` and `sheet_edit_ranges.rs`; `ListObject.Comment`, `AlternativeText` and `Summary` are in
+`table_facts.rs`, held as `TableWords`. All of it is saved and read back.
+
+- A style made by a macro holds differential formats. `Interior`, `Font` and `Borders` of its elements go through the same
+  code as those of conditional formats (`formatting/conditions.rs`, `with_part_format`).
+- The formats of a built-in style come from the tables that draw it (`built_in_element` in calc-doc).
+- Styles of one's own for slicers and timelines are refused by name.
+- A range that people may change goes by its title. The Windows users who need no password are kept from the file and
+  not told.
+- `DisplayFormat` tells what the style of a table or PivotTable gives a cell too, below the cell's own format
+  (`shown.rs`). Its borders are still the cell's own.
+- `AutoCorrect.AddReplacement` waits: DNA Calc corrects no words while a person types, so a list would do nothing.
+
+Excel 16.0.20729 answered 156 questions about these (`calc-host-vba/tests/fixtures/table-styles`; `known.txt` lists the five
+answers that still differ). What one would not guess:
+
+- There are 170 built-in styles: those of tables, PivotTables, slicers and timelines, in that order. The workbook's own follow.
+- A new style is offered nowhere until the macro says so, but tables can have it. The name of a built-in style may be taken.
+- A part without a format has an `Interior` to read (all Null), but no `Font`, `Borders` or `StripeSize` (error 438).
+- A color alone sets no pattern: `Interior.Pattern` stays Null. Bold and italic are always set together.
+- Tables of a style that is deleted take the workbook's default style. An unknown default style is none.
+- `Duplicate` without a name fails with "Out of memory".
+- `AllowEditRanges.Add` takes the address of a range of any sheet, for its own sheet.
+- Values pasted on a merged cell must have its size.
+
+### 10zza. Ends of connectors, points of freeform shapes and checkboxes in cells (26 Dec 2026)
+
+`automation/freeforms.rs` and `small_objects.rs`; 120 questions in `fixtures/connectors`, `known.txt` lists what differs.
+
+- `ConnectorFormat.Type` changes the preset, `RerouteConnections` takes the two sites nearest to each other. Of a shape it is
+  for all connectors that join it.
+- `ShapeNodes.SetPosition`, `Insert` and `Delete` rewrite the path of a freeform with one path (`ShapeChange::Reshape`). Points
+  are read as the shape is turned, and set as if it were not. The box of a changed shape reaches as far as its curves, that
+  of a new one as far as their handles. A curve goes with any of its three points. Two points always stay.
+- When one end of a connector is free and the shape at the other end is moved by a macro, Excel moves the whole connector.
+  Ours stretches it.
+- `Range.CellControl.SetCheckbox` works on a protected sheet, `RemoveControls` does not. A checkbox has no `Range.Text`.
+
+### 10zzb. The kind of a shape, the standard column width and macros of opened workbooks (27 Dec 2026)
+
+- `Shape.AutoShapeType` and that of a `ShapeRange` can be set (`ShapeChange::Preset`). The shape loses its adjustments, and a
+  freeform becomes the preset. A connector stays one. A name that Excel gave ("Rectangle 1") goes along. The questions are in `fixtures/shape-kinds`.
+- `Worksheet.StandardWidth` can be set, not where protection holds the columns.
+- `Application.AutomationSecurity` at 3: what a macro opens then runs no macros of its own, though the person can still allow
+  them. At 1 and 2 the person's own choice counts, as before: no value lets more run than that.
+
+### 10zzc. Separators, dates from 1904, recent files, watches and custom views (27 Dec 2026)
+
+Excel's answers are in `fixtures/separators`, `fixtures/project-references` and `fixtures/small-areas` of calc-host-vba.
+
+- **Separators** (runtime/separators.rs). `DecimalSeparator` and `ThousandsSeparator` count once `UseSystemSeparators` is
+  False. Every open workbook, and one opened later, then calculates, reads entries and shows numbers with them. `CStr`, `Format`
+  and `Val` keep the region's. An empty text changes nothing, and the first character counts.
+- **`FormulaLocal`** has the separators in use and English function names. `SaveAs` as CSV writes the region's form only with
+  `Local:=True`. `NumberFormat` gives built-in dates, times and currencies as the United States write them.
+- **`Workbook.Date1904`** recalculates nothing: cells keep their values and show as other dates. It empties Undo and sets
+  `Saved` to False. In such a workbook a negative time shows with its sign, and a date before 1904 can't be put (1004).
+  `WorksheetFunction` counts dates as the active workbook does.
+- **`Application.RecentFiles`** lists what macros put there with `Add` or `AddToMru:=True`. The person's own list is not
+  told to a macro.
+- **`Application.Watches`** (watch_list.rs) counts from 0, which `Descriptor::first_item` tells enumerations. `Add` takes one cell. Text is
+  read on the sheet of the active workbook that was made first. A watched cell that is cut takes its watch along.
+- **`Workbook.CustomViews`** (calc-doc and calc-host custom_views.rs). A name that is there is replaced and goes last. With a table in
+  the workbook, `Add` and `Show` give 1004. Hidden rows and columns, filtered cells, print area and titles are hidden names `Z_…_.wvu.Rows` of
+  their sheet, so they follow the cells. `Show` stops at the first protected sheet that has a filter in the view. Row
+  heights are not kept. A binary save refuses changed views.
+- Still different: Excel lists a hidden `_FilterDatabase` name for a sheet with an AutoFilter, and where the sheets are not in the
+  order they were made in, it leaves the active sheet alone when a view is shown.
+
+### 10zzd. Find in notes, error bars, source data and chart shadows by macro (27 Dec 2026)
+
+Excel's answers are in `fixtures/find-error-bars` and `fixtures/chart-shadows` of calc-host-vba.
+
+- **`Range.Find`** looks in notes and in threaded comments with their replies. Over several areas it goes from area to area, and a cell
+  in two areas is found only in the first. An unknown `LookIn` gives error 9, `After` outside the range error 13.
+- **`Series.ErrorBar` with `xlCustom`** takes ranges, references in A1 or R1C1, arrays and numbers. No amount, or one that can't be read, gives
+  1004; an amount for the other side alone gives 13. Every call returns Empty. Excel takes a Range given straight to the member and gives
+  error 13 for one handed on in a Variant; both are accepted here.
+- **`Chart.SetSourceData`** by macro: a series keeps the look its row or column had, and a new one starts without a look
+  (`chart_design::plotted` with `follow`). A person's change keeps looks by position. A chart from a file keeps the
+  direction of its series when `PlotBy` is left out. An empty cell as source takes every series away, and the file then
+  holds a plot without series.
+- **Shadows** (automation/chart_shadows.rs): `Format.Shadow` of each part of a chart, with its `ForeColor`, and the older
+  `Shadow`. Unlike a shape's, `Visible = False` changes nothing, `Visible = True` puts the usual place, blur and size back and keeps the
+  color, `ObjectThemeColor` is kept as the RGB color it shows now, and `Obscured` is always mixed. `Shadow = False` takes the shadow away.
+- **`Series.LeaderLines`** has `Border`, `Format` and `Delete`. `HasLeaderLines` answers True while the series has no labels. A medium
+  `Border` is two points wide and its dashes are long.
+- `Series.Values`, `XValues` and error bars take `Range.Value` of one row or one column.
+- Still different: Excel brings back the look of a series that was taken away earlier, reads the names of a scatter chart
+  by rows as counts, and leaves `HasTitle` False when a scatter chart goes from several series to one.
+
+### 10zze. Lines and bars of a chart group, labels of an axis by macro (27 Dec 2026)
+
+Excel's 103 answers are in `fixtures/chart-lines` of calc-host-vba; all are equal.
+
+- **`ChartGroup.DropLines`, `HiLoLines`, `UpBars` and `DownBars`** are objects with `Name`, `Border`, `Format`, `Select` and `Delete`, the
+  bars with `Interior` too (`ChartElement::Group`). Unstated lines are black, up bars nearly white (F9F9F9) and down bars dark (3F3F3F).
+  A `Border` color states no width, a medium `Border` is two points wide and its dashes are long. A line taken away by `xlNone` keeps its
+  width, and comes back black and solid. A fill hidden by `Format.Fill.Visible = False` keeps its color.
+  Lines that are taken away and put back look as at first.
+- **`TickLabels.Offset`, `Alignment`, `MultiLevel`** of a category axis are held in `ChartAxis::settings` and saved. A value axis has an `Offset` too,
+  which no file keeps; reading the other two there gives error 440.
+- **Names in several levels**: a chart whose category range has several columns or rows reads and saves every level. A scatter chart with
+  several columns of X values is still refused.
+- **`Trendline.ClearFormats`, `ErrorBars.ClearFormats`** return Empty. A trendline added to a chart that a macro made states no look.
+
+### 10zzf. Letters of legend entries, small members of charts, windows and cells (27 Dec 2026)
+
+Written from Microsoft's documentation and earlier answers. The questions are in `fixtures/chart-texts`; Excel has not answered them yet.
+
+- **`LegendEntry.Font` and `Format`**: each entry's letters are in `c:legendEntry/c:txPr`, saved and drawn. `Left`, `Top`, `Width` and
+  `Height` of an entry and of its key come from the drawing, so they need a page or an installed drawing of charts.
+- **`Interior.ColorIndex` and `Pattern`** of a chart's parts, `ChartArea.ClearFormats` and `ClearContents`, `PlotArea.ClearFormats`.
+- **`Window.DisplayRightToLeft`** is kept and saved, but sheets are still drawn from left to right.
+- **`Range.AutoComplete`, `PageSetup.PrintNotes`, `Pane.PointsToScreenPixelsX/Y`, `Window.ScrollIntoView`, `Shape.Vertices`.**
+
+### 10zzg. Labels that show the text of cells (27 Dec 2026)
+
+The questions are in `fixtures/chart-labels`; Excel has not answered them yet. The form of the file follows [MS-ODRAWXML].
+
+- **The cells** of a series' labels are `ChartSeries.label_cells` (`c15:datalabelsRange`), a source of the chart like its values: they follow
+  inserted rows, renamed sheets and copies. `ChartLabels.cells` says whether labels show them (`c15:showDataLabelsRange`). A label shows
+  the text as its cell shows it, before the series' name, the category and the value. `ChartLabels` also has `legend_key` and `bubble_size`.
+- **`TextRange2.InsertChartField`** of all labels with `msoChartFieldRange` and a formula sets the cells; with another field it switches that
+  part on. Of one label it adds a field (`a:fld`) to the label's own text, which the model keeps as `[VALUE]` and the like, with their places in
+  `ChartLabels.fields`. A field counts as one letter for `Position`. A shape's text refuses it.
+- **`HorizontalAlignment`, `VerticalAlignment` and `ReadingOrder`** of labels and titles are read, set and saved.
+- **`DataLabels` of a series whose labels show nothing** still takes settings, and a setting that shows something brings the labels back (Excel).
+- **A data table** added by a macro to a chart of the older look has no letters or lines of its own (Excel: 10 points, black, gray lines).
+- Excel's 6,889 answers of 26 December about the parts of all kinds of charts (`fixtures/chart-parts`) were compared again: 5,650 are equal
+  without a drawing of charts. Most others need the drawing or concern settings of kinds that `ChartType` still refuses (pie of pie, surface).
+
+### 10zzh. Pies with a second plot, surfaces and pillars of other shapes (27 Dec 2026)
+
+The questions are in `fixtures/chart-kinds`; Excel has not answered them yet.
+
+- **`ChartType`** makes and names pie of pie (68), bar of pie (71), the four surfaces (83 to 86) and cylinders, cones and pyramids (92 to 112).
+  Bubbles in space (87) and stock charts with volumes (90, 91) are still refused. `space.rs` of calc-doc writes the first ones from a flat chart.
+- **A pie with a second plot** is drawn as two pies, or a pie and a column, with the lines between them. `ChartView`'s `second` says which
+  slices stand there, by `ChartGroup.SplitType` and `SplitValue`. `Point.SecondaryPlot` moves one, which makes the split a custom one
+  (`custSplit`). ASSUMED: without a setting a third of the points, rounded up, stands there; the gap is `GapWidth` percent of the second radius.
+- **A surface seen from above** is drawn as a flat grid. Cylinders, cones and pyramids are kept and saved, but drawn as the other pillars are.
 
 ## 11. Open items
 

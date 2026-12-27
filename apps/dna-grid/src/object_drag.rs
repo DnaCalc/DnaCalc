@@ -14,8 +14,8 @@ use leptos::wasm_bindgen::JsCast;
 
 use super::model_batch;
 
-const ROWS: u32 = 1_048_576;
-const COLUMNS: u32 = 16_384;
+pub(super) const ROWS: u32 = 1_048_576;
+pub(super) const COLUMNS: u32 = 16_384;
 
 /// How far the pointer goes before a press becomes a drag, in screen pixels.
 pub(super) const SLACK: f64 = 3.0;
@@ -144,7 +144,8 @@ pub(super) struct Pull {
 
 #[derive(Clone, PartialEq)]
 struct Drag {
-    pointer: i32,
+    /// None once it is let go: the object stays where it was put until the sheet shows it there.
+    pointer: Option<i32>,
     from: (f64, f64),
     grip: Grip,
     sheet: Sheet,
@@ -197,22 +198,22 @@ pub(super) fn pulled(rect: ObjectRect, grip: Grip, pull: Pull, locked: bool, sna
     }
 }
 
-/// A press on an object or on one of its handles. Its click still selects it when the pointer stays where it is.
-pub(super) fn press(session: Session, target: &SourceRef, grip: Grip, locked: bool, event: &PointerEvent) {
+/// A press on an object or on one of its handles: whether a drag can go on from it.
+pub(super) fn press(session: Session, target: &SourceRef, grip: Grip, locked: bool, event: &PointerEvent) -> bool {
     let state = session.mounted::<ObjectDrag>();
     state.ended.set(false);
-    let SourceRef::Object { sheet, name } = target else { return };
+    let SourceRef::Object { sheet, name } = target else { return false };
     let ready = matches!(session.mode(), InputMode::Ready | InputMode::Object);
     let allowed = || session.command_state(&CommandId::new(PLACE)).is_some_and(|state| state.enabled);
     if event.button() != 0 || dna_kit::mac::control_held(&event) || !ready || !allowed() {
-        return;
+        return false;
     }
     let element = event.current_target().and_then(|element| element.dyn_into::<leptos::web_sys::Element>().ok());
     if element.is_none_or(|element| element.set_pointer_capture(event.pointer_id()).is_err()) {
-        return;
+        return false;
     }
     state.drag.set(Some(Drag {
-        pointer: event.pointer_id(),
+        pointer: Some(event.pointer_id()),
         from: (f64::from(event.client_x()), f64::from(event.client_y())),
         grip,
         sheet: *sheet,
@@ -220,21 +221,27 @@ pub(super) fn press(session: Session, target: &SourceRef, grip: Grip, locked: bo
         locked,
         pull: None,
     }));
+    true
+}
+
+/// The button went down on an object: it is selected at once, as in Excel. One of several selected objects stays with the
+/// others, because all of them may be about to move; the click selects it alone.
+pub(super) fn take(session: Session, target: &SourceRef) {
+    if let SourceRef::Object { sheet, name } = target && !holds(session, *sheet, name) {
+        let _ = session.run(&Invocation { command: CommandId::new("grid.select-object"), args: serde_json::json!(target) });
+    }
 }
 
 pub(super) fn pulls(session: Session, event: &PointerEvent) {
     let state = session.mounted::<ObjectDrag>().drag;
-    let Some(mut drag) = state.get_untracked().filter(|drag| drag.pointer == event.pointer_id()) else { return };
+    let Some(mut drag) = state.get_untracked().filter(|drag| drag.pointer == Some(event.pointer_id())) else { return };
     let (dx, dy) = (f64::from(event.client_x()) - drag.from.0, f64::from(event.client_y()) - drag.from.1);
     if drag.pull.is_none() {
         if dx.abs().max(dy.abs()) < SLACK {
             return;
         }
-        // An object that was not selected moves alone.
-        if !holds(session, drag.sheet, &drag.name) {
-            let target = SourceRef::Object { sheet: drag.sheet, name: drag.name.clone() };
-            let _ = session.run(&Invocation { command: CommandId::new("grid.select-object"), args: serde_json::json!(target) });
-        }
+        // The press has selected it, except a checkbox, which a click ticks.
+        take(session, &SourceRef::Object { sheet: drag.sheet, name: drag.name.clone() });
     }
     drag.pull = Some(Pull { dx, dy, steady: event.shift_key(), snap: event.alt_key() });
     if event.alt_key() {
@@ -253,9 +260,8 @@ fn holds(session: Session, sheet: Sheet, name: &str) -> bool {
 /// Lets go: the workbook gets the new frames. All selected objects move and grow together.
 pub(super) fn release(session: Session, event: &PointerEvent) {
     let state = session.mounted::<ObjectDrag>();
-    let Some(drag) = state.drag.get_untracked().filter(|drag| drag.pointer == event.pointer_id()) else { return };
-    state.drag.set(None);
-    let Some(pull) = drag.pull else { return };
+    let Some(drag) = state.drag.get_untracked().filter(|drag| drag.pointer == Some(event.pointer_id())) else { return };
+    let Some(pull) = drag.pull else { return state.drag.set(None) };
     state.ended.set(true);
     let places: Vec<(String, ObjectFrame)> = session.mounted::<Drawn>().0.with_value(|drawn| {
         drawn.frames.iter().filter(|(name, _)| drawn.sheet == Some(drag.sheet) && holds(session, drag.sheet, name))
@@ -264,13 +270,26 @@ pub(super) fn release(session: Session, event: &PointerEvent) {
                 (name.clone(), drawn.frame(drag.sheet, moved))
             }).collect()
     });
-    let _ = session.run(&Invocation { command: CommandId::new(PLACE), args: serde_json::json!((drag.sheet, places)) });
+    let sent = !places.is_empty();
+    let args = serde_json::json!((drag.sheet, places));
+    state.drag.set(sent.then_some(Drag { pointer: None, ..drag }));
+    if session.run(&Invocation { command: CommandId::new(PLACE), args }).is_err() {
+        settle(session);
+    }
+}
+
+/// Forgets a drag that was let go.
+pub(super) fn settle(session: Session) {
+    let state = session.mounted::<ObjectDrag>().drag;
+    if state.with_untracked(|drag| drag.as_ref().is_some_and(|drag| drag.pointer.is_none())) {
+        state.set(None);
+    }
 }
 
 /// Whether a drag of an object was given up.
 pub(super) fn cancel(session: Session) -> bool {
     let state = session.mounted::<ObjectDrag>();
-    let held = state.drag.try_update(Option::take).flatten().is_some_and(|drag| drag.pull.is_some());
+    let held = state.drag.try_update(|drag| drag.take_if(|drag| drag.pointer.is_some())).flatten().is_some_and(|drag| drag.pull.is_some());
     if held {
         state.ended.set(true);
     }
@@ -311,6 +330,9 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         ViewCommand::new(view, "grid.delete-objects", "Delete Objects", &["Delete"], move |_| {
             let selection = session.selection().ok_or("Select a worksheet object first.")?;
             let (sheet, names) = selection.target.object_names().ok_or("Select a worksheet object first.")?;
+            if super::chart_parts::remove(session)? {
+                return Ok(());
+            }
             let stamp = session.stamp().ok_or("The workbook is unavailable.")?;
             session.submit(model_batch(stamp, "Delete Objects", ModelChange::DeleteObjects { sheet, names: names.to_vec() }));
             Ok(())

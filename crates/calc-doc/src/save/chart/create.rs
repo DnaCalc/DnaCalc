@@ -151,6 +151,9 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
     if modern::is_modern(chart) {
         return modern::render(chart);
     }
+    if super::space::stands(chart) {
+        return super::space::render(chart);
+    }
     let combo = combination(&chart.plots);
     if chart.plots.len() != 1 && !combo {
         return Err(fail(
@@ -403,13 +406,15 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
             }
             // A gradient has no place in the series' one color.
             let gradient = s.paint.gradient.as_ref().filter(|_| s.fill.is_none()).and_then(|_| colour::of_paint(&s.paint));
+            let mut looks = Vec::new();
             match &gradient {
-                Some(fill) => series.extend(colour::fresh_fill(Some(fill), &line)),
-                None => series.extend(colour::fresh_series(s.fill.as_deref(), &line)),
+                Some(fill) => looks.extend(colour::fresh_fill(Some(fill), &line)),
+                None => looks.extend(colour::fresh_series(s.fill.as_deref(), &line)),
             }
             if bubble {
-                series.extend(colour::see_through(s));
+                looks.extend(colour::see_through(s));
             }
+            series.extend(colour::with_shadow(looks, s.paint.shadow.as_ref()));
             // Excel writes `invertIfNegative` (off) on every bar series, after the fill and before
             // the data (Q0, ~/codex-runs/eng1 excel-report chart1.xml). Its other chart types write
             // (dc-piw0.10 Q17): a line series `marker` (none) before the data and `smooth` (0) after
@@ -420,15 +425,15 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
                 series.extend(fresh_number("invertIfNegative", if s.invert { "1" } else { "0" }));
             }
             // The prices of a stock chart are marks on its high-low lines, without a line of their own.
-            if stock && s.fill.is_none() && s.line == ChartBorder::default() {
+            if stock && s.paint.shadow.is_none() && s.fill.is_none() && s.line == ChartBorder::default() {
                 series.extend(b"<c:spPr><a:ln w=\"28575\"><a:noFill/></a:ln></c:spPr>");
             }
-            if scatter && !bubble && s.fill.is_none() && s.line == calc_doc_model::ChartBorder::default() {
+            if scatter && !bubble && s.paint.shadow.is_none() && s.fill.is_none() && s.line == calc_doc_model::ChartBorder::default() {
                 series.extend(b"<c:spPr><a:ln w=\"38100\"><a:noFill/></a:ln></c:spPr>");
             }
             // An area chart's second series carries the line off at 25400 (Q17 chart6, two series; a third
             // series was not recorded).
-            if excel && p.kind == "areaChart" && position == 1 && s.fill.is_none() && s.line == calc_doc_model::ChartBorder::default() {
+            if excel && p.kind == "areaChart" && position == 1 && s.paint.shadow.is_none() && s.fill.is_none() && s.line == calc_doc_model::ChartBorder::default() {
                 series.extend(b"<c:spPr><a:ln w=\"25400\"><a:noFill/></a:ln></c:spPr>");
             }
             if p.kind == "lineChart" && s.marker.is_none() && !p.markers {
@@ -606,7 +611,7 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
     if let Some(table) = &chart.data_table {
         bytes.extend(data_table(table, ""));
     }
-    bytes.extend(colour::fresh_fill(chart.plot_fill.as_deref(), &chart.plot_border));
+    bytes.extend(colour::with_shadow(colour::fresh_fill(colour::of_area(&chart.plot_fill, &chart.plot_paint).as_deref(), &chart.plot_border), chart.plot_paint.shadow.as_ref()));
     bytes.extend(b"</c:plotArea>");
     if let Some(pos) = &chart.legend {
         bytes.extend(
@@ -620,7 +625,7 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
         bytes.extend(b"<c:showDLblsOverMax val=\"0\"/><c:extLst><c:ext uri=\"{56B9EC1D-385E-4148-901F-78D8002777C0}\" xmlns:c16r3=\"http://schemas.microsoft.com/office/drawing/2017/03/chart\"><c16r3:dataDisplayOptions16><c16r3:dispNaAsBlank val=\"1\"/></c16r3:dataDisplayOptions16></c:ext></c:extLst>");
     }
     bytes.extend(b"</c:chart>");
-    bytes.extend(colour::fresh_fill(chart.area_fill.as_deref(), &chart.area_border));
+    bytes.extend(colour::with_shadow(colour::fresh_fill(colour::of_area(&chart.area_fill, &chart.area_paint).as_deref(), &chart.area_border), chart.area_paint.shadow.as_ref()));
     if chart.text_style != Default::default() {
         bytes.extend(font::fresh(&chart.text_style));
     }
@@ -1070,6 +1075,14 @@ pub(crate) fn add_with(
     }));
     while let Some(shape) = linked.pop() {
         linked.extend(&shape.children);
+        // A picture that fills the object. One that the drawing had keeps its relationship.
+        if let calc_doc_model::ShapeFill::Picture(own) = &shape.fill
+            && shape.kind != calc_doc_model::ShapeKind::Picture && shape.copy_from.is_none()
+            && (own.is_empty() || new_shapes.iter().any(|new| std::ptr::eq(new, shape)) && shape.copy_of.is_none())
+            && let Some(image) = shape.media.as_ref().and_then(|media| media.image.as_ref())
+        {
+            names.fills.insert(shape.id, put_image(package, &drawing, image, out)?);
+        }
         // One copied from another drawing brings its own.
         let Some(link) = shape.link.as_ref().filter(|_| shape.copy_from.is_none()) else { continue };
         let mode = if link.address.is_some() { TargetMode::External } else { TargetMode::Internal };
@@ -1270,15 +1283,7 @@ pub(crate) fn add_with(
     }
     for shape in own.into_iter().filter(|s| s.kind == calc_doc_model::ShapeKind::Picture) {
         let Some(picture) = shape.media.as_ref() else { continue };
-        let put = |item: &calc_doc_model::PictureMedia, out: &mut Changes| -> Result<String, SaveRefusal> {
-            let extension = super::super::shapes::media_extension(&item.content_type)
-                .ok_or_else(|| invalid(&drawing, "A picture's media type is not one Excel stores"))?;
-            let reserved = out.added.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>();
-            let part = super::super::available_part_name(package, "", "xl/media/image", extension, &reserved);
-            parts::put_part(package, out, &part, item.bytes.to_vec());
-            parts::ensure_content_type(package, out, &part, &item.content_type)?;
-            parts::ensure_relationship(package, out, &drawing, IMAGE, &part)
-        };
+        let put = |item: &calc_doc_model::PictureMedia, out: &mut Changes| put_image(package, &drawing, item, out);
         let Some(image) = picture.image.as_ref() else { continue };
         let first = put(image, out)?;
         let svg = picture.svg.as_ref().map(|s| put(s, out)).transpose()?;
@@ -1493,4 +1498,15 @@ mod stored_edit_tests {
         let expected = xml.replace(&anchor("Choice"), &moved("Choice")).replace(&anchor("Fallback"), &moved("Fallback"));
         assert_eq!(out, expected);
     }
+}
+
+/// Puts an image into the package, with a relationship from the drawing: its id.
+fn put_image(package: &Package, drawing: &str, item: &calc_doc_model::PictureMedia, out: &mut Changes) -> Result<String, SaveRefusal> {
+    let extension = super::super::shapes::media_extension(&item.content_type)
+        .ok_or_else(|| invalid(drawing, "A picture's media type is not one Excel stores"))?;
+    let reserved = out.added.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>();
+    let part = super::super::available_part_name(package, "", "xl/media/image", extension, &reserved);
+    parts::put_part(package, out, &part, item.bytes.to_vec());
+    parts::ensure_content_type(package, out, &part, &item.content_type)?;
+    parts::ensure_relationship(package, out, drawing, IMAGE, &part)
 }

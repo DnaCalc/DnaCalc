@@ -142,7 +142,9 @@ pub fn read_entry_in(
     if text.is_empty() {
         return Ok(None);
     }
-    if is_plain_number(text) {
+    // `1.5` is no number where the region's decimal separator is another.
+    let point = |environment: &CalcEnvironment| environment.profile.is_none_or(|profile| profile.decimal_separator == ".");
+    if is_plain_number(text) && (!text.contains('.') || environment.is_none_or(point)) {
         // An exponent gives the scientific format, also where the number is out of range and the text
         // stays: 1.7976931348623157E+308 and 5E-324 (dc-ye8dd).
         let format = if text.contains(['e', 'E']) { EntryFormat::Code("0.00E+00") } else { EntryFormat::General };
@@ -354,7 +356,7 @@ fn typed_number(text: &str) -> Option<f64> {
         if exponent.starts_with('-') { i64::MIN / 4 } else { i64::MAX / 4 }
     });
     let kept = digits.len().min(15);
-    let point = i64::try_from(whole.len()).ok()? - i64::try_from(leading).ok()? + exponent;
+    let point = (i64::try_from(whole.len()).ok()? - i64::try_from(leading).ok()?).saturating_add(exponent);
     let last_digit = point.saturating_sub(i64::try_from(kept).ok()?);
     let value: f64 = format!("{}e{}", &digits[..kept], last_digit).parse().ok()?;
     let size = value.abs();
@@ -405,4 +407,18 @@ fn number_shaped(text: &str) -> bool {
                         | '\u{a5}'
                 )
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::typed_number;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn an_exponent_at_the_end_of_the_integers_is_read() {
+        for text in ["1e9223372036854775807", "0.000001e-9223372036854775808", "100e9223372036854775807", "1e99999999999999999999"] {
+            assert_eq!(typed_number(text), None, "{text}");
+        }
+        assert_eq!(typed_number("0e9223372036854775807"), Some(0.0));
+    }
 }

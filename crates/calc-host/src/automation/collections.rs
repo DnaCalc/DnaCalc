@@ -42,6 +42,12 @@ impl WorkbookAutomation {
                 on("ShapeRange", member, Put, |m, t, c| m.each_shape(t, c, Put));
             }
         }
+        // The first of several is the one whose look is taken.
+        on("ShapeRange", "PickUp", Method, |m, t, c| {
+            let index = calc_object_model::AutoValue::I4(1);
+            let AutoValue::Object(first) = m.invoke_named(t, "Item", Method, &[index])? else { return Err(geometry::type_mismatch()) };
+            m.invoke_named(&first, "PickUp", Method, &c.args)
+        });
         on("ShapeRange", "Apply", Method, |m, t, c| m.each_shape(t, c, Method));
         for part in ["Glow", "SoftEdge", "Reflection"] {
             on("ShapeRange", part, Get, |m, t, c| {

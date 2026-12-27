@@ -555,7 +555,7 @@ pub(super) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
         out += &legend_xml(at);
     }
     out += "</cx:chart>";
-    let looks = colour::fresh_fill(chart.area_fill.as_deref(), &chart.area_border);
+    let looks = colour::fresh_fill(colour::of_area(&chart.area_fill, &chart.area_paint).as_deref(), &chart.area_border);
     if !looks.is_empty() {
         out += &String::from_utf8_lossy(&looks).replace("c:spPr", "cx:spPr").replace(&format!("xmlns:c=\"{C}\""), "");
     }

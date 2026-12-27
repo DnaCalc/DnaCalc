@@ -115,8 +115,8 @@ pub(crate) fn prepare(
     let mut next = old.clone();
     let groups = old.outline_groups(sheet, axis);
     let range = |first: u32, last: u32| -> Result<(), String> {
-        if first < 1 || first > last || last > axis.size() || last - first >= 16384 {
-            Err("Outline at most 16384 valid rows or columns at once (dc-971p)".into())
+        if first < 1 || first > last || last > axis.size() || last - first >= crate::actions::MOST_BANDS {
+            Err(crate::actions::too_many_bands())
         } else {
             Ok(())
         }

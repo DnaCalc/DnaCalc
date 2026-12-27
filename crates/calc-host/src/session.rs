@@ -44,7 +44,7 @@ use calc_doc_model::{
     ArrayFormula, ArrayKind, AuthoredRevision, AxisEdit, CellInput, FormulaForm, FormulaText,
 };
 use calc_engine::{CalcTick, Unobserved, WorkBudget};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::sync::Arc;
 use std::{cell::{Cell, RefCell}, rc::Rc};
@@ -242,6 +242,11 @@ pub enum SkinIntent {
     SetNumericMode(calc_doc_model::value::NumericMode),
     /// Answers as this version of Excel from now on, and calculates every formula again when it is another one.
     SetExcelVersion(calc_func::ExcelVersion),
+    /// Reads and shows numbers and dates in this region from now on, and calculates every formula again when it is another one.
+    SetRegion(crate::FormatProfile),
+    /// Counts the workbook's dates from 1904, or from 1900, from now on (`Workbook.Date1904`). No formula is calculated for it
+    /// and it can't be undone, as in Excel.
+    SetDate1904(bool),
     /// Sets `Workbook.PrecisionAsDisplayed` to false.
     SetFullPrecision,
     /// Enables `Workbook.PrecisionAsDisplayed` and rounds the workbook's numeric inputs.
@@ -562,11 +567,16 @@ pub struct MacroHistory {
 /// Hears where the workbook's file is and what it holds now.
 pub type FileWritten = Rc<dyn Fn(&str, &[u8])>;
 
+/// Gives those of the asked requests that have returned, each once.
+pub type AsyncSource = std::rc::Rc<dyn Fn(&[u64]) -> Vec<(u64, calc_doc_model::value::CalcValue)>>;
+
 /// One open workbook as skins see it: the host, its undo history, the selection, the
 /// subscriptions and the intent log.
 pub struct HostSession {
     pub(crate) workbook_events: crate::events::WorkbookEventState,
     file_location: Option<String>,
+    /// The file that a new workbook was made from ([`Self::set_template_location`]).
+    template_location: Option<String>,
     /// Hears of the workbook's file each time it is written ([`Self::on_file_written`]).
     file_written: Option<FileWritten>,
     /// The folder of the workbook's file, kept while Save As gives the workbook its new name.
@@ -577,6 +587,7 @@ pub struct HostSession {
     /// The links to other workbooks, and what was last read of those that are open.
     pub(crate) followed: crate::linked_books::Followed,
     recalc_budget: WorkBudget,
+    async_source: Option<AsyncSource>,
     pub(crate) host: HostState,
     sheet_keys: BTreeSet<crate::SheetKey>,
     /// Formulas that the running command entered under Manual calculation ([`Self::show_entered`]).
@@ -722,6 +733,11 @@ impl HostSession {
     pub fn change_book_settings(&mut self, change: impl FnOnce(&mut calc_doc::BookSettings)) {
         change(Arc::make_mut(&mut self.host.settings));
         self.set_saved(false);
+    }
+
+    /// What `read` makes of the cells as `region` shows their values.
+    pub(crate) fn shown_in<T>(&mut self, region: Option<crate::FormatProfile>, read: impl FnOnce(&HostState) -> T) -> T {
+        self.host.shown_in(region, read)
     }
 
     /// Sets the worksheet view's mode (Normal, Page Layout, Page Break Preview).
@@ -886,6 +902,15 @@ impl HostSession {
         self.notify_workbook_context();
     }
 
+    /// This new workbook, which has no file yet, was made from the file at `full_name`: what that file may do holds here.
+    pub fn set_template_location(&mut self, full_name: String) {
+        self.template_location = Some(full_name);
+    }
+
+    pub fn template_location(&self) -> Option<&str> {
+        self.template_location.as_deref()
+    }
+
     /// Publish the workbook's own VBA project to the other workbooks open in the same runtime,
     /// under the workbook's full name (dc-snz.9): a workbook-qualified call whose link names that
     /// file (`[1]!OtherFunc(2)`) binds its functions. `None` publishes none. The host installing
@@ -970,11 +995,13 @@ impl HostSession {
         HostSession {
             workbook_events: crate::events::WorkbookEventState::default(),
             file_location: None,
+            template_location: None,
             file_written: None,
             file_folder: None,
             link_folders: BTreeMap::new(),
             followed: Default::default(),
             recalc_budget: WorkBudget::UNLIMITED,
+            async_source: None,
             sheet_keys: host.sheets().iter().map(|s| s.key()).collect(),
             unshown: Vec::new(),
             owed: BTreeMap::new(),
@@ -1105,6 +1132,36 @@ impl HostSession {
             );
         }
         disposition
+    }
+
+    /// Where the returns of asynchronous add-in functions come from, for a call that waits for them.
+    pub fn set_async_source(&mut self, source: AsyncSource) {
+        self.async_source = Some(source);
+    }
+
+    /// Wait until an asynchronous function that this workbook waits for has returned. `false` when there is none, or
+    /// when none returned in a minute.
+    pub(crate) fn await_async_returns(&mut self) -> bool {
+        let Some(source) = self.async_source.clone() else { return false };
+        let requests: Vec<u64> = self.host.pending_async().iter().map(|token| token.request).collect();
+        if requests.is_empty() {
+            return false;
+        }
+        let began = std::time::Instant::now();
+        while began.elapsed().as_secs() < 60 {
+            let returned = source(&requests);
+            if !returned.is_empty() {
+                let waiting = self.host.pending_async();
+                for (request, value) in returned {
+                    if let Some(token) = waiting.iter().find(|token| token.request == request) {
+                        self.host.complete_async(token, value);
+                    }
+                }
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        false
     }
 
     /// Delivers a provider’s result to the calculation identified by its async token.
@@ -1272,7 +1329,7 @@ impl HostSession {
         self.view.borrow().borrow().chart
     }
 
-    pub(crate) fn selected_sheet(&self) -> Option<SheetId> {
+    pub fn selected_sheet(&self) -> Option<SheetId> {
         self.view.borrow().borrow().sheet()
     }
 
@@ -2679,6 +2736,24 @@ impl HostSession {
                 }
                 Ok(())
             }
+            SkinIntent::SetRegion(region) => {
+                if self.host.options.locale != Some(region) {
+                    self.host.revoke_calculation_handles();
+                    self.host.set_region(region);
+                    calculate_full(&mut self.host);
+                    self.recalculate(&mut receipt);
+                }
+                Ok(())
+            }
+            SkinIntent::SetDate1904(on) => {
+                if self.host.declared_date1904() != on {
+                    self.host.revoke_calculation_handles();
+                    self.host.set_date1904(on);
+                    self.discard_undo_history();
+                    self.set_saved(false);
+                }
+                Ok(())
+            }
             SkinIntent::SetDisplayedPrecision => self.set_displayed_precision(&mut receipt),
             SkinIntent::SetFullPrecision => {
                 if self.host.precision_as_displayed() {
@@ -3050,6 +3125,17 @@ impl HostSession {
         crate::actions::prepare(&self.host, &mut keys, command).map_err(IntentError::Workbook)
     }
 
+    /// The first step of a new table over `area` that gets a row for its header: the edits that take the worksheet's
+    /// filter off these cells, and the workbook as it is then. `None` where no filter is in the way.
+    pub fn without_filter_under(&self, area: calc_value::GridArea) -> Result<Option<(Vec<CellEdit>, Self)>, String> {
+        if crate::tables::sheet_filter(&self.host, area, true)? == crate::tables::SheetFilter::Stays {
+            return Ok(None);
+        }
+        let edits = vec![CellEdit::AutoFilter { sheet: area.sheet(), filter: None }];
+        let model = self.for_staged_edits(self.host.model().clone()).preview_edits(&edits).map_err(|error| error.to_string())?;
+        Ok(Some((edits, self.for_staged_edits(model))))
+    }
+
     /// Plan a chart over the selected cells in the middle of the cells the window shows, as Insert > Charts makes one.
     pub fn prepare_new_chart(
         &self,
@@ -3217,7 +3303,22 @@ impl HostSession {
         source: calc_value::SheetId,
         before: Option<calc_value::SheetId>,
     ) -> Result<crate::SheetCopy, crate::SheetCopyRefusal> {
-        crate::sheet_copy::prepare(self, source, before)
+        crate::sheet_copy::prepare(self, None, source, before)
+    }
+
+    /// [`Self::prepare_sheet_copy`] for a sheet of the workbook `from`, or of this one.
+    pub(crate) fn prepare_sheet_copy_from(
+        &self, from: Option<&Self>, source: calc_value::SheetId, before: Option<calc_value::SheetId>,
+    ) -> Result<crate::SheetCopy, crate::SheetCopyRefusal> {
+        crate::sheet_copy::prepare(self, from, source, before)
+    }
+
+    /// [`Self::finish_sheet_copy`] for a sheet of the workbook `from`, or of this one.
+    pub(crate) fn finish_sheet_copy_from(&mut self, from: Option<&Self>, copy: &crate::SheetCopy) {
+        match from {
+            Some(from) => crate::sheet_copy::finish_from(self, from.host(), copy),
+            None => crate::sheet_copy::finish(self, copy),
+        }
     }
 
     /// Give a committed copy the display settings, the selection and the protection of its source.
@@ -3550,14 +3651,18 @@ impl HostSession {
     /// typed or pasted into a cell, so the engine spills its result. A formula whose text the
     /// parser does not read is left as typed, for the edit to refuse.
     pub(crate) fn authored(&self, edit: CellEdit) -> CellEdit {
-        Self::authored_with_names(&self.host.model, edit, &BTreeMap::new())
+        Self::authored_with_names(&self.host.model, &self.host.functions, edit, &BTreeMap::new(), &mut Default::default())
     }
 
     fn authored_edits(&self, edits: Vec<CellEdit>) -> Vec<CellEdit> {
-        Self::authored_edits_in(&self.host.model, edits)
+        Self::authored_edits_in(&self.host.model, &self.host.functions, edits)
     }
 
-    fn authored_edits_in(model: &calc_doc_model::ModelRoot, edits: Vec<CellEdit>) -> Vec<CellEdit> {
+    fn authored_edits_in(
+        model: &calc_doc_model::ModelRoot,
+        functions: &calc_fml::CallableTable,
+        edits: Vec<CellEdit>,
+    ) -> Vec<CellEdit> {
         let mut pending =
             BTreeMap::<calc_doc_model::value::NameKey, std::collections::VecDeque<String>>::new();
         for edit in &edits {
@@ -3608,17 +3713,46 @@ impl HostSession {
             .into_iter()
             .map(|(key, mut values)| (key, values.pop_front()))
             .collect();
+        let mut as_written = HashMap::new();
         edits
             .into_iter()
-            .map(|edit| Self::authored_with_names(model, edit, &names))
+            .map(|edit| Self::authored_with_names(model, functions, edit, &names, &mut as_written))
             .collect()
     }
 
     fn authored_with_names(
         model: &calc_doc_model::ModelRoot,
+        functions: &calc_fml::CallableTable,
         edit: CellEdit,
         names: &BTreeMap<calc_doc_model::value::NameKey, Option<String>>,
+        // The formulas that are stored as they are written, by what their copies share, and whether they are dynamic.
+        as_written: &mut HashMap<String, bool>,
     ) -> CellEdit {
+        let shared = match &edit {
+            CellEdit::Set { at, input: CellInput::Formula(formula) } => {
+                let text = String::from_utf16(formula.text().utf16_code_units()).ok();
+                text.and_then(|text| calc_fml::reference::written_alike_key(&text, *at)).map(|key| {
+                    let form = formula.is_form_explicit().then(|| formula.form());
+                    format!("{:?} {form:?} {:?} {key}", at.sheet(), crate::shown::own_table(model, *at))
+                })
+            }
+            _ => None,
+        };
+        let entered = |at, text: FormulaText, dynamic| match dynamic {
+            true => CellEdit::SetArray {
+                array: ArrayFormula::new(GridArea::cell(at), ArrayKind::Dynamic { collapsed: false }),
+                formula: text,
+            },
+            false => CellEdit::Set { at, input: CellInput::Formula(text) },
+        };
+        if let (CellEdit::Set { at, input: CellInput::Formula(formula) }, Some(&dynamic)) =
+            (&edit, shared.as_ref().and_then(|key| as_written.get(key)))
+        {
+            let form = if dynamic { calc_doc_model::FormulaForm::Dynamic } else { calc_doc_model::FormulaForm::Legacy };
+            if let Ok(text) = FormulaText::with_form(formula.text().clone(), form) {
+                return entered(*at, text, dynamic);
+            }
+        }
         let file_form = |formula: &FormulaText, sheet| {
             let lookup = |qualifier: Option<&str>, spelling: &str| {
                 let local = match qualifier {
@@ -3681,24 +3815,22 @@ impl HostSession {
             Some((text, dynamic))
         };
         let stored = |formula: &FormulaText, at| {
-            crate::shown::stored_references(model, at, formula).unwrap_or_else(|| formula.clone())
+            let written = crate::shown::stored_references(model, at, formula).unwrap_or_else(|| formula.clone());
+            crate::shown::stored_add_in_calls(functions, &written).unwrap_or(written)
         };
         match edit {
             CellEdit::Set {
                 at,
                 input: CellInput::Formula(formula),
             } => match file_form(&stored(&formula, at), at.sheet()) {
-                Some((text, true)) => CellEdit::SetArray {
-                    array: ArrayFormula::new(
-                        GridArea::cell(at),
-                        ArrayKind::Dynamic { collapsed: false },
-                    ),
-                    formula: text,
-                },
-                Some((text, false)) => CellEdit::Set {
-                    at,
-                    input: CellInput::Formula(text),
-                },
+                Some((text, dynamic)) => {
+                    if text.text() == formula.text()
+                        && let Some(key) = shared
+                    {
+                        as_written.insert(key, dynamic);
+                    }
+                    entered(at, text, dynamic)
+                }
                 None => CellEdit::Set {
                     at,
                     input: CellInput::Formula(formula),
@@ -4043,7 +4175,7 @@ impl HostSession {
         // Each unit's Undo restores the selection the unit before it left, not the group's first.
         let mut running = self.shown();
         for unit in units {
-            let mut edits = Self::authored_edits_in(&model, unit.edits);
+            let mut edits = Self::authored_edits_in(&model, &self.host.functions, unit.edits);
             crate::command::as_displayed(&self.host, &all, &mut edits);
             let inverse = inverse(&model, &Way::of(&self.host), &edits)
                 .map_err(IntentError::Irreversible)?;
@@ -4894,8 +5026,9 @@ impl HostSession {
                 return Err(IntentError::UnknownSheet(sheet));
             }
         }
-        if self.selection() != selection
-            || self.active_chart().is_some()
+        // The cells that were selected before a chart are, for SelectionChange, still selected (Excel 16.0.20729).
+        let moved = self.selection() != selection || self.active_chart().is_some();
+        if moved
             || self.view.borrow().borrow().embedded_chart.is_some()
         {
             // A workbook in which nothing was selected yet shows the sheet it was saved with.
@@ -4910,7 +5043,7 @@ impl HostSession {
                 self.notify_document_event(crate::DocumentEvent::SheetDeactivate { sheet: old });
                 self.notify_document_event(crate::DocumentEvent::SheetActivate { sheet: new });
             }
-            if !switched {
+            if moved && !switched {
                 let sheet = self.selection()
                     .active
                     .map(|at| at.sheet())
@@ -4930,6 +5063,7 @@ impl HostSession {
                     self.notify_workbook_selection_changed(sheet, &target);
                 }
             }
+            self.notify_active_chart(None, false);
         }
         Ok(())
     }

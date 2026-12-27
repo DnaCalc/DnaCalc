@@ -24,7 +24,10 @@ pub(crate) const MAX_VBA_STEPS: u64 = 50_000_000;
 pub(crate) struct Book {
     pub(crate) session: Rc<RefCell<HostSession>>,
     pub(crate) macros: Value,
-    pub(crate) project: Option<Rc<calc_host_vba::WorkbookEvents>>,
+    /// The project that the file brought, see [`Book::project`].
+    file_project: Option<Rc<calc_host_vba::WorkbookEvents>>,
+    /// The workbook's number in `macro_runtime`.
+    workbook: u64,
     pub(crate) vba_addins: VbaAddins,
     /// Application state shared by Workbook_Open and later calls on this book.
     pub(crate) macro_runtime: Rc<HostRuntime>,
@@ -94,6 +97,8 @@ fn settle(addins: &ApplicationAddins, wait: Option<Duration>, session: &mut Host
                 _ => {}
             }
         }
+        // First: an add-in's edit starts the calculation again, with other calls.
+        addins.take_messages_on(session);
         let calls = session.host().pending_async();
         let came = addins.poll(!calls.is_empty());
         // Thousands of clocks always have news, and their cells may never all be answered at once.
@@ -130,11 +135,17 @@ impl Book {
         // What a function asked to have done after the calculation, as xlOil does to register the functions of a file that
         // a cell loads. A cell that calls one is calculated now.
         for _ in 0..8 {
+            // Or by a message to a window of its own, as PyXLL does to format the cells of a function.
+            self.addins.take_messages_on(session);
             if !self.addins.has_queued_macros() {
+                if session.has_unfinished_calculation() {
+                    self.waiting.set(settle(&self.addins, self.wait, session)?);
+                    continue;
+                }
                 break;
             }
             let run = |workbook| self.addins.run_queued_macros(workbook);
-            self.addin_macros.run_unseen(&self.macro_runtime, session, self.level, "an add-in's macro", run).map_err(fail)?;
+            self.run_lent(session, self.level, "an add-in's macro", run).map_err(fail)?;
             if self.addins.registered_again().map_err(fail)? {
                 session.set_user_functions(self.all_functions()?);
             }
@@ -143,9 +154,15 @@ impl Book {
         Ok(())
     }
 
+    /// The workbook's VBA project as it is now: an add-in may have written code into it, also where the file has none.
+    pub(crate) fn project(&self) -> Option<Rc<calc_host_vba::WorkbookEvents>> {
+        let running = self.macro_runtime.running_project_of(self.workbook);
+        running.and_then(|project| project.downcast().ok()).or_else(|| self.file_project.clone())
+    }
+
     /// The functions of the project and of every add-in, as they are now.
     fn all_functions(&self) -> Result<CallableTable, Failure> {
-        let functions = beside_the_project(self.project.as_ref(), &self.addins)?;
+        let functions = beside_the_project(self.project().as_ref(), &self.addins)?;
         self.vba_addins.functions(&functions).map_err(fail)
     }
 
@@ -154,8 +171,10 @@ impl Book {
         self.run_on_front(level, name, false).map_err(|why| fail(format!("{name}: {why}")))?;
         let end = Instant::now() + self.wait.unwrap_or_default();
         loop {
+            self.addins.take_messages_on(&mut self.session.borrow_mut());
             while self.addins.has_queued_macros() {
                 self.run_on_front(level, "an add-in's macro", true).map_err(fail)?;
+                self.addins.take_messages_on(&mut self.session.borrow_mut());
             }
             if Instant::now() >= end {
                 return Ok(());
@@ -167,17 +186,45 @@ impl Book {
     /// Run what the native add-ins queued while they opened: only now is there a workbook to look at, and xlOil then
     /// loads the Python file that belongs to it.
     fn start_addins(&self, level: MacroSecurity) -> Result<(), Failure> {
+        #[cfg(windows)]
+        if self.addins.native_loaded() {
+            let own = self.session.borrow().host().skin_stamp().workbook.0;
+            if self.macro_runtime.session_of(own).is_none() {
+                self.macro_runtime.adopt(self.session.clone());
+            }
+            self.addins.bind_workbook(&self.macro_runtime, &self.session, own).map_err(fail)?;
+        }
+        self.addins.take_messages_on(&mut self.session.borrow_mut());
         if !self.addins.has_queued_macros() {
             return Ok(());
         }
         while self.addins.has_queued_macros() {
             self.run_on_front(level, "an add-in's macro", true).map_err(fail)?;
+            self.addins.take_messages_on(&mut self.session.borrow_mut());
         }
         if self.addins.registered_again().map_err(fail)? {
             let functions = self.all_functions()?;
             self.session.borrow_mut().set_user_functions(functions);
         }
         Ok(())
+    }
+
+    /// Run an add-in's code with `session` lent to it. On Windows its calls over COM go to the same objects as those of
+    /// the C API, so these get the session.
+    fn run_lent(
+        &self,
+        session: &mut HostSession,
+        level: MacroSecurity,
+        name: &str,
+        run: impl FnOnce(Rc<dyn calc_host::c_api_macros::MacroWorkbook>) -> Result<(), String>,
+    ) -> Result<(), String> {
+        #[cfg(windows)]
+        if let Some(bound) = self.addins.objects_of(session.host().skin_stamp().workbook.0) {
+            return session.with_addin_history(name, |session| {
+                bound.model.with_event_session(session, false, || run(bound.for_a_command()))
+            });
+        }
+        self.addin_macros.run_unseen(&self.macro_runtime, session, level, name, run)
     }
 
     /// Run a command of an add-in, or what add-ins queued, on the workbook in front.
@@ -190,7 +237,7 @@ impl Book {
         let front = self.macro_runtime.active_workbook().and_then(|front| self.macro_runtime.session_of(front));
         let front = front.unwrap_or_else(|| self.session.clone());
         let mut session = front.borrow_mut();
-        self.addin_macros.run_unseen(&self.macro_runtime, &mut session, level, name, |workbook| {
+        self.run_lent(&mut session, level, name, |workbook| {
             if queued {
                 self.addins.run_queued_macros(workbook)
             } else {
@@ -507,10 +554,12 @@ fn finish_open(
         drop(held);
         (macros, project, vba_addins)
     };
+    let workbook = session.borrow().host().skin_stamp().workbook.0;
     let book = Book {
         session,
         macros,
-        project,
+        file_project: project,
+        workbook,
         vba_addins,
         macro_runtime: runtime,
         addins,
@@ -520,6 +569,7 @@ fn finish_open(
         asked,
         level: cli.level,
     };
+    book.addins.serve_macros(&book.addin_macros, &book.macro_runtime);
     book.start_addins(cli.level)?;
     Ok(book)
 }

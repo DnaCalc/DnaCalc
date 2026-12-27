@@ -67,9 +67,9 @@ End Sub
 
 ' Adds a control. Extra says what is special about it, by kind.
 Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As String, _
-        ByVal Accelerator As String, ByVal Extra As String, _
+        ByVal Accelerator As String, ByVal Underlined As Long, ByVal Extra As String, _
         ByVal L As Double, ByVal T As Double, ByVal W As Double, ByVal H As Double, _
-        ByVal FontName As String, ByVal FontSize As Double, ByVal Bold As Boolean)
+        ByVal FontName As String, ByVal FontSize As Double, ByVal Bold As Boolean, ByVal CloseText As Boolean)
     Dim Made As MSForms.IOxControl, Watcher As New Watch, Glyph As String
     Dim Label As MSForms.Label, Box As MSForms.TextBox, Check As MSForms.CheckBox, Choice As MSForms.OptionButton
     Dim Button As MSForms.CommandButton, Toggle As MSForms.ToggleButton, List As MSForms.ListBox
@@ -77,7 +77,7 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
     Dim Own As Object, Palette As CalcFormsExtra.ColorPalette, Words() As String
     Dim Part As CalcFormsExtra.RibbonGroup, Face As CalcFormsExtra.RibbonButton
     Dim Menu As CalcFormsExtra.MenuList, Pictures As CalcFormsExtra.Gallery, Tree As CalcFormsExtra.TreeList
-    Dim Sheets As CalcFormsExtra.SheetTabs, Slide As CalcFormsExtra.Slider
+    Dim Sheets As CalcFormsExtra.SheetTabs, Slide As CalcFormsExtra.Slider, Cells As RefEdit.RefEdit
     Glyph = Kind
     If Kind = "Drop" Then Glyph = "ComboBox"
     If Kind = "ColorPalette" Then
@@ -112,6 +112,11 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
         Set Slide = New CalcFormsExtra.Slider
         mForm.Controls.AddControl Slide, Name
         Set Made = Slide
+    ElseIf Kind = "RefEdit" Then
+        Set Cells = New RefEdit.RefEdit
+        Cells.KeepsWidth = True
+        mForm.Controls.AddControl Cells, Name
+        Set Made = Cells
     Else
         Set Made = mForm.Controls.Add("Forms." & Glyph & ".1", Name)
     End If
@@ -126,6 +131,7 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
         Own.Font.Size = FontSize
         Own.Font.Bold = Bold
     End If
+    If Underlined > 0 Then Made.Core.AcceleratorAt = Underlined
     Select Case Kind
         Case "Label"
             Set Label = Made
@@ -140,7 +146,12 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
             If InStr(Extra, "secret") > 0 Then Box.PasswordChar = "*"
             Box.Locked = (InStr(Extra, "locked") > 0)
             If InStr(Extra, "most=") > 0 Then Box.MaxLength = Val(Mid$(Extra, InStr(Extra, "most=") + 5))
+            Box.SelectionMargin = Not CloseText
             Watcher.OnText Box
+        Case "RefEdit"
+            Cells.Folded = (Extra = "folded")
+            Cells.SelectionMargin = Not CloseText
+            Watcher.OnReference Cells
         Case "CheckBox"
             Set Check = Made
             Check.Caption = Caption
@@ -166,6 +177,7 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
             Watcher.OnToggle Toggle
         Case "ListBox"
             Set List = Made
+            If CloseText Then Made.Core.RowTextInset = 0.75
             If InStr(Extra, "many") > 0 Then List.MultiSelect = fmMultiSelectMulti
             If InStr(Extra, "extended") > 0 Then List.MultiSelect = fmMultiSelectExtended
             If InStr(Extra, "marks") > 0 Then List.ListStyle = 1
@@ -269,6 +281,12 @@ Public Sub SetFace(ByVal Name As String, ByVal Large As Boolean, ByVal Arrow As 
     Face.Arrow = Arrow
 End Sub
 
+Public Sub SetFolded(ByVal Name As String, ByVal Folded As Boolean)
+    Dim Cells As RefEdit.RefEdit
+    Set Cells = mForm.ControlByName(Name)
+    Cells.Folded = Folded
+End Sub
+
 Public Sub SetPicture(ByVal Name As String, ByVal Picture As String)
     mForm.ControlByName(Name).Core.SetPicture Picture
 End Sub
@@ -334,7 +352,7 @@ Public Sub SetValue(ByVal Name As String, ByVal Value As String)
     Dim X As MSForms.IOxControl, Box As MSForms.TextBox, Check As MSForms.CheckBox, Choice As MSForms.OptionButton
     Dim Toggle As MSForms.ToggleButton, List As MSForms.ListBox, Drop As MSForms.ComboBox, Strip As MSForms.TabStrip
     Dim R As Long, Wanted As Boolean, Palette As CalcFormsExtra.ColorPalette
-    Dim Face As CalcFormsExtra.RibbonButton, Words() As String
+    Dim Face As CalcFormsExtra.RibbonButton, Words() As String, Cells As RefEdit.RefEdit
     Set X = mForm.ControlByName(Name)
     mSetting = True
     If TypeOf X Is CalcFormsExtra.ColorPalette Then
@@ -356,6 +374,9 @@ Public Sub SetValue(ByVal Name As String, ByVal Value As String)
         Case oxControlTextBox
             Set Box = X
             Box.Text = Value
+        Case oxControlOtherField
+            Set Cells = X
+            Cells.Text = Value
         Case oxControlCheckBox
             Set Check = X
             If Len(Value) = 0 Then Check.TripleState = True
@@ -434,7 +455,7 @@ End Sub
 
 ' Gives a control the focus. In a text field Length letters from Start are then chosen, or all for -1.
 Public Sub Focus(ByVal Name As String, ByVal Start As Long, ByVal Length As Long)
-    Dim X As MSForms.IOxControl, Box As MSForms.TextBox, Drop As MSForms.ComboBox
+    Dim X As MSForms.IOxControl, Box As MSForms.TextBox, Drop As MSForms.ComboBox, Cells As RefEdit.RefEdit
     If Length < 0 And mReducer.FocusName = Name Then Exit Sub
     mReducer.EnterControl Name
     If mReducer.FocusName <> Name Then Exit Sub
@@ -446,6 +467,11 @@ Public Sub Focus(ByVal Name As String, ByVal Start As Long, ByVal Length As Long
             If Length < 0 Then If Box.MultiLine Then Length = 0 Else Length = Len(Box.Text)
             Box.SelStart = Start
             Box.SelLength = Length
+        Case oxControlOtherField
+            Set Cells = X
+            If Length < 0 Then Length = Len(Cells.Text)
+            Cells.SelStart = Start
+            Cells.SelLength = Length
         Case oxControlComboBox
             Set Drop = X
             If Drop.Style = 2 Then Exit Sub
@@ -616,8 +642,9 @@ Public Sub SetGallery(ByVal Name As String, ByVal Items As String)
 End Sub
 
 ' The rows of a tree, one to a line: level, text, the text at the right, and letters for what it is: d off,
-' o with its rows closed, c checked, p some of the rows below checked. Row is the marked one.
-Public Sub SetTree(ByVal Name As String, ByVal Items As String, ByVal Row As Long)
+' o with its rows closed, c checked, p some of the rows below checked, m with rows that are still to come. List has
+' the rows after them that no closed row hides, one to a line as TreeList.AddList takes them. Row is the marked one.
+Public Sub SetTree(ByVal Name As String, ByVal Items As String, ByVal List As String, ByVal Row As Long)
     Dim Tree As CalcFormsExtra.TreeList, Rows() As String, Cells() As String, R As Long, Top As Single
     Set Tree = mForm.ControlByName(Name)
     mSetting = True
@@ -631,6 +658,7 @@ Public Sub SetTree(ByVal Name As String, ByVal Items As String, ByVal Row As Lon
         If InStr(Cells(3), "c") > 0 Then Tree.Checked(R) = True
         If InStr(Cells(3), "p") > 0 Then Tree.Checked(R) = Null
     Next R
+    Tree.AddList List
     If Row >= 0 Then Tree.ListIndex = Row
     For R = 0 To UBound(Rows)
         If InStr(Mid$(Rows(R), InStrRev(Rows(R), vbTab)), "o") > 0 Then Tree.Expanded(R) = False

@@ -71,6 +71,9 @@ impl IConnectionPoint_Impl for Point_Impl {
         unsafe { sink.query(&self.sink_iid, &mut raw) }
             .ok()
             .map_err(|_| windows::core::Error::from_hresult(CONNECT_E_CANNOTCONNECT))?;
+        if raw.is_null() {
+            return Err(windows::core::Error::from_hresult(CONNECT_E_CANNOTCONNECT));
+        }
         let sink = unsafe { IDispatch::from_raw(raw) };
         let mut all = state.connections.borrow_mut();
         let connections = all
@@ -107,10 +110,12 @@ impl State {
         let descriptor = Descriptor::get();
         descriptor
             .types()
-            .filter(|(_, ty)| {
-                ty.coclass_interfaces.iter().any(|i| {
-                    i.default && !i.source && descriptor.id(&i.name) == Some(target.interface)
-                })
+            .filter(|(id, ty)| {
+                // The objects of the VBA editor's events go by their class: their interface has no members.
+                *id == target.interface
+                    || ty.coclass_interfaces.iter().any(|i| {
+                        i.default && !i.source && descriptor.id(&i.name) == Some(target.interface)
+                    })
             })
             .flat_map(|(_, ty)| {
                 ty.coclass_interfaces
@@ -185,6 +190,7 @@ impl State {
         if !self.source_interfaces(source).contains(&interface) {
             return Err(AutoError::Status(CONNECT_E_NOCONNECTION.0));
         }
+        calc_xll_abi::log(|| format!("event {event}"));
         let member = descriptor
             .member(interface, event, InvokeKind::Method)
             .ok_or(AutoError::Status(DISP_E_MEMBERNOTFOUND.0))?;

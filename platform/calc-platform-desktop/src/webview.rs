@@ -8,6 +8,7 @@
 //! messages mean is the application's.
 use crate::assets::{Assets, content_type, requested_name};
 use crate::bridge::{SEPARATOR, base64, proposed_name};
+use crate::page_origin::{is_web_address, origin_of, same_origin};
 use crate::{
     shell,
     start_time::note,
@@ -48,21 +49,40 @@ pub struct WebViewOptions<'a> {
 /// How long the browser may stay out of sight behind the window's own picture.
 const LONGEST_COVER: Duration = Duration::from_secs(3);
 
+/// As [`LONGEST_COVER`], from when the page began to load: a browser that never says it has drawn shows all the same.
+const LONGEST_DRAWING: Duration = Duration::from_secs(1);
+
+/// What [`PAINTED_SCRIPT`] says once its page has drawn something for the first time. [`WebView::on_message`] keeps it
+/// from the application.
+const PAINTED: &str = "webview:painted";
+
+/// Runs in the page. The browser tells of its first drawing, and a frame later that is on the screen.
+const PAINTED_SCRIPT: &str = "if (window === top) new PerformanceObserver((list, all) => {
+  if (!list.getEntriesByName('first-contentful-paint').length) return;
+  all.disconnect();
+  requestAnimationFrame(() => chrome.webview.postMessage('webview:painted'));
+}).observe({ type: 'paint', buffered: true });";
+
 /// A WebView2 browser inside a window.
 pub struct WebView {
     parent: HWND,
-    bounds: Cell<Option<(i32, i32)>>,
+    /// The browser's left edge and size in the window.
+    bounds: Cell<Option<(i32, i32, i32)>>,
     origin: Cell<Option<(i32, i32)>>,
     /// The page was asked to take the keys that the frame has now.
     asked_focus: Cell<bool>,
     /// The browser is still out of sight, since then.
     covered: Rc<Cell<Option<Instant>>>,
+    /// A page began to load then, while the browser was out of sight.
+    loading: Rc<Cell<Option<Instant>>>,
     look: StartLook,
     view: ICoreWebView2,
     controller: ICoreWebView2Controller,
     environment: ICoreWebView2Environment,
     /// The scripts of [`Self::add_script`] that the browser has not confirmed, and the first error it gave.
     scripts: Rc<RefCell<(usize, Option<String>)>>,
+    /// The address of the page that [`Self::navigate`] loaded. The view stays on its origin, and only it is heard.
+    page: Rc<RefCell<String>>,
 }
 
 /// A browser on its way: its processes start while the program does something else ([`WebView::begin`]).
@@ -85,11 +105,22 @@ impl StartingWebView {
 
     fn finish_with(self, mut check: impl FnMut(&WebView) -> Result<Paint, String>) -> Result<WebView, String> {
         let Self { parent, user_data, mut args, own_name, look, works, opening } = self;
-        let web = match opening.wait(parent, look.clone()) {
+        let named = format!("{own_name} {args}");
+        // WebView2 gives up when its messages wait too long, as while an add-in loads its libraries for a minute
+        // (0x8007139F). Nothing holds the thread now.
+        let opened = opening.wait(parent, look.clone()).or_else(|why| {
+            if !why.contains("0x8007139F") {
+                return Err(why);
+            }
+            eprintln!("{why}; starting the browser again");
+            Opening::start(parent, &user_data, &named).wait(parent, look.clone())
+        });
+        let web = match opened {
             Ok(web) => {
-                args = format!("{own_name} {args}");
+                args = named;
                 web
             }
+            Err(why) if unsafe { IsWindow(parent) } == 0 => return Err(why),
             // An older DNA Calc that still runs has the profile without this switch, and a profile has one set of
             // switches at a time.
             Err(why) => {
@@ -106,6 +137,7 @@ impl StartingWebView {
             startup_paint::remember(&user_data, Works::AsItIs);
         }
         if paint != Paint::Missing {
+            web.cover();
             return Ok(web);
         }
 
@@ -126,6 +158,7 @@ impl StartingWebView {
                     if check(&web)? == Paint::Presented {
                         startup_paint::remember(&user_data, Works::InSoftware);
                     }
+                    web.cover();
                     return Ok(web);
                 }
                 Err(error) => eprintln!("WebView2 software retry failed: {error}"),
@@ -144,6 +177,10 @@ impl StartingWebView {
 /// the page has stored.
 fn own_name(host: &str) -> String {
     format!("--host-resolver-rules=\"MAP {host} 127.0.0.1\"")
+}
+
+fn bounds_at(left: i32, width: i32, height: i32) -> windows::Win32::Foundation::RECT {
+    windows::Win32::Foundation::RECT { left, top: 0, right: left + width, bottom: height }
 }
 
 fn in_software(args: &str) -> String {
@@ -269,18 +306,22 @@ impl WebView {
             origin: Cell::new(None),
             asked_focus: Cell::new(false),
             covered: Rc::new(Cell::new(Some(Instant::now()))),
+            loading: Rc::default(),
             look,
             view,
             controller,
             environment,
             scripts: Rc::default(),
+            page: Rc::default(),
         };
+        this.stay_on_page()?;
         // Between two pages the browser shows this instead of white.
         if let Ok(controller) = this.controller.cast::<ICoreWebView2Controller2>() {
             let [r, g, b] = this.look.ground;
             let _ = unsafe { controller.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR { A: 255, R: r, G: g, B: b }) };
         }
         this.update_parent()?;
+        this.show_once_painted()?;
         let mut version = PWSTR::null();
         let version = unsafe { this.environment.BrowserVersionString(&mut version) }
             .map(|()| take_pwstr(version))
@@ -295,8 +336,11 @@ impl WebView {
     }
 
     fn check_startup_paint(&self) -> Result<Paint, String> {
-        self.reveal();
-        match startup_paint::check(&self.view, self.parent, &self.look, || self.sync_parent()) {
+        self.wait_for_scripts()?;
+        match startup_paint::check(&self.view, self.parent, &self.look, || {
+            self.sync_parent();
+            self.covered.get().is_none()
+        }) {
             Ok(Paint::WindowClosed) => Err("WebView2 parent closed during startup".to_owned()),
             Ok(result) => Ok(result),
             Err(error) => {
@@ -306,19 +350,55 @@ impl WebView {
         }
     }
 
-    /// Shows the browser over the window's own picture.
-    fn reveal(&self) {
-        if self.covered.take().is_some() {
-            let _ = unsafe { self.controller.SetIsVisible(true) };
+    /// Lets the browser draw beside the window's visible part, and shows it over the window's own picture once its page
+    /// has drawn something. A browser that is not visible to itself draws nothing, and would be empty at first.
+    fn show_once_painted(&self) -> Result<(), String> {
+        let (covered, controller, parent) = (self.covered.clone(), self.controller.clone(), self.parent as usize);
+        let hears = WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut message = PWSTR::null();
+            // A message that is not text is the application's.
+            if unsafe { args.TryGetWebMessageAsString(&mut message) }.is_ok()
+                && take_pwstr(message) == PAINTED
+                && covered.take().is_some()
+            {
+                note("the page is drawn");
+                if let Some((width, height)) = shell::client_size(parent as HWND) {
+                    unsafe { controller.SetBounds(bounds_at(0, width, height)) }?;
+                }
+            }
+            Ok(())
+        }));
+        let loading = self.loading.clone();
+        let loads = ContentLoadingEventHandler::create(Box::new(move |_, _| {
+            loading.set(Some(Instant::now()));
+            Ok(())
+        }));
+        let mut token = 0i64;
+        unsafe {
+            self.view.add_WebMessageReceived(&hears, &mut token).map_err(|e| e.to_string())?;
+            self.view.add_ContentLoading(&loads, &mut token).map_err(|e| e.to_string())?;
+            self.controller.SetIsVisible(true).map_err(|e| e.to_string())?;
         }
+        self.add_script(PAINTED_SCRIPT)
+    }
+
+    /// The window's own picture again, until the page that comes after the test page is drawn: between two pages the
+    /// browser is empty.
+    fn cover(&self) {
+        self.loading.set(None);
+        self.covered.set(Some(Instant::now()));
+        let _ = self.update_parent();
     }
 
     /// Synchronizes the browser with its HWND's client size and screen position after window
     /// messages have been dispatched.
     pub fn sync_parent(&self) {
-        // Normally the page's first content shows the browser (`navigate`). It never stays out of sight for long.
-        if self.covered.get().is_some_and(|since| since.elapsed() > LONGEST_COVER) {
-            self.reveal();
+        // Normally the page's first drawing shows the browser (`show_once_painted`). It never stays out of sight for long.
+        if self.covered.get().is_some_and(|since| since.elapsed() > LONGEST_COVER)
+            || self.loading.get().is_some_and(|since| since.elapsed() > LONGEST_DRAWING)
+        {
+            self.covered.set(None);
         }
         let _ = self.update_parent();
         self.take_focus_from_frame();
@@ -345,16 +425,12 @@ impl WebView {
         if let Some((width, height)) = shell::client_size(self.parent)
             && width > 0
             && height > 0
-            && self.bounds.get() != Some((width, height))
         {
-            let bounds = windows::Win32::Foundation::RECT {
-                left: 0,
-                top: 0,
-                right: width,
-                bottom: height,
-            };
-            unsafe { self.controller.SetBounds(bounds) }.map_err(|e| e.to_string())?;
-            self.bounds.set(Some((width, height)));
+            let left = if self.covered.get().is_some() { width } else { 0 };
+            if self.bounds.get() != Some((left, width, height)) {
+                unsafe { self.controller.SetBounds(bounds_at(left, width, height)) }.map_err(|e| e.to_string())?;
+                self.bounds.set(Some((left, width, height)));
+            }
         }
         let mut origin = POINT { x: 0, y: 0 };
         if unsafe { ClientToScreen(self.parent, &mut origin) } != 0
@@ -419,7 +495,7 @@ impl WebView {
                             let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
                             args.PermissionKind(&mut kind)?;
                             if kind == COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ
-                                && crate::page_origin::same_origin(&uri, &origin)
+                                && same_origin(&uri, &origin)
                             {
                                 args.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW)?;
                             }
@@ -475,7 +551,7 @@ impl WebView {
             view.SetVirtualHostNameToFolderMapping(
                 *host.as_ref().as_pcwstr(),
                 *folder.as_ref().as_pcwstr(),
-                COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_ALLOW,
+                COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS,
             )
         }
         .map_err(|e| e.to_string())
@@ -566,18 +642,56 @@ Cache-Control: no-store
         }
     }
 
-    /// Calls `handler` with each string the page posts (`chrome.webview.postMessage`).
+    /// Keeps the view on the page: a link elsewhere opens in the person's browser, and anything else is dropped.
+    fn stay_on_page(&self) -> Result<(), String> {
+        let page = self.page.clone();
+        let navigates = NavigationStartingEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut target = PWSTR::null();
+            unsafe { args.Uri(&mut target) }?;
+            let target = take_pwstr(target);
+            let page = page.borrow().clone();
+            // Before there is a page, the view shows the test of its own drawing.
+            if !page.is_empty() && !is_of_page(&target, &page) {
+                unsafe { args.SetCancel(true) }?;
+                open_outside(&target);
+            }
+            Ok(())
+        }));
+        let opens = NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut target = PWSTR::null();
+            unsafe { args.Uri(&mut target) }?;
+            unsafe { args.SetHandled(true) }?;
+            open_outside(&take_pwstr(target));
+            Ok(())
+        }));
+        let (mut first, mut second) = (0i64, 0i64);
+        unsafe { self.view.add_NavigationStarting(&navigates, &mut first) }
+            .and_then(|()| unsafe { self.view.add_NewWindowRequested(&opens, &mut second) })
+            .map_err(|e| e.to_string())
+    }
+
+    /// Calls `handler` with each string the page posts (`chrome.webview.postMessage`), in order and from the message loop.
     pub fn on_message(&self, handler: impl Fn(String) + 'static) -> Result<(), String> {
-        let handler = Rc::new(handler);
+        let page = self.page.clone();
+        let handler = std::rc::Rc::new(handler);
         let mut token = 0i64;
         unsafe {
             self.view
                 .add_WebMessageReceived(
                     &WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
                         if let Some(args) = args {
+                            let mut source = PWSTR::null();
+                            args.Source(&mut source)?;
+                            let heard = is_of_page(&take_pwstr(source), &page.borrow());
                             let mut message = PWSTR::null();
-                            if args.TryGetWebMessageAsString(&mut message).is_ok() {
-                                handler(take_pwstr(message));
+                            if heard && args.TryGetWebMessageAsString(&mut message).is_ok() {
+                                let (handler, message) = (handler.clone(), take_pwstr(message));
+                                if message == PAINTED {
+                                    return Ok(());
+                                }
+                                crate::later::later(move || handler(message));
                             }
                         }
                         Ok(())
@@ -632,6 +746,9 @@ Cache-Control: no-store
                                     );
                                 }
                                 let _ = args.SetHandled(true);
+                            } else {
+                                // Without a usable name it is not saved elsewhere instead.
+                                let _ = args.SetCancel(true);
                             }
                         }
                     }
@@ -702,20 +819,23 @@ Cache-Control: no-store
     /// Loads `url` (a web address or a mapped folder's).
     pub fn navigate(&self, url: &str) -> Result<(), String> {
         self.wait_for_scripts()?;
-        if self.covered.get().is_some() {
-            let (covered, controller) = (self.covered.clone(), self.controller.clone());
-            let shows = ContentLoadingEventHandler::create(Box::new(move |_, _| {
-                if covered.take().is_some() {
-                    note("the page has content");
-                    unsafe { controller.SetIsVisible(true) }?;
-                }
-                Ok(())
-            }));
-            let mut token = 0i64;
-            unsafe { self.view.add_ContentLoading(&shows, &mut token) }.map_err(|e| e.to_string())?;
-        }
+        url.clone_into(&mut self.page.borrow_mut());
         let wide = CoTaskMemPWSTR::from(url);
         unsafe { self.view.Navigate(*wide.as_ref().as_pcwstr()) }.map_err(|e| e.to_string())
+    }
+}
+
+/// Whether `url` is the page itself or one of its origin.
+fn is_of_page(url: &str, page: &str) -> bool {
+    match origin_of(page) {
+        Some(origin) => same_origin(url, &origin),
+        None => url == page,
+    }
+}
+
+fn open_outside(url: &str) {
+    if is_web_address(url) {
+        crate::dialogs::open_url(url);
     }
 }
 

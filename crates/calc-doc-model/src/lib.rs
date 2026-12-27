@@ -58,7 +58,7 @@ mod cache;
 mod chart;
 pub use chart::{ChartDataTable, ChartMarker, ChartPaint, ChartShape, ChartShapeEnd};
 pub use chart::{
-    Binning, Chart, ChartAnchor, ChartBorder, ChartAxis, ChartData, ChartPlot, ChartErrorBars, ChartGradient, ChartEdge, ChartPlace, ChartLabels, ChartBlanks, ChartLooks, ChartSeries, MovedPoint, ChartTextStyle, ChartTrendline, DrawingPoint,
+    Binning, Chart, ChartAnchor, ChartBorder, ChartAxis, ChartData, ChartPlot, ChartErrorBars, ChartGradient, ChartEdge, ChartPlace, ChartLabels, LABEL_FIELDS, ChartBlanks, ChartLooks, ChartSeries, MovedPoint, ChartTextStyle, ChartTrendline, DrawingPoint,
     SheetCharts,
 };
 mod drawing;
@@ -118,7 +118,7 @@ pub use cells::{CellPage, OccupiedCells, PAGE_COLUMNS, PAGE_ROWS};
 pub use definitions::{
     ArrayFormula, ArrayKind, DataModel, DataTable, DataTableInputs, DefinedName, Definitions,
     ExternalBook, ExternalName, ExternalSheet, IterationSettings, ModelMeasure, ModelRelationship, ModelSnapshot,
-    ModelSnapshotProvenance, ModelSnapshotTable, NameScope, RowHidden, Table, TableSource, TableStyle,
+    ModelSnapshotProvenance, ModelSnapshotTable, NameScope, RowHidden, Table, TableSource, TableStyle, TableWords,
     UnloadedCell,
 };
 pub use input::{CellInput, CellText, FiniteNumber, FormulaText, FormulaTextError};

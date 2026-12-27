@@ -615,18 +615,10 @@ pub fn prepare_edit<'s, 'r>(
             continue;
         }
         let area = array.area();
-        let filled: Vec<CellKey> = (area.first().row()..=area.last().row())
-            .flat_map(|row| {
-                (area.first().column()..=area.last().column())
-                    .map(move |column| CellKey::new(area.sheet(), row, column))
-            })
-            .filter_map(Result::ok)
-            .filter(|at| *at != array.anchor())
-            .collect();
-        if !filled.is_empty() {
+        if area.cell_count() > 1 {
             seeds.push(InputSeed::Area {
                 area,
-                dependents: state.dependents_of_emptied(inputs, area, &filled, &leaving),
+                dependents: state.dependents_of_area(inputs, area, &leaving),
             });
         }
     }
@@ -663,18 +655,10 @@ pub fn prepare_edit<'s, 'r>(
     // An array formula the batch authors fills its area beside its anchor, whose cells read as
     // not available or as the array's values from then on: the nodes reading them are seeded.
     for area in authored {
-        let filled: Vec<CellKey> = (area.first().row()..=area.last().row())
-            .flat_map(|row| {
-                (area.first().column()..=area.last().column())
-                    .map(move |column| CellKey::new(area.sheet(), row, column))
-            })
-            .filter_map(Result::ok)
-            .filter(|at| *at != area.first() || tables.iter().any(|table| table.area() == area))
-            .collect();
-        if !filled.is_empty() {
+        if area.cell_count() > 1 || tables.iter().any(|table| table.area() == area) {
             seeds.push(InputSeed::Area {
                 area,
-                dependents: state.dependents_of_emptied(inputs, area, &filled, &leaving),
+                dependents: state.dependents_of_area(inputs, area, &leaving),
             });
         }
     }

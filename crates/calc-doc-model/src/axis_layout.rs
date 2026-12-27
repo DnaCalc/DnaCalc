@@ -105,7 +105,7 @@ impl AxisLayouts {
             .unwrap_or_else(|| self.unlisted(sheet, axis))
     }
     /// The format of a band that has no entry.
-    fn unlisted(&self, sheet: SheetId, axis: Axis) -> AxisFormat {
+    pub fn unlisted(&self, sheet: SheetId, axis: Axis) -> AxisFormat {
         AxisFormat::default().with_hidden(axis == Axis::Rows && self.rows_hidden.contains(&sheet))
     }
     /// Whether the rows of `sheet` that [`Self::bands`] doesn't list are hidden.

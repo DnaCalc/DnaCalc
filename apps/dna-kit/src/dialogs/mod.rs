@@ -3,6 +3,7 @@
 pub mod add_ins;
 pub mod advanced_filter;
 mod add_watch;
+mod blend;
 pub mod alt_text;
 mod apply_names;
 pub mod autocorrect;
@@ -45,7 +46,12 @@ mod insert_slicer;
 pub mod merge;
 pub mod create_table;
 pub mod table_design;
-pub mod chart_design;
+pub mod chart_analysis;
+pub mod chart_axis;
+pub mod chart_data;
+mod chart_part;
+pub mod chart_series;
+mod chart_design;
 pub mod outline_group;
 pub mod pivot_detail;
 pub mod pivot_filter;
@@ -89,6 +95,12 @@ pub const FAMILIES: &[&Family] = &[
     &chart_design::FAMILIES[2],
     &chart_design::FAMILIES[3],
     &chart_design::FAMILIES[4],
+    &chart_design::FAMILIES[5],
+    &chart_design::FAMILIES[6],
+    &chart_design::FAMILIES[7],
+    &chart_design::FAMILIES[8],
+    &chart_design::FAMILIES[9],
+    &chart_design::FAMILIES[10],
     &outline_group::GROUP_FAMILY,
     &outline_group::UNGROUP_FAMILY,
     &outline_group::SHOW_DETAIL_FAMILY,
@@ -162,6 +174,7 @@ pub const FAMILIES: &[&Family] = &[
     &colors::SPARKLINES[6],
     &colors::OBJECT_COLORS[0],
     &colors::OBJECT_COLORS[1],
+    &blend::FAMILY,
     &insert_function::FAMILY,
     &goal_seek::FAMILY,
     &data_table::FAMILY,
