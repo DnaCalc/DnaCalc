@@ -78,44 +78,8 @@ The crates are unpublished. Depend on the repository at a pinned commit. The cra
 ## Python, C#, JavaScript and more {#libraries}
 
 The libraries calculate Excel's functions, formulas and whole workbooks in your own program, with no
-Excel and no Office. Download them from
-[the release on GitHub](https://github.com/DnaCalc/DnaCalc/releases/tag/libraries-v0.2.0). They are a
-trial, so names can still change. They are not on PyPI, NuGet, npm or the PowerShell Gallery yet: a
-package there with such a name is not ours.
-
-| You write | You need | Guide |
-|---|---|---|
-| C or C++ | Linux x86-64, or Windows 64-bit or 32-bit | [C](https://github.com/DnaCalc/DnaCalc/blob/libraries-v0.2.0/docs/guide/libraries/c.md) |
-| Python | Python 3.10 or later | [Python](https://github.com/DnaCalc/DnaCalc/blob/libraries-v0.2.0/docs/guide/libraries/python.md) |
-| C# or another .NET language | .NET 10 | [C#](https://github.com/DnaCalc/DnaCalc/blob/libraries-v0.2.0/docs/guide/libraries/csharp.md) |
-| PowerShell | PowerShell 7.6 or later | [PowerShell](https://github.com/DnaCalc/DnaCalc/blob/libraries-v0.2.0/docs/guide/libraries/powershell.md) |
-| JavaScript or TypeScript | A browser, or Node 20 or later | [JavaScript](https://github.com/DnaCalc/DnaCalc/blob/libraries-v0.2.0/docs/guide/libraries/javascript.md) |
-| VBA | The C package, which contains `DnaCalc.bas` | [VBA](https://github.com/DnaCalc/DnaCalc/blob/libraries-v0.2.0/docs/guide/libraries/vba.md) |
-
-There are no builds for the Mac or for ARM processors yet, except JavaScript, which runs on any system.
-[What holds in every language](https://github.com/DnaCalc/DnaCalc/blob/libraries-v0.2.0/docs/guide/libraries/README.md)
-is the page to start with.
-
-The monthly payment on a loan of 250,000 over 240 months at 9.25% a year is 2289.67 in each of them:
-
-```python
-from dnacalc.functions import PMT
-
-print(round(PMT(0.0925 / 12, 240, -250_000), 2))
-```
-
-```csharp
-using DnaCalc;
-
-using DnaCalcFunctions excel = new();
-Console.WriteLine($"{excel.PMT(0.0925 / 12, 240, -250_000):F2}");
-```
-
-```javascript
-import { PMT } from "dnacalc/functions";
-
-console.log(PMT(0.0925 / 12, 240, -250_000).toFixed(2));
-```
+Excel and no Office. [Libraries](/libraries/) helps you choose one, with downloads and an example for C,
+Python, C#, PowerShell, JavaScript and VBA.
 
 ## Embedding the Formula Explorer {#embedding}
 
