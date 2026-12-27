@@ -1991,7 +1991,7 @@ mod tests {
         let chart = read_chart_xml(&xml, "chart.xml", "Chart".into(), ChartAnchor::Absolute {
             x: 0, y: 0, width: 100, height: 100,
         }).unwrap();
-        assert_eq!(chart.axes[0].title.as_deref(), Some("East & West regions"));
+        assert_eq!(chart.axes[0].title.as_deref(), Some("East & West\nregions"));
         assert_eq!((chart.axes[1].title.as_deref(), chart.axes[1].title_formula.as_deref()), (Some("stale"), Some("Sheet1!A1")));
         assert_eq!(chart.axes[2].title, None);
         assert_eq!(chart.axes[3].title.as_deref(), Some("Axis Title"));
