@@ -140,7 +140,7 @@
         entry.arrow.style.opacity = "0";
       }
       var below = control.split === "below", x = control.place[0], y = control.place[1], w = control.place[2], h = control.place[3];
-      if (below) { box(entry.arrow, x, y + 31.5, w, h - 31.5); } else { box(entry.arrow, x + w - 11.25, y, 11.25, h); }
+      if (below) { box(entry.arrow, x, y + 29, w, h - 29); } else { box(entry.arrow, x + w - 11.25, y, 11.25, h); }
       entry.arrow.style.visibility = entry.node.style.visibility;
       entry.arrowMarks = attributes(entry.arrow, control.arrowMarks, entry.arrowMarks);
       if (entry.arrow.previousSibling !== entry.node && entry.node.parentNode) { entry.node.after(entry.arrow); }

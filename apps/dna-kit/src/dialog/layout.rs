@@ -22,6 +22,8 @@ const BUTTON: (f32, f32) = (50. * ACROSS, 14. * DOWN);
 const BOX: f32 = 12. * DOWN;
 const CHECK: f32 = 11. * DOWN;
 const LINE: f32 = 8. * DOWN;
+/// A line of text that goes on over several: what Segoe UI needs, which is more than a [`LINE`].
+const TEXT_LINE: f32 = 12.;
 const TAB: f32 = 14. * DOWN;
 /// A check box or an option button with the space before its text.
 const MARK: f32 = 12. * ACROSS;
@@ -151,6 +153,12 @@ fn marked(label: &str) -> (String, Option<usize>) {
         }
     });
     (text, mark)
+}
+
+/// How high a label or a note of `lines` lines is.
+fn text_height(lines: usize) -> f32 {
+    // The first line stands a little below the label's edge, and a page may draw the last one a pixel lower.
+    if lines < 2 { LINE } else { lines as f32 * TEXT_LINE + 1.5 }
 }
 
 /// `text` in lines no wider than `width`. A word that is wider has a line of its own.
@@ -336,7 +344,7 @@ fn place(field: &Field, x: f32, mut y: f32, width: f32, labels: f32, sizes: Size
                 wide -= labels + LABEL.0;
             } else if !label.is_empty() {
                 let lines = wrapped(&label, width, sizes);
-                let high = lines.len() as f32 * LINE;
+                let high = text_height(lines.len());
                 let mark = marked(field.label).1;
                 out.push(Placed { lines, mark, ..plain(id, Part::Label, Rect::new(x, y, width, high)) });
                 y += high + LABEL.1;
@@ -381,7 +389,7 @@ fn place(field: &Field, x: f32, mut y: f32, width: f32, labels: f32, sizes: Size
         }
         Kind::Note => {
             let lines = wrapped(field.label, width, sizes);
-            let high = lines.len() as f32 * LINE;
+            let high = text_height(lines.len());
             out.push(Placed { lines, ..plain(id, Part::Note, Rect::new(x, y, width, high)) });
             y + high
         }
@@ -520,7 +528,7 @@ pub fn layout(spec: &Spec, shown: &dyn Fn(FieldId) -> bool, sizes: Sizes<'_>) ->
         moved(&mut placed, area.x + inset.0, area.y + inset.1);
         placed
     }).collect();
-    let message = Rect::new(MARGIN.0, area.bottom() + GAP.1, area.width, 2. * LINE);
+    let message = Rect::new(MARGIN.0, area.bottom() + GAP.1, area.width, text_height(2));
     let y = message.bottom() + GAP.1;
     let mut x = area.right() - footer;
     let buttons = captions.into_iter().map(|(part, text)| {
