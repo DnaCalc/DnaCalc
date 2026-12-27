@@ -1295,9 +1295,13 @@ value appears in x, y or both. Count a row if RN, RD or RU differs.
 In the final atlas canary 0 of 388,632 modelled comparisons differed
 across the eight instructions, including 0 of 35,352 modelled special
 cases. This supersedes the earlier FSINCOS count of 11 differences per
-control word. The shared range guard excluded 8,892 of the 397,524
-comparisons. These are value checks, including both FSINCOS results
-and whether it pushes. They do not check exception flags.
+control word. The shared range guard leaves 8,892 comparisons unscored
+in partially covered sets. It also excludes all 4,096 wide FPTAN inputs.
+A separate replay of the unscored `canary --rows` output through the Intel
+functions gave 0 differences on 84 F2XM1, 4,192 FPTAN and 8,712 FYL2XP1
+comparisons. Together these cover the 401,620 comparisons. Some inputs
+are outside the documented domains. These are value checks, including
+both FSINCOS results and whether it pushes. They do not check flags.
 
 ## Processor batch on 2026-12-27
 
@@ -1316,3 +1320,32 @@ on AMD. There is no new Excel capture.
 
 Row 87 has EXP input `bfcbd6dbaf60d52a`. The Intel model now returns
 `3fe9beba0a17700f`. The AMD model retains `3fe9beba0a17700e`.
+
+## Combined Intel checks on 2026-12-27
+
+Replaying the captures of seed 20261227 on INTEL-6-60 produced files
+identical to those from INTEL-6-207. The eight captures each have
+200,000 inputs. Compare all of RN, RD and RU, and both FSINCOS values.
+These are regression checks. The independent samples for each change
+are recorded in that instruction's section.
+
+| Instruction | Rows differing at 24077806cf | At b7ae36993 |
+|---|---:|---:|
+| F2XM1 | 798 | 0 |
+| FPTAN | 0 | 0 |
+| FPATAN | 6 | 0 |
+| FYL2X | 0 | 0 |
+| FSIN | 99,026 | 0 |
+| FCOS | 97,030 | 0 |
+| FSINCOS | 104,723 | 0 |
+| FYL2XP1 | 42,196 | 0 |
+
+For FSIN, FCOS and FSINCOS the baseline includes the 320-bit reduction
+described [above](#intel-fsincos-dc-gj1cr8) for magnitudes from 1.
+For FYL2XP1 it is the earlier reference series.
+
+At the same two commits the atlas input and hardware digests agreed
+on the [nine call shapes](#intel-call-shapes-on-2026-12-27) and on all
+the `deep` walks. On INTEL-6-60 the map went from 938 differences to 0
+in 28,311,552 comparisons. The walks went from 578 differences to 0 in
+4,194,304 comparisons to nearest (567 F2XM1 and 11 FPATAN before).
