@@ -49,6 +49,7 @@ mod hw;
 mod map;
 mod sets;
 mod settle;
+mod search;
 
 use hw::{INSTRUCTIONS, Inst, Out};
 use sha256::sha256_hex;
@@ -429,6 +430,7 @@ fn diff(a: &str, b: &str) {
 
 /// Facts IEEE 754 and the manuals fix, to show the runner reads operands, results and flags right.
 fn selftest() {
+    search::selftest();
     let one = ext(false, 0, 1 << 63);
     let two = ext(false, 1, 1 << 63);
     let three = ext(false, 1, 3 << 62);
