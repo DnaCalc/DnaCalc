@@ -114,6 +114,7 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
         Set Made = Slide
     ElseIf Kind = "RefEdit" Then
         Set Cells = New RefEdit.RefEdit
+        Cells.KeepsWidth = True
         mForm.Controls.AddControl Cells, Name
         Set Made = Cells
     Else

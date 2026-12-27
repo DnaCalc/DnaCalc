@@ -131,7 +131,8 @@ describes never appears, in Excel either: its table is wrong, and `xlfAddToolbar
   toolbars. A visible one is on the Add-ins tab, as in Excel, in the group Custom Toolbars. Its buttons have words there and not a picture: the balloon
   text, or the status text, or the macro's name. A button without a macro, one of Excel's own, is left out.
 - `xlAbort` in a command says whether the person pressed Esc in the desktop app since the command began. It stays so until `xlAbort` with `FALSE`. The
-  window answers during such a call only, so a long command should make one now and then. In a worksheet function it is always `FALSE`.
+  window answers during such a call only, so a long command should make one now and then. In a worksheet function it
+  works on Windows, while a window of DNA Calc is in the foreground, and elsewhere it is always `FALSE`.
 
 ### C# with Excel-DNA
 

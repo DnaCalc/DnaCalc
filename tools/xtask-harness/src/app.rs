@@ -1527,6 +1527,9 @@ pub enum Action {
     /// Drag to an element and hold the button there until the check passes.
     DragHeld(&'static str, &'static str, Check),
     ShiftDrag(&'static str, &'static str),
+    /// Press the primary button on an element, with this modifier key held ("": none), and keep it down until the
+    /// check passes.
+    PressHeld(&'static str, &'static str, Check),
     RightDrag(&'static str, &'static str),
     /// Drag the existing selection border, with optional Ctrl-copy or Escape cancellation.
     DragSelectionToCell(u32, &'static str, bool, bool),
@@ -2633,6 +2636,23 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             mouse(json!([place(from, 0)?, {"type":"pointerDown","button":0}, place(to, 200)?]))?;
             let error = wait_for(app, session, check, Duration::from_secs(10));
             mouse(json!([{"type":"pointerUp","button":0}]))?;
+            error.map_or(Ok(()), Err)
+        }
+        Action::PressHeld(name, modifier, check) => {
+            let element = session.element(&select(app, name))?;
+            let act = |keys: Value, moves: Value| {
+                let mut actions = vec![json!({"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":moves})];
+                if !modifier.is_empty() {
+                    actions.push(json!({"type":"key","id":"modifiers","actions":keys}));
+                }
+                session.post("/actions", json!({"actions":actions}))
+            };
+            act(json!([{"type":"keyDown","value":modifier}]), json!([
+                {"type":"pointerMove","duration":0,"origin":{"element-6066-11e4-a52e-4f735466cecf":element},"x":0,"y":0},
+                {"type":"pointerDown","button":0}
+            ]))?;
+            let error = wait_for(app, session, check, Duration::from_secs(10));
+            act(json!([{"type":"pause"},{"type":"keyUp","value":modifier}]), json!([{"type":"pointerUp","button":0}]))?;
             error.map_or(Ok(()), Err)
         }
         Action::DragThumb(name, rows, check) => {

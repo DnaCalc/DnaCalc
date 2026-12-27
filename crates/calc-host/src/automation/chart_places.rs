@@ -25,7 +25,7 @@ impl WorkbookAutomation {
         }
         for member in ["Left", "Top", "Width", "Height"] {
             handlers.on("Axis", member, Get, Self::axis_place);
-            for class in ["Point", "DataLabel"] {
+            for class in ["Point", "DataLabel", "LegendEntry", "LegendKey"] {
                 handlers.on(class, member, Get, Self::part_place);
             }
         }
@@ -41,6 +41,7 @@ impl WorkbookAutomation {
             handlers.on("PlotArea", member, Get, Self::part_place);
             handlers.on("PlotArea", member, Put, Self::put_part_place);
         }
+        handlers.on("Point", "PieSliceLocation", InvokeKind::Method, Self::slice_place);
         // xlChartElementPositionAutomatic and Custom
         for class in ["ChartTitle", "AxisTitle", "PlotArea"] {
             handlers.on(class, "Position", Get, |m, t, c| {
@@ -80,6 +81,12 @@ impl WorkbookAutomation {
     /// Where a point's mark or label stands is known by the place of its series among those of the plots.
     fn point_part(&self, target: &ObjectRef) -> Result<Option<String>, AutoError> {
         let ObjectKey::Report { item, .. } = &target.key else { return Ok(None) };
+        if class_name(target) == "LegendKey" {
+            return self.key_number(target).map(|number| Some(format!("legend-key:{number}")));
+        }
+        if let ReportItem::LegendEntry(_, number) = item {
+            return Ok(Some(format!("legend-entry:{number}")));
+        }
         let (kind, point) = match item {
             ReportItem::Point(_, _, point) => ("mark", *point),
             ReportItem::DataLabel(_, _, point) => ("label", *point),
@@ -142,6 +149,16 @@ impl WorkbookAutomation {
 
     /// Where a part stands in points: left, top, width and height.
     fn part_box(&self, target: &ObjectRef, call: &Call<'_>, part: &str) -> Result<[f64; 4], AutoError> {
+        let mut place = self.part_drawn(target, call, part)?;
+        // The box of a label stands three points beside its text, and one and a half above and below.
+        if part.starts_with("label:") {
+            place = [place[0] - 4., place[1] - 2., place[2] + 8., place[3] + 4.];
+        }
+        Ok(place.map(|pixels| (pixels * PIXEL * 1e6).round() / 1e6))
+    }
+
+    /// What the drawing says of a part of the chart, in its pixels.
+    fn part_drawn(&self, target: &ObjectRef, call: &Call<'_>, part: &str) -> Result<[f64; 4], AutoError> {
         let chart = Self::chart_token(target)?;
         let measure = crate::chart::chart_measurer()
             .ok_or_else(|| AutoError::not_modelled(format!("{} without an installed drawing of charts", call.label()), PLACES))?;
@@ -149,10 +166,41 @@ impl WorkbookAutomation {
         let view = self.read_host(target, |session, sheet, _| {
             session.host().chart_view_by_part(sheet, &chart, false).ok_or_else(|| AutoError::excel(424, "Object required"))
         })?;
-        let places = measure(&view, width / PIXEL, height / PIXEL, part.contains(':') && !part.starts_with("axis"));
-        let place = places.get(part)
-            .ok_or_else(|| AutoError::not_modelled(format!("{} of a chart that is not drawn", call.label()), PLACES))?;
-        Ok(place.map(|pixels| (pixels * PIXEL * 1e6).round() / 1e6))
+        let places = measure(&view, width / PIXEL, height / PIXEL, part.starts_with("mark:") || part.starts_with("label:"));
+        places.get(part).copied()
+            .ok_or_else(|| AutoError::not_modelled(format!("{} of a chart that is not drawn", call.label()), PLACES))
+    }
+
+    /// `Point.PieSliceLocation`: how far one of nine points of a slice stands from the left or the top of the chart.
+    fn slice_place(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let (along, index) = (geometry::integer(call.arg(0))?, if call.arg(1).is_missing() { 2 } else { geometry::integer(call.arg(1))? });
+        let failed = || AutoError::excel(1004, "Application-defined or object-defined error");
+        let ReportItem::Point(_, _, point) = (match &target.key { ObjectKey::Report { item, .. } => item, _ => return Err(failed()) }) else {
+            return Err(failed());
+        };
+        let (series, _) = self.series_at(target)?;
+        let (plot, _) = self.series_plot(target)?;
+        if !self.real_chart(target, |chart| matches!(chart.plots[plot].kind.as_str(), "pieChart" | "doughnutChart" | "ofPieChart"))? || !matches!(along, 1 | 2) {
+            return Err(failed());
+        }
+        let [x, y, hole, radius] = self.part_drawn(target, call, &format!("slice:{series}:{point}"))?;
+        let [start, sweep, ..] = self.part_drawn(target, call, &format!("slice-turn:{series}:{point}"))?;
+        // The corners run counterclockwise from the outer one at the start, and between two corners is their middle.
+        let (turn, reach) = match index {
+            1 => (0., radius),
+            2 => (0.5, radius),
+            3 => (1., radius),
+            4 => (1., (radius + hole) / 2.),
+            5 => (0., 0.),
+            6 => (0., (radius + hole) / 2.),
+            7 => (1., hole),
+            8 => (0.5, hole),
+            9 => (0., hole),
+            _ => return Err(failed()),
+        };
+        let angle = start + turn * sweep;
+        let place = if along == 1 { x + reach * angle.sin() } else { y - reach * angle.cos() };
+        Ok(AutoValue::R8((place * PIXEL * 1e6).round() / 1e6))
     }
 
     fn part_place(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {

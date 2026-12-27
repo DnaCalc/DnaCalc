@@ -125,6 +125,18 @@ EXPORT int __stdcall WaitForEscape(void) {
     return 1;
 }
 
+/* The same in a cell. */
+EXPORT int __stdcall EscapeSeen(void) {
+    XLOPER12 stop, again, clear, after, forget;
+    forget.xltype = xltypeBool;
+    forget.val.xbool = 0;
+    Excel12(xlAbort, &stop, 0);
+    Excel12(xlAbort, &again, 0);
+    Excel12(xlAbort, &clear, 1, &forget);
+    Excel12(xlAbort, &after, 0);
+    return 1000 * stop.val.xbool + 100 * again.val.xbool + 10 * clear.val.xbool + after.val.xbool;
+}
+
 EXPORT int __stdcall AskTwice(void) {
     static const wchar_t *const QUESTIONS[] = {L"The first?", L"The second?"};
     XLOPER12 questions = table(1, 2, QUESTIONS), kind, answer;
@@ -139,10 +151,10 @@ EXPORT int __stdcall AskTwice(void) {
     return 1;
 }
 
-static void add(LPXLOPER12 xll, const wchar_t *procedure) {
+static void add(LPXLOPER12 xll, const wchar_t *procedure, int kind) {
     XLOPER12 name = text(procedure), type = text(L"J"), list = text(L""), macro;
     macro.xltype = xltypeNum;
-    macro.val.num = 2;
+    macro.val.num = kind;
     Excel12(xlfRegister, 0, 6, xll, &name, &type, &name, &list, &macro);
     release(&name);
     release(&type);
@@ -159,9 +171,10 @@ EXPORT int __stdcall xlAutoOpen(void) {
     XLOPER12 xll, name = text(L"Dialog add-in"), tools = table(4, 8, TOOLS), show;
     int answer;
     if (Excel12(xlGetName, &xll, 0) != xlretSuccess) return 0;
-    add(&xll, L"AskOrder");
-    add(&xll, L"WaitForEscape");
-    add(&xll, L"AskTwice");
+    add(&xll, L"AskOrder", 2);
+    add(&xll, L"WaitForEscape", 2);
+    add(&xll, L"AskTwice", 2);
+    add(&xll, L"EscapeSeen", 1);
     Excel12(xlFree, 0, 1, &xll);
     show.xltype = xltypeBool;
     show.val.xbool = 1;

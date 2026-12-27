@@ -629,7 +629,7 @@ fn unpainted(chart: &Chart) -> Chart {
     let mut own = chart.clone();
     own.element_paint.clear();
     for plot in &mut own.plots {
-        for paint in [&mut plot.drop_paint, &mut plot.high_low_paint, &mut plot.up_paint, &mut plot.down_paint] {
+        for paint in [&mut plot.series_lines_paint, &mut plot.drop_paint, &mut plot.high_low_paint, &mut plot.up_paint, &mut plot.down_paint] {
             *paint = ChartPaint::default();
         }
         for series in &mut plot.series {

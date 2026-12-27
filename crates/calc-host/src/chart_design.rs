@@ -1135,7 +1135,7 @@ pub(crate) fn plotted(host: &HostState, sheet: SheetId, chart: &Chart, area: Gri
                 categories: read(&held.categories, series.categories),
                 values: read(&held.values, series.values),
                 bubble_sizes: read(&held.bubble_sizes, series.bubble_sizes),
-                outer_levels: if same_cells { held.outer_levels.clone() } else { Vec::new() },
+                outer_levels: if same_cells { held.outer_levels.clone() } else { series.outer_levels },
                 ..held.clone()
             }
         }
@@ -1193,23 +1193,36 @@ impl InSpace {
             "area-3d-stacked" => ("area-stacked", "area3DChart", "stacked"),
             "area-3d-percent" => ("area-percent", "area3DChart", "percentStacked"),
             "pie-3d" => return Some(Self { flat: "pie", plot: "pie3DChart", grouping: None }),
+            "pie-of-pie" | "bar-of-pie" => return Some(Self { flat: "pie", plot: "ofPieChart", grouping: None }),
+            "surface" | "surface-wireframe" => return Some(Self { flat: "area", plot: "surface3DChart", grouping: None }),
+            "contour" | "contour-wireframe" => return Some(Self { flat: "area", plot: "surfaceChart", grouping: None }),
             _ => return None,
         };
         Some(Self { flat, plot, grouping: Some(grouping) })
     }
 
     /// Makes the flat chart one in space, seen from where Excel puts a new one.
-    fn raise(&self, chart: &mut Chart) {
+    fn raise(&self, chart: &mut Chart, kind: &str) {
         let Some(plot) = chart.plots.first_mut() else { return };
         plot.kind = self.plot.into();
         plot.grouping = self.grouping.map(str::to_owned);
         plot.bar_overlap = 0;
         plot.series.iter_mut().for_each(|series| series.marker = None);
-        let deep = self.grouping == Some("standard");
+        if self.plot == "ofPieChart" {
+            plot.bar_gap = 150;
+            let kind = if kind == "bar-of-pie" { "bar" } else { "pie" };
+            for (setting, value) in [("ofPieType", kind), ("secondPieSize", "75"), ("serLines", "1")] {
+                plot.settings.insert(setting.into(), value.into());
+            }
+            return;
+        }
+        let surface = self.plot.starts_with("surface");
+        plot.wireframe = kind.ends_with("-wireframe");
+        let deep = surface || self.grouping == Some("standard");
         if self.plot == "bar3DChart" {
             plot.settings.insert("shape".into(), "box".into());
         }
-        if self.grouping.is_some() {
+        if surface || self.grouping.is_some() {
             // The third axis has the names of the series; a chart without one says 0.
             plot.axis_ids.truncate(2);
             plot.axis_ids.push(if deep { DEPTH_AXIS } else { 0 });
@@ -1229,6 +1242,7 @@ impl InSpace {
         let view = match self.plot {
             "pie3DChart" => ["30", "0", "100", "0"],
             "bar3DChart" => ["15", "20", "100", "1"],
+            "surfaceChart" => ["90", "0", "100", "0"],
             _ => ["15", "20", "100", "0"],
         };
         for (setting, value) in ["rotX", "rotY", "depthPercent", "rAngAx"].into_iter().zip(view) {
@@ -1248,8 +1262,9 @@ const DEPTH_AXIS: u32 = 5;
 
 fn as_kind(host: &HostState, sheet: SheetId, held: &Chart, kind: &str) -> Result<Vec<CellEdit>, String> {
     let space = InSpace::of(kind);
+    let wanted = kind;
     let kind = space.as_ref().map_or(kind, |space| space.flat);
-    let stood = held.plots.iter().any(|plot| plot.kind.contains("3D"));
+    let stood = held.plots.iter().any(|plot| plot.kind.contains("3D") || matches!(plot.kind.as_str(), "ofPieChart" | "surfaceChart"));
     let fail = |reason: &str| reason.to_owned();
     let in_file = held.copy_of.is_some() || chart::file_held(host, &held.part) && !held.made;
     if in_file && held.plots.len() == 1 && space.is_none() && !stood {
@@ -1293,7 +1308,7 @@ fn as_kind(host: &HostState, sheet: SheetId, held: &Chart, kind: &str) -> Result
                 categories: fresh.categories,
                 values: fresh.values,
                 bubble_sizes: fresh.bubble_sizes,
-                outer_levels: Vec::new(),
+                outer_levels: fresh.outer_levels,
                 ..held.clone()
             },
             None => {
@@ -1449,7 +1464,7 @@ fn as_kind(host: &HostState, sheet: SheetId, held: &Chart, kind: &str) -> Result
             // A pie is seen from another side than columns.
             changed.settings.retain(|key, _| !key.starts_with("view3D/"));
         }
-        space.raise(&mut changed);
+        space.raise(&mut changed, wanted);
     }
     replaced(host, sheet, &held.part, changed)
 }
@@ -1802,6 +1817,8 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
                 let color = series.fill.clone().filter(|fill| fill.bytes().all(|b| b.is_ascii_alphanumeric()))
                     .or_else(|| (index < 6).then(|| format!("accent{}", index + 1)));
                 let paint = calc_doc_model::ChartPaint { line: color, width: Some(19_050), dash: Some("sysDot".into()), ..Default::default() };
+                // In a chart a macro made, whose style paints nothing, nothing is stated (Excel 16.0.20729).
+                let paint = if held.made { Default::default() } else { paint };
                 series.trendlines.push(ChartTrendline { paint, ..line.clone() });
             }
             replaced(host, sheet, part, changed)

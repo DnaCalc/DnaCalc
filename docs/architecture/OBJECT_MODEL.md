@@ -1314,6 +1314,58 @@ Excel's answers are in `fixtures/find-error-bars` and `fixtures/chart-shadows` o
 - Still different: Excel brings back the look of a series that was taken away earlier, reads the names of a scatter chart
   by rows as counts, and leaves `HasTitle` False when a scatter chart goes from several series to one.
 
+### 10zze. Lines and bars of a chart group, labels of an axis by macro (27 Dec 2026)
+
+Excel's 103 answers are in `fixtures/chart-lines` of calc-host-vba; all are equal.
+
+- **`ChartGroup.DropLines`, `HiLoLines`, `UpBars` and `DownBars`** are objects with `Name`, `Border`, `Format`, `Select` and `Delete`, the
+  bars with `Interior` too (`ChartElement::Group`). Unstated lines are black, up bars nearly white (F9F9F9) and down bars dark (3F3F3F).
+  A `Border` color states no width, a medium `Border` is two points wide and its dashes are long. A line taken away by `xlNone` keeps its
+  width, and comes back black and solid. A fill hidden by `Format.Fill.Visible = False` keeps its color.
+  Lines that are taken away and put back look as at first.
+- **`TickLabels.Offset`, `Alignment`, `MultiLevel`** of a category axis are held in `ChartAxis::settings` and saved. A value axis has an `Offset` too,
+  which no file keeps; reading the other two there gives error 440.
+- **Names in several levels**: a chart whose category range has several columns or rows reads and saves every level. A scatter chart with
+  several columns of X values is still refused.
+- **`Trendline.ClearFormats`, `ErrorBars.ClearFormats`** return Empty. A trendline added to a chart that a macro made states no look.
+
+### 10zzf. Letters of legend entries, small members of charts, windows and cells (27 Dec 2026)
+
+Written from Microsoft's documentation and earlier answers. The questions are in `fixtures/chart-texts`; Excel has not answered them yet.
+
+- **`LegendEntry.Font` and `Format`**: each entry's letters are in `c:legendEntry/c:txPr`, saved and drawn. `Left`, `Top`, `Width` and
+  `Height` of an entry and of its key come from the drawing, so they need a page or an installed drawing of charts.
+- **`Interior.ColorIndex` and `Pattern`** of a chart's parts, `ChartArea.ClearFormats` and `ClearContents`, `PlotArea.ClearFormats`.
+- **`Window.DisplayRightToLeft`** is kept and saved, but sheets are still drawn from left to right.
+- **`Range.AutoComplete`, `PageSetup.PrintNotes`, `Pane.PointsToScreenPixelsX/Y`, `Window.ScrollIntoView`, `Shape.Vertices`.**
+
+### 10zzg. Labels that show the text of cells (27 Dec 2026)
+
+The questions are in `fixtures/chart-labels`; Excel has not answered them yet. The form of the file follows [MS-ODRAWXML].
+
+- **The cells** of a series' labels are `ChartSeries.label_cells` (`c15:datalabelsRange`), a source of the chart like its values: they follow
+  inserted rows, renamed sheets and copies. `ChartLabels.cells` says whether labels show them (`c15:showDataLabelsRange`). A label shows
+  the text as its cell shows it, before the series' name, the category and the value. `ChartLabels` also has `legend_key` and `bubble_size`.
+- **`TextRange2.InsertChartField`** of all labels with `msoChartFieldRange` and a formula sets the cells; with another field it switches that
+  part on. Of one label it adds a field (`a:fld`) to the label's own text, which the model keeps as `[VALUE]` and the like, with their places in
+  `ChartLabels.fields`. A field counts as one letter for `Position`. A shape's text refuses it.
+- **`HorizontalAlignment`, `VerticalAlignment` and `ReadingOrder`** of labels and titles are read, set and saved.
+- **`DataLabels` of a series whose labels show nothing** still takes settings, and a setting that shows something brings the labels back (Excel).
+- **A data table** added by a macro to a chart of the older look has no letters or lines of its own (Excel: 10 points, black, gray lines).
+- Excel's 6,889 answers of 26 December about the parts of all kinds of charts (`fixtures/chart-parts`) were compared again: 5,650 are equal
+  without a drawing of charts. Most others need the drawing or concern settings of kinds that `ChartType` still refuses (pie of pie, surface).
+
+### 10zzh. Pies with a second plot, surfaces and pillars of other shapes (27 Dec 2026)
+
+The questions are in `fixtures/chart-kinds`; Excel has not answered them yet.
+
+- **`ChartType`** makes and names pie of pie (68), bar of pie (71), the four surfaces (83 to 86) and cylinders, cones and pyramids (92 to 112).
+  Bubbles in space (87) and stock charts with volumes (90, 91) are still refused. `space.rs` of calc-doc writes the first ones from a flat chart.
+- **A pie with a second plot** is drawn as two pies, or a pie and a column, with the lines between them. `ChartView`'s `second` says which
+  slices stand there, by `ChartGroup.SplitType` and `SplitValue`. `Point.SecondaryPlot` moves one, which makes the split a custom one
+  (`custSplit`). ASSUMED: without a setting a third of the points, rounded up, stands there; the gap is `GapWidth` percent of the second radius.
+- **A surface seen from above** is drawn as a flat grid. Cylinders, cones and pyramids are kept and saved, but drawn as the other pillars are.
+
 ## 11. Open items
 
 - Value date/currency conversion is measured in section 9 but not implemented in this profile yet.

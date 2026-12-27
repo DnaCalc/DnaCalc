@@ -866,6 +866,8 @@ impl WorkbookAutomation {
         }
         on("TextRange2", "Font", Get, |m, t, c| m.drawing_part(t, c, "Font2"));
         on("TextRange2", "ParagraphFormat", Get, |m, t, c| m.drawing_part(t, c, "ParagraphFormat2"));
+        // In a shape Excel has no fields of charts.
+        on("TextRange2", "InsertChartField", Method, |_, _, c| Err(AutoError::not_modelled(c.label(), "dc-3zb90")));
         on("ParagraphFormat2", "Alignment", Get, |m, t, c| {
             no_args(c)?;
             m.shape_body(t, |shape, body| Ok(AutoValue::I4(match alignment(shape, body) { "ctr" => 2, "r" => 3, "just" => 4, "dist" => 5, _ => 1 })))

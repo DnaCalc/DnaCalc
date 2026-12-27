@@ -30,6 +30,7 @@ pub(crate) fn refilled(before: &Chart, after: &Chart, source: &CacheSource<'_>) 
                 (&mut series.categories, &plain.categories, &old.categories),
                 (&mut series.values, &plain.values, &old.values),
                 (&mut series.bubble_sizes, &plain.bubble_sizes, &old.bubble_sizes),
+                (&mut series.label_cells, &plain.label_cells, &old.label_cells),
             ] {
                 if plain == old {
                     data.clone_from(plain);
@@ -55,6 +56,7 @@ pub(crate) fn filled(chart: &Chart, source: &CacheSource<'_>) -> Chart {
                 (&mut series.categories, layouts.as_ref()),
                 (&mut series.values, layouts.as_ref()),
                 (&mut series.bubble_sizes, layouts.as_ref()),
+                (&mut series.label_cells, layouts.as_ref()),
             ] {
                 if let Some(data) = data
                     && let Some(cache) = cache_of(source, data, visibility)

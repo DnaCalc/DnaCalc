@@ -214,6 +214,7 @@ fn view(
             ("showGridLines", v.show_grid_lines),
             ("showRowColHeaders", v.show_row_col_headers),
             ("showZeros", v.show_zeros),
+            ("rightToLeft", v.right_to_left),
             ("showOutlineSymbols", v.show_outline_symbols),
         ] {
             if let Some(on) = flag {

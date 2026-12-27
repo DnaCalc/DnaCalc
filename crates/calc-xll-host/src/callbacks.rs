@@ -1149,8 +1149,15 @@ fn run(
                 Some(keep) => keep.as_logical().ok_or((INVALID_OPER, "xlAbort takes TRUE or FALSE".to_owned()))?,
                 None => true,
             };
-            let workbook = frame.state.borrow().workbook.clone().filter(|_| frame.kind == FrameKind::Macro);
-            CalcValue::logical(workbook.is_some_and(|workbook| workbook.interrupted(keep)))
+            let (workbook, escape) = {
+                let state = frame.state.borrow();
+                (state.workbook.clone(), state.escape.clone())
+            };
+            CalcValue::logical(match frame.kind {
+                FrameKind::Macro => workbook.is_some_and(|workbook| workbook.interrupted(keep)),
+                FrameKind::Entry => escape.is_some_and(|escape| escape(keep)),
+                _ => false,
+            })
         }
         XLF_DIALOG_BOX if frame.kind == FrameKind::Macro => {
             require(1)?;
@@ -1930,7 +1937,7 @@ mod tests {
             text_value("help.chm!1"),
             text_value("Adds two numbers."),
             text_value("The first number."),
-            text_value("The second number."),
+            text_value("The second number.#"),
         ];
         let docs = registration_docs(&values);
         assert_eq!(docs.argument_names, ["first", "second"]);

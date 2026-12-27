@@ -130,13 +130,15 @@ impl Pointed {
         let fits = |before: &str| {
             // After a comma another one is asked for. The RefEdit of a workbook's form takes the pick alone, as in Excel.
             picks != Picks::Sheet && before.trim_end().ends_with(',')
-                || picks == Picks::Formula && text.starts_with('=') && !before.is_empty() && before != "=" && (open(before) || !single)
+                || matches!(picks, Picks::Formula | Picks::Chart) && text.starts_with('=') && !before.is_empty() && before != "=" && (open(before) || !single)
         };
         let (before, after) = around.filter(|(before, _)| fits(before)).unwrap_or_else(|| {
-            let sign = if matches!(picks, Picks::Reference | Picks::Formula) { "=" } else { "" };
+            let sign = if matches!(picks, Picks::Reference | Picks::Formula | Picks::Chart) { "=" } else { "" };
             (sign.into(), String::new())
         });
-        Self { field: field.into(), before, after, written: text.into() }
+        // The pick names its sheet, so the name that stood before the cells goes.
+        let kept = if picks == Picks::Chart { without_sheet(&before).len() } else { before.len() };
+        Self { field: field.into(), before: before[..kept].into(), after, written: text.into() }
     }
 
     /// The text with `reference` in it.
@@ -155,6 +157,26 @@ impl Pointed {
     fn end(&self, reference: &str) -> u32 {
         (self.before.encode_utf16().count() + reference.encode_utf16().count()) as u32
     }
+}
+
+/// `text` without the name of a sheet at its end: `=SERIES(Data!` is `=SERIES(`.
+fn without_sheet(text: &str) -> &str {
+    let Some(named) = text.strip_suffix('!') else { return text };
+    let from = match named.strip_suffix('\'') {
+        // An apostrophe in a name is written twice.
+        Some(name) => {
+            let mut from = name.len();
+            loop {
+                let Some(at) = name[..from].rfind('\'') else { return text };
+                if !name[..at].ends_with('\'') {
+                    break at;
+                }
+                from = at - 1;
+            }
+        }
+        None => named.rfind(['(', ',', '=']).map_or(0, |at| at + 1),
+    };
+    &text[..from]
 }
 
 /// A cell, or a whole row, column or sheet, as its first and last row and column.
@@ -284,6 +306,55 @@ fn named(name: &str, sheets: &[(Sheet, String)]) -> Option<Sheet> {
     sheets.iter().find(|(_, own)| own.to_lowercase() == name.to_lowercase()).map(|(sheet, _)| *sheet)
 }
 
+/// Pointing at cells for a formula of a chart, which the person writes in a field of the page: a click on a cell puts it
+/// where the caret waits for one, or in the place of what is selected. Any other click is the page's own.
+#[derive(Clone, Copy)]
+pub struct FormulaPicks(StoredValue<Option<PickKeys>>);
+
+impl FormulaPicks {
+    /// `on`: the field has the focus and holds such a formula. `put` gives the field its text.
+    pub fn new(session: Session, field: NodeRef<leptos::html::Textarea>, on: Memo<bool>, put: impl Fn(String) + Copy + 'static) -> Self {
+        let keys = StoredValue::new(None);
+        Effect::new(move |_| {
+            keys.set_value(None);
+            if !on.get() {
+                return;
+            }
+            let written = StoredValue::new(None::<String>);
+            let text = move || field.get_untracked().map(|field| field.value());
+            keys.set_value(Some(start(session, Taker {
+                beside: true,
+                inside: Box::new(move || field.get_untracked().map(Into::into)),
+                takes: Box::new(move || {
+                    let text = text()?;
+                    let (from, to) = page_caret()?;
+                    let before = String::from_utf16_lossy(text.encode_utf16().take(from as usize).collect::<Vec<_>>().as_slice());
+                    let waits = from < to || before.trim_end().ends_with(['=', '(', ',']);
+                    (text.starts_with('=') && (waits || written.with_value(|written| written.as_ref() == Some(&text))))
+                        .then(|| ("chart-formula".to_owned(), Picks::Chart))
+                }),
+                text: Box::new(move |_| text()),
+                caret: Box::new(page_caret),
+                put: Box::new(move |_, text, end| {
+                    if let Some(field) = field.get_untracked() {
+                        field.set_value(&text);
+                        let _ = field.set_selection_range(end, end);
+                    }
+                    written.set_value(Some(text.clone()));
+                    put(text);
+                }),
+                focus: Box::new(move || if let Some(field) = field.get_untracked() { let _ = field.focus(); }),
+            })));
+        });
+        Self(keys)
+    }
+
+    /// F4 changes the dollar signs. The other keys stay with the text.
+    pub fn key(self, input: &KeyInput) -> bool {
+        input.key == "F4" && self.0.get_value().is_some_and(|keys| keys.key(input))
+    }
+}
+
 /// Ctrl with an arrow key, while the workbook looks for the edge of the data.
 #[derive(Clone, PartialEq)]
 struct Far {
@@ -342,7 +413,7 @@ pub(crate) fn start(session: Session, taker: Taker) -> PickKeys {
         }
         areas.push(area);
         let sheet = Sheet(slot, generation);
-        let named = takes().is_some_and(|(_, picks)| picks == Picks::Sheet);
+        let named = takes().is_some_and(|(_, picks)| matches!(picks, Picks::Sheet | Picks::Chart));
         let name = (named || untrack(|| session.active_sheet()) != Some(sheet))
             .then(|| untrack(|| session.summary())?.sheets.into_iter().find(|entry| entry.sheet == sheet).map(|entry| entry.name))
             .flatten();
@@ -481,7 +552,7 @@ pub(crate) fn start(session: Session, taker: Taker) -> PickKeys {
             return;
         };
         if taker.with_value(|taker| taker.beside)
-            && (kind == "focusin" || kind == "keydown" || kind != "pointermove" && spot(&target).is_none() && target.closest("[data-sheet-tab]").ok().flatten().is_none())
+            && (takes().is_none() || kind == "focusin" || kind == "keydown" || kind != "pointermove" && spot(&target).is_none() && target.closest("[data-sheet-tab]").ok().flatten().is_none())
         {
             return;
         }
@@ -587,6 +658,8 @@ mod tests {
         assert_eq!(["Two", "R1", "RC", "AB12", "True", "2025", "Q1 data", "Año"].map(sheet_prefix),
             ["Two!", "'R1'!", "'RC'!", "'AB12'!", "'True'!", "'2025'!", "'Q1 data'!", "Año!"]);
         assert_eq!(join((5, 5, 5, 5), (2, 7, 2, 7)), (2, 5, 5, 7));
+        let kept = ["=SERIES(Data!", "=SERIES(A!$A$1,'Ann''s, too'!", "='It''s'!", "=Data!", "=SERIES(", "=!"].map(without_sheet);
+        assert_eq!(kept, ["=SERIES(", "=SERIES(A!$A$1,", "=", "=", "=SERIES(", "="]);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

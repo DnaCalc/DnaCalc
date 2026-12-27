@@ -72,7 +72,7 @@ pub enum Kind {
     Toggle,
     /// Controls that the family places itself.
     Own(&'static Own),
-    /// Text the dialog shows.
+    /// Text the dialog shows. Without words of its own it says the text of its field, in at least the room of its empty lines.
     Note,
 }
 
@@ -146,6 +146,8 @@ pub enum Picks {
     Sheet,
     /// `=$B$2:$C$4`, but within a formula where the caret stands.
     Formula,
+    /// The same with the sheet always named, for the formula of a chart: `=SERIES(Data!$B$1,…)`.
+    Chart,
     /// Whole rows: `$1:$3`
     Rows,
     /// Whole columns: `$A:$B`

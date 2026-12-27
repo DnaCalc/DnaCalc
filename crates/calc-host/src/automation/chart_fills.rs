@@ -157,8 +157,8 @@ impl WorkbookAutomation {
     pub(super) fn chart_fill_member(&self, target: &ObjectRef, call: &Call<'_>) -> Option<Reply> {
         let ObjectKey::Report { item, .. } = &target.key else { return None };
         let (class, member, kind) = (class_name(target), call.member.name.as_str(), call.member.invoke);
-        if let ReportItem::ChartElement(_, _, ElementFace::Line) = item {
-            if kind == Get && matches!((class, member), ("LineFormat", "Visible" | "Weight" | "Transparency") | ("ColorFormat", "RGB" | "Brightness" | "TintAndShade" | "ObjectThemeColor")) {
+        if let ReportItem::ChartElement(_, element, ElementFace::Line) = item {
+            if kind == Get && !matches!(element, calc_object_model::ChartElement::Group(..)) && matches!((class, member), ("LineFormat", "Visible" | "Weight" | "Transparency") | ("ColorFormat", "RGB" | "Brightness" | "TintAndShade" | "ObjectThemeColor")) {
                 // No line, or one that fades: the style's own look answers nothing.
                 match self.element_tokens(target) {
                     Ok((Some(held), Some(plain))) if held == plain && (held == NO_LINE || held.starts_with("gradient:")) => {
@@ -193,6 +193,9 @@ impl WorkbookAutomation {
                 })),
                 _ => None,
             };
+        }
+        if class == "Interior" && matches!(member, "ColorIndex" | "Pattern") {
+            return Self::paint_of(target).map(|paint| self.interior_index(target, call, paint));
         }
         let ReportItem::ChartPaint(_, paint, level) = item else { return None };
         match (class, member, kind) {
@@ -276,6 +279,54 @@ impl WorkbookAutomation {
             let plain = token(&crate::chart_styles::plain(chart));
             (token(chart).or_else(|| plain.clone()), plain)
         })
+    }
+
+    /// `Interior.ColorIndex` and `Interior.Pattern` of a series, a point, the chart area or the plot area.
+    fn interior_index(&self, target: &ObjectRef, call: &Call<'_>, paint: Paint) -> Reply {
+        let index = call.member.name == "ColorIndex";
+        let (held, plain) = self.real_chart(target, |chart| Some((face(chart, paint, false)?, face(&crate::chart_styles::plain(chart), paint, false))))?
+            .ok_or_else(|| AutoError::excel(424, "Object required"))?;
+        let automatic = held.says_nothing() || plain.as_ref() == Some(&held);
+        if call.member.invoke == Get {
+            no_args(call)?;
+            return Ok(AutoValue::I4(match (automatic, held.none) {
+                (true, _) => -4105,
+                (_, true) => -4142,
+                _ if index => {
+                    let AutoValue::I4(bgr) = self.paint_color(target, call, paint)? else { return Err(geometry::type_mismatch()) };
+                    super::chart_format::palette_index(&format!("{:02X}{:02X}{:02X}", bgr & 0xFF, bgr >> 8 & 0xFF, bgr >> 16 & 0xFF))?
+                }
+                _ => 1,
+            }));
+        }
+        let asked = geometry::integer(one(call)?)?;
+        let color = match asked {
+            -4142 => None,
+            -4105 => {
+                return self.change_chart(target, call, |chart| {
+                    let own = plain.as_ref();
+                    if own.is_some_and(|own| own.none) {
+                        return put_face(chart, paint, false, None);
+                    }
+                    put_face(chart, paint, false, own.and_then(|own| own.color.as_deref()))?;
+                    // Without a color of the style nothing is said, and that is not the same as no fill.
+                    if own.is_none_or(|own| own.color.is_none()) {
+                        match paint {
+                            Paint::Area => chart.area_paint.no_fill = false,
+                            Paint::Plot => chart.plot_paint.no_fill = false,
+                            Paint::Series(key) => series_mut(chart, key)?.paint.no_fill = false,
+                            Paint::Point(key, point) => series_mut(chart, key)?.points.iter_mut().filter(|(at, _)| *at == point).for_each(|(_, own)| own.no_fill = false),
+                        }
+                    }
+                    Ok(())
+                });
+            }
+            1 if !index && !held.none => return Ok(AutoValue::Empty),
+            1 if !index => Some("FFFFFF".to_owned()),
+            asked if index => Some(super::chart_elements::palette_color(asked).ok_or_else(|| AutoError::excel(1004, "Unable to set the ColorIndex property of the Interior class"))?),
+            _ => return Err(AutoError::not_modelled(format!("{} of a chart other than solid or none", call.label()), OWNER)),
+        };
+        self.change_chart(target, call, |chart| put_face(chart, paint, false, color.as_deref()))
     }
 
     fn face_member(&self, target: &ObjectRef, call: &Call<'_>, paint: Paint, line: bool, (class, member, kind): (&str, &str, InvokeKind)) -> Reply {

@@ -51,6 +51,8 @@ pub struct Sizes<'a> {
     /// The room of a field that the page draws itself, with its label, instead of the frame. A field of its
     /// family's own drawing is always one of these.
     pub own: &'a dyn Fn(FieldId) -> Option<(f32, f32)>,
+    /// What a note says that has no words of its own ([`Kind::Note`]).
+    pub said: &'a dyn Fn(FieldId) -> Option<String>,
 }
 
 /// The room of a part that nothing says the size of.
@@ -388,8 +390,9 @@ fn place(field: &Field, x: f32, mut y: f32, width: f32, labels: f32, sizes: Size
             y + high
         }
         Kind::Note => {
-            let lines = wrapped(field.label, width, sizes);
-            let high = text_height(lines.len());
+            let own = field.label.trim().is_empty().then(|| (sizes.said)(id).unwrap_or_default());
+            let lines = wrapped(own.as_deref().unwrap_or(field.label), width, sizes);
+            let high = text_height(lines.len().max(field.label.lines().count()));
             out.push(Placed { lines, ..plain(id, Part::Note, Rect::new(x, y, width, high)) });
             y + high
         }
@@ -545,7 +548,7 @@ pub(crate) mod tests {
     use super::*;
 
     /// Every letter is five points wide.
-    pub(crate) const SIZES: Sizes<'static> = Sizes { text: &five, own: &|_| None };
+    pub(crate) const SIZES: Sizes<'static> = Sizes { text: &five, own: &|_| None, said: &|_| None };
 
     fn five(text: &str) -> f32 {
         text.chars().count() as f32 * 5.
@@ -607,6 +610,18 @@ pub(crate) mod tests {
         assert_eq!(shown.panels[0][0].lines.join(" "), text);
         assert!(shown.panels[0][0].lines.iter().all(|line| five(line) <= WIDEST));
         assert_eq!(shown.buttons.iter().map(|button| button.lines[0].as_str()).collect::<Vec<_>>(), ["OK"]);
+    }
+
+    #[test]
+    fn a_note_without_words_of_its_own_says_the_text_of_its_field() {
+        let spec = one(vec![Field::new("about", "\n\n\n", Kind::Note), Field::new("name", "Name", Kind::Edit { max_length: 255 })]);
+        let high = |said: &'static str| {
+            let shown = layout(&spec, &all, Sizes { said: &|_| Some(said.into()), ..SIZES });
+            assert_eq!(shown.panels[0][0].lines.join(" "), said);
+            shown.height
+        };
+        // It keeps the room of its empty lines, so a longer text moves nothing.
+        assert_eq!(high("Adds."), high("Adds two numbers, and says what they are together."));
     }
 
     #[test]

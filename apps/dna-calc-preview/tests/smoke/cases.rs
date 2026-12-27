@@ -9183,7 +9183,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-worksheet-picture='Pic PNG crop']"),
             Action::Wait(Check::Attr("[data-worksheet-picture='Pic PNG crop']", "aria-pressed", "true")),
             Action::Wait(Check::Text("mode", "Object")),
-            Action::Wait(Check::Value("name-box", "C3")),
+            Action::Wait(Check::Value("name-box", "Pic PNG crop")),
             Action::Keys("grid", "\u{e00c}"),
         ],
         checks: &[
@@ -28289,6 +28289,21 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Into("formula-bar", "=SERIES(Sheet1!$D$1,Sheet1!$A$2:$A$4,Sheet1!$D$2:$D$4,2)\u{e007}"),
             Action::Wait(Check::Text("[data-dnacalc=chart-parts] [data-entry='1']", "Plan")),
             Action::Wait(Check::Value("formula-bar", "=SERIES(Sheet1!$D$1,Sheet1!$A$2:$A$4,Sheet1!$D$2:$D$4,2)")),
+            // The mouse writes cells where the formula waits for them.
+            Action::Into("formula-bar", "=SERIES("),
+            Action::Click("[data-cell=C1]"),
+            Action::Wait(Check::Value("formula-bar", "=SERIES(Sheet1!$C$1")),
+            Action::Keys("formula-bar", ",Sheet1!$A$2:$A$4,"),
+            Action::Drag("[data-cell=C2]", "[data-cell=C4]"),
+            Action::Wait(Check::Value("formula-bar", "=SERIES(Sheet1!$C$1,Sheet1!$A$2:$A$4,Sheet1!$C$2:$C$4")),
+            Action::Keys("formula-bar", ",2)\u{e007}"),
+            Action::Wait(Check::Text("[data-dnacalc=chart-parts] [data-entry='1']", "Q2")),
+            // What the chart refuses stays to be corrected.
+            Action::Into("formula-bar", "=SERIES(1+\u{e007}"),
+            Action::Wait(Check::Js("the bar has the keys again", "document.activeElement?.dataset.dnacalc === 'formula-bar'")),
+            Action::Wait(Check::Value("formula-bar", "=SERIES(1+")),
+            Action::Keys("formula-bar", "\u{e00c}"),
+            Action::Wait(Check::Value("formula-bar", "=SERIES(Sheet1!$C$1,Sheet1!$A$2:$A$4,Sheet1!$C$2:$C$4,2)")),
             Action::Click("[data-dnacalc=chart-parts] [data-chart-text=title]"),
             Action::Wait(Check::Value("formula-bar", "")),
             Action::Into("formula-bar", "=Sheet1!A2\u{e007}"),
@@ -28538,6 +28553,38 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    // In Excel the selection moves as the button goes down, not when it is let go.
+    Case {
+        name: "A press selects before the button is let go: cells, headings, a sheet's tab, and out of an entry",
+        actions: &[
+            Action::PressHeld("[data-cell=B3]", "", Check::Js("the cell is selected while the button is down", "[...document.querySelectorAll('td[aria-selected=true]')].map(cell => cell.dataset.cell).join() === 'B3' && document.querySelector('td.dna-active').dataset.cell === 'B3'")),
+            Action::Wait(Check::Js("and stays selected", "[...document.querySelectorAll('td[aria-selected=true]')].map(cell => cell.dataset.cell).join() === 'B3' && document.querySelector('td.dna-active').dataset.cell === 'B3'")),
+            Action::PressHeld("[data-cell=D5]", "\u{e009}", Check::Js("Ctrl adds a cell at once", "[...document.querySelectorAll('td[aria-selected=true]')].map(cell => cell.dataset.cell).join() === 'B3,D5' && document.querySelector('td.dna-active').dataset.cell === 'D5'")),
+            Action::Wait(Check::Js("the click after it changes nothing", "[...document.querySelectorAll('td[aria-selected=true]')].map(cell => cell.dataset.cell).join() === 'B3,D5' && document.querySelector('td.dna-active').dataset.cell === 'D5'")),
+            Action::PressHeld("[data-cell=D5]", "\u{e009}", Check::Js("Ctrl takes it away again", "[...document.querySelectorAll('td[aria-selected=true]')].map(cell => cell.dataset.cell).join() === 'B3' && document.querySelector('td.dna-active').dataset.cell === 'B3'")),
+            Action::PressHeld("[data-cell=C4]", "\u{e008}", Check::Js("Shift extends at once", "[...document.querySelectorAll('td[aria-selected=true]')].map(cell => cell.dataset.cell).join() === 'B3,C3,B4,C4' && document.querySelector('td.dna-active').dataset.cell === 'B3'")),
+            Action::PressHeld("[data-sheet-column=C]", "", Check::Js("the column is selected", "document.querySelector('[data-cell=C1]').ariaSelected === 'true' && document.querySelector('[data-cell=C9]').ariaSelected === 'true' && document.querySelector('[data-cell=B3]').ariaSelected !== 'true'")),
+            Action::PressHeld("[data-sheet-column=E]", "\u{e009}", Check::Js("and another with Ctrl", "document.querySelector('[data-cell=C1]').ariaSelected === 'true' && document.querySelector('[data-cell=E9]').ariaSelected === 'true' && document.querySelector('[data-cell=D1]').ariaSelected !== 'true'")),
+            Action::Wait(Check::Js("both stay", "document.querySelector('[data-cell=C1]').ariaSelected === 'true' && document.querySelector('[data-cell=E9]').ariaSelected === 'true' && document.querySelector('[data-cell=D1]').ariaSelected !== 'true'")),
+            Action::PressHeld("[aria-rowindex='4'] th", "", Check::Js("the row is selected", "document.querySelector('[data-cell=A4]').ariaSelected === 'true' && document.querySelector('[data-cell=F4]').ariaSelected === 'true' && document.querySelector('[data-cell=C1]').ariaSelected !== 'true'")),
+            Action::PressHeld("[aria-rowindex='6'] th", "\u{e008}", Check::Js("Shift takes the rows between", "document.querySelector('[data-cell=A4]').ariaSelected === 'true' && document.querySelector('[data-cell=F6]').ariaSelected === 'true' && document.querySelector('[data-cell=A7]').ariaSelected !== 'true'")),
+            Action::PressHeld(".dna-sheet-corner", "", Check::Js("the corner takes the whole sheet", "document.querySelector('[data-cell=A1]').ariaSelected === 'true' && document.querySelector('[data-cell=F9]').ariaSelected === 'true'")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "7"),
+            Action::PressHeld("[data-cell=C2]", "", Check::Js("the entry is in its cell and the next cell is selected",
+                "document.querySelector('[data-cell=A1]').textContent.trim() === '7' && document.querySelector('td.dna-active').dataset.cell === 'C2' && !document.querySelector('.dna-inline-editor')")),
+            Action::Keys("grid", "8"),
+            Action::DragHeld("[data-cell=B5]", "[data-cell=C6]", Check::Js("a drag goes on from a press that left an entry", "[...document.querySelectorAll('td[aria-selected=true]')].map(cell => cell.dataset.cell).join() === 'B5,C5,B6,C6' && document.querySelector('td.dna-active').dataset.cell === 'B5'")),
+            Action::Keys("grid", "9"),
+            Action::PressHeld("[data-sheet-column=D]", "", Check::Js("a heading takes an entry too", "document.querySelector('[data-cell=D1]').ariaSelected === 'true' && document.querySelector('[data-cell=D9]').ariaSelected === 'true' && document.querySelector('[data-cell=B5]').ariaSelected !== 'true'")),
+            Action::Wait(Check::Text("[data-cell=B5]", "9")),
+            Action::Click("[data-dnacalc=new-sheet]"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button[data-sheet-tab]:nth-of-type(2)", "aria-current", "true")),
+            Action::PressHeld("[aria-label='Worksheets'] button[data-sheet-tab]:nth-of-type(1)", "", Check::Attr("[aria-label='Worksheets'] button[data-sheet-tab]:nth-of-type(1)", "aria-current", "true")),
+            Action::Wait(Check::Text("[data-cell=C2]", "8")),
+        ],
+        checks: &[Check::Text("mode", "Ready"), Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -28550,7 +28597,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 731;
+const DIALOG_CASES: usize = 732;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -33221,4 +33268,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("chart-shadow", 728),
     dialog_single_case("drag-frozen-panes", 729),
     dialog_single_case("chart-range-drag", 730),
+    dialog_single_case("press-selects", 731),
 ];

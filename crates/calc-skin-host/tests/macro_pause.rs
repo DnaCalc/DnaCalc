@@ -2183,7 +2183,8 @@ fn a_click_runs_the_macro_of_an_object() {
         list: Default::default(),
     };
     let controls = vec![control(1, "Go", "Button", "[0]!Clicked"), control(3, "Tick", "CheckBox", "Quick"), control(5, "Lost", "Button", "[0]!Gone"),
-        control(7, "Add", "Button", "[0]!'Named 4, \"by \"'"), control(9, "Few", "Button", "[0]!'Named 4'"), control(11, "Kept", "Button", "[0]!_xludf.Quick")];
+        control(7, "Add", "Button", "[0]!'Named 4, \"by \"'"), control(9, "Few", "Button", "[0]!'Named 4'"), control(11, "Kept", "Button", "[0]!_xludf.Quick"),
+        control(13, "Tool", "Button", "[0]!Addin.Clicked")];
     let edit = calc_host::SkinIntent::Edit { edits: vec![calc_host::CellEdit::Controls { sheet, controls }] };
     assert!(bench.session.borrow_mut().dispatch(edit).accepted());
 
@@ -2203,6 +2204,22 @@ fn a_click_runs_the_macro_of_an_object() {
     // Excel's file format marks a macro whose name could be a later function's.
     bench.use_object("Kept", ObjectUse::Press).unwrap();
     assert_eq!(bench.cell(3, 1), "Kept");
+    // A command of an add-in runs when the program has time.
+    struct Commands(RefCell<Vec<String>>);
+    impl calc_host::automation::AddinCommands for Commands {
+        fn knows(&self, name: &str) -> bool {
+            name.eq_ignore_ascii_case("ADDIN.CLICKED")
+        }
+        fn run(&self, name: &str) -> Result<(), String> {
+            self.0.borrow_mut().push(name.to_owned());
+            Ok(())
+        }
+    }
+    let commands = Rc::new(Commands(RefCell::default()));
+    bench.runtime.set_addin_commands(commands.clone());
+    bench.use_object("Tool", ObjectUse::Press).unwrap();
+    let _ = bench.runtime.run_due_scheduled_macro(true);
+    assert_eq!(*commands.0.borrow(), ["Addin.Clicked"]);
     assert_eq!(bench.failures(), Vec::<String>::new());
 }
 

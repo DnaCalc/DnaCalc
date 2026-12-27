@@ -50,6 +50,37 @@ impl WorkbookAutomation {
                 Ok(())
             })
         });
+        on("ChartArea", "ClearFormats", Method, |m, t, c| {
+            no_args(c)?;
+            m.change_chart(t, c, |chart| {
+                clear(chart);
+                Ok(())
+            })?;
+            Ok(AutoValue::Bool(true))
+        });
+        on("ChartArea", "ClearContents", Method, |m, t, c| {
+            no_args(c)?;
+            let AutoValue::Object(chart) = m.invoke_named(t, "Parent", Get, &[])? else { return Err(geometry::type_mismatch()) };
+            let AutoValue::Object(all) = m.invoke_named(&chart, "SeriesCollection", Method, &[])? else { return Err(geometry::type_mismatch()) };
+            for _ in 0..geometry::integer(&m.invoke_named(&all, "Count", Get, &[])?)? {
+                let AutoValue::Object(first) = m.invoke_named(&all, "Item", Method, &[AutoValue::I4(1)])? else { return Err(geometry::type_mismatch()) };
+                m.invoke_named(&first, "Delete", Method, &[])?;
+            }
+            Ok(AutoValue::Bool(true))
+        });
+        on("ChartArea", "Clear", Method, |m, t, c| {
+            no_args(c)?;
+            m.invoke_named(t, "ClearContents", Method, &[])?;
+            m.invoke_named(t, "ClearFormats", Method, &[])
+        });
+        on("PlotArea", "ClearFormats", Method, |m, t, c| {
+            no_args(c)?;
+            m.change_chart(t, c, |chart| {
+                (chart.plot_fill, chart.plot_paint, chart.plot_border) = Default::default();
+                Ok(())
+            })?;
+            Ok(AutoValue::Bool(true))
+        });
         on("Series", "ClearFormats", Method, |m, t, c| {
             no_args(c)?;
             let place = m.series_at(t)?.0;
