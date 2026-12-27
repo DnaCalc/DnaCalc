@@ -320,8 +320,8 @@ fn processor(name: &Value) -> Result<calc_func::Processor, String> {
 
 /// The version of Excel a case answers as: that of the build that answered it (`16.0.20625.20232`), and the newest when
 /// it names none or one that DNA Calc does not know.
-fn excel_version(build: &Value) -> calc_func::ExcelVersion {
-    let number = build.as_str().and_then(|build| build.split('.').find_map(|part| part.parse().ok().filter(|n| *n > 1000)));
+pub(crate) fn excel_version(build: Option<&str>) -> calc_func::ExcelVersion {
+    let number = build.and_then(|build| build.split('.').find_map(|part| part.parse().ok().filter(|n| *n > 1000)));
     calc_func::ExcelVersion::known().find(|version| Some(version.build()) == number).unwrap_or_default()
 }
 
@@ -342,7 +342,7 @@ pub fn lay_out(
             calc_mode: Some(CalcMode::Manual),
             locale,
             numeric: processor(&case["processor"])?.numeric_mode().map_err(|e| e.to_string())?,
-            excel_version: excel_version(&case["excel_build"]),
+            excel_version: excel_version(case["excel_build"].as_str()),
             ..HostOptions::default()
         },
     )

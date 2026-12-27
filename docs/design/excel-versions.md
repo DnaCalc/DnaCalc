@@ -81,7 +81,7 @@ suspected.
 - Every answer keeps its full build, such as 16.0.20625.20232, with its processor and region. New answers are added beside
   older ones and never replace them.
 - Comparing as 2611 uses the answers of 2611. Another version's answer counts as "assumed unchanged", and not at all where a
-  known change lies between. `witness judge` does not do this yet: it takes the newest build's answer.
+  known change lies between. `cargo xtask corpus` answers as the version its capture names. `witness judge` does not do this yet: it takes the newest build's answer.
 - A set of answers that names no build proves nothing about versions.
 
 ## When Excel is updated
