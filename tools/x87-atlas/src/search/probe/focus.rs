@@ -107,12 +107,14 @@ impl ExpTable {
     }
 }
 
+mod atan;
 mod log;
 mod trig;
 
 pub(crate) enum Focus {
     Exp(Box<ExpTable>),
     SmallExp,
+    Atan { small: bool },
     Trig { name: &'static str, small: bool },
     Log { plus: bool, near: bool },
 }
@@ -126,6 +128,9 @@ impl Focus {
             ("F2XM1", "small") => Some(Self::SmallExp),
             ("FPTAN" | "FSIN" | "FCOS" | "FSINCOS", _) => Some(Self::Trig {
                 name: op.name,
+                small: path == "small",
+            }),
+            ("FPATAN", "small" | "table") => Some(Self::Atan {
                 small: path == "small",
             }),
             _ if op.logarithm() => Some(Self::Log {
@@ -146,6 +151,7 @@ impl Focus {
                 }
             }
             Self::SmallExp => small_exp(rng),
+            Self::Atan { small } => return atan::draw(rng, *small),
             Self::Trig { name, small } => trig::draw(rng, name, *small),
             Self::Log { plus, near } => {
                 let x = if *near {

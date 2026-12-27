@@ -149,6 +149,17 @@ whether the choice can survive into the sine or cosine correction
 before selecting a centre. For example, try
 `search --only FPTAN --path table --seed 7175 --draws 5000 --focus 20000`.
 
+For Intel FPATAN solve in 67-bit quotient units. Aim at the cut
+in one half of the series while the cubic correction is crossing
+a unit of the quotient. Invert the table transform, then vary x
+until a representable y gives that same quotient. Reproduce the
+table and direct probes with these arguments.
+
+```text
+search --only FPATAN --path table --seed 6250 --draws 5000 --focus 10000
+search --only FPATAN --path small --seed 6251 --draws 5000 --focus 100000
+```
+
 `--focus N` controls these extra attempts per path (default four
 times the draw budget). The
 `focus` line gives attempts and candidates passed to the usual
