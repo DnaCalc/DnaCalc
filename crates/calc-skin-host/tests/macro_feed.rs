@@ -2499,4 +2499,42 @@ fn dc_mlgfi__a_window_pastes_what_the_window_of_another_workbook_copied_or_cut()
         let again = HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
         assert_eq!(tables(&again), expected, "saved and opened again");
     }
+
+    // A note and a comment with its reply move too, though the other workbook has a comment of its own (dc-5mava).
+    let review = |session: &Rc<RefCell<HostSession>>, row, threaded, parent, author: &str, text: &str| {
+        let sheet = session.borrow().host().sheets()[0].id();
+        let at = calc_host::value::CellKey::new(sheet, row, 1).unwrap();
+        let action = calc_host::ReviewAction::Create { parent, threaded, author: author.into(), text: text.into(), timestamp: "2026-12-27T00:00:00Z".into() };
+        let revision = session.borrow().host().revision().get();
+        let made = session.borrow_mut().dispatch(calc_host::SkinIntent::Command(calc_host::WorkbookCommand::ReviewAction { at, revision, action }));
+        assert!(made.accepted(), "{:?}", made.error);
+    };
+    review(&first, 31, true, None, "Ann", "Is this right?");
+    review(&first, 31, true, Some(0), "Cas", "It is");
+    review(&first, 32, false, None, "Ann", "A note");
+    review(&second, 31, true, None, "Bea", "Stays");
+    mark(&one);
+    mark(&two);
+    let notes = |session: &HostSession| {
+        let sheet = session.host().sheets()[0].id();
+        let notes = session.host().model().definitions().review_notes(sheet).iter().filter(|note| !note.compatibility)
+            .map(|note| (note.at.row(), note.at.column(), note.author.clone(), note.text.clone())).collect::<std::collections::BTreeSet<_>>();
+        notes
+    };
+    let (home, before) = (notes(&first.borrow()), notes(&second.borrow()));
+    assert_eq!((home.len(), before.len()), (3, 1));
+    one.run(Operation::CutCells { workbook: stamp(&one).workbook, copy: 10, from: area(from, 31, 1, 32, 1) }).unwrap();
+    mark(&two);
+    two.run(Operation::PasteCut { workbook: there, to: area(to, 31, 4, 31, 4) }).unwrap();
+    let moved = home.iter().map(|(row, _, author, text)| (*row, 4, author.clone(), text.clone())).chain(before.clone()).collect();
+    for (session, expected) in [(&first, Default::default()), (&second, moved)] {
+        assert_eq!(notes(&session.borrow()), expected);
+        let mut bytes = Vec::new();
+        session.borrow_mut().save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        let again = HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        assert_eq!(notes(&again), expected, "saved and opened again");
+    }
+    two.run(Operation::Undo).unwrap();
+    one.run(Operation::Undo).unwrap();
+    assert_eq!((notes(&first.borrow()), notes(&second.borrow())), (home, before));
 }
