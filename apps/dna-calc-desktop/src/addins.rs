@@ -1072,10 +1072,6 @@ impl AddinProvider for Provider<'_> {
     }
 }
 
-#[cfg(test)]
-#[path = "addins_tests.rs"]
-mod tests;
-
 /// The asynchronous returns of the add-ins of `native`, for a call that waits for them.
 pub(crate) fn async_source(native: std::rc::Weak<calc_xll_host::XllHost>) -> calc_host::AsyncSource {
     std::rc::Rc::new(move |requests| {
@@ -1085,3 +1081,7 @@ pub(crate) fn async_source(native: std::rc::Weak<calc_xll_host::XllHost>) -> cal
         returned.map(|one| (one.request, one.value.unwrap_or_else(failed))).collect()
     })
 }
+
+#[cfg(test)]
+#[path = "addins_tests.rs"]
+mod tests;
