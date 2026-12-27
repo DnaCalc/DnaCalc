@@ -1498,6 +1498,7 @@ impl WorkbookAutomation {
                     ReportItem::Shape(id)
                     | ReportItem::TextFrame2(id)
                     | ReportItem::TextRange2(id)
+                    | ReportItem::ShapeTextPart(id, _)
                     | ReportItem::FillFormat(id)
                     | ReportItem::LineFormat(id)
                     | ReportItem::ConnectorFormat(id)
@@ -2257,6 +2258,9 @@ impl WorkbookAutomation {
     /// "b" typed with vbCr read back as "a" LF "b").
     pub(super) fn range_text(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
+        if let Some(part) = self.part_text(target) {
+            return part;
+        }
         let id = Self::shape_id_of(target)?;
         self.read_host(target, |s, sheet, _| {
             let shape = Self::shape_of(s, sheet, id)?;
@@ -2266,6 +2270,9 @@ impl WorkbookAutomation {
     pub(super) fn range_put_text(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let id = Self::shape_id_of(target)?;
         let text = text_arg(call.args.last().ok_or_else(geometry::bad_count)?)?;
+        if Self::part_of_text(target).is_some() {
+            return self.put_part_text(target, call, &text);
+        }
         self.shape_command(target, call, ShapeChange::Text { id, text })
     }
     fn colour_child(&self, target: &ObjectRef, call: &Call<'_>, line: bool) -> Reply {
@@ -2274,7 +2281,7 @@ impl WorkbookAutomation {
             return self.paint_next(target, call);
         }
         let (workbook, sheet, item) = Self::report_key(target)?;
-        if let ReportItem::ShapeTextColour(_) = item {
+        if let ReportItem::ShapeTextColour(..) = item {
             return Ok(report(workbook, sheet, "ColorFormat", item));
         }
         let id = Self::shape_id_of(target)?;

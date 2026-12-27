@@ -263,10 +263,10 @@ fn explicit_shape_text_runs_survive_save_and_reopen() {
     shape.body.colour = Some(ShapeColour::Rgb(0xff0000));
     shape.body.underline = true;
     shape.body.runs = vec![vec![
-        ShapeTextRun { text: "A&".into(), face: None, size: 1200, bold: true, italic: false, underline: true, colour: Some(ShapeColour::Rgb(0xff0000)) },
-        ShapeTextRun { text: "B".into(), face: Some("A&B\"C".into()), size: 1000, bold: false, italic: true, underline: false, colour: None },
+        ShapeTextRun { text: "A&".into(), face: None, size: 1200, bold: true, italic: false, underline: true, colour: Some(ShapeColour::Rgb(0xff0000)), look: Default::default() },
+        ShapeTextRun { text: "B".into(), face: Some("A&B\"C".into()), size: 1000, bold: false, italic: true, underline: false, colour: None, look: Default::default() },
     ], vec![
-        ShapeTextRun { text: "C".into(), face: None, size: 1000, bold: false, italic: true, underline: false, colour: None },
+        ShapeTextRun { text: "C".into(), face: None, size: 1000, bold: false, italic: true, underline: false, colour: None, look: Default::default() },
     ]];
     shapes.push(shape.clone());
     let model = edited(&loaded, vec![WorkbookOp::SetShapes { sheet, shapes }]);
@@ -283,6 +283,60 @@ fn explicit_shape_text_runs_survive_save_and_reopen() {
     changed = saved_shape.clone();
     changed.body.face = Some("Changed".into());
     assert!(changed.body.rich_runs_for(changed.text.as_ref().unwrap()).is_none());
+}
+
+/// What letters and paragraphs of a shape state is saved, also where the file has the shape already, and a new text there.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn looks_of_letters_and_paragraphs_survive_save_and_reopen() {
+    use calc_doc::model::{ParagraphLook, RunLook, TextSpace};
+    let look = RunLook {
+        east_asian: Some("+mn-ea".into()), complex: Some("Tahoma".into()), symbol: Some("Wingdings".into()), underline: Some("dbl".into()), strike: Some("sngStrike".into()),
+        caps: Some("small".into()), baseline: Some(-25_000), spacing: Some(-150), kerning: Some(1200),
+    };
+    let set = |shape: &mut Shape, runs: Vec<Vec<(&str, RunLook)>>| {
+        let of = |(text, look): (&str, RunLook)| ShapeTextRun { text: text.into(), face: Some("+mn-lt".into()), look, ..shape.body.run_of("") };
+        let runs: Vec<Vec<ShapeTextRun>> = runs.into_iter().map(|runs| runs.into_iter().map(of).collect()).collect();
+        shape.text = Some(runs.iter().map(|runs| runs.iter().map(|run| run.text.as_str()).collect()).collect());
+        shape.body.set_runs(runs);
+    };
+    let save = |loaded: &calc_doc::LoadedWorkbook, shape: &Shape| {
+        let sheet = first_sheet(loaded);
+        let mut shapes = loaded.model().definitions().shapes(sheet).to_vec();
+        shapes.retain(|held| held.id != shape.id);
+        shapes.push(shape.clone());
+        let model = edited(loaded, vec![WorkbookOp::SetShapes { sheet, shapes }]);
+        let again = load(&save_model(loaded, &model).0);
+        let read = again.sheets()[0].shapes().shapes.iter().find(|held| held.name == shape.name).unwrap().clone();
+        assert_eq!((&read.text, &read.body), (&shape.text, &shape.body));
+        (again, read)
+    };
+    let mut shape = new_shape(22);
+    shape.name = "Looks".into();
+    set(&mut shape, vec![vec![("one ", RunLook::default()), ("two", look.clone())], vec![], vec![("three", RunLook::default())]]);
+    (shape.body.size, shape.body.anchor) = (Some(1100), Some("t".into()));
+    (shape.body.vertical_overflow, shape.body.horizontal_overflow) = (Some("clip".into()), Some("clip".into()));
+    shape.body.alignment = vec![Some("ctr".into()), Some("l".into()), Some("r".into())];
+    shape.body.paragraphs = vec![
+        ParagraphLook { left: Some(12_700), first: Some(-6_350), within: Some(TextSpace::Lines(150_000)), after: Some(TextSpace::Points(600)), ..Default::default() },
+        ParagraphLook::default(),
+        ParagraphLook { level: Some(2), right: Some(25_400), on_line: Some("ctr".into()), right_to_left: Some(true), hanging: Some(false), ..Default::default() },
+    ];
+    let (loaded, mut shape) = save(&load(WORKBOOK), &shape);
+    // Another part, with the same text.
+    set(&mut shape, vec![vec![("on", look.clone()), ("e two", RunLook::default())], vec![], vec![("three", look.clone())]]);
+    shape.body.paragraphs[0].after = None;
+    shape.body.paragraphs[1].before = Some(TextSpace::Points(300));
+    let (loaded, mut shape) = save(&loaded, &shape);
+    // Another text.
+    set(&mut shape, vec![vec![("new ", RunLook::default()), ("words", look)]]);
+    shape.body.alignment.truncate(1);
+    shape.body.paragraphs.truncate(1);
+    let (loaded, mut shape) = save(&loaded, &shape);
+    // One font for all.
+    set(&mut shape, vec![vec![("new words", RunLook::default())]]);
+    shape.body.paragraphs.clear();
+    save(&loaded, &shape);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

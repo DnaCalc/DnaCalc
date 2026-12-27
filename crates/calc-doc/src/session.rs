@@ -434,7 +434,7 @@ fn read_look(
             // counts as unread; the extension's lengths and gradient are applied to the bar.
             let extension_only =
                 rule.kind == "dataBar" && rule.extension_id.is_some() && rule.data_bar.is_some();
-            if rule.unread && !extension_only {
+            if rule.unread && !extension_only || rule.format.is_some() {
                 return Err(SessionRefusal::Content {
                     what: "conditional formats this version does not read",
                 });
@@ -879,6 +879,7 @@ mod tests {
             priority,
             stop_if_true: false,
             dxf: None,
+            format: None,
             operator: None,
             formulas: Vec::new(),
             text: None,

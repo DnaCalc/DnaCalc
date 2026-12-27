@@ -144,14 +144,10 @@ fn dxf_of(
     session: &HostSession,
     rule: &calc_doc::ConditionalRule,
 ) -> Result<DifferentialFormat, AutoError> {
-    let Some(id) = rule.dxf else {
+    if rule.dxf.is_none() && rule.format.is_none() {
         return Ok(DifferentialFormat::default());
-    };
-    session
-        .host()
-        .styles()
-        .differential_formats
-        .get(id as usize)
+    }
+    rule.differential(session.host().styles())
         .cloned()
         .ok_or_else(|| {
             AutoError::not_modelled(

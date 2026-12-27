@@ -395,7 +395,7 @@ pub use calc_doc_model::{
     ChartAnchor, ChartErrorBars, ChartLabels, ChartTrendline, CustomGeometry, DrawingNode, FormControl,
     GeometryCommand, GeometryPath, LineEnd, PictureMedia, Shape, ShapeBody, ShapeColour, ShapeFill,
     ShapeGradient, ShapeKind, ShapeLine, ShapePattern, ShapePicture, ShapeEffects, ShapeShadow, ShapeStyle,
-    ShapeStyleRef, ShapeTextRun, Sparkline, SparklineGroup,
+    DEFAULT_TEXT_SIZE, ParagraphLook, RunLook, ShapeStyleRef, ShapeTextRun, TextSpace, Sparkline, SparklineGroup,
 };
 pub use shapes::{DrawingItem, Points, ShapeChange, ShapeOrder, shape_layers};
 pub use sparkline_styles::{SPARKLINE_COLORS, SparklineStyle, sparkline_style_of, sparkline_styles};

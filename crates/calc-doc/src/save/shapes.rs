@@ -9,7 +9,7 @@ use super::{SaveRefusal, text::attribute_value};
 use calc_doc_model::{
     CustomGeometry, GeometryCommand, GeometryPoint,
     ChartAnchor, DrawingPoint, LineEnd, Shape, ShapeColour, ShapeEffects, ShapeFill, ShapeGradient, ShapeKind, ShapeShadow, ShapeStyle,
-    ShapeLine, ShapeLink,
+    ParagraphLook, RunLook, ShapeLine, ShapeLink, TextSpace,
 };
 use std::collections::BTreeMap;
 
@@ -779,15 +779,8 @@ fn object(shape: &Shape, remap: &Names, media: &MediaRels, stored: &StoredElemen
         );
         let default_align = if text_box { None } else { Some("l") };
         let align_of = |index: usize| -> String {
-            match body
-                .alignment
-                .get(index)
-                .and_then(|a| a.as_deref())
-                .or(default_align)
-            {
-                Some(align) => format!("<a:pPr algn=\"{}\"/>", attribute_text(align)),
-                None => String::new(),
-            }
+            let align = body.alignment.get(index).and_then(|a| a.as_deref()).or(default_align);
+            paragraph_element(align, body.paragraphs.get(index).unwrap_or(&Default::default()))
         };
         let size = body.size.unwrap_or(1100);
         let run_font = {
@@ -798,8 +791,11 @@ fn object(shape: &Shape, remap: &Names, media: &MediaRels, stored: &StoredElemen
             if body.italic {
                 attributes.push_str(" i=\"1\"");
             }
-            if body.underline {
+            if body.underline && body.look.underline.is_none() {
                 attributes.push_str(" u=\"sng\"");
+            }
+            for (name, value) in look_attributes(&body.look) {
+                attributes.push_str(&attribute(name, &value));
             }
             let colour = match &body.colour {
                 Some(c) => {
@@ -809,18 +805,8 @@ fn object(shape: &Shape, remap: &Names, media: &MediaRels, stored: &StoredElemen
                 }
                 None => String::new(),
             };
-            let face = match &body.face {
-                Some(face) if !face.is_empty() && !face.starts_with('+')
-                    && !face.chars().any(|c| c.is_control() || matches!(c, '\u{fffe}' | '\u{ffff}')) => {
-                    let mut element = b"<a:latin typeface=".to_vec();
-                    attribute_value(face, &mut element);
-                    element.extend(b"/>");
-                    String::from_utf8(element).expect("typeface is UTF-8")
-                }
-                Some(_) => return Err(fail("The typeface cannot be represented")),
-                None => String::new(),
-            };
-            (attributes, colour, face)
+            let faces = String::from_utf8(typefaces(body.face.as_deref(), &body.look).map_err(fail)?).expect("typefaces are UTF-8");
+            (attributes, colour, faces)
         };
         let lang = shape.lang.as_deref().unwrap_or("en-US");
         let paragraphs = shape.text.as_deref().unwrap_or(&[]);
@@ -844,18 +830,20 @@ fn object(shape: &Shape, remap: &Names, media: &MediaRels, stored: &StoredElemen
                 out.extend(format!("<a:endParaRPr lang=\"{lang}\" sz=\"{size}\"/>").as_bytes());
             } else if let Some(runs) = rich_runs.and_then(|runs| runs.get(index)) {
                 for run in runs {
-                    out.extend(format!("<a:r><a:rPr lang=\"{lang}\" sz=\"{}\" b=\"{}\" i=\"{}\" u=\"{}\">",
-                        run.size, u8::from(run.bold), u8::from(run.italic), if run.underline { "sng" } else { "none" }).as_bytes());
+                    let mut attributes = format!("sz=\"{}\" b=\"{}\" i=\"{}\"", run.size, u8::from(run.bold), u8::from(run.italic));
+                    if run.look.underline.is_none() {
+                        attributes.push_str(if run.underline { " u=\"sng\"" } else { " u=\"none\"" });
+                    }
+                    for (name, value) in look_attributes(&run.look) {
+                        attributes.push_str(&attribute(name, &value));
+                    }
+                    out.extend(format!("<a:r><a:rPr lang=\"{lang}\" {attributes}>").as_bytes());
                     if let Some(c) = &run.colour {
                         out.extend(b"<a:solidFill>");
                         colour(c, out).map_err(fail)?;
                         out.extend(b"</a:solidFill>");
                     }
-                    if let Some(face) = &run.face {
-                        out.extend(b"<a:latin typeface=");
-                        attribute_value(face, out);
-                        out.extend(b"/>");
-                    }
+                    out.extend(typefaces(run.face.as_deref(), &run.look).map_err(fail)?);
                     out.extend(b"</a:rPr><a:t xml:space=\"preserve\">");
                     element_text(&run.text, out);
                     out.extend(b"</a:t></a:r>");
@@ -875,6 +863,80 @@ fn object(shape: &Shape, remap: &Names, media: &MediaRels, stored: &StoredElemen
         out.extend(b"</xdr:txBody></xdr:sp>");
     }
     Ok(())
+}
+
+fn attribute(name: &str, value: &str) -> String {
+    let mut quoted = Vec::new();
+    attribute_value(value, &mut quoted);
+    format!(" {name}={}", String::from_utf8(quoted).expect("attributes are UTF-8"))
+}
+
+/// The attributes of `a:rPr` for what a run states beside its size, weight, slant and single underline.
+pub(super) fn look_attributes(look: &RunLook) -> Vec<(&'static str, String)> {
+    let number = |value: Option<i64>| value.map(|value| value.to_string());
+    [
+        ("u", look.underline.clone()), ("strike", look.strike.clone()), ("kern", number(look.kerning)), ("cap", look.caps.clone()),
+        ("spc", number(look.spacing)), ("baseline", number(look.baseline)),
+    ].into_iter().filter_map(|(name, value)| Some((name, value?))).collect()
+}
+
+/// `a:latin`, `a:ea`, `a:cs` or `a:sym`.
+pub(super) fn typeface(element: &str, face: &str) -> Result<Vec<u8>, &'static str> {
+    if face.is_empty() || face.chars().any(|c| c.is_control() || matches!(c, '\u{fffe}' | '\u{ffff}')) {
+        return Err("The typeface cannot be represented");
+    }
+    let mut out = format!("<a:{element} typeface=").into_bytes();
+    attribute_value(face, &mut out);
+    out.extend(b"/>");
+    Ok(out)
+}
+
+fn typefaces(latin: Option<&str>, look: &RunLook) -> Result<Vec<u8>, &'static str> {
+    let faces = [("latin", latin), ("ea", look.east_asian.as_deref()), ("cs", look.complex.as_deref()), ("sym", look.symbol.as_deref())];
+    let mut out = Vec::new();
+    for (element, face) in faces {
+        if let Some(face) = face {
+            out.extend(typeface(element, face)?);
+        }
+    }
+    Ok(out)
+}
+
+/// The attributes of `a:pPr` for what a paragraph states beside its alignment.
+pub(super) fn paragraph_attributes(look: &ParagraphLook) -> [(&'static str, Option<String>); 7] {
+    let number = |value: Option<i64>| value.map(|value| value.to_string());
+    let flag = |on: Option<bool>| on.map(|on| u8::from(on).to_string());
+    [
+        ("marL", number(look.left)), ("marR", number(look.right)), ("lvl", number(look.level)), ("indent", number(look.first)),
+        ("rtl", flag(look.right_to_left)), ("fontAlgn", look.on_line.clone()), ("hangingPunct", flag(look.hanging)),
+    ]
+}
+
+/// The distances of a paragraph with their elements in the schema's order.
+pub(super) fn paragraph_spaces(look: &ParagraphLook) -> [(&'static str, Option<String>); 3] {
+    [("lnSpc", look.within), ("spcBef", look.before), ("spcAft", look.after)].map(|(name, space)| (name, space.map(|space| {
+        let inside = match space {
+            TextSpace::Lines(share) => format!("<a:spcPct val=\"{share}\"/>"),
+            TextSpace::Points(points) => format!("<a:spcPts val=\"{points}\"/>"),
+        };
+        format!("<a:{name}>{inside}</a:{name}>")
+    })))
+}
+
+/// `a:pPr` with what a paragraph states, or nothing.
+fn paragraph_element(align: Option<&str>, look: &ParagraphLook) -> String {
+    let mut attributes = align.map_or_else(String::new, |align| format!(" algn=\"{}\"", attribute_text(align)));
+    for (name, value) in paragraph_attributes(look) {
+        if let Some(value) = value {
+            attributes.push_str(&attribute(name, &value));
+        }
+    }
+    let spaces: String = paragraph_spaces(look).into_iter().filter_map(|(_, space)| space).collect();
+    match (attributes.is_empty(), spaces.is_empty()) {
+        (true, true) => String::new(),
+        (_, true) => format!("<a:pPr{attributes}/>"),
+        _ => format!("<a:pPr{attributes}>{spaces}</a:pPr>"),
+    }
 }
 
 /// The guides of the presets that have more than one, in the preset's order, with the default of each.

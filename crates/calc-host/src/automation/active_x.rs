@@ -30,6 +30,27 @@ enum Kept {
     Embedded(Option<String>),
 }
 
+/// Whether a control of the class `id` is linked to a cell, and whether it takes a list from cells. A class that Excel's
+/// tools do not offer is given both.
+fn cells_of_class(id: &str) -> (bool, bool) {
+    let id = id.trim_matches(['{', '}']);
+    match CLASSES.iter().find(|(own, _)| own.eq_ignore_ascii_case(id)).map(|(_, name)| *name) {
+        Some("CommandButton" | "Frame" | "Image" | "Label") => (false, false),
+        Some("ComboBox" | "ListBox") | None => (true, true),
+        Some(_) => (true, false),
+    }
+}
+
+/// Excel's answer for the cells of a control that has none.
+fn without_cells(control: &SheetActiveXControl, member: &str) -> Result<(), AutoError> {
+    let (linked, listed) = cells_of_class(control.class_id.as_deref().unwrap_or_default());
+    match member {
+        "LinkedCell" if !linked => Err(AutoError::excel(440, "Automation error")),
+        "ListFillRange" if !listed => Err(AutoError::excel(440, "Automation error")),
+        _ => Ok(()),
+    }
+}
+
 fn unable(member: &str, kind: InvokeKind) -> AutoError {
     let verb = if kind == Get { "get" } else { "set" };
     AutoError::excel(1004, &format!("Unable to {verb} the {member} property of the OLEObject class"))
@@ -48,6 +69,7 @@ impl WorkbookAutomation {
             m.invoke_named(&m.ole_shape(t)?, "Select", Method, &[])
         });
         for member in ["PrintObject", "AutoLoad"] {
+            handlers.on("OLEObjects", member, Get, |_, _, _| Err(AutoError::excel(1004, "Application-defined or object-defined error")));
             handlers.on("OLEObjects", member, Put, |m, t, c| {
                 for object in m.members_of(t)? {
                     m.invoke_named(&object, &c.member.name, Put, &c.args)?;
@@ -89,6 +111,7 @@ impl WorkbookAutomation {
             Kept::Embedded(_) if matches!(member, "LinkedCell" | "ListFillRange") => return Err(unable(member, Get)),
             Kept::Embedded(_) => return Err(AutoError::not_modelled(&format!("OLEObject.{member} of an embedded object"), "dc-3zb90")),
         };
+        without_cells(&control, member)?;
         self.read_host(target, |session, sheet, _| {
             let host = session.host();
             let place = host.active_x_place(sheet, control.id);
@@ -113,14 +136,9 @@ impl WorkbookAutomation {
             return Err(AutoError::not_modelled(&format!("OLEObject.{member} of an embedded object"), "dc-3zb90"));
         };
         let (_, sheet, _) = Self::report_key(target)?;
+        without_cells(&control, member)?;
         let (text, flag) = match member {
-            "LinkedCell" | "ListFillRange" => {
-                let text = text_arg(call.arg(0))?;
-                if !text.is_empty() {
-                    self.cells_named(target, &text).map_err(|_| unable(member, Put))?;
-                }
-                (text, false)
-            }
+            "LinkedCell" | "ListFillRange" => (self.kept_address(target, &text_arg(call.arg(0))?)?, false),
             _ => (String::new(), boolean_arg(call)?),
         };
         self.with_write(|session| {
@@ -145,6 +163,40 @@ impl WorkbookAutomation {
             session.set_active_x_place(sheet, control.id, place);
             session.set_saved(false);
             Ok(AutoValue::Empty)
+        })
+    }
+
+    /// An address as Excel keeps it for a control: `=h2` is H2, `'Data'!A1` is Data!A1. What names no cells, or cells in
+    /// several areas, leaves the control without any, and no error says so.
+    fn kept_address(&self, target: &ObjectRef, text: &str) -> Result<String, AutoError> {
+        let text = text.strip_prefix('=').unwrap_or(text);
+        if text.is_empty() || text.starts_with(' ') {
+            return Ok(String::new());
+        }
+        let areas = self.cells_named(target, text).and_then(|cells| match cells {
+            AutoValue::Object(cells) => self.invoke_named(&cells, "Areas", Get, &[]),
+            _ => Err(geometry::type_mismatch()),
+        });
+        let count = areas.and_then(|areas| match areas {
+            AutoValue::Object(areas) => self.invoke_named(&areas, "Count", Get, &[]),
+            _ => Err(geometry::type_mismatch()),
+        });
+        if !matches!(count, Ok(AutoValue::I4(1))) {
+            return Ok(String::new());
+        }
+        let (sheet, address) = text.rsplit_once('!').map_or((None, text), |(sheet, address)| (Some(sheet), address));
+        let corner = |corner: &str| {
+            let digits = corner.trim_start_matches('$').trim_start_matches(|letter: char| letter.is_ascii_alphabetic()).trim_start_matches('$');
+            digits.is_empty() || digits.bytes().all(|byte| byte.is_ascii_digit())
+        };
+        let address = if address.split(':').all(corner) { address.to_ascii_uppercase() } else { address.to_owned() };
+        Ok(match sheet {
+            Some(sheet) => {
+                let plain = sheet.strip_prefix('\'').and_then(|sheet| sheet.strip_suffix('\''));
+                let plain = plain.map_or_else(|| sheet.to_owned(), |sheet| sheet.replace("''", "'"));
+                format!("{}!{address}", super::application::quoted_sheet(&plain))
+            }
+            None => address,
         })
     }
 

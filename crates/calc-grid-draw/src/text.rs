@@ -93,6 +93,23 @@ pub(crate) fn place(line: &Line, look: &Look<'_>, at: Place, faces: &mut Vec<Arc
     }
 }
 
+/// `line` with `room` more behind each letter.
+pub(crate) fn spread(mut line: Line, room: f64) -> Line {
+    if room == 0. {
+        return line;
+    }
+    let mut before = 0.;
+    for run in &mut line.runs {
+        run.x += before;
+        for (index, glyph) in run.glyphs.iter_mut().enumerate() {
+            glyph.x += (room * index as f64) as f32;
+        }
+        before += room * run.glyphs.len() as f64;
+    }
+    line.width += before;
+    line
+}
+
 /// `text` on lines no wider than `width`, and whether each one ends its paragraph.
 pub(crate) fn wrap(fonts: &Fonts, style: Style<'_>, text: &str, width: f64) -> Vec<(Line, bool)> {
     breaks(text, width, &|from, to| fonts.width(style, &text[from..to])).into_iter()

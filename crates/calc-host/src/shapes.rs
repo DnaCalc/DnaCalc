@@ -7,7 +7,7 @@
 
 use crate::{CellEdit, HostState};
 use calc_doc_model::{
-    ChartAnchor, DrawingPoint, Shape, ShapeConnection, ShapeFill, ShapeFit, ShapeKind, ShapeLine,
+    ChartAnchor, DrawingPoint, Shape, ShapeConnection, ShapeFill, ShapeFit, ShapeKind, ShapeLine, TextSpace,
 };
 use calc_value::SheetId;
 use std::collections::{BTreeMap, BTreeSet};
@@ -47,6 +47,15 @@ pub enum ShapeChange {
         part: String,
         /// The object, its place in points from the chart's corner.
         change: Box<ShapeChange>,
+    },
+    /// The text of one shape with its paragraphs, and its body, whose runs say how the parts of that text look.
+    TextParts {
+        /// The shape's identity.
+        id: u32,
+        /// Each paragraph's text.
+        paragraphs: Vec<String>,
+        /// How the text looks and where it stands.
+        body: Box<calc_doc_model::ShapeBody>,
     },
     /// The shape shows the text of the cell `link` (`Sheet1!$A$1`); `None` leaves it the text it has.
     TextLink {
@@ -1622,6 +1631,16 @@ fn elbow_route_any(
     None
 }
 
+/// A new text looks like the first run and the first paragraph of the one before.
+fn one_font(shape: &mut Shape) {
+    let count = shape.text.as_ref().map_or(1, |text| text.len().max(1));
+    let body = &mut shape.body;
+    body.runs.clear();
+    body.other_parts = false;
+    body.alignment = body.alignment.first().map_or_else(Vec::new, |first| vec![first.clone(); count]);
+    body.paragraphs = body.paragraphs.first().map_or_else(Vec::new, |first| vec![first.clone(); count]);
+}
+
 /// The object of that identity, in a group or by itself.
 fn anywhere(shapes: &mut [Shape], id: u32) -> Result<&mut Shape, String> {
     fn within(shapes: &mut [Shape], id: u32) -> Option<&mut Shape> {
@@ -1789,7 +1808,7 @@ pub(crate) fn changed(
     let finite = |v: f64| v.is_finite() && (-1.0e7..=1.0e7).contains(&v);
     // The shape whose text or text settings change.
     let worded = match &change {
-        ShapeChange::Text { id, .. } | ShapeChange::TextLink { id, .. } | ShapeChange::Body { id, .. } => Some(*id),
+        ShapeChange::Text { id, .. } | ShapeChange::TextParts { id, .. } | ShapeChange::TextLink { id, .. } | ShapeChange::Body { id, .. } => Some(*id),
         _ => None,
     };
     match change {
@@ -2034,6 +2053,16 @@ pub(crate) fn changed(
             if text.is_empty() {
                 shape.text = None;
             }
+            one_font(shape);
+        }
+        ShapeChange::TextParts { id, paragraphs, body } => {
+            let shape = anywhere(&mut shapes, id)?;
+            if !matches!(shape.kind, ShapeKind::Shape | ShapeKind::TextBox) {
+                return Err(refusal("Only a shape or text box holds text"));
+            }
+            shape.text_link = None;
+            shape.text = paragraphs.iter().any(|text| !text.is_empty()).then_some(paragraphs);
+            shape.body = *body;
         }
         ShapeChange::TextLink { id, link } => {
             let shape = anywhere(&mut shapes, id)?;
@@ -2044,6 +2073,7 @@ pub(crate) fn changed(
             shape.text_link = link;
             let shown = host.shown_shape(sheet, shape).text.clone();
             shape.text = shown;
+            one_font(shape);
         }
         ShapeChange::Macro { id, name } => {
             anywhere(&mut shapes, id)?.macro_name = name;
@@ -2493,12 +2523,21 @@ fn text_extent(host: &HostState, shape: &Shape, width: f64) -> (f64, f64) {
         let face = host.theme_typeface(body.face.as_deref());
         let (letters, line) = face_measures(&face);
         let scale = letters * LONGER * if body.bold { 1.03 } else { 1. };
-        let lines = crate::print_plan::lines_within(text, room / scale, size);
+        let own = body.paragraphs.get(at).cloned().unwrap_or_default();
+        let points = |length: Option<i64>| length.unwrap_or(0) as f64 / EMU;
+        let beside = points(own.left) + points(own.right);
+        let lines = crate::print_plan::lines_within(text, (room - beside).max(1.) / scale, size);
         for one in &lines {
             let length: f64 = one.chars().map(|c| crate::print_plan::character_width(c, size)).sum();
-            widest = widest.max(length * scale);
+            widest = widest.max(length * scale + beside);
         }
-        high += line * LONGER * size * lines.len().max(1) as f64;
+        let line = line * LONGER * size;
+        let space = |space: Option<TextSpace>, usual: f64| match space {
+            Some(TextSpace::Lines(share)) => share as f64 / 100_000. * line,
+            Some(TextSpace::Points(points)) => points as f64 / 100.,
+            None => usual,
+        };
+        high += space(own.within, line) * lines.len().max(1) as f64 + space(own.before, 0.) + space(own.after, 0.);
     }
     let wide = if wraps { width } else { (widest + sides + 0.14) / across };
     (wide, (high + ends + 0.07) / down)

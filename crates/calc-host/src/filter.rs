@@ -912,11 +912,9 @@ pub(crate) fn apply(
                         "colour filtering with this conditional rule is not modelled",
                     ));
                 }
-                if let Some(id) = rule.dxf {
-                    let dxf = host
-                        .styles()
-                        .differential_formats
-                        .get(id as usize)
+                if rule.dxf.is_some() || rule.format.is_some() {
+                    let dxf = rule
+                        .differential(host.styles())
                         .ok_or_else(|| refusal("a conditional colour format is unavailable"))?;
                     // The shared conditional look represents explicit solid colours. Patterned
                     // fills, automatic colours and fill removal need a richer look before filtering.
