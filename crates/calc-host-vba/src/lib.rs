@@ -1094,7 +1094,14 @@ pub fn prepare(
 /// Saved forms by module name.
 type FormDesigns = BTreeMap<String, calcforms::FormDesign>;
 
+/// Whether the text of a module may put controls on sheets (`Sheet1.OLEObjects.Add`).
+fn adds_controls(source: &str) -> bool {
+    let source = source.to_ascii_lowercase();
+    source.contains("oleobjects") && source.contains(".add")
+}
+
 /// The ActiveX controls that the file has on a worksheet, and the name of its module.
+#[derive(Clone)]
 struct SheetDesign {
     module: String,
     sheet: SheetId,
@@ -1115,6 +1122,25 @@ struct ControlState {
     hidden: bool,
     /// Its cells in the file.
     cells: calc_doc::SheetActiveXControl,
+}
+
+/// The state of the control `name` that a macro put on `sheet`.
+fn new_control_state(host: &HostState, sheet: SheetId, name: &str) -> Option<ControlState> {
+    let own = |control: &calc_doc::SheetActiveXControl| control.name.eq_ignore_ascii_case(name) && host.active_x_is_new(sheet, control.id);
+    let control = host.active_x_controls(sheet).into_iter().find(own)?;
+    let (_, _, width, height) = host.anchor_rectangle(sheet, control.anchor.as_ref()?);
+    Some(ControlState {
+        sheet,
+        name: control.name.clone(),
+        class: control.class_id.clone()?,
+        part: control.data_part.clone()?,
+        data: Vec::new(),
+        size: (width, height),
+        id: control.id,
+        anchor: control.anchor,
+        hidden: control.hidden,
+        cells: control,
+    })
 }
 
 /// The controls of `design` that CalcForms has, in points from the sheet's corner, and the others.
@@ -1241,6 +1267,15 @@ fn prepare_project_compiled(
     automatic_events: bool,
 ) -> Result<Rc<WorkbookEvents>, String> {
     let file_project = grant.is_some();
+    // A macro can put a control on any sheet that has a module.
+    let adds_controls = modules.iter().any(|module| adds_controls(&module.source));
+    let bare = modules.iter().filter_map(|module| match module.target {
+        ModuleTarget::Worksheet(sheet) if adds_controls && !sheet_designs.iter().any(|design| design.sheet == sheet) => {
+            Some(SheetDesign { module: module.name.clone(), sheet, controls: Vec::new() })
+        }
+        _ => None,
+    });
+    let sheet_designs = &sheet_designs.iter().cloned().chain(bare).collect::<Vec<_>>();
     let on_calcforms: Vec<_> = sheet_designs.iter().map(|design| calcforms_controls(host, design)).collect();
     let control_states = sheet_designs
         .iter()
@@ -1269,6 +1304,7 @@ fn prepare_project_compiled(
         .collect();
     let is_form = |module: &&ModuleSource| module.target == ModuleTarget::Form;
     let calcforms = modules.iter().any(|module| is_form(&module))
+        || adds_controls && !on_calcforms.is_empty()
         || on_calcforms.iter().any(|(own, _)| !own.controls.is_empty());
     // Macros without a form may make one and show it.
     let writes_forms = modules.iter().any(|module| calcforms::writes_forms(&module.source));
@@ -1282,7 +1318,7 @@ fn prepare_project_compiled(
         if !names.is_empty() {
             worksheet_controls.insert(design.sheet, names);
         }
-        if !own.controls.is_empty() {
+        if adds_controls || !own.controls.is_empty() {
             sheet_controls.push((design.sheet, own));
         }
     }
@@ -1936,16 +1972,34 @@ impl WorkbookEventHandler for WorkbookEvents {
                 .with_event_session(session, self.file_project, || self.project.sheet_control_states(module));
             for state in states.into_iter().flatten() {
                 let made = |made: &&ControlState| made.sheet == *sheet && made.name.eq_ignore_ascii_case(&state.name);
-                let Some(made) = self.control_states.iter().find(made) else { continue };
-                match calcforms::write_sheet_control(&made.class, &made.data, made.size, &state.properties) {
-                    Ok(Some(data)) => session.set_active_x_state(made.part.clone(), data),
-                    // It is again as it was made, but another state was kept since.
-                    Ok(None) if session.host().active_x_state(&made.part).is_some() => {
-                        session.set_active_x_state(made.part.clone(), made.data.clone());
+                let new;
+                let made = match self.control_states.iter().find(made) {
+                    Some(made) => made,
+                    None => match new_control_state(session.host(), *sheet, &state.name) {
+                        Some(made) => {
+                            new = made;
+                            &new
+                        }
+                        None => continue,
+                    },
+                };
+                if made.data.is_empty() {
+                    // A new control has no state of its own yet.
+                    if let Some(Ok(data)) = calcforms::new_sheet_control(&made.class, made.size) {
+                        let data = calcforms::write_sheet_control(&made.class, &data, made.size, &state.properties).ok().flatten().unwrap_or(data);
+                        session.set_active_x_state(made.part.clone(), data);
                     }
-                    Ok(None) => {}
-                    // A text that is too long for the file: the control keeps the state it has there.
-                    Err(_) => {}
+                } else {
+                    match calcforms::write_sheet_control(&made.class, &made.data, made.size, &state.properties) {
+                        Ok(Some(data)) => session.set_active_x_state(made.part.clone(), data),
+                        // It is again as it was made, but another state was kept since.
+                        Ok(None) if session.host().active_x_state(&made.part).is_some() => {
+                            session.set_active_x_state(made.part.clone(), made.data.clone());
+                        }
+                        Ok(None) => {}
+                        // A text that is too long for the file: the control keeps the state it has there.
+                        Err(_) => {}
+                    }
                 }
                 let kept = session.host().active_x_place(*sheet, made.id).cloned().unwrap_or_default();
                 let place = calc_doc::ActiveXPlace {

@@ -125,6 +125,16 @@ pub enum ShapeChange {
         width: Points,
         height: Points,
     },
+    /// The place of a control of the Forms library that a macro puts on the sheet ([`HostState::active_x_controls`]), as the
+    /// file will keep it.
+    AddActiveX {
+        id: u32,
+        name: String,
+        left: Points,
+        top: Points,
+        width: Points,
+        height: Points,
+    },
     /// (dc-zjsg.4).
     AddPicture {
         /// The horizontal offset from the worksheet’s left edge, in points.
@@ -581,10 +591,14 @@ pub(crate) fn macro_of_book(name: &mut Option<String>, book: Option<&str>) {
 pub(crate) fn for_sheet_copy(host: &HostState, sheet: SheetId) -> Result<Vec<Shape>, String> {
     let mut shapes = Frame::new(host, sheet).current(host, host.shapes(sheet));
     for shape in &mut shapes {
-        if shape.kept.is_some() || contains_kept(shape) || shape.kind == ShapeKind::Slicer {
-            return Err(refusal("An equation, ink, SmartArt, OLE or ActiveX object or a slicer cannot be copied yet"));
+        // What the file has of an ActiveX control goes apart ([`crate::SheetCopy`]).
+        let control = shape.kept.as_deref() == Some("ActiveX control");
+        if shape.kept.is_some() && !control || contains_kept(shape) || shape.kind == ShapeKind::Slicer {
+            return Err(refusal("An equation, ink, SmartArt, OLE object or a slicer cannot be copied yet"));
         }
-        stored_elsewhere(host, sheet, shape, true)?;
+        if !control {
+            stored_elsewhere(host, sheet, shape, true)?;
+        }
         shape.made = true;
     }
     Ok(shapes)
@@ -785,6 +799,31 @@ impl HostState {
 
     /// Records the identities that exist now and the loaded file did not have: the counters of the
     /// session (called after every committed change).
+    /// The identity of a new ActiveX control on `sheet`. Excel numbers these in blocks of 1,024, of which a sheet's legacy
+    /// drawing names its own.
+    pub(crate) fn next_active_x_id(&self, sheet: SheetId) -> u32 {
+        let mut used = std::collections::BTreeSet::new();
+        for (own, control) in &self.active_x.added {
+            used.insert((*own == sheet, control.id));
+        }
+        for entry in self.model().sheets() {
+            let own = entry.id();
+            let stored = self.loaded().model().definitions().shapes(own);
+            used.extend(self.shapes(own).iter().chain(stored).map(|shape| (own == sheet, shape.id)));
+            used.extend(self.loaded().worksheet_active_x_controls(own).iter().map(|control| (own == sheet, control.id)));
+        }
+        used.extend(self.model().definitions().all_controls().flat_map(|(_, held)| held.iter().map(|control| (false, control.id))));
+        let block = |id: u32| id / 1024;
+        let last = self.active_x.added.iter().filter(|(own, _)| *own == sheet).map(|(_, control)| control.id).max();
+        let next = last.and_then(|last| {
+            let next = used.iter().filter(|(own, id)| *own && block(*id) == block(last)).map(|(_, id)| id + 1).max()?;
+            (block(next) == block(last)).then_some(next)
+        });
+        // The first blocks are those of the notes that the save numbers itself.
+        let above = used.iter().map(|(_, id)| block(*id)).max().unwrap_or(0).max(self.model().sheets().len() as u32);
+        next.unwrap_or((above + 1) * 1024 + 1)
+    }
+
     pub(crate) fn note_issued_ids(&mut self) {
         let mut issued = std::mem::take(&mut self.issued);
         for sheet in self.sheets().iter().map(|s| s.id()) {
@@ -1811,6 +1850,11 @@ pub(crate) fn changed(
         ShapeChange::Text { id, .. } | ShapeChange::TextParts { id, .. } | ShapeChange::TextLink { id, .. } | ShapeChange::Body { id, .. } => Some(*id),
         _ => None,
     };
+    let (class, active_x) = match &change {
+        ShapeChange::AddControl { class, .. } => (Some(class.clone()), None),
+        ShapeChange::AddActiveX { id, .. } => (None, Some(*id)),
+        _ => (None, None),
+    };
     match change {
         ShapeChange::AddFreeform { geometry, left, top, width, height, name } => {
             let place = (left.get(), top.get(), width.get(), height.get());
@@ -1897,17 +1941,19 @@ pub(crate) fn changed(
             set_place(host, sheet, &mut shape, false, place);
             shapes.push(shape);
         }
-        ShapeChange::AddControl { class, name, left, top, width, height } => {
+        ShapeChange::AddControl { name, left, top, width, height, .. } | ShapeChange::AddActiveX { name, left, top, width, height, .. } => {
             let place = [left, top, width, height].map(Points::get);
             let [x, y, w, h] = place;
             if !place.into_iter().all(finite) || x < 0.0 || y < 0.0 || w <= 0.0 || h <= 0.0 {
                 return Err(refusal("Use a position and size on the worksheet"));
             }
             let anchor = ChartAnchor::TwoCell { from: host.point_at(sheet, x, y), to: host.point_at(sheet, x + w, y + h) };
-            let mut shape = picture(next_id(), name, anchor, place, "image/png".into(), std::sync::Arc::from(WHITE));
+            let id = active_x.unwrap_or_else(next_id);
+            let mut shape = picture(id, name, anchor, place, "image/png".into(), std::sync::Arc::from(WHITE));
             shape.edit_as = Some("oneCell".into());
             shape.lock_aspect = false;
-            shape.control = Some(class);
+            shape.control = class;
+            shape.kept = active_x.map(|_| "ActiveX control".into());
             shapes.push(shape);
         }
         ShapeChange::AddPicture {
@@ -1966,7 +2012,12 @@ pub(crate) fn changed(
             }
         }
         ShapeChange::Name { id, name } => {
-            let shape = anywhere(&mut shapes, id)?;
+            // Only a control that the file doesn't hold yet has its name from the drawing object alone.
+            let made = host.active_x_is_new(sheet, id).then(|| shapes.iter().position(|shape| shape.id == id)).flatten();
+            let shape = match made {
+                Some(index) => &mut shapes[index],
+                None => anywhere(&mut shapes, id)?,
+            };
             if name.is_empty() || name.chars().count() > 255 {
                 return Err(refusal("Use a shape name of 1 to 255 characters"));
             }

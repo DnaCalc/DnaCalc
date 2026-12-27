@@ -1047,6 +1047,9 @@ fn prepare_one(
                     let before = before
                         .map(|before| crate::query::checked_sheet(session.host(), before))
                         .transpose()?;
+                    drop(session);
+                    state.session_mut().keep_controls();
+                    let session = state.session();
                     let copy = session.prepare_sheet_copy(sheet, before).map_err(|error| match error {
                         calc_host::SheetCopyRefusal::NotModelled { what, owner } => Refusal::NotModelled {
                             owner: owner.into(),

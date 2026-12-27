@@ -93,6 +93,8 @@ pub(crate) fn plan<'a>(original: &'a [Shape], shapes: &'a [Shape]) -> Result<Sto
                 }
                 edits.insert(stored.id, StoredEdit::Changed(stored, now));
             }
+            // One that a macro made: `controls_new::add` writes it.
+            _ if now.kept.as_deref() == Some("ActiveX control") => {}
             _ => {
                 order.push(Slot::New(new.len()));
                 new.push(now.clone());

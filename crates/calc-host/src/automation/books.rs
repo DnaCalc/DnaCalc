@@ -109,6 +109,11 @@ impl HostRuntime {
     pub fn code_is_written(&self, id: u64) -> bool {
         self.app.changed_code.borrow().get(&id).is_some_and(|changed| changed.written)
     }
+    /// A macro put a control on a sheet of open workbook `id`. The sheet's code gets a variable and events for it when its
+    /// macros start anew, which waits until the running ones have ended.
+    pub(super) fn note_new_control(&self, id: u64) {
+        self.app.changed_code.borrow_mut().entry(id).or_default().revision += 1;
+    }
     /// The macros of open workbook `id` have started anew as they are now.
     pub fn code_renewed(&self, id: u64) {
         if let Some(changed) = self.app.changed_code.borrow_mut().get_mut(&id) {
