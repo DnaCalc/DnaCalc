@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **308 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **318 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 The [48 cases on names and conditional counts](#names-and-conditional-counts)
 expose two differences. Excel includes a named subtotal in an outer total
@@ -23,9 +23,59 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 308 or select a group](#run-from-the-repository-root).
+[Run all 318 or select a group](#run-from-the-repository-root).
 
 ## Further experiments
+
+Across these four rounds, 38 of 56 workbooks differed. The comparison
+covered 505 states and 2,246 formula readings. There were 565 differing
+formula readings and 58 differing spill child readings. Repeated states
+and dependent cells count separately. No formula was refused.
+
+| Experiment | Workbooks | Workbooks with differences | Different formula readings | Different spill children |
+|---|---:|---:|---:|---:|
+| [Calculating part of a cycle](#calculating-part-of-a-cycle) | 10 | 7 | 133 | 0 |
+| [Cancellation and interest](#cancellation-inside-scan-and-reduce) | 18 | 5 | 82 | 40 |
+| [Subtotals](#subtotals-inside-names-and-spills) | 14 | 12 | 177 | 18 |
+| [Excluded rows](#excluded-rows-and-indirect-dependencies) | 14 | 14 | 173 | 0 |
+
+### Calculating part of a cycle
+
+The [interest example](other-ic-interest-partial/scenario.json) reduces to
+two integers. Set A1 to 0, B1 to `=IF(A1,B2+1,0)`, B2 to `=B1+1` and C1
+to `=B1+B2`. Allow one iteration. Switch to manual calculation and set A1
+to 1. B1 and B2 still hold 0 and 1. Now vary only the range and method
+of calculation. Each row below starts from the same initial state.
+
+| Three requests, followed by calculating C1 | Excel B1, B2, C1 | DNA Calc B1, B2, C1 |
+|---|---|---|
+| [Calculate B1, then B2, then B1](other-ic-range-alternate/excel.json) | 4, 3, 7 | 0, 1, 1 |
+| [Calculate B1:B2 three times](other-ic-range-combined/excel.json) | 0, 1, 1 | 0, 1, 1 |
+| [Three row-major passes over B1:B2](other-ic-range-row-major/excel.json) | 6, 7, 13 | 6, 7, 13 |
+
+The first difference is already present on the first request for B1.
+Excel returns 2 using the existing B2 value of 1. DNA Calc keeps 0.
+The [convergent loop](other-ic-range-convergent/scenario.json) shows
+the same first difference with a limit of 20 iterations.
+
+```powershell
+cargo xtask scenario --case other-ic-range-alternate --case other-ic-range-combined --case other-ic-range-row-major --out target/cycle-ranges
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `6232e37c4` were compared across 10 workbooks and 116 states. Of 361 formula readings, 228 matched and 133 differed. A fresh Excel session reproduced all 116 states in 10 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Different formula readings |
+|---|---|---|---:|
+| [IronCalc #1465](https://github.com/ironcalc/IronCalc/issues/1465) | [other-ic-range-alternate](other-ic-range-alternate/scenario.json) | Reduce the balance loop to alternating integer increments. Calculate one member at a time and finally its sum. | 20 |
+| [IronCalc #1465](https://github.com/ironcalc/IronCalc/issues/1465) | [other-ic-range-combined](other-ic-range-combined/scenario.json) | Calculate both members together three times. Use the same seed and observer as in the alternating case. | 0 |
+| [IronCalc #1465](https://github.com/ironcalc/IronCalc/issues/1465) | [other-ic-range-convergent](other-ic-range-convergent/scenario.json) | Allow up to 20 iterations in a converging loop. Test whether calculating just one member still uses its current partner. | 11 |
+| [IronCalc #1465](https://github.com/ironcalc/IronCalc/issues/1465) | [other-ic-range-horizontal](other-ic-range-horizontal/scenario.json) | Place the members side by side and switch the direction of the first dependency. | 20 |
+| [IronCalc #1465](https://github.com/ironcalc/IronCalc/issues/1465) | [other-ic-range-observer](other-ic-range-observer/scenario.json) | Include a reader in the calculated range, leaving the other member outside. Calculate the second member, then the reader by itself. | 23 |
+| [IronCalc #1465](https://github.com/ironcalc/IronCalc/issues/1465) | [other-ic-range-open](other-ic-range-open/scenario.json) | Use the same pair of calculations with no feedback. Change the seed after calculating only the first cell. | 0 |
+| [IronCalc #1465](https://github.com/ironcalc/IronCalc/issues/1465) | [other-ic-range-repeat](other-ic-range-repeat/scenario.json) | Recalculate the same member twice without changing its partner, then update the partner and try again. | 20 |
+| [IronCalc #1465](https://github.com/ironcalc/IronCalc/issues/1465) | [other-ic-range-reset](other-ic-range-reset/scenario.json) | Break the loop after calculating one member, re-establish the initial values and repeat the first calculation. | 5 |
+| [IronCalc #1465](https://github.com/ironcalc/IronCalc/issues/1465) | [other-ic-range-row-major](other-ic-range-row-major/scenario.json) | Compare three row-major passes with ordinary range calculation. | 0 |
+| [IronCalc #1465](https://github.com/ironcalc/IronCalc/issues/1465) | [other-ic-range-three](other-ic-range-three/scenario.json) | Follow two edges before returning to the first cell. Read the sum after each pass through the three-cell cycle. | 34 |
 
 ### Cancellation inside SCAN and REDUCE
 
@@ -325,13 +375,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 308 cases against saved Excel readings.
+# Replay all 318 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
-# Replay the 112 cases from other implementations and conformance reports.
+# Replay the 122 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 244 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 254 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.

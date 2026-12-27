@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ic-range-repeat",
+  "shape": [
+    "ic"
+  ],
+  "source": {
+    "author": "IronCalc issue tracker",
+    "url": "https://github.com/ironcalc/IronCalc/issues/1465",
+    "section": "IronCalc #1465",
+    "statement": "Iteration count and maximum change control the calculation of interest on a balance that includes the interest itself."
+  },
+  "description": "Recalculate the same member twice without changing its partner, then update the partner and try again.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "B1": "=IF(A1,B2+1,0)",
+          "B2": "=B1+1",
+          "C1": "=B1+B2"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.000001
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A1",1],
+    ["calculate-range","Grid!B1"],
+    ["calculate-range","Grid!B1"],
+    ["calculate-range","Grid!B2"],
+    ["calculate-range","Grid!B2"],
+    ["calculate-range","Grid!B1"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
