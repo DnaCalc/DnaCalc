@@ -2343,10 +2343,10 @@ fn big_add_exact(a: Big, b: Big) -> (Big, bool) {
 }
 
 /// The angle of `num / den` (`0 < num <= den`, both positive) as the Intel FPATAN forms it, and
-/// whether it is exact: for a ratio from 3/64 up, `j` the nearest integer to `32 num / den` (2 to
+/// whether it is exact: for a ratio above 3/64, `j` the nearest integer to `32 num / den` (2 to
 /// 32), `c = j/32`, the angle is `T + A` with `T = atan(c)` rounded to nearest at 67 bits, `r =
 /// (num - c den) / (den + c num)` with the denominator and the quotient each cut toward zero to
-/// 67 bits. A is r less its degree-nine correction, cut to 67 bits. Below 3/64
+/// 67 bits. A is r less its degree-nine correction, cut to 67 bits. Through 3/64
 /// take the quotient cut to 67 bits less its degree-thirteen correction, omitting
 /// the correction below 2^-40. Only the table path cuts the corrected angle
 /// before the final addition.
@@ -2355,13 +2355,15 @@ fn fpatan_angle_intel(nu: &Unpacked, du: &Unpacked) -> (Big, bool) {
         Big::from_unpacked(&Unpacked { neg: false, ..*nu }),
         Big::from_unpacked(&Unpacked { neg: false, ..*du }),
     );
-    // 64 num / den = (ns << (en - ed + 6)) / ds; below a shift of 1 the ratio is under 1/32.
+    // 64 num / den = (ns << (en - ed + 6)) / ds. Below a shift of 1
+    // the ratio is under 1/32. At a midpoint use the lower centre, so
+    // j is the count of odd multiples of 1/64 strictly below the ratio.
     let shift = nu.exp - du.exp + 6;
     let j = if shift < 1 {
         0
     } else {
         let num = (nu.sig as u128) << shift;
-        ((num + du.sig as u128) / (2 * du.sig as u128)) as u64
+        ((num + du.sig as u128 - 1) / (2 * du.sig as u128)) as u64
     };
     if j < 2 {
         let q = cut67(a.div(b));
@@ -2389,19 +2391,16 @@ fn fpatan_table32(yu: &Unpacked, xu: &Unpacked, cw: u16) -> Option<Ext80> {
     }
     // pi or pi/2 rounded to nearest at 67 bits (66 and 68 bits give the same values).
     let pi67 = |k: i32| big_round_nearest(Big::pi().scale2(k), 67);
-    // `inexact`: an angle carries a transcendental part unless it is the cut quotient itself;
-    // pi or pi/2 plus or less a 67-bit angle is exact.
+    // A very small ratio can move the result just past a rounding
+    // boundary even when its last bits fall below the 128-bit sum.
     let below = (yu.exp, yu.sig) <= (xu.exp, xu.sig);
-    let (v, inexact) = match (xu.neg, below) {
-        (false, true) => {
-            let (angle, exact) = fpatan_angle_intel(yu, xu);
-            (angle, !exact)
-        }
-        (false, false) => (pi67(-1).sub(cut67(fpatan_angle_intel(xu, yu).0)), false),
-        (true, true) => (pi67(0).sub(cut67(fpatan_angle_intel(yu, xu).0)), false),
-        (true, false) => (pi67(-1).add(cut67(fpatan_angle_intel(xu, yu).0)), false),
+    let (v, exact) = match (xu.neg, below) {
+        (false, true) => fpatan_angle_intel(yu, xu),
+        (false, false) => big_add_exact(pi67(-1), cut67(fpatan_angle_intel(xu, yu).0).neg()),
+        (true, true) => big_add_exact(pi67(0), cut67(fpatan_angle_intel(yu, xu).0).neg()),
+        (true, false) => big_add_exact(pi67(-1), cut67(fpatan_angle_intel(xu, yu).0)),
     };
-    Some(round_intel(yu.neg, v.e, v.m, inexact, cw))
+    Some(round_intel(yu.neg, v.e, v.m, !exact, cw))
 }
 
 /// The Intel FPATAN: the table path where it is measured, else the exact rounding.
@@ -2760,8 +2759,8 @@ pub(crate) mod intel {
         super::fyl2xp1_intel(y, x, transcendental_cw(cw))
     }
 
-    /// The angle of the smaller ratio (below 3/64 the arctangent of the quotient cut to 67 bits,
-    /// below 2^-40 that quotient itself; a table of atan(j/32) from 3/64 to 1), and outside the
+    /// The angle of the smaller ratio (through 3/64 the arctangent of the quotient cut to 67 bits,
+    /// below 2^-40 that quotient itself, a table of atan(j/32) above 3/64), and outside the
     /// first octant pi/2 or pi with that angle cut to 67 bits (`fpatan_table32`, dc-gj1cr.6).
     pub(crate) fn ext_fpatan(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
         super::fpatan_intel(y, x, transcendental_cw(cw))
@@ -4075,7 +4074,7 @@ mod tests {
         ];
         // INTEL-6-60. Seed 652 on the direct path with unit and non-unit
         // divisors, seed 653 on the table path. The earlier series missed these.
-        let stages: [[u128; 5]; 6] = [
+        let stages: [[u128; 5]; 9] = [
             [
                 0x3ffa_afcc_9163_a7c2_fe1b,
                 0x3fff_8000_0000_0000_0000,
@@ -4117,6 +4116,30 @@ mod tests {
                 0x3ffb_a4c9_f0f3_63e0_68c7,
                 0x3ffb_a4c9_f0f3_63e0_68c7,
                 0x3ffb_a4c9_f0f3_63e0_68c7,
+            ],
+            // INTEL-6-60, seed 0x8c05. At 19/64 choose the lower
+            // table centre. Test the direct and reciprocal angles.
+            [
+                0x3ffd_9800_0000_0000_0000,
+                ONE,
+                0x3ffd_93c1_b902_bf7a_2df1,
+                0x3ffd_93c1_b902_bf7a_2df0,
+                0x3ffd_93c1_b902_bf7a_2df1,
+            ],
+            [
+                ONE,
+                0x3ffd_9800_0000_0000_0000,
+                0x3fff_a41f_6c61_718a_36b9,
+                0x3fff_a41f_6c61_718a_36b8,
+                0x3fff_a41f_6c61_718a_36b9,
+            ],
+            // The final bit of the ratio lies beyond bit 128 of the sum.
+            [
+                ONE,
+                0xbfbe_8000_0000_0000_0001,
+                0x3fff_c90f_daa2_2168_c235,
+                0x3fff_c90f_daa2_2168_c235,
+                0x3fff_c90f_daa2_2168_c236,
             ],
         ];
         for [y, x, rn, rd, ru] in stages {

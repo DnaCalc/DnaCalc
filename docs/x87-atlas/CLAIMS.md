@@ -809,14 +809,14 @@ and worksheet replies are in `dna-firehorse:~/codex-runs/ast1/run51/`.
 ## The Intel model of FPATAN (dc-gj1cr.6)
 
 `Soft-Intel` and `Hybrid-Intel` answer FPATAN(y, x) of finite nonzero operands from the angle of
-the smaller of `abs(y)`, `abs(x)` over the larger. Below 3/64 they use a degree-13 polynomial
-of that quotient cut to 67 bits. Below 2^-40 they use the cut quotient itself. From 3/64 they
+the smaller of `abs(y)`, `abs(x)` over the larger. Through 3/64 they use a degree-13 polynomial
+of that quotient cut to 67 bits. Below 2^-40 they use the cut quotient itself. Above 3/64 they
 use a table of atan(j/32) and a degree-9 polynomial of the remainder, cut to 67 bits. For x > 0 and
 `abs(y) <= x` the angle is the result; otherwise the angle is cut to 67 bits and taken from pi/2
 (`abs(y) > x > 0`), from pi (x < 0, `abs(y) <= abs(x)`) or added to pi/2 (x < 0,
 `abs(y) > abs(x)`), pi and pi/2 rounded to nearest at 67 bits (calc-func
-`soft87::fpatan_table32`, `fpatan_angle_intel`). Zeros, infinities and NaNs keep the exact
-rounding's handling.
+`soft87::fpatan_table32`, `fpatan_angle_intel`). Zeros and infinities use the shared
+reference. See [special operands](#intel-special-operands-2026-12-27) for NaNs.
 
 ### Rounding inside the arctangent polynomials (2026-12-27)
 
@@ -844,6 +844,25 @@ in [1, 2). A row differs if any of RN, RD or RU differs.
 | `0x6a272` | [1/64, 3/64), varying x | 2,097,152 | 389, 411, 429 | 879 | 0 |
 | `0x6a273` | [3/64, 1), varying x | 2,097,152 | 1, 0, 2 | 3 | 0 |
 | `0x6a274` | capture distribution, all quadrants | 2,097,152 | 23, 24, 25 | 53 | 0 |
+
+### Arctangent boundaries on INTEL-6-60 (2026-12-27)
+
+At a tie between two table centres use the lower centre. At 19/64,
+both atan(19/64) and the angle for the reciprocal distinguish the
+two choices. For a tiny ratio, adding the angle to pi/2 or subtracting
+it from pi or pi/2 can lose bits below the 128-bit sum. Retain the
+sticky bit and account for a borrow before rounding. Both cases
+appeared in walks around multiples of 1/128 and powers of two.
+
+Fresh SplitMix64 inputs after fixing both rules. Denominators vary in
+significand and exponent. The three sets include exchanged operands and
+both signs of x. Count one difference if RN, RD or RU differs.
+
+| Seed | Smaller magnitude divided by larger | Rows | Before | After |
+|---|---|---:|---:|---:|
+| `0x6a281` | Odd multiples of 1/64 from 3/64 to 63/64, larger significand divisible by 64 | 524,288 | 17,921 | 0 |
+| `0x6a282` | Same grid with arbitrary divisors, numerator within two steps of the rounded product | 524,288 | 168 | 0 |
+| `0x6a283` | Odd multiples of 2^-65 through 9 times 2^-65, numerator within four steps | 524,288 | 14,840 | 0 |
 
 ### Earlier measurements
 
