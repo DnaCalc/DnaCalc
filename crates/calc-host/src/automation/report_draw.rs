@@ -695,6 +695,8 @@ impl WorkbookAutomation {
             self.invoke_named(target, "ChartType", InvokeKind::Put, &[AutoValue::I4(whole)])?;
             return self.change_chart(target, call, |chart| {
                 chart.plots.iter_mut().for_each(|plot| drop(plot.settings.insert("shape".into(), shape.into())));
+                // Unlike a chart of boxes, one of these is seen in perspective (Excel 16.0.20729).
+                chart.settings.insert("view3D/rAngAx".into(), "0".into());
                 Ok(())
             });
         }
@@ -708,6 +710,13 @@ impl WorkbookAutomation {
                 }
                 Ok(())
             });
+        }
+        if matches!(xl, 68 | 71) && !self.real_chart(target, |chart| chart.looks.titled || chart.title.is_some() || chart.title_formula.is_some())? {
+            // The name of its one series does not become the title, as it does for a pie alone (Excel 16.0.20729).
+            self.change_chart(target, call, |chart| {
+                chart.auto_title_deleted = true;
+                Ok(())
+            })?;
         }
         if let Some((_, kind)) = kinds.iter().find(|(known, _)| *known == xl) {
             return self.design_chart(target, call, &[crate::ChartDesign::Kind((*kind).into())]);

@@ -24,6 +24,8 @@ fn old_type(plot: &ChartPlot) -> (i32, i32) {
         ("radarChart", _) if plot.style.as_deref() == Some("filled") => 2,
         ("ofPieChart", _) if plot.settings.get("ofPieType").is_some_and(|kind| kind == "bar") => 3,
         ("ofPieChart", _) => 2,
+        ("surface3DChart", _) => if plot.wireframe { 2 } else { 1 },
+        ("surfaceChart", _) => if plot.wireframe { 4 } else { 3 },
         _ => 1,
     };
     let kind = match plot.kind.as_str() {
@@ -88,7 +90,8 @@ const KEPT: [Kept; 5] = [
         member: "Elevation", setting: "view3D/rotX",
         standard: |chart| if chart.plots.first().is_some_and(|plot| round(plot) && plot.kind != "pie3DChart") { 75 } else { 15 }, range: -90..=90, space: true,
     },
-    Kept { member: "Perspective", setting: "view3D/perspective", standard: |_| 30, range: 0..=100, space: true },
+    // A surface seen from above has none.
+    Kept { member: "Perspective", setting: "view3D/perspective", standard: |chart| if chart.plots.first().is_some_and(|plot| plot.kind == "surfaceChart") { 0 } else { 30 }, range: 0..=100, space: true },
     Kept { member: "HeightPercent", setting: "view3D/hPercent", standard: |_| 100, range: 5..=500, space: true },
     Kept { member: "DepthPercent", setting: "view3D/depthPercent", standard: |_| 100, range: 20..=2000, space: false },
 ];
@@ -281,11 +284,11 @@ impl WorkbookAutomation {
         // The shape of the pillars of a chart in space, `XlBarShape`.
         add("Chart", "BarShape", Get, |m, t, c| {
             no_args(c)?;
-            m.real_chart(t, pillars)?.map(AutoValue::I4).ok_or_else(plain_failure)
+            Ok(AutoValue::I4(m.real_chart(t, pillars)?.unwrap_or(0)))
         });
         add("Chart", "BarShape", Put, |m, t, c| {
             let shape = geometry::integer(one(c)?)?;
-            let name = usize::try_from(shape).ok().and_then(|shape| PILLARS.get(shape)).ok_or_else(plain_failure)?;
+            let name = usize::try_from(shape).ok().and_then(|shape| PILLARS.get(shape)).ok_or_else(no_value)?;
             if m.real_chart(t, pillars)?.is_none() {
                 return Err(plain_failure());
             }
@@ -326,11 +329,42 @@ impl WorkbookAutomation {
         add("ChartGroup", "SplitType", Put, |m, t, c| {
             let value = geometry::integer(one(c)?)?;
             let word = SPLITS.iter().find(|(known, _)| *known == value).ok_or_else(plain_failure)?.1;
-            m.put_group_setting(t, c, "splitType", Some(word.to_owned()))
+            let points = m.second_points(t, Self::plot_of(t)? as usize)?;
+            m.change_group(t, c, |plot| {
+                if plot.settings.get("splitType").map_or("pos", String::as_str) == word {
+                    return Some(());
+                }
+                // A new way to split begins anew: with the points that stand in the second plot now, by position or one
+                // by one, and else below 1 or below 10 percent (Excel 16.0.20729).
+                let start = match word {
+                    "pos" => Some(points.len().to_string()),
+                    "val" => Some("1".to_owned()),
+                    "percent" => Some("10".to_owned()),
+                    _ => None,
+                };
+                plot.settings.insert("splitType".into(), word.to_owned());
+                match start {
+                    Some(start) => {
+                        plot.settings.insert("splitPos".into(), start);
+                        plot.settings.remove("custSplit");
+                    }
+                    None => {
+                        plot.settings.remove("splitPos");
+                        plot.settings.insert("custSplit".into(), points.iter().map(usize::to_string).collect::<Vec<_>>().join(","));
+                    }
+                }
+                Some(())
+            })
         });
         add("ChartGroup", "SplitValue", Get, |m, t, c| {
             no_args(c)?;
-            Ok(AutoValue::R8(m.group_read(t, |plot| plot.settings.get("splitPos").and_then(|value| value.parse().ok()))?.unwrap_or(2.)))
+            let (word, held) = m.group_read(t, |plot| Some((plot.settings.get("splitType").cloned(), plot.settings.get("splitPos").and_then(|value| value.parse().ok()))))?.unwrap_or_default();
+            // Points chosen one by one have no such number.
+            Ok(match (word.as_deref(), held) {
+                (Some("cust"), _) => AutoValue::Empty,
+                (_, Some(held)) => AutoValue::R8(held),
+                _ => AutoValue::R8(m.second_points(t, Self::plot_of(t)? as usize)?.len() as f64),
+            })
         });
         add("ChartGroup", "SplitValue", Put, |m, t, c| {
             let value = number(one(c)?)?;
@@ -504,6 +538,7 @@ impl WorkbookAutomation {
                     let points = points.iter().map(usize::to_string).collect::<Vec<_>>().join(",");
                     m.change_chart(t, c, |chart| {
                         chart.plots[plot].settings.insert("splitType".into(), "cust".into());
+                        chart.plots[plot].settings.remove("splitPos");
                         chart.plots[plot].settings.insert("custSplit".into(), points.clone());
                         Ok(())
                     })
@@ -762,7 +797,7 @@ impl WorkbookAutomation {
     }
 
     /// The points of a pie's series that stand in its second plot.
-    fn second_points(&self, target: &ObjectRef, plot: usize) -> Result<Vec<usize>, AutoError> {
+    pub(super) fn second_points(&self, target: &ObjectRef, plot: usize) -> Result<Vec<usize>, AutoError> {
         let part = Self::chart_token(target)?;
         self.read_host(target, |session, sheet, _| {
             let view = session.host().chart_view_by_part(sheet, &part, true).ok_or_else(|| AutoError::excel(424, "Object required"))?;

@@ -1,0 +1,174 @@
+legend entries	at first	Font Aptos Narrow/10./False/False/0/-4105; Font Aptos Narrow/10./False/False/0/-4105; Font Aptos Narrow/10./False/False/0/-4105
+legend entries	parent	Legend, Font in LegendEntry, ChartFormat
+legend entries	Font of the second	Font Aptos Narrow/10./False/False/0/-4105; Font Aptos Narrow/14./True/False/255/3; Font Aptos Narrow/10./False/False/0/-4105
+legend entries	Legend.Font.Size	Font Aptos Narrow/8./False/False/0/-4105; Font Aptos Narrow/8./True/False/255/3; Font Aptos Narrow/8./False/False/0/-4105
+legend entries	Legend.Font.Color	Font Aptos Narrow/8./False/False/16711680/5; Font Aptos Narrow/8./True/False/16711680/5; Font Aptos Narrow/8./False/False/16711680/5
+legend entries	Italic	Font Aptos Narrow/8./False/False/16711680/5; Font Aptos Narrow/8./True/True/16711680/5; Font Aptos Narrow/8./False/False/16711680/5
+legend entries	ColorIndex automatic	Font Aptos Narrow/8./True/True/0/-4105
+legend entries	TextFrame2 font	Font Aptos Narrow/16./True/True/0/-4105
+legend entries	TextFrame2 font fill	Font Aptos Narrow/16./True/True/32768/10
+legend entries	first deleted	Empty, Font Aptos Narrow/16./True/True/32768/10; Font Aptos Narrow/8./False/False/16711680/5
+legend entries	Select	Boolean LegendEntry
+legend entries	legend taken away and put back	Font Aptos Narrow/10./False/False/0/-4105; Font Aptos Narrow/10./False/False/0/-4105; Font Aptos Narrow/10./False/False/0/-4105
+legend entries	size for the file	
+legend entries	bold for the file	
+series lines	there	Seriesline 1, in ChartGroup
+series lines	at first	Border 0/-4105/2/-4105, Line -1/1./1/0
+series lines	Border.Color	Border 255/3/2/1, Line -1/1./1/255
+series lines	Border.Weight	Border 255/3/-4138/1, Line -1/2./1/255
+series lines	Border.LineStyle	Border 255/3/-4138/-4115, Line -1/2./7/255
+series lines	Format.Line.Weight	Border 255/3/4/-4115, Line -1/3./7/255
+series lines	Select	Boolean SeriesLines
+series lines	Delete	Empty False
+series lines	put back	Border 0/-4105/2/-4105, Line -1/1./1/0
+PlotArea.ClearFormats	before	area 1971210, plot 56/3945000, series 1 56/5918790, title Title 20., type 51, legend True
+PlotArea.ClearFormats	after	Empty, area 1971210, plot -4105/16777215, series 1 56/5918790, title Title 20., type 51, legend True
+ChartArea.ClearFormats	before	area 1971210, plot 56/3945000, series 1 56/5918790, title Title 20., type 51, legend True
+ChartArea.ClearFormats	after	Empty, area 16777215, plot 56/3945000, series 1 56/5918790, title Title 20., type 51, legend True
+ChartArea.ClearContents	before	area 1971210, plot 56/3945000, series 1 56/5918790, title Title 20., type 51, legend True
+ChartArea.ClearContents	after	Empty, area 1971210, plot 56/3945000, series 0, title Title 20., type 51, legend True
+ChartArea.Clear	before	area 1971210, plot 56/3945000, series 1 56/5918790, title Title 20., type 51, legend True
+vertices	closed	3 nodes, Single() 1 to 3, 1 to 2: 100./50. 200./50. 200./150.
+vertices	moved and narrower	Single() 1 to 3, 1 to 2: 120./50. 170./50. 170./150.
+vertices	turned	Single() 1 to 3, 1 to 2: 195./75. 195./125. 95./125.
+vertices	polyline	4 nodes, Single() 1 to 4, 1 to 2: 10./10. 60./10. 60./60. 90./80.
+vertices	curve	4 nodes, Single() 1 to 4, 1 to 2: 10./10. 60./10. 60./60. 90./80.
+vertices	rectangle	error 13 Type mismatch
+vertices	line	error -2147467259 Method 'Vertices' of object 'Shape' failed
+right to left	at first	Boolean False, window Boolean False
+right to left	sheet set	Boolean True, window Boolean True
+right to left	window set	Boolean False, window Boolean False
+right to left	a new sheet	Boolean False, first Boolean True
+notes in print	at first	Boolean False, comments -4142, pages Long 0
+notes in print	PrintNotes = True	Boolean True, Boolean True, comments 1
+notes in print	in place	Boolean True
+notes in print	PrintNotes = False	Boolean True, comments -4142
+notes in print	pages with a note	Long 1
+collections	Worksheets.HPageBreaks	error 450 Wrong number of arguments or invalid property assignment
+collections	Sheets.VPageBreaks	error 450 Wrong number of arguments or invalid property assignment
+collections	Workbook.CanCheckIn	Boolean False
+collections	Workbooks.CanCheckOut	error 1004 Application-defined or object-defined error
+collections	Windows.SyncScrollingSideBySide	Boolean False
+collections	Windows.BreakSideBySide	Boolean False
+collections	Windows.ResetPositionsSideBySide	Empty 
+panes	PointsToScreenPixelsX	33/17
+panes	ScrollIntoView	46/15
+AutoComplete	Ap	String 
+AutoComplete	App	String Apple
+AutoComplete	apr	String Apricot
+AutoComplete	b	String Banana
+AutoComplete	ch	String Cherry
+AutoComplete	12	String 
+AutoComplete	Banana	String Banana
+AutoComplete	nothing	String 
+AutoComplete	not beside	String 
+tables	ListObject.Refresh	error 1004 Application-defined or object-defined error
+tables	ListObject.UpdateChanges	error 1004 Application-defined or object-defined error
+interior of ChartArea, type 51	at first	16777215/-4105/-4105, Fill -1/16777215
+interior of ChartArea, type 51	ColorIndex = 6	65535/6/1, Fill -1/65535
+interior of ChartArea, type 51	ColorIndex = xlNone	-2/-4142/-4142, Fill 0/16777215
+interior of ChartArea, type 51	Pattern = xlSolid	16777215/2/1, Fill -1/16777215
+interior of ChartArea, type 51	Color	1971210/1/1, Fill -1/1971210
+interior of ChartArea, type 51	Pattern = xlNone	-2/-4142/1, Fill 0/1971210
+interior of ChartArea, type 51	ColorIndex = xlAutomatic	16777215/-4105/-4105, Fill -1/16777215
+interior of ChartArea, type 51	ColorIndex = 57	0/1/1, Fill -1/0
+interior of ChartArea, type 51	ColorIndex = 2	16777215/2/1, Fill -1/16777215
+interior of PlotArea, type 51	at first	16777215/-4105/-4105, Fill -1/16777215
+interior of PlotArea, type 51	ColorIndex = 6	65535/6/1, Fill -1/65535
+interior of PlotArea, type 51	ColorIndex = xlNone	-2/-4142/-4142, Fill 0/16777215
+interior of PlotArea, type 51	Pattern = xlSolid	16777215/2/1, Fill -1/16777215
+interior of PlotArea, type 51	Color	1971210/1/1, Fill -1/1971210
+interior of PlotArea, type 51	Pattern = xlNone	-2/-4142/1, Fill 0/1971210
+interior of PlotArea, type 51	ColorIndex = xlAutomatic	16777215/-4105/-4105, Fill -1/16777215
+interior of PlotArea, type 51	ColorIndex = 57	0/1/1, Fill -1/0
+interior of PlotArea, type 51	ColorIndex = 2	16777215/2/1, Fill -1/16777215
+interior of Series, type 51	at first	8544277/-4105/-4105, Fill -1/8544277
+interior of Series, type 51	ColorIndex = 6	65535/6/1, Fill -1/65535
+interior of Series, type 51	ColorIndex = xlNone	-2/-4142/-4142, Fill 0/16777215
+interior of Series, type 51	Pattern = xlSolid	16777215/2/1, Fill -1/16777215
+interior of Series, type 51	Color	1971210/1/1, Fill -1/1971210
+interior of Series, type 51	Pattern = xlNone	-2/-4142/1, Fill 0/1971210
+interior of Series, type 51	ColorIndex = xlAutomatic	8544277/-4105/-4105, Fill -1/8544277
+interior of Series, type 51	ColorIndex = 57	0/1/1, Fill -1/0
+interior of Series, type 51	ColorIndex = 2	16777215/2/1, Fill -1/16777215
+interior of Point, type 51	at first	16777215/2/1, Fill -1/16777215
+interior of Point, type 51	ColorIndex = 6	65535/6/1, Fill -1/65535
+interior of Point, type 51	ColorIndex = xlNone	-2/-4142/1, Fill 0/1971210
+interior of Point, type 51	Pattern = xlSolid	-2/-4142/1, Fill 0/1971210
+interior of Point, type 51	Color	1971210/1/1, Fill -1/1971210
+interior of Point, type 51	Pattern = xlNone	1971210/1/1, Fill -1/1971210
+interior of Point, type 51	ColorIndex = xlAutomatic	8544277/-4105/-4105, Fill -1/8544277
+interior of Point, type 51	ColorIndex = 57	0/1/1, Fill -1/0
+interior of Point, type 51	ColorIndex = 2	16777215/2/1, Fill -1/16777215
+interior of ChartArea, type 4	at first	16777215/-4105/-4105, Fill -1/16777215
+interior of ChartArea, type 4	ColorIndex = 6	65535/6/1, Fill -1/65535
+interior of ChartArea, type 4	ColorIndex = xlNone	-2/-4142/-4142, Fill 0/16777215
+interior of ChartArea, type 4	Pattern = xlSolid	16777215/2/1, Fill -1/16777215
+interior of ChartArea, type 4	Color	1971210/1/1, Fill -1/1971210
+interior of ChartArea, type 4	Pattern = xlNone	-2/-4142/1, Fill 0/1971210
+interior of ChartArea, type 4	ColorIndex = xlAutomatic	16777215/-4105/-4105, Fill -1/16777215
+interior of ChartArea, type 4	ColorIndex = 57	0/1/1, Fill -1/0
+interior of ChartArea, type 4	ColorIndex = 2	16777215/2/1, Fill -1/16777215
+interior of PlotArea, type 4	at first	16777215/-4105/-4105, Fill -1/16777215
+interior of PlotArea, type 4	ColorIndex = 6	65535/6/1, Fill -1/65535
+interior of PlotArea, type 4	ColorIndex = xlNone	-2/-4142/-4142, Fill 0/16777215
+interior of PlotArea, type 4	Pattern = xlSolid	16777215/2/1, Fill -1/16777215
+interior of PlotArea, type 4	Color	1971210/1/1, Fill -1/1971210
+interior of PlotArea, type 4	Pattern = xlNone	-2/-4142/1, Fill 0/1971210
+interior of PlotArea, type 4	ColorIndex = xlAutomatic	16777215/-4105/-4105, Fill -1/16777215
+interior of PlotArea, type 4	ColorIndex = 57	0/1/1, Fill -1/0
+interior of PlotArea, type 4	ColorIndex = 2	16777215/2/1, Fill -1/16777215
+interior of Series, type 4	at first	16777215/-4105/-4105, Fill -1/0
+interior of Series, type 4	ColorIndex = 6	65535/6/-4142, Fill 0/0
+interior of Series, type 4	ColorIndex = xlNone	-2/-4142/-4142, Fill 0/0
+interior of Series, type 4	Pattern = xlSolid	16777215/-4105/-4142, Fill 0/0
+interior of Series, type 4	Color	1971210/1/-4142, Fill 0/0
+interior of Series, type 4	Pattern = xlNone	1971210/1/-4142, Fill 0/0
+interior of Series, type 4	ColorIndex = xlAutomatic	16777215/-4105/-4105, Fill -1/0
+interior of Series, type 4	ColorIndex = 57	0/1/-4142, Fill 0/0
+interior of Series, type 4	ColorIndex = 2	16777215/2/-4142, Fill 0/0
+interior of Point, type 4	at first	16777215/2/-4142, Fill 0/0
+interior of Point, type 4	ColorIndex = 6	65535/6/-4142, Fill 0/0
+interior of Point, type 4	ColorIndex = xlNone	-2/-4142/-4142, Fill 0/0
+interior of Point, type 4	Pattern = xlSolid	16777215/-4105/-4142, Fill 0/0
+interior of Point, type 4	Color	1971210/1/-4142, Fill 0/0
+interior of Point, type 4	Pattern = xlNone	1971210/1/-4142, Fill 0/0
+interior of Point, type 4	ColorIndex = xlAutomatic	16777215/-4105/-4105, Fill -1/0
+interior of Point, type 4	ColorIndex = 57	0/1/-4142, Fill 0/0
+interior of Point, type 4	ColorIndex = 2	16777215/2/-4142, Fill 0/0
+interior of ChartArea, type 5	at first	16777215/-4105/-4105, Fill -1/16777215
+interior of ChartArea, type 5	ColorIndex = 6	65535/6/1, Fill -1/65535
+interior of ChartArea, type 5	ColorIndex = xlNone	-2/-4142/-4142, Fill 0/16777215
+interior of ChartArea, type 5	Pattern = xlSolid	16777215/2/1, Fill -1/16777215
+interior of ChartArea, type 5	Color	1971210/1/1, Fill -1/1971210
+interior of ChartArea, type 5	Pattern = xlNone	-2/-4142/1, Fill 0/1971210
+interior of ChartArea, type 5	ColorIndex = xlAutomatic	16777215/-4105/-4105, Fill -1/16777215
+interior of ChartArea, type 5	ColorIndex = 57	0/1/1, Fill -1/0
+interior of ChartArea, type 5	ColorIndex = 2	16777215/2/1, Fill -1/16777215
+interior of PlotArea, type 5	at first	-2/-4105/-4105, Fill -1/0
+interior of PlotArea, type 5	ColorIndex = 6	65535/6/1, Fill -1/65535
+interior of PlotArea, type 5	ColorIndex = xlNone	-2/-4142/-4142, Fill 0/16777215
+interior of PlotArea, type 5	Pattern = xlSolid	16777215/2/1, Fill -1/16777215
+interior of PlotArea, type 5	Color	1971210/1/1, Fill -1/1971210
+interior of PlotArea, type 5	Pattern = xlNone	-2/-4142/1, Fill 0/1971210
+interior of PlotArea, type 5	ColorIndex = xlAutomatic	-2/-4105/-4105, Fill 0/1971210
+interior of PlotArea, type 5	ColorIndex = 57	0/1/1, Fill -1/0
+interior of PlotArea, type 5	ColorIndex = 2	16777215/2/1, Fill -1/16777215
+interior of Series, type 5	at first	8544277/-4105/-4105, Fill -1/8544277
+interior of Series, type 5	ColorIndex = 6	65535/6/1, Fill -1/65535
+interior of Series, type 5	ColorIndex = xlNone	-2/-4142/-4142, Fill 0/16777215
+interior of Series, type 5	Pattern = xlSolid	16777215/2/1, Fill -1/16777215
+interior of Series, type 5	Color	1971210/1/1, Fill -1/1971210
+interior of Series, type 5	Pattern = xlNone	-2/-4142/1, Fill 0/1971210
+interior of Series, type 5	ColorIndex = xlAutomatic	8544277/-4105/-4105, Fill -1/8544277
+interior of Series, type 5	ColorIndex = 57	0/1/1, Fill -1/0
+interior of Series, type 5	ColorIndex = 2	16777215/2/1, Fill -1/16777215
+interior of Point, type 5	at first	16777215/2/1, Fill -1/16777215
+interior of Point, type 5	ColorIndex = 6	65535/6/1, Fill -1/65535
+interior of Point, type 5	ColorIndex = xlNone	-2/-4142/1, Fill 0/1971210
+interior of Point, type 5	Pattern = xlSolid	-2/-4142/1, Fill 0/1971210
+interior of Point, type 5	Color	1971210/1/1, Fill -1/1971210
+interior of Point, type 5	Pattern = xlNone	1971210/1/1, Fill -1/1971210
+interior of Point, type 5	ColorIndex = xlAutomatic	3305961/-4105/-4105, Fill -1/3305961
+interior of Point, type 5	ColorIndex = 57	0/1/1, Fill -1/0
+interior of Point, type 5	ColorIndex = 2	16777215/2/1, Fill -1/16777215

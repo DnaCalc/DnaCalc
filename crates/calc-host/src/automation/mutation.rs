@@ -368,8 +368,12 @@ impl WorkbookAutomation {
             let before = (registered.is_some() || from_undo).then(|| session.host().skin_stamp());
             let previous = std::mem::replace(&mut session.host.editor, crate::Editor::Program);
             session.program_edited = true;
+            let axis_edits = session.host().axis_edit_count();
             let reply = call(session);
             session.host.editor = previous;
+            if session.host().axis_edit_count() != axis_edits {
+                session.tell_cells_moved();
+            }
             if let Some(before) = before {
                 let after = session.host().skin_stamp();
                 if (before.model != after.model || before.view != after.view)

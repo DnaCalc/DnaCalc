@@ -142,6 +142,7 @@ mod chart_settings;
 mod chart_shadows;
 mod drawing_facts;
 mod drawing_objects;
+mod active_x;
 mod sheet_controls;
 pub use sheet_controls::PlacedControl;
 pub(crate) mod freeforms;
@@ -744,6 +745,7 @@ impl WorkbookAutomation {
         Self::register_web_publishing(&mut handlers);
         Self::register_threads(&mut handlers);
         Self::register_drawing_objects(&mut handlers);
+        Self::register_active_x(&mut handlers);
         Self::register_sheet_controls(&mut handlers);
         Self::register_chart_layouts(&mut handlers);
         Self::register_chart_styles(&mut handlers);

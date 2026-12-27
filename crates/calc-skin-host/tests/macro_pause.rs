@@ -2400,7 +2400,8 @@ fn code_moves_a_control_on_a_sheet() {
         let answer = query::Objects::decode(WorkbookPort::ask(&bench.page, query.request(), BUDGET).unwrap()).unwrap();
         answer.body.drawings.into_iter().find(|drawing| drawing.name == "Words").unwrap().frame.unwrap()
     };
-    assert!(matches!(frame(), calc_skin::ObjectFrame::Cells { .. }), "{:?}", frame());
+    // The file says neither that it moves nor that it grows with its cells, so it has a place on the sheet.
+    assert_eq!(frame(), calc_skin::ObjectFrame::Absolute { x: 64.0, y: 40.0, width: 128.0, height: 20.0 });
     for action in [ControlMouse::Down, ControlMouse::Up] {
         let workbook = bench.session.borrow().host().skin_stamp().workbook;
         let input = ControlInput::Mouse { action, x: 10.0, y: 6.0, button: 1, shift: 0 };

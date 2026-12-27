@@ -268,12 +268,28 @@ impl WorkbookAutomation {
         }
         let labels = no_args_result(self.labels_shown(target)?)?;
         let point = Self::label_point(target).ok_or_else(geometry::type_mismatch)? as usize;
+        // The slice for the second plot of a pie, which the values say nothing of.
+        let told = self.series_plot(target).and_then(|(plot, _)| self.second_points(target, plot)).unwrap_or_default();
         let (part, (place, _)) = (Self::chart_token(target)?, self.series_at(target)?);
         let text = self.read_host(target, |s, sheet, _| {
             let view = s.host().chart_view_by_part(sheet, &part, true).ok_or_else(|| AutoError::excel(424, "Object required"))?;
-            Ok(view.plots.into_iter().flat_map(|plot| plot.series).nth(place).and_then(|series| {
+            let plots = view.plots.into_iter().flat_map(|plot| {
+                let round = matches!(plot.kind, crate::chart::ChartKind::Pie | crate::chart::ChartKind::Doughnut);
+                plot.series.into_iter().map(move |series| (round, series))
+            });
+            Ok({plots}.nth(place).and_then(|(round, mut series)| {
+                if point == series.values.len() && !told.is_empty() {
+                    let other = told.iter().filter_map(|at| series.values.get(*at).copied().flatten()).sum::<f64>();
+                    series.values.iter_mut().enumerate().filter(|(at, _)| told.contains(at)).for_each(|(_, value)| *value = None);
+                    series.values.push(Some(other));
+                    series.label_values.resize(point, None);
+                    series.label_values.push(Some(other.to_string()));
+                    series.categories.resize(point, None);
+                    series.categories.push(Some(calc_value::CalcValue::text(calc_value::ExcelText::from_interop_assignment("Other"))));
+                }
                 // A text of its own, or that of the cell it shows.
                 let field = |name: &str| Some(match name {
+                    "CELLRANGE" if series.label_cells.is_empty() => return None,
                     "CELLRANGE" => series.label_cells.get(point).cloned().flatten().unwrap_or_default(),
                     "SERIESNAME" => series.name.clone(),
                     "CATEGORYNAME" | "XVALUE" => match series.categories.get(point).and_then(Option::as_ref) {
@@ -285,7 +301,8 @@ impl WorkbookAutomation {
                         None => (point + 1).to_string(),
                     },
                     "VALUE" | "YVALUE" => series.label_values.get(point)?.clone()?,
-                    "BUBBLESIZE" => series.sizes.get(point).copied().flatten().map(|size| size.to_string()).unwrap_or_default(),
+                    "BUBBLESIZE" => series.sizes.get(point).copied().flatten()?.to_string(),
+                    _ if !round => return None,
                     _ => {
                         let total: f64 = series.values.iter().flatten().filter(|value| **value > 0.).sum();
                         format!("{}%", (series.values.get(point).copied().flatten()? / total * 100.).round())
@@ -296,17 +313,21 @@ impl WorkbookAutomation {
                     let mut text = own.source.as_ref()?.cache.first().cloned().flatten()?;
                     for name in calc_doc_model::LABEL_FIELDS.iter().filter(|_| own.fields) {
                         let held = format!("[{name}]");
-                        if text.contains(&held) {
-                            text = text.replace(&held, &field(name)?);
+                        // What the chart has nothing for keeps its name (Excel 16.0.20729).
+                        if text.contains(&held) && let Some(said) = field(name) {
+                            text = text.replace(&held, &said);
                         }
                     }
                     return Some(text);
                 }
-                let parts = Self::label_field_names(&labels).into_iter().map(|name| Some((name, field(name)?))).collect::<Option<Vec<_>>>()?;
-                // A cell or a size that is not there leaves no room.
-                let parts: Vec<_> = parts.into_iter().filter(|(name, text)| !text.is_empty() || !matches!(*name, "CELLRANGE" | "BUBBLESIZE")).map(|(_, text)| text).collect();
-
-                Some(parts.join(labels.separator.as_deref().unwrap_or(", ")))
+                // A cell beyond the range or a size that is not there leaves no room; an empty cell does.
+                let there = |name: &&str| match *name {
+                    "CELLRANGE" => series.label_cells.get(point).is_some(),
+                    "BUBBLESIZE" => series.sizes.get(point).copied().flatten().is_some(),
+                    _ => true,
+                };
+                let parts = Self::label_field_names(&labels).into_iter().filter(there).map(field).collect::<Option<Vec<_>>>()?;
+                Some(parts.join(labels.between()))
             }))
         })?;
         text.map(|text| AutoValue::text(&text)).ok_or_else(|| AutoError::not_modelled("DataLabel.Text of this label", "dc-oxh8w.58"))
@@ -337,7 +358,7 @@ impl WorkbookAutomation {
         if call.args.is_empty() || call.args.len() > 3 {
             return Err(geometry::bad_count());
         }
-        let (labels, whole) = match Self::element_of(target) {
+        let (series, whole) = match Self::element_of(target) {
             Some(calc_object_model::ChartElement::Labels(series)) => (series, None),
             Some(calc_object_model::ChartElement::Label(series, point)) => (series, Some(point)),
             _ => return Err(AutoError::not_modelled(call.label(), "dc-3zb90")),
@@ -353,36 +374,27 @@ impl WorkbookAutomation {
             _ => return Err(geometry::type_mismatch()),
         };
         let formula = if call.arg(1).is_missing() { String::new() } else { super::report::text_arg(call.arg(1))? };
-        if name == "CELLRANGE" && !formula.is_empty() {
-            let formula = self.cells_formula(&AutoValue::text(&formula))?;
-            self.change_chart(target, call, |chart| {
-                super::chart_groups::series_mut(chart, labels)?.label_cells =
-                    Some(calc_doc_model::ChartData { formula: Some(formula.clone()), ..Default::default() });
-                Ok(())
-            })?;
-        }
         let (class, item) = Self::element_owner(&Self::chart_token(target)?, Self::element_of(target).ok_or_else(geometry::type_mismatch)?, "TextRange2");
         let (workbook, sheet, _) = Self::report_key(target)?;
         let label = object(class, ObjectKey::Report { workbook, sheet, item });
         if whole.is_none() {
-            // All labels show the field from then on. The cells are named, and shown with `ShowRange`.
-            self.labels_edit(&label, call, |labels| match name {
-                "BUBBLESIZE" => labels.bubble_size = true,
-                "CATEGORYNAME" => labels.category = true,
-                "PERCENTAGE" => labels.percent = true,
-                "SERIESNAME" => labels.series = true,
-                "VALUE" => labels.value = true,
-                _ => {}
-            })?;
+            // All labels are told their cells only, and `ShowRange` shows them. A text that names no cells is taken, and
+            // leaves the labels without any; the other fields change nothing (Excel 16.0.20729).
+            if name == "CELLRANGE" && !formula.is_empty() {
+                let cells = self.cells_formula(&AutoValue::text(&formula)).ok()
+                    .map(|formula| calc_doc_model::ChartData { formula: Some(formula), ..Default::default() });
+                self.change_chart(target, call, |chart| {
+                    super::chart_groups::series_mut(chart, series)?.label_cells = cells.clone();
+                    Ok(())
+                })?;
+            }
             return Ok(AutoValue::Object(target.clone()));
         }
         let place = if call.arg(2).is_missing() { -1 } else { geometry::integer(call.arg(2))? };
         self.labels_edit(&label, call, |labels| {
             let own = labels.source.as_ref().filter(|source| source.formula.is_none()).and_then(|source| source.cache.first().cloned().flatten());
-            let mut text = own.unwrap_or_else(|| {
-                let names: Vec<_> = Self::label_field_names(labels).into_iter().map(|name| format!("[{name}]")).collect();
-                names.join(labels.separator.as_deref().unwrap_or(", "))
-            });
+            // The first field takes the place of what the label showed by itself.
+            let mut text = own.unwrap_or_default();
             // A field counts as one letter, and is never cut.
             let mut at = 0;
             let mut left = usize::try_from(place).unwrap_or(usize::MAX);
@@ -415,11 +427,7 @@ impl WorkbookAutomation {
     /// `DataLabels.Count`: the labels of a series are one per point.
     pub(super) fn labels_count(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        let (place, _) = self.series_at(target)?;
-        // A pie with a second plot has a label for what stands there too.
-        let (plot, _) = self.series_plot(target)?;
-        let more = self.real_chart(target, |chart| chart.plots[plot].kind == "ofPieChart")?;
-        Ok(AutoValue::I4(self.point_count(target, place)? as i32 + i32::from(more)))
+        Ok(AutoValue::I4(self.points_there(target)? as i32))
     }
 
     /// `DataLabels.Item(Index)`: the label of one point.
@@ -486,7 +494,8 @@ impl WorkbookAutomation {
             // Labels that show nothing are gone, but an object got before still takes a setting that brings them back.
             let mut next = labels.filter(shows).unwrap_or_default();
             edit(&mut next);
-            if !shows(&next) {
+            // The legend's key alone keeps no label (Excel 16.0.20729).
+            if !shows(&ChartLabels { legend_key: false, ..next.clone() }) {
                 // Excel's data labels with nothing to show are gone.
                 return self.series_put_has_labels_off(target, call);
             }
@@ -613,6 +622,8 @@ impl WorkbookAutomation {
                 .ok_or_else(|| AutoError::not_modelled(format!("DataLabels.Position {p}"), POINTS)),
             // The labels of a doughnut and of areas are in the middle, and stay there.
             None if self.real_chart(target, |chart| chart.plots.iter().all(|plot| matches!(plot.kind.as_str(), "doughnutChart" | "areaChart")))? => Ok(AutoValue::I4(-4108)),
+            // The labels of a pie with a second plot stand where they fit best.
+            None if self.real_chart(target, |chart| chart.plots.iter().all(|plot| plot.kind == "ofPieChart"))? => Ok(AutoValue::I4(5)),
             None => match self.position_choices(target)?.first() {
                 Some(code) => Ok(AutoValue::I4(*code)),
                 None => Err(AutoError::excel(

@@ -25,7 +25,7 @@ use calcvba_host_api::{
 use calcvba_hal::HostServices;
 use calcvba_runtime::{
     ObjectRef as VbaObjectRef, ObjectRefExt, VarType, Variant,
-    safe_array::{SafeArray, SafeArrayBound},
+    safe_array::{SafeArray, SafeArrayBound, VT_R4_VALUE},
 };
 use std::{
     cell::{Cell, RefCell},
@@ -693,7 +693,9 @@ pub(crate) fn auto_to_variant(
                     SafeArrayBound { count: columns, lower: lower.1 },
                 ],
             };
-            let safe = SafeArray::from_shape_and_variants(bounds, cells)
+            // Numbers that are all Single make an array of Single, as `Shape.Vertices` answers.
+            let single = arr.values.iter().all(|value| matches!(value, AutoValue::R4(_)));
+            let safe = if single { SafeArray::from_typed_variants_nd(bounds, VT_R4_VALUE, cells) } else { SafeArray::from_shape_and_variants(bounds, cells) }
                 .map_err(|_| AutoError::not_modelled("SafeArray allocation", "dc-piw0"))?;
             Variant::from_safearray(safe)
         }
@@ -834,7 +836,11 @@ impl ModelObject {
     ) -> Result<Variant, api::TypedFault> {
         check_lease(self.lease)?;
         if let Some(answer) = crate::calcforms::ole_member(self.model.identity_space(), &self.object.key, member, values) {
-            return answer.map_err(|(number, description)| fault(number, description));
+            // The file keeps the cells of a control too.
+            let kept = matches!(member.name.as_str(), "LinkedCell" | "ListFillRange") && member.invoke == InvokeKind::Put;
+            if !kept || answer.is_err() {
+                return answer.map_err(|(number, description)| fault(number, description));
+            }
         }
         let with_records;
         let values = if crate::recordset::is_copy(member) {

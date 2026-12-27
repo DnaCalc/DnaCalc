@@ -371,9 +371,13 @@ impl WorkbookEvents {
         if self.automation.is_lent() {
             return None;
         }
-        let (mut drawing, copied) = self
-            .automation
-            .with_event_session(session, self.file_project, || self.project.draw_sheet_controls(module, known))?;
+        let moved = self.see_moved_cells(session.host());
+        let (mut drawing, copied) = self.automation.with_event_session(session, self.file_project, || {
+            if moved {
+                self.build_controls();
+            }
+            self.project.draw_sheet_controls(module, known)
+        })?;
         for control in &mut drawing.controls {
             let place = places.iter().find(|(name, _)| name.eq_ignore_ascii_case(&control.name));
             // The controls keep their places as Single. One without a place in the file was moved before it was made.

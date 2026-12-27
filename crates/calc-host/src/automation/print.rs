@@ -227,6 +227,21 @@ impl WorkbookAutomation {
         });
         on("Range", "PageBreak", Get, Self::range_page_break);
         on("Range", "PageBreak", Put, Self::range_put_page_break);
+        // The pages that the notes take at the end of the sheet.
+        on("Worksheet", "PrintedCommentPages", Get, |m, t, c| {
+            no_args(c)?;
+            let AutoValue::Object(setup) = m.invoke_named(t, "PageSetup", Get, &[])? else { return Err(geometry::type_mismatch()) };
+            if geometry::integer(&m.invoke_named(&setup, "PrintComments", Get, &[])?)? != 1 {
+                return Ok(AutoValue::I4(0));
+            }
+            m.read_host(&setup, |session, sheet, _| {
+                let (host, limits) = (session.host(), crate::printing::PrintLimits::FILE);
+                print_plan::print_plan(host, sheet, &print_plan::print_geometry(host, sheet), (0, 0), limits)
+                    .and_then(|plan| print_plan::note_pages(host, sheet, &plan, limits, |_| true))
+                    .map(|pages| AutoValue::I4(pages.len() as i32))
+                    .map_err(|reason| AutoError::excel(1004, reason))
+            })
+        });
         on("PageSetup", "Pages", Get, Self::page_setup_pages);
         on("Pages", "Count", Get, Self::pages_count);
         on("Pages", "Item", Get, Self::pages_item);
