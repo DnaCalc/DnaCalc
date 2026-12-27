@@ -589,6 +589,20 @@ impl CompiledPlan {
             })
     }
 
+    /// The calls of [`Self::calls`] that the formula's own text writes, in a LET or LAMBDA too, and not
+    /// those of a defined name it uses.
+    pub fn own_calls(&self) -> impl Iterator<Item = FunctionCallTarget<'static>> + '_ {
+        self.blocks
+            .iter()
+            .enumerate()
+            .filter(|(block, _)| !self.name_ranges.iter().any(|(from, to)| (*from..*to).contains(block)))
+            .flat_map(|(_, instructions)| instructions)
+            .filter_map(|instruction| match instruction {
+                Instruction::Call { target, .. } | Instruction::LazyCall { target, .. } => Some(target.0),
+                _ => None,
+            })
+    }
+
     /// Whether the result follows from what the formula reads of cells and names, its place and the settings of
     /// the calculation: nothing it may call is volatile, a user function, a host service or a function
     /// handed on, and every entry it may call declares only services whose answers stay fixed (dc-h25d7.9).

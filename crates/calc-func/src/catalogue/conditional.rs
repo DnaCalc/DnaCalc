@@ -603,7 +603,8 @@ impl Plan {
     ) -> Step<Vec<Verdicts>> {
         let mut all = Vec::with_capacity(self.conditions.len());
         for (range, criterion) in &self.conditions {
-            all.push(verdicts(site, services, *range, criterion, None)?);
+            let read = verdicts(site, services, *range, criterion, &all, None)?;
+            all.push(read);
         }
         Ok(all)
     }
@@ -624,26 +625,15 @@ impl Plan {
         for (range, criterion) in &self.conditions {
             let keep = used.is_none() && range.area == target.area;
             let mut kept = Vec::new();
-            conditions.push(verdicts(
-                site,
-                services,
-                *range,
-                criterion,
-                keep.then_some(&mut kept),
-            )?);
+            let read = verdicts(site, services, *range, criterion, &conditions, keep.then_some(&mut kept))?;
+            conditions.push(read);
             if keep {
                 used = Some(kept);
             }
         }
         let used = match used {
             Some(used) => used,
-            None => match target_cells(site, services, target) {
-                // A cell of the target is not worked out yet: only the rows the criteria select are read.
-                Err(Exit::Fault(FunctionFault::ReferenceUnreadable { .. })) => {
-                    selected_cells(site, services, target, &conditions)?
-                }
-                cells => cells?,
-            },
+            None => target_cells(site, services, target, &conditions)?,
         };
         self.observe(site, services, &conditions)?;
         let mut cursors = vec![0usize; conditions.len()];
@@ -857,17 +847,19 @@ pub(crate) fn first_alike(cells: &[(u64, CalcValue)]) -> Vec<usize> {
 }
 
 /// Reads a criteria range into its verdicts under `criterion`; with `kept`, also keeps the cells
-/// a target uses, when the target is this range.
+/// a target uses, when the target is this range. When a cell of it is not worked out yet, only the rows
+/// that the criteria `before` it leave open are read ([`open_cells`]).
 fn verdicts(
     site: &Site<'_>,
     services: &mut EvalServices<'_>,
     range: Range,
     criterion: &Criterion,
+    before: &[Verdicts],
     mut kept: Option<&mut Vec<(u64, Used)>>,
 ) -> Step<Verdicts> {
     let mut held: Vec<(u64, Match)> = Vec::new();
-    let mut keep = |value: &CalcValue, at: u64| -> Step<()> {
-        if let Some(kept) = kept.as_deref_mut()
+    let keep = |kept: Option<&mut Vec<(u64, Used)>>, value: &CalcValue, at: u64| -> Step<()> {
+        if let Some(kept) = kept
             && let Some(cell) = used(site, range.index, value)?
         {
             kept.push((at, cell));
@@ -881,13 +873,28 @@ fn verdicts(
             let verdict =
                 if first < index { held[first].1 } else { criterion.verdict(site, range.index, value)? };
             held.push((*at, verdict));
-            keep(value, *at)?;
+            keep(kept.as_deref_mut(), value, *at)?;
         }
     } else {
-        read_range(site, services, range, false, &mut |at, value| {
+        let take = |at: u64, value: &CalcValue, held: &mut Vec<(u64, Match)>, kept: Option<&mut Vec<(u64, Used)>>| {
             held.push((at, criterion.verdict(site, range.index, value)?));
-            keep(value, at)
-        })?;
+            keep(kept, value, at)
+        };
+        let read = read_range(site, services, range, !before.is_empty(), &mut |at, value| {
+            take(at, value, &mut held, kept.as_deref_mut())
+        });
+        match read {
+            Err(Exit::Fault(FunctionFault::ReferenceUnreadable { .. })) if !before.is_empty() => {
+                held.clear();
+                if let Some(kept) = kept.as_deref_mut() {
+                    kept.clear();
+                }
+                open_cells(site, services, range, before, &mut |at, value| {
+                    take(at, value, &mut held, kept.as_deref_mut())
+                })?;
+            }
+            read => read?,
+        }
     }
     Ok(Verdicts {
         index: range.index,
@@ -898,52 +905,57 @@ fn verdicts(
 
 /// Reads the target range: the cells a matched row would use, by offset. A target cut at the
 /// sheet's last column counts its offsets in the criteria range's columns ([`Range::width`]), so
-/// each cell keeps its place among the criteria cells.
+/// each cell keeps its place among the criteria cells. When one of them is not worked out yet, only the
+/// rows that `conditions` leave open are read ([`open_cells`]).
 fn target_cells(
-    site: &Site<'_>,
-    services: &mut EvalServices<'_>,
-    target: Range,
-) -> Step<Vec<(u64, Used)>> {
-    let mut kept = Vec::new();
-    let mut keep = |at: u64, value: &CalcValue| -> Step<()> {
-        if let Some(cell) = used(site, target.index, value)? {
-            kept.push((at, cell));
-        }
-        Ok(())
-    };
-    match held_cells(services, target) {
-        Some(held) => held.cells().iter().try_for_each(|(at, value)| keep(*at, value))?,
-        None => read_range(site, services, target, true, &mut keep)?,
-    }
-    Ok(kept)
-}
-
-/// Reads of the target range only the rows that no criterion rules out. Excel reads no other cell of
-/// it, so a conditional sum whose range holds its own cell in a row it leaves out is on no circular
-/// reference: `=SUMIF(A1:A3,"in",B1:B3)` in B3 beside A3 "out" follows B1 and B2, and SUMIFS,
-/// AVERAGEIF and AVERAGEIFS alike (Excel 16.0.20729, engine cases other-ep-excluded-*,
-/// other-ep-conditional-* and other-ep-multi-*). A selected cell that is not worked out yet is
-/// unreadable here too: the call waits for it, or is circular.
-fn selected_cells(
     site: &Site<'_>,
     services: &mut EvalServices<'_>,
     target: Range,
     conditions: &[Verdicts],
 ) -> Step<Vec<(u64, Used)>> {
     let mut kept = Vec::new();
-    for (from, to) in open_rows(conditions, u64::from(target.area.row_count()) * u64::from(target.width)) {
-        for area in areas_between(target, from, to) {
-            let part = Range { area, ..target };
-            let first = offset(target.area, target.width, area.first());
-            read_range_cells(site, services, part, false, &mut |at, value| {
-                if let Some(cell) = used(site, target.index, value)? {
-                    kept.push((first + at, cell));
-                }
-                Ok(())
-            })?;
+    let keep = |kept: &mut Vec<(u64, Used)>, at: u64, value: &CalcValue| -> Step<()> {
+        if let Some(cell) = used(site, target.index, value)? {
+            kept.push((at, cell));
         }
+        Ok(())
+    };
+    if let Some(held) = held_cells(services, target) {
+        held.cells().iter().try_for_each(|(at, value)| keep(&mut kept, *at, value))?;
+        return Ok(kept);
+    }
+    match read_range(site, services, target, true, &mut |at, value| keep(&mut kept, at, value)) {
+        Err(Exit::Fault(FunctionFault::ReferenceUnreadable { .. })) => {
+            kept.clear();
+            open_cells(site, services, target, conditions, &mut |at, value| keep(&mut kept, at, value))?;
+        }
+        read => read?,
     }
     Ok(kept)
+}
+
+/// Reads of `range` only the rows that none of `conditions` rules out, calling `visit` with the offset in
+/// the whole range and the value. Excel reads no other cell of a target, so a conditional sum whose range
+/// holds its own cell in a row it leaves out is on no circular reference: `=SUMIF(A1:A3,"in",B1:B3)` in B3
+/// beside A3 "out" follows B1 and B2, and SUMIFS, AVERAGEIF and AVERAGEIFS alike (Excel 16.0.20729, engine
+/// cases other-ep-excluded-*, other-ep-conditional-* and other-ep-multi-*). Of a criteria range it reads
+/// what the criteria before it leave open: `=COUNTIFS(A1:D1,"y",A2:D2,"<>")` in A2 under "n" follows its
+/// edits, and with the pairs the other way round it is circular (other-ep-count-self-first and -last). A
+/// cell that is left open and not worked out yet is unreadable here too: the call waits for it, or is circular.
+fn open_cells(
+    site: &Site<'_>,
+    services: &mut EvalServices<'_>,
+    range: Range,
+    conditions: &[Verdicts],
+    visit: &mut dyn FnMut(u64, &CalcValue) -> Step<()>,
+) -> Step<()> {
+    for (from, to) in open_rows(conditions, u64::from(range.area.row_count()) * u64::from(range.width)) {
+        for area in areas_between(range, from, to) {
+            let first = offset(range.area, range.width, area.first());
+            read_range_cells(site, services, Range { area, ..range }, false, &mut |at, value| visit(first + at, value))?;
+        }
+    }
+    Ok(())
 }
 
 /// The offsets below `size` that no criterion rules out, as runs from one offset up to another. Between
@@ -1742,7 +1754,7 @@ mod excel_criteria_tests {
         }
     }
 
-    /// See [`selected_cells`].
+    /// See [`open_cells`].
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn a_target_cell_that_is_left_out_need_not_be_worked_out() {
@@ -1775,7 +1787,15 @@ mod excel_criteria_tests {
         assert_eq!(sumif("=", &[3]), n(40.0));
         assert_eq!(run("SUMIFS", vec![range(2), range(1), text("in")], &[3]), n(19.0));
         assert_eq!(run("AVERAGEIFS", vec![range(2), range(1), text("in")], &[6]), n(19.0 / 3.0));
-        // A selected cell is waited for, and a range that is tested is read whole.
+        // Of a range that is tested, the criteria before it decide what is read.
+        let first = vec![range(1), text("in"), range(2), text(">1")];
+        let last = vec![range(2), text(">1"), range(1), text("in")];
+        assert_eq!(run("COUNTIFS", first.clone(), &[3]), n(2.0));
+        assert_eq!(run("SUMIFS", [vec![range(2)], first.clone()].concat(), &[3, 4]), n(18.0));
+        // A selected cell is waited for, and the range that is tested first is read whole.
+        for waits in [run("COUNTIFS", first, &[2]), run("COUNTIFS", last, &[3])] {
+            assert!(matches!(waits, Err(FunctionFault::ReferenceUnreadable { .. })), "{waits:?}");
+        }
         for waits in [sumif("out", &[3]), sumif("<>in", &[6]), run("SUMIF", vec![range(2), text(">0")], &[3])] {
             assert!(matches!(waits, Err(FunctionFault::ReferenceUnreadable { .. })), "{waits:?}");
         }

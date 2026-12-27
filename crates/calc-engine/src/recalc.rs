@@ -4168,7 +4168,10 @@ fn bind<'a>(
             if plan.reads_volatile_inputs() {
                 state.volatile.insert(node);
             }
-            if plan.calls().any(|target| target.traits().is_subtotal) {
+            // A subtotal that a name computes is no nested one: with InnerTotal `=SUBTOTAL(9,Grid!$A$1:$A$2)`
+            // in A3, `=SUBTOTAL(9,A1:A3)` counts A3, a named LAMBDA alike, where a LAMBDA in the cell is left
+            // out (Excel 16.0.20729, engine cases creator-subtotal-* and creator-aggregate-name).
+            if plan.own_calls().any(|target| target.traits().is_subtotal) {
                 state.subtotal_cells.insert(at);
             }
             let mut placed = prerequisites(instance, |area| is_table_data(inputs, area));

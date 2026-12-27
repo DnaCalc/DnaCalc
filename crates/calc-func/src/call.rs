@@ -128,7 +128,7 @@ pub trait CellReader {
     }
 
     /// What SUBTOTAL and AGGREGATE leave out of `area`: the cells holding a SUBTOTAL or
-    /// AGGREGATE formula, and the rows that are hidden or filtered out. An explicit `None` when
+    /// AGGREGATE formula (one that a defined name computes is counted), and the rows that are hidden or filtered out. An explicit `None` when
     /// the reader cannot say; those functions then refuse a reference argument as not modelled
     /// rather than count cells Excel would leave out.
     fn subtotal_exclusions(&mut self, area: GridArea) -> Option<SubtotalExclusions>;
@@ -171,7 +171,7 @@ pub struct RunningSum {
 /// The cells of an area that SUBTOTAL and AGGREGATE leave out, as a [`CellReader`] reports them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SubtotalExclusions {
-    /// The cells whose formula is a SUBTOTAL or AGGREGATE call.
+    /// The cells whose formula calls SUBTOTAL or AGGREGATE itself, not through a defined name.
     pub nested_subtotals: Vec<CellKey>,
     /// The rows hidden by hand (SUBTOTAL's function numbers 101 to 111 leave them out).
     pub hidden_rows: Vec<u32>,

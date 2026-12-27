@@ -502,7 +502,7 @@ pub struct EngineState {
     /// The bound nodes whose formulas call a volatile function; every recalculation calculates
     /// them.
     pub(crate) volatile: BTreeSet<NodeId>,
-    /// The anchors of the bound formulas that call SUBTOTAL or AGGREGATE, which those functions
+    /// The anchors of the bound formulas whose own text calls SUBTOTAL or AGGREGATE, which those functions
     /// leave out of the ranges they read.
     pub(crate) subtotal_cells: BTreeSet<CellKey>,
     /// The published spills: each array formula's filled cells, by anchor.
