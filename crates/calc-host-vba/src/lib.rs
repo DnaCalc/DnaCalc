@@ -62,6 +62,8 @@ pub struct WorkbookEvents {
     sheet_controls: Vec<(SheetId, String, ControlPlaces)>,
     /// The state from which each control on a sheet was made.
     control_states: Vec<ControlState>,
+    /// The cells of the controls on each sheet's module as they were last told, and what they were read from.
+    followed: std::cell::RefCell<(Option<calc_host::ActiveXCellsState>, Vec<(String, String)>)>,
     /// The event just delivered waits.
     paused: Cell<bool>,
     /// Whether a handler of the click being told has cancelled it so far.
@@ -1111,6 +1113,8 @@ struct ControlState {
     id: u32,
     anchor: Option<calc_doc::model::ChartAnchor>,
     hidden: bool,
+    /// Its cells in the file.
+    cells: calc_doc::SheetActiveXControl,
 }
 
 /// The controls of `design` that CalcForms has, in points from the sheet's corner, and the others.
@@ -1254,6 +1258,12 @@ fn prepare_project_compiled(
                 id: saved.id,
                 anchor: saved.anchor.clone(),
                 hidden: saved.hidden,
+                cells: calc_doc::SheetActiveXControl {
+                    id: saved.id,
+                    linked_cell: saved.linked_cell.clone(),
+                    list_fill_range: saved.list_fill_range.clone(),
+                    ..Default::default()
+                },
             })
         })
         .collect();
@@ -1443,6 +1453,7 @@ fn prepare_project_compiled(
         resumes: Cell::new(false),
         sheet_controls: control_modules,
         control_states,
+        followed: Default::default(),
         paused: Cell::new(false),
         click_cancelled: Cell::new(false),
         waiting_macro: Default::default(),
@@ -1498,12 +1509,56 @@ impl WorkbookEvents {
     /// Run VBA code on `session`. The controls on the sheets are there before the first of it, and again after
     /// an `End` statement took them away.
     fn lend<T>(&self, session: &mut calc_host::HostSession, call: impl FnOnce() -> T) -> T {
+        let resumes = self.resumes.get();
+        if !resumes {
+            self.see_moved_cells(session.host());
+        }
         self.automation.with_event_session(session, self.file_project, || {
-            if !self.sheet_controls.is_empty() && !self.resumes.get() {
-                self.project.build_sheet_controls();
+            if !resumes {
+                self.build_controls();
             }
             call()
         })
+    }
+    /// Take the cells of the controls as they are now, if rows, columns or code moved them since the last look.
+    /// Whether anything did.
+    fn see_moved_cells(&self, host: &HostState) -> bool {
+        if self.control_states.is_empty() {
+            return false;
+        }
+        let now = Some(host.active_x_cells_state());
+        let mut followed = self.followed.borrow_mut();
+        if followed.0 == now {
+            return false;
+        }
+        let mut told = Vec::new();
+        for (sheet, module, _) in &self.sheet_controls {
+            let mut lines = Vec::new();
+            for made in self.control_states.iter().filter(|made| made.sheet == *sheet) {
+                let [cell, list] = host.active_x_cells(*sheet, &made.cells);
+                let held = |text: &str| !text.is_empty();
+                if held(&cell) || held(&list) || held(&made.cells.linked_cell) || held(&made.cells.list_fill_range) {
+                    lines.push(format!("{}\t{cell}\t{list}", made.name));
+                }
+            }
+            told.push((module.clone(), lines.join("\n")));
+        }
+        *followed = (now, told);
+        true
+    }
+    /// Make the controls that are not there yet, and give them the values of their cells, which they are told first.
+    fn build_controls(&self) {
+        if self.sheet_controls.is_empty() {
+            return;
+        }
+        self.tell_cells();
+        self.project.build_sheet_controls();
+    }
+    fn tell_cells(&self) {
+        let told = self.followed.borrow().1.clone();
+        for (module, cells) in told.iter().filter(|(_, cells)| !cells.is_empty()) {
+            self.project.follow_control_cells(module, cells);
+        }
     }
     /// Tell this project's `Application` variables of an event of its own workbook, after the workbook's handlers.
     fn tell_own_application(
@@ -1868,7 +1923,13 @@ impl WorkbookEventHandler for WorkbookEvents {
             cancel,
         })
     }
+    fn cells_moved(&self, session: &mut calc_host::HostSession) {
+        if self.see_moved_cells(session.host()) {
+            self.automation.with_event_session(session, self.file_project, || self.tell_cells());
+        }
+    }
     fn keep_controls(&self, session: &mut calc_host::HostSession) {
+        self.cells_moved(session);
         for (sheet, module, _) in &self.sheet_controls {
             let states = self
                 .automation
@@ -1894,6 +1955,7 @@ impl WorkbookEventHandler for WorkbookEvents {
                         None => kept.anchor.as_ref().and(made.anchor.clone()),
                     },
                     hidden: state.visible().map(|visible| !visible).or(kept.hidden.map(|_| made.hidden)),
+                    ..kept.clone()
                 };
                 if place != kept {
                     session.set_active_x_place(*sheet, made.id, place);

@@ -150,7 +150,8 @@ impl WorkbookAutomation {
         });
         handlers.on("PageSetup", "PrintNotes", Put, |m, t, c| {
             let on = geometry::boolean(one(c)?)?;
-            m.invoke_named(t, "PrintComments", Put, &[AutoValue::I4(if on { 1 } else { -4142 })])
+            m.invoke_named(t, "PrintComments", Put, &[AutoValue::I4(if on { 1 } else { -4142 })])?;
+            Ok(AutoValue::Bool(true))
         });
         // How far the frozen part reaches, in points.
         for member in ["SplitHorizontal", "SplitVertical"] {

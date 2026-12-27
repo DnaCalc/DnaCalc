@@ -3488,7 +3488,7 @@ fn tile_label(series: &calc_host::chart::SeriesView, tile: &crate::hierarchy::Ti
     if labels.value {
         parts.push(tile.point.and_then(|j| shown_value(series, j)).unwrap_or_else(|| label(value, 0.)));
     }
-    (!parts.is_empty()).then(|| parts.join(labels.separator.as_deref().unwrap_or(", ")))
+    (!parts.is_empty()).then(|| parts.join(labels.between()))
 }
 
 /// An Excel 2016 treemap (dc-zjsg.6): the series' hierarchy as squarified rectangles, all tiles of a top-level branch in
@@ -4004,8 +4004,8 @@ fn pie_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: &Area, 
     svg.push_str(&labels);
 }
 
-/// A pie whose slice at the right, "Other", is told apart in a second, smaller pie or in a column. How far the two stand
-/// from each other is ASSUMED.
+/// A pie whose slice at the right, "Other", is told apart in a second pie or in a column. Where the two stand
+/// follows from what Excel 16.0.20729 answers for `PieSliceLocation` with 24 sizes and gaps.
 fn pie_and_second(
     svg: &mut String, chart: &ChartView, plot: &PlotView, (series, second): (&calc_host::chart::SeriesView, &calc_host::chart::SecondPlot), area: &Area, offset: usize,
 ) {
@@ -4017,13 +4017,18 @@ fn pie_and_second(
     let count = series.values.len();
     let shown = |at: &usize| series.values.get(*at).and_then(positive);
     let other: f64 = second.points.iter().filter_map(shown).sum();
-    // Two pies of the widths 2 and 2 * size with the gap between them, side by side in the area.
-    let breadth = 2. + second.gap * second.size + 2. * second.size;
-    let r = ((area.right - area.left - 8.) / breadth).min((area.bottom - area.top - 8.) / 2. / second.size.max(1.)).max(1.);
-    let small = r * second.size;
+    // In radii of the pie: the pie, the gap and the second pie. A column is half as wide as it is high, with half the
+    // gap, and one that would be higher than the pie takes the height of the area instead, with the pie smaller by as
+    // much (measured for 150% only; that it goes on so for other sizes is ASSUMED).
+    let (width, height) = (area.right - area.left, area.bottom - area.top);
+    let main = if second.bar { (2. - second.size.max(1.)).max(0.05) } else { 1. };
+    let ratio = if second.bar { second.size.min(1.) / main } else { second.size };
+    let breadth = if second.bar { 2. + second.gap / 2. + ratio } else { 2. + second.gap + 2. * ratio };
+    let r = (width / breadth).min(height / 2. * main).max(1.);
+    let small = r * ratio;
     let left = (area.left + area.right - breadth * r) / 2.;
     let middle = (area.top + area.bottom) / 2.;
-    let (cx, sx) = (left + r, left + breadth * r - small);
+    let (cx, sx) = (left + r, left + breadth * r - if second.bar { small / 2. } else { small });
     let mut labels = String::new();
     svg.push_str(SHADOWS);
     // The pie, with one slice for all that is told apart, in the middle of its right side.
@@ -4062,7 +4067,8 @@ fn pie_and_second(
             let slices = &mut told.series[0];
             (0..count).filter(|at| !second.points.contains(at)).for_each(|at| slices.values[at] = None);
             slices.values.push(None);
-            told.first_slice = 0.;
+            // Its first slice begins where the slice for it ends.
+            told.first_slice = 90. + half;
             pie_ring(svg, &mut labels, chart, &told, (0, offset), ((sx, middle), 0., small), Some(whole), |_| 0.);
         }
         if second.lines && !second.line.no_line {
@@ -4231,7 +4237,7 @@ fn label_position<'a>(series: &'a calc_host::chart::SeriesView, j: usize) -> Opt
 }
 
 /// A point's data label as the series' `dLbls` composes it (dc-zjsg.6): its series name, category, value and (in a
-/// pie) percentage in Excel's order, joined by the separator (`, ` when the file states none, ASSUMED); the value as
+/// pie) percentage in Excel's order, joined by the separator (see `ChartLabels::between`); the value as
 /// its cell shows it, else in General; the percentage rounded to a whole percent. `None` without labels.
 fn label_text(series: &calc_host::chart::SeriesView, j: usize, value: f64, share: Option<String>, name: &str) -> Option<String> {
     let all = series.labels.as_ref()?;
@@ -4242,7 +4248,8 @@ fn label_text(series: &calc_host::chart::SeriesView, j: usize, value: f64, share
     }
     let category = || series.categories.get(j).cloned().flatten().map(|v| text_of(&v)).unwrap_or_else(|| (j + 1).to_string());
     let value = || shown_value(series, j).unwrap_or_else(|| label(value, 0.0));
-    let cell = || series.label_cells.get(j).cloned().flatten();
+    // An empty cell of the range leaves its place empty, and one beyond the range has none.
+    let cell = || series.label_cells.get(j).map(|cell| cell.clone().unwrap_or_default());
     let size = || series.sizes.get(j).copied().flatten().map(|size| label(size, 0.0));
     if let Some(mut shown) = shown_cell(series, j) {
         if labels.fields {
@@ -4250,7 +4257,10 @@ fn label_text(series: &calc_host::chart::SeriesView, j: usize, value: f64, share
                 ("[CELLRANGE]", cell()), ("[SERIESNAME]", Some(name.to_owned())), ("[CATEGORYNAME]", Some(category())), ("[XVALUE]", Some(category())),
                 ("[VALUE]", Some(value())), ("[YVALUE]", Some(value())), ("[BUBBLESIZE]", size()), ("[PERCENTAGE]", share.clone()),
             ] {
-                shown = shown.replace(field, &text.unwrap_or_default());
+                // What the chart has nothing for keeps its name, as Excel draws it.
+                if let Some(text) = text {
+                    shown = shown.replace(field, &text);
+                }
             }
         }
         return Some(shown);
@@ -4274,7 +4284,7 @@ fn label_text(series: &calc_host::chart::SeriesView, j: usize, value: f64, share
     if labels.percent && let Some(share) = share {
         parts.push(share);
     }
-    (!parts.is_empty() || labels.legend_key).then(|| parts.join(labels.separator.as_deref().unwrap_or(", ")))
+    (!parts.is_empty() || labels.legend_key).then(|| parts.join(labels.between()))
 }
 
 /// The value of the point `j` in the number format of its label, else as its cell shows it.
@@ -4979,7 +4989,7 @@ mod tests {
         // series name and value with the stated separator on the columns.
         let pie = svg("Pie labels");
         assert_eq!(count(&pie, "chart-data-label"), 5);
-        assert!(pie.contains(">Mon, 18%</text>"), "{pie}");
+        assert!(pie.contains(">Mon</tspan>") && pie.contains(">18%</tspan>"), "{pie}");
         let columns = svg("Column labels");
         assert!(columns.contains(">Low; 10</text>"), "{columns}");
         // Per-point labels: point 1 its own parts (category and value, ": "), point 2 none.
@@ -6493,8 +6503,56 @@ mod ui29_chart_tests {
             assert_eq!(svg.matches("data-dnacalc=\"chart-mark\"").count(), count + 1, "{svg}");
             assert_eq!(svg.matches("<rect data-dnacalc=\"chart-mark\"").count(), usize::from(bar), "{svg}");
             assert_eq!(svg.matches("chart-series-line").count(), 2, "{svg}");
-            assert!(svg.contains(">Other, "), "{svg}");
+            assert!(svg.contains(">Other") && !svg.contains("Other, "), "{svg}");
         }
+    }
+
+    /// The slices of a pie and of its second pie stand where Excel 16.0.20729 has them, for 24 sizes and gaps: the answers of
+    /// `PieSliceLocation` in the plot area that Excel gives with them.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_pie_and_its_second_plot_stand_as_in_excel() {
+        let mut chart = small_chart();
+        chart.plots[0].kind = ChartKind::Pie;
+        chart.plots[0].series.truncate(1);
+        chart.plots[0].series[0].values = (1..=6).map(|value| Some(f64::from(value))).collect();
+        let answers = include_str!("../../calc-host-vba/tests/fixtures/chart-kinds/excel.tsv");
+        let mut seen = 0;
+        for line in answers.lines().filter(|line| line.starts_with("places ") && line.contains("size")) {
+            let (what, told) = line.split_once('\t').unwrap();
+            let words: Vec<_> = what.split(' ').collect();
+            let number = |at: usize| words[at].parse::<f64>().unwrap();
+            if words[6] == "plot" {
+                let sides: Vec<f64> = told.split(' ').filter_map(|word| word.parse().ok()).collect();
+                let inside: [f64; 4] = sides.try_into().unwrap();
+                let second = calc_host::chart::SecondPlot {
+                    bar: words[1] == "71", points: vec![4, 5], size: number(3) / 100., gap: number(5) / 100., lines: true, line: Default::default(),
+                };
+                let area = Area { left: inside[0], top: inside[1], right: inside[0] + inside[2], bottom: inside[1] + inside[3], names: 0. };
+                PLACES.with_borrow_mut(Places::clear);
+                pie_and_second(&mut String::new(), &chart, &chart.plots[0], (&chart.plots[0].series[0], &second), &area, 0);
+                continue;
+            }
+            let point = words[7].parse::<usize>().unwrap() - 1;
+            let ours = PLACES.with_borrow(|places| Some((*places.get(&format!("slice:0:{point}"))?, *places.get(&format!("slice-turn:0:{point}"))?)));
+            if told.starts_with("error") {
+                assert!(ours.is_none(), "{line}");
+                continue;
+            }
+            let ([x, y, _, r], [start, sweep, ..]) = ours.unwrap();
+            // The end of the slice, its middle and its start on the circle, the middle of the start's side, the center.
+            let places = [(1., r), (0.5, r), (0., r), (0., r / 2.), (0., 0.)].map(|(turn, reach)| {
+                let angle = start + turn * sweep;
+                (x + reach * angle.sin(), y - reach * angle.cos())
+            });
+            for (place, told) in places.into_iter().zip(told.split("; ")) {
+                let (along, down) = told.split_once(' ').unwrap();
+                let (along, down): (f64, f64) = (along.parse().unwrap(), down.parse().unwrap());
+                assert!((place.0 - along).abs() < 0.06 && (place.1 - down).abs() < 0.06, "{line}: {place:?}, {told}");
+                seen += 1;
+            }
+        }
+        assert_eq!(seen, 12 * 7 * 5 + 12 * 5 * 5);
     }
 
     /// A label shows the text of its cell before its other parts, and its key before its text.

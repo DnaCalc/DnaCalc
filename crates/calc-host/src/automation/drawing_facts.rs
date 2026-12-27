@@ -1550,6 +1550,11 @@ impl WorkbookAutomation {
             Drawn::Chart(_) => return self.place_chart(target, call, edit_as),
             Drawn::Control(_) => return Err(AutoError::not_modelled(format!("{} of a Forms control", call.label()), SHAPES)),
         };
+        // An ActiveX control is kept as the file has it, so only another placement than its own is one we can't give it.
+        let (now, wanted) = (self.drawing_placement(target, &call.with(Vec::new()))?, one(call)?);
+        if matches!(now, AutoValue::I4(now) if geometry::integer(wanted)? == i64::from(now)) {
+            return Ok(AutoValue::Empty);
+        }
         self.shape_command(target, call, ShapeChange::EditAs { id, edit_as })
     }
 

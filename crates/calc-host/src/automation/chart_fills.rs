@@ -194,6 +194,14 @@ impl WorkbookAutomation {
                 _ => None,
             };
         }
+        if class == "Interior" && member == "Color" && kind == Get {
+            let hidden = Self::paint_of(target).map(|paint| self.real_chart(target, |chart| face(chart, paint, false).is_some_and(|face| face.none)));
+            return match hidden? {
+                Ok(true) => Some(no_args(call).map(|()| AutoValue::I4(super::chart_elements::NO_COLOR))),
+                Ok(false) => None,
+                Err(error) => Some(Err(error)),
+            };
+        }
         if class == "Interior" && matches!(member, "ColorIndex" | "Pattern") {
             return Self::paint_of(target).map(|paint| self.interior_index(target, call, paint));
         }
@@ -291,6 +299,8 @@ impl WorkbookAutomation {
             no_args(call)?;
             return Ok(AutoValue::I4(match (automatic, held.none) {
                 (true, _) => -4105,
+                // Without a pattern a part still knows its color, and says that it is solid (Excel 16.0.20729).
+                (_, true) if !index && held.color.is_some() => 1,
                 (_, true) => -4142,
                 _ if index => {
                     let AutoValue::I4(bgr) = self.paint_color(target, call, paint)? else { return Err(geometry::type_mismatch()) };
@@ -322,11 +332,31 @@ impl WorkbookAutomation {
                 });
             }
             1 if !index && !held.none => return Ok(AutoValue::Empty),
-            1 if !index => Some("FFFFFF".to_owned()),
+            1 if !index => held.color.clone().or_else(|| Some("FFFFFF".to_owned())),
             asked if index => Some(super::chart_elements::palette_color(asked).ok_or_else(|| AutoError::excel(1004, "Unable to set the ColorIndex property of the Interior class"))?),
             _ => return Err(AutoError::not_modelled(format!("{} of a chart other than solid or none", call.label()), OWNER)),
         };
-        self.change_chart(target, call, |chart| put_face(chart, paint, false, color.as_deref()))
+        // `Pattern = xlNone` hides the color and keeps it.
+        let kept = if asked == -4142 && !index { held.color.clone().map_or_else(|| self.shown_token(target), |color| Ok(Some(color)))? } else { None };
+        self.change_chart(target, call, |chart| {
+            put_face(chart, paint, false, color.as_deref())?;
+            if let Some(kept) = &kept {
+                let own = match paint {
+                    Paint::Area => &mut chart.area_paint,
+                    Paint::Plot => &mut chart.plot_paint,
+                    Paint::Series(key) => &mut series_mut(chart, key)?.paint,
+                    Paint::Point(key, point) => &mut series_mut(chart, key)?.points.iter_mut().find(|(at, _)| *at == point).ok_or_else(geometry::type_mismatch)?.1,
+                };
+                own.fill = Some(kept.clone());
+            }
+            Ok(())
+        })
+    }
+
+    /// The color that a part shows, as a chart holds it.
+    fn shown_token(&self, target: &ObjectRef) -> Result<Option<String>, AutoError> {
+        let bgr = geometry::integer(&self.invoke_named(target, "Color", Get, &[])?)?;
+        Ok((bgr >= 0).then(|| format!("{:02X}{:02X}{:02X}", bgr & 0xFF, bgr >> 8 & 0xFF, bgr >> 16 & 0xFF)))
     }
 
     fn face_member(&self, target: &ObjectRef, call: &Call<'_>, paint: Paint, line: bool, (class, member, kind): (&str, &str, InvokeKind)) -> Reply {
@@ -365,6 +395,7 @@ impl WorkbookAutomation {
                         _ => colour,
                     })
                 }
+                None if held.none && lines != Some(true) => Ok(ShapeColour::Rgb(0xFF_FF_FF)),
                 None if absent => Ok(ShapeColour::Rgb(0)),
                 None if line && lines.is_none() => Ok(ShapeColour::Rgb(0)),
                 None => {
@@ -408,6 +439,11 @@ impl WorkbookAutomation {
                     ("FillFormat", "Type") => AutoValue::I4(if styled { -2 } else if held.gradient { 3 } else { 1 }),
                     (_, "Transparency") if styled => AutoValue::R4(UNSTATED),
                     (_, "Transparency") => AutoValue::R4(transparency(&shown()?) as f32),
+                    // A hidden color is still there, and one that was taken away is white (Excel 16.0.20729).
+                    (_, "RGB") if held.none && lines != Some(true) && !line && !styled => match &held.color {
+                        Some(token) => AutoValue::I4(self.chart_shows(target, token)?.unwrap_or(0)),
+                        None => AutoValue::I4(0xFF_FF_FF),
+                    },
                     (_, "RGB") if absent => AutoValue::I4(0),
                     (_, "RGB") => match &held.color {
                         Some(token) => AutoValue::I4(self.chart_shows(target, token)?.unwrap_or(0)),
