@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **318 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **330 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,11 +26,11 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 318 or select a group](#run-from-the-repository-root).
+[Run all 330 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
-On 28 December 2026 DNA Calc matches Excel in every one of the 318 workbooks but those under "Open" here.
+On 28 December 2026 DNA Calc matches Excel in every one of the 330 workbooks but those under "Open" here.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -48,6 +48,44 @@ On 28 December 2026 DNA Calc matches Excel in every one of the 318 workbooks but
 | Range.Calculate on part of a circular chain | With iteration on, the cell is worked out from the values that the cells outside the range hold. | `other-ic-range-*`, `other-ic-interest-partial` |
 
 ## Further experiments
+
+### Named references across worksheets
+
+The three cases using a defined name differ. In the
+[named span](creator-span-named/scenario.json), North, East and South
+hold 1, 2 and 4 in B2. Both engines return 7 for `SUM(North:South!B2)`.
+Define RegionData as `=North:South!$B$2`. Excel returns 7, 3 and 3 for
+SUM, SHEETS and COUNT of RegionData. DNA Calc returns `#REF!`, `#REF!`
+and 0. Moving West into the span raises Excel's sum to 15.
+
+[Changing the name](creator-span-retarget/excel.json) to a reference
+to East alone restores agreement. Widening it to East through West
+brings back the difference. [Deleting sheets](creator-span-contract/excel.json)
+until only North remains also restores agreement. The other nine cases
+match, including row edits on individual sheets and reusing a sheet name.
+
+```powershell
+cargo xtask scenario --case creator-span-named --case creator-span-retarget --case creator-span-contract --out target/named-spans
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `6232e37c4` were compared across 12 workbooks and 90 states. Of 574 formula readings, 535 matched and 39 differed. A fresh Excel session reproduced all 90 states in 12 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Different formula readings |
+|---|---|---|---:|
+| [Exceljet / Sum across worksheets](https://exceljet.net/formulas/sum-across-multiple-worksheets) | [creator-span-columns](creator-span-columns/scenario.json) | Delete the referenced column on an interior sheet, then restore the column and reuse the same address. | 0 |
+| [Exceljet / SHEETS](https://exceljet.net/functions/sheets-function) | [creator-span-contract](creator-span-contract/scenario.json) | Reduce a named and literal span to a single sheet, then insert a new neighbour. | 6 |
+| [Exceljet / SHEETS](https://exceljet.net/functions/sheets-function) | [creator-span-insert](creator-span-insert/scenario.json) | Insert a new member and fill it. Add another sheet before the span and delete the first insertion. | 0 |
+| [Exceljet / SHEETS](https://exceljet.net/functions/sheets-function) | [creator-span-manual](creator-span-manual/scenario.json) | Change only sheet positions in manual mode. Recalculate the summary sheet, then the entire workbook. | 0 |
+| [Exceljet / SHEETS](https://exceljet.net/functions/sheets-function) | [creator-span-named](creator-span-named/scenario.json) | Compare a defined span and a literal span as the membership changes and the original left endpoint is removed. | 15 |
+| [Exceljet / SHEETS](https://exceljet.net/functions/sheets-function) | [creator-span-position](creator-span-position/scenario.json) | Move a sheet in and another out. Compare the numeric span with both the sheet count and the position of the last member. | 0 |
+| [Exceljet / Sum across worksheets](https://exceljet.net/formulas/sum-across-multiple-worksheets) | [creator-span-quoted](creator-span-quoted/scenario.json) | Rename both endpoints with spaces or an apostrophe. Read the rewritten formula directly, then reverse the changes. | 0 |
+| [Exceljet / SHEETS](https://exceljet.net/functions/sheets-function) | [creator-span-recreate](creator-span-recreate/scenario.json) | Rename the endpoint and reuse its old name for a different worksheet. Compare SHEET with a literal and with a reference. | 0 |
+| [Exceljet / SHEETS](https://exceljet.net/functions/sheets-function) | [creator-span-retarget](creator-span-retarget/scenario.json) | Replace a named span by a single sheet, then widen it. Delete a sheet only in the wider span. | 18 |
+| [Exceljet / Sum across worksheets](https://exceljet.net/formulas/sum-across-multiple-worksheets) | [creator-span-rows-first](creator-span-rows-first/scenario.json) | Insert a row on North only. Compare one 3-D cell, a two-row span and explicit per-sheet references after filling the gap. | 0 |
+| [Exceljet / Sum across worksheets](https://exceljet.net/formulas/sum-across-multiple-worksheets) | [creator-span-rows-interior](creator-span-rows-interior/scenario.json) | Insert a row on East only. Compare one 3-D cell, a two-row span and explicit per-sheet references after filling the gap. | 0 |
+| [Exceljet / Sum across worksheets](https://exceljet.net/formulas/sum-across-multiple-worksheets) | [creator-span-rows-last](creator-span-rows-last/scenario.json) | Insert a row on South only. Compare one 3-D cell, a two-row span and explicit per-sheet references after filling the gap. | 0 |
+
+### Four rounds on conditional formulas and cycles
 
 Across these four rounds, 38 of 56 workbooks differed. The comparison
 covered 505 states and 2,246 formula readings. There were 565 differing
@@ -397,13 +435,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 318 cases against saved Excel readings.
+# Replay all 330 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 122 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 254 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 266 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.

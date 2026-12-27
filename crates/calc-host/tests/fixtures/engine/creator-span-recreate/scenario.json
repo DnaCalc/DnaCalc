@@ -1,0 +1,66 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-span-recreate",
+  "shape": [
+    "span"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/functions/sheets-function",
+    "section": "SHEETS",
+    "statement": "SHEETS can count sheets in a reference or the workbook."
+  },
+  "description": "Rename the endpoint and reuse its old name for a different worksheet. Compare SHEET with a literal and with a reference.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=SUM(North:South!B2)",
+          "A2": "=SHEETS(North:South!B2)",
+          "A3": "=SHEETS()",
+          "A4": "=FORMULATEXT(A1)",
+          "C1": "=SHEET(South!B2)",
+          "C2": "=SHEET(\"South\")"
+        }
+      },
+      {
+        "name": "North",
+        "cells": {
+          "B2": 1,
+          "B3": 10
+        }
+      },
+      {
+        "name": "East",
+        "cells": {
+          "B2": 2,
+          "B3": 20
+        }
+      },
+      {
+        "name": "South",
+        "cells": {
+          "B2": 4,
+          "B3": 40
+        }
+      },
+      {
+        "name": "West",
+        "cells": {
+          "B2": 8,
+          "B3": 80
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["rename-sheet","South","Hill"],
+    ["rename-sheet","West","South"],
+    ["move-sheet","South",2],
+    ["rename-sheet","South","West"],
+    ["rename-sheet","Hill","South"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
