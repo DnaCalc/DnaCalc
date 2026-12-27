@@ -19,6 +19,8 @@ pub const CRATES: [&str; 3] = ["calc-ffi-functions", "calc-ffi-formulas", "calc-
 const LIBRARIES: [&str; 3] = ["dnacalc_functions", "dnacalc_formulas", "dnacalc"];
 const HOME: &str = "crates/calc-hosting-ffi";
 const GUIDE: &str = "docs/guide/libraries";
+/// The website's page about the libraries, whose examples are run too.
+const SITE_PAGE: &str = "../../site/developers/libraries.md";
 const LINUX: &str = "x86_64-unknown-linux-gnu";
 /// The oldest C library of Linux the packages run with (Debian 10, Ubuntu 20.04, RHEL 8). `cargo zigbuild` links for it;
 /// without that program they need the build machine's own, or a newer one.
@@ -216,6 +218,13 @@ impl Build<'_> {
             }
             for name in CRATES {
                 self.cargo("rustc", Some("release"), Some(target), &[name])?;
+            }
+            for library in LIBRARIES {
+                let file = self.out.join("build").join(target).join("release").join(format!("{library}.dll"));
+                let objdump = linker.replace("-gcc", "-objdump");
+                if let Some(name) = decorated(&run(Command::new(objdump).arg("-p").arg(&file))?) {
+                    return Err(format!("{platform}: {library}.dll asks Windows for {name}, which it does not have, so it would not load"));
+                }
             }
             made.push(Native { folder: self.out.join("build").join(target).join("release"), platform, wheel: wheel.into() });
         }
@@ -447,15 +456,23 @@ impl Build<'_> {
             let result = self.sample(&format!("{sample}.c"), said);
             self.outcome.note(&format!("C {sample}"), result);
         }
-        // Each example of the page for C is a program.
-        for (index, one) in examples(&read(&self.ws.root.join(GUIDE).join("c.md"))?, "c").iter().enumerate() {
-            let source = folder.join(format!("guide{index}.c"));
-            write(&source, &one.code)?;
-            let result = build(&source, LIBRARIES[2]).and_then(|said| {
-                let wanted = one.output.as_deref().unwrap_or_default();
-                if said.trim_end() == wanted.trim_end() { Ok(()) } else { Err(format!("c.md:{} prints\n{said}", one.line)) }
+        for library in LIBRARIES {
+            let result = build(&self.home().join("tests/unload.c"), LIBRARIES[0]).and_then(|_| {
+                run(Command::new(folder.join("unload")).arg(installed.join(format!("lib/lib{library}.so"))))
             });
-            self.outcome.note(&format!("C guide, line {}", one.line), result);
+            self.outcome.note(&format!("C {library} unloaded by a thread that then ends"), result.map(|_| ()));
+        }
+        // Each example of the pages for C is a program.
+        for (page, name) in [("c.md", "C guide"), (SITE_PAGE, "C website page")] {
+            for (index, one) in examples(&read(&self.ws.root.join(GUIDE).join(page))?, "c").iter().enumerate() {
+                let source = folder.join(format!("guide{index}.c"));
+                write(&source, &one.code)?;
+                let result = build(&source, LIBRARIES[2]).and_then(|said| {
+                    let wanted = one.output.as_deref().unwrap_or_default();
+                    if said.trim_end() == wanted.trim_end() { Ok(()) } else { Err(format!("{page}:{} prints\n{said}", one.line)) }
+                });
+                self.outcome.note(&format!("{name}, line {}", one.line), result);
+            }
         }
         Ok(())
     }
@@ -485,12 +502,14 @@ impl Build<'_> {
             let result = self.sample(&format!("{sample}.py"), said);
             self.outcome.note(&format!("Python {sample}"), result);
         }
-        let result = self.page("python.md", "python", &format!("print({NEXT:?}, flush=True)"), |program| {
-            let script = folder.join("guide.py");
-            write(&script, program)?;
-            python(&script)
-        });
-        self.outcome.note("Python guide", result);
+        for (page, name) in [("python.md", "Python guide"), (SITE_PAGE, "Python website page")] {
+            let result = self.page(page, "python", &format!("print({NEXT:?}, flush=True)"), |program| {
+                let script = folder.join("guide.py");
+                write(&script, program)?;
+                python(&script)
+            });
+            self.outcome.note(name, result);
+        }
         Ok(())
     }
 
@@ -532,8 +551,10 @@ impl Build<'_> {
             let result = self.sample(&format!("{}.cs", sample.to_lowercase()), project(sample, &program));
             self.outcome.note(&format!("C# {sample}"), result);
         }
-        let result = self.page("csharp.md", "csharp", &format!("Console.WriteLine({NEXT:?});"), |program| project("Guide", program));
-        self.outcome.note("C# guide", result);
+        for (page, name) in [("csharp.md", "C# guide"), (SITE_PAGE, "C# website page")] {
+            let result = self.page(page, "csharp", &format!("Console.WriteLine({NEXT:?});"), |program| project("Guide", program));
+            self.outcome.note(name, result);
+        }
         Ok(())
     }
 
@@ -576,12 +597,14 @@ impl Build<'_> {
         let script = |path: &Path| pwsh(&format!("& '{}'", path.display()));
         let result = self.sample("loan.ps1", script(&self.home().join("examples/loan.ps1")));
         self.outcome.note("PowerShell loan", result);
-        let result = self.page("powershell.md", "powershell", &format!("'{NEXT}'"), |program| {
-            let path = folder.join("guide.ps1");
-            write(&path, program)?;
-            script(&path)
-        });
-        self.outcome.note("PowerShell guide", result);
+        for (page, name) in [("powershell.md", "PowerShell guide"), (SITE_PAGE, "PowerShell website page")] {
+            let result = self.page(page, "powershell", &format!("'{NEXT}'"), |program| {
+                let path = folder.join("guide.ps1");
+                write(&path, program)?;
+                script(&path)
+            });
+            self.outcome.note(name, result);
+        }
         Ok(())
     }
 
@@ -596,11 +619,13 @@ impl Build<'_> {
             let result = self.sample(&file, node(&file));
             self.outcome.note(&format!("JavaScript {sample}"), result);
         }
-        let result = self.page("javascript.md", "js", &format!("console.log({NEXT:?});"), |program| {
-            write(&folder.join("guide.js"), program)?;
-            node("guide.js")
-        });
-        self.outcome.note("JavaScript guide", result);
+        for (page, name) in [("javascript.md", "JavaScript guide"), (SITE_PAGE, "JavaScript website page")] {
+            let result = self.page(page, "js", &format!("console.log({NEXT:?});"), |program| {
+                write(&folder.join("guide.js"), program)?;
+                node("guide.js")
+            });
+            self.outcome.note(name, result);
+        }
         Ok(())
     }
 
@@ -657,6 +682,15 @@ impl Build<'_> {
         }
         Ok(())
     }
+}
+
+/// The first import of a DLL, in the words of `objdump -p`, whose name still has the size of its arguments, as
+/// `GetTickCount@0`. The compiler adds that for 32-bit Windows, and Windows' own libraries have the plain names.
+fn decorated(headers: &str) -> Option<&str> {
+    let imports = headers.split("The Import Tables").nth(1)?.split("The Export Tables").next()?;
+    imports.lines().filter_map(|line| line.split_whitespace().last()).find(|name| {
+        name.rsplit_once('@').is_some_and(|(plain, size)| !plain.is_empty() && !size.is_empty() && size.bytes().all(|b| b.is_ascii_digit()))
+    })
 }
 
 /// The newest version of glibc that `objdump -T` names. Weak names count too, because a loader can refuse a version it
@@ -772,6 +806,15 @@ mod tests {
         let found = examples(page, "js");
         let seen: Vec<_> = found.iter().map(|one| (one.line, one.code.as_str(), one.output.as_deref())).collect();
         assert_eq!(seen, [(1, "one();\n", Some("1\n")), (8, "two();\n", None)]);
+    }
+
+    #[test]
+    fn an_import_that_windows_does_not_have_is_found() {
+        let headers = |name: &str| {
+            format!("The Import Tables (interpreted .idata section contents)\n\tDLL Name: user32.dll\n\t1f2c\t  12  {name}\n\nThe Export Tables\n\t[0] own@8\n")
+        };
+        assert_eq!(decorated(&headers("SetFocus")), None);
+        assert_eq!(decorated(&headers("SetFocus@4")), Some("SetFocus@4"));
     }
 
     #[test]

@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-range-forward",
+  "shape": [
+    "range"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://www.decisionmodels.com/calcsecretsg.htm",
+    "section": "Calculate Selected Range",
+    "statement": "Range.Calculate resolves dependencies inside the selection and leaves outside dependents alone."
+  },
+  "description": "B1 depends on C1 below it in calculation order. Check D1 after the first two partial runs and after F9.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "B1": "=C1+1",
+          "C1": "=A1*4",
+          "D1": "=B1+C1",
+          "E1": "=D1*2"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode", "manual"],
+    ["set", "Grid!A1", 7],
+    ["calculate-range", "Grid!B1:C1"],
+    ["calculate-range", "Grid!E1"],
+    ["calculate"],
+    ["set", "Grid!A1", -4],
+    ["calculate-range", "Grid!C1:E1"],
+    ["calculate-range", "Grid!B1:E1"],
+    ["calc-mode", "automatic"]
+  ]
+}

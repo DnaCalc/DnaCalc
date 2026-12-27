@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-scope-2003",
+  "shape": [
+    "scope"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/previous-versions/office/developer/office-2003/aa223802%28v%3Doffice.11%29",
+    "section": "Excel 2003 VBA Language Reference, Calculate Method",
+    "statement": "Calculate can target the application, a worksheet or a range."
+  },
+  "description": "Dirty two identical chains on separate sheets. Compare one cell, the rest of its sheet and the remaining workbook in manual mode.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "West",
+        "cells": {
+          "A1": 2,
+          "B1": "=A1/7",
+          "C1": "=B1*7"
+        }
+      },
+      {
+        "name": "East",
+        "cells": {
+          "A1": 5,
+          "B1": "=A1/9",
+          "C1": "=B1*9",
+          "D1": "=West!C1+C1"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode", "manual"],
+    ["set", "West!A1", 13],
+    ["set", "East!A1", 17],
+    ["calculate-range", "West!B1"],
+    ["calculate-sheet", "West"],
+    ["calculate"],
+    ["set", "West!A1", 19],
+    ["calculate-sheet", "East"],
+    ["calculate-full"],
+    ["calc-mode", "automatic"]
+  ]
+}

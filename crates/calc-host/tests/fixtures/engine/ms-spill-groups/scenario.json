@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-spill-groups",
+  "shape": [
+    "spill"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://techcommunity.microsoft.com/blog/excelblog/preview-of-dynamic-arrays-in-excel/252944",
+    "section": "Referencing the spill range using A1# notation",
+    "statement": "A SUMIF using spilled criteria can grow when a new unique key appears."
+  },
+  "description": "Resize the key set without changing the physical input range, collapse to one key and split again. Match group order and every sum.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "tea",
+          "A2": "tea",
+          "A3": "jam",
+          "A4": "jam",
+          "B1": 1,
+          "B2": 2,
+          "B3": 4,
+          "B4": 8,
+          "D1": "=UNIQUE(A1:A4)",
+          "E1": "=SUMIF(A1:A4,D1#,B1:B4)",
+          "F1": "=SUM(E1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set", "Grid!A3", "milk"],
+    ["set", "Grid!B3", 0.1],
+    ["set", "Grid!A4", "tea"],
+    ["set", "Grid!A3", "tea"],
+    ["set", "Grid!A2", "jam"],
+    ["calculate-rebuild"]
+  ]
+}

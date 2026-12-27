@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-branch-errors",
+  "shape": [
+    "branch"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://fastexcel.wordpress.com/2023/01/03/short-circuiting-excel-formulas-if-choose-ifs-and-switch/",
+    "section": "Scalar short-circuiting",
+    "statement": "An unused scalar IF or CHOOSE alternative can be skipped."
+  },
+  "description": "Test selected error precedence and recovery with IFS and SWITCH controls. An ignored error alone cannot prove an argument was skipped.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "B1": "=IF(A1=1,7,1/0)",
+          "B2": "=CHOOSE(A1,7,1/0,NA())",
+          "B3": "=IFS(A1=1,7,A1=2,1/0,TRUE,NA())",
+          "B4": "=SWITCH(A1,1,7,2,1/0,NA())",
+          "B5": "=IFNA(B2,-1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set", "Grid!A1", 2],
+    ["set", "Grid!A1", 3],
+    ["set", "Grid!A1", 0],
+    [
+      "set",
+      "Grid!A1",
+      {
+        "e": "#N/A"
+      }
+    ],
+    ["set", "Grid!A1", 1],
+    ["calculate-rebuild"]
+  ]
+}

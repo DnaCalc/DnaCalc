@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-intersection-reference",
+  "shape": [
+    "intersection"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/implicit-intersection-operator",
+    "section": "What is implicit intersection?",
+    "statement": "The @ operator selects an aligned cell from a range but the upper left element from a value array."
+  },
+  "description": "Compare a reference, computed array, INDEX reference and SEQUENCE on row two, then test a formula outside the source rows.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 7,
+          "A2": 8,
+          "A3": 9,
+          "B2": "=@A1:A3",
+          "C2": "=@(A1:A3+0)",
+          "D2": "=@INDEX(A1:A3,0)",
+          "E2": "=@SEQUENCE(3,1,7)",
+          "B4": "=@A1:A3"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set", "Grid!A1", 17],
+    ["set", "Grid!A2", 18],
+    [
+      "insert-rows",
+      "Grid",
+      2,
+      1
+    ],
+    ["set", "Grid!A2", 55],
+    [
+      "delete-rows",
+      "Grid",
+      2,
+      1
+    ],
+    ["calculate-full"]
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-branch-logic",
+  "shape": [
+    "branch"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://www.decisionmodels.com/calcsecretsi.htm",
+    "section": "IF(), CHOOSE(), AND(), OR()",
+    "statement": "AND and OR can still evaluate later arguments after the logical result appears settled."
+  },
+  "description": "Expose a later error behind decisive TRUE and FALSE arguments. Compare an IF guard, and switch the order of two different errors.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "A2": "=NA()",
+          "B1": "=AND(FALSE,1/A1)",
+          "B2": "=OR(TRUE,1/A1)",
+          "B3": "=IF(FALSE,1/A1,FALSE)",
+          "B4": "=AND(FALSE,A2,1/A1)",
+          "B5": "=OR(TRUE,1/A1,A2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set", "Grid!A1", 1],
+    ["set", "Grid!A2", false],
+    ["set", "Grid!A1", 0],
+    [
+      "set",
+      "Grid!A2",
+      {
+        "e": "#N/A"
+      }
+    ],
+    ["calculate-full"]
+  ]
+}

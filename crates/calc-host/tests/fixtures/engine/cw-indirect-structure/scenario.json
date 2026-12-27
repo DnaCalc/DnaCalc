@@ -1,0 +1,54 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-indirect-structure",
+  "shape": [
+    "indirect"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://fastexcel.wordpress.com/2016/04/25/indirect-excels-most-evil-function/",
+    "section": "Structural changes",
+    "statement": "A text address in INDIRECT does not follow structural changes like a direct reference."
+  },
+  "description": "Compare a direct reference with text and a quoted sheet name through insertion, rename, repair and deletion.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Data",
+        "cells": {
+          "A1": 3,
+          "A2": 7,
+          "A3": 13
+        }
+      },
+      {
+        "name": "Read",
+        "cells": {
+          "A1": "Data!A2",
+          "B1": "=INDIRECT(A1)",
+          "B2": "=Data!A2",
+          "B3": "=IFERROR(B1-B2,-1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    [
+      "insert-rows",
+      "Data",
+      2,
+      1
+    ],
+    ["set", "Data!A2", 41],
+    ["rename-sheet", "Data", "New Data"],
+    ["set", "Read!A1", "'New Data'!A3"],
+    [
+      "delete-rows",
+      "New Data",
+      2,
+      1
+    ],
+    ["set", "Read!A1", "'New Data'!A2"],
+    ["calculate-rebuild"]
+  ]
+}

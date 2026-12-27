@@ -1,0 +1,34 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-lifting-once",
+  "shape": [
+    "lifting"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://fastexcel.wordpress.com/2023/01/06/short-circuiting-in-array-formulas/",
+    "section": "Lifting",
+    "statement": "An array IF evaluates a scalar branch once and reuses the result for the relevant elements."
+  },
+  "description": "Scalar RAND draws are never scored directly. Test equality within a repeated branch, across branches and against a RANDARRAY control.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "B1": "=LET(vals,IF({1;0;1;0},RAND(),RAND()),INDEX(vals,1)=INDEX(vals,3))",
+          "B2": "=LET(vals,IF({1;0;1;0},RAND(),RAND()),INDEX(vals,1)=INDEX(vals,2))",
+          "B3": "=LET(vals,CHOOSE({1;2;1},RAND(),RAND()),INDEX(vals,1)=INDEX(vals,3))",
+          "B4": "=LET(vals,RANDARRAY(3),INDEX(vals,1)=INDEX(vals,3))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calculate"],
+    ["set", "Grid!A1", 2],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

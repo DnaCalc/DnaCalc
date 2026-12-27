@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-cycle-step",
+  "shape": [
+    "cycle"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://fastexcel.wordpress.com/2015/09/14/excel-circular-references-calculation-detection-control-and-removal/",
+    "section": "Controlling Circular References",
+    "statement": "A switch can open a loop, and a one-iteration limit lets F9 advance it step by step."
+  },
+  "description": "Start acyclic to avoid a saved seed. Enable the increment, press F9 repeatedly and switch the loop off.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "B1": "=IF(A1=0,4,B1+1)",
+          "C1": "=B1*3"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.001
+    ]
+  },
+  "steps": [
+    ["calc-mode", "manual"],
+    ["set", "Grid!A1", 1],
+    ["calculate"],
+    ["calculate"],
+    ["calculate"],
+    ["calculate-full"],
+    ["set", "Grid!A1", 0],
+    ["calculate"],
+    ["calc-mode", "automatic"]
+  ]
+}

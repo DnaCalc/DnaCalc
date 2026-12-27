@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-spill-obstacle",
+  "shape": [
+    "spill"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://techcommunity.microsoft.com/blog/excelblog/preview-of-dynamic-arrays-in-excel/252944",
+    "section": "Spilling",
+    "statement": "A blocked spill shows an error and can expand after the obstruction is removed."
+  },
+  "description": "Grow into an empty-string formula. Clear it, shrink to a scalar, block the footprint with zero and recover in manual mode.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "B1": "=SEQUENCE(A1)",
+          "B3": "=\"\"",
+          "D1": "=SUM(B1#)",
+          "D2": "=IFERROR(ROWS(B1#),-1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set", "Grid!A1", 4],
+    ["set", "Grid!B3", null],
+    ["set", "Grid!A1", 1],
+    ["set", "Grid!B2", 0],
+    ["set", "Grid!A1", 3],
+    ["calc-mode", "manual"],
+    ["set", "Grid!B2", null],
+    ["calculate-range", "Grid!B1"],
+    ["calculate"],
+    ["calc-mode", "automatic"]
+  ]
+}
