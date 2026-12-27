@@ -77,10 +77,11 @@ value the three results bound, `E` the exact value (good to 2^-58 ulp).
 
 ## The software x87 against the hardware
 
-Rows on which the software x87 (the exact value rounded once) returns the hardware's first result,
-under 133f, from canary.tsv. This is the measured state of the backends `Soft`, `Soft-AMD` and, for
-every instruction but FYL2X, F2XM1, FPATAN and FPTAN, `Soft-Intel` (dc-gj1cr.9). The Intel models of
-those four follow in their own sections.
+The following rows compare the reference implementation with the
+hardware's first result under 133f, from canary.tsv. The vendor models
+have separate measurements below. CalcFunc uses four Intel models in
+its calculation chains. The atlas also exercises Intel FSIN, FCOS,
+FSINCOS and FYL2XP1.
 
 | Id | Set | Equal of rows |
 |---|---|---|
@@ -110,8 +111,34 @@ record of how the older model was reached.
 | `X87.FYL2X.INTEL-6-207.VALUE-model-test` | calc-func test `fyl2x_models_against_this_processor` | 20,000 of 20,000 to nearest and toward zero | |
 
 A power of two below 1 has no exact logarithm on the hardware: log2(1/2) is one unit at 67 bits
-short of -1, so with y = 1 rounding up gives `bffe:ffffffffffffffff`. Checked on one Intel
-processor (family 6 model 207); INTEL-6-60 is not yet asked again with the new model.
+short of -1, so with y = 1 rounding up gives `bffe:ffffffffffffffff`. The result for 1/2 was
+recorded on INTEL-6-207 and confirmed on INTEL-6-60 on 2026-12-27.
+
+### The near-one fourth power on INTEL-6-60 (2026-12-27)
+
+Probing FYL2XP1 led to 69 FYL2X counterexamples near one. For example, with
+`y = 3fff:b49410d8eb5f6b36` and `x = 3fff:88b5bfb126c5e324` under RD the
+processor gives `3ffc:8933e6ae60af6bf0`. The old model gave
+`3ffc:8933e6ae60af6bf1`. Replaying all 69 with the capture instruction
+sequence confirmed the discrepancies.
+
+For the six-term polynomial near one let `w = RN64(s trunc64(s))` as before.
+Use `v = cut67(w w)` as the fourth power in both Horner chains and form the
+odd contribution with one product `cut67(v odd)`. The other contribution is
+`cut67(w even)`. Round the sum to 64 bits. Varying y distinguishes adjacent
+67-bit logarithms. Inputs near either half's rounding midpoint give intervals
+for its three coefficients. The new coefficients satisfy these probes,
+including 19,930 FYL2XP1 cases targeting the even half. The former 64-bit
+fourth power missed 980 of those 19,930 with the new coefficients.
+
+Fresh measurements count a difference in any of RN, RD and RU. Starting
+from 3,000,000 SplitMix64 draws (seed `0x8b02`) on the two sides of one,
+move x toward a midpoint of the even half using its slope. Retain inputs
+where the two choices give different 67-bit logarithms and draw y separately
+(seed `0x8b03`, exponents -8 through 7, both signs). Of 9,972 such rows,
+954 differed before and 0 after. On the 2026-12-27 capture distribution,
+0 of 8,388,608 fresh rows differed before or after (seeds `0x8b04` and
+`0x8b05`, 4,194,304 each).
 
 ### The model before 2026-12-25
 
@@ -394,15 +421,89 @@ refusals. The 103 corrections comprise 28 LN, 4 ACOTH, 20 LOGEST,
 
 ## The Intel model of F2XM1 (dc-gj1cr.4)
 
-`Soft-Intel` and `Hybrid-Intel` answer F2XM1 as `x * C` cut toward zero to 67 bits, then
-`t + Q64` rounded once under the rounding control (Q64 = `t64 * R` cut to 68 bits and rounded to
-64 bits, R cut to 68 bits, `VALUE-q64-68`), with
-`C = 0xB17217F7D1CF79ABC * 2^-68` (ln 2 rounded to 66, 67 or 68 bits gives this same value); below
-2^-68 in magnitude as `x * C` rounded once; from 1/4 to 1/2 by the centred 1/64 table below
-(`T + P * (t64 + Q)`, `VALUE-table-centred`, with the body rounded to 64 bits and the product
-cut to 67 bits, `VALUE-table-operand`, and P = 1 + T rounded to 64 bits, `VALUE-table-p`); from 1/2 to 1 by the same form on a centred 1/32 table
-(`VALUE-table-half`); from 1 up as the exact value rounded once (calc-func
-`soft87::intel::ext_f2xm1`, `f2xm1_cut67`, `f2xm1_table64`).
+For magnitudes below 1/4, `Soft-Intel` and `Hybrid-Intel` use
+`C = 0xB17217F7D1CF79ABC * 2^-68`. Below 2^-68 the result is the rounded product x C.
+Otherwise t is x C cut to 67 significant bits. Multiply t by its 64-bit rounding (ties
+away from zero) and cut to 67 bits to get z. Evaluate the odd and even parts of the
+degree-12 series separately in z, cutting products to 67 bits and rounding sums to
+64. Add the combined tail to z/2, round to 64 bits, then add to t under the requested
+rounding control. The first fit was on INTEL-6-207, refined below on INTEL-6-60.
+This replaces the 68-bit factor in `VALUE-q64-68`.
+
+On INTEL-6-60, fresh seed `0x4a271`, 4,194,304 full-significand operands with random sign
+and exponent uniform from -5 through -3 (SplitMix64, significand drawn before sign).
+Differences from the instruction fell from 6,667, 6,694 and 6,500 to 0, 0 and 0 under
+RN, RD and RU. Counting a row once if any mode differs, 19,861 before and 0 after.
+On the 100,000 rows below 1/4 of seed 20261227, 114 before and 0 after. The two Intel
+hosts agreed byte for byte on all 200,000 F2XM1 rows of that seed.
+
+From 1/4 to 1, `f2xm1_table64` uses centred intervals of width 1/64 below 1/2 and
+1/32 above it. At the two integer endpoints, use a power of two minus one
+without any discarded bits. Above 1 in magnitude, a finite operand comes
+back unchanged (`RANGE-outside`). Both endpoints had differed under directed
+rounding. Testing both signs of the powers of two from 2^-68 through 1 under
+RN, RD and RU gave 2 differing rows before and 0 after out of 138. In a
+separate test of behaviour beyond the documented range on INTEL-6-60,
+65,536 of 65,536 fresh rows differed before and 0 after (SplitMix64 seed
+`0x4a28a`, both signs, 1 to 2^48 significand steps beyond 1).
+
+### Refining the small exponential coefficients (2026-12-27)
+
+A longer test of the initial series (seed `0x4a273`, same distribution as
+`0x4a271`) differed on 1 of 16,777,216 rows. At `bffc:aa2456d13b9f542e`
+the odd polynomial is within 0.00019 of a 64-bit rounding midpoint, and
+both the next sum with z/2 and the final sum are ties.
+
+At a midpoint, evaluate the remaining steps for each adjacent 64-bit
+value. When the two results differ, the instruction gives an inequality
+for the polynomial. Work backwards through the cut product and the
+rounded sum at each Horner step to get a bound on the next coefficient.
+For the inner steps, use the slopes of successive sums to choose inputs
+close to several midpoints at once. Keep the leading coefficient of
+each polynomial and constrain the other four on the 67-bit grid. This
+gave 0 differences on 343,725 probes used for the refinement. The
+intervals do not determine every bit of every coefficient.
+
+Fresh INTEL-6-60 inputs after fixing the coefficients, counting a row
+once across RN, RD and RU. Before is the initial 67-bit series.
+
+| SplitMix64 seed | Selection | Rows | Before | After |
+|---|---|---:|---:|---:|
+| `0x4a28b` | successive midpoints, odd | 1,864 | 926 | 0 |
+| `0x4a28c` | successive midpoints, even | 129 | 57 | 0 |
+| `0x4a28d` | final Horner midpoint, odd | 75,674 | 987 | 0 |
+| `0x4a28e` | final Horner midpoint, even | 4,007 | 1,149 | 0 |
+| `0x4a28f` | uniform magnitudes [1/32, 1/4), both signs | 16,777,216 | 5 | 0 |
+
+### Table correction on INTEL-6-60 (2026-12-27)
+
+Write x as the signed interval centre plus r. As before, T is 2 raised to the signed
+centre minus 1, rounded to 67 bits. P is 1 + T rounded to 64 bits. With RN for nearest
+even at 64 bits and cut for truncation to 67 bits the result before the final rounding is
+`T + cut(P * RN(RN(t + E) + O))`. Here `t = RN(r C)`, `z = cut(t t)`,
+`E = cut(z RN(1/2 + cut(z H)))` and `O = cut(t cut(z G))`. H is linear and G quadratic
+in z. Each Horner step rounds the sum of a coefficient and a cut product.
+
+The jumps of the answers as the correction crosses a rounding midpoint distinguish
+the two additions. On 98 ties of the even term, the low bit before adding the odd
+term predicts all 98 directions, the low bit after it only 50. The even term's error
+oscillates with extrema near 0.595, 0.902 and 1 times the interval limit. With 1/2
+fixed, the degree-six minimax approximation to cosh on ±0.01084 gives the two
+coefficients (Remez). For the odd term, varying the centre with the same r exposed
+97,188 rounding decisions close to midpoints. Inverting the two cut products gives
+intervals for G. The three 67-bit coefficients are a fit inside those bounds. The
+bounds leave room for other coefficients.
+
+| Absolute input | Fresh rows | Differed before (RN, RD, RU) | Rows differing in any mode before | After, any mode |
+|---|---:|---|---:|---:|
+| [1/4, 1/2) | 2,098,250 | 6,427, 6,470, 6,450 | 13,618 | 0 |
+| [1/2, 1) | 2,096,054 | 7,049, 6,922, 6,936 | 14,826 | 0 |
+
+Seed `0x4a272`, same generator as above with exponents -2 and -1. On the 100,000
+table rows of seed 20261227, 684 differed before and 0 after. In
+`f2xm1_models_against_this_processor`, 0 of 20,000 differ to nearest and 0 toward zero.
+
+### Earlier measurements
 
 | Id | Claim | Status | Evidence |
 |---|---|---|---|
@@ -709,14 +810,62 @@ and worksheet replies are in `dna-firehorse:~/codex-runs/ast1/run51/`.
 ## The Intel model of FPATAN (dc-gj1cr.6)
 
 `Soft-Intel` and `Hybrid-Intel` answer FPATAN(y, x) of finite nonzero operands from the angle of
-the smaller of `abs(y)`, `abs(x)` over the larger: below 3/64 the arctangent of that quotient cut
-to 67 bits, below 2^-40 that cut quotient itself; from 3/64 a table of atan(j/32), the remainder's
-arctangent a degree-9 polynomial cut to 67 bits (`VALUE-table-polynomial`). For x > 0 and
+the smaller of `abs(y)`, `abs(x)` over the larger. Through 3/64 they use a degree-13 polynomial
+of that quotient cut to 67 bits. Below 2^-40 they use the cut quotient itself. Above 3/64 they
+use a table of atan(j/32) and a degree-9 polynomial of the remainder, cut to 67 bits. For x > 0 and
 `abs(y) <= x` the angle is the result; otherwise the angle is cut to 67 bits and taken from pi/2
 (`abs(y) > x > 0`), from pi (x < 0, `abs(y) <= abs(x)`) or added to pi/2 (x < 0,
 `abs(y) > abs(x)`), pi and pi/2 rounded to nearest at 67 bits (calc-func
-`soft87::fpatan_table32`, `fpatan_angle_intel`). Zeros, infinities and NaNs keep the exact
-rounding's handling.
+`soft87::fpatan_table32`, `fpatan_angle_intel`). Zeros and infinities use the shared
+reference. See [special operands](#intel-special-operands-2026-12-27) for NaNs.
+
+### Rounding inside the arctangent polynomials (2026-12-27)
+
+For `t` the cut quotient or the cut table remainder, form
+`z = RN64(t trunc64(t))` and `v = RN64(z z)`. The first truncation matters for
+non-unit divisors. Form the correction as `cut67(cut67(t z) G)`. In each path
+G interleaves two polynomials in v. Their last sums are cut to 67 bits,
+the products are cut to 67 bits and the combined sum is rounded to 64.
+The direct path has one further term in each half, with the inner sum
+rounded to 64. Subtract the correction before rounding the direct result
+or cutting the residual for addition to the table angle.
+
+The coefficients minimise the error of atan(t)/t up to 0.047 and 0.016
+respectively. Round the first free coefficient to 67 bits, fix it, solve
+again for the others and round them to 67 bits. On INTEL-6-60, 0 of 215,688
+probes selected near rounding boundaries differed with these steps. The
+following separate samples use SplitMix64 and the same operand construction
+as the 2026-12-27 captures. For the first three sets y is q times x, q is
+uniform over the stated range and a varying x has a random significand
+in [1, 2). A row differs if any of RN, RD or RU differs.
+
+| Seed | Inputs | Rows | Before RN, RD, RU | Before any | After any |
+|---|---|---:|---|---:|---:|
+| `0x6a271` | [1/64, 3/64), x = 1 | 2,097,152 | 87, 89, 98 | 226 | 0 |
+| `0x6a272` | [1/64, 3/64), varying x | 2,097,152 | 389, 411, 429 | 879 | 0 |
+| `0x6a273` | [3/64, 1), varying x | 2,097,152 | 1, 0, 2 | 3 | 0 |
+| `0x6a274` | capture distribution, all quadrants | 2,097,152 | 23, 24, 25 | 53 | 0 |
+
+### Arctangent boundaries on INTEL-6-60 (2026-12-27)
+
+At a tie between two table centres use the lower centre. At 19/64,
+both atan(19/64) and the angle for the reciprocal distinguish the
+two choices. For a tiny ratio, adding the angle to pi/2 or subtracting
+it from pi or pi/2 can lose bits below the 128-bit sum. Retain the
+sticky bit and account for a borrow before rounding. Both cases
+appeared in walks around multiples of 1/128 and powers of two.
+
+Fresh SplitMix64 inputs after fixing both rules. Denominators vary in
+significand and exponent. The three sets include exchanged operands and
+both signs of x. Count one difference if RN, RD or RU differs.
+
+| Seed | Smaller magnitude divided by larger | Rows | Before | After |
+|---|---|---:|---:|---:|
+| `0x6a281` | Odd multiples of 1/64 from 3/64 to 63/64, larger significand divisible by 64 | 524,288 | 17,921 | 0 |
+| `0x6a282` | Same grid with arbitrary divisors, numerator within two steps of the rounded product | 524,288 | 168 | 0 |
+| `0x6a283` | Odd multiples of 2^-65 through 9 times 2^-65, numerator within four steps | 524,288 | 14,840 | 0 |
+
+### Earlier measurements
 
 | Id | Claim | Status | Evidence |
 |---|---|---|---|
@@ -914,8 +1063,62 @@ in `dna-firehorse:~/codex-runs/ast1/run51/` (dc-gj1cr.7).
 bits, `VALUE-small-evaluation`; from 1/4 through a table,
 `VALUE-table-centred`, `VALUE-table-corrections`, `VALUE-table-cosine`, `VALUE-table-minimax`,
 `VALUE-table-square`) and their quotient, `S/C` or `-C/S` for an odd
-quotient, rounded once (calc-func `soft87::fptan_intel`, `fptan_sincos_intel`); from 2^62 in
-magnitude the exact rounding.
+quotient, rounded once (calc-func `soft87::fptan_intel`, `sincos_reduced_intel`). The reduction covers every finite magnitude
+below 2^63. At and beyond 2^63 the input stays in ST(0) (`RANGE-2p63`).
+
+### Reduction and directed rounding (2026-12-27, INTEL-6-60)
+
+Both 67-bit significands can have the same odd part. More generally the quotient
+terminates within 67 bits if the denominator's odd part divides the numerator.
+Always setting the sticky bit made directed rounding wrong in those cases. The
+operands `3fff:c90fdaa22168c235` and `4000:c90fdaa22168c235` give −2^65 and
+2^-64 respectively in all four modes. The same cancellation occurs for small
+powers of two without reduction.
+
+* Fresh constructed set, no random seed. For each exponent e from 1 through 61
+  and p from 0 through 32 solve `k PI66 ± 2^p = m 2^(e+2)` with k the least
+  nonnegative residue modulo 2^(e+2). Keep 64-bit normalized m and k with more
+  than one set bit. Test both signs. Of 802 rows, 802 differed before (401 RD,
+  401 RU) and 0 after across RN, RD and RU.
+* Seed `0x7a271`, 262,144 signed operands with significand within 128 units of
+  FLDPI and exponent 1 through 32. Differences fell from 1,039 to 0 rows.
+* The atlas previously gave no Intel result for [2^62, 2^63). The unreduced
+  series overflowed on `403d:ffffffffffffffff` with assertions enabled. It now
+  gives `3fff:ea57f75b8bfebb70` to nearest. On 1,048,576 random signed inputs
+  in this binade (seed `0x7a272`), 13 differed in any mode after extending the
+  reduction (6 RN, 7 RD, 7 RU).
+
+### Rounding inside the trigonometric polynomials (2026-12-27)
+
+For z the square cut to 67 bits, each Horner step now cuts the product to 67
+bits and rounds the sum to nearest even at 64 bits. In the table path form
+`sin d = RN64(d − cut67(d cut67(z Q)))`. The two cuts before subtracting from d
+matter at 64-bit midpoints. The cosine correction remains `RN64(z P)`.
+
+The 67-bit leading coefficients are the nearest roundings of the original
+minimax constants for cos(x) and sin(x)/x. Holding those fixed, solve again for
+equal alternating errors at the interior extrema. This gives H and Q. In P
+include the outer endpoint at 65/1024. The last two coefficients of P and the
+last four of G are fits. For each probe where adjacent roundings of a polynomial
+give different tangents, use the hardware answer to select a side of the midpoint.
+Undo the preceding cut product and repeat one level down. The fits use the
+interior of the resulting intervals, with the coefficients rounded to 67 bits.
+The evidence does not determine all their bits. This supersedes the earlier
+inference that the constants must be wider than 67 bits.
+
+Fresh inputs on INTEL-6-60, both signs, counting any difference under RN, RD or
+RU once. The baseline includes the reduction and quotient fix above. The first
+two sets use linear interpolation from a uniform 63-bit fraction. The last two
+use uniform exponents and full 64-bit significands.
+
+| Seed | Magnitude | Rows | Differed before (RN, RD, RU) | Any mode before | Any mode after |
+|---|---|---:|---|---:|---:|
+| `0x7a273` | [1/32, 1/4) | 2,097,152 | 27, 36, 36 | 63 | 0 |
+| `0x7a274` | [1/4, pi/4) | 2,097,152 | 11, 12, 12 | 23 | 0 |
+| `0x7a275` | [1, 2^62) | 2,097,152 | 11, 9, 9 | 20 | 0 |
+| `0x7a276` | [2^62, 2^63) | 1,048,576 | 6, 5, 5 | 11 | 0 |
+
+### Earlier measurements
 
 | Id | Claim | Status | Evidence |
 |---|---|---|---|
@@ -944,3 +1147,215 @@ magnitude the exact rounding.
 | `X87.FPTAN.INTEL-6-60.VALUE-table-square` | In the table path (from 1/4) `z = d^2` is cut to 67 bits before it enters P, Q and the product `z RN64(P(z))`, as below 1/4 (`VALUE-small-evaluation`); P and Q stay the minimax cubics of `VALUE-table-minimax`. Found from the misses: 23 of the 25 rows of 200,000 random operands of [1/4, pi/4) the model missed lay just above a 64-bit rounding midpoint of `z RN64(P)` (0.001 to 0.07 of a unit, all on one side), the other two at a midpoint of sin d. RN, RD and RU together (lane scripts): x87d's 200,000 of [1/4, pi/4) 199,975 -> 199,998 (z cut to 68 bits 199,988, to 66 bits 199,983, the product cut to 67 or 68 bits before its rounding 199,974 or 199,978); the cut only in the product or only in P and the product score the same. Holdout (seed 0x87e0a001, drawn after the form was fixed): 200,000 of [1/4, pi/4) 199,980 -> 199,998. Soft-Intel equal to the hardware: deep walks 1,048,568 -> 1,048,576 of 1,048,576; `map-tan` RN; RD; RU 4,194,297; 4,194,291; 4,194,291 -> 4,194,299; 4,194,300; 4,194,300 of 4,194,304 (gains 21, loses 1: `fptan-table-square-lost.tsv`, a row whose sin d lies at its rounding midpoint); canary unchanged under every control word. The rows left are near-ties of the polynomials' 64-bit roundings (sin d here; H and G below 1/4): the hardware's polynomial values differ from the exact evaluation by up to about 0.004 of a unit of 64 bits | measured | `intervals`, deep, map, canary (lane x87e: table_miss.py, table_var.py in its run folder) |
 | `X87.FPTAN.INTEL-6-60.VALUE-holdout-small-minimax` | Seed 0x2e2b7f94 (the id of 2e2b7f942, which froze the small path's minimax polynomials), drawn after the freeze: 300,000 random operands of [2^-7, 1/4) (both signs) RN 299,983 -> 299,997 (against 5890d64c1); `map-tan` 1,048,569; 1,048,569; 1,048,569 -> 1,048,574; 1,048,576; 1,048,576 of 1,048,576 under RN; RD; RU (exact rounding 1,015,702; 525,086; 525,086; `holdout-2e2b7f94.tsv`) | measured | `intervals`, `map --seed` (lane x87d) |
 | `X87.FPTAN.INTEL-6-60.VALUE-reduction-minimax` | Above pi/4 (the 66-bit pi reduction of `VALUE-reduction`, then the paths below pi/4) the minimax polynomials carry over: fresh random operands (both signs), Soft-Intel equal to the hardware under RN, the model before lane x87d -> after 2e2b7f942: 100,000 with `abs(x)` from 1 to 2^12 99,313 -> 99,991; 50,000 from 2^12 to 2^62 49,650 -> 49,998 | measured | `intervals` (lane x87d) |
+
+## Intel call shapes on 2026-12-27
+
+On INTEL-6-60, `x87-atlas map --seed 0x2726abcd --rows 1048576` gave the
+same input and hardware digests in the two runs. Each count below is the
+number of differences in 1,048,576 rows. Each triple is RN, RD, RU.
+
+| Shape | At 24077806cf | At 6d9edfdb3 |
+|---|---|---|
+| map-exp | 139, 122, 149 | 0, 0, 0 |
+| map-pow2 | 156, 178, 160 | 0, 0, 0 |
+| map-tan | 0, 2, 2 | 0, 0, 0 |
+| map-atan | 0, 1, 1 | 0, 0, 0 |
+| map-atan-reduced | 10, 10, 8 | 0, 0, 0 |
+| map-atan2 | 0, 0, 0 | 0, 0, 0 |
+| map-ln, map-log10, map-pow (each) | 0, 0, 0 | 0, 0, 0 |
+
+## Intel FSINCOS (dc-gj1cr.8)
+
+FSINCOS takes the two sums before FPTAN cuts each to 67 bits for division.
+Use the low two bits of the multiple of pi66/2 to select the signs and swap
+the results, then round each sum with its own sticky bit. Below 2^-68 in
+magnitude the sine is the operand and the cosine is one. The canary counts
+a row only if both values and the push agree. The shared reduction and sums
+leave 0 differences on the 7,340,032 FPTAN inputs of 0x7a273 through 0x7a276.
+
+For these fresh comparisons on INTEL-6-60 the baseline is the atlas's
+128-bit sine and cosine series rounded once. For magnitudes from 1 to 2^63
+the comparison driver first used the atlas's 320-bit pi/2 reduction from
+`exact_tan`, retaining both quadrant bits. The old series alone requires a
+small argument. Count a row if either answer differs in RN, RD or RU.
+
+| SplitMix64 seed | Distribution | Rows | Before | After |
+|---|---|---:|---:|---:|
+| `0x8a273` | 2026-12-27 capture distribution | 1,048,576 | 548,726 | 0 |
+| `0x8a274` | both signs, exponent -80 through 62 | 1,048,576 | 579,080 | 0 |
+
+The atlas canary matched all 4,096 random rows under each of six control
+words, all 4,096 walks under RN, RD and RU and all 4,096 wide inputs under
+RN. On the special set 11 of 47 differed under each control word.
+
+## Intel FSIN and FCOS (dc-gj1cr.8)
+
+FSIN and FCOS can differ from FSINCOS on the same input. On INTEL-6-60
+this occurs below 1/4 in the magnitude of the reduced angle. There the
+standalone instructions evaluate the two halves of H and G separately.
+For `z = cut67(r r)`, `v = cut67(z trunc64(z))`, evaluate the polynomials
+of the even and odd coefficients in v, rounding each Horner sum to 64 bits.
+Add the products with z and v respectively, each cut to 67 bits. For H,
+cut the result to 67 bits to get the cosine correction. For G, round to
+64 bits before multiplying by r and cutting to 67 bits. Select the signs
+and exchange the results according to the quadrant before final rounding.
+
+The two paths constrain the same G. Varying the last four coefficients
+within the earlier FPTAN intervals and applying the new FSIN constraints
+gave 0 differences on 21,294 selected FSIN rows near the two halves'
+rounding boundaries and 0 on 131,077 earlier FPTAN probes. After the
+change, 0 of 2,097,152 fresh FPTAN inputs on [1/32, 1/4) in magnitude
+differed (seed `0x8a27a`), as before. Both FSINCOS sets above still gave
+0 differences, as did a further 1,048,576 rows with seed `0x8a279`.
+
+Fresh rows differing under any of RN, RD or RU, with the same baseline as
+FSINCOS above. The two shorter ranges draw uniformly with both signs.
+
+| Instruction | Seed | Distribution | Rows | Before | After |
+|---|---|---|---:|---:|---:|
+| FSIN | `0x8a275` | 2026-12-27 capture | 2,097,152 | 1,038,051 | 0 |
+| FCOS | `0x8a276` | 2026-12-27 capture | 2,097,152 | 1,018,126 | 0 |
+| FSIN | `0x8a277` | [1/32, 1/4) | 2,097,152 | 8,037 | 0 |
+| FCOS | `0x8a278` | [1/32, 1/4) | 2,097,152 | 28,779 | 0 |
+
+## Intel FYL2XP1 (dc-gj1cr.8)
+
+As with FYL2X, y can distinguish consecutive 67-bit values of the
+logarithm. The measured value predicted the product with an independent y
+on all 400,000 initial rows (INTEL-6-60, seed 808). Below 1/8 in magnitude
+the first product uses x directly, `a = cut67(x log2(e))`. The reduction
+uses `d = cut67(2 + x)`, `z = (d - 2) / d`, then `s = cut67(a - a z)`.
+Keeping x in the numerator of z instead produced a bias, about twice
+as large for positive x as for negative x. The different spacing on the
+two sides of 2 accounts for this. From 1/8, including -1/8, use 1 + x
+with all its bits in the FYL2X table. The two paths share the corresponding
+FYL2X polynomials and the product with y.
+
+Fresh SplitMix64 samples on INTEL-6-60. Counts compare the former 128-bit
+series rounded once with the Intel model. A row differs if RN, RD or RU
+differs. The last three sets use a random exponent and significand and
+both signs for x, then y with exponent -8 through 7.
+
+| Seed | Inputs | Rows | Before | After |
+|---|---|---:|---:|---:|
+| `0x8b06` | 2026-12-27 capture distribution | 2,097,152 | 442,646 | 0 |
+| `0x8b07` | exponents -68 through -4 | 1,048,576 | 216,115 | 0 |
+| `0x8b08` | exponents -4 through -2 within [sqrt(1/2) - 1, sqrt(2) - 1] | 1,048,576 | 207,618 | 0 |
+| `0x8b09` | exponents -300 through -59 | 262,144 | 32,375 | 0 |
+
+In the atlas canary 0 of 4,096 random rows differed under each control
+word. In the walk, 0 of the 3,072 modelled rows differed under each of RN,
+RD and RU. The guard excludes 1,024 rows. Special encodings and extended
+underflow and overflow are outside these claims.
+
+## Intel results at the extended exponent limits (2026-12-27)
+
+A normal significand rounded to 64 bits and then shifted into the
+subnormal range can round twice. Round once at the final exponent,
+retaining a carry into the least normal. On overflow, directed rounding
+toward zero in magnitude gives the greatest finite magnitude. FPTAN
+returns the tiny input itself, normalizing a pseudo-denormal.
+
+On INTEL-6-60 each set below starts SplitMix64 at `0x8c01` and has
+65,536 inputs with random significands and signs. Count a row once
+if RN, RD or RU differs. The baseline is the ordinary-input model
+above, which flushes extended subnormal results.
+
+| Instruction | Sets | Rows | Before | After |
+|---|---|---:|---:|---:|
+| F2XM1 | Subnormal x, then x in the lowest three normal binades | 131,072 | 75,358 | 0 |
+| FPTAN | Subnormal x | 65,536 | 65,536 | 0 |
+| FPATAN | Subnormal y, tiny normal y divided by a larger x, very widely separated exponents | 196,608 | 147,146 | 0 |
+| FYL2X | Subnormal y, tiny normal y with x near 1, y in the top four binades with x at least 2^10 | 196,608 | 164,108 | 0 |
+| FYL2XP1 | Subnormal x, tiny normal x with small y, very small normal x and y | 196,608 | 133,800 | 0 |
+
+These are value comparisons with exceptions masked. No Excel chain
+needs this range. The AMD product still rounds as before.
+
+## Intel special operands (2026-12-27)
+
+With exceptions masked, check the explicit integer bit before normalizing
+the significand. If the exponent is nonzero and the bit is clear, return
+the indefinite value. For two NaNs, prefer a quiet NaN, then the greater
+payload, then the positive sign. Set the quiet bit on the selected value.
+FSINCOS returns the same NaN twice. FYL2XP1 with an infinite operand
+uses the sign of the product, except for negative infinite x or a zero
+other operand, which give the indefinite value.
+
+For each instruction the fresh sets use SplitMix64 seed `0x8c02` and
+65,536 inputs per set on INTEL-6-60. For binary operations the special
+value appears in x, y or both. Count a row if RN, RD or RU differs.
+
+| Inputs | Instructions | Rows | Before | After |
+|---|---|---:|---:|---:|
+| Signed NaNs with random payloads | All eight | 524,288 | 524,288 | 0 |
+| Nonzero exponent with clear integer bit | All eight | 524,288 | 491,555 | 0 |
+| Signed infinity and small finite operands or another infinity | FYL2XP1 | 65,536 | 40,996 | 0 |
+
+In the final atlas canary 0 of 388,632 modelled comparisons differed
+across the eight instructions, including 0 of 35,352 modelled special
+cases. This supersedes the earlier FSINCOS count of 11 differences per
+control word. The shared range guard leaves 8,892 comparisons unscored
+in partially covered sets. It also excludes all 4,096 wide FPTAN inputs.
+A separate replay of the unscored `canary --rows` output through the Intel
+functions gave 0 differences on 84 F2XM1, 4,192 FPTAN and 8,712 FYL2XP1
+comparisons. Together these cover the 401,620 comparisons. Some inputs
+are outside the documented domains. These are value checks, including
+both FSINCOS results and whether it pushes. They do not check flags.
+
+## Processor batch on 2026-12-27
+
+Replayed [questions.tsv](../../tools/intel-batch/questions.tsv) through
+`calc_func::invoke` on INTEL-6-60 with each processor setting. Inputs
+include the two LOGEST columns as arrays, comparing the first result.
+The Intel column records DNA Calc on Intel. The AMD column records Excel
+on AMD. There is no new Excel capture.
+
+| Comparison | Rows | Differences at 24077806cf | At b7ae36993 |
+|---|---:|---:|---:|
+| Intel model against Intel | 222 | 1 | 0 |
+| Default hardware against Intel | 222 | 0 | 0 |
+| AMD model against AMD | 222 | 0 | 0 |
+| Ordinary rows against Intel, each setting | 336 | 0 | 0 |
+
+Row 87 has EXP input `bfcbd6dbaf60d52a`. The Intel model now returns
+`3fe9beba0a17700f`. The AMD model retains `3fe9beba0a17700e`.
+
+## Combined Intel checks on 2026-12-27
+
+Replaying the captures of seed 20261227 on INTEL-6-60 produced files
+identical to those from INTEL-6-207. The eight captures each have
+200,000 inputs. Compare all of RN, RD and RU, and both FSINCOS values.
+These are regression checks. The independent samples for each change
+are recorded in that instruction's section.
+
+A final independent run used the same distributions, seed `0x27e185b`,
+and 1,048,576 new inputs per instruction. Counts below are rows with a
+difference. Each pair compares 24077806cf with b7ae36993.
+
+| Instruction | Capture before | Capture after | Fresh before | Fresh after |
+|---|---:|---:|---:|---:|
+| F2XM1 | 798 | 0 | 4,135 | 0 |
+| FPTAN | 0 | 0 | 12 | 0 |
+| FPATAN | 6 | 0 | 25 | 0 |
+| FYL2X | 0 | 0 | 0 | 0 |
+| FSIN | 99,026 | 0 | 519,305 | 0 |
+| FCOS | 97,030 | 0 | 509,264 | 0 |
+| FSINCOS | 104,723 | 0 | 549,122 | 0 |
+| FYL2XP1 | 42,196 | 0 | 221,503 | 0 |
+| All eight | 343,779 | 0 | 1,803,366 | 0 |
+
+For FSIN, FCOS and FSINCOS the baseline includes the 320-bit reduction
+described [above](#intel-fsincos-dc-gj1cr8) for magnitudes from 1.
+For FYL2XP1 it is the earlier reference series.
+
+At the same two commits the atlas input and hardware digests agreed
+on the [nine call shapes](#intel-call-shapes-on-2026-12-27) and on all
+the `deep` walks. On INTEL-6-60 the map went from 938 differences to 0
+in 28,311,552 comparisons. The walks went from 578 differences to 0 in
+4,194,304 comparisons to nearest (567 F2XM1 and 11 FPATAN before).
+
+The separate `x87_cpu` fixture includes COS input `4062a6de023b2c9c`.
+The software Intel build gives `bf86a175abef3a93` through FPTAN, the
+recorded Intel result. The test selector now uses that measurement.
+The reference and AMD values remain `bf86a175abef3a94`.

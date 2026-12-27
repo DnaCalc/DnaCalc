@@ -116,6 +116,7 @@ const RECORDED: &[(&str, u64, u64, u64)] = &[
     ("COS", 0x4062a6de010c2964, 0xbf86a1c16b8e1a81, 0xbf86a1c16b8e1a80),
     ("COS", 0x4062a6de013d1552, 0xbf86a1b530c38ba1, 0xbf86a1b530c38ba0),
     ("COS", 0x4062a6de01455e43, 0xbf86a1b31e8f956e, 0xbf86a1b31e8f956d),
+    ("EXP", 0xbfcbd6dbaf60d52a, 0x3fe9beba0a17700e, 0x3fe9beba0a17700f),
     ("GAMMA", 0x4057c7094d411649, 0x5e4cb7e926a18565, 0x5e4cb7e926a18569),
     ("GAMMA", 0xc045285c84c333b0, 0xb5539a4b007d0460, 0xb5539a4b007d0461),
     ("GAMMA", 0xc057c7094d411649, 0x215bd4606164e00f, 0x215bd4606164e00b),
