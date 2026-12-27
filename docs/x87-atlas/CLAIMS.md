@@ -77,10 +77,11 @@ value the three results bound, `E` the exact value (good to 2^-58 ulp).
 
 ## The software x87 against the hardware
 
-Rows on which the software x87 (the exact value rounded once) returns the hardware's first result,
-under 133f, from canary.tsv. This is the measured state of the backends `Soft`, `Soft-AMD` and, for
-every instruction but FYL2X, F2XM1, FPATAN and FPTAN, `Soft-Intel` (dc-gj1cr.9). The Intel models of
-those four follow in their own sections.
+The following rows compare the reference implementation with the
+hardware's first result under 133f, from canary.tsv. The vendor models
+have separate measurements below. CalcFunc uses four Intel models in
+its calculation chains. The atlas also exercises Intel FSIN, FCOS,
+FSINCOS and FYL2XP1.
 
 | Id | Set | Equal of rows |
 |---|---|---|
@@ -110,8 +111,8 @@ record of how the older model was reached.
 | `X87.FYL2X.INTEL-6-207.VALUE-model-test` | calc-func test `fyl2x_models_against_this_processor` | 20,000 of 20,000 to nearest and toward zero | |
 
 A power of two below 1 has no exact logarithm on the hardware: log2(1/2) is one unit at 67 bits
-short of -1, so with y = 1 rounding up gives `bffe:ffffffffffffffff`. Checked on one Intel
-processor (family 6 model 207); INTEL-6-60 is not yet asked again with the new model.
+short of -1, so with y = 1 rounding up gives `bffe:ffffffffffffffff`. The result for 1/2 was
+recorded on INTEL-6-207 and confirmed on INTEL-6-60 on 2026-12-27.
 
 ### The near-one fourth power on INTEL-6-60 (2026-12-27)
 
@@ -1062,7 +1063,7 @@ in `dna-firehorse:~/codex-runs/ast1/run51/` (dc-gj1cr.7).
 bits, `VALUE-small-evaluation`; from 1/4 through a table,
 `VALUE-table-centred`, `VALUE-table-corrections`, `VALUE-table-cosine`, `VALUE-table-minimax`,
 `VALUE-table-square`) and their quotient, `S/C` or `-C/S` for an odd
-quotient, rounded once (calc-func `soft87::fptan_intel`, `fptan_sincos_intel`). The reduction covers every finite magnitude
+quotient, rounded once (calc-func `soft87::fptan_intel`, `sincos_reduced_intel`). The reduction covers every finite magnitude
 below 2^63. At and beyond 2^63 the input stays in ST(0) (`RANGE-2p63`).
 
 ### Reduction and directed rounding (2026-12-27, INTEL-6-60)
@@ -1297,3 +1298,21 @@ cases. This supersedes the earlier FSINCOS count of 11 differences per
 control word. The shared range guard excluded 8,892 of the 397,524
 comparisons. These are value checks, including both FSINCOS results
 and whether it pushes. They do not check exception flags.
+
+## Processor batch on 2026-12-27
+
+Replayed [questions.tsv](../../tools/intel-batch/questions.tsv) through
+`calc_func::invoke` on INTEL-6-60 with each processor setting. Inputs
+include the two LOGEST columns as arrays, comparing the first result.
+The Intel column records DNA Calc on Intel. The AMD column records Excel
+on AMD. There is no new Excel capture.
+
+| Comparison | Rows | Differences at 24077806cf | At b7ae36993 |
+|---|---:|---:|---:|
+| Intel model against Intel | 222 | 1 | 0 |
+| Default hardware against Intel | 222 | 0 | 0 |
+| AMD model against AMD | 222 | 0 | 0 |
+| Ordinary rows against Intel, each setting | 336 | 0 | 0 |
+
+Row 87 has EXP input `bfcbd6dbaf60d52a`. The Intel model now returns
+`3fe9beba0a17700f`. The AMD model retains `3fe9beba0a17700e`.

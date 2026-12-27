@@ -55,16 +55,18 @@ values outside Excel's chains. Exception flags remain with dc-r8tc9.
 | Intel FPATAN boundaries | Choose the lower centre at a tie and keep the last bits in sums with pi and pi/2. Of 1,572,864 fresh rows, 32,929 differed before and 0 after across three roundings ([measurements](../x87-atlas/CLAIMS.md#arctangent-boundaries-on-intel-6-60-2026-12-27)) |
 | Intel, nine CalcFunc call shapes | On INTEL-6-60, 0 of 1,048,576 fresh inputs differed per shape and rounding mode (nearest, down and up), seed `0x2726abcd`. The three FYL2X shapes were unchanged ([map](../x87-atlas/CLAIMS.md#intel-call-shapes-on-2026-12-27)) |
 | Intel FYL2X near one | Probes for FYL2XP1 exposed 69 FYL2X differences. On 9,972 fresh inputs selected near rounding midpoints, 954 differed before and 0 after. On the wider distribution 0 of 8,388,608 differed before or after ([measurements](../x87-atlas/CLAIMS.md#the-near-one-fourth-power-on-intel-6-60-2026-12-27)) |
-| Intel FSINCOS | Outside Excel's chains. Both results agreed across three roundings on 2,097,152 fresh inputs. ([measurements](../x87-atlas/CLAIMS.md#intel-fsincos-dc-gj1cr8)) |
+| Intel FSINCOS | Outside Excel's chains. Both results agreed across three roundings on 2,097,152 fresh inputs ([measurements](../x87-atlas/CLAIMS.md#intel-fsincos-dc-gj1cr8)) |
 | Intel FSIN and FCOS | Outside Excel's chains. Each instruction gave 0 differences on 4,194,304 fresh inputs across three roundings. They can differ from FSINCOS for small reduced angles ([measurements](../x87-atlas/CLAIMS.md#intel-fsin-and-fcos-dc-gj1cr8)) |
 | Intel FYL2XP1 | Outside Excel's chains. A separate reduction feeds the FYL2X series. On 4,456,448 fresh inputs, 898,754 differed before and 0 after across three roundings ([measurements](../x87-atlas/CLAIMS.md#intel-fyl2xp1-dc-gj1cr8)) |
 | Intel at the extended exponent limits | On 786,432 fresh inputs near underflow and overflow, 585,948 differed before and 0 after across three roundings ([measurements](../x87-atlas/CLAIMS.md#intel-results-at-the-extended-exponent-limits-2026-12-27)) |
 | Intel special operands | The atlas canary now has 0 differences on 35,352 modelled special cases across the eight instructions, including both FSINCOS results ([measurements](../x87-atlas/CLAIMS.md#intel-special-operands-2026-12-27)) |
 | both | precision control is ignored, as on the hardware; rounding control is honoured |
 
-The 220 recorded Excel answers with scalar arguments that the default build misses on an Intel
-machine (stock take of 2026-12-24): the AMD model gives all 220, the Intel model gives the Intel
-processor's answer on 219 (the other is EXP(`3fe9beba0a17700e`)).
+On 2026-12-27 the Intel model matched all 222 recorded DNA Calc results on Intel in
+[the processor batch](../../tools/intel-batch/README.md), including two LOGEST ranges.
+The previous model missed one EXP. The AMD model still matched all 222 Excel results on
+AMD. These comparisons used CalcFunc’s `invoke` on x86-64
+([inputs and results](../x87-atlas/CLAIMS.md#processor-batch-on-2026-12-27)).
 
 An emulated ARM processor and x86-64 gave the same bits on 52,409 questions the fuzzer chose, under each choice below, and on the 222 where
 Intel and AMD differ (2026-12-24). A real one is untried: [MAC_PLAN.md](../plan/MAC_PLAN.md), section 4.
