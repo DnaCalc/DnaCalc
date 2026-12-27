@@ -768,10 +768,7 @@ impl WorkbookAutomation {
     /// Whether the chart shows a title: one it holds, or the automatic title of a chart with a
     /// single series that has not had its title removed.
     pub(super) fn shows_title(c: &calc_doc_model::Chart) -> bool {
-        c.title.is_some()
-            || c.title_formula.is_some()
-            || c.automatic_title()
-            || !c.auto_title_deleted && c.plots.iter().map(|p| p.series.len()).sum::<usize>() == 1
+        crate::chart_design::shows_title(c)
     }
     pub(super) fn chart_plot_visible_only(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;

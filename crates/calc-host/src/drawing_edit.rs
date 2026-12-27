@@ -81,6 +81,52 @@ pub enum DrawingChange {
         /// One at the line's end.
         end: bool,
     },
+    /// How the text looks and where it stands. Objects that hold no text stay as they are.
+    Font(ShapeFontChange),
+}
+
+/// What changes about the text of a shape. What is not there stays.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ShapeFontChange {
+    /// The name of the typeface.
+    pub face: Option<String>,
+    /// The size in hundredths of a point.
+    pub size: Option<i64>,
+    pub bold: Option<bool>,
+    pub italic: Option<bool>,
+    pub underline: Option<bool>,
+    /// The color, or the one the shape's style gives.
+    pub color: Option<Option<ShapeColour>>,
+    /// The alignment of every paragraph: `l`, `ctr`, `r` or `just`.
+    pub across: Option<&'static str>,
+    /// Where the text stands: `t`, `ctr` or `b`.
+    pub down: Option<&'static str>,
+}
+
+impl ShapeFontChange {
+    fn body(&self, shape: &Shape) -> calc_doc_model::ShapeBody {
+        let mut body = shape.body.clone();
+        // Parts of the text that differ keep what isn't changed.
+        for run in body.runs.iter_mut().flatten() {
+            run.face = self.face.clone().or(run.face.take());
+            run.size = self.size.unwrap_or(run.size);
+            run.bold = self.bold.unwrap_or(run.bold);
+            run.italic = self.italic.unwrap_or(run.italic);
+            run.underline = self.underline.unwrap_or(run.underline);
+            run.colour = self.color.clone().unwrap_or(run.colour.take());
+        }
+        body.face = self.face.clone().or(body.face);
+        body.size = self.size.or(body.size);
+        body.bold = self.bold.unwrap_or(body.bold);
+        body.italic = self.italic.unwrap_or(body.italic);
+        body.underline = self.underline.unwrap_or(body.underline);
+        body.colour = self.color.clone().unwrap_or(body.colour);
+        if let Some(across) = self.across {
+            body.alignment = vec![Some(across.to_owned()); shape.text.as_ref().map_or(1, |text| text.len().max(1))];
+        }
+        body.anchor = self.down.map(str::to_owned).or(body.anchor);
+        body
+    }
 }
 
 /// The one shape or picture of that name.
@@ -152,6 +198,8 @@ fn one(host: &HostState, sheet: SheetId, id: u32, chosen: &[u32], change: &Drawi
             let line = ShapeLine { head: end_of(*start, &shape.line.head), tail: end_of(*end, &shape.line.tail), ..shape.line.clone() };
             ShapeChange::Line { id, line }
         }
+        DrawingChange::Font(_) if !matches!(shape.kind, ShapeKind::Shape | ShapeKind::TextBox) => return Ok(Vec::new()),
+        DrawingChange::Font(change) => ShapeChange::Body { id, body: Box::new(change.body(shape)) },
         DrawingChange::Group => unreachable!("a group is one step"),
     };
     shapes::prepare(host, sheet, host.revision().get(), change)

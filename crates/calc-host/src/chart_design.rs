@@ -1,7 +1,7 @@
 //! The changes the page makes to a selected chart (the Chart Design tab) and to selected drawing objects: deleting
 //! them, moving them and changing their size. The chart changes go through the preparations the object model uses.
 
-use calc_doc_model::{Chart, ChartErrorBars, ChartLabels, ChartPaint, ChartPlot, ChartTrendline};
+use calc_doc_model::{Chart, ChartErrorBars, ChartLabels, ChartPaint, ChartPlot, ChartTextStyle, ChartTrendline};
 use calc_value::{GridArea, SheetId};
 
 use crate::chart::SourceShape;
@@ -389,6 +389,143 @@ pub enum PartLook {
     Dash(String),
     /// Colors inside that run into each other.
     Blend(calc_doc_model::ChartGradient),
+    /// How its text looks.
+    Font(FontChange),
+}
+
+/// What changes about the letters of a chart's text. What is not there stays.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FontChange {
+    /// The name of the typeface.
+    pub family: Option<String>,
+    /// The size in hundredths of a point.
+    pub size: Option<u32>,
+    pub bold: Option<bool>,
+    pub italic: Option<bool>,
+    /// The color, or the one it has without a setting.
+    pub color: Option<Option<String>>,
+}
+
+impl FontChange {
+    pub(crate) fn put(&self, style: &mut ChartTextStyle) {
+        if self.size.is_some() { style.size = self.size }
+        if self.bold.is_some() { style.bold = self.bold }
+        if self.italic.is_some() { style.italic = self.italic }
+        if self.family.is_some() { style.family.clone_from(&self.family) }
+        if let Some(color) = &self.color { style.color.clone_from(color) }
+    }
+
+    /// The font of the chart itself is that of every text in it.
+    pub(crate) fn put_all(&self, chart: &mut Chart) {
+        self.put(&mut chart.text_style);
+        let mut texts: Vec<String> = chart.element_text.keys().cloned().collect();
+        if shows_title(chart) {
+            texts.push("title".into());
+        }
+        for text in texts {
+            self.put(chart.element_text.entry(text).or_default());
+        }
+        // A title is a fifth larger, also when it had a size of its own (Excel 16.0.20729).
+        if chart.text_style.size.is_some() && let Some(title) = chart.element_text.get_mut("title") {
+            title.size = None;
+        }
+    }
+
+    /// The font of a series' labels. The labels that differ take it as well.
+    pub(crate) fn put_labels(&self, labels: &mut ChartLabels) {
+        self.put(&mut labels.text);
+        labels.points.iter_mut().for_each(|(_, own)| self.put(&mut own.text));
+    }
+}
+
+/// Whether the chart shows a title.
+pub(crate) fn shows_title(chart: &Chart) -> bool {
+    chart.title.is_some() || chart.title_formula.is_some() || chart.automatic_title()
+        || !chart.auto_title_deleted && chart.plots.iter().map(|plot| plot.series.len()).sum::<usize>() == 1
+}
+
+/// How a text of a chart shows, with what it takes from the chart.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShownFont {
+    /// In hundredths of a point.
+    pub size: u32,
+    pub bold: bool,
+    /// The text or the chart says whether it is bold, which else follows from what it is.
+    pub states_bold: bool,
+    pub italic: bool,
+    pub family: String,
+    /// The color, where something states one.
+    pub color: Option<String>,
+}
+
+/// `own` is what the text says itself. `title` is the chart's title, bold by itself where that is so, and `axis` the
+/// title of an axis.
+pub(crate) fn shown_font(host: &HostState, all: &ChartTextStyle, own: &ChartTextStyle, title: Option<bool>, axis: bool) -> ShownFont {
+    let plain = if title.is_some() { all.size.map_or(1800, |size| size.saturating_mul(6) / 5) } else { all.size.unwrap_or(1000) };
+    ShownFont {
+        size: own.size.unwrap_or(plain),
+        bold: own.bold.or(all.bold).unwrap_or_else(|| title.unwrap_or(axis)),
+        states_bold: own.bold.or(all.bold).is_some(),
+        italic: own.italic.or(all.italic).unwrap_or(false),
+        family: host.theme_typeface(own.family.as_deref().or(all.family.as_deref())),
+        color: own.color.as_ref().or(all.color.as_ref()).cloned(),
+    }
+}
+
+/// The key of a part in [`Chart::element_text`].
+fn text_key(piece: ChartPiece) -> Option<String> {
+    Some(match piece {
+        ChartPiece::Title => "title".into(),
+        ChartPiece::Legend | ChartPiece::LegendEntry(_) => "legend".into(),
+        ChartPiece::Axis(id) => format!("axis:{id}"),
+        ChartPiece::AxisTitle(id) => format!("axis-title:{id}"),
+        _ => return None,
+    })
+}
+
+/// How the text of a part shows in `view`, or none where it has no text. Without a part, the text that says nothing else.
+pub fn chart_font(host: &HostState, chart: &Chart, view: &crate::ChartView, piece: Option<ChartPiece>) -> Option<ShownFont> {
+    let labels = |place: usize| {
+        let (at, own) = series_at(chart, place)?;
+        let plot = &chart.plots[at];
+        plot.series[own].labels.as_ref().or(plot.labels.as_ref())
+    };
+    let own = match piece {
+        None => ChartTextStyle::default(),
+        Some(ChartPiece::DataTable) => chart.data_table.as_ref()?.text.clone(),
+        Some(ChartPiece::Labels(place)) => labels(place)?.text.clone(),
+        Some(ChartPiece::Label { series, point }) => {
+            let labels = labels(series)?;
+            labels.points.iter().find(|(at, _)| *at == point).map_or(&labels.text, |(_, own)| &own.text).clone()
+        }
+        Some(piece) => view.element_text.get(&text_key(piece)?).cloned().unwrap_or_default(),
+    };
+    let title = (piece == Some(ChartPiece::Title)).then_some(chart.looks.title_bold);
+    Some(shown_font(host, &view.text_style, &own, title, matches!(piece, Some(ChartPiece::AxisTitle(_)))))
+}
+
+/// Gives the text of `piece` another look; without one all texts of the chart.
+fn lettered(chart: &mut Chart, piece: Option<ChartPiece>, change: &FontChange) -> Result<(), String> {
+    const GONE: &str = "This part of the chart no longer exists.";
+    match piece {
+        None => change.put_all(chart),
+        Some(ChartPiece::DataTable) => change.put(&mut chart.data_table.as_mut().ok_or(GONE)?.text),
+        Some(ChartPiece::Labels(place)) => {
+            let (at, own) = series_at(chart, place).ok_or(GONE)?;
+            let plot = &mut chart.plots[at];
+            let inherited = plot.labels.clone();
+            change.put_labels(plot.series[own].labels.get_or_insert_with(|| inherited.unwrap_or_default()));
+        }
+        Some(ChartPiece::Label { series, point }) => change.put(&mut own_label(chart, series, point)?.text),
+        Some(piece) => {
+            let key = text_key(piece).ok_or("This part of a chart has no text. Choose its title, its legend, an axis or labels.")?;
+            if chart.element_text_complex.contains(&key) {
+                return Err("Changing a text whose parts look different is not modelled yet (dc-zjsg.6).".into());
+            }
+            change.put(chart.element_text.entry(key).or_default());
+        }
+    }
+    Ok(())
 }
 
 impl PartLook {
@@ -404,6 +541,8 @@ impl PartLook {
                 let first = gradient.stops.first().and_then(|(_, color)| color.clone());
                 (paint.fill, paint.no_fill, paint.gradient, paint.alpha) = (first, false, Some(gradient.clone()), None);
             }
+            // A text is changed where it is ([`lettered`]).
+            Self::Font(_) => {}
         }
     }
 
@@ -421,6 +560,7 @@ impl PartLook {
             Self::Dash(dash) => border.dash = Some(dash.clone()),
             // That field has one color.
             Self::Blend(_) => *fill = None,
+            Self::Font(_) => {}
         }
     }
 }
@@ -429,6 +569,9 @@ impl PartLook {
 fn painted(chart: &mut Chart, piece: Option<ChartPiece>, look: &PartLook) -> Result<(), String> {
     const GONE: &str = "This part of the chart no longer exists.";
     const NO_INSIDE: &str = "This part of a chart is only a line and has no fill.";
+    if let PartLook::Font(change) = look {
+        return lettered(chart, piece, change);
+    }
     let lined = matches!(look, PartLook::Fill(_) | PartLook::Blend(_));
     let element = |chart: &mut Chart, key: String| look.paint(chart.element_paint.entry(key).or_default());
     let plots = |chart: &mut Chart, of: fn(&mut ChartPlot) -> Vec<&mut ChartPaint>| chart.plots.iter_mut().flat_map(of).for_each(|paint| look.paint(paint));

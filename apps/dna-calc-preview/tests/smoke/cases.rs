@@ -28255,6 +28255,72 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    // The Chart Elements box names the chosen part, and lists the parts to choose from.
+    Case {
+        name: "Classic chooses a part of a chart from the list",
+        actions: &[
+            Action::Window(1900, 1000),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Week\u{e004}Sales\u{e007}One\u{e004}4\u{e007}Two\u{e004}9\u{e007}Three\u{e004}7\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B4]", "7")),
+            Action::Click("[data-cell=A1]"),
+            Action::Drag("[data-cell=A1]", "[data-cell=B4]"),
+            Action::Keys("grid", "\u{e00a}\u{e031}\u{e000}"),
+            Action::Wait(Check::Js("the chart is there", "document.querySelector('[data-dnacalc=chart-parts] [data-series]')")),
+            Action::Click("[data-ribbon-tab='chart-format']"),
+            Action::Wait(Check::Value("[data-node$='ChartElementSelector']", "Chart Area")),
+            Action::Choose("[data-node-choices$='ChartElementSelector']", "Vertical (Value) Axis"),
+            Action::Wait(Check::Value("[data-node$='ChartElementSelector']", "Vertical (Value) Axis")),
+            Action::Ribbon("chart-format", &["TabSetChartTools.TabChartToolsFormatNew.GroupChartCurrentSelection.ChartFormatSelection"]),
+            Action::Wait(Check::Rendered("[data-dialog='format-axis']", true)),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("[data-dialog='format-axis']")),
+            // A click on the chart is told by the box too, and a part that goes leaves its list.
+            Action::Click("[data-dnacalc=chart-parts] [data-series]"),
+            Action::Wait(Check::Value("[data-node$='ChartElementSelector']", "Series \"Sales\"")),
+            Action::Choose("[data-node-choices$='ChartElementSelector']", "Vertical (Value) Axis Major Gridlines"),
+            Action::Wait(Check::Value("[data-node$='ChartElementSelector']", "Vertical (Value) Axis Major Gridlines")),
+            Action::Keys("grid", "\u{e017}"),
+            Action::Wait(Check::Js("the gridlines are gone from the list", "![...document.querySelectorAll(\"[data-node-choices$='ChartElementSelector'] option\")].some(option => option.value.includes('Gridlines'))")),
+            Action::Wait(Check::Value("[data-node$='ChartElementSelector']", "Chart Area")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
+    // The Home tab shows and changes the text of the chosen part of a chart, and of a shape.
+    Case {
+        name: "Classic gives the texts of a chart and a shape another look",
+        actions: &[
+            Action::Window(1900, 1000),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Week\u{e004}Sales\u{e007}One\u{e004}4\u{e007}Two\u{e004}9\u{e007}Three\u{e004}7\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B4]", "7")),
+            Action::Click("[data-cell=A1]"),
+            Action::Drag("[data-cell=A1]", "[data-cell=B4]"),
+            Action::Keys("grid", "\u{e00a}\u{e031}\u{e000}"),
+            Action::Wait(Check::Js("the chart is there", "(() => { \
+                window.dnaChart = () => { const url = document.querySelector('[data-worksheet-chart] img')?.src ?? ''; return url.includes('base64,') ? atob(url.split('base64,')[1]) : ''; }; \
+                return document.querySelector('[data-dnacalc=chart-parts] [data-chart-text=title]'); })()")),
+            Action::Click("[data-dnacalc=chart-parts] [data-chart-text=title]"),
+            Action::Click("[data-ribbon-tab='h']"),
+            Action::Wait(Check::Value("[data-node='TabHome.GroupFont.FontSize']", "14")),
+            Action::Choose("[data-node-choices='TabHome.GroupFont.FontSize']", "24"),
+            Action::Wait(Check::Value("[data-node='TabHome.GroupFont.FontSize']", "24")),
+            Action::Click("[data-node='h-1']"),
+            Action::Wait(Check::Attr("[data-node='h-1']", "aria-pressed", "true")),
+            Action::Ribbon("h", &["TabHome.GroupFont.FontSizeIncrease"]),
+            Action::Wait(Check::Value("[data-node='TabHome.GroupFont.FontSize']", "26")),
+            Action::Wait(Check::Js("the title is drawn that way", "/data-dnacalc=.chart-title.[^>]*font-weight=.(700|bold)/.test(window.dnaChart())")),
+            // A series has no text, so its size is empty.
+            Action::Click("[data-dnacalc=chart-parts] [data-series]"),
+            Action::Wait(Check::Value("[data-node='TabHome.GroupFont.FontSize']", "")),
+            Action::Wait(Check::Js("bold is gray", "document.querySelector(\"[data-node='h-1']\").disabled || document.querySelector(\"[data-node='h-1']\").getAttribute('aria-disabled') === 'true'")),
+            // Cells again: theirs.
+            Action::Click("[data-cell=A1]"),
+            Action::Wait(Check::Value("[data-node='TabHome.GroupFont.FontSize']", "11")),
+            Action::Wait(Check::Attr("[data-node='h-1']", "aria-pressed", "false")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -28267,7 +28333,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 726;
+const DIALOG_CASES: usize = 728;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -32933,4 +32999,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("fill-effects", 723),
     dialog_single_case("chart-formula", 724),
     dialog_single_case("chart-analysis", 725),
+    dialog_single_case("chart-part-list", 726),
+    dialog_single_case("chart-text-look", 727),
 ];

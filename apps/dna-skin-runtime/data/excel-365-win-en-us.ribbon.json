@@ -3949,6 +3949,12 @@
    "command": "classic.move-chart",
    "state": "chart"
   },
+  "ChartElementSelector": {
+   "kind": "combo",
+   "command": "grid.chart-part",
+   "state": "chart-part",
+   "choices": []
+  },
   "ChartFormatSelection": {
    "kind": "button",
    "command": "grid.format-chart-part",
@@ -7490,12 +7496,19 @@
        "ref": "GroupChartCurrentSelection",
        "children": [
         {
+         "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartCurrentSelection.ChartElementSelector",
+         "ref": "ChartElementSelector",
+         "line": "first-of-three"
+        },
+        {
          "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartCurrentSelection.ChartFormatSelection",
-         "ref": "ChartFormatSelection"
+         "ref": "ChartFormatSelection",
+         "line": "second-of-three"
         },
         {
          "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartCurrentSelection.ChartResetToMatchStyle",
-         "ref": "ChartResetToMatchStyle"
+         "ref": "ChartResetToMatchStyle",
+         "line": "third-of-three"
         }
        ]
       },

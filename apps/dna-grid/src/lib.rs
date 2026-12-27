@@ -2354,6 +2354,7 @@ fn worksheet(
         let size = Memo::new(move |_| drawn.selected_size(session));
         let shown_size = session.local::<dna_kit::charts::ObjectSize>().0;
         Effect::new(move |_| shown_size.set(size.get()));
+        let text = session.local::<dna_kit::charts::ObjectText>().0;
         let sparkline = session.local::<ActiveSparkline>().0;
         // It stays known while its cell is scrolled out of the window.
         let held = Memo::new(move |previous: Option<&Option<(Key, Option<std::sync::Arc<calc_skin::Sparkline>>)>>| {
@@ -2416,6 +2417,10 @@ fn worksheet(
                         if drawing.with_untracked(|held| held.as_deref() != selected) {
                             drawing.set(selected.cloned().map(std::sync::Arc::new));
                         }
+                        let look = object_arrange::text_look(&answer.body, names);
+                        if text.with_untracked(|held| *held != look) {
+                            text.set(look);
+                        }
                         Some(objects::target_kinds(&answer.body, names))
                     }
                     _ => None,
@@ -2429,6 +2434,9 @@ fn worksheet(
             if kinds.is_none() && chart.with_untracked(Option::is_some) {
                 dna_kit::charts::choose_part(session, None);
                 chart.set(None);
+            }
+            if kinds.is_none() && text.with_untracked(Option::is_some) {
+                text.set(None);
             }
             if kinds.is_none() && drawing.with_untracked(Option::is_some) {
                 drawing.set(None);

@@ -4,7 +4,7 @@ use calc_doc_model::{Chart, ChartAxis, ChartErrorBars, ChartPlot, ChartTrendline
 use calc_host::value::SheetId;
 use calc_host::{ChartDesign, ChartPiece, HostState, PartLook, SeriesEntry, SeriesPlot, label_places, on_secondary, plot_lines, primary_axis, series_lines, series_texts, sizes_text};
 use calc_skin::grid::Area;
-use calc_skin::{ChartErrorBarsFormat, ChartTrendlineFormat, ErrorBarAmount, ErrorBarSides, ChartLabelsFormat, ChartMarkerFormat, ChartSeriesFormat, AxisLabels, AxisMarks, ChartAxisFormat, ChartAxisFacts, ChartAxisName, ChartPart, ChartChoice, ChartEdit, ChartFacts, ChartLines, ChartLook, ChartSide, ChartSeriesFacts, ChartSeriesTexts, DataTableFacts, ErrorBarFacts, ErrorBars, LabelPlace, LegendPlace, Refusal, SeriesKind, SeriesLook, TrendlineKind};
+use calc_skin::{ChartErrorBarsFormat, ChartTrendlineFormat, ErrorBarAmount, ErrorBarSides, ChartLabelsFormat, ChartMarkerFormat, ChartSeriesFormat, AxisLabels, AxisMarks, ChartAxisFormat, ChartAxisFacts, ChartAxisName, ChartPart, ChartChoice, ChartEdit, ChartFacts, ChartFont, ChartLines, ChartLook, ChartSide, ChartSeriesFacts, ChartSeriesTexts, DataTableFacts, ErrorBarFacts, ErrorBars, LabelPlace, LegendPlace, Refusal, SeriesKind, SeriesLook, TextLook, TrendlineKind};
 
 const LEGENDS: [(LegendPlace, &str); 5] = [
     (LegendPlace::Right, "r"),
@@ -142,12 +142,12 @@ fn piece(part: ChartPart) -> ChartPiece {
     }
 }
 
-/// The axes that are drawn, by the names Excel lists them with.
 /// The cell that a title shows, as the formula bar has it.
 fn linked(formula: &Option<String>) -> Option<String> {
     formula.as_ref().map(|formula| format!("={formula}"))
 }
 
+/// The axes that are drawn, by the names Excel lists them with.
 fn axes(host: &HostState, sheet: SheetId, chart: &Chart) -> Vec<ChartAxisName> {
     chart.axes.iter().filter(|axis| !axis.deleted).map(|axis| {
         let mut plots = chart.plots.iter().filter(|plot| plot.axis_ids.contains(&axis.id));
@@ -157,7 +157,15 @@ fn axes(host: &HostState, sheet: SheetId, chart: &Chart) -> Vec<ChartAxisName> {
             "serAx" => "Depth (Series) Axis".to_owned(),
             kind => format!("{}{way} ({}) Axis", if secondary { "Secondary " } else { "" }, if kind == "valAx" { "Value" } else { "Category" }),
         };
-        ChartAxisName { id: axis.id, name, title: host.shown_axis_title(sheet, axis), title_formula: linked(&axis.title_formula), format: axis_format(host, sheet, chart, axis).map(Box::new) }
+        ChartAxisName {
+            id: axis.id,
+            name,
+            title: host.shown_axis_title(sheet, axis),
+            title_formula: linked(&axis.title_formula),
+            format: axis_format(host, sheet, chart, axis).map(Box::new),
+            major_gridlines: axis.major_gridlines.is_some(),
+            minor_gridlines: axis.minor_gridlines.is_some(),
+        }
     }).collect()
 }
 
@@ -334,6 +342,18 @@ pub(crate) fn change(edit: &ChartEdit) -> Result<ChartDesign, Refusal> {
                 // A quarter of a point is 3175 EMU.
                 ChartLook::OutlineWidth(quarters) => PartLook::Width(u32::from(*quarters) * 3_175),
                 ChartLook::OutlineDash(dash) => PartLook::Dash(crate::drawing_edit::dash_name(*dash).into()),
+                ChartLook::Font(font) => {
+                    if font.underline == Some(true) || font.across.is_some() || font.down.is_some() {
+                        return Err(Refusal::NotModelled { owner: "dc-zjsg.6".into(), what: "Underlining or aligning the texts of a chart".into() });
+                    }
+                    PartLook::Font(calc_host::FontChange {
+                        family: font.face.clone(),
+                        size: font.size.as_deref().map(crate::drawing_edit::hundredths).transpose()?,
+                        bold: font.bold,
+                        italic: font.italic,
+                        color: font.color.map(crate::drawing_edit::letters).transpose()?.map(|color| color.map(|color| token(&color))),
+                    })
+                }
             })
         }
         ChartEdit::MatchStyle(part) => ChartDesign::MatchStyle(part.map(piece)),
@@ -466,6 +486,28 @@ fn kind(chart: &Chart) -> Option<ChartChoice> {
 }
 
 
+/// How the texts of the chart look: its own, and those of the parts that have one.
+fn fonts(host: &HostState, chart: &Chart, view: &calc_host::ChartView) -> Vec<ChartFont> {
+    let mut parts = vec![None, Some(ChartPart::Title), Some(ChartPart::Legend), Some(ChartPart::DataTable)];
+    for axis in chart.axes.iter().filter(|axis| !axis.deleted) {
+        parts.extend([Some(ChartPart::Axis(axis.id)), Some(ChartPart::AxisTitle(axis.id))]);
+    }
+    let count = chart.plots.iter().map(|plot| plot.series.len()).sum::<usize>() as u32;
+    parts.extend((0..count).map(|series| Some(ChartPart::Labels(series))));
+    parts.into_iter().filter_map(|part| {
+        let font = calc_host::chart_font(host, chart, view, part.map(piece))?;
+        let look = TextLook {
+            face: Some(font.family),
+            size: Some((f64::from(font.size) / 100.0).to_string()),
+            bold: Some(font.bold),
+            italic: Some(font.italic),
+            underline: Some(false),
+            ..Default::default()
+        };
+        Some(ChartFont { part, look })
+    }).collect()
+}
+
 pub(crate) fn facts(host: &HostState, sheet: SheetId, chart: &Chart, view: &calc_host::ChartView) -> ChartFacts {
     let place = |name: &str| LABELS.iter().find(|(_, own)| *own == name).map(|(place, _)| *place);
     let plot = chart.plots.first();
@@ -509,6 +551,7 @@ pub(crate) fn facts(host: &HostState, sheet: SheetId, chart: &Chart, view: &calc
         series: series(host, sheet, chart, view),
         axes: axes(host, sheet, chart),
         title_formula: linked(&chart.title_formula),
+        fonts: fonts(host, chart, view),
         line_choices,
         lines,
         up_down_bars,
