@@ -968,6 +968,9 @@ fn axis_name(svg: &mut String, chart: &ChartView, axis: Option<u32>, (x, y): (f6
 /// The stroke of gridlines of such a chart. Excel's style part gives major and minor ones the same gray, and that one to
 /// the lines of the axes too (Excel 16.0.20625, 23 December 2026, dc-zjsg.6).
 fn modern_stroke(lines: &calc_host::chart::ChartPaint) -> String {
+    if lines.no_line {
+        return "stroke=\"none\"".into();
+    }
     let width = lines.width.map_or(1., |emu| f64::from(emu) / 9525.);
     let color = lines.line.as_deref().filter(|color| color.len() == 6 && color.bytes().all(|b| b.is_ascii_hexdigit()))
         .map_or_else(|| GRID.to_owned(), |color| format!("#{color}"));

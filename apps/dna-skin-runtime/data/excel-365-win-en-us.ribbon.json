@@ -3929,6 +3929,42 @@
   "ChartUpDownBars": {
    "kind": "menu"
   },
+  "ChartAxesTitlesOptionsDialog": {
+   "kind": "button",
+   "command": "grid.format-chart-part",
+   "args": " Title",
+   "state": "chart"
+  },
+  "ChartTitleOptionsDialog": {
+   "kind": "button",
+   "command": "grid.format-chart-part",
+   "args": "Chart Title",
+   "state": "chart"
+  },
+  "ChartDataTableOptionsDialog": {
+   "kind": "button",
+   "command": "grid.format-chart-part",
+   "args": "Data Table",
+   "state": "chart"
+  },
+  "ChartGridlineOptionsDialog": {
+   "kind": "button",
+   "command": "grid.format-chart-part",
+   "args": "Gridlines",
+   "state": "chart"
+  },
+  "ChartLegendOptionsDialogDialog": {
+   "kind": "button",
+   "command": "grid.format-chart-part",
+   "args": "Legend",
+   "state": "chart"
+  },
+  "ChartUpDownBarsOptionsDialog": {
+   "kind": "button",
+   "command": "grid.format-chart-part",
+   "args": "Up/Down Bars",
+   "state": "chart"
+  },
   "ChartErrorBarsOptionsDialog": {
    "kind": "button",
    "command": "classic.format-error-bars",
@@ -7286,6 +7322,10 @@
             {
              "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartAxisTitlesGallery.edit",
              "ref": "dna:chart-axis-titles.edit"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartAxisTitlesGallery.options",
+             "ref": "ChartAxesTitlesOptionsDialog"
             }
            ]
           },
@@ -7304,6 +7344,10 @@
             {
              "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTitle.edit",
              "ref": "dna:chart-title.edit"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTitle.options",
+             "ref": "ChartTitleOptionsDialog"
             }
            ]
           },
@@ -7372,6 +7416,10 @@
             {
              "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartDataTable.no-legend-keys",
              "ref": "dna:chart-data-table.no-legend-keys"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartDataTable.options",
+             "ref": "ChartDataTableOptionsDialog"
             }
            ]
           },
@@ -7420,6 +7468,10 @@
             {
              "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartGridlinesGallery.minor-vertical",
              "ref": "dna:chart-gridlines.minor-vertical"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartGridlinesGallery.options",
+             "ref": "ChartGridlineOptionsDialog"
             }
            ]
           },
@@ -7446,6 +7498,10 @@
             {
              "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartLegend.bottom",
              "ref": "dna:chart-legend.bottom"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartLegend.options",
+             "ref": "ChartLegendOptionsDialogDialog"
             }
            ]
           },
@@ -7508,6 +7564,10 @@
             {
              "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartUpDownBars.show",
              "ref": "dna:chart-up-down-bars.show"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartUpDownBars.options",
+             "ref": "ChartUpDownBarsOptionsDialog"
             }
            ]
           }

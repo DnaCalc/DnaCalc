@@ -73,6 +73,12 @@ pub fn part(chart: &ChartFacts, wanted: &str) -> Result<Option<ChartPart>, Strin
     found.map(|(part, _)| part).ok_or_else(|| format!("The chart has no part called \"{wanted}\"."))
 }
 
+/// The first part that has this name, or whose name ends with it, such as `Gridlines`.
+pub fn first(chart: &ChartFacts, wanted: &str) -> Result<Option<ChartPart>, String> {
+    let found = parts(chart).into_iter().find(|(_, name)| name.ends_with(wanted));
+    found.map(|(part, _)| part).ok_or_else(|| format!("The chart has no {} yet. Add that first.", wanted.to_lowercase()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -104,6 +110,8 @@ mod tests {
             assert_eq!(part(&chart, name), Ok(*one));
         }
         assert_eq!(part(&chart, " series \"q3\" "), Ok(Some(ChartPart::Series(2))));
+        assert_eq!(first(&chart, "Gridlines"), Ok(Some(ChartPart::Gridlines { axis: 2, minor: false })));
+        assert_eq!(first(&chart, "Data Table").unwrap_err(), "The chart has no data table yet. Add that first.");
         assert_eq!(part(&chart, "Series \"Q2\"").unwrap_err(), "The chart has no part called \"Series \"Q2\"\".");
     }
 }
