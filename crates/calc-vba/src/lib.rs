@@ -48,6 +48,13 @@ thread_local! {
     static CODE_CACHE: RefCell<CodeCache> = RefCell::new(CodeCache::new(16,8*1024*1024));
 }
 
+/// Whether the program itself adds the procedure `name` of `module` to a project. A person gets no list with it, and nothing
+/// runs it unasked.
+pub fn is_added(module: &str, name: &str) -> bool {
+    name.starts_with(shared_projects::ENTRY)
+        || [stand_in::MODULE, calcforms::LIFETIME_MODULE, shared_projects::RECORDS].contains(&module)
+}
+
 /// The engine of a load that names none: the JIT on x86-64 (dc-irxz8), and in a browser where a macro
 /// on it can wait for the page: the browser has JSPI and the load came through `enter_from_page`.
 /// CalcVBA's JIT is not tested on other processors, so those keep the interpreter.
@@ -213,8 +220,7 @@ fn prepare_project(
     )));
     let mut functions = UserFunctions::new();
     for (index, metadata) in metadata.into_iter().enumerate() {
-        // A person gets no list with what the program itself adds.
-        if needs_workbook(&metadata) || metadata.name.starts_with(shared_projects::ENTRY) || [stand_in::MODULE, calcforms::LIFETIME_MODULE].contains(&metadata.module.as_str()) {
+        if needs_workbook(&metadata) || is_added(&metadata.module, &metadata.name) {
             continue;
         }
         // A Variant parameter receives a reference argument as a Range, unread (measured for
