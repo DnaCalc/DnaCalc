@@ -1,0 +1,26 @@
+{"format":"dnacalc-engine-scenario-excel/1","case":"creator-header-suffix",
+ "scenario_sha256":"1fa5ab682fbc002defe79c1b26080b1f701eb4af2c5305de71bd2f55cf544b85","book_sha256":"58bf76825fc79b636a2b6efed5f6e9b1372fa4b6c1282eff1fa72b7e716f46ae",
+ "environment":{"excel_version":"16.0","excel_build":"20729","excel_file_version":"16.0.20729.20116","calculation_version":191029,"channel":"current","mtc_enabled":true,"mtc_threads":16,"cpu":"AMD Ryzen 7 4800H with Radeon Graphics","os":"Microsoft Windows NT 10.0.26300.0","user_culture":"en-ZA","decimal_separator":".","thousands_separator":" ","list_separator":",","assigned_at_open":[],"lane":"statements","time":"2026-12-27T23:36:27Z"},
+ "states":[
+  {"step":0,"op":["open"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"A1":"s:Item","B1":"s:Cost","C1":"s:Tax","D1":"s:Tax2","E1":"s:0","G1":"n:404e000000000000","A2":"s:a","B2":"n:4000000000000000","C2":"n:4024000000000000","D2":"n:401c000000000000","E2":"s:Cost","G2":"n:4022000000000000","A3":"s:b","B3":"n:4008000000000000","C3":"n:4034000000000000","D3":"n:4020000000000000","E3":"e:2042","G3":"n:4038000000000000","A4":"s:c","B4":"n:4010000000000000","C4":"n:403e000000000000","D4":"n:4022000000000000","E4":"n:4051400000000000","G4":"s:Item/Cost/Tax/Tax2/0","E5":"n:404e000000000000","G5":"e:2023","E6":"s:=SUM(Stock[[Cost]:[Tax]])"},"formulas":{"G1":"=SUM(INDIRECT(\"Stock[Tax]\"))","E2":"=Stock[[#Headers],[Cost]]","G2":"=SUM(INDIRECT(\"Stock[Cost]\"))","E3":"=FORMULATEXT(E1)","G3":"=SUM(INDIRECT(\"Stock[Tax2]\"))","E4":"=SUM(Stock[[Cost]:[Tax]])","G4":"=TEXTJOIN(\"/\",FALSE,Stock[#Headers])","E5":"=SUM([Tax])","G5":"=SUM(INDIRECT(\"Stock[Tax3]\"))","E6":"=FORMULATEXT(E4)"},"spills":{}}],
+   "counts":{"cells":27,"formulas":10,"spills":0},"digest":"8153200ffa9d7a1d5def695920066ab182c03f6ffc03ea936fc266b2c857f43f"},
+  {"step":1,"op":["set","Grid!B1","Tax"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"B1":"s:Tax","C1":"s:Tax3","G1":"n:4022000000000000","E2":"s:Tax","G2":"e:2023","G4":"s:Item/Tax/Tax3/Tax2/0","G5":"n:404e000000000000","E6":"s:=SUM(Stock[[Tax]:[Tax3]])"},"cells_gone":[],"formulas":{"E2":"=Stock[[#Headers],[Tax]]","E4":"=SUM(Stock[[Tax]:[Tax3]])","E5":"=SUM([Tax3])"},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":27,"formulas":10,"spills":0},"digest":"431f95185df09fed4a9126dc9ea0e19622407ed6fb7e8de0ce631bd06e8c4c03"},
+  {"step":2,"op":["set","Grid!D3",50],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"D3":"n:4049000000000000","G3":"n:4050800000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":27,"formulas":10,"spills":0},"digest":"cf2bf26f3b3bbe60414f7e116504a584b1f0f28f1f6f73b91030684f8e88c431"},
+  {"step":3,"op":["set","Grid!C2",12],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"C2":"n:4028000000000000","E4":"n:4051c00000000000","E5":"n:404f000000000000","G5":"n:404f000000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":27,"formulas":10,"spills":0},"digest":"5105cd04224fd0f03a2eec48fe75ae4ab7a0b1c30b8f3dc9edce42707b37c30e"},
+  {"step":4,"op":"calculate","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":27,"formulas":10,"spills":0},"digest":"5105cd04224fd0f03a2eec48fe75ae4ab7a0b1c30b8f3dc9edce42707b37c30e"},
+  {"step":5,"op":"calculate-full","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":27,"formulas":10,"spills":0},"digest":"5105cd04224fd0f03a2eec48fe75ae4ab7a0b1c30b8f3dc9edce42707b37c30e"},
+  {"step":6,"op":"calculate-rebuild","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":27,"formulas":10,"spills":0},"digest":"5105cd04224fd0f03a2eec48fe75ae4ab7a0b1c30b8f3dc9edce42707b37c30e"}
+ ]}

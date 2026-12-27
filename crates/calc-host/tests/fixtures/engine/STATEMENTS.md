@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **330 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **351 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 The [48 cases on names and conditional counts](#names-and-conditional-counts)
 expose two differences. Excel includes a named subtotal in an outer total
@@ -23,9 +23,60 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 330 or select a group](#run-from-the-repository-root).
+[Run all 351 or select a group](#run-from-the-repository-root).
 
 ## Further experiments
+
+### Duplicate table headings
+
+Eight workbooks differ. The [earlier column case](creator-header-earlier/scenario.json)
+starts with headings Item, Cost and Tax. The Cost values sum to 9 and
+the Tax values to 60. Rename Cost to Tax. Excel assigns the suffix to
+the column on the right. DNA Calc assigns it to the column just edited.
+
+| After the rename | Excel | DNA Calc |
+|---|---|---|
+| B1 and C1 | Tax, Tax2 | Tax2, Tax |
+| Original Cost formula after rewriting | `=SUM(Stock[Tax])` | `=SUM(Stock[Tax2])` |
+| Value of that formula | 9 | 9 |
+| `=SUM(INDIRECT("Stock[Tax]"))` | 9 | 60 |
+| `=SUM(INDIRECT("Stock[Tax2]"))` | 60 | 9 |
+
+The [Excel readings](creator-header-earlier/excel.json) show why comparing
+only the original sums misses this. The direct formulas follow the same data,
+but the text lookups select opposite columns. The [reverse edit](creator-header-later/scenario.json)
+matches. There are also 94 differences in constants and 163 in formula text,
+counted separately from formula results.
+
+```powershell
+cargo xtask scenario --case creator-header-earlier --case creator-header-later --case creator-header-suffix --out target/duplicate-headings
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `6232e37c4` were compared across 21 workbooks and 155 states. Of 1,183 formula readings, 947 matched and 236 differed. A fresh Excel session reproduced all 73 states in 10 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Different formula readings |
+|---|---|---|---:|
+| [Microsoft / Structured references](https://support.microsoft.com/en-gb/excel/using-structured-references-with-excel-tables) | [creator-header-at](creator-header-at/scenario.json) | Replace Cost with a leading at sign. Read back the generated formula, edit a value and return to the original label. | 0 |
+| [Microsoft / Structured references](https://support.microsoft.com/en-gb/excel/using-structured-references-with-excel-tables) | [creator-header-brackets](creator-header-brackets/scenario.json) | Replace Cost with both square brackets. Read back the generated formula, edit a value and return to the original label. | 0 |
+| [Exceljet / Table headers](https://exceljet.net/videos/structured-reference-syntax-examples) | [creator-header-case](creator-header-case/scenario.json) | Change only case, then try the same spelling in another column. Compare the formula spelling with the header value. | 0 |
+| [Exceljet / Table headers](https://exceljet.net/videos/structured-reference-syntax-examples) | [creator-header-casefold](creator-header-casefold/scenario.json) | Create a collision with a different spelling of the same label. Compare the retained case and the suffix. | 36 |
+| [Exceljet / Table headers](https://exceljet.net/videos/structured-reference-syntax-examples) | [creator-header-clear](creator-header-clear/scenario.json) | Clear a header, type a replacement and clear it again. Check automatic header generation and formulas reading that column. | 0 |
+| [Exceljet / Table headers](https://exceljet.net/videos/structured-reference-syntax-examples) | [creator-header-duplicate](creator-header-duplicate/scenario.json) | Reuse a neighbouring header, then reuse the old name on a different column. Track both column totals and the generated label. | 21 |
+| [Exceljet / Table headers](https://exceljet.net/videos/structured-reference-syntax-examples) | [creator-header-earlier](creator-header-earlier/scenario.json) | Give B the heading already held by C. Compare direct references with text lookups of the old and new labels. | 36 |
+| [Exceljet / Table headers](https://exceljet.net/videos/structured-reference-syntax-examples) | [creator-header-escape](creator-header-escape/scenario.json) | Use a heading with a reserved character twice. Compare formula spelling with the new header names. | 30 |
+| [Microsoft / Structured references](https://support.microsoft.com/en-gb/excel/using-structured-references-with-excel-tables) | [creator-header-keyword](creator-header-keyword/scenario.json) | Replace Cost with the reserved data selector. Read back the generated formula, edit a value and return to the original label. | 0 |
+| [Exceljet / Table headers](https://exceljet.net/videos/structured-reference-syntax-examples) | [creator-header-later](creator-header-later/scenario.json) | Reverse the direction. Give C the existing B heading and follow both columns by address and text. | 0 |
+| [Exceljet / Table headers](https://exceljet.net/videos/structured-reference-syntax-examples) | [creator-header-manual](creator-header-manual/scenario.json) | Rename while calculation is manual. Compare formula text and value after recalculating only the readers. | 0 |
+| [Exceljet / Table headers](https://exceljet.net/videos/structured-reference-syntax-examples) | [creator-header-nonadjacent](creator-header-nonadjacent/scenario.json) | Reuse the last heading in the first column with one unrelated column in between. | 24 |
+| [Exceljet / Table headers](https://exceljet.net/videos/structured-reference-syntax-examples) | [creator-header-occupied](creator-header-occupied/scenario.json) | Create duplicate names successively from right to left, then free the original heading and reuse it. | 32 |
+| [Exceljet / Table headers](https://exceljet.net/videos/structured-reference-syntax-examples) | [creator-header-pending](creator-header-pending/scenario.json) | Trigger the collision in manual mode. Calculate only INDIRECT readers, then calculate the sheet. | 27 |
+| [Microsoft / Structured references](https://support.microsoft.com/en-gb/excel/using-structured-references-with-excel-tables) | [creator-header-pound](creator-header-pound/scenario.json) | Replace Cost with a leading number sign. Read back the generated formula, edit a value and return to the original label. | 0 |
+| [Microsoft / Structured references](https://support.microsoft.com/en-gb/excel/using-structured-references-with-excel-tables) | [creator-header-quote](creator-header-quote/scenario.json) | Replace Cost with an apostrophe. Read back the generated formula, edit a value and return to the original label. | 0 |
+| [Microsoft / Structured references](https://support.microsoft.com/en-gb/excel/using-structured-references-with-excel-tables) | [creator-header-range](creator-header-range/scenario.json) | Replace Cost with a colon inside the column label. Read back the generated formula, edit a value and return to the original label. | 0 |
+| [Exceljet / Table headers](https://exceljet.net/videos/structured-reference-syntax-examples) | [creator-header-shrink](creator-header-shrink/scenario.json) | Remove the final column from the table and expand over it again. Observe whether the former endpoint returns. | 0 |
+| [Exceljet / Table headers](https://exceljet.net/videos/structured-reference-syntax-examples) | [creator-header-sort](creator-header-sort/scenario.json) | Sort the data, rename one column to include a space, then reverse the ordering. Track both a spill of the headers and a computed sort key. | 0 |
+| [Exceljet / Table headers](https://exceljet.net/videos/structured-reference-syntax-examples) | [creator-header-span](creator-header-span/scenario.json) | Insert a column inside a two-column reference and populate its new header and data, then delete the first endpoint. | 0 |
+| [Exceljet / Table headers](https://exceljet.net/videos/structured-reference-syntax-examples) | [creator-header-suffix](creator-header-suffix/scenario.json) | A third column already uses Tax2 when the first duplicate appears. Identify which column receives the next suffix. | 30 |
 
 ### Named references across worksheets
 
@@ -413,13 +464,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 330 cases against saved Excel readings.
+# Replay all 351 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 122 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 266 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 287 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.
