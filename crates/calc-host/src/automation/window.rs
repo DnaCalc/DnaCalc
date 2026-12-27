@@ -23,6 +23,7 @@ const FLAGS: &[(&str, bool)] = &[
     ("DisplayHeadings", true),
     ("DisplayFormulas", false),
     ("DisplayZeros", true),
+    ("DisplayRightToLeft", false),
     ("DisplayOutline", true),
     ("DisplayHorizontalScrollBar", true),
     ("DisplayVerticalScrollBar", true),
@@ -646,6 +647,7 @@ impl WorkbookAutomation {
                 "DisplayHeadings" => AutoValue::Bool(stored.show_row_col_headers.unwrap_or(true)),
                 "DisplayFormulas" => AutoValue::Bool(stored.show_formulas.unwrap_or(false)),
                 "DisplayZeros" => AutoValue::Bool(stored.show_zeros.unwrap_or(true)),
+                "DisplayRightToLeft" => AutoValue::Bool(stored.right_to_left.unwrap_or(false)),
                 "DisplayOutline" => AutoValue::Bool(stored.show_outline_symbols.unwrap_or(true)),
                 flag => {
                     let default = FLAGS
@@ -854,7 +856,7 @@ impl WorkbookAutomation {
                     Ok(AutoValue::Empty)
                 });
             }
-            "DisplayZeros" | "DisplayOutline" => {
+            "DisplayZeros" | "DisplayOutline" | "DisplayRightToLeft" => {
                 let on = geometry::boolean(value).map_err(|_| geometry::type_mismatch())?;
                 return self.with_write(|session| {
                     let cell = self.window_view_cell(window, session);
@@ -862,6 +864,7 @@ impl WorkbookAutomation {
                     let entry = cells.entry(sheet).or_default();
                     match member {
                         "DisplayZeros" => entry.show_zeros = Some(on),
+                        "DisplayRightToLeft" => entry.right_to_left = Some(on),
                         "DisplayOutline" => entry.show_outline_symbols = Some(on),
                         _ => unreachable!(),
                     }

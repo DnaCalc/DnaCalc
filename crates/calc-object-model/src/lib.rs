@@ -53,5 +53,5 @@ pub use classes::{ActivationError, ClassEntry, ClassTable};
 pub use descriptor::{Descriptor, Guid, InterfaceId, InvokeKind, Member, Param, ParamFlag, TypeInfo};
 pub use events::EventSource;
 pub use model::{AutoError, Call, Handler, Handlers, ObjectModel};
-pub use object::{BookPart, CodePlace, SlicerPlace, ObjectKey, ObjectRef, Paint, PaintLevel, ChartElement, ElementFace, NotePart, PivotFieldKey, PivotFieldSet, PivotItemSet, ReportItem, ControlClass, ShapeLook, SoughtPart, SortPlace, SparkPart, SparkPlace, StylePart, ThemePlace, ThreadPart, VisualPart, Wall, XmlPlace};
+pub use object::{BookPart, CodePlace, SlicerPlace, ObjectKey, ObjectRef, Paint, PaintLevel, ChartElement, ElementFace, GroupPart, NotePart, PivotFieldKey, PivotFieldSet, PivotItemSet, ReportItem, ControlClass, ShapeLook, SoughtPart, SortPlace, SparkPart, SparkPlace, StylePart, ThemePlace, ThreadPart, VisualPart, Wall, XmlPlace};
 pub use value::{AutoArray, AutoArrayShape, AutoValue};

@@ -25,7 +25,7 @@ impl WorkbookAutomation {
         }
         for member in ["Left", "Top", "Width", "Height"] {
             handlers.on("Axis", member, Get, Self::axis_place);
-            for class in ["Point", "DataLabel"] {
+            for class in ["Point", "DataLabel", "LegendEntry", "LegendKey"] {
                 handlers.on(class, member, Get, Self::part_place);
             }
         }
@@ -80,6 +80,12 @@ impl WorkbookAutomation {
     /// Where a point's mark or label stands is known by the place of its series among those of the plots.
     fn point_part(&self, target: &ObjectRef) -> Result<Option<String>, AutoError> {
         let ObjectKey::Report { item, .. } = &target.key else { return Ok(None) };
+        if class_name(target) == "LegendKey" {
+            return self.key_number(target).map(|number| Some(format!("legend-key:{number}")));
+        }
+        if let ReportItem::LegendEntry(_, number) = item {
+            return Ok(Some(format!("legend-entry:{number}")));
+        }
         let (kind, point) = match item {
             ReportItem::Point(_, _, point) => ("mark", *point),
             ReportItem::DataLabel(_, _, point) => ("label", *point),
@@ -149,9 +155,13 @@ impl WorkbookAutomation {
         let view = self.read_host(target, |session, sheet, _| {
             session.host().chart_view_by_part(sheet, &chart, false).ok_or_else(|| AutoError::excel(424, "Object required"))
         })?;
-        let places = measure(&view, width / PIXEL, height / PIXEL, part.contains(':') && !part.starts_with("axis"));
-        let place = places.get(part)
+        let places = measure(&view, width / PIXEL, height / PIXEL, part.starts_with("mark:") || part.starts_with("label:"));
+        let mut place = *places.get(part)
             .ok_or_else(|| AutoError::not_modelled(format!("{} of a chart that is not drawn", call.label()), PLACES))?;
+        // The box of a label stands three points beside its text, and one and a half above and below.
+        if part.starts_with("label:") {
+            place = [place[0] - 4., place[1] - 2., place[2] + 8., place[3] + 4.];
+        }
         Ok(place.map(|pixels| (pixels * PIXEL * 1e6).round() / 1e6))
     }
 

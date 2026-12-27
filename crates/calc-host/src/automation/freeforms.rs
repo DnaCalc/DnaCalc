@@ -212,6 +212,26 @@ impl WorkbookAutomation {
             m.read_host(t, |session, sheet, _| Self::shape_of(session, sheet, id).map(|_| ()))?;
             Ok(report(workbook, sheet, "ShapeNodes", ReportItem::ShapeLook(id, ShapeLook::Nodes)))
         });
+        // The points of a drawn shape, one in a row.
+        for class in ["Shape", "ShapeRange"] {
+            handlers.on(class, "Vertices", InvokeKind::Get, |m, t, c| {
+                no_args(c)?;
+                let AutoValue::Object(nodes) = m.invoke_named(t, "Nodes", InvokeKind::Get, &[])? else { return Err(busy()) };
+                let points = m.nodes_of(&nodes)?;
+                if points.is_empty() {
+                    return Err(AutoError::excel(-2147024891, "Access is denied."));
+                }
+                let mut values = Vec::with_capacity(points.len() * 2);
+                for (at, ..) in &points {
+                    let (x, y) = m.on_page(&nodes, *at)?;
+                    values.extend([AutoValue::R4(x as f32), AutoValue::R4(y as f32)]);
+                }
+                Ok(AutoValue::Array(Box::new(calc_object_model::AutoArray {
+                    shape: calc_object_model::AutoArrayShape::Matrix { rows: points.len() as u32, columns: 2, lower: (1, 1) },
+                    values: values.into(),
+                })))
+            });
+        }
         handlers.on("ShapeNodes", "Count", InvokeKind::Get, |m, t, c| {
             no_args(c)?;
             Ok(AutoValue::I4(m.nodes_of(t)?.len() as i32))

@@ -370,6 +370,8 @@ pub enum ChartElement {
     Title,
     /// The legend.
     Legend,
+    /// An entry of the legend, by the number the file knows it by.
+    LegendEntry(u32),
     /// The line of an axis.
     Axis(u8),
     /// The labels along an axis.
@@ -388,10 +390,27 @@ pub enum ChartElement {
     ErrorBars(u32),
     /// The lines from the labels of a series to its points, by its key.
     LeaderLines(u32),
+    /// Lines or bars that a chart group has besides its series, by the place of its plot.
+    Group(GroupPart, u32),
     /// The data table under the plot.
     Table,
     /// The floor or the walls of a chart in space.
     Wall(Wall),
+}
+
+/// What a chart group draws besides its series. (dc-3zb90)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum GroupPart {
+    /// The lines from the points to the axis.
+    DropLines,
+    /// The lines from the highest to the lowest series.
+    HiLoLines,
+    /// The lines that join the parts of stacked bars, or a pie with the second one.
+    SeriesLines,
+    /// The bars where the last series is above the first.
+    UpBars,
+    /// The bars where it is below.
+    DownBars,
 }
 
 /// The surfaces around a chart in space. (dc-3zb90)

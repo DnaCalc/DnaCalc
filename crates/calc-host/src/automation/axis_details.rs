@@ -122,6 +122,50 @@ impl WorkbookAutomation {
         for kind in [Get, Put] {
             on("TickLabels", "NumberFormatLocal", kind, |m, t, c| m.invoke_named(t, "NumberFormat", c.member.invoke, &c.args));
         }
+        // How far the names stand from the line, how lines of a name are aligned, and whether names stand in levels.
+        for member in ["Offset", "Alignment", "MultiLevel"] {
+            on("TickLabels", member, Get, |m, t, c| {
+                no_args(c)?;
+                // The value axis has a distance too, that no file keeps, and answers the others with an error of its own.
+                let axis = m.axis_where(t, c, |axis| category(axis) || axis.kind == "valAx")?;
+                if axis.kind == "valAx" && c.member.name != "Offset" {
+                    return Err(AutoError::excel(440, "Automation error"));
+                }
+                let held = |name: &str| axis.settings.get(name).map(String::as_str);
+                Ok(match c.member.name.as_str() {
+                    "Offset" => AutoValue::I4(held("lblOffset").and_then(|offset| offset.trim_end_matches('%').parse().ok()).unwrap_or(100)),
+                    "Alignment" => AutoValue::I4(match held("lblAlgn") {
+                        Some("l") => -4131,
+                        Some("r") => -4152,
+                        _ => -4108,
+                    }),
+                    _ => AutoValue::Bool(!matches!(held("noMultiLvlLbl"), Some("1" | "true"))),
+                })
+            });
+            on("TickLabels", member, Put, |m, t, c| {
+                let axis = m.axis_where(t, c, |axis| category(axis) || axis.kind == "valAx")?;
+                if axis.kind == "valAx" && c.member.name != "Offset" {
+                    return Err(AutoError::excel(-2147467259, "Parameter not valid"));
+                }
+                let (name, value) = match c.member.name.as_str() {
+                    "Offset" => ("lblOffset", u32::try_from(geometry::integer(one(c)?)?).ok().filter(|offset| *offset <= 1000).ok_or_else(|| AutoError::excel(1004, "Parameter not valid"))?.to_string()),
+                    "Alignment" => ("lblAlgn", match geometry::integer(one(c)?)? {
+                        -4131 => "l",
+                        -4152 => "r",
+                        -4108 => "ctr",
+                        _ => return Err(method_failed(c)),
+                    }.to_owned()),
+                    _ => ("noMultiLvlLbl", if geometry::boolean(one(c)?)? { "0" } else { "1" }.to_owned()),
+                };
+                m.change_axis(t, c, |axis| {
+                    match (name, value.as_str()) {
+                        ("lblAlgn", "ctr") | ("lblOffset", "100") | ("noMultiLvlLbl", "0") => _ = axis.settings.remove(name),
+                        _ => _ = axis.settings.insert(name.to_owned(), value.clone()),
+                    }
+                    Ok(())
+                })
+            });
+        }
         on("TickLabels", "Depth", Get, |m, t, c| {
             no_args(c)?;
             m.axis_read(t, "Depth", |_| AutoValue::I4(1))

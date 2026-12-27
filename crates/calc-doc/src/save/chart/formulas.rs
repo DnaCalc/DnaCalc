@@ -29,6 +29,8 @@ enum Field {
     Minus(usize),
     /// The label of a point, by its `c:idx`.
     Label(Option<u32>),
+    /// The cells whose texts the labels show.
+    LabelCells,
 }
 
 struct Found {
@@ -96,6 +98,8 @@ fn places(xml: &XmlPart) -> Result<Vec<Found>, SaveRefusal> {
                     let place = match &names[..] {
                         ["chartSpace", "chart", "title", "tx", "txData"] => Place::Title,
                         ["chartSpace", "chart", "plotArea", _, "title", "tx", "strRef"] if chart => axis.map_or(Place::Kept, Place::AxisTitle),
+                        [.., "ser", "extLst", "ext", "datalabelsRange"] => plots.checked_sub(1)
+                            .map_or(Place::Kept, |plot| Place::Series { plot, index, field: Field::LabelCells }),
                         _ if chart => place(&names, plots, index, bars, point),
                         _ => Place::Kept,
                     };
@@ -161,6 +165,7 @@ fn data_mut(chart: &mut Chart, plot: usize, index: Option<u32>, field: Field) ->
         Field::BubbleSizes => &mut series.bubble_sizes,
         Field::Plus(at) => &mut series.error_bars.get_mut(at)?.plus,
         Field::Minus(at) => &mut series.error_bars.get_mut(at)?.minus,
+        Field::LabelCells => &mut series.label_cells,
         Field::Label(point) => &mut series.labels.as_mut()?.points.iter_mut().find(|(at, _)| Some(*at) == point)?.1.source,
     };
     data.as_mut().filter(|data| data.formula.is_some())

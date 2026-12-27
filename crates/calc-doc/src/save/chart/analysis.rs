@@ -3,7 +3,7 @@
 
 use super::looks::{children, empty, painted, put};
 use super::{A, C, Patch, Reader, SaveRefusal, fresh_number};
-use crate::xml::XmlPart;
+use crate::xml::{XmlName, XmlPart};
 use calc_doc_model::{ChartErrorBars, ChartPaint, ChartPlot, ChartSeries, ChartTrendline};
 
 /// What follows a series' trendlines, and what follows its error bars (`CT_BarSer`, `CT_LineSer` and their like).
@@ -246,16 +246,83 @@ pub(super) fn patch_series(
 
 /// A plot's drop lines, high-low lines and up/down bars: their records, and whether it has each.
 fn plot_lines(plot: &ChartPlot) -> [(&'static str, bool, Vec<u8>); 3] {
+    let (up, down) = (bars_xml("upBars", &plot.up_paint), bars_xml("downBars", &plot.down_paint));
+    let head = format!("<c:upDownBars xmlns:c=\"{C}\"><c:gapWidth val=\"150\"/>");
+    let bars = [head.as_bytes(), &up[..], &down[..], b"</c:upDownBars>"].concat();
     let lines = |name: &str, paint: &ChartPaint| super::create::lines(name, None, paint, &format!(" xmlns:c=\"{C}\""));
     [
         ("dropLines", plot.drop_lines, lines("dropLines", &plot.drop_paint)),
         ("hiLowLines", plot.high_low_lines, lines("hiLowLines", &plot.high_low_paint)),
-        (
-            "upDownBars",
-            plot.up_down_bars,
-            format!("<c:upDownBars xmlns:c=\"{C}\"><c:gapWidth val=\"150\"/><c:upBars/><c:downBars/></c:upDownBars>").into_bytes(),
-        ),
+        ("upDownBars", plot.up_down_bars, bars),
     ]
+}
+
+/// The bars that go up or down, in their paint.
+pub(super) fn bars_xml(name: &str, paint: &ChartPaint) -> Vec<u8> {
+    if *paint == ChartPaint::default() {
+        return format!("<c:{name} xmlns:c=\"{C}\"/>").into_bytes();
+    }
+    let look = super::looks::paint_xml(paint);
+    [format!("<c:{name} xmlns:c=\"{C}\">").as_bytes(), &look[..], format!("</c:{name}>").as_bytes()].concat()
+}
+
+/// The plot with the paints of `before` for its drop lines, high-low lines and up and down bars, where this file saves a
+/// change of them.
+pub(super) fn retain_lines(before: &ChartPlot, retained: &mut ChartPlot) -> Result<(), &'static str> {
+    for (old, new) in [
+        (&before.series_lines_paint, &mut retained.series_lines_paint),
+        (&before.drop_paint, &mut retained.drop_paint), (&before.high_low_paint, &mut retained.high_low_paint),
+        (&before.up_paint, &mut retained.up_paint), (&before.down_paint, &mut retained.down_paint),
+    ] {
+        if !super::looks::plain(old, new) {
+            return Err("This paint of a plot's lines is not modelled (dc-zjsg)");
+        }
+        new.clone_from(old);
+    }
+    Ok(())
+}
+
+/// The new paint of the drop lines, high-low lines or up and down bars of a plot, whose start tag was read; where they
+/// end, if they were read.
+pub(super) fn patch_lines(
+    xml: &XmlPart, reader: &mut Reader<'_>, name: &XmlName, span: (usize, usize), before: &ChartPlot, after: &ChartPlot, patches: &mut Vec<Patch>,
+) -> Result<Option<usize>, SaveRefusal> {
+    let (old, new) = match name.local.as_str() {
+        _ if name.namespace.as_deref() != Some(C) => return Ok(None),
+        "dropLines" if after.drop_lines => (&before.drop_paint, &after.drop_paint),
+        "serLines" if after.settings.contains_key("serLines") => (&before.series_lines_paint, &after.series_lines_paint),
+        "hiLowLines" if after.high_low_lines => (&before.high_low_paint, &after.high_low_paint),
+        "upDownBars" if after.up_down_bars && (&before.up_paint, &before.down_paint) != (&after.up_paint, &after.down_paint) => {
+            let (_, (_, end)) = children(reader, |reader, e, at| match e.name.local.as_str() {
+                "upBars" => patch_line(xml, reader, "upBars", at, &before.up_paint, &after.up_paint, patches),
+                "downBars" => patch_line(xml, reader, "downBars", at, &before.down_paint, &after.down_paint, patches),
+                _ => Ok(None),
+            })?;
+            return Ok(Some(end));
+        }
+        _ => return Ok(None),
+    };
+    patch_line(xml, reader, &name.local, span, old, new, patches)
+}
+
+fn patch_line(
+    xml: &XmlPart, reader: &mut Reader<'_>, name: &str, span: (usize, usize), old: &ChartPaint, new: &ChartPaint, patches: &mut Vec<Patch>,
+) -> Result<Option<usize>, SaveRefusal> {
+    if old == new {
+        return Ok(None);
+    }
+    if empty(xml, span) {
+        let end = reader.element_end()?;
+        patches.push(((span.0, end), bars_xml(name, new)));
+        return Ok(Some(end));
+    }
+    let (found, (close, end)) = children(reader, |reader, e, at| {
+        if e.name.is(C, "spPr") { painted(xml, reader, at, old, new, patches) } else { Ok(None) }
+    })?;
+    if !found.iter().any(|(n, _)| n.is(C, "spPr")) {
+        put(&found, close, "spPr", &["extLst"], super::looks::paint_xml(new), patches);
+    }
+    Ok(Some(end))
 }
 
 /// Those of a plot that is written anew. They stand after its labels.

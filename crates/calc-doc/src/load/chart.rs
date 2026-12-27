@@ -8,6 +8,7 @@
 //! ([`SheetCharts::unread`]): a chart never refuses the workbook.
 
 use super::{Events, LoadError, read_xml};
+use std::fmt::Write as _;
 use crate::opc::{Package, TargetMode};
 use crate::xml::{XmlElement, XmlEvent, XmlPart};
 use calc_doc_model::ShapeColour;
@@ -314,6 +315,8 @@ enum Slot {
     /// A custom error amount's `c:plus` or `c:minus` (dc-zjsg.6).
     ErrorPlus,
     ErrorMinus,
+    /// The cells whose texts the labels show.
+    LabelCells,
 }
 
 fn read_chart(
@@ -508,6 +511,7 @@ fn read_chart_xml_within(
                     {
                         slot = None;
                     }
+                    Some("datalabelsRange") => slot = None,
                     Some("plus" | "minus") if path.last().is_some_and(|p| p == "errBars") => {
                         slot = None;
                     }
@@ -735,6 +739,7 @@ fn read_chart_xml_within(
             {
                 ["chart", "title"] => Some("title".to_owned()),
                 ["chart", "legend"] => Some("legend".to_owned()),
+                ["chart", "legend", "legendEntry"] => legend_entry.map(|entry| format!("legend-entry:{entry}")),
                 ["chart", "plotArea", axis, "title"] if axis.ends_with("Ax") => {
                     chart.axes.last().map(|a| format!("axis-title:{}", a.id))
                 }
@@ -745,7 +750,7 @@ fn read_chart_xml_within(
             };
             if let Some(target) = target {
                 let mut turn = None;
-                let (style, complex, _) = read_text_style_shape(&mut events, &mut turn, &mut None)?;
+                let (style, complex, _) = read_text_style_shape(&mut events, &mut turn, &mut None, &mut (None, None))?;
                 put_turn(&mut chart, &target, turn);
                 if complex {
                     chart.element_text_complex.insert(target.clone());
@@ -854,6 +859,18 @@ fn read_chart_xml_within(
         } else if names.len() >= 4 && names[names.len() - 4..] == ["ser", "spPr", "ln", "solidFill"] && local == "srgbClr" {
             if let Some(series) = plot.as_mut().and_then(|plot| plot.series.last_mut()) {
                 series.line.color = val.clone().filter(|v| v.len() == 6 && v.bytes().all(|b| b.is_ascii_hexdigit()));
+            }
+        }
+        // Where the lines of a title stand.
+        if local == "pPr" && (in_title || names.get(..4).is_some_and(|names| names[..2] == ["chart", "plotArea"] && names[3] == "title")) {
+            let target = if in_title { Some("title".to_owned()) } else { chart.axes.last().map(|axis| format!("axis-title:{}", axis.id)) };
+            if let Some(target) = target {
+                if let Some(align) = element.attribute("algn").filter(|align| *align != "ctr") {
+                    chart.settings.insert(format!("{target}/algn"), align.to_owned());
+                }
+                if let Some(on) = element.attribute("rtl") {
+                    chart.settings.insert(format!("{target}/rtl"), u8::from(matches!(on, "1" | "true")).to_string());
+                }
             }
         }
         match (parent, local.as_str()) {
@@ -1033,6 +1050,9 @@ fn read_chart_xml_within(
                 if let Some(series) = plot.and_then(|plot| plot.series.last_mut()) {
                     series.error_bars.push(calc_doc_model::ChartErrorBars::default());
                 }
+            }
+            (Some("ext"), "datalabelsRange") if path.len() >= 3 && path[path.len() - 3] == "ser" && element.name.is(FILTER_CHART_NAMESPACE, "datalabelsRange") => {
+                slot = Some(Slot::LabelCells);
             }
             (Some("errBars"), "plus" | "minus")
                 if path.len() >= 2 && path[path.len() - 2] == "ser" =>
@@ -1339,9 +1359,13 @@ fn data_of(plots: &mut [ChartPlot], slot: Option<Slot>) -> Option<&mut ChartData
         Slot::BubbleSizes => &mut series.bubble_sizes,
         Slot::ErrorPlus => &mut series.error_bars.last_mut()?.plus,
         Slot::ErrorMinus => &mut series.error_bars.last_mut()?.minus,
+        Slot::LabelCells => &mut series.label_cells,
     };
     Some(data.get_or_insert_with(ChartData::default))
 }
+
+/// Stands before a field in the words that [`read_text_style_shape`] reads.
+const FIELD: char = '\u{1}';
 
 /// Only a single showVal flag is safe without modelling per-point and formatting overrides.
 fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(bool, bool, calc_doc_model::ChartLabels), LoadError> {
@@ -1361,8 +1385,14 @@ fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(boo
         text: calc_doc_model::ChartTextStyle,
         turn: Option<i32>,
         paint: Option<calc_doc_model::ChartPaint>,
+        cells: Option<bool>,
+        legend_key: Option<bool>,
+        bubble_size: Option<bool>,
+        fields: bool,
+        align: (Option<String>, Option<bool>),
     }
     let mut in_layout = false;
+    let mut align = (None, None);
     let mut shown = calc_doc_model::ChartLabels::default();
     // The parts that the labels state. Excel 16.0.20625 shows those that a file of its own time leaves out.
     let mut stated = [false; 4];
@@ -1383,7 +1413,8 @@ fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(boo
     loop {
         match events.next()? {
             Some(XmlEvent::Start(element)) if depth == 0 && element.name.is(CHART_NAMESPACE, "txPr") => {
-                shown.text = read_text_style_shape(events, &mut shown.turn, &mut None)?.0;
+                shown.text = read_text_style_shape(events, &mut shown.turn, &mut None, &mut align)?.0;
+                (shown.align, shown.right_to_left) = std::mem::take(&mut align);
                 shown.turn = shown.turn.filter(|turn| turn.abs() <= 5_400_000);
                 valid = false;
             }
@@ -1405,8 +1436,9 @@ fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(boo
             // How a point's own label is written, and its own words.
             Some(XmlEvent::Start(element)) if depth == 1 && point.is_some() && element.name.is(CHART_NAMESPACE, "txPr") => {
                 let mut turn = None;
-                let (own, ..) = read_text_style_shape(events, &mut turn, &mut None)?;
+                let (own, ..) = read_text_style_shape(events, &mut turn, &mut None, &mut align)?;
                 if let Some(point) = &mut point {
+                    point.align = std::mem::take(&mut align);
                     merge_font(&mut point.text, own);
                     point.turn = turn.filter(|turn| turn.abs() <= 5_400_000);
                 }
@@ -1414,8 +1446,12 @@ fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(boo
             }
             Some(XmlEvent::Start(element)) if depth == 2 && linked_text == ["tx"] && element.name.is(CHART_NAMESPACE, "rich") => {
                 let mut words = Some(String::new());
-                let (own, ..) = read_text_style_shape(events, &mut None, &mut words)?;
+                let (own, ..) = read_text_style_shape(events, &mut None, &mut words, &mut align)?;
+                let fields = words.as_ref().is_some_and(|words| words.contains(FIELD));
+                let words = words.map(|words| words.replace(FIELD, ""));
                 if let Some(point) = &mut point {
+                    point.align = std::mem::take(&mut align);
+                    point.fields = fields;
                     merge_font(&mut point.text, own);
                     point.source = words.map(|words| ChartData { cache: vec![Some(words)], ..Default::default() });
                 }
@@ -1437,6 +1473,8 @@ fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(boo
                         "showCatName" => p.category = Some(on),
                         "showSerName" => p.series = Some(on),
                         "showPercent" => p.percent = Some(on),
+                        "showLegendKey" => p.legend_key = Some(on),
+                        "showBubbleSize" => p.bubble_size = Some(on),
                         "dLblPos" => p.position = element.attribute("val").map(str::to_owned),
                         "delete" => p.deleted = Some(on),
                         "numFmt" => p.number_format = number_format(),
@@ -1444,6 +1482,8 @@ fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(boo
                         "tx" => linked_text.push("tx".into()),
                         _ => {}
                     }
+                } else if depth == 4 && element.name.is(FILTER_CHART_NAMESPACE, "showDataLabelsRange") && let Some(p) = point.as_mut() {
+                    p.cells = Some(matches!(element.attribute("val"), Some("1" | "true") | None));
                 } else if depth == 4 && in_layout && let (Some(p), Some(by)) = (point.as_mut(), element.attribute("val")) {
                     let moved = p.moved.get_or_insert_with(|| ("0".into(), "0".into()));
                     match element.name.local.as_str() {
@@ -1461,6 +1501,9 @@ fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(boo
                 if depth == 3 && point.is_none() && element.name.local.as_str() == "showLeaderLines" {
                     shown.leaders |= matches!(element.attribute("val"), Some("1" | "true") | None);
                 }
+                if depth == 3 && point.is_none() && element.name.is(FILTER_CHART_NAMESPACE, "showDataLabelsRange") {
+                    shown.cells = matches!(element.attribute("val"), Some("1" | "true") | None);
+                }
                 if depth == 1 && element.name.namespace.as_deref() == Some(CHART_NAMESPACE) {
                     let on = matches!(element.attribute("val"), Some("1" | "true") | None);
                     match element.name.local.as_str() {
@@ -1468,6 +1511,8 @@ fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(boo
                         "showCatName" => (shown.category, stated[1]) = (on, true),
                         "showSerName" => (shown.series, stated[2]) = (on, true),
                         "showPercent" => (shown.percent, stated[3]) = (on, true),
+                        "showLegendKey" => shown.legend_key = on,
+                        "showBubbleSize" => shown.bubble_size = on,
                         "dLblPos" => shown.position = element.attribute("val").map(str::to_owned),
                         "delete" => shown.deleted = on,
                         "showLeaderLines" => shown.leaders |= on,
@@ -1550,6 +1595,12 @@ fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(boo
             leaders: false,
             leader_paint: Default::default(),
             turn: p.turn,
+            cells: p.cells.unwrap_or(shown.cells),
+            legend_key: p.legend_key.unwrap_or(shown.legend_key),
+            bubble_size: p.bubble_size.unwrap_or(shown.bubble_size),
+            fields: p.fields,
+            align: p.align.0,
+            right_to_left: p.align.1,
         };
         shown.points.push((p.idx, resolved));
     }
@@ -2115,6 +2166,14 @@ fn read_paint(
                 }
                 return;
             }
+            (["chart", "plotArea", axis], "lblAlgn" | "lblOffset" | "noMultiLvlLbl") if axis.ends_with("Ax") => {
+                // What it is without a word on it is not held.
+                let plain = matches!((local, val), ("lblAlgn", Some("ctr")) | ("lblOffset", Some("100" | "100%")) | ("noMultiLvlLbl", Some("0" | "false")));
+                if let (Some(axis), Some(val), false) = (chart.axes.last_mut(), val, plain) {
+                    axis.settings.insert(local.to_owned(), val.to_owned());
+                }
+                return;
+            }
             (["chart", "plotArea", axis, "dispUnits"], "builtInUnit" | "custUnit" | "dispUnitsLbl") if axis.ends_with("Ax") => {
                 if let Some(axis) = chart.axes.last_mut() {
                     match local {
@@ -2155,6 +2214,9 @@ fn read_paint(
             }
             (["chart", "plotArea", plot, "dropLines", "spPr", rest @ ..], _) if plot.ends_with("Chart") => {
                 (chart.plots.last_mut().map(|plot| &mut plot.drop_paint), rest)
+            }
+            (["chart", "plotArea", plot, "serLines", "spPr", rest @ ..], _) if plot.ends_with("Chart") => {
+                (chart.plots.last_mut().map(|plot| &mut plot.series_lines_paint), rest)
             }
             (["chart", "plotArea", plot, "upDownBars", bars @ ("upBars" | "downBars"), "spPr", rest @ ..], _) if plot.ends_with("Chart") => {
                 (chart.plots.last_mut().map(|plot| if *bars == "upBars" { &mut plot.up_paint } else { &mut plot.down_paint }), rest)
@@ -2325,7 +2387,7 @@ fn scheme_colour(events: &mut Events<'_>, element: &XmlElement) -> Result<(Optio
     }
 }
 fn read_text_style(events: &mut Events<'_>) -> Result<calc_doc_model::ChartTextStyle, LoadError> {
-    read_text_style_shape(events, &mut None, &mut None).map(|(_, _, legacy)| legacy)
+    read_text_style_shape(events, &mut None, &mut None, &mut (None, None)).map(|(_, _, legacy)| legacy)
 }
 /// One start tag of the text of an axis title, `names` the path to it below `c:rich`: what a run says of its font counts
 /// over the paragraph.
@@ -2405,6 +2467,7 @@ fn read_text_style_shape(
     events: &mut Events<'_>,
     turn: &mut Option<i32>,
     words: &mut Option<String>,
+    align: &mut (Option<String>, Option<bool>),
 ) -> Result<
     (
         calc_doc_model::ChartTextStyle,
@@ -2455,7 +2518,17 @@ fn read_text_style_shape(
                     (["p"], "br") => {
                         if let Some(words) = words { words.push('\n') }
                     }
-                    (["p"], "fld") => *words = None,
+                    // A field of a label shows what its kind says; one that shows a cell of its own is not read.
+                    (["p"], "fld") => match e.attribute("type").filter(|kind| calc_doc_model::LABEL_FIELDS.contains(kind)) {
+                        Some(kind) if words.is_some() => {
+                            let _ = write!(words.get_or_insert_default(), "{FIELD}[{kind}]");
+                        }
+                        _ => *words = None,
+                    },
+                    (["p"], "pPr") => {
+                        align.0 = e.attribute("algn").map(str::to_owned);
+                        align.1 = e.attribute("rtl").map(|on| matches!(on, "1" | "true"));
+                    }
                     _ => {}
                 }
                 if names.is_empty() && local == "bodyPr" {

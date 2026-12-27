@@ -30,22 +30,63 @@ pub(super) fn fresh(style: &ChartTextStyle) -> Vec<u8> {
     out.extend(b"</a:pPr></a:p></c:txPr>");
     out
 }
-/// `c:tx` or another holder of a text of its own, a paragraph for each line, in one font.
-pub(super) fn words(holder: &str, text: &str, style: &ChartTextStyle) -> Vec<u8> {
+/// `c:txPr` of a label, with how its text is turned and where its lines stand.
+pub(super) fn fresh_labels(labels: &calc_doc_model::ChartLabels) -> Vec<u8> {
+    let mut body = String::from("<a:bodyPr");
+    if let Some(turn) = labels.turn {
+        body += &format!(" rot=\"{turn}\" vert=\"horz\"");
+    }
+    let mut lines = String::from("<a:pPr");
+    for (name, value) in super::details::lines(labels) {
+        if let Some(value) = value {
+            lines += &format!(" {name}=\"{}\"", plain_text(&value));
+        }
+    }
+    String::from_utf8(fresh(&labels.text)).expect("a text").replacen("<a:bodyPr", &body, 1).replacen("<a:pPr", &lines, 1).into_bytes()
+}
+/// `c:tx` or another holder of a text of its own, a paragraph for each line, in one font. With `fields` the names of
+/// fields that stand in brackets in it are fields.
+pub(super) fn words(holder: &str, text: &str, style: &ChartTextStyle, fields: bool) -> Vec<u8> {
     let mut out = format!("<c:{holder} xmlns:c=\"{C}\" xmlns:a=\"{A}\"><c:rich><a:bodyPr/><a:lstStyle/>").into_bytes();
     for line in text.split(['\n', '\r']) {
         out.extend(b"<a:p><a:pPr>");
         out.extend(font_xml(style, "defRPr"));
         out.extend(b"</a:pPr>");
         if !line.is_empty() {
-            out.extend(b"<a:r>");
-            out.extend(font_xml(style, "rPr"));
-            out.extend(format!("<a:t>{}</a:t></a:r>", plain_text(line)).into_bytes());
+            for (at, (piece, field)) in pieces(line, fields).into_iter().enumerate() {
+                let (open, close) = match field {
+                    // Excel gives each field an id, which only has to differ from the others beside it.
+                    Some(kind) => (format!("<a:fld id=\"{{5D1C3A60-0000-4000-8000-{at:012X}}}\" type=\"{kind}\">"), "</a:fld>"),
+                    None => ("<a:r>".to_owned(), "</a:r>"),
+                };
+                out.extend(open.into_bytes());
+                out.extend(font_xml(style, "rPr"));
+                out.extend(format!("<a:t>{}</a:t>{close}", plain_text(piece)).into_bytes());
+            }
         }
         out.extend(b"</a:p>");
     }
     out.extend(format!("</c:rich></c:{holder}>").into_bytes());
     out
+}
+/// The line cut at its fields, each with its kind.
+fn pieces(line: &str, fields: bool) -> Vec<(&str, Option<&'static str>)> {
+    let mut found = Vec::new();
+    let mut rest = line;
+    while fields && let Some((at, kind)) = calc_doc_model::LABEL_FIELDS.iter()
+        .filter_map(|kind| rest.find(&format!("[{kind}]")).map(|at| (at, *kind))).min()
+    {
+        if at > 0 {
+            found.push((&rest[..at], None));
+        }
+        let end = at + kind.len() + 2;
+        found.push((&rest[at..end], Some(kind)));
+        rest = &rest[end..];
+    }
+    if !rest.is_empty() {
+        found.push((rest, None));
+    }
+    found
 }
 fn rebuild(xml: &XmlPart, span: (usize, usize), end: usize, mut patches: Vec<Patch>) -> Vec<u8> {
     patches.sort_by_key(|(s, _)| *s);
@@ -496,6 +537,8 @@ pub(super) fn element_span(xml: &XmlPart, target: &str) -> Result<Option<(usize,
                 {
                     // An axis states its number before its title.
                     frames.last().and_then(|axis| axis.3).map(|id| format!("axis-title:{id}"))
+                } else if chart && path == ["chartSpace", "chart", "legend"] && e.name.local == "legendEntry" {
+                    Some("legend-entry:".into())
                 } else if chart && e.name.local == "ser" {
                     Some("series:".into())
                 } else if chart && e.name.local == "dLbls" && path.last() == Some(&"ser") {
@@ -506,7 +549,7 @@ pub(super) fn element_span(xml: &XmlPart, target: &str) -> Result<Option<(usize,
                 } else {
                     None
                 };
-                if chart && e.name.local == "idx" && let Some(frame) = frames.last_mut().filter(|frame| matches!(frame.0.as_str(), "ser" | "dLbl")) {
+                if chart && e.name.local == "idx" && let Some(frame) = frames.last_mut().filter(|frame| matches!(frame.0.as_str(), "ser" | "dLbl" | "legendEntry")) {
                     frame.3 = e.attribute("val").and_then(|s| s.parse().ok());
                 }
                 if chart && e.name.local == "axId" {
@@ -653,6 +696,33 @@ fn object_text(
     }
     Ok((end, rebuild(xml, span, end, patches)))
 }
+/// Where a new entry of the legend goes: behind the legend's position and the entries that are there.
+fn entry_place(xml: &XmlPart) -> Result<Option<usize>, SaveRefusal> {
+    let Some(legend) = element_span(xml, "legend")? else { return Ok(None) };
+    let mut reader = Reader::new(xml);
+    while let Some((event, span)) = reader.next()? {
+        let XmlEvent::Start(_) = event else { continue };
+        if span.0 != legend.0 {
+            continue;
+        }
+        // An empty element has no room between its tags.
+        let mut at = Some(span.1).filter(|_| !looks::empty(xml, span));
+        loop {
+            match reader.expect()? {
+                (XmlEvent::Start(e), _) => {
+                    let end = reader.element_end()?;
+                    if e.name.is(C, "legendPos") || e.name.is(C, "legendEntry") {
+                        at = Some(end);
+                    }
+                }
+                (XmlEvent::End(_), _) => return Ok(at),
+                _ => {}
+            }
+        }
+    }
+    Ok(None)
+}
+
 /// Object text edits use the same run writer as chart defaults, after other chart edits.
 pub(super) fn apply_elements(
     xml: &XmlPart,
@@ -683,6 +753,17 @@ pub(super) fn apply_elements(
         let current = xml.with_bytes(bytes);
         let Some(wanted) = element_span(&current, target)? else {
             if after.contains_key(target) {
+                if let Some(number) = target.strip_prefix("legend-entry:")
+                    && let Some(at) = entry_place(&current)?
+                {
+                    let mut entry = format!("<c:legendEntry xmlns:c=\"{C}\"><c:idx val=\"{number}\"/>").into_bytes();
+                    entry.extend(fresh(&changed));
+                    entry.extend(b"</c:legendEntry>");
+                    let mut splice = Splice::new(current.bytes());
+                    splice.replace((at, at), &entry);
+                    bytes = splice.finish();
+                    continue;
+                }
                 return Err(SaveRefusal::ChartNotModelled {
                     part: xml.name().into(),
                     detail: "The selected chart text object is absent".into(),

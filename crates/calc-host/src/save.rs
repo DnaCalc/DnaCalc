@@ -314,6 +314,9 @@ pub(crate) fn effective_save_policy(host: &HostState, policy: &SavePolicy) -> Sa
             if existing.show_zeros.is_none() {
                 existing.show_zeros = o.show_zeros;
             }
+            if existing.right_to_left.is_none() {
+                existing.right_to_left = o.right_to_left;
+            }
             if existing.show_outline_symbols.is_none() {
                 existing.show_outline_symbols = o.show_outline_symbols;
             }

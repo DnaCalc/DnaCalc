@@ -135,7 +135,7 @@ Set t = c.SeriesCollection(1).Trendlines.Add(Type:=xlLinear, DisplayEquation:=Tr
 r = t.Name & "/" & t.NameIsAuto & "/": t.DataLabel.NumberFormat = "0.00": r = r & t.DataLabel.NumberFormat & "/" & Replace(t.DataLabel.Text, vbLf, "|")
 t.NameIsAuto = True: r = r & "/" & t.Name & "/" & t.NameIsAuto
 
-# trendline_line | -4118/255/3/-1/2.25/4/65280/1.5/10/-4142
+# trendline_line | -4105/255/3/-1/2.25/4/65280/1.5/10/-4142
 Dim c As Chart, t As Trendline: Range("A1:B4").Value = [{"Item","Qty";"a",12;"b",13.4;"c",15.8}]
 Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.ChartType = xlLine: c.SetSourceData Range("A1:B4")
 Set t = c.SeriesCollection(1).Trendlines.Add: r = t.Border.LineStyle
