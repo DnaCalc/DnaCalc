@@ -1004,19 +1004,19 @@ fn required_scalar_parameters_get_a_documented_fixture() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn application_run_recursion_ends_within_the_calls_step_budget() {
-    fn run() {
-        for backend in backends() {
-            let (mut session, owner) = project(calc_macro_security::VbaPolicy::Guarded, backend);
-            let run = owner.run_procedure(&mut session, "Module1.RunForever", &[]);
-            assert!(matches!(&run.outcome, Outcome::RuntimeError { number: 28, .. }), "{backend:?} {run:?}");
-        }
-    }
-    // 48 nested runs of a debug build need more than the 2 MB of a test's thread; the applications run macros on 8 MB
-    // and more.
+    // As much stack as the Windows app has; a test's own thread has 2 MB.
     #[cfg(not(target_arch = "wasm32"))]
-    std::thread::Builder::new().stack_size(8 << 20).spawn(run).unwrap().join().unwrap();
+    std::thread::Builder::new().stack_size(16 << 20).spawn(endless_runs).unwrap().join().unwrap();
     #[cfg(target_arch = "wasm32")]
-    run();
+    endless_runs();
+}
+
+fn endless_runs() {
+    for backend in backends() {
+        let (mut session, owner) = project(calc_macro_security::VbaPolicy::Guarded, backend);
+        let run = owner.run_procedure(&mut session, "Module1.RunForever", &[]);
+        assert!(matches!(&run.outcome, Outcome::RuntimeError { number: 28, .. }), "{backend:?} {run:?}");
+    }
 }
 
 /// A macro's Chart.Export reaches the host's file output: the project's host keeps the bytes
