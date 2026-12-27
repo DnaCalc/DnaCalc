@@ -1,5 +1,7 @@
 # Problem functions: misses beyond 4 ulp
 
+A record of November 2026, no longer renewed. Today's differences from Excel are in `crates/calc-func/differences.tsv`; `docs/maintenance/RESULTS.md` describes them.
+
 The functions that are not yet at "only a few last bits left": every function with at least one full-bank row
 or oracle-corpus cell that misses Excel by more than 4 ulp, or with a non-numeric mismatch, a refusal, an
 excluded or an unread row. Functions whose every miss is within 4 ulp are not listed; they are the last-bit
