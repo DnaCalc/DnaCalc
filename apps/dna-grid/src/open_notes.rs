@@ -78,7 +78,8 @@ where
 
 #[derive(Clone, Copy, PartialEq)]
 struct Drag {
-    pointer: i32,
+    /// None once it is let go: the box stays where it was put until the sheet shows it there.
+    pointer: Option<i32>,
     from: (f64, f64),
     grip: Grip,
     at: Key,
@@ -118,7 +119,15 @@ impl Held {
 
 /// Gives up the drag of a note's box.
 pub(super) fn cancel(session: Session) -> bool {
-    session.mounted::<Held>().drag.try_update(Option::take).flatten().is_some_and(|drag| drag.pull.is_some())
+    session.mounted::<Held>().drag.try_update(|drag| drag.take_if(|drag| drag.pointer.is_some())).flatten().is_some_and(|drag| drag.pull.is_some())
+}
+
+/// Forgets a drag that was let go.
+pub(super) fn settle(session: Session) {
+    let drag = session.mounted::<Held>().drag;
+    if drag.with_untracked(|drag| drag.is_some_and(|drag| drag.pointer.is_none())) {
+        drag.set(None);
+    }
 }
 
 /// The open notes of a sheet: those the workbook keeps open, and under Show All Notes also the others in `window`, for a
@@ -229,10 +238,10 @@ fn holder(
         held.note.set(Some(at));
         focus();
         let from = (f64::from(event.client_x()), f64::from(event.client_y()));
-        held.drag.set(Some(Drag { pointer: event.pointer_id(), from, grip, at, pull: None }));
+        held.drag.set(Some(Drag { pointer: Some(event.pointer_id()), from, grip, at, pull: None }));
     };
     let pull = move |event: ev::PointerEvent| {
-        let Some(mut drag) = held.drag.get_untracked().filter(|drag| drag.pointer == event.pointer_id()) else { return };
+        let Some(mut drag) = held.drag.get_untracked().filter(|drag| drag.pointer == Some(event.pointer_id())) else { return };
         let (dx, dy) = (f64::from(event.client_x()) - drag.from.0, f64::from(event.client_y()) - drag.from.1);
         if drag.pull.is_none() && dx.abs().max(dy.abs()) < SLACK {
             return;
@@ -245,12 +254,11 @@ fn holder(
         held.drag.set(Some(drag));
     };
     let release = move |event: ev::PointerEvent| {
-        if held.drag.get_untracked().is_none_or(|drag| drag.pointer != event.pointer_id()) {
-            return;
-        }
+        let Some(drag) = held.drag.get_untracked().filter(|drag| drag.pointer == Some(event.pointer_id())) else { return };
         let to = held.shown(at, rect);
-        held.drag.set(None);
-        if to != rect {
+        let moved = to != rect && session.stamp().is_some();
+        held.drag.set(moved.then_some(Drag { pointer: None, ..drag }));
+        if moved {
             held.put(session, at, to);
         }
     };

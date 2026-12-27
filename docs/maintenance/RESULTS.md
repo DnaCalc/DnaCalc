@@ -50,7 +50,7 @@ A case without a cause is *new*. Everything else follows from these two files; t
 
 | When | What | Where |
 |---|---|---|
-| Every night, last step of `cargo xtask nightly` | The comparison, and the push of `witness-status.tsv`, `class-status.tsv`, `differences.tsv` and the workbook count in `RELEASES.md` | dna-koderbot |
+| Every night, last step of `cargo xtask nightly` | The comparison, and the push of `witness-status.tsv`, `class-status.tsv`, `witness-differences.tsv`, `differences.tsv` and the workbook count in `RELEASES.md` | dna-koderbot |
 | 05:17 | The Handbook takes the night's figures (`tools/efh-calcfunc/refresh.sh` there) and is published | dna-koderbot |
 | Every morning | The loose-ends run lists new differences, causes whose bead is closed, causes nothing shows any more, and figures that are too old | `tools/housekeeping/housekeeping.py` |
 | Every morning, after that | A Claude thread takes what is new through steps 2 to 4 and passes repairs and questions on. It writes to the owner only when a choice is the owner's | the project thread "Keep function results clean long-term" |

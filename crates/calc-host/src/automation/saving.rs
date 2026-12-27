@@ -114,6 +114,7 @@ pub(super) fn book_file(
         ("Saved", _) => {
             let [value] = call.args.as_slice() else { return Err(geometry::bad_count()) };
             session.set_saved(geometry::boolean(value)?);
+            runtime.publish(Actor::Macro, RuntimeEvent::Saved { workbook: id });
             Ok(AutoValue::Empty)
         }
         ("FileFormat", _) => {
@@ -301,8 +302,17 @@ fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSess
             }));
         }
         if !same {
+            let macros = match format {
+                SaveFormat::Spreadsheet(format) if text.is_none() => format.macro_enabled(),
+                _ => session.host().model().definitions().macro_enabled(),
+            };
+            session.set_file_identity(book_name(&path), macros);
             session.set_file_location(files.program_path(path));
             runtime.set_book_read_only(id, false);
+            // Formulas read the workbook's name and folder, and the new ones stopped a calculation that was running.
+            if session.calc_mode() != crate::CalcMode::Manual {
+                session.dispatch(crate::SkinIntent::Recalculate);
+            }
         }
         session.file_was_written(&bytes);
         runtime.set_text_file(id, text);
@@ -310,6 +320,7 @@ fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSess
             runtime.app.recent_files.borrow_mut().add(session.file_full_name());
         }
         session.set_saved(true);
+        runtime.publish(Actor::Macro, RuntimeEvent::Saved { workbook: id });
     }
     session.notify_after_save(written.is_ok());
     written.map(|()| AutoValue::Empty)

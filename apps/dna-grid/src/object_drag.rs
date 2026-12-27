@@ -144,7 +144,8 @@ pub(super) struct Pull {
 
 #[derive(Clone, PartialEq)]
 struct Drag {
-    pointer: i32,
+    /// None once it is let go: the object stays where it was put until the sheet shows it there.
+    pointer: Option<i32>,
     from: (f64, f64),
     grip: Grip,
     sheet: Sheet,
@@ -212,7 +213,7 @@ pub(super) fn press(session: Session, target: &SourceRef, grip: Grip, locked: bo
         return;
     }
     state.drag.set(Some(Drag {
-        pointer: event.pointer_id(),
+        pointer: Some(event.pointer_id()),
         from: (f64::from(event.client_x()), f64::from(event.client_y())),
         grip,
         sheet: *sheet,
@@ -224,7 +225,7 @@ pub(super) fn press(session: Session, target: &SourceRef, grip: Grip, locked: bo
 
 pub(super) fn pulls(session: Session, event: &PointerEvent) {
     let state = session.mounted::<ObjectDrag>().drag;
-    let Some(mut drag) = state.get_untracked().filter(|drag| drag.pointer == event.pointer_id()) else { return };
+    let Some(mut drag) = state.get_untracked().filter(|drag| drag.pointer == Some(event.pointer_id())) else { return };
     let (dx, dy) = (f64::from(event.client_x()) - drag.from.0, f64::from(event.client_y()) - drag.from.1);
     if drag.pull.is_none() {
         if dx.abs().max(dy.abs()) < SLACK {
@@ -253,9 +254,8 @@ fn holds(session: Session, sheet: Sheet, name: &str) -> bool {
 /// Lets go: the workbook gets the new frames. All selected objects move and grow together.
 pub(super) fn release(session: Session, event: &PointerEvent) {
     let state = session.mounted::<ObjectDrag>();
-    let Some(drag) = state.drag.get_untracked().filter(|drag| drag.pointer == event.pointer_id()) else { return };
-    state.drag.set(None);
-    let Some(pull) = drag.pull else { return };
+    let Some(drag) = state.drag.get_untracked().filter(|drag| drag.pointer == Some(event.pointer_id())) else { return };
+    let Some(pull) = drag.pull else { return state.drag.set(None) };
     state.ended.set(true);
     let places: Vec<(String, ObjectFrame)> = session.mounted::<Drawn>().0.with_value(|drawn| {
         drawn.frames.iter().filter(|(name, _)| drawn.sheet == Some(drag.sheet) && holds(session, drag.sheet, name))
@@ -264,13 +264,26 @@ pub(super) fn release(session: Session, event: &PointerEvent) {
                 (name.clone(), drawn.frame(drag.sheet, moved))
             }).collect()
     });
-    let _ = session.run(&Invocation { command: CommandId::new(PLACE), args: serde_json::json!((drag.sheet, places)) });
+    let sent = !places.is_empty();
+    let args = serde_json::json!((drag.sheet, places));
+    state.drag.set(sent.then_some(Drag { pointer: None, ..drag }));
+    if session.run(&Invocation { command: CommandId::new(PLACE), args }).is_err() {
+        settle(session);
+    }
+}
+
+/// Forgets a drag that was let go.
+pub(super) fn settle(session: Session) {
+    let state = session.mounted::<ObjectDrag>().drag;
+    if state.with_untracked(|drag| drag.as_ref().is_some_and(|drag| drag.pointer.is_none())) {
+        state.set(None);
+    }
 }
 
 /// Whether a drag of an object was given up.
 pub(super) fn cancel(session: Session) -> bool {
     let state = session.mounted::<ObjectDrag>();
-    let held = state.drag.try_update(Option::take).flatten().is_some_and(|drag| drag.pull.is_some());
+    let held = state.drag.try_update(|drag| drag.take_if(|drag| drag.pointer.is_some())).flatten().is_some_and(|drag| drag.pull.is_some());
     if held {
         state.ended.set(true);
     }
