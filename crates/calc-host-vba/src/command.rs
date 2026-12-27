@@ -457,9 +457,9 @@ impl WorkbookEvents {
         result.map(|_| ()).map_err(|error| format!("{}.Auto_Open: {error:?}", entry.module))
     }
 
-    /// Subs and Functions in the project's procedural modules.
+    /// Subs and Functions in the project's procedural modules, without those that the program itself adds to a project.
     pub fn procedures(&self) -> Vec<ProcedureEntry> {
-        self.project.procedures()
+        self.project.procedures().into_iter().filter(|entry| !calc_vba::is_added(&entry.module, &entry.name)).collect()
     }
 
     /// Qualified names of public, parameterless Subs in the project's standard modules.
@@ -493,7 +493,7 @@ impl WorkbookEvents {
         let (module, name) = request.split_once('.')
             .map_or((None, request), |(module, name)| (Some(module), name));
         let documents = module.into_iter().flat_map(|_| self.project.document_procedures());
-        let named: Vec<_> = self.procedures().into_iter().chain(documents).filter(|procedure| {
+        let named: Vec<_> = self.project.procedures().into_iter().chain(documents).filter(|procedure| {
             procedure.name.eq_ignore_ascii_case(name)
                 && module.is_none_or(|module| procedure.module.eq_ignore_ascii_case(module))
         }).collect();
