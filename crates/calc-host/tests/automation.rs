@@ -3707,7 +3707,7 @@ fn dc_xepkm__range_value_is_a_currency_where_the_format_holds_the_regions_symbol
     let format_of = |model: &WorkbookAutomation, cell: &ObjectRef| {
         call(model, cell, "NumberFormat", InvokeKind::Get, vec![]).unwrap().as_text().unwrap()
     };
-    let (_host, model) = open(LocaleId::EnZa);
+    let (host, model) = open(LocaleId::EnZa);
     let cell = range(&model, "A1");
     let (red, plain) = ("R#,##0.00;[Red]-R#,##0.00", "R#,##0.00;-R#,##0.00");
     for (code, currency) in [
@@ -3733,6 +3733,7 @@ fn dc_xepkm__range_value_is_a_currency_where_the_format_holds_the_regions_symbol
         ("_-* #,##0.00_-;-* #,##0.00_-;_-* \"-\"??_-;_-@_-", false),
         ("0.00", false),
         ("0 \"Rand\"", false),
+        ("_ * #,##0_ ;_ * \\-#,##0_ ;_ * \"-\"??_ ;_ @_ ", false),
     ] {
         put(&model, &cell, "NumberFormat", AutoValue::text(code)).unwrap();
         for (number, units) in [(123.45678, 1_234_568), (-123.45678, -1_234_568), (0.0, 0)] {
@@ -3743,6 +3744,17 @@ fn dc_xepkm__range_value_is_a_currency_where_the_format_holds_the_regions_symbol
             assert_e6(invoke(&model, &cell, "Value2", vec![]), &Ok(AutoValue::R8(number)));
         }
     }
+    // The Currency style writes no sign after a backslash, so also where the file has lost the style's name this is a number.
+    let mut styles = (**host.session.borrow().host().styles()).clone();
+    let format = Some(styles.cell_formats.len() as u32);
+    let id = 230;
+    styles.number_formats.push(calc_doc_model::NumberFormat { id, code: r"\$#,##0_);[Red]\(\$#,##0\)".into() });
+    styles.cell_formats.push(calc_doc_model::CellFormat { number_format_id: Some(id), xf_id: Some(77), ..Default::default() });
+    let at = at(&host, 1, 1);
+    let edits = vec![CellEdit::Styles(Arc::new(styles)), CellEdit::SetFormat { at, format }];
+    assert!(host.session.borrow_mut().dispatch(SkinIntent::Edit { edits }).accepted());
+    put(&model, &cell, "Value2", AutoValue::R8(12.5)).unwrap();
+    assert_e6(invoke(&model, &cell, "Value", vec![]), &Ok(AutoValue::R8(12.5)));
     // =PMT gives its cell the format by itself.
     let payment = range(&model, "B1");
     put(&model, &payment, "Formula", AutoValue::text("=-PMT(0.095/12,240,250000)")).unwrap();

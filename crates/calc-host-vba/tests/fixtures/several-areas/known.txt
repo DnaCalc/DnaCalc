@@ -1,0 +1,31 @@
+Application, kind 2 [], no argument	error 438 Object doesn't support this property or method Empty
+Application, kind 2 [], one argument	error 438 Object doesn't support this property or method Empty
+Range, kind 2 [], 7	error 438 Object doesn't support this property or method Empty A1=5 A7=
+Application, kind 2 [_Default], one argument	error 450 Wrong number of arguments or invalid property assignment Empty
+Application, kind 4 [], no argument	error 438 Object doesn't support this property or method Empty
+Application, kind 4 [], one argument	error 438 Object doesn't support this property or method Empty
+Range, kind 4 [], 7	error 438 Object doesn't support this property or method Empty A1=5 A7=
+Application, kind 4 [_Default], no argument	error 438 Object doesn't support this property or method Empty
+Application, kind 4 [_Default], one argument	error 438 Object doesn't support this property or method Empty
+Application, kind 4 [Item], no argument	error 438 Object doesn't support this property or method Empty
+Application, kind 4 [ ], no argument	error 438 Object doesn't support this property or method Empty
+Application, kind 4 [Nowhere], no argument	error 438 Object doesn't support this property or method Empty
+Application, kind 8 [], no argument	error 438 Object doesn't support this property or method Empty
+Application, kind 8 [], one argument	error 438 Object doesn't support this property or method Empty
+Application, kind 8 [_Default], no argument	error 438 Object doesn't support this property or method Empty
+Application, kind 8 [_Default], one argument	error 438 Object doesn't support this property or method Empty
+Range, kind 8 [_Default], 7	done Empty A1=7 A7=
+Application, kind 8 [Item], no argument	error 438 Object doesn't support this property or method Empty
+Range, kind 8 [Item], 7	error 450 Wrong number of arguments or invalid property assignment Empty A1=5 A7=
+Application, kind 8 [ ], no argument	error 438 Object doesn't support this property or method Empty
+Application, kind 8 [Nowhere], no argument	error 438 Object doesn't support this property or method Empty
+Collection, kind 1 [], 1	error 438 Object doesn't support this property or method Empty
+Application, kind 1 [_Default], no argument	done String
+Application, kind 1 [_Default], one argument	error 450 Wrong number of arguments or invalid property assignment Empty
+Range, kind 1 [_Default], 7	done Empty A1=5 A7=
+Range, kind 1 [Item], 7	done Empty A1=5 A7=
+Application, kind 2 [], one argument	error 450 Wrong number of arguments or invalid property assignment Empty
+Range, kind 8 [], 7	done Empty A1=7 A7=
+Application, kind 1 [], no argument	done String
+Application, kind 1 [], one argument	error 450 Wrong number of arguments or invalid property assignment Empty
+Range, kind 1 [], 7	done Empty A1=5 A7=

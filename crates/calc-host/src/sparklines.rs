@@ -294,7 +294,7 @@ pub enum ControlUse {
     Value(i64),
 }
 
-/// A visible Forms control with its linked or stored display state resolved.
+/// A Forms control with its linked or stored display state resolved.
 pub struct DisplayedFormControl {
     /// Original definition and input range.
     pub view: FormControlView,
@@ -334,12 +334,15 @@ impl HostState {
     /// What a person's `used` of the Forms control `id` changes: its linked cell, or its own state where it has none.
     /// `None` for a control that is not there, nothing for one without a value.
     pub fn use_form_control(&self, sheet: SheetId, id: u32, used: ControlUse) -> Option<Vec<crate::CellEdit>> {
-        let shown = self.displayed_form_controls(sheet);
+        let own = self.model().definitions().controls(sheet).iter().find(|control| control.id == id && !control.hidden)?;
+        if own.disabled { Some(Vec::new()) } else { self.set_form_control(sheet, id, used) }
+    }
+
+    /// [`Self::use_form_control`] for a macro, which also sets a hidden control and one that is off for a person.
+    pub(crate) fn set_form_control(&self, sheet: SheetId, id: u32, used: ControlUse) -> Option<Vec<crate::CellEdit>> {
+        let shown = self.displayed_controls_of(sheet, |_| true);
         let control = shown.iter().find(|shown| shown.view.control.id == id)?;
         let own = &control.view.control;
-        if own.disabled {
-            return Some(Vec::new());
-        }
         // MS-XLSX 2.6.65 gives the defaults.
         let (min, max) = (own.min.unwrap_or(0), own.max.unwrap_or(100));
         let moved = |by: i64, step: i64| control.value.saturating_add(by.signum() * step).clamp(min, max.max(min));
@@ -400,10 +403,12 @@ impl HostState {
 
     /// Both worksheet views use the same radio groups and linked-cell precedence.
     pub fn displayed_form_controls(&self, sheet: SheetId) -> Vec<DisplayedFormControl> {
-        self.displayed_controls_of(sheet, |_| true)
+        let mut shown = self.displayed_controls_of(sheet, |_| true);
+        shown.retain(|shown| !shown.view.control.hidden);
+        shown
     }
 
-    /// One of [`Self::displayed_form_controls`], without the cells of the others: only option buttons share a state.
+    /// One of the sheet's controls, a hidden one too, without the cells of the others: only option buttons share a state.
     pub fn displayed_form_control(&self, sheet: SheetId, id: u32) -> Option<DisplayedFormControl> {
         let radio = self.model().definitions().controls(sheet).iter().any(|control| control.id == id && control.kind == "Radio");
         self.displayed_controls_of(sheet, |control| control.id == id || radio && matches!(control.kind.as_str(), "Radio" | "GBox"))
@@ -466,7 +471,7 @@ impl HostState {
     /// The sheet's form controls as the file states them, each with its linked cell's current value and its input
     /// range's texts (references rewritten through the session's inserts and deletes).
     pub fn form_controls(&self, sheet: SheetId) -> Vec<FormControlView> {
-        self.form_controls_of(sheet, |_| true)
+        self.form_controls_of(sheet, |control| !control.hidden)
     }
 
     fn form_controls_of(&self, sheet: SheetId, wanted: impl Fn(&FormControl) -> bool) -> Vec<FormControlView> {
@@ -475,7 +480,7 @@ impl HostState {
         };
         let controls: Vec<_> = self.model().definitions().controls(sheet)
             .iter()
-            .filter(|control| !control.hidden && wanted(control))
+            .filter(|control| wanted(control))
             .map(|control| {
                 let link = self.form_control_link_area(sheet, control).map(GridArea::first);
                 let list = control.range.as_deref().and_then(|text| {

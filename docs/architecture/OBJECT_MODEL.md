@@ -1522,6 +1522,34 @@ and ribbon-commands. What still differs is in each `known.txt`.
 - A series may take several ranges in brackets, `=(Data!R2C1:R3C1,Data!R5C1:R6C1)`.
 - Not done: `GetImageMso`.
 
+### 10zzo. Loops over ranges, repeated array formulas and controls through their shapes (dc-3zb90)
+
+Excel's answers of 27 December 2026 (16.0.20729) are the fixture `several-areas` of `calc-host-vba`; its `known.txt` has what
+still differs, which is `CallByName` with an empty name.
+
+- `For Each` over a range asks at each step how far the range reaches now: rows that the loop deletes shorten it, inserted ones
+  lengthen it, and it ends quietly when the whole range is gone.
+- An array of formulas given to a larger range repeats, and a formula that stands again is relative to the first cell it stood in.
+- A `Change` handler that writes its own cell without end stops in Excel after 45 calls with error 28, "Out of stack space".
+  DNA Calc stops after 48, the same count that `Application.Run` has. Excel's own number depends on its stack.
+- `Shape.Left`, `Top`, `Width`, `Height` and `Visible` of an ActiveX control are those of the running control, as through its
+  `OLEObject`. The shape gives Singles and `msoTrue`.
+- `Range.Find`, `Replace` and `AutoFilter` read the cell that is given to them as what to look for.
+- `NumberFormat = 0` sets the format "0".
+- `BuiltinDocumentProperties` also has "Content type", "Content status", "Language" and "Document version". Only the status can
+  be set. Excel hasn't been asked yet how it counts these four.
+- `dnacalc run --click` presses an ActiveX control in its middle, so all of its mouse events run, not only `Click`.
+- Excel keeps a validation or formatting rule that asks for another sheet in the worksheet's extension list. Such a rule
+  follows that sheet's new name and its removal in the saved file too, so it no longer stands in the way of `Name`,
+  `Delete` and `Copy`. A sparkline and a rule with parts that are only kept still do.
+- A bare macro name behind a button means the workbook's own procedure, also when it is called `Load` like one that the
+  forms bring along.
+- `Range.Value` reads formats such as `_ * #,##0_ ;_ * \-#,##0_ ;_ @_ `, which end in a space or have a currency sign after a
+  backslash. They give a number, no currency.
+- `Workbook.LinkSources` for DDE and OLE links gives Empty in a workbook that has none.
+- `CheckBoxes(Array("a", "b"))`, and the same for the other old collections and `DrawingObjects`, gives these objects as one, by
+  name or number. A name that isn't there fails the whole call. Excel hasn't been asked yet what class it gives.
+
 ## 11. Open items
 
 - Value date/currency conversion is measured in section 9 but not implemented in this profile yet.

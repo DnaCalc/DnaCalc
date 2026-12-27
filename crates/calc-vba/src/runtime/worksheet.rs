@@ -22,6 +22,24 @@ pub(super) struct PrivateEntries {
     pub refusals: Vec<Refusal>,
 }
 
+/// How the forwarding entry declares a value of this type, or `None` where a cell cannot pass one on. A `ByRef` argument needs
+/// the very type of the procedure, so a Range is declared as one.
+fn declared(engine: &calcvba_host::Module, ty: &OxTy) -> Option<String> {
+    use calcvba_oxir::{ComInterface, ObjClass};
+    match ty {
+        OxTy::Bool | OxTy::Byte | OxTy::Integer | OxTy::Long | OxTy::LongLong | OxTy::Single | OxTy::Double
+        | OxTy::Currency | OxTy::Date | OxTy::Str | OxTy::Variant | OxTy::Object(ObjClass::Untyped) => Some(type_name(ty)),
+        OxTy::Object(ObjClass::ComIface(id) | ObjClass::Iface(id)) => {
+            let ComInterface::Com(meta) = engine.com_interfaces().get(id.0)? else { return None };
+            let own = crate::descriptor::interface_id_by_name("Range")
+                .map(|range| crate::descriptor::bytes_to_com_iid(crate::descriptor::interface_iid_bytes(range)));
+            (meta.iid.is_some() && (meta.iid == own || meta.iid == Some(crate::descriptor::typed_range_com_iid())))
+                .then(|| "Excel.Range".to_string())
+        }
+        _ => None,
+    }
+}
+
 pub(super) fn private_entries(
     manifest: &mut sym::SymbolProjectManifest,
     engine: &calcvba_host::Module,
@@ -46,17 +64,11 @@ pub(super) fn private_entries(
         .collect();
     let mut generated = 0usize;
     for procedure in &procedures {
-        let scalar = |ty: &OxTy| {
-            matches!(
-                ty,
-                OxTy::Long | OxTy::Double | OxTy::Bool | OxTy::Str | OxTy::Variant
-            )
-        };
         if procedure
             .parameters
             .iter()
-            .any(|p| p.param_array || p.array_element.is_some() || !scalar(&p.ty))
-            || !procedure.return_type.as_ref().is_some_and(scalar)
+            .any(|p| p.param_array || p.array_element.is_some() || declared(engine, &p.ty).is_none())
+            || !procedure.return_type.as_ref().is_some_and(|ty| declared(engine, ty).is_some())
         {
             // An unused private helper must not prevent supported UDFs from
             // running. Keep its real worksheet identity as a typed refusal;
@@ -85,7 +97,7 @@ pub(super) fn private_entries(
                     "{} {} As {}",
                     if p.by_ref { "ByRef" } else { "ByVal" },
                     p.name,
-                    type_name(&p.ty)
+                    declared(engine, &p.ty).unwrap_or_default()
                 )
             })
             .collect::<Vec<_>>()
@@ -96,14 +108,11 @@ pub(super) fn private_entries(
             .map(|p| p.name.as_str())
             .collect::<Vec<_>>()
             .join(", ");
-        let result = type_name(
-            procedure
-                .return_type
-                .as_ref()
-                .expect("checked function result"),
-        );
+        let returned = procedure.return_type.as_ref().expect("checked function result");
+        let result = declared(engine, returned).unwrap_or_default();
+        let set = if matches!(returned, OxTy::Object(_)) { "Set " } else { "" };
         let entry = format!(
-            "\nPublic Function {name}({parameters}) As {result}\n {name} = {}({arguments})\nEnd Function\n",
+            "\nPublic Function {name}({parameters}) As {result}\n {set}{name} = {}({arguments})\nEnd Function\n",
             procedure.name
         );
         generated += entry.len();

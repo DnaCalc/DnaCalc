@@ -1997,21 +1997,23 @@ impl WorkbookAutomation {
             }
             // Type defaults to xlExcelLinks (Microsoft's own example calls LinkSources with no argument; mvr1
             // finding 11).
-            if !matches!(
-                call.arg(0),
-                AutoValue::Missing | AutoValue::I2(1) | AutoValue::I4(1) | AutoValue::R4(1.0) | AutoValue::R8(1.0)
-            ) {
-                return Err(AutoError::not_modelled(
-                    "Workbook.LinkSources link type",
-                    OWNER,
-                ));
-            }
             let unavailable = || {
                 AutoError::not_modelled("Workbook.LinkSources external reference", OWNER)
             };
             let definitions = meta.model.definitions();
             if definitions.has_unread_external_books() {
                 return Err(unavailable());
+            }
+            match call.arg(0) {
+                AutoValue::Missing | AutoValue::I2(1) | AutoValue::I4(1) | AutoValue::R4(1.0) | AutoValue::R8(1.0) => {}
+                // xlOLELinks, xlPublishers and xlSubscribers: Empty where the workbook has none. A link to a program is the
+                // only one that is read without a file.
+                kind if geometry::integer(kind).is_ok_and(|kind| matches!(kind, 2 | 5 | 6))
+                    && definitions.external_books().all(|(_, book)| book.target.is_some() || book.absolute_target.is_some()) =>
+                {
+                    return Ok(AutoValue::Empty);
+                }
+                _ => return Err(AutoError::not_modelled("Workbook.LinkSources link type", OWNER)),
             }
 
             let full_name = self.book_full_name(meta);
