@@ -25897,8 +25897,17 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-cell=A2]", "FALSE")),
             Action::Click("dialog-cancel"),
             Action::Wait(Check::Absent("dialog")),
+            // From its toolbar, with no window in between, the person points at the cell for the box that takes one.
+            Action::Ribbon("TabAddIns", &["addin-page-dialogs-wasm-TabAddIns-tool-0-0"]),
+            Action::Wait(Check::Rendered("[data-dnacalc=add-in-dialog] [data-control=item7]", true)),
+            Action::Click("[data-dnacalc=add-in-dialog] [data-control=item7]"),
+            Action::Click("[data-cell=C5]"),
+            Action::Wait(Check::Value("[data-dnacalc=add-in-dialog] [data-control=item7]", "$C$5")),
+            Action::KeyChord("", "\u{e007}"),
+            Action::Wait(Check::Absent("add-in-dialog")),
+            Action::Wait(Check::Text("[data-cell=A8]", "R5C3")),
         ],
-        checks: &[Check::Text("[data-cell=A2]", "FALSE")],
+        checks: &[Check::Text("[data-cell=A8]", "R5C3")],
     },
     // The two add-ins of the next cases answer when a formula of the case lets them (Slow.OPEN, Live.UPTO), so that no value
     // is there for a moment only.
