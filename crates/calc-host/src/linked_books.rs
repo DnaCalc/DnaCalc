@@ -382,7 +382,8 @@ impl HostSession {
             return false;
         }
         let mut books = self.host.model.definitions().external_books();
-        if books.any(|(number, book)| self.followed.positions.behind(number, book)) {
+        // Of a workbook that isn't open, or that this one may not read, there is nothing to take in.
+        if books.any(|(number, book)| self.followed.taken.contains_key(&number) && self.followed.positions.behind(number, book)) {
             return true;
         }
         let open = self.open_beside();

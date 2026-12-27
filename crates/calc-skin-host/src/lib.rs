@@ -2947,7 +2947,7 @@ impl Connection {
         if !session.screen_updating() && !local.macro_ended && local.last_stamp.is_some() {
             return state.feed.has_pending() || local.last_status != Some(state.status_seq);
         }
-        if state.feed.has_pending() || local.macro_ended || !local.macro_views.is_empty() || state.runtime.has_sent_keys() && self.presses_keys() || state.should_show().is_some() {
+        if state.feed.has_pending() || local.macro_ended || !local.macro_views.is_empty() || state.runtime.has_sent_keys() && self.presses_keys() || state.should_show().is_some() || state.links_behind() {
             return true;
         }
         let Some(last) = local.last_stamp else { return false };

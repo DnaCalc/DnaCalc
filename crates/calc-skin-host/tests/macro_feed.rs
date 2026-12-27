@@ -2442,6 +2442,150 @@ fn a_link_follows_on_after_the_workbook_was_kept_for_a_recovery() {
     }
 }
 
+/// A window whose workbook links to another one hears of each change there, also where nothing calculates while it looks: Undo
+/// and Redo bring their results along.
+#[test]
+fn dc_9420z__a_link_in_another_window_follows_undo_and_redo_in_its_source() {
+    use calc_doc_model::{Axis, AxisChange, AxisEdit, SheetEdit, SheetName};
+    use calc_host::SkinIntent::{self, Redo, Undo};
+    let runtime = HostRuntime::new();
+    let [(source, source_id), (link, _), (last, _)] = ["source.xlsx", "link.xlsx", "last.xlsx"].map(|name| {
+        let bytes = Arc::new(MemorySource::new(calc_host::blank_package()));
+        let session = HostSession::open_named(bytes, &OpenPolicy::default(), HostOptions::default(), name).unwrap();
+        let id = runtime.adopt(Rc::new(RefCell::new(session)));
+        let host = SkinHost::attach(runtime.clone(), id, false, HostProfile::new(HostKind::local())).unwrap();
+        let window = calc_skin_host::WireSession::from_host(host);
+        window.welcome().unwrap();
+        (window, id)
+    });
+    // A window's turn as its program gives it: only where the window says that there is something to do.
+    let rest = |window: &calc_skin_host::WireSession| {
+        for turn in 0.. {
+            if window.tick(std::time::Duration::ZERO, 64).is_empty() && !window.host().has_pending_calculation() && !window.has_pending_frame() {
+                return;
+            }
+            assert!(turn < 100, "the window comes to rest");
+        }
+    };
+    let run = |window: &calc_skin_host::WireSession, intent: SkinIntent| {
+        assert!(window.host().with_session(calc_skin::SelectionCause::Open, |session| session.dispatch(intent).accepted()));
+        rest(window);
+    };
+    let at = |window: &calc_skin_host::WireSession, row| {
+        let sheet = window.host().with_session(calc_skin::SelectionCause::Open, |session| session.host().sheets()[0].id());
+        calc_host::value::CellKey::new(sheet, row, 1).unwrap()
+    };
+    let enter = |window, row, text: &str| run(window, SkinIntent::EnterCell { at: at(window, row), text: text.into() });
+    enter(&source, 1, "5");
+    enter(&source, 2, "=A1*2");
+    enter(&source, 3, "=SUM(A1:A2)");
+    enter(&link, 1, "=[source.xlsx]Sheet1!A3");
+    // A link to the link: it hears of a change only by way of the workbook between.
+    enter(&last, 1, "=[link.xlsx]Sheet1!A1");
+    rest(&source);
+    let shows = |formula: &str, value: f64, after: &str| {
+        [&link, &last].map(rest);
+        for window in [&link, &last] {
+            let at = at(window, 1);
+            window.host().with_session(calc_skin::SelectionCause::Open, |session| {
+                let shown = calc_host::project(session.host(), &calc_host::ProjectionRequest { cells: vec![at] }).unwrap();
+                assert_eq!(shown.cells()[0].value().shown().and_then(|value| value.as_number()), Some(value), "{after}");
+            });
+        }
+        let at = at(&link, 1);
+        link.host().with_session(calc_skin::SelectionCause::Open, |session| {
+            assert_eq!(calc_host::shown_formula(session.host().model(), at), Some(format!("=[source.xlsx]{formula}")), "{after}");
+        });
+    };
+    shows("Sheet1!A3", 15., "the link is made");
+    enter(&source, 1, "6");
+    shows("Sheet1!A3", 18., "an entry");
+    run(&source, Undo);
+    shows("Sheet1!A3", 15., "Undo of the entry");
+    run(&source, Redo);
+    shows("Sheet1!A3", 18., "Redo of the entry");
+    let sheet = at(&source, 1).sheet();
+    let edit = |edit| run(&source, SkinIntent::Edit { edits: vec![edit] });
+    edit(calc_host::CellEdit::Axis(AxisEdit::new(sheet, Axis::Rows, AxisChange::Insert, 1, 1).unwrap()));
+    shows("Sheet1!A4", 18., "a row");
+    run(&source, Undo);
+    shows("Sheet1!A3", 18., "Undo of the row");
+    run(&source, Redo);
+    shows("Sheet1!A4", 18., "Redo of the row");
+    let called = SheetName::new(calc_host::value::ExcelText::from_interop_assignment("Data")).unwrap();
+    edit(calc_host::CellEdit::Sheet(SheetEdit::Rename { sheet, name: called }));
+    shows("Data!A4", 18., "a new name");
+    run(&source, Undo);
+    shows("Sheet1!A4", 18., "Undo of the name");
+    // Without automatic calculation the link waits for it, as each formula does.
+    let calculates = |mode| [&source, &link, &last].map(|window| run(window, SkinIntent::SetCalcMode(mode)));
+    calculates(calc_host::CalcMode::Manual);
+    enter(&source, 4, "7");
+    shows("Sheet1!A4", 18., "an entry without calculation");
+    calculates(calc_host::CalcMode::Automatic);
+    shows("Sheet1!A4", 7., "automatic calculation again");
+    run(&source, Undo);
+    shows("Sheet1!A4", 18., "Undo of that entry");
+    // A workbook that is gone leaves nothing to follow, also for a revision that Undo brings back.
+    enter(&link, 2, "1");
+    edit(calc_host::CellEdit::Axis(AxisEdit::new(sheet, Axis::Rows, AxisChange::Insert, 1, 1).unwrap()));
+    rest(&link);
+    runtime.release_session(source_id);
+    drop(source);
+    rest(&link);
+    run(&link, Undo);
+    run(&link, Redo);
+}
+
+/// A program with one window: the workbook on show follows a link that goes through a workbook that isn't.
+#[test]
+fn dc_9420z__the_one_window_follows_a_link_through_a_workbook_that_is_not_shown() {
+    let runtime = HostRuntime::new();
+    let [source, link, last] = ["source.xlsx", "link.xlsx", "last.xlsx"].map(|name| {
+        let bytes = Arc::new(MemorySource::new(calc_host::blank_package()));
+        let session = HostSession::open_named(bytes, &OpenPolicy::default(), HostOptions::default(), name).unwrap();
+        let session = Rc::new(RefCell::new(session));
+        (runtime.adopt(session.clone()), session)
+    });
+    let host = SkinHost::attach(runtime.clone(), source.0, false, HostProfile::new(HostKind::local())).unwrap();
+    host.follow_active_workbook();
+    let window = calc_skin_host::WireSession::from_host(host);
+    window.welcome().unwrap();
+    let rest = || {
+        for turn in 0.. {
+            if window.tick(std::time::Duration::ZERO, 64).is_empty() && !window.host().has_pending_calculation() && !window.has_pending_frame() {
+                return;
+            }
+            assert!(turn < 100, "the window comes to rest");
+        }
+    };
+    let at = |session: &Rc<RefCell<HostSession>>| calc_host::value::CellKey::new(session.borrow().host().sheets()[0].id(), 1, 1).unwrap();
+    let enter = |session: &Rc<RefCell<HostSession>>, text: &str| {
+        let at = at(session);
+        assert!(session.borrow_mut().dispatch(calc_host::SkinIntent::EnterCell { at, text: text.into() }).accepted());
+    };
+    let shows = |value: f64, after: &str| {
+        rest();
+        let at = at(&last.1);
+        let session = last.1.borrow();
+        let shown = calc_host::project(session.host(), &calc_host::ProjectionRequest { cells: vec![at] }).unwrap();
+        assert_eq!(shown.cells()[0].value().shown().and_then(|value| value.as_number()), Some(value), "{after}");
+    };
+    // Each comes on show once, as when it is opened.
+    for workbook in [link.0, last.0] {
+        rest();
+        runtime.activate_workbook(workbook);
+    }
+    enter(&source.1, "5");
+    enter(&link.1, "=[source.xlsx]Sheet1!A1");
+    enter(&last.1, "=[link.xlsx]Sheet1!A1");
+    shows(5., "the links are made");
+    enter(&source.1, "6");
+    shows(6., "an entry");
+    assert!(source.1.borrow_mut().dispatch(calc_host::SkinIntent::Undo).accepted());
+    shows(5., "Undo");
+}
+
 /// dc-mlgfi: what one window copies, another workbook's window pastes with its formulas, links, formats and Undo; what it
 /// cuts moves, and both workbooks read it where it went. Each workbook takes back its own part.
 #[test]

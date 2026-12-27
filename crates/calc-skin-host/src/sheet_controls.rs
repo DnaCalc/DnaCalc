@@ -121,6 +121,7 @@ impl State {
             if !self.controls.drawings.is_empty() {
                 self.controls = SheetControls { revision: self.controls.revision + 1, ..SheetControls::default() };
             }
+            self.controls.due = false;
             return;
         };
         let stamp = self.stamp();
