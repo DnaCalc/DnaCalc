@@ -103,6 +103,8 @@ pub(crate) struct AppState {
     pub macro_code: RefCell<BTreeMap<u64, crate::automation::macro_code::OpenCode>>,
     pub macro_code_access: Cell<bool>,
     pub next_module: Cell<u32>,
+    /// What macros did with the windows of the VBA editor.
+    pub editor: RefCell<crate::automation::macro_editor::Editor>,
     /// The workbooks whose macros a macro has changed.
     pub changed_code: RefCell<BTreeMap<u64, crate::automation::books::ChangedCode>>,
     /// Whether one of them has changed since its macros were last made to run.
@@ -148,6 +150,11 @@ pub(crate) struct AppState {
     pub last_goto: RefCell<Option<(u64, calc_func::StoredReference)>>,
     /// What was selected before the last times `Goto` went somewhere: workbook, sheet and address, the latest first.
     pub previous: RefCell<Vec<(String, String, String)>>,
+    /// `Application.AutomationSecurity`, an MsoAutomationSecurity. At 3, force disable, what a macro opens runs no macros of
+    /// its own. The other two let nothing run that the person's own choice does not.
+    pub automation_security: Cell<i32>,
+    /// The workbooks that a macro opened so.
+    pub opened_without_macros: RefCell<std::collections::BTreeSet<u64>>,
     /// The ranges people may change that got another title while a macro held them: the workbook, the sheet and the title
     /// before, and the one since.
     pub retitled_ranges: RefCell<Vec<((u64, calc_value::SheetId, String), String)>>,
@@ -195,6 +202,7 @@ impl Default for AppState {
             macro_code: RefCell::default(),
             macro_code_access: Cell::new(false),
             next_module: Cell::new(0),
+            editor: RefCell::default(),
             changed_code: RefCell::default(),
             code_waits: Cell::new(false),
             takes_keys: Cell::new(false),
@@ -217,6 +225,8 @@ impl Default for AppState {
             copied_objects: RefCell::new(None),
             last_goto: RefCell::new(None),
             previous: RefCell::new(Vec::new()),
+            automation_security: Cell::new(1),
+            opened_without_macros: RefCell::default(),
             retitled_ranges: RefCell::new(Vec::new()),
             shortcut_bindings: RefCell::default(),
             shortcut_generation: Cell::new(0),

@@ -1249,6 +1249,8 @@ fn prepare_project_compiled(
     let is_form = |module: &&ModuleSource| module.target == ModuleTarget::Form;
     let calcforms = modules.iter().any(|module| is_form(&module))
         || on_calcforms.iter().any(|(own, _)| !own.controls.is_empty());
+    // Macros without a form may make one and show it.
+    let writes_forms = modules.iter().any(|module| calcforms::writes_forms(&module.source));
     // The controls that stay with the MSForms type library, whose members are not modelled.
     let mut references = references.clone();
     let mut worksheet_controls = BTreeMap::new();
@@ -1305,6 +1307,8 @@ fn prepare_project_compiled(
                 Some((_, controls)) => calcforms::compose_sheet(&module.source, controls)?,
                 None => module.source.clone(),
             };
+            let source = if calcforms || writes_forms { calcforms::own_operations(&source) } else { source };
+            let source = if calcforms { calcforms::design_variables(&source) } else { source };
             Ok(ProjectModule {
                 name: module.name.clone(),
                 source,
@@ -1313,11 +1317,12 @@ fn prepare_project_compiled(
         })
         .chain(
             calcforms
-                .then(|| calcforms::support_modules(modules.iter().filter(is_form).map(|module| module.name.as_str())))
+                .then(|| calcforms::support_modules(modules.iter().filter(is_form).map(|module| module.name.as_str()), writes_forms))
                 .into_iter()
                 .flatten()
                 .map(Ok),
         )
+        .chain((writes_forms && !calcforms).then(calcforms::written_forms_modules).into_iter().flatten().map(Ok))
         .collect::<Result<Vec<_>, String>>()?;
     let control_modules: Vec<_> = sheet_controls
         .iter()
