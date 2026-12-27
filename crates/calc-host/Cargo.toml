@@ -53,6 +53,8 @@ sha2 = "=0.10.9"
 [dev-dependencies]
 calc-vba = { path = "../calc-vba" }
 calc-verdict = { path = "../../tools/calc-verdict" }
+# The page reads the forms of add-ins' dialog boxes with it.
+dna-forms = { path = "../../apps/dna-forms", default-features = false }
 # Reuse CalcDoc's independent ZIP fixture reader for the actual Host XLSB save test.
 miniz_oxide = "=0.8.9"
 

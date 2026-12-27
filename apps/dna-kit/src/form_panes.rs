@@ -245,7 +245,9 @@ pub(crate) fn dialog(
         if dialog.open() {
             dialog.close();
         }
-        if takes {
+        // Over another dialog box, such as the Add-ins window, the sheet is out of reach anyway, and a box that is not modal
+        // would be too.
+        if takes && document().query_selector("dialog:modal").ok().flatten().is_none() {
             dialog.show();
         } else {
             let _ = dialog.show_modal();
@@ -310,7 +312,7 @@ pub(crate) fn dialog(
             }
             _ => return false,
         };
-        tell(json!({ "event": taken }));
+        tell(json!({ "event": taken, "id": focused }));
         true
     });
     let on_event = Callback::new(move |event| if !picks.hear(&event) {

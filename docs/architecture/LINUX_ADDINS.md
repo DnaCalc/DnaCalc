@@ -115,10 +115,18 @@ describes never appears, in Excel either: its table is wrong, and `xlfAddToolbar
 
 ### Dialog boxes, toolbars and Esc in C
 
-- `xlfDialogBox` shows the dialog box of a table in the desktop app, drawn as DNA Calc's own dialogs are. Its items work and answer as in Excel:
-  buttons, texts, edit boxes for a text, a number, a formula or a reference, options, check boxes, group boxes, lists, drop-down lists and lists with an
-  edit box, also with 100 added (the dialog ends there) or 200 (dimmed). A list has the name of an array that `xlfSetName` set. Pictures, lists of files
-  and lists in which several rows can be chosen are refused, and so is every dialog box in `dnacalc` and in the browser.
+- `xlfDialogBox` shows the dialog box of a table in the desktop app, in a page of `dnacalc serve`, and in the browser. The
+  items stand where Excel 16.0.20729 puts them, to the pixel at 100%: `crates/calc-host/src/c_api_dialog/excel_places.txt` has 153 boxes that Excel
+  measured, among them the examples of [XlDialogBox](https://github.com/Excel-DNA/XlDialogBox). They work and answer as in Excel: buttons, texts, edit
+  boxes for a text, a number, a formula or a reference, options, check boxes, group boxes, icons, lists, drop-down lists, lists with an edit box, and
+  lists of files and folders, also with 100 added (the dialog ends there) or 200 (dimmed). A list has the name of an array that `xlfSetName` set, or
+  an array constant such as `{"A","B"}`. A list whose last column has a name takes several choices and gives that name the numbers of the chosen rows.
+- A click on cells, or a drag over them, writes their address in a box for a reference or a formula, as in Excel. While another window of DNA Calc
+  stands under the dialog box, such as the Add-ins window, the cells can't be reached.
+- A choice in the list of folders (item 19) moves the program's current folder, as add-ins expect. In a page those lists are empty: a page has no
+  folders, and `dnacalc serve` doesn't show the files of the computer it runs on to whoever is at the page.
+- Excel refuses picture buttons (item 23) in a table of the C API, and so does DNA Calc. `dnacalc run`, which has no window, refuses every dialog box.
+- In the browser a dialog box needs a page that is isolated from other sites (`crossOriginIsolated`), because the add-in waits in its own worker.
 - `xlfAddToolbar`, `xlcShowToolbar`, `xlfDeleteToolbar`, `xlfGetToolbar`, `xlfGetTool`, `xlfEnableTool` and `xlfPressTool` work on the add-in's own
   toolbars. A visible one is on the Add-ins tab, as in Excel, in the group Custom Toolbars. Its buttons have words there and not a picture: the balloon
   text, or the status text, or the macro's name. A button without a macro, one of Excel's own, is left out.

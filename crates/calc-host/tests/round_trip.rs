@@ -23835,10 +23835,12 @@ fn dc_971p_41__prefixed_tables_preserve_column_metadata_and_filter_namespaces() 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_41__chart_parts_and_unrendered_plot_xml_survive_ordinary_edits() {
     let bytes = include_bytes!("fixtures/dc_6yw/charts.xlsx");
-    for unsupported in [false, true] {
-        let bytes = if unsupported {
+    // The last is a plot of a later Excel, which has no kind here.
+    for plot in ["barChart", "ofPieChart", "laterChart"] {
+        let unsupported = plot == "laterChart";
+        let bytes = if plot != "barChart" {
             package_with_part_from(bytes, "xl/charts/chart1.xml", |xml| {
-                xml.replace("barChart", "ofPieChart")
+                xml.replace("barChart", plot)
             })
         } else {
             bytes.to_vec()

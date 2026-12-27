@@ -416,7 +416,10 @@ impl WorkbookAutomation {
     pub(super) fn labels_count(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         let (place, _) = self.series_at(target)?;
-        Ok(AutoValue::I4(self.point_count(target, place)? as i32))
+        // A pie with a second plot has a label for what stands there too.
+        let (plot, _) = self.series_plot(target)?;
+        let more = self.real_chart(target, |chart| chart.plots[plot].kind == "ofPieChart")?;
+        Ok(AutoValue::I4(self.point_count(target, place)? as i32 + i32::from(more)))
     }
 
     /// `DataLabels.Item(Index)`: the label of one point.

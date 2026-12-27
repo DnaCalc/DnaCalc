@@ -1,6 +1,6 @@
 //! What a window shows from its first moment until its page has something to show: the program's mark and name on
-//! the page's own ground (`.dna-loading` in the page's `workbook.css` draws the same picture at the same place,
-//! with a bar that moves). The window paints it itself, before there is a browser.
+//! the page's own ground, with a bar below (`.dna-loading` in the page's `workbook.css` draws the same picture at the
+//! same place, and its bar moves). The window paints it itself, before there is a browser.
 //!
 //! The colors are those the page had last time ([`StartLook::remember`]); before that they follow the system.
 
@@ -30,6 +30,8 @@ pub(crate) mod place {
     pub const BAR_TOP: i32 = 42;
     pub const BAR_WIDTH: i32 = 220;
     pub const BAR_HEIGHT: i32 = 4;
+    /// The filled part, at the left, as the page's animation starts: 40 of 100 wide, 10 of 100 of that out of sight.
+    pub const BAR_FILLED: i32 = BAR_WIDTH * 36 / 100;
 }
 
 impl StartLook {
@@ -65,13 +67,14 @@ impl StartLook {
         std::fs::write(file, text)
     }
 
-    /// The same picture as a page, with a still bar. `startup_paint.rs` looks for the bar on the screen.
+    /// The same picture as a page, except that its bar is filled at the right: `startup_paint.rs` knows by that whether
+    /// the screen has the browser's picture or the window's own.
     pub(crate) fn page(&self) -> String {
         use place::*;
         let css = |[r, g, b]: Rgb| format!("rgb({r},{g},{b})");
         let (ground, ink, accent, track) = (css(self.ground), css(self.ink), css(self.accent), css(self.track()));
         let name = self.name.replace('&', "&amp;").replace('<', "&lt;");
-        let filled = BAR_WIDTH * 2 / 5;
+        let empty = BAR_WIDTH - BAR_FILLED;
         format!(
             r##"<!doctype html>
 <meta charset="utf-8">
@@ -81,7 +84,7 @@ body > * {{ position: fixed; left: 50%; margin: 0; transform: translateX(-50%); 
 svg {{ top: calc(50% + {MARK_TOP}px); }}
 p {{ top: calc(50% + {NAME_TOP}px); white-space: nowrap; font: 600 {NAME_SIZE}px/{NAME_LINE}px "Segoe UI", sans-serif; }}
 div {{ top: calc(50% + {BAR_TOP}px); width: {BAR_WIDTH}px; height: {BAR_HEIGHT}px; border-radius: 2px;
-  background: linear-gradient(to right, {accent} {filled}px, {track} {filled}px); }}
+  background: linear-gradient(to right, {track} {empty}px, {accent} {empty}px); }}
 </style>
 <body><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="{MARK}" height="{MARK}">
 <rect width="256" height="256" rx="24" fill="#193F49"/><rect x="32" y="32" width="64" height="32" rx="12" fill="#FFB301"/>
@@ -155,6 +158,9 @@ mod tests {
             format!(".dna-loading-mark {{ top: calc(50% + {MARK_TOP}px); width: {MARK}px; height: {MARK}px;"),
             format!(".dna-loading-name {{ top: calc(50% + {NAME_TOP}px); font-size: {NAME_SIZE}px; line-height: {NAME_LINE}px;"),
             format!(".dna-loading-bar {{ top: calc(50% + {BAR_TOP}px); width: {BAR_WIDTH}px; height: {BAR_HEIGHT}px;"),
+            // Where the bar starts to move: `BAR_FILLED`.
+            ".dna-loading-bar::after { content: \"\"; display: block; width: 40%;".to_owned(),
+            "@keyframes dna-loading { from { transform: translateX(-10%); }".to_owned(),
         ] {
             assert!(style.contains(&rule), "{rule}");
         }

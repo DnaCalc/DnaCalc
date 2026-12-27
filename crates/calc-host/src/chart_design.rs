@@ -117,6 +117,8 @@ pub enum ChartDesign {
     Colors(u8),
     /// Shape Fill and Shape Outline: how a part is drawn, or the chart as a whole.
     Look(Option<ChartPiece>, PartLook),
+    /// Format Chart Element: the looks one after another, and where the legend stands and whether it lies over the plot.
+    PartFormat { piece: Option<ChartPiece>, looks: Vec<PartLook>, legend: Option<(String, bool)> },
     /// Reset to Match Style: the part looks as the chart's style says again, or the whole chart does.
     MatchStyle(Option<ChartPiece>),
 }
@@ -393,6 +395,40 @@ pub enum PartLook {
     Font(FontChange),
     /// The shadow under it, or none.
     Shadow(Option<calc_doc_model::ShapeShadow>),
+    /// This is as the chart's style has it again.
+    Automatic(Automatic),
+}
+
+/// What of a part [`PartLook::Automatic`] gives back to the chart's style.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Automatic {
+    Fill,
+    Line,
+    Width,
+}
+
+/// How a part is drawn now ([`chart_looks`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShownLook {
+    /// Its inside, or none for a part that is only a line.
+    pub fill: Option<ShownColor>,
+    pub line: ShownColor,
+    /// How wide its line is, in EMU, where the chart says so.
+    pub width: Option<u32>,
+    /// A preset of DrawingML, where the chart says so.
+    pub dash: Option<String>,
+}
+
+/// A color as [`ShownLook`] has it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ShownColor {
+    /// What the chart's style gives the part.
+    Automatic,
+    None,
+    /// `RRGGBB`.
+    Solid(String),
+    /// Colors that run into each other, a pattern, or a color of the theme that is not there.
+    Other,
 }
 
 /// What changes about the letters of a chart's text. What is not there stays.
@@ -543,8 +579,8 @@ impl PartLook {
                 let first = gradient.stops.first().and_then(|(_, color)| color.clone());
                 (paint.fill, paint.no_fill, paint.gradient, paint.alpha) = (first, false, Some(gradient.clone()), None);
             }
-            // A text is changed where it is ([`lettered`]).
-            Self::Font(_) => {}
+            // These are changed where they are ([`lettered`], [`automatic`]).
+            Self::Font(_) | Self::Automatic(_) => {}
             Self::Shadow(shadow) => paint.shadow.clone_from(shadow),
         }
     }
@@ -563,9 +599,179 @@ impl PartLook {
             Self::Dash(dash) => border.dash = Some(dash.clone()),
             // That field has one color.
             Self::Blend(_) => *fill = None,
-            Self::Font(_) | Self::Shadow(_) => {}
+            Self::Font(_) | Self::Shadow(_) | Self::Automatic(_) => {}
         }
     }
+}
+
+/// How the chart itself and the parts are drawn that have no settings but their fill and their line, and the titles.
+pub fn chart_looks(chart: &Chart, view: &crate::ChartView) -> Vec<(Option<ChartPiece>, ShownLook)> {
+    let style = crate::chart_styles::matching(chart);
+    let nothing = ChartPaint::default();
+    let solid = |color: Option<&String>| color.filter(|color| color.len() == 6 && color.bytes().all(|b| b.is_ascii_hexdigit())).cloned().map_or(ShownColor::Other, ShownColor::Solid);
+    // `fill` and `line` are the colors that are drawn. A part that is only a line has none inside.
+    let look = |own: &ChartPaint, style: &ChartPaint, inside: bool, fill: Option<&String>, line: Option<&String>| ShownLook {
+        fill: inside.then(|| {
+            if (&own.fill, own.no_fill, &own.gradient) == (&style.fill, style.no_fill, &style.gradient) {
+                ShownColor::Automatic
+            } else if own.no_fill {
+                ShownColor::None
+            } else if own.gradient.is_some() {
+                ShownColor::Other
+            } else {
+                solid(fill)
+            }
+        }),
+        line: if (&own.line, own.no_line) == (&style.line, style.no_line) {
+            ShownColor::Automatic
+        } else if own.no_line {
+            ShownColor::None
+        } else {
+            solid(line)
+        },
+        width: own.width,
+        dash: own.dash.clone(),
+    };
+    // What this session changed is in the older fields, and counts first.
+    let framed = |fill: &Option<String>, paint: &ChartPaint, border: &calc_doc_model::ChartBorder| ChartPaint {
+        fill: fill.clone().or_else(|| paint.fill.clone()),
+        no_fill: paint.no_fill && fill.is_none(),
+        gradient: paint.gradient.clone().filter(|_| fill.is_none()),
+        line: border.color.clone().or_else(|| paint.line.clone()),
+        no_line: border.none || paint.no_line && *border == Default::default(),
+        width: border.width,
+        dash: border.dash.clone(),
+        ..Default::default()
+    };
+    let area = |chart: &Chart| framed(&chart.area_fill, &chart.area_paint, &chart.area_border);
+    let plot = |chart: &Chart| framed(&chart.plot_fill, &chart.plot_paint, &chart.plot_border);
+    let mut looks = vec![
+        (None, look(&area(chart), &area(&style), true, view.area_paint.fill.as_ref(), view.area_paint.line.as_ref())),
+        (Some(ChartPiece::PlotArea), look(&plot(chart), &plot(&style), true, view.plot_paint.fill.as_ref(), view.plot_paint.line.as_ref())),
+    ];
+    let mut element = |piece, key: &str| {
+        let shown = view.element_paint.get(key);
+        let (own, style) = (chart.element_paint.get(key).unwrap_or(&nothing), style.element_paint.get(key).unwrap_or(&nothing));
+        looks.push((Some(piece), look(own, style, true, shown.and_then(|shown| shown.fill.as_ref()), shown.and_then(|shown| shown.line.as_ref()))));
+    };
+    if view.title.is_some() {
+        element(ChartPiece::Title, "title");
+    }
+    if chart.legend.is_some() {
+        element(ChartPiece::Legend, "legend");
+    }
+    for axis in chart.axes.iter().filter(|axis| axis.title.is_some() || axis.title_formula.is_some()) {
+        element(ChartPiece::AxisTitle(axis.id), &format!("axis-title:{}", axis.id));
+    }
+    if let Some(table) = &chart.data_table {
+        let shown = view.data_table.as_ref().map(|table| &table.paint);
+        let style = style.data_table.as_ref().map_or(&nothing, |table| &table.paint);
+        // Its inside is not drawn, so it isn't offered.
+        looks.push((Some(ChartPiece::DataTable), look(&table.paint, style, false, None, shown.and_then(|shown| shown.line.as_ref()))));
+    }
+    for axis in &chart.axes {
+        let of = |axes: &[calc_doc_model::ChartAxis], minor: bool| {
+            let axis = axes.iter().find(|own| own.id == axis.id)?;
+            let mut paint = if minor { axis.minor_gridlines.clone()? } else { axis.major_gridlines.clone()? };
+            if let (false, Some(color)) = (minor, &axis.major_gridline_color) {
+                paint.line = Some(color.clone());
+            }
+            Some(paint)
+        };
+        for minor in [false, true] {
+            if let Some(own) = of(&chart.axes, minor) {
+                let shown = of(&view.axes, minor).and_then(|shown| shown.line);
+                let piece = ChartPiece::Gridlines { axis: axis.id, minor };
+                looks.push((Some(piece), look(&own, &of(&style.axes, minor).unwrap_or_default(), false, None, shown.as_ref())));
+            }
+        }
+    }
+    for (at, plot) in chart.plots.iter().enumerate() {
+        let (Some(plain), Some(shown)) = (style.plots.get(at), view.plots.get(at)) else { continue };
+        for (there, piece, own, style, shown) in [
+            (plot.drop_lines, ChartPiece::DropLines, &plot.drop_paint, &plain.drop_paint, &shown.drop_paint),
+            (plot.high_low_lines, ChartPiece::HighLowLines, &plot.high_low_paint, &plain.high_low_paint, &shown.high_low_paint),
+            (plot.up_down_bars, ChartPiece::UpDownBars, &plot.up_paint, &plain.up_paint, &shown.up_paint),
+        ] {
+            if !there || looks.iter().any(|(held, _)| *held == Some(piece)) {
+                continue;
+            }
+            let bars = piece == ChartPiece::UpDownBars;
+            let mut look = look(own, style, bars, shown.fill.as_ref(), shown.line.as_ref());
+            // The bars up and down are one part here. A file can give them colors of their own.
+            if bars && (&plot.down_paint.fill, plot.down_paint.no_fill, &plot.down_paint.gradient) != (&own.fill, own.no_fill, &own.gradient) {
+                look.fill = Some(ShownColor::Other);
+            }
+            looks.push((Some(piece), look));
+        }
+    }
+    looks
+}
+
+/// Gives this of a part back to the chart's style. The rest of its look stays.
+fn automatic(chart: &mut Chart, piece: Option<ChartPiece>, what: Automatic) -> Result<(), String> {
+    const GONE: &str = "This part of the chart no longer exists.";
+    let mut style = chart.clone();
+    matched(&mut style, piece)?;
+    let give = |now: &mut ChartPaint, style: &ChartPaint| match what {
+        Automatic::Fill => (now.fill, now.no_fill, now.gradient, now.alpha) = (style.fill.clone(), style.no_fill, style.gradient.clone(), style.alpha),
+        Automatic::Line => (now.line, now.no_line) = (style.line.clone(), style.no_line),
+        Automatic::Width => now.width = style.width,
+    };
+    // A part that has its fill and its outline in the older fields too.
+    let give_framed = |now: (&mut Option<String>, &mut ChartPaint, &mut calc_doc_model::ChartBorder), style: (&Option<String>, &ChartPaint, &calc_doc_model::ChartBorder)| {
+        give(now.1, style.1);
+        match what {
+            Automatic::Fill => now.0.clone_from(style.0),
+            Automatic::Line => (now.2.color, now.2.none) = (style.2.color.clone(), style.2.none),
+            Automatic::Width => now.2.width = style.2.width,
+        }
+    };
+    match piece {
+        None => give_framed((&mut chart.area_fill, &mut chart.area_paint, &mut chart.area_border), (&style.area_fill, &style.area_paint, &style.area_border)),
+        Some(ChartPiece::PlotArea) => {
+            give_framed((&mut chart.plot_fill, &mut chart.plot_paint, &mut chart.plot_border), (&style.plot_fill, &style.plot_paint, &style.plot_border));
+        }
+        Some(piece @ (ChartPiece::Title | ChartPiece::Legend | ChartPiece::AxisTitle(_))) => {
+            let key = match piece {
+                ChartPiece::Title => "title".to_owned(),
+                ChartPiece::AxisTitle(id) => format!("axis-title:{id}"),
+                _ => "legend".to_owned(),
+            };
+            let mut now = chart.element_paint.remove(&key).unwrap_or_default();
+            give(&mut now, &style.element_paint.get(&key).cloned().unwrap_or_default());
+            if now != ChartPaint::default() {
+                chart.element_paint.insert(key, now);
+            }
+        }
+        Some(ChartPiece::DataTable) => {
+            let style = style.data_table.map(|table| table.paint).unwrap_or_default();
+            give(&mut chart.data_table.as_mut().ok_or(GONE)?.paint, &style);
+        }
+        Some(ChartPiece::Gridlines { axis, minor }) => {
+            let style = style.axes.iter().find(|own| own.id == axis).ok_or(GONE)?;
+            let axis = chart.axes.iter_mut().find(|own| own.id == axis).ok_or(GONE)?;
+            let (now, held) = if minor { (&mut axis.minor_gridlines, &style.minor_gridlines) } else { (&mut axis.major_gridlines, &style.major_gridlines) };
+            give(now.as_mut().ok_or(GONE)?, held.as_ref().ok_or(GONE)?);
+            if !minor && what == Automatic::Line {
+                axis.major_gridline_color.clone_from(&style.major_gridline_color);
+            }
+        }
+        Some(piece @ (ChartPiece::DropLines | ChartPiece::HighLowLines | ChartPiece::UpDownBars)) => {
+            for (plot, style) in chart.plots.iter_mut().zip(&style.plots) {
+                match piece {
+                    ChartPiece::DropLines => give(&mut plot.drop_paint, &style.drop_paint),
+                    ChartPiece::HighLowLines => give(&mut plot.high_low_paint, &style.high_low_paint),
+                    _ => {
+                        give(&mut plot.up_paint, &style.up_paint);
+                        give(&mut plot.down_paint, &style.down_paint);
+                    }
+                }
+            }
+        }
+        Some(_) => return Err("Reset this part of the chart to match the style instead.".into()),
+    }
+    Ok(())
 }
 
 /// Draws `piece` in another way; without one the chart as a whole, which is its area.
@@ -574,6 +780,9 @@ fn painted(chart: &mut Chart, piece: Option<ChartPiece>, look: &PartLook) -> Res
     const NO_INSIDE: &str = "This part of a chart is only a line and has no fill.";
     if let PartLook::Font(change) = look {
         return lettered(chart, piece, change);
+    }
+    if let PartLook::Automatic(what) = look {
+        return automatic(chart, piece, *what);
     }
     if matches!(look, PartLook::Shadow(_)) && matches!(piece, Some(
         ChartPiece::Axis(_) | ChartPiece::Gridlines { .. } | ChartPiece::ErrorBars(_) | ChartPiece::Trendline { .. }
@@ -1193,23 +1402,36 @@ impl InSpace {
             "area-3d-stacked" => ("area-stacked", "area3DChart", "stacked"),
             "area-3d-percent" => ("area-percent", "area3DChart", "percentStacked"),
             "pie-3d" => return Some(Self { flat: "pie", plot: "pie3DChart", grouping: None }),
+            "pie-of-pie" | "bar-of-pie" => return Some(Self { flat: "pie", plot: "ofPieChart", grouping: None }),
+            "surface" | "surface-wireframe" => return Some(Self { flat: "area", plot: "surface3DChart", grouping: None }),
+            "contour" | "contour-wireframe" => return Some(Self { flat: "area", plot: "surfaceChart", grouping: None }),
             _ => return None,
         };
         Some(Self { flat, plot, grouping: Some(grouping) })
     }
 
     /// Makes the flat chart one in space, seen from where Excel puts a new one.
-    fn raise(&self, chart: &mut Chart) {
+    fn raise(&self, chart: &mut Chart, kind: &str) {
         let Some(plot) = chart.plots.first_mut() else { return };
         plot.kind = self.plot.into();
         plot.grouping = self.grouping.map(str::to_owned);
         plot.bar_overlap = 0;
         plot.series.iter_mut().for_each(|series| series.marker = None);
-        let deep = self.grouping == Some("standard");
+        if self.plot == "ofPieChart" {
+            plot.bar_gap = 150;
+            let kind = if kind == "bar-of-pie" { "bar" } else { "pie" };
+            for (setting, value) in [("ofPieType", kind), ("secondPieSize", "75"), ("serLines", "1")] {
+                plot.settings.insert(setting.into(), value.into());
+            }
+            return;
+        }
+        let surface = self.plot.starts_with("surface");
+        plot.wireframe = kind.ends_with("-wireframe");
+        let deep = surface || self.grouping == Some("standard");
         if self.plot == "bar3DChart" {
             plot.settings.insert("shape".into(), "box".into());
         }
-        if self.grouping.is_some() {
+        if surface || self.grouping.is_some() {
             // The third axis has the names of the series; a chart without one says 0.
             plot.axis_ids.truncate(2);
             plot.axis_ids.push(if deep { DEPTH_AXIS } else { 0 });
@@ -1229,6 +1451,7 @@ impl InSpace {
         let view = match self.plot {
             "pie3DChart" => ["30", "0", "100", "0"],
             "bar3DChart" => ["15", "20", "100", "1"],
+            "surfaceChart" => ["90", "0", "100", "0"],
             _ => ["15", "20", "100", "0"],
         };
         for (setting, value) in ["rotX", "rotY", "depthPercent", "rAngAx"].into_iter().zip(view) {
@@ -1248,8 +1471,9 @@ const DEPTH_AXIS: u32 = 5;
 
 fn as_kind(host: &HostState, sheet: SheetId, held: &Chart, kind: &str) -> Result<Vec<CellEdit>, String> {
     let space = InSpace::of(kind);
+    let wanted = kind;
     let kind = space.as_ref().map_or(kind, |space| space.flat);
-    let stood = held.plots.iter().any(|plot| plot.kind.contains("3D"));
+    let stood = held.plots.iter().any(|plot| plot.kind.contains("3D") || matches!(plot.kind.as_str(), "ofPieChart" | "surfaceChart"));
     let fail = |reason: &str| reason.to_owned();
     let in_file = held.copy_of.is_some() || chart::file_held(host, &held.part) && !held.made;
     if in_file && held.plots.len() == 1 && space.is_none() && !stood {
@@ -1449,7 +1673,7 @@ fn as_kind(host: &HostState, sheet: SheetId, held: &Chart, kind: &str) -> Result
             // A pie is seen from another side than columns.
             changed.settings.retain(|key, _| !key.starts_with("view3D/"));
         }
-        space.raise(&mut changed);
+        space.raise(&mut changed, wanted);
     }
     replaced(host, sheet, &held.part, changed)
 }
@@ -1562,6 +1786,27 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
         ChartDesign::Look(piece, look) => {
             let mut changed = held.clone();
             painted(&mut changed, *piece, look)?;
+            replaced(host, sheet, part, changed)
+        }
+        ChartDesign::PartFormat { piece, looks, legend } => {
+            let mut changed = held.clone();
+            for look in looks {
+                painted(&mut changed, *piece, look)?;
+            }
+            if let Some((place, over)) = legend {
+                if changed.legend.is_none() {
+                    return Err("This part of the chart no longer exists.".into());
+                }
+                if modern && *over != changed.looks.legend_over {
+                    return Err("The legend of this kind of chart cannot lie over the plot.".into());
+                }
+                // A legend that someone moved goes back to a side of the chart.
+                if changed.legend.as_ref() != Some(place) {
+                    changed.legend = Some(place.clone());
+                    changed.element_place.remove("legend");
+                }
+                changed.looks.legend_over = *over;
+            }
             replaced(host, sheet, part, changed)
         }
         ChartDesign::MatchStyle(piece) => {

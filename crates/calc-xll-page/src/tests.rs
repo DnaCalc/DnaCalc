@@ -124,6 +124,9 @@ impl AddinLink for StandIn {
                 answer(excel12(serve, XL_SET, &[here, plain(&CalcValue::number(8.))]));
                 answer(excel12(serve, XL_DNA_OBJECT, &[plain(&CalcValue::number(0.))]));
                 answer(excel12(serve, XL_DNA_PANE, &[plain(&text("Order"))]));
+                // The list of a dialog box is a name that the add-in sets.
+                answer(excel12(serve, XLF_SET_NAME, &[plain(&text("Fruit")), plain(&text("Fig"))]));
+                answer(excel12(serve, XLF_DIALOG_BOX, &[plain(&text("a table"))]));
                 answer(excel12(serve, XL_COMMAND | 141, &[]))
             }
             "Alert" => answer(excel12(serve, XL_COMMAND | 118, &[])),
@@ -430,6 +433,13 @@ impl MacroWorkbook for Desk {
         self.done.borrow_mut().push(format!("pane call of {}", operands.len()));
         Ok(CalcValue::logical(true))
     }
+    fn dialog(&self, table: &CalcValue, names: &dyn calc_xll_values::AddinNames) -> Result<CalcValue, (i32, String)> {
+        assert_eq!((names.value("FRUIT"), names.value("NUTS")), (Some(text("Fig")), None));
+        names.set("Nuts", CalcValue::number(2.));
+        assert_eq!(names.value("NUTS"), Some(CalcValue::number(2.)));
+        self.done.borrow_mut().push("dialog box".into());
+        Ok(table.clone())
+    }
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -441,7 +451,7 @@ fn a_command_works_on_the_workbook_it_is_run_on() {
     assert!(functions.bind(None, "EDIT").is_none());
     let desk = Desk { sheet: Formula::new().cell.sheet(), done: RefCell::default() };
     xll.run("Edit", &desk).unwrap();
-    assert_eq!(*desk.done.borrow(), ["R2C2 = Some(8.0)", "object call of 1", "pane call of 1", "command 141"]);
+    assert_eq!(*desk.done.borrow(), ["R2C2 = Some(8.0)", "object call of 1", "pane call of 1", "dialog box", "command 141"]);
     let answers = addin.answers.take();
     assert!(answers.iter().all(|(status, _)| *status == SUCCESS), "{answers:?}");
     assert_eq!(answers[1].1, plain(&CalcValue::number(7.)));

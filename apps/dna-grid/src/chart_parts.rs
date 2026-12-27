@@ -537,8 +537,12 @@ fn surface(
                 }
                 grid();
             }
-            on:dblclick=move |_| if let Some(open) = super::charts::opened(untrack(|| chosen_part(session)).filter(|part| !matches!(part, ChartPart::AxisTitle(_) | ChartPart::Label { .. }))) {
-                let _ = session.command(open);
+            on:dblclick=move |_| {
+                let part = untrack(|| chosen_part(session));
+                // The second click began to write in these.
+                if !matches!(part, Some(ChartPart::Title | ChartPart::AxisTitle(_) | ChartPart::Label { .. })) && let Some(open) = super::charts::opened(part) {
+                    let _ = session.command(open);
+                }
             }
             on:contextmenu=move |event| {
                 let now = untrack(|| chosen_part(session));

@@ -25869,10 +25869,45 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-add-in=Page][data-state=NotLoaded]", true)),
             Action::Wait(Check::Absent("[data-dnacalc=add-in-pane]")),
             Action::Wait(Check::Text("[data-cell=A3]", "#NAME?")),
+            // Another add-in's macros wait for a dialog box and for messages. A wrong entry keeps the box, below a message.
+            Action::WriteDownload("Dialogs.wasm", include_bytes!("../fixtures/dialog_addin.wasm")),
+            Action::UploadDownloadsTo(&["Dialogs.wasm"], "add-in-file"),
+            Action::Wait(Check::Rendered("[data-add-in=Dialogs][data-state=Held]", true)),
+            Action::Click("add-in-approve"),
+            Action::Wait(Check::Rendered("[data-add-in=Dialogs][data-state=Loaded]", true)),
+            Action::Click("[data-dnacalc='add-in-run'][data-command='AskOrder']"),
+            Action::Wait(Check::Rendered("[data-dnacalc=add-in-dialog] [data-control=item5]", true)),
+            Action::Into("[data-dnacalc=add-in-dialog] [data-control=item5]", "x"),
+            Action::Click("[data-dnacalc=add-in-dialog] [data-control=item1]"),
+            Action::Wait(Check::Rendered("[data-dnacalc=add-in-message]", true)),
+            Action::KeyChord("", "\u{e007}"),
+            Action::Wait(Check::Absent("add-in-message")),
+            Action::Into("[data-dnacalc=add-in-dialog] [data-control=item5]", "77"),
+            Action::Click("[data-dnacalc=add-in-dialog] [data-control=item1]"),
+            Action::Wait(Check::Absent("add-in-dialog")),
+            Action::Wait(Check::Text("[data-cell=A1]", "1")),
+            Action::Wait(Check::Text("[data-cell=A4]", "Pie")),
+            Action::Wait(Check::Text("[data-cell=A6]", "77")),
+            Action::Click("[data-dnacalc='add-in-run'][data-command='AskTwice']"),
+            Action::Wait(Check::TextContains("[data-dnacalc=add-in-message]", "The first?")),
+            Action::KeyChord("", "\u{e007}"),
+            Action::Wait(Check::TextContains("[data-dnacalc=add-in-message]", "The second?")),
+            Action::KeyChord("", "\u{e00c}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "TRUE")),
+            Action::Wait(Check::Text("[data-cell=A2]", "FALSE")),
             Action::Click("dialog-cancel"),
             Action::Wait(Check::Absent("dialog")),
+            // From its toolbar, with no window in between, the person points at the cell for the box that takes one.
+            Action::Ribbon("TabAddIns", &["addin-page-dialogs-wasm-TabAddIns-tool-0-0"]),
+            Action::Wait(Check::Rendered("[data-dnacalc=add-in-dialog] [data-control=item7]", true)),
+            Action::Click("[data-dnacalc=add-in-dialog] [data-control=item7]"),
+            Action::Click("[data-cell=C5]"),
+            Action::Wait(Check::Value("[data-dnacalc=add-in-dialog] [data-control=item7]", "$C$5")),
+            Action::KeyChord("", "\u{e007}"),
+            Action::Wait(Check::Absent("add-in-dialog")),
+            Action::Wait(Check::Text("[data-cell=A8]", "R5C3")),
         ],
-        checks: &[Check::Text("[data-cell=A3]", "#NAME?")],
+        checks: &[Check::Text("[data-cell=A8]", "R5C3")],
     },
     // The two add-ins of the next cases answer when a formula of the case lets them (Slow.OPEN, Live.UPTO), so that no value
     // is there for a moment only.
@@ -28239,7 +28274,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         name: "Classic writes the formula of a series and of a title in the formula bar",
         actions: &[
             Action::Click("[data-cell=A1]"),
-            Action::Keys("grid", "Area\u{e004}Q1\u{e004}Q2\u{e004}Plan\u{e007}East\u{e004}4\u{e004}6\u{e004}5\u{e007}West\u{e004}9\u{e004}2\u{e004}3\u{e007}North\u{e004}5\u{e004}7\u{e004}8\u{e007}"),
+            Action::Keys("grid", "Area\u{e004}Q1\u{e004}Q2\u{e004}Plan\u{e007}East\u{e004}4\u{e004}6\u{e004}5\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=D2]", "5")),
+            Action::Keys("grid", "West\u{e004}9\u{e004}2\u{e004}3\u{e007}North\u{e004}5\u{e004}7\u{e004}8\u{e007}"),
             Action::Wait(Check::Text("[data-cell=D4]", "8")),
             Action::Click("[data-cell=A1]"),
             Action::Drag("[data-cell=A1]", "[data-cell=C4]"),
@@ -28550,6 +28587,77 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("mode", "Ready"), Check::Absent("[data-dnacalc=refusal]")],
     },
+    // Format Chart Element draws the parts that are only lines or boxes, and moves the legend. Format Selection, a
+    // double-click, the right-click menu and More Options open it for their part.
+    Case {
+        name: "Classic formats the gridlines, drop lines and legend of a chart",
+        actions: &[
+            Action::Window(1900, 1000),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Week\u{e004}Sales\u{e004}Costs\u{e007}One\u{e004}4\u{e004}3\u{e007}Two\u{e004}9\u{e004}5\u{e007}Three\u{e004}7\u{e004}6\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C4]", "6")),
+            Action::Click("[data-cell=A1]"),
+            Action::Drag("[data-cell=A1]", "[data-cell=C4]"),
+            Action::Keys("grid", "\u{e00a}\u{e031}\u{e000}"),
+            Action::Wait(Check::Js("the chart is there", "(() => { \
+                window.dnaChart = () => { const url = document.querySelector('[data-worksheet-chart] img')?.src ?? ''; return url.includes('base64,') ? atob(url.split('base64,')[1]) : ''; }; \
+                window.dnaTags = (kind) => window.dnaChart().match(new RegExp(`<[a-z]+ data-dnacalc=.${kind}.[^>]*>`, 'g')) ?? []; \
+                return document.querySelector('[data-dnacalc=chart-parts] [data-series]'); })()")),
+            // The lines of the values, from the menu of the chart's elements.
+            Action::Ribbon("chart", &["TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu", "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartGridlinesGallery", "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartGridlinesGallery.options"]),
+            Action::Wait(Check::Rendered("[data-dialog='format-part'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js("it is for the gridlines, which have no inside and no place", "(() => { const list = document.querySelector(\"[data-field='format-part.element']\"); \
+                return !document.querySelector(\"[data-field='format-part.fill']\") && !document.querySelector(\"[data-field='format-part.place']\") && !!list; })()")),
+            Action::Choose("[data-field='format-part.line-color']", "C00000"),
+            Action::Wait(Check::Value("[data-field='format-part.line']", "solid")),
+            Action::Into("[data-field='format-part.width']", "1.5"),
+            Action::Choose("[data-field='format-part.dash']", "dash"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='format-part']")),
+            Action::Wait(Check::Js("the gridlines are red, wide and broken", "(() => { const lines = window.dnaTags('chart-gridline'); \
+                return lines.length > 3 && lines.every(line => /#C00000/i.test(line) && line.includes('stroke-dasharray') && line.includes('stroke-width=\"2')); })()")),
+            // The legend goes to the top over the plot, from its right-click menu.
+            Action::Ribbon("chart", &["TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu", "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartLegend", "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartLegend.right"]),
+            Action::Wait(Check::Js("the legend is there", "document.querySelector('[data-dnacalc=chart-parts] [data-dnacalc=chart-legend]')")),
+            Action::ContextClick("[data-dnacalc=chart-parts] [data-dnacalc=chart-legend]", false),
+            Action::Wait(Check::Rendered("[data-dnacalc=worksheet-object-menu]", true)),
+            Action::Click("[data-dnacalc=worksheet-object-menu] [data-command='classic.format-chart-part']"),
+            Action::Wait(Check::Value("[data-field='format-part.place']", "right")),
+            Action::Choose("[data-field='format-part.place']", "top"),
+            Action::Click("[data-field='format-part.apart']"),
+            Action::Choose("[data-field='format-part.fill-color']", "FFC000"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='format-part']")),
+            Action::Wait(Check::Js("it stands at the top, with a color behind it", "window.dnaChart().includes('data-dnacalc=\"chart-legend\" data-position=\"t\"') && window.dnaTags('chart-element-paint').some(box => box.includes('legend') && /#FFC000/i.test(box))")),
+            // Columns have no drop lines, so the chart becomes one of lines.
+            Action::Click("[data-dnacalc=chart-parts] [data-series]"),
+            Action::KeyChord("\u{e008}", "\u{e03a}"),
+            Action::Click("[data-dnacalc=worksheet-object-menu] [data-command='classic.chart-kind']"),
+            Action::Wait(Check::Rendered("[data-dialog='chart-kind'][data-dialog-ready='true']", true)),
+            Action::Choose("[data-field='chart.kind']", "Line"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='chart-kind']")),
+            // Drop lines, by Format Selection, and a double-click on one shows what they have now.
+            Action::Ribbon("chart", &["TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu", "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartLines", "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartLines.drop"]),
+            Action::Wait(Check::Js("a line drops from each point", "window.dnaTags('chart-drop-line').length === 6")),
+            Action::Click("[data-ribbon-tab='chart-format']"),
+            Action::Choose("[data-node-choices$='ChartElementSelector']", "Drop Lines"),
+            Action::Wait(Check::Value("[data-node$='ChartElementSelector']", "Drop Lines")),
+            Action::Ribbon("chart-format", &["TabSetChartTools.TabChartToolsFormatNew.GroupChartCurrentSelection.ChartFormatSelection"]),
+            Action::Wait(Check::Value("[data-field='format-part.line']", "automatic")),
+            Action::Choose("[data-field='format-part.line-color']", "0070C0"),
+            Action::Into("[data-field='format-part.width']", "3"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='format-part']")),
+            Action::Wait(Check::Js("they are blue and wide", "window.dnaTags('chart-drop-line').every(line => /#0070C0/i.test(line) && line.includes('stroke-width=\"4\"'))")),
+            Action::DoubleClick("[data-dnacalc=chart-parts] [data-dnacalc=chart-drop-line][data-point='1']"),
+            Action::Wait(Check::Value("[data-field='format-part.width']", "3")),
+            Action::Wait(Check::Value("[data-field='format-part.line']", "solid")),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("[data-dialog='format-part']")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -28562,7 +28670,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 732;
+const DIALOG_CASES: usize = 733;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -33234,4 +33342,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("drag-frozen-panes", 729),
     dialog_single_case("chart-range-drag", 730),
     dialog_single_case("press-selects", 731),
+    dialog_single_case("chart-part-formats", 732),
 ];

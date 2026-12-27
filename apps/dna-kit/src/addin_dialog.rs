@@ -1,5 +1,7 @@
-//! The dialog box of a C API add-in (`DIALOG.BOX`), while its command waits for the person. The program sends the form and
-//! hears each thing the person does in it (`desktop:dialog:` in desktop-bridge.js), as the add-in's modal panes do.
+//! The dialog box of a C API add-in (`DIALOG.BOX`) and its message box (`ALERT`), while its command waits for the person.
+//! The program sends the form and hears each thing the person does in it (`calc_host::dialog_page` has the messages), as
+//! the add-in's modal panes do. The messages go the way of VBA's forms (`__dnacalcFormCarrier`), which every program
+//! that shows this page has.
 
 use crate::form_panes::dialog;
 use dna_forms::{Form, wire};
@@ -8,17 +10,25 @@ use web_sys::js_sys;
 use leptos::wasm_bindgen::{JsCast, JsValue, closure::Closure};
 use serde_json::{Value, json};
 
+const MARK: &str = "dialog:";
+
+fn carrier(call: &str, with: &JsValue) {
+    let carrier = js_sys::Reflect::get(&window(), &JsValue::from_str("__dnacalcFormCarrier")).ok().filter(JsValue::is_object);
+    let Some(carrier) = carrier else { return };
+    let call = js_sys::Reflect::get(&carrier, &JsValue::from_str(call)).ok().and_then(|call| call.dyn_into::<js_sys::Function>().ok());
+    if let Some(call) = call {
+        let _ = call.call1(&carrier, with);
+    }
+}
+
 /// Send the program something about the dialog box.
 fn send(said: &Value) {
-    let desktop = js_sys::Reflect::get(&window(), &JsValue::from_str("__dnacalcDesktop"));
-    let command = desktop.and_then(|desktop| js_sys::Reflect::get(&desktop, &JsValue::from_str("command")));
-    if let Ok(Ok(command)) = command.map(|command| command.dyn_into::<js_sys::Function>()) {
-        let _ = command.call1(&JsValue::NULL, &JsValue::from_str(&format!("dialog:{said}")));
-    }
+    carrier("send", &JsValue::from_str(&format!("{MARK}{said}")));
 }
 
 pub fn mount(session: crate::Session) -> impl IntoView {
     let (form, failed, first) = (RwSignal::new(None::<Form>), RwSignal::new(None::<String>), RwSignal::new(None::<String>));
+    let message = RwSignal::new(None::<(String, i32)>);
     let open = Memo::new(move |_| form.with(Option::is_some));
     let ready = crate::pane_form::ready();
     let sent = StoredValue::new(0u64);
@@ -26,10 +36,16 @@ pub fn mount(session: crate::Session) -> impl IntoView {
         sent.update_value(|sent| *sent += 1);
         send(&json!({ "number": sent.get_value(), "event": event }));
     };
-    let hear = move |event: web_sys::Event| {
-        let text = js_sys::Reflect::get(&event, &JsValue::from_str("detail")).ok().and_then(|detail| detail.as_string());
-        let told: Value = text.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+    let hear = move |text: JsValue| {
+        let text = text.as_string();
+        let Some(told) = text.as_deref().and_then(|text| text.strip_prefix(MARK)) else { return };
+        let told: Value = serde_json::from_str(told).unwrap_or_default();
+        if let Some(text) = told["ask"]["text"].as_str() {
+            message.set(Some((text.to_owned(), told["ask"]["buttons"].as_i64().unwrap_or_default() as i32)));
+            return send(&json!({ "shown": true }));
+        }
         if told["form"].is_null() {
+            message.set(None);
             return form.set(None);
         }
         if told["new"] == true {
@@ -46,13 +62,20 @@ pub fn mount(session: crate::Session) -> impl IntoView {
                 }
                 send(&json!({ "shown": true }));
             }
-            Err(why) => send(&json!({ "failed": why })),
+            Err(why) => {
+                leptos::logging::error!("An add-in's dialog box: {why}");
+                send(&json!({ "failed": why }));
+            }
         }
     };
-    let hear = Closure::<dyn FnMut(web_sys::Event)>::new(hear);
-    let _ = window().add_event_listener_with_callback("dnacalc-desktop-dialog", hear.as_ref().unchecked_ref());
+    let hear = Closure::<dyn FnMut(JsValue)>::new(hear);
+    carrier("listen", hear.as_ref());
     // The page has one of these for as long as it is there.
     hear.forget();
+    let answer = move |pressed: i32| {
+        message.set(None);
+        send(&json!({ "answered": pressed }));
+    };
     view! {
         <Show when=move || open.get()>
             {
@@ -60,5 +83,6 @@ pub fn mount(session: crate::Session) -> impl IntoView {
                 dialog(session, title, form, failed, first.into(), ready, tell, move || tell(json!({ "event": "cancel" })))
             }
         </Show>
+        {move || message.get().map(|(text, buttons)| crate::dialog::addin_message(text, buttons, answer))}
     }
 }

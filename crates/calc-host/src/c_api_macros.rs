@@ -2,7 +2,7 @@
 //! host without COM, where the add-in was rebuilt for Linux or for a page (dc-4oxcr).
 
 use crate::automation::WorkbookAutomation;
-pub use crate::c_api_dialog::{DialogStep, ShowDialog};
+pub use crate::c_api_dialog::{DialogScreen, DialogStep, ShowDialog};
 use calc_object_model::addin_calls::AddinObjects;
 use calc_value::{CalcArray, CalcValue, CellKey, EXCEL_TEXT_MAX_UTF16_CODE_UNITS, ExcelText, GridArea, ReferenceLike, SheetId};
 pub use calc_xll_values::{MacroWorkbook, RibbonText};
@@ -292,7 +292,7 @@ impl MacroWorkbook for AddinWorkbook {
         self.escaped.set(escaped && keep);
         escaped
     }
-    fn dialog(&self, table: &CalcValue, lists: &dyn Fn(&str) -> Option<CalcValue>) -> Result<CalcValue, (i32, String)> {
+    fn dialog(&self, table: &CalcValue, names: &dyn calc_xll_values::AddinNames) -> Result<CalcValue, (i32, String)> {
         use calc_xll_values::{FAILED, INVALID_FUNCTION};
         let failed = |why: String| (FAILED, why);
         let read = |own: CalcValue| own.as_reference().map_or_else(|| Ok(own.clone()), |cells| self.read(cells));
@@ -300,12 +300,19 @@ impl MacroWorkbook for AddinWorkbook {
         let Some(cells) = table.as_array() else { return Ok(CalcValue::error(calc_value::WorksheetErrorCode::Value)) };
         let (model, _) = self.front().map_err(failed)?;
         let notation = ActiveNotation { workbook: self, model };
-        let mut dialog = crate::c_api_dialog::Dialog::new(cells, |name| lists(name).and_then(|own| read(own).ok()), &notation).map_err(failed)?;
         let runtime = self.model.runtime();
-        let show = runtime.dialog_box().ok_or((INVALID_FUNCTION, "dc-yovfx: DIALOG.BOX needs a program with a window".to_owned()))?;
+        let files = runtime.dialog_box().is_some_and(|screen| screen.files);
+        // Excel takes an array constant in the place of a name, and no reference.
+        let constant = |text: &str| text.trim_start_matches('=').starts_with('{').then(|| self.evaluate(text).ok()).flatten();
+        let list = |name: &str| names.value(name).and_then(|own| read(own).ok()).or_else(|| constant(name));
+        let mut dialog = crate::c_api_dialog::Dialog::new(cells, list, &notation, files).map_err(failed)?;
+        let screen = runtime.dialog_box().ok_or((INVALID_FUNCTION, "dc-yovfx: DIALOG.BOX needs a program with a window".to_owned()))?;
         let form = dialog.form();
-        if !show(&form, &mut |event| dialog.hear(event, &notation)) {
-            return Err((INVALID_FUNCTION, "dc-yovfx: DIALOG.BOX needs a window with a page that shows it".into()));
+        if !(screen.show)(&form, &mut |event| dialog.hear(event, &notation)) {
+            return Err((INVALID_FUNCTION, "dc-yovfx: no window has shown this DIALOG.BOX to its end".into()));
+        }
+        for (name, chosen) in dialog.choices() {
+            names.set(&name, chosen);
         }
         Ok(dialog.answer())
     }
