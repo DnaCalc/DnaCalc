@@ -10,10 +10,10 @@ The goal: nothing that takes Excel or DNA Calc more than 0.2 seconds is slower i
 - On one of them a one-cell edit took 0.90 s in DNA Calc and 0.22 s in Excel, with 424 MB against 332 MB. Excel's full recalculation came out faster than its own one-cell edit, so that clock is not trusted yet.
 - `docs/plan/VBA_PERFORMANCE.md` has 19 macro programs, timed as plain code and not yet working on a sheet (dc-tey4.7).
 - 1,773 of 1,799 macro workbooks open in DNA Calc on Linux: half within 0.2 s of processor time, 1% over 3 s, and five hit the two-minute limit (dc-n1myy). Excel has not been timed on them.
-- `cargo xtask bench --models` writes 21 kinds of workbooks in up to three sizes, and `tools/model-drive` drives them through the C library, the object model, COM or Excel, many repetitions each, and compares the values bit by bit (`tools/model-drive/README.md`).
+- `cargo xtask bench --models` writes 23 kinds of workbooks in up to three sizes, and `tools/model-drive` drives them through the C library, the object model, COM or Excel, many repetitions each, and compares the values bit by bit (`tools/model-drive/README.md`).
 - 47 of those workbooks, of the first 19 kinds and of 200 to 750,000 formulas, macro functions and event handlers among them, were calculated by Excel 16.0.20729 on 27 December 2026: 13.7 million answers. DNA Calc gives the same bits in every one, with one calculation thread or several (dc-f4ueu).
 - Excel's times of that day were taken on a busy PC and DNA Calc's in the cloud, so they only say where to look: calculating everything took DNA Calc 3 to 20 times as long, the most where formulas are short and many, and an edit in a large workbook less time than Excel. A fair comparison on one quiet PC is still to come.
-- The two newest kinds call the functions of an XLL and watch the application's events as an add-in does. Excel has not calculated them yet.
+- The four newest kinds use tables with structured references, what-if tables, the functions of an XLL, and a class that watches the application's events as an add-in does. Excel has not calculated them yet.
 - Nothing yet times saving, single functions, or the screen.
 
 ## What to time

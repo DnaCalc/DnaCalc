@@ -160,8 +160,8 @@ pub(super) enum Content {
     Spill(String, u32, f64),
     /// A non-anchor cell of a spill or data table (its cached value).
     Member(f64),
-    /// A one-input column data table, with its last row and first cached answer.
-    Table(u32, f64),
+    /// The first cell of a what-if data table: the attributes of its formula, and its own cached value.
+    Table(String, f64),
     /// A formula without a saved value.
     Uncalculated(String),
     /// A dynamic array without a saved value: how far it spills shows when it is calculated.
@@ -172,6 +172,14 @@ pub(super) enum Content {
 pub(super) struct Sheet {
     pub(super) name: String,
     pub(super) cells: Vec<(u32, u32, Content)>,
+    pub(super) table: Option<Table>,
+}
+
+/// A table (ListObject) from A1: its name, the headers that row 1 holds, and its last row.
+pub(super) struct Table {
+    pub(super) name: &'static str,
+    pub(super) headers: &'static [&'static str],
+    pub(super) last: u32,
 }
 
 /// A generated workbook: its sheets, and the input cell (sheet index, row, column) the edit sets.
@@ -368,7 +376,7 @@ impl Shape {
                     cells.push((row, 3, Content::Number(f64::from(row))));
                     let answer = value(0, row, 4);
                     let content = if row == 2 {
-                        Content::Table(n + 1, answer)
+                        Content::Table(format!(r#"ref="{}:D{}" r1="A1""#, a1(row, 4), n + 1), answer)
                     } else {
                         Content::Member(answer)
                     };
@@ -458,10 +466,12 @@ impl Shape {
                 sheets.push(Sheet {
                     name: "Sheet1".to_owned(),
                     cells,
+                    table: None,
                 });
                 sheets.push(Sheet {
                     name: "Sheet2".to_owned(),
                     cells: second,
+                    table: None,
                 });
                 return Generated { sheets, edit, iterate: false, macros: None };
             }
@@ -469,6 +479,7 @@ impl Shape {
         sheets.push(Sheet {
             name: "Sheet1".to_owned(),
             cells,
+            table: None,
         });
         Generated { sheets, edit, iterate: false, macros: None }
     }
@@ -485,6 +496,7 @@ pub(crate) fn formulas_package(formulas: &[&str]) -> Vec<u8> {
         sheets: vec![Sheet {
             name: "Sheet1".to_owned(),
             cells,
+            table: None,
         }],
         edit: (0, 1, 1),
         iterate: false,
@@ -576,6 +588,14 @@ impl Generated {
                 format!("xl/worksheets/sheet{id}.xml"),
                 worksheet(sheet, self.macros.is_some().then_some(id)).into_bytes(),
             ));
+            if let Some(table) = &sheet.table {
+                let _ = write!(
+                    types,
+                    r#"<Override PartName="/xl/tables/table{id}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"/>"#
+                );
+                parts.push((format!("xl/worksheets/_rels/sheet{id}.xml.rels"), TABLE_RELATIONSHIP.replace("{id}", &id.to_string()).into_bytes()));
+                parts.push((format!("xl/tables/table{id}.xml"), table.part(id).into_bytes()));
+            }
         }
         if spill {
             types.push_str(r#"<Override PartName="/xl/metadata.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml"/>"#);
@@ -703,10 +723,7 @@ fn worksheet(sheet: &Sheet, code: Option<usize>) -> String {
             Content::Formula(text, value) => {
                 write!(xml, r#"<c r="{at}"><f>{text}</f><v>{value}</v></c>"#)
             }
-            Content::Table(last, value) => write!(
-                xml,
-                r#"<c r="{at}"><f t="dataTable" ref="{at}:D{last}" r1="A1"/><v>{value}</v></c>"#
-            ),
+            Content::Table(attributes, value) => write!(xml, r#"<c r="{at}"><f t="dataTable" {attributes}/><v>{value}</v></c>"#),
             Content::Spill(text, rows, value) => write!(
                 xml,
                 r#"<c r="{at}" cm="1"><f t="array" ref="{at}:{}">{text}</f><v>{value}</v></c>"#,
@@ -719,8 +736,33 @@ fn worksheet(sheet: &Sheet, code: Option<usize>) -> String {
     if open_row.is_some() {
         xml.push_str("</row>");
     }
-    xml.push_str("</sheetData></worksheet>");
+    xml.push_str("</sheetData>");
+    if sheet.table.is_some() {
+        xml.push_str(r#"<tableParts count="1"><tablePart xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId1"/></tableParts>"#);
+    }
+    xml.push_str("</worksheet>");
     xml
+}
+
+const TABLE_RELATIONSHIP: &str = concat!(
+    r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
+    r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#,
+    r#"<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/table" Target="../tables/table{id}.xml"/></Relationships>"#,
+);
+
+impl Table {
+    fn part(&self, id: usize) -> String {
+        let (name, area) = (self.name, format!("A1:{}", a1(self.last, self.headers.len() as u32)));
+        let mut xml = format!(
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><table xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" id="{id}" name="{name}" displayName="{name}" ref="{area}" totalsRowShown="0"><autoFilter ref="{area}"/><tableColumns count="{}">"#,
+            self.headers.len()
+        );
+        for (at, header) in self.headers.iter().enumerate() {
+            let _ = write!(xml, r#"<tableColumn id="{}" name="{header}"/>"#, at + 1);
+        }
+        xml.push_str("</tableColumns></table>");
+        xml
+    }
 }
 
 /// The processor time of this process (every thread, user and kernel), in seconds.
