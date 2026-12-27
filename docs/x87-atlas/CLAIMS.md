@@ -145,6 +145,26 @@ to a midpoint to tell).
 | FYL2XP1 | `3fff:ec6a44d92ed0e787` | `bffc:bf9327d50de9045c` | RD | `bffe:8d4aeb063539d4a4` | `bffe:8d4aeb063539d4a5` |
 | FYL2XP1 | `bfff:bde688f2f8aa63eb` | `3ffd:cd5fbd8c520d9c2c` | RD | `bffe:b8cde0dad5efa4c9` | `bffe:b8cde0dad5efa4c8` |
 
+### Intel table cosine crossings (2026-12-27)
+
+FPTAN, FSIN, FCOS and FSINCOS use the same cubic P in the table
+correction for cosine. Atlas seed 7175 exposed differences on all
+four. In units of the 67th bit relative to ca15448818, solving the
+intervals on INTEL-6-60 gives −70 for P[2] and between −1,596,387
+and −1,595,636 inclusive for the magnitude of P[3], holding P[0]
+and P[1] fixed. We use −1,596,012. The sine cubic Q is unchanged.
+The probes leave its last magnitude between −2,681 and +10 steps
+with the preceding coefficients fixed.
+
+For P the ratio of successive phase speeds is nearly 15/4. Walk
+every fourth inner midpoint, solving for the drift that puts
+the outer sum at a midpoint too. Then vary the centre and sign
+of the displacement to expose the result. Across four rounding
+modes on 345 fresh crossings (seed 7210), the numbers of inputs
+that differed fell from 77, 33, 27 and 60 respectively to 0 each.
+See `intel_trig_table_cosine_crossings`. The two small polynomials
+use a different evaluation below 1/4 and need separate checks.
+
 ### Intel FPATAN inner cuts (2026-12-27)
 
 With t the reduced quotient, z = RN64(t cut64(t)), the table

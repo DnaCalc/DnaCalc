@@ -2514,12 +2514,13 @@ fn reduce_quadrant_66(u: &Unpacked) -> (Big, u8) {
 /// 1/4. The coefficients have 67 bits. Starting from the minimax polynomials
 /// (cos d and sin(d)/d), fix the first coefficient on that grid and recompute
 /// the others. See docs/x87-atlas/CLAIMS.md for the rounding intervals used
-/// to constrain P and G on INTEL-6-60 (dc-gj1cr.7).
+/// to constrain P and G on INTEL-6-60 (dc-gj1cr.7). Successive
+/// midpoints refine P[2] and bound the still provisional P[3].
 const FPTAN_TABLE_P: [Big; 4] = [
     Big { neg: false, e: -2, m: 0xFFFF_FFFF_FFFF_FF45_0000_0000_0000_0000 },
     Big { neg: true, e: -5, m: 0xAAAA_AAAA_AA73_9F5C_C000_0000_0000_0000 },
-    Big { neg: false, e: -10, m: 0xB60B_60A1_E636_5CEB_2000_0000_0000_0000 },
-    Big { neg: true, e: -16, m: 0xD007_311A_ADCA_8B1A_8000_0000_0000_0000 },
+    Big { neg: false, e: -10, m: 0xB60B_60A1_E636_5CE2_6000_0000_0000_0000 },
+    Big { neg: true, e: -16, m: 0xD007_311A_ADC7_7FCD_0000_0000_0000_0000 },
 ];
 const FPTAN_TABLE_Q: [Big; 4] = [
     Big { neg: false, e: -3, m: 0xAAAA_AAAA_AAAA_AA88_A000_0000_0000_0000 },
@@ -4237,6 +4238,24 @@ mod tests {
         ] {
             assert_eq!(intel::ext_fpatan(&value(y), &value(x), cw), value(expected), "{y:x} {x:x}");
         }
+    }
+
+    /// INTEL-6-60. Two successive cosine correction midpoints in the
+    /// table path, observable in the quotient and the individual results.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn intel_trig_table_cosine_crossings() {
+        let value = |h: u128| pack_raw(false, (h >> 64) as u16, h as u64);
+        let x = value(0x3ffe_9ab3_5475_c311_4a0a);
+        let c = value(0x3ffe_d2a9_9e6e_f5b9_557c);
+        let s = value(0x3ffe_9174_9696_93a7_7d95);
+        assert_eq!(intel::ext_tan(&x, 0x133f), value(0x3ffe_b0c2_6772_35e6_575d));
+        assert_eq!(intel::ext_cos(&x, 0x133f), c);
+        assert_eq!(intel::ext_sincos(&x, 0x133f), (s, c));
+        let x = value(0x3ffe_83a1_2c56_e2f2_d803);
+        assert_eq!(intel::ext_sin(&x, 0x173f), value(0x3ffd_fbcf_bf04_f83f_c706));
+        let x = value(0x3ffe_b9ec_8708_61dd_6109);
+        assert_eq!(intel::ext_tan(&x, 0x1b3f), value(0x3ffe_e362_0318_8310_5cb5));
     }
 
     /// INTEL-6-60, simultaneous crossings in the small even and odd series.
