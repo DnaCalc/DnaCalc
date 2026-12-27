@@ -1,11 +1,20 @@
-//! The text on the Mac's clipboard, for a macro's `MSForms.DataObject`. A page has its own way to the clipboard.
-use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
+//! What is on the Mac's clipboard, for a macro's `MSForms.DataObject` and for the page (`view.rs`).
+use objc2_app_kit::{NSPasteboard, NSPasteboardType, NSPasteboardTypeHTML, NSPasteboardTypeString};
 use objc2_foundation::NSString;
 
 /// The text on the clipboard, if it has one.
 pub fn text() -> Option<String> {
     // SAFETY: AppKit's own constant.
-    let kind = unsafe { NSPasteboardTypeString };
+    held(unsafe { NSPasteboardTypeString })
+}
+
+/// The HTML on the clipboard, if it has any.
+pub(super) fn html() -> Option<String> {
+    // SAFETY: AppKit's own constant.
+    held(unsafe { NSPasteboardTypeHTML })
+}
+
+fn held(kind: &NSPasteboardType) -> Option<String> {
     NSPasteboard::generalPasteboard().stringForType(kind).map(|text| text.to_string())
 }
 

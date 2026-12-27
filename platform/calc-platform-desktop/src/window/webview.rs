@@ -65,7 +65,7 @@ impl Files {
 pub struct WebView {
     window: Window,
     // Before `context`, which has to outlive it.
-    view: RefCell<Option<wry::WebView>>,
+    view: Rc<RefCell<Option<wry::WebView>>>,
     context: RefCell<WebContext>,
     scripts: RefCell<Vec<String>>,
     files: RefCell<Option<Files>>,
@@ -90,7 +90,7 @@ impl WebView {
         }
         Ok(Self {
             window: window_of(parent as usize).ok_or("the window closed during startup")?,
-            view: RefCell::default(),
+            view: Rc::default(),
             context: RefCell::new(WebContext::new(Some(options.user_data.to_owned()))),
             scripts: RefCell::new(vec![include_str!("shim.js").to_owned()]),
             files: RefCell::default(),
@@ -190,10 +190,20 @@ impl WebView {
         for script in self.scripts.borrow_mut().drain(..) {
             builder = builder.with_initialization_script(script);
         }
-        if let Some(handler) = self.message.take() {
+        let handler = self.message.take();
+        if handler.is_some() || cfg!(target_os = "macos") {
             let own = origin.clone();
+            #[cfg(target_os = "macos")]
+            let view = Rc::downgrade(&self.view);
             builder = builder.with_ipc_handler(move |request: Request<String>| {
-                if own.is_some() && page_origin(&request.uri().to_string()) == own {
+                if own.is_none() || page_origin(&request.uri().to_string()) != own {
+                    return;
+                }
+                #[cfg(target_os = "macos")]
+                if view.upgrade().is_some_and(|view| super::system::view::answer(view.borrow().as_ref(), request.body())) {
+                    return;
+                }
+                if let Some(handler) = &handler {
                     handler(request.into_body());
                 }
             });
