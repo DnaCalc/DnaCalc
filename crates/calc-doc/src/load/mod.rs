@@ -227,6 +227,10 @@ pub struct SheetActiveXControl {
     pub linked_cell: String,
     /// The cells its list comes from.
     pub list_fill_range: String,
+    /// Whether it prints with the sheet.
+    pub prints: bool,
+    /// Whether its class is loaded when the workbook opens.
+    pub auto_load: bool,
     pub anchor: Option<ChartAnchor>,
 }
 
