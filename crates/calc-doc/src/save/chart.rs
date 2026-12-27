@@ -368,10 +368,8 @@ fn source_with_xml(
             return Err(invalid("A stock chart keeps its number of series (dc-zjsg)"));
         }
         let mut indices = std::collections::BTreeSet::new();
-        if new.series.is_empty() || !new.series.iter().all(|s| indices.insert(s.index)) {
-            return Err(invalid(
-                "Use 1 to 255 series with distinct indices (dc-zjsg)",
-            ));
+        if !new.series.iter().all(|s| indices.insert(s.index)) {
+            return Err(invalid("Give each series an index of its own (dc-zjsg)"));
         }
         let existing = new
             .series
@@ -407,6 +405,11 @@ fn source_with_xml(
                 if series.line != original.line && series.paint.line.is_none() && !series.paint.no_line {
                     keep.paint.line.clone_from(&original.paint.line);
                     keep.paint.no_line = original.paint.no_line;
+                }
+                if series.line != original.line {
+                    // Its width and dashes are in the outline too, which is written.
+                    keep.paint.width = original.paint.width;
+                    keep.paint.dash.clone_from(&original.paint.dash);
                 }
                 keep.paint.shadow.clone_from(&original.paint.shadow);
                 keep.fill = original.fill.clone();
@@ -1377,6 +1380,7 @@ fn plot_series(
     let set_overlap = after.kind == "barChart"
         && (before.kind != after.kind || before.grouping != after.grouping);
     let mut i = 0;
+    // Where a new series goes: behind the others, or in a plot without series behind what stands before them.
     let mut insert = None;
     let mut overlap = false;
     let mut late = None;
@@ -1425,6 +1429,9 @@ fn plot_series(
             }
             (XmlEvent::Start(e), span) => {
                 let end = reader.element_end()?;
+                if ["barDir", "grouping", "varyColors", "scatterStyle", "radarStyle", "ofPieType"].iter().any(|n| e.name.is(C, n)) {
+                    insert = Some(end);
+                }
                 if ["serLines", "axId", "extLst"]
                     .iter()
                     .any(|n| e.name.is(C, n))
