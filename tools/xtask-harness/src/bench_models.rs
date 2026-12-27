@@ -24,8 +24,12 @@
 //! | circular | interest on the average balance, with iteration on | changes the rate, reads the result |
 //! | cells | next to no formulas | writes and reads 200 cells one by one |
 //! | entry | the ledger's rows | enters a formula anew, reads it |
+//! | udf | order lines priced by a macro's functions, one of cells and one of a range | changes a rate, reads the totals |
+//! | macro | a macro that runs scenarios over a cashflow: writes, calculates, reads, keeps | runs the macro |
+//! | events | a workbook whose macros watch every change and calculation | changes one line, reads what they noted |
 
 use super::growth::{Content, Generated, Sheet, a1};
+use calc_doc::{SourceModule, SourceModuleKind, document_project};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -61,7 +65,16 @@ fn escaped(text: &str) -> String {
 struct Model {
     sheets: Vec<Sheet>,
     iterate: bool,
+    macros: Vec<SourceModule<'static>>,
     drive: Value,
+}
+
+impl Model {
+    fn generated(self) -> (Generated, Value) {
+        let codes: Vec<String> = (1..=self.sheets.len()).map(|sheet| format!("Sheet{sheet}")).collect();
+        let macros = (!self.macros.is_empty()).then(|| document_project(&codes, &self.macros).expect("our own macros"));
+        (Generated { sheets: self.sheets, edit: (0, 1, 1), iterate: self.iterate, macros }, self.drive)
+    }
 }
 
 /// A number between 0 and 1 that is the same in every run, for data that must not be regular.
@@ -114,7 +127,7 @@ fn loan() -> Model {
     s.formula(13, 6, "SUM(F1:F12)");
     Model {
         sheets: vec![s.sheet("Loan")],
-        iterate: false,
+        iterate: false, macros: Vec::new(),
         drive: json!({"repeat": 2000, "each": [["ramp", "Loan!B2", 0.05, 0.000125, 400], ["ramp", "Loan!B3", 5, 1, 26], ["read", "Loan!B8:B33"]]}),
     }
 }
@@ -187,7 +200,7 @@ fn cashflow(products: u32, months: u32) -> Model {
     all.append(&mut sheets);
     all.push(summary.sheet("Summary"));
     let repeat = (300_000 / (products * months)).clamp(20, 500);
-    Model { sheets: all, iterate: false, drive: json!({"repeat": repeat, "each": [["ramp", "Inputs!B1", 0.002, 0.00025, 60], ["read", read]]}) }
+    Model { sheets: all, iterate: false, macros: Vec::new(), drive: json!({"repeat": repeat, "each": [["ramp", "Inputs!B1", 0.002, 0.00025, 60], ["read", read]]}) }
 }
 
 fn ledger(rows: u32, load: bool) -> Model {
@@ -219,7 +232,7 @@ fn ledger(rows: u32, load: bool) -> Model {
     } else {
         json!({"repeat": repeat, "each": [["ramp", format!("Data!E{}", rows / 2), 10, 0.25, 500], ["read", "Report!C1:F16"]]})
     };
-    Model { sheets: vec![data.sheet("Data"), report.sheet("Report")], iterate: false, drive }
+    Model { sheets: vec![data.sheet("Data"), report.sheet("Report")], iterate: false, macros: Vec::new(), drive }
 }
 
 fn orders(rows: u32) -> Model {
@@ -256,7 +269,7 @@ fn orders(rows: u32) -> Model {
     let repeat = (1_000_000 / rows).clamp(20, 300);
     Model {
         sheets: vec![products.sheet("Products"), lines.sheet("Lines"), totals.sheet("Totals")],
-        iterate: false,
+        iterate: false, macros: Vec::new(),
         drive: json!({"repeat": repeat, "each": [["ramp", "Products!B7", 20, 0.25, 200], ["read", "Totals!B1:C4"]]}),
     }
 }
@@ -289,7 +302,7 @@ fn options(rows: u32) -> Model {
             *text = text.replace("NORM.S.DIST", "_xlfn.NORM.S.DIST");
         }
     }
-    Model { sheets: vec![sheet], iterate: false, drive: json!({"repeat": repeat, "each": [["ramp", "Options!B1", 0.1, 0.0025, 150], ["read", "Options!F3:H3"]]}) }
+    Model { sheets: vec![sheet], iterate: false, macros: Vec::new(), drive: json!({"repeat": repeat, "each": [["ramp", "Options!B1", 0.1, 0.0025, 150], ["read", "Options!F3:H3"]]}) }
 }
 
 fn simulation(rows: u32) -> Model {
@@ -319,7 +332,7 @@ fn simulation(rows: u32) -> Model {
     let repeat = (500_000 / rows).clamp(20, 200);
     Model {
         sheets: vec![s.sheet("Paths")],
-        iterate: false,
+        iterate: false, macros: Vec::new(),
         drive: json!({"repeat": repeat, "setup": [["manual", true]], "each": [["block", format!("Paths!A1:A{rows}"), 11], ["calculate"], ["read", "Paths!H1:H8"]]}),
     }
 }
@@ -340,7 +353,7 @@ fn text(rows: u32) -> Model {
     s.formula(3, 8, format!("E{rows}"));
     s.formula(4, 8, format!("COUNTIF(B1:B{rows},\"*berg 1*\")"));
     let repeat = (500_000 / rows).clamp(20, 300);
-    Model { sheets: vec![s.sheet("Names")], iterate: false, drive: json!({"repeat": repeat, "each": [["label", "Names!H1", "Ref ", 120], ["read", "Names!H2:H4"]]}) }
+    Model { sheets: vec![s.sheet("Names")], iterate: false, macros: Vec::new(), drive: json!({"repeat": repeat, "each": [["label", "Names!H1", "Ref ", 120], ["read", "Names!H2:H4"]]}) }
 }
 
 fn report(rows: u32) -> Model {
@@ -362,7 +375,7 @@ fn report(rows: u32) -> Model {
     let repeat = (400_000 / rows).clamp(20, 200);
     Model {
         sheets: vec![data.sheet("Data"), s.sheet("Report")],
-        iterate: false,
+        iterate: false, macros: Vec::new(),
         drive: json!({"repeat": repeat, "each": [["ramp", "Report!A1", 900, 0.5, 190], ["read", "Report!B1:E1"], ["read", "Report!A3:F20"]]}),
     }
 }
@@ -386,7 +399,7 @@ fn matrix(size: u32) -> Model {
     r.dynamic(3, 1, format!("MMULT(MINVERSE({block}),{side})"));
     r.dynamic(3, 3, format!("MMULT({block},TRANSPOSE({block}))"));
     let repeat = (400_000 / (size * size)).clamp(20, 300);
-    Model { sheets: vec![s.sheet("Data"), r.sheet("Result")], iterate: false, drive: json!({"repeat": repeat, "each": [["ramp", "Data!B2", 20, 0.125, 100], ["read", "Result!A1:D1"], ["read", "Result!A3:A12"]]}) }
+    Model { sheets: vec![s.sheet("Data"), r.sheet("Result")], iterate: false, macros: Vec::new(), drive: json!({"repeat": repeat, "each": [["ramp", "Data!B2", 20, 0.125, 100], ["read", "Result!A1:D1"], ["read", "Result!A3:A12"]]}) }
 }
 
 fn sparse(rows: u32) -> Model {
@@ -400,7 +413,7 @@ fn sparse(rows: u32) -> Model {
     }
     Model {
         sheets: vec![s.sheet("Rows")],
-        iterate: false,
+        iterate: false, macros: Vec::new(),
         drive: json!({"repeat": 300, "each": [["ramp", format!("Rows!A{}", rows / 2), 100, 1, 900], ["read", format!("Rows!C{0}:E{0}", rows / 2)]]}),
     }
 }
@@ -414,7 +427,7 @@ fn chain(rows: u32) -> Model {
         s.formula(row, 3, format!("MAX(0,C{}+A{row}-B{row})", row - 1));
     }
     let repeat = (1_000_000 / rows).clamp(20, 500);
-    Model { sheets: vec![s.sheet("Balance")], iterate: false, drive: json!({"repeat": repeat, "each": [["ramp", "Balance!C1", 1000000, 250, 100], ["read", format!("Balance!C{}", rows + 1)]]}) }
+    Model { sheets: vec![s.sheet("Balance")], iterate: false, macros: Vec::new(), drive: json!({"repeat": repeat, "each": [["ramp", "Balance!C1", 1000000, 250, 100], ["read", format!("Balance!C{}", rows + 1)]]}) }
 }
 
 fn volatile(rows: u32) -> Model {
@@ -432,7 +445,7 @@ fn volatile(rows: u32) -> Model {
     }
     d.formula(51, 4, "SUM(D1:D50)");
     d.formula(52, 4, "IF(NOW()>40000,1,0)");
-    Model { sheets: vec![s.sheet("Data"), d.sheet("Dashboard")], iterate: false, drive: json!({"repeat": 300, "each": [["ramp", "Dashboard!A1", 1, 1, 40], ["read", "Dashboard!D45:D52"]]}) }
+    Model { sheets: vec![s.sheet("Data"), d.sheet("Dashboard")], iterate: false, macros: Vec::new(), drive: json!({"repeat": 300, "each": [["ramp", "Dashboard!A1", 1, 1, 40], ["read", "Dashboard!D45:D52"]]}) }
 }
 
 fn circular(years: u32) -> Model {
@@ -446,7 +459,7 @@ fn circular(years: u32) -> Model {
         s.formula(2, column, format!("{p}2+{c}4-{c}3"));
     }
     let last = a1(2, years + 2);
-    Model { sheets: vec![s.sheet("Debt")], iterate: true, drive: json!({"repeat": 200, "each": [["ramp", "Debt!A1", 0.05, 0.0005, 80], ["read", format!("Debt!C2:{last}")]]}) }
+    Model { sheets: vec![s.sheet("Debt")], iterate: true, macros: Vec::new(), drive: json!({"repeat": 200, "each": [["ramp", "Debt!A1", 0.05, 0.0005, 80], ["read", format!("Debt!C2:{last}")]]}) }
 }
 
 fn cells() -> Model {
@@ -455,7 +468,7 @@ fn cells() -> Model {
         s.number(row, 1, 1.0);
     }
     s.formula(1, 3, "SUM(A1:A200)");
-    Model { sheets: vec![s.sheet("Cells")], iterate: false, drive: json!({"repeat": 20, "each": [["cells", "Cells!A1:A200", 5], ["read-cells", "Cells!A1:A200"], ["read", "Cells!C1"]]}) }
+    Model { sheets: vec![s.sheet("Cells")], iterate: false, macros: Vec::new(), drive: json!({"repeat": 20, "each": [["cells", "Cells!A1:A200", 5], ["read-cells", "Cells!A1:A200"], ["read", "Cells!C1"]]}) }
 }
 
 fn entry() -> Model {
@@ -464,10 +477,133 @@ fn entry() -> Model {
     model
 }
 
+fn module(name: &'static str, kind: SourceModuleKind, source: &'static str) -> SourceModule<'static> {
+    SourceModule { name, kind, source }
+}
+
+fn udf(rows: u32) -> Model {
+    let mut s = Filling::default();
+    s.number(1, 7, 0.02);
+    for row in 1..=rows {
+        s.number(row, 1, (scattered(23, row) * 100_000.0).round() / 100.0);
+        s.number(row, 2, 1.0 + (scattered(24, row) * 12.0).floor());
+        s.formula(row, 3, format!("Fee(A{row},B{row},$G$1)"));
+        if row % 10 == 0 {
+            s.formula(row, 4, format!("Weighted(C{}:C{row},B{}:B{row})", row - 9, row - 9));
+        }
+    }
+    s.formula(2, 7, format!("SUM(C1:C{rows})"));
+    s.formula(3, 7, format!("SUM(D1:D{rows})"));
+    let repeat = (40_000 / rows).clamp(5, 200);
+    Model {
+        sheets: vec![s.sheet("Orders")],
+        iterate: false,
+        macros: vec![module("Pricing", SourceModuleKind::Standard, "\
+Public Function Fee(amount As Double, months As Double, rate As Double) As Double
+    Dim month As Long, held As Double
+    held = amount
+    For month = 1 To CLng(months)
+        held = held * (1 + rate)
+        If held > 2 * amount Then Exit For
+    Next month
+    Fee = held - amount
+End Function
+
+Public Function Weighted(values As Range, weights As Range) As Double
+    Dim v As Variant, w As Variant, row As Long, total As Double, weight As Double
+    v = values.Value
+    w = weights.Value
+    For row = 1 To UBound(v, 1)
+        total = total + v(row, 1) * w(row, 1)
+        weight = weight + w(row, 1)
+    Next row
+    Weighted = total / weight
+End Function
+")],
+        drive: json!({"repeat": repeat, "each": [["ramp", "Orders!G1", 0.02, 0.0005, 100], ["read", "Orders!G2:G3"]]}),
+    }
+}
+
+fn scenarios(products: u32) -> Model {
+    let mut model = cashflow(products, 120);
+    model.macros = vec![module("Scenarios", SourceModuleKind::Standard, SCENARIOS)];
+    let mut kept = Filling::default();
+    kept.text(1, 1, "Growth");
+    kept.text(1, 2, "Value");
+    model.sheets.push(kept.sheet("Kept"));
+    model.drive = json!({"repeat": 5, "each": [["run", "RunScenarios"], ["read", "Kept!A2:B51"]]});
+    model
+}
+
+fn events(rows: u32) -> Model {
+    let mut s = Filling::default();
+    for row in 1..=rows {
+        s.number(row, 1, 1.0 + (scattered(25, row) * 50.0).floor());
+        s.number(row, 2, (scattered(26, row) * 10_000.0).round() / 100.0);
+        s.formula(row, 3, format!("A{row}*B{row}"));
+    }
+    let mut n = Filling::default();
+    n.formula(1, 1, format!("SUM(Lines!C1:C{rows})"));
+    n.number(2, 1, 0.0);
+    n.number(3, 1, 0.0);
+    n.number(4, 1, 0.0);
+    Model {
+        sheets: vec![s.sheet("Lines"), n.sheet("Notes")],
+        iterate: false,
+        macros: vec![
+            module("Sheet1", SourceModuleKind::Worksheet, "\
+Private Sub Worksheet_Change(ByVal Target As Range)
+    If Target.Column <> 1 Then Exit Sub
+    Application.EnableEvents = False
+    Worksheets(\"Notes\").Range(\"A2\").Value = Worksheets(\"Notes\").Range(\"A2\").Value + 1
+    Worksheets(\"Notes\").Range(\"A4\").Value = Target.Row * 1000 + Target.Value
+    Application.EnableEvents = True
+End Sub
+"),
+            module("Counts", SourceModuleKind::Standard, "Public Calculated As Long\n"),
+            module("ThisWorkbook", SourceModuleKind::Workbook, "\
+Private Sub Workbook_SheetCalculate(ByVal Sh As Object)
+    Counts.Calculated = Counts.Calculated + 1
+End Sub
+
+Private Sub Workbook_SheetChange(ByVal Sh As Object, ByVal Target As Range)
+    If Sh.Name <> \"Lines\" Then Exit Sub
+    Application.EnableEvents = False
+    Worksheets(\"Notes\").Range(\"A3\").Value = Counts.Calculated
+    Application.EnableEvents = True
+End Sub
+"),
+        ],
+        drive: json!({"repeat": 200, "each": [["ramp", "Lines!A5", 1, 1, 90], ["read", "Notes!A1:A4"]]}),
+    }
+}
+
+const SCENARIOS: &str = "\
+Public Sub RunScenarios()
+    Dim inputs As Worksheet, summary As Worksheet, kept As Worksheet
+    Dim last As Long, scenario As Long, best As Double, values(1 To 50, 1 To 2) As Variant
+    Set inputs = Worksheets(\"Inputs\")
+    Set summary = Worksheets(\"Summary\")
+    Set kept = Worksheets(\"Kept\")
+    last = summary.Cells(summary.Rows.Count, 1).End(xlUp).Row + 1
+    Application.ScreenUpdating = False
+    For scenario = 1 To 50
+        inputs.Range(\"B1\").Value = 0.002 + scenario * 0.00025
+        If inputs.Range(\"B2\").Value > 0.6 Then inputs.Range(\"B2\").Value = 0.55 Else inputs.Range(\"B2\").Value = 0.62
+        values(scenario, 1) = inputs.Range(\"B1\").Value
+        values(scenario, 2) = summary.Cells(last, 4).Value
+        If values(scenario, 2) > best Then best = values(scenario, 2)
+    Next scenario
+    kept.Range(\"A2\").Resize(50, 2).Value = values
+    kept.Range(\"D1\").Value = best
+    Application.ScreenUpdating = True
+End Sub
+";
+
 type Make = fn(u32) -> Model;
 
 /// Each model with its sizes: small, middle and large. A size of 0 is left out.
-const MODELS: [(&str, Make, [u32; 3]); 16] = [
+const MODELS: [(&str, Make, [u32; 3]); 19] = [
     ("loan", |_| loan(), [1, 0, 0]),
     ("cashflow", |n| cashflow(n, 120), [1, 8, 60]),
     ("ledger", |n| ledger(n, false), [1_000, 20_000, 200_000]),
@@ -484,6 +620,9 @@ const MODELS: [(&str, Make, [u32; 3]); 16] = [
     ("circular", circular, [10, 0, 0]),
     ("cells", |_| cells(), [1, 0, 0]),
     ("entry", |_| entry(), [1, 0, 0]),
+    ("udf", udf, [200, 5_000, 50_000]),
+    ("macro", scenarios, [1, 8, 0]),
+    ("events", events, [200, 20_000, 0]),
 ];
 const SIZES: [&str; 3] = ["s", "m", "l"];
 
@@ -519,9 +658,12 @@ pub fn main(args: &[String]) -> Result<(), String> {
 }
 
 fn write(dir: &Path, case: &str, model: Model) -> Result<(), String> {
-    let (mut drive, whole) = (model.drive, whole(&model.sheets));
-    let generated = Generated { sheets: model.sheets, edit: (0, 1, 1), iterate: model.iterate };
-    let workbook = format!("{case}.xlsx");
+    let whole = whole(&model.sheets);
+    let (generated, mut drive) = model.generated();
+    if generated.macros.is_some() {
+        drive["macros"] = json!(true);
+    }
+    let workbook = format!("{case}.{}", if generated.macros.is_some() { "xlsm" } else { "xlsx" });
     let formulas = generated.formulas();
     let cells: usize = generated.sheets.iter().map(|sheet| sheet.cells.len()).sum();
     for (key, value) in [
@@ -556,11 +698,14 @@ mod tests {
     #[test]
     fn small_models_calculate_without_an_error() {
         for (name, make, scales) in MODELS {
-            let model = make(scales[0]);
-            let generated = Generated { sheets: model.sheets, edit: (0, 1, 1), iterate: model.iterate };
+            let (generated, _) = make(scales[0]).generated();
+            if generated.macros.is_some() {
+                // This program has no macros: `model-drive` runs these.
+                continue;
+            }
             let mut host = HostState::open(Arc::new(MemorySource::new(generated.package())), &OpenPolicy::default(), HostOptions::default()).expect(name);
             host.set_clock(Some(46_000.5));
-            while let HostProgress::Calculating { .. } | HostProgress::Published(_) = step(&mut host, WorkBudget::unlimited(), &mut Unobserved) {}
+            while let HostProgress::Calculating { .. } | HostProgress::Published(_) = step(&mut host, WorkBudget::UNLIMITED, &mut Unobserved) {}
             let ids: Vec<_> = host.sheets().iter().map(|sheet| sheet.id()).collect();
             let mut cells = Vec::new();
             for (at, sheet) in generated.sheets.iter().enumerate() {
@@ -571,8 +716,8 @@ mod tests {
                 }
             }
             assert!(!cells.is_empty(), "{name}");
-            for value in project(&host, &ProjectionRequest { cells: cells.clone() }).expect(name).values() {
-                match value {
+            for cell in project(&host, &ProjectionRequest { cells: cells.clone() }).expect(name).cells() {
+                match cell.value() {
                     ProjectedValue::Calculated { value, .. } => assert!(value.as_error().is_none(), "{name}: {value:?}"),
                     other => panic!("{name}: {other:?}"),
                 }

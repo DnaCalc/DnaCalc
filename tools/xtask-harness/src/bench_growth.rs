@@ -180,6 +180,8 @@ pub(super) struct Generated {
     pub(super) edit: (usize, u32, u32),
     /// Calculation iterates over circles.
     pub(super) iterate: bool,
+    /// The `vbaProject.bin` whose document modules are `ThisWorkbook`, `Sheet1`, `Sheet2` and so on.
+    pub(super) macros: Option<Vec<u8>>,
 }
 
 impl Shape {
@@ -461,14 +463,14 @@ impl Shape {
                     name: "Sheet2".to_owned(),
                     cells: second,
                 });
-                return Generated { sheets, edit, iterate: false };
+                return Generated { sheets, edit, iterate: false, macros: None };
             }
         }
         sheets.push(Sheet {
             name: "Sheet1".to_owned(),
             cells,
         });
-        Generated { sheets, edit, iterate: false }
+        Generated { sheets, edit, iterate: false, macros: None }
     }
 }
 
@@ -486,6 +488,7 @@ pub(crate) fn formulas_package(formulas: &[&str]) -> Vec<u8> {
         }],
         edit: (0, 1, 1),
         iterate: false,
+        macros: None,
     }
     .package()
 }
@@ -534,9 +537,13 @@ impl Generated {
             r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">"#,
             r#"<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>"#,
             r#"<Default Extension="xml" ContentType="application/xml"/>"#,
-            r#"<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>"#,
             r#"<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>"#,
         ));
+        let _ = write!(
+            types,
+            r#"<Override PartName="/xl/workbook.xml" ContentType="application/vnd.{}.main+xml"/>"#,
+            if self.macros.is_some() { "ms-excel.sheet.macroEnabled" } else { "openxmlformats-officedocument.spreadsheetml.sheet" }
+        );
         let mut relationships = String::from(concat!(
             r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
             r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#,
@@ -545,8 +552,8 @@ impl Generated {
         let mut workbook = String::from(concat!(
             r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
             r#"<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">"#,
-            r#"<sheets>"#,
         ));
+        workbook.push_str(if self.macros.is_some() { r#"<workbookPr codeName="ThisWorkbook"/><sheets>"# } else { "<sheets>" });
         let mut parts: Vec<(String, Vec<u8>)> = Vec::new();
         for (index, sheet) in self.sheets.iter().enumerate() {
             let id = index + 1;
@@ -567,13 +574,18 @@ impl Generated {
             );
             parts.push((
                 format!("xl/worksheets/sheet{id}.xml"),
-                worksheet(sheet).into_bytes(),
+                worksheet(sheet, self.macros.is_some().then_some(id)).into_bytes(),
             ));
         }
         if spill {
             types.push_str(r#"<Override PartName="/xl/metadata.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml"/>"#);
             relationships.push_str(r#"<Relationship Id="rIdM" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sheetMetadata" Target="metadata.xml"/>"#);
             parts.push(("xl/metadata.xml".to_owned(), METADATA.as_bytes().to_vec()));
+        }
+        if let Some(project) = &self.macros {
+            types.push_str(r#"<Override PartName="/xl/vbaProject.bin" ContentType="application/vnd.ms-office.vbaProject"/>"#);
+            relationships.push_str(r#"<Relationship Id="rIdV" Type="http://schemas.microsoft.com/office/2006/relationships/vbaProject" Target="vbaProject.bin"/>"#);
+            parts.push(("xl/vbaProject.bin".to_owned(), project.clone()));
         }
         types.push_str("</Types>");
         relationships.push_str("</Relationships>");
@@ -662,11 +674,15 @@ pub(super) fn a1(row: u32, column: u32) -> String {
     format!("{}{row}", String::from_utf8(letters).unwrap_or_default())
 }
 
-fn worksheet(sheet: &Sheet) -> String {
+fn worksheet(sheet: &Sheet, code: Option<usize>) -> String {
     let mut xml = String::from(concat!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
-        r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>"#,
+        r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">"#,
     ));
+    if let Some(code) = code {
+        let _ = write!(xml, r#"<sheetPr codeName="Sheet{code}"/>"#);
+    }
+    xml.push_str("<sheetData>");
     let mut open_row = None;
     for (row, column, content) in &sheet.cells {
         if open_row != Some(*row) {
