@@ -33,7 +33,7 @@ pub(crate) fn later(call: impl FnOnce() + 'static) {
         // SAFETY: the class is one of Windows' own, and the window lives as long as its thread.
         let window = unsafe { CreateWindowExW(0, class.as_ptr(), std::ptr::null(), 0, 0, 0, 0, 0, HWND_MESSAGE, none, none, std::ptr::null()) };
         if !window.is_null() {
-            unsafe { SetWindowLongPtrW(window, GWLP_WNDPROC, procedure as *const () as isize) };
+            unsafe { SetWindowLongPtrW(window, GWLP_WNDPROC, procedure as *const () as _) };
         }
         WINDOW.set(window);
     }

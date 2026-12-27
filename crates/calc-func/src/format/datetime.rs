@@ -35,6 +35,8 @@ enum DateTimeTokenKind {
     /// Two digits for b and bb, the full year for a longer run.
     BuddhistYear,
     InvalidCalendar,
+    /// A field of a Thai letter (region_codes.rs), in Thai digits and names.
+    Thai(u8),
     /// An uppercase E without an exponent sign is invalid in the measured host grammar.
     UpperExponent,
 }
@@ -373,6 +375,8 @@ pub(super) fn render_with_datetime_tokens(
             DateTimePart::Token {
                 kind: DateTimeTokenKind::Year
                     | DateTimeTokenKind::Month
+                    | DateTimeTokenKind::MonthAlone
+                    | DateTimeTokenKind::Thai(_)
                     | DateTimeTokenKind::Day
                     | DateTimeTokenKind::Era
                     | DateTimeTokenKind::EraYear
@@ -853,6 +857,31 @@ pub(super) fn render_with_datetime_tokens(
                             ),
                         }
                     }
+                    // One letter writes the number, two digits of a year, and four the name or two digits
+                    // (dc-57tm1); other runs have not been asked.
+                    DateTimeTokenKind::Thai(field) => {
+                        if !matches!(width, 1 | 4) || calendar.is_some() || !untagged_locale {
+                            return Err(NotModelled);
+                        }
+                        let long = width == 4;
+                        let two = |number: i64| if long { format!("{number:02}") } else { number.to_string() };
+                        let date = || date.ok_or(NotModelled);
+                        let shown = match field {
+                            0 if long => weekday_name(&names_profile, weekday_index.ok_or(NotModelled)?, false, Some(0x041e)),
+                            0 => date()?.2.to_string(),
+                            1 if long => month_name(&names_profile, date()?.1, false, Some(0x041e)),
+                            1 => date()?.1.to_string(),
+                            2 | 3 => {
+                                let year = date()?.0 + if field == 2 { 543 } else { 0 };
+                                if long { year.to_string() } else { format!("{:02}", year.rem_euclid(100)) }
+                            }
+                            4 => two(time.hour),
+                            5 => two(time.minute),
+                            _ => two(time.second),
+                        };
+                        rendered.extend(shown.chars().map(|c| c.to_digit(10).and_then(|d| char::from_u32(0xe50 + d)).unwrap_or(c)));
+                        continue;
+                    }
                     DateTimeTokenKind::Hour => {
                         let hour = if twelve[part_at] {
                             let hour = time.hour % 12;
@@ -1283,7 +1312,7 @@ fn tokenize_datetime_format(
             'e' => Some(DateTimeTokenKind::EraYear),
             'b' if ch == 'b' => Some(DateTimeTokenKind::BuddhistYear),
             'b' => Some(DateTimeTokenKind::InvalidCalendar),
-            _ => None,
+            _ => super::region_codes::thai_field(ch).map(DateTimeTokenKind::Thai),
         };
 
         if let Some(kind) = kind {

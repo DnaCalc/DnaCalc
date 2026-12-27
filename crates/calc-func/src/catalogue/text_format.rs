@@ -267,6 +267,9 @@ fn text(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
 fn text_without_settings(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let system = site.environment().map_or(crate::locale::DateSystem::System1900, |e| e.date_system);
     let code = text_arg(site, a, 1)?.to_string_lossy();
+    if format::reads_region(&code) {
+        return Err(site.not_modelled(None));
+    }
     let separators = site.number_separators();
     let number = |site: &Site<'_>, number: f64| rendered(site, format::text_without_settings(system, number, &code, separators));
     let text = |site: &Site<'_>, text: &str| rendered(site, format::text_of_text_without_settings(text, &code, separators));
