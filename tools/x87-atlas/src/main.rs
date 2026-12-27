@@ -179,8 +179,8 @@ fn intel_trig(name: &str, x: &Ext80, cw: u16) -> Option<(Ext80, Option<Ext80>)> 
         "FCOS" => Some((intel::ext_cos(x, cw), None)),
         "FSINCOS" => {
             let (sin, cos) = intel::ext_sincos(x, cw);
-            let e = parts(x).0 & 0x7fff;
-            let c2 = (0x403e..0x7fff).contains(&e);
+            let (se, sig) = parts(x);
+            let c2 = sig >> 63 != 0 && (0x403e..0x7fff).contains(&(se & 0x7fff));
             Some((sin, (!c2).then_some(cos)))
         }
         _ => None,

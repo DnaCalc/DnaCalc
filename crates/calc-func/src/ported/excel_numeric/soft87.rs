@@ -1486,6 +1486,28 @@ fn transcendental_cw(cw: u16) -> u16 {
     cw | 0x0300
 }
 
+/// Check the raw encoding before unpacking normalizes the integer bit.
+/// On INTEL-6-60 an unsupported encoding wins over either NaN. Of two
+/// NaNs, a quiet one wins, then the greater payload, then the positive
+/// sign. Quiet the selected NaN only after comparing the significands.
+fn intel_nan<const N: usize>(inputs: [&Ext80; N]) -> Option<Ext80> {
+    let mut best = None;
+    for x in inputs {
+        let se = u16::from_le_bytes([x.0[8], x.0[9]]);
+        let e = se & 0x7fff;
+        if e != 0 && x.0[7] & 0x80 == 0 {
+            return Some(indefinite());
+        }
+        if e == 0x7fff {
+            let sig = u64::from_le_bytes(x.0[..8].try_into().unwrap());
+            if sig != 1 << 63 {
+                best = best.max(Some((sig, se >> 15 == 0)));
+            }
+        }
+    }
+    best.map(|(sig, positive)| pack_raw(!positive, 0x7fff, sig | (1 << 62)))
+}
+
 /// Round once to the extended format, including subnormal results, for
 /// Intel transcendentals. The precision control field does not apply.
 fn round_intel(neg: bool, e: i32, m: u128, sticky: bool, cw: u16) -> Ext80 {
@@ -1674,6 +1696,9 @@ fn fyl2x_intel_table(x: Big) -> Big {
 
 /// The Intel FYL2X: [`fyl2x_intel_log2`] times `y` exactly, rounded once.
 fn fyl2x_intel(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
+    if let Some(nan) = intel_nan([y, x]) {
+        return nan;
+    }
     let (yu, xu) = (unpack(y), unpack(x));
     let one = xu.exp == 0 && xu.sig == 1 << 63;
     if yu.class != Class::Finite || xu.class != Class::Finite || xu.neg || one {
@@ -1686,9 +1711,18 @@ fn fyl2x_intel(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
 /// of x before the division. From 1/8 in magnitude, 1 + x goes straight
 /// into the FYL2X table, with all 67 bits retained (dc-gj1cr.8).
 fn fyl2xp1_intel(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
+    if let Some(nan) = intel_nan([y, x]) {
+        return nan;
+    }
     let (yu, xu) = (unpack(y), unpack(x));
-    if yu.class != Class::Finite || xu.class != Class::Finite {
-        return ext_fyl2xp1(y, x, cw);
+    if yu.class == Class::Inf || xu.class == Class::Inf {
+        if xu.class == Class::Inf && xu.neg || yu.class == Class::Zero || xu.class == Class::Zero {
+            return indefinite();
+        }
+        return inf(yu.neg != xu.neg);
+    }
+    if yu.class == Class::Zero || xu.class == Class::Zero {
+        return zero(yu.neg != xu.neg);
     }
     if xu.neg && xu.exp >= 0 {
         // Beyond the documented range Intel returns x for x <= -1.
@@ -1865,6 +1899,9 @@ fn away64(b: Big) -> Big {
 /// endpoints 2^x - 1 needs no rounding. Outside the documented range Intel
 /// leaves the finite operand unchanged.
 fn f2xm1_cut67(x: &Ext80, cw: u16) -> Ext80 {
+    if let Some(nan) = intel_nan([x]) {
+        return nan;
+    }
     let u = unpack(x);
     if u.class != Class::Finite {
         return ext_f2xm1(x, cw);
@@ -2369,6 +2406,9 @@ fn fpatan_table32(yu: &Unpacked, xu: &Unpacked, cw: u16) -> Option<Ext80> {
 
 /// The Intel FPATAN: the table path where it is measured, else the exact rounding.
 fn fpatan_intel(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
+    if let Some(nan) = intel_nan([y, x]) {
+        return nan;
+    }
     fpatan_table32(&unpack(y), &unpack(x), cw).unwrap_or_else(|| ext_fpatan(y, x, cw))
 }
 
@@ -2566,6 +2606,9 @@ fn tiny_angle_intel(x: &Ext80, u: &Unpacked) -> Ext80 {
 /// FSIN, FCOS and FSINCOS. The signs and the exchange of sine and cosine precede
 /// directed rounding.
 fn sincos_intel(x: &Ext80, cw: u16, paired: bool) -> (Ext80, Ext80) {
+    if let Some(nan) = intel_nan([x]) {
+        return (nan, nan);
+    }
     let u = unpack(x);
     match u.class {
         Class::Zero => return (*x, ext_one()),
@@ -2596,6 +2639,9 @@ fn sincos_intel(x: &Ext80, cw: u16, paired: bool) -> (Ext80, Ext80) {
 /// the last binade below 2^63 as well. At and beyond 2^63 the instruction leaves
 /// the finite operand in ST(0) and reports C2.
 fn fptan_intel(x: &Ext80, cw: u16) -> Ext80 {
+    if let Some(nan) = intel_nan([x]) {
+        return nan;
+    }
     let u = unpack(x);
     if u.class != Class::Finite {
         return ext_tan(x, cw);
@@ -2782,6 +2828,35 @@ mod tests {
         let mut b = [0u8; 16];
         b[..10].copy_from_slice(&x.0);
         u128::from_le_bytes(b)
+    }
+
+    /// INTEL-6-60, masked invalid operations. Check both operand orders.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn intel_preserves_the_selected_nan_payload() {
+        let cw = CW_PC64_RN;
+        let signal = ext_const(0x7fff, 0x8000_0000_0000_0006);
+        let quiet = ext_const(0x7fff, 0xc000_0000_0000_0006);
+        let smaller = ext_const(0x7fff, 0xc000_0000_0000_0003);
+        let unsupported = ext_const(0x7fff, 0);
+        assert_eq!(intel::ext_f2xm1(&signal, cw), quiet);
+        assert_eq!(intel::ext_sincos(&signal, cw), (quiet, quiet));
+        for (a, b, expected) in [
+            (smaller, signal, smaller),
+            (smaller, quiet, quiet),
+            (smaller, ext_chs(&smaller, cw), smaller),
+            (smaller, unsupported, indefinite()),
+        ] {
+            for (y, x) in [(a, b), (b, a)] {
+                assert_eq!(intel::ext_fpatan(&y, &x, cw), expected);
+                assert_eq!(intel::ext_fyl2x(&y, &x, cw), expected);
+                assert_eq!(intel::ext_fyl2xp1(&y, &x, cw), expected);
+            }
+        }
+        let tiny = ext_const(0, 1);
+        assert_eq!(intel::ext_fyl2xp1(&tiny, &inf(false), cw), inf(false));
+        assert_eq!(intel::ext_fyl2xp1(&inf(false), &ext_chs(&tiny, cw), cw), inf(true));
+        assert_eq!(intel::ext_fyl2xp1(&zero(false), &inf(false), cw), indefinite());
     }
 
     /// INTEL-6-60. At the smallest subnormal, a half-unit ratio, and overflow.

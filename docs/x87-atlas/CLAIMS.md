@@ -1251,3 +1251,30 @@ above, which flushes extended subnormal results.
 
 These are value comparisons with exceptions masked. No Excel chain
 needs this range. The AMD product still rounds as before.
+
+## Intel special operands (2026-12-27)
+
+With exceptions masked, check the explicit integer bit before normalizing
+the significand. If the exponent is nonzero and the bit is clear, return
+the indefinite value. For two NaNs, prefer a quiet NaN, then the greater
+payload, then the positive sign. Set the quiet bit on the selected value.
+FSINCOS returns the same NaN twice. FYL2XP1 with an infinite operand
+uses the sign of the product, except for negative infinite x or a zero
+other operand, which give the indefinite value.
+
+For each instruction the fresh sets use SplitMix64 seed `0x8c02` and
+65,536 inputs per set on INTEL-6-60. For binary operations the special
+value appears in x, y or both. Count a row if RN, RD or RU differs.
+
+| Inputs | Instructions | Rows | Before | After |
+|---|---|---:|---:|---:|
+| Signed NaNs with random payloads | All eight | 524,288 | 524,288 | 0 |
+| Nonzero exponent with clear integer bit | All eight | 524,288 | 491,555 | 0 |
+| Signed infinity and small finite operands or another infinity | FYL2XP1 | 65,536 | 40,996 | 0 |
+
+In the final atlas canary 0 of 388,632 modelled comparisons differed
+across the eight instructions, including 0 of 35,352 modelled special
+cases. This supersedes the earlier FSINCOS count of 11 differences per
+control word. The shared range guard excluded 8,892 of the 397,524
+comparisons. These are value checks, including both FSINCOS results
+and whether it pushes. They do not check exception flags.
