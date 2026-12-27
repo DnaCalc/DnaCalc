@@ -98,7 +98,6 @@ fn settle(addins: &ApplicationAddins, wait: Option<Duration>, session: &mut Host
             }
         }
         let calls = session.host().pending_async();
-        addins.take_messages_on(session);
         let came = addins.poll(!calls.is_empty());
         // Thousands of clocks always have news, and their cells may never all be answered at once.
         let late = Instant::now() >= end && calls.is_empty() && !session.has_pending_calculation();
@@ -134,13 +133,7 @@ impl Book {
         // What a function asked to have done after the calculation, as xlOil does to register the functions of a file that
         // a cell loads. A cell that calls one is calculated now.
         for _ in 0..8 {
-            // Or by a message to a window of its own, as PyXLL does to format the cells of a function.
-            self.addins.take_messages_on(session);
             if !self.addins.has_queued_macros() {
-                if session.has_pending_calculation() {
-                    self.waiting.set(settle(&self.addins, self.wait, session)?);
-                    continue;
-                }
                 break;
             }
             let run = |workbook| self.addins.run_queued_macros(workbook);
@@ -170,10 +163,8 @@ impl Book {
         self.run_on_front(level, name, false).map_err(|why| fail(format!("{name}: {why}")))?;
         let end = Instant::now() + self.wait.unwrap_or_default();
         loop {
-            self.addins.take_messages_on(&mut self.session.borrow_mut());
             while self.addins.has_queued_macros() {
                 self.run_on_front(level, "an add-in's macro", true).map_err(fail)?;
-                self.addins.take_messages_on(&mut self.session.borrow_mut());
             }
             if Instant::now() >= end {
                 return Ok(());
@@ -193,13 +184,11 @@ impl Book {
             }
             self.addins.bind_workbook(&self.macro_runtime, &self.session, own).map_err(fail)?;
         }
-        self.addins.take_messages_on(&mut self.session.borrow_mut());
         if !self.addins.has_queued_macros() {
             return Ok(());
         }
         while self.addins.has_queued_macros() {
             self.run_on_front(level, "an add-in's macro", true).map_err(fail)?;
-            self.addins.take_messages_on(&mut self.session.borrow_mut());
         }
         if self.addins.registered_again().map_err(fail)? {
             let functions = self.all_functions()?;
