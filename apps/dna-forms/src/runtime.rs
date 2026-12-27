@@ -2125,6 +2125,13 @@ mod tests {
         assert_ne!(last, first);
         form.controls[1].close = true;
         assert_ne!(drawn(&form), last);
+        // A text too long for its place starts there, on one line.
+        for (kind, wide) in [(Kind::Button { default: false }, 30.0), (Kind::Check, 50.0), (Kind::Choice { group: "g".into() }, 50.0)] {
+            form.controls[0] = Control { caption: "Create Rays Chart".into(), ..control("go", kind.clone(), 0.0, 0.0, wide, 14.0) };
+            let own = drawn(&form);
+            form.controls[0].close = true;
+            assert_ne!(drawn(&form), own, "{kind:?}");
+        }
     }
 
     #[test]

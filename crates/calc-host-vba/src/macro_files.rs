@@ -121,6 +121,30 @@ fn home_path() -> Option<PathBuf> {
         .filter(|path| path.is_absolute())
 }
 
+/// The person's Documents folder. Windows says where it is, because OneDrive and people move it out of the home folder.
+#[cfg(windows)]
+fn documents_path() -> Option<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::{System::Com::CoTaskMemFree, UI::Shell::{FOLDERID_Documents, SHGetKnownFolderPath}};
+    let mut path = std::ptr::null_mut();
+    // SAFETY: the call writes one pointer, to a text with a zero at its end, which this function frees in every case.
+    let found = unsafe {
+        let answer = SHGetKnownFolderPath(&FOLDERID_Documents, 0, std::ptr::null_mut(), &mut path);
+        let found = (answer >= 0 && !path.is_null()).then(|| {
+            let length = (0..).take_while(|at| *path.add(*at) != 0).count();
+            PathBuf::from(std::ffi::OsString::from_wide(std::slice::from_raw_parts(path, length)))
+        });
+        CoTaskMemFree(path.cast());
+        found
+    };
+    found.filter(|folder| folder.is_dir())
+}
+
+#[cfg(not(windows))]
+fn documents_path() -> Option<PathBuf> {
+    home_path().map(|home| home.join("Documents")).filter(|folder| folder.is_dir())
+}
+
 fn home_component(home: Option<&Path>) -> &str {
     home.and_then(Path::file_name)
         .and_then(|name| name.to_str())
@@ -368,12 +392,10 @@ impl MacroFiles<'_> {
         };
         let mut policy = HostPolicy { windows_faithful: false, ..macro_policy() };
         policy.native_library_dirs.extend(workbook.as_deref().and_then(Path::parent).map(Path::to_owned));
-        let home = home_path();
-        let documents = home.as_ref().map(|home| home.join("Documents")).filter(|folder| folder.is_dir());
         Ok(MacroFilePlan {
             policy,
             full_name: workbook.map(shown),
-            starting_directory: documents.or(home).map(shown),
+            starting_directory: documents_path().or_else(home_path).map(shown),
             needs_unguarded: true,
             directories,
         })
