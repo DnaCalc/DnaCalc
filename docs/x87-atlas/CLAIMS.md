@@ -191,6 +191,19 @@ that differed fell from 77, 33, 27 and 60 respectively to 0 each.
 See `intel_trig_table_cosine_crossings`. The two small polynomials
 use a different evaluation below 1/4 and need separate checks.
 
+**Open table cosine regression.** Raising the focus budget to
+200,000 at seed 7175 exposed a new difference that was correct
+before the P change. At `3ffe:be8c27294b7f80c8` FPTAN under RN
+gives `3ffe:ebca30079d3893d9` on INTEL-6-60 and
+`3ffe:ebca30079d3893d8` in the model. At the opposite displacement
+from the same centre, `3ffe:a173d8d6b4807f38`, FSIN and the sine
+of FSINCOS under RU give `3ffe:96f5dec935d6fa78` on the processor
+and `3ffe:96f5dec935d6fa77` in the model. Both signs expose it.
+Reversing the inner midpoint gives a new lower bound on the magnitude
+of P[3]. With P[2] held fixed, the remaining interval is +144 through
++376 units relative to the provisional P[3]. This needs an independent
+crossing before a further change.
+
 ### Intel FPATAN inner cuts (2026-12-27)
 
 With t the reduced quotient, z = RN64(t cut64(t)), the table
