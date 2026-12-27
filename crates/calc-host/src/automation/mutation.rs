@@ -1220,6 +1220,13 @@ impl WorkbookAutomation {
     pub fn calculate_here(&self, kind: AppCalculate) -> Result<(), AutoError> {
         self.with_write(|session| {
             let endings = session.host.calculation_endings;
+            // Excel has calculated an opened workbook before its caller can ask for a full calculation, which is then a
+            // second one: a loop goes on from what the first left. One that waits or fails is taken over, as before.
+            if kind != AppCalculate::Dirty {
+                while session.has_pending_calculation()
+                    && matches!(session.advance_calculation(), HostProgress::Calculating { .. } | HostProgress::Published(_))
+                {}
+            }
             let intent = match kind {
                 AppCalculate::Dirty => SessionCommand::Recalculate,
                 AppCalculate::Full => SessionCommand::Calculate {
