@@ -1352,6 +1352,15 @@ impl Session {
         let recording = if trial { None } else { self.rtd.recording() };
         let mut rtd_effects = calc_fml::UserFunctionEffects::default();
         let mut recorder = calc_fml::NodeRecorder::default();
+        // The person's active sheet is the session's one sheet and what they have selected is the cell they are entering
+        // the formula in: what VBA's ActiveSheet and Selection see (Excel gives a worksheet function the user's sheet and
+        // selection, not its caller's; measured, dc-0f1k.12).
+        let view = calc_func::UserView {
+            active_sheet: self.formula_cell.sheet(),
+            selection: self.formula_cell,
+            areas: std::sync::Arc::from(Vec::new()),
+            settings: None,
+        };
         let mut services = FormulaEvaluationContext::new(
             &self.numeric,
             &mut reader,
@@ -1373,16 +1382,7 @@ impl Session {
         services = if workbookless {
             services.without_workbook()
         } else if !trial {
-            // The person's active sheet is the session's one sheet and what they have selected is the
-            // cell they are entering the formula in: what VBA's ActiveSheet and Selection see (Excel
-            // gives a worksheet function the user's sheet and selection, not its caller's; measured,
-            // dc-0f1k.12).
-            services.with_user_view(calc_func::UserView {
-                active_sheet: self.formula_cell.sheet(),
-                selection: self.formula_cell,
-                areas: std::sync::Arc::from(Vec::new()),
-                settings: None,
-            })
+            services.with_user_view(&view)
         } else {
             services
         };
