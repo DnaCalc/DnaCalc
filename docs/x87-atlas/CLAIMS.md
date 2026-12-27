@@ -127,7 +127,7 @@ under eight control words. AMD model before and after: the same on 20,786,752 co
 
 `X87.FYL2X.INTEL-6-207.VALUE-known-misses`, `X87.FYL2XP1.INTEL-6-207.VALUE-known-misses`: a search
 for operands that bring an inner 64-bit rounding within 1/1024 of a unit of its midpoint, among
-about 44,000,000 draws for FYL2X and 40,000,000 for FYL2XP1, found these, open. The first FYL2X row
+about 44,000,000 draws for FYL2X and 40,000,000 for FYL2XP1, found the following differences at ca15448818. The first FYL2X row
 is on the near-one path, and the model before 2026-12-27 had it right. The other four are on the
 table path, and that model missed them too. The same search found 0 for F2XM1 (35,000,000 draws),
 FPTAN, FSIN and FCOS (20,000,000 each) and FPATAN (50,000,000, of which only 36 came close enough
@@ -144,6 +144,38 @@ to a midpoint to tell).
 | FYL2XP1 | `3fff:a904ab099d92d43b` | `bffc:bfb324139e143f8f` | RD | `bffd:ca2c35f59e670967` | `bffd:ca2c35f59e670966` |
 | FYL2XP1 | `3fff:ec6a44d92ed0e787` | `bffc:bf9327d50de9045c` | RD | `bffe:8d4aeb063539d4a4` | `bffe:8d4aeb063539d4a5` |
 | FYL2XP1 | `bfff:bde688f2f8aa63eb` | `3ffd:cd5fbd8c520d9c2c` | RD | `bffe:b8cde0dad5efa4c9` | `bffe:b8cde0dad5efa4c8` |
+
+### Intel logarithm table correction (2026-12-27)
+
+Replaying the nine rows above on INTEL-6-60 gave the same processor
+answers as on INTEL-6-207. In the eight table cases the correction to
+the linear term put the reduced logarithm close to a 64-bit midpoint.
+
+Let z be the rounded 64-bit quotient (m − c) / RN64(m + c), c the
+centre of the interval, L the 67-bit log2(e), and s = cut67(2 L z).
+Use w = cut67(z²). Approximate 2 log2(e) (atanh(z) − z) by z³ P(z²)
+with P quadratic. Minimising maximum absolute error on |z| ≤ 1/128
+and rounding the three coefficients to 67 bits gives the values in
+`FYL2X_INTEL_TABLE`. Use Horner steps with products cut to 67 and
+sums rounded to 64 bits. Form RN64(s + cut67(z cut67(w P(w)))).
+
+To test this, move x by the local slope of the correction so its
+sum with s approaches a midpoint. Choose y so the two roundings
+give distinct results. Working back from these choices on 17,873
+inputs gives compatible bounds for P in z². Using s² instead had
+errors on both sides of the bounds. All eight table rows now agree.
+
+Fresh INTEL-6-60 checks count a row if any of RN, RD, RU or RZ differs.
+SplitMix64 seed 270002 targeted the midpoints above, seed 270001 mixed
+near-one, small, table and wide exponents with signed y across normal
+exponents. Before is ca15448818.
+
+| Instruction | Selection | Inputs | Before | After |
+|---|---|---:|---:|---:|
+| FYL2X | Midpoints | 4,755 | 330 | 0 |
+| FYL2XP1 | Midpoints | 27,245 | 1,966 | 0 |
+| FYL2X | Mixed | 2,097,152 | 0 | 0 |
+| FYL2XP1 | Mixed | 2,097,152 | 0 | 0 |
 
 ### The near-one fourth power on INTEL-6-60 (2026-12-27)
 

@@ -61,7 +61,7 @@ values outside Excel's chains. Exception flags remain with dc-r8tc9.
 | Intel, all eight instructions | A final independent sample gave 0 differences on 8,388,608 inputs across three roundings, covering both FSINCOS results (seed `0x27e185b`, [measurements](../x87-atlas/CLAIMS.md#combined-intel-checks-on-2026-12-27)) |
 | Intel at the extended exponent limits | On 786,432 fresh inputs near underflow and overflow, 585,948 differed before and 0 after across three roundings ([measurements](../x87-atlas/CLAIMS.md#intel-results-at-the-extended-exponent-limits-2026-12-27)) |
 | Intel special operands | The atlas canary now has 0 differences on 35,352 modelled special cases across the eight instructions, including both FSINCOS results ([measurements](../x87-atlas/CLAIMS.md#intel-special-operands-2026-12-27)) |
-| Intel, known misses | FYL2X and FYL2XP1 are one unit off on rare operands: a search aimed at them found 5 and 4 ([list](../x87-atlas/CLAIMS.md#review-of-the-intel-models-on-intel-6-207-2026-12-27)). On random operands of INTEL-6-207, 0 of 36,000,000 differ across the eight instructions |
+| Intel logarithm table | Using the unscaled quotient in the series fixed eight [review rows](../x87-atlas/CLAIMS.md#review-of-the-intel-models-on-intel-6-207-2026-12-27). On 32,000 fresh midpoint inputs to FYL2X and FYL2XP1, differences fell from 2,296 to 0 across all four roundings ([measurements](../x87-atlas/CLAIMS.md#intel-logarithm-table-correction-2026-12-27)). One near-one review row remains open |
 | both | precision control is ignored, as on the hardware; rounding control is honoured |
 
 On 2026-12-27 the Intel model matched all 222 recorded DNA Calc results on Intel in

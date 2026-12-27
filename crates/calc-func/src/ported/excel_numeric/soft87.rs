@@ -1556,11 +1556,13 @@ const FYL2X_INTEL_NEAR_ONE: [Big; 6] = [
     Big { neg: false, e: -23, m: 0xFB5B_A9D4_763D_4A9D_C000_0000_0000_0000 },
 ];
 
-/// The same polynomial for the Intel FYL2X table path, where `|z| <= 1/144`.
+/// Table correction divided by z cubed. Minimise the absolute error of
+/// 2 log2(e) (atanh(z) - z) on |z| <= 1/128, then round to 67 bits.
+/// The argument here is the unscaled quotient, unlike the near-one path.
 const FYL2X_INTEL_TABLE: [Big; 3] = [
-    Big { neg: false, e: -5, m: 0xA3FE_9FFD_6421_0FF1_0000_0000_0000_0000 },
-    Big { neg: false, e: -9, m: 0xBD19_A0F4_CEF6_44FA_2000_0000_0000_0000 },
-    Big { neg: false, e: -12, m: 0x81CD_BC9C_C571_E1C5_2000_0000_0000_0000 },
+    Big { neg: false, e: -1, m: 0xF638_4EE1_D025_0F82_2000_0000_0000_0000 },
+    Big { neg: false, e: -1, m: 0x93BB_6280_C94B_A616_A000_0000_0000_0000 },
+    Big { neg: false, e: -2, m: 0xD310_F370_F269_DE79_8000_0000_0000_0000 },
 ];
 
 /// `log2((2j + 65) / 64)`: the Intel FYL2X table, one entry for each 1/32 of `[1, 2)`.
@@ -1625,28 +1627,14 @@ fn near64(b: Big) -> Big {
 /// `s (c0 w + c1 w^2 + ...)`, `w = s^2`, in the steps the Intel processor takes: the even and
 /// the odd terms apart, each 64-bit operand times a 67-bit one, products cut to 67 bits, sums
 /// rounded to 64.
-fn fyl2x_intel_series(s: Big, c: &[Big]) -> Big {
-    let s64 = Big {
-        m: s.m >> 64 << 64,
-        ..s
-    };
+fn fyl2x_intel_series(s: Big) -> Big {
+    let s64 = Big { m: s.m >> 64 << 64, ..s };
     let w = near64(s.mul(s64));
-    // The near-one series keeps 67 bits of the fourth power, both for
-    // the two Horner chains and for the final product with the odd half.
-    let near_one = c.len() == FYL2X_INTEL_NEAR_ONE.len();
-    let w2 = if near_one { cut67(w.mul(w)) } else { near64(w.mul(w)) };
-    let horner = |first: usize| {
-        let mut terms = c[first..].iter().step_by(2).rev();
-        let last = *terms.next().expect("each half of the series has a term");
-        terms.fold(last, |sum, &c| near64(cut67(w2.mul(sum)).add(c)))
-    };
-    let (even, odd) = (horner(0), horner(1));
-    let odd_term = if near_one {
-        cut67(w2.mul(odd))
-    } else {
-        cut67(w.mul(cut67(w.mul(odd))))
-    };
-    let q = near64(cut67(w.mul(even)).add(odd_term));
+    let w2 = cut67(w.mul(w));
+    let c = &FYL2X_INTEL_NEAR_ONE;
+    let even = intel_poly(w2, &[c[0], c[2], c[4]]);
+    let odd = intel_poly(w2, &[c[1], c[3], c[5]]);
+    let q = near64(cut67(w.mul(even)).add(cut67(w2.mul(odd))));
     s.mul(q)
 }
 
@@ -1674,7 +1662,7 @@ fn fyl2x_intel_near_one(f: Big, denominator: Big) -> Big {
     let a = cut67(f.mul(LOG2E_NEAR67));
     let z = denominator.sub(Big::from_u64(2)).div(denominator);
     let s = cut67(a.sub(a.mul(z)));
-    cut67(s.add(fyl2x_intel_series(s, &FYL2X_INTEL_NEAR_ONE)))
+    cut67(s.add(fyl2x_intel_series(s)))
 }
 
 /// x = 2^k m. The middle c of m's 1/32 of [1, 2) gives z = (m - c) / (m + c)
@@ -1688,7 +1676,9 @@ fn fyl2x_intel_table(x: Big) -> Big {
         z
     } else {
         let s = cut67(z.mul(LOG2E_NEAR67).scale2(1));
-        near64(s.add(cut67(fyl2x_intel_series(s, &FYL2X_INTEL_TABLE))))
+        let w = cut67(z.mul(z));
+        let q = cut67(w.mul(intel_poly(w, &FYL2X_INTEL_TABLE)));
+        near64(s.add(cut67(z.mul(q))))
     };
     let k = Big::from_u64(x.e.unsigned_abs() as u64);
     let table = FYL2X_INTEL_LOG2[j].add(if x.e < 0 { k.neg() } else { k });
@@ -3273,6 +3263,31 @@ mod tests {
             ),
         ] {
             assert_eq!(amd::ext_tan(&value(x), cw), value(expected));
+        }
+    }
+
+    /// INTEL-6-207, reproduced on INTEL-6-60, 2026-12-27.
+    /// The multiplier makes a change of one bit in the logarithm visible.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn intel_logarithms_at_inner_midpoints() {
+        let value = |h: u128| pack_raw(h >> 79 == 1, (h >> 64) as u16 & 0x7fff, h as u64);
+        for (plus_one, y, x, cw, expected) in [
+            (false, 0xbfff_8bae_5e03_c784_890c, 0x3fff_9436_e8d4_d0f7_4cdc, CW_PC64_RN, 0xbffc_ec63_5e97_74ba_3cb4),
+            (false, 0xbfff_fe10_d27f_e816_ba6b, 0x3fff_9433_bf89_697d_03f7, 0x173f, 0xbffd_d6dc_5e5a_645d_ecf4),
+            (false, 0x3fff_82d9_70e3_9f6f_fdf4, 0x3ffe_cc7a_5ed0_1391_3ebc, 0x173f, 0xbffd_a9af_3a95_0c27_d625),
+            (true, 0x3fff_bf0e_68ee_390e_f6a4, 0xbffc_a132_c061_491b_9e14, CW_PC64_RN, 0xbffd_bcd9_ed06_655d_bf1f),
+            (true, 0x3fff_a904_ab09_9d92_d43b, 0xbffc_bfb3_2413_9e14_3f8f, 0x173f, 0xbffd_ca2c_35f5_9e67_0967),
+            (true, 0x3fff_ec6a_44d9_2ed0_e787, 0xbffc_bf93_27d5_0de9_045c, 0x173f, 0xbffe_8d4a_eb06_3539_d4a4),
+            (true, 0xbfff_bde6_88f2_f8aa_63eb, 0x3ffd_cd5f_bd8c_520d_9c2c, 0x173f, 0xbffe_b8cd_e0da_d5ef_a4c9),
+        ] {
+            let (y, x) = (value(y), value(x));
+            let actual = if plus_one {
+                intel::ext_fyl2xp1(&y, &x, cw)
+            } else {
+                intel::ext_fyl2x(&y, &x, cw)
+            };
+            assert_eq!(actual, value(expected), "{y:?} {x:?} {cw:x}");
         }
     }
 
