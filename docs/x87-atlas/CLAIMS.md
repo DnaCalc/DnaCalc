@@ -1349,3 +1349,8 @@ on the [nine call shapes](#intel-call-shapes-on-2026-12-27) and on all
 the `deep` walks. On INTEL-6-60 the map went from 938 differences to 0
 in 28,311,552 comparisons. The walks went from 578 differences to 0 in
 4,194,304 comparisons to nearest (567 F2XM1 and 11 FPATAN before).
+
+The separate `x87_cpu` fixture includes COS input `4062a6de023b2c9c`.
+The software Intel build gives `bf86a175abef3a93` through FPTAN, the
+recorded Intel result. The test selector now uses that measurement.
+The reference and AMD values remain `bf86a175abef3a94`.

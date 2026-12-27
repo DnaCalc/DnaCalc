@@ -178,14 +178,14 @@ infill. In particular, the premise that SINH and TANH always use it is stale. To
 site, compare a frozen witness on both primitive graphs, with an Excel reading whose operands
 separate the two results. Keep that evidence by branch and by Excel build.
 
-The Linux vendor fixture pins 13 LN, one EXP and one COS input with different AMD and Intel
-hardware results. Excel 20527 on the AMD host agrees with the AMD result on all 15. For
-example EXP input bits `c00aff210cf81b26` give AMD `3fa186f1e0bf9266`, Intel
-`3fa186f1e0bf9265`, and software `3fa186f1e0bf9266`. The first listed LN example instead
-has the software result on the Intel side. These are specific test inputs. The July Intel
-18429 and AMD 20131 Excel readings compare different builds, so a same-build Intel/AMD
-capture is still valuable (dc-ymjf.7). Sources:
-`crates/calc-func/tests/f1_support/x87_cpu.rs` and `docs/plan/WORK_SETS.md` item 4.
+The original Linux comparison included 13 LN inputs, one EXP and one COS with different
+AMD and Intel results. Excel 20527 on the AMD host agreed with all 15 AMD results
+(`docs/plan/WORK_SETS.md`, item 4). The EXP difference disappeared with the reciprocal
+change in 5f7ce1957. The [current fixture](../../crates/calc-func/tests/f1_support/x87_cpu.rs)
+retains 13 LN inputs and the COS input. The Intel model now gives the recorded Intel
+result on all 14, including `bf86a175abef3a93` for COS input `4062a6de023b2c9c`.
+This COS calculation uses FPTAN. A same-build Intel and AMD Excel capture would
+still be valuable (dc-ymjf.7).
 
 ### Excel pins for the circular x87 chains
 
