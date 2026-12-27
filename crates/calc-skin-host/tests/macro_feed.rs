@@ -2685,6 +2685,7 @@ fn dc_sqheu__a_page_follows_a_window_that_code_scrolls() {
     let area = Area(Key::of(at), Key::of(at));
     let answer = page.ask(WorkbookQuery::Cells { interest: Interest::Area(area) }, BUDGET).unwrap();
     assert_eq!(answer.body["cells"][0]["text"], "60");
+}
 
 /// `Application.DecimalSeparator` and `ThousandsSeparator`: the page shows and reads numbers with them, in every open
 /// workbook and in one that is opened later, and with the region's again after `UseSystemSeparators`.
