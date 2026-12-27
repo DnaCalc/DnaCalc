@@ -243,6 +243,11 @@ async function refedit() {
   // Its button folds the form, and Enter brings it back.
   await press(113, 69);
   await until("the button folds the form", folded, 50);
+  // As in Excel its box is 250 pixels wide then, or as wide as the form.
+  await until("the folded box is wide", () => js(`(() => {
+    const { width } = document.querySelector(".dnacalc-uf-window[data-folded] .dnacalc-uf-client").getBoundingClientRect();
+    return width > 200 && width <= 250;
+  })()`), 50);
   await shot("03-refedit-folded.png");
   await click('[data-cell="D7"]');
   await holds("A2", "Sheet1!$D$7 has 1 cells");
