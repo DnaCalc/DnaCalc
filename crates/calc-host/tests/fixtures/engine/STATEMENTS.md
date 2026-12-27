@@ -2,7 +2,9 @@
 
 ## Summary
 
-The suite contains **262 source-linked workbooks**. The [latest 48](#names-and-conditional-counts)
+The suite contains **276 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+
+The [48 cases on names and conditional counts](#names-and-conditional-counts)
 expose two differences. Excel includes a named subtotal in an outer total
 where DNA Calc excludes it. In a conditional count that covers its own cell,
 Excel responds to edits when the first criterion excludes that cell.
@@ -21,7 +23,46 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 262 or select a group](#run-from-the-repository-root).
+[Run all 276 or select a group](#run-from-the-repository-root).
+
+## Further experiments
+
+### Excluded rows and indirect dependencies
+
+All 14 workbooks differ. In the [indirect cycle](other-ep-exclude-transitive/scenario.json),
+E1 sums three selected values. The excluded B1 is `=E1+10`. Change B4 from
+2 to 11. Excel updates E1 from 15 to 24 and B1 from 25 to 34. DNA Calc
+keeps 15 and 25. The [Excel readings](other-ep-exclude-transitive/excel.json)
+show the changes at step 1. The sum itself sits outside the ranges it reads.
+
+The result range can also be entirely separate. In the
+[second criterion test](other-ep-criterion-self-sumifs/scenario.json),
+SUMIFS reads values from column E and lives in B1. An earlier criterion
+always excludes row 1. After B4 changes from 2 to 7, Excel gives 110
+and DNA Calc keeps 50. The shorter control gives 110 in both.
+
+```powershell
+cargo xtask scenario --case other-ep-exclude-transitive --case other-ep-criterion-self-sumifs --out target/excluded-rows
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `54fcf9c37` were compared across 14 workbooks and 130 states. Of 427 formula readings, 254 matched and 173 differed. A fresh Excel session reproduced all 130 states in 14 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Different formula readings |
+|---|---|---|---:|
+| [EPPlus #2118](https://github.com/EPPlusSoftware/EPPlus/issues/2118) | [other-ep-count-self-manual](other-ep-count-self-manual/scenario.json) | Calculate the formula, then its readers and then the sheet after an edit in manual mode. | 7 |
+| [EPPlus #2118](https://github.com/EPPlusSoftware/EPPlus/issues/2118) | [other-ep-count-self-number](other-ep-count-self-number/scenario.json) | Use a numeric threshold and a vertical range to remove empty strings and horizontal layout from the example. | 16 |
+| [EPPlus #2118](https://github.com/EPPlusSoftware/EPPlus/issues/2118) | [other-ep-count-self-third](other-ep-count-self-third/scenario.json) | Move the self-containing test into third place. Separate a preceding always-true test from the excluding test. | 12 |
+| [EPPlus #2118](https://github.com/EPPlusSoftware/EPPlus/issues/2118) | [other-ep-criterion-self-averageifs](other-ep-criterion-self-averageifs/scenario.json) | Put AVERAGEIFS inside a later criterion range while keeping the numeric result range separate. The first criterion always excludes the formula. | 14 |
+| [EPPlus #2118](https://github.com/EPPlusSoftware/EPPlus/issues/2118) | [other-ep-criterion-self-sumifs](other-ep-criterion-self-sumifs/scenario.json) | Put SUMIFS inside a later criterion range while keeping the numeric result range separate. The first criterion always excludes the formula. | 14 |
+| [EPPlus #635](https://github.com/EPPlusSoftware/EPPlus/issues/635) | [other-ep-exclude-anchor](other-ep-exclude-anchor/scenario.json) | Give SUMIF only the top left result cell. Its implied range includes the formula itself. Compare the bounded result. | 16 |
+| [EPPlus #635](https://github.com/EPPlusSoftware/EPPlus/issues/635) | [other-ep-exclude-grid](other-ep-exclude-grid/scenario.json) | Place SUMIF in a corner of a two-dimensional result range. Only the first position is excluded. | 6 |
+| [EPPlus #635](https://github.com/EPPlusSoftware/EPPlus/issues/635) | [other-ep-exclude-indirect](other-ep-exclude-indirect/scenario.json) | Resolve the result range at calculation time. Switch from a separate zero to the formula row and back without selecting the row. | 4 |
+| [EPPlus #635](https://github.com/EPPlusSoftware/EPPlus/issues/635) | [other-ep-exclude-insert](other-ep-exclude-insert/scenario.json) | Insert and later delete a qualifying row inside the potential cycle. Compare the shorter range as both addresses move. | 10 |
+| [EPPlus #635](https://github.com/EPPlusSoftware/EPPlus/issues/635) | [other-ep-exclude-maxifs](other-ep-exclude-maxifs/scenario.json) | Extend the exclusion test to MAXIFS. Change both extremes, then exclude all rows and restore one. D1 omits the formula row. | 10 |
+| [EPPlus #635](https://github.com/EPPlusSoftware/EPPlus/issues/635) | [other-ep-exclude-minifs](other-ep-exclude-minifs/scenario.json) | Extend the exclusion test to MINIFS. Change both extremes, then exclude all rows and restore one. D1 omits the formula row. | 18 |
+| [EPPlus #635](https://github.com/EPPlusSoftware/EPPlus/issues/635) | [other-ep-exclude-named](other-ep-exclude-named/scenario.json) | Pass the result range through a defined name. Keep the criterion range explicit. | 16 |
+| [EPPlus #635](https://github.com/EPPlusSoftware/EPPlus/issues/635) | [other-ep-exclude-range](other-ep-exclude-range/scenario.json) | Compare a targeted calculation with ordinary calculation and row order. Edit the same precedent again before returning to automatic mode. | 6 |
+| [EPPlus #635](https://github.com/EPPlusSoftware/EPPlus/issues/635) | [other-ep-exclude-transitive](other-ep-exclude-transitive/scenario.json) | Put a reader of the total in the excluded row. The sum lives outside the range but the two cells form a potential cycle. | 24 |
 
 ## Names and conditional counts
 
@@ -188,13 +229,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 262 cases against saved Excel readings.
+# Replay all 276 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
-# Replay the 92 cases from other implementations and conformance reports.
+# Replay the 106 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 198 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 212 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.
