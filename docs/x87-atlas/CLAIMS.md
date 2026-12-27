@@ -145,6 +145,33 @@ to a midpoint to tell).
 | FYL2XP1 | `3fff:ec6a44d92ed0e787` | `bffc:bf9327d50de9045c` | RD | `bffe:8d4aeb063539d4a4` | `bffe:8d4aeb063539d4a5` |
 | FYL2XP1 | `bfff:bde688f2f8aa63eb` | `3ffd:cd5fbd8c520d9c2c` | RD | `bffe:b8cde0dad5efa4c9` | `bffe:b8cde0dad5efa4c8` |
 
+### Intel FPATAN inner cuts (2026-12-27)
+
+With t the reduced quotient, z = RN64(t cut64(t)), the table
+path forms the fourth power by cutting z² to 67 bits. Rounding
+z² to 64 bits required the change in the third coefficient to be
+both at least −1,611 and at most −1,616 steps. Cutting instead
+gave the single integer −1,613. For the odd half the bounds on
+the second coefficient also conflicted. Rounding that half to 64
+bits before multiplication by z gave +1. The last coefficient's
+magnitude moves by −55,325,418 steps inside an interval. The
+regression includes separate probes of both rounding decisions.
+
+To expose a choice at the inner cut, solve for crossings of that
+cut where the cubic correction also crosses a unit of t. Invert
+the table transform, then vary the denominator to realise t with
+a pair of extended operands. See [the search command](HARNESS.md)
+and seed 6250. On INTEL-6-60, fresh seed 6252 with 5,000 draws and
+5,000 focused attempts supplied probes for sign, quadrant and
+neighbour checks. Of those 192 inputs, 16 differed before and 0
+after in any of the four rounding modes.
+
+The direct path through 3/64 still has counterexamples. Seed 6251
+found y = `3ffb:92f482c490800b69`, x = `3fff:ddd193438a052164`.
+Under RD the processor returned `3ffa:a980e3dd24e33dbf` and the
+model `3ffa:a980e3dd24e33dc0`. The table change leaves that
+separate polynomial alone.
+
 ### Intel F2XM1 even table terms (2026-12-27)
 
 The earlier minimax values for powers 4 and 6 missed inputs near two

@@ -2269,10 +2269,10 @@ fn f2xm1_table64(u: &Unpacked, cw: u16) -> Ext80 {
     round_pack(v.neg, v.e, v.m, !exact, precision_of(cw), rc_of(cw))
 }
 
-/// Intel FPATAN uses t - t^3 G(t^2). Minimise the absolute error of atan(t)/t
-/// on |t| <= 0.047 for the direct path and 0.016 for the table residual. Fix the
-/// first coefficient at its nearest 67-bit value, then solve again for the rest
-/// (dc-gj1cr.6, docs/x87-atlas/CLAIMS.md).
+/// Intel FPATAN uses t - t^3 G(t^2). The minimax fits for atan(t)/t
+/// were starting values. Inner roundings on INTEL-6-60 constrain the
+/// table coefficients. The last still has a range, and direct-path
+/// counterexamples remain (dc-gj1cr.6, docs/x87-atlas/CLAIMS.md).
 const FPATAN_SMALL: [Big; 6] = [
     Big { neg: false, e: -2, m: 0xAAAA_AAAA_AAAA_AAA8_6000_0000_0000_0000 },
     Big { neg: true, e: -3, m: 0xCCCC_CCCC_CCCC_2D6E_6000_0000_0000_0000 },
@@ -2283,9 +2283,9 @@ const FPATAN_SMALL: [Big; 6] = [
 ];
 const FPATAN_TABLE: [Big; 4] = [
     Big { neg: false, e: -2, m: 0xAAAA_AAAA_AAAA_A6BE_0000_0000_0000_0000 },
-    Big { neg: true, e: -3, m: 0xCCCC_CCCC_C841_1602_A000_0000_0000_0000 },
-    Big { neg: false, e: -3, m: 0x9249_23C0_CA75_87C0_A000_0000_0000_0000 },
-    Big { neg: true, e: -4, m: 0xE370_7E82_677A_BEDB_6000_0000_0000_0000 },
+    Big { neg: true, e: -3, m: 0xCCCC_CCCC_C841_1602_C000_0000_0000_0000 },
+    Big { neg: false, e: -3, m: 0x9249_23C0_CA75_86F7_0000_0000_0000_0000 },
+    Big { neg: true, e: -4, m: 0xE370_7E82_6711_387E_2000_0000_0000_0000 },
 ];
 
 /// Form the cube separately. The square uses one 64-bit copy of the argument,
@@ -2293,15 +2293,20 @@ const FPATAN_TABLE: [Big; 4] = [
 fn fpatan_correction(t: Big, c: &[Big]) -> Big {
     let t64 = Big { m: t.m >> 64 << 64, ..t };
     let z = near64(t.mul(t64));
-    let z2 = near64(z.mul(z));
-    // The even and odd parts each keep 67 bits up to the final addition.
+    // The direct series has six terms. The four-term table series
+    // cuts the fourth power and rounds the odd sum before multiplying
+    // it by z. Rounding the fourth power leaves incompatible bounds
+    // on the third coefficient.
+    let table = c.len() == 4;
+    let z2 = if table { cut67(z.mul(z)) } else { near64(z.mul(z)) };
     let half = |i: usize| {
         let tail = if c.len() == 6 {
             near64(c[i + 2].add(cut67(z2.mul(c[i + 4]))))
         } else {
             c[i + 2]
         };
-        cut67(c[i].add(cut67(z2.mul(tail))))
+        let sum = c[i].add(cut67(z2.mul(tail)));
+        if table && i == 1 { near64(sum) } else { cut67(sum) }
     };
     let g = near64(half(0).add(cut67(z.mul(half(1)))));
     cut67(cut67(t.mul(z)).mul(g))
@@ -4211,6 +4216,24 @@ mod tests {
             assert_eq!(intel::ext_fpatan(&y, &x, CW_PC64_RN), value(rn), "{y:?} {x:?}");
             assert_eq!(intel::ext_fpatan(&y, &x, 0x173f), value(rd), "{y:?} {x:?}");
             assert_eq!(intel::ext_fpatan(&y, &x, 0x1b3f), value(ru), "{y:?} {x:?}");
+        }
+    }
+
+    /// INTEL-6-60. The first pair separates the fourth power and the odd sum.
+    /// The remaining pairs distinguish both neighbours of coefficients 1 and 2.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn intel_fpatan_table_inner_roundings() {
+        let value = |h: u128| pack_raw(h >> 79 == 1, (h >> 64) as u16 & 0x7fff, h as u64);
+        for (y, x, cw, expected) in [
+            (0x3ffc_8521_7eb5_8140_2e7d, 0x3fff_93c7_9709_9626_16f4, 0x173f, 0x3ffb_e5a8_0049_272b_67d7),
+            (0x3ffc_f6c8_ddeb_1b4d_5153, 0x3fff_dcc7_23a4_38b3_cc2d, 0x133f, 0x3ffc_8e28_54b8_fef0_57fc),
+            (0x3ffa_d58a_a21d_2876_97bf, 0x3fff_86f0_9422_8669_5e37, 0x1b3f, 0x3ffa_ca64_fed9_569d_c9b4),
+            (0x3ffc_9c3f_046e_2c85_20aa, 0x3fff_8b6a_4ff6_179c_8253, 0x1b3f, 0x3ffc_8e86_7588_0a91_705d),
+            (0x3ffb_993c_919e_6ffa_6b7e, 0x3fff_bc5b_60c2_e4d8_ca4b, 0x173f, 0x3ffa_d016_853b_b8a3_1c43),
+            (0x3ffa_e9e1_73ad_806e_a48d, 0x3fff_93fe_97b7_f27d_a1da, 0x173f, 0x3ffa_ca1e_54a0_b147_b23e),
+        ] {
+            assert_eq!(intel::ext_fpatan(&value(y), &value(x), cw), value(expected), "{y:x} {x:x}");
         }
     }
 
