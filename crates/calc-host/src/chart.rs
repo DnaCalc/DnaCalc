@@ -176,6 +176,38 @@ pub struct PaintView {
     pub width: Option<f64>,
     /// The outline's `a:prstDash`.
     pub dash: Option<String>,
+    /// The shadow it throws.
+    pub shadow: Option<ShadowView>,
+}
+
+/// A shadow with its lengths in pixels at 96 dots per inch.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShadowView {
+    /// How far it lies to the right and down.
+    pub offset: (f64, f64),
+    /// How far its edge fades.
+    pub blur: f64,
+    pub color: String,
+    /// How opaque it is, from 0 to 1.
+    pub opacity: f64,
+}
+
+impl ShadowView {
+    /// The view of a shadow whose color is resolved; `None` for one in a color of the theme.
+    pub fn of(shadow: &calc_doc_model::ShapeShadow) -> Option<Self> {
+        use calc_doc_model::ShapeColour;
+        let (rgb, opacity) = match &shadow.colour {
+            ShapeColour::Rgb(rgb) => (*rgb, 1.),
+            ShapeColour::Modified(base, modifiers) => match **base {
+                ShapeColour::Rgb(rgb) => (rgb, crate::shape_colour::modify(rgb, modifiers).alpha),
+                _ => return None,
+            },
+            ShapeColour::Scheme(_) => return None,
+        };
+        let (down, right) = (shadow.direction as f64 / 60_000.).to_radians().sin_cos();
+        let distance = shadow.distance as f64 / 9525.;
+        Some(Self { offset: (right * distance, down * distance), blur: shadow.blur as f64 / 9525., color: format!("{rgb:06X}"), opacity })
+    }
 }
 
 /// A fill that runs from color to color.
@@ -613,10 +645,31 @@ impl HostState {
                 scheme(colour)
             }
         };
+        // A shadow in the color that shows.
+        let shade = |shadow: &calc_doc_model::ShapeShadow| -> Option<calc_doc_model::ShapeShadow> {
+            use calc_doc_model::ShapeColour;
+            let (base, modifiers) = match &shadow.colour {
+                ShapeColour::Modified(base, modifiers) => (&**base, modifiers.as_slice()),
+                plain => (plain, &[][..]),
+            };
+            let mut color = match base {
+                ShapeColour::Rgb(rgb) => format!("{rgb:06X}"),
+                ShapeColour::Scheme(name) => name.clone(),
+                ShapeColour::Modified(..) => return None,
+            };
+            for (name, value) in modifiers {
+                color += &format!("+{name}={value}");
+            }
+            let shown = ShapeColour::Rgb(u32::from_str_radix(&resolved(&Some(color))?, 16).ok()?);
+            let opacity = (crate::shape_colour::modify(0, modifiers).alpha * 100_000.).round() as i64;
+            let colour = ShapeColour::Modified(Box::new(shown), vec![("alpha".to_owned(), opacity)]);
+            Some(calc_doc_model::ShapeShadow { colour, ..shadow.clone() })
+        };
         // The same kind of paint with the colors that show.
         let filled = |paint: &mut calc_doc_model::ChartPaint| {
             (paint.fill, paint.line) = (resolved(&paint.fill), resolved(&paint.line));
             paint.gradient.iter_mut().flat_map(|gradient| &mut gradient.stops).for_each(|(_, color)| *color = resolved(color));
+            paint.shadow = paint.shadow.as_ref().and_then(shade);
         };
         let painted = |paint: &calc_doc_model::ChartPaint| PaintView {
             fill: resolved(&paint.fill),
@@ -643,6 +696,7 @@ impl HostState {
             no_line: paint.no_line,
             width: paint.width.map(|emu| f64::from(emu) / 9525.),
             dash: paint.dash.clone(),
+            shadow: paint.shadow.as_ref().and_then(shade).as_ref().and_then(ShadowView::of),
         };
         // What this session changed is in the older fields, and counts before the paint read from the file.
         let framed = |paint: &calc_doc_model::ChartPaint, fill: &Option<String>, border: &calc_doc_model::ChartBorder| {
@@ -657,6 +711,7 @@ impl HostState {
                 no_line,
                 width: border.width.filter(|_| !no_line).map(|emu| f64::from(emu) / 9525.),
                 dash: border.dash.clone().filter(|_| !no_line),
+                shadow: read.shadow,
             }
         };
         let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
@@ -874,6 +929,7 @@ impl HostState {
                                     .map(|mut labels| {
                                         written(&mut labels.text);
                                         filled(&mut labels.paint);
+                                        filled(&mut labels.leader_paint);
                                         // The cell a point's label shows, as it reads now.
                                         for (_, point) in &mut labels.points {
                                             written(&mut point.text);

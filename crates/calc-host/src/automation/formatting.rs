@@ -250,7 +250,12 @@ impl WorkbookAutomation {
             profile = meta.formats.profile;
             Ok(AutoValue::Empty)
         })?;
-        self.format_code_local(target, call, profile)
+        if call.member.invoke == InvokeKind::Get {
+            let held = self.number_format(target, call)?;
+            return local_format_code(&held, profile, true, call);
+        }
+        let args = call.args.iter().map(|code| local_format_code(code, profile, false, call)).collect::<Result<Vec<_>, _>>()?;
+        self.put_number_format(target, &call.with(args))
     }
 
     /// Reads or writes the object's `NumberFormat` in the region's form.
@@ -260,12 +265,7 @@ impl WorkbookAutomation {
         call: &Call<'_>,
         profile: Option<crate::FormatProfile>,
     ) -> Reply {
-        let translated = |code: &AutoValue, local: bool| match code.as_text() {
-            Some(text) => format_code_separators(&text, profile, local)
-                .map(|code| AutoValue::text(&code))
-                .ok_or_else(|| AutoError::not_modelled(format!("{} for this language", call.label()), OWNER)),
-            None => Ok(code.clone()),
-        };
+        let translated = |code: &AutoValue, local: bool| local_format_code(code, profile, local, call);
         if call.member.invoke == InvokeKind::Get {
             return translated(&self.invoke_named(target, "NumberFormat", InvokeKind::Get, &call.args)?, true);
         }
@@ -401,7 +401,14 @@ impl WorkbookAutomation {
                 Axis::Rows => host.row_points_of(sheet, format),
                 Axis::Columns => host.column_characters_of(sheet, format),
             };
-            let layouts = host.model().definitions().axis_layouts();
+            let definitions = host.model().definitions();
+            // A row that a filter hides has no height either (Excel 16.0.20729).
+            let filtered = axis == Axis::Rows && range.areas().iter().any(|area| {
+                let (first, last) = axis_span(*area, axis);
+                definitions.hidden_rows(sheet, first, last).next().is_some()
+            });
+            let visible = filtered.then(|| definitions.visible_axis_layouts_for(sheet));
+            let layouts = visible.as_ref().unwrap_or(definitions.axis_layouts());
             let mut uniform = None;
             for area in range.areas() {
                 let (first, last) = axis_span(*area, axis);
@@ -670,7 +677,12 @@ impl WorkbookAutomation {
                 }
                 uniform = Some(code);
             }
-            Ok(AutoValue::text(uniform.unwrap_or("General")))
+            let code = uniform.unwrap_or("General");
+            if call.member.name != "NumberFormat" || !in_american(call) {
+                return Ok(AutoValue::text(code));
+            }
+            let first = host.styles().cell_formats.get(host.cell_style(range.areas()[0].first()) as usize);
+            Ok(AutoValue::text(&american_code(host.entry_environment().profile, first.and_then(|format| format.number_format_id), code)))
         })
     }
 
@@ -681,6 +693,8 @@ impl WorkbookAutomation {
         };
         let code = String::from_utf16(text.utf16_code_units())
             .map_err(|_| AutoError::not_modelled("Range.NumberFormat with unpaired UTF-16", OWNER))?;
+        let profile = self.metadata()?.formats.profile.filter(|_| call.member.name == "NumberFormat" && in_american(call));
+        let code = profile.map_or(code.clone(), |profile| code_of_region(&profile, &code));
         let patch = FormatPatch { number_format: Some(code.clone()), ..Default::default() };
         self.mutate_format_areas(target, call, OWNER, |session, range| {
             patch.validate().map_err(|_| format_error())?;
@@ -715,6 +729,73 @@ impl WorkbookAutomation {
                 patch,
             }))
         })
+    }
+}
+
+/// A format code in the region's form (`local`) or in that of US English.
+fn local_format_code(code: &AutoValue, profile: Option<crate::FormatProfile>, local: bool, call: &Call<'_>) -> Reply {
+    match code.as_text() {
+        Some(text) => format_code_separators(&text, profile, local)
+            .map(|code| AutoValue::text(&code))
+            .ok_or_else(|| AutoError::not_modelled(format!("{} for this language", call.label()), OWNER)),
+        None => Ok(code.clone()),
+    }
+}
+
+/// Whether the caller speaks US English: VBA always does. A COM client says its locale with each call, and one in the
+/// region's own reads and writes format codes as the region has them (Excel 16.0.20625, en-ZA, dc-xepkm).
+fn in_american(call: &Call<'_>) -> bool {
+    matches!(call.lcid, 0 | 0x409)
+}
+
+/// The currency symbol before the amount, for a region that writes it there in place of the dollar.
+fn own_currency(profile: &crate::FormatProfile) -> Option<&'static str> {
+    use calc_func::locale::{CurrencyPlacement, CurrencySpacing};
+    (profile.currency_symbol != "$" && !profile.currency_symbol.contains('$')
+        && profile.currency_placement == CurrencyPlacement::Before && profile.currency_spacing == CurrencySpacing::None)
+        .then_some(profile.currency_symbol)
+}
+
+/// `code` with each symbol `from` before a digit as `to`. Texts, brackets and escaped letters stay.
+fn with_currency(code: &str, from: &str, to: &str) -> String {
+    let mut out = String::with_capacity(code.len());
+    let (mut rest, mut within, mut escaped) = (code, None, false);
+    while let Some(c) = rest.chars().next() {
+        if within.is_none() && !escaped
+            && let Some(after) = rest.strip_prefix(from).filter(|after| after.starts_with(['#', '0', '?']))
+        {
+            out.push_str(to);
+            rest = after;
+            continue;
+        }
+        match within {
+            Some(end) if c == end => within = None,
+            None if !escaped => within = match c { '"' => Some('"'), '[' => Some(']'), _ => None },
+            _ => {}
+        }
+        escaped = within.is_none() && !escaped && matches!(c, '\\' | '_' | '*');
+        out.push(c);
+        rest = &rest[c.len_utf8()..];
+    }
+    out
+}
+
+/// The format code that `NumberFormat = code` gives a cell: `$#,##0` is the region's currency, which Excel shows as `R1,234`
+/// in South Africa (Excel 16.0.20729).
+fn code_of_region(profile: &crate::FormatProfile, code: &str) -> String {
+    own_currency(profile).map_or_else(|| code.to_owned(), |symbol| with_currency(code, "$", symbol))
+}
+
+/// `NumberFormat` of a cell whose format is `code`, the number `id`: the built-in formats and the region's currency as US English
+/// writes them.
+fn american_code(profile: Option<crate::FormatProfile>, id: Option<u32>, code: &str) -> String {
+    let Some(profile) = profile else { return code.to_owned() };
+    match id {
+        Some(id @ (14..=16 | 20..=22)) => calc_doc_model::builtin_number_format(id).unwrap_or(code).to_owned(),
+        Some(id @ (6 | 8)) if crate::format::regional_currency(&profile, id == 8).as_deref() == Some(code) => {
+            if id == 8 { "$#,##0.00_);[Red]($#,##0.00)" } else { "$#,##0_);[Red]($#,##0)" }.to_owned()
+        }
+        _ => own_currency(&profile).map_or_else(|| code.to_owned(), |symbol| with_currency(code, symbol, "$")),
     }
 }
 

@@ -163,6 +163,8 @@ pub use pivot_slicers::{pivot_part_at, pivot_slicer_items, pivot_slicer_tables, 
 pub use slicers::{SlicerItem, SlicerItems, slicer_items};
 mod special_cells;
 pub mod text_file;
+pub mod watches;
+pub mod custom_views;
 pub use special_cells::{SpecialKind, SpecialLimits, SpecialRefusal, ValueKinds, current_array, rectangles, special_cells};
 mod consolidate;
 pub use consolidate::Consolidation;

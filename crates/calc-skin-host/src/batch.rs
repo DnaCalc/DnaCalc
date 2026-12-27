@@ -1602,7 +1602,7 @@ fn prepare_one(
                     require_current_model(request, base.model)?;
                     let add = add.iter().copied().map(grid_area).collect::<Result<Vec<_>, _>>()?;
                     let remove = remove.iter().copied().map(cell).collect::<Result<Vec<_>, _>>()?;
-                    let changed = crate::watched::change(state.session().host(), &add, &remove)?;
+                    let changed = calc_host::watches::change(state.session().host(), &add, &remove).map_err(|reason| Refusal::Excel { reason })?;
                     if changed.is_empty() {
                         return Err(invalid("The cells are watched already"));
                     }

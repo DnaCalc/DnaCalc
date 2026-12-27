@@ -1,9 +1,9 @@
 //! The workbook's theme colors as dialogs and menus offer them, and More Colors for the cells' fill and font.
 
 use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
-use crate::charts::{ActiveChart, chosen_part};
+use crate::charts::{ActiveChart, chosen_part, object_selected};
 use crate::{Live, Session};
-use calc_skin::{Batch, CellFormatting, ChartEdit, ChartLook, ChartPart, DrawingEdit, FormatColor, ModelChange, SparklineEdit, SparklinePoint, query};
+use calc_skin::{Batch, CellFormatting, ChartEdit, ChartLook, ChartPart, DrawingEdit, FormatColor, ModelChange, SparklineEdit, SparklinePoint, TextLook, query};
 use dna_skin_runtime::client::Watch;
 pub use dna_skin_runtime::colors::{format_color, parse, value};
 use leptos::prelude::*;
@@ -85,8 +85,46 @@ const fn family(id: &'static str, command: &'static str, label: &'static str, fi
     }
 }
 
-pub(super) static FILL: Family = family("fill-colors", "classic.fill-colors", "More Fill Colors", true);
-pub(super) static FONT: Family = family("font-colors", "classic.font-colors", "More Font Colors", false);
+/// The colors that the Home tab gives the selected cells, or the selected objects and the text in them.
+const fn home_family(id: &'static str, command: &'static str, label: &'static str, fill: bool) -> Family {
+    Family {
+        when: "!editing && !mode:notebook-command && !mode:key-tips && writable",
+        target: |session| if object_selected(session) { Target::sheet(session) } else { Target::selection(session) },
+        spec: if fill {
+            |_| object_spec("fill-colors", "Fill Color", "No Color")
+        } else {
+            |_| object_spec("font-colors", "Font Color", "Automatic")
+        },
+        poll: |session, target, state| {
+            note_objects(session, state);
+            poll(session, target, state)
+        },
+        shown: |_, field| field != OBJECTS && field != PART,
+        commit: if fill {
+            |state, target| match for_objects(state) {
+                true => object(state, target, "Fill Color", DrawingEdit::Fill),
+                false => commit(state, target, "Fill Color", |color| CellFormatting { fill_color: Some(color), ..Default::default() }),
+            }
+        } else {
+            |state, target| match for_objects(state) {
+                true => match picked(state)? {
+                    None => Ok(Commit::Nothing),
+                    color => object_change(state, target, "Font Color", DrawingEdit::Font(TextLook { color, ..Default::default() })).map(Commit::Edit),
+                },
+                false => commit(state, target, "Font Color", |color| CellFormatting { font_color: Some(color), ..Default::default() }),
+            }
+        },
+        ..family(id, command, label, fill)
+    }
+}
+
+/// Whether the dialog opened over selected objects ([`note_objects`]).
+fn for_objects(state: &State) -> bool {
+    !matches!(state.text(OBJECTS), "" | "[]") || !matches!(state.text(PART), "" | "null")
+}
+
+pub(super) static FILL: Family = home_family("fill-colors", "classic.fill-colors", "More Fill Colors", true);
+pub(super) static FONT: Family = home_family("font-colors", "classic.font-colors", "More Font Colors", false);
 
 /// The color of the lines that Draw Border draws.
 pub(super) static BORDER: Family = Family {

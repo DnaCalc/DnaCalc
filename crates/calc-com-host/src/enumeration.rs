@@ -26,6 +26,8 @@ struct Items {
 struct Members {
     count: i32,
     item: i32,
+    /// The number that the collection gives its first item.
+    first: i32,
     /// A range of several areas gives the cells of each in turn.
     areas: Option<i32>,
 }
@@ -34,7 +36,7 @@ struct Members {
 pub(crate) fn items(interface: InterfaceId, collection: IDispatch) -> Option<IUnknown> {
     let members = Descriptor::get().members(interface);
     let id = |name: &str| members.iter().find(|member| member.name == name).map(|member| member.dispid);
-    let members = Members { count: id("CountLarge").or_else(|| id("Count"))?, item: id("Item")?, areas: id("Areas") };
+    let members = Members { count: id("CountLarge").or_else(|| id("Count"))?, item: id("Item")?, first: Descriptor::get().first_item(interface), areas: id("Areas") };
     let items: IEnumVARIANT = Items { collection, members, next: Cell::new(1) }.into();
     items.cast().ok()
 }
@@ -62,7 +64,7 @@ impl Items {
     fn item(&self, number: i32) -> windows::core::Result<Option<VARIANT>> {
         let Some(areas) = self.members.areas else {
             let there = f64::from(number) <= self.count(&self.collection)?;
-            return there.then(|| ask(&self.collection, self.members.item, Some(number))).transpose();
+            return there.then(|| ask(&self.collection, self.members.item, Some(number - 1 + self.members.first))).transpose();
         };
         let areas = IDispatch::try_from(&ask(&self.collection, areas, None)?)?;
         let ids = |object: &IDispatch, name: windows::core::PCWSTR| {
