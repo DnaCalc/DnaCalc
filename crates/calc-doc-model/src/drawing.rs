@@ -831,6 +831,9 @@ pub struct FormControl {
     pub id: u32,
     pub name: String,
     pub anchor: ChartAnchor,
+    /// How it follows its cells, as `Shape::edit_as`: moved and sized with them (`None`), moved only (`oneCell`), or neither
+    /// (`absolute`). A file says it with `moveWithCells` and `sizeWithCells`.
+    pub edit_as: Option<String>,
     /// `objectType`: `Button`, `CheckBox`, `Radio`, `List`, `Drop`, `Scroll`, `Spin`, `GBox`, `Label`, `EditBox`, `Dialog`.
     pub kind: String,
     pub caption: Option<String>,

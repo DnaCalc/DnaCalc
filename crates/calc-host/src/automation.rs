@@ -124,7 +124,7 @@ mod print_files;
 mod program;
 pub use program::{ProgramAutomation, ProgramFiles};
 pub use saving::{WorkbookFiles, closing_format};
-pub use print::{WorksheetPrint, with_worksheet_print_output};
+pub use print::PrintJob;
 mod book_facts;
 pub(crate) mod information;
 pub(crate) mod kept;
@@ -262,9 +262,9 @@ pub trait AutomationHost: ApplicationHost {
         None
     }
 
-    /// Print or preview a worksheet on the page that runs the macro. `begin` raises BeforePrint and says
+    /// Print or preview sheets, or cells of one, on the page that runs the macro. `begin` raises BeforePrint and says
     /// whether the job goes on. It is called again when a handler of the event waited. `None` when no page runs the macro.
-    fn print_worksheet(&self, _sheet: SheetId, _areas: &[GridArea], _preview: bool, _begin: &mut dyn FnMut() -> bool) -> Option<Result<(), AutoError>> {
+    fn print_sheets(&self, _job: &PrintJob, _begin: &mut dyn FnMut() -> bool) -> Option<Result<(), AutoError>> {
         None
     }
 

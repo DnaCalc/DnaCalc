@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ep-exclude-anchor",
+  "shape": [
+    "ep"
+  ],
+  "source": {
+    "author": "EPPlus issue tracker",
+    "url": "https://github.com/EPPlusSoftware/EPPlus/issues/635",
+    "section": "EPPlus #635",
+    "statement": "A conditional sum can cover its own cell when a criterion excludes its position."
+  },
+  "description": "Give SUMIF only the top left result cell. Its implied range includes the formula itself. Compare the bounded result.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "A2": 1,
+          "A3": 1,
+          "A4": 1,
+          "B2": 5,
+          "B3": 8,
+          "B4": 2,
+          "C1": "=B1*2",
+          "B1": "=SUMIF(A1:A4,1,B1)",
+          "D1": "=SUMIF(A2:A4,1,B2:B4)"
+        }
+      }
+    ],
+    "iteration": [
+      false,
+      100,
+      0.001
+    ]
+  },
+  "steps": [
+    ["set","Grid!B4",11],
+    ["set","Grid!B2",-4],
+    ["set","Grid!A3",0],
+    ["set","Grid!A2",0],
+    ["set","Grid!A4",0],
+    ["set","Grid!A3",1],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

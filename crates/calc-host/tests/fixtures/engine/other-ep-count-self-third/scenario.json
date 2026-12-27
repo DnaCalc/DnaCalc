@@ -1,0 +1,51 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ep-count-self-third",
+  "shape": [
+    "ep"
+  ],
+  "source": {
+    "author": "EPPlus issue tracker",
+    "url": "https://github.com/EPPlusSoftware/EPPlus/issues/2118",
+    "section": "EPPlus #2118",
+    "statement": "A criterion tested before the range containing COUNTIFS can exclude the formula's own position."
+  },
+  "description": "Move the self-containing test into third place. Separate a preceding always-true test from the excluding test.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "A2": 1,
+          "A3": 1,
+          "A4": 1,
+          "B2": 5,
+          "B3": 8,
+          "B4": 2,
+          "C1": "=B1*2",
+          "B1": "=COUNTIFS(E1:E4,\"ok\",A1:A4,1,B1:B4,\">3\")",
+          "D1": "=COUNTIFS(E2:E4,\"ok\",A2:A4,1,B2:B4,\">3\")",
+          "E1": "ok",
+          "E2": "ok",
+          "E3": "ok",
+          "E4": "ok"
+        }
+      }
+    ],
+    "iteration": [
+      false,
+      100,
+      0.001
+    ]
+  },
+  "steps": [
+    ["set","Grid!B4",6],
+    ["set","Grid!E2","off"],
+    ["set","Grid!E3","off"],
+    ["set","Grid!A4",0],
+    ["set","Grid!E2","ok"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

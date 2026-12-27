@@ -2,7 +2,9 @@
 
 ## Summary
 
-The suite contains **262 source-linked workbooks**. The [latest 48](#names-and-conditional-counts)
+The suite contains **290 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+
+The [48 cases on names and conditional counts](#names-and-conditional-counts)
 expose two differences. Excel includes a named subtotal in an outer total
 where DNA Calc excludes it. In a conditional count that covers its own cell,
 Excel responds to edits when the first criterion excludes that cell.
@@ -21,7 +23,89 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 262 or select a group](#run-from-the-repository-root).
+[Run all 290 or select a group](#run-from-the-repository-root).
+
+## Further experiments
+
+### Subtotals inside names and spills
+
+Twelve workbooks differ. The two matching controls put a name on the
+[input range](creator-nest-argument/scenario.json) or
+[a reference to a subtotal cell](creator-nest-reference/scenario.json).
+Naming the calculation itself changes the result. In the
+[single-cell case](creator-nest-single/excel.json) Excel returns 6 for
+the outer subtotal and DNA Calc returns 0.
+
+The [spill case](creator-nest-spill/scenario.json) reverses the direction
+of the difference. BYROW returns the three subtotals 2, 4 and 8. An outer
+`SUBTOTAL(9,B2:B3)` reads only the spill children. Excel returns 0 and
+DNA Calc returns 12. The full range and the spill reference give the same
+discrepancy. Replacing the producer with a plain reference restores agreement.
+
+The [FILTER case](creator-nest-filter/excel.json) starts with 3 rows in
+Excel and 2 in DNA Calc. The first value is 2 in both. Checking just that
+value would miss the change in shape. There are 18 differing spill child
+readings across this batch, counted separately from formula readings.
+
+```powershell
+cargo xtask scenario --case creator-nest-single --case creator-nest-spill --case creator-nest-filter --out target/subtotal-boundaries
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `54fcf9c37` were compared across 14 workbooks and 102 states. Of 452 formula readings, 275 matched and 177 differed. A fresh Excel session reproduced all 102 states in 14 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Different formula readings |
+|---|---|---|---:|
+| [Exceljet / AGGREGATE options](https://exceljet.net/functions/aggregate-function) | [creator-nest-agg-only](creator-nest-agg-only/scenario.json) | Wrap the inner AGGREGATE in a name and compare it with SUM. Switch outer options between excluding and including nested results. | 6 |
+| [Exceljet / AGGREGATE options](https://exceljet.net/functions/aggregate-function) | [creator-nest-agg-ranking](creator-nest-agg-ranking/scenario.json) | Use a named subtotal as the largest observation. Compare ranking a reference with ranking a computed array. | 12 |
+| [Ablebits / Nested SUBTOTAL](https://www.ablebits.com/office-addins-blog/excel-subtotal-function/) | [creator-nest-argument](creator-nest-argument/scenario.json) | Keep SUBTOTAL in the cell and put only the input range behind a name. This is the converse of naming the calculation. | 0 |
+| [Excel Off The Grid / BYROW with SUBTOTAL](https://exceloffthegrid.com/slicers-with-pivotby/) | [creator-nest-byrow](creator-nest-byrow/scenario.json) | Pass a name and a direct subtotal through BYROW. Change one to a plain value, then exchange their positions. | 20 |
+| [Ablebits / Nested SUBTOTAL](https://www.ablebits.com/office-addins-blog/excel-subtotal-function/) | [creator-nest-dead-branch](creator-nest-dead-branch/scenario.json) | A name containing a subtotal is in an unchosen branch. Toggle the branch while keeping the result constant. | 14 |
+| [Ablebits / Nested SUBTOTAL](https://www.ablebits.com/office-addins-blog/excel-subtotal-function/) | [creator-nest-delete](creator-nest-delete/scenario.json) | Delete and restore a name. Distinguish a missing name error from a subtotal that is skipped. | 10 |
+| [Excel Off The Grid / BYROW with SUBTOTAL](https://exceloffthegrid.com/slicers-with-pivotby/) | [creator-nest-filter](creator-nest-filter/scenario.json) | Use BYROW to generate a FILTER mask. Watch both the selected values and the resulting spill extent. | 21 |
+| [Ablebits / Nested SUBTOTAL](https://www.ablebits.com/office-addins-blog/excel-subtotal-function/) | [creator-nest-function-cell](creator-nest-function-cell/scenario.json) | Select the inner function by cell. Switch between maximum, count, product and average while the name stays fixed. | 16 |
+| [Ablebits / Nested SUBTOTAL](https://www.ablebits.com/office-addins-blog/excel-subtotal-function/) | [creator-nest-manual](creator-nest-manual/scenario.json) | Calculate a dependent first, then its named source and finally both in manual mode. | 18 |
+| [Ablebits / Nested SUBTOTAL](https://www.ablebits.com/office-addins-blog/excel-subtotal-function/) | [creator-nest-move](creator-nest-move/scenario.json) | Insert and delete rows through the named input, keeping the outer subtotal below the range. | 7 |
+| [Ablebits / Nested SUBTOTAL](https://www.ablebits.com/office-addins-blog/excel-subtotal-function/) | [creator-nest-reference](creator-nest-reference/scenario.json) | Name a reference to a separate subtotal cell. Compare a direct cell alias and a named alias. | 0 |
+| [Ablebits / Nested SUBTOTAL](https://www.ablebits.com/office-addins-blog/excel-subtotal-function/) | [creator-nest-single](creator-nest-single/scenario.json) | Read only the named subtotal through SUBTOTAL and SUM. Change the outer function without changing the input. | 7 |
+| [Excel Off The Grid / BYROW with SUBTOTAL](https://exceloffthegrid.com/slicers-with-pivotby/) | [creator-nest-spill](creator-nest-spill/scenario.json) | Spill a single BYROW formula that calls SUBTOTAL down three rows and measure the anchor and its children separately. | 18 |
+| [Ablebits / Nested SUBTOTAL](https://www.ablebits.com/office-addins-blog/excel-subtotal-function/) | [creator-nest-variance](creator-nest-variance/scenario.json) | Compare sample and population moments with a named inner subtotal. Include a direct STDEV control. | 28 |
+
+### Excluded rows and indirect dependencies
+
+All 14 workbooks differ. In the [indirect cycle](other-ep-exclude-transitive/scenario.json),
+E1 sums three selected values. The excluded B1 is `=E1+10`. Change B4 from
+2 to 11. Excel updates E1 from 15 to 24 and B1 from 25 to 34. DNA Calc
+keeps 15 and 25. The [Excel readings](other-ep-exclude-transitive/excel.json)
+show the changes at step 1. The sum itself sits outside the ranges it reads.
+
+The result range can also be entirely separate. In the
+[second criterion test](other-ep-criterion-self-sumifs/scenario.json),
+SUMIFS reads values from column E and lives in B1. An earlier criterion
+always excludes row 1. After B4 changes from 2 to 7, Excel gives 110
+and DNA Calc keeps 50. The shorter control gives 110 in both.
+
+```powershell
+cargo xtask scenario --case other-ep-exclude-transitive --case other-ep-criterion-self-sumifs --out target/excluded-rows
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `54fcf9c37` were compared across 14 workbooks and 130 states. Of 427 formula readings, 254 matched and 173 differed. A fresh Excel session reproduced all 130 states in 14 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Different formula readings |
+|---|---|---|---:|
+| [EPPlus #2118](https://github.com/EPPlusSoftware/EPPlus/issues/2118) | [other-ep-count-self-manual](other-ep-count-self-manual/scenario.json) | Calculate the formula, then its readers and then the sheet after an edit in manual mode. | 7 |
+| [EPPlus #2118](https://github.com/EPPlusSoftware/EPPlus/issues/2118) | [other-ep-count-self-number](other-ep-count-self-number/scenario.json) | Use a numeric threshold and a vertical range to remove empty strings and horizontal layout from the example. | 16 |
+| [EPPlus #2118](https://github.com/EPPlusSoftware/EPPlus/issues/2118) | [other-ep-count-self-third](other-ep-count-self-third/scenario.json) | Move the self-containing test into third place. Separate a preceding always-true test from the excluding test. | 12 |
+| [EPPlus #2118](https://github.com/EPPlusSoftware/EPPlus/issues/2118) | [other-ep-criterion-self-averageifs](other-ep-criterion-self-averageifs/scenario.json) | Put AVERAGEIFS inside a later criterion range while keeping the numeric result range separate. The first criterion always excludes the formula. | 14 |
+| [EPPlus #2118](https://github.com/EPPlusSoftware/EPPlus/issues/2118) | [other-ep-criterion-self-sumifs](other-ep-criterion-self-sumifs/scenario.json) | Put SUMIFS inside a later criterion range while keeping the numeric result range separate. The first criterion always excludes the formula. | 14 |
+| [EPPlus #635](https://github.com/EPPlusSoftware/EPPlus/issues/635) | [other-ep-exclude-anchor](other-ep-exclude-anchor/scenario.json) | Give SUMIF only the top left result cell. Its implied range includes the formula itself. Compare the bounded result. | 16 |
+| [EPPlus #635](https://github.com/EPPlusSoftware/EPPlus/issues/635) | [other-ep-exclude-grid](other-ep-exclude-grid/scenario.json) | Place SUMIF in a corner of a two-dimensional result range. Only the first position is excluded. | 6 |
+| [EPPlus #635](https://github.com/EPPlusSoftware/EPPlus/issues/635) | [other-ep-exclude-indirect](other-ep-exclude-indirect/scenario.json) | Resolve the result range at calculation time. Switch from a separate zero to the formula row and back without selecting the row. | 4 |
+| [EPPlus #635](https://github.com/EPPlusSoftware/EPPlus/issues/635) | [other-ep-exclude-insert](other-ep-exclude-insert/scenario.json) | Insert and later delete a qualifying row inside the potential cycle. Compare the shorter range as both addresses move. | 10 |
+| [EPPlus #635](https://github.com/EPPlusSoftware/EPPlus/issues/635) | [other-ep-exclude-maxifs](other-ep-exclude-maxifs/scenario.json) | Extend the exclusion test to MAXIFS. Change both extremes, then exclude all rows and restore one. D1 omits the formula row. | 10 |
+| [EPPlus #635](https://github.com/EPPlusSoftware/EPPlus/issues/635) | [other-ep-exclude-minifs](other-ep-exclude-minifs/scenario.json) | Extend the exclusion test to MINIFS. Change both extremes, then exclude all rows and restore one. D1 omits the formula row. | 18 |
+| [EPPlus #635](https://github.com/EPPlusSoftware/EPPlus/issues/635) | [other-ep-exclude-named](other-ep-exclude-named/scenario.json) | Pass the result range through a defined name. Keep the criterion range explicit. | 16 |
+| [EPPlus #635](https://github.com/EPPlusSoftware/EPPlus/issues/635) | [other-ep-exclude-range](other-ep-exclude-range/scenario.json) | Compare a targeted calculation with ordinary calculation and row order. Edit the same precedent again before returning to automatic mode. | 6 |
+| [EPPlus #635](https://github.com/EPPlusSoftware/EPPlus/issues/635) | [other-ep-exclude-transitive](other-ep-exclude-transitive/scenario.json) | Put a reader of the total in the excluded row. The sum lives outside the range but the two cells form a potential cycle. | 24 |
 
 ## Names and conditional counts
 
@@ -188,13 +272,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 262 cases against saved Excel readings.
+# Replay all 290 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
-# Replay the 92 cases from other implementations and conformance reports.
+# Replay the 106 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 198 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 226 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.

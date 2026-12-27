@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-nest-byrow",
+  "shape": [
+    "nest"
+  ],
+  "source": {
+    "author": "Excel Off The Grid",
+    "url": "https://exceloffthegrid.com/slicers-with-pivotby/",
+    "section": "BYROW with SUBTOTAL",
+    "statement": "Passing each row to SUBTOTAL gives separate results for individual rows."
+  },
+  "description": "Pass a name and a direct subtotal through BYROW. Change one to a plain value, then exchange their positions.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 4,
+          "A3": "=Part",
+          "A4": "=SUBTOTAL(9,A1:A2)",
+          "B1": "=BYROW(A1:A4,LAMBDA(item,SUBTOTAL(3,item)))",
+          "D1": "=BYROW(A1:A4,LAMBDA(item,SUBTOTAL(9,item)))",
+          "F1": "=SUM(D1#)",
+          "F2": "=SUM(B1#)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Part",
+        "refers_to": "=SUBTOTAL(9,Grid!$A$1:$A$2)"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A3",6],
+    ["formula","Grid!A3","=SUBTOTAL(9,A1:A2)"],
+    ["formula","Grid!A4","=Part"],
+    ["set","Grid!A1",5],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

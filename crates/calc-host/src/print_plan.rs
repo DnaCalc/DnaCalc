@@ -89,7 +89,7 @@ pub fn print_areas(
         .map(|s| (&s.anchor, s.edit_as.as_deref(), s.made));
     let controls = host.model().definitions().controls(sheet).iter()
         .filter(|c| c.prints && !c.hidden)
-        .map(|c| (&c.anchor, None, false));
+        .map(|c| (&c.anchor, c.edit_as.as_deref(), false));
     let mut frames = charts.chain(shapes).chain(controls).filter(|_| shown).peekable();
     if frames.peek().is_some() {
         let metrics = calc_session_types::metrics::sheet_metrics(Some(geometry.bands()));

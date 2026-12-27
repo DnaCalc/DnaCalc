@@ -311,9 +311,8 @@ impl WorkbookAutomation {
             let selected = area.first();
             let sheet = area.sheet();
             let definitions = session.host().model().definitions();
-            let table = definitions.tables().iter().find(|table| {
-                table.area == area || (area.cell_count() == 1 && table.area.contains(area.first()))
-            });
+            // Cells within a table mean the table: `Range("Sales")` is its rows without the header.
+            let table = definitions.tables().iter().find(|table| table.area.contains(area.first()) && table.area.contains(area.last()));
             let existing = table.map_or_else(
                 || definitions.auto_filter(sheet),
                 |table| table.filter.as_ref(),

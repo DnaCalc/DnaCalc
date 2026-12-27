@@ -862,6 +862,7 @@ impl Drawing {
                             from: point(a[0], a[1], a[2], a[3]),
                             to: point(a[4], a[5], a[6], a[7]),
                         },
+                        edit_as: None,
                         kind: "Button".into(),
                         caption: object.text.as_deref().map(String::from_utf16_lossy),
                         hidden: shape.hidden,

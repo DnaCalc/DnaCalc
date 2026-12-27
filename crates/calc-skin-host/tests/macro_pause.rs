@@ -353,6 +353,39 @@ fn a_macro_waits_while_the_page_measures_and_prints() {
     assert_eq!(prints.told.get(), 3);
 }
 
+/// The sheets of a workbook print as one job, those with nothing on them left out, in the order of their tabs.
+#[test]
+fn a_macro_prints_several_sheets_and_some_pages_as_one_job() {
+    let bench = Bench::trusted("Public Sub PrintAll()
+ Range(\"A1\").Value = 1
+ Sheets.Add After:=Sheets(1)
+ Sheets.Add After:=Sheets(2)
+ Range(\"A1\").Value = 1
+ ActiveWorkbook.PrintOut
+ Sheets(1).PrintOut 2, 3
+ Sheets(Array(3, 1)).PrintPreview
+ Sheets(1).PrintOut Copies:=1, Collate:=True
+ Range(\"A2\").Value = 2
+End Sub
+", "", "");
+    let (run, reply) = bench.start("PrintAll");
+    assert!(reply.is_none(), "{reply:?}");
+    let asked = |done: ServiceOutcome| {
+        let request = bench.prompt();
+        let SurfaceBody::Service(service) = request.body.clone() else { panic!("{request:?}") };
+        bench.answer(&request, SurfaceAnswer::Service(done)).unwrap();
+        service
+    };
+    let Service::PrintSheets { sheets: all, from: None, to: None, preview: false, .. } = asked(ServiceOutcome::Printed { pages: 2 }) else { panic!() };
+    assert_eq!((all.len(), all[0]), (2, bench.sheet()));
+    let some = asked(ServiceOutcome::Printed { pages: 2 });
+    assert!(matches!(&some, Service::PrintSheets { sheets, from: Some(2), to: Some(3), preview: false, .. } if sheets[..] == all[..1]), "{some:?}");
+    let shown = asked(ServiceOutcome::Previewed { pages: 2 });
+    assert!(matches!(&shown, Service::PrintSheets { sheets, preview: true, .. } if *sheets == all), "{shown:?}");
+    assert!(matches!(asked(ServiceOutcome::Cancelled), Service::PrintSheet { sheet, preview: false, .. } if sheet == all[0]));
+    assert_eq!(bench.finished(run).unwrap().error, None);
+}
+
 /// `Application.InputBox` returns what its `Type` asks for, read on the host; an entry of another kind leaves it open.
 #[test]
 fn application_input_box_takes_the_kinds_of_its_type() {
@@ -2338,6 +2371,7 @@ fn a_click_runs_the_macro_of_an_object() {
         id: 1025 + row,
         name: name.into(),
         anchor: calc_doc_model::ChartAnchor::TwoCell { from: at(2, row), to: at(4, row + 1) },
+        edit_as: None,
         kind: kind.into(),
         caption: Some(name.into()),
         hidden: false,

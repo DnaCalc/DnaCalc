@@ -98,8 +98,9 @@ pub enum DialogQuestion {
     Confirm { text: String, accept: String, reason: &'static str },
     /// `Range.AutoFit`: measure the displayed text of the rows or columns of an area. Nobody is asked.
     FitContents { area: GridArea, rows: bool },
-    /// `Worksheet.PrintOut` or `PrintPreview`.
-    PrintWorksheet { sheet: SheetId, areas: Vec<GridArea>, preview: bool },
+    /// `PrintOut` or `PrintPreview` of sheets, or of cells of one.
+    /// `pages` are the first and the last one of the whole job.
+    Print { sheets: Vec<SheetId>, areas: Vec<GridArea>, pages: (Option<u32>, Option<u32>), preview: bool },
     /// `Application.Wait`: go on at this local time, a 1900-system serial. Nobody is asked.
     Until { time: f64 },
     /// A modal UserForm waits for the person's next input, which its own window brings.

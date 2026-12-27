@@ -180,10 +180,13 @@ fn body(question: DialogQuestion, stamp: Stamp) -> SurfaceBody {
         DialogQuestion::FitContents { area, rows } => {
             return SurfaceBody::Service(Service::FitContents { job, area: Area::of(area), rows });
         }
-        DialogQuestion::PrintWorksheet { sheet, areas, preview } => {
+        DialogQuestion::Print { sheets, areas, pages: (from, to), preview } => {
             let areas: Vec<Area> = areas.into_iter().map(Area::of).collect();
             return SurfaceBody::Service(match (areas.is_empty(), preview) {
-                (true, _) => Service::PrintSheet { job, sheet: Sheet::of(sheet), preview },
+                (true, _) => match sheets.as_slice() {
+                    &[sheet] if from.or(to).is_none() => Service::PrintSheet { job, sheet: Sheet::of(sheet), preview },
+                    sheets => Service::PrintSheets { job, sheets: sheets.iter().map(|sheet| Sheet::of(*sheet)).collect(), from, to, preview },
+                },
                 (false, true) => Service::Preview { job, areas },
                 (false, false) => Service::Print { job, areas, copies: 1 },
             });

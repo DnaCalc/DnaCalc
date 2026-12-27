@@ -458,8 +458,9 @@ makes or opens.
   pages as printing does and is installed by `dnacalc` and the desktop app, which bring the fonts of the computer. In a
   browser the member is refused, as is XPS. The active sheet brings the sheets selected with it. Formulas that still show
   their file's saved values have to be calculated first, as for printing.
-- `PrintOut` and `PrintPreview` of a workbook, a window or selected sheets print when one of the sheets has something on it;
-  several sheets in one job are refused.
+- `PrintOut` and `PrintPreview` of a workbook, a window or selected sheets print the sheets that have something on them as one
+  job, in the order of their tabs, with page numbers that count on (`Service::PrintSheets`). From and To are places in the
+  whole job. Several copies, and some pages of a range, are refused (dc-eqdas).
 - Custom lists that a program adds belong to the application until it ends. `AutoFill` and sorting use them. The lists of the
   page's own dialog are another store, so neither shows the other's.
 - `AutoRecover`, `ErrorCheckingOptions` and `RTD.ThrottleInterval` keep what they are given and do nothing with it.
@@ -1549,6 +1550,10 @@ still differs, which is `CallByName` with an empty name.
 - `Workbook.LinkSources` for DDE and OLE links gives Empty in a workbook that has none.
 - `CheckBoxes(Array("a", "b"))`, and the same for the other old collections and `DrawingObjects`, gives these objects as one, by
   name or number. A name that isn't there fails the whole call. Excel hasn't been asked yet what class it gives.
+- A Forms control follows its cells as the file's `moveWithCells` and `sizeWithCells` say, on the screen, in print and for
+  `Top` and `Height`, when rows are inserted, deleted or sized. `Shape.Placement` reads and sets it. A new control moves with
+  its cells and keeps its size (`xlMove`), as the files of Excel say.
+- `horizontalDpi` and `verticalDpi` may be 0 in a page setup, as in one workbook of six.
 
 ## 11. Open items
 

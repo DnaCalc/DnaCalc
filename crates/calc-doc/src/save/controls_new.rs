@@ -39,7 +39,7 @@ pub(super) fn add(package: &Package, workbook: &str, sheet: &str, new: &[SheetAc
             "<mc:AlternateContent xmlns:mc=\"{MC}\"><mc:Choice xmlns:x14=\"{X14}\" Requires=\"x14\"><control xmlns:r=\"{REL_ATTR}\" shapeId=\"{}\" r:id=\"{id}\" name={}><controlPr defaultSize=\"0\" autoLine=\"0\"{properties}>{}</controlPr></control></mc:Choice></mc:AlternateContent>",
             control.id,
             quoted(&control.name),
-            sheet_anchor(from, to),
+            sheet_anchor(from, to, Some("oneCell")),
         ));
         shapes.push_str(&shape(control, &vml_points(from, to)));
     }

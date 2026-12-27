@@ -1954,13 +1954,12 @@ pub(super) fn plan(
             if let Some(kind) = sheet.preserved_kind() {
                 return Err(SaveRefusal::PreservedSheetChanged { part: sheet.part().name().into(), kind });
             }
-            if structural.as_ref().is_some_and(|edits| edits.edits().iter().any(|e| e.sheet() == sheet.id())) {
-                return Err(SaveRefusal::ChartNotModelled {
-                    part: sheet.part().name().into(),
-                    detail: "Adding form controls and inserting or deleting rows or columns of their sheet in one session is not modelled".into(),
-                    owner: "dc-wgh7b",
-                });
-            }
+            // The model keeps them in the loaded workbook's positions, and the parts have taken the inserted and deleted
+            // rows and columns already.
+            let moved = structural.as_ref().map(|edits| {
+                [before, after].map(|controls| super::structural::moved_controls(controls, sheet.id(), base, edits))
+            });
+            let (before, after) = moved.as_ref().map_or((before, after), |[before, after]| (before.as_slice(), after.as_slice()));
             if before.is_empty() {
                 super::controls::write(package, workbook_part, sheet.part().name(), after, &mut out)?;
             } else {
