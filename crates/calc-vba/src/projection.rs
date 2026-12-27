@@ -166,6 +166,15 @@ impl EventHub {
         })
     }
 
+    /// The objects of `model` that somebody listens to.
+    pub(crate) fn objects(model: &Rc<dyn ObjectModel>) -> Vec<ObjectRef> {
+        let model = Rc::downgrade(model);
+        EVENT_HUBS.with(|hubs| {
+            let hubs = hubs.borrow();
+            hubs.iter().filter(|(owner, _, hub)| hub.strong_count() > 0 && owner.ptr_eq(&model)).map(|(_, object, _)| object.clone()).collect()
+        })
+    }
+
     pub(crate) fn subscription_count(&self) -> usize {
         self.callbacks.borrow().len()
     }
@@ -861,7 +870,13 @@ impl ModelObject {
             args,
             lcid: 0,
         };
-        let invoke = || self.model.invoke_with_observation(&self.object, &call).map_err(|err| map_auto_error(&*self.model, err));
+        // What the macro said of its own error comes back from Application.Run, whatever its number.
+        let runs = call.member.name == "Run";
+        let told = |err| match err {
+            AutoError::Excel { number, description } if runs && !description.is_empty() => api::TypedFault { description, ..fault(number, "") },
+            err => map_auto_error(&*self.model, err),
+        };
+        let invoke = || self.model.invoke_with_observation(&self.object, &call).map_err(told);
         let (result, observation) = match handed {
             Some((_, given)) => match crate::run_values::calling(given, invoke) {
                 (Ok(_), Some(returned)) => return Ok(returned),
@@ -1385,11 +1400,12 @@ impl HostObjectServices for ModelObject {
         });
         let of_a_chart = Descriptor::get().ty(self.object.interface).name == "_Chart";
         // The objects without a module of their own have a hub from the first listener on.
-        let without_module = of_a_chart || Descriptor::get().ty(self.object.interface).name == "_QueryTable";
+        let of_office = descriptor::OBJECT_EVENTS.iter().find(|(ty, _)| *ty == Descriptor::get().ty(self.object.interface).name);
+        let without_module = of_a_chart || of_office.is_some() || Descriptor::get().ty(self.object.interface).name == "_QueryTable";
         let hub = hub.or_else(|| without_module.then(|| EventHub::new(&self.model, &self.object)));
         let Some(hub) = hub else {
             let err = AutoError::not_modelled(
-                "spreadsheet WithEvents subscriptions are not modelled",
+                format!("events of {} for WithEvents variables", Descriptor::get().ty(self.object.interface).name),
                 "dc-hsa5.12",
             );
             self.model.record_refusal(&err);
@@ -1419,7 +1435,7 @@ impl HostObjectServices for ModelObject {
             "_Worksheet" => ("Worksheet", "DocEvents"),
             "_Workbook" => ("Workbook", "WorkbookEvents"),
             "_Application" => ("Application", "AppEvents"),
-            _ => return Err(459),
+            _ => *of_office.ok_or(459)?,
         };
         let expected_events = descriptor::interface_iid_bytes(d.id(event_interface).expect("event interface in descriptor"));
         let valid = descriptor.interface == expected_events

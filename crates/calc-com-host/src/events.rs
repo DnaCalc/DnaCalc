@@ -110,10 +110,12 @@ impl State {
         let descriptor = Descriptor::get();
         descriptor
             .types()
-            .filter(|(_, ty)| {
-                ty.coclass_interfaces.iter().any(|i| {
-                    i.default && !i.source && descriptor.id(&i.name) == Some(target.interface)
-                })
+            .filter(|(id, ty)| {
+                // The objects of the VBA editor's events go by their class: their interface has no members.
+                *id == target.interface
+                    || ty.coclass_interfaces.iter().any(|i| {
+                        i.default && !i.source && descriptor.id(&i.name) == Some(target.interface)
+                    })
             })
             .flat_map(|(_, ty)| {
                 ty.coclass_interfaces

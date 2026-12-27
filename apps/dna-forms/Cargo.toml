@@ -16,12 +16,12 @@ page = ["dep:dna-skin-runtime", "dep:js-sys", "dep:leptos", "dep:wasm-bindgen", 
 
 [dependencies]
 calc-form-drawing = { path = "../../crates/calc-form-drawing" }
-calcforms-calcvba-adapter = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "cca951e5c47557427bcac5124f5780c7d8210609", default-features = false }
-calcforms-pal = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "cca951e5c47557427bcac5124f5780c7d8210609" }
-calcvba-com = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "277db2f44305a5bca77013e64f5eae8b05a63190" }
-calcvba-hal = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "277db2f44305a5bca77013e64f5eae8b05a63190" }
-calcvba-host = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "277db2f44305a5bca77013e64f5eae8b05a63190", default-features = false }
-calcvba-runtime = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "277db2f44305a5bca77013e64f5eae8b05a63190" }
+calcforms-calcvba-adapter = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "a9cd94b45c73f63a128ef402c15c9621c7a94cc0", default-features = false }
+calcforms-pal = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "a9cd94b45c73f63a128ef402c15c9621c7a94cc0" }
+calcvba-com = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5dc87d5fda419eabc1faf9dde3de7e3d69722f0f" }
+calcvba-hal = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5dc87d5fda419eabc1faf9dde3de7e3d69722f0f" }
+calcvba-host = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5dc87d5fda419eabc1faf9dde3de7e3d69722f0f", default-features = false }
+calcvba-runtime = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5dc87d5fda419eabc1faf9dde3de7e3d69722f0f" }
 dna-skin-runtime = { path = "../dna-skin-runtime", optional = true }
 js-sys = { version = "=0.3.94", optional = true }
 leptos = { version = "=0.8.19", default-features = false, features = ["csr"], optional = true }
@@ -30,6 +30,6 @@ wasm-bindgen = { version = "=0.2.117", optional = true }
 web-sys = { version = "=0.3.94", features = ["Clipboard", "Event", "Navigator", "Window"], optional = true }
 
 [build-dependencies]
-calcforms-calcvba-adapter = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "cca951e5c47557427bcac5124f5780c7d8210609", default-features = false }
-calcvba-host = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "277db2f44305a5bca77013e64f5eae8b05a63190", default-features = false }
-calcvba-symbol = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "277db2f44305a5bca77013e64f5eae8b05a63190" }
+calcforms-calcvba-adapter = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "a9cd94b45c73f63a128ef402c15c9621c7a94cc0", default-features = false }
+calcvba-host = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5dc87d5fda419eabc1faf9dde3de7e3d69722f0f", default-features = false }
+calcvba-symbol = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5dc87d5fda419eabc1faf9dde3de7e3d69722f0f" }

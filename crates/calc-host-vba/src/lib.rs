@@ -23,6 +23,7 @@ pub mod macro_files;
 mod application_events;
 use calc_host::automation::ApplicationEvent;
 mod ribbon;
+mod referenced;
 mod forms;
 mod trust;
 pub use calc_vba::policy::OutsideCall;
@@ -67,6 +68,8 @@ pub struct WorkbookEvents {
     click_cancelled: Cell<bool>,
     /// A macro the application started waits at this prompt.
     waiting_macro: std::cell::RefCell<Option<(DialogQuestion, PausedMacro)>>,
+    /// What the projects of other workbooks may know of this one.
+    shared: std::cell::OnceCell<Rc<calc_vba::shared_projects::SharedProject>>,
 }
 
 pub use command::{shown_shape, 
@@ -773,6 +776,9 @@ fn prepare_file_project_selected(
     };
     let mut references =
         calc_vba::events::ProjectReferences::of(&project).map_err(FileProjectError::Preparation)?;
+    let shared = referenced::shared(&project, name);
+    references.set_shared(shared.is_some());
+    referenced::find(placement, grant, &project).into_iter().for_each(|other| references.add_project(other));
     let mut form_designs = BTreeMap::new();
     let mut sheet_designs = Vec::new();
     let mut documents = BTreeMap::new();
@@ -882,7 +888,12 @@ fn prepare_file_project_selected(
         Some(grant.clone()),
         automatic_events,
     )
-    .map(Some)
+    .map(|project| {
+        if let Some(shared) = shared {
+            let _ = project.shared.set(Rc::new(shared));
+        }
+        Some(project)
+    })
     .map_err(FileProjectError::Preparation)
 }
 
@@ -1435,6 +1446,7 @@ fn prepare_project_compiled(
         paused: Cell::new(false),
         click_cancelled: Cell::new(false),
         waiting_macro: Default::default(),
+        shared: Default::default(),
     };
     // Attach all new identities before replacing any live registration. A failed
     // attachment drops only the new project; its handlers have never been raised.
@@ -1607,6 +1619,7 @@ impl WorkbookEvents {
                     }
                 }
             }
+            E::BarPressed { .. } | E::Reference { .. } => self.tell_objects(&self.automation, session, event, &mut cancel)?,
             E::FollowHyperlink { at } => {
                 let link = |session: &calc_host::HostSession| {
                     self.automation.event_hyperlink(session, at).map_err(|error| error.description())
@@ -1827,7 +1840,7 @@ impl WorkbookEventHandler for WorkbookEvents {
         self.require_automatic_events()?;
         // What a handler may cancel is decided before the host goes on, so these do not wait. Only the call of a
         // macro that prints is made again.
-        if matches!(event, E::BeforeClose | E::QueryTable { success: None, .. })
+        if matches!(event, E::BeforeClose | E::QueryTable { success: None, .. } | E::BarPressed { decides: true, .. } | E::Reference { added: false, .. })
             || matches!(event, E::BeforePrint) && !calc_vba::dialog::call_can_wait()
         {
             self.document_events(session, event)

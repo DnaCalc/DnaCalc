@@ -96,6 +96,22 @@ pub enum DocumentEvent {
         /// Afterwards, whether the data came. `None` before.
         success: Option<bool>,
     },
+    /// A person or a macro pressed a button of a command bar, or chose in one of its boxes.
+    BarPressed {
+        /// The control ([`ObjectKey::Host`](calc_object_model::ObjectKey::Host)).
+        control: u64,
+        /// It has a macro too, which a handler may keep from running.
+        decides: bool,
+    },
+    /// A reference was added to a VBA project, or is about to be taken away.
+    Reference {
+        /// The workbook of the project.
+        workbook: u64,
+        /// The name of the library or project.
+        name: String,
+        /// Whether it came.
+        added: bool,
+    },
     /// A worksheet or chart sheet was added.
     NewSheet {
         /// The new sheet.
@@ -129,6 +145,13 @@ pub enum DocumentEvent {
         /// The workbook's own project was told as it opened, so only the application's listeners are.
         told: bool,
     },
+}
+
+impl DocumentEvent {
+    /// An event of Office or of the VBA editor, which comes with `EnableEvents = False` too.
+    pub fn is_of_office(&self) -> bool {
+        matches!(self, Self::BarPressed { .. } | Self::Reference { .. })
+    }
 }
 
 /// An event of a chart ([`DocumentEvent::Chart`]).
@@ -676,7 +699,8 @@ impl HostSession {
                 return None;
             }
         }
-        let owner = if resumes { self.workbook_events.owner.clone() } else { self.event_owner() };
+        let always = matches!(&notice, Notice::Document(event) if event.is_of_office());
+        let owner = if resumes || always { self.workbook_events.owner.clone() } else { self.event_owner() };
         // Swapped in for the handler, which can read and use it.
         let mut enclosing = None;
         let changes = if let Notice::Change { active, .. } = &mut notice {
@@ -825,14 +849,16 @@ impl HostSession {
         event: WorkbookEvent,
         mut deliver: impl FnMut(&dyn WorkbookEventObserver, &mut HostSession) -> Result<(), String>,
     ) -> Result<(), String> {
-        if !self.workbook_events_enabled() {
+        // Excel's EnableEvents says nothing about the events of Office and of the VBA editor.
+        let always = matches!(&event, WorkbookEvent::Document(event) if event.is_of_office());
+        if !always && !self.workbook_events_enabled() {
             return Ok(());
         }
         // Callbacks can remove observers, start nested commands, or disable events.
         let recipients: Vec<_> = self.workbook_events.observers.keys().copied().collect();
         let mut first_failure = None;
         for id in recipients {
-            if !self.workbook_events_enabled() {
+            if !always && !self.workbook_events_enabled() {
                 break;
             }
             if let Some(observer) = self.workbook_events.observers.get(&id).cloned()
@@ -1192,12 +1218,15 @@ impl HostSession {
         if matches!(event, DocumentEvent::SheetActivate { .. }) {
             self.notify_active_chart(None, false);
         }
-        if !matches!(event, DocumentEvent::BeforeClose | DocumentEvent::BeforePrint | DocumentEvent::QueryTable { success: None, .. }) {
+        if !matches!(event, DocumentEvent::BeforeClose | DocumentEvent::BeforePrint | DocumentEvent::QueryTable { success: None, .. }
+            | DocumentEvent::BarPressed { decides: true, .. } | DocumentEvent::Reference { added: false, .. })
+        {
             self.notify(Notice::Document(event));
             return false;
         }
         let mut cancel = false;
-        if let Some(owner) = self.event_owner() {
+        let owner = if event.is_of_office() { self.workbook_events.owner.clone() } else { self.event_owner() };
+        if let Some(owner) = owner {
             match owner.document_event(self, &event) {
                 Ok(c) => cancel |= c,
                 Err(reason) => {

@@ -1,0 +1,4 @@
+Tools 1 False C:\Users\Browser\Documents\Tools.xlam False
+8 10 12 14|4 14 x! 17 x!!|-1 a;2;;4.5;3|4 41|the lamps Thing|7.5 $C$3 $C$3|30 6 5 6|3two|7 any 1 9|9|5 no half
+8 10 12 14|4 14 x! 17 x!!|-1 a;2;;4.5;3|4 41|the lamps Thing|7.5 $C$3 $C$3|30 6 5 6|3two|7 any 1 9|9|5 no half
+32813 Name conflicts with existing module, project, or object library
