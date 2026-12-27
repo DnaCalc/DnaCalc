@@ -106,6 +106,9 @@ pub struct ChartFacts {
     /// Its axes that are drawn. New in 1.98.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub axes: Vec<ChartAxisName>,
+    /// The cell that the title shows, as `=Sheet1!$A$1`. New in 1.103.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_formula: Option<String>,
 }
 
 /// An axis as [`crate::ChartPart`] names it. New in 1.98.
@@ -115,6 +118,9 @@ pub struct ChartAxisName {
     /// As Excel lists it: `Horizontal (Category) Axis`, `Secondary Vertical (Value) Axis`.
     pub name: String,
     pub title: Option<String>,
+    /// The cell that the title shows, as `=Sheet1!$A$1`. New in 1.103.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_formula: Option<String>,
     /// How it counts, of an axis whose settings can be changed. New in 1.100.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format: Option<Box<ChartAxisFormat>>,

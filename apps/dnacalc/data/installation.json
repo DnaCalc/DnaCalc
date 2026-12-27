@@ -389,6 +389,7 @@
     {"id":"grid.chart-error-bars-percentage","args":null,"label":"Percentage","enabled_when":"block:grid && !editing && writable","state_binding":"chart-error-bars:percentage"},
     {"id":"grid.chart-error-bars-standard-deviation","args":null,"label":"Standard Deviation","enabled_when":"block:grid && !editing && writable","state_binding":"chart-error-bars:standard-deviation"},
     {"id":"grid.chart-error-bars-standard-error","args":null,"label":"Standard Error","enabled_when":"block:grid && !editing && writable","state_binding":"chart-error-bars:standard-error"},
+    {"id":"grid.chart-formula","args":{"type":"string"},"label":"Chart Formula","enabled_when":"block:grid && !editing && writable","state_binding":"chart"},
     {"id":"grid.chart-gridlines-major-horizontal","args":null,"label":"Primary Major Horizontal","enabled_when":"block:grid && !editing && writable","state_binding":"chart-gridlines:major-vertical"},
     {"id":"grid.chart-gridlines-major-vertical","args":null,"label":"Primary Major Vertical","enabled_when":"block:grid && !editing && writable","state_binding":"chart-gridlines:major-horizontal"},
     {"id":"grid.chart-gridlines-minor-horizontal","args":null,"label":"Primary Minor Horizontal","enabled_when":"block:grid && !editing && writable","state_binding":"chart-gridlines:minor-vertical"},

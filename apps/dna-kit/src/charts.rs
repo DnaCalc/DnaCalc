@@ -61,12 +61,25 @@ pub fn shown_object(session: Session) -> Option<(String, String)> {
     let target = session.selection()?.target;
     let (_, names) = target.object_names()?;
     let name = if let [name] = names { name.clone() } else { String::new() };
-    let series = match chosen_part(session) {
-        Some(ChartPart::Series(series) | ChartPart::Point { series, .. }) => session.local::<ActiveChart>().0
-            .with(|chart| Some(chart.as_ref()?.facts.series.get(series as usize)?.formula.clone())),
-        _ => None,
-    };
-    Some((name, series.unwrap_or_default()))
+    let part = chosen_part(session);
+    let formula = session.local::<ActiveChart>().0.with(|chart| {
+        let facts = &chart.as_ref()?.facts;
+        match part? {
+            ChartPart::Series(series) | ChartPart::Point { series, .. } => facts.series.get(series as usize).map(|series| series.formula.clone()),
+            ChartPart::Title => facts.title_formula.clone(),
+            ChartPart::AxisTitle(id) => facts.axes.iter().find(|axis| axis.id == id)?.title_formula.clone(),
+            _ => None,
+        }
+    });
+    Some((name, formula.unwrap_or_default()))
+}
+
+/// The part of the selected chart whose formula the formula bar changes: a series, or a title.
+pub fn formula_part(session: Session) -> Option<ChartPart> {
+    chosen_part(session).map(|part| match part {
+        ChartPart::Point { series, .. } => ChartPart::Series(series),
+        part => part,
+    }).filter(|part| matches!(part, ChartPart::Series(_) | ChartPart::Title | ChartPart::AxisTitle(_)))
 }
 
 /// The kind of trendline the ribbon asked for, and its forecast, where the chart has several series. The dialog that asks for the series

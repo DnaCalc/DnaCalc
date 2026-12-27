@@ -108,6 +108,11 @@ fn series(host: &HostState, sheet: SheetId, chart: &Chart, view: &calc_host::Cha
         let [name_cells, category_cells, value_cells] = cells.map(|area| area.map(Area::of));
         let [name, categories, values] = series_texts(held);
         let sizes = sizes_text(held);
+        // The sizes of a bubble series stand at the end.
+        let formula = match formula.strip_suffix(')') {
+            Some(rest) if !sizes.is_empty() => format!("{rest},{sizes})"),
+            _ => formula,
+        };
         let texts = ChartSeriesTexts { name, categories, values, sizes };
         ChartSeriesFacts { formula, name_cells, category_cells, value_cells, texts, hidden: held.filtered, ..facts }
     }).collect()
@@ -136,6 +141,11 @@ fn piece(part: ChartPart) -> ChartPiece {
 }
 
 /// The axes that are drawn, by the names Excel lists them with.
+/// The cell that a title shows, as the formula bar has it.
+fn linked(formula: &Option<String>) -> Option<String> {
+    formula.as_ref().map(|formula| format!("={formula}"))
+}
+
 fn axes(host: &HostState, sheet: SheetId, chart: &Chart) -> Vec<ChartAxisName> {
     chart.axes.iter().filter(|axis| !axis.deleted).map(|axis| {
         let mut plots = chart.plots.iter().filter(|plot| plot.axis_ids.contains(&axis.id));
@@ -145,7 +155,7 @@ fn axes(host: &HostState, sheet: SheetId, chart: &Chart) -> Vec<ChartAxisName> {
             "serAx" => "Depth (Series) Axis".to_owned(),
             kind => format!("{}{way} ({}) Axis", if secondary { "Secondary " } else { "" }, if kind == "valAx" { "Value" } else { "Category" }),
         };
-        ChartAxisName { id: axis.id, name, title: host.shown_axis_title(sheet, axis), format: axis_format(host, sheet, chart, axis).map(Box::new) }
+        ChartAxisName { id: axis.id, name, title: host.shown_axis_title(sheet, axis), title_formula: linked(&axis.title_formula), format: axis_format(host, sheet, chart, axis).map(Box::new) }
     }).collect()
 }
 
@@ -257,6 +267,7 @@ pub(crate) fn change(edit: &ChartEdit) -> Result<ChartDesign, Refusal> {
         ChartEdit::Lines(lines) => ChartDesign::Lines { drop: *lines == ChartLines::Drop, high_low: *lines == ChartLines::HighLow },
         ChartEdit::DataTable(keys) => ChartDesign::DataTable(*keys),
         ChartEdit::UpDownBars(shown) => ChartDesign::UpDownBars(*shown),
+        ChartEdit::Formula { part, formula } => ChartDesign::Formula(piece(*part), formula.clone()),
         ChartEdit::Remove(part) => ChartDesign::Remove(piece(*part)),
         ChartEdit::Text { part, text } => ChartDesign::Text(piece(*part), text.clone()),
         ChartEdit::Look { part, look } => {
@@ -433,6 +444,7 @@ pub(crate) fn facts(host: &HostState, sheet: SheetId, chart: &Chart, view: &calc
         label_places: places.iter().filter_map(|name| place(name)).collect(),
         series: series(host, sheet, chart, view),
         axes: axes(host, sheet, chart),
+        title_formula: linked(&chart.title_formula),
         line_choices,
         lines,
         up_down_bars,

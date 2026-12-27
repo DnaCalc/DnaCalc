@@ -109,6 +109,14 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         .when("!editing && writable")
         .args(Args::Schema(json!({ "type": "string", "enum": ELEMENTS.map(|(word, _)| word) })))
         .state(StateBinding::Chart(dna_kit::commands::ChartState::Any)),
+        ViewCommand::new(view, "grid.chart-formula", "Chart Formula", &[], move |invocation| {
+            let formula = invocation.args.as_str().ok_or("Write the formula of a series, or the cell that a title shows.")?.to_owned();
+            let part = untrack(|| dna_kit::charts::formula_part(session)).ok_or("Choose a series or a title of the chart.")?;
+            super::charts::design(session, "Edit Chart", |_| ChartEdit::Formula { part, formula })
+        })
+        .when("!editing && writable")
+        .args(Args::Schema(json!({ "type": "string" })))
+        .state(StateBinding::Chart(dna_kit::commands::ChartState::Any)),
     ]
 }
 

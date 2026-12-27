@@ -2685,6 +2685,9 @@ pub enum ChartEdit {
     Remove(ChartPart),
     /// The text of a title of the chart or of any of its axes. New in 1.98.
     Text { part: ChartPart, text: String },
+    /// What the formula bar takes for a part: `=SERIES(name, labels, values, order)` of a series, with the sizes at the
+    /// end in a bubble chart, and `=Sheet1!$A$1` of a title that shows a cell. New in 1.103.
+    Formula { part: ChartPart, formula: String },
     /// Select Data: all the series the chart has from now on, in their order. New in 1.99.
     Data(Vec<ChartSeriesEntry>),
     /// The label of one point goes this far to the right and down from where it is, in millionths of the chart's width and

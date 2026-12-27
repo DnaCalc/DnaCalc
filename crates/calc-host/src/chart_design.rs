@@ -85,6 +85,8 @@ pub enum ChartDesign {
     Remove(ChartPiece),
     /// The text of the chart's title or of an axis' title.
     Text(ChartPiece, String),
+    /// What the formula bar takes: the `SERIES` formula of a series, or the cell that a title shows.
+    Formula(ChartPiece, String),
     /// Select Data: the chart's series, all of them, in their order.
     Data(Vec<SeriesEntry>),
     /// Chart Styles: the number that `Chart.ChartStyle` has.
@@ -611,6 +613,27 @@ pub struct SeriesEntry {
     pub shown: bool,
     /// The sizes of a bubble series. With an empty text all bubbles are one size.
     pub sizes: String,
+}
+
+/// The rows of Select Data after the series at `place` got this `SERIES` formula.
+fn rewritten(held: &Chart, place: usize, formula: &str) -> Result<Vec<SeriesEntry>, String> {
+    let parts = chart::series_arguments(formula).filter(|parts| matches!(parts.len(), 4 | 5))
+        .ok_or("A series has the formula =SERIES(name, labels, values, order).")?;
+    let all: Vec<_> = held.plots.iter().flat_map(|plot| &plot.series).collect();
+    let mut entries: Vec<_> = held.series_order().into_iter().filter_map(|at| all.get(at)).enumerate().map(|(at, series)| {
+        SeriesEntry { was: Some(at), texts: chart::series_texts(series), shown: !series.filtered, sizes: chart::sizes_text(series) }
+    }).collect();
+    if place >= entries.len() {
+        return Err("The series no longer exists.".into());
+    }
+    let mut own = entries.remove(place);
+    own.texts = [parts[0].clone(), parts[1].clone(), parts[2].clone()];
+    if let Some(sizes) = parts.get(4) {
+        own.sizes.clone_from(sizes);
+    }
+    let order: usize = parts[3].parse().ok().filter(|order| *order > 0).ok_or("The last part of a series is its place among the series, from 1.")?;
+    entries.insert((order - 1).min(entries.len()), own);
+    Ok(entries)
 }
 
 /// Select Data: the chart with these series, in this order.
@@ -1434,6 +1457,21 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
             replaced(host, sheet, part, changed)
         }
         ChartDesign::Data(entries) => replaced(host, sheet, part, with_series(host, sheet, held, entries)?),
+        ChartDesign::Formula(ChartPiece::Series(place) | ChartPiece::Point { series: place, .. }, formula) => {
+            replaced(host, sheet, part, with_series(host, sheet, held, &rewritten(held, *place, formula)?)?)
+        }
+        ChartDesign::Formula(piece @ (ChartPiece::Title | ChartPiece::AxisTitle(_)), text) => {
+            if !text.trim_start().starts_with('=') {
+                return design(host, sheet, held, &ChartDesign::Text(*piece, text.clone()));
+            }
+            let formula = chart::one_cell(host, sheet, text.trim())?;
+            let shown = host.linked_title(sheet, Some(&formula)).unwrap_or_default();
+            if let ChartPiece::AxisTitle(id) = piece {
+                return with_axis(*id, &|axis| (axis.title, axis.title_formula) = (Some(shown.clone()), Some(formula.clone())));
+            }
+            replaced(host, sheet, part, Chart { title: Some(shown), title_formula: Some(formula), auto_title_deleted: false, ..held.clone() })
+        }
+        ChartDesign::Formula(..) => Err("Only a series and a title have a formula.".into()),
         // The title it shows already stays an automatic one.
         ChartDesign::Title(title) if title.is_some() && *title == host.shown_chart_title(sheet, held) => Ok(Vec::new()),
         ChartDesign::Title(title) => chart::prepare_properties(host, sheet, revision, part, title.clone(), true, None),

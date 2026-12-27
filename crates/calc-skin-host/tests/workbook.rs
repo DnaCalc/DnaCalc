@@ -7501,6 +7501,89 @@ fn dc_zjsg_6__select_data_changes_all_the_series_of_a_chart_at_once() {
     }
 }
 
+/// The formula bar gives a series other cells or another place, and lets a title show a cell that it then follows.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_zjsg_6__the_formula_bar_changes_a_series_and_lets_a_title_show_a_cell() {
+    use calc_skin::ChartPart as Part;
+    let (host, sheet) = workbook();
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let connection = port(&host);
+    let number = std::cell::Cell::new(0);
+    let run = |change: ModelChange| {
+        number.set(number.get() + 1);
+        let stamp = connection.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+        let done = connection.commit(revised(number.get(), stamp, change));
+        while host.advance() {}
+        done
+    };
+    let write = |row, column, text: &str| run(ModelChange::Enter { at: at(row, column), text: text.into(), over: false }).unwrap();
+    for (row, texts) in [["Month", "North", "South", "Plan"], ["Jan", "10", "20", "15"], ["Feb", "30", "40", "35"], ["Mar", "5", "6", "7"]].iter().enumerate() {
+        for (column, text) in texts.iter().enumerate() {
+            write(row as u32 + 1, column as u32 + 1, text);
+        }
+    }
+    write(1, 6, "Sales of 2026");
+    run(ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: ChartChoice::Column, shown: Area(at(6, 1), at(30, 12)) }).unwrap();
+    let chart = || read_objects(&connection, sheet).charts.pop().unwrap();
+    let facts = || *chart().design.unwrap();
+    let SourceRef::Object { name, .. } = chart().source else { panic!("a chart is an object") };
+    let edit = |change| run(ModelChange::ChangeChart { sheet, name: name.clone(), change });
+    let give = |part, formula: &str| edit(ChartEdit::Formula { part, formula: formula.into() });
+    let formulas = || facts().series.iter().map(|series| series.formula.clone()).collect::<Vec<_>>();
+    let north = "=SERIES(Sheet1!$B$1,Sheet1!$A$2:$A$4,Sheet1!$B$2:$B$4,1)";
+    let south = "=SERIES(Sheet1!$C$1,Sheet1!$A$2:$A$4,Sheet1!$C$2:$C$4,2)";
+    assert_eq!(formulas(), [north, south]);
+
+    // What the bar shows changes nothing.
+    let held = facts();
+    give(Part::Series(1), south).unwrap();
+    assert_eq!(facts(), held);
+
+    // Other cells, and a place before the first.
+    give(Part::Point { series: 1, point: 0 }, "=series(Sheet1!D1, Sheet1!$A$2:$A$4, Sheet1!D2:D4, 1)").unwrap();
+    assert_eq!(formulas(), ["=SERIES(Sheet1!$D$1,Sheet1!$A$2:$A$4,Sheet1!$D$2:$D$4,1)", &north.replace(",1)", ",2)")]);
+    assert_eq!(facts().series[0].name, "Plan");
+    connection.run(Operation::Undo).unwrap();
+    while host.advance() {}
+    assert_eq!(facts(), held);
+    for wrong in ["", "South", "=SUM(A1:A2)", "=SERIES(Sheet1!$C$1,,Sheet1!$C$2:$C$4)", "=SERIES(,,Sheet1!$C$2:$C$4,0)", "=SERIES(,,nowhere,1)", "=SERIES(,,,1)"] {
+        assert!(give(Part::Series(0), wrong).is_err(), "{wrong}");
+    }
+    assert!(give(Part::Series(9), north).is_err());
+    assert!(give(Part::Legend, "=Sheet1!$F$1").is_err());
+    assert_eq!(facts(), held);
+
+    // A title shows a cell and follows it; text of its own ends that.
+    let axis = facts().axes[0].id;
+    let titles = || {
+        let facts = facts();
+        let axis = &facts.axes[0];
+        [(facts.title.clone(), facts.title_formula.clone()), (axis.title.clone(), axis.title_formula.clone())]
+    };
+    for (index, part) in [Part::Title, Part::AxisTitle(axis)].into_iter().enumerate() {
+        write(1, 6, "Sales of 2026");
+        give(part, "=Sheet1!F1").unwrap();
+        assert_eq!(titles()[index], (Some("Sales of 2026".into()), Some("=Sheet1!$F$1".into())), "{part:?}");
+        write(1, 6, "Sales of 2027");
+        assert_eq!(titles()[index].0.as_deref(), Some("Sales of 2027"), "{part:?}");
+        for wrong in ["=Sheet1!$F$1:$G$2", "=1+2", "=Nowhere!A1"] {
+            assert!(give(part, wrong).is_err_and(|refused| format!("{refused:?}").contains("one cell")), "{part:?} {wrong}");
+        }
+        give(part, "Mine").unwrap();
+        assert_eq!(titles()[index], (Some("Mine".into()), None), "{part:?}");
+        write(1, 6, "Other");
+        assert_eq!(titles()[index].0.as_deref(), Some("Mine"), "{part:?}");
+    }
+
+    // The formula of a bubble series has its sizes at the end.
+    give(Part::Title, "=Sheet1!$F$1").unwrap();
+    edit(ChartEdit::Kind(ChartChoice::Bubble)).unwrap();
+    assert_eq!(formulas(), ["=SERIES(Sheet1!$B$1,Sheet1!$A$2:$A$4,Sheet1!$B$2:$B$4,1,Sheet1!$C$2:$C$4)"]);
+    give(Part::Series(0), "=SERIES(Sheet1!$B$1,Sheet1!$A$2:$A$4,Sheet1!$B$2:$B$4,1,Sheet1!$D$2:$D$4)").unwrap();
+    assert_eq!(facts().series[0].texts.sizes, "Sheet1!$D$2:$D$4");
+}
+
 /// Shape Fill and Shape Outline draw the chosen part of a chart in another way, Chart Styles and Change Colors the whole
 /// of it, and Reset to Match Style takes the first back.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

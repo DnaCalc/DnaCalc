@@ -31,6 +31,13 @@ impl Default for BarSize {
 #[derive(Clone, Copy, Default)]
 pub(super) struct KnownNames(pub(super) RwSignal<Vec<String>>);
 
+/// What is typed next goes into the cell, or to the object that is selected.
+fn to_cells(session: Session) {
+    if let Some(stage) = session.local::<super::sheet_tabs::StageNode>().0.get_untracked() {
+        let _ = stage.focus();
+    }
+}
+
 /// The box that shows the name of the selected cells or the active cell's address, and takes an address or a name to go
 /// to. A new name becomes the selected cells' name. Its arrow lists the names.
 pub fn name_box(session: Session) -> impl IntoView {
@@ -41,12 +48,7 @@ pub fn name_box(session: Session) -> impl IntoView {
     let known = session.local::<KnownNames>().0;
     Effect::new(move |_| known.set(names.list()));
     let shown = move || dna_kit::charts::shown_object(session).map(|(name, _)| name).or_else(|| names.of_selection()).or_else(|| session.active().map(a1)).unwrap_or_default();
-    // What is typed next goes into the cell.
-    let to_cells = move || {
-        if let Some(stage) = session.local::<super::sheet_tabs::StageNode>().0.get_untracked() {
-            let _ = stage.focus();
-        }
-    };
+    let to_cells = move || to_cells(session);
     // The address stays as it was while the box has the keys: entries on their way still move the active cell, and a new
     // text would no longer be selected, so typing would add to it.
     let held = RwSignal::new(None::<String>);
@@ -119,6 +121,14 @@ pub fn formula_bar(session: Session) -> impl IntoView {
             assist.follow(false);
         }
     };
+    // What is written for the chosen part of a chart, until Enter gives it to the chart.
+    let object = move || dna_kit::charts::shown_object(session).filter(|_| session.edit().is_none());
+    let draft = RwSignal::new(None::<String>);
+    let part = Memo::new(move |_| object().map(|(name, _)| (name, dna_kit::charts::formula_part(session))));
+    Effect::new(move |_| {
+        part.track();
+        draft.set(None);
+    });
     view! {
         <span class="dna-book-fx" aria-hidden="true">"ƒx"</span>
         <textarea class="dna-book-formula" aria-label="Formula bar" data-dnacalc="formula-bar" node_ref=field
@@ -128,15 +138,18 @@ pub fn formula_bar(session: Session) -> impl IntoView {
                 let size = size.get();
                 size.expanded.then(|| format!("{}px", size.pixels))
             }
-            prop:value=move || match dna_kit::charts::shown_object(session).filter(|_| session.edit().is_none()) {
-                Some((_, formula)) => formula,
+            prop:value=move || match object() {
+                Some((_, formula)) => draft.get().unwrap_or(formula),
                 None => session.entry() + bar.suffix().unwrap_or_default(),
             }
             // The cell under an object is not what is selected.
             prop:readOnly=move || session.summary().is_some_and(|book| book.capabilities.read_only)
-                || session.edit().is_none() && dna_kit::charts::shown_object(session).is_some()
+                || part.get().is_some_and(|(_, part)| part.is_none())
             on:input=move |event| {
                 let field: leptos::web_sys::HtmlTextAreaElement = event_target(&event);
+                if untrack(object).is_some() {
+                    return draft.set(Some(field.value()));
+                }
                 bar.update_caret();
                 if untrack(|| bar.suffix()).is_some() {
                     session.edit_completed_text(field.value());
@@ -147,6 +160,20 @@ pub fn formula_bar(session: Session) -> impl IntoView {
                 assist.follow(true);
             }
             on:keydown=move |event| {
+                if untrack(object).is_some() {
+                    event.stop_propagation();
+                    let enter = event.key() == "Enter" && !event.is_composing();
+                    if !enter && event.key() != "Escape" {
+                        return;
+                    }
+                    event.prevent_default();
+                    let written = draft.get_untracked().filter(|_| enter);
+                    draft.set(None);
+                    if let Some(text) = written {
+                        let _ = session.run(&dna_kit::Invocation { command: dna_kit::commands::CommandId::new("grid.chart-formula"), args: json!(text) });
+                    }
+                    return to_cells(session);
+                }
                 let open = assist.popup.with_untracked(Popup::is_open) && untrack(|| drafting.get());
                 let plain = !(event.ctrl_key() || event.meta_key() || event.alt_key() || event.shift_key() || event.is_composing());
                 if !open || !plain {

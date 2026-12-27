@@ -390,6 +390,7 @@
     {"args":null,"does":"Gives every series of the selected chart error bars of five percent of each value.","enabled_when":"block:grid && !editing && writable","id":"grid.chart-error-bars-percentage","label":"Percentage","state_binding":"chart-error-bars:percentage"},
     {"args":null,"does":"Gives every series of the selected chart error bars of one standard deviation around its mean.","enabled_when":"block:grid && !editing && writable","id":"grid.chart-error-bars-standard-deviation","label":"Standard Deviation","state_binding":"chart-error-bars:standard-deviation"},
     {"args":null,"does":"Gives every series of the selected chart error bars of its standard error.","enabled_when":"block:grid && !editing && writable","id":"grid.chart-error-bars-standard-error","label":"Standard Error","state_binding":"chart-error-bars:standard-error"},
+    {"args":{"type":"string"},"does":"Gives the chosen series of a chart another =SERIES formula, or lets the chosen title show a cell, such as =Sheet1!A1.","enabled_when":"block:grid && !editing && writable","id":"grid.chart-formula","label":"Chart Formula","state_binding":"chart"},
     {"args":null,"does":"Shows or hides the major horizontal gridlines of the selected chart.","enabled_when":"block:grid && !editing && writable","id":"grid.chart-gridlines-major-horizontal","label":"Primary Major Horizontal","state_binding":"chart-gridlines:major-vertical"},
     {"args":null,"does":"Shows or hides the major vertical gridlines of the selected chart.","enabled_when":"block:grid && !editing && writable","id":"grid.chart-gridlines-major-vertical","label":"Primary Major Vertical","state_binding":"chart-gridlines:major-horizontal"},
     {"args":null,"does":"Shows or hides the minor horizontal gridlines of the selected chart.","enabled_when":"block:grid && !editing && writable","id":"grid.chart-gridlines-minor-horizontal","label":"Primary Minor Horizontal","state_binding":"chart-gridlines:minor-vertical"},
@@ -1064,7 +1065,7 @@
     {"args":null,"does":"Moves the focus between the view on the stage and the one beside it.","id":"view.other","label":"Go to the other view"},
     {"args":{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"},"does":"Puts the view with the given id on the stage. This is how a custom view is shown.","id":"view.show","label":"Show a view"}
   ],
-  "contract": "1.102",
+  "contract": "1.103",
   "examples": [
     {"file":"examples/calm-review.dnaskin.json","schema":"dna.skin/1"},
     {"file":"examples/classic-and-app.dnaarrangement.json","schema":"dna.arrangement/1"},

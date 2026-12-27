@@ -28177,6 +28177,41 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    // The formula bar of a chosen series, and of a title that is to show a cell.
+    Case {
+        name: "Classic writes the formula of a series and of a title in the formula bar",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Area\u{e004}Q1\u{e004}Q2\u{e004}Plan\u{e007}East\u{e004}4\u{e004}6\u{e004}5\u{e007}West\u{e004}9\u{e004}2\u{e004}3\u{e007}North\u{e004}5\u{e004}7\u{e004}8\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=D4]", "8")),
+            Action::Click("[data-cell=A1]"),
+            Action::Drag("[data-cell=A1]", "[data-cell=C4]"),
+            Action::Keys("grid", "\u{e00a}\u{e031}\u{e000}"),
+            Action::Wait(Check::Js("the chart has parts to choose", "document.querySelector(\"[data-dnacalc=chart-parts] [data-chart-text=title]\")")),
+            Action::Wait(Check::Js("the bar of a whole chart takes no text", "document.querySelector('[data-dnacalc=formula-bar]').readOnly")),
+            Action::Click("[data-dnacalc=chart-parts] [data-series='1'][data-point='0']"),
+            Action::Wait(Check::Value("formula-bar", "=SERIES(Sheet1!$C$1,Sheet1!$A$2:$A$4,Sheet1!$C$2:$C$4,2)")),
+            // Escape drops what was written.
+            Action::Into("formula-bar", "=SERIES(\u{e00c}"),
+            Action::Wait(Check::Value("formula-bar", "=SERIES(Sheet1!$C$1,Sheet1!$A$2:$A$4,Sheet1!$C$2:$C$4,2)")),
+            Action::Into("formula-bar", "=SERIES(Sheet1!$D$1,Sheet1!$A$2:$A$4,Sheet1!$D$2:$D$4,2)\u{e007}"),
+            Action::Wait(Check::Text("[data-dnacalc=chart-parts] [data-entry='1']", "Plan")),
+            Action::Wait(Check::Value("formula-bar", "=SERIES(Sheet1!$D$1,Sheet1!$A$2:$A$4,Sheet1!$D$2:$D$4,2)")),
+            Action::Click("[data-dnacalc=chart-parts] [data-chart-text=title]"),
+            Action::Wait(Check::Value("formula-bar", "")),
+            Action::Into("formula-bar", "=Sheet1!A2\u{e007}"),
+            Action::Wait(Check::Text("[data-dnacalc=chart-parts] [data-chart-text=title]", "East")),
+            Action::Wait(Check::Value("formula-bar", "=Sheet1!$A$2")),
+            // The cell changes, and the title with it. The bar belongs to the cells again.
+            Action::Click("[data-cell=A2]"),
+            Action::Wait(Check::Value("formula-bar", "East")),
+            Action::Into("formula-bar", "Far east\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A2]", "Far east")),
+            Action::Click("[data-worksheet-chart]"),
+            Action::Wait(Check::Js("the title follows its cell", "document.querySelector(\"[data-dnacalc=chart-parts] [data-chart-text=title]\")?.textContent === 'Far east'")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -28189,7 +28224,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 724;
+const DIALOG_CASES: usize = 725;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -32853,4 +32888,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("chart-sheet-parts", 721),
     dialog_single_case("dialog-picks", 722),
     dialog_single_case("fill-effects", 723),
+    dialog_single_case("chart-formula", 724),
 ];
