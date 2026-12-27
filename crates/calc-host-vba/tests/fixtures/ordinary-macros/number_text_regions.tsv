@@ -1,0 +1,49 @@
+question	en-US	en-IN	de-DE	es-ES	da-DK	sv-SE	pl-PL	tr-TR	cs-CZ	hu-HU	ja-JP
+CDbl("1,000")	Double [1000]	Double [1000]	Double [1]	Double [1]	Double [1]	Double [1]	Double [1]	Double [1]	Double [1]	Double [1]	Double [1000]
+CDbl("1,2,3")	Double [123]	Double [123]	error 13	error 13	error 13	error 13	error 13	error 13	error 13	error 13	Double [123]
+CDbl("1,,000")	Double [1000]	Double [1000]	error 13	error 13	error 13	error 13	error 13	error 13	error 13	error 13	Double [1000]
+CDbl(",5")	error 13	error 13	Double [0,5]	Double [0,5]	Double [0,5]	Double [0,5]	Double [0,5]	Double [0,5]	Double [0,5]	Double [0,5]	error 13
+CDbl("1.5,0")	Double [1.5]	Double [1.5]	Double [15]	Double [15]	Double [15]	error 13	error 13	Double [15]	error 13	error 13	Double [1.5]
+CDbl("1.234.567")	error 13	error 13	Double [1234567]	Double [1234567]	Double [1234567]	error 13	error 13	Double [1234567]	error 13	error 13	error 13
+CDbl("2,5")	Double [25]	Double [25]	Double [2,5]	Double [2,5]	Double [2,5]	Double [2,5]	Double [2,5]	Double [2,5]	Double [2,5]	Double [2,5]	Double [25]
+CDbl("1.5")	Double [1.5]	Double [1.5]	Double [15]	Double [15]	Double [15]	error 13	error 13	Double [15]	error 13	error 13	Double [1.5]
+CDbl(".5")	Double [0.5]	Double [0.5]	error 13	error 13	error 13	error 13	error 13	error 13	error 13	error 13	Double [0.5]
+CDbl("5 $")	Double [5]	error 13	error 13	error 13	error 13	error 13	error 13	error 13	error 13	error 13	error 13
+CDbl("5$")	Double [5]	error 13	error 13	error 13	error 13	error 13	error 13	error 13	error 13	error 13	error 13
+CDbl("5 EUR")	error 13	error 13	Double [5]	Double [5]	error 13	error 13	error 13	error 13	error 13	error 13	error 13
+CDbl("-$5")	Double [-5]	error 13	error 13	error 13	error 13	error 13	error 13	error 13	error 13	error 13	error 13
+CDbl("$-5")	Double [-5]	error 13	error 13	error 13	error 13	error 13	error 13	error 13	error 13	error 13	error 13
+CDbl("($5)")	Double [-5]	error 13	error 13	error 13	error 13	error 13	error 13	error 13	error 13	error 13	error 13
+CDbl("1'000")	error 13	error 13	error 13	error 13	error 13	error 13	error 13	error 13	error 13	error 13	error 13
+CDbl("1,000E2")	Double [100000]	Double [100000]	Double [100]	Double [100]	Double [100]	Double [100]	Double [100]	Double [100]	Double [100]	Double [100]	Double [100000]
+CLng("1,000")	Long [1000]	Long [1000]	Long [1]	Long [1]	Long [1]	Long [1]	Long [1]	Long [1]	Long [1]	Long [1]	Long [1000]
+CCur("1,000.5")	Currency [1000.5]	Currency [1000.5]	Currency [1,0005]	Currency [1,0005]	Currency [1,0005]	error 13	error 13	Currency [1,0005]	error 13	error 13	Currency [1000.5]
+CCur("1.000,5")	Currency [1.0005]	Currency [1.0005]	Currency [1000,5]	Currency [1000,5]	Currency [1000,5]	error 13	error 13	Currency [1000,5]	error 13	error 13	Currency [1.0005]
+CStr(CDec("1,000.25"))	String [1000.25]	String [1000.25]	String [1,00025]	String [1,00025]	String [1,00025]	error 13	error 13	String [1,00025]	error 13	error 13	String [1000.25]
+CStr(CDec("1.000,25"))	String [1.00025]	String [1.00025]	String [1000,25]	String [1000,25]	String [1000,25]	error 13	error 13	String [1000,25]	error 13	error 13	String [1.00025]
+IsNumeric("1,2,3")	Boolean [True]	Boolean [True]	Boolean [False]	Boolean [False]	Boolean [False]	Boolean [False]	Boolean [False]	Boolean [False]	Boolean [False]	Boolean [False]	Boolean [True]
+IsNumeric(",")	Boolean [False]	Boolean [False]	Boolean [False]	Boolean [False]	Boolean [False]	Boolean [False]	Boolean [False]	Boolean [False]	Boolean [False]	Boolean [False]	Boolean [False]
+CStr(1.5)	String [1.5]	String [1.5]	String [1,5]	String [1,5]	String [1,5]	String [1,5]	String [1,5]	String [1,5]	String [1,5]	String [1,5]	String [1.5]
+1.5 & ""	String [1.5]	String [1.5]	String [1,5]	String [1,5]	String [1,5]	String [1,5]	String [1,5]	String [1,5]	String [1,5]	String [1,5]	String [1.5]
+Str(1.5)	String [ 1.5]	String [ 1.5]	String [ 1.5]	String [ 1.5]	String [ 1.5]	String [ 1.5]	String [ 1.5]	String [ 1.5]	String [ 1.5]	String [ 1.5]	String [ 1.5]
+CStr(CCur(1.25))	String [1.25]	String [1.25]	String [1,25]	String [1,25]	String [1,25]	String [1,25]	String [1,25]	String [1,25]	String [1,25]	String [1,25]	String [1.25]
+CStr(CSng(0.25))	String [0.25]	String [0.25]	String [0,25]	String [0,25]	String [0,25]	String [0,25]	String [0,25]	String [0,25]	String [0,25]	String [0,25]	String [0.25]
+CStr(2.5E-20)	String [2.5E-20]	String [2.5E-20]	String [2,5E-20]	String [2,5E-20]	String [2,5E-20]	String [2,5E-20]	String [2,5E-20]	String [2,5E-20]	String [2,5E-20]	String [2,5E-20]	String [2.5E-20]
+Val("1.5")	Double [1.5]	Double [1.5]	Double [1,5]	Double [1,5]	Double [1,5]	Double [1,5]	Double [1,5]	Double [1,5]	Double [1,5]	Double [1,5]	Double [1.5]
+Val(1.5)	Double [1.5]	Double [1.5]	Double [1]	Double [1]	Double [1]	Double [1]	Double [1]	Double [1]	Double [1]	Double [1]	Double [1.5]
+Format(1.5)	String [1.5]	String [1.5]	String [1,5]	String [1,5]	String [1,5]	String [1,5]	String [1,5]	String [1,5]	String [1,5]	String [1,5]	String [1.5]
+Format(1.5, "General Number")	String [1.5]	String [1.5]	String [1,5]	String [1,5]	String [1,5]	String [1,5]	String [1,5]	String [1,5]	String [1,5]	String [1,5]	String [1.5]
+Format("1,5", "0.00")	String [15.00]	String [15.00]	String [1,50]	String [1,50]	String [1,50]	String [1,50]	String [1,50]	String [1,50]	String [1,50]	String [1,50]	String [15.00]
+CDate("5.6.2026")	error 13	error 13	Date [05.06.2026]	Date [09/10/3438]	Date [09-10-3438]	error 13	Date [5.06.2026]	Date [5.06.2026]	Date [05.06.2026]	error 13	error 13
+CDate("1.30")	Date [1:30:00 AM]	Date [01:30:00]	Date [30.01.{year}]	Date [1:30:00]	Date [01:30:00]	Date [01:30:00]	Date [30.01.{year}]	Date [30.01.{year}]	Date [30.01.{year}]	Date [1:30:00]	Date [1:30:00]
+CDate("13:30")	Date [1:30:00 PM]	Date [13:30:00]	Date [13:30:00]	Date [13:30:00]	Date [13:30:00]	Date [13:30:00]	Date [13:30:00]	Date [13:30:00]	Date [13:30:00]	Date [13:30:00]	Date [13:30:00]
+CDate("1.2.3")	Date [1:02:03 AM]	Date [01:02:03]	Date [01.02.2003]	Date [1:02:03]	Date [01:02:03]	Date [01:02:03]	Date [1.02.2003]	Date [1.02.2003]	Date [01.02.2003]	Date [1:02:03]	Date [1:02:03]
+CDate("12.30.2026")	error 13	error 13	Date [30.12.2026]	error 13	error 13	error 13	Date [30.12.2026]	Date [30.12.2026]	Date [30.12.2026]	error 13	error 13
+CDate("13. Maerz 2026")	error 13	error 13	Date [13.03.2026]	error 13	error 13	error 13	error 13	error 13	error 13	error 13	error 13
+CDate("13. March 2026")	error 13	error 13	error 13	error 13	error 13	error 13	error 13	error 13	error 13	error 13	error 13
+CDate("13-Mrz-2026")	error 13	error 13	Date [13.03.2026]	error 13	error 13	error 13	error 13	error 13	error 13	error 13	error 13
+IsDate("31.2.2026")	Boolean [False]	Boolean [False]	Boolean [False]	Boolean [False]	Boolean [False]	Boolean [False]	Boolean [False]	Boolean [False]	Boolean [False]	Boolean [False]	Boolean [False]
+TimeValue("05.06.20")	Date [5:06:20 AM]	Date [05:06:20]	Date [00:00:00]	Date [5:06:20]	Date [05:06:20]	Date [05:06:20]	Date [00:00:00]	Date [00:00:00]	Date [0:00:00]	Date [5:06:20]	Date [5:06:20]
+IsDate("1.5")	Boolean [True]	Boolean [True]	Boolean [True]	Boolean [True]	Boolean [True]	Boolean [True]	Boolean [True]	Boolean [True]	Boolean [True]	Boolean [True]	Boolean [True]
+IsNumeric("5.6.2026")	Boolean [False]	Boolean [False]	Boolean [True]	Boolean [True]	Boolean [True]	Boolean [False]	Boolean [False]	Boolean [True]	Boolean [False]	Boolean [False]	Boolean [False]
+CDbl("5.6.2026")	error 13	error 13	Double [562026]	Double [562026]	Double [562026]	error 13	error 13	Double [562026]	error 13	error 13	error 13
