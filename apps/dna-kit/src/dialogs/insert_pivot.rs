@@ -3,8 +3,7 @@
 //! the Data Model is not offered. PivotTable Analyze > Move PivotTable asks for the place alone,
 //! and Change Data Source for the records alone.
 
-use super::sheet_tabs::parse_sheet;
-use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
+use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Picks, Spec, State, Tab, Target};
 use crate::pivots::ActivePivot;
 use crate::{Live, Session, Watch};
 use calc_skin::address::quoted_sheet;
@@ -15,8 +14,6 @@ use leptos::prelude::*;
 const RANGE: FieldId = "insert-pivot.range";
 const PLACE: FieldId = "insert-pivot.place";
 const LOCATION: FieldId = "insert-pivot.location";
-/// Never drawn: each worksheet's value and name, for the references that name one.
-const SHEETS: FieldId = "insert-pivot.sheets";
 
 const NEW: &str = "new";
 const HERE: &str = "existing";
@@ -48,13 +45,12 @@ pub static FAMILY: Family = Family {
             id: "insert-pivot",
             label: "PivotTable from table or range",
             fields: vec![
-                Field::new(RANGE, "Select a table or range. &Table/Range:", Kind::Edit { max_length: 255 }),
+                Field::new(RANGE, "Select a table or range. &Table/Range:", Kind::Edit { max_length: 255 }).picks(Picks::Cells),
                 Field::new(PLACE, "Choose where you want the PivotTable to be placed", Kind::Options(vec![
                     Choice::new(NEW, "&New Worksheet"),
                     Choice::new(HERE, "&Existing Worksheet"),
                 ])),
-                Field::new(LOCATION, "&Location:", Kind::Edit { max_length: 255 }),
-                Field::new(SHEETS, "", Kind::Edit { max_length: 0 }),
+                Field::new(LOCATION, "&Location:", Kind::Edit { max_length: 255 }).picks(Picks::Cells),
             ],
         }],
     },
@@ -81,12 +77,11 @@ pub static FAMILY: Family = Family {
         let range = || area.map(|area| format!("{name}!{}", super::absolute_area(area))).unwrap_or_default();
         state.set_text(RANGE, table.map_or_else(range, |table| table.name));
         state.set_choice(PLACE, NEW);
-        state.set_text(SHEETS, listed(sheets));
         Live::Ready(())
     },
     end: unwatch,
     enabled: |state, field| field != LOCATION || state.choice(PLACE) == Some(HERE),
-    shown: |_, field| field != SHEETS,
+    shown: Family::always,
     changed: Family::unlinked,
     press: Family::unlinked,
     commit: |state, target| {
@@ -126,8 +121,7 @@ pub static MOVE: Family = Family {
                     Choice::new(NEW, "&New Worksheet"),
                     Choice::new(HERE, "&Existing Worksheet"),
                 ])),
-                Field::new(LOCATION, "&Location:", Kind::Edit { max_length: 255 }),
-                Field::new(SHEETS, "", Kind::Edit { max_length: 0 }),
+                Field::new(LOCATION, "&Location:", Kind::Edit { max_length: 255 }).picks(Picks::Cells),
             ],
         }],
     },
@@ -139,12 +133,11 @@ pub static MOVE: Family = Family {
         let name = sheets.iter().find(|(sheet, _)| *sheet == Sheet(first.0, first.1)).map(|(_, name)| quoted_sheet(name)).unwrap_or_default();
         state.set_choice(PLACE, HERE);
         state.set_text(LOCATION, format!("{name}!{}", super::absolute_area(Area(first, first))));
-        state.set_text(SHEETS, listed(sheets));
         Live::Ready(())
     },
     end: Family::no_end,
     enabled: |state, field| field != LOCATION || state.choice(PLACE) == Some(HERE),
-    shown: |_, field| field != SHEETS,
+    shown: Family::always,
     changed: Family::unlinked,
     press: Family::unlinked,
     commit: |state, target| {
@@ -178,22 +171,20 @@ pub static SOURCE: Family = Family {
             id: "pivot-source",
             label: "Change PivotTable Data Source",
             fields: vec![
-                Field::new(RANGE, "Select a table or range. &Table/Range:", Kind::Edit { max_length: 255 }),
-                Field::new(SHEETS, "", Kind::Edit { max_length: 0 }),
+                Field::new(RANGE, "Select a table or range. &Table/Range:", Kind::Edit { max_length: 255 }).picks(Picks::Cells),
             ],
         }],
     },
     begin: Family::no_read,
     poll: |session, _, state| {
-        let Some((book, pivot)) = session.summary().zip(session.local::<ActivePivot>().0.get()) else { return Live::Loading };
+        let Some(pivot) = session.local::<ActivePivot>().0.get() else { return Live::Loading };
         state.set_text(RANGE, pivot.source.clone().unwrap_or_default());
-        state.set_text(SHEETS, listed(sheets(&book)));
         state.settle();
         Live::Ready(())
     },
     end: Family::no_end,
     enabled: |_, _| true,
-    shown: |_, field| field != SHEETS,
+    shown: Family::always,
     changed: Family::unlinked,
     press: Family::unlinked,
     commit: |state, target| {
@@ -220,7 +211,7 @@ enum Records {
 }
 
 fn records(state: &State, target: &Target) -> Result<Records, String> {
-    if let Some(area) = reference(state, RANGE, target.sheet) {
+    if let Some(area) = state.area(RANGE, target.sheet) {
         return Ok(Records::Cells(area));
     }
     let text = state.text(RANGE).trim();
@@ -235,30 +226,12 @@ fn place(state: &State, target: &Target) -> Result<Option<Key>, String> {
     if state.choice(PLACE) != Some(HERE) {
         return Ok(None);
     }
-    let to = reference(state, LOCATION, target.sheet).filter(|area| area.0 == area.1);
+    let to = state.area(LOCATION, target.sheet).filter(|area| area.0 == area.1);
     Ok(Some(to.ok_or("Reference isn't valid.")?.0))
 }
 
 fn sheets(book: &WorkbookSummary) -> Vec<(Sheet, String)> {
     book.sheets.iter().filter(|sheet| sheet.worksheet).map(|sheet| (sheet.sheet, sheet.name.clone())).collect()
-}
-
-fn listed(sheets: Vec<(Sheet, String)>) -> String {
-    sheets.into_iter().map(|(sheet, name)| format!("{}\t{name}", sheet_value(sheet))).collect::<Vec<_>>().join("\n")
-}
-
-fn sheet_value(sheet: Sheet) -> String {
-    format!("{}:{}", sheet.0, sheet.1)
-}
-
-/// The cells that a box names: on the worksheet named before the `!`, or on the one under the dialog.
-fn reference(state: &State, field: FieldId, sheet: Sheet) -> Option<Area> {
-    let text = state.text(field).trim();
-    let text = text.strip_prefix('=').unwrap_or(text).trim();
-    let Some((name, cells)) = text.rsplit_once('!') else { return super::parse_range(text, sheet) };
-    let name = name.strip_prefix('\'').and_then(|name| name.strip_suffix('\'')).map_or_else(|| name.to_owned(), |name| name.replace("''", "'"));
-    let value = state.text(SHEETS).lines().filter_map(|line| line.split_once('\t')).find(|(_, own)| own.to_lowercase() == name.to_lowercase())?.0;
-    super::parse_range(cells, parse_sheet(value)?)
 }
 
 #[cfg(test)]
@@ -274,7 +247,7 @@ mod tests {
             areas: vec![Area(Key(0, 1, 2, 2), Key(0, 1, 2, 2))], active: Key(0, 1, 2, 2),
         };
         let mut state = State::new((FAMILY.spec)(&target), []);
-        state.set_text(SHEETS, format!("{}\tData\n{}\tBob's place", sheet_value(Sheet(0, 1)), sheet_value(Sheet(1, 1))));
+        state.sheets = vec![(Sheet(0, 1), "Data".into()), (Sheet(1, 1), "Bob's place".into())];
         state.set_text(RANGE, "Data!$A$1:$C$9");
         state.set_choice(PLACE, NEW);
         let asked = |state: &State| match (FAMILY.commit)(state, &target)? {
@@ -301,7 +274,7 @@ mod tests {
         assert!(matches!(&batch.changes[..], [Change::Model(ModelChange::InsertPivotFrom { source, at: Key(0, 1, 2, 2), to: None })] if source == "Sales"));
         // Move PivotTable.
         let mut state = State::new((MOVE.spec)(&target), []);
-        state.set_text(SHEETS, format!("{}\tData", sheet_value(Sheet(0, 1))));
+        state.sheets = vec![(Sheet(0, 1), "Data".into())];
         state.set_choice(PLACE, HERE);
         state.set_text(LOCATION, "Data!$H$3");
         let moved = |state: &State| match (MOVE.commit)(state, &target) {

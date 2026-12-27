@@ -3,7 +3,7 @@
 //! Excel asks this in three steps. Here one dialog holds them, over a preview of the first rows.
 
 use crate::dialog::piece::{BOX, Piece, known, picked};
-use crate::dialog::{self, Choice, Commit, Family, Field, FieldId, Kind, Own, Spec, State, Tab, Target};
+use crate::dialog::{self, Choice, Commit, Family, Field, FieldId, Kind, Picks, Own, Spec, State, Tab, Target};
 use crate::{Live, Session, Watch};
 use calc_skin::grid::{Area, Key};
 use calc_skin::{DateOrder, Interest, ModelChange, SplitColumn, TextSplit, query};
@@ -59,7 +59,7 @@ pub(super) static FAMILY: Family = Family {
                 ])),
                 Field::new(BREAKS, "Cut after these num&bers of characters:", Kind::Edit { max_length: 255 }),
                 Field::new(PREVIEW, "", Kind::Own(&CUT)),
-                Field::new(DESTINATION, "D&estination:", Kind::Edit { max_length: 255 }),
+                Field::new(DESTINATION, "D&estination:", Kind::Edit { max_length: 255 }).picks(Picks::Cells),
                 Field::new(REPLACE, "Re&place what is already there", Kind::Check),
             ],
         }],

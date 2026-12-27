@@ -1,6 +1,6 @@
 //! Consolidate: the function, the ranges to bring together, and whether their first row or column holds labels.
 
-use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
+use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Picks, Spec, State, Tab, Target};
 use crate::Live;
 use calc_skin::{ModelChange, SubtotalFunction};
 
@@ -31,7 +31,7 @@ pub(super) static FAMILY: Family = Family {
                 Field::new(FUNCTION, "&Function:", Kind::DropDown(
                     SubtotalFunction::ALL.iter().map(|function| Choice::new(function.label(), function.label())).collect(),
                 )),
-                Field::new(REFERENCE, "&Reference:", Kind::Edit { max_length: 255 }),
+                Field::new(REFERENCE, "&Reference:", Kind::Edit { max_length: 255 }).picks(Picks::Cells),
                 Field::new(ADD, "&Add", Kind::Button),
                 Field::new(ALL, "All r&eferences:", Kind::List(Vec::new(), 5)),
                 Field::new(DELETE, "&Delete", Kind::Button),

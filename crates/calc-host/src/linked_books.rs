@@ -525,8 +525,9 @@ impl HostSession {
                 sheet.cached = !read.is_empty();
             }
         }
-        // The next look at the open workbooks takes all of them in again.
+        // The next look at the open workbooks takes all of them in again. Without `open` there is always one.
         self.followed.taken.clear();
+        self.followed.open.clear();
         self.set_external_books(books, &BTreeSet::new());
     }
 }

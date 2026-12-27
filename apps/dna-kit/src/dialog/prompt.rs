@@ -339,7 +339,7 @@ pub(super) fn frame(
                 }
             }
             on:keyup=move |event: leptos::ev::KeyboardEvent| event.stop_propagation()>
-            <h2 id="dna-prompt-title">{move || question.with(|question| question.title.clone())}</h2>
+            {super::heading("dna-prompt-title", asked.element, move || question.with(|question| question.title.clone()))}
             {question::view(question, handle, Callback::new(on_event), key)}
         </dialog>
     }
@@ -475,9 +475,14 @@ fn input_box(
     let handle = Handle::default();
     let cancel = move || asked.answer(SurfaceAnswer::Cancelled);
     if let Some(mask) = kinds {
-        crate::range_pick::start(asked.session, asked.element, move |reference| {
+        let write = move |reference: String, _: bool| {
             entry.set(if mask & 8 != 0 { reference } else { format!("={reference}") });
             handle.focus(ENTRY);
+        };
+        crate::range_pick::start(asked.session, asked.element, crate::range_pick::Taker {
+            takes: Box::new(|| Some(super::Picks::Cells)),
+            write: Box::new(write),
+            focus: Box::new(move || handle.focus(ENTRY)),
         });
     }
     let question = Signal::derive(move || {

@@ -1,7 +1,7 @@
 //! The small dialogs of Conditional Formatting's Highlight Cells Rules and Top/Bottom Rules: one condition and
 //! one of Excel's ready formats. The New Formatting Rule dialog has every other condition and format.
 
-use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
+use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Picks, Spec, State, Tab, Target};
 use crate::{Live, Session};
 use calc_skin::{
     BorderLine, ConditionalComparison, ConditionalLook, ConditionalTest, DatePeriod, EdgeStroke, FormatColor, ModelChange,
@@ -122,15 +122,15 @@ fn spec(highlight: &Highlight) -> Spec {
     let edit = Kind::Edit { max_length: 8192 };
     let mut fields = match highlight.ask {
         Ask::Value(ConditionalComparison::Between) => vec![
-            Field::new(VALUE, "&Format cells that are between", edit.clone()),
-            Field::new(SECOND, "&And", edit),
+            Field::new(VALUE, "&Format cells that are between", edit.clone()).picks(Picks::Formula),
+            Field::new(SECOND, "&And", edit).picks(Picks::Formula),
         ],
         Ask::Value(comparison) => vec![Field::new(VALUE, match comparison {
             ConditionalComparison::GreaterThan => "&Format cells that are greater than",
             ConditionalComparison::LessThan => "&Format cells that are less than",
             _ => "&Format cells that are equal to",
-        }, edit)],
-        Ask::Text => vec![Field::new(VALUE, "&Format cells that contain the text", edit)],
+        }, edit).picks(Picks::Formula)],
+        Ask::Text => vec![Field::new(VALUE, "&Format cells that contain the text", edit).picks(Picks::Formula)],
         Ask::Date => vec![Field::new(WHICH, "&Format cells that contain a date occurring", Kind::DropDown(labels(&PERIODS, |period| period.0)))],
         Ask::Repeated => vec![Field::new(WHICH, "&Format cells that contain", Kind::DropDown(Choice::plain(&["Duplicate", "Unique"])))],
         Ask::Ranked { bottom, percent } => vec![Field::new(COUNT, match (bottom, percent) {

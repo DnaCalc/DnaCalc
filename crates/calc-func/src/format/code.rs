@@ -856,6 +856,11 @@ fn section_kind(section: &[char], decimal: char, group: Option<char>) -> Result<
                     at += 1;
                 }
             }
+            _ if super::region_codes::thai_field(c).is_some() => {
+                date(&mut kind)?;
+                item(&mut items, &mut run, Run::None);
+                at += section[at..].iter().take_while(|&&x| x == c).count();
+            }
             _ if matches!(lower(at), Some('y' | 'b' | 'e' | 'g' | 'd' | 'm' | 'h' | 's' | super::region_codes::MONTH | super::region_codes::MINUTE)) => {
                 date(&mut kind)?;
                 // A run of one letter is one field (`dddd`).

@@ -28059,6 +28059,66 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    // The boxes of a dialog that ask for cells take them from the sheet, and the dialog keeps out of the way.
+    Case {
+        name: "Classic points at cells for the boxes of its dialogs",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Area\u{e004}Q1\u{e007}East\u{e004}4\u{e007}West\u{e004}9\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B3]", "9")),
+            Action::Click("[data-cell=D5]"),
+            Action::Keys("grid", "\u{e009}t\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='create-table'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js("the sheet stays in reach", "!document.querySelector('[data-dialog]').matches(':modal')")),
+            Action::Drag("[data-cell=A2]", "[data-cell=B3]"),
+            Action::Wait(Check::Value("[data-field='create-table.range']", "=$A$2:$B$3")),
+            // Its button folds the dialog to the box, and Enter brings it back.
+            Action::Click("[data-field-cells='create-table.range']"),
+            Action::Wait(Check::Rendered("[data-dnacalc=dialog-cells]", true)),
+            Action::Wait(Check::Js("it is folded", "document.querySelector('[data-dialog]').getBoundingClientRect().height < 90")),
+            Action::Drag("[data-cell=A1]", "[data-cell=B3]"),
+            Action::Wait(Check::Text("[data-dnacalc=dialog-cells]", "=$A$1:$B$3")),
+            Action::Keys("[data-field='create-table.range']", "\u{e007}"),
+            Action::Wait(Check::Rendered("[data-dnacalc=dialog-cells]", false)),
+            // Its title moves it, and stays in the window.
+            Action::Wait(Check::Js("where it stands is kept", "(() => { window.dnaAt = document.querySelector('[data-dialog]').getBoundingClientRect(); return dnaAt.height > 90; })()")),
+            Action::Drag("[data-dialog] h2", "[data-cell=D9]"),
+            Action::Wait(Check::Js("it moved with its size", "(() => { const now = document.querySelector('[data-dialog]').getBoundingClientRect(); \
+                return now.left < dnaAt.left - 50 && now.top !== dnaAt.top && Math.abs(now.height - dnaAt.height) < 2; })()")),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog]")),
+            Action::Wait(Check::Js("the cells picked are the table", "getComputedStyle(document.querySelector('[data-cell=A1]')).backgroundColor !== getComputedStyle(document.querySelector('[data-cell=A4]')).backgroundColor")),
+            // A list on another sheet for a validation.
+            Action::Click("new-sheet"),
+            Action::Wait(Check::Text("[data-cell=A1]", "")),
+            Action::Click("[data-cell=C2]"),
+            Action::Keys("grid", "\u{e03a}avv"),
+            Action::Wait(Check::Rendered("[data-dialog='data-validation'][data-dialog-ready='true']", true)),
+            // In a formula a pick stands at the caret, and typing goes on behind it.
+            Action::Choose("[data-field='dv.allow']", "custom"),
+            Action::Into("[data-field='dv.formula']", "=2*"),
+            Action::Click("[data-cell=B3]"),
+            Action::Wait(Check::Value("[data-field='dv.formula']", "=2*$B$3")),
+            Action::Click("[data-cell=B4]"),
+            Action::Wait(Check::Value("[data-field='dv.formula']", "=2*$B$4")),
+            Action::Keys("[data-field='dv.formula']", "+"),
+            Action::Click("[data-cell=A1]"),
+            Action::Wait(Check::Value("[data-field='dv.formula']", "=2*$B$4+$A$1")),
+            Action::Choose("[data-field='dv.allow']", "list"),
+            Action::Click("[data-field='dv.source']"),
+            Action::Click("[aria-label='Worksheets'] button[data-sheet-tab]"),
+            Action::Wait(Check::Text("[data-cell=A2]", "East")),
+            Action::Drag("[data-cell=A2]", "[data-cell=A3]"),
+            Action::Wait(Check::Value("[data-field='dv.source']", "=Sheet1!$A$2:$A$3")),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog]")),
+            Action::Wait(Check::Text("[data-cell=A2]", "")),
+            Action::Click("[data-cell=C2]"),
+            Action::Keys("grid", "North\u{e007}"),
+            Action::Wait(Check::TextContains("strip", "data validation restrictions")),
+        ],
+        checks: &[],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -28071,7 +28131,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 722;
+const DIALOG_CASES: usize = 723;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -32733,4 +32793,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("chart-formats", 719),
     dialog_single_case("chart-elements", 720),
     dialog_single_case("chart-sheet-parts", 721),
+    dialog_single_case("dialog-picks", 722),
 ];

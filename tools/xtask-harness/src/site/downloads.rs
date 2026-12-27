@@ -15,7 +15,7 @@ const RELEASES: &str = "https://github.com/DnaCalc/DnaCalc/releases";
 const LINUX_RELEASE: &str = "0.3.0";
 /// The version of the published release `windows-v<version>`, with its build. A site with a new one is published only
 /// when that release is out.
-const WINDOWS_RELEASE: &str = "0.3.0.20544";
+const WINDOWS_RELEASE: &str = "0.3.0.20825";
 const PENDING: &str = "Windows installer downloads will appear after signing and clean-machine installation verification.";
 
 #[derive(Deserialize)]

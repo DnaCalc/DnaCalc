@@ -4,7 +4,7 @@
 //! rule as one `ModelChange::SetValidationRule`. Clear All returns every box to the state of
 //! cells with no rule; OK then removes the rule.
 
-use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
+use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Picks, Spec, State, Tab, Target};
 use crate::{Live, Session};
 use calc_skin::{ModelChange, ValidationAlert, ValidationAllow, ValidationOperator, ValidationRule, query};
 use leptos::prelude::*;
@@ -84,16 +84,16 @@ fn spec(_: &Target) -> Spec {
                     Field::new("dv.ignore-blank", "Ignore &blank", Kind::Check).in_group("Validation criteria"),
                     Field::new("dv.dropdown", "&In-cell dropdown", Kind::Check).in_group("Validation criteria"),
                     Field::new("dv.data", "&Data:", Kind::DropDown(named(&DATA))).in_group("Validation criteria"),
-                    text("dv.minimum", "&Minimum:", 255).in_group("Validation criteria"),
-                    text("dv.maximum", "Ma&ximum:", 255).in_group("Validation criteria"),
-                    text("dv.value", "&Value:", 255).in_group("Validation criteria"),
-                    text("dv.start-date", "&Start date:", 255).in_group("Validation criteria"),
-                    text("dv.end-date", "E&nd date:", 255).in_group("Validation criteria"),
-                    text("dv.start-time", "&Start time:", 255).in_group("Validation criteria"),
-                    text("dv.end-time", "E&nd time:", 255).in_group("Validation criteria"),
-                    text("dv.date", "Da&te:", 255).in_group("Validation criteria"),
-                    text("dv.source", "&Source:", 255).in_group("Validation criteria"),
-                    text("dv.formula", "&Formula:", 255).in_group("Validation criteria"),
+                    text("dv.minimum", "&Minimum:", 255).picks(Picks::Formula).in_group("Validation criteria"),
+                    text("dv.maximum", "Ma&ximum:", 255).picks(Picks::Formula).in_group("Validation criteria"),
+                    text("dv.value", "&Value:", 255).picks(Picks::Formula).in_group("Validation criteria"),
+                    text("dv.start-date", "&Start date:", 255).picks(Picks::Formula).in_group("Validation criteria"),
+                    text("dv.end-date", "E&nd date:", 255).picks(Picks::Formula).in_group("Validation criteria"),
+                    text("dv.start-time", "&Start time:", 255).picks(Picks::Formula).in_group("Validation criteria"),
+                    text("dv.end-time", "E&nd time:", 255).picks(Picks::Formula).in_group("Validation criteria"),
+                    text("dv.date", "Da&te:", 255).picks(Picks::Formula).in_group("Validation criteria"),
+                    text("dv.source", "&Source:", 255).picks(Picks::Formula).in_group("Validation criteria"),
+                    text("dv.formula", "&Formula:", 255).picks(Picks::Formula).in_group("Validation criteria"),
                     Field::new("dv.clear", "&Clear All", Kind::Button),
                 ],
             },
