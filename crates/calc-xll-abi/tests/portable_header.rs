@@ -200,6 +200,8 @@ int main(int argc, char **argv) {
 /// Native-only: runs the system C compiler. A source written for `<windows.h>` finds the texts, memory and
 /// clock it needs in `include/linux`, and gets the answers the same program printed on Windows with
 /// Microsoft's header (`windows_text.txt`). The older structures have the sizes measured there as well.
+/// Linux only, as that header is: Apple's own headers forbid `wcslen` and its like with a 16-bit `wchar_t`.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_source_for_windows_h_gets_the_answers_of_windows() {
     let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
