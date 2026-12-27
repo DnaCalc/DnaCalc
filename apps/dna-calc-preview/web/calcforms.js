@@ -139,7 +139,7 @@
   }
   function alignSoon() { if (!moved && onPage.size) { moved = requestAnimationFrame(align); } }
   window.addEventListener("resize", alignSoon);
-  var resized = new ResizeObserver(align);
+  var resized = new ResizeObserver(alignSoon);
   // The page's own room too: a scroll bar takes some of it and tells no one.
   resized.observe(document.documentElement);
   function keepSharp(canvas, redraw) {
