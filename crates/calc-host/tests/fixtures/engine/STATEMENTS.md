@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **351 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **375 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 The [48 cases on names and conditional counts](#names-and-conditional-counts)
 expose two differences. Excel includes a named subtotal in an outer total
@@ -23,9 +23,74 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 351 or select a group](#run-from-the-repository-root).
+[Run all 375 or select a group](#run-from-the-repository-root).
 
 ## Further experiments
+
+### Findings from 57 workbooks
+
+Two new differences appeared in 11 workbooks. The other 46 are controls.
+Across 464 workbook states, 3,471 of 3,746 formula readings matched. All
+11 workbooks with differences reproduced in fresh Excel sessions. Each
+reading counts once per cell and state, so the 275 differences include
+repeated results and dependent cells.
+
+| Experiment | Workbooks | Workbooks with differences | Formula readings | Different formula readings |
+|---|---:|---:|---:|---:|
+| [Named references across worksheets](#named-references-across-worksheets) | 12 | 3 | 574 | 39 |
+| [Duplicate table headings](#duplicate-table-headings) | 21 | 8 | 1,183 | 236 |
+| [Text comparisons](#text-comparisons-and-number-formats) | 12 | 0 | 1,207 | 0 |
+| [Number formats](#text-comparisons-and-number-formats) | 12 | 0 | 782 | 0 |
+
+### Text comparisons and number formats
+
+The [combining character](other-hf-text-composed/scenario.json) and
+[invisible character](other-hf-text-invisible/scenario.json) tests compare
+equality, ordering, EXACT, case changes, searches and counts. Some edits
+pass through a distinct ASCII value. The Excel recorder can omit a change
+between different Unicode spellings when comparing adjacent states, even
+though the full state digests differ. The intermediate edit makes both
+spellings observable. Only recordings that passed the digest check are here.
+
+The [fraction](creator-format-denominator/scenario.json) and
+[elapsed time](creator-format-elapsed/scenario.json) tests check both
+the output of TEXT and its length. The [language case](creator-format-locale/excel.json)
+uses English, German and French formats for the same date serial. These
+tests compare values returned by formulas. They do not measure how the
+worksheet renders a cell at a particular column width.
+
+```powershell
+cargo xtask scenario --case other-hf-text-composed --case creator-text-mask --case creator-format-denominator --case creator-format-locale --out target/text-and-formats
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `6232e37c4` were compared across 24 workbooks and 219 states. Of 1,989 formula readings, 1,989 matched and 0 differed. A fresh Excel session reproduced all 72 states in 7 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Different formula readings |
+|---|---|---|---:|
+| [Exceljet / TEXT](https://exceljet.net/functions/text-function) | [creator-format-clock](creator-format-clock/scenario.json) | Compare 12-hour tokens with elapsed hours, and distinguish minute from month tokens in one string. | 0 |
+| [Excel Off The Grid / Fraction display](https://exceloffthegrid.com/how-to-display-fractions-in-excel/) | [creator-format-closest](creator-format-closest/scenario.json) | Change the number of available denominator digits. Include an exact half and small positive and negative values. | 0 |
+| [Exceljet / Custom formats](https://exceljet.net/articles/custom-number-formats) | [creator-format-condition](creator-format-condition/scenario.json) | Probe both sides of a format threshold and a negative section that supplies its own sign. | 0 |
+| [Excel Off The Grid / Fraction display](https://exceloffthegrid.com/how-to-display-fractions-in-excel/) | [creator-format-denominator](creator-format-denominator/scenario.json) | Compare reduced and fixed denominators. Cross a half unit in sixteenths and carry a rounded fraction into the whole part. | 0 |
+| [Exceljet / TEXT](https://exceljet.net/functions/text-function) | [creator-format-elapsed](creator-format-elapsed/scenario.json) | Compare elapsed and clock time around midnight. Include a negative duration and fractions of a second. | 0 |
+| [Exceljet / Custom formats](https://exceljet.net/articles/custom-number-formats) | [creator-format-exponent](creator-format-exponent/scenario.json) | Compare scientific and engineering exponents when rounding crosses a power of ten. | 0 |
+| [Exceljet / TEXT](https://exceljet.net/functions/text-function) | [creator-format-general](creator-format-general/scenario.json) | Compare General conversion against explicit decimal and scientific patterns at tiny and large magnitudes. | 0 |
+| [Exceljet / TEXT](https://exceljet.net/functions/text-function) | [creator-format-locale](creator-format-locale/scenario.json) | Request language-specific month and weekday names on the same underlying serial. Compare with an unqualified format. | 0 |
+| [Exceljet / TEXT](https://exceljet.net/functions/text-function) | [creator-format-march](creator-format-march/scenario.json) | Format the dates around the fictitious leap day of 1900. Check weekday, month initial and a combined time. | 0 |
+| [Exceljet / TEXT](https://exceljet.net/functions/text-function) | [creator-format-padding](creator-format-padding/scenario.json) | Measure spaces produced by optional digit positions, a width placeholder and a fill character. | 0 |
+| [Exceljet / Custom formats](https://exceljet.net/articles/custom-number-formats) | [creator-format-scaled](creator-format-scaled/scenario.json) | Round across thousand and million boundaries with scaling commas, grouping and literal suffixes. | 0 |
+| [Exceljet / Custom formats](https://exceljet.net/articles/custom-number-formats) | [creator-format-sign](creator-format-sign/scenario.json) | Select a positive, negative or zero section before and after a nonzero number rounds to zero. | 0 |
+| [Exceljet / CLEAN](https://exceljet.net/functions/clean-function) | [creator-text-clean](creator-text-clean/scenario.json) | Insert one control or space character between two words. Compare CLEAN, TRIM, EXACT and the lengths. | 0 |
+| [Exceljet / Case-sensitive counts](https://exceljet.net/formulas/count-cells-equal-to-case-sensitive) | [creator-text-count](creator-text-count/scenario.json) | Identify the matched rows by summing powers of two. Compare ordinary equality, COUNTIF and EXACT. | 0 |
+| [Exceljet / Case-sensitive lookup](https://exceljet.net/formulas/case-sensitive-lookup) | [creator-text-lookup](creator-text-lookup/scenario.json) | Search for both spellings of A with a ring, then vary the width. Compare exact matching, default lookup and reverse search. | 0 |
+| [Exceljet / COUNTIF wildcards](https://exceljet.net/functions/countif-function) | [creator-text-mask](creator-text-mask/scenario.json) | Count question marks against a supplementary character, a variation selector, a combining accent and a skin tone modifier. | 0 |
+| [Exceljet / Case-sensitive lookup](https://exceljet.net/formulas/case-sensitive-lookup) | [creator-text-sort](creator-text-sort/scenario.json) | Sort paired identifiers by their displayed key. Read back the original row numbers and compare the first matching key. | 0 |
+| [Exceljet / COUNTIF wildcards](https://exceljet.net/functions/countif-function) | [creator-text-tilde](creator-text-tilde/scenario.json) | Compare a trailing tilde with an escaped tilde before a wildcard. Match both a literal star and an ordinary letter. | 0 |
+| [hyperformula #58](https://github.com/handsontable/hyperformula/issues/58) | [other-hf-text-composed](other-hf-text-composed/scenario.json) | Compare composed accents with combining sequences, separating equivalent spellings with an ASCII edit so the capture records both changes. | 0 |
+| [hyperformula #58](https://github.com/handsontable/hyperformula/issues/58) | [other-hf-text-dotted](other-hf-text-dotted/scenario.json) | Separate dotted and dotless i in both directions. Repeat with the combining dot above. | 0 |
+| [hyperformula #58](https://github.com/handsontable/hyperformula/issues/58) | [other-hf-text-invisible](other-hf-text-invisible/scenario.json) | Insert a soft hyphen, zero-width space, word joiner or nonbreaking space into one side of an equality. | 0 |
+| [hyperformula #58](https://github.com/handsontable/hyperformula/issues/58) | [other-hf-text-ligature](other-hf-text-ligature/scenario.json) | Test whether a one-character ligature is equal to, or found inside, its expanded spelling. | 0 |
+| [hyperformula #58](https://github.com/handsontable/hyperformula/issues/58) | [other-hf-text-sigma](other-hf-text-sigma/scenario.json) | Test final and medial sigma in isolation and at the end of a word. Compare the normalised text with the original inputs. | 0 |
+| [hyperformula #58](https://github.com/handsontable/hyperformula/issues/58) | [other-hf-text-width](other-hf-text-width/scenario.json) | Compare full-width letters and digits to ASCII, then half-width and full-width katakana. | 0 |
 
 ### Duplicate table headings
 
@@ -464,13 +529,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 351 cases against saved Excel readings.
+# Replay all 375 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
-# Replay the 122 cases from other implementations and conformance reports.
+# Replay the 128 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 287 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 311 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.

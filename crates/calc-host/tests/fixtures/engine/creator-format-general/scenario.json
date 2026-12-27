@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-format-general",
+  "shape": [
+    "format"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/functions/text-function",
+    "section": "TEXT",
+    "statement": "TEXT converts a number or date to a string using a supplied format code."
+  },
+  "description": "Compare General conversion against explicit decimal and scientific patterns at tiny and large magnitudes.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1.23456789e-7,
+          "B1": "General",
+          "C1": "=TEXT(A1,B1)",
+          "D1": "=LEN(C1)",
+          "B2": "0.###############",
+          "C2": "=TEXT(A1,B2)",
+          "D2": "=LEN(C2)",
+          "B3": "0.00000000000000E+00",
+          "C3": "=TEXT(A1,B3)",
+          "D3": "=LEN(C3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",0.00001],
+    ["set","Grid!A1",12345678901],
+    ["set","Grid!A1",1234567890123],
+    ["set","Grid!A1",0.1],
+    ["set","Grid!A1",-0.1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
