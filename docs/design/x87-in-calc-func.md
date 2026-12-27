@@ -40,7 +40,7 @@ instruction call.
 
 The models live in `soft87.rs` (`intel`, `amd`) and improve in place as the x87 atlas
 (`docs/x87-atlas/`) learns each instruction. Each is labelled by rows equal of rows run, per host
-class, never as exact before it is. State on 2026-12-24, on ordinary operands (special
+class, never as exact before it is. State on 2026-12-27, on ordinary operands (special
 encodings, NaN payloads and flags are dc-r8tc9 and no Excel chain reaches them):
 
 | Model | State |
@@ -49,6 +49,7 @@ encodings, NaN payloads and flags are dc-r8tc9 and no Excel chain reaches them):
 | Intel F2XM1 below 1/4 | Separate odd and even series. On 4,194,304 fresh inputs with magnitudes from 1/32 to 1/4, 19,861 rows differed before and 0 after, counting all three roundings together (seed `0x4a271`, [measurements](../x87-atlas/CLAIMS.md#the-intel-model-of-f2xm1-dc-gj1cr4)) |
 | Intel F2XM1 from 1/4 to 1 | Round after adding the even terms and again after the odd terms. On 4,194,304 fresh inputs, 28,444 rows differed before and 0 after across three roundings (seed `0x4a272`, [measurements](../x87-atlas/CLAIMS.md#table-correction-on-intel-6-60-2026-12-27)) |
 | Intel FPTAN | Integer reduction now reaches 2^63. Directed rounding fixed all 802 power-of-two remainders tested. Rounding inside the polynomials reduced differences from 117 to 0 on 7,340,032 fresh inputs across three roundings, including 1,048,576 in the top binade ([measurements](../x87-atlas/CLAIMS.md#rounding-inside-the-trigonometric-polynomials-2026-12-27)) |
+| Intel FPATAN | The direct and table paths now form the cube separately and round within the even and odd polynomials. On 8,388,608 fresh rows, 1,161 differed before and 0 after across three roundings ([measurements](../x87-atlas/CLAIMS.md#rounding-inside-the-arctangent-polynomials-2026-12-27)) |
 | Intel, previous map | `x87-atlas map --seed 20261224 --rows 1048576` on INTEL-6-207, to nearest, misses of 1,048,576 per call shape: F2XM1 140, 130 (EXP, power of two); FPATAN 1, 8, 0 (ATAN, reduced, ATAN2); FPTAN 2. FYL2X follows the processor's own steps since 2026-12-25: 0, 0, 0 (LN, LOG10, POWER) on fresh numbers (seed 0x7c412251) |
 | both | precision control is ignored, as on the hardware; rounding control is honoured |
 

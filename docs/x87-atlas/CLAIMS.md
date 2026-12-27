@@ -748,14 +748,43 @@ and worksheet replies are in `dna-firehorse:~/codex-runs/ast1/run51/`.
 ## The Intel model of FPATAN (dc-gj1cr.6)
 
 `Soft-Intel` and `Hybrid-Intel` answer FPATAN(y, x) of finite nonzero operands from the angle of
-the smaller of `abs(y)`, `abs(x)` over the larger: below 3/64 the arctangent of that quotient cut
-to 67 bits, below 2^-40 that cut quotient itself; from 3/64 a table of atan(j/32), the remainder's
-arctangent a degree-9 polynomial cut to 67 bits (`VALUE-table-polynomial`). For x > 0 and
+the smaller of `abs(y)`, `abs(x)` over the larger. Below 3/64 they use a degree-13 polynomial
+of that quotient cut to 67 bits. Below 2^-40 they use the cut quotient itself. From 3/64 they
+use a table of atan(j/32) and a degree-9 polynomial of the remainder, cut to 67 bits. For x > 0 and
 `abs(y) <= x` the angle is the result; otherwise the angle is cut to 67 bits and taken from pi/2
 (`abs(y) > x > 0`), from pi (x < 0, `abs(y) <= abs(x)`) or added to pi/2 (x < 0,
 `abs(y) > abs(x)`), pi and pi/2 rounded to nearest at 67 bits (calc-func
 `soft87::fpatan_table32`, `fpatan_angle_intel`). Zeros, infinities and NaNs keep the exact
 rounding's handling.
+
+### Rounding inside the arctangent polynomials (2026-12-27)
+
+For `t` the cut quotient or the cut table remainder, form
+`z = RN64(t trunc64(t))` and `v = RN64(z z)`. The first truncation matters for
+non-unit divisors. Form the correction as `cut67(cut67(t z) G)`. In each path
+G interleaves two polynomials in v. Their last sums are cut to 67 bits,
+the products are cut to 67 bits and the combined sum is rounded to 64.
+The direct path has one further term in each half, with the inner sum
+rounded to 64. Subtract the correction before rounding the direct result
+or cutting the residual for addition to the table angle.
+
+The coefficients minimise the error of atan(t)/t up to 0.047 and 0.016
+respectively. Round the first free coefficient to 67 bits, fix it, solve
+again for the others and round them to 67 bits. On INTEL-6-60, 0 of 215,688
+probes selected near rounding boundaries differed with these steps. The
+following separate samples use SplitMix64 and the same operand construction
+as the 2026-12-27 captures. For the first three sets y is q times x, q is
+uniform over the stated range and a varying x has a random significand
+in [1, 2). A row differs if any of RN, RD or RU differs.
+
+| Seed | Inputs | Rows | Before RN, RD, RU | Before any | After any |
+|---|---|---:|---|---:|---:|
+| `0x6a271` | [1/64, 3/64), x = 1 | 2,097,152 | 87, 89, 98 | 226 | 0 |
+| `0x6a272` | [1/64, 3/64), varying x | 2,097,152 | 389, 411, 429 | 879 | 0 |
+| `0x6a273` | [3/64, 1), varying x | 2,097,152 | 1, 0, 2 | 3 | 0 |
+| `0x6a274` | capture distribution, all quadrants | 2,097,152 | 23, 24, 25 | 53 | 0 |
+
+### Earlier measurements
 
 | Id | Claim | Status | Evidence |
 |---|---|---|---|

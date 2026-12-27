@@ -2168,63 +2168,42 @@ fn f2xm1_table64(u: &Unpacked, cw: u16) -> Ext80 {
     round_pack(v.neg, v.e, v.m, !exact, precision_of(cw), rc_of(cw))
 }
 
-/// `G1 .. G4` of the polynomial `r + r^3 (G1 + G2 r^2 + G3 r^4 + G4 r^6)` the Intel FPATAN takes
-/// the arctangent of its table remainder with (`|r| < 1/64`). Fitted on INTEL-6-60 to 48,042
-/// interval constraints from 6.5 million probe rows (lane x87c, 2026-12-06; the max-margin
-/// centre): known to about 60, 45, 32 and 21 bits; the error against atan r is up to about
-/// 2^-72 relative, oscillating with |r| (docs/x87-atlas/CLAIMS.md, `VALUE-table-polynomial`).
-const FPATAN_G: [Big; 4] = [
-    Big {
-        neg: true,
-        e: -2,
-        m: 0xaaaa_aaaa_aaaa_a6b4_47c1_210e_b516_3e77,
-    },
-    Big {
-        neg: false,
-        e: -3,
-        m: 0xcccc_cccc_c83a_09d0_7421_3a0c_6b48_4d77,
-    },
-    Big {
-        neg: true,
-        e: -3,
-        m: 0x9249_23c0_02ec_5db9_d0cc_cf32_5de3_c238,
-    },
-    Big {
-        neg: false,
-        e: -4,
-        m: 0xe370_7129_0aeb_bc93_f916_ef8f_3fbb_6064,
-    },
+/// Intel FPATAN uses t - t^3 G(t^2). Minimise the absolute error of atan(t)/t
+/// on |t| <= 0.047 for the direct path and 0.016 for the table residual. Fix the
+/// first coefficient at its nearest 67-bit value, then solve again for the rest
+/// (dc-gj1cr.6, docs/x87-atlas/CLAIMS.md).
+const FPATAN_SMALL: [Big; 6] = [
+    Big { neg: false, e: -2, m: 0xAAAA_AAAA_AAAA_AAA8_6000_0000_0000_0000 },
+    Big { neg: true, e: -3, m: 0xCCCC_CCCC_CCCC_2D6E_6000_0000_0000_0000 },
+    Big { neg: false, e: -3, m: 0x9249_2492_41F9_4892_6000_0000_0000_0000 },
+    Big { neg: true, e: -4, m: 0xE38E_3897_CDEC_C594_8000_0000_0000_0000 },
+    Big { neg: false, e: -4, m: 0xBA2D_C17B_C162_61E0_C000_0000_0000_0000 },
+    Big { neg: true, e: -4, m: 0x9C80_77C7_C790_BAF8_6000_0000_0000_0000 },
+];
+const FPATAN_TABLE: [Big; 4] = [
+    Big { neg: false, e: -2, m: 0xAAAA_AAAA_AAAA_A6BE_0000_0000_0000_0000 },
+    Big { neg: true, e: -3, m: 0xCCCC_CCCC_C841_1602_A000_0000_0000_0000 },
+    Big { neg: false, e: -3, m: 0x9249_23C0_CA75_87C0_A000_0000_0000_0000 },
+    Big { neg: true, e: -4, m: 0xE370_7E82_677A_BEDB_6000_0000_0000_0000 },
 ];
 
-/// `(q - atan q)/q^3 = sum_k (-1)^k z^k / (2k + 3)` as a function of `z = q^2` (`0 <= z < 1/256`).
-fn big_atan_series(z: Big) -> Big {
-    let one = Big::from_u64(1);
-    let mut sum = BIG_ZERO;
-    let mut power = one;
-    let mut k = 0u64;
-    loop {
-        let term = power.div_small(2 * k + 3);
-        if k > 0 && negligible(&term, &sum) {
-            break;
-        }
-        sum = if k % 2 == 0 { sum.add(term) } else { sum.sub(term) };
-        power = power.mul(z);
-        k += 1;
-    }
-    sum
-}
-
-/// The Intel FPATAN's arctangent of its table remainder `r`: `r + r^3 G(r^2)` (`FPATAN_G`).
-fn fpatan_poly9(r: Big) -> Big {
-    if r.is_zero() {
-        return r;
-    }
-    let s = r.mul(r);
-    let mut acc = FPATAN_G[3];
-    for g in FPATAN_G[..3].iter().rev() {
-        acc = acc.mul(s).add(*g);
-    }
-    r.add(r.mul(s).mul(acc))
+/// Form the cube separately. The square uses one 64-bit copy of the argument,
+/// truncated rather than rounded. The cube still uses all 67 bits of t.
+fn fpatan_correction(t: Big, c: &[Big]) -> Big {
+    let t64 = Big { m: t.m >> 64 << 64, ..t };
+    let z = near64(t.mul(t64));
+    let z2 = near64(z.mul(z));
+    // The even and odd parts each keep 67 bits up to the final addition.
+    let half = |i: usize| {
+        let tail = if c.len() == 6 {
+            near64(c[i + 2].add(cut67(z2.mul(c[i + 4]))))
+        } else {
+            c[i + 2]
+        };
+        cut67(c[i].add(cut67(z2.mul(tail))))
+    };
+    let g = near64(half(0).add(cut67(z.mul(half(1)))));
+    cut67(cut67(t.mul(z)).mul(g))
 }
 
 /// `a + b` and whether the sum is exact. When bits of the smaller operand fall below the 128-bit
@@ -2259,11 +2238,10 @@ fn big_add_exact(a: Big, b: Big) -> (Big, bool) {
 /// whether it is exact: for a ratio from 3/64 up, `j` the nearest integer to `32 num / den` (2 to
 /// 32), `c = j/32`, the angle is `T + A` with `T = atan(c)` rounded to nearest at 67 bits, `r =
 /// (num - c den) / (den + c num)` with the denominator and the quotient each cut toward zero to
-/// 67 bits, and `A` the polynomial `fpatan_poly9(r)` cut toward zero to 67 bits; `T + A` is exact
-/// (the hardware returns it under RD and RU alike where it is a 64-bit value). Below 3/64 the
-/// arctangent of the quotient q cut toward zero to 67 bits, formed as `q - D` (`D` from `q^2`
-/// rounded to 64 bits and a 64-bit series, products cut to 67 bits; exact), and below 2^-40 that
-/// cut quotient itself (exact). Measured on INTEL-6-60 (docs/x87-atlas/CLAIMS.md, dc-gj1cr.6).
+/// 67 bits. A is r less its degree-nine correction, cut to 67 bits. Below 3/64
+/// take the quotient cut to 67 bits less its degree-thirteen correction, omitting
+/// the correction below 2^-40. Only the table path cuts the corrected angle
+/// before the final addition.
 fn fpatan_angle_intel(nu: &Unpacked, du: &Unpacked) -> (Big, bool) {
     let (a, b) = (
         Big::from_unpacked(&Unpacked { neg: false, ..*nu }),
@@ -2278,33 +2256,17 @@ fn fpatan_angle_intel(nu: &Unpacked, du: &Unpacked) -> (Big, bool) {
         ((num + du.sig as u128) / (2 * du.sig as u128)) as u64
     };
     if j < 2 {
-        let q = a.div(b);
-        let q = Big {
-            m: q.m & !((1u128 << 61) - 1),
-            ..q
-        };
+        let q = cut67(a.div(b));
         if q.e < -40 {
             return (q, true);
         }
-        // q - D, D = cut67(q * cut67(z * RN64(g(z)))), z = q^2 rounded to nearest at 64 bits,
-        // g = (q - atan q)/q^3 as a series in z; the difference exact.
-        let cut67 = |b: Big| Big {
-            m: b.m & !((1u128 << 61) - 1),
-            ..b
-        };
-        let z = big_round_nearest(q.mul(q), 64);
-        let g = big_round_nearest(big_atan_series(z), 64);
-        let d = cut67(q.mul(cut67(z.mul(g))));
-        return big_add_exact(q, d.neg());
+        return big_add_exact(q, fpatan_correction(q, &FPATAN_SMALL).neg());
     }
-    let cut67 = |b: Big| Big {
-        m: b.m & !((1u128 << 61) - 1),
-        ..b
-    };
     let c = Big::from_u64(j).scale2(-5);
     let table = big_round_nearest(big_atan_unit(c), 67);
     let r = cut67(a.sub(c.mul(b)).div(cut67(b.add(c.mul(a)))));
-    big_add_exact(table, cut67(fpatan_poly9(r)))
+    let (angle, _) = big_add_exact(r, fpatan_correction(r, &FPATAN_TABLE).neg());
+    big_add_exact(table, cut67(angle))
 }
 
 /// `FPATAN` of finite nonzero operands as the Intel hardware forms it: with `a` the angle of the
@@ -2317,10 +2279,6 @@ fn fpatan_table32(yu: &Unpacked, xu: &Unpacked, cw: u16) -> Option<Ext80> {
     if yu.class != Class::Finite || xu.class != Class::Finite {
         return None;
     }
-    let cut67 = |b: Big| Big {
-        m: b.m & !((1u128 << 61) - 1),
-        ..b
-    };
     // pi or pi/2 rounded to nearest at 67 bits (66 and 68 bits give the same values).
     let pi67 = |k: i32| big_round_nearest(Big::pi().scale2(k), 67);
     // `inexact`: an angle carries a transcendental part unless it is the cut quotient itself;
@@ -3584,8 +3542,8 @@ mod tests {
                 0x3ffb_dfce_fc0d_634b_a29c,
             ],
         ];
-        // Ratios from 1/64 to 3/64 (the direct path): q - D with z = q^2 rounded to nearest at 64 bits,
-        // D = cut67(q * cut67(z * RN64((q - atan q)/q^3))), the difference exact (lane x87c).
+        // Ratios from 1/64 to 3/64. The direct path subtracts the correction
+        // without first cutting the corrected angle to 67 bits (lane x87c).
         let direct_series: [[u128; 5]; 4] = [
             [
                 0xbffa_9b45_1fc3_16af_6000,
@@ -3616,6 +3574,58 @@ mod tests {
                 0x3ffa_897c_1f98_e478_5286,
             ],
         ];
+        // INTEL-6-60. Seed 652 on the direct path with unit and non-unit
+        // divisors, seed 653 on the table path. The earlier series missed these.
+        let stages: [[u128; 5]; 6] = [
+            [
+                0x3ffa_afcc_9163_a7c2_fe1b,
+                0x3fff_8000_0000_0000_0000,
+                0x3ffa_afb0_f6d0_3639_0c76,
+                0x3ffa_afb0_f6d0_3639_0c75,
+                0x3ffa_afb0_f6d0_3639_0c76,
+            ],
+            [
+                0x3ffa_8a9f_416f_4471_102e,
+                0x3fff_8000_0000_0000_0000,
+                0x3ffa_8a91_b75c_5bd9_6e50,
+                0x3ffa_8a91_b75c_5bd9_6e50,
+                0x3ffa_8a91_b75c_5bd9_6e50,
+            ],
+            [
+                0x3ffb_b205_ab4d_f9d5_4036,
+                0x3fff_f911_8101_b0f3_5ff5,
+                0x3ffa_b6da_df42_3993_8764,
+                0x3ffa_b6da_df42_3993_8764,
+                0x3ffa_b6da_df42_3993_8765,
+            ],
+            [
+                0x3ffb_8fb4_12f5_3789_b3ad,
+                0x3fff_d0b9_122d_b1b9_2555,
+                0x3ffa_b024_fcdb_860b_3c4e,
+                0x3ffa_b024_fcdb_860b_3c4e,
+                0x3ffa_b024_fcdb_860b_3c4f,
+            ],
+            [
+                0x3ffc_df07_fd75_bd10_c3b3,
+                0x3fff_fe84_ff76_e832_8db1,
+                0x3ffb_df70_1180_8112_3659,
+                0x3ffb_df70_1180_8112_3658,
+                0x3ffb_df70_1180_8112_3659,
+            ],
+            [
+                0x3ffb_f85b_df6f_ef25_8368,
+                0x3fff_c07f_2551_fec3_0b69,
+                0x3ffb_a4c9_f0f3_63e0_68c7,
+                0x3ffb_a4c9_f0f3_63e0_68c7,
+                0x3ffb_a4c9_f0f3_63e0_68c7,
+            ],
+        ];
+        for [y, x, rn, rd, ru] in stages {
+            let (y, x) = (value(y), value(x));
+            assert_eq!(intel::ext_fpatan(&y, &x, CW_PC64_RN), value(rn), "{y:?} {x:?}");
+            assert_eq!(intel::ext_fpatan(&y, &x, 0x173f), value(rd), "{y:?} {x:?}");
+            assert_eq!(intel::ext_fpatan(&y, &x, 0x1b3f), value(ru), "{y:?} {x:?}");
+        }
         for [y, x, rn, rd, ru] in rows
             .into_iter()
             .chain(above)
