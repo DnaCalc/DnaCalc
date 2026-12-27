@@ -577,6 +577,8 @@ pub(super) fn active_x_controls(package: &Package, sheet_part: &str) -> Vec<supe
             data_part,
             linked_cell: text("linkedCell"),
             list_fill_range: text("listFillRange"),
+            prints: properties.is_none_or(|own| own.attribute("print").is_none() || own.flag("print")),
+            auto_load: properties.is_some_and(|own| own.flag("autoLoad")),
             anchor,
         })
     }).collect()
@@ -611,6 +613,11 @@ fn form_controls(package: &Package, relationships: Option<&crate::opc::Relations
         if relationship.is_some_and(|r| r.kind.ends_with("/control")) {
             let mut shape = Shape::new(id, name, ShapeKind::Picture, position);
             shape.kept = Some("ActiveX control".into());
+            shape.edit_as = match (anchor.flag("moveWithCells"), anchor.flag("sizeWithCells")) {
+                (true, true) => None,
+                (true, false) => Some("oneCell".into()),
+                (false, _) => Some("absolute".into()),
+            };
             shape.picture = properties.attribute("r:id").map(str::to_owned);
             shape.media = Some(ShapePicture::default());
             resolve_media(package, relationships, &mut shape, &mut kept);

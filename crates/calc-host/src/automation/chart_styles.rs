@@ -1,7 +1,7 @@
 //! `Chart.ChartStyle`, `ChartColor`, `ClearToMatchStyle` and `Series.ClearFormats` (dc-3zb90). What each style is, see
 //! [`crate::chart_styles`].
 use super::*;
-use crate::chart_styles::{clear, clear_series, is_color, is_style, restyle, style_of};
+use crate::chart_styles::{clear, clear_series, is_color, is_style, plain, restyle, style_of};
 use calc_object_model::Descriptor;
 use InvokeKind::{Get, Method, Put};
 
@@ -52,11 +52,12 @@ impl WorkbookAutomation {
         });
         on("ChartArea", "ClearFormats", Method, |m, t, c| {
             no_args(c)?;
+            // The area alone: the plot, the series and the title keep their looks (Excel 16.0.20729).
             m.change_chart(t, c, |chart| {
-                clear(chart);
+                let plain = plain(chart);
+                (chart.area_fill, chart.area_paint, chart.area_border) = (plain.area_fill, plain.area_paint, plain.area_border);
                 Ok(())
-            })?;
-            Ok(AutoValue::Bool(true))
+            })
         });
         on("ChartArea", "ClearContents", Method, |m, t, c| {
             no_args(c)?;
@@ -66,20 +67,23 @@ impl WorkbookAutomation {
                 let AutoValue::Object(first) = m.invoke_named(&all, "Item", Method, &[AutoValue::I4(1)])? else { return Err(geometry::type_mismatch()) };
                 m.invoke_named(&first, "Delete", Method, &[])?;
             }
-            Ok(AutoValue::Bool(true))
+            Ok(AutoValue::Empty)
         });
         on("ChartArea", "Clear", Method, |m, t, c| {
             no_args(c)?;
             m.invoke_named(t, "ClearContents", Method, &[])?;
-            m.invoke_named(t, "ClearFormats", Method, &[])
+            m.change_chart(t, c, |chart| {
+                clear(chart);
+                Ok(())
+            })?;
+            Ok(AutoValue::Bool(true))
         });
         on("PlotArea", "ClearFormats", Method, |m, t, c| {
             no_args(c)?;
             m.change_chart(t, c, |chart| {
                 (chart.plot_fill, chart.plot_paint, chart.plot_border) = Default::default();
                 Ok(())
-            })?;
-            Ok(AutoValue::Bool(true))
+            })
         });
         on("Series", "ClearFormats", Method, |m, t, c| {
             no_args(c)?;

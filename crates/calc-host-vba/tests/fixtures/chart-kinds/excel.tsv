@@ -1,0 +1,743 @@
+program	Microsoft Excel 16.0 20729
+kind 68 ChartType = 68	taken
+kind 68	ChartType	Long 68
+kind 68	Type	Long 5
+kind 68	SubType	Long 2
+kind 68	BarShape	Long 0
+kind 68	HasLegend	Boolean True
+kind 68	Elevation	Long 75
+kind 68	Rotation	Long 0
+kind 68	Perspective	Long 30
+kind 68	RightAngleAxes	Boolean False
+kind 68	HeightPercent	Long 100
+kind 68	DepthPercent	Long 100
+kind 68	GapDepth	Long 150
+kind 68	HasTitle	Boolean False
+kind 68 group	GapWidth	Long 150
+kind 68 group	Overlap	Long 0
+kind 68 group	VaryByCategories	Boolean True
+kind 68 group	HasSeriesLines	Boolean True
+kind 68 series	BarShape	Long 0
+kind 68 series	ChartType	Long 68
+kind 68 series	Has3DEffect	Boolean False
+kind 68 series	Type	Long 5
+kind 71 ChartType = 71	taken
+kind 71	ChartType	Long 71
+kind 71	Type	Long 5
+kind 71	SubType	Long 3
+kind 71	BarShape	Long 0
+kind 71	HasLegend	Boolean True
+kind 71	Elevation	Long 75
+kind 71	Rotation	Long 0
+kind 71	Perspective	Long 30
+kind 71	RightAngleAxes	Boolean False
+kind 71	HeightPercent	Long 100
+kind 71	DepthPercent	Long 100
+kind 71	GapDepth	Long 150
+kind 71	HasTitle	Boolean False
+kind 71 group	GapWidth	Long 150
+kind 71 group	Overlap	Long 0
+kind 71 group	VaryByCategories	Boolean True
+kind 71 group	HasSeriesLines	Boolean True
+kind 71 series	BarShape	Long 0
+kind 71 series	ChartType	Long 71
+kind 71 series	Has3DEffect	Boolean False
+kind 71 series	Type	Long 5
+kind 83 ChartType = 83	taken
+kind 83	ChartType	Long 83
+kind 83	Type	Long -4103
+kind 83	SubType	Long 1
+kind 83	BarShape	Long 0
+kind 83	HasLegend	Boolean True
+kind 83	Elevation	Long 15
+kind 83	Rotation	Long 20
+kind 83	Perspective	Long 30
+kind 83	RightAngleAxes	Boolean False
+kind 83	HeightPercent	Long 100
+kind 83	DepthPercent	Long 100
+kind 83	GapDepth	Long 150
+kind 83	HasTitle	Boolean False
+kind 83 group	GapWidth	Long 150
+kind 83 group	Overlap	Long 0
+kind 83 group	VaryByCategories	Boolean False
+kind 83 group	HasSeriesLines	Boolean False
+kind 83 series	BarShape	Long 0
+kind 83 series	ChartType	Long 83
+kind 83 series	Has3DEffect	Boolean False
+kind 83 series	Type	Long -4103
+kind 84 ChartType = 84	taken
+kind 84	ChartType	Long 84
+kind 84	Type	Long -4103
+kind 84	SubType	Long 2
+kind 84	BarShape	Long 0
+kind 84	HasLegend	Boolean True
+kind 84	Elevation	Long 15
+kind 84	Rotation	Long 20
+kind 84	Perspective	Long 30
+kind 84	RightAngleAxes	Boolean False
+kind 84	HeightPercent	Long 100
+kind 84	DepthPercent	Long 100
+kind 84	GapDepth	Long 150
+kind 84	HasTitle	Boolean False
+kind 84 group	GapWidth	Long 150
+kind 84 group	Overlap	Long 0
+kind 84 group	VaryByCategories	Boolean False
+kind 84 group	HasSeriesLines	Boolean False
+kind 84 series	BarShape	Long 0
+kind 84 series	ChartType	Long 84
+kind 84 series	Has3DEffect	Boolean False
+kind 84 series	Type	Long -4103
+kind 85 ChartType = 85	taken
+kind 85	ChartType	Long 85
+kind 85	Type	Long -4103
+kind 85	SubType	Long 3
+kind 85	BarShape	Long 0
+kind 85	HasLegend	Boolean True
+kind 85	Elevation	Long 90
+kind 85	Rotation	Long 0
+kind 85	Perspective	Long 0
+kind 85	RightAngleAxes	Boolean False
+kind 85	HeightPercent	Long 100
+kind 85	DepthPercent	Long 100
+kind 85	GapDepth	Long 150
+kind 85	HasTitle	Boolean False
+kind 85 group	GapWidth	Long 150
+kind 85 group	Overlap	Long 0
+kind 85 group	VaryByCategories	Boolean False
+kind 85 group	HasSeriesLines	Boolean False
+kind 85 series	BarShape	Long 0
+kind 85 series	ChartType	Long 85
+kind 85 series	Has3DEffect	Boolean False
+kind 85 series	Type	Long -4103
+kind 86 ChartType = 86	taken
+kind 86	ChartType	Long 86
+kind 86	Type	Long -4103
+kind 86	SubType	Long 4
+kind 86	BarShape	Long 0
+kind 86	HasLegend	Boolean True
+kind 86	Elevation	Long 90
+kind 86	Rotation	Long 0
+kind 86	Perspective	Long 0
+kind 86	RightAngleAxes	Boolean False
+kind 86	HeightPercent	Long 100
+kind 86	DepthPercent	Long 100
+kind 86	GapDepth	Long 150
+kind 86	HasTitle	Boolean False
+kind 86 group	GapWidth	Long 150
+kind 86 group	Overlap	Long 0
+kind 86 group	VaryByCategories	Boolean False
+kind 86 group	HasSeriesLines	Boolean False
+kind 86 series	BarShape	Long 0
+kind 86 series	ChartType	Long 86
+kind 86 series	Has3DEffect	Boolean False
+kind 86 series	Type	Long -4103
+kind 87 ChartType = 87	taken
+kind 87	ChartType	Long 87
+kind 87	Type	Long -4169
+kind 87	SubType	Long 2
+kind 87	BarShape	Long 0
+kind 87	HasLegend	Boolean True
+kind 87	Elevation	Long 15
+kind 87	Rotation	Long 20
+kind 87	Perspective	Long 30
+kind 87	RightAngleAxes	Boolean False
+kind 87	HeightPercent	Long 100
+kind 87	DepthPercent	Long 100
+kind 87	GapDepth	Long 150
+kind 87	HasTitle	Boolean False
+kind 87 group	GapWidth	Long 150
+kind 87 group	Overlap	Long 100
+kind 87 group	VaryByCategories	Boolean False
+kind 87 group	HasSeriesLines	Boolean False
+kind 87 series	BarShape	Long 0
+kind 87 series	ChartType	Long 87
+kind 87 series	Has3DEffect	Boolean True
+kind 87 series	Type	Long -4169
+kind 90 ChartType = 90	error 440 Automation error
+kind 90	ChartType	Long 51
+kind 90	Type	Long 3
+kind 90	SubType	Long 1
+kind 90	BarShape	Long 0
+kind 90	HasLegend	Boolean True
+kind 90	Elevation	Long 15
+kind 90	Rotation	Long 20
+kind 90	Perspective	Long 30
+kind 90	RightAngleAxes	Boolean False
+kind 90	HeightPercent	Long 100
+kind 90	DepthPercent	Long 100
+kind 90	GapDepth	Long 150
+kind 90	HasTitle	Boolean False
+kind 90 group	GapWidth	Long 150
+kind 90 group	Overlap	Long 0
+kind 90 group	VaryByCategories	Boolean False
+kind 90 group	HasSeriesLines	Boolean False
+kind 90 series	BarShape	Long 0
+kind 90 series	ChartType	Long 51
+kind 90 series	Has3DEffect	Boolean False
+kind 90 series	Type	Long 3
+kind 91 ChartType = 91	error 440 Automation error
+kind 91	ChartType	Long 51
+kind 91	Type	Long 3
+kind 91	SubType	Long 1
+kind 91	BarShape	Long 0
+kind 91	HasLegend	Boolean True
+kind 91	Elevation	Long 15
+kind 91	Rotation	Long 20
+kind 91	Perspective	Long 30
+kind 91	RightAngleAxes	Boolean False
+kind 91	HeightPercent	Long 100
+kind 91	DepthPercent	Long 100
+kind 91	GapDepth	Long 150
+kind 91	HasTitle	Boolean False
+kind 91 group	GapWidth	Long 150
+kind 91 group	Overlap	Long 0
+kind 91 group	VaryByCategories	Boolean False
+kind 91 group	HasSeriesLines	Boolean False
+kind 91 series	BarShape	Long 0
+kind 91 series	ChartType	Long 51
+kind 91 series	Has3DEffect	Boolean False
+kind 91 series	Type	Long 3
+kind 92 ChartType = 92	taken
+kind 92	ChartType	Long 92
+kind 92	Type	Long -4100
+kind 92	SubType	Long 1
+kind 92	BarShape	Long 3
+kind 92	HasLegend	Boolean True
+kind 92	Elevation	Long 15
+kind 92	Rotation	Long 20
+kind 92	Perspective	Long 30
+kind 92	RightAngleAxes	Boolean False
+kind 92	HeightPercent	Long 100
+kind 92	DepthPercent	Long 100
+kind 92	GapDepth	Long 150
+kind 92	HasTitle	Boolean False
+kind 92 group	GapWidth	Long 150
+kind 92 group	Overlap	Long 0
+kind 92 group	VaryByCategories	Boolean False
+kind 92 group	HasSeriesLines	Boolean False
+kind 92 series	BarShape	Long 3
+kind 92 series	ChartType	Long 92
+kind 92 series	Has3DEffect	Boolean False
+kind 92 series	Type	Long -4100
+kind 93 ChartType = 93	taken
+kind 93	ChartType	Long 93
+kind 93	Type	Long -4100
+kind 93	SubType	Long 2
+kind 93	BarShape	Long 3
+kind 93	HasLegend	Boolean True
+kind 93	Elevation	Long 15
+kind 93	Rotation	Long 20
+kind 93	Perspective	Long 30
+kind 93	RightAngleAxes	Boolean False
+kind 93	HeightPercent	Long 100
+kind 93	DepthPercent	Long 100
+kind 93	GapDepth	Long 150
+kind 93	HasTitle	Boolean False
+kind 93 group	GapWidth	Long 150
+kind 93 group	Overlap	Long 100
+kind 93 group	VaryByCategories	Boolean False
+kind 93 group	HasSeriesLines	Boolean False
+kind 93 series	BarShape	Long 3
+kind 93 series	ChartType	Long 93
+kind 93 series	Has3DEffect	Boolean False
+kind 93 series	Type	Long -4100
+kind 94 ChartType = 94	taken
+kind 94	ChartType	Long 94
+kind 94	Type	Long -4100
+kind 94	SubType	Long 3
+kind 94	BarShape	Long 3
+kind 94	HasLegend	Boolean True
+kind 94	Elevation	Long 15
+kind 94	Rotation	Long 20
+kind 94	Perspective	Long 30
+kind 94	RightAngleAxes	Boolean False
+kind 94	HeightPercent	Long 100
+kind 94	DepthPercent	Long 100
+kind 94	GapDepth	Long 150
+kind 94	HasTitle	Boolean False
+kind 94 group	GapWidth	Long 150
+kind 94 group	Overlap	Long 100
+kind 94 group	VaryByCategories	Boolean False
+kind 94 group	HasSeriesLines	Boolean False
+kind 94 series	BarShape	Long 3
+kind 94 series	ChartType	Long 94
+kind 94 series	Has3DEffect	Boolean False
+kind 94 series	Type	Long -4100
+kind 95 ChartType = 95	taken
+kind 95	ChartType	Long 95
+kind 95	Type	Long -4099
+kind 95	SubType	Long 1
+kind 95	BarShape	Long 3
+kind 95	HasLegend	Boolean True
+kind 95	Elevation	Long 15
+kind 95	Rotation	Long 20
+kind 95	Perspective	Long 30
+kind 95	RightAngleAxes	Boolean False
+kind 95	HeightPercent	Long 100
+kind 95	DepthPercent	Long 100
+kind 95	GapDepth	Long 150
+kind 95	HasTitle	Boolean False
+kind 95 group	GapWidth	Long 150
+kind 95 group	Overlap	Long 0
+kind 95 group	VaryByCategories	Boolean False
+kind 95 group	HasSeriesLines	Boolean False
+kind 95 series	BarShape	Long 3
+kind 95 series	ChartType	Long 95
+kind 95 series	Has3DEffect	Boolean False
+kind 95 series	Type	Long -4099
+kind 96 ChartType = 96	taken
+kind 96	ChartType	Long 96
+kind 96	Type	Long -4099
+kind 96	SubType	Long 2
+kind 96	BarShape	Long 3
+kind 96	HasLegend	Boolean True
+kind 96	Elevation	Long 15
+kind 96	Rotation	Long 20
+kind 96	Perspective	Long 30
+kind 96	RightAngleAxes	Boolean False
+kind 96	HeightPercent	Long 100
+kind 96	DepthPercent	Long 100
+kind 96	GapDepth	Long 150
+kind 96	HasTitle	Boolean False
+kind 96 group	GapWidth	Long 150
+kind 96 group	Overlap	Long 100
+kind 96 group	VaryByCategories	Boolean False
+kind 96 group	HasSeriesLines	Boolean False
+kind 96 series	BarShape	Long 3
+kind 96 series	ChartType	Long 96
+kind 96 series	Has3DEffect	Boolean False
+kind 96 series	Type	Long -4099
+kind 97 ChartType = 97	taken
+kind 97	ChartType	Long 97
+kind 97	Type	Long -4099
+kind 97	SubType	Long 3
+kind 97	BarShape	Long 3
+kind 97	HasLegend	Boolean True
+kind 97	Elevation	Long 15
+kind 97	Rotation	Long 20
+kind 97	Perspective	Long 30
+kind 97	RightAngleAxes	Boolean False
+kind 97	HeightPercent	Long 100
+kind 97	DepthPercent	Long 100
+kind 97	GapDepth	Long 150
+kind 97	HasTitle	Boolean False
+kind 97 group	GapWidth	Long 150
+kind 97 group	Overlap	Long 100
+kind 97 group	VaryByCategories	Boolean False
+kind 97 group	HasSeriesLines	Boolean False
+kind 97 series	BarShape	Long 3
+kind 97 series	ChartType	Long 97
+kind 97 series	Has3DEffect	Boolean False
+kind 97 series	Type	Long -4099
+kind 98 ChartType = 98	taken
+kind 98	ChartType	Long 98
+kind 98	Type	Long -4100
+kind 98	SubType	Long 4
+kind 98	BarShape	Long 3
+kind 98	HasLegend	Boolean True
+kind 98	Elevation	Long 15
+kind 98	Rotation	Long 20
+kind 98	Perspective	Long 30
+kind 98	RightAngleAxes	Boolean False
+kind 98	HeightPercent	Long 100
+kind 98	DepthPercent	Long 100
+kind 98	GapDepth	Long 150
+kind 98	HasTitle	Boolean False
+kind 98 group	GapWidth	Long 150
+kind 98 group	Overlap	Long 0
+kind 98 group	VaryByCategories	Boolean False
+kind 98 group	HasSeriesLines	Boolean False
+kind 98 series	BarShape	Long 3
+kind 98 series	ChartType	Long 98
+kind 98 series	Has3DEffect	Boolean False
+kind 98 series	Type	Long -4100
+kind 99 ChartType = 99	taken
+kind 99	ChartType	Long 99
+kind 99	Type	Long -4100
+kind 99	SubType	Long 1
+kind 99	BarShape	Long 4
+kind 99	HasLegend	Boolean True
+kind 99	Elevation	Long 15
+kind 99	Rotation	Long 20
+kind 99	Perspective	Long 30
+kind 99	RightAngleAxes	Boolean False
+kind 99	HeightPercent	Long 100
+kind 99	DepthPercent	Long 100
+kind 99	GapDepth	Long 150
+kind 99	HasTitle	Boolean False
+kind 99 group	GapWidth	Long 150
+kind 99 group	Overlap	Long 0
+kind 99 group	VaryByCategories	Boolean False
+kind 99 group	HasSeriesLines	Boolean False
+kind 99 series	BarShape	Long 4
+kind 99 series	ChartType	Long 99
+kind 99 series	Has3DEffect	Boolean False
+kind 99 series	Type	Long -4100
+kind 100 ChartType = 100	taken
+kind 100	ChartType	Long 100
+kind 100	Type	Long -4100
+kind 100	SubType	Long 2
+kind 100	BarShape	Long 4
+kind 100	HasLegend	Boolean True
+kind 100	Elevation	Long 15
+kind 100	Rotation	Long 20
+kind 100	Perspective	Long 30
+kind 100	RightAngleAxes	Boolean False
+kind 100	HeightPercent	Long 100
+kind 100	DepthPercent	Long 100
+kind 100	GapDepth	Long 150
+kind 100	HasTitle	Boolean False
+kind 100 group	GapWidth	Long 150
+kind 100 group	Overlap	Long 100
+kind 100 group	VaryByCategories	Boolean False
+kind 100 group	HasSeriesLines	Boolean False
+kind 100 series	BarShape	Long 4
+kind 100 series	ChartType	Long 100
+kind 100 series	Has3DEffect	Boolean False
+kind 100 series	Type	Long -4100
+kind 105 ChartType = 105	taken
+kind 105	ChartType	Long 105
+kind 105	Type	Long -4100
+kind 105	SubType	Long 4
+kind 105	BarShape	Long 4
+kind 105	HasLegend	Boolean True
+kind 105	Elevation	Long 15
+kind 105	Rotation	Long 20
+kind 105	Perspective	Long 30
+kind 105	RightAngleAxes	Boolean False
+kind 105	HeightPercent	Long 100
+kind 105	DepthPercent	Long 100
+kind 105	GapDepth	Long 150
+kind 105	HasTitle	Boolean False
+kind 105 group	GapWidth	Long 150
+kind 105 group	Overlap	Long 0
+kind 105 group	VaryByCategories	Boolean False
+kind 105 group	HasSeriesLines	Boolean False
+kind 105 series	BarShape	Long 4
+kind 105 series	ChartType	Long 105
+kind 105 series	Has3DEffect	Boolean False
+kind 105 series	Type	Long -4100
+kind 106 ChartType = 106	taken
+kind 106	ChartType	Long 106
+kind 106	Type	Long -4100
+kind 106	SubType	Long 1
+kind 106	BarShape	Long 1
+kind 106	HasLegend	Boolean True
+kind 106	Elevation	Long 15
+kind 106	Rotation	Long 20
+kind 106	Perspective	Long 30
+kind 106	RightAngleAxes	Boolean False
+kind 106	HeightPercent	Long 100
+kind 106	DepthPercent	Long 100
+kind 106	GapDepth	Long 150
+kind 106	HasTitle	Boolean False
+kind 106 group	GapWidth	Long 150
+kind 106 group	Overlap	Long 0
+kind 106 group	VaryByCategories	Boolean False
+kind 106 group	HasSeriesLines	Boolean False
+kind 106 series	BarShape	Long 1
+kind 106 series	ChartType	Long 106
+kind 106 series	Has3DEffect	Boolean False
+kind 106 series	Type	Long -4100
+kind 112 ChartType = 112	taken
+kind 112	ChartType	Long 112
+kind 112	Type	Long -4100
+kind 112	SubType	Long 4
+kind 112	BarShape	Long 1
+kind 112	HasLegend	Boolean True
+kind 112	Elevation	Long 15
+kind 112	Rotation	Long 20
+kind 112	Perspective	Long 30
+kind 112	RightAngleAxes	Boolean False
+kind 112	HeightPercent	Long 100
+kind 112	DepthPercent	Long 100
+kind 112	GapDepth	Long 150
+kind 112	HasTitle	Boolean False
+kind 112 group	GapWidth	Long 150
+kind 112 group	Overlap	Long 0
+kind 112 group	VaryByCategories	Boolean False
+kind 112 group	HasSeriesLines	Boolean False
+kind 112 series	BarShape	Long 1
+kind 112 series	ChartType	Long 112
+kind 112 series	Has3DEffect	Boolean False
+kind 112 series	Type	Long -4100
+second of 1	T split Long 1 Double 1 points Long 2
+second of 2	FT split Long 1 Double 1 points Long 3
+second of 3	FFT split Long 1 Double 1 points Long 4
+second of 4	FFTT split Long 1 Double 2 points Long 5
+second of 5	FFFTT split Long 1 Double 2 points Long 6
+second of 6	FFFFTT split Long 1 Double 2 points Long 7
+second of 7	FFFFTTT split Long 1 Double 3 points Long 8
+second of 8	FFFFFTTT split Long 1 Double 3 points Long 9
+second of 9	FFFFFFTTT split Long 1 Double 3 points Long 10
+second of 10	FFFFFFTTTT split Long 1 Double 4 points Long 11
+second of 11	FFFFFFFTTTT split Long 1 Double 4 points Long 12
+second of 12	FFFFFFFFTTTT split Long 1 Double 4 points Long 13
+by value SplitType = 2	taken
+by value alone	FFFFFF Double 1
+by value 3 SplitValue = 3	taken
+by value 3	TTFFFF
+by percent SplitType = 3	taken
+by percent alone	TTFFFF Double 10
+by percent 15 SplitValue = 15	taken
+by percent 15	TTTFFF
+by position SplitType = 1	taken
+by position alone	FFFTTT Double 3
+by position 4 SplitValue = 4	taken
+by position 4	FFTTTT
+by position 6 SplitValue = 6	taken
+by position 6	TTTTTT
+by position 0 SplitValue = 0	taken
+by position 0	FFFFFF
+by position 2 SplitValue = 2	taken
+custom SplitType = 4	taken
+custom alone	FFFFTT Empty 
+point 1 SecondaryPlot = True	taken
+point 1 moved	TFFFTT Long 4
+back SplitType = 1	taken
+back SplitValue = 2	taken
+point 1 SecondaryPlot = True	taken
+point 1 moved from position	TFFFTT Long 4
+places SplitType = 1	taken
+places SplitValue = 2	taken
+places 68 size 75 gap 150 plot	Double 7 Double 37.97 Double 378 Double 187.03
+places 68 size 75 gap 150 slice 1	54.98 201.86; 65.78 205.19; 76.95 206.87; 79.78 169.18; 82.60 131.48
+places 68 size 75 gap 150 slice 2	20.14 174.07; 35.46 190.59; 54.98 201.86; 68.79 166.67; 82.60 131.48
+places 68 size 75 gap 150 slice 3	10.36 109.20; 7.84 142.75; 20.14 174.07; 51.37 152.78; 82.60 131.48
+places 68 size 75 gap 150 slice 4	76.95 56.10; 35.46 72.38; 10.36 109.20; 46.48 120.34; 82.60 131.48
+places 68 size 75 gap 150 slice 5	316.44 76.04; 271.73 135.34; 324.06 188.03; 326.18 159.76; 328.30 131.48
+places 68 size 75 gap 150 slice 6	324.06 188.03; 384.87 127.63; 316.44 76.04; 322.37 103.76; 328.30 131.48
+places 68 size 75 gap 150 slice 7	76.95 206.87; 158.20 131.48; 76.95 56.10; 79.78 93.79; 82.60 131.48
+places 68 size 75 gap 0 plot	Double 7 Double 37.97 Double 378 Double 187.03
+places 68 size 75 gap 0 slice 1	91.70 218.54; 105.05 222.66; 118.88 224.74; 122.37 178.11; 125.86 131.48
+places 68 size 75 gap 0 slice 2	48.60 184.16; 67.56 204.60; 91.70 218.54; 108.78 175.01; 125.86 131.48
+places 68 size 75 gap 0 slice 3	36.50 103.92; 33.39 145.42; 48.60 184.16; 87.23 157.82; 125.86 131.48
+places 68 size 75 gap 0 slice 4	118.88 38.23; 67.56 58.37; 36.50 103.92; 81.18 117.70; 125.86 131.48
+places 68 size 75 gap 0 slice 5	274.84 62.90; 219.54 136.25; 284.27 201.42; 286.89 166.45; 289.51 131.48
+places 68 size 75 gap 0 slice 6	284.27 201.42; 359.49 126.72; 274.84 62.90; 282.18 97.19; 289.51 131.48
+places 68 size 75 gap 0 slice 7	118.88 224.74; 219.38 131.48; 118.88 38.23; 122.37 84.86; 125.86 131.48
+places 68 size 75 gap 100 plot	Double 7 Double 37.97 Double 378 Double 187.03
+places 68 size 75 gap 100 slice 1	60.31 209.68; 72.31 213.38; 84.72 215.25; 87.86 173.37; 91.00 131.48
+places 68 size 75 gap 100 slice 2	21.60 178.80; 38.63 197.16; 60.31 209.68; 75.66 170.58; 91.00 131.48
+places 68 size 75 gap 100 slice 3	10.73 106.73; 7.94 144.00; 21.60 178.80; 56.30 155.14; 91.00 131.48
+places 68 size 75 gap 100 slice 4	84.72 47.72; 38.63 65.81; 10.73 106.73; 50.87 119.11; 91.00 131.48
+places 68 size 75 gap 100 slice 5	308.82 69.88; 259.15 135.77; 317.29 194.31; 319.65 162.90; 322.00 131.48
+places 68 size 75 gap 100 slice 6	317.29 194.31; 384.85 127.20; 308.82 69.88; 315.41 100.68; 322.00 131.48
+places 68 size 75 gap 100 slice 7	84.72 215.25; 175.00 131.48; 84.72 47.72; 87.86 89.60; 91.00 131.48
+places 68 size 75 gap 300 plot	Double 7 Double 37.97 Double 378 Double 187.03
+places 68 size 75 gap 300 slice 1	43.91 185.62; 52.21 188.18; 60.81 189.48; 62.98 160.48; 65.15 131.48
+places 68 size 75 gap 300 slice 2	17.11 164.24; 28.90 176.95; 43.91 185.62; 54.53 158.55; 65.15 131.48
+places 68 size 75 gap 300 slice 3	9.58 114.34; 7.65 140.15; 17.11 164.24; 41.13 147.86; 65.15 131.48
+places 68 size 75 gap 300 slice 4	60.81 73.49; 28.90 86.02; 9.58 114.34; 37.37 122.91; 65.15 131.48
+places 68 size 75 gap 300 slice 5	332.26 88.84; 297.87 134.45; 338.13 174.98; 339.75 153.23; 341.38 131.48
+places 68 size 75 gap 300 slice 6	338.13 174.98; 384.90 128.52; 332.26 88.84; 336.82 110.16; 341.38 131.48
+places 68 size 75 gap 300 slice 7	60.81 189.48; 123.31 131.48; 60.81 73.49; 62.98 102.49; 65.15 131.48
+places 68 size 50 gap 150 plot	Double 7 Double 37.97 Double 378 Double 187.03
+places 68 size 50 gap 150 slice 1	60.31 209.68; 72.31 213.38; 84.72 215.25; 87.86 173.37; 91.00 131.48
+places 68 size 50 gap 150 slice 2	21.60 178.80; 38.63 197.16; 60.31 209.68; 75.66 170.58; 91.00 131.48
+places 68 size 50 gap 150 slice 3	10.73 106.73; 7.94 144.00; 21.60 178.80; 56.30 155.14; 91.00 131.48
+places 68 size 50 gap 150 slice 4	84.72 47.72; 38.63 65.81; 10.73 106.73; 50.87 119.11; 91.00 131.48
+places 68 size 50 gap 150 slice 5	334.21 90.41; 301.10 134.34; 339.86 173.37; 341.43 152.43; 343.00 131.48
+places 68 size 50 gap 150 slice 6	339.86 173.37; 384.90 128.63; 334.21 90.41; 338.61 110.95; 343.00 131.48
+places 68 size 50 gap 150 slice 7	84.72 215.25; 175.00 131.48; 84.72 47.72; 87.86 89.60; 91.00 131.48
+places 68 size 50 gap 0 plot	Double 7 Double 37.97 Double 378 Double 187.03
+places 68 size 50 gap 0 slice 1	115.08 218.54; 128.43 222.66; 142.25 224.74; 145.75 178.11; 149.24 131.48
+places 68 size 50 gap 0 slice 2	71.98 184.16; 90.94 204.60; 115.08 218.54; 132.16 175.01; 149.24 131.48
+places 68 size 50 gap 0 slice 3	59.88 103.92; 56.77 145.42; 71.98 184.16; 110.61 157.82; 149.24 131.48
+places 68 size 50 gap 0 slice 4	142.25 38.23; 90.94 58.37; 59.88 103.92; 104.56 117.70; 149.24 131.48
+places 68 size 50 gap 0 slice 5	279.73 85.76; 242.87 134.66; 286.02 178.11; 287.77 154.80; 289.51 131.48
+places 68 size 50 gap 0 slice 6	286.02 178.11; 336.16 128.31; 279.73 85.76; 284.62 108.62; 289.51 131.48
+places 68 size 50 gap 0 slice 7	142.25 224.74; 242.76 131.48; 142.25 38.23; 145.75 84.86; 149.24 131.48
+places 68 size 50 gap 100 plot	Double 7 Double 37.97 Double 378 Double 187.03
+places 68 size 50 gap 100 slice 1	68.32 218.54; 81.68 222.66; 95.50 224.74; 98.99 178.11; 102.49 131.48
+places 68 size 50 gap 100 slice 2	25.22 184.16; 44.18 204.60; 68.32 218.54; 85.40 175.01; 102.49 131.48
+places 68 size 50 gap 100 slice 3	13.12 103.92; 10.01 145.42; 25.22 184.16; 63.85 157.82; 102.49 131.48
+places 68 size 50 gap 100 slice 4	95.50 38.23; 44.18 58.37; 13.12 103.92; 57.80 117.70; 102.49 131.48
+places 68 size 50 gap 100 slice 5	326.49 85.76; 289.62 134.66; 332.78 178.11; 334.53 154.80; 336.27 131.48
+places 68 size 50 gap 100 slice 6	332.78 178.11; 382.92 128.31; 326.49 85.76; 331.38 108.62; 336.27 131.48
+places 68 size 50 gap 100 slice 7	95.50 224.74; 196.00 131.48; 95.50 38.23; 98.99 84.86; 102.49 131.48
+places 68 size 50 gap 300 plot	Double 7 Double 37.97 Double 378 Double 187.03
+places 68 size 50 gap 300 slice 1	46.98 190.13; 55.98 192.91; 65.29 194.31; 67.65 162.90; 70.00 131.48
+places 68 size 50 gap 300 slice 2	17.95 166.97; 30.72 180.74; 46.98 190.13; 58.49 160.81; 70.00 131.48
+places 68 size 50 gap 300 slice 3	9.80 112.92; 7.70 140.87; 17.95 166.97; 43.97 149.23; 70.00 131.48
+places 68 size 50 gap 300 slice 4	65.29 68.66; 30.72 82.23; 9.80 112.92; 39.90 122.20; 70.00 131.48
+places 68 size 50 gap 300 slice 5	346.91 100.68; 322.07 133.63; 351.15 162.90; 352.32 147.19; 353.50 131.48
+places 68 size 50 gap 300 slice 6	351.15 162.90; 384.93 129.34; 346.91 100.68; 350.20 116.08; 353.50 131.48
+places 68 size 50 gap 300 slice 7	65.29 194.31; 133.00 131.48; 65.29 68.66; 67.65 100.07; 70.00 131.48
+places 68 size 150 gap 150 plot	Double 7 Double 37.97 Double 378 Double 187.03
+places 68 size 150 gap 150 slice 1	43.91 185.62; 52.21 188.18; 60.81 189.48; 62.98 160.48; 65.15 131.48
+places 68 size 150 gap 150 slice 2	17.11 164.24; 28.90 176.95; 43.91 185.62; 54.53 158.55; 65.15 131.48
+places 68 size 150 gap 150 slice 3	9.58 114.34; 7.65 140.15; 17.11 164.24; 41.13 147.86; 65.15 131.48
+places 68 size 150 gap 150 slice 4	60.81 73.49; 28.90 86.02; 9.58 114.34; 37.37 122.91; 65.15 131.48
+places 68 size 150 gap 150 slice 5	279.52 46.19; 210.74 137.41; 291.25 218.47; 294.51 174.98; 297.77 131.48
+places 68 size 150 gap 150 slice 6	291.25 218.47; 384.80 125.56; 279.52 46.19; 288.64 88.84; 297.77 131.48
+places 68 size 150 gap 150 slice 7	60.81 189.48; 123.31 131.48; 60.81 73.49; 62.98 102.49; 65.15 131.48
+places 68 size 150 gap 0 plot	Double 7 Double 37.97 Double 378 Double 187.03
+places 68 size 150 gap 0 slice 1	54.98 201.86; 65.78 205.19; 76.95 206.87; 79.78 169.18; 82.60 131.48
+places 68 size 150 gap 0 slice 2	20.14 174.07; 35.46 190.59; 54.98 201.86; 68.79 166.67; 82.60 131.48
+places 68 size 150 gap 0 slice 3	10.36 109.20; 7.84 142.75; 20.14 174.07; 51.37 152.78; 82.60 131.48
+places 68 size 150 gap 0 slice 4	76.95 56.10; 35.46 72.38; 10.36 109.20; 46.48 120.34; 82.60 131.48
+places 68 size 150 gap 0 slice 5	247.87 20.60; 158.46 139.19; 263.13 244.57; 267.36 188.03; 271.60 131.48
+places 68 size 150 gap 0 slice 6	263.13 244.57; 384.74 123.78; 247.87 20.60; 259.74 76.04; 271.60 131.48
+places 68 size 150 gap 0 slice 7	76.95 206.87; 158.20 131.48; 76.95 56.10; 79.78 93.79; 82.60 131.48
+places 68 size 150 gap 100 plot	Double 7 Double 37.97 Double 378 Double 187.03
+places 68 size 150 gap 100 slice 1	46.98 190.13; 55.98 192.91; 65.29 194.31; 67.65 162.90; 70.00 131.48
+places 68 size 150 gap 100 slice 2	17.95 166.97; 30.72 180.74; 46.98 190.13; 58.49 160.81; 70.00 131.48
+places 68 size 150 gap 100 slice 3	9.80 112.92; 7.70 140.87; 17.95 166.97; 43.97 149.23; 70.00 131.48
+places 68 size 150 gap 100 slice 4	65.29 68.66; 30.72 82.23; 9.80 112.92; 39.90 122.20; 70.00 131.48
+places 68 size 150 gap 100 slice 5	270.73 39.08; 196.22 137.91; 283.44 225.72; 286.97 178.60; 290.50 131.48
+places 68 size 150 gap 100 slice 6	283.44 225.72; 384.78 125.06; 270.73 39.08; 280.61 85.28; 290.50 131.48
+places 68 size 150 gap 100 slice 7	65.29 194.31; 133.00 131.48; 65.29 68.66; 67.65 100.07; 70.00 131.48
+places 68 size 150 gap 300 plot	Double 7 Double 37.97 Double 378 Double 187.03
+places 68 size 150 gap 300 slice 1	36.99 175.47; 43.74 177.55; 50.72 178.60; 52.48 155.04; 54.25 131.48
+places 68 size 150 gap 300 slice 2	15.21 158.10; 24.79 168.43; 36.99 175.47; 45.62 153.48; 54.25 131.48
+places 68 size 150 gap 300 slice 3	9.10 117.56; 7.53 138.53; 15.21 158.10; 34.73 144.79; 54.25 131.48
+places 68 size 150 gap 300 slice 4	50.72 84.37; 24.79 94.54; 9.10 117.56; 31.67 124.52; 54.25 131.48
+places 68 size 150 gap 300 slice 5	299.30 62.18; 243.41 136.30; 308.83 202.16; 311.48 166.82; 314.12 131.48
+places 68 size 150 gap 300 slice 6	308.83 202.16; 384.84 126.67; 299.30 62.18; 306.71 96.83; 314.12 131.48
+places 68 size 150 gap 300 slice 7	50.72 178.60; 101.50 131.48; 50.72 84.37; 52.48 107.93; 54.25 131.48
+labels 68 HasDataLabels = True	taken
+labels 68 ShowCategoryName = True	taken
+labels 68 ShowPercentage = True	taken
+label 68 1	String P1, 1, 5% Long 5
+label 68 2	String P2, 2, 10% Long 5
+label 68 3	String P3, 3, 14% Long 5
+label 68 4	String P4, 4, 19% Long 5
+label 68 5	String P5, 5, 24% Long 5
+label 68 6	String P6, 6, 29% Long 5
+label 68 7	String Other, 11, 100% Long 5
+legend 68	Long 6
+lines 68 HasSeriesLines = False	taken
+lines 68 HasSeriesLines = True	taken
+places SplitType = 1	taken
+places SplitValue = 2	taken
+places 71 size 75 gap 150 plot	Double 32 Double 22 Double 328 Double 188
+places 71 size 75 gap 150 slice 1	91.48 203.24; 104.86 207.36; 118.71 209.45; 122.21 162.73; 125.71 116.00
+places 71 size 75 gap 150 slice 2	48.28 168.79; 67.28 189.27; 91.48 203.24; 108.60 159.62; 125.71 116.00
+places 71 size 75 gap 150 slice 3	36.16 88.38; 33.05 129.97; 48.28 168.79; 87.00 142.40; 125.71 116.00
+places 71 size 75 gap 150 slice 4	118.71 22.55; 67.28 42.73; 36.16 88.38; 80.94 102.19; 125.71 116.00
+places 71 size 75 gap 150 slice 5	error 5; error 5; error 5; error 5; error 5
+places 71 size 75 gap 150 slice 6	error 5; error 5; error 5; error 5; error 5
+places 71 size 75 gap 150 slice 7	118.71 209.45; 219.43 116.00; 118.71 22.55; 122.21 69.27; 125.71 116.00
+places 71 size 75 gap 0 plot	Double 32 Double 22 Double 328 Double 188
+places 71 size 75 gap 0 slice 1	126.41 203.50; 139.83 207.64; 153.73 209.74; 157.24 162.87; 160.75 116.00
+places 71 size 75 gap 0 slice 2	83.08 168.95; 102.14 189.49; 126.41 203.50; 143.58 159.75; 160.75 116.00
+places 71 size 75 gap 0 slice 3	70.93 88.29; 67.80 130.01; 83.08 168.95; 121.92 142.48; 160.75 116.00
+places 71 size 75 gap 0 slice 4	153.73 22.26; 102.14 42.51; 70.93 88.29; 115.84 102.15; 160.75 116.00
+places 71 size 75 gap 0 slice 5	error 5; error 5; error 5; error 5; error 5
+places 71 size 75 gap 0 slice 6	error 5; error 5; error 5; error 5; error 5
+places 71 size 75 gap 0 slice 7	153.73 209.74; 254.75 116.00; 153.73 22.26; 157.24 69.13; 160.75 116.00
+places 71 size 75 gap 100 plot	Double 32 Double 22 Double 328 Double 188
+places 71 size 75 gap 100 slice 1	102.91 203.50; 116.33 207.64; 130.23 209.74; 133.74 162.87; 137.25 116.00
+places 71 size 75 gap 100 slice 2	59.58 168.95; 78.64 189.49; 102.91 203.50; 120.08 159.75; 137.25 116.00
+places 71 size 75 gap 100 slice 3	47.43 88.29; 44.30 130.01; 59.58 168.95; 98.42 142.48; 137.25 116.00
+places 71 size 75 gap 100 slice 4	130.23 22.26; 78.64 42.51; 47.43 88.29; 92.34 102.15; 137.25 116.00
+places 71 size 75 gap 100 slice 5	error 5; error 5; error 5; error 5; error 5
+places 71 size 75 gap 100 slice 6	error 5; error 5; error 5; error 5; error 5
+places 71 size 75 gap 100 slice 7	130.23 209.74; 231.25 116.00; 130.23 22.26; 133.74 69.13; 137.25 116.00
+places 71 size 75 gap 300 plot	Double 32 Double 22 Double 328 Double 188
+places 71 size 75 gap 300 slice 1	80.98 187.84; 92.00 191.24; 103.41 192.96; 106.29 154.48; 109.18 116.00
+places 71 size 75 gap 300 slice 2	45.41 159.47; 61.06 176.34; 80.98 187.84; 95.08 151.92; 109.18 116.00
+places 71 size 75 gap 300 slice 3	35.43 93.25; 32.86 127.50; 45.41 159.47; 77.29 137.74; 109.18 116.00
+places 71 size 75 gap 300 slice 4	103.41 39.04; 61.06 55.66; 35.43 93.25; 72.30 104.63; 109.18 116.00
+places 71 size 75 gap 300 slice 5	error 5; error 5; error 5; error 5; error 5
+places 71 size 75 gap 300 slice 6	error 5; error 5; error 5; error 5; error 5
+places 71 size 75 gap 300 slice 7	103.41 192.96; 186.35 116.00; 103.41 39.04; 106.29 77.52; 109.18 116.00
+places 71 size 50 gap 150 plot	Double 32 Double 22 Double 328 Double 188
+places 71 size 50 gap 150 slice 1	102.91 203.50; 116.33 207.64; 130.23 209.74; 133.74 162.87; 137.25 116.00
+places 71 size 50 gap 150 slice 2	59.58 168.95; 78.64 189.49; 102.91 203.50; 120.08 159.75; 137.25 116.00
+places 71 size 50 gap 150 slice 3	47.43 88.29; 44.30 130.01; 59.58 168.95; 98.42 142.48; 137.25 116.00
+places 71 size 50 gap 150 slice 4	130.23 22.26; 78.64 42.51; 47.43 88.29; 92.34 102.15; 137.25 116.00
+places 71 size 50 gap 150 slice 5	error 5; error 5; error 5; error 5; error 5
+places 71 size 50 gap 150 slice 6	error 5; error 5; error 5; error 5; error 5
+places 71 size 50 gap 150 slice 7	130.23 209.74; 231.25 116.00; 130.23 22.26; 133.74 69.13; 137.25 116.00
+places 71 size 50 gap 0 plot	Double 32 Double 22 Double 328 Double 188
+places 71 size 50 gap 0 slice 1	138.16 203.50; 151.58 207.64; 165.48 209.74; 168.99 162.87; 172.50 116.00
+places 71 size 50 gap 0 slice 2	94.83 168.95; 113.89 189.49; 138.16 203.50; 155.33 159.75; 172.50 116.00
+places 71 size 50 gap 0 slice 3	82.68 88.29; 79.55 130.01; 94.83 168.95; 133.67 142.48; 172.50 116.00
+places 71 size 50 gap 0 slice 4	165.48 22.26; 113.89 42.51; 82.68 88.29; 127.59 102.15; 172.50 116.00
+places 71 size 50 gap 0 slice 5	error 5; error 5; error 5; error 5; error 5
+places 71 size 50 gap 0 slice 6	error 5; error 5; error 5; error 5; error 5
+places 71 size 50 gap 0 slice 7	165.48 209.74; 266.50 116.00; 165.48 22.26; 168.99 69.13; 172.50 116.00
+places 71 size 50 gap 100 plot	Double 32 Double 22 Double 328 Double 188
+places 71 size 50 gap 100 slice 1	114.66 203.50; 128.08 207.64; 141.98 209.74; 145.49 162.87; 149.00 116.00
+places 71 size 50 gap 100 slice 2	71.33 168.95; 90.39 189.49; 114.66 203.50; 131.83 159.75; 149.00 116.00
+places 71 size 50 gap 100 slice 3	59.18 88.29; 56.05 130.01; 71.33 168.95; 110.17 142.48; 149.00 116.00
+places 71 size 50 gap 100 slice 4	141.98 22.26; 90.39 42.51; 59.18 88.29; 104.09 102.15; 149.00 116.00
+places 71 size 50 gap 100 slice 5	error 5; error 5; error 5; error 5; error 5
+places 71 size 50 gap 100 slice 6	error 5; error 5; error 5; error 5; error 5
+places 71 size 50 gap 100 slice 7	141.98 209.74; 243.00 116.00; 141.98 22.26; 145.49 69.13; 149.00 116.00
+places 71 size 50 gap 300 plot	Double 32 Double 22 Double 328 Double 188
+places 71 size 50 gap 300 slice 1	84.04 192.33; 95.75 195.94; 107.87 197.77; 110.94 156.89; 114.00 116.00
+places 71 size 50 gap 300 slice 2	46.25 162.19; 62.87 180.11; 84.04 192.33; 99.02 154.17; 114.00 116.00
+places 71 size 50 gap 300 slice 3	35.64 91.83; 32.92 128.22; 46.25 162.19; 80.12 139.10; 114.00 116.00
+places 71 size 50 gap 300 slice 4	107.87 34.23; 62.87 51.89; 35.64 91.83; 74.82 103.92; 114.00 116.00
+places 71 size 50 gap 300 slice 5	error 5; error 5; error 5; error 5; error 5
+places 71 size 50 gap 300 slice 6	error 5; error 5; error 5; error 5; error 5
+places 71 size 50 gap 300 slice 7	107.87 197.77; 196.00 116.00; 107.87 34.23; 110.94 75.11; 114.00 116.00
+places 71 size 150 gap 150 plot	Double 32 Double 22 Double 328 Double 188
+places 71 size 150 gap 150 slice 1	114.20 159.75; 120.92 161.82; 127.86 162.87; 129.62 139.43; 131.37 116.00
+places 71 size 150 gap 150 slice 2	92.54 142.48; 102.07 152.75; 114.20 159.75; 122.79 137.88; 131.37 116.00
+places 71 size 150 gap 150 slice 3	86.46 102.15; 84.90 123.00; 92.54 142.48; 111.96 129.24; 131.37 116.00
+places 71 size 150 gap 150 slice 4	127.86 69.13; 102.07 79.25; 86.46 102.15; 108.92 109.07; 131.37 116.00
+places 71 size 150 gap 150 slice 5	error 5; error 5; error 5; error 5; error 5
+places 71 size 150 gap 150 slice 6	error 5; error 5; error 5; error 5; error 5
+places 71 size 150 gap 150 slice 7	127.86 162.87; 178.37 116.00; 127.86 69.13; 129.62 92.57; 131.37 116.00
+places 71 size 150 gap 0 plot	Double 32 Double 22 Double 328 Double 188
+places 71 size 150 gap 0 slice 1	131.83 159.75; 138.54 161.82; 145.49 162.87; 147.24 139.43; 149.00 116.00
+places 71 size 150 gap 0 slice 2	110.17 142.48; 119.70 152.75; 131.83 159.75; 140.41 137.88; 149.00 116.00
+places 71 size 150 gap 0 slice 3	104.09 102.15; 102.53 123.00; 110.17 142.48; 129.58 129.24; 149.00 116.00
+places 71 size 150 gap 0 slice 4	145.49 69.13; 119.70 79.25; 104.09 102.15; 126.54 109.07; 149.00 116.00
+places 71 size 150 gap 0 slice 5	error 5; error 5; error 5; error 5; error 5
+places 71 size 150 gap 0 slice 6	error 5; error 5; error 5; error 5; error 5
+places 71 size 150 gap 0 slice 7	145.49 162.87; 196.00 116.00; 145.49 69.13; 147.24 92.57; 149.00 116.00
+places 71 size 150 gap 100 plot	Double 32 Double 22 Double 328 Double 188
+places 71 size 150 gap 100 slice 1	120.08 159.75; 126.79 161.82; 133.74 162.87; 135.49 139.43; 137.25 116.00
+places 71 size 150 gap 100 slice 2	98.42 142.48; 107.95 152.75; 120.08 159.75; 128.66 137.88; 137.25 116.00
+places 71 size 150 gap 100 slice 3	92.34 102.15; 90.78 123.00; 98.42 142.48; 117.83 129.24; 137.25 116.00
+places 71 size 150 gap 100 slice 4	133.74 69.13; 107.95 79.25; 92.34 102.15; 114.79 109.07; 137.25 116.00
+places 71 size 150 gap 100 slice 5	error 5; error 5; error 5; error 5; error 5
+places 71 size 150 gap 100 slice 6	error 5; error 5; error 5; error 5; error 5
+places 71 size 150 gap 100 slice 7	133.74 162.87; 184.25 116.00; 133.74 69.13; 135.49 92.57; 137.25 116.00
+places 71 size 150 gap 300 plot	Double 32 Double 22 Double 328 Double 188
+places 71 size 150 gap 300 slice 1	96.58 159.75; 103.29 161.82; 110.24 162.87; 111.99 139.43; 113.75 116.00
+places 71 size 150 gap 300 slice 2	74.92 142.48; 84.45 152.75; 96.58 159.75; 105.16 137.88; 113.75 116.00
+places 71 size 150 gap 300 slice 3	68.84 102.15; 67.28 123.00; 74.92 142.48; 94.33 129.24; 113.75 116.00
+places 71 size 150 gap 300 slice 4	110.24 69.13; 84.45 79.25; 68.84 102.15; 91.29 109.07; 113.75 116.00
+places 71 size 150 gap 300 slice 5	error 5; error 5; error 5; error 5; error 5
+places 71 size 150 gap 300 slice 6	error 5; error 5; error 5; error 5; error 5
+places 71 size 150 gap 300 slice 7	110.24 162.87; 160.75 116.00; 110.24 69.13; 111.99 92.57; 113.75 116.00
+labels 71 HasDataLabels = True	taken
+labels 71 ShowCategoryName = True	taken
+labels 71 ShowPercentage = True	taken
+label 71 1	String P1, 1, 5% Long 5
+label 71 2	String P2, 2, 10% Long 5
+label 71 3	String P3, 3, 14% Long 5
+label 71 4	String P4, 4, 19% Long 5
+label 71 5	String P5, 5, 24% Long 5
+label 71 6	String P6, 6, 29% Long 5
+label 71 7	String Other, 11, 100% Long 5
+legend 71	Long 6
+lines 71 HasSeriesLines = False	taken
+lines 71 HasSeriesLines = True	taken
+all pillars BarShape = 0	taken
+all pillars 0	Long 54 Long 0 Long 0
+all pillars BarShape = 1	taken
+all pillars 1	Long 106 Long 1 Long 1
+all pillars BarShape = 2	taken
+all pillars 2	Long 106 Long 2 Long 2
+all pillars BarShape = 3	taken
+all pillars 3	Long 92 Long 3 Long 3
+all pillars BarShape = 4	taken
+all pillars 4	Long 99 Long 4 Long 4
+all pillars BarShape = 5	taken
+all pillars 5	Long 99 Long 5 Long 5
+all pillars BarShape = 6	error 440 Automation error
+all pillars 6	Long 99 Long 5 Long 5
+one pillar BarShape = 3	taken
+one pillar	Long 99 Long 5 Long 5 Long 3
+surface parts	Long 3 Long 2
+surface axis 1	Long 1 Long 3 Long 4 Boolean False Long -4105
+surface axis 2	Long 2 Long 3 Long 4 Boolean True Long -4105
+surface axis 3	Long 3 Long 3 Long 4 Boolean False error 440 Automation error
+saved	0 

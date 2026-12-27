@@ -62,7 +62,10 @@ impl WorkbookAutomation {
         });
         handlers.on("OLEObject", "progID", Get, |m, t, c| {
             no_args(c)?;
-            let class = m.ole_object(t, |_, shape| shape.control.clone())?;
+            let class = match m.ole_object(t, |_, shape| shape.control.clone())? {
+                None => m.kept_class(t)?,
+                placed => placed,
+            };
             class.map(|class| AutoValue::text(&class)).ok_or_else(|| not_modelled("OLEObject.progID"))
         });
     }

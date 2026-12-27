@@ -217,7 +217,15 @@ impl WorkbookAutomation {
             handlers.on(class, "Vertices", InvokeKind::Get, |m, t, c| {
                 no_args(c)?;
                 let AutoValue::Object(nodes) = m.invoke_named(t, "Nodes", InvokeKind::Get, &[])? else { return Err(busy()) };
-                let points = m.nodes_of(&nodes)?;
+                // Of a shape without points of its own, a line fails in another way than the rest (Excel 16.0.20729).
+                let points = match m.nodes_of(&nodes) {
+                    Ok(points) => points,
+                    Err(AutoError::Excel { number: 1004, .. }) => {
+                        let line = geometry::integer(&m.invoke_named(t, "Connector", InvokeKind::Get, &[])?)? != 0;
+                        return Err(if line { AutoError::excel(-2147467259, "Method 'Vertices' of object 'Shape' failed") } else { geometry::type_mismatch() });
+                    }
+                    Err(error) => return Err(error),
+                };
                 if points.is_empty() {
                     return Err(AutoError::excel(-2147024891, "Access is denied."));
                 }

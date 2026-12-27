@@ -610,15 +610,29 @@ fn sheets_between_books_questions() {
 /// Labels that show the texts of cells, legend keys and bubble sizes.
 #[test]
 fn chart_label_questions() {
-    let ours = answers(include_str!("fixtures/chart-labels/ChartLabelQuestions.bas"), "Call AskChartLabels", "chart-label-questions.tsv", calc_vba::Backend::Jit);
-    println!("{} answers", ours.lines().count());
+    let code = include_str!("fixtures/chart-labels/ChartLabelQuestions.bas");
+    let excel = include_str!("fixtures/chart-labels/excel.tsv");
+    let known = include_str!("fixtures/chart-labels/known.txt");
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(code, "Call AskChartLabels", "chart-label-questions.tsv", excel, known, "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
 }
 
 /// Pies with a second plot, surfaces and pillars of other shapes: what they answer and where their slices stand.
 #[test]
 fn chart_kind_questions() {
-    let ours = answers(include_str!("fixtures/chart-kinds/ChartKindQuestions.bas"), "Call AskChartKinds", "chart-kind-questions.tsv", calc_vba::Backend::Jit);
-    println!("{} answers", ours.lines().count());
+    // Bubbles in space, stock with volumes and one series of other pillars stop a macro, and are left out here. Where the
+    // slices stand is a test of calc-chart-render, because Excel gives this plot another place in the chart.
+    let code = include_str!("fixtures/chart-kinds/ChartKindQuestions.bas").replace("86, 87, 90, 91, 92", "86, 92");
+    let code: String = code.lines().filter(|line| !line.contains("\"one pillar\"") && !line.contains("Places \"places")).flat_map(|line| [line, "\n"]).collect();
+    let left_out = |line: &str| ["kind 87", "kind 90", "kind 91", "one pillar"].iter().any(|part| line.starts_with(part)) || line.starts_with("places ") && line.contains(" size ");
+    let excel: String = include_str!("fixtures/chart-kinds/excel.tsv").lines().filter(|line| !left_out(line)).flat_map(|line| [line, "\n"]).collect();
+    let known = include_str!("fixtures/chart-kinds/known.txt");
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(&code, "Call AskChartKinds", "chart-kind-questions.tsv", &excel, known, "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
 }
 
 /// 6,889 questions about the parts of 22 kinds of charts.
@@ -1314,6 +1328,12 @@ fn chart_line_questions() {
 /// Letters of legend entries, series lines, what clearing a chart takes, corner points, and small members of sheets and windows.
 #[test]
 fn chart_text_questions() {
-    let code = include_str!("fixtures/chart-texts/ChartTextQuestions.bas");
-    println!("{}", answers(code, "Call AskChartTexts", "chart-text-questions.tsv", calc_vba::Backend::Interpreter));
+    // What a chart has left after `ChartArea.Clear` got no answer from Excel.
+    let code = include_str!("fixtures/chart-texts/ChartTextQuestions.bas").replace(", \"ChartArea.Clear\")", ")");
+    let excel = include_str!("fixtures/chart-texts/excel.tsv").replace("ChartArea.Clear\tbefore\tarea 1971210, plot 56/3945000, series 1 56/5918790, title Title 20., type 51, legend True\n", "");
+    let known = include_str!("fixtures/chart-texts/known.txt");
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(&code, "Call AskChartTexts", "chart-text-questions.tsv", &excel, known, "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
 }
