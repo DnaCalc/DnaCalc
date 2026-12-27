@@ -38,6 +38,7 @@ On 28 December 2026 DNA Calc matches Excel in every one of the 330 workbooks but
 | Conditional functions over their own cell | The target is read only in the rows the criteria select, and a criteria range only in the rows the criteria before it leave open. A formula in a row that is left out is on no circular reference. | `other-ep-excluded-*`, `other-ep-conditional-*`, `other-ep-multi-*`, `other-ep-count-self-*`, `other-ep-criterion-self-*`, `other-ep-exclude-*` |
 | Nested subtotals | SUBTOTAL and AGGREGATE leave out a cell whose own text calls one of them, in a LAMBDA or an untaken branch too, and the cells it spills into. They count a cell that gets its subtotal from a defined name. | `creator-subtotal-*`, `creator-nest-*`, `creator-aggregate-name` |
 | Sums near zero in SCAN and REDUCE | The last addition or subtraction of a LAMBDA's body is adjusted near zero, as a formula's is. LET's result is not. | `gist-scan-*`, `gist-cancel-*` |
+| Names for a range across sheets | As an argument the name is what the range itself is, `=SUM(RegionData)` as `=SUM(North:South!B2)`. | `creator-span-*` |
 | Two spills that cross in an opened file | The second is not on a circular reference with the first. | `gc-unblock-shrink` |
 | Formula text of EDATE and EOMONTH | A range given to a function that refuses ranges is shown without `@`. | `creator-lift-edate`, `creator-lift-eomonth` |
 
