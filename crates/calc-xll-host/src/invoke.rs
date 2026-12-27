@@ -969,8 +969,8 @@ mod tests {
                 bytes[1] = 0;
                 bytes[2] = 0;
                 bytes[3] = 0;
-                bytes[24] = 0x20;
-                bytes[25] = 0;
+                bytes[24] = 0x02;
+                bytes[25] = 0x08;
                 bytes[26] = 0;
                 bytes[27] = 0;
                 std::cell::UnsafeCell::new(Bytes(bytes))
@@ -1017,7 +1017,7 @@ mod tests {
         assert_eq!(
             why,
             format!(
-                "dc-snz.2: XLL type 0x20 has no worksheet value conversion (returned operand xltype 0x0020 (kind 0x0020), bytes 63000000{}20000000{})",
+                "dc-snz.2: XLL type 0x802 has no worksheet value conversion (returned operand xltype 0x0802 (kind 0x0802), bytes 63000000{}02080000{})",
                 "5a".repeat(20),
                 "5a".repeat(4)
             )

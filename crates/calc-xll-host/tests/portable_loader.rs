@@ -539,7 +539,7 @@ fn functions_with_the_old_operand_types_answer_as_in_excel() {
         ("Bare(-0.5)", "ushort 1"),
         ("Bare(-32769)", "ushort 32769"),
         ("ERROR.TYPE(Bare(65535.5))", "6"),
-        ("ERROR.TYPE(Odd(1))", "6"),
+        ("ERROR.TYPE(Strange(1))", "6"),
         // A function called through a value.
         ("LET(g,Real,g(4))", "double 4"),
         ("LET(g,Real,h,g,h())", "double 0"),

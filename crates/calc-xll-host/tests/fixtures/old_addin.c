@@ -73,14 +73,14 @@ EXPORT LPXLOPER12 WINAPI Whole(int x) { return said("int", x); }
 EXPORT LPXLOPER12 WINAPI Half(short x) { return said("short", x); }
 EXPORT LPXLOPER12 WINAPI Bare(unsigned short x) { return said("ushort", x); }
 EXPORT LPXLOPER12 WINAPI Real(double x) { return said("double", x); }
-EXPORT LPXLOPER12 WINAPI Odd(double any) { static XLOPER12 back; back.xltype = 0x200; back.val.num = any; return &back; }
+EXPORT LPXLOPER12 WINAPI Strange(double any) { static XLOPER12 back; back.xltype = 0x200; back.val.num = any; return &back; }
 EXPORT void WINAPI Change(LPXLOPER x) { x->xltype = xltypeNum; x->val.num = 77; }
 EXPORT double WINAPI Freed(double any) { return freed + 0 * any; }
 EXPORT void WINAPI xlAutoFree(LPXLOPER x) { if (x->val.num == 8) freed++; }
 
 EXPORT int WINAPI xlAutoOpen(void) {
     static const char *functions[][2] = {{"Seen", "QP"}, {"SeenRef", "QR"}, {"Back", "PB"}, {"Change", "1P"}, {"Freed", "BB!"},
-                                         {"Any", "QQ"}, {"Whole", "QJ"}, {"Half", "QI"}, {"Bare", "QH"}, {"Real", "QB"}, {"Odd", "QB"}};
+                                         {"Any", "QQ"}, {"Whole", "QJ"}, {"Half", "QI"}, {"Bare", "QH"}, {"Real", "QB"}, {"Strange", "QB"}};
     XLOPER12 module, name, type;
     XCHAR rooms[2][20];
     size_t i;
