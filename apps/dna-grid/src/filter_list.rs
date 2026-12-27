@@ -402,7 +402,12 @@ pub(super) fn view(session: Session, draft: RwSignal<Draft>, leave: Callback<boo
             handle.press(early.try_update_untracked(std::mem::take).unwrap_or_default());
         }
     });
-    let shown = Memo::new(move |_| draft.with(form));
+    let size = session.mounted::<super::filter_menu::Menu>().size;
+    let shown = Memo::new(move |_| {
+        let form = draft.with(form);
+        let (wide, high) = size.get().unwrap_or_default();
+        form.grown(wide - form.width, high - form.height, &["ok", "cancel"])
+    });
     let cancel = move || drop(session.command("edit.cancel"));
     let apply = move || drop(session.command(APPLY_FILTER));
     let on_event = Callback::new(move |event: Event| match event {
@@ -454,7 +459,12 @@ pub(super) fn view(session: Session, draft: RwSignal<Draft>, leave: Callback<boo
         true
     });
     view! {
-        <Show when=move || ready.get()><FormView form=shown handle=handle on_event=on_event on_key=on_key/></Show>
+        <Show when=move || ready.get()>
+            <div class="dna-filter-list">
+                <FormView form=shown handle=handle on_event=on_event on_key=on_key/>
+                {dna_kit::dialog::grips(move || shown.with_untracked(|form| (form.width, form.height)), || {}, move |now| size.set(now))}
+            </div>
+        </Show>
     }
 }
 

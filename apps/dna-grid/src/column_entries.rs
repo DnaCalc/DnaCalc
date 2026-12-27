@@ -579,6 +579,13 @@ fn field_choice(session: Session, picker: Picker, request: Request, x: i32, y: i
         ..Control::new("field", Kind::Drop, Place { x: left, y: 4., w: width - left - SIDE, h: 18. })
     };
     let form = Form { title: "Field".into(), width, height: 25., controls: vec![label, field] };
+    let menu = session.mounted::<super::filter_menu::Menu>();
+    let form = Signal::derive(move || {
+        let (mut form, more) = (form.clone(), menu.width() - width);
+        form.width += more;
+        form.controls[1].place.w += more;
+        form
+    });
     let ready = dna_kit::pane_form::ready();
     let on_event = Callback::new(move |event: Event| {
         if let Event::Changed { value: Value::Rows(rows), .. } = event
@@ -600,7 +607,7 @@ fn field_choice(session: Session, picker: Picker, request: Request, x: i32, y: i
     view! {
         <div>
             <Show when=move || ready.get()>
-                <FormView form=Signal::stored(form.clone()) handle=Handle::default() on_event=on_event on_key=on_key beside=true/>
+                <FormView form=form handle=Handle::default() on_event=on_event on_key=on_key beside=true/>
             </Show>
         </div>
     }

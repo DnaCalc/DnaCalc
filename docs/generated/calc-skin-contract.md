@@ -3630,7 +3630,7 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 | `AddinFeatures` | `functions: Vec<String>`, `function_count: usize`, `ribbon?: bool`, `commands?: Vec<String>` | `crates/calc-skin/src/addins.rs` |
 | `AddinList` | `addins: Vec<AddinSummary>`, `routes: Vec<AddinRoute>`, `notice?: Option<String>` | `crates/calc-skin/src/addins.rs` |
 | `AddinRoute` | `kind: AddinKind`, `way: AddinWay` | `crates/calc-skin/src/addins.rs` |
-| `AddinSecurity` | `own?: Option<MacroSecurity>`, `levels: Vec<MacroSecurity>` | `crates/calc-skin/src/addins.rs` |
+| `AddinSecurity` | `own?: Option<MacroSecurity>`, `levels: Vec<MacroSecurity>`, `default?: Option<MacroSecurity>` | `crates/calc-skin/src/addins.rs` |
 | `AddinSummary` | `id: String`, `kind: AddinKind`, `label: String`, `state: AddinState`, `origin: AddinOrigin`, `place: String`, `features: AddinFeatures`, `approval?: Option<String>`, `error?: Option<String>`, `notes?: Vec<String>`, `windows_compatibility?: Option<bool>`, `security?: Option<AddinSecurity>` | `crates/calc-skin/src/addins.rs` |
 | `AgentChat` | `door: AgentDoor`, `agent?: Option<String>`, `listening: bool`, `lines: Vec<ChatLine>` | `crates/calc-skin/src/chat.rs` |
 | `Alert` | `text: String`, `choices: Vec<AlertChoice>`, `default: i32`, `reason: String` | `crates/calc-skin/src/surface.rs` |

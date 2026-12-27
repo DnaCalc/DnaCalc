@@ -31,7 +31,7 @@ A case without a cause is *new*. Everything else follows from these two files; t
    |---|---|---|
    | `repair` | Our code is wrong | an open bead |
    | `ask` | We can't tell yet, or the recorded answer is in doubt | an open bead |
-   | `version` | Excel's versions differ, and we follow the version that is set | a line in `excel_version.rs` ([excel-versions.md](../design/excel-versions.md)) |
+   | `version` | Excel's versions differ, and we follow the version that is set. Formula sets and workbooks are compared as the version they were recorded with, so this is left for the function bank | a line in `excel_version.rs` ([excel-versions.md](../design/excel-versions.md)) |
    | `varies` | Excel's answer follows something outside the formula, such as what it calculated before | the evidence, in `why` |
    | `recording` | The recorded answer is at fault: asked again, Excel gives ours. No page shows it | the later answer, in `why` |
    | `documented` | Understood, and left as it is | the reason, in `why` |

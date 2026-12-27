@@ -2091,7 +2091,10 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         }
         WorkbookQuery::Addins => {
             meter.work(1, 0, 0)?;
-            let addins = state.addins.as_ref().map_or_else(crate::AddinDesk::nothing, |desk| desk.list());
+            let mut addins = state.addins.as_ref().map_or_else(crate::AddinDesk::nothing, |desk| desk.list());
+            for security in addins.addins.iter_mut().filter_map(|addin| addin.security.as_mut()) {
+                security.default = Some(state.macros.policy().default_level());
+            }
             meter.charge_bytes(&addins)?;
             query::AddinsOf::encode(&addins)?
         }

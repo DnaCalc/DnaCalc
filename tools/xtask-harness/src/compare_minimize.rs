@@ -210,7 +210,7 @@ fn execute(
         Arc::new(MemorySource::new(calc_host::blank_package())),
         &OpenPolicy::default(),
         HostOptions {
-            excel_version: calc_func::ExcelVersion::NEWEST,
+            excel_version: crate::cell_context::excel_version(super::compare::capture_setting(capture, "excel_build_number")),
             numeric: numeric.clone(),
             calc_mode: Some(calc_host::CalcMode::Manual),
             calculate_before_save: None,

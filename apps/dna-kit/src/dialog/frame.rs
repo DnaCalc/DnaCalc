@@ -188,6 +188,10 @@ pub(super) struct Host {
     pub(super) early: RwSignal<Vec<KeyInput>>,
     /// The tab each dialog showed when it last closed: Excel reopens a dialog on it.
     last_tab: RwSignal<Vec<(&'static str, &'static str)>>,
+    /// The size that the person gave the dialog, in points. It isn't smaller than what it shows needs.
+    pub(super) size: RwSignal<Option<(f64, f64)>>,
+    /// The sizes of the dialogs that were open before, which they have again.
+    sizes: RwSignal<Vec<(&'static str, (f64, f64))>>,
     pub(super) element: NodeRef<leptos::html::Dialog>,
     /// The dialog is folded to the box that takes cells.
     pub(super) folded: RwSignal<bool>,
@@ -291,6 +295,7 @@ pub fn open_with_target(
     {
         state.show(index);
     }
+    host.size.set(host.sizes.with_untracked(|sizes| sizes.iter().find(|(id, _)| *id == family.id).map(|(_, size)| *size)));
     host.state.set(Some(state));
     host.ready.set(false);
     host.failure.set(None);
@@ -603,6 +608,10 @@ pub fn close(session: Session) -> bool {
             last.push((family.id, tab));
         });
     }
+    host.sizes.update(|sizes| {
+        sizes.retain(|(id, _)| *id != family.id);
+        sizes.extend(host.size.get_untracked().map(|size| (family.id, size)));
+    });
     host.family.set(None);
     host.target.set(None);
     host.state.set(None);
