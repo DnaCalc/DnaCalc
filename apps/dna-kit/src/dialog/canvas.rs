@@ -107,6 +107,54 @@ fn take_cells(session: Session, host: Host, handle: Handle) -> crate::range_pick
     keys
 }
 
+/// What of a dialog's state decides its layout: the fields, which of them show, and what the notes say.
+#[derive(Clone, PartialEq)]
+struct Seen {
+    spec: Spec,
+    shown: Vec<FieldId>,
+    said: BTreeMap<FieldId, String>,
+}
+
+impl Seen {
+    fn of(family: &Family, state: &State) -> Self {
+        let all = || state.spec.tabs.iter().flat_map(|tab| &tab.fields);
+        let shown: Vec<FieldId> = all().map(|field| field.id).filter(|id| (family.shown)(state, id)).collect();
+        let said = all().filter(|field| field.kind == Kind::Note && field.label.trim().is_empty() && shown.contains(&field.id))
+            .map(|field| (field.id, state.text(field.id).to_owned())).collect();
+        Self { spec: state.spec.clone(), shown, said }
+    }
+
+    fn owns(&self) -> Vec<(FieldId, &'static Own)> {
+        fields(&self.spec).filter(|(id, _)| self.shown.contains(id)).collect()
+    }
+
+    fn placed(&self, sizes: &BTreeMap<FieldId, (f32, f32)>) -> Layout {
+        let text = |text: &str| dna_forms::text_size(text, false, None).0 as f32;
+        let own = |id: FieldId| sizes.get(id).copied();
+        layout(&self.spec, &|id| self.shown.contains(&id), Sizes { text: &text, own: &own, said: &|id| self.said.get(id).cloned() })
+    }
+}
+
+fn drawn_pieces(session: Session, owns: Vec<(FieldId, &'static Own)>) -> Pieces {
+    owns.into_iter().map(|(id, own)| (id, (own.draw)(session))).collect()
+}
+
+fn sizes(pieces: &Pieces) -> BTreeMap<FieldId, (f32, f32)> {
+    pieces.iter().map(|(id, piece)| (*id, (piece.width as f32, piece.height as f32))).collect()
+}
+
+/// The open dialog as its form is now, without a page: for tests that look at what is drawn.
+pub fn drawn(session: Session) -> Option<Form> {
+    let host = session.local::<Host>();
+    let (family, state) = (host.family()?, host.state.get_untracked()?);
+    untrack(|| {
+        let seen = Seen::of(family, &state);
+        let pieces = drawn_pieces(session, seen.owns());
+        let placed = seen.placed(&sizes(&pieces));
+        Some(controls::form(&state, &placed, &pieces, &|id| (family.enabled)(&state, id), host.ready.get()))
+    })
+}
+
 /// The dialog's tabs, fields, messages and buttons, or while it is `folded` only the box that takes cells.
 pub(super) fn body(session: Session, host: Host, family: &'static Family, folded: Memo<bool>, waiting: AnyView, message: AnyView) -> AnyView {
     // The dialog shows its title before the library holds the page, where it is not compiled yet.
@@ -118,14 +166,7 @@ pub(super) fn body(session: Session, host: Host, family: &'static Family, folded
     let pointing = host.state.with_untracked(|state| state.as_ref().is_some_and(|state| picks(&state.spec)))
         .then(|| take_cells(session, host, handle));
     // The layout is worked out again only when a field, a caption or the size of a part changes.
-    let seen = Memo::new(move |_| read(session, |state| {
-        let ids: Vec<FieldId> = state.spec.tabs.iter().flat_map(|tab| &tab.fields).map(|field| field.id)
-            .filter(|id| (family.shown)(state, id)).collect();
-        let said: BTreeMap<FieldId, String> = state.spec.tabs.iter().flat_map(|tab| &tab.fields)
-            .filter(|field| field.kind == Kind::Note && field.label.trim().is_empty() && ids.contains(&field.id))
-            .map(|field| (field.id, state.text(field.id).to_owned())).collect();
-        (state.spec.clone(), ids, said)
-    }));
+    let seen = Memo::new(move |_| read(session, |state| Seen::of(family, state)));
     for own in host.state.with_untracked(|state| state.as_ref().map(owns).unwrap_or_default()) {
         (own.1.start)(session);
     }
@@ -133,25 +174,15 @@ pub(super) fn body(session: Session, host: Host, family: &'static Family, folded
         if !dna_forms::ready() {
             return Pieces::new();
         }
-        let owns = seen.with(|seen| seen.as_ref().map(|(spec, shown, _)| {
-            fields(spec).filter(|(id, _)| shown.contains(id)).collect::<Vec<_>>()
-        }));
-        owns.unwrap_or_default().into_iter().map(|(id, own)| (id, (own.draw)(session))).collect()
+        let owns = seen.with(|seen| seen.as_ref().map(Seen::owns));
+        drawn_pieces(session, owns.unwrap_or_default())
     });
-    let sizes = Memo::new(move |_| {
-        pieces.with(|pieces| pieces.iter().map(|(id, piece)| (*id, (piece.width as f32, piece.height as f32))).collect::<BTreeMap<_, _>>())
-    });
+    let sizes = Memo::new(move |_| pieces.with(sizes));
     let placed = Memo::new(move |_| {
         if !dna_forms::ready() {
             return None;
         }
-        seen.with(|seen| {
-            let (spec, shown, said) = seen.as_ref()?;
-            let sizes = sizes.get();
-            let text = |text: &str| dna_forms::text_size(text, false, None).0 as f32;
-            let own = |id: FieldId| sizes.get(id).copied();
-            Some(layout(spec, &|id| shown.contains(&id), Sizes { text: &text, own: &own, said: &|id| said.get(id).cloned() }))
-        })
+        seen.with(|seen| Some(seen.as_ref()?.placed(&sizes.get())))
     });
     let ready = move || host.ready.get() && !host.applying(session);
     let form = Memo::new(move |_| {
@@ -288,7 +319,7 @@ pub(super) fn body(session: Session, host: Host, family: &'static Family, folded
     let points = |of: fn(&Layout) -> f32| move || placed.with(|placed| placed.as_ref().map(|placed| format!("{}pt", of(placed))));
     // The browser's own color dialog, for More Colors, opens at the field.
     let more = move || seen.with(|seen| {
-        let spec = &seen.as_ref()?.0;
+        let spec = &seen.as_ref()?.spec;
         let colors = spec.tabs.iter().flat_map(|tab| &tab.fields)
             .filter(|field| matches!(field.kind, Kind::Color { .. } | Kind::Palette { .. })).map(|field| field.id);
         Some(colors.map(|id| {
