@@ -978,6 +978,36 @@ powers of two without reduction.
   in this binade (seed `0x7a272`), 13 differed in any mode after extending the
   reduction (6 RN, 7 RD, 7 RU).
 
+### Rounding inside the trigonometric polynomials (2026-12-27)
+
+For z the square cut to 67 bits, each Horner step now cuts the product to 67
+bits and rounds the sum to nearest even at 64 bits. In the table path form
+`sin d = RN64(d − cut67(d cut67(z Q)))`. The two cuts before subtracting from d
+matter at 64-bit midpoints. The cosine correction remains `RN64(z P)`.
+
+The 67-bit leading coefficients are the nearest roundings of the original
+minimax constants for cos(x) and sin(x)/x. Holding those fixed, solve again for
+equal alternating errors at the interior extrema. This gives H and Q. In P
+include the outer endpoint at 65/1024. The last two coefficients of P and the
+last four of G are fits. For each probe where adjacent roundings of a polynomial
+give different tangents, use the hardware answer to select a side of the midpoint.
+Undo the preceding cut product and repeat one level down. The fits use the
+interior of the resulting intervals, with the coefficients rounded to 67 bits.
+The evidence does not determine all their bits. This supersedes the earlier
+inference that the constants must be wider than 67 bits.
+
+Fresh inputs on INTEL-6-60, both signs, counting any difference under RN, RD or
+RU once. The baseline includes the reduction and quotient fix above. The first
+two sets use linear interpolation from a uniform 63-bit fraction. The last two
+use uniform exponents and full 64-bit significands.
+
+| Seed | Magnitude | Rows | Differed before (RN, RD, RU) | Any mode before | Any mode after |
+|---|---|---:|---|---:|---:|
+| `0x7a273` | [1/32, 1/4) | 2,097,152 | 27, 36, 36 | 63 | 0 |
+| `0x7a274` | [1/4, pi/4) | 2,097,152 | 11, 12, 12 | 23 | 0 |
+| `0x7a275` | [1, 2^62) | 2,097,152 | 11, 9, 9 | 20 | 0 |
+| `0x7a276` | [2^62, 2^63) | 1,048,576 | 6, 5, 5 | 11 | 0 |
+
 ### Earlier measurements
 
 | Id | Claim | Status | Evidence |
