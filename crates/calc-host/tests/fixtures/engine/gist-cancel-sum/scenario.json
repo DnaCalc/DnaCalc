@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gist-cancel-sum",
+  "shape": [
+    "cancel"
+  ],
+  "source": {
+    "author": "mcerignoni",
+    "url": "https://gist.github.com/mcerignoni/ddc47b7dedb542c7e7fcb8906ac56ff5",
+    "section": "SCAN accumulation",
+    "statement": "An addition inside SCAN carries forward the preceding intermediate result."
+  },
+  "description": "Use a two-argument SUM inside both functions as a control for ordinary addition.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1000000000000000,
+          "A2": 0.125,
+          "A3": "=-A1",
+          "A4": 4,
+          "D1": "=SUM(A1:A4)",
+          "D2": "=A1+A2+A3",
+          "D3": "=D2+A4",
+          "B1": "=SCAN(0,A1:A4,LAMBDA(u,v,SUM(u,v)))",
+          "C1": "=REDUCE(0,A1:A4,LAMBDA(u,v,SUM(u,v)))",
+          "C2": "=INDEX(B1#,3)",
+          "C3": "=INDEX(B1#,4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",0.25],
+    ["set","Grid!A2",0.0625],
+    ["set","Grid!A2",-0.125],
+    ["set","Grid!A1",281474976710656],
+    ["set","Grid!A1",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

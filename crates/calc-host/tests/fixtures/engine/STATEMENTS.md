@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **290 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **308 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 The [48 cases on names and conditional counts](#names-and-conditional-counts)
 expose two differences. Excel includes a named subtotal in an outer total
@@ -23,9 +23,62 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 290 or select a group](#run-from-the-repository-root).
+[Run all 308 or select a group](#run-from-the-repository-root).
 
 ## Further experiments
+
+### Cancellation inside SCAN and REDUCE
+
+Five workbooks differ. Four isolate how the callback handles cancellation.
+In [the four-term example](gist-cancel-tail/scenario.json), start with
+`10^15`, add `0.125`, subtract the initial amount, then add `4`.
+The last addition makes the difference visible at the end of the range.
+At open the input cells and the separate worksheet additions agree.
+
+| Callback | Excel third SCAN value | DNA Calc third SCAN value | Excel final REDUCE | DNA Calc final REDUCE |
+|---|---:|---:|---:|---:|
+| [`u+v`](gist-cancel-tail/excel.json) | 0 | 0.125 | 4 | 4.125 |
+| [`(u+v)*1`](gist-cancel-wrapped/excel.json) | 0.125 | 0.125 | 4.125 | 4.125 |
+| [`LET(tmp,u+v,tmp)`](gist-cancel-let/excel.json) | 0.125 | 0.125 | 4.125 | 4.125 |
+| [`SUM(u,v)`](gist-cancel-sum/excel.json) | 0 | 0 | 4 | 4 |
+
+The final binary64 values are `4010000000000000` and `4010800000000000`
+for 4 and 4.125 respectively. These examples distinguish the effect of
+the expression surrounding the addition from the order of the inputs.
+
+The [interest calculation](other-ic-interest-partial/scenario.json)
+reveals a separate difference. With manual calculation and one iteration
+allowed, calculate the charge in B2 and then just the balance in B1.
+At steps 4 and 5 Excel has 125 in B1 and DNA Calc has 100. An ordinary
+calculation at step 6 restores agreement. The 40 differing spill child
+readings in this batch come from the cancellation tests.
+
+```powershell
+cargo xtask scenario --case gist-cancel-tail --case gist-cancel-wrapped --case gist-cancel-sum --case other-ic-interest-partial --out target/cancellation-and-interest
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `6232e37c4` were compared across 18 workbooks and 157 states. Of 1,006 formula readings, 924 matched and 82 differed. A fresh Excel session reproduced all 157 states in 18 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Different formula readings |
+|---|---|---|---:|
+| [mcerignoni / SCAN accumulation](https://gist.github.com/mcerignoni/ddc47b7dedb542c7e7fcb8906ac56ff5) | [gist-cancel-branch](gist-cancel-branch/scenario.json) | Return the running sum through the selected branch of IF. | 0 |
+| [mcerignoni / SCAN accumulation](https://gist.github.com/mcerignoni/ddc47b7dedb542c7e7fcb8906ac56ff5) | [gist-cancel-error](gist-cancel-error/scenario.json) | Return the running sum through IFERROR. None of the inputs is an error. | 0 |
+| [mcerignoni / SCAN accumulation](https://gist.github.com/mcerignoni/ddc47b7dedb542c7e7fcb8906ac56ff5) | [gist-cancel-let](gist-cancel-let/scenario.json) | Bind the sum to a local name before returning it. | 0 |
+| [mcerignoni / SCAN accumulation](https://gist.github.com/mcerignoni/ddc47b7dedb542c7e7fcb8906ac56ff5) | [gist-cancel-named](gist-cancel-named/scenario.json) | Use a named two-argument LAMBDA as the callback, then change its definition to SUM with identical arguments. | 20 |
+| [mcerignoni / SCAN accumulation](https://gist.github.com/mcerignoni/ddc47b7dedb542c7e7fcb8906ac56ff5) | [gist-cancel-reseed](gist-cancel-reseed/scenario.json) | Use the large opening balance as the seed. Supply the cancelling term as a formula in the range, then remove and re-enter it. | 28 |
+| [mcerignoni / SCAN accumulation](https://gist.github.com/mcerignoni/ddc47b7dedb542c7e7fcb8906ac56ff5) | [gist-cancel-subtract](gist-cancel-subtract/scenario.json) | Express addition as subtraction of a negated input. | 16 |
+| [mcerignoni / SCAN accumulation](https://gist.github.com/mcerignoni/ddc47b7dedb542c7e7fcb8906ac56ff5) | [gist-cancel-sum](gist-cancel-sum/scenario.json) | Use a two-argument SUM inside both functions as a control for ordinary addition. | 0 |
+| [mcerignoni / SCAN accumulation](https://gist.github.com/mcerignoni/ddc47b7dedb542c7e7fcb8906ac56ff5) | [gist-cancel-tail](gist-cancel-tail/scenario.json) | Continue adding after cancellation and read the intermediate spill child independently. | 16 |
+| [mcerignoni / SCAN accumulation](https://gist.github.com/mcerignoni/ddc47b7dedb542c7e7fcb8906ac56ff5) | [gist-cancel-wrapped](gist-cancel-wrapped/scenario.json) | Put an identity multiplication outside the addition to distinguish the final expression from an intermediate operation. | 0 |
+| [CHatmaker / Average balance interest](https://gist.github.com/CHatmaker/472f65269519a0937b03f741e9271334) | [gist-interest-name](gist-interest-name/scenario.json) | Express the interest through a workbook name that reads the closing balance. Compare the named and explicit charge. | 0 |
+| [CHatmaker / Average balance interest](https://gist.github.com/CHatmaker/472f65269519a0937b03f741e9271334) | [gist-interest-round](gist-interest-round/scenario.json) | Round the charge to cents within the loop and compare the residual after changing the rate. | 0 |
+| [CHatmaker / Average balance interest](https://gist.github.com/CHatmaker/472f65269519a0937b03f741e9271334) | [gist-interest-single](gist-interest-single/scenario.json) | Collapse interest and closing balance into one formula. Use a separate formula to observe the implied charge. | 0 |
+| [IronCalc #1465](https://github.com/ironcalc/IronCalc/issues/1465) | [other-ic-interest-control](other-ic-interest-control/scenario.json) | Allow convergence with a small tolerance. Compare the closing balance and two residuals against the single iteration case. | 0 |
+| [IronCalc #1465](https://github.com/ironcalc/IronCalc/issues/1465) | [other-ic-interest-limit](other-ic-interest-limit/scenario.json) | Change the iteration limit while a loop is active, then reopen the seed branch and close it again. | 0 |
+| [IronCalc #1465](https://github.com/ironcalc/IronCalc/issues/1465) | [other-ic-interest-once](other-ic-interest-once/scenario.json) | Close a seeded two-cell loop. Allow one iteration and observe the reported interest and the residual after each calculation. | 0 |
+| [IronCalc #1465](https://github.com/ironcalc/IronCalc/issues/1465) | [other-ic-interest-partial](other-ic-interest-partial/scenario.json) | Calculate interest alone, then the balance and finally the entire loop under manual calculation. | 2 |
+| [IronCalc #1465](https://github.com/ironcalc/IronCalc/issues/1465) | [other-ic-interest-reverse](other-ic-interest-reverse/scenario.json) | Put the interest above the balance, reversing cell order without changing the equations. | 0 |
+| [IronCalc #1465](https://github.com/ironcalc/IronCalc/issues/1465) | [other-ic-interest-threshold](other-ic-interest-threshold/scenario.json) | Set the change threshold just at an exact first adjustment, then move to either side and reset the seed. | 0 |
 
 ### Subtotals inside names and spills
 
@@ -272,13 +325,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 290 cases against saved Excel readings.
+# Replay all 308 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
-# Replay the 106 cases from other implementations and conformance reports.
+# Replay the 112 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 226 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 244 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.
