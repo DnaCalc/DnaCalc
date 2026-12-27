@@ -87,7 +87,7 @@ pub use winhttp as http;
 pub use background::{Background, WM_BACKGROUND};
 #[cfg(windows)]
 pub use shell::{
-    CloseHandler, ObjectHandler, Placement, Shell, client_size, dark_system, enable_window, placement_of, pump_pending,
+    CloseHandler, ObjectHandler, Placement, Shell, client_size, dark_system, enable_window, escape_key, placement_of, pump_pending,
     pump_window_messages, set_window_title, screen_width, window_inside, show_window, window_active, window_visible,
 };
 #[cfg(windows)]

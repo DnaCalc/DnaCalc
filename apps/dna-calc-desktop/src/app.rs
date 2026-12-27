@@ -340,6 +340,21 @@ fn wait_pump(closed: impl Fn() -> bool) -> bool {
     ESCAPED.take() || escaped || closed()
 }
 
+/// What tells a worksheet function that the person pressed Esc (`xlAbort`). `key` says whether the key is down and whether
+/// it was pressed since the last question. A press from before the function began to ask doesn't count.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+pub(crate) fn escape_watch(key: impl Fn() -> (bool, bool) + 'static, pause: Duration) -> Rc<calc_xll_host::EscapeWatch> {
+    let (kept, asked) = (Cell::new(false), Cell::new(None::<Instant>));
+    Rc::new(move |keep| {
+        let now = Instant::now();
+        let goes_on = asked.replace(Some(now)).is_some_and(|before| now.duration_since(before) < pause);
+        let (down, pressed) = key();
+        let escaped = down || goes_on && (pressed || kept.get());
+        kept.set(escaped && keep);
+        escaped
+    })
+}
+
 /// An add-in's message box. The program takes no other work until the person answers it, as the add-in's macro has the
 /// workbook. `buttons` is `MsgBox`'s number, and so is the answer.
 fn ask_for_addin(frame: *mut std::ffi::c_void, text: &str, title: &str, buttons: i32) -> Option<i32> {
@@ -444,7 +459,6 @@ impl App {
         session.set_calculation_budget(calc_host::WorkBudget::evaluations(64));
         session.set_fetch_route(self.fetch.clone());
         session.set_import_route(Rc::new(LocalFiles));
-        session.set_rtd_connector(crate::office::beside(&self.addin_list.office.borrow(), self.rtd.clone()));
         if let Ok(addins) = self.addins.try_borrow() {
             session.set_async_source(crate::addins::async_source(Rc::downgrade(&addins.native_handle())));
         }
@@ -465,6 +479,8 @@ impl App {
         wire.host().set_wall_clock(calc_platform_desktop::local_serial_clock);
         wire.host().set_function_info_reader(calc_addin_host::function_info_beside);
         wire.host().set_number_shortcuts(crate::carrier::computer_shortcuts());
+        // Before the functions, whose cells may read live data. Each workbook that opens later gets it too.
+        wire.host().set_rtd_connector(crate::office::beside(&self.addin_list.office.borrow(), self.rtd.clone()));
         if let Some(functions) = self.functions.borrow().clone() {
             wire.host().set_external_functions(functions)?;
         }
@@ -511,6 +527,9 @@ impl App {
             let Ok(mut session) = session.try_borrow_mut() else { return };
             session.set_fetch_route(self.fetch.clone());
             session.set_import_route(Rc::new(LocalFiles));
+            if let Ok(addins) = self.addins.try_borrow() {
+                session.set_async_source(crate::addins::async_source(Rc::downgrade(&addins.native_handle())));
+            }
         }
         self.window().workbook.set(Some(shown));
         self.switch_classic_automation();
@@ -1144,6 +1163,8 @@ Open the download page now?"
         runtime.set_wait_pump(move || wait_pump(|| calc_platform_desktop::client_size(frame).is_none()));
         runtime.set_scheduled_macro_clock(calc_host_vba::files::native_vba_clock());
         runtime.set_message_box(Rc::new(move |text, title, buttons| ask_for_addin(frame, text, title, buttons)));
+        #[cfg(windows)]
+        set.native().set_escape_watch(escape_watch(calc_platform_desktop::escape_key, Duration::from_secs(3)));
         let opening = Rc::downgrade(&runtime);
         set.native().set_opening_handler(Rc::new(move |command, operands| {
             let runtime = opening.upgrade().ok_or((calc_xll_abi::FAILED, "DNA Calc is closing".to_owned()))?;

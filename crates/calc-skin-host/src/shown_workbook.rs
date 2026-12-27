@@ -518,17 +518,18 @@ impl State {
             return;
         }
         self.shelf.given = self.shelf.functions;
+        // First: a cell that a function calculates may read live data at once.
+        if let Some(connector) = self.rtd_connector.clone() {
+            match &self.clock {
+                Some(clock) => clock.set_fallback(connector),
+                None => { self.session_mut().set_rtd_connector(connector); }
+            }
+        }
         if let Some(mut functions) = self.external_functions.clone() {
             let added = self.macros.installed_functions().map_or(Ok(()), |own| functions.put_over(&own));
             match added {
                 Ok(()) => { self.session_mut().set_user_functions(functions); }
                 Err(why) => eprintln!("The add-ins' functions are not in this workbook: {why}"),
-            }
-        }
-        if let Some(connector) = self.rtd_connector.clone() {
-            match &self.clock {
-                Some(clock) => clock.set_fallback(connector),
-                None => { self.session_mut().set_rtd_connector(connector); }
             }
         }
     }

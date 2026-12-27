@@ -72,7 +72,7 @@ pub enum Kind {
     Toggle,
     /// Controls that the family places itself.
     Own(&'static Own),
-    /// Text the dialog shows.
+    /// Text the dialog shows. Without words of its own it says the text of its field, in at least the room of its empty lines.
     Note,
 }
 

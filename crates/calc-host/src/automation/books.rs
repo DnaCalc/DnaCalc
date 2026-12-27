@@ -949,6 +949,7 @@ impl HostRuntime {
             return Some(match pressed {
                 Pressed::Key(key) => self.press_shortcut(&key).map(drop),
                 Pressed::Button { token, opening } => self.press_command_bar_button(token, opening),
+                Pressed::Object(command) => self.run_registered(NO_WORKBOOK, &command),
             });
         }
         let calculated = if ready { self.registered_macros.take_due() } else { None };

@@ -136,7 +136,10 @@ pub(super) fn body(session: Session, host: Host, family: &'static Family, waitin
     let seen = Memo::new(move |_| read(session, |state| {
         let ids: Vec<FieldId> = state.spec.tabs.iter().flat_map(|tab| &tab.fields).map(|field| field.id)
             .filter(|id| (family.shown)(state, id)).collect();
-        (state.spec.clone(), ids)
+        let said: BTreeMap<FieldId, String> = state.spec.tabs.iter().flat_map(|tab| &tab.fields)
+            .filter(|field| field.kind == Kind::Note && field.label.trim().is_empty() && ids.contains(&field.id))
+            .map(|field| (field.id, state.text(field.id).to_owned())).collect();
+        (state.spec.clone(), ids, said)
     }));
     for own in host.state.with_untracked(|state| state.as_ref().map(owns).unwrap_or_default()) {
         (own.1.start)(session);
@@ -145,7 +148,7 @@ pub(super) fn body(session: Session, host: Host, family: &'static Family, waitin
         if !dna_forms::ready() {
             return Pieces::new();
         }
-        let owns = seen.with(|seen| seen.as_ref().map(|(spec, shown)| {
+        let owns = seen.with(|seen| seen.as_ref().map(|(spec, shown, _)| {
             fields(spec).filter(|(id, _)| shown.contains(id)).collect::<Vec<_>>()
         }));
         owns.unwrap_or_default().into_iter().map(|(id, own)| (id, (own.draw)(session))).collect()
@@ -158,11 +161,11 @@ pub(super) fn body(session: Session, host: Host, family: &'static Family, waitin
             return None;
         }
         seen.with(|seen| {
-            let (spec, shown) = seen.as_ref()?;
+            let (spec, shown, said) = seen.as_ref()?;
             let sizes = sizes.get();
             let text = |text: &str| dna_forms::text_size(text, false, None).0 as f32;
             let own = |id: FieldId| sizes.get(id).copied();
-            Some(layout(spec, &|id| shown.contains(&id), Sizes { text: &text, own: &own }))
+            Some(layout(spec, &|id| shown.contains(&id), Sizes { text: &text, own: &own, said: &|id| said.get(id).cloned() }))
         })
     });
     let ready = move || host.ready.get() && !host.applying(session);

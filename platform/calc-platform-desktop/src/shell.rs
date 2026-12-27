@@ -525,6 +525,20 @@ pub fn window_active(hwnd: usize) -> bool {
     unsafe { GetForegroundWindow() == hwnd as HWND }
 }
 
+/// The Esc key, while a window of this program is in the foreground: whether it is down, and whether it was pressed since
+/// the last question. This takes no window message, so a running calculation can ask.
+pub fn escape_key() -> (bool, bool) {
+    let mut process = 0;
+    unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(GetForegroundWindow(), &mut process);
+        let key = windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(i32::from(VK_ESCAPE)) as u16;
+        if process != windows_sys::Win32::System::Threading::GetCurrentProcessId() {
+            return (false, false);
+        }
+        (key & 0x8000 != 0, key & 1 != 0)
+    }
+}
+
 /// Shows (and brings forward) or hides the window `hwnd`, from a closure that cannot hold the shell.
 pub fn show_window(hwnd: usize, visible: bool) {
     unsafe {
