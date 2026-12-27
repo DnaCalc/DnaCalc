@@ -117,6 +117,14 @@ and the subset right on the boundary. Stop counting a step at `--goal`
 (default 10,000). A question counts once across modes and may recur at
 another step. A zero count gives no evidence about that step.
 
+The Intel F2XM1 table path also solves for simultaneous midpoints
+of the two even sums. For every eight steps of the inner sum the
+outer sum moves by almost fifteen. Solve for the small drift, then
+choose a table centre that exposes the last bit. `--focus N` controls
+these extra attempts (default four times the draw budget). The
+`focus` line gives attempts and candidates passed to the usual
+stage checks. Their questions are already in the stage counts.
+
 `bound` gives remaining steps down and up in the coefficient's magnitude,
 holding the others fixed. `open` means unbounded by this run within 2^50
 steps. `target` counts extra questions distinguishing the current endpoints.

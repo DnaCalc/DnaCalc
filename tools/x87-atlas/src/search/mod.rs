@@ -235,27 +235,42 @@ struct Options {
     draws: u64,
     goal: u64,
     window: u32,
+    focus: Option<u64>,
 }
 
 fn midpoints(op: Op, path: &str, opt: &Options, rng: &mut Rng, totals: &mut Count) {
     let mut stages: BTreeMap<(usize, probe::Site), Stage> = BTreeMap::new();
     let mut trace = Trace::default();
     let mut slope = Trace::default();
-    let mut tries = 0;
+    let mut tries = 0u64;
     let mut bounds = bounds::Bounds::default();
     let mut constant_control = None;
     let mut constant_caught = false;
     let mut planted = None;
     let mut caught = false;
-    for draw in 0..opt.draws {
-        let mut args = inputs::draw(op, path, rng);
+    let table = (!op.amd && (op.name, path) == ("F2XM1", "table")).then(probe::ExpTable::new);
+    let focus = if table.is_some() {
+        opt.focus.unwrap_or(opt.draws.saturating_mul(4))
+    } else {
+        0
+    };
+    for draw in 0..opt.draws.saturating_add(focus) {
+        let focused = draw >= opt.draws;
+        let mut args = if focused {
+            let Some(x) = table.as_ref().unwrap().even(rng) else {
+                continue;
+            };
+            (soft87::ext_one(), x)
+        } else {
+            inputs::draw(op, path, rng)
+        };
         let mut base = probe::evaluate(op, args, CW_RN, Change::None, Some(&mut trace));
         if trace.steps.is_empty() {
             continue;
         }
         // Walk the sites in turn. Alternate slope solutions with fresh
         // draws, since some sites have a discrete grid of attainable tails.
-        if draw % 4 != 3 {
+        if !focused && draw % 4 != 3 {
             let i = (draw as usize / 4) % trace.steps.len();
             let stride = 1 << 30;
             probe::evaluate(
@@ -339,6 +354,13 @@ fn midpoints(op: Op, path: &str, opt: &Options, rng: &mut Rng, totals: &mut Coun
         }
         bounds.target(op, args, &base, rng);
     }
+    if focus > 0 {
+        println!(
+            "focus\t{}\t{path}\t{focus}\t{}",
+            op.name,
+            tries.saturating_sub(opt.draws)
+        );
+    }
     bounds.report(op, path);
     totals.asked += bounds.count.asked;
     totals.bad += bounds.count.bad;
@@ -379,6 +401,7 @@ pub fn run(args: &[String]) {
         draws: 1_000_000,
         goal: 10_000,
         window: 5,
+        focus: None,
     };
     let mut it = args.iter();
     while let Some(k) = it.next() {
@@ -404,6 +427,7 @@ pub fn run(args: &[String]) {
             "--seed" => opt.seed = v.parse().unwrap(),
             "--goal" => opt.goal = v.parse().unwrap(),
             "--draws" => opt.draws = v.parse().unwrap(),
+            "--focus" => opt.focus = Some(v.parse().unwrap()),
             "--window" => opt.window = v.parse().unwrap(),
             _ => panic!("unknown search option {k}"),
         }
