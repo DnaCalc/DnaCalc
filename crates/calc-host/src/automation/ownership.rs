@@ -192,7 +192,8 @@ impl WorkbookAutomation {
                     "TextRange2" => ("TextFrame2", of(ElementFace::Itself)),
                     "Font2" => ("TextRange2", of(ElementFace::Itself)),
                     "FillFormat" if *face == ElementFace::Text => ("Font2", of(ElementFace::Itself)),
-                    "FillFormat" | "LineFormat" => ("ChartFormat", of(ElementFace::Itself)),
+                    "FillFormat" | "LineFormat" | "ShadowFormat" => ("ChartFormat", of(ElementFace::Itself)),
+                    "ColorFormat" if *face == ElementFace::ShadowColor => ("ShadowFormat", of(ElementFace::Shadow)),
                     "ColorFormat" if *face == ElementFace::Line => ("LineFormat", of(*face)),
                     "ColorFormat" => ("FillFormat", of(*face)),
                     _ => Self::element_owner(part, *element, class),
@@ -216,6 +217,7 @@ impl WorkbookAutomation {
                 PaintLevel::Line if class == "Border" => painted(part, paint),
                 PaintLevel::Fill | PaintLevel::Line | PaintLevel::Shadow => ("ChartFormat", Item::ChartPaint(part.clone(), *paint, PaintLevel::Format)),
                 PaintLevel::ForeColor | PaintLevel::Stops => ("FillFormat", Item::ChartPaint(part.clone(), *paint, PaintLevel::Fill)),
+                PaintLevel::ShadowColor => ("ShadowFormat", Item::ChartPaint(part.clone(), *paint, PaintLevel::Shadow)),
                 PaintLevel::LineColor => ("LineFormat", Item::ChartPaint(part.clone(), *paint, PaintLevel::Line)),
             },
 

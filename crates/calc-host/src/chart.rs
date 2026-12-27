@@ -4018,7 +4018,6 @@ pub(crate) fn prepare_create(
         kind,
         series,
         count,
-        categories,
         NewChart {
             anchor: ChartAnchor::OneCell {
                 from: DrawingPoint {
@@ -4054,7 +4053,7 @@ pub(crate) fn prepare_create_empty(
         return Err(fail("The workbook changed; read the sheet again"));
     }
     editable(host, sheet, &fail)?;
-    assemble(host, sheet, kind, Vec::new(), 0, false, new, &fail)
+    assemble(host, sheet, kind, Vec::new(), 0, new, &fail)
 }
 
 /// The first line of numbers of a scatter chart is its X values, and so is that of a bubble chart where the others make
@@ -4082,17 +4081,12 @@ pub(crate) fn prepare_insert(
     let whole = selected.row_count() == calc_value::MAX_ROWS || selected.column_count() == calc_value::MAX_COLUMNS;
     let selected = if whole { host.used_area(sheet).and_then(|used| used.intersection(selected)) } else { Some(selected) };
     let mut series = Vec::new();
-    let mut categories = false;
     if let Some(area) = selected.and_then(|area| crate::chart_source::data_region(host, area)) {
         let shape = SourceShape::of(kind);
         // Rows or columns as for any other chart, also for a bubble chart and a stock (Excel, dc-zjsg.6).
         let mut layout = crate::chart_source::source_layout(host, area, None, None);
         with_x_values(shape, area, &mut layout);
-        categories = layout.categories > 0;
         series = make_series(host, area, shape, layout.rows, layout.headers, layout.categories, &fail)?;
-        if shape == SourceShape::Points && !categories {
-            return Err("Select X values beside the Y values for a scatter chart.".into());
-        }
     }
     for (id, one) in (0..).zip(series.iter_mut()) {
         one.unique_id = Some(id);
@@ -4128,7 +4122,6 @@ pub(crate) fn prepare_insert(
         kind,
         series,
         count,
-        categories,
         NewChart {
             anchor: ChartAnchor::TwoCell {
                 from: host.point_at(sheet, left, top),
@@ -4262,16 +4255,23 @@ pub(crate) fn prepare_set_source(
         .iter()
         .position(|c| c.part == part)
         .ok_or_else(|| fail("The chart no longer exists"))?;
+    // What the file holds beside the cells stays, and so does the look of each series.
     if from_file(host, &charts[index]) {
-        return Err(fail(
-            "The series of a chart the file holds are not replaced yet",
-        ));
+        let mut changed = charts[index].clone();
+        if area.cell_count() == 1 && host.model().cell(area.first()).is_none() {
+            changed.plots.iter_mut().for_each(|plot| plot.series.clear());
+        } else {
+            changed = crate::chart_design::plotted(host, sheet, &changed, area, Some(rows), true)?;
+        }
+        return crate::chart_design::replaced(host, sheet, part, changed);
     }
     if charts[index].plots.len() != 1 {
         return Err(fail("Only a chart with one plot takes new source data"));
     }
     let shape = SourceShape::of(&charts[index].plots[0].kind);
-    let scatter = shape == SourceShape::Points;
+    let mut layout = crate::chart_source::SourceLayout { rows, headers, categories };
+    with_x_values(shape, area, &mut layout);
+    let categories = layout.categories;
     // A single empty cell leaves the chart without series (Excel Q6, Q21 e5); an empty range of
     // more cells reads its first row and column as labels and plots the rest (Q21 c12, e1-e4).
     let model = host.model();
@@ -4282,11 +4282,6 @@ pub(crate) fn prepare_set_source(
         make_series(host, area, shape, rows, headers, categories, &fail)?
     };
     // Excel keeps every series of a source in a pie or doughnut part (Q17); the ring or circle shows the first.
-    if scatter && categories == 0 && !series.is_empty() {
-        return Err(fail(
-            "Use the first column or row as X values for a scatter chart",
-        ));
-    }
     // Excel (dc-piw0.10 Q17): the series a re-plot reuses keep their uniqueId; each new one takes the
     // chart's next counter, which never goes back.
     let mut series = series;
@@ -4403,7 +4398,6 @@ pub(crate) fn assemble(
     kind: &str,
     series: Vec<calc_doc_model::ChartSeries>,
     count: u32,
-    categories: bool,
     new: NewChart,
     fail: &dyn Fn(&str) -> String,
 ) -> Result<Vec<crate::CellEdit>, String> {
@@ -4465,11 +4459,6 @@ pub(crate) fn assemble(
     let stock = kind == "stock";
     if pie && count != 1 && count > 0 {
         return Err(fail("Select one values series for a pie or doughnut"));
-    }
-    if kind == "scatter" && !categories && count > 0 {
-        return Err(fail(
-            "Use the first column or row as X values for a scatter chart",
-        ));
     }
     let mut axes = if modern {
         ChartAxis::of_2016(plot_kind, kind == "pareto")
