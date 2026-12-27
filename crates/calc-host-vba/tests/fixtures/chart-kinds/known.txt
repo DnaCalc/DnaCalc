@@ -1,0 +1,4 @@
+label 68 7	String Other, 11, 52% Long 5
+label 71 7	String Other, 11, 52% Long 5
+surface parts	Long 3 Long 3
+surface axis 3	Long 3 Long -4142 Long 4 Boolean False Long -4105

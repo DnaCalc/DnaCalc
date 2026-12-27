@@ -2,9 +2,9 @@
 
 use calc_doc_model::{Chart, ChartAxis, ChartErrorBars, ChartPlot, ChartTrendline};
 use calc_host::value::SheetId;
-use calc_host::{ChartDesign, ChartPiece, HostState, PartLook, SeriesEntry, SeriesPlot, label_places, on_secondary, plot_lines, primary_axis, series_lines, series_texts, sizes_text};
+use calc_host::{Automatic, ShownColor, ChartDesign, ChartPiece, HostState, PartLook, SeriesEntry, SeriesPlot, label_places, on_secondary, plot_lines, primary_axis, series_lines, series_texts, sizes_text};
 use calc_skin::grid::Area;
-use calc_skin::{ChartErrorBarsFormat, ChartTrendlineFormat, ErrorBarAmount, ErrorBarSides, ChartLabelsFormat, ChartMarkerFormat, ChartSeriesFormat, AxisLabels, AxisMarks, ChartAxisFormat, ChartAxisFacts, ChartAxisName, ChartPart, ChartChoice, ChartEdit, ChartFacts, ChartFont, ChartLines, ChartLook, ChartSide, ChartSeriesFacts, ChartSeriesTexts, DataTableFacts, ErrorBarFacts, ErrorBars, LabelPlace, LegendPlace, Refusal, SeriesKind, SeriesLook, TextLook, TrendlineKind};
+use calc_skin::{ChartPartLook, LineDash, PartColor, ChartErrorBarsFormat, ChartTrendlineFormat, ErrorBarAmount, ErrorBarSides, ChartLabelsFormat, ChartMarkerFormat, ChartSeriesFormat, AxisLabels, AxisMarks, ChartAxisFormat, ChartAxisFacts, ChartAxisName, ChartPart, ChartChoice, ChartEdit, ChartFacts, ChartFont, ChartLines, ChartLook, ChartSide, ChartSeriesFacts, ChartSeriesTexts, DataTableFacts, ErrorBarFacts, ErrorBars, LabelPlace, LegendPlace, Refusal, SeriesKind, SeriesLook, TextLook, TrendlineKind};
 
 const LEGENDS: [(LegendPlace, &str); 5] = [
     (LegendPlace::Right, "r"),
@@ -139,6 +139,29 @@ fn piece(part: ChartPart) -> ChartPiece {
         ChartPart::DropLines => ChartPiece::DropLines,
         ChartPart::HighLowLines => ChartPiece::HighLowLines,
         ChartPart::UpDownBars => ChartPiece::UpDownBars,
+    }
+}
+
+/// The part of a chart that [`calc_host::chart_looks`] names.
+fn named(piece: ChartPiece) -> ChartPart {
+    match piece {
+        ChartPiece::Title => ChartPart::Title,
+        ChartPiece::Legend => ChartPart::Legend,
+        ChartPiece::LegendEntry(entry) => ChartPart::LegendEntry(entry),
+        ChartPiece::PlotArea => ChartPart::PlotArea,
+        ChartPiece::DataTable => ChartPart::DataTable,
+        ChartPiece::Axis(id) => ChartPart::Axis(id),
+        ChartPiece::AxisTitle(id) => ChartPart::AxisTitle(id),
+        ChartPiece::Gridlines { axis, minor } => ChartPart::Gridlines { axis, minor },
+        ChartPiece::Series(series) => ChartPart::Series(series as u32),
+        ChartPiece::Point { series, point } => ChartPart::Point { series: series as u32, point },
+        ChartPiece::Labels(series) => ChartPart::Labels(series as u32),
+        ChartPiece::Label { series, point } => ChartPart::Label { series: series as u32, point },
+        ChartPiece::ErrorBars(series) => ChartPart::ErrorBars(series as u32),
+        ChartPiece::Trendline { series, line } => ChartPart::Trendline { series: series as u32, line: line as u32 },
+        ChartPiece::DropLines => ChartPart::DropLines,
+        ChartPiece::HighLowLines => ChartPart::HighLowLines,
+        ChartPiece::UpDownBars => ChartPart::UpDownBars,
     }
 }
 
@@ -292,6 +315,44 @@ fn token(color: &calc_doc_model::ShapeColour) -> String {
     }
 }
 
+/// One look of a part as the engine changes it.
+fn part_look(look: &ChartLook) -> Result<PartLook, Refusal> {
+    let shown = |wanted: &Option<calc_skin::FormatColor>| wanted.map(|wanted| crate::drawing_edit::color(wanted).map(|color| token(&color))).transpose();
+    Ok(match look {
+        ChartLook::Fill(wanted) => PartLook::Fill(shown(wanted)?),
+        ChartLook::Blend(blend) => {
+            let made = crate::drawing_edit::blend(blend)?;
+            PartLook::Blend(calc_doc_model::ChartGradient {
+                stops: made.stops.iter().map(|(at, color)| (*at as u32, Some(token(color)))).collect(),
+                angle: made.angle.map(|angle| angle as i32),
+                path: made.path.is_some(),
+                focus: made.focus.map(|sides| sides.map(|side| side as u32)).filter(|sides| *sides != [50_000; 4]),
+                pattern: None,
+            })
+        }
+        ChartLook::Outline(wanted) => PartLook::Line(shown(wanted)?),
+        // A quarter of a point is 3175 EMU.
+        ChartLook::OutlineWidth(quarters) => PartLook::Width(u32::from(*quarters) * 3_175),
+        ChartLook::OutlineDash(dash) => PartLook::Dash(crate::drawing_edit::dash_name(*dash).into()),
+        ChartLook::Shadow(place) => PartLook::Shadow(place.map(crate::drawing_edit::shadow)),
+        ChartLook::FillAutomatic => PartLook::Automatic(Automatic::Fill),
+        ChartLook::OutlineAutomatic => PartLook::Automatic(Automatic::Line),
+        ChartLook::OutlineWidthAutomatic => PartLook::Automatic(Automatic::Width),
+        ChartLook::Font(font) => {
+            if font.underline == Some(true) || font.across.is_some() || font.down.is_some() {
+                return Err(Refusal::NotModelled { owner: "dc-zjsg.6".into(), what: "Underlining or aligning the texts of a chart".into() });
+            }
+            PartLook::Font(calc_host::FontChange {
+                family: font.face.clone(),
+                size: font.size.as_deref().map(crate::drawing_edit::hundredths).transpose()?,
+                bold: font.bold,
+                italic: font.italic,
+                color: font.color.map(crate::drawing_edit::letters).transpose()?.map(|color| color.map(|color| token(&color))),
+            })
+        }
+    })
+}
+
 pub(crate) fn change(edit: &ChartEdit) -> Result<ChartDesign, Refusal> {
     let vertical = |axis: &ChartSide| *axis == ChartSide::Vertical;
     let title = |title: &Option<String>| title.clone().filter(|title| !title.is_empty());
@@ -324,39 +385,12 @@ pub(crate) fn change(edit: &ChartEdit) -> Result<ChartDesign, Refusal> {
         ChartEdit::Formula { part, formula } => ChartDesign::Formula(piece(*part), formula.clone()),
         ChartEdit::Remove(part) => ChartDesign::Remove(piece(*part)),
         ChartEdit::Text { part, text } => ChartDesign::Text(piece(*part), text.clone()),
-        ChartEdit::Look { part, look } => {
-            let shown = |wanted: &Option<calc_skin::FormatColor>| wanted.map(|wanted| crate::drawing_edit::color(wanted).map(|color| token(&color))).transpose();
-            ChartDesign::Look(part.map(piece), match look {
-                ChartLook::Fill(wanted) => PartLook::Fill(shown(wanted)?),
-                ChartLook::Blend(blend) => {
-                    let made = crate::drawing_edit::blend(blend)?;
-                    PartLook::Blend(calc_doc_model::ChartGradient {
-                        stops: made.stops.iter().map(|(at, color)| (*at as u32, Some(token(color)))).collect(),
-                        angle: made.angle.map(|angle| angle as i32),
-                        path: made.path.is_some(),
-                        focus: made.focus.map(|sides| sides.map(|side| side as u32)).filter(|sides| *sides != [50_000; 4]),
-                        pattern: None,
-                    })
-                }
-                ChartLook::Outline(wanted) => PartLook::Line(shown(wanted)?),
-                // A quarter of a point is 3175 EMU.
-                ChartLook::OutlineWidth(quarters) => PartLook::Width(u32::from(*quarters) * 3_175),
-                ChartLook::OutlineDash(dash) => PartLook::Dash(crate::drawing_edit::dash_name(*dash).into()),
-                ChartLook::Shadow(place) => PartLook::Shadow(place.map(crate::drawing_edit::shadow)),
-                ChartLook::Font(font) => {
-                    if font.underline == Some(true) || font.across.is_some() || font.down.is_some() {
-                        return Err(Refusal::NotModelled { owner: "dc-zjsg.6".into(), what: "Underlining or aligning the texts of a chart".into() });
-                    }
-                    PartLook::Font(calc_host::FontChange {
-                        family: font.face.clone(),
-                        size: font.size.as_deref().map(crate::drawing_edit::hundredths).transpose()?,
-                        bold: font.bold,
-                        italic: font.italic,
-                        color: font.color.map(crate::drawing_edit::letters).transpose()?.map(|color| color.map(|color| token(&color))),
-                    })
-                }
-            })
-        }
+        ChartEdit::Look { part, look } => ChartDesign::Look(part.map(piece), part_look(look)?),
+        ChartEdit::PartFormat { part, looks, legend } => ChartDesign::PartFormat {
+            piece: part.map(piece),
+            looks: looks.iter().map(part_look).collect::<Result<_, _>>()?,
+            legend: legend.as_ref().and_then(|(place, over)| Some((LEGENDS.iter().find(|(own, _)| own == place)?.1.to_owned(), *over))),
+        },
         ChartEdit::MatchStyle(part) => ChartDesign::MatchStyle(part.map(piece)),
         ChartEdit::MoveLabel { series, point, by } => ChartDesign::MoveLabel { series: *series as usize, point: *point, by: *by },
         ChartEdit::Place { part, place } => ChartDesign::Place(piece(*part), *place),
@@ -445,6 +479,27 @@ pub(crate) fn change(edit: &ChartEdit) -> Result<ChartDesign, Refusal> {
             }
         }
     })
+}
+
+/// How the parts are drawn that Format Chart Element changes.
+fn looks(chart: &Chart, view: &calc_host::ChartView) -> Vec<ChartPartLook> {
+    let color = |color| match color {
+        ShownColor::Automatic => PartColor::Automatic,
+        ShownColor::None => PartColor::None,
+        ShownColor::Solid(rgb) => crate::query::rgb_channels(&rgb).map_or(PartColor::Other, PartColor::Solid),
+        ShownColor::Other => PartColor::Other,
+    };
+    calc_host::chart_looks(chart, view).into_iter().map(|(own, look)| ChartPartLook {
+        part: own.map(named),
+        fill: look.fill.map(color),
+        line: color(look.line),
+        // A point is 12700 EMU. Two places are what Excel shows.
+        width: look.width.map(|width| ((f64::from(width) / 127.).round() / 100.).to_string()),
+        dash: match look.dash.as_deref() {
+            None => Some(LineDash::Solid),
+            Some(name) => crate::drawing_edit::DASHES.into_iter().find(|dash| crate::drawing_edit::dash_name(*dash) == name),
+        },
+    }).collect()
 }
 
 /// The kind as Insert > Charts names it, or none where that does not offer it.
@@ -553,6 +608,8 @@ pub(crate) fn facts(host: &HostState, sheet: SheetId, chart: &Chart, view: &calc
         axes: axes(host, sheet, chart),
         title_formula: linked(&chart.title_formula),
         fonts: fonts(host, chart, view),
+        looks: looks(chart, view),
+        legend_over: chart.legend.is_some() && chart.looks.legend_over,
         line_choices,
         lines,
         up_down_bars,

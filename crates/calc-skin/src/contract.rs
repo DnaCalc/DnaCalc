@@ -27,7 +27,7 @@ use serde::ser::{self, Serialize};
 /// The contract's major version. Sides with different majors do not talk.
 pub const CONTRACT_MAJOR: u32 = 1;
 /// The contract's minor version. Two sides use the lesser of their minors.
-pub const CONTRACT_MINOR: u32 = 107;
+pub const CONTRACT_MINOR: u32 = 109;
 
 /// A named, optional family of messages introduced after 1.0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -342,6 +342,7 @@ pub const ADDED: &[Added] = &[
     Added { family: "ModelChange", variant: "ChooseSlicerItems", minor: 90, feature: None },
     Added { family: "ModelChange", variant: "ConnectSlicer", minor: 90, feature: None },
     Added { family: "WorkbookRequest", variant: "TellClick", minor: 91, feature: None },
+    Added { family: "WorkbookRequest", variant: "Press", minor: 109, feature: None },
     Added { family: "WorkbookReply", variant: "Clicked", minor: 91, feature: None },
     Added { family: "ViewRequest", variant: "FinishClick", minor: 91, feature: None },
     Added { family: "WorkbookQuery", variant: "PivotItemFormulas", minor: 92, feature: None },
@@ -392,12 +393,17 @@ pub const ADDED: &[Added] = &[
     Added { family: "ChartEdit", variant: "Formula", minor: 103, feature: None },
     Added { family: "ChartEdit", variant: "TrendlineFormat", minor: 104, feature: None },
     Added { family: "ChartEdit", variant: "ErrorBarsFormat", minor: 104, feature: None },
+    Added { family: "ChartEdit", variant: "PartFormat", minor: 108, feature: None },
     Added { family: "ErrorBarSides", variant: "*", minor: 104, feature: None },
     Added { family: "ErrorBarAmount", variant: "*", minor: 104, feature: None },
     Added { family: "DrawingEdit", variant: "Font", minor: 105, feature: None },
     Added { family: "ChartLook", variant: "Font", minor: 105, feature: None },
     Added { family: "DrawingEdit", variant: "Shadow", minor: 106, feature: None },
     Added { family: "ChartLook", variant: "Shadow", minor: 106, feature: None },
+    Added { family: "ChartLook", variant: "FillAutomatic", minor: 108, feature: None },
+    Added { family: "ChartLook", variant: "OutlineAutomatic", minor: 108, feature: None },
+    Added { family: "ChartLook", variant: "OutlineWidthAutomatic", minor: 108, feature: None },
+    Added { family: "PartColor", variant: "*", minor: 108, feature: None },
     Added { family: "ShadowPlace", variant: "*", minor: 106, feature: None },
     Added { family: "ChartLook", variant: "*", minor: 99, feature: None },
     Added { family: "WorkbookQuery", variant: "ChartStyles", minor: 99, feature: None },

@@ -58,7 +58,7 @@ impl Room {
 
 /// A group as it is drawn: in full or in a reduced form, or as one button.
 #[derive(Clone, Debug, PartialEq)]
-struct Drawn {
+pub(crate) struct Drawn {
     form: String,
     button: bool,
     laid: Laid,
@@ -235,7 +235,7 @@ const NAME: &str = "name:";
 
 /// The whole tab. The controls and their order never change with the window's width, so a group that gives way
 /// needs no new form: what is not drawn now is there and unseen.
-fn form(bar: Bar, title: &str, groups: &[Group], room: Room, typed: &BTreeMap<String, String>) -> (Form, Vec<Drawn>) {
+pub(crate) fn form(bar: Bar, title: &str, groups: &[Group], room: Room, typed: &BTreeMap<String, String>) -> (Form, Vec<Drawn>) {
     let tree = bar.shown.get();
     let looks: Vec<Appearance> = tree.iter().map(|node| bar.look(node)).collect();
     // The names that commands have now, and only the controls that are not left out now.

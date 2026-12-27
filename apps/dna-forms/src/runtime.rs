@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
-type Result<T> = std::result::Result<T, String>;
+pub(crate) type Result<T> = std::result::Result<T, String>;
 
 /// After this many steps, minutes of work, a call of the forms library fails rather than hold the page for good.
 const MOST_STEPS: u64 = 10_000_000_000;
@@ -228,7 +228,7 @@ pub struct Board {
     id: i32,
     look: Look,
     /// The form as CalcForms has it now.
-    form: Form,
+    pub(crate) form: Form,
     /// The number of the drawing that was taken last.
     taken: Option<String>,
     /// The pictures that the page has.

@@ -796,16 +796,7 @@ pub(crate) fn ole_member(space: usize, object: &ObjectKey, member: &Member, valu
         _ => {}
     }
     let (session, module) = control_sheet(space, &sheet)?;
-    let call = |member: &str, puts: bool, value: Variant| {
-        let args = [
-            Variant::from_string(module.as_str()),
-            Variant::from_string(name.as_str()),
-            Variant::from_string(member),
-            Variant::from_bool(puts),
-            value,
-        ];
-        call_procedure(&session, sheet::SHEET_CONTROLS_MODULE, OLE_MEMBER, &args)
-    };
+    let call = |member: &str, puts: bool, value: Variant| call_ole_member(&session, &module, name, member, puts, value);
     let puts = matches!(member.invoke, InvokeKind::Put | InvokeKind::Putref);
     let answer = match (own, puts) {
         ("progID", _) => {
@@ -816,6 +807,25 @@ pub(crate) fn ole_member(space: usize, object: &ObjectKey, member: &Member, valu
         (_, false) => call(own, false, Variant::empty())?,
     };
     Some(answer.map_err(|_| (1004, format!("Unable to {} the {} property of the OLEObject class", if puts { "set" } else { "get" }, member.name))))
+}
+
+fn call_ole_member(
+    session: &Rc<calcvba_host::OwnedSession>,
+    module: &str,
+    name: &str,
+    member: &str,
+    puts: bool,
+    value: Variant,
+) -> Option<Result<Variant, calcvba_host::Error>> {
+    let args = [Variant::from_string(module), Variant::from_string(name), Variant::from_string(member), Variant::from_bool(puts), value];
+    call_procedure(session, sheet::SHEET_CONTROLS_MODULE, OLE_MEMBER, &args)
+}
+
+/// Tell the controls on the sheet of `module` where their cells are now ([`sheet::MOVE_SHEET_CELLS`]).
+pub(crate) fn follow_cells(session: Weak<calcvba_host::OwnedSession>, module: &str, cells: &str) {
+    let Some(session) = session.upgrade() else { return };
+    let args = [Variant::from_string(module), Variant::from_string(cells)];
+    let _ = call_procedure(&session, sheet::SHEET_CONTROLS_MODULE, sheet::MOVE_SHEET_CELLS, &args);
 }
 
 /// The control `name` of a sheet, for code that has the sheet as an Object.

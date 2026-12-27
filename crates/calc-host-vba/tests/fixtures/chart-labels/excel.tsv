@@ -1,0 +1,104 @@
+program	Microsoft Excel 16.0 20729
+fresh	ShowRange=Boolean False; ShowValue=Boolean True; ShowCategoryName=Boolean False; ShowSeriesName=Boolean False; ShowLegendKey=Boolean False; ShowBubbleSize=Boolean False; AutoText=Boolean True; Count=Long 4; Texts=3 / 5 / 2 / 6
+without cells ShowRange = True	taken
+without cells ShowRange = True then	ShowRange=Boolean True; ShowValue=Boolean True; ShowCategoryName=Boolean False; ShowSeriesName=Boolean False; ShowLegendKey=Boolean False; ShowBubbleSize=Boolean False; AutoText=Boolean True; Count=Long 4; Texts=3 / 5 / 2 / 6
+insert range	TextRange2
+insert range then	ShowRange=Boolean True; ShowValue=Boolean True; ShowCategoryName=Boolean False; ShowSeriesName=Boolean False; ShowLegendKey=Boolean False; ShowBubbleSize=Boolean False; AutoText=Boolean True; Count=Long 4; Texts=good, 3 / , 5 / 12.5%, 2 / late, 6
+with cells ShowRange = True	taken
+with cells ShowRange = True then	ShowRange=Boolean True; ShowValue=Boolean True; ShowCategoryName=Boolean False; ShowSeriesName=Boolean False; ShowLegendKey=Boolean False; ShowBubbleSize=Boolean False; AutoText=Boolean True; Count=Long 4; Texts=good, 3 / , 5 / 12.5%, 2 / late, 6
+with cells ShowValue = False	taken
+with cells ShowValue = False then	ShowRange=Boolean True; ShowValue=Boolean False; ShowCategoryName=Boolean False; ShowSeriesName=Boolean False; ShowLegendKey=Boolean False; ShowBubbleSize=Boolean False; AutoText=Boolean True; Count=Long 4; Texts=good /  / 12.5% / late
+with cells ShowCategoryName = True	taken
+with cells ShowCategoryName = True then	ShowRange=Boolean True; ShowValue=Boolean False; ShowCategoryName=Boolean True; ShowSeriesName=Boolean False; ShowLegendKey=Boolean False; ShowBubbleSize=Boolean False; AutoText=Boolean True; Count=Long 4; Texts=good, P1 / , P2 / 12.5%, P3 / late, P4
+with cells ShowSeriesName = True	taken
+with cells ShowSeriesName = True then	ShowRange=Boolean True; ShowValue=Boolean False; ShowCategoryName=Boolean True; ShowSeriesName=Boolean True; ShowLegendKey=Boolean False; ShowBubbleSize=Boolean False; AutoText=Boolean True; Count=Long 4; Texts=good, North, P1 / , North, P2 / 12.5%, North, P3 / late, North, P4
+with cells Separator = ; 	taken
+with cells Separator = ;  then	ShowRange=Boolean True; ShowValue=Boolean False; ShowCategoryName=Boolean True; ShowSeriesName=Boolean True; ShowLegendKey=Boolean False; ShowBubbleSize=Boolean False; AutoText=Boolean True; Count=Long 4; Texts=good; North; P1 / ; North; P2 / 12.5%; North; P3 / late; North; P4
+cell changed	ShowRange=Boolean True; ShowValue=Boolean False; ShowCategoryName=Boolean True; ShowSeriesName=Boolean True; ShowLegendKey=Boolean False; ShowBubbleSize=Boolean False; AutoText=Boolean True; Count=Long 4; Texts=good; North; P1 / ; North; P2 / 12.5%; North; P3 / late; North; P4
+cell filled	ShowRange=Boolean True; ShowValue=Boolean False; ShowCategoryName=Boolean True; ShowSeriesName=Boolean True; ShowLegendKey=Boolean False; ShowBubbleSize=Boolean False; AutoText=Boolean True; Count=Long 4; Texts=good; North; P1 / ; North; P2 / 12.5%; North; P3 / late; North; P4
+row inserted	ShowRange=Boolean True; ShowValue=Boolean False; ShowCategoryName=Boolean True; ShowSeriesName=Boolean True; ShowLegendKey=Boolean False; ShowBubbleSize=Boolean False; AutoText=Boolean True; Count=Long 4; Texts=good; North; P1 / ; North; P2 / 12.5%; North; P3 / late; North; P4
+insert shorter range	done
+insert shorter range then	ShowRange=Boolean True; ShowValue=Boolean False; ShowCategoryName=Boolean True; ShowSeriesName=Boolean True; ShowLegendKey=Boolean False; ShowBubbleSize=Boolean False; AutoText=Boolean True; Count=Long 4; Texts=1; North; P1 / 2; North; P2 / 3; North; P3 / North; P4
+insert bad range	done
+insert value in all	done
+after both	ShowRange=Boolean True; ShowValue=Boolean False; ShowCategoryName=Boolean True; ShowSeriesName=Boolean True; ShowLegendKey=Boolean False; ShowBubbleSize=Boolean False; AutoText=Boolean True; Count=Long 4; Texts=North; P1 / North; P2 / North; P3 / North; P4
+with cells ShowRange = False	taken
+with cells ShowRange = False then	ShowRange=Boolean False; ShowValue=Boolean False; ShowCategoryName=Boolean True; ShowSeriesName=Boolean True; ShowLegendKey=Boolean False; ShowBubbleSize=Boolean False; AutoText=Boolean True; Count=Long 4; Texts=North; P1 / North; P2 / North; P3 / North; P4
+label field 2	done
+label field 2 then	String P2; AutoText=Boolean False; Caption=String P2
+label field 4	done
+label field 4 then	String P2North; AutoText=Boolean False; Caption=String P2North
+label field 5	done
+label field 5 then	String P2North5; AutoText=Boolean False; Caption=String P2North5
+label field 3	done
+label field 3 then	String P2North5[PERCENTAGE]; AutoText=Boolean False; Caption=String P2North5[PERCENTAGE]
+label field 1	done
+label field 1 then	String P2North5[PERCENTAGE][BUBBLESIZE]; AutoText=Boolean False; Caption=String P2North5[PERCENTAGE][BUBBLESIZE]
+field at 0	done
+field at 0 then	String 2Own text
+range at 3	done
+range at 3 then	String 2Ow[CELLRANGE]n text; ShowRange=Boolean False
+one label ShowRange	done
+one label then	ShowRange=Boolean False; ShowValue=Boolean True; ShowCategoryName=Boolean False; ShowSeriesName=Boolean False; ShowLegendKey=Boolean False; ShowBubbleSize=Boolean False; AutoText=Boolean False; Count=Long 4; Texts=3 / P2North5[PERCENTAGE][BUBBLESIZE] / 2Ow[CELLRANGE]n text / 6
+value changed	ShowRange=Boolean False; ShowValue=Boolean True; ShowCategoryName=Boolean False; ShowSeriesName=Boolean False; ShowLegendKey=Boolean False; ShowBubbleSize=Boolean False; AutoText=Boolean False; Count=Long 4; Texts=3 / P2North5[PERCENTAGE][BUBBLESIZE] / 2Ow[CELLRANGE]n text / 6
+ApplyDataLabels with key	done
+ApplyDataLabels with key then	ShowRange=Boolean False; ShowValue=Boolean True; ShowCategoryName=Boolean False; ShowSeriesName=Boolean False; ShowLegendKey=Boolean True; ShowBubbleSize=Boolean False; AutoText=Boolean True; Count=Long 4; Texts=3 / 11 / 2 / 6
+line ShowValue = False	taken
+line ShowValue = False then	no labels
+line ShowBubbleSize = True	error 5 Invalid procedure call or argument
+line ShowBubbleSize = True then	ShowRange=Boolean False; ShowValue=Boolean True; ShowCategoryName=Boolean False; ShowSeriesName=Boolean False; ShowLegendKey=Boolean False; ShowBubbleSize=Boolean False; AutoText=Boolean True; Count=Long 4; Texts=3 / 11 / 2 / 6
+HorizontalAlignment = -4131	Long -4131
+VerticalAlignment = -4131	Long -4108
+one HorizontalAlignment = -4131	Long -4131; all Long -4131
+HorizontalAlignment = -4152	Long -4152
+VerticalAlignment = -4152	Long -4108
+one HorizontalAlignment = -4152	Long -4152; all Long -4152
+HorizontalAlignment = -4108	Long -4108
+VerticalAlignment = -4108	Long -4108
+one HorizontalAlignment = -4108	Long -4108; all Long -4108
+HorizontalAlignment = -4130	Long -4130
+VerticalAlignment = -4130	Long -4108
+one HorizontalAlignment = -4130	Long -4130; all Long -4130
+HorizontalAlignment = -4117	Long -4117
+VerticalAlignment = -4117	Long -4108
+one HorizontalAlignment = -4117	Long -4117; all Long -4117
+HorizontalAlignment = 1	Long -4131
+VerticalAlignment = 1	Long -4108
+one HorizontalAlignment = 1	Long -4131; all Long -4131
+HorizontalAlignment = -4160	error -2147467259 Automation error|Unspecified error ; Long -4131
+VerticalAlignment = -4160	Long -4108
+one HorizontalAlignment = -4160	error -2147467259 Method 'HorizontalAlignment' of object 'DataLabel' failed
+title HorizontalAlignment = -4131	Long -4131
+title VerticalAlignment = -4131	Long -4108
+title HorizontalAlignment = -4152	Long -4152
+title VerticalAlignment = -4152	Long -4108
+title HorizontalAlignment = -4108	Long -4108
+title VerticalAlignment = -4108	Long -4108
+title HorizontalAlignment = -4130	Long -4130
+title VerticalAlignment = -4130	Long -4108
+title HorizontalAlignment = -4117	Long -4117
+title VerticalAlignment = -4117	Long -4108
+title HorizontalAlignment = -4160	error -2147467259 Method 'HorizontalAlignment' of object 'ChartTitle' failed; Long -4117
+title VerticalAlignment = -4160	Long -4108
+title HorizontalAlignment = -4107	error -2147467259 Method 'HorizontalAlignment' of object 'ChartTitle' failed; Long -4117
+title VerticalAlignment = -4107	Long -4108
+title ReadingOrder = -5004	Long -5004
+title ReadingOrder = -5003	Long -5003
+title ReadingOrder = -5002	Long -5002
+title ReadingOrder = 7	error -2147467259 Method 'ReadingOrder' of object 'ChartTitle' failed; Long -5002
+trendline of a line	Long -4105; Long 1
+bubble sizes	done
+bubble sizes then	ShowRange=Boolean False; ShowValue=Boolean False; ShowCategoryName=Boolean False; ShowSeriesName=Boolean False; ShowLegendKey=Boolean False; ShowBubbleSize=Boolean True; AutoText=Boolean True; Count=Long 4; Texts=1 / 2 / 3 / 4
+bubble ShowValue = True	taken
+bubble ShowValue = True then	ShowRange=Boolean False; ShowValue=Boolean True; ShowCategoryName=Boolean False; ShowSeriesName=Boolean False; ShowLegendKey=Boolean False; ShowBubbleSize=Boolean True; AutoText=Boolean True; Count=Long 4; Texts=3, 1 / 11, 2 / 2, 3 / 6, 4
+bubble ShowCategoryName = True	taken
+bubble ShowCategoryName = True then	ShowRange=Boolean False; ShowValue=Boolean True; ShowCategoryName=Boolean True; ShowSeriesName=Boolean False; ShowLegendKey=Boolean False; ShowBubbleSize=Boolean True; AutoText=Boolean True; Count=Long 4; Texts=1, 3, 1 / 2, 11, 2 / 3, 2, 3 / 4, 6, 4
+pie ShowRange = True	taken
+pie ShowRange = True then	ShowRange=Boolean True; ShowValue=Boolean False; ShowCategoryName=Boolean False; ShowSeriesName=Boolean False; ShowLegendKey=Boolean True; ShowBubbleSize=Boolean False; AutoText=Boolean True; Count=Long 4; Texts=better, 14% / 7, 50% / 12.5%, 9% / late, 27%
+pie ShowCategoryName = True	taken
+pie ShowCategoryName = True then	ShowRange=Boolean True; ShowValue=Boolean False; ShowCategoryName=Boolean True; ShowSeriesName=Boolean False; ShowLegendKey=Boolean True; ShowBubbleSize=Boolean False; AutoText=Boolean True; Count=Long 4; Texts=better|P1|14% / 7|P2|50% / 12.5%|P3|9% / late|P4|27%
+own file chart 1	ShowRange=Boolean False; ShowValue=Boolean False; ShowCategoryName=Boolean True; ShowSeriesName=Boolean True; ShowLegendKey=Boolean False; ShowBubbleSize=Boolean False; AutoText=Boolean True; Count=Long 4; Texts=North; P1 / North; P2 / North; P3 / North; P4
+own file chart 2	ShowRange=Boolean False; ShowValue=Boolean True; ShowCategoryName=Boolean False; ShowSeriesName=Boolean False; ShowLegendKey=Boolean False; ShowBubbleSize=Boolean False; AutoText=Boolean False; Count=Long 4; Texts=3 / P2North11[PERCENTAGE][BUBBLESIZE] / 2Ow[CELLRANGE]n text / 6
+own file chart 3	ShowRange=Boolean False; ShowValue=Boolean True; ShowCategoryName=Boolean False; ShowSeriesName=Boolean False; ShowLegendKey=Boolean False; ShowBubbleSize=Boolean False; AutoText=Boolean True; Count=Long 4; Texts=3 / 11 / 2 / 6
+own file chart 4	ShowRange=Boolean False; ShowValue=Boolean True; ShowCategoryName=Boolean True; ShowSeriesName=Boolean False; ShowLegendKey=Boolean False; ShowBubbleSize=Boolean True; AutoText=Boolean True; Count=Long 4; Texts=1, 3, 1 / 2, 11, 2 / 3, 2, 3 / 4, 6, 4
+own file chart 5	ShowRange=Boolean True; ShowValue=Boolean False; ShowCategoryName=Boolean True; ShowSeriesName=Boolean False; ShowLegendKey=Boolean True; ShowBubbleSize=Boolean False; AutoText=Boolean True; Count=Long 4; Texts=better|P1|14% / 7|P2|50% / 12.5%|P3|9% / late|P4|27%

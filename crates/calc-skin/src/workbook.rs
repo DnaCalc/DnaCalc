@@ -2758,6 +2758,9 @@ pub enum ChartEdit {
     Colors(u8),
     /// How a part is drawn, or the chart's area where there is no part. New in 1.99.
     Look { part: Option<ChartPart>, look: ChartLook },
+    /// Format Chart Element: these looks of a part all at once, in their order. For the legend also where it stands, and
+    /// whether it lies over the plot. New in 1.108.
+    PartFormat { part: Option<ChartPart>, looks: Vec<ChartLook>, legend: Option<(LegendPlace, bool)> },
     /// A part, or the whole chart, looks as the chart's style says again. New in 1.99.
     MatchStyle(Option<ChartPart>),
 }
@@ -2778,6 +2781,10 @@ pub enum ChartLook {
     Font(TextLook),
     /// A shadow under it, or none. New in 1.106.
     Shadow(Option<ShadowPlace>),
+    /// The inside, the color of the line and its width as the chart's style has them. New in 1.108.
+    FillAutomatic,
+    OutlineAutomatic,
+    OutlineWidthAutomatic,
 }
 
 impl ChartLook {

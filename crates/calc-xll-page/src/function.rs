@@ -124,6 +124,7 @@ fn enter(
     awaited: Option<u64>,
 ) -> Result<Entered, String> {
     let failed = |error| Ok(Entered::Value(CalcValue::error(error)));
+    let _reading = reading_with(context.as_ref().and_then(|context| context.environment()));
     let signature = &registration.signature;
     if !registration.is_live() || addin.state.borrow().closed {
         return failed(WorksheetErrorCode::Name);
@@ -175,6 +176,12 @@ fn enter(
                 Err((_, why)) if why.contains("dc-snz.") => return Err(why),
                 Err(_) => return failed(WorksheetErrorCode::Value),
             };
+            if let Some(number) = value.as_number() {
+                match whole_argument(*kind, number) {
+                    Some(number) => value = CalcValue::number(number),
+                    None => return failed(WorksheetErrorCode::Num),
+                }
+            }
         }
         put(*kind, &value, &mut request, &mut addin.state.borrow_mut().sheets, here)?;
     }
@@ -201,10 +208,6 @@ fn put(
     sheets: &mut SheetMap,
     here: Option<calc_value::SheetId>,
 ) -> Result<(), String> {
-    let within = |low: f64, high: f64, what: &str| {
-        let number = numeric(value)?.trunc();
-        if (low..=high).contains(&number) { Ok(number) } else { Err(format!("XLL {what} out of range")) }
-    };
     match kind {
         XllType::Oper12Reference => {
             if let Some([area]) = value.as_reference().map(|reference| reference.areas())
@@ -216,24 +219,14 @@ fn put(
             out.value(value, sheets)
         }
         XllType::Oper12 => out.value(value, sheets),
-        XllType::Double | XllType::DoublePointer => {
+        // [`whole_argument`] made the number whole where the type asks for it.
+        XllType::Double | XllType::DoublePointer | XllType::UShort | XllType::Short | XllType::ShortPointer | XllType::Int
+        | XllType::IntPointer => {
             out.number(numeric(value)?);
             Ok(())
         }
         XllType::Boolean | XllType::BooleanPointer => {
             out.value(&CalcValue::logical(numeric(value)? != 0.), sheets)
-        }
-        XllType::UShort => {
-            out.number(within(0., 65535., "unsigned short")?);
-            Ok(())
-        }
-        XllType::Short | XllType::ShortPointer => {
-            out.number(within(f64::from(i16::MIN), f64::from(i16::MAX), "short")?);
-            Ok(())
-        }
-        XllType::Int | XllType::IntPointer => {
-            out.number(within(f64::from(i32::MIN), f64::from(i32::MAX), "int")?);
-            Ok(())
         }
         XllType::Fp12 => {
             let numbers = |value: &CalcValue| value.as_number().is_some();

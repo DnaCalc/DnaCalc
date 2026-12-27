@@ -192,7 +192,7 @@ fn show_series(state: &mut State, looks: &[(String, SeriesLook)], at: usize) {
     }
 }
 
-pub static FAMILIES: [Family; 10] = [
+pub static FAMILIES: [Family; 11] = [
     Family {
         commit: |state, target| {
             let kind = KINDS.iter().find(|(_, label)| state.choice(KIND) == Some(*label)).map(|(kind, _)| *kind).ok_or("Choose a chart type.");
@@ -245,6 +245,7 @@ pub static FAMILIES: [Family; 10] = [
     super::chart_series::LABELS_FAMILY,
     super::chart_analysis::TRENDLINE_FAMILY,
     super::chart_analysis::ERROR_BARS_FAMILY,
+    super::chart_part::FAMILY,
     Family {
         commit: |state, target| {
             let text = |field| Some(state.text(field).trim().to_owned()).filter(|text: &String| !text.is_empty());

@@ -1,0 +1,27 @@
+panes	PointsToScreenPixelsX	0/0
+interior of Point, type 51	ColorIndex = xlNone	-2/-4142/-4142, Fill 0/16777215
+interior of Point, type 51	Pattern = xlSolid	16777215/2/1, Fill -1/16777215
+interior of Point, type 51	Pattern = xlNone	-2/-4142/1, Fill 0/1971210
+interior of Series, type 4	at first	8544277/-4105/-4105, Fill -1/0
+interior of Series, type 4	ColorIndex = 6	65535/6/1, Fill -1/65535
+interior of Series, type 4	Pattern = xlSolid	16777215/2/1, Fill -1/16777215
+interior of Series, type 4	Color	1971210/1/1, Fill -1/1971210
+interior of Series, type 4	Pattern = xlNone	-2/-4142/1, Fill 0/0
+interior of Series, type 4	ColorIndex = xlAutomatic	8544277/-4105/-4105, Fill -1/0
+interior of Series, type 4	ColorIndex = 57	0/1/1, Fill -1/0
+interior of Series, type 4	ColorIndex = 2	16777215/2/1, Fill -1/16777215
+interior of Point, type 4	at first	16777215/2/1, Fill -1/16777215
+interior of Point, type 4	ColorIndex = 6	65535/6/1, Fill -1/65535
+interior of Point, type 4	Pattern = xlSolid	16777215/2/1, Fill -1/16777215
+interior of Point, type 4	Color	1971210/1/1, Fill -1/1971210
+interior of Point, type 4	Pattern = xlNone	-2/-4142/1, Fill 0/0
+interior of Point, type 4	ColorIndex = xlAutomatic	16777215/2/1, Fill -1/16777215
+interior of Point, type 4	ColorIndex = 57	0/1/1, Fill -1/0
+interior of Point, type 4	ColorIndex = 2	16777215/2/1, Fill -1/16777215
+interior of PlotArea, type 5	at first	16777215/-4105/-4105, Fill -1/0
+interior of PlotArea, type 5	ColorIndex = xlNone	-2/-4105/-4105, Fill -1/0
+interior of PlotArea, type 5	ColorIndex = xlAutomatic	-2/-4105/-4105, Fill -1/0
+interior of Point, type 5	ColorIndex = xlNone	-2/-4142/-4142, Fill 0/16777215
+interior of Point, type 5	Pattern = xlSolid	16777215/2/1, Fill -1/16777215
+interior of Point, type 5	Pattern = xlNone	-2/-4142/1, Fill 0/1971210
+interior of Point, type 5	ColorIndex = xlAutomatic	16777215/2/1, Fill -1/16777215

@@ -118,11 +118,17 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         .when("!editing")
         .args(Args::Schema(json!({ "type": "string" })))
         .state(StateBinding::Chart(ChartState::Part)),
-        ViewCommand::new(view, "grid.format-chart-part", "Format Selection", &[], move |_| {
-            let open = opened(untrack(|| dna_kit::charts::chosen_part(session))).ok_or("Choose an axis, a series, its labels, a trendline or error bars in the chart first.")?;
+        ViewCommand::new(view, "grid.format-chart-part", "Format Selection", &[], move |invocation| {
+            // A menu names the part to format; otherwise it is the chosen one.
+            if let Some(wanted) = invocation.args.as_str() {
+                let chart = session.local::<ActiveChart>().0.get_untracked().ok_or("Select one chart.")?;
+                charts::choose_part(session, chart_parts::first(&chart.facts, wanted)?);
+            }
+            let open = opened(untrack(|| dna_kit::charts::chosen_part(session))).ok_or("This part of a chart has no settings of its own.")?;
             session.command(open).map(|_| ()).map_err(|_| "There is nothing to format there.".into())
         })
         .when("!editing && writable")
+        .args(Args::Schema(json!({ "type": ["string", "null"] })))
         .state(StateBinding::Chart(ChartState::Any)),
         ViewCommand::new(view, "grid.chart-match-style", "Reset to Match Style", &[], move |_| {
             let part = untrack(|| dna_kit::charts::chosen_part(session));
@@ -191,16 +197,39 @@ pub(super) fn trendline(session: Session, label: &str, kind: TrendlineKind, forw
     design(session, label, |_| ChartEdit::Trendline(Some(line)))
 }
 
-/// The dialog for the settings of a part.
+/// The dialog of the parts that have none of their own.
+pub(super) const PART_WINDOW: &str = "classic.format-chart-part";
+
+/// What the menu of the selected chart calls that dialog.
+pub(super) fn part_entry(part: Option<calc_skin::ChartPart>) -> &'static str {
+    use calc_skin::ChartPart as Part;
+    match part {
+        Some(Part::Title) => "Format Chart Title...",
+        Some(Part::Legend) => "Format Legend...",
+        Some(Part::PlotArea) => "Format Plot Area...",
+        Some(Part::DataTable) => "Format Data Table...",
+        Some(Part::AxisTitle(_)) => "Format Axis Title...",
+        Some(Part::Gridlines { .. }) => "Format Gridlines...",
+        Some(Part::DropLines) => "Format Drop Lines...",
+        Some(Part::HighLowLines) => "Format High-Low Lines...",
+        Some(Part::UpDownBars) => "Format Up/Down Bars...",
+        _ => "Format Chart Area...",
+    }
+}
+
+/// The dialog for the settings of a part, or of the chart itself.
 pub(super) fn opened(part: Option<calc_skin::ChartPart>) -> Option<&'static str> {
     use calc_skin::ChartPart as Part;
-    match part? {
-        Part::Axis(_) | Part::AxisTitle(_) | Part::Gridlines { .. } => Some("classic.format-axis"),
+    let Some(part) = part else { return Some(PART_WINDOW) };
+    match part {
+        Part::Axis(_) => Some("classic.format-axis"),
         Part::Series(_) | Part::Point { .. } => Some("classic.format-series"),
         Part::Labels(_) | Part::Label { .. } => Some("classic.format-labels"),
         Part::Trendline { .. } => Some("classic.format-trendline"),
         Part::ErrorBars(_) => Some("classic.format-error-bars"),
-        _ => None,
+        Part::LegendEntry(_) => None,
+        Part::Title | Part::Legend | Part::PlotArea | Part::DataTable | Part::AxisTitle(_) | Part::Gridlines { .. }
+        | Part::DropLines | Part::HighLowLines | Part::UpDownBars => Some(PART_WINDOW),
     }
 }
 

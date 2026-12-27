@@ -210,7 +210,7 @@ pub use object_copy::{ChartDestination, ObjectCopy};
 pub use drawing_edit::{DrawingChange, NewObject, ShapeFontChange};
 pub use chart_quick::{laid_out as chart_laid_out, layouts_of as chart_layouts_of};
 pub use chart_styles::{is_color as is_chart_color, is_style as is_chart_style, restyle as restyle_chart, shown_colors as shown_chart_colors, style_of as chart_style_of, styles_of as chart_styles_of};
-pub use chart_design::{FontChange, ShownFont, chart_font, ChartDesign, ChartPiece, ObjectsChange, PartLook, AxisSettings, SeriesSettings, SeriesEntry, SeriesPlot, label_places, on_secondary, plot_lines, primary_axis, series_lines};
+pub use chart_design::{Automatic, ShownColor, ShownLook, chart_looks, FontChange, ShownFont, chart_font, ChartDesign, ChartPiece, ObjectsChange, PartLook, AxisSettings, SeriesSettings, SeriesEntry, SeriesPlot, label_places, on_secondary, plot_lines, primary_axis, series_lines};
 mod chart_source;
 mod command;
 mod domain;
@@ -307,7 +307,7 @@ pub use session::{
     SkinEditUnit, SkinIntent, SkinMove, SubscriptionId, UNDO_LIMIT, replay, watch_calculations,
 };
 pub use session_command::SessionCommand;
-pub use state::{HostOptions, HostState, OpenFailure, OpenReport, PreparedWorkbook, RecalcContext};
+pub use state::{ActiveXCellsState, HostOptions, HostState, OpenFailure, OpenReport, PreparedWorkbook, RecalcContext};
 pub use validation::{
     ErrorStyle, ValidationFailure, ValidationRule, ValidationScan, ValidationStatus,
     editable_validation_list, validation_areas, validation_editable,

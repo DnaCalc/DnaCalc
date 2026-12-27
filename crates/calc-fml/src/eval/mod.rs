@@ -104,6 +104,9 @@ pub struct CompiledPlan {
     indirect_spill_anchor: bool,
     name_bindings: Box<[crate::reference::NameBindingProof]>,
     callable_bindings: Box<[crate::CallableBindingProof]>,
+    /// The C API add-ins' functions that the formula names bare: the register ID and the block that calls the function
+    /// with what its frame holds ([`FRAME_ARGUMENTS`]).
+    registered: Box<[(u64, usize)]>,
     /// The blocks `[first, end)` of each defined name's body, a nested name's inside its user's.
     name_ranges: Box<[(usize, usize)]>,
     /// The source span of each node that pushes a value, by the instruction that completes it,
@@ -299,6 +302,15 @@ impl CompiledPlan {
     /// Returns the callable namespace probes retained when compiling the plan.
     pub fn callable_bindings(&self) -> &[crate::CallableBindingProof] {
         &self.callable_bindings
+    }
+
+    /// The block that calls the add-in's function whose register ID `callee` is.
+    fn registered_call(&self, callee: &CalcValue) -> Option<usize> {
+        if self.registered.is_empty() || callee.callable_value().is_some() {
+            return None;
+        }
+        let number = callee.as_number()?;
+        self.registered.iter().find(|(id, _)| *id as f64 == number).map(|(_, block)| *block)
     }
     /// Returns the defined-name namespace probes retained when compiling the plan.
     pub fn name_bindings(&self) -> &[crate::reference::NameBindingProof] {
@@ -930,6 +942,9 @@ enum Admission {
     /// not modelled.
     Refuse,
 }
+
+/// The count of a [`Instruction::UserCall`] that takes every value of its block's own stack: a call through a value.
+const FRAME_ARGUMENTS: usize = usize::MAX;
 
 /// One step of a plan.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

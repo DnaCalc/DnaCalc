@@ -49,6 +49,7 @@ pub mod table_design;
 pub mod chart_analysis;
 pub mod chart_axis;
 pub mod chart_data;
+mod chart_part;
 pub mod chart_series;
 mod chart_design;
 pub mod outline_group;
@@ -99,6 +100,7 @@ pub const FAMILIES: &[&Family] = &[
     &chart_design::FAMILIES[7],
     &chart_design::FAMILIES[8],
     &chart_design::FAMILIES[9],
+    &chart_design::FAMILIES[10],
     &outline_group::GROUP_FAMILY,
     &outline_group::UNGROUP_FAMILY,
     &outline_group::SHOW_DETAIL_FAMILY,

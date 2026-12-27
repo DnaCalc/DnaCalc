@@ -115,6 +115,38 @@ pub struct ChartFacts {
     /// How its texts look, by the part. The chart itself stands for the text that says nothing else. New in 1.105.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fonts: Vec<ChartFont>,
+    /// How its parts are drawn that Format Chart Element changes. New in 1.108.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub looks: Vec<ChartPartLook>,
+    /// The legend lies over the plot, which then leaves it no room. New in 1.108.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub legend_over: bool,
+}
+
+/// How a part of a chart is drawn. New in 1.108.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChartPartLook {
+    /// The part, or none for the chart itself.
+    pub part: Option<crate::ChartPart>,
+    /// Its inside, or none for a part that is only a line.
+    pub fill: Option<PartColor>,
+    /// Its line or outline.
+    pub line: PartColor,
+    /// How wide that is in points, or none where the chart does not say.
+    pub width: Option<String>,
+    /// How it is broken into dashes, or none for a way that [`crate::LineDash`] does not have.
+    pub dash: Option<crate::LineDash>,
+}
+
+/// The color of a part of a chart. New in 1.108.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PartColor {
+    /// What the chart's style gives it.
+    Automatic,
+    None,
+    Solid([u8; 3]),
+    /// Colors that run into each other, a pattern, or a color that is not known.
+    Other,
 }
 
 /// How the text of a part of a chart looks. New in 1.105.

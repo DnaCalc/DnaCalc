@@ -231,6 +231,26 @@ mod tests {
         Button { id: id.into(), caption: id.into(), ..Button::default() }
     }
 
+    /// Native-only: measures with Windows' letters in place of the page's.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_question_shows_its_letters_whole() {
+        dna_forms::measure_as_windows().unwrap();
+        let size = |text: &str, widest: f64| dna_forms::text_size(text, false, Some(widest));
+        let field = |label| Field { label, value: Value::Text("Quarterly, page (g)".into()), ..Field::default() };
+        let text = |text: &str| (text.to_owned(), Vec::new());
+        let question = Question {
+            icon: Some(Icon { name: "question", label: "Question", ground: "", mark: "" }),
+            texts: vec![text("Do you want to keep it, or empty the copy?\nYou may (again)"), text("One line, by itself, gjpqy.")],
+            entry: Some(field("Copy, by:")),
+            kinds: Some(Field { rows: vec!["Any type (*.*)".into()], value: Value::Rows(vec![0]), ..field("Type:") }),
+            after: vec![text("Type a name, please."), text(&"Every page, again. ".repeat(30))],
+            buttons: vec![button("Yes, copy"), button("Try again (slowly)")],
+            ..Question::default()
+        };
+        assert_eq!(dna_forms::cut_text(&form(&question, &size)).unwrap(), [""; 0]);
+    }
+
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn everything_in_a_question_has_its_own_room() {

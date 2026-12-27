@@ -1,7 +1,7 @@
 //! Only owned values and request messages cross this boundary. The evaluator and its
 //! borrowed reader remain on the main lane; native calls and their frees use one worker.
 use crate::native::{Module, Registration, State, XllFunction};
-use calc_xll_abi::coerce;
+use calc_xll_abi::{coerce, reading_here, reading_with};
 use calc_func::UserFunctionContext;
 use calc_value::{CalcValue, CellKey, ReferenceLike};
 use std::{
@@ -278,6 +278,7 @@ pub(crate) fn submit(
     }
     let arguments = arguments.to_vec();
     let arguments_for_owner = arguments.clone();
+    let reading = reading_here();
     // The owner keeps both native modules resident from enqueue through the
     // physical return, including when the evaluator drops its activation.
     let mut pending = crate::callbacks::owned_pending(
@@ -360,6 +361,7 @@ pub(crate) fn submit(
                     sender: sender.clone(),
                     caller,
                 };
+                let _reading = reading_with(reading);
                 let start = Instant::now();
                 let result = adapter.invoke_inline(
                     &arguments,

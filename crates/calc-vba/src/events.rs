@@ -119,6 +119,12 @@ impl LoadedProject {
     pub fn build_sheet_controls(&self) {
         crate::calcforms::build_sheet_controls(self.session.form_session());
     }
+    /// Where the cells of the controls on the sheet of `module` are now: a line for each control with its name, its linked
+    /// cell and the cells of its list, separated by tabs. Before [`Self::build_sheet_controls`], so that no control writes
+    /// to the cell that was its own. The workbook's session must be lent.
+    pub fn follow_control_cells(&self, module: &str, cells: &str) {
+        crate::calcforms::follow_cells(self.session.form_session(), module, cells);
+    }
     /// The controls on the sheet of `module` as they are now, after `known`, their last drawing, and the text
     /// that a Ctrl+C in one of them took. Their cells are read, so the workbook's session must be lent.
     pub fn draw_sheet_controls(

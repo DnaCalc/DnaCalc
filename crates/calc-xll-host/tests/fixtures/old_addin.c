@@ -1,5 +1,5 @@
 /*
- * Functions with the types P and R: they take and return the XLOPER of Excel 2003. Seen(x) and SeenRef(x) say what they
+ * Functions with the types P and R, and a few of the newer types: they take and return the XLOPER of Excel 2003. Seen(x) and SeenRef(x) say what they
  * got, Back(n) returns one of several results, and Freed() counts what came back to xlAutoFree.
  */
 #include "xlcall.h"
@@ -57,12 +57,30 @@ EXPORT LPXLOPER WINAPI Back(double which) {
     }
     return &back;
 }
+/* What a function of the newer types gets: XLOPER12, int, short, unsigned short and double. */
+static LPXLOPER12 said(const char *what, double number) {
+    static XLOPER12 back;
+    static XCHAR room[60];
+    char chars[60];
+    snprintf(chars, sizeof chars, "%s %.12g", what, number);
+    return text(&back, room, chars);
+}
+EXPORT LPXLOPER12 WINAPI Any(LPXLOPER12 x) {
+    LPXLOPER12 last = x->xltype == xltypeMulti ? x->val.array.lparray + x->val.array.rows * x->val.array.columns - 1 : x;
+    return last->xltype == xltypeErr ? said(last == x ? "err" : "last err", last->val.err) : said("type", x->xltype);
+}
+EXPORT LPXLOPER12 WINAPI Whole(int x) { return said("int", x); }
+EXPORT LPXLOPER12 WINAPI Half(short x) { return said("short", x); }
+EXPORT LPXLOPER12 WINAPI Bare(unsigned short x) { return said("ushort", x); }
+EXPORT LPXLOPER12 WINAPI Real(double x) { return said("double", x); }
+EXPORT LPXLOPER12 WINAPI Strange(double any) { static XLOPER12 back; back.xltype = 0x200; back.val.num = any; return &back; }
 EXPORT void WINAPI Change(LPXLOPER x) { x->xltype = xltypeNum; x->val.num = 77; }
 EXPORT double WINAPI Freed(double any) { return freed + 0 * any; }
 EXPORT void WINAPI xlAutoFree(LPXLOPER x) { if (x->val.num == 8) freed++; }
 
 EXPORT int WINAPI xlAutoOpen(void) {
-    static const char *functions[][2] = {{"Seen", "QP"}, {"SeenRef", "QR"}, {"Back", "PB"}, {"Change", "1P"}, {"Freed", "BB!"}};
+    static const char *functions[][2] = {{"Seen", "QP"}, {"SeenRef", "QR"}, {"Back", "PB"}, {"Change", "1P"}, {"Freed", "BB!"},
+                                         {"Any", "QQ"}, {"Whole", "QJ"}, {"Half", "QI"}, {"Bare", "QH"}, {"Real", "QB"}, {"Strange", "QB"}};
     XLOPER12 module, name, type;
     XCHAR rooms[2][20];
     size_t i;

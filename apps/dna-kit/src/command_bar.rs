@@ -1404,6 +1404,41 @@ pub fn ribbon(session: Session, id: String, tabs: Vec<ViewToolbar>, folded: Sign
     ribbon_with(session, id, Signal::stored(tabs), Vec::new(), BTreeMap::new(), folded, unfold)
 }
 
+/// The tabs of a registered ribbon profile, contextual ones too, as their forms are now in a window of `width` CSS
+/// pixels, each with its name. `low`: a window without room for three lines. For tests that look at what is drawn
+/// without a page.
+pub fn ribbon_forms(session: Session, profile: &str, width: f64, low: bool) -> Vec<(String, dna_forms::Form)> {
+    let steps = profile_steps(profile);
+    let tabs = profile_tabs(profile).unwrap_or_default();
+    let tabs = tabs.into_iter().chain(profile_contextual(profile).into_iter().flat_map(|set| set.tabs));
+    tabs.map(|tab| {
+        let groups = ribbon_groups(&tab.items);
+        let parts: Vec<_> = groups.iter().map(|(label, nodes)| Group { label: label.clone(), count: nodes.len() }).collect();
+        let nodes: Vec<_> = groups.into_iter().flat_map(|(_, nodes)| nodes).collect();
+        let bar = Bar {
+            session,
+            kind: BarKind::Group,
+            checked: StoredValue::new_local(std::rc::Rc::new(|_| None)),
+            nav: RwSignal::new(MenuNav::default()),
+            shown: Memo::new(move |_| nodes.clone()),
+            shortcuts: StoredValue::new(BTreeMap::new()),
+            last: RwSignal::new(BTreeMap::new()),
+            taken: RwSignal::new(BTreeMap::new()),
+            passed: StoredValue::new(None),
+            invoke: Callback::new(|_| ()),
+            choose: Callback::new(|_| ()),
+            leave: Callback::new(|()| ()),
+            counted: StoredValue::new(false),
+        };
+        let plan = fit::Plan::of(&group_keys(&tab.items), steps.get(&tab.id).map(Vec::as_slice));
+        let room = Room {
+            plan: StoredValue::new(plan), width: Signal::stored(width), low: Signal::stored(low), flyout: RwSignal::new(None), toolbar: false,
+        };
+        (tab.label.clone(), untrack(|| ribbon_form::form(bar, &tab.label, &parts, room, &BTreeMap::new()).0))
+    })
+    .collect()
+}
+
 /// The contextual sets of a registered ribbon profile, as [`ribbon_with`] draws them.
 pub fn profile_contextual(profile: &str) -> Vec<ContextTabs> {
     dna_skin_runtime::ribbon::RibbonProfile::named(profile).map(|profile| profile.contextual()).unwrap_or_default()

@@ -232,8 +232,7 @@ impl WorkbookAutomation {
         });
         on("Points", "Count", Get, |m, t, c| {
             no_args(c)?;
-            let (place, _) = m.series_at(t)?;
-            Ok(AutoValue::I4(m.point_count(t, place)? as i32))
+            Ok(AutoValue::I4(m.points_there(t)? as i32))
         });
         for member in ["Item", "_Default"] {
             on("Points", member, Method, |m, t, c| m.point_item(t, one(c)?));
@@ -519,9 +518,15 @@ impl WorkbookAutomation {
         }
     }
 
+    /// The points of a series, with the slice "Other" of a pie that has a second plot.
+    pub(super) fn points_there(&self, target: &ObjectRef) -> Result<usize, AutoError> {
+        let (plot, _) = self.series_plot(target)?;
+        let more = self.real_chart(target, |chart| chart.plots[plot].kind == "ofPieChart")?;
+        Ok(self.point_count(target, self.series_at(target)?.0)? + usize::from(more))
+    }
+
     fn point_item(&self, target: &ObjectRef, index: &AutoValue) -> Reply {
-        let (place, _) = self.series_at(target)?;
-        let point = Self::point_index(index, self.point_count(target, place)?)?;
+        let point = Self::point_index(index, self.points_there(target)?)?;
         let (workbook, sheet, _) = Self::report_key(target)?;
         Ok(report(workbook, sheet, "Point", ReportItem::Point(Self::chart_token(target)?, Self::held_series(target)?, point)))
     }

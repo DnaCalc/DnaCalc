@@ -10557,7 +10557,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                     return suggestion.closest('[data-cell=B3] [data-dna-editor]') !== null
                         && Math.abs(suggestion.getBoundingClientRect().left
                             - suggestion.previousElementSibling.getBoundingClientRect().right) < 1
-                        && getComputedStyle(suggestion).color !== getComputedStyle(suggestion.previousElementSibling).color;
+                        && getComputedStyle(suggestion).color !== getComputedStyle(suggestion.previousElementSibling).color
+                        && getComputedStyle(suggestion.previousElementSibling).color === getComputedStyle(suggestion.closest('td')).color;
                 })()
             "#)),
             Action::Keys("[data-dna-editor] textarea", "\u{e003}"),
@@ -21777,6 +21778,15 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Ribbon("h", &["TabHome.GroupFont.CellFillColorPicker", "TabHome.GroupFont.CellFillColorPicker.light-green"]),
             Action::Wait(Check::Js("B2 is light green", "getComputedStyle(document.querySelector('[data-cell=B2]')).backgroundColor === 'rgb(146, 208, 80)'")),
             Action::Wait(Check::Absent("[data-dnacalc='ribbon'] [role=menu]")),
+            // Text is typed on the cell's own fill in one colour. A formula has the colours of its parts, on paper.
+            Action::Keys("grid", "Hello World"),
+            Action::Wait(Check::Js("text is typed on the cell's fill", "(() => { const editor = document.querySelector('[data-cell=B2] .oc-editor'); return editor?.querySelector('pre').textContent.trim() === 'Hello World' && editor.querySelectorAll('pre span').length === 1 && getComputedStyle(editor).backgroundColor === 'rgb(146, 208, 80)' && getComputedStyle(editor.querySelector('pre')).color === getComputedStyle(editor.closest('td')).color; })()")),
+            Action::Keys("[data-dna-editor] textarea", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dna-editor]")),
+            Action::Keys("grid", "=A1"),
+            Action::Wait(Check::Js("a formula is typed on paper", "(() => { const editor = document.querySelector('[data-cell=B2] .oc-editor'); return editor?.querySelectorAll('pre span').length === 2 && getComputedStyle(editor).backgroundColor !== 'rgb(146, 208, 80)'; })()")),
+            Action::Keys("[data-dna-editor] textarea", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dna-editor]")),
             Action::Click("[data-cell=C3]"),
             Action::Ribbon("h", &["TabHome.GroupFont.CellFillColorPicker"]),
             Action::Wait(Check::Js("C3 has the last color", "getComputedStyle(document.querySelector('[data-cell=C3]')).backgroundColor === 'rgb(146, 208, 80)'")),
@@ -28274,7 +28284,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         name: "Classic writes the formula of a series and of a title in the formula bar",
         actions: &[
             Action::Click("[data-cell=A1]"),
-            Action::Keys("grid", "Area\u{e004}Q1\u{e004}Q2\u{e004}Plan\u{e007}East\u{e004}4\u{e004}6\u{e004}5\u{e007}West\u{e004}9\u{e004}2\u{e004}3\u{e007}North\u{e004}5\u{e004}7\u{e004}8\u{e007}"),
+            Action::Keys("grid", "Area\u{e004}Q1\u{e004}Q2\u{e004}Plan\u{e007}East\u{e004}4\u{e004}6\u{e004}5\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=D2]", "5")),
+            Action::Keys("grid", "West\u{e004}9\u{e004}2\u{e004}3\u{e007}North\u{e004}5\u{e004}7\u{e004}8\u{e007}"),
             Action::Wait(Check::Text("[data-cell=D4]", "8")),
             Action::Click("[data-cell=A1]"),
             Action::Drag("[data-cell=A1]", "[data-cell=C4]"),
@@ -28585,6 +28597,77 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("mode", "Ready"), Check::Absent("[data-dnacalc=refusal]")],
     },
+    // Format Chart Element draws the parts that are only lines or boxes, and moves the legend. Format Selection, a
+    // double-click, the right-click menu and More Options open it for their part.
+    Case {
+        name: "Classic formats the gridlines, drop lines and legend of a chart",
+        actions: &[
+            Action::Window(1900, 1000),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Week\u{e004}Sales\u{e004}Costs\u{e007}One\u{e004}4\u{e004}3\u{e007}Two\u{e004}9\u{e004}5\u{e007}Three\u{e004}7\u{e004}6\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C4]", "6")),
+            Action::Click("[data-cell=A1]"),
+            Action::Drag("[data-cell=A1]", "[data-cell=C4]"),
+            Action::Keys("grid", "\u{e00a}\u{e031}\u{e000}"),
+            Action::Wait(Check::Js("the chart is there", "(() => { \
+                window.dnaChart = () => { const url = document.querySelector('[data-worksheet-chart] img')?.src ?? ''; return url.includes('base64,') ? atob(url.split('base64,')[1]) : ''; }; \
+                window.dnaTags = (kind) => window.dnaChart().match(new RegExp(`<[a-z]+ data-dnacalc=.${kind}.[^>]*>`, 'g')) ?? []; \
+                return document.querySelector('[data-dnacalc=chart-parts] [data-series]'); })()")),
+            // The lines of the values, from the menu of the chart's elements.
+            Action::Ribbon("chart", &["TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu", "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartGridlinesGallery", "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartGridlinesGallery.options"]),
+            Action::Wait(Check::Rendered("[data-dialog='format-part'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js("it is for the gridlines, which have no inside and no place", "(() => { const list = document.querySelector(\"[data-field='format-part.element']\"); \
+                return !document.querySelector(\"[data-field='format-part.fill']\") && !document.querySelector(\"[data-field='format-part.place']\") && !!list; })()")),
+            Action::Choose("[data-field='format-part.line-color']", "C00000"),
+            Action::Wait(Check::Value("[data-field='format-part.line']", "solid")),
+            Action::Into("[data-field='format-part.width']", "1.5"),
+            Action::Choose("[data-field='format-part.dash']", "dash"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='format-part']")),
+            Action::Wait(Check::Js("the gridlines are red, wide and broken", "(() => { const lines = window.dnaTags('chart-gridline'); \
+                return lines.length > 3 && lines.every(line => /#C00000/i.test(line) && line.includes('stroke-dasharray') && line.includes('stroke-width=\"2')); })()")),
+            // The legend goes to the top over the plot, from its right-click menu.
+            Action::Ribbon("chart", &["TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu", "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartLegend", "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartLegend.right"]),
+            Action::Wait(Check::Js("the legend is there", "document.querySelector('[data-dnacalc=chart-parts] [data-dnacalc=chart-legend]')")),
+            Action::ContextClick("[data-dnacalc=chart-parts] [data-dnacalc=chart-legend]", false),
+            Action::Wait(Check::Rendered("[data-dnacalc=worksheet-object-menu]", true)),
+            Action::Click("[data-dnacalc=worksheet-object-menu] [data-command='classic.format-chart-part']"),
+            Action::Wait(Check::Value("[data-field='format-part.place']", "right")),
+            Action::Choose("[data-field='format-part.place']", "top"),
+            Action::Click("[data-field='format-part.apart']"),
+            Action::Choose("[data-field='format-part.fill-color']", "FFC000"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='format-part']")),
+            Action::Wait(Check::Js("it stands at the top, with a color behind it", "window.dnaChart().includes('data-dnacalc=\"chart-legend\" data-position=\"t\"') && window.dnaTags('chart-element-paint').some(box => box.includes('legend') && /#FFC000/i.test(box))")),
+            // Columns have no drop lines, so the chart becomes one of lines.
+            Action::Click("[data-dnacalc=chart-parts] [data-series]"),
+            Action::KeyChord("\u{e008}", "\u{e03a}"),
+            Action::Click("[data-dnacalc=worksheet-object-menu] [data-command='classic.chart-kind']"),
+            Action::Wait(Check::Rendered("[data-dialog='chart-kind'][data-dialog-ready='true']", true)),
+            Action::Choose("[data-field='chart.kind']", "Line"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='chart-kind']")),
+            // Drop lines, by Format Selection, and a double-click on one shows what they have now.
+            Action::Ribbon("chart", &["TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu", "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartLines", "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartLines.drop"]),
+            Action::Wait(Check::Js("a line drops from the highest point of each week", "window.dnaTags('chart-drop-line').length === 3")),
+            Action::Click("[data-ribbon-tab='chart-format']"),
+            Action::Choose("[data-node-choices$='ChartElementSelector']", "Drop Lines"),
+            Action::Wait(Check::Value("[data-node$='ChartElementSelector']", "Drop Lines")),
+            Action::Ribbon("chart-format", &["TabSetChartTools.TabChartToolsFormatNew.GroupChartCurrentSelection.ChartFormatSelection"]),
+            Action::Wait(Check::Value("[data-field='format-part.line']", "automatic")),
+            Action::Choose("[data-field='format-part.line-color']", "0070C0"),
+            Action::Into("[data-field='format-part.width']", "3"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='format-part']")),
+            Action::Wait(Check::Js("they are blue and wide", "window.dnaTags('chart-drop-line').every(line => /#0070C0/i.test(line) && line.includes('stroke-width=\"4\"'))")),
+            Action::DoubleClick("[data-dnacalc=chart-parts] [data-dnacalc=chart-drop-line][data-point='1']"),
+            Action::Wait(Check::Value("[data-field='format-part.width']", "3")),
+            Action::Wait(Check::Value("[data-field='format-part.line']", "solid")),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("[data-dialog='format-part']")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -28597,7 +28680,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 732;
+const DIALOG_CASES: usize = 733;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -33360,4 +33443,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("drag-frozen-panes", 729),
     dialog_single_case("chart-range-drag", 730),
     dialog_single_case("press-selects", 731),
+    dialog_single_case("chart-part-formats", 732),
 ];
