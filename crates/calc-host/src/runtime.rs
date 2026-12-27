@@ -2,6 +2,7 @@
 //! change feed and the command entry. They belong to [`HostRuntime`](crate::automation::HostRuntime), which
 //! sits below the object model that `automation` projects; the object model reaches them, never the reverse.
 pub(crate) mod app_state;
+pub(crate) mod separators;
 pub(crate) mod book_handle;
 pub(crate) mod call_stack;
 pub(crate) mod caller;

@@ -174,7 +174,7 @@ struct PaintedObject {
 }
 
 enum Visual {
-    Image { url: String, picture: Option<PictureStyle> },
+    Image { url: String, picture: Option<PictureStyle>, shadow: Option<calc_skin::ShapeShadow> },
     Control(Box<calc_skin::FormControlObject>),
     /// A shape, text box, connector or group as the host resolved it, with the images of the pictures in it.
     Shape { drawn: Box<calc_skin::DrawnShape>, images: BTreeMap<u32, String> },
@@ -321,7 +321,7 @@ fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
             bounds: chart.frame,
             description: chart.description.filter(|text| !text.is_empty()).unwrap_or(chart.image.label),
             title,
-            visual: Visual::Image { url: chart.image.data_url, picture: None },
+            visual: Visual::Image { url: chart.image.data_url, picture: None, shadow: chart.shadow },
             runs: None,
                 link: None,
         })
@@ -380,6 +380,7 @@ fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
             description,
             title: tip.unwrap_or(shape.name),
             visual: Visual::Image {
+                shadow: None,
                 url: data.data_url?,
                 picture: Some(style),
             },
@@ -617,7 +618,7 @@ pub(super) fn layer(
                 let dragged_name = name.clone();
                 let dragged = move || movable.then(|| object_drag::shown(session, sheet, &dragged_name, whole)).flatten()
                     .map(|rect| calc_skin::ObjectRect { x: rect.x - column.origin, y: rect.y - row.origin, ..rect });
-                let (across, down, dragged_place, chart_dragged, outlined) = (dragged.clone(), dragged.clone(), dragged.clone(), dragged.clone(), dragged);
+                let (across, down, dragged_place, chart_dragged, handles_at, outlined) = (dragged.clone(), dragged.clone(), dragged.clone(), dragged.clone(), dragged.clone(), dragged);
                 let handles = (movable && primary && object.visual.degrees() == 0.0).then(|| {
                     let held = name.clone();
                     let chosen = move || session.selection().is_some_and(|selection| selection.target.object_names()
@@ -625,10 +626,14 @@ pub(super) fn layer(
                     let grip_target = object.source.clone();
                     move || chosen().then(|| HANDLES.map(|(x, y, cursor)| {
                         let target = grip_target.clone();
+                        // They go along with a drag, and stay the same elements: the one that is pulled has the pointer.
+                        let place = { let dragged = handles_at.clone(); move || dragged().unwrap_or(calc_skin::ObjectRect { x: left, y: top, width, height }) };
+                        let (across, down) = (place.clone(), place);
                         let at = |side: i8, start: f64, length: f64| pixels(start + length * (f64::from(side) + 1.0) / 2.0);
                         view! {
                             <span class="dna-object-handle" aria-hidden="true" data-object-handle=format!("{x},{y}")
-                                style:left=at(x, left, width) style:top=at(y, top, height) style:cursor=cursor
+                                style:left=move || { let rect = across(); at(x, rect.x, rect.width) }
+                                style:top=move || { let rect = down(); at(y, rect.y, rect.height) } style:cursor=cursor
                                 on:pointerdown=move |event| object_drag::press(session, &target, Grip::Edges(x, y), locked, &event)></span>
                         }
                     }))
@@ -646,12 +651,16 @@ pub(super) fn layer(
                 let transform = picture.map(PictureStyle::transform)
                     .or_else(|| (shape && object.visual.degrees() != 0.0).then(|| format!("rotate({}deg)", object.visual.degrees())));
                 let inside = match &object.visual {
-                    Visual::Image { url, .. } => {
+                    Visual::Image { url, shadow, .. } => {
+                        let shadow = shadow.as_ref().map(|shadow| {
+                            let [dx, dy, blur] = [shadow.dx, shadow.dy, shadow.blur].map(|length| length * layout.scale);
+                            format!("drop-shadow({dx:.2}px {dy:.2}px {:.2}px {})", blur / 2.0, shadow.colour)
+                        });
                         let [image_left, image_top, image_width, image_height] = picture
                             .map(PictureStyle::crop_box)
                             .unwrap_or_else(|| ["0%", "0%", "100%", "100%"].map(String::from));
                         view! { <img src=url.clone() alt=object.description.clone() draggable="false"
-                            style:left=image_left style:top=image_top style:width=image_width style:height=image_height/> }.into_any()
+                            style:left=image_left style:top=image_top style:width=image_width style:height=image_height style:filter=shadow/> }.into_any()
                     },
                     Visual::Shape { drawn, images } => {
                         let markup = shape_markup(drawn, images, width, height, layout.scale).unwrap_or_default();
@@ -673,7 +682,7 @@ pub(super) fn layer(
                     }
                 };
                 let parts = match &object.visual {
-                    Visual::Image { url, picture: None } => Some(super::chart_parts::layer(
+                    Visual::Image { url, picture: None, .. } => Some(super::chart_parts::layer(
                         session, object.source.clone(), url.clone(), calc_skin::ObjectRect { x: left, y: top, width, height }, chart_dragged,
                     )),
                     _ => None,

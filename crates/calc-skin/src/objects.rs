@@ -68,6 +68,9 @@ pub struct ChartObject {
     /// What the Chart Design tab shows of it. New in 1.41.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub design: Option<Box<ChartFacts>>,
+    /// The shadow around it. New in 1.106.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shadow: Option<crate::ShapeShadow>,
 }
 
 /// The parts of a chart as the Chart Design tab names them.

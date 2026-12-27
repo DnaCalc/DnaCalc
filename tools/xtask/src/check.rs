@@ -175,8 +175,8 @@ pub fn touched_packages(ws: &Workspace, paths: &BTreeSet<String>) -> BTreeSet<St
         if path.starts_with("tools/xtask-harness/cell-context/") {
             continue;
         }
-        // The function sweep's two lists: calc-func neither builds nor tests them.
-        if matches!(path.as_str(), "crates/calc-func/function-sweep.tsv" | "crates/calc-func/function-leftovers.tsv") {
+        // The function sweep's list and the list of differences: calc-func neither builds nor tests them.
+        if matches!(path.as_str(), "crates/calc-func/function-sweep.tsv" | "crates/calc-func/differences.tsv") {
             continue;
         }
         if let Some((_, name)) = dirs

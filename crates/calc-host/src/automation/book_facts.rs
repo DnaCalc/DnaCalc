@@ -4,10 +4,19 @@ use super::formatting::{color_bgr, color_index};
 use super::range_facts::{RANGES, cannot_get};
 use super::*;
 use crate::{Allow, CellEdit, OutlineChange, SessionCommand, WorkbookCommand};
+use crate::runtime::separators::SeparatorChange;
 use calc_object_model::ReportItem;
 
 fn refused() -> AutoError {
     AutoError::excel(1004, "Application-defined or object-defined error")
+}
+
+fn separator(call: &Call<'_>) -> Result<String, AutoError> {
+    match call.arg(0) {
+        AutoValue::Bool(true) => Ok("True".into()),
+        AutoValue::Bool(false) => Ok("False".into()),
+        value => value.as_text().or_else(|| super::report_draw::number(value).ok().map(|number| number.to_string())).ok_or_else(geometry::type_mismatch),
+    }
 }
 
 /// The regional settings of the workbook's session: US English where it has none.
@@ -114,15 +123,12 @@ impl WorkbookAutomation {
             Ok(AutoValue::Empty)
         });
         handlers.on("Application", "OrganizationName", Get, |_, _, c| no_args(c).map(|()| AutoValue::text("")));
-        handlers.on("Application", "UseSystemSeparators", Get, |_, _, c| no_args(c).map(|()| AutoValue::Bool(true)));
-        handlers.on("Application", "DecimalSeparator", Get, |m, t, c| {
-            no_args(c)?;
-            m.with_target(t, |_, meta| Ok(AutoValue::text(profile_of(meta).decimal_separator)))
-        });
-        handlers.on("Application", "ThousandsSeparator", Get, |m, t, c| {
-            no_args(c)?;
-            m.with_target(t, |_, meta| Ok(AutoValue::text(profile_of(meta).thousands_separator)))
-        });
+        handlers.on("Application", "UseSystemSeparators", Get, |m, _, c| no_args(c).map(|()| AutoValue::Bool(m.runtime().separators().0)));
+        handlers.on("Application", "DecimalSeparator", Get, |m, _, c| no_args(c).map(|()| AutoValue::text(&m.runtime().separators().1)));
+        handlers.on("Application", "ThousandsSeparator", Get, |m, _, c| no_args(c).map(|()| AutoValue::text(&m.runtime().separators().2)));
+        handlers.on("Application", "UseSystemSeparators", Put, |m, _, c| m.set_separators(c, SeparatorChange::System(crate::automation::geometry::boolean(c.arg(0))?)));
+        handlers.on("Application", "DecimalSeparator", Put, |m, _, c| m.set_separators(c, SeparatorChange::Decimal(separator(c)?)));
+        handlers.on("Application", "ThousandsSeparator", Put, |m, _, c| m.set_separators(c, SeparatorChange::Thousands(separator(c)?)));
         handlers.on("Application", "International", Get, Self::international);
         handlers.on("Application", "Charts", Get, Self::active_charts);
 
@@ -265,7 +271,7 @@ impl WorkbookAutomation {
     fn international(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         use calc_func::locale::{CurrencyNegativePattern, CurrencyPlacement, CurrencySpacing, DateComponentOrder};
         let index = geometry::integer(call.arg(0))?;
-        self.with_target(target, |_, meta| {
+        let answer = self.with_target(target, |_, meta| {
             let profile = profile_of(meta);
             let text = |text: &str| Ok(AutoValue::text(text));
             let yes = |yes: bool| Ok(AutoValue::Bool(yes));
@@ -288,8 +294,7 @@ impl WorkbookAutomation {
                 11 => text("]"),
                 12 => text("{"),
                 13 => text("}"),
-                // The array separators change with a decimal comma, in a way not seen yet.
-                14 if profile.decimal_separator == "." => text(","),
+                14 => text(&super::local_text::column_separator(&profile).to_string()),
                 15 => text(";"),
                 16 => text("@"),
                 17 => text(profile.date_separator),
@@ -347,10 +352,20 @@ impl WorkbookAutomation {
                 }
                 45 => yes(profile.system_time.ok_or_else(unknown)?.starts_with("hh")),
                 37 => Ok(AutoValue::Bool(matches!(profile.currency_placement, CurrencyPlacement::Before))),
-                14 => Err(unknown()),
                 _ => Err(cannot_get("Application", "International")),
             }
-        })
+        })?;
+        // Excel gives every number as a Double.
+        Ok(if let AutoValue::I4(number) = answer { AutoValue::R8(f64::from(number)) } else { answer })
+    }
+
+    fn set_separators(&self, call: &Call<'_>, change: SeparatorChange) -> Reply {
+        let own = self.metadata()?.workbook;
+        let Some(region) = self.runtime().change_separators(own, change) else {
+            return Err(AutoError::not_modelled(format!("Application.{} of a character that DNA Calc does not separate numbers with", call.member.name), "dc-3zb90"));
+        };
+        self.settle_setting("Application.DecimalSeparator", SessionCommand::SetRegion(region))?;
+        Ok(AutoValue::Empty)
     }
 
     fn active_charts(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {

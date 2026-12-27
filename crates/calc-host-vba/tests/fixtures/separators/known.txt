@@ -1,0 +1,7 @@
+before	ThousandsSeparator	String   (32)
+after	ThousandsSeparator	String   (32)
+point and comma	FormulaLocal = String =1,5+1	Error 2015, format General, formula =1,5+1, shown #VALUE!
+point and comma	NumberFormatLocal = #.##0,00	#.##0,00, shown 1234.5000
+comma and point	Evaluate("VALUE(""1,5"")")	Double 1.5
+comma and point	WorksheetFunction.Text	String 1234,5000
+both the same	FormulaLocal = String 1,5	String 1,5, format General, formula 1,5, shown 1,5

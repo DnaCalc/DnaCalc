@@ -193,6 +193,25 @@ fn split(text: &str) -> Vec<String> {
     text.replace("\r\n", "\n").replace('\r', "\n").split('\n').map(str::to_owned).collect()
 }
 
+/// The path in a reference to a project: `*\CC:\Add-ins\Tools.xlam`, where the letter says of which kind the project is.
+fn path_of(reference: &str) -> &str {
+    reference.strip_prefix("*\\").and_then(|path| path.get(1..)).unwrap_or(reference)
+}
+
+fn file_of(path: &str) -> &str {
+    path.rsplit(['\\', '/']).next().unwrap_or(path)
+}
+
+/// The files of the projects to which the workbook's project refers.
+fn referred_files(host: &crate::HostState) -> Vec<String> {
+    let Ok(Some(part)) = host.vba_project(&calc_doc::VbaReadPolicy::default()) else { return Vec::new() };
+    let Ok(project) = Project::read_bin_for_execution(&part.bytes, &calcvba_office::ReadLimits::default()) else { return Vec::new() };
+    project.references.iter().filter_map(|own| match &own.kind {
+        ReferenceKind::Project { absolute, .. } => Some(path_of(absolute).to_owned()),
+        _ => None,
+    }).collect()
+}
+
 /// The lines of text that is put into a module.
 fn entered(text: &str) -> Vec<String> {
     let mut lines = split(text);
@@ -211,10 +230,11 @@ fn library(reference: &Reference) -> Library {
     let libid = match &reference.kind {
         ReferenceKind::Registered { libid } => libid.as_str(),
         ReferenceKind::Control { original, extended, .. } => original.as_deref().unwrap_or(extended),
-        ReferenceKind::Project { absolute, major, minor, .. } => {
-            let path = absolute.trim_start_matches("*\\").get(1..).unwrap_or(absolute).to_owned();
+        ReferenceKind::Project { absolute, .. } => {
+            let path = path_of(absolute).to_owned();
             return Library {
-                name: reference.name.clone(), guid: String::new(), major: *major, minor: u32::from(*minor), path,
+                // Excel gives a project no version, whatever its file says.
+                name: reference.name.clone(), guid: String::new(), major: 0, minor: 0, path,
                 description: String::new(), built_in: false,
             };
         }
@@ -1008,7 +1028,57 @@ impl WorkbookAutomation {
             });
             Ok(())
         })?;
+        // Excel opens the file that is referred to, and the workbook that was active stays so.
+        self.open_beside(path)?;
         self.reference_added(target, &name)
+    }
+
+    /// Opens the file `path`, if it is not open, and leaves the active workbook as it is.
+    fn open_beside(&self, path: &str) -> Result<(), AutoError> {
+        if !matches!(self.locate_book(file_of(path)), Ok(BookTarget::Closed)) {
+            return Ok(());
+        }
+        let runtime = self.runtime();
+        let before = runtime.active_workbook();
+        let books = self.invoke_named(&self.application(), "Workbooks", InvokeKind::Get, &[])?;
+        let AutoValue::Object(books) = books else { return Err(AutoError::Disconnected) };
+        // The workbook that refers to it may be lent to this call, so its changed macros can't start anew yet.
+        let waits = runtime.app.code_waits.replace(false);
+        let opened = self.invoke_named(&books, "Open", InvokeKind::Method, &[AutoValue::text(path)]);
+        runtime.app.code_waits.set(waits || runtime.app.code_waits.get());
+        opened?;
+        if let Some(before) = before.filter(|before| runtime.active_workbook() != Some(*before)) {
+            runtime.activate_workbook(before);
+        }
+        Ok(())
+    }
+
+    /// Opens the workbooks to whose macros those of workbook `id`, just opened, refer. One that is no longer where the reference
+    /// says opens at the first call of its macros (Excel 16.0.20729).
+    pub(super) fn open_referred(&self, id: u64) {
+        let session = self.runtime().session_of(id);
+        let files = session.and_then(|session| session.try_borrow().ok().map(|session| referred_files(session.host()))).unwrap_or_default();
+        for path in files {
+            if self.host.workbook_files().is_some_and(|files| files.exists(&path)) {
+                // A file that does not open leaves the reference broken, and no error.
+                let _ = self.open_beside(&path);
+            }
+        }
+    }
+
+    /// Whether the macros of another open workbook refer to those of the workbook `id`, whose file is named `name`.
+    pub(super) fn code_is_referred_to(&self, id: u64, name: &str) -> bool {
+        let runtime = self.runtime();
+        let ask = |id: u64, ask: &dyn Fn(&crate::HostState) -> bool| {
+            if self.metadata().is_ok_and(|own| own.workbook == id)
+                && let Some(answer) = self.with_lent_session(|session| ask(session.host()))
+            {
+                return answer;
+            }
+            runtime.session_of(id).is_some_and(|session| session.try_borrow().is_ok_and(|session| ask(session.host())))
+        };
+        let refers = |host: &crate::HostState| referred_files(host).iter().any(|path| file_of(path).eq_ignore_ascii_case(name));
+        ask(id, &|host| host.has_vba_project()) && runtime.open_workbook_ids().into_iter().any(|other| other != id && ask(other, &refers))
     }
 
     /// The new reference `name`, of which the listeners of `ReferencesEvents` hear.
@@ -1033,12 +1103,8 @@ impl WorkbookAutomation {
                 let button = Descriptor::get().ty(pressed.interface).name == "_CommandBarButton";
                 let (interface, name, flags) =
                     if button { ("_CommandBarButtonEvents", "Click", 1) } else { ("_CommandBarComboBoxEvents", "Change", 0) };
-                heard.into_iter().flat_map(|own| {
-                    let event = |source, interface, name, flags| ObjectEvent { source, interface, name, about: vec![pressed.clone()], flags };
-                    [
-                        event(ObjectRef::new(pressed.interface, ObjectKey::Host(own)), interface, name, flags),
-                        event(named("CommandBarEvents", 0, CodePlace::BarEvents(own)), "_dispCommandBarControlEvents", "Click", 2),
-                    ]
+                heard.into_iter().map(|own| ObjectEvent {
+                    source: ObjectRef::new(pressed.interface, ObjectKey::Host(own)), interface, name, about: vec![pressed.clone()], flags,
                 }).collect()
             }
             _ => Vec::new(),

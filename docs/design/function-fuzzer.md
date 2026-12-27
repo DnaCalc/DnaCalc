@@ -96,8 +96,8 @@ Matching answers are not stored beyond the kept cases: asking again is cheaper.
 `cargo xtask fuzz smart recheck` judges all findings with the present code, without Excel, and lists those still open.
 `cargo xtask fuzz smart keep` writes the status table that dnacalc.com/status shows, and makes the findings permanent tests: a cell-context set `functions-fuzz-*.json` with the
 questions here and Excel's answers in the evidence repository. An answer that may name a folder of the Excel machine is
-not written there. `cargo xtask cells sweep leftovers FUNCTION...` then lists the differences of ticked functions in
-`crates/calc-func/function-leftovers.tsv` under the family's bead. A wrong answer to everyday input is a P1 bead of its own.
+not written there. The next night's comparison puts every case that still differs in `crates/calc-func/differences.tsv`, and
+`docs/maintenance/RESULTS.md` says what happens to it. A wrong answer to everyday input is a P1 bead of its own.
 
 A question that hangs or ends Excel has no answer to compare with. `keep` writes it to `excel-hangs-new.json` in the run's
 folder, and a person looks in the records of Windows whether Excel ended: the fuzzer can't always tell that from a hang.

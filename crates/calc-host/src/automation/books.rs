@@ -1623,8 +1623,14 @@ impl WorkbookAutomation {
             let id = self.make_workbook(|| {
                 factory.open(&path, place.as_deref(), &|path| self.read_file(path), read_only, password.as_deref())
             })?;
+            if matches!(call.arg(12), AutoValue::Bool(true)) {
+                self.runtime().app.recent_files.borrow_mut().add(&path);
+            }
             self.opened_from(id, path);
             set_book_read_only(id, read_only);
+            if factory.runs_unguarded(id) {
+                self.open_referred(id);
+            }
             if let Told::Later(error) = factory.tell_opened(id) {
                 self.runtime().opening.borrow_mut().push((id, before));
                 return Err(error);
@@ -1840,7 +1846,9 @@ impl WorkbookAutomation {
         let runtime = self.runtime();
         let action = runtime.command_bars.macro_of(control)?;
         let ObjectKey::Host(token) = control.key else { return Err(AutoError::Disconnected) };
-        if runtime.tell_bar_press(token, action.is_some()) {
+        // A box tells only of what a person chooses in it.
+        let button = Descriptor::get().ty(control.interface).name == "_CommandBarButton";
+        if button && runtime.tell_bar_press(token, action.is_some()) {
             return Ok(AutoValue::Empty);
         }
         let Some((token, owner, procedure)) = action else { return Ok(AutoValue::Empty) };
@@ -1988,6 +1996,9 @@ impl WorkbookAutomation {
             )
         })?;
         let runtime = self.runtime();
+        if self.code_is_referred_to(book.id, super::book_name(&book.full_name)) {
+            return Err(AutoError::excel(1004, "This workbook is currently referenced by another workbook and cannot be closed."));
+        }
         let prior_f12 = runtime.app.shortcut_bindings.borrow().get(F12).cloned()
             .filter(|(workbook, procedure)| *workbook == book.id && !procedure.is_empty());
         let closed = if save == Some(true) {

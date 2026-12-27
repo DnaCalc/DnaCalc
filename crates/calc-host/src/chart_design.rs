@@ -391,6 +391,8 @@ pub enum PartLook {
     Blend(calc_doc_model::ChartGradient),
     /// How its text looks.
     Font(FontChange),
+    /// The shadow under it, or none.
+    Shadow(Option<calc_doc_model::ShapeShadow>),
 }
 
 /// What changes about the letters of a chart's text. What is not there stays.
@@ -543,6 +545,7 @@ impl PartLook {
             }
             // A text is changed where it is ([`lettered`]).
             Self::Font(_) => {}
+            Self::Shadow(shadow) => paint.shadow.clone_from(shadow),
         }
     }
 
@@ -560,7 +563,7 @@ impl PartLook {
             Self::Dash(dash) => border.dash = Some(dash.clone()),
             // That field has one color.
             Self::Blend(_) => *fill = None,
-            Self::Font(_) => {}
+            Self::Font(_) | Self::Shadow(_) => {}
         }
     }
 }
@@ -571,6 +574,12 @@ fn painted(chart: &mut Chart, piece: Option<ChartPiece>, look: &PartLook) -> Res
     const NO_INSIDE: &str = "This part of a chart is only a line and has no fill.";
     if let PartLook::Font(change) = look {
         return lettered(chart, piece, change);
+    }
+    if matches!(look, PartLook::Shadow(_)) && matches!(piece, Some(
+        ChartPiece::Axis(_) | ChartPiece::Gridlines { .. } | ChartPiece::ErrorBars(_) | ChartPiece::Trendline { .. }
+            | ChartPiece::DropLines | ChartPiece::HighLowLines | ChartPiece::UpDownBars | ChartPiece::DataTable
+    )) {
+        return Err("A shadow under this part of a chart is not modelled yet (dc-zjsg.6).".into());
     }
     let lined = matches!(look, PartLook::Fill(_) | PartLook::Blend(_));
     let element = |chart: &mut Chart, key: String| look.paint(chart.element_paint.entry(key).or_default());
@@ -594,6 +603,10 @@ fn painted(chart: &mut Chart, piece: Option<ChartPiece>, look: &PartLook) -> Res
             } else {
                 let held = series.fill.clone();
                 look.paint_all(&mut series.fill, &mut series.paint, &mut series.line);
+                // Both the line and its markers throw it.
+                if marked && matches!(look, PartLook::Shadow(_)) && let Some(marker) = &mut series.marker {
+                    look.paint(&mut marker.paint);
+                }
                 // A line has its color as the color of the series too.
                 if let (true, PartLook::Line(color)) = (marked, look) {
                     series.fill = color.clone().or(held);
@@ -1892,6 +1905,8 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
                             let mut labels = series.labels.take().filter(|labels| !labels.deleted)
                                 .unwrap_or_else(|| {
                                     let mut labels = chart::plain_labels(&plot.kind);
+                                    // Excel's pies have lines to the labels that are moved.
+                                    labels.leaders = matches!(plot.kind.as_str(), "pieChart" | "doughnutChart" | "pie3DChart");
                                     if let Some(look) = axis_look {
                                         labels.text = look.clone();
                                     }

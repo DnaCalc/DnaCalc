@@ -1554,6 +1554,7 @@ fn desktop_macros_name_files_as_the_person_chose_for_the_workbook() {
     Application.StatusBar = at
 End Sub
 Public Sub Move()
+    ThisWorkbook.Worksheets(1).Range("A1").Formula = "=CELL(""filename"",A1)"
     ThisWorkbook.SaveAs ThisWorkbook.Path & Application.PathSeparator & "Moved.xlsm"
     Application.StatusBar = ThisWorkbook.FullName
 End Sub
@@ -1599,8 +1600,31 @@ End Sub
     let seen = note().unwrap();
     assert!(seen.as_bytes()[1] == b':' && seen.ends_with("\\Book.xlsm"), "{seen}");
     // The program keeps the computer's own path when a macro saves the workbook under a Windows one.
+    // An edit goes with it, and the title follows (dc-qqzy2).
+    let name = |title: &str, unsaved| (title.to_owned(), unsaved);
+    page.watch(WorkbookQuery::Summary, BUDGET).unwrap();
+    let titles = || {
+        let mut titles = Vec::new();
+        while let Some(frame) = page.next_frame().unwrap() {
+            for update in frame.updates {
+                if let Update::Ready { body, .. } = update {
+                    let summary: WorkbookSummary = serde_json::from_value(body).unwrap();
+                    titles.push((summary.name, summary.edited));
+                }
+            }
+        }
+        titles
+    };
+    host.with_session(SelectionCause::Open, |session| session.set_saved(false));
+    assert_eq!(titles(), [name("Book.xlsm", true)]);
     run(&page, "Move").unwrap();
+    assert_eq!(titles().last(), Some(&name("Moved.xlsm", false)));
     assert_eq!(host.file().unwrap().location, Some(path("Moved.xlsm")));
+    assert!(!host.file().unwrap().unsaved);
+    // Its formulas read the new name as well.
+    let at = Key::of(calc_host::value::CellKey::new(host.with_session(SelectionCause::Open, |session| session.host().sheets()[0].id()), 1, 1).unwrap());
+    let shown = page.ask(WorkbookQuery::Cells { interest: Interest::Area(Area(at, at)) }, BUDGET).unwrap();
+    assert!(shown.body["cells"][0]["text"].as_str().is_some_and(|text| text.contains("[Moved.xlsm]")), "{shown:?}");
     assert!(folder.join("Moved.xlsm").is_file());
 
     // The choice is kept for the file, and gives no right.
@@ -2606,4 +2630,115 @@ fn dc_mlgfi__a_window_pastes_what_the_window_of_another_workbook_copied_or_cut()
     two.run(Operation::Undo).unwrap();
     one.run(Operation::Undo).unwrap();
     assert_eq!((notes(&first.borrow()), notes(&second.borrow())), (home, before));
+}
+
+/// dc-sqheu: the page is told where code scrolled its window, once and when the screen is drawn again, also in the part
+/// that scrolls beside frozen panes, where the page's own report is what a macro reads.
+#[test]
+fn dc_sqheu__a_page_follows_a_window_that_code_scrolls() {
+    let Joined { runtime, session, workbook, host, page } = joined(
+        "Public Sub Rows()\n Application.ScreenUpdating = False\n ActiveWindow.ScrollRow = 40\n ActiveWindow.ScrollColumn = 3\n \
+         Application.ScreenUpdating = True\nEnd Sub\n\
+         Public Sub Small()\n ActiveWindow.SmallScroll Down:=2\n Range(\"C5\").Select\nEnd Sub\n\
+         Public Sub Frozen()\n ActiveWindow.ScrollRow = 1\n ActiveWindow.ScrollColumn = 1\n Range(\"B3\").Select\n \
+         ActiveWindow.FreezePanes = True\n ActiveWindow.ScrollRow = 50\nEnd Sub\n\
+         Public Sub Read()\n Range(\"A1\").Value2 = ActiveWindow.ScrollRow\nEnd Sub\n",
+    );
+    page.run(Operation::SetMacroSecurity(MacroSecurity::Guarded)).unwrap();
+    let sheet = Sheet::of(session.borrow().host().sheets()[0].id());
+    told(&page);
+    let scrolls = |page: &calc_skin_host::Connection| {
+        let mut found = Vec::new();
+        while let Some(frame) = page.next_frame().unwrap() {
+            found.extend(frame.events.into_iter().filter_map(|event| match event {
+                Event::MacroView(ViewRequest::ScrollTo { sheet: on, row, column, show_active }) => {
+                    assert_eq!(on, sheet);
+                    Some((row, column, show_active))
+                }
+                _ => None,
+            }));
+        }
+        found
+    };
+    let run = |name: &str| {
+        let procedure = Some(format!("Module1.{name}"));
+        let Message::WorkbookReply(WorkbookReply::MacroReview(review)) = request(&page, 2, WorkbookRequest::ReviewMacro { procedure }) else { panic!() };
+        page.run(Operation::RunMacro { approval: review.approval.unwrap() }).unwrap();
+        scrolls(&page)
+    };
+    assert_eq!(run("Rows"), [(40, 3, false)]);
+    assert_eq!(scrolls(&page), []);
+    assert_eq!(run("Small"), [(42, 3, true)], "the cell selected after the scroll is to be shown");
+    assert_eq!(run("Frozen"), [(50, 2, false)]);
+    // A page that comes later asks for the place itself.
+    let late = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    late.welcome().unwrap();
+    assert_eq!(scrolls(&late), []);
+    let place = |row| Message::WorkbookReply(WorkbookReply::Scroll { sheet, row, column: 2, zoom: 100 });
+    assert_eq!(request(&late, 3, WorkbookRequest::AskScroll { sheet }), place(50));
+    // The person scrolls on, which is no news to the page.
+    let report = WorkbookRequest::ReportScroll { sheet, row: 60, column: 2, client_seq: 1, workbook: None };
+    assert_eq!(request(&page, 4, report), Message::WorkbookReply(WorkbookReply::Accepted));
+    assert_eq!(run("Read"), []);
+    assert_eq!(runtime.window_view(workbook, 1, sheet.id()).unwrap().1, (60, 2));
+    let at = calc_host::value::CellKey::new(sheet.id(), 1, 1).unwrap();
+    let area = Area(Key::of(at), Key::of(at));
+    let answer = page.ask(WorkbookQuery::Cells { interest: Interest::Area(area) }, BUDGET).unwrap();
+    assert_eq!(answer.body["cells"][0]["text"], "60");
+}
+
+/// `Application.DecimalSeparator` and `ThousandsSeparator`: the page shows and reads numbers with them, in every open
+/// workbook and in one that is opened later, and with the region's again after `UseSystemSeparators`.
+#[test]
+fn dc_3zb90__a_page_shows_and_reads_numbers_with_a_macros_separators() {
+    use calc_object_model::AutoValue;
+    let runtime = HostRuntime::new();
+    let opened = |name: &str| {
+        let options = HostOptions { locale: calc_host::FormatProfile::for_culture("en-US"), ..HostOptions::default() };
+        let source = Arc::new(MemorySource::new(calc_host::blank_package()));
+        let session = Rc::new(RefCell::new(HostSession::open_named(source, &OpenPolicy::default(), options, name).unwrap()));
+        let id = runtime.adopt(session.clone());
+        let host = SkinHost::attach(runtime.clone(), id, false, HostProfile::new(HostKind::local())).unwrap();
+        let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        page.welcome().unwrap();
+        (session, host, page)
+    };
+    type Opened = (Rc<RefCell<HostSession>>, SkinHost, calc_skin_host::Connection);
+    let at = |book: &Opened, row| {
+        let Sheet(slot, generation) = Sheet::of(book.0.borrow().host().sheets()[0].id());
+        Key(slot, generation, row, 1)
+    };
+    let shown = |book: &Opened, row| {
+        let at = at(book, row);
+        let query = query::Cells { interest: Interest::Area(Area(at, at)) };
+        query::Cells::decode(book.2.ask(query.request(), BUDGET).unwrap()).unwrap().body.cells.first().map(|cell| cell.text.clone()).unwrap_or_default()
+    };
+    let enter = |book: &Opened, id: &str, row, text: &str| {
+        let stamp = book.2.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        let batch = Batch {
+            id: id.into(), workbook: Some(stamp.workbook), base: Some(stamp.model), expects: Vec::new(), selection_seq: None, label: None,
+            changes: vec![Change::Model(ModelChange::Enter { at: at(book, row), text: text.into(), over: false })],
+        };
+        book.2.commit(batch).unwrap();
+    };
+    let (one, two) = (opened("one.xlsx"), opened("two.xlsx"));
+    for book in [&one, &two] {
+        enter(book, "1", 1, "1,234.50");
+        enter(book, "2", 2, "=A1/4");
+        assert_eq!((shown(book, 1), shown(book, 2)), ("1,234.50".to_owned(), "308.625".to_owned()));
+    }
+    com(&runtime, &one.0, "DecimalSeparator", Some(AutoValue::text(",")));
+    com(&runtime, &one.0, "ThousandsSeparator", Some(AutoValue::text(".")));
+    assert_eq!(shown(&one, 1), "1,234.50", "the system's are still in use");
+    com(&runtime, &one.0, "UseSystemSeparators", Some(AutoValue::Bool(false)));
+    let three = opened("three.xlsx");
+    enter(&three, "1", 1, "1.234,50");
+    enter(&three, "2", 2, "=A1/4");
+    for book in [&one, &two, &three] {
+        assert_eq!((shown(book, 1), shown(book, 2)), ("1.234,50".to_owned(), "308,625".to_owned()));
+    }
+    com(&runtime, &one.0, "UseSystemSeparators", Some(AutoValue::Bool(true)));
+    for book in [&one, &two, &three] {
+        assert_eq!((shown(book, 1), shown(book, 2)), ("1,234.50".to_owned(), "308.625".to_owned()));
+    }
 }

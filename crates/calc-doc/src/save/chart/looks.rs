@@ -25,6 +25,7 @@ pub(super) fn plain(before: &ChartPaint, after: &ChartPaint) -> bool {
     kept.gradient.clone_from(&before.gradient);
     kept.line.clone_from(&before.line);
     kept.dash.clone_from(&before.dash);
+    kept.shadow.clone_from(&before.shadow);
     (kept.no_fill, kept.no_line, kept.width) = (before.no_fill, before.no_line, before.width);
     kept == *before && after.gradient.iter().flat_map(|own| &own.stops).all(|(_, color)| rgb(color)) && (before.fill == after.fill || rgb(&after.fill)) && (border(before) == border(after) || rgb(&after.line))
 }
@@ -117,7 +118,7 @@ fn flag(name: &str, on: bool) -> Vec<u8> {
 }
 
 pub(super) fn paint_xml(paint: &ChartPaint) -> Vec<u8> {
-    colour::fresh_fill(filled(paint).as_deref(), &border(paint))
+    colour::with_shadow(colour::fresh_fill(filled(paint).as_deref(), &border(paint)), paint.shadow.as_ref())
 }
 
 /// A `c:marker` written anew.
@@ -222,6 +223,7 @@ pub(super) fn painted(
     let edit = colour::AreaEdit {
         fill: (filled(before) != fill).then_some(fill.as_deref()),
         border: (held != line).then_some((&held, &line)),
+        shadow: colour::shadow_edit(before, after),
     };
     let (end, bytes) = colour::replace_area(xml, reader, span, edit)?;
     patches.push(((span.0, end), bytes));

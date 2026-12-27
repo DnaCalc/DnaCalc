@@ -478,6 +478,7 @@ impl WorkbookAutomation {
         frozen: bool,
         position: (u32, u32),
     ) -> Result<(), AutoError> {
+        self.runtime().publish(self.actor(), RuntimeEvent::Scroll { workbook: window.workbook, window: window.number, sheet });
         if frozen {
             self.window_view_cell(window, session)
                 .borrow_mut()

@@ -66,12 +66,7 @@ Formula Explorer calculates through `calc-fml` and `calc-func` directly without 
 Formula Explorer computes with the same `calc-fml` and `calc-func` crates as DNA Calc and compares floating-point outputs against Excel **bit for bit** (`0` units in the last place across all 64 bits of an IEEE 754 `binary64` value, plus type, error code, and array shape).
 
 - **What Formula Explorer shows inline:** Whenever `General` or a custom number format rounds or alters a number's display, **Exact value** exposes the exact shortest decimal representation of the computed `binary64`. Like DNA Calc, Formula Explorer calculates locally and does not query Excel live per formula.
-- **Function Bank (full bank, `crates/calc-func/witness-status.tsv`, `2026-11-23`, commit `6f41b191`):**
-  - **`4,780,049` of `4,794,410`** recorded Excel 16.0 answers matched (**`99.70%`**) across **`506` functions**.
-  - **`430` functions are exact (`0` ULP)** on every recorded input.
-  - Remaining non-matches across the other `76` functions: `10,658` last-bit (`1` ULP, `38` functions), `3,633` numeric (`31` functions), `44` gross (`5` functions), `0` structural, `0` refused, and `26` excluded (`2` functions).
-- **Pinned Function Bank (`crates/calc-func/witness-status.tsv`, `2026-11-23`):** **`40,715` of `40,872`** matched (**`99.62%`**) across **`284` functions** (`264` exact).
-- **Playground exhibit snapshot (`docs/fun/function-bank-data.js`, `2026-11-23`):** **`4,768,604` of `4,794,724`** matched (**`99.46%`**) across `506` functions (`436` exact in that snapshot).
+- **How many functions are exact today:** every recorded Excel answer is compared again every night. The totals are on [the status page](https://dnacalc.com/status/), and each function's page in the [Handbook](https://handbook.dnacalc.com/implementation/index.html) says what differs and why.
 - **Windows x64 add-in and VBA acceptance (`docs/site/pages/addins.html`, `docs/site/release-notes/next.md`):** **`350 of 350`** Formula Explorer XLL cases (`m4`), **`12 of 12`** `xloil-utils-sql`, **`109 of 109`** each on `simple-xlam` and `simple-xlsm`, **`22 of 22`** `dnaexamples-xlam`, and **`23 of 23`** `dnaexamples-xlsm`.
 
 To check any specific function's match count, worst ULP miss, or recorded argument landscape, open **The Function Bank** (`/fun/function-bank.html` via `/play/`), search the **Handbook of Excel Functions** (`/handbook/` → `https://handbook.dnacalc.com/catalogue/index.html`), or read `/status/` and `/articles/last-bit-status/`.

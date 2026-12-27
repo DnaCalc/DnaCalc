@@ -331,8 +331,16 @@ impl Window {
         }
         let requests = self.0.client.borrow_mut().take_macro_views();
         for request in requests {
-            if let calc_skin::ViewRequest::PressKeys { keys } = request {
-                self.press_sent(keys);
+            match request {
+                calc_skin::ViewRequest::PressKeys { keys } => self.press_sent(keys),
+                calc_skin::ViewRequest::ScrollTo { sheet, row, column, show_active } => {
+                    self.view(|view| view.scroll.insert(sheet, (row, column)));
+                    if show_active {
+                        self.show_active();
+                    }
+                    self.pump();
+                }
+                _ => {}
             }
         }
         changed

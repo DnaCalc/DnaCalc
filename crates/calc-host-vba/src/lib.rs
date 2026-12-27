@@ -778,7 +778,7 @@ fn prepare_file_project_selected(
         calc_vba::events::ProjectReferences::of(&project).map_err(FileProjectError::Preparation)?;
     let shared = referenced::shared(&project, name);
     references.set_shared(shared.is_some());
-    referenced::find(placement, grant, &project).into_iter().for_each(|other| references.add_project(other));
+    referenced::find(placement, grant, &project, name).into_iter().for_each(|other| references.add_project(other));
     let mut form_designs = BTreeMap::new();
     let mut sheet_designs = Vec::new();
     let mut documents = BTreeMap::new();
@@ -1012,7 +1012,7 @@ impl WorkbookEvents {
         {
             session.set_formula_policy(calc_host::FormulaPolicy::guarded());
         }
-        calc_vba::region::set_region(session.host().entry_environment().profile);
+        calc_vba::region::set_region(self.automation.runtime().region_of_code(session.host().entry_environment().profile));
         self.sync_current_directory(session);
         // The project is what this workbook offers the other open workbooks' qualified calls (dc-snz.9).
         session.set_project_functions(Some(self.functions()));

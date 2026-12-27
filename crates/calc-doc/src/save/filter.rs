@@ -77,7 +77,7 @@ pub(super) fn render_with_source(
     out.extend_from_slice(&bytes[end..]);
     Ok(out)
 }
-pub(super) fn render(prefix: &str, filter: &AutoFilter, definitions: &Definitions) -> Vec<u8> {
+pub(crate) fn render(prefix: &str, filter: &AutoFilter, definitions: &Definitions) -> Vec<u8> {
     let a = filter.area;
     let mut out = format!(
         "<{prefix}autoFilter ref=\"{}{}:{}{}\" {}=\"{MAIN_NAMESPACE}\">",

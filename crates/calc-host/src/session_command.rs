@@ -97,6 +97,11 @@ pub enum SessionCommand {
     /// Answers as this version of Excel from now on. Another version than the one in force calculates every
     /// formula again, whatever the calculation mode.
     SetExcelVersion(calc_func::ExcelVersion),
+    /// Reads and shows numbers and dates in this region from now on. Another one than the one in force calculates every
+    /// formula again.
+    SetRegion(crate::FormatProfile),
+    /// Counts the workbook's dates from 1904, or from 1900, from now on (`Workbook.Date1904`).
+    SetDate1904(bool),
     /// Sets `Workbook.PrecisionAsDisplayed` to false.
     SetFullPrecision,
     /// Enables `Workbook.PrecisionAsDisplayed` and rounds the workbook's numeric inputs.
@@ -131,6 +136,8 @@ impl From<SessionCommand> for SkinIntent {
             SessionCommand::SetCalculateBeforeSave(on) => SkinIntent::SetCalculateBeforeSave(on),
             SessionCommand::SetNumericMode(mode) => SkinIntent::SetNumericMode(mode),
             SessionCommand::SetExcelVersion(version) => SkinIntent::SetExcelVersion(version),
+            SessionCommand::SetRegion(region) => SkinIntent::SetRegion(region),
+            SessionCommand::SetDate1904(on) => SkinIntent::SetDate1904(on),
             SessionCommand::SetFullPrecision => SkinIntent::SetFullPrecision,
             SessionCommand::SetDisplayedPrecision => SkinIntent::SetDisplayedPrecision,
         }
@@ -167,6 +174,8 @@ impl SkinIntent {
             SkinIntent::SetCalculateBeforeSave(on) => SessionCommand::SetCalculateBeforeSave(on),
             SkinIntent::SetNumericMode(mode) => SessionCommand::SetNumericMode(mode),
             SkinIntent::SetExcelVersion(version) => SessionCommand::SetExcelVersion(version),
+            SkinIntent::SetRegion(region) => SessionCommand::SetRegion(region),
+            SkinIntent::SetDate1904(on) => SessionCommand::SetDate1904(on),
             SkinIntent::SetFullPrecision => SessionCommand::SetFullPrecision,
             SkinIntent::SetDisplayedPrecision => SessionCommand::SetDisplayedPrecision,
             SkinIntent::EnterSelection { .. }

@@ -45,7 +45,8 @@ mod tests {
     use crate::format::{Failure, invariant_code, text, text_of_text};
     use crate::locale::{DateSystem, LocaleId, format_profile};
 
-    #[test]
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn the_thai_letters_of_a_date_write_as_in_excel() {
         let profile = format_profile(LocaleId::EnZa).with_separators(".", "\u{a0}").unwrap();
         let (mut values, mut wrong, mut asked, mut not_modelled) = (Vec::new(), Vec::new(), 0, 0);
