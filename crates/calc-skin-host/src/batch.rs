@@ -1866,7 +1866,7 @@ fn prepare_one(
                     }
                     edits.extend(prepare_outline(state, *sheet, *rows, base.model, calc_host::OutlineChange::ShowLevel(*level))?);
                 }
-                ModelChange::CreateTable { selected, headers, style } => {
+                ModelChange::CreateTable { selected, headers, style, name } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
                         return Err(invalid("Create a table as one workbook change"));
@@ -1881,7 +1881,13 @@ fn prepare_one(
                     let taken = |name: &str| host.model().definitions().tables().iter().any(|table| {
                         table.name.eq_ignore_ascii_case(name) || table.display_name.eq_ignore_ascii_case(name)
                     });
-                    let name = (1..).map(|n| format!("Table{n}")).find(|name| !taken(name)).expect("an unused name");
+                    let name = match name {
+                        Some(name) => {
+                            crate::tables::check_name(host, None, name)?;
+                            name.clone()
+                        }
+                        None => (1..).map(|n| format!("Table{n}")).find(|name| !taken(name)).expect("an unused name"),
+                    };
                     let revision = base.model.0;
                     let (area, change) = if *headers {
                         (area, calc_host::TableChange::Create { area, name })
