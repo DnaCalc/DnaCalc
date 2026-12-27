@@ -1269,6 +1269,29 @@ answers that still differ). What one would not guess:
 - `Application.AutomationSecurity` at 3: what a macro opens then runs no macros of its own, though the person can still allow
   them. At 1 and 2 the person's own choice counts, as before: no value lets more run than that.
 
+### 10zzc. Separators, dates from 1904, recent files, watches and custom views (27 Dec 2026)
+
+Excel's answers are in `fixtures/separators`, `fixtures/project-references` and `fixtures/small-areas` of calc-host-vba.
+
+- **Separators** (runtime/separators.rs). `DecimalSeparator` and `ThousandsSeparator` count once `UseSystemSeparators` is
+  False. Every open workbook, and one opened later, then calculates, reads entries and shows numbers with them. `CStr`, `Format`
+  and `Val` keep the region's. An empty text changes nothing, and the first character counts.
+- **`FormulaLocal`** has the separators in use and English function names. `SaveAs` as CSV writes the region's form only with
+  `Local:=True`. `NumberFormat` gives built-in dates, times and currencies as the United States write them.
+- **`Workbook.Date1904`** recalculates nothing: cells keep their values and show as other dates. It empties Undo and sets
+  `Saved` to False. In such a workbook a negative time shows with its sign, and a date before 1904 can't be put (1004).
+  `WorksheetFunction` counts dates as the active workbook does.
+- **`Application.RecentFiles`** lists what macros put there with `Add` or `AddToMru:=True`. The person's own list is not
+  told to a macro.
+- **`Application.Watches`** (watch_list.rs) counts from 0, which `Descriptor::first_item` tells enumerations. `Add` takes one cell. Text is
+  read on the sheet of the active workbook that was made first. A watched cell that is cut takes its watch along.
+- **`Workbook.CustomViews`** (calc-doc and calc-host custom_views.rs). A name that is there is replaced and goes last. With a table in
+  the workbook, `Add` and `Show` give 1004. Hidden rows and columns, filtered cells, print area and titles are hidden names `Z_…_.wvu.Rows` of
+  their sheet, so they follow the cells. `Show` stops at the first protected sheet that has a filter in the view. Row
+  heights are not kept. A binary save refuses changed views.
+- Still different: Excel lists a hidden `_FilterDatabase` name for a sheet with an AutoFilter, and where the sheets are not in the
+  order they were made in, it leaves the active sheet alone when a view is shown.
+
 ## 11. Open items
 
 - Value date/currency conversion is measured in section 9 but not implemented in this profile yet.

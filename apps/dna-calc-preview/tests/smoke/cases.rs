@@ -28331,6 +28331,13 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Ribbon("h", &["TabHome.GroupFont.FontSizeIncrease"]),
             Action::Wait(Check::Value("[data-node='TabHome.GroupFont.FontSize']", "26")),
             Action::Wait(Check::Js("the title is drawn that way", "/data-dnacalc=.chart-title.[^>]*font-weight=.(700|bold)/.test(window.dnaChart())")),
+            // More Colors works for the title too.
+            Action::Ribbon("h", &["TabHome.GroupFont.FontColorPicker", "TabHome.GroupFont.FontColorPicker.FontColorMoreColorsDialogExcel"]),
+            Action::Wait(Check::Rendered("[data-dialog='font-colors'][data-dialog-ready='true']", true)),
+            Action::Choose("[data-field='colors.color']", "C00000"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='font-colors']")),
+            Action::Wait(Check::Js("the title is red", "/data-dnacalc=.chart-title.[^>]*#C00000/i.test(window.dnaChart())")),
             // A series has no text, so its size is empty.
             Action::Click("[data-dnacalc=chart-parts] [data-series]"),
             Action::Wait(Check::Value("[data-node='TabHome.GroupFont.FontSize']", "")),
@@ -28339,6 +28346,31 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-cell=A1]"),
             Action::Wait(Check::Value("[data-node='TabHome.GroupFont.FontSize']", "11")),
             Action::Wait(Check::Attr("[data-node='h-1']", "aria-pressed", "false")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
+    // Shape Effects puts a shadow under a chosen series, the chart as a whole and a shape.
+    Case {
+        name: "Classic puts a shadow under a chart and its series",
+        actions: &[
+            Action::Window(1900, 1000),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Week\u{e004}Sales\u{e007}One\u{e004}4\u{e007}Two\u{e004}9\u{e007}Three\u{e004}7\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B4]", "7")),
+            Action::Click("[data-cell=A1]"),
+            Action::Drag("[data-cell=A1]", "[data-cell=B4]"),
+            Action::Keys("grid", "\u{e00a}\u{e031}\u{e000}"),
+            Action::Wait(Check::Js("the chart is there", "(() => { \
+                window.dnaChart = () => { const url = document.querySelector('[data-worksheet-chart] img')?.src ?? ''; return url.includes('base64,') ? atob(url.split('base64,')[1]) : ''; }; \
+                window.dnaAround = () => document.querySelector('[data-worksheet-chart] img')?.style.filter ?? ''; \
+                return document.querySelector('[data-dnacalc=chart-parts] [data-series]') && !window.dnaChart().includes('filter') && window.dnaAround() === ''; })()")),
+            Action::Ribbon("chart-format", &["TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeEffectsMenu", "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeEffectsMenu.ObjectEffectShadowGallery", "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeEffectsMenu.ObjectEffectShadowGallery.bottom-right"]),
+            Action::Wait(Check::Js("the chart as a whole has one", "window.dnaAround().includes('drop-shadow') && !window.dnaChart().includes('filter')")),
+            Action::Click("[data-dnacalc=chart-parts] [data-series]"),
+            Action::Ribbon("chart-format", &["TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeEffectsMenu", "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeEffectsMenu.ObjectEffectShadowGallery", "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeEffectsMenu.ObjectEffectShadowGallery.bottom"]),
+            Action::Wait(Check::Js("each column has one", "window.dnaChart().split('url(#shadow-0)').length === 4")),
+            Action::Ribbon("chart-format", &["TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeEffectsMenu", "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeEffectsMenu.ObjectEffectShadowGallery", "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeEffectsMenu.ObjectEffectShadowGallery.none"]),
+            Action::Wait(Check::Js("the columns have none, the chart keeps its own", "!window.dnaChart().includes('filter') && window.dnaAround().includes('drop-shadow')")),
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
@@ -28354,7 +28386,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 728;
+const DIALOG_CASES: usize = 729;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -33022,4 +33054,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("chart-analysis", 725),
     dialog_single_case("chart-part-list", 726),
     dialog_single_case("chart-text-look", 727),
+    dialog_single_case("chart-shadow", 728),
 ];

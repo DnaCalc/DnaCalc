@@ -4782,6 +4782,72 @@
    "command": "grid.line-arrows",
    "args": "both"
   },
+  "dna:shadow.none": {
+   "kind": "button",
+   "label": "No Shadow",
+   "command": "grid.shape-shadow",
+   "args": "none"
+  },
+  "dna:shadow.bottom-right": {
+   "kind": "button",
+   "label": "Offset: Bottom Right",
+   "command": "grid.shape-shadow",
+   "args": "bottomRight"
+  },
+  "dna:shadow.bottom": {
+   "kind": "button",
+   "label": "Offset: Bottom",
+   "command": "grid.shape-shadow",
+   "args": "bottom"
+  },
+  "dna:shadow.bottom-left": {
+   "kind": "button",
+   "label": "Offset: Bottom Left",
+   "command": "grid.shape-shadow",
+   "args": "bottomLeft"
+  },
+  "dna:shadow.right": {
+   "kind": "button",
+   "label": "Offset: Right",
+   "command": "grid.shape-shadow",
+   "args": "right"
+  },
+  "dna:shadow.center": {
+   "kind": "button",
+   "label": "Offset: Center",
+   "command": "grid.shape-shadow",
+   "args": "center"
+  },
+  "dna:shadow.left": {
+   "kind": "button",
+   "label": "Offset: Left",
+   "command": "grid.shape-shadow",
+   "args": "left"
+  },
+  "dna:shadow.top-right": {
+   "kind": "button",
+   "label": "Offset: Top Right",
+   "command": "grid.shape-shadow",
+   "args": "topRight"
+  },
+  "dna:shadow.top": {
+   "kind": "button",
+   "label": "Offset: Top",
+   "command": "grid.shape-shadow",
+   "args": "top"
+  },
+  "dna:shadow.top-left": {
+   "kind": "button",
+   "label": "Offset: Top Left",
+   "command": "grid.shape-shadow",
+   "args": "topLeft"
+  },
+  "ShapeEffectsMenu": {
+   "kind": "menu"
+  },
+  "ObjectEffectShadowGallery": {
+   "kind": "menu"
+  },
   "OutlineDashesGallery": {
    "kind": "menu"
   },
@@ -7738,6 +7804,59 @@
          ],
          "label": "Shape Outline",
          "line": "second-of-three"
+        },
+        {
+         "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeEffectsMenu",
+         "ref": "ShapeEffectsMenu",
+         "children": [
+          {
+           "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeEffectsMenu.ObjectEffectShadowGallery",
+           "ref": "ObjectEffectShadowGallery",
+           "children": [
+            {
+             "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeEffectsMenu.ObjectEffectShadowGallery.none",
+             "ref": "dna:shadow.none"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeEffectsMenu.ObjectEffectShadowGallery.bottom-right",
+             "ref": "dna:shadow.bottom-right"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeEffectsMenu.ObjectEffectShadowGallery.bottom",
+             "ref": "dna:shadow.bottom"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeEffectsMenu.ObjectEffectShadowGallery.bottom-left",
+             "ref": "dna:shadow.bottom-left"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeEffectsMenu.ObjectEffectShadowGallery.right",
+             "ref": "dna:shadow.right"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeEffectsMenu.ObjectEffectShadowGallery.center",
+             "ref": "dna:shadow.center"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeEffectsMenu.ObjectEffectShadowGallery.left",
+             "ref": "dna:shadow.left"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeEffectsMenu.ObjectEffectShadowGallery.top-right",
+             "ref": "dna:shadow.top-right"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeEffectsMenu.ObjectEffectShadowGallery.top",
+             "ref": "dna:shadow.top"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeEffectsMenu.ObjectEffectShadowGallery.top-left",
+             "ref": "dna:shadow.top-left"
+            }
+           ]
+          }
+         ],
+         "line": "third-of-three"
         }
        ]
       },
@@ -8088,6 +8207,54 @@
         {
          "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeEffectsMenu",
          "ref": "ShapeEffectsMenu",
+         "children": [
+          {
+           "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeEffectsMenu.ObjectEffectShadowGallery",
+           "ref": "ObjectEffectShadowGallery",
+           "children": [
+            {
+             "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeEffectsMenu.ObjectEffectShadowGallery.none",
+             "ref": "dna:shadow.none"
+            },
+            {
+             "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeEffectsMenu.ObjectEffectShadowGallery.bottom-right",
+             "ref": "dna:shadow.bottom-right"
+            },
+            {
+             "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeEffectsMenu.ObjectEffectShadowGallery.bottom",
+             "ref": "dna:shadow.bottom"
+            },
+            {
+             "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeEffectsMenu.ObjectEffectShadowGallery.bottom-left",
+             "ref": "dna:shadow.bottom-left"
+            },
+            {
+             "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeEffectsMenu.ObjectEffectShadowGallery.right",
+             "ref": "dna:shadow.right"
+            },
+            {
+             "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeEffectsMenu.ObjectEffectShadowGallery.center",
+             "ref": "dna:shadow.center"
+            },
+            {
+             "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeEffectsMenu.ObjectEffectShadowGallery.left",
+             "ref": "dna:shadow.left"
+            },
+            {
+             "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeEffectsMenu.ObjectEffectShadowGallery.top-right",
+             "ref": "dna:shadow.top-right"
+            },
+            {
+             "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeEffectsMenu.ObjectEffectShadowGallery.top",
+             "ref": "dna:shadow.top"
+            },
+            {
+             "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeEffectsMenu.ObjectEffectShadowGallery.top-left",
+             "ref": "dna:shadow.top-left"
+            }
+           ]
+          }
+         ],
          "line": "third-of-three"
         }
        ]

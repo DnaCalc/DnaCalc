@@ -295,6 +295,7 @@ fn source_with_xml(
         paint.gradient.clone_from(&held.gradient);
         paint.line.clone_from(&held.line);
         (paint.alpha, paint.no_fill, paint.no_line) = (held.alpha, held.no_fill, held.no_line);
+        paint.shadow.clone_from(&held.shadow);
     }
     // A table under the plot comes and goes; one that stays changes its lines, keys and looks (`table_changes`).
     retained.data_table = before.data_table.clone();
@@ -407,6 +408,7 @@ fn source_with_xml(
                     keep.paint.line.clone_from(&original.paint.line);
                     keep.paint.no_line = original.paint.no_line;
                 }
+                keep.paint.shadow.clone_from(&original.paint.shadow);
                 keep.fill = original.fill.clone();
                 keep.line = original.line.clone();
                 keep.labels = original.labels.clone();
@@ -632,10 +634,11 @@ fn source_with_xml(
                     return Err(invalid("The chart area has duplicate shape records"));
                 }
                 area_seen = true;
-                if area_changed || before.area_border != after.area_border {
+                if area_changed || before.area_border != after.area_border || before.area_paint.shadow != after.area_paint.shadow {
                     let edit = colour::AreaEdit {
                         fill: area_changed.then_some(area_fill.as_deref()),
                         border: (before.area_border != after.area_border).then_some((&before.area_border, &after.area_border)),
+                        shadow: colour::shadow_edit(&before.area_paint, &after.area_paint),
                     };
                     let (end, bytes) = colour::replace_area(&xml, &mut reader, span, edit)?;
                     patches.push(((span.0, end), bytes));
@@ -660,11 +663,11 @@ fn source_with_xml(
         }
     }
     reader.end()?;
-    if (area_changed || before.area_border != after.area_border)
+    if (area_changed || before.area_border != after.area_border || before.area_paint.shadow != after.area_paint.shadow)
         && !area_seen
         && let Some(at) = area_at
     {
-        patches.push(((at, at), colour::fresh_fill(area_fill.as_deref(), &after.area_border)));
+        patches.push(((at, at), colour::with_shadow(colour::fresh_fill(area_fill.as_deref(), &after.area_border), after.area_paint.shadow.as_ref())));
     }
     if !found {
         return Err(invalid("The part holds no chart"));
@@ -1233,10 +1236,11 @@ fn plot_area(
                     return Err(reader.invalid("The plot area has duplicate shape records (dc-zjsg)"));
                 }
                 area_seen = true;
-                if plot_changed || before.plot_border != after.plot_border {
+                if plot_changed || before.plot_border != after.plot_border || before.plot_paint.shadow != after.plot_paint.shadow {
                     let edit = colour::AreaEdit {
                         fill: plot_changed.then_some(plot_fill.as_deref()),
                         border: (before.plot_border != after.plot_border).then_some((&before.plot_border, &after.plot_border)),
+                        shadow: colour::shadow_edit(&before.plot_paint, &after.plot_paint),
                     };
                     let (end, bytes) = colour::replace_area(xml, reader, span, edit)?;
                     patches.push(((span.0, end), bytes));
@@ -1259,9 +1263,9 @@ fn plot_area(
                     let at = table_at.unwrap_or(close);
                     patches.push(((at, at), create::data_table(table, &format!(" xmlns:c=\"{C}\""))));
                 }
-                if (plot_changed || before.plot_border != after.plot_border) && !area_seen {
+                if (plot_changed || before.plot_border != after.plot_border || before.plot_paint.shadow != after.plot_paint.shadow) && !area_seen {
                     let at = area_at.unwrap_or(close);
-                    patches.push(((at, at), colour::fresh_fill(plot_fill.as_deref(), &after.plot_border)));
+                    patches.push(((at, at), colour::with_shadow(colour::fresh_fill(plot_fill.as_deref(), &after.plot_border), after.plot_paint.shadow.as_ref())));
                 }
                 return Ok(end);
             }
@@ -1485,9 +1489,10 @@ fn plot_series(
         );
         added.extend(data_xml("tx", s.name.as_ref()));
         if s.fill.is_some() || s.line != ChartBorder::default() {
-            added.extend(colour::fresh_series(s.fill.as_deref(), &s.line));
-        } else if after.kind == "bubbleChart" {
-            added.extend(colour::see_through(s));
+            added.extend(colour::with_shadow(colour::fresh_series(s.fill.as_deref(), &s.line), s.paint.shadow.as_ref()));
+        } else {
+            let looks = if after.kind == "bubbleChart" { colour::see_through(s) } else { Vec::new() };
+            added.extend(colour::with_shadow(looks, s.paint.shadow.as_ref()));
         }
         let numbers = matches!(after.kind.as_str(), "scatterChart" | "bubbleChart");
         let [look, smooth] = series_looks(&after.kind, s);
@@ -1643,6 +1648,11 @@ fn labels_xml(labels: &calc_doc_model::ChartLabels, look: &[u8]) -> Vec<u8> {
     bytes.extend(labels_group(labels));
     if labels.leaders && !labels.deleted {
         bytes.extend(fresh_number("showLeaderLines", "1"));
+        if labels.leader_paint != Default::default() {
+            bytes.extend(format!("<c:leaderLines xmlns:c=\"{C}\">").into_bytes());
+            bytes.extend(looks::paint_xml(&labels.leader_paint));
+            bytes.extend_from_slice(b"</c:leaderLines>");
+        }
     }
     bytes.extend_from_slice(b"</c:dLbls>");
     bytes
@@ -1938,11 +1948,12 @@ fn series_source(
     let (close, end) = loop {
         match reader.expect()? {
             (XmlEvent::Start(e), s) => {
-                let end = if (before.fill != after.fill || before.line != after.line) && e.name.is(C, "spPr") {
-                    let (end, bytes) = if before.line != after.line {
+                let end = if (before.fill != after.fill || before.line != after.line || before.paint.shadow != after.paint.shadow) && e.name.is(C, "spPr") {
+                    let (end, bytes) = if before.line != after.line || before.paint.shadow != after.paint.shadow {
                         let edit = colour::AreaEdit {
                             fill: (before.fill != after.fill).then_some(after.fill.as_deref()),
-                            border: Some((&before.line, &after.line)),
+                            border: (before.line != after.line).then_some((&before.line, &after.line)),
+                            shadow: colour::shadow_edit(&before.paint, &after.paint),
                         };
                         colour::replace_area(xml, reader, s, edit)?
                     } else {
@@ -2053,7 +2064,7 @@ fn series_source(
                 "cat"
             }
         {
-            if (before.fill != after.fill || before.line != after.line) && !children.iter().any(|(n, _)| n.is(C, "spPr")) {
+            if (before.fill != after.fill || before.line != after.line || before.paint.shadow != after.paint.shadow) && !children.iter().any(|(n, _)| n.is(C, "spPr")) {
                 let at = children
                     .iter()
                     .find(|(n, _)| {
@@ -2061,7 +2072,7 @@ fn series_source(
                             && !matches!(n.local.as_str(), "idx" | "order" | "tx")
                     })
                     .map_or(close, |(_, s)| s.0);
-                patches.push(((at, at), colour::fresh_series(after.fill.as_deref(), &after.line)));
+                patches.push(((at, at), colour::with_shadow(colour::fresh_series(after.fill.as_deref(), &after.line), after.paint.shadow.as_ref())));
             }
             look_at = patches.len();
             if kind == next_kind {

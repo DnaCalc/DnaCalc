@@ -142,7 +142,9 @@ pub fn read_entry_in(
     if text.is_empty() {
         return Ok(None);
     }
-    if is_plain_number(text) {
+    // `1.5` is no number where the region's decimal separator is another.
+    let point = |environment: &CalcEnvironment| environment.profile.is_none_or(|profile| profile.decimal_separator == ".");
+    if is_plain_number(text) && (!text.contains('.') || environment.is_none_or(point)) {
         // An exponent gives the scientific format, also where the number is out of range and the text
         // stays: 1.7976931348623157E+308 and 5E-324 (dc-ye8dd).
         let format = if text.contains(['e', 'E']) { EntryFormat::Code("0.00E+00") } else { EntryFormat::General };

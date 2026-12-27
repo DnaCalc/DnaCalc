@@ -81,6 +81,8 @@ pub(crate) struct AppState {
     /// The add-ins that the program lists, and those that macros added to them.
     pub addin_source: RefCell<Option<crate::automation::AddinSource>>,
     pub added_addins: RefCell<Vec<crate::automation::KnownAddin>>,
+    /// `Application.RecentFiles`.
+    pub recent_files: RefCell<crate::automation::RecentFiles>,
     /// Application properties that only a window would show, as a program set them: they read back and do nothing else.
     pub kept: RefCell<BTreeMap<crate::automation::kept::KeptKey, calc_object_model::AutoValue>>,
     /// The `Sort` objects a program has filled in.
@@ -139,6 +141,8 @@ pub(crate) struct AppState {
     pub default_file_path: Rc<RefCell<Option<String>>>,
     /// The application's regional settings ([`crate::HostOptions::regional`]), from the workbook last bound to it.
     pub regional: RefCell<crate::HostOptions>,
+    /// `Application.UseSystemSeparators`, `DecimalSeparator` and `ThousandsSeparator`.
+    pub separators: RefCell<super::separators::Separators>,
     /// The settings `Range.Find` saves for the next call and for FindNext / FindPrevious.
     pub find: RefCell<find::FindState>,
     /// What the last Range.Copy or Range.Cut without a Destination left (dc-oxh8w.15): the marked copy.
@@ -190,6 +194,7 @@ impl Default for AppState {
             file_dialogs_shown: Cell::default(),
             addin_source: RefCell::default(),
             added_addins: RefCell::default(),
+            recent_files: RefCell::default(),
             kept: RefCell::default(),
             sorts: RefCell::default(),
             asked_splits: RefCell::default(),
@@ -220,6 +225,7 @@ impl Default for AppState {
             focus_cell: Cell::new(false),
             default_file_path: Rc::default(),
             regional: RefCell::default(),
+            separators: RefCell::default(),
             find: RefCell::default(),
             clipboard: RefCell::new(None),
             copied_objects: RefCell::new(None),
