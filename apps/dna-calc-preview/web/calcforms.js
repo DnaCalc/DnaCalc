@@ -191,6 +191,17 @@
     function thickness(width) { return Math.max(1, Math.round(width * now.sy)); }
     // The middle of a line that covers whole pixels.
     function middle(at, thick) { return Math.round(at - thick / 2) + thick / 2; }
+    // A small arrow is as sharp and as even everywhere when its straight side stands on a whole pixel and its
+    // point in the middle of one: how far to move it for that.
+    function sharpen(points) {
+      for (var one = 0; one < 6; one += 2) {
+        var two = (one + 2) % 6, tip = (one + 4) % 6, x = px(points[one]), y = py(points[one + 1]);
+        var tipX = px(points[tip]), tipY = py(points[tip + 1]);
+        if (points[one + 1] === points[two + 1]) { return [middle(tipX, 1) - tipX, Math.round(y) - y]; }
+        if (points[one] === points[two]) { return [Math.round(x) - x, middle(tipY, 1) - tipY]; }
+      }
+      return [0, 0];
+    }
     function finish(fill, line) {
       if (fill) { c.fillStyle = fill; c.fill(); }
       if (line) { c.strokeStyle = line[0]; c.lineWidth = thickness(line[1]); c.stroke(); }
@@ -229,9 +240,10 @@
         // A level or upright line is as sharp as a frame; a slanted one stays where it is.
         var straight = points.length === 4 && line && (points[0] === points[2]) !== (points[1] === points[3]);
         var thick = straight ? thickness(line[1]) : 0, level = straight && points[1] === points[3];
+        var shift = closed && !line && points.length === 6 ? sharpen(points) : [0, 0];
         c.beginPath();
         for (var at = 0; at < points.length; at += 2) {
-          var x = px(points[at]), y = py(points[at + 1]);
+          var x = px(points[at]) + shift[0], y = py(points[at + 1]) + shift[1];
           c.lineTo(straight ? level ? Math.round(x) : middle(x, thick) : x, straight ? level ? middle(y, thick) : Math.round(y) : y);
         }
         if (closed) { c.closePath(); }

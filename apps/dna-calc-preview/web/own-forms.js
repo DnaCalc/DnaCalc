@@ -141,7 +141,7 @@
       }
       var below = control.split === "below", x = control.place[0], y = control.place[1], w = control.place[2], h = control.place[3];
       var wide = control.split === "end" ? 14.5 : 11.25;
-      if (below) { box(entry.arrow, x, y + 31.5, w, h - 31.5); } else { box(entry.arrow, x + w - wide, y, wide, h); }
+      if (below) { box(entry.arrow, x, y + 29, w, h - 29); } else { box(entry.arrow, x + w - wide, y, wide, h); }
       if (control.split === "end") { entry.arrow.disabled = !control.enabled; }
       entry.arrow.style.visibility = entry.node.style.visibility;
       entry.arrowMarks = attributes(entry.arrow, control.arrowMarks, entry.arrowMarks);
