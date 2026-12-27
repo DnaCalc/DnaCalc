@@ -145,6 +145,21 @@ pub enum RuntimeEvent {
         /// The window whose selection changed (the workbook's first is 1).
         window: u32,
     },
+    /// Code scrolled a window (a view event: the page follows it). [`HostRuntime::window_view`] says where to. A
+    /// person's own scroll is not told.
+    Scroll {
+        /// The runtime's workbook identity.
+        workbook: u64,
+        /// The window that was scrolled.
+        window: u32,
+        /// The sheet it was scrolled on.
+        sheet: calc_value::SheetId,
+    },
+    /// Code saved workbook `workbook`, which may have given it another name, or set its `Saved` property.
+    Saved {
+        /// The runtime's workbook identity.
+        workbook: u64,
+    },
 }
 
 impl RuntimeEvent {
@@ -153,7 +168,7 @@ impl RuntimeEvent {
     pub fn is_view(&self) -> bool {
         matches!(
             self,
-            RuntimeEvent::CopyMark(_) | RuntimeEvent::Selection { .. } | RuntimeEvent::ReferenceStyle(_)
+            RuntimeEvent::CopyMark(_) | RuntimeEvent::Selection { .. } | RuntimeEvent::Scroll { .. } | RuntimeEvent::ReferenceStyle(_)
                 | RuntimeEvent::FocusCell(_)
         )
     }

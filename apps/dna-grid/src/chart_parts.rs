@@ -215,7 +215,8 @@ fn written(session: Session) -> bool {
 #[derive(Clone, Copy)]
 struct Pull {
     part: ChartPart,
-    pointer: i32,
+    /// None once it is let go: the part's frame stays where it was put until the chart is drawn so.
+    pointer: Option<i32>,
     from: (f64, f64),
     /// Which edges move: left or top, none, right or bottom. Neither where the whole part moves.
     grip: (i8, i8),
@@ -274,29 +275,36 @@ fn pull(session: Session, root: &Element, facts: &ChartFacts, hit: Option<Hit>, 
     };
     let [.., wide, high] = place(root, root);
     let from = (f64::from(event.client_x()), f64::from(event.client_y()));
-    Some(Pull { part, pointer: event.pointer_id(), from, grip, frame, whole: (wide, high), now: None })
+    Some(Pull { part, pointer: Some(event.pointer_id()), from, grip, frame, whole: (wide, high), now: None })
 }
 
 /// The drag is over: the part stands where it is drawn now.
-fn put(session: Session, pull: Pull) {
-    let Some([x, y, width, height]) = pull.now else { return };
+fn put(session: Session, pull: Pull) -> Result<(), String> {
+    let Some([x, y, width, height]) = pull.now else { return Ok(()) };
     if let ChartPart::Label { series, point } = pull.part {
         let part = |by: f64, whole: f64| (by / whole.max(1.) * 1e6).round() as i32;
         let by = [part(x - pull.frame[0], pull.whole.0), part(y - pull.frame[1], pull.whole.1)];
-        let _ = super::charts::design(session, "Move", |_| ChartEdit::MoveLabel { series, point, by });
-        return;
+        return super::charts::design(session, "Move", |_| ChartEdit::MoveLabel { series, point, by });
     }
     let share = |at: f64, whole: f64| (at / whole.max(1.) * 1e6).round() as u32;
     let ((left, wide), (top, high)) = ((share(x, pull.whole.0), share(width, pull.whole.0)), (share(y, pull.whole.1), share(height, pull.whole.1)));
     let place = [left, top, wide.min(1_000_000u32.saturating_sub(left)), high.min(1_000_000u32.saturating_sub(top))];
     let label = if pull.grip == (0, 0) { "Move" } else { "Size" };
-    let _ = super::charts::design(session, label, |_| ChartEdit::Place { part: pull.part, place });
+    super::charts::design(session, label, |_| ChartEdit::Place { part: pull.part, place })
+}
+
+/// Forgets a drag that was let go.
+pub(super) fn settle(session: Session) {
+    let pull = session.mounted::<Pulling>().pull;
+    if pull.with_untracked(|pull| pull.is_some_and(|pull| pull.pointer.is_none())) {
+        pull.set(None);
+    }
 }
 
 /// Escape gives up the drag of a part, or goes back from the part to the chart.
 pub(super) fn cancel(session: Session) -> bool {
     let pulling = session.mounted::<Pulling>();
-    if pulling.pull.get_untracked().is_some() {
+    if pulling.pull.get_untracked().is_some_and(|pull| pull.pointer.is_some()) {
         pulling.pull.set(None);
         pulling.ended.set(true);
         return true;
@@ -424,6 +432,7 @@ fn surface(
     let object = source.is_some();
     let active = session.local::<ActiveChart>().0;
     let pulling = session.mounted::<Pulling>();
+    let pulled = move || pulling.pull.get().and_then(|pull| pull.now);
     let sized = move || matches!(chosen_part(session), Some(ChartPart::Legend | ChartPart::PlotArea));
     Effect::new(move |_| {
         let part = chosen_part(session);
@@ -484,7 +493,7 @@ fn surface(
                 }
             }
             on:pointermove=move |event| {
-                let Some(mut pull) = pulling.pull.get_untracked().filter(|pull| pull.pointer == event.pointer_id()) else { return };
+                let Some(mut pull) = pulling.pull.get_untracked().filter(|pull| pull.pointer == Some(event.pointer_id())) else { return };
                 let (dx, dy) = (f64::from(event.client_x()) - pull.from.0, f64::from(event.client_y()) - pull.from.1);
                 if pull.now.is_none() {
                     if dx.abs().max(dy.abs()) < 3. {
@@ -497,10 +506,12 @@ fn surface(
                 pulling.pull.set(Some(pull));
             }
             on:pointerup=move |event| {
-                let Some(pull) = pulling.pull.get_untracked().filter(|pull| pull.pointer == event.pointer_id()) else { return };
-                pulling.pull.set(None);
+                let Some(pull) = pulling.pull.get_untracked().filter(|pull| pull.pointer == Some(event.pointer_id())) else { return };
+                pulling.pull.set(pull.now.map(|_| Pull { pointer: None, ..pull }));
                 pulling.ended.set(pull.now.is_some());
-                put(session, pull);
+                if put(session, pull).is_err() {
+                    settle(session);
+                }
             }
             on:pointercancel=move |_| pulling.pull.set(None)
             on:click=move |event| {
@@ -541,7 +552,11 @@ fn surface(
                 }
             }>
             <div class="dna-chart-parts-drawing" use:styled=markup></div>
-            {move || shown.get().into_iter().map(|mark| match mark {
+            {move || shown.get().into_iter().map(|mark| match (mark, pulled()) {
+                // The frame of a part that is dragged goes along, with its dots and grips.
+                (Mark::Frame(_), Some(now)) => Mark::Frame(now),
+                (mark, _) => mark,
+            }).map(|mark| match mark {
                 Mark::Frame([x, y, width, height]) => view! {
                     <span class="dna-chart-chosen" style:left=pixels(x) style:top=pixels(y) style:width=pixels(width) style:height=pixels(height)></span>
                     {[(x, y), (x + width, y), (x, y + height), (x + width, y + height)].map(|(x, y)| dot(x, y))}
@@ -557,7 +572,7 @@ fn surface(
                 }.into_any(),
                 Mark::Dot(x, y) => dot(x, y).into_any(),
             }).collect_view()}
-            {move || pulling.pull.get().and_then(|pull| pull.now).map(|[x, y, width, height]| view! {
+            {move || pulled().map(|[x, y, width, height]| view! {
                 <span class="dna-chart-chosen dna-chart-pulled" style:left=pixels(x) style:top=pixels(y) style:width=pixels(width) style:height=pixels(height)></span>
             })}
             {move || session.mounted::<TitleEntry>().0.with(|entry| entry.as_ref().map(|entry| entry.part)).map(|part| field(session, root, part, grid))}
@@ -626,7 +641,7 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn dc_zjsg_6__a_part_stays_within_the_chart_while_it_is_dragged() {
-        let pull = |grip| Pull { part: ChartPart::Legend, pointer: 1, from: (0., 0.), grip, frame: [300., 100., 80., 60.], whole: (400., 200.), now: None };
+        let pull = |grip| Pull { part: ChartPart::Legend, pointer: Some(1), from: (0., 0.), grip, frame: [300., 100., 80., 60.], whole: (400., 200.), now: None };
         assert_eq!(pull((0, 0)).moved(-50., 10.), [250., 110., 80., 60.]);
         assert_eq!(pull((0, 0)).moved(500., -500.), [320., 0., 80., 60.]);
         assert_eq!(pull((-1, 0)).moved(-100., 30.), [200., 100., 180., 60.]);

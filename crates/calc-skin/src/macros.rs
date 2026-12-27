@@ -83,6 +83,9 @@ pub enum ViewRequest {
     FinishClick { at: crate::grid::Key, right: bool },
     /// Press these keys for the person (`SendKeys`), in this window only. New in 1.96.
     PressKeys { keys: Vec<PressedKey> },
+    /// Code scrolled this window on `sheet`: its first scrolling cell is (`row`, `column`). `show_active`: a cell was
+    /// selected after that, so the window goes on to the active cell where it is out of view. New in 1.107.
+    ScrollTo { sheet: crate::grid::Sheet, row: u32, column: u32, show_active: bool },
 }
 
 /// A key by the browser's name for it, and what is held down with it.
