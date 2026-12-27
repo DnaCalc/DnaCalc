@@ -1414,6 +1414,146 @@ End Sub
     assert_eq!(bench.cell(1, 5).trim(), "typed1 left shown2 own clicked");
 }
 
+/// The page selects as the mouse button goes down and as it drags, and macros hear of it once, at the release. Excel
+/// 16.0.20729 with a real mouse, 27 December 2026.
+#[test]
+fn macros_hear_of_a_press_when_the_button_is_up() {
+    let hears = |sheet: &str| format!("Private Sub Worksheet_Activate()
+ Tell \"{sheet} shown\"
+End Sub
+Private Sub Worksheet_Deactivate()
+ Tell \"{sheet} left\"
+End Sub
+Private Sub Worksheet_Change(ByVal Target As Range)
+ Tell \"change \" & Target.Address(0, 0) & \" at \" & ActiveCell.Address(0, 0)
+End Sub
+Private Sub Worksheet_SelectionChange(ByVal Target As Range)
+ Tell \"select \" & Target.Address(0, 0)
+ If Target.Address(0, 0) = \"H8\" Then MsgBox \"H8\"
+End Sub
+");
+    let module = "Public Heard As String
+Public Sub Tell(ByVal text As String)
+ Heard = Heard & text & \"; \"
+End Sub
+Public Sub Report()
+ Application.EnableEvents = False
+ Worksheets(1).Range(\"Z1\").Value2 = \"[\" & Heard & \"]\"
+ Heard = \"\"
+ Application.EnableEvents = True
+End Sub
+Public Sub Move()
+ Range(\"F6\").Select
+End Sub
+Public Sub Second()
+ Application.EnableEvents = False
+ Worksheets.Add After:=Worksheets(1)
+ Worksheets(1).Activate
+ Application.EnableEvents = True
+End Sub
+";
+    let bench = Bench::trusted(module, &hears("one"), "");
+    let heard = || {
+        bench.settle();
+        bench.runs("Report");
+        bench.cell(1, 26)
+    };
+    let sent = Cell::new(0);
+    let select = |from: (u32, u32), to: (u32, u32)| {
+        let Sheet(slot, generation) = bench.sheet();
+        let key = |(row, column): (u32, u32)| Key(slot, generation, row, column);
+        let (first, last) = ((from.0.min(to.0), from.1.min(to.1)), (from.0.max(to.0), from.1.max(to.1)));
+        sent.set(sent.get() + 1);
+        bench.ask(WorkbookRequest::Select {
+            selection: calc_skin::Selection {
+                seq: 0,
+                target: SourceRef::Cells { sheet: bench.sheet(), areas: vec![Area(key(first), key(last))] },
+                active: Some(key(from)),
+                grouped: Vec::new(),
+                item: None,
+            },
+            client_seq: sent.get(),
+        }).unwrap();
+    };
+    let press = |down: bool| { bench.ask(WorkbookRequest::Press { down }).unwrap(); };
+    bench.runs("Second");
+    select((3, 3), (3, 3));
+    assert_eq!(heard(), "[select C3; ]", "a key selects and is heard at once");
+
+    // B2 to D5, by way of C3 and D4.
+    press(true);
+    for to in [(2, 2), (3, 3), (4, 4), (5, 4)] {
+        select((2, 2), to);
+    }
+    assert_eq!(heard(), "[]", "the button is down");
+    press(false);
+    assert_eq!(heard(), "[select B2:D5; ]");
+
+    // The cell that was selected, and a drag that comes back to it.
+    select((3, 3), (3, 3));
+    heard();
+    press(true);
+    select((3, 3), (3, 3));
+    press(false);
+    press(true);
+    select((3, 3), (5, 5));
+    select((3, 3), (3, 3));
+    press(false);
+    assert_eq!(heard(), "[]");
+
+    // An entry in C3 that a press on C9 ends, in a workbook that calculates it.
+    bench.enter(20, 1, "=C3*2").unwrap();
+    heard();
+    press(true);
+    bench.enter(3, 3, "7").unwrap();
+    select((9, 3), (9, 3));
+    bench.settle();
+    assert_eq!(bench.cell(3, 3), "7");
+    assert_eq!(heard(), "[]");
+    press(false);
+    assert_eq!(heard(), "[change C3 at C9; select C9; ]");
+    // The same with a button that is up before the workbook has calculated.
+    press(true);
+    bench.enter(3, 3, "8").unwrap();
+    select((10, 3), (10, 3));
+    press(false);
+    assert_eq!(heard(), "[change C3 at C10; select C10; ]");
+    assert_eq!(bench.cell(20, 1), "16");
+
+    // A macro's own selection during a press.
+    press(true);
+    select((4, 4), (4, 4));
+    bench.runs("Move");
+    assert_eq!(heard(), "[select F6; ]");
+    press(false);
+    heard();
+
+    // A sheet tab.
+    press(true);
+    let other = Sheet::of(bench.session.borrow().host().sheets()[1].id());
+    bench.ask(WorkbookRequest::Navigate(calc_skin::Target::Sheet(other))).unwrap();
+    assert_eq!(bench.session.borrow().sheet_in_front(), Some(other.id()));
+    assert_eq!(heard(), "[]");
+    press(false);
+    assert_eq!(heard(), "[one left; ]");
+    bench.ask(WorkbookRequest::Navigate(calc_skin::Target::Sheet(bench.sheet()))).unwrap();
+    assert_eq!(heard(), "[one shown; ]");
+
+    // The handler can ask, and a page that goes away in a press leaves nothing waiting.
+    press(true);
+    select((8, 8), (8, 8));
+    press(false);
+    bench.press("H8", 1);
+    assert_eq!(heard(), "[select H8; ]");
+    let other = connect(&bench.host);
+    other.handle(Packet { envelope: Envelope::new(1, Message::WorkbookRequest(WorkbookRequest::Press { down: true })), bytes: None });
+    select((9, 9), (9, 9));
+    assert_eq!(heard(), "[]");
+    drop(other);
+    assert_eq!(heard(), "[select I9; ]");
+    assert!(bench.failures().is_empty() && !bench.runtime.macro_waits(), "{:?}", bench.failures());
+}
+
 /// A double click and a right click reach the sheet, the workbook and the application before they do anything. A handler
 /// cancels what the click does, and one that asks first decides it when it has its answer.
 #[test]
@@ -2260,7 +2400,8 @@ fn code_moves_a_control_on_a_sheet() {
         let answer = query::Objects::decode(WorkbookPort::ask(&bench.page, query.request(), BUDGET).unwrap()).unwrap();
         answer.body.drawings.into_iter().find(|drawing| drawing.name == "Words").unwrap().frame.unwrap()
     };
-    assert!(matches!(frame(), calc_skin::ObjectFrame::Cells { .. }), "{:?}", frame());
+    // The file says neither that it moves nor that it grows with its cells, so it has a place on the sheet.
+    assert_eq!(frame(), calc_skin::ObjectFrame::Absolute { x: 64.0, y: 40.0, width: 128.0, height: 20.0 });
     for action in [ControlMouse::Down, ControlMouse::Up] {
         let workbook = bench.session.borrow().host().skin_stamp().workbook;
         let input = ControlInput::Mouse { action, x: 10.0, y: 6.0, button: 1, shift: 0 };

@@ -703,7 +703,7 @@ impl HostRuntime {
         let run = |held: &mut crate::HostSession| -> Result<bool, AutoError> {
             let before = held.selection().clone();
             let chart = held.active_chart();
-            Self::apply_view(actor, held, &command)?;
+            held.acting_for(actor == Actor::User, |held| Self::apply_view(actor, held, &command))?;
             Ok(matches!(command, ViewCommand::Select { .. })
                 || (matches!(command, ViewCommand::Activate { .. })
                     && (held.selection() != before || held.active_chart() != chart)))

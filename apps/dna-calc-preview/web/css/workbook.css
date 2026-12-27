@@ -1023,6 +1023,13 @@
     text-indent: 0;
 }
 .dna-inline-editor .oc-editor { min-height: 0; min-block-size: 100%; border-radius: 0; font: inherit; }
+/* Text and numbers are typed in the cell's own colours, its fill behind them, as in Excel. A cell without a colour of
+   its own has the black its text will have after Enter (ink.rs), also where it shows an error now. A formula has the colours of
+   its parts, which are made for the window's paper. The field itself stays unseen, but its caret has the text's colour. */
+.dna-sheet td:has(> .dna-editor-slot) { color: light-dark(#000000, var(--dna-ink)); }
+.dna-inline-editor .oc-editor[data-plain] { background: var(--dna-sheet-cell-fill, var(--dna-paper)); }
+.dna-inline-editor .oc-editor[data-plain] :is(pre, textarea) { color: inherit; }
+.dna-inline-editor .oc-editor[data-plain] textarea { -webkit-text-fill-color: transparent; caret-color: auto; }
 .dna-inline-editor :is(.oc-editor pre, .oc-editor textarea, .oc-mirror) {
     min-height: 0;
     padding: var(--dna-cell-drop, 0px) var(--dna-gap-1) 0;

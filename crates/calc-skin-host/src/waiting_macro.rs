@@ -459,6 +459,9 @@ impl State {
     /// The client on `connection` is gone. A run that waits for a time or for a form's window needs no
     /// page, so it goes on, and its end is told to nobody; a run at a prompt ends with the prompt.
     pub(crate) fn client_left(&mut self, connection: u64) {
+        if self.pressed.as_ref().is_some_and(|(by, _)| *by == connection) {
+            self.end_press();
+        }
         if let Some(waiting) = &mut self.waiting_macro
             && !matches!(waiting.waits_for, WaitsFor::Answer)
             && waiting.start.connection == Some(connection)
@@ -600,6 +603,32 @@ impl State {
         };
         self.record_macro_changes(before, if right { "BeforeRightClick" } else { "BeforeDoubleClick" });
         Ok(told.map_err(|reason| Refusal::Excel { reason })? == Some(false))
+    }
+
+    /// The mouse button of `connection` went down on what it selects, or is up again: the events wait for the release.
+    pub(crate) fn press(&mut self, connection: u64, down: bool) {
+        self.end_press();
+        if down {
+            self.pressed = Some((connection, Rc::clone(&self.session)));
+            self.session_mut().press_began();
+        }
+    }
+
+    /// The press ends, in the workbook in which it began.
+    fn end_press(&mut self) {
+        let Some((_, session)) = self.pressed.take() else { return };
+        let later = self.runtime.macro_waits();
+        if !Rc::ptr_eq(&session, &self.session) {
+            if let Ok(mut session) = session.try_borrow_mut() {
+                session.press_ended(later);
+            }
+            return;
+        }
+        let before = self.stamp();
+        let raised = self.session_mut().press_ended(later);
+        if raised {
+            self.record_macro_changes(before, "SelectionChange");
+        }
     }
 
     /// Let the modeless forms of the workbook's project take their windows' input.
@@ -796,7 +825,7 @@ impl Connection {
         matches!(message, Message::WorkbookRequest(
             R::Hello { .. } | R::AnswerSurface { .. } | R::GrantFile { .. } | R::SurfaceInput { .. } | R::Ask { .. } | R::Watch { .. }
                 | R::Unwatch(_) | R::AcknowledgeTiles { .. } | R::ResetTiles | R::ReportScroll { .. }
-                | R::AskScroll { .. } | R::FormulaQuery(_) | R::PaneContent { .. }
+                | R::AskScroll { .. } | R::Press { .. } | R::FormulaQuery(_) | R::PaneContent { .. }
         ))
     }
 

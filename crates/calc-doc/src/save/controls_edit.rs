@@ -262,11 +262,21 @@ fn style_with(shape: &Node, hidden: bool) -> String {
     style.join(";")
 }
 
-/// Where an ActiveX control stands and whether it is hidden, where that is not as in the file.
+/// Where an ActiveX control stands, whether it is hidden, and what else the sheet says of it, where that is not as in
+/// the file.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ActiveXPlace {
     pub anchor: Option<ChartAnchor>,
     pub hidden: Option<bool>,
+    /// The cell that keeps its value. Empty for none.
+    pub linked_cell: Option<String>,
+    /// The cells that its list comes from. Empty for none.
+    pub list_fill_range: Option<String>,
+    /// How many row and column edits the session had made when these two were written: the later ones move them. A save
+    /// takes the two as they are now.
+    pub edits: usize,
+    pub prints: Option<bool>,
+    pub auto_load: Option<bool>,
 }
 
 /// Write the changed `places` of ActiveX controls of `sheet`, by the identifiers of their shapes: in the
@@ -288,6 +298,19 @@ pub(super) fn place_active_x(
         let id = control.element.attribute("shapeId").and_then(|id| id.parse().ok());
         if let Some((from, to)) = id.and_then(points) {
             anchor_edits(control, from, to, &mut edits);
+        }
+        let Some(place) = id.and_then(|id| places.get(&id)) else { continue };
+        let text = |held: &Option<String>| held.as_ref().map(|held| Some(held.clone()).filter(|held| !held.is_empty()));
+        // The file leaves out what is so without being said.
+        let changes = [
+            ("print", place.prints.map(|prints| (!prints).then(|| "0".to_owned()))),
+            ("autoLoad", place.auto_load.map(|loads| loads.then(|| "1".to_owned()))),
+            ("linkedCell", text(&place.linked_cell)),
+            ("listFillRange", text(&place.list_fill_range)),
+        ];
+        let changes: Vec<_> = changes.iter().filter_map(|(name, value)| Some((*name, value.as_ref()?.as_deref()))).collect();
+        if !changes.is_empty() {
+            edits.extend(control.children.iter().filter(|own| own.element.name.local == "controlPr").map(|own| retag(part.bytes(), own, &changes)));
         }
     }
     if !edits.is_empty() {

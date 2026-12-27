@@ -119,7 +119,7 @@ impl WorkbookAutomation {
     }
 
     /// The objects of `ChartObjects` or `OLEObjects`, as they are when the call starts.
-    fn members_of(&self, target: &ObjectRef) -> Result<Vec<ObjectRef>, AutoError> {
+    pub(super) fn members_of(&self, target: &ObjectRef) -> Result<Vec<ObjectRef>, AutoError> {
         let AutoValue::I4(count) = self.invoke_named(target, "Count", Get, &[])? else { return Err(geometry::type_mismatch()) };
         (1..=count).map(|at| match self.invoke_named(target, "Item", Method, &[AutoValue::I4(at)])? {
             AutoValue::Object(object) => Ok(object),
