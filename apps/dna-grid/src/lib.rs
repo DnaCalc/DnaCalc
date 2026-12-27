@@ -1749,6 +1749,7 @@ fn InlineCellEditor(
     let assist = FormulaAssist::new(text);
     assist.use_part_keymap();
     assist.record_bound_edits();
+    assist.edit_cell_entry();
     column_completion::attach(session, assist);
     let percent = automatic_percent(session);
     assist.set_automatic_suffix(percent);

@@ -323,6 +323,8 @@ struct Ext {
     point_armed: RwSignal<bool>,
     literal_suggestion: StoredValue<Option<Signal<Option<String>>>>,
     automatic_suffix: StoredValue<Option<Signal<Option<&'static str>>>>,
+    /// The field is a cell's own editor: what is typed is text or a number until it starts a formula.
+    cell_entry: StoredValue<bool>,
     /// The field's element id, when the owner gives it one (a skip link's target); the
     /// completion list and its options take ids from it, for `aria-controls` and
     /// `aria-activedescendant`.
@@ -429,6 +431,7 @@ impl FormulaAssist {
                 point_armed: RwSignal::new(true),
                 literal_suggestion: StoredValue::new(None),
                 automatic_suffix: StoredValue::new(None),
+                cell_entry: StoredValue::new(false),
                 dom_id: StoredValue::new(None),
             }),
             call,
@@ -454,6 +457,12 @@ impl FormulaAssist {
     /// Shows what the workbook adds behind the text when it is entered, such as the percent sign of a percent cell.
     pub fn set_automatic_suffix(self, suffix: Signal<Option<&'static str>>) {
         self.ext().automatic_suffix.set_value(Some(suffix));
+    }
+
+    /// The field edits a cell: only a formula gets the colours of a formula's parts. Text and numbers are one plain run,
+    /// and the field says so with `data-plain`, for the owner's stylesheet.
+    pub fn edit_cell_entry(self) {
+        self.ext().cell_entry.set_value(true);
     }
 
     /// The caller's defined names and registered functions, offered beside the catalogue; the
@@ -869,7 +878,9 @@ impl FormulaAssist {
         // The highlight and the bracket pair are this field's own: kept out of the struct, which
         // views copy into every closure (DNA Calc's command bar mounts near the wasm stack's size).
         let (caret, text_binding) = (self.caret, self.text);
-        let runs = Memo::new(move |_| text_binding.with(|text| assist::highlight(text)));
+        let cell_entry = self.ext().cell_entry.get_value();
+        let plain = Memo::new(move |_| cell_entry && text_binding.with(|text| !shows_formula(text)));
+        let runs = Memo::new(move |_| if plain.get() { Vec::new() } else { text_binding.with(|text| assist::highlight(text)) });
         let brackets = Memo::new(move |_| {
             let caret = caret.get();
             text_binding.with(|text| bracket_pair_at(text, caret))
@@ -878,6 +889,9 @@ impl FormulaAssist {
             let diagnostics = diagnostics.get();
             let pair = brackets.get();
             let focus = self.focus().get();
+            if plain.get() {
+                return view! { <span data-role="entry">{text_binding.with(String::clone)}</span> }.into_any();
+            }
             runs.with(|runs| {
                 runs.iter()
                     .map(|run| {
@@ -898,6 +912,7 @@ impl FormulaAssist {
                     })
                     .collect_view()
             })
+            .into_any()
         };
         let text = self.text;
         let suffix = self.ext().literal_suggestion.get_value();
@@ -927,7 +942,7 @@ impl FormulaAssist {
             }
         };
         view! {
-            <div class="oc-editor">
+            <div class="oc-editor" data-plain=move || plain.get().then_some("true")>
                 <pre data-onecalc="highlight" aria-hidden="true" node_ref=highlight_ref>
                     {highlight}
                     {move || suffix.and_then(|suffix| suffix.get()).map(|suffix| view! {
@@ -1597,6 +1612,14 @@ impl FormulaAssist {
     }
 }
 
+/// Whether a cell's entry is shown in a formula's colours. A sign starts a formula too, but not while only a number follows it.
+fn shows_formula(text: &str) -> bool {
+    let text = text.trim_start();
+    text.starts_with('=')
+        || calc_skin::drafts_formula(text)
+            && text[1..].chars().any(|c| !(c.is_ascii_digit() || c.is_whitespace() || matches!(c, '.' | ',' | '%')))
+}
+
 /// A highlighted run as the overlay shows it: its classes.
 pub fn run_classes(
     run: &HighlightRun,
@@ -1882,6 +1905,17 @@ mod tests {
         assert_eq!(format!("{before}<{current}>{after}"), "PI(<>)");
         assert_eq!(arity_text(pi), "takes no arguments");
         assert_eq!(arity_text(sum), "takes 1 to 255 arguments");
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn only_a_formula_in_a_cell_has_a_formulas_colours() {
+        for text in ["", "Hello World", "don't (yet)", "what?", "12.5", "-", "-5", "+1,000.5%", "'=A1"] {
+            assert!(!shows_formula(text), "{text}");
+        }
+        for text in ["=", "=A1", " =SUM(1)", "-A1", "+5+3", "-(2)"] {
+            assert!(shows_formula(text), "{text}");
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
