@@ -1004,6 +1004,13 @@ impl Session {
         self.working.get()
     }
 
+    /// Whether a change that was sent is still without its answer, or the page doesn't show yet what it made.
+    pub fn change_on_its_way(self) -> bool {
+        self.seam.track();
+        self.stamp.track();
+        !self.peek(|client| matches!(client.seam(), Seam::Idle)) || self.inner().unshown.get().is_some()
+    }
+
     /// Follows how long the workbook takes over a change, for [`Self::working`].
     fn time_change(self, inner: &Inner, committed: Option<Stamp>) {
         if committed.is_some() {

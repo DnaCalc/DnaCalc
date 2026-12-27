@@ -618,7 +618,7 @@ pub(super) fn layer(
                 let dragged_name = name.clone();
                 let dragged = move || movable.then(|| object_drag::shown(session, sheet, &dragged_name, whole)).flatten()
                     .map(|rect| calc_skin::ObjectRect { x: rect.x - column.origin, y: rect.y - row.origin, ..rect });
-                let (across, down, dragged_place, chart_dragged, outlined) = (dragged.clone(), dragged.clone(), dragged.clone(), dragged.clone(), dragged);
+                let (across, down, dragged_place, chart_dragged, handles_at, outlined) = (dragged.clone(), dragged.clone(), dragged.clone(), dragged.clone(), dragged.clone(), dragged);
                 let handles = (movable && primary && object.visual.degrees() == 0.0).then(|| {
                     let held = name.clone();
                     let chosen = move || session.selection().is_some_and(|selection| selection.target.object_names()
@@ -626,10 +626,14 @@ pub(super) fn layer(
                     let grip_target = object.source.clone();
                     move || chosen().then(|| HANDLES.map(|(x, y, cursor)| {
                         let target = grip_target.clone();
+                        // They go along with a drag, and stay the same elements: the one that is pulled has the pointer.
+                        let place = { let dragged = handles_at.clone(); move || dragged().unwrap_or(calc_skin::ObjectRect { x: left, y: top, width, height }) };
+                        let (across, down) = (place.clone(), place);
                         let at = |side: i8, start: f64, length: f64| pixels(start + length * (f64::from(side) + 1.0) / 2.0);
                         view! {
                             <span class="dna-object-handle" aria-hidden="true" data-object-handle=format!("{x},{y}")
-                                style:left=at(x, left, width) style:top=at(y, top, height) style:cursor=cursor
+                                style:left=move || { let rect = across(); at(x, rect.x, rect.width) }
+                                style:top=move || { let rect = down(); at(y, rect.y, rect.height) } style:cursor=cursor
                                 on:pointerdown=move |event| object_drag::press(session, &target, Grip::Edges(x, y), locked, &event)></span>
                         }
                     }))
