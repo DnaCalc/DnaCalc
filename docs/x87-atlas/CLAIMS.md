@@ -1066,3 +1066,43 @@ use uniform exponents and full 64-bit significands.
 | `X87.FPTAN.INTEL-6-60.VALUE-table-square` | In the table path (from 1/4) `z = d^2` is cut to 67 bits before it enters P, Q and the product `z RN64(P(z))`, as below 1/4 (`VALUE-small-evaluation`); P and Q stay the minimax cubics of `VALUE-table-minimax`. Found from the misses: 23 of the 25 rows of 200,000 random operands of [1/4, pi/4) the model missed lay just above a 64-bit rounding midpoint of `z RN64(P)` (0.001 to 0.07 of a unit, all on one side), the other two at a midpoint of sin d. RN, RD and RU together (lane scripts): x87d's 200,000 of [1/4, pi/4) 199,975 -> 199,998 (z cut to 68 bits 199,988, to 66 bits 199,983, the product cut to 67 or 68 bits before its rounding 199,974 or 199,978); the cut only in the product or only in P and the product score the same. Holdout (seed 0x87e0a001, drawn after the form was fixed): 200,000 of [1/4, pi/4) 199,980 -> 199,998. Soft-Intel equal to the hardware: deep walks 1,048,568 -> 1,048,576 of 1,048,576; `map-tan` RN; RD; RU 4,194,297; 4,194,291; 4,194,291 -> 4,194,299; 4,194,300; 4,194,300 of 4,194,304 (gains 21, loses 1: `fptan-table-square-lost.tsv`, a row whose sin d lies at its rounding midpoint); canary unchanged under every control word. The rows left are near-ties of the polynomials' 64-bit roundings (sin d here; H and G below 1/4): the hardware's polynomial values differ from the exact evaluation by up to about 0.004 of a unit of 64 bits | measured | `intervals`, deep, map, canary (lane x87e: table_miss.py, table_var.py in its run folder) |
 | `X87.FPTAN.INTEL-6-60.VALUE-holdout-small-minimax` | Seed 0x2e2b7f94 (the id of 2e2b7f942, which froze the small path's minimax polynomials), drawn after the freeze: 300,000 random operands of [2^-7, 1/4) (both signs) RN 299,983 -> 299,997 (against 5890d64c1); `map-tan` 1,048,569; 1,048,569; 1,048,569 -> 1,048,574; 1,048,576; 1,048,576 of 1,048,576 under RN; RD; RU (exact rounding 1,015,702; 525,086; 525,086; `holdout-2e2b7f94.tsv`) | measured | `intervals`, `map --seed` (lane x87d) |
 | `X87.FPTAN.INTEL-6-60.VALUE-reduction-minimax` | Above pi/4 (the 66-bit pi reduction of `VALUE-reduction`, then the paths below pi/4) the minimax polynomials carry over: fresh random operands (both signs), Soft-Intel equal to the hardware under RN, the model before lane x87d -> after 2e2b7f942: 100,000 with `abs(x)` from 1 to 2^12 99,313 -> 99,991; 50,000 from 2^12 to 2^62 49,650 -> 49,998 | measured | `intervals` (lane x87d) |
+
+## Intel call shapes on 2026-12-27
+
+On INTEL-6-60, `x87-atlas map --seed 0x2726abcd --rows 1048576` gave the
+same input and hardware digests in the two runs. Each count below is the
+number of differences in 1,048,576 rows. Each triple is RN, RD, RU.
+
+| Shape | At 24077806cf | At 6d9edfdb3 |
+|---|---|---|
+| map-exp | 139, 122, 149 | 0, 0, 0 |
+| map-pow2 | 156, 178, 160 | 0, 0, 0 |
+| map-tan | 0, 2, 2 | 0, 0, 0 |
+| map-atan | 0, 1, 1 | 0, 0, 0 |
+| map-atan-reduced | 10, 10, 8 | 0, 0, 0 |
+| map-atan2 | 0, 0, 0 | 0, 0, 0 |
+| map-ln, map-log10, map-pow (each) | 0, 0, 0 | 0, 0, 0 |
+
+## Intel FSINCOS (dc-gj1cr.8)
+
+FSINCOS takes the two sums before FPTAN cuts each to 67 bits for division.
+Use the low two bits of the multiple of pi66/2 to select the signs and swap
+the results, then round each sum with its own sticky bit. Below 2^-68 in
+magnitude the sine is the operand and the cosine is one. The canary counts
+a row only if both values and the push agree. The shared reduction and sums
+leave 0 differences on the 7,340,032 FPTAN inputs of 0x7a273 through 0x7a276.
+
+For these fresh comparisons on INTEL-6-60 the baseline is the atlas's
+128-bit sine and cosine series rounded once. For magnitudes from 1 to 2^63
+the comparison driver first used the atlas's 320-bit pi/2 reduction from
+`exact_tan`, retaining both quadrant bits. The old series alone requires a
+small argument. Count a row if either answer differs in RN, RD or RU.
+
+| SplitMix64 seed | Distribution | Rows | Before | After |
+|---|---|---:|---:|---:|
+| `0x8a273` | 2026-12-27 capture distribution | 1,048,576 | 548,726 | 0 |
+| `0x8a274` | both signs, exponent -80 through 62 | 1,048,576 | 579,080 | 0 |
+
+The atlas canary matched all 4,096 random rows under each of six control
+words, all 4,096 walks under RN, RD and RU and all 4,096 wide inputs under
+RN. On the special set 11 of 47 differed under each control word.

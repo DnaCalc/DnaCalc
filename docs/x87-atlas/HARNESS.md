@@ -186,6 +186,10 @@ Done (dc-r5jsp, 2026-12-06):
   as one result: the first runner also stored an empty register there (a stack underflow of the
   runner). dna-firehorse has version 4; the other hosts rerun `canary` and `settle`
   (dc-gj1cr.3).
+- **FSINCOS values** (dc-gj1cr.8). The Intel canary compares the sine and the
+  cosine together, including whether the instruction pushed a second result.
+  The listed hardware and Intel fields use a comma between the two values.
+  A dash in a score column means that model was unavailable.
 - **The reference with tail bits.** `soft87::Exact128` and `exact_f2xm1`, `exact_fyl2x`,
   `exact_fyl2xp1`, `exact_fpatan`, `exact_tan`, `exact_sin`, `exact_cos`: the value the software
   x87 rounds, as sign, exponent, the 64-bit floor of the magnitude and the next 64 bits. One unit

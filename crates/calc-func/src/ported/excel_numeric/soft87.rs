@@ -2386,17 +2386,23 @@ const PI66: u128 = 0x3_243F_6A88_85A3_08D3;
 
 /// Reduce a finite magnitude below 2^63 by the nearest multiple of pi66/2.
 fn reduce_half_pi_66(u: &Unpacked) -> (Big, bool) {
+    let (r, quadrant) = reduce_quadrant_66(u);
+    (r, quadrant & 1 != 0)
+}
+
+/// Return the remainder and the low two bits of the nearest multiple.
+fn reduce_quadrant_66(u: &Unpacked) -> (Big, u8) {
     if u.exp < -1 {
-        return (Big::from_unpacked(&Unpacked { neg: false, ..*u }), false);
+        return (Big::from_unpacked(&Unpacked { neg: false, ..*u }), 0);
     }
     // The unrounded integer quotient and remainder stay in range even in the top binade.
     let x = (u.sig as u128) << (u.exp + 2);
     let k = x / PI66;
     let rem = x % PI66;
     if rem > PI66 / 2 {
-        (Big::norm(true, 62, PI66 - rem), k & 1 == 0)
+        (Big::norm(true, 62, PI66 - rem), ((k + 1) & 3) as u8)
     } else {
-        (Big::norm(false, 62, rem), k & 1 == 1)
+        (Big::norm(false, 62, rem), (k & 3) as u8)
     }
 }
 
@@ -2432,25 +2438,27 @@ const FPTAN_SMALL_G: [Big; 6] = [
     Big { neg: false, e: -13, m: 0xD00D_00D0_0CEE_78E1_A000_0000_0000_0000 },
     Big { neg: true, e: -19, m: 0xB8EF_1D29_EA11_B5F4_0000_0000_0000_0000 },
     Big { neg: false, e: -26, m: 0xD732_2245_D3CF_B240_A000_0000_0000_0000 },
-    Big { neg: true, e: -33, m: 0xB060_7DD9_E840_C601_FFFF_FFFF_FFFF_FFFF },
+    Big { neg: true, e: -33, m: 0xB060_7DD9_E840_C602_0000_0000_0000_0000 },
 ];
 /// Sine and cosine of r after reduction by pi/2. For |r| >= 1/4 the centre c
 /// is |r| cut to three significant bits plus half the last place. The residual
 /// sine and the cosine correction enter the four products at 64 bits. The
-/// products and the combined corrections each keep 67 bits.
-fn fptan_sincos_intel(r: Big) -> (Big, Big) {
+/// products and the combined corrections each keep 67 bits. Return each final
+/// sum and whether it is exact. FSIN and FCOS round those sums directly,
+/// while FPTAN cuts them to 67 bits for the division.
+fn sincos_reduced_intel(r: Big) -> ((Big, bool), (Big, bool)) {
     let ar = Big { neg: false, ..r };
     let (s, c) = if ar.is_zero() {
-        (ar, Big::from_u64(1))
+        ((ar, true), (Big::from_u64(1), true))
     } else if ar.e < -2 {
         // z = r^2 cut to 67 bits; 1 - cos r = cut67(z * RN64((1 - cos)/z)); r - sin r =
         // cut67(r * RN64(z * RN64((r - sin r)/(r z)))); each difference with 1 or r is exact
-        // (big_add_exact) and cut to 67 bits below.
+        // when the terms fit in 128 bits. Otherwise keep a sticky bit.
         let z = cut67(ar.mul(ar));
         let w = cut67(z.mul(intel_poly(z, &FPTAN_SMALL_H)));
         let p = intel_poly(z, &FPTAN_SMALL_G);
         let d = cut67(ar.mul(near64(z.mul(p))));
-        (big_add_exact(ar, d.neg()).0, big_add_exact(Big::from_u64(1), w.neg()).0)
+        (big_add_exact(ar, d.neg()), big_add_exact(Big::from_u64(1), w.neg()))
     } else {
         let centre = Big {
             m: (ar.m >> 125 << 125) | 1 << 124,
@@ -2469,14 +2477,41 @@ fn fptan_sincos_intel(r: Big) -> (Big, Big) {
         let w = near64(z.mul(intel_poly(z, &FPTAN_TABLE_P)));
         let ds = cut67(cut67(ck.mul(sd)).sub(cut67(sk.mul(w))));
         let dc = cut67(cut67(sk.mul(sd)).add(cut67(ck.mul(w))));
-        (sk.add(ds), ck.sub(dc))
+        (big_add_exact(sk, ds), big_add_exact(ck, dc.neg()))
     };
-    (cut67(if r.neg { s.neg() } else { s }), cut67(c))
+    ((if r.neg { s.0.neg() } else { s.0 }, s.1), c)
+}
+
+/// FSINCOS. The signs and the exchange of sine and cosine precede
+/// directed rounding.
+fn sincos_intel(x: &Ext80, cw: u16) -> (Ext80, Ext80) {
+    let u = unpack(x);
+    match u.class {
+        Class::Zero => return (*x, ext_one()),
+        Class::Inf | Class::Nan => return (indefinite(), indefinite()),
+        Class::Finite => {}
+    }
+    if u.exp >= 63 {
+        // Both single instructions leave x in place. FSINCOS pushes nothing.
+        return (*x, *x);
+    }
+    if u.exp < -68 {
+        // All roundings give the operand (including a subnormal) and one.
+        let sin = if u.exp < 1 - BIAS { *x } else { pack(u.neg, u.exp, u.sig) };
+        return (sin, ext_one());
+    }
+    let (r, k) = reduce_quadrant_66(&u);
+    let (s, c) = sincos_reduced_intel(r);
+    let (sin, cos) = if k & 1 == 0 { (s, c) } else { (c, s) };
+    let rounded = |(v, exact): (Big, bool), negate| {
+        round_pack(v.neg ^ negate, v.e, v.m, !exact, 64, rc_of(cw))
+    };
+    (rounded(sin, u.neg ^ (k >= 2)), rounded(cos, k == 1 || k == 2))
 }
 
 /// The Intel FPTAN (measured on INTEL-6-60, docs/x87-atlas/CLAIMS.md, dc-gj1cr.7): `|x|` reduced
 /// by pi/2 with the 66-bit pi, exactly (k the nearest integer to `|x| / (pi66/2)`, `r = |x| - k
-/// pi66/2`); sin r and cos r as `fptan_sincos_intel` forms them; `S / C` for an even k and
+/// pi66/2`); sin r and cos r from `sincos_reduced_intel` cut to 67 bits; `S / C` for an even k and
 /// `-C / S` for an odd one, x's sign, rounded once. The integer reduction covers
 /// the last binade below 2^63 as well. At and beyond 2^63 the instruction leaves
 /// the finite operand in ST(0) and reports C2.
@@ -2493,7 +2528,8 @@ fn fptan_intel(x: &Ext80, cw: u16) -> Ext80 {
         return round_pack(u.neg, u.exp, (u.sig as u128) << 64, false, precision_of(cw), rc_of(cw));
     }
     let (r, odd) = reduce_half_pi_66(&u);
-    let (s, c) = fptan_sincos_intel(r);
+    let ((s, _), (c, _)) = sincos_reduced_intel(r);
+    let (s, c) = (cut67(s), cut67(c));
     let (num, den) = if odd { (c.neg(), s) } else { (s, c) };
     let v = num.div(den);
     // Both significands have at most 67 bits. If the denominator's odd part divides
@@ -2603,6 +2639,13 @@ pub(crate) mod intel {
     /// 1/4 through a table), their quotient rounded once (`fptan_intel`, dc-gj1cr.7).
     pub(crate) fn ext_tan(x: &Ext80, cw: u16) -> Ext80 {
         super::fptan_intel(x, transcendental_cw(cw))
+    }
+
+    /// FSINCOS in (sine, cosine) order. When C2 is set the caller uses
+    /// just the unchanged operand in the first position.
+    #[allow(dead_code)] // read by tools/x87-atlas, outside Excel's chains
+    pub(crate) fn ext_sincos(x: &Ext80, cw: u16) -> (Ext80, Ext80) {
+        super::sincos_intel(x, cw)
     }
 }
 
@@ -2997,6 +3040,76 @@ mod tests {
             ),
         ] {
             assert_eq!(amd::ext_tan(&value(x), cw), value(expected));
+        }
+    }
+
+    /// INTEL-6-60, seed 805 and the largest operand below 2^63.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn intel_fsincos_rounds_both_results_after_reduction() {
+        let value = |h: u128| pack_raw(h >> 79 == 1, (h >> 64) as u16 & 0x7fff, h as u64);
+        let rows: [[u128; 7]; 5] = [
+            [
+                0x3ffb_e1b6_0362_4bd5_7152,
+                0x3ffb_e141_1c63_413c_1e11,
+                0x3ffb_e141_1c63_413c_1e11,
+                0x3ffb_e141_1c63_413c_1e12,
+                0x3ffe_fe72_6430_c469_d9de,
+                0x3ffe_fe72_6430_c469_d9dd,
+                0x3ffe_fe72_6430_c469_d9de,
+            ],
+            [
+                0xbffd_e83b_a660_9f09_11f2,
+                0xbffd_e059_f88f_eeaf_dfc3,
+                0xbffd_e059_f88f_eeaf_dfc3,
+                0xbffd_e059_f88f_eeaf_dfc2,
+                0x3ffe_e61d_4502_937f_24ec,
+                0x3ffe_e61d_4502_937f_24ec,
+                0x3ffe_e61d_4502_937f_24ed,
+            ],
+            [
+                0xc01a_b1e6_1db4_f083_242c,
+                0x3ffe_e40f_32fe_e16f_7ad6,
+                0x3ffe_e40f_32fe_e16f_7ad6,
+                0x3ffe_e40f_32fe_e16f_7ad7,
+                0x3ffd_e897_e953_37a1_fc95,
+                0x3ffd_e897_e953_37a1_fc95,
+                0x3ffd_e897_e953_37a1_fc96,
+            ],
+            [
+                0x403b_faa9_84e4_f825_670f,
+                0xbffe_c8cb_0cc5_b55a_50aa,
+                0xbffe_c8cb_0cc5_b55a_50aa,
+                0xbffe_c8cb_0cc5_b55a_50a9,
+                0xbffe_9ecd_561c_30e0_541b,
+                0xbffe_9ecd_561c_30e0_541c,
+                0xbffe_9ecd_561c_30e0_541b,
+            ],
+            [
+                0x403d_ffff_ffff_ffff_ffff,
+                0x3ffe_e0ab_9300_da6d_2684,
+                0x3ffe_e0ab_9300_da6d_2684,
+                0x3ffe_e0ab_9300_da6d_2685,
+                0x3ffd_f56e_c1e0_a37c_4176,
+                0x3ffd_f56e_c1e0_a37c_4176,
+                0x3ffd_f56e_c1e0_a37c_4177,
+            ],
+        ];
+        for [x, sn, sd, su, cn, cd, cu] in rows {
+            let x = value(x);
+            for (cw, s, c) in [
+                (CW_PC64_RN, sn, cn),
+                (0x123f, sn, cn),
+                (0x173f, sd, cd),
+                (0x1b3f, su, cu),
+            ] {
+                assert_eq!(intel::ext_sincos(&x, cw), (value(s), value(c)), "{x:?}");
+            }
+        }
+        for x in [zero(true), value(0x3fba_ffff_ffff_ffff_ffff)] {
+            for cw in [0x133f, 0x173f, 0x1b3f, 0x1f3f] {
+                assert_eq!(intel::ext_sincos(&x, cw), (x, ext_one()));
+            }
         }
     }
 
