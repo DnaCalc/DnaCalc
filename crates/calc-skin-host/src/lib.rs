@@ -250,6 +250,8 @@ struct State {
     macro_results: Vec<waiting_macro::MacroResult>,
     /// Clicks whose macro waited and has ended, by the connection that told of them.
     ended_clicks: Vec<(u64, ViewRequest)>,
+    /// The connection whose mouse button is down on what it selects, and the workbook it is in.
+    pressed: Option<(u64, Rc<RefCell<HostSession>>)>,
     /// The files macros wrote where a page granted a name to save under, for that page.
     written_files: Vec<file_grants::Written>,
 }
@@ -868,6 +870,7 @@ impl SkinHost {
                 waiting_macro: None,
                 macro_results: Vec::new(),
                 ended_clicks: Vec::new(),
+                pressed: None,
                 written_files: Vec::new(),
             })),
         })
@@ -3313,6 +3316,13 @@ impl Connection {
                 let goes_on = state.tell_click(areas, right)?;
                 self.local.borrow_mut().macro_ended = true;
                 WorkbookReply::Clicked { goes_on }
+            }
+            WorkbookRequest::Press { down } => {
+                if !matches!(self.origin, Origin::User { .. }) {
+                    return Err(Refusal::PolicyRefused);
+                }
+                self.host.borrow_mut().press(self.id, down);
+                WorkbookReply::Accepted
             }
             WorkbookRequest::TellLinkFollowed { workbook, at } => {
                 if !matches!(self.origin, Origin::User { .. }) {

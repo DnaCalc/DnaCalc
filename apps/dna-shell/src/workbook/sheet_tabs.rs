@@ -165,6 +165,12 @@ pub fn sheet_tabs(session: Session, options: SheetTabs) -> impl IntoView {
     let ready = dna_kit::pane_form::ready();
     // The sheet a press has shown, so that the click after it does nothing more.
     let pressed = StoredValue::new(None::<Sheet>);
+    // The press can end anywhere: a tab may be dragged.
+    let ended = [
+        window_event_listener(leptos::ev::pointerup, move |_| session.press_ended()),
+        window_event_listener(leptos::ev::pointercancel, move |_| session.press_ended()),
+    ];
+    on_cleanup(move || ended.into_iter().for_each(|listener| listener.remove()));
     view! {
     <nav class="dna-book-sheets" aria-label="Worksheets" node_ref=nav
         on:pointerdown=move |event: leptos::ev::PointerEvent| {
@@ -180,6 +186,7 @@ pub fn sheet_tabs(session: Session, options: SheetTabs) -> impl IntoView {
                 && let Some(entry) = entry_at(session, &event)
             {
                 pressed.set_value(Some(entry.sheet));
+                session.press_began();
                 click_tab(session, &entry, false, false);
             }
         }

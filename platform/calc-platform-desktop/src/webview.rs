@@ -47,10 +47,14 @@ pub struct WebViewOptions<'a> {
 }
 
 /// How long the browser may stay out of sight behind the window's own picture.
-const LONGEST_COVER: Duration = Duration::from_secs(3);
+const LONGEST_COVER: Duration = Duration::from_secs(10);
 
 /// As [`LONGEST_COVER`], from when the page began to load: a browser that never says it has drawn shows all the same.
-const LONGEST_DRAWING: Duration = Duration::from_secs(1);
+/// The first start of a new version can need more than a second, and the browser is empty until then.
+const LONGEST_DRAWING: Duration = Duration::from_secs(4);
+
+/// The same for the test page, which has nothing to wait for. The check of the screen needs time after it.
+const LONGEST_TEST_DRAWING: Duration = Duration::from_secs(1);
 
 /// What [`PAINTED_SCRIPT`] says once its page has drawn something for the first time. [`WebView::on_message`] keeps it
 /// from the application.
@@ -338,6 +342,9 @@ impl WebView {
     fn check_startup_paint(&self) -> Result<Paint, String> {
         self.wait_for_scripts()?;
         match startup_paint::check(&self.view, self.parent, &self.look, || {
+            if self.loading.get().is_some_and(|since| since.elapsed() > LONGEST_TEST_DRAWING) {
+                self.covered.set(None);
+            }
             self.sync_parent();
             self.covered.get().is_none()
         }) {

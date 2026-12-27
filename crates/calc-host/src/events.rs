@@ -519,6 +519,16 @@ impl Notice {
     }
 }
 
+/// A press of the mouse that selects. Excel moves the selection at once, but raises nothing before the button is up: then
+/// the Change of an entry that the press ended, and one SelectionChange, or the sheet's Deactivate and Activate
+/// (16.0.20729, with a real mouse).
+struct Press {
+    before: crate::Selection,
+    waiting: VecDeque<Notice>,
+    /// The button is up. What waits goes out once an entry's calculation has ended.
+    released: bool,
+}
+
 struct ActiveChange {
     ingress: CommandIngress,
     entry: Option<EntryUndo>,
@@ -580,6 +590,10 @@ pub(crate) struct WorkbookEventState {
     charts_wait: bool,
     /// An event of the running host call waits, so the call's later events queue behind it.
     holding: bool,
+    /// The mouse button is down on cells, headings or a sheet tab, and what it does waits for the release.
+    press: Option<Press>,
+    /// The view command that runs now is a person's.
+    by_person: bool,
     /// The waiting events with those behind them: one queue for each host call that raised them, innermost first.
     paused: Vec<VecDeque<Notice>>,
 }
@@ -613,6 +627,8 @@ impl Default for WorkbookEventState {
             chart_elements: BTreeMap::new(),
             charts_wait: false,
             holding: false,
+            press: None,
+            by_person: false,
             paused: Vec::new(),
         }
     }
@@ -650,6 +666,24 @@ impl HostSession {
 
     /// Deliver `notice`, or queue it behind one of the same host call that waits.
     fn notify(&mut self, notice: Notice) {
+        let by_person = self.workbook_events.by_person;
+        if let Some(press) = &mut self.workbook_events.press {
+            match &notice {
+                Notice::Change { active, .. } if active.ingress == CommandIngress::UserInterface => {
+                    let selected = press.waiting.iter().position(|waiting| matches!(waiting, Notice::Selection { .. }));
+                    press.waiting.insert(selected.unwrap_or(press.waiting.len()), notice);
+                    return;
+                }
+                _ if by_person => {
+                    if matches!(notice, Notice::Selection { .. }) {
+                        press.waiting.retain(|waiting| !matches!(waiting, Notice::Selection { .. }));
+                    }
+                    press.waiting.push_back(notice);
+                    return;
+                }
+                _ => {}
+            }
+        }
         if self.workbook_events.holding {
             let queue = self.workbook_events.paused.last_mut().expect("an event that waits has a queue");
             queue.push_back(notice);
@@ -657,6 +691,52 @@ impl HostSession {
             self.workbook_events.holding = true;
             self.workbook_events.paused.push(VecDeque::from([paused]));
         }
+    }
+
+    /// The mouse button went down on what it selects: a person's selections and entries raise their events at the release.
+    pub fn press_began(&mut self) {
+        self.deliver_released();
+        let before = self.selection();
+        let press = self.workbook_events.press.get_or_insert_with(|| Press { before, waiting: VecDeque::new(), released: false });
+        press.released = false;
+    }
+
+    /// The mouse button is up. While `later`, for a macro that waits, the events stay until the next chance.
+    /// Whether anything was raised.
+    pub fn press_ended(&mut self, later: bool) -> bool {
+        if let Some(press) = &mut self.workbook_events.press {
+            press.released = true;
+        }
+        !later && self.deliver_released()
+    }
+
+    /// Raise what waited for the release of the mouse button.
+    fn deliver_released(&mut self) -> bool {
+        if !self.workbook_events.press.as_ref().is_some_and(|press| press.released)
+            || !self.workbook_events.pending_changes.is_empty()
+            || self.workbook_events.deferred_calculations.is_some()
+        {
+            return false;
+        }
+        let Some(press) = self.workbook_events.press.take() else { return false };
+        // A drag that came back to where the selection was has changed nothing.
+        let unmoved = press.before == self.selection();
+        let mut raised = false;
+        for notice in press.waiting {
+            if !(unmoved && matches!(notice, Notice::Selection { .. })) {
+                self.notify(notice);
+                raised = true;
+            }
+        }
+        raised
+    }
+
+    /// Run a view command, which is a person's or not.
+    pub(crate) fn acting_for<R>(&mut self, person: bool, run: impl FnOnce(&mut Self) -> R) -> R {
+        let outer = std::mem::replace(&mut self.workbook_events.by_person, person);
+        let result = run(self);
+        self.workbook_events.by_person = outer;
+        result
     }
 
     /// Go on with the event that waits, and deliver those queued behind it.
@@ -1001,6 +1081,7 @@ impl HostSession {
         for change in std::mem::take(&mut self.workbook_events.pending_changes) {
             self.notify_change_of(&change.areas, CommandIngress::UserInterface, change.entry);
         }
+        self.deliver_released();
     }
     fn notify_change_of(
         &mut self,
@@ -1089,6 +1170,11 @@ impl HostSession {
         }
     }
     pub(crate) fn notify_workbook_calculation(&mut self, progress: &HostProgress) {
+        self.tell_calculation(progress);
+        self.deliver_released();
+    }
+
+    fn tell_calculation(&mut self, progress: &HostProgress) {
         let HostProgress::Published(delta) = progress else {
             let ended = matches!(progress, HostProgress::Failed(_) | HostProgress::Cancelled);
             if ended {

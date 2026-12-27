@@ -449,6 +449,11 @@ impl Client {
         self.complete(request, move |reply| complete(!matches!(reply, Ok(WorkbookReply::Clicked { goes_on: false }))));
     }
 
+    /// Tells the workbook that the mouse button went down on what it selects, or is up again ([`WorkbookRequest::Press`]).
+    pub fn press(&mut self, down: bool) {
+        self.send(WorkbookRequest::Press { down }, None, Pending::Quiet);
+    }
+
     /// Tells the macros and add-ins that the link of the cell `at` was followed ([`WorkbookRequest::TellLinkFollowed`]).
     pub fn tell_link_followed(&mut self, at: Key) {
         if let Some(stamp) = self.stamp() {
