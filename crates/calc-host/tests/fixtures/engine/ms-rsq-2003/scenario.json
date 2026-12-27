@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-rsq-2003",
+  "shape": [
+    "rsq"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/troubleshoot/excel/statistical-functions-rsq",
+    "section": "Results in Excel 2003 and later versions",
+    "statement": "Excel 2003 changed the statistical algorithm to reduce numerical instability under large translations."
+  },
+  "description": "Translate one data series. Compare the exact bits of RSQ, squared PEARSON, squared CORREL and SLOPE separately against Excel. Force the data to collapse at the largest shift.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 3,
+          "A4": 4,
+          "A5": 5,
+          "B1": "=7+D1",
+          "B2": "=3+D1",
+          "B3": "=8+D1",
+          "B4": "=6+D1",
+          "B5": "=12+D1",
+          "D1": 0,
+          "E1": "=RSQ(B1:B5,A1:A5)",
+          "E2": "=PEARSON(B1:B5,A1:A5)^2",
+          "E3": "=CORREL(B1:B5,A1:A5)^2",
+          "E4": "=SLOPE(B1:B5,A1:A5)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set", "Grid!D1", 100000000],
+    ["set", "Grid!D1", 1000000000000],
+    ["formula", "Grid!D1", "=2^53"],
+    ["formula", "Grid!D1", "=2^58"],
+    ["set", "Grid!D1", 0],
+    ["calculate-full"]
+  ]
+}

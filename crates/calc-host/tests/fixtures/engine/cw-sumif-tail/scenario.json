@@ -1,0 +1,53 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-sumif-tail",
+  "shape": [
+    "sumif"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://www.decisionmodels.com/calcsecretsi.htm",
+    "section": "Excel’s Volatile Functions, SUMIF",
+    "statement": "With a short sum_range, SUMIF still reads a rectangle as large as the criteria range. Williams reports different volatility for the two spellings."
+  },
+  "description": "Edit outside the written sum_range and toggle inclusion. C1 and C2 should track each other. This tests invalidation, not the internal volatile flag.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 0,
+          "A3": 2,
+          "A4": 3,
+          "B1": 8,
+          "B2": 7,
+          "B3": 5,
+          "B4": 4,
+          "C1": "=SUMIF(A1:A4,\">0\",B1)",
+          "C2": "=SUMIF(A1:A4,\">0\",B1:B4)",
+          "C3": "=C1-C2"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set", "Grid!B4", 12],
+    ["set", "Grid!B2", 33],
+    ["set", "Grid!A2", 1],
+    ["calc-mode", "manual"],
+    ["set", "Grid!B3", -11],
+    ["calculate"],
+    [
+      "set",
+      "Grid!B4",
+      {
+        "e": "#N/A"
+      }
+    ],
+    ["calculate"],
+    ["set", "Grid!A4", 0],
+    ["calc-mode", "automatic"],
+    ["calculate-rebuild"]
+  ]
+}

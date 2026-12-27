@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fp-overflow",
+  "shape": [
+    "fp"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/troubleshoot/excel/floating-point-arithmetic-inaccurate-result",
+    "section": "Maximum/Minimum Limitations",
+    "statement": "An out-of-range positive result can produce a numeric error."
+  },
+  "description": "Cross the upper exponent boundary. Compare a transient overflow to a stored overflow and contrast division by zero. Check recovery.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1022,
+          "B1": "=2^A1",
+          "B2": "=B1*2",
+          "B3": "=B1*2/2",
+          "B4": "=B2/2",
+          "B5": "=IFERROR(B2,-1)",
+          "B6": "=1/(B1-B1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set", "Grid!A1", 1023],
+    ["set", "Grid!A1", 1024],
+    ["set", "Grid!A1", 10],
+    ["calculate-full"]
+  ]
+}

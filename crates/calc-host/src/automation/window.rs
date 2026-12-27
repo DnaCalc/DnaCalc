@@ -720,14 +720,8 @@ impl WorkbookAutomation {
                         .unwrap_or_default();
                     let (r, c) = Self::window_scroll_origin(view);
                     let (row, column) = if row { (n, c) } else { (r, n) };
-                    if let Some(panes) = view.frozen
-                        && (row <= panes.rows() || column <= panes.columns())
-                    {
-                        return Err(AutoError::not_modelled(
-                            format!("{} points into frozen bands", call.label()),
-                            REMAINDER,
-                        ));
-                    }
+                    // The frozen rows and columns stay: `ScrollRow = 1` goes to the first one after them.
+                    let (row, column) = view.frozen.map_or((row, column), |panes| (row.max(panes.rows() + 1), column.max(panes.columns() + 1)));
                     self.set_window_scroll(session, window, sheet, view.frozen.is_some(), (row, column))?;
                     Ok(AutoValue::Empty)
                 });

@@ -85,6 +85,62 @@ four only; what it costs per worksheet function is dc-xado4's measurement.
 here (`cargo build --release --target x86_64-pc-windows-msvc` with the link step replaced). It
 has not been linked or run on Windows.
 
+### Directed search
+
+From `tools/x87-atlas`, build with `cargo build --release --locked` and run
+`target/release/x87-atlas selftest`. Then use the command for the processor
+on the machine. A vendor mismatch stops the run before scoring.
+
+```
+target/release/x87-atlas search --model intel --seed 273101 --draws 5000000 > intel.tsv
+target/release/x87-atlas search --model amd --seed 273101 --draws 5000000 > amd.tsv
+```
+
+`--only FPATAN` selects an instruction. `--path table` selects a midpoint
+path and omits the other sets. Each path gets its own seed stream and
+draw budget. `--phase samples` runs only the limits, cancellation, operand
+forms and CalcFunc call shapes. `--cases` sets the number of generated
+forms and rows per call shape (default 65,536). The AMD run covers the
+four CalcFunc instructions. Intel adds FYL2XP1, FSIN, FCOS and FSINCOS.
+
+The build instruments the current software x87 in Cargo's temporary
+output directory. No second model is maintained. Use two traces to
+estimate a slope and move the operand toward a rounding boundary or
+align a small correction with the larger term's grid. Also try unshifted
+operands. Flip one decision at a time. Vary y to expose a changed
+logarithm. Ask the processor only if a final image differs under the flip.
+Check all four modes against the unmodified model. `stage` identifies the
+step in evaluation order and by source line and column. N is nearest
+even, A nearest with ties away, C a cut. The default `--window 5` accepts
+distances up to 2^-5 of a unit. Counts include the subset within 2^-10
+and the subset right on the boundary. Stop counting a step at `--goal`
+(default 10,000). A question counts once across modes and may recur at
+another step. A zero count gives no evidence about that step.
+
+The Intel F2XM1 table path also solves for simultaneous midpoints
+of the two even sums. For every eight steps of the inner sum the
+outer sum moves by almost fifteen. Solve for the small drift, then
+choose a table centre that exposes the last bit. `--focus N` controls
+these extra attempts (default four times the draw budget). The
+`focus` line gives attempts and candidates passed to the usual
+stage checks. Their questions are already in the stage counts.
+
+Only that path has this search. Without it a clean run says little about the
+coefficients inside a series: with the FYL2X model of c8f57c960, whose second
+table coefficient was 8 units off, a run of 1,500,000 draws reported 0
+differences on 42,454 FYL2X and 52,890 FYL2XP1 questions (INTEL-6-207,
+2026-12-27). The exit code does not tell of differences: read the `total` lines.
+
+`bound` gives remaining steps down and up in the coefficient's magnitude,
+holding the others fixed. `open` means unbounded by this run within 2^50
+steps. `target` counts extra questions distinguishing the current endpoints.
+`control` reports whether a one-unit coefficient change or a rounding
+changed to a cut was visible on a matching question. Check for missed
+controls before drawing conclusions. `diff` gives instruction, control
+word, y, x, processor, model and selection. FSINCOS lists sine then cosine.
+The search checks values, including some probes outside documented ranges.
+It does not compare exception flags.
+
 ## 2. One language or a sibling form
 
 **Decision: extend the generator language; keep the runner a sibling.** The inputs of an x87 probe
@@ -186,6 +242,10 @@ Done (dc-r5jsp, 2026-12-06):
   as one result: the first runner also stored an empty register there (a stack underflow of the
   runner). dna-firehorse has version 4; the other hosts rerun `canary` and `settle`
   (dc-gj1cr.3).
+- **FSINCOS values** (dc-gj1cr.8). The Intel canary compares the sine and the
+  cosine together, including whether the instruction pushed a second result.
+  The listed hardware and Intel fields use a comma between the two values.
+  A dash in a score column means that model was unavailable.
 - **The reference with tail bits.** `soft87::Exact128` and `exact_f2xm1`, `exact_fyl2x`,
   `exact_fyl2xp1`, `exact_fpatan`, `exact_tan`, `exact_sin`, `exact_cos`: the value the software
   x87 rounds, as sign, exponent, the 64-bit floor of the magnitude and the next 64 bits. One unit

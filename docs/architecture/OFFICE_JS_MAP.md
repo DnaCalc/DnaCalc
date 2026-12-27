@@ -479,7 +479,7 @@ COM splits `ChartObjects` (the worksheet's container of `ChartObject` frames) fr
 | `NamedItemCollection.getItemOrNullObject` | method | 1.4 | `None (Office.js-only)` | `No` | — |
 | `NamedItem.name` | prop(ro) | 1.1 | `Name.Name (Get)` | `Partial` | `navigation.rs` (`Self::name_text`); global only |
 | `NamedItem.formula` | prop(rw) | 1.7 | `Name.RefersTo (Get/Put)` | `Partial` | `Get` (`Self::name_formula`) **Impl**; `Put` not registered |
-| `NamedItem.getRange` | method | 1.1 | `Name.RefersToRange (Get)` | `Partial` | `navigation.rs` (`Self::name_range`); refuses if shadowed by sheet-local name |
+| `NamedItem.getRange` | method | 1.1 | `Name.RefersToRange (Get)` | `Partial` | `navigation.rs` (`Self::name_range`) |
 | `NamedItem.getRangeOrNullObject` | method | 1.4 | `None (Office.js-only)` | `No` | — |
 | `NamedItem.comment` / `visible` / `delete` | prop/meth | 1.1–1.4 | `Name.{Comment, Visible, Delete}` | `No` | 3 members |
 | `NamedItem.scope` / `type` / `value` / `valueAsJson*` / `arrayValues` / `worksheet*` | prop | 1.1–1.16 | `None` (`worksheet` via `Name.Parent` when sheet-scoped) | `No` | 8 members (`NamedItemArrayValues` has 3 domain members) |

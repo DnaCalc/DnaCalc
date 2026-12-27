@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-cycle-multiple",
+  "shape": [
+    "cycle"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://fastexcel.wordpress.com/2015/09/14/excel-circular-references-calculation-detection-control-and-removal/",
+    "section": "Why circular references are slow to calculate",
+    "statement": "The largest change in an iteration can govern convergence."
+  },
+  "description": "A rapidly converging loop and a slower loop share an enable switch. Compare the residuals with both active and with only the faster loop active.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "A2": 1,
+          "B1": "=IF(A1,(B1+3)/4,0)",
+          "B2": "=IF(AND(A1,A2),(B2*7+1)/8,0)",
+          "C1": "=1-B1",
+          "C2": "=1-B2"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      16,
+      0.03125
+    ]
+  },
+  "steps": [
+    ["set", "Grid!A1", 1],
+    ["calculate-full"],
+    ["set", "Grid!A1", 0],
+    ["set", "Grid!A2", 0],
+    ["set", "Grid!A1", 1],
+    ["calculate-full"],
+    ["set", "Grid!A1", 0],
+    ["max-change", 0.0001],
+    ["set", "Grid!A2", 1],
+    ["set", "Grid!A1", 1],
+    ["calculate-rebuild"]
+  ]
+}

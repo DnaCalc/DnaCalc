@@ -1096,9 +1096,19 @@ impl LoadedWorkbook {
     /// copy made from the model can refuse instead of leaving it out. `None` when there is no such content.
     pub fn sheet_content_outside_model(&self, sheet: SheetId) -> Option<&'static str> {
         const UNREAD: &str = "content that could not be read";
+        const OBJECTS: &str = "embedded objects or controls";
         let part = self.sheet(sheet)?.part().name();
-        for rel in self.package.relationships_of(Some(part)).into_iter().flat_map(|rels| rels.items()) {
+        let links = || self.package.relationships_of(Some(part)).into_iter().flat_map(|rels| rels.items());
+        let count = |kind: &str| links().filter(|rel| rel.kind.rsplit('/').next() == Some(kind)).count();
+        // Controls that were all read go with the sheet: buttons and the like, and ActiveX controls with their pictures.
+        let active = self.worksheet_active_x_controls(sheet).iter().filter(|control| control.data.is_some() && control.anchor.is_some()).count();
+        if count("ctrlProp") != self.model().definitions().controls(sheet).len() || count("control") != active {
+            return Some(OBJECTS);
+        }
+        for rel in links() {
             match rel.kind.rsplit('/').next().unwrap_or("") {
+                "ctrlProp" | "control" => {}
+                "image" if active > 0 => {}
                 // The records behind these are modelled, or are a printer's own settings.
                 "comments" | "threadedComment" | "vmlDrawing" | "hyperlink" | "drawing" | "table"
                 | "printerSettings" | "customProperty" => {}
@@ -1106,7 +1116,7 @@ impl LoadedWorkbook {
                 "slicer" | "timeline" => return Some("slicers or timelines"),
                 "pivotTable" => return Some("PivotTables"),
                 "queryTable" => return Some("query tables"),
-                _ => return Some("embedded objects or controls"),
+                _ => return Some(OBJECTS),
             }
         }
         let Ok(xml) = self.package.read_xml(part) else {
@@ -1116,7 +1126,7 @@ impl LoadedWorkbook {
         loop {
             match reader.next_event() {
                 Ok(Some(crate::xml::XmlEvent::Start(e))) => match e.name.local.as_str() {
-                    "oleObjects" | "controls" => return Some("embedded objects or controls"),
+                    "oleObjects" => return Some(OBJECTS),
                     "picture" => return Some("a background picture"),
                     "customSheetViews" => return Some("custom views"),
                     "dataConsolidate" => return Some("data consolidation settings"),

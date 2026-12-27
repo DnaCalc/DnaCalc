@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-aggregate-options",
+  "shape": [
+    "aggregate"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/functions/aggregate-function",
+    "section": "Options 2 and 6",
+    "statement": "Both options skip errors, but only option 2 also skips nested subtotals and aggregates."
+  },
+  "description": "Change a subtotal to a literal of identical value, replace an error and compare reference and calculated array forms.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 4,
+          "A2": 9,
+          "A3": "=SUBTOTAL(9,A1:A2)",
+          "A4": "=NA()",
+          "A5": "=AGGREGATE(9,6,A1:A2)",
+          "B1": "=AGGREGATE(9,2,A1:A5)",
+          "B2": "=AGGREGATE(9,6,A1:A5)",
+          "B3": "=AGGREGATE(14,2,A1:A5*1,1)",
+          "B4": "=AGGREGATE(14,2,A1:A5,1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set", "Grid!A3", 13],
+    ["set", "Grid!A4", -7],
+    ["formula", "Grid!A3", "=SUBTOTAL(9,A1:A2)"],
+    ["set", "Grid!A1", 2],
+    ["calculate-rebuild"]
+  ]
+}

@@ -10,12 +10,12 @@ use super::{SaveRefusal, author::Changes, parts, text::attribute_value};
 use crate::{load::MAIN_NAMESPACE, opc::Package};
 use calc_doc_model::{ChartAnchor, FormControl, file_macro};
 
-const REL_ATTR: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-const VML_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing";
+pub(super) const REL_ATTR: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+pub(super) const VML_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing";
 const CTRL_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/ctrlProp";
-const X14: &str = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
-const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
-const XDR: &str = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
+pub(super) const X14: &str = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
+pub(super) const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+pub(super) const XDR: &str = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
 
 fn refuse(sheet: &str, detail: impl Into<String>) -> SaveRefusal {
     SaveRefusal::ChartNotModelled { part: sheet.into(), detail: detail.into(), owner: "dc-wgh7b" }
@@ -160,6 +160,11 @@ pub(super) fn first_buttons(controls: &[FormControl]) -> Vec<u32> {
 
 fn anchor(control: &FormControl) -> (String, String) {
     let ChartAnchor::TwoCell { from, to } = &control.anchor else { unreachable!("checked") };
+    (sheet_anchor(from, to), vml_points(from, to))
+}
+
+/// The `anchor` of a worksheet's `controlPr`.
+pub(super) fn sheet_anchor(from: &calc_doc_model::DrawingPoint, to: &calc_doc_model::DrawingPoint) -> String {
     let point = |p: &calc_doc_model::DrawingPoint| {
         format!(
             "<xdr:col>{}</xdr:col><xdr:colOff>{}</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>{}</xdr:rowOff>",
@@ -168,12 +173,11 @@ fn anchor(control: &FormControl) -> (String, String) {
     };
     // The marker children are in the spreadsheetDrawing namespace (Excel 16.0.20625 refuses the file when they are in the
     // worksheet namespace), so the prefix is declared where it is used.
-    let sheet = format!(
+    format!(
         "<anchor moveWithCells=\"1\"><from xmlns:xdr=\"{XDR}\">{}</from><to xmlns:xdr=\"{XDR}\">{}</to></anchor>",
         point(from),
         point(to)
-    );
-    (sheet, vml_points(from, to))
+    )
 }
 
 /// VML's x:Anchor: left column, offset, top row, offset, right column, offset, bottom row, offset (in pixels).
@@ -408,6 +412,9 @@ pub(super) fn write(
         }
     }
     let firsts = first_buttons(controls);
+    let mut blocks: Vec<u32> = controls.iter().map(|control| control.id / 1024).collect();
+    blocks.sort_unstable();
+    blocks.dedup();
     // The legacy drawing: the sheet's own (notes) gets the shapes appended, otherwise a new one is written.
     let existing = if has_legacy { super::controls_edit::relationship_target(package, sheet, "/vmlDrawing") } else { None };
     if has_legacy && existing.is_none() {
@@ -423,20 +430,15 @@ pub(super) fn write(
             additions.push_str(SHAPETYPE);
         }
         let shapes = super::controls_edit::all(&root, "shape");
-        let blocks = super::controls_edit::all(&root, "idmap").into_iter().find_map(|n| n.element.attribute("data").map(str::to_owned));
         for control in controls {
             let shape_id = format!("_x0000_s{}", control.id);
             if shapes.iter().any(|shape| shape.element.attribute("id") == Some(shape_id.as_str())) {
                 return Err(refuse(vml_name, "A form control's shape id is already in the sheet's legacy drawing"));
             }
-            if let Some(blocks) = &blocks
-                && !blocks.split(',').filter_map(|b| b.trim().parse::<u32>().ok()).any(|b| b == control.id / 1024)
-            {
-                return Err(refuse(vml_name, "A form control's shape id is outside the legacy drawing's id blocks"));
-            }
             additions.push_str(&vml_shape(control, firsts.contains(&control.id)));
         }
         let mut splice = super::text::Splice::new(source);
+        super::controls_new::hold_blocks(&root, source, &blocks, &mut splice);
         splice.replace((root.end_tag.0, root.end_tag.0), additions.as_bytes());
         parts::put_part(package, out, vml_name, splice.finish());
         None
@@ -448,8 +450,9 @@ pub(super) fn write(
             "vml",
             &out.added.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>(),
         );
-        let mut vml = String::from(
-            "<xml xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"urn:schemas-microsoft-com:office:excel\"><o:shapelayout v:ext=\"edit\"><o:idmap v:ext=\"edit\" data=\"1\"/></o:shapelayout>",
+        let mut vml = format!(
+            "<xml xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"urn:schemas-microsoft-com:office:excel\"><o:shapelayout v:ext=\"edit\"><o:idmap v:ext=\"edit\" data=\"{}\"/></o:shapelayout>",
+            super::controls_new::block_list(&blocks),
         );
         vml.push_str(SHAPETYPE);
         for control in controls {

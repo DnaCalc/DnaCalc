@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fp-underflow",
+  "shape": [
+    "fp"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/troubleshoot/excel/floating-point-arithmetic-inaccurate-result",
+    "section": "Maximum/Minimum Limitations",
+    "statement": "Excel does not store subnormal values and reports a result below its range as zero."
+  },
+  "description": "Cross the minimum normal power of two in both signs. Contrast a cell boundary with an inline multiply and test the error from a reciprocal.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1021,
+          "B1": "=2^-A1",
+          "B2": "=-B1",
+          "B3": "=B1/2",
+          "B4": "=(B1/2)*2",
+          "B5": "=B3*2",
+          "B6": "=1/B1",
+          "B7": "=SIGN(-B1/2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set", "Grid!A1", 1022],
+    ["set", "Grid!A1", 1023],
+    ["set", "Grid!A1", 1074],
+    ["set", "Grid!A1", 1022],
+    ["calculate-full"]
+  ]
+}

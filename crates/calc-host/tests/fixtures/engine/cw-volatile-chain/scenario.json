@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-volatile-chain",
+  "shape": [
+    "volatile"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://www.decisionmodels.com/calcsecretsi.htm",
+    "section": "Dependents of Volatile functions",
+    "statement": "Direct dependents of a volatile formula recalculate on each recalculation."
+  },
+  "description": "Track RAND and two copies by change only. Check exact equality in Audit during automatic, manual, range and sheet calculations.",
+  "change_only_sheets": [
+    "Draw"
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Draw",
+        "cells": {
+          "A1": "=RAND()",
+          "B1": "=A1",
+          "C1": "=B1"
+        }
+      },
+      {
+        "name": "Audit",
+        "cells": {
+          "A1": "=Draw!A1=Draw!B1",
+          "A2": "=Draw!B1=Draw!C1"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calculate"],
+    ["set", "Audit!D1", 7],
+    ["calc-mode", "manual"],
+    ["set", "Audit!D1", 8],
+    ["calculate-range", "Draw!A1"],
+    ["calculate-sheet", "Audit"],
+    ["calculate-range", "Draw!B1:C1"],
+    ["calculate-sheet", "Audit"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calc-mode", "automatic"]
+  ]
+}

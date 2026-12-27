@@ -175,29 +175,10 @@ fn read_table(
                 manual = parsed.1;
             }
             Some(XmlEvent::Start(e)) if e.name.is(MAIN_NAMESPACE, "sortState") => {
-                let mut plain = ["caseSensitive", "columnSort"].iter().all(|name| matches!(e.attribute(name), None | Some("0" | "false")));
-                loop {
-                    match events.next()? {
-                        Some(XmlEvent::Start(e)) => {
-                            let column = e.attribute("ref").and_then(address::area)
-                                .filter(|(_, first, _, last)| first == last && (left..=right).contains(first))
-                                .map(|(_, column, _, _)| column - left);
-                            plain &= e.name.is(MAIN_NAMESPACE, "sortCondition")
-                                && matches!(e.attribute("sortBy"), None | Some("value"))
-                                && ["customList", "dxfId", "iconSet", "iconId"].iter().all(|name| e.attribute(name).is_none());
-                            match column {
-                                Some(column) => sorted.push((column, matches!(e.attribute("descending"), Some("1" | "true")))),
-                                None => plain = false,
-                            }
-                            events.skip()?;
-                        }
-                        Some(XmlEvent::End(_)) => break,
-                        Some(XmlEvent::Text(_)) => {}
-                        None => return Err(events.invalid("table sort ends unexpectedly")),
-                    }
-                }
-                if !plain {
-                    sorted.clear();
+                sorted = super::filter::sort_state(&mut events, &e)?.unwrap_or_default();
+                match sorted.iter().all(|(column, _)| (left..=right).contains(column)) {
+                    true => sorted.iter_mut().for_each(|(column, _)| *column -= left),
+                    false => sorted.clear(),
                 }
             }
             // The table's alternative text.

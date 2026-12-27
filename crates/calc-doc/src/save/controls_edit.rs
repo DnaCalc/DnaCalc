@@ -279,6 +279,23 @@ pub struct ActiveXPlace {
     pub auto_load: Option<bool>,
 }
 
+impl ActiveXPlace {
+    /// Give `control` what is said here.
+    pub fn put_on(&self, control: &mut crate::SheetActiveXControl) {
+        if self.anchor.is_some() {
+            control.anchor = self.anchor;
+        }
+        control.hidden = self.hidden.unwrap_or(control.hidden);
+        control.prints = self.prints.unwrap_or(control.prints);
+        control.auto_load = self.auto_load.unwrap_or(control.auto_load);
+        for (own, held) in [(&mut control.linked_cell, &self.linked_cell), (&mut control.list_fill_range, &self.list_fill_range)] {
+            if let Some(held) = held {
+                own.clone_from(held);
+            }
+        }
+    }
+}
+
 /// Write the changed `places` of ActiveX controls of `sheet`, by the identifiers of their shapes: in the
 /// worksheet's `controls`, the legacy drawing and the hidden shape in the sheet's drawing.
 pub(super) fn place_active_x(
@@ -364,6 +381,29 @@ pub(super) fn edit(
     after: &[FormControl],
     out: &mut Changes,
 ) -> Result<(), SaveRefusal> {
+    change(package, workbook, sheet, before, after, &BTreeSet::new(), out)
+}
+
+/// Take the ActiveX controls `gone` out of `sheet`, by the identifiers of their shapes, with the parts that hold them.
+pub(super) fn drop_active_x(
+    package: &Package,
+    workbook: &str,
+    sheet: &str,
+    gone: &BTreeSet<u32>,
+    out: &mut Changes,
+) -> Result<(), SaveRefusal> {
+    change(package, workbook, sheet, &[], &[], gone, out)
+}
+
+fn change(
+    package: &Package,
+    workbook: &str,
+    sheet: &str,
+    before: &[FormControl],
+    after: &[FormControl],
+    active_x_gone: &BTreeSet<u32>,
+    out: &mut Changes,
+) -> Result<(), SaveRefusal> {
     // A control whose kind changed is the old one removed and the new one added under the same id.
     let kind_changed = |a: &FormControl| before.iter().any(|b| b.id == a.id && b.kind != a.kind);
     let added: Vec<&FormControl> = after.iter().filter(|a| kind_changed(a) || !before.iter().any(|b| b.id == a.id)).collect();
@@ -393,11 +433,11 @@ pub(super) fn edit(
         check(sheet, new, Some(old))?;
         changed.push((old, new));
     }
-    if changed.is_empty() && removed.is_empty() && added.is_empty() {
+    if changed.is_empty() && removed.is_empty() && added.is_empty() && active_x_gone.is_empty() {
         return Ok(());
     }
     let ids = |list: &[&FormControl]| list.iter().map(|c| c.id).collect::<BTreeSet<_>>();
-    let removed_ids = ids(&removed);
+    let removed_ids: BTreeSet<u32> = ids(&removed).union(active_x_gone).copied().collect();
 
     // The worksheet.
     let original = super::sheets::read_sheet(package, sheet)?;
@@ -696,7 +736,16 @@ pub(super) fn edit(
     parts::put_part(package, out, sheet, bytes);
     parts::remove_relationship_ids(package, out, sheet, &relationships)?;
     for name in gone {
+        // An ActiveX control's own state is a part of its part.
+        let state = package.relationships_of(Some(&name)).into_iter().flat_map(|held| held.items()).filter_map(|held| held.resolved.clone());
+        for state in state.filter(|_| !active_x_gone.is_empty()).filter(|state| package.part(state).is_some()) {
+            remove_part(package, out, &state)?;
+        }
         remove_part(package, out, &name)?;
+        let links = name.rsplit_once('/').map(|(folder, file)| format!("{folder}/_rels/{file}.rels"));
+        if let Some(links) = links.filter(|links| package.part(links).is_some() && !out.removed.contains(links)) {
+            out.removed.push(links);
+        }
     }
     Ok(())
 }

@@ -1025,7 +1025,7 @@
     {"id":"shell.switch-window","args":{"type":"string"},"label":"Switch Windows","enabled_when":"block:grid && block:grid && mode:ready"},
     {"id":"shell.toggle-bar","args":{"type":"string"},"label":"Show or hide a bar of this view"},
     {"id":"shell.toggle-formula-bar","args":null,"label":"Expand or collapse the Formula Bar","chords":[{"chord":"Ctrl+Shift+U","layer":"shell"}]},
-    {"id":"shell.toggle-ribbon","args":null,"label":"Collapse or expand the Ribbon","enabled_when":"!editing","chords":[{"chord":"Ctrl+F1","when":"!editing","layer":"shell"}]},
+    {"id":"shell.toggle-ribbon","args":null,"label":"Collapse or expand the Ribbon","enabled_when":"!editing","idMso":["MinimizeRibbon"],"chords":[{"chord":"Ctrl+F1","when":"!editing","layer":"shell"}]},
     {"id":"shell.update-now","args":null,"label":"Install the update now"},
     {"id":"shell.update-when-closed","args":null,"label":"Install the update when DNA Calc closes, or not"},
     {"id":"shell.updates","args":null,"label":"Updates of DNA Calc"},

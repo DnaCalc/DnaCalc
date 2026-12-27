@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-order-block",
+  "shape": [
+    "order"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.range.calculaterowmajororder",
+    "section": "Remarks",
+    "statement": "CalculateRowMajorOrder traverses a rectangle in reading order, as older versions of Excel did for range calculation."
+  },
+  "description": "A cell on row one reads row two, while another reads a cell to its left. Distinguish row order from column order, simultaneous evaluation and dependency order.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "B1": "=B2+1",
+          "C1": "=A1*5",
+          "B2": "=C1*2",
+          "C2": "=B1+B2",
+          "D1": "=C2*3"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode", "manual"],
+    ["set", "Grid!A1", 9],
+    ["calculate-row-major", "Grid!B1:C2"],
+    ["calculate-row-major", "Grid!B1:C2"],
+    ["calculate"],
+    ["set", "Grid!A1", -1],
+    ["calculate-range", "Grid!B1:C2"],
+    ["calculate-full"],
+    ["calc-mode", "automatic"]
+  ]
+}

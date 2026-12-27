@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dirty-same",
+  "shape": [
+    "dirty"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/vba/excel/concepts/excel-performance/excel-improving-calculation-performance",
+    "section": "Smart recalculation",
+    "statement": "Dependents can recalculate even when the intermediate value stays the same."
+  },
+  "description": "Replace a constant by an equal-valued formula and rewrite it. Check ISFORMULA and FORMULATEXT beside ordinary numeric dependents. These observe metadata, not evaluation counts.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 5,
+          "B1": "=A1*2",
+          "C1": "=B1+1",
+          "C2": "=ISFORMULA(A1)",
+          "C3": "=IFERROR(FORMULATEXT(A1),\"literal\")"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula", "Grid!A1", "=2+3"],
+    ["formula", "Grid!A1", "=10/2"],
+    ["set", "Grid!A1", 5],
+    ["calc-mode", "manual"],
+    ["formula", "Grid!A1", "=5"],
+    ["calculate"],
+    ["calc-mode", "automatic"]
+  ]
+}

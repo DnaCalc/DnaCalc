@@ -10,7 +10,7 @@
 use crate::descriptor;
 use calc_object_model::{
     AutoArray, AutoArrayShape, AutoError, AutoValue, Call, Descriptor, InterfaceId, InvokeKind, Member,
-    ObjectModel, ObjectRef, ParamFlag,
+    ObjectKey, ObjectModel, ObjectRef, ParamFlag, ReportItem,
     descriptor::{TypeKind, TypeRef},
 };
 use calc_func::value::ExcelText;
@@ -835,9 +835,23 @@ impl ModelObject {
         names: &[Option<&str>],
     ) -> Result<Variant, api::TypedFault> {
         check_lease(self.lease)?;
-        if let Some(answer) = crate::calcforms::ole_member(self.model.identity_space(), &self.object.key, member, values) {
+        let space = self.model.identity_space();
+        let control = self.control_key(member);
+        let key = control.as_ref().unwrap_or(&self.object.key);
+        if let Some(answer) = crate::calcforms::ole_member(space, key, member, values) {
             return answer.map_err(|(number, description)| fault(number, description));
         }
+        let new_control = match key {
+            ObjectKey::Report { workbook, sheet, item: ReportItem::OleObjects } if member.name == "Add" => {
+                let sheet = ObjectKey::Worksheet { workbook: *workbook, sheet: *sheet };
+                if !crate::calcforms::takes_controls(space, &sheet) {
+                    let refusal = AutoError::not_modelled("OLEObjects.Add on a sheet without a module of its own", "dc-m2mm5");
+                    return Err(map_auto_error(&*self.model, refusal));
+                }
+                Some(sheet)
+            }
+            _ => None,
+        };
         let with_records;
         let values = if crate::recordset::is_copy(member) {
             let outside = outside_of(&self.model);
@@ -899,10 +913,50 @@ impl ModelObject {
             // The control works with the cells as the workbook keeps them from now on.
             let kept = self.named(Some(member.name.as_str()), InvokeKind::Get).map(|read| self.invoke_member(read, &[], &[]));
             if let Some(Ok(kept)) = kept {
-                crate::calcforms::put_ole_cells(self.model.identity_space(), &self.object.key, &member.name, kept);
+                crate::calcforms::put_ole_cells(space, key, &member.name, kept);
             }
         }
+        if let Some(sheet) = new_control
+            && !value.as_object_ref().and_then(|made| unwrap_model_object(&made)).is_some_and(|made| made.run_control(&sheet))
+        {
+            return Err(fault(1004, "Cannot insert object."));
+        }
+        if member.invoke == InvokeKind::Put
+            && member.name == "Name"
+            && let Some(ObjectKey::Report { workbook, sheet, item: ReportItem::OleObject(before) }) = &control
+            && let Some(name) = self.text_of("Name")
+        {
+            crate::calcforms::rename_sheet_control(space, &ObjectKey::Worksheet { workbook: *workbook, sheet: *sheet }, before, &name);
+        }
         Ok(value)
+    }
+
+    /// The object by its name, as the running controls know it, where it is one that code put on the sheet.
+    fn control_key(&self, member: &Member) -> Option<ObjectKey> {
+        let ObjectKey::Report { workbook, sheet, item: ReportItem::PlacedControl(_) } = &self.object.key else { return None };
+        if member.name == "Name" && member.invoke == InvokeKind::Get {
+            return None;
+        }
+        Some(ObjectKey::Report { workbook: *workbook, sheet: *sheet, item: ReportItem::OleObject(self.text_of("Name")?) })
+    }
+
+    fn own_value(&self, member: &str) -> Option<Variant> {
+        self.invoke_member(self.named(Some(member), InvokeKind::Get)?, &[], &[]).ok()
+    }
+
+    fn text_of(&self, member: &str) -> Option<String> {
+        Some(self.own_value(member)?.as_bstr()?.to_string())
+    }
+
+    /// Make the running control of this `OLEObject`, which a macro has just put on `sheet`.
+    fn run_control(&self, sheet: &ObjectKey) -> bool {
+        let side = |member: &str| match variant_to_auto(&self.own_value(member)?) {
+            Ok(AutoValue::R8(points)) => Some(points),
+            _ => None,
+        };
+        let place = || Some([side("Left")?, side("Top")?, side("Width")?, side("Height")?]);
+        let (Some(class), Some(name), Some(place)) = (self.text_of("progID"), self.text_of("Name"), place()) else { return false };
+        crate::calcforms::add_sheet_control(self.model.identity_space(), sheet, &class, &name, place)
     }
 
     /// Gives the caller's arguments the values that the call left in them.

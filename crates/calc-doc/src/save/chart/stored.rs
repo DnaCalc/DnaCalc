@@ -93,6 +93,8 @@ pub(crate) fn plan<'a>(original: &'a [Shape], shapes: &'a [Shape]) -> Result<Sto
                 }
                 edits.insert(stored.id, StoredEdit::Changed(stored, now));
             }
+            // One that a macro made: `controls_new::add` writes it.
+            _ if now.kept.as_deref() == Some("ActiveX control") => {}
             _ => {
                 order.push(Slot::New(new.len()));
                 new.push(now.clone());
@@ -101,6 +103,10 @@ pub(crate) fn plan<'a>(original: &'a [Shape], shapes: &'a [Shape]) -> Result<Sto
     }
     for stored in saved(original) {
         if !kept_ids.contains(&stored.id) {
+            // Its element is the worksheet's: `controls_edit::drop_active_x` takes it away.
+            if stored.kept.as_deref() == Some("ActiveX control") {
+                continue;
+            }
             if stored.kept.is_some() {
                 return Err(refuse("Removing a kept drawing object is not modelled"));
             }
@@ -505,12 +511,14 @@ fn object_patches(
     {
         let (was, is) = (&stored.body, &now.body);
         let number = |value: Option<i64>| value.map(|value| value.to_string());
+        let centre = |body: &calc_doc_model::ShapeBody| Some(if body.anchor_centre { "1" } else { "0" }.to_owned());
         let wanted: Vec<(&str, Option<String>)> = [
             ("lIns", number(was.left_inset), number(is.left_inset)),
             ("tIns", number(was.top_inset), number(is.top_inset)),
             ("rIns", number(was.right_inset), number(is.right_inset)),
             ("bIns", number(was.bottom_inset), number(is.bottom_inset)),
             ("anchor", was.anchor.clone(), is.anchor.clone()),
+            ("anchorCtr", centre(was), centre(is)),
             ("wrap", was.wrap.clone(), is.wrap.clone()),
             ("vertOverflow", was.vertical_overflow.clone(), is.vertical_overflow.clone()),
             ("horzOverflow", was.horizontal_overflow.clone(), is.horizontal_overflow.clone()),
@@ -988,6 +996,7 @@ fn text_patches(ix: &Index<'_>, at: usize, obj: &El, stored: &Shape, now: &Shape
             let number = |value: Option<i64>| value.map(|value| value.to_string());
             let properties = with_attributes("<a:bodyPr rtlCol=\"0\" anchor=\"t\"/>", &[
                 ("anchor", Some(body.anchor.clone().unwrap_or_else(|| "t".into()))), ("wrap", body.wrap.clone()),
+                ("anchorCtr", body.anchor_centre.then(|| "1".to_owned())),
                 ("lIns", number(body.left_inset)), ("tIns", number(body.top_inset)),
                 ("rIns", number(body.right_inset)), ("bIns", number(body.bottom_inset)),
             ]);

@@ -3605,7 +3605,7 @@ fn worksheet(
                         let filter_header = match geometry.as_ref() {
                             Some(geometry) if geometry.auto_filter_areas.iter().any(|Area(first, last)| {
                                 row == first.2 && (first.3..=last.3).contains(&column)
-                            }) => "true",
+                            }) && !geometry.no_filter_arrows.iter().any(|at| (at.2, at.3) == (row, column)) => "true",
                             Some(geometry) if geometry.pivot_arrows.iter().any(|at| (at.2, at.3) == (row, column)) => "pivot",
                             _ => "false",
                         };

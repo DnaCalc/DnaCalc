@@ -23,6 +23,14 @@ const CLASSES: [(&str, &str); 12] = [
     ("8BD21D60-EC42-11CE-9E0D-00AA006002F3", "ToggleButton"),
 ];
 
+/// The class ID and the short name of a class of the Forms library that a sheet can hold: `Forms.CheckBox.1`.
+pub(super) fn forms_class(text: &str) -> Option<(&'static str, &'static str)> {
+    let mut parts = text.split('.');
+    let (library, name, version) = (parts.next()?, parts.next()?, parts.next());
+    let known = library.eq_ignore_ascii_case("Forms") && matches!(version, None | Some("1")) && parts.next().is_none();
+    CLASSES.into_iter().filter(|(_, own)| known && *own != "Frame").find(|(_, own)| own.eq_ignore_ascii_case(name))
+}
+
 /// What an `OLEObject` is in the file.
 enum Kept {
     Control(Box<SheetActiveXControl>),
@@ -82,7 +90,7 @@ impl WorkbookAutomation {
     fn kept_control(&self, target: &ObjectRef) -> Result<Kept, AutoError> {
         let (id, class) = self.ole_object(target, |_, shape| (shape.id, shape.description.clone()))?;
         self.read_host(target, |session, sheet, _| {
-            let controls = session.host().loaded().worksheet_active_x_controls(sheet);
+            let controls = session.host().active_x_controls(sheet);
             let control = controls.into_iter().find(|control| control.id == id);
             Ok(control.map_or_else(|| Kept::Embedded(class.clone()), |control| Kept::Control(Box::new(control))))
         })

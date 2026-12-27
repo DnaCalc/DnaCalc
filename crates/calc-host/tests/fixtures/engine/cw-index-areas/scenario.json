@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-index-areas",
+  "shape": [
+    "index"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://fastexcel.wordpress.com/2016/04/25/indirect-excels-most-evil-function/",
+    "section": "The Reference form of INDEX",
+    "statement": "The fourth INDEX argument can select one of several areas on a sheet."
+  },
+  "description": "Compare INDEX and CHOOSE as references. Retarget, edit old and new targets and cross the valid area bounds.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "A2": 8,
+          "C1": 21,
+          "C2": 34,
+          "D1": 1,
+          "E1": "=INDEX((A1:A2,C1:C2),2,1,D1)",
+          "E2": "=SUM(INDEX((A1:A2,C1:C2),0,1,D1))",
+          "E3": "=SUM(CHOOSE(D1,A1:A2,C1:C2))",
+          "E4": "=ISREF(INDEX((A1:A2,C1:C2),1,1,D1))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set", "Grid!D1", 2],
+    ["set", "Grid!A2", 77],
+    ["set", "Grid!C2", -7],
+    ["set", "Grid!D1", 3],
+    ["set", "Grid!D1", 0],
+    ["set", "Grid!D1", 1],
+    ["calculate-full"]
+  ]
+}

@@ -1249,6 +1249,44 @@ End Sub
 }
 
 /// Keys that a macro sends reach the page that shows the workbook, in order, before it answers what the macro asks.
+/// `CommandBars.ExecuteMso` and `Worksheet.CircleInvalid` ask the page for the ribbon's own command.
+#[test]
+fn ribbon_commands_of_a_macro_reach_the_page() {
+    let module = "Public Sub Ask()
+ On Error Resume Next
+ Application.CommandBars.ExecuteMso \"minimizeribbon\"
+ Range(\"A1\").Value = Err.Number: Err.Clear
+ SendKeys \"a\"
+ Application.CommandBars.ExecuteMso \"Bold\"
+ Range(\"A2\").Value = Err.Number: Err.Clear
+ Application.CommandBars.ExecuteMso \"NoSuchCommand\"
+ Range(\"A3\").Value = Err.Number: Err.Clear
+ ActiveSheet.CircleInvalid
+ ActiveSheet.ClearCircles
+ Range(\"A4\").Value = Err.Number
+ Range(\"A5\").Value = Application.CommandBars.GetLabelMso(\"MinimizeRibbon\")
+End Sub
+";
+    let asked = |level| {
+        let bench = Bench::at_level(level, calc_skin_host::MacroCarrier::Desktop, package(module, "", ""), HostRuntime::new());
+        bench.start("Ask");
+        bench.settle();
+        let events = bench.packets().into_iter().filter_map(|(_, message)| match message {
+            Message::Frame(frame) => Some(frame.events),
+            _ => None,
+        });
+        let sent: Vec<_> = events.flatten().filter_map(|event| match event {
+            Event::MacroView(ViewRequest::PressKeys { keys }) => Some(keys.into_iter().map(|key| key.key).collect()),
+            Event::MacroView(ViewRequest::RunOfficeCommand { id }) => Some(id),
+            _ => None,
+        }).collect();
+        (sent.join(" "), [1, 2, 3, 4, 5].map(|row| bench.cell(row, 1)).join(" "))
+    };
+    let circles = "DataValidationCircleInvalid DataValidationClearValidationCircles";
+    assert_eq!(asked(MacroSecurity::Unguarded), (format!("MinimizeRibbon a Bold {circles}"), "0 0 5 0 Collapse the Ribbon".into()));
+    assert_eq!(asked(MacroSecurity::Guarded), (format!("MinimizeRibbon {circles}"), "0 70 5 0 Collapse the Ribbon".into()));
+}
+
 #[test]
 fn keys_that_a_macro_sends_reach_the_page() {
     let module = "Public Sub Press()
@@ -2411,6 +2449,35 @@ fn code_moves_a_control_on_a_sheet() {
     assert_eq!(bench.failures(), Vec::<String>::new());
     let calc_skin::ObjectFrame::Absolute { x, width, .. } = frame() else { panic!("{:?}", frame()) };
     assert_eq!((x, width), (40.0, 200.0));
+}
+
+
+/// A control that a macro puts on a sheet shows itself, and its events run once that macro has ended (dc-m2mm5).
+#[test]
+fn a_macro_puts_a_button_on_the_sheet() {
+    let file = include_bytes!("../../../apps/dnacalc/tests/fixtures/userforms/sheet-controls.xlsm");
+    let source = "Private Sub RunButton_Click()\n Me.OLEObjects.Add \"Forms.CommandButton.1\", Left:=300, Top:=30, Width:=90, Height:=30\nEnd Sub\n\
+                  Private Sub CommandButton1_Click()\n Range(\"F30\").Value = CommandButton1.Caption & Range(\"F30\").Value\nEnd Sub\n";
+    let file = vba_project::replace_sources(file, &[("Sheet1", source)]);
+    let bench = Bench::with_file(calc_skin_host::MacroCarrier::Page, file, HostRuntime::new());
+    let sheet = bench.sheet();
+    let press = |control: &str| {
+        for action in [ControlMouse::Down, ControlMouse::Up] {
+            let workbook = bench.session.borrow().host().skin_stamp().workbook;
+            let input = ControlInput::Mouse { action, x: 10.0, y: 6.0, button: 1, shift: 0 };
+            bench.send(WorkbookRequest::Run(Operation::ControlInput { workbook, sheet, control: control.into(), input }));
+            bench.settle();
+        }
+    };
+    press("RunButton");
+    let query = query::Objects { sheet };
+    let answer = query::Objects::decode(WorkbookPort::ask(&bench.page, query.request(), BUDGET).unwrap()).unwrap();
+    let made = answer.body.drawings.into_iter().find(|drawing| drawing.name == "CommandButton1").expect("the new button");
+    assert!(made.control.is_some_and(|control| control.picture.starts_with("data:image/svg+xml;base64,")));
+    press("CommandButton1");
+    press("CommandButton1");
+    assert_eq!(bench.cell(30, 6), "CommandButton1CommandButton1");
+    assert_eq!(bench.failures(), Vec::<String>::new());
 }
 
 /// The ActiveX controls on a sheet come with their own picture, and take the person's input. A handler that asks waits

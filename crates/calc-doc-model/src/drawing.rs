@@ -416,6 +416,8 @@ pub struct ShapeBody {
     pub bottom_inset: Option<i64>,
     /// `anchor`: `t`, `ctr`, `b` (also `just`, `dist`).
     pub anchor: Option<String>,
+    /// `anchorCtr`: the lines stand together in the middle between the sides, each aligned within their width.
+    pub anchor_centre: bool,
     /// `wrap`: `square` or `none`.
     pub wrap: Option<String>,
     /// `vertOverflow` and `horzOverflow`: `clip`, `overflow`, or `ellipsis` for the first.

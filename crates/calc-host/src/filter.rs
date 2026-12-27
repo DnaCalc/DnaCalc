@@ -424,6 +424,15 @@ pub enum FilterChange {
         /// New criterion, or `None` to clear the column's criterion.
         criteria: Option<FilterCriteria>,
     },
+    /// Another change, which also shows or hides the arrow of one column, as `VisibleDropDown` asks.
+    WithButton {
+        /// One-based worksheet column.
+        column: u32,
+        /// Whether the header keeps its arrow.
+        shown: bool,
+        /// The change itself.
+        change: Box<FilterChange>,
+    },
     /// Clear all criteria while retaining the filter range.
     Clear,
     /// Remove the filter.
@@ -491,14 +500,21 @@ fn validate_area(
     }) {
         return Err(refusal("on rows containing tables is not modelled"));
     }
-    if host
-        .merged_areas(area.sheet())
-        .iter()
-        .any(|a| a.intersection(area).is_some())
-    {
-        return Err(refusal("for merged ranges is not modelled"));
-    }
     Ok(())
+}
+
+/// A filter that begins over `area`: of a header merged across columns only the first has an arrow, and a merged cell
+/// has its value in its first row alone, the others count as blank.
+fn begin(host: &HostState, area: GridArea) -> AutoFilter {
+    let mut filter = AutoFilter::new(area);
+    let header = area.first().row();
+    for merged in host.merged_areas(area.sheet()) {
+        if (merged.first().row()..=merged.last().row()).contains(&header) {
+            filter.merged_buttons.extend((merged.first().column() + 1..=merged.last().column())
+                .filter(|column| (area.first().column()..=area.last().column()).contains(column)));
+        }
+    }
+    filter
 }
 
 pub(crate) fn prepare(
@@ -519,6 +535,10 @@ pub(crate) fn prepare_for(
     if revision != host.revision().get() {
         return Err("The workbook changed; reopen the filter and try again".into());
     }
+    let (change, button) = match change {
+        FilterChange::WithButton { column, shown, change } => (*change, Some((column, shown))),
+        change => (change, None),
+    };
     let (change, seed_area) = match change {
         FilterChange::SelectedColor { area, at, cell_color } => {
             if area.sheet() != sheet || !area.contains(at) || at.row() == area.first().row() {
@@ -620,7 +640,7 @@ pub(crate) fn prepare_for(
                     return Err(refusal("range belongs to another worksheet"));
                 }
                 validate_area(host, area, table, edit)?;
-                seed = Some(AutoFilter::new(area));
+                seed = Some(begin(host, area));
             }
             FilterChange::Column { column, criteria }
         }
@@ -651,7 +671,7 @@ pub(crate) fn prepare_for(
             }) {
                 return Err(refusal("range must be the table header and data rows"));
             }
-            Some(AutoFilter::new(area))
+            Some(begin(host, area))
         }
         change => {
             let mut f = old
@@ -678,6 +698,15 @@ pub(crate) fn prepare_for(
                 FilterChange::Clear => f.columns.clear(),
                 FilterChange::Reapply => {}
                 _ => unreachable!(),
+            }
+            match button {
+                Some((column, true)) => {
+                    f.hidden_buttons.remove(&column);
+                }
+                Some((column, false)) => {
+                    f.hidden_buttons.insert(column);
+                }
+                None => {}
             }
             if !f.valid() {
                 return Err(refusal("criteria exceed supported limits"));
@@ -1132,7 +1161,7 @@ fn filter_on_header(host: &HostState, at: CellKey) -> Option<(&AutoFilter, Optio
 
 /// The worksheet or table AutoFilter range for one of its header cells.
 pub fn filter_header_area(host: &HostState, at: CellKey) -> Option<GridArea> {
-    filter_on_header(host, at).map(|(filter, _)| filter.area)
+    filter_on_header(host, at).filter(|(filter, _)| filter.has_button(at.column())).map(|(filter, _)| filter.area)
 }
 
 /// The filter that a slicer would begin in the table without one whose header is `at`, and that table's part.

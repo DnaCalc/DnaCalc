@@ -309,6 +309,9 @@ pub struct ShapeText {
     pub inset: [f64; 4],
     /// `t`, `ctr` or `b`.
     pub anchor: String,
+    /// The lines stand together in the middle between the sides, each aligned within their width.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub centred: bool,
     pub wrap: bool,
     /// Lines that do not fit between the upper and lower insets are left out, and text ends at the shape's sides.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -1486,9 +1489,11 @@ fn finish(
             // starts past the shape's side and is cut off with everything there. A line that does not wrap has no
             // column: the browser would cut it off at the column's side.
             let _ = write!(
-                out, "<div style=\"flex:none;max-height:{}px;column-count:1;column-fill:auto;column-gap:{}px\">",
-                number((rb - rt - t - b).max(1.0)), number(r + 1.0)
+                out, "<div style=\"flex:none;max-height:{}px;column-count:1;column-fill:auto;column-gap:{}px{}\">",
+                number((rb - rt - t - b).max(1.0)), number(r + 1.0), if text.centred { ";align-self:center" } else { "" }
             );
+        } else if text.centred {
+            out.push_str("<div style=\"flex:none;align-self:center\">");
         }
         for paragraph in &text.paragraphs {
             let align = match paragraph.align.as_str() {
@@ -1540,7 +1545,7 @@ fn finish(
             }
             out.push_str("</p>");
         }
-        out.push_str(if columns { "</div></div>" } else { "</div>" });
+        out.push_str(if columns || text.centred { "</div></div>" } else { "</div>" });
     }
     if let Some(math) = &shape.math {
         let [l, t, r, b] = math.inset.map(|v| v * zoom);
@@ -1673,6 +1678,7 @@ mod tests {
                 wrap: true,
                 clip: false,
                 clip_across: false,
+                centred: false,
                 size: 14.666,
                 bold: true,
                 italic: false,

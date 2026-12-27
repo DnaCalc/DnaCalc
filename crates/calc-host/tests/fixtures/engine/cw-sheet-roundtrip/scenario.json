@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-sheet-roundtrip",
+  "shape": [
+    "sheet"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://www.decisionmodels.com/calcsecretsg.htm",
+    "section": "Calculate Worksheet, Manual Mode",
+    "statement": "Sheet calculation can read uncalculated values on other sheets and leave its own external dependents stale."
+  },
+  "description": "Acyclic chain passes through Left twice. Compare each half of the round trip with F9 and a rebuild.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Left",
+        "cells": {
+          "A1": 2,
+          "A2": "=A1/7",
+          "A3": "=Right!B1+1"
+        }
+      },
+      {
+        "name": "Right",
+        "cells": {
+          "B1": "=Left!A2*3",
+          "B2": "=Left!A3-1"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode", "manual"],
+    ["set", "Left!A1", 13],
+    ["calculate-sheet", "Right"],
+    ["calculate-sheet", "Left"],
+    ["calculate-sheet", "Right"],
+    ["calculate-sheet", "Left"],
+    ["calculate"],
+    ["calculate-rebuild"],
+    ["calc-mode", "automatic"]
+  ]
+}

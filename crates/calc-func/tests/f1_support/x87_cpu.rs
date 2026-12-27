@@ -79,13 +79,17 @@ pub fn answers_as_intel() -> bool {
 }
 
 /// Whether a vendor's software model (soft87.rs, `intel` and `amd`) gives that vendor's measured
-/// result on the rows listed here through `instruction`. The others are still the exact value
-/// rounded once, so their rows expect `software_bits` on a model build. When a model learns a
+/// result on the rows listed here through `instruction`. Other rows expect
+/// `software_bits` on a model build. When a model learns a
 /// listed row, its entry changes here with it (the test
 /// `x87_cpu_expects_what_the_chosen_backend_answers` fails until it does).
 fn model_reproduces(vendor: &str, instruction: &str) -> bool {
     // Both FYL2X models match their vendor on all 13 listed LN rows (dc-gj1cr.5).
-    matches!((vendor, instruction), ("GenuineIntel" | "AuthenticAMD", "FYL2X"))
+    // Intel FPTAN also gives the recorded Intel COS store (dc-gj1cr.7).
+    matches!(
+        (vendor, instruction),
+        ("GenuineIntel" | "AuthenticAMD", "FYL2X") | ("GenuineIntel", "FPTAN")
+    )
 }
 
 pub struct Measurement {

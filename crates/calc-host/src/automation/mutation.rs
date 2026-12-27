@@ -299,7 +299,13 @@ impl WorkbookAutomation {
     /// The queries first, then the PivotTables that may stand on them.
     fn refresh_all(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        if self.refresh_text_queries(target)? {
+        let mut pivots_only = false;
+        self.with_target(target, |_, meta| {
+            let definitions = meta.model.definitions();
+            pivots_only = definitions.data_model().is_none() && definitions.pivots().tables().next().is_some();
+            Ok(AutoValue::Empty)
+        })?;
+        if self.refresh_text_queries(target)? || pivots_only && self.held_queries(target).is_ok_and(|queries| queries.connections.is_empty()) {
             let AutoValue::Object(caches) = self.invoke_named(target, "PivotCaches", InvokeKind::Method, &[])? else {
                 return Err(AutoError::excel(1004, "Method 'RefreshAll' of object '_Workbook' failed"));
             };
@@ -939,6 +945,25 @@ impl WorkbookAutomation {
                 intent(session, range)
             },
         )
+    }
+    /// The areas of a range of several, for a write that Excel does to each of them. `None` for one area.
+    pub(super) fn several_areas(&self, target: &ObjectRef) -> Result<Option<Vec<ObjectRef>>, AutoError> {
+        let mut count = 0;
+        self.with_range(target, |_, _, range, _| {
+            count = range.area_count();
+            Ok(AutoValue::Empty)
+        })?;
+        if count < 2 {
+            return Ok(None);
+        }
+        let AutoValue::Object(areas) = self.invoke_named(target, "Areas", InvokeKind::Get, &[])? else {
+            return Err(geometry::type_mismatch());
+        };
+        let area = |number: usize| match self.invoke_named(&areas, "Item", InvokeKind::Get, &[AutoValue::I4(number as i32)])? {
+            AutoValue::Object(area) => Ok(area),
+            _ => Err(geometry::type_mismatch()),
+        };
+        (1..=count).map(area).collect::<Result<_, _>>().map(Some)
     }
     /// A one-area write whose protection rule is not the locked-cells one: `guard` answers it (dc-irelq).
     pub(super) fn mutate_range_guarded(

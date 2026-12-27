@@ -23,6 +23,8 @@ pub struct SheetCopy {
     edits: Vec<CellEdit>,
     selection: Selection,
     hidden: bool,
+    /// Its ActiveX controls; each has its drawing object among the edits.
+    active_x: Vec<calc_doc::SheetActiveXControl>,
 }
 
 impl SheetCopy {
@@ -410,6 +412,13 @@ pub(crate) fn prepare(
         edits.push(CellEdit::Charts { sheet: added, charts });
     }
     let mut shapes = crate::shapes::for_sheet_copy(host, source).map_err(refused)?;
+    // The controls of a sheet are numbered in a block that no other sheet has.
+    let block = own.next_active_x_id(added) / 1024;
+    let first = defs.controls(source).iter().map(|control| control.id).chain(host.active_x_controls(source).iter().map(|control| control.id)).min();
+    let numbered = |id: u32| block * 1024 + id - first.map_or(0, |first| first / 1024 * 1024);
+    for shape in shapes.iter_mut().filter(|shape| shape.kept.is_some()) {
+        shape.id = numbered(shape.id);
+    }
     // A button's macro stays that of the source where this has macros. Else it is looked for in the workbook of the copy.
     if from.is_some() {
         let home = host.model().definitions().macro_enabled().then_some(source_name.as_str());
@@ -428,6 +437,9 @@ pub(crate) fn prepare(
     if from.is_some() {
         let home = host.model().definitions().macro_enabled().then_some(source_name.as_str());
         controls.iter_mut().for_each(|control| crate::shapes::macro_of_book(&mut control.macro_name, home));
+    }
+    for control in &mut controls {
+        control.id = numbered(control.id);
     }
     if !controls.is_empty() {
         edits.push(CellEdit::Controls { sheet: added, controls });
@@ -466,12 +478,36 @@ pub(crate) fn prepare(
             edits.push(name_edit(shared, formula, added));
         }
     }
+    let active_x = host
+        .active_x_controls(source)
+        .into_iter()
+        .map(|mut control| {
+            [control.linked_cell, control.list_fill_range] = host
+                .active_x_cells(source, &control)
+                .map(|cells| copied(&cells).unwrap_or(cells));
+            if let Some(state) = control.data_part.as_deref().and_then(|part| host.active_x_state(part)) {
+                control.data = Some(state.to_vec());
+            }
+            if let Some(place) = host.active_x_place(source, control.id) {
+                control.prints = place.prints.unwrap_or(control.prints);
+                control.auto_load = place.auto_load.unwrap_or(control.auto_load);
+                control.hidden = place.hidden.unwrap_or(control.hidden);
+            }
+            // Where its drawing object stands now, unless code moved the running control.
+            let shape = host.shapes(source).iter().find(|shape| shape.id == control.id);
+            let moved = host.active_x_place(source, control.id).and_then(|place| place.anchor.clone());
+            control.anchor = moved.or_else(|| shape.map(|shape| shape.anchor.clone())).or(control.anchor);
+            control.id = numbered(control.id);
+            control.data_part = Some(crate::state::new_active_x_part(added, control.id));
+            control
+        })
+        .collect();
     if let Some(between) = between {
         // The names stand before the formulas that use them.
         edits.splice(1..1, between.names());
     }
     let selection = selection_on_copy(from.unwrap_or(session), source, added);
-    Ok(SheetCopy { source, sheet: added, name, edits, selection, hidden })
+    Ok(SheetCopy { source, sheet: added, name, edits, selection, hidden, active_x })
 }
 
 /// The tables of `source` on its copy `added`, and the names that formulas know the old and the new ones by. A copy is
@@ -641,6 +677,7 @@ pub(crate) fn finish_from(session: &mut crate::HostSession, from: &HostState, co
         host.sheet_protection_saves.insert(copy.sheet, Some(protection));
     }
     host.take_edit_ranges(from, copy.source, copy.sheet);
+    copy.active_x.iter().for_each(|control| session.add_active_x(copy.sheet, control.clone()));
     session.remember_selection(copy.sheet, copy.selection.clone());
 }
 
@@ -656,6 +693,7 @@ pub(crate) fn finish(session: &mut crate::HostSession, copy: &SheetCopy) {
         host.sheet_protection_saves.insert(copy.sheet, Some(protection));
     }
     host.copy_edit_ranges(copy.source, copy.sheet);
+    copy.active_x.iter().for_each(|control| session.add_active_x(copy.sheet, control.clone()));
     // Excel leaves the sheet's custom properties behind.
     session.remember_selection(copy.sheet, copy.selection.clone());
 }

@@ -299,8 +299,7 @@ fn sheet_edits(host: &HostState, view: &CustomView, sheet: SheetId, look: &Sheet
             // The cells may have moved since; their name went with them.
             if let Some(area) = named("FilterData").and_then(|areas| areas.first().copied()) {
                 let (old, new) = (filter.area.first().column(), area.first().column());
-                filter.columns = filter.columns.into_iter().filter_map(|(column, own)| Some(((column + new).checked_sub(old)?, own)))
-                    .filter(|(column, _)| (new..=area.last().column()).contains(column)).collect();
+                filter.move_columns(|column| (column + new).checked_sub(old).filter(|column| (new..=area.last().column()).contains(column)));
                 filter.area = area;
             }
             filter.filtered_rows.clear();

@@ -1,6 +1,8 @@
 //! The x87 atlas probe runner, first version (dc-gj1cr.2; design in docs/x87-atlas/HARNESS.md).
 //!
 //!   x87-atlas cpu [--microcode <hex>]         the host fingerprint
+//!   x87-atlas search [--model intel|amd] [--only INST] [--seed N] [--draws N]
+//!                                             directed rounding, coefficient and boundary probes
 //!   x87-atlas settle [--microcode <hex>]      the light probes behind docs/x87-atlas/PLAN.md
 //!   x87-atlas canary [--rows <dir>] [--listed <dir>] [--only <INST>] [--microcode <hex>]
 //!                                             the longitudinal set: one digest line per
@@ -49,6 +51,7 @@ mod hw;
 mod map;
 mod sets;
 mod settle;
+mod search;
 
 use hw::{INSTRUCTIONS, Inst, Out};
 use sha256::sha256_hex;
@@ -104,7 +107,7 @@ fn soft_defined(name: &str, b: &Ext80) -> bool {
     }
 }
 
-/// Which software answer: the exact value rounded once, or a vendor model of the four.
+/// Which software answer to compare with the instruction.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Model {
     Exact,
@@ -170,7 +173,24 @@ fn mem_value(form: sets::Form, b: &Ext80) -> Option<Ext80> {
     })
 }
 
-/// A model's answer: the vendor models differ from the exact rounding on the four only.
+/// Instructions with an Intel value model only. Keep both FSINCOS results
+/// unless C2 leaves the operand in ST(0) without a push.
+fn intel_trig(name: &str, x: &Ext80, cw: u16) -> Option<(Ext80, Option<Ext80>)> {
+    use soft87::intel;
+    match name {
+        "FSIN" => Some((intel::ext_sin(x, cw), None)),
+        "FCOS" => Some((intel::ext_cos(x, cw), None)),
+        "FSINCOS" => {
+            let (sin, cos) = intel::ext_sincos(x, cw);
+            let (se, sig) = parts(x);
+            let c2 = sig >> 63 != 0 && (0x403e..0x7fff).contains(&(se & 0x7fff));
+            Some((sin, (!c2).then_some(cos)))
+        }
+        _ => None,
+    }
+}
+
+/// A model's first result, in the same order as the hardware runner.
 pub fn model(m: Model, name: &str, a: &Ext80, b: &Ext80, cw: u16) -> Option<Ext80> {
     use soft87::*;
     let i = hw::inst(name);
@@ -183,11 +203,16 @@ pub fn model(m: Model, name: &str, a: &Ext80, b: &Ext80, cw: u16) -> Option<Ext8
         let operand = mem_value(sets::form_of(name), b)?;
         return model(m, &base, a, &operand, cw);
     }
-    // The Intel FPTAN model reduces by its own 66-bit pi, so it answers below 2^62 in magnitude,
+    if m == Model::Intel {
+        if let Some((first, _)) = intel_trig(name, b, cw) {
+            return Some(first);
+        }
+    }
+    // The Intel FPTAN model reduces by its own 66-bit pi, so it answers below 2^63 in magnitude,
     // where the exact and AMD models (no reduction) do not.
     let intel_tan = m == Model::Intel && name == "FPTAN" && {
         let (se, _) = parts(b);
-        ((se & 0x7fff) as i32 - 16383) < 62
+        ((se & 0x7fff) as i32 - 16383) < 63
     };
     if !soft_defined(name, b) && !intel_tan {
         return None;
@@ -196,6 +221,7 @@ pub fn model(m: Model, name: &str, a: &Ext80, b: &Ext80, cw: u16) -> Option<Ext8
         ("F2XM1", Model::Intel) => intel::ext_f2xm1(b, cw),
         ("F2XM1", Model::Amd) => amd::ext_f2xm1(b, cw),
         ("FYL2X", Model::Intel) => intel::ext_fyl2x(a, b, cw),
+        ("FYL2XP1", Model::Intel) => intel::ext_fyl2xp1(a, b, cw),
         ("FYL2X", Model::Amd) => amd::ext_fyl2x(a, b, cw),
         ("FPATAN", Model::Intel) => intel::ext_fpatan(a, b, cw),
         ("FPATAN", Model::Amd) => amd::ext_fpatan(a, b, cw),
@@ -276,6 +302,7 @@ fn canary(args: &[String]) {
                 let mut hw_text = String::new();
                 let mut equal = [0u64; 3];
                 let mut modelled = 0u64;
+                let mut intel_only = false;
                 let mut listed = String::new();
                 let n = set.len();
                 for idx in 0..n {
@@ -285,9 +312,27 @@ fn canary(args: &[String]) {
                     args_text.push('\n');
                     hw_text.push_str(&answer_row(&o));
                     hw_text.push('\n');
-                    // The software x87 models values, not flags, so each model is scored by the
-                    // rows on which it returns the hardware's first result.
-                    if let Some(exact) = soft(i.name, &a, &b, cw) {
+                    // Count FSINCOS only if both values and the push agree.
+                    if let Some((first, second)) = intel_trig(i.name, &b, cw) {
+                        intel_only = true;
+                        modelled += 1;
+                        let matches = o.n == 1 + u8::from(second.is_some())
+                            && first == o.r[0]
+                            && second.is_none_or(|v| v == o.r[1]);
+                        equal[1] += u64::from(matches);
+                        if !matches && listed_dir.is_some() {
+                            let values = |x: &Ext80, y: Option<&Ext80>| match y {
+                                Some(y) => format!("{},{}", hex(x), hex(y)),
+                                None => hex(x),
+                            };
+                            listed.push_str(&format!(
+                                "{}\t{}\t-\t{}\t-\n",
+                                arg_row(i, cw, &a, &b),
+                                values(&o.r[0], (o.n == 2).then_some(&o.r[1])),
+                                values(&first, second.as_ref()),
+                            ));
+                        }
+                    } else if let Some(exact) = soft(i.name, &a, &b, cw) {
                         modelled += 1;
                         let answers = [
                             exact,
@@ -314,7 +359,9 @@ fn canary(args: &[String]) {
                     sha256_hex(format!("dnacalc-x87-answers/1\n{arg_digest}\n{answers}").as_bytes())
                 };
                 let hw_digest = frame(&hw_text);
-                let (soft_rows, soft_equal) = if modelled > 0 {
+                let (soft_rows, soft_equal) = if intel_only {
+                    (modelled.to_string(), format!("-\t{}\t-", equal[1]))
+                } else if modelled > 0 {
                     (
                         modelled.to_string(),
                         equal.map(|e| e.to_string()).join("\t"),
@@ -385,6 +432,7 @@ fn diff(a: &str, b: &str) {
 
 /// Facts IEEE 754 and the manuals fix, to show the runner reads operands, results and flags right.
 fn selftest() {
+    search::selftest();
     let one = ext(false, 0, 1 << 63);
     let two = ext(false, 1, 1 << 63);
     let three = ext(false, 1, 3 << 62);
@@ -600,6 +648,7 @@ fn main() {
             }
         }
         Some("settle") => settle::run(&args[1..]),
+        Some("search") => search::run(&args[1..]),
         Some("canary") => canary(&args[1..]),
         Some("diff") => diff(&args[1], &args[2]),
         Some("selftest") => selftest(),
@@ -610,7 +659,7 @@ fn main() {
         Some("map") => map::run(&args[1..]),
         Some("scan") => deep::scan(&args[1..]),
         _ => eprintln!(
-            "usage: x87-atlas cpu [--microcode <hex>] | settle [--microcode <hex>] | canary [--rows <dir>] [--listed <dir>] [--only <INST>] [--microcode <hex>] | diff <a> <b> | selftest | bench | deep [--only <INST>] [--walks <n>] [--rows <dir>] [--microcode <hex>] | intervals <rows.tsv> | exact < lines | map [--only <set>] [--rows <n>] [--listed <dir>] [--seed <n>] [--microcode <hex>] | scan <INST> <a|-> <from> <to> <walks> <steps>"
+            "usage: x87-atlas cpu [--microcode <hex>] | search [--model intel|amd] [--only INST] [--seed N] [--draws N] | settle [--microcode <hex>] | canary [--rows <dir>] [--listed <dir>] [--only <INST>] [--microcode <hex>] | diff <a> <b> | selftest | bench | deep [--only <INST>] [--walks <n>] [--rows <dir>] [--microcode <hex>] | intervals <rows.tsv> | exact < lines | map [--only <set>] [--rows <n>] [--listed <dir>] [--seed <n>] [--microcode <hex>] | scan <INST> <a|-> <from> <to> <walks> <steps>"
         ),
     }
 }

@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-cycle-order",
+  "shape": [
+    "cycle"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://fastexcel.wordpress.com/2015/09/14/excel-circular-references-calculation-detection-control-and-removal/",
+    "section": "Why circular references are slow to calculate",
+    "statement": "Williams describes row-wise updates of unresolved cells during iteration."
+  },
+  "description": "Compare two mirrored loops with one pass per calculation. A simultaneous update and a sequential update produce different pairs.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "B1": "=IF(A1,C1+1,0)",
+          "C1": "=IF(A1,B1*2,0)",
+          "B2": "=IF(A1,C2*2,0)",
+          "C2": "=IF(A1,B2+1,0)"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.001
+    ]
+  },
+  "steps": [
+    ["calc-mode", "manual"],
+    ["set", "Grid!A1", 1],
+    ["calculate"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-full"],
+    ["set", "Grid!A1", 0],
+    ["calculate"],
+    ["calc-mode", "automatic"]
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-range-stale",
+  "shape": [
+    "range"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://www.decisionmodels.com/calcsecretsg.htm",
+    "section": "Calculate Selected Range",
+    "statement": "A range calculation is local to the selected cells."
+  },
+  "description": "Calculate the fan-in without both arms, then just one arm. Read the mixed old and new result before calculating the whole diamond.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 4,
+          "A2": "=A1^2",
+          "A3": "=A1/3",
+          "A4": "=A2-A3",
+          "A5": "=A4-A2"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode", "manual"],
+    ["set", "Grid!A1", 11],
+    ["calculate-range", "Grid!A4:A5"],
+    ["calculate-range", "Grid!A2"],
+    ["calculate-range", "Grid!A4:A5"],
+    ["calculate-range", "Grid!A2:A5"],
+    ["calculate"],
+    ["calc-mode", "automatic"]
+  ]
+}
