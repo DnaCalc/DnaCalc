@@ -5,8 +5,11 @@ VBA reaches DNA Calc in two ways, without Excel's help: from Excel's own VBA, an
 
 ## Through `Declare`
 
-Import `vba/DnaCalc.bas` of the C package in the project, and put the library where the system finds it: beside the program,
-or in a folder of `PATH` on Windows and of `LD_LIBRARY_PATH` on Linux. The bitness of the library is that of the program.
+Import `vba/DnaCalc.bas` of the C package in the project, and put the library where VBA finds it. The bitness of the library is
+that of the program.
+
+- On Windows: beside the program, or in a folder of `PATH`.
+- In a workbook that DNA Calc runs on Linux: `libdnacalc.so` beside the workbook. `Declare` needs the macro level *unguarded*.
 
 ```vba
 Dim book As LongPtr

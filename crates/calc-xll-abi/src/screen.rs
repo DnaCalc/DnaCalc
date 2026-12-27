@@ -48,7 +48,9 @@ impl Drop for AddinScreen {
 mod windows {
     use std::cell::Cell;
 
-    #[link(name = "user32", kind = "raw-dylib")]
+    // Without the name type, a 32-bit build asks for `SetThreadDpiAwarenessContext@4`, which no Windows has, and doesn't load.
+    #[cfg_attr(target_arch = "x86", link(name = "user32", kind = "raw-dylib", import_name_type = "undecorated"))]
+    #[cfg_attr(not(target_arch = "x86"), link(name = "user32", kind = "raw-dylib"))]
     unsafe extern "system" {
         fn SetThreadDpiAwarenessContext(context: isize) -> isize;
         fn SetThreadDpiHostingBehavior(value: i32) -> i32;
@@ -112,7 +114,8 @@ mod windows {
     mod tests {
         use crate::AddinScreen;
 
-        #[link(name = "user32", kind = "raw-dylib")]
+        #[cfg_attr(target_arch = "x86", link(name = "user32", kind = "raw-dylib", import_name_type = "undecorated"))]
+        #[cfg_attr(not(target_arch = "x86"), link(name = "user32", kind = "raw-dylib"))]
         unsafe extern "system" {
             fn GetThreadDpiAwarenessContext() -> isize;
             fn GetAwarenessFromDpiAwarenessContext(context: isize) -> i32;
