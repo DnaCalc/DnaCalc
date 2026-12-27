@@ -2218,11 +2218,11 @@ fn big_round_nearest(b: Big, bits: u32) -> Big {
     }
 }
 
-/// Table correction, powers 4 and 6. With the quadratic fixed at 1/2 these minimise
-/// the maximum absolute error in cosh(t) on |t| <= 0.01084 (Remez, rounded to 67 bits).
+/// Table correction, powers 4 and 6. The two successive midpoints of
+/// a + zb and 1/2 + z RN64(a + zb) bound these on INTEL-6-60 (dc-gj1cr.4).
 const F2XM1_TABLE_EVEN: [Big; 2] = [
-    Big { neg: false, e: -5, m: 0xAAAA_AAAA_A72F_FFEE_C000_0000_0000_0000 },
-    Big { neg: false, e: -10, m: 0xB60B_87BA_7239_1C39_2000_0000_0000_0000 },
+    Big { neg: false, e: -5, m: 0xAAAA_AAAA_A72F_FFFA_8000_0000_0000_0000 },
+    Big { neg: false, e: -10, m: 0xB60B_87BA_7203_9D4A_0000_0000_0000_0000 },
 ];
 
 /// Powers 3, 5 and 7 fitted to rounding intervals on INTEL-6-60. See dc-gj1cr.4
@@ -4188,6 +4188,23 @@ mod tests {
             assert_eq!(intel::ext_fpatan(&y, &x, CW_PC64_RN), value(rn), "{y:?} {x:?}");
             assert_eq!(intel::ext_fpatan(&y, &x, 0x173f), value(rd), "{y:?} {x:?}");
             assert_eq!(intel::ext_fpatan(&y, &x, 0x1b3f), value(ru), "{y:?} {x:?}");
+        }
+    }
+
+    /// INTEL-6-60. Two close sums expose the coefficients of powers 4 and 6.
+    /// The last two measurements bound the sixth-power term from either side.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn intel_f2xm1_even_table_midpoints() {
+        let value = |h: u128| pack_raw(h >> 79 == 1, (h >> 64) as u16 & 0x7fff, h as u64);
+        for (x, cw, result) in [
+            (0x3ffe_f70f_c4f8_5ac6_5616, 0x133f, 0x3ffe_f3c1_eab5_dbff_4ce7),
+            (0xbffe_e7f1_fde0_1b4c_df08, 0x173f, 0xbffd_eec5_8631_f55f_4947),
+            (0xbffe_9161_2a7a_6813_1f19, 0x1f3f, 0xbffd_a69a_6809_2d68_6173),
+            (0x3ffe_9fd9_e91e_448a_0bb9, 0x173f, 0x3ffe_8aa5_9ebe_fbff_1464),
+            (0x3ffe_e79a_aaf7_75a0_5b27, 0x1b3f, 0x3ffe_df45_e1f2_92e7_fbec),
+        ] {
+            assert_eq!(intel::ext_f2xm1(&value(x), cw), value(result), "{x:020x} {cw:04x}");
         }
     }
 

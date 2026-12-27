@@ -145,6 +145,36 @@ to a midpoint to tell).
 | FYL2XP1 | `3fff:ec6a44d92ed0e787` | `bffc:bf9327d50de9045c` | RD | `bffe:8d4aeb063539d4a4` | `bffe:8d4aeb063539d4a5` |
 | FYL2XP1 | `bfff:bde688f2f8aa63eb` | `3ffd:cd5fbd8c520d9c2c` | RD | `bffe:b8cde0dad5efa4c9` | `bffe:b8cde0dad5efa4c8` |
 
+### Intel F2XM1 even table terms (2026-12-27)
+
+The earlier minimax values for powers 4 and 6 missed inputs near two
+successive midpoints. With t the reduced argument and z = cut67(t²),
+form H = RN64(a + cut67(zb)) and h = RN64(1/2 + cut67(zH)). Move
+the input to a midpoint of h. Keep it when the two choices of h
+round t + cut67(zh) differently and the difference survives the
+table addition. Invert the cuts and nearest decisions to bound a + zb.
+The first 73,039 measurements on INTEL-6-60 fixed a. Near the upper
+end of the reduction, eight consecutive units of H move h by almost
+fifteen of its units. Solving for the drift puts both sums near their
+midpoints and distinguishes neighbouring b values.
+
+On the 67-bit grid the changes from ca15448818 are +94 and −28,047,225
+units respectively. Holding a fixed, the measured interval for the
+second change lies between −28,047,225.064 and −28,047,224.987 units.
+The atlas now includes this selection in `search --only F2XM1`.
+The original generic search missed the one-bit even coefficient
+control. The two-midpoint search caught it.
+
+Fresh questions on INTEL-6-60 used SplitMix64. A difference in any of
+RN, RD, RU or RZ counts once per input. The mixed sample covers both
+signs and exponents from −1 through −68.
+
+| Selection | Seeds | Inputs | Before | After |
+|---|---|---:|---:|---:|
+| Near both midpoints, distinguishing close b values | 4711 | 935 | 200 | 0 |
+| Near the outer midpoint | 4712, 4713 | 93,875 | 2,484 | 0 |
+| Mixed | 4710 | 4,194,304 | 0 | 0 |
+
 ### Intel logarithm table correction (2026-12-27)
 
 Replaying the nine rows above on INTEL-6-60 gave the same processor
