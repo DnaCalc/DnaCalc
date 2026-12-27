@@ -1758,6 +1758,45 @@ fn fyl2x_amd(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
 /// ln 2 as the Intel F2XM1 shape multiplies by it: `0xB17217F7D1CF79ABC * 2^-68`.
 const LN2_F2XM1_INTEL: u128 = 0xB172_17F7_D1CF_79AB_C000_0000_0000_0000;
 
+/// The Intel F2XM1 series below 1/4, `e^t - 1 = t + t^2/2 + c3 t^3 + ... + c12 t^12`: the odd
+/// coefficients c3 to c11, 67 bits each, fitted on INTEL-6-207 (dc-gj1cr.4).
+const F2XM1_INTEL_ODD: [Big; 5] = [
+    Big { neg: false, e: -3, m: 0xAAAA_AAAA_AAAA_AAB1_C000_0000_0000_0000 },
+    Big { neg: false, e: -7, m: 0x8888_8888_8887_B6C4_6000_0000_0000_0000 },
+    Big { neg: false, e: -13, m: 0xD00D_00D0_2C76_7ACD_2000_0000_0000_0000 },
+    Big { neg: false, e: -19, m: 0xB8EF_1B1C_07C7_F502_E000_0000_0000_0000 },
+    Big { neg: false, e: -26, m: 0xD751_6CB0_3306_9E8D_8000_0000_0000_0000 },
+];
+
+/// The even coefficients c4 to c12 of the same series.
+const F2XM1_INTEL_EVEN: [Big; 5] = [
+    Big { neg: false, e: -5, m: 0xAAAA_AAAA_AAAA_AAB1_6000_0000_0000_0000 },
+    Big { neg: false, e: -10, m: 0xB60B_60B6_0B5F_A84A_6000_0000_0000_0000 },
+    Big { neg: false, e: -16, m: 0xD00D_00D0_2BA6_6484_8000_0000_0000_0000 },
+    Big { neg: false, e: -22, m: 0x93F2_7C1D_C6AC_DCB4_E000_0000_0000_0000 },
+    Big { neg: false, e: -29, m: 0x8F8B_6E1A_E3AF_B05D_6000_0000_0000_0000 },
+];
+
+/// One half of that series in `z = t^2`: products cut to 67 bits, sums rounded to 64.
+fn f2xm1_intel_half(z: Big, c: &[Big; 5]) -> Big {
+    c[..4]
+        .iter()
+        .rev()
+        .fold(c[4], |sum, &c| near64(cut67(z.mul(sum)).add(c)))
+}
+
+/// A value rounded to 64 bits, to nearest, ties away from zero.
+fn away64(b: Big) -> Big {
+    match (b.m >> 64) + (b.m >> 63 & 1) {
+        k if k >> 64 == 1 => Big {
+            m: 1 << 127,
+            e: b.e + 1,
+            ..b
+        },
+        k => Big { m: k << 64, ..b },
+    }
+}
+
 /// `F2XM1` as `x * ln 2` cut toward zero to 67 bits, then `t + Q` with Q formed in 64 bits,
 /// rounded once; below 2^-68 in magnitude, `x * ln 2` rounded once; from 1/4 to 1/2 the 1/64
 /// table and from 1/2 to 1 the 1/32 table ([`f2xm1_table64`]); from 1 up, the exact value
@@ -1787,41 +1826,15 @@ fn f2xm1_cut67(x: &Ext80, cw: u16) -> Ext80 {
         m: t.m & !((1u128 << 61) - 1),
         ..t
     };
-    // e^t - 1 = t + Q: Q is formed as t64 * R, t64 the cut t rounded to 64 bits with ties away
-    // from zero, R = (e^t - 1 - t) / t cut to 68 bits; the product cut to 68 bits, then rounded
-    // to nearest at 64 bits and added to t exactly, then the sum rounded once
-    // (`X87.F2XM1.INTEL-6-60.VALUE-q64-68`).
-    let cut68 = |b: Big| Big {
-        m: b.m & !((1u128 << 60) - 1),
-        ..b
-    };
-    let r = cut68(big_expm1(t).sub(t).div(t));
-    let t64 = {
-        let keep = t.m >> 64;
-        let up = (t.m as u64) >> 63 == 1;
-        match keep + up as u128 {
-            k if k >> 64 == 1 => Big {
-                m: 1 << 127,
-                e: t.e + 1,
-                ..t
-            },
-            k => Big { m: k << 64, ..t },
-        }
-    };
-    let p = cut68(t64.mul(r));
-    let q64 = {
-        let keep = p.m >> 64;
-        let low = p.m as u64;
-        let up = low > 1 << 63 || (low == 1 << 63 && keep & 1 == 1);
-        match keep + up as u128 {
-            k if k >> 64 == 1 => Big {
-                m: 1 << 127,
-                e: p.e + 1,
-                ..p
-            },
-            k => Big { m: k << 64, ..p },
-        }
-    };
+    // e^t - 1 = t + Q, Q = t^2/2 + (the odd terms) + (the even terms), in the processor's steps:
+    // z = t t64 cut to 67 bits (t64: t to 64 bits, ties away from zero), the two halves of the
+    // series apart, every operand of a product that is itself a sum or a product in 64 bits.
+    let t64 = away64(t);
+    let z = cut67(t.mul(t64));
+    let odd = near64(z.mul(f2xm1_intel_half(z, &F2XM1_INTEL_ODD)));
+    let even = near64(z.mul(f2xm1_intel_half(z, &F2XM1_INTEL_EVEN)));
+    let tail = near64(cut67(z.mul(even)).add(cut67(t.mul(odd))));
+    let q64 = near64(z.scale2(-1).add(tail));
     let v = t.add(q64);
     // The sum is exact when q64's last bit lies inside v's 128 bits.
     let exact = q64.e - 63 >= v.e - 127;
@@ -2695,15 +2708,10 @@ fn fptan_amd(x: &Ext80, cw: u16) -> Ext80 {
 pub(crate) mod intel {
     use super::{Ext80, transcendental_cw};
 
-    /// `x * ln 2` cut toward zero to 67 bits, then `e^t - 1` of the cut `t` formed as below and
-    /// rounded once: the shape the x87 atlas's interval probe found on INTEL-6-60 (dc-gj1cr.4). `ln 2` is
-    /// `0xB17217F7D1CF79ABC * 2^-68` (ln 2 rounded to 66, 67 or 68 bits: the same value). Below
-    /// 2^-68 the hardware returns `x * ln 2` rounded once, without the cut. `e^t - 1` is
-    /// `t + Q`, Q formed as `t64 * R` rounded to 64 bits (t64: t rounded to 64 bits, ties away;
-    /// R = (e^t - 1 - t) / t cut to 67 bits) and added to t exactly. From 1/4 to 1/2 a table
-    /// centred at (2j + 1)/128 (`f2xm1_table64`); from 1/2 up the exact rounding stays the
-    /// guess. Deep walks: every row from 2^-11 down, 99.6% in each binade from 2^-3 to 1/2
-    /// (docs/x87-atlas/CLAIMS.md).
+    /// Intel F2XM1 (dc-gj1cr.4). Below 2^-68 in magnitude the result is the rounded product
+    /// with ln 2. Up to 1/4, `f2xm1_cut67` adds a 64-bit correction to the 67-bit product,
+    /// evaluating the odd and even powers separately. From 1/4 to 1, `f2xm1_table64` uses
+    /// centred intervals of width 1/64 below 1/2 and 1/32 above it.
     pub(crate) fn ext_f2xm1(x: &Ext80, cw: u16) -> Ext80 {
         super::f2xm1_cut67(x, transcendental_cw(cw))
     }
@@ -3718,6 +3726,41 @@ mod tests {
             assert_eq!(intel::ext_f2xm1(&x, 0x173f), value(rd), "{x:?}");
             assert_eq!(intel::ext_f2xm1(&x, 0x1b3f), value(ru), "{x:?}");
         }
+        // The old 68-bit factor missed RD, RN, RU and RN respectively. Recorded on
+        // INTEL-6-207 and repeated on INTEL-6-60, seed 20261227, one-based input rows
+        // 1242, 1806, 12730 and 10582. Row 12730 has no difference between RD and RU.
+        let series: [[u128; 4]; 4] = [
+            [
+                0x3ffa_bb95_26ce_c261_c47e,
+                0x3ffa_841b_aad8_9c72_b27b,
+                0x3ffa_841b_aad8_9c72_b27a,
+                0x3ffa_841b_aad8_9c72_b27b,
+            ],
+            [
+                0x3ff8_ba44_807a_79a5_13f6,
+                0x3ff8_819e_f3be_fe2f_024d,
+                0x3ff8_819e_f3be_fe2f_024c,
+                0x3ff8_819e_f3be_fe2f_024d,
+            ],
+            [
+                0x3ffb_b538_8533_0e6f_9ded,
+                0x3ffb_818b_7a7a_5db6_b5d4,
+                0x3ffb_818b_7a7a_5db6_b5d4,
+                0x3ffb_818b_7a7a_5db6_b5d4,
+            ],
+            [
+                0xbffa_bb26_d60d_bd5e_eb0b,
+                0xbff9_ff61_c606_a675_4c0d,
+                0xbff9_ff61_c606_a675_4c0d,
+                0xbff9_ff61_c606_a675_4c0c,
+            ],
+        ];
+        for [x, rn, rd, ru] in series {
+            let x = value(x);
+            assert_eq!(intel::ext_f2xm1(&x, CW_PC64_RN), value(rn), "{x:?}");
+            assert_eq!(intel::ext_f2xm1(&x, 0x173f), value(rd), "{x:?}");
+            assert_eq!(intel::ext_f2xm1(&x, 0x1b3f), value(ru), "{x:?}");
+        }
         // Below 2^-68 the hardware returns x ln 2 rounded once, without the cut: two operands
         // near -2^-80 where the cut gives one unit less in magnitude (same host and day,
         // `x87-atlas intervals` on 400 random operands per binade from 2^-80 to 2^-16).
@@ -3741,8 +3784,8 @@ mod tests {
             assert_eq!(intel::ext_f2xm1(&x, 0x173f), value(rd), "{x:?}");
             assert_eq!(intel::ext_f2xm1(&x, 0x1b3f), value(ru), "{x:?}");
         }
-        // From 2^-12 up the higher-order part is t64 * R rounded to 64 bits, t64 the cut t rounded
-        // to 64 bits with ties away: four operands near 0.14 and -0.13 where e^t - 1 of the cut t
+        // The higher-order terms give one 64-bit correction to the cut product. Four
+        // operands near 0.14 and -0.13 where e^t - 1 of the cut t
         // is one unit off under at least one control word (deep walks 2 and 3, same host and day);
         // on three of them RD equals RU, so the internal value is that 64-bit result.
         let higher: [[u128; 4]; 4] = [
@@ -3777,8 +3820,7 @@ mod tests {
             assert_eq!(intel::ext_f2xm1(&x, 0x173f), value(rd), "{x:?}");
             assert_eq!(intel::ext_f2xm1(&x, 0x1b3f), value(ru), "{x:?}");
         }
-        // Below 1/4, R is carried at 68 bits and the product t64 * R is cut to 68 bits before
-        // it is rounded to 64: four operands where R and the product taken at 67 bits miss
+        // Four operands where the earlier approximation with a 67-bit factor missed
         // (holdout operands 0x87e1c001, same host, 2026-12-06, lane x87e).
         let small_operand: [[u128; 4]; 4] = [
             [

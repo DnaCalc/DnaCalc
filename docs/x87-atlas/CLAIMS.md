@@ -394,15 +394,26 @@ refusals. The 103 corrections comprise 28 LN, 4 ACOTH, 20 LOGEST,
 
 ## The Intel model of F2XM1 (dc-gj1cr.4)
 
-`Soft-Intel` and `Hybrid-Intel` answer F2XM1 as `x * C` cut toward zero to 67 bits, then
-`t + Q64` rounded once under the rounding control (Q64 = `t64 * R` cut to 68 bits and rounded to
-64 bits, R cut to 68 bits, `VALUE-q64-68`), with
-`C = 0xB17217F7D1CF79ABC * 2^-68` (ln 2 rounded to 66, 67 or 68 bits gives this same value); below
-2^-68 in magnitude as `x * C` rounded once; from 1/4 to 1/2 by the centred 1/64 table below
-(`T + P * (t64 + Q)`, `VALUE-table-centred`, with the body rounded to 64 bits and the product
-cut to 67 bits, `VALUE-table-operand`, and P = 1 + T rounded to 64 bits, `VALUE-table-p`); from 1/2 to 1 by the same form on a centred 1/32 table
-(`VALUE-table-half`); from 1 up as the exact value rounded once (calc-func
-`soft87::intel::ext_f2xm1`, `f2xm1_cut67`, `f2xm1_table64`).
+For magnitudes below 1/4, `Soft-Intel` and `Hybrid-Intel` use
+`C = 0xB17217F7D1CF79ABC * 2^-68`. Below 2^-68 the result is the rounded product x C.
+Otherwise t is x C cut to 67 significant bits. Multiply t by its 64-bit rounding (ties
+away from zero) and cut to 67 bits to get z. Evaluate the odd and even parts of the
+degree-12 series separately in z, cutting products to 67 bits and rounding sums to
+64. Add the combined tail to z/2, round to 64 bits, then add to t under the requested
+rounding control. The coefficients in `soft87.rs` were fitted on INTEL-6-207.
+This replaces the 68-bit factor in `VALUE-q64-68`.
+
+On INTEL-6-60, fresh seed `0x4a271`, 4,194,304 full-significand operands with random sign
+and exponent uniform from -5 through -3 (SplitMix64, significand drawn before sign).
+Differences from the instruction fell from 6,667, 6,694 and 6,500 to 0, 0 and 0 under
+RN, RD and RU. Counting a row once if any mode differs, 19,861 before and 0 after.
+On the 100,000 rows below 1/4 of seed 20261227, 114 before and 0 after. The two Intel
+hosts agreed byte for byte on all 200,000 F2XM1 rows of that seed.
+
+From 1/4 to 1, `f2xm1_table64` uses centred intervals of width 1/64 below 1/2 and
+1/32 above it. At 1 in magnitude the reference rounding applies.
+
+### Earlier measurements
 
 | Id | Claim | Status | Evidence |
 |---|---|---|---|
