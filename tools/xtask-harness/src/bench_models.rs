@@ -27,6 +27,8 @@
 //! | udf | order lines priced by a macro's functions, one of cells and one of a range | changes a rate, reads the totals |
 //! | macro | a macro that runs scenarios over a cashflow: writes, calculates, reads, keeps | runs the macro |
 //! | events | a workbook whose macros watch every change and calculation | changes one line, reads what they noted |
+//! | watch | a class that watches the application's events, as an add-in does, over many lines | changes one line, reads what it noted |
+//! | xll | an XLL's functions: numbers, a range, a reference, a call back into the program, some on every thread | changes a rate, reads the totals |
 
 use super::growth::{Content, Generated, Sheet, a1};
 use calc_doc::{SourceModule, SourceModuleKind, document_project};
@@ -578,6 +580,69 @@ End Sub
     }
 }
 
+fn watch(rows: u32) -> Model {
+    let mut model = events(rows);
+    model.macros = vec![
+        module("Watching", SourceModuleKind::Standard, "\
+Private Watcher As Watch
+
+Public Sub StartWatching()
+    Set Watcher = New Watch
+    Set Watcher.App = Application
+End Sub
+"),
+        module("Watch", SourceModuleKind::Class, "\
+Public WithEvents App As Application
+Private Calculated As Long, Changed As Double
+
+Private Sub App_SheetCalculate(ByVal Sh As Object)
+    Calculated = Calculated + 1
+End Sub
+
+Private Sub App_SheetChange(ByVal Sh As Object, ByVal Target As Range)
+    If Sh.Name <> \"Lines\" Then Exit Sub
+    Changed = Changed + 1
+    App.EnableEvents = False
+    With Sh.Parent.Worksheets(\"Notes\")
+        .Range(\"A2\").Value = Changed
+        .Range(\"A3\").Value = Calculated
+        .Range(\"A4\").Value = Target.Row * 1000 + Target.Value
+    End With
+    App.EnableEvents = True
+End Sub
+"),
+    ];
+    model.drive["setup"] = json!([["run", "StartWatching"]]);
+    model
+}
+
+/// The functions are those of crates/calc-xll-fixture.
+fn xll(rows: u32) -> Model {
+    let mut s = Filling::default();
+    s.number(1, 8, 0.02);
+    for row in 1..=rows {
+        s.number(row, 1, (scattered(27, row) * 100_000.0).round() / 100.0);
+        s.number(row, 2, (scattered(28, row) * 1_000.0).round() / 8.0);
+        s.formula(row, 3, format!("_xll.MyAdd(A{row}*$H$1,B{row})"));
+        s.formula(row, 4, format!("_xll.MyThreadSafe(C{row})"));
+        if row % 10 == 0 {
+            s.formula(row, 5, format!("_xll.MyFpSum(C{}:D{row})", row - 9));
+            s.formula(row, 6, format!("_xll.MyCallbacks(C{row},D{row})"));
+            s.formula(row, 7, format!("_xll.MyReference(C{row})"));
+        }
+    }
+    for (row, column) in (2..).zip(["C", "D", "E", "F", "G"]) {
+        s.formula(row, 8, format!("SUM({column}1:{column}{rows})"));
+    }
+    let repeat = (40_000 / rows).clamp(5, 200);
+    Model {
+        sheets: vec![s.sheet("Calls")],
+        iterate: false,
+        macros: Vec::new(),
+        drive: json!({"repeat": repeat, "addins": ["fixture.xll"], "each": [["ramp", "Calls!H1", 0.02, 0.0005, 100], ["read", "Calls!H2:H6"]]}),
+    }
+}
+
 const SCENARIOS: &str = "\
 Public Sub RunScenarios()
     Dim inputs As Worksheet, summary As Worksheet, kept As Worksheet
@@ -603,7 +668,7 @@ End Sub
 type Make = fn(u32) -> Model;
 
 /// Each model with its sizes: small, middle and large. A size of 0 is left out.
-const MODELS: [(&str, Make, [u32; 3]); 19] = [
+const MODELS: [(&str, Make, [u32; 3]); 21] = [
     ("loan", |_| loan(), [1, 0, 0]),
     ("cashflow", |n| cashflow(n, 120), [1, 8, 60]),
     ("ledger", |n| ledger(n, false), [1_000, 20_000, 200_000]),
@@ -623,6 +688,8 @@ const MODELS: [(&str, Make, [u32; 3]); 19] = [
     ("udf", udf, [200, 5_000, 50_000]),
     ("macro", scenarios, [1, 8, 0]),
     ("events", events, [200, 20_000, 0]),
+    ("watch", watch, [200, 20_000, 0]),
+    ("xll", xll, [200, 5_000, 50_000]),
 ];
 const SIZES: [&str; 3] = ["s", "m", "l"];
 
@@ -698,9 +765,9 @@ mod tests {
     #[test]
     fn small_models_calculate_without_an_error() {
         for (name, make, scales) in MODELS {
-            let (generated, _) = make(scales[0]).generated();
-            if generated.macros.is_some() {
-                // This program has no macros: `model-drive` runs these.
+            let (generated, drive) = make(scales[0]).generated();
+            if generated.macros.is_some() || drive.get("addins").is_some() {
+                // This program has no macros and no XLL: `model-drive` runs these.
                 continue;
             }
             let mut host = HostState::open(Arc::new(MemorySource::new(generated.package())), &OpenPolicy::default(), HostOptions::default()).expect(name);
