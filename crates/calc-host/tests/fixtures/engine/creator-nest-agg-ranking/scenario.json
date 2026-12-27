@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-nest-agg-ranking",
+  "shape": [
+    "nest"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/functions/aggregate-function",
+    "section": "AGGREGATE options",
+    "statement": "Some AGGREGATE options skip nested aggregates, while other options keep them."
+  },
+  "description": "Use a named subtotal as the largest observation. Compare ranking a reference with ranking a computed array.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 4,
+          "A3": "=Part",
+          "B1": "=AGGREGATE(14,2,A1:A3,1)",
+          "B2": "=AGGREGATE(14,6,A1:A3,1)",
+          "B3": "=AGGREGATE(14,2,A1:A3*1,1)",
+          "B4": "=AGGREGATE(12,0,A1:A3)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Part",
+        "refers_to": "=SUBTOTAL(9,Grid!$A$1:$A$2)"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",7],
+    ["set","Grid!A2",-2],
+    ["calculate"],
+    ["set","Grid!A2",8],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

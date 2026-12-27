@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **276 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **290 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 The [48 cases on names and conditional counts](#names-and-conditional-counts)
 expose two differences. Excel includes a named subtotal in an outer total
@@ -23,9 +23,52 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 276 or select a group](#run-from-the-repository-root).
+[Run all 290 or select a group](#run-from-the-repository-root).
 
 ## Further experiments
+
+### Subtotals inside names and spills
+
+Twelve workbooks differ. The two matching controls put a name on the
+[input range](creator-nest-argument/scenario.json) or
+[a reference to a subtotal cell](creator-nest-reference/scenario.json).
+Naming the calculation itself changes the result. In the
+[single-cell case](creator-nest-single/excel.json) Excel returns 6 for
+the outer subtotal and DNA Calc returns 0.
+
+The [spill case](creator-nest-spill/scenario.json) reverses the direction
+of the difference. BYROW returns the three subtotals 2, 4 and 8. An outer
+`SUBTOTAL(9,B2:B3)` reads only the spill children. Excel returns 0 and
+DNA Calc returns 12. The full range and the spill reference give the same
+discrepancy. Replacing the producer with a plain reference restores agreement.
+
+The [FILTER case](creator-nest-filter/excel.json) starts with 3 rows in
+Excel and 2 in DNA Calc. The first value is 2 in both. Checking just that
+value would miss the change in shape. There are 18 differing spill child
+readings across this batch, counted separately from formula readings.
+
+```powershell
+cargo xtask scenario --case creator-nest-single --case creator-nest-spill --case creator-nest-filter --out target/subtotal-boundaries
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `54fcf9c37` were compared across 14 workbooks and 102 states. Of 452 formula readings, 275 matched and 177 differed. A fresh Excel session reproduced all 102 states in 14 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Different formula readings |
+|---|---|---|---:|
+| [Exceljet / AGGREGATE options](https://exceljet.net/functions/aggregate-function) | [creator-nest-agg-only](creator-nest-agg-only/scenario.json) | Wrap the inner AGGREGATE in a name and compare it with SUM. Switch outer options between excluding and including nested results. | 6 |
+| [Exceljet / AGGREGATE options](https://exceljet.net/functions/aggregate-function) | [creator-nest-agg-ranking](creator-nest-agg-ranking/scenario.json) | Use a named subtotal as the largest observation. Compare ranking a reference with ranking a computed array. | 12 |
+| [Ablebits / Nested SUBTOTAL](https://www.ablebits.com/office-addins-blog/excel-subtotal-function/) | [creator-nest-argument](creator-nest-argument/scenario.json) | Keep SUBTOTAL in the cell and put only the input range behind a name. This is the converse of naming the calculation. | 0 |
+| [Excel Off The Grid / BYROW with SUBTOTAL](https://exceloffthegrid.com/slicers-with-pivotby/) | [creator-nest-byrow](creator-nest-byrow/scenario.json) | Pass a name and a direct subtotal through BYROW. Change one to a plain value, then exchange their positions. | 20 |
+| [Ablebits / Nested SUBTOTAL](https://www.ablebits.com/office-addins-blog/excel-subtotal-function/) | [creator-nest-dead-branch](creator-nest-dead-branch/scenario.json) | A name containing a subtotal is in an unchosen branch. Toggle the branch while keeping the result constant. | 14 |
+| [Ablebits / Nested SUBTOTAL](https://www.ablebits.com/office-addins-blog/excel-subtotal-function/) | [creator-nest-delete](creator-nest-delete/scenario.json) | Delete and restore a name. Distinguish a missing name error from a subtotal that is skipped. | 10 |
+| [Excel Off The Grid / BYROW with SUBTOTAL](https://exceloffthegrid.com/slicers-with-pivotby/) | [creator-nest-filter](creator-nest-filter/scenario.json) | Use BYROW to generate a FILTER mask. Watch both the selected values and the resulting spill extent. | 21 |
+| [Ablebits / Nested SUBTOTAL](https://www.ablebits.com/office-addins-blog/excel-subtotal-function/) | [creator-nest-function-cell](creator-nest-function-cell/scenario.json) | Select the inner function by cell. Switch between maximum, count, product and average while the name stays fixed. | 16 |
+| [Ablebits / Nested SUBTOTAL](https://www.ablebits.com/office-addins-blog/excel-subtotal-function/) | [creator-nest-manual](creator-nest-manual/scenario.json) | Calculate a dependent first, then its named source and finally both in manual mode. | 18 |
+| [Ablebits / Nested SUBTOTAL](https://www.ablebits.com/office-addins-blog/excel-subtotal-function/) | [creator-nest-move](creator-nest-move/scenario.json) | Insert and delete rows through the named input, keeping the outer subtotal below the range. | 7 |
+| [Ablebits / Nested SUBTOTAL](https://www.ablebits.com/office-addins-blog/excel-subtotal-function/) | [creator-nest-reference](creator-nest-reference/scenario.json) | Name a reference to a separate subtotal cell. Compare a direct cell alias and a named alias. | 0 |
+| [Ablebits / Nested SUBTOTAL](https://www.ablebits.com/office-addins-blog/excel-subtotal-function/) | [creator-nest-single](creator-nest-single/scenario.json) | Read only the named subtotal through SUBTOTAL and SUM. Change the outer function without changing the input. | 7 |
+| [Excel Off The Grid / BYROW with SUBTOTAL](https://exceloffthegrid.com/slicers-with-pivotby/) | [creator-nest-spill](creator-nest-spill/scenario.json) | Spill a single BYROW formula that calls SUBTOTAL down three rows and measure the anchor and its children separately. | 18 |
+| [Ablebits / Nested SUBTOTAL](https://www.ablebits.com/office-addins-blog/excel-subtotal-function/) | [creator-nest-variance](creator-nest-variance/scenario.json) | Compare sample and population moments with a named inner subtotal. Include a direct STDEV control. | 28 |
 
 ### Excluded rows and indirect dependencies
 
@@ -229,13 +272,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 276 cases against saved Excel readings.
+# Replay all 290 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 106 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 212 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 226 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.
