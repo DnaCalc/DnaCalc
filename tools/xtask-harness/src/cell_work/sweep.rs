@@ -14,10 +14,6 @@
 //! `landed` is for work a lane did outside this program: the functions it repaired go to `check`,
 //! read by the model that wrote them, so another one has to agree. The change of the list is yours to commit.
 //!
-//! `leftovers` judges the kept Excel answers of ticked functions again, all or those named, writes their rows in
-//! `crates/calc-func/function-leftovers.tsv` afresh and pushes that file. It is for lanes that add kept answers, such as
-//! the function fuzzer. It changes no tick.
-//!
 //! `run` takes the functions in units of one family and gives each unit these steps:
 //!
 //! | Step | What it does |
@@ -31,8 +27,8 @@
 //!
 //! A difference that is left does
 //! not hold a tick: the checker sees it, and may refuse the tick for a wrong answer to ordinary
-//! arguments; every other one goes to `crates/calc-func/function-leftovers.tsv` with the bead of its
-//! family. A unit that fails is parked with its reason and the run goes on with the next.
+//! arguments; every one stands in the list of `cargo xtask differences`, which the nightly build renews. A unit that fails is
+//! parked with its reason and the run goes on with the next.
 //! `--recheck` takes the functions named with `--function` from the start, ticked or not.
 //!
 //! The agents are programs named in a JSON file, `{"NAME": {"argv": [...], "minutes": 60}}`. `{prompt}`,
@@ -52,17 +48,14 @@ use std::collections::BTreeSet;
 use std::time::Instant;
 
 pub const USAGE: &str = "cargo xtask cells sweep status | cargo xtask cells sweep landed <by> <note> <NAME>... | \
-    cargo xtask cells sweep leftovers [<NAME>...] | \
     cargo xtask cells sweep run <folder> \
     --agents <json> --reviewer <name> --checker <name> [--repairer <name>] [--family <text>]... \
     [--function <NAME>]... [--size <n>] [--units <n>] [--parked] [--recheck] [--again-after <minutes>] \
     [--trailer <commit trailer>]...";
 const LIST: &str = "crates/calc-func/function-sweep.tsv";
-const LEFT: &str = "crates/calc-func/function-leftovers.tsv";
 /// The readings of December 2026 the list names.
 const REVIEWS: &str = "docs/research/function-sweep-2026-12";
 const HEAD: &str = "function\tfamily\tstate\tread_by\tchecked_by\tcommit\tbead\tnote";
-const LEFT_HEAD: &str = "function\tkind\tbead\tcase\tformula\texcel\tours";
 const ROUNDS: usize = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -277,7 +270,7 @@ fn task(role: Role) -> String {
         Role::Repairer => "Clean up or rework the functions whose state is repair, as their notes and \
             the failed checks say. Prefer one simple rule, in the shared code where it belongs, and \
             take away more than you add. Add a test for behaviour you change. Do not chase last bits. \
-            Change nothing under tools/xtask-harness or in the function-sweep and function-leftovers lists. Commit in this clone, do not push, and leave \
+            Change nothing under tools/xtask-harness or in the function-sweep and differences lists. Commit in this clone, do not push, and leave \
             no uncommitted change. Write to the result file {\"commit\": \"<full hash>\", \"notes\": \"<what \
             changed and why>\"}, or {\"nothing\": \"<why>\"} when no change is right.",
         Role::Checker => "You did not write this code. For every listed function read the present code \
@@ -545,13 +538,13 @@ fn check(unit: &mut Unit, hands: &mut dyn Hands) -> Result<At, End> {
     Ok(At::Land)
 }
 
-/// Pulls. Another run may have ticked its functions meanwhile: where only the two lists conflict,
-/// master's stand, and this unit's rows are written into them afterwards.
+/// Pulls. Another run may have ticked its functions meanwhile: where only the list conflicts,
+/// master's stands, and this unit's rows are written into them afterwards.
 fn pull_lists(root: &Path) -> Result<(), String> {
     let Err(why) = git(root, &["pull", "-q", "--no-rebase", "--no-edit"]) else { return Ok(()) };
     let open = git(root, &["diff", "--name-only", "--diff-filter=U"])?;
     let mut files = open.lines().peekable();
-    if files.peek().is_none() || files.any(|file| ![LIST, LEFT].contains(&file)) {
+    if files.peek().is_none() || files.any(|file| file != LIST) {
         let _ = git(root, &["merge", "--abort"]);
         return Err(why);
     }
@@ -560,50 +553,6 @@ fn pull_lists(root: &Path) -> Result<(), String> {
         git(root, &["add", "--", file])?;
     }
     git(root, &["commit", "-q", "--no-edit"]).map(drop)
-}
-
-/// Whether two answers are numbers a few units in the last place apart.
-fn last_bit(excel: &Value, ours: &Value) -> bool {
-    let bits = |answer: &Value| {
-        let bits = u64::from_str_radix(answer["value"].as_str()?.strip_prefix("0x")?, 16).ok()?;
-        let whole = (bits & !(1 << 63)) as i64;
-        Some(if bits >> 63 == 1 { -whole } else { whole })
-    };
-    let apart = |(a, b): (i64, i64)| a.abs_diff(b) <= 64;
-    excel["spill"].is_null() && ours["spill"].is_null() && bits(excel).zip(bits(ours)).is_some_and(apart)
-}
-
-/// The leftovers file with the rows of `unit`'s ticked functions put afresh.
-fn leftovers(old: &str, unit: &Unit) -> String {
-    let ticked: Vec<&Row> = unit.rows.iter().filter(|row| row.state == State::Ticked).collect();
-    let mut rows: BTreeSet<String> = old
-        .lines()
-        .skip(1)
-        .filter(|line| !ticked.iter().any(|row| line.split('\t').next() == Some(&row.function)))
-        .map(str::to_owned)
-        .collect();
-    for row in ticked {
-        for wrong in differences_of(&unit.differences, &row.function) {
-            let kind = if wrong["excel"]["outcome"].is_string() {
-                "no-answer"
-            } else if last_bit(&wrong["excel"], &wrong["dna_calc"]) {
-                "last-bit"
-            } else {
-                "other"
-            };
-            let text = |value: &Value| plain(value.as_str().unwrap_or(&value.to_string()));
-            let shown = |value: &Value| match text(value) {
-                answer if names_a_folder(&answer) => "names a folder, not shown".to_owned(),
-                answer => answer,
-            };
-            rows.insert(
-                [&row.function, kind, &row.bead, &text(&wrong["id"]), &text(&wrong["formula"]),
-                    &shown(&wrong["excel"]), &shown(&wrong["dna_calc"])]
-                .join("\t"),
-            );
-        }
-    }
-    std::iter::once(LEFT_HEAD.to_owned()).chain(rows).collect::<Vec<_>>().join("\n") + "\n"
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -682,7 +631,7 @@ impl Real {
         self.clone.judge(harness, &functions, end)
     }
 
-    /// Brings the list and the leftovers up to date on what master holds now, and pushes them.
+    /// Brings the list up to date on what master holds now, and pushes it.
     fn tick(&self, unit: &Unit) -> Result<(), String> {
         let root = &self.clone.root;
         let named = |state: State| {
@@ -691,14 +640,13 @@ impl Real {
         };
         let message = format!("{}: function sweep: ticked [{}], parked [{}]", unit.rows[0].bead,
             named(State::Ticked), named(State::Parked));
-        put(&self.clone, &[LIST, LEFT], &message, || {
+        put(&self.clone, &[LIST], &message, || {
             let mut rows = read_list(&file_text(root, LIST)?)?;
             for done in &unit.rows {
                 let row = rows.iter_mut().find(|row| row.function == done.function);
                 *row.ok_or_else(|| format!("{} is not in the list", done.function))? = done.clone();
             }
-            put_text(root, LIST, &write_list(&rows))?;
-            put_text(root, LEFT, &leftovers(&file_text(root, LEFT)?, unit))
+            put_text(root, LIST, &write_list(&rows))
         })
     }
 }
@@ -725,28 +673,6 @@ fn put(clone: &Clone_, files: &[&str], message: &str, edit: impl Fn() -> Result<
         }
     }
     Err(format!("the push of the list was refused: {last}"))
-}
-
-/// The ticked functions of the list, or those of `names`, as a unit whose differences go into the leftovers.
-fn ticked(rows: Vec<Row>, names: &[String]) -> Result<Unit, String> {
-    let is_ticked = |name: &String| rows.iter().any(|row| row.function == *name && row.state == State::Ticked);
-    if let Some(name) = names.iter().find(|name| !is_ticked(name)) {
-        return Err(format!("{name} is not a ticked function: the sweep lists its differences when it ticks it"));
-    }
-    let wanted = |row: &Row| row.state == State::Ticked && (names.is_empty() || names.contains(&row.function));
-    Ok(Unit::new("leftovers", rows.into_iter().filter(wanted).collect()))
-}
-
-/// Writes the leftovers of ticked functions afresh from the kept Excel answers, which other lanes add to.
-fn refresh(clone: &Clone_, names: &[String]) -> Result<(), String> {
-    let named = if names.is_empty() { "all ticked functions".to_owned() } else { names.join(" ") };
-    put(clone, &[LEFT], &format!("dc-mdn6p: what is left of {named}, judged again"), || {
-        git(&clone.evidence(), &["pull", "-q", "--no-rebase", "--no-edit"])?;
-        let mut unit = ticked(read_list(&file_text(&clone.root, LIST)?)?, names)?;
-        let report = clone.judge(&clone.build()?, names, "judge")?;
-        unit.differences = report["differences"].as_array().cloned().unwrap_or_default();
-        put_text(&clone.root, LEFT, &leftovers(&file_text(&clone.root, LEFT)?, &unit))
-    })
 }
 
 /// One run a clone, however its folder is called; the lock goes with the process.
@@ -879,7 +805,7 @@ impl Hands for Real {
         work.base = unit.base.clone();
         Bench::accept(&mut self.clone, &work, commit)?;
         let changed = self.clone.changed(unit.base.as_deref().unwrap_or_default(), commit)?;
-        match changed.iter().find(|file| [LIST, LEFT].contains(&file.as_str())) {
+        match changed.iter().find(|file| file.as_str() == LIST) {
             Some(file) => Err(format!("the repair changes {file}")),
             None => Ok(()),
         }
@@ -1026,17 +952,6 @@ fn start(args: &[String]) -> Result<ExitCode, String> {
         let mut rows = list()?;
         landed(&mut rows, by, note, names)?;
         std::fs::write(ws.root.join(LIST), write_list(&rows)).map_err(|e| format!("{LIST}: {e}"))?;
-        return Ok(ExitCode::SUCCESS);
-    }
-    if let [verb, names @ ..] = args
-        && verb == "leftovers"
-    {
-        let _lock = alone(&ws)?;
-        let folder = ws.target_dir().join("cells-leftovers");
-        std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-        let trailers = own_log().into_iter().collect();
-        let clone = Clone_ { root: ws.root.clone(), folder, function: String::new(), repairer: None, trailers };
-        refresh(&clone, names)?;
         return Ok(ExitCode::SUCCESS);
     }
     let [verb, folder, options @ ..] = args else { return Err("a verb is required".to_owned()) };
