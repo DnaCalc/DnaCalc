@@ -30,7 +30,7 @@ mod arrays;
 mod bonds;
 mod comparison;
 pub(crate) use comparison::{text_bucket, text_order};
-mod conditional;
+pub(crate) mod conditional;
 pub use conditional::{ConditionalObserver, CriterionVerdict};
 mod cube_functions;
 mod database;

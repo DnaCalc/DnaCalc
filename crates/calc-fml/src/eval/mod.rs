@@ -1297,7 +1297,8 @@ impl PlanCache {
 pub struct FormulaInstance {
     plan: Arc<CompiledPlan>,
     anchor: FormulaAnchor,
-    areas: Box<[Result<GridArea, PlacementError>]>,
+    /// Shared by the evaluations under way, each of which holds the instance it runs.
+    areas: Arc<[Result<GridArea, PlacementError>]>,
 }
 
 impl FormulaInstance {

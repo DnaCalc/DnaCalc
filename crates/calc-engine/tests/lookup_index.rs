@@ -119,7 +119,7 @@ fn sum(draw: &mut Draw) -> String {
         "$A$1:$A$40", "$A$1:$B$40", "$B$1:$B$40", "$A$3:$C$35", "$A:$A", "$A$50:$Z$51", "$A$1:$F$30", "$I$1:$O$40",
         "INDIRECT(\"A1:A40\")", "OFFSET($B$1,0,0,40,1)", "$B$20:$B$60",
     ]);
-    let text = match draw.below(12) {
+    let text = match draw.below(15) {
         // The last addition nearly cancels, which SUM makes 0.
         11 => "SUM($S$1:$S$20)".into(),
         9 => format!("COUNT({range})+COUNT($B$1:$B$40)+SUM({range})"),
@@ -129,9 +129,38 @@ fn sum(draw: &mut Draw) -> String {
         5 => format!("SUM({range})+SUM({range})"),
         6 => format!("IF(H2>1,SUM({range}),H3)"),
         7 => format!("IFERROR(SUM({range}),-1)+SUM({range},1)"),
+        12..=14 => return conditional(draw),
         _ => format!("SUM(H1:H4,{range})-SUM({range})"),
     };
     if draw.below(3) == 0 { text.replacen("SUM(", "AVERAGE(", 1) } else { text }
+}
+
+/// A conditional function over ranges that others read too, with criteria that a table's cells meet in every
+/// way: numbers, texts equal but for case, patterns, blanks, errors and orderings.
+fn conditional(draw: &mut Draw) -> String {
+    let mut range = || {
+        draw.of(&["$A$1:$A$40", "$B$1:$B$40", "$C$1:$C$40", "INDIRECT(\"A1:A40\")", "OFFSET($B$1,0,0,40,1)"])
+    };
+    let (target, one, two) = (range(), range(), range());
+    let mut criterion = || {
+        draw.of(&[
+            "1", "0", "\">0\"", "\"<>1\"", "\"<=2\"", "H1", "\"ab\"", "\"a*\"", "\"=\"", "\"<>\"", "\"\"", "TRUE",
+            "Z99", "NA()", "\">a\"", "\"=1\"", "H1:H4", "{1;\"ab\"}",
+        ])
+    };
+    let (a, b) = (criterion(), criterion());
+    let text = match draw.below(8) {
+        0 => format!("COUNTIF({one},{a})"),
+        1 => format!("SUMIF({one},{a},{target})"),
+        2 => format!("SUMIF({one},{a})"),
+        3 => format!("COUNTIFS({one},{a},{two},{b})"),
+        4 => format!("AVERAGEIFS({target},{one},{a},{two},{b})"),
+        5 => format!("_xlfn.MAXIFS({target},{one},{a})"),
+        // Cut at the last column: its offsets are not the range's own.
+        6 => format!("SUMIF($A$1:$C$40,{a},$XFC$1)"),
+        _ => format!("SUMIFS({target},{one},{a},{two},{b})"),
+    };
+    if a.len() + b.len() > 2 && (text.contains("H1:H4") || text.contains('{')) { format!("SUM(IFERROR({text},-7))") } else { text }
 }
 
 struct Book {
@@ -379,11 +408,12 @@ fn edit(states: [&mut EngineState; 2], book: &mut Book, operations: Vec<Workbook
 }
 
 fn run(seeds: std::ops::Range<u64>, extras: bool, threads: usize, budget: WorkBudget) -> u64 {
-    run_with(seeds, extras, false, threads, budget).0
+    run_with(seeds, extras, false, threads, budget)[0]
 }
 
-/// How many searches the index answered, and how many sums an earlier one did.
-fn run_with(seeds: std::ops::Range<u64>, extras: bool, sums: bool, threads: usize, budget: WorkBudget) -> (u64, u64) {
+/// How many searches the index answered, and how many sums and how many ranges of conditional functions an
+/// earlier read did.
+fn run_with(seeds: std::ops::Range<u64>, extras: bool, sums: bool, threads: usize, budget: WorkBudget) -> [u64; 3] {
     let _ = take_spill_work();
     for seed in seeds {
         let draw = &mut Draw(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
@@ -423,19 +453,21 @@ fn run_with(seeds: std::ops::Range<u64>, extras: bool, sums: bool, threads: usiz
         }
     }
     let work = take_spill_work();
-    (work.indexed_searches, work.shared_sums)
+    [work.indexed_searches, work.shared_sums, work.shared_cells]
 }
 
 #[test]
 fn a_shared_sum_is_the_sum() {
-    let (_, shared) = run_with(200..260, false, true, 1, WorkBudget::UNLIMITED);
+    let [_, shared, ranges] = run_with(200..260, false, true, 1, WorkBudget::UNLIMITED);
     assert!(shared > 1_000, "{shared} sums were shared");
+    assert!(ranges > 1_000, "{ranges} ranges were shared");
 }
 
 #[test]
 fn a_shared_sum_is_the_sum_step_by_step() {
-    let (_, shared) = run_with(260..285, false, true, 1, WorkBudget::evaluations(1));
+    let [_, shared, ranges] = run_with(260..285, false, true, 1, WorkBudget::evaluations(1));
     assert!(shared > 300, "{shared} sums were shared");
+    assert!(ranges > 300, "{ranges} ranges were shared");
 }
 
 #[test]
@@ -445,8 +477,9 @@ fn a_shared_sum_is_the_sum_on_several_threads() {
 
 #[test]
 fn a_shared_sum_is_the_sum_beside_spills_and_what_if_tables() {
-    let (_, shared) = run_with(320..370, true, true, 1, WorkBudget::UNLIMITED);
+    let [_, shared, ranges] = run_with(320..370, true, true, 1, WorkBudget::UNLIMITED);
     assert!(shared > 300, "{shared} sums were shared");
+    assert!(ranges > 300, "{ranges} ranges were shared");
     run_with(370..390, true, true, 1, WorkBudget::evaluations(1));
 }
 

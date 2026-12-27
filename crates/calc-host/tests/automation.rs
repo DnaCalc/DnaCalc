@@ -27223,3 +27223,40 @@ fn dc_d7fnu_the_menu_of_an_addin_shows_and_runs_its_command() {
     press(shown());
     assert_eq!(*commands.0.borrow(), ["WEBVIEW.PANE", "WEBVIEW.PANE"]);
 }
+
+/// A loop with a stored 0 that adds 1 to itself 100 times in each calculation: opening the workbook is one, and
+/// CalculateFull another also where it is the first thing asked (Excel 16.0.20729, 2026-12-27: 100 after opening, 200
+/// after Calculate, 300 after CalculateFull).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_full_calculation_follows_the_one_of_opening() {
+    const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    const PACKAGE: &str = "http://schemas.openxmlformats.org/package/2006";
+    let relationship = |kind: &str, target: &str| {
+        format!(r#"<Relationships xmlns="{PACKAGE}/relationships"><Relationship Id="rId1" Type="{OFFICE}/{kind}" Target="{target}"/></Relationships>"#)
+    };
+    let types = format!(
+        r#"<Types xmlns="{PACKAGE}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>"#
+    );
+    let workbook = format!(
+        r#"<workbook xmlns="{MAIN}" xmlns:r="{OFFICE}"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets><calcPr calcId="191029" iterate="1"/></workbook>"#
+    );
+    let sheet = format!(r#"<worksheet xmlns="{MAIN}"><sheetData><row r="1"><c r="A1"><f>A1+1</f><v>0</v></c></row></sheetData></worksheet>"#);
+    let package = calc_doc::new_archive(&[
+        ("[Content_Types].xml", types.as_bytes()),
+        ("_rels/.rels", relationship("officeDocument", "xl/workbook.xml").as_bytes()),
+        ("xl/workbook.xml", workbook.as_bytes()),
+        ("xl/_rels/workbook.xml.rels", relationship("worksheet", "worksheets/sheet1.xml").as_bytes()),
+        ("xl/worksheets/sheet1.xml", sheet.as_bytes()),
+    ])
+    .unwrap();
+    for (method, expected) in [("Calculate", 100.0), ("CalculateFull", 200.0), ("CalculateFullRebuild", 200.0)] {
+        let session = HostSession::open(Arc::new(MemorySource::new(package.clone())), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        let (_host, model) = setup_session(session);
+        let app = model.application();
+        invoke_kind(&model, &app, method, InvokeKind::Method, vec![]).unwrap();
+        let value = invoke(&model, &range(&model, "A1"), "Value2", vec![]).unwrap();
+        assert!(matches!(value, AutoValue::R8(n) if n == expected), "{method}: {value:?}");
+    }
+}

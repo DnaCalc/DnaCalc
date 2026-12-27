@@ -76,6 +76,8 @@ impl SpanSummary {
 pub(crate) struct SpanView {
     generation: u64,
     epoch: u64,
+    environment: u64,
+    bindings: u64,
     /// The identity of the requirements read, or 0 for the state's own.
     cut: usize,
 }
@@ -85,6 +87,8 @@ impl SpanView {
         SpanView {
             generation: state.generation,
             epoch: state.contract.epoch(),
+            environment: state.contract.environment,
+            bindings: state.contract.bindings,
             cut: cut.map_or(0, RequirementCut::identity),
         }
     }
@@ -426,7 +430,7 @@ mod tests {
                 given.is_none_or(|given| given == now),
                 "{name}: what is held stands"
             );
-            let found = crate::contract::observation_ancestry_at(state, &progress, area, None);
+            let found = crate::contract::observation_ancestry_at(state, &progress, area);
             assert_eq!(found.is_empty(), !now.observed, "{name}: observations");
         };
         after("another formula's result fills the area", &|progress| {
@@ -461,7 +465,7 @@ mod tests {
                 .get(view, area)
                 .is_some_and(|held| held.observed)
         );
-        let found = crate::contract::observation_ancestry_at(state, &progress, area, None);
+        let found = crate::contract::observation_ancestry_at(state, &progress, area);
         assert_eq!(found.len(), 1);
     }
 }

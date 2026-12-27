@@ -20,7 +20,7 @@ use crate::value::{
 use calc_catalogue::ContextFacility;
 use std::fmt;
 use std::ops::ControlFlow;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// The arguments of one call. The caller produces each value when the call interface asks for
 /// it, so a lazy entry's held-back arguments are never evaluated by the interface.
@@ -86,6 +86,21 @@ pub trait CellReader {
     /// Offers the reader what the read of `area` just made came to, for the next SUM or AVERAGE of it.
     fn keep_sum(&mut self, _area: GridArea, _sum: RunningSum) {}
 
+    /// The cells of `area` as an earlier complete read gave them, when that read left them with the reader
+    /// ([`CellReader::keep_cells`]). `None`: the caller reads the area. An answer stands for that read in all
+    /// it records.
+    fn shared_cells(&mut self, _area: GridArea) -> Option<Arc<HeldCells>> {
+        None
+    }
+
+    /// Whether the read of `area` about to be made is worth keeping: another was asked for before it.
+    fn wants_cells(&mut self, _area: GridArea) -> bool {
+        false
+    }
+
+    /// Offers the reader the cells the complete read of `area` just made gave.
+    fn keep_cells(&mut self, _area: GridArea, _cells: Arc<HeldCells>) {}
+
     /// Whether `sheet` holds a cell (a constant or a formula, whatever its value) in rows
     /// `first_row` to `last_row`, in any column; `None` when the reader cannot say. It reads no
     /// value and names no dependency: COUNTBLANK asks it about the 16-row blocks of its range
@@ -100,6 +115,30 @@ pub trait CellReader {
     /// the reader cannot say; those functions then refuse a reference argument as not modelled
     /// rather than count cells Excel would leave out.
     fn subtotal_exclusions(&mut self, area: GridArea) -> Option<SubtotalExclusions>;
+}
+
+/// The cells of a range that hold a value, as one read of the whole of it gave them.
+#[derive(Debug, Default)]
+pub struct HeldCells {
+    cells: Vec<(u64, CalcValue)>,
+    first_alike: OnceLock<Vec<usize>>,
+}
+
+impl HeldCells {
+    /// `cells` by their offsets in the range, row by row, in increasing order.
+    pub(crate) fn new(cells: Vec<(u64, CalcValue)>) -> Self {
+        HeldCells { cells, first_alike: OnceLock::new() }
+    }
+
+    /// The cells that hold a value, each with its offset in the range, row by row.
+    pub fn cells(&self) -> &[(u64, CalcValue)] {
+        &self.cells
+    }
+
+    /// For each of the cells the first that no criterion can tell from it.
+    pub(crate) fn first_alike(&self) -> &[usize] {
+        self.first_alike.get_or_init(|| crate::catalogue::conditional::first_alike(&self.cells))
+    }
 }
 
 /// Where SUM's addition stands: the total, and the total before the last number, which the
@@ -529,10 +568,7 @@ pub struct EvalServices<'s> {
 pub(crate) struct KeptRange {
     pub(crate) area: GridArea,
     pub(crate) width: u32,
-    /// Its cells that hold a value, by offset.
-    pub(crate) held: Vec<(u64, CalcValue)>,
-    /// For each of them the first that holds the same value; empty until a second criterion asks.
-    pub(crate) first_alike: Vec<usize>,
+    pub(crate) held: Arc<HeldCells>,
 }
 
 impl<'s> EvalServices<'s> {
@@ -1115,6 +1151,12 @@ fn prepare_eager(
     let start = evaluated.len();
     for index in 0..arguments.count() {
         evaluated.push(arguments.argument(index));
+    }
+    // What follows is about references, LAMBDAs and arguments left out.
+    if evaluated[start..].iter().enumerate().all(|(index, value)| {
+        value.is_plain() && entry.parameter_class(index) != ParameterClass::Reference
+    }) {
+        return Ok(None);
     }
     if let Some(refused) = not_a_reference(entry, &evaluated[start..]) {
         let result = Site::finish(refusal(entry, &evaluated[start..], refused, services));

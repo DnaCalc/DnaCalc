@@ -17,6 +17,7 @@ mod value;
 const USAGE: &str = "usage:
   model-drive run <case.drive.json | folder> --route <lib|model|com:ProgID|excel:window> --out <folder>
                   [--library <dnacalc library>] [--processor <0-3>] [--threads <n>] [--repeat <n>] [--rounds <n>]
+                  [--addins <folder of XLLs>]
   model-drive compare <folder> <folder> [--markdown <file>]";
 
 fn main() -> std::process::ExitCode {

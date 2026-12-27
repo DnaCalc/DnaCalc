@@ -642,7 +642,7 @@ pub(crate) struct EvalLocal {
     read_stamps: Vec<ReadSpan>,
     /// The reads of `read_stamps`, and how many of `value_reads` have been stamped: a formula that
     /// waits thousands of times goes on from there (dc-h25d7.6).
-    stamped: HashSet<(calc_fml::ReadRequest, GridArea)>,
+    stamped: Distinct<(calc_fml::ReadRequest, GridArea)>,
     stamped_reads: usize,
     name_reads: Vec<calc_fml::reference::NameBindingProof>,
     footprint: Footprint,
@@ -1463,9 +1463,10 @@ impl RecalcWork {
 
 /// The value a formula on a cycle starts iterating from: the value the cell holds, as Excel's
 /// iteration starts (dc-10y, see the module documentation). That is its last calculated value;
-/// before this engine has calculated it, the value the file stored for it; else 0. A formula
-/// entered (or entered again) since its last result starts from 0, whatever its cell held before:
-/// the result of a formula the cell no longer holds is no seed (Excel 16.0.20430, 2026-10-25,
+/// before this engine has calculated it, the value the file stored for it, or an empty text where
+/// the file stored none, as Excel loads such a cell: a sum with itself is #VALUE! and stays so
+/// (Excel 16.0.20729, 2026-12-27). A formula entered (or entered again) since its last result
+/// starts from 0, whatever its cell held before: the result of a formula the cell no longer holds is no seed (Excel 16.0.20430, 2026-10-25,
 /// iteration on, at most 1 iteration: C1 `=C1+1` stored as 100, entered as `=C1+2`, gives 2, and
 /// E1 `=E1+1` stored as 100 and entered again gives 1, while D1 `=D1+1` gives 101). The stored
 /// value only seeds the first pass: what is published is what the passes calculate from it.
@@ -1477,7 +1478,8 @@ fn starting_value(state: &EngineState, node: NodeId) -> CalcValue {
     match state.result(at) {
         Some(FormulaResult::Calculated { value, .. }) => value.clone(),
         Some(FormulaResult::FileCached(cache)) => cache.value().to_value(),
-        _ => CalcValue::number(0.0),
+        None => CalcValue::text(calc_value::ExcelText::from_utf16_code_units(Vec::new())),
+        Some(FormulaResult::NotModeled { .. }) => CalcValue::number(0.0),
     }
 }
 
@@ -2435,6 +2437,8 @@ pub fn step(
         work.failure = Some(RecalcFailure::WrongDestination);
     }
     work.progress.spans.begin();
+    let view = crate::span_memo::SpanView::of(state, Some(&work.requirements));
+    work.progress.settle_under(view);
     if work.failure.is_none()
         && (state.revision() != work.revision
             || inputs.revision() != work.revision
@@ -3672,8 +3676,8 @@ pub fn finish(
             revision: work.revision,
         });
     }
-    for (_, result) in work.progress.staged_results() {
-        if let Some(stamp) = result.stamp() {
+    for node in results_to_prove(state, inputs, &work) {
+        if let Some(stamp) = work.progress.staged(node).and_then(FormulaResult::stamp) {
             if !certificate_valid_at(
                 state,
                 inputs,
@@ -7994,6 +7998,33 @@ impl Observed<'_, '_> {
 }
 
 impl Observed<'_, '_> {
+    /// Whether what one formula read of `area` may stand for another's read. An observer that observes is
+    /// shown the runs of an ordinary read. A formula in the area reads it itself: it waits for its own value
+    /// there.
+    fn shares(&self, area: GridArea) -> bool {
+        self.silent && self.stopped.is_none() && !area.contains(self.formula)
+    }
+
+    /// Records the read of the whole of `area` that a kept one, which met `blanks`, stands for.
+    fn read_shared(&self, request: calc_fml::ReadRequest, area: GridArea, blanks: &[(u64, u64)]) {
+        self.footprint.borrow_mut().push(area);
+        self.blanks.borrow_mut().extend(blanks.iter().map(|&(offset, len)| (area, BlankRun { offset, len })));
+        self.read_values(request, area, area.cell_count());
+    }
+
+    /// The blank runs of `area` that the read just made put last, in order.
+    fn blanks_just_read(&self, area: GridArea) -> Vec<(u64, u64)> {
+        let mut blanks: Vec<(u64, u64)> = Vec::new();
+        for (of, run) in self.blanks.borrow().iter().rev() {
+            if *of != area || blanks.last().is_some_and(|later| run.offset >= later.0) {
+                break;
+            }
+            blanks.push((run.offset, run.len));
+        }
+        blanks.reverse();
+        blanks
+    }
+
     /// [`ReferenceReader::read_area`], or with `lazily` [`ReferenceReader::read_area_lazily`].
     fn read_area_by(
         &mut self,
@@ -8135,33 +8166,40 @@ impl ReferenceReader for Observed<'_, '_> {
         Some(found)
     }
 
-    /// An observer that observes is shown the runs of an ordinary read. A formula in the area reads it itself:
-    /// it waits for its own value there.
     fn shared_sum(&mut self, request: calc_fml::ReadRequest, area: GridArea) -> Option<calc_fml::reference::AreaSum> {
-        if !self.silent || self.stopped.is_some() || area.contains(self.formula) {
+        if !self.shares(area) {
             return None;
         }
         let kept = self.cells.shared_sum(request, area)?;
-        self.footprint.borrow_mut().push(area);
-        self.blanks.borrow_mut().extend(kept.blanks.iter().map(|&(offset, len)| (area, BlankRun { offset, len })));
-        self.read_values(request, area, area.cell_count());
+        self.read_shared(request, area, &kept.blanks);
         Some(kept)
     }
 
     fn keep_sum(&mut self, area: GridArea, sum: calc_fml::reference::AreaSum) {
-        if !self.silent || self.stopped.is_some() || area.contains(self.formula) {
-            return;
+        if self.shares(area) {
+            let blanks = self.blanks_just_read(area);
+            self.cells.keep_sum(area, calc_fml::reference::AreaSum { blanks, ..sum });
         }
-        // The read just made put its blank runs last, in order.
-        let mut blanks: Vec<(u64, u64)> = Vec::new();
-        for (of, run) in self.blanks.borrow().iter().rev() {
-            if *of != area || blanks.last().is_some_and(|later| run.offset >= later.0) {
-                break;
-            }
-            blanks.push((run.offset, run.len));
+    }
+
+    fn shared_cells(&mut self, request: calc_fml::ReadRequest, area: GridArea) -> Option<calc_fml::reference::AreaCells> {
+        if !self.shares(area) {
+            return None;
         }
-        blanks.reverse();
-        self.cells.keep_sum(area, calc_fml::reference::AreaSum { blanks, ..sum });
+        let kept = self.cells.shared_cells(request, area)?;
+        self.read_shared(request, area, &kept.blanks);
+        Some(kept)
+    }
+
+    fn wants_cells(&mut self, area: GridArea) -> bool {
+        self.shares(area) && self.cells.wants_cells(area)
+    }
+
+    fn keep_cells(&mut self, area: GridArea, cells: calc_fml::reference::AreaCells) {
+        if self.shares(area) {
+            let blanks = self.blanks_just_read(area);
+            self.cells.keep_cells(area, calc_fml::reference::AreaCells { blanks, ..cells });
+        }
     }
 
     fn can_reuse_reads(&self) -> bool {
@@ -8400,6 +8438,28 @@ fn certificate_broken(
         })
 }
 
+/// The staged results whose proofs have to be looked at again: those of the others stand.
+fn results_to_prove(state: &EngineState, inputs: &ModelRoot, work: &RecalcWork) -> Vec<NodeId> {
+    if inputs.revision() != state.revision() {
+        return work.progress.staged_results().map(|(node, _)| node).collect();
+    }
+    let nodes = work
+        .progress
+        .unproved(crate::span_memo::SpanView::of(state, Some(&work.requirements)));
+    #[cfg(debug_assertions)]
+    {
+        let again: HashSet<NodeId> = nodes.iter().copied().collect();
+        for (node, _) in work.progress.staged_results().filter(|(node, _)| !again.contains(node)) {
+            debug_assert!(
+                !certificate_broken(state, inputs, work, node),
+                "the proof of {:?}, held to stand, does not",
+                live_anchor(state, node)
+            );
+        }
+    }
+    nodes
+}
+
 /// Only pure candidates, and calls that allow it
 /// ([`calc_fml::UserFunction::allows_concurrent_async`]), may be semantically evaluated again after a
 /// producer/footprint changes. An effectful cone needs a continuation; it never re-enters through this path.
@@ -8411,10 +8471,8 @@ fn queue_certificate_repairs(
     if work.failure.is_some() {
         return false;
     }
-    let invalid: Vec<_> = work
-        .progress
-        .staged_results()
-        .map(|(node, _)| node)
+    let invalid: Vec<_> = results_to_prove(state, inputs, work)
+        .into_iter()
         .filter(|node| certificate_broken(state, inputs, work, *node))
         .collect();
     if invalid.is_empty() {
@@ -8582,7 +8640,7 @@ fn evaluate_with(
         local.fact_reads.clear();
         local.value_reads.clear();
         local.read_stamps.clear();
-        local.stamped = HashSet::new();
+        local.stamped.clear();
         local.stamped_reads = 0;
         local.name_reads.clear();
         local.blank_reads.clear();
@@ -8612,16 +8670,21 @@ fn evaluate_with(
     // so the reads already stamped are looked up in a set, not walked for each read (dc-mlhgn).
     join_reads(&mut local.value_reads, local.stamped_reads);
     let new_reads = std::mem::replace(&mut local.stamped_reads, local.value_reads.len());
+    // Whether a formula read may hold an observation, which is this one's too. What an earlier slice or
+    // an earlier evaluation of this formula read, and what is not calculated yet, is looked at again.
+    let mut observed = new_reads > 0 || shared.progress.staged(node).is_some();
     for &(request, region) in &local.value_reads[new_reads..] {
         crate::work_count::add(|work| work.stamp_lookups += 1);
-        if local.stamped.insert((request, region)) {
-            let versions = shared_span_versions_at(
+        if local.stamped.push((request, region)) {
+            let found = crate::contract::shared_span_at(
                 state,
                 shared.progress,
                 region,
                 Some(shared.requirements),
                 node,
             );
+            let versions = found.versions;
+            observed |= found.observed || versions.pending > 0;
             let mut boundary_caches = if versions.boundary_cache > 0 || versions.imported_cache > 0
             {
                 crate::contract::boundary_ancestry_at(state, shared.progress, region)
@@ -8748,29 +8811,29 @@ fn evaluate_with(
             }
         }
     }
-    reads.dependencies = local.read_stamps.clone();
+    // Moved, not copied, into a list of just their number, as the result keeps them.
+    let dependencies: Vec<ReadSpan> = local.read_stamps.drain(..).collect();
     // Walk the same retained spans while filling the certificate's optional details.
-    for read in &local.read_stamps {
+    for read in &dependencies {
         for span in &read.boundary_caches {
             if !reads.boundary_caches.contains(span) {
                 reads.boundary_caches.push(span.clone());
             }
         }
     }
-    for dependency in &local.read_stamps {
-        for observation in
-            crate::contract::observation_ancestry_at(
-            state,
-            shared.progress,
-            dependency.region,
-            Some(shared.requirements),
-        )
-        {
+    let ancestry = dependencies.iter().flat_map(|read| {
+        crate::contract::observation_ancestry_at(state, shared.progress, read.region)
+    });
+    if observed {
+        for observation in ancestry {
             if !reads.observations.contains(&observation) {
                 reads.observations.push(observation);
             }
         }
+    } else {
+        debug_assert_eq!(ancestry.count(), 0, "no formula read by {at:?} holds an observation");
     }
+    reads.dependencies = dependencies;
     if reads.observations.iter().any(|read| read.external_cache) {
         reads.external_cache = true;
         match &mut done.result {
@@ -9920,25 +9983,63 @@ fn place_value(
 /// footprint keeps one entry per distinct area, so its size is bounded by the areas read rather
 /// than the number of reads, and turning it into prerequisites takes time linear in that size.
 #[derive(Debug, Default)]
-pub(crate) struct Footprint {
-    areas: Vec<GridArea>,
-    seen: HashSet<GridArea>,
-}
+pub(crate) struct Footprint(Distinct<GridArea>);
 
 impl Footprint {
     pub(crate) fn push(&mut self, area: GridArea) {
-        if self.seen.insert(area) {
-            self.areas.push(area);
-        }
+        self.0.push(area);
     }
 
     pub(crate) fn areas(&self) -> &[GridArea] {
-        &self.areas
+        &self.0.items
     }
 
     pub(crate) fn clear(&mut self) {
-        self.areas.clear();
-        self.seen.clear();
+        self.0.clear();
+    }
+}
+
+/// Distinct items in the order they came. Most formulas read a few areas, which are compared one by
+/// one; only a longer list is also kept in a set.
+#[derive(Debug)]
+struct Distinct<T> {
+    items: Vec<T>,
+    /// The items, once there are more than [`Self::FEW`]; empty until then.
+    seen: HashSet<T>,
+}
+
+impl<T> Default for Distinct<T> {
+    fn default() -> Self {
+        Self { items: Vec::new(), seen: HashSet::new() }
+    }
+}
+
+impl<T: Copy + Eq + std::hash::Hash> Distinct<T> {
+    const FEW: usize = 8;
+
+    /// Adds `item` unless it is there already; whether it was added.
+    fn push(&mut self, item: T) -> bool {
+        let new = if self.items.len() <= Self::FEW {
+            !self.items.contains(&item)
+        } else {
+            if self.seen.is_empty() {
+                self.seen.extend(self.items.iter().copied());
+            }
+            self.seen.insert(item)
+        };
+        if new {
+            self.items.push(item);
+        }
+        new
+    }
+
+    /// Empties it. The room a formula with very many reads took is given back, as each formula
+    /// after it would clear it again.
+    fn clear(&mut self) {
+        self.items.clear();
+        if !self.seen.is_empty() {
+            self.seen = HashSet::new();
+        }
     }
 }
 

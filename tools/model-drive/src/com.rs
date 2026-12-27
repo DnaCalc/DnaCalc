@@ -215,6 +215,14 @@ impl Program for Client {
         format!("{} {} build {}", text("Name"), text("Version"), text("Build"))
     }
 
+    fn addin(&mut self, path: &Path) -> Result<(), String> {
+        let file = VARIANT::from(BSTR::from(&*path.to_string_lossy()));
+        match cell(&self.get("Application", &self.application, "RegisterXLL", vec![file])?)? {
+            Cell::Logical(true) => Ok(()),
+            other => Err(format!("{} was not loaded: {other:?}", path.display())),
+        }
+    }
+
     fn open(&mut self, path: &Path) -> Result<(), String> {
         let books = object(&self.get("Application", &self.application, "Workbooks", vec![])?)?;
         let arguments = vec![VARIANT::from(BSTR::from(&*path.to_string_lossy())), VARIANT::from(0i32), VARIANT::from(true)];

@@ -1968,7 +1968,25 @@ impl Run<'_, '_> {
         let mut computed_blank_results = Vec::new();
         let (read_from, dropped_before, mut selectors) =
             self.read_selectors(target, start, argc, admission)?;
+        let mut plain = true;
         for index in 0..argc {
+            // A cell read where one value is taken, as in most calls: [`Self::admit`] gives its value.
+            if let CoreRef::Reference(reference) = self.stack[start + index].core_ref()
+                && selectors.is_empty()
+                && matches!(reference.areas(), [area] if area.cell_count() == 1)
+                && target.0.parameter_class(index) == Some(ParameterClass::Value)
+            {
+                let value = self.reader.value_of(reference)?;
+                if value.is_plain() {
+                    arguments.push(value);
+                    continue;
+                }
+                plain = false;
+                let value = value_box_admitted(target, form, index, value);
+                lifted |= is_lifted(target, form, index, &value);
+                arguments.push(value);
+                continue;
+            }
             let value = self.operand(target, start + index);
             // Dynamic fn2 q212/q213 and Legacy eng13 q05/q06 distinguish a
             // computed Empty in a paired result from a raw blank reference.
@@ -1991,9 +2009,18 @@ impl Run<'_, '_> {
                 }
                 None => self.admit(target, index, value, admission)?,
             };
+            if admitted.is_plain() {
+                arguments.push(admitted);
+                continue;
+            }
+            plain = false;
             let admitted = value_box_admitted(target, form, index, admitted);
             lifted |= is_lifted(target, form, index, &admitted);
             arguments.push(admitted);
+        }
+        // What is left concerns arrays and references.
+        if plain {
+            return Ok((false, computed_blank_results));
         }
         if refused(target, &arguments) {
             for index in 0..arguments.len() {
