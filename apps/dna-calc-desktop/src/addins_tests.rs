@@ -881,9 +881,25 @@ fn a_recompiled_xll_has_a_toolbar_and_a_dialog_box() {
     page.press("Ask twice", Invocation::Click);
     assert_eq!((cell(1), cell(2)), ("TRUE".to_owned(), "FALSE".to_owned()));
 
+    // A cell's function hears of Escape too: the key is down at first. FALSE forgets it.
+    let keys = RefCell::new(vec![(false, false), (false, false), (false, false), (true, true)]);
+    let watch = crate::addins::escape_watch(move || keys.borrow_mut().pop().unwrap_or_default(), std::time::Duration::from_secs(60));
+    program.native.borrow().native().set_escape_watch(watch);
+    program.enter(1, "=EscapeSeen()");
+    program.settle();
+    assert_eq!(program.shown(1), "1110");
+
     program.ask(AddinCommand::Unload { id: program.only().id }, MacroSecurity::Unguarded).unwrap();
     page.tick();
     assert!(page.shown.borrow().is_empty(), "{:?}", page.shown);
+}
+
+/// A press of Escape from before the function began to ask doesn't stop it. One made while it runs does.
+#[test]
+fn an_old_escape_stops_no_function() {
+    let keys = RefCell::new(vec![(false, false), (false, true), (false, true)]);
+    let watch = crate::addins::escape_watch(move || keys.borrow_mut().pop().unwrap_or_default(), std::time::Duration::from_secs(60));
+    assert_eq!([watch(false), watch(false), watch(false)], [false, true, false]);
 }
 
 /// Native-only: the VBA of an add-in file says what its tab and its entries of the cell menu show, fills a menu each time
