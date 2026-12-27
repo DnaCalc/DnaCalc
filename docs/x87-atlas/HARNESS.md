@@ -125,6 +125,12 @@ these extra attempts (default four times the draw budget). The
 `focus` line gives attempts and candidates passed to the usual
 stage checks. Their questions are already in the stage counts.
 
+Only that path has this search. Without it a clean run says little about the
+coefficients inside a series: with the FYL2X model of c8f57c960, whose second
+table coefficient was 8 units off, a run of 1,500,000 draws reported 0
+differences on 42,454 FYL2X and 52,890 FYL2XP1 questions (INTEL-6-207,
+2026-12-27). The exit code does not tell of differences: read the `total` lines.
+
 `bound` gives remaining steps down and up in the coefficient's magnitude,
 holding the others fixed. `open` means unbounded by this run within 2^50
 steps. `target` counts extra questions distinguishing the current endpoints.

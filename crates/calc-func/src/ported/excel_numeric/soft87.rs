@@ -1625,8 +1625,8 @@ fn near64(b: Big) -> Big {
 }
 
 /// `s (c0 w + c1 w^2 + ...)`, `w = s^2`, in the steps the Intel processor takes: the even and
-/// the odd terms apart, each 64-bit operand times a 67-bit one, products cut to 67 bits, sums
-/// rounded to 64.
+/// the odd terms apart, products cut to 67 bits (the fourth power keeps all 67), sums rounded
+/// to 64.
 fn fyl2x_intel_series(s: Big) -> Big {
     let s64 = Big { m: s.m >> 64 << 64, ..s };
     let w = near64(s.mul(s64));

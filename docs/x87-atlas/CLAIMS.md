@@ -251,6 +251,7 @@ Reviewing c8f57c960 on INTEL-6-207 exposed four further table cases
 and one near-one case. All five gave the same processor answers on
 INTEL-6-60. The earlier tests aimed at the correction's addition to
 the linear term. They left room for errors further inside the series.
+The search below is not in the atlas command yet ([HARNESS.md](HARNESS.md)).
 
 For the table, put H = b + wc and G = a + w RN64(H), with products
 cut to 67 bits. Aim first at G and the addition to the linear term
