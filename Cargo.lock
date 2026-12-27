@@ -5059,6 +5059,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "model-drive"
+version = "0.3.0"
+dependencies = [
+ "libc",
+ "serde_json",
+ "windows 0.61.3",
+]
+
+[[package]]
 name = "moxcms"
 version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

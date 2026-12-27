@@ -150,7 +150,7 @@ pub(super) const SHAPES: [Shape; 18] = [
 
 /// What a generated cell holds.
 #[derive(Debug, PartialEq)]
-enum Content {
+pub(super) enum Content {
     Number(f64),
     /// A text, which needs no escape in XML.
     Text(String),
@@ -162,18 +162,24 @@ enum Content {
     Member(f64),
     /// A one-input column data table, with its last row and first cached answer.
     Table(u32, f64),
+    /// A formula without a saved value.
+    Uncalculated(String),
+    /// A dynamic array without a saved value: how far it spills shows when it is calculated.
+    Dynamic(String),
 }
 
 /// A generated worksheet: its name, and its cells in row-major order (1-based row and column).
-struct Sheet {
-    name: &'static str,
-    cells: Vec<(u32, u32, Content)>,
+pub(super) struct Sheet {
+    pub(super) name: String,
+    pub(super) cells: Vec<(u32, u32, Content)>,
 }
 
 /// A generated workbook: its sheets, and the input cell (sheet index, row, column) the edit sets.
 pub(super) struct Generated {
-    sheets: Vec<Sheet>,
-    edit: (usize, u32, u32),
+    pub(super) sheets: Vec<Sheet>,
+    pub(super) edit: (usize, u32, u32),
+    /// Calculation iterates over circles.
+    pub(super) iterate: bool,
 }
 
 impl Shape {
@@ -448,21 +454,21 @@ impl Shape {
                     second.push((k, 1, formula(format!("Sheet1!A{k}+1"), 1, k, 1)));
                 }
                 sheets.push(Sheet {
-                    name: "Sheet1",
+                    name: "Sheet1".to_owned(),
                     cells,
                 });
                 sheets.push(Sheet {
-                    name: "Sheet2",
+                    name: "Sheet2".to_owned(),
                     cells: second,
                 });
-                return Generated { sheets, edit };
+                return Generated { sheets, edit, iterate: false };
             }
         }
         sheets.push(Sheet {
-            name: "Sheet1",
+            name: "Sheet1".to_owned(),
             cells,
         });
-        Generated { sheets, edit }
+        Generated { sheets, edit, iterate: false }
     }
 }
 
@@ -475,10 +481,11 @@ pub(crate) fn formulas_package(formulas: &[&str]) -> Vec<u8> {
         .collect();
     Generated {
         sheets: vec![Sheet {
-            name: "Sheet1",
+            name: "Sheet1".to_owned(),
             cells,
         }],
         edit: (0, 1, 1),
+        iterate: false,
     }
     .package()
 }
@@ -498,14 +505,18 @@ impl Generated {
     }
 
     /// How many cells hold a formula (a spill's anchor counts once, its spilled cells not).
-    fn formulas(&self) -> usize {
+    pub(super) fn formulas(&self) -> usize {
         self.sheets
             .iter()
             .flat_map(|sheet| &sheet.cells)
             .filter(|(_, _, content)| {
                 matches!(
                     content,
-                    Content::Formula(..) | Content::Spill(..) | Content::Table(..)
+                    Content::Formula(..)
+                        | Content::Spill(..)
+                        | Content::Table(..)
+                        | Content::Uncalculated(_)
+                        | Content::Dynamic(_)
                 )
             })
             .count()
@@ -517,7 +528,7 @@ impl Generated {
             .sheets
             .iter()
             .flat_map(|sheet| &sheet.cells)
-            .any(|(_, _, content)| matches!(content, Content::Spill(..)));
+            .any(|(_, _, content)| matches!(content, Content::Spill(..) | Content::Dynamic(_)));
         let mut types = String::from(concat!(
             r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
             r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">"#,
@@ -566,7 +577,12 @@ impl Generated {
         }
         types.push_str("</Types>");
         relationships.push_str("</Relationships>");
-        workbook.push_str(r#"</sheets><calcPr calcId="191029"/></workbook>"#);
+        workbook.push_str("</sheets>");
+        workbook.push_str(if self.iterate {
+            r#"<calcPr calcId="191029" iterate="1"/></workbook>"#
+        } else {
+            r#"<calcPr calcId="191029"/></workbook>"#
+        });
         let mut all: Vec<(String, Vec<u8>)> = vec![
             ("[Content_Types].xml".to_owned(), types.into_bytes()),
             (
@@ -634,7 +650,7 @@ const METADATA: &str = concat!(
 );
 
 /// The A1 name of a cell (1-based row and column).
-fn a1(row: u32, column: u32) -> String {
+pub(super) fn a1(row: u32, column: u32) -> String {
     let mut letters = Vec::new();
     let mut c = column;
     while c > 0 {
@@ -680,6 +696,8 @@ fn worksheet(sheet: &Sheet) -> String {
                 r#"<c r="{at}" cm="1"><f t="array" ref="{at}:{}">{text}</f><v>{value}</v></c>"#,
                 a1(row + rows - 1, *column)
             ),
+            Content::Uncalculated(text) => write!(xml, r#"<c r="{at}"><f>{text}</f></c>"#),
+            Content::Dynamic(text) => write!(xml, r#"<c r="{at}" cm="1"><f t="array" ref="{at}">{text}</f></c>"#),
         };
     }
     if open_row.is_some() {
@@ -858,7 +876,7 @@ fn key(
     row: u32,
     column: u32,
 ) -> Result<CellKey, String> {
-    let name = generated.sheets[sheet].name;
+    let name = generated.sheets[sheet].name.as_str();
     let id = ids
         .get(name)
         .ok_or_else(|| format!("the workbook holds no sheet {name}"))?;
