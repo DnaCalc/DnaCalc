@@ -1,7 +1,7 @@
 //! A pointer drag from the corner of one worksheet selection.
 
 use super::worksheet_menu::{focus_grid, focus_item};
-use calc_skin::{DeleteShift, FillHandleChoice, InsertShift, ModelChange, Stamp, grid::{Area, Key, Sheet}};
+use calc_skin::{DeleteShift, FillHandleChoice, InsertShift, ModelChange, RawValue, Stamp, grid::{Area, Key, Sheet}};
 use dna_kit::{worksheet_menu::{Choice, panel_with_submenus}, InputMode, Invocation, Seam, Session, ViewCommand, commands::CommandId};
 use leptos::{
     ev::{MouseEvent, PointerEvent}, leptos_dom::helpers::request_animation_frame, prelude::*,
@@ -46,11 +46,58 @@ struct Menu {
 #[derive(Clone, Copy, Default)]
 struct FillMenu(RwSignal<Option<Menu>>);
 
-/// Whether the start cells hold a date, which only the workbook can tell. Until it has answered, they do not.
+/// What the start cells of the open menu hold, which only the workbook can tell.
 #[derive(Clone, Copy, Default)]
-struct StartsWithDate(RwSignal<bool>);
+struct StartsWith(RwSignal<Starts>);
 
-const NO_DATE: &str = "Start from a cell that holds a date.";
+/// What the start cells hold, as far as the menu's entries depend on it.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Starts {
+    /// A cell holds something. Until the workbook has answered, and for empty cells, which nobody has tried in Excel, only
+    /// what needs a date is grey.
+    held: bool,
+    date: bool,
+    /// Numbers that are no dates; a time is one.
+    numbers: usize,
+    /// Texts that a fill carries on: with a number in them, or from a list.
+    counted: bool,
+    /// Something that is neither a text nor a formula.
+    other: bool,
+    /// More than one column.
+    wide: bool,
+}
+
+impl Starts {
+    fn take_in(&mut self, value: &RawValue, formula: bool, date: bool, in_list: impl Fn(&str) -> bool) {
+        self.held |= !matches!(value, RawValue::Blank);
+        self.date |= date;
+        self.numbers += usize::from(matches!(value, RawValue::Number { .. }) && !date);
+        match value {
+            RawValue::Blank => {}
+            _ if formula => {}
+            RawValue::Text(units) => {
+                let text = String::from_utf16_lossy(units);
+                self.counted |= text.contains(|c: char| c.is_ascii_digit()) || in_list(&text);
+            }
+            _ => self.other = true,
+        }
+    }
+
+    /// Why an entry is grey: in the cases read from Excel 16.0.20729 on 27 December 2026 (dc-p1ef1.20).
+    fn greys(self, action: MenuAction) -> Option<&'static str> {
+        use FillHandleChoice::{Days, GrowthTrend, LinearTrend, Months, Series, Weekdays, Years};
+        let (open, why) = match action {
+            MenuAction::Fill(Days | Weekdays | Months | Years) => (self.date, "Start from a cell that holds a date."),
+            _ if !self.held => return None,
+            MenuAction::Fill(LinearTrend | GrowthTrend) => (self.numbers > 1, "Start from two or more numbers."),
+            MenuAction::Fill(Series) => (self.other || self.counted, "Start from a number, a date, or a text that can be continued."),
+            MenuAction::SeriesDialog => (self.other, "Start from a number or a date."),
+            MenuAction::FlashFill => (!self.wide, "Start from cells of one column."),
+            MenuAction::Fill(_) => return None,
+        };
+        (!open).then_some(why)
+    }
+}
 
 const MENU_COMPONENT: &str = "fill-handle-menu";
 #[derive(Clone, Copy)]
@@ -58,14 +105,6 @@ enum MenuAction {
     Fill(FillHandleChoice),
     FlashFill,
     SeriesDialog,
-}
-
-impl MenuAction {
-    fn needs_date(self) -> bool {
-        matches!(self, Self::Fill(
-            FillHandleChoice::Days | FillHandleChoice::Weekdays | FillHandleChoice::Months | FillHandleChoice::Years
-        ))
-    }
 }
 
 const MENU_ITEMS: [(MenuAction, &str, &str); 12] = [
@@ -201,7 +240,7 @@ pub(super) fn finish(session: Session, event: &PointerEvent) {
             session.mounted::<FillMenu>().0.set(Some(Menu {
                 stamp: drag.stamp, from: drag.from, to, x: event.client_x(), y: event.client_y(),
             }));
-            find_dates(session, drag);
+            read_starts(session, drag);
         }
         return;
     }
@@ -218,10 +257,10 @@ pub(super) fn finish(session: Session, event: &PointerEvent) {
     });
 }
 
-/// Learn whether the start cells of the open menu hold a date.
-fn find_dates(session: Session, drag: Drag) {
-    let found = session.mounted::<StartsWithDate>().0;
-    found.set(false);
+/// Learn what the start cells of the open menu hold.
+fn read_starts(session: Session, drag: Drag) {
+    let found = session.mounted::<StartsWith>().0;
+    found.set(Starts::default());
     // The first cells tell: a long selection is not read to its end.
     let Area(first, last) = drag.from;
     let end = Key(last.0, last.1, last.2.min(first.2 + 99), last.3.min(first.3 + 99));
@@ -231,10 +270,22 @@ fn find_dates(session: Session, drag: Drag) {
         if !menu.is_some_and(|menu| menu.stamp == drag.stamp && menu.from == drag.from) {
             return;
         }
-        match result {
-            Ok(answer) => found.set(answer.body.cells.iter().any(|cell| cell.entered_date)),
-            Err(why) => session.refuse(why),
+        let cells = match result {
+            Ok(answer) => answer.body.cells,
+            Err(why) => return session.refuse(why),
+        };
+        let own = dna_kit::fill_lists::own(session);
+        let in_list = |text: &str| {
+            let text = text.to_lowercase();
+            dna_kit::fill_lists::BUILT_IN.iter().any(|list| list.iter().any(|word| word.to_lowercase() == text))
+                || own.iter().flatten().any(|word| word.to_lowercase() == text)
+        };
+        let mut starts = Starts { wide: last.3 > first.3, ..Starts::default() };
+        for cell in &cells {
+            let formula = cell.showable_formula || cell.input.starts_with('=');
+            starts.take_in(&cell.shown.value, formula, cell.entered_date, in_list);
         }
+        found.set(starts);
     });
 }
 
@@ -441,8 +492,8 @@ pub(super) fn commit(session: Session, invocation: &Invocation) -> Result<(), St
 }
 
 fn choose(session: Session, action: MenuAction) -> Result<(), String> {
-    if action.needs_date() && !session.mounted::<StartsWithDate>().0.get_untracked() {
-        return Err(NO_DATE.into());
+    if let Some(why) = session.mounted::<StartsWith>().0.get_untracked().greys(action) {
+        return Err(why.into());
     }
     let menu = close_menu(session).ok_or("Right-drag the Fill Handle first.")?;
     if session.stamp() != Some(menu.stamp) || source(session) != Some(menu.from) {
@@ -504,11 +555,11 @@ pub(super) fn menu(session: Session) -> impl IntoView {
             });
         }
     });
-    let dated = session.mounted::<StartsWithDate>().0;
+    let starts = session.mounted::<StartsWith>().0;
     move || menu.get().map(|menu| panel_with_submenus(
         MENU_COMPONENT, "Fill Handle", (menu.x, menu.y),
         move || MENU_ITEMS.map(|(action, command, label)| -> Choice {
-            ((command, label), (action.needs_date() && !dated.get()).then_some(NO_DATE))
+            ((command, label), starts.get().greys(action))
         }),
         move |command| {
             let _ = session.command(command);
@@ -531,5 +582,41 @@ pub(super) fn handle(session: Session) -> impl IntoView {
                 if !event.shift_key() { event.prevent_default(); }
             }>
         </button>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The eight kinds of right-drag of Excel 16.0.20729 that dc-p1ef1.20 names, with the entries that were grey, and empty cells as before.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_p1ef1_20__the_fill_menu_greys_what_excel_greys() {
+        let number = || (RawValue::Number { bits: 5f64.to_bits() }, false, false);
+        let date = || (RawValue::Number { bits: 46052f64.to_bits() }, false, true);
+        let today = || (RawValue::Number { bits: 46052f64.to_bits() }, true, false);
+        let text = |text: &str| (RawValue::Text(text.encode_utf16().collect()), false, false);
+        let days = ["Fill Days", "Fill Weekdays", "Fill Months", "Fill Years"];
+        let trends = ["Linear Trend", "Growth Trend"];
+        let cases = [
+            (vec![number()], false, [&days[..], &trends].concat()),
+            (vec![text("Item 1")], false, [&days[..], &trends, &["Series…"]].concat()),
+            (vec![number(), number()], false, days.to_vec()),
+            (vec![text("Apple")], false, [&["Fill Series"], &days[..], &trends, &["Series…"]].concat()),
+            (vec![today()], false, [&["Fill Series"], &days[..], &trends, &["Series…"]].concat()),
+            (vec![date()], false, trends.to_vec()),
+            (vec![date(), date()], false, trends.to_vec()),
+            (vec![(RawValue::Blank, false, false)], false, days.to_vec()),
+            (vec![date(), text("Apple")], true, [&trends[..], &["Flash Fill"]].concat()),
+        ];
+        for (cells, wide, grey) in cases {
+            let mut starts = Starts { wide, ..Starts::default() };
+            for (value, formula, date) in &cells {
+                starts.take_in(value, *formula, *date, |text| text == "Mon");
+            }
+            let ours: Vec<_> = MENU_ITEMS.iter().filter(|(action, ..)| starts.greys(*action).is_some()).map(|(.., label)| *label).collect();
+            assert_eq!(ours, grey, "{cells:?}");
+        }
     }
 }
