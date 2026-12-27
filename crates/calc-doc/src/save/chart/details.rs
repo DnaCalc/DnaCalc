@@ -63,7 +63,7 @@ const GROUPED: [(&str, &[&str]); 2] = [
 /// Whether a plot of this kind has an element for the setting.
 fn holds(kind: &str, setting: &str) -> bool {
     match setting {
-        "splitType" | "splitPos" | "secondPieSize" => kind == "ofPieChart",
+        "ofPieType" | "splitType" | "splitPos" | "custSplit" | "secondPieSize" => kind == "ofPieChart",
         "serLines" => matches!(kind, "ofPieChart" | "barChart"),
         "showNegBubbles" => kind == "bubbleChart",
         "gapDepth" => matches!(kind, "bar3DChart" | "line3DChart" | "area3DChart"),
@@ -676,6 +676,10 @@ pub(super) fn apply(xml: &XmlPart, bytes: Vec<u8>, before: &Chart, after: &Chart
             let mut element = Element { part: xml, bytes, target: format!("group:{place}"), order: GROUP };
             match (*name, value) {
                 ("serLines", Some(_)) => element.put(name, super::analysis::bars_xml(name, &plot.series_lines_paint))?,
+                ("custSplit", Some(points)) => {
+                    let points: String = points.split(',').filter_map(|point| point.parse::<u32>().ok()).map(|point| format!("<c:secondPiePt val=\"{point}\"/>")).collect();
+                    element.put(name, format!("<c:custSplit xmlns:c=\"{C}\">{points}</c:custSplit>").into_bytes())?;
+                }
                 (_, value) => element.number(name, value.map(String::as_str))?,
             }
             bytes = element.bytes;

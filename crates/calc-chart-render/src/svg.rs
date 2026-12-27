@@ -1693,7 +1693,7 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
                     } else if let Some(fill) = series.and_then(|s| point_paint(s, j)?.fill.clone()) {
                         fill
                     } else if plot.vary_colors && !series.is_some_and(|s| s.explicit_color) {
-                        calc_host::chart::automatic_colour(&chart.palette, j, count)
+                        calc_host::chart::automatic_colour(&chart.palette, j, count + usize::from(plot.second.is_some()))
                     } else {
                         series.map(|s| s.color.clone()).unwrap_or_default()
                     },
@@ -3426,6 +3426,12 @@ fn surface_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
     let (depth_x, depth_y) = (width * 0.25, height * 0.25);
     let (plot_w, plot_h) = (width - depth_x, height - depth_y);
     let at = |r: usize, c: usize, v: f64| {
+        if plot.style.as_deref() == Some("above") {
+            return (
+                area.left + 40.0 + c as f64 / (columns - 1) as f64 * width,
+                area.bottom - 20.0 - r as f64 / (rows - 1) as f64 * height,
+            );
+        }
         let share = scale.position(v).unwrap_or(0.0);
         let back = r as f64 / (rows - 1) as f64;
         (
@@ -3460,7 +3466,7 @@ fn surface_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
             svg.push_str("/>");
         }
     }
-    for v in ticks {
+    for v in if plot.style.as_deref() == Some("above") { Vec::new() } else { ticks } {
         let (x, y) = at(0, 0, v);
         let _ = write!(svg, "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"{TEXT}\">{}</text>", x - 4.0, y + 4.0, escape(&label(v, scale.step)));
     }
@@ -3965,6 +3971,9 @@ fn radar_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area)
 /// A pie's or doughnut's slices: the first series' positive values, clockwise from twelve.
 /// A pie, or the rings of a doughnut: its first series is the inner ring. A pie shows its first series alone.
 fn pie_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: &Area, offset: usize) {
+    if let (Some(second), Some(series)) = (&plot.second, plot.series.first()) {
+        return pie_and_second(svg, chart, plot, (series, second), area, offset);
+    }
     let doughnut = plot.kind == ChartKind::Doughnut;
     let rings = &plot.series[..if doughnut { plot.series.len() } else { plot.series.len().min(1) }];
     let (cx, cy) = (
@@ -3987,11 +3996,97 @@ fn pie_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: &Area, 
     svg.push_str(SHADOWS);
     for (k, series) in rings.iter().enumerate() {
         let hole = inner + ring * k as f64;
-        pie_ring(svg, &mut labels, chart, plot, (k, offset), ((cx, cy), hole, hole + ring), |j| moved(series, j) * outer);
+        pie_ring(svg, &mut labels, chart, plot, (k, offset), ((cx, cy), hole, hole + ring), None, |j| moved(series, j) * outer);
     }
     svg.push_str(&labels);
 }
-/// The slices of series `k` between the radii `hole` and `r`, each moved out by `moved` pixels.
+
+/// A pie whose slice at the right, "Other", is told apart in a second, smaller pie or in a column. How far the two stand
+/// from each other is ASSUMED.
+fn pie_and_second(
+    svg: &mut String, chart: &ChartView, plot: &PlotView, (series, second): (&calc_host::chart::SeriesView, &calc_host::chart::SecondPlot), area: &Area, offset: usize,
+) {
+    let positive = |value: &Option<f64>| value.filter(|value| *value > 0.);
+    let whole: f64 = series.values.iter().filter_map(positive).sum();
+    if whole <= 0. {
+        return;
+    }
+    let count = series.values.len();
+    let shown = |at: &usize| series.values.get(*at).and_then(positive);
+    let other: f64 = second.points.iter().filter_map(shown).sum();
+    // Two pies of the widths 2 and 2 * size with the gap between them, side by side in the area.
+    let breadth = 2. + second.gap * second.size + 2. * second.size;
+    let r = ((area.right - area.left - 8.) / breadth).min((area.bottom - area.top - 8.) / 2. / second.size.max(1.)).max(1.);
+    let small = r * second.size;
+    let left = (area.left + area.right - breadth * r) / 2.;
+    let middle = (area.top + area.bottom) / 2.;
+    let (cx, sx) = (left + r, left + breadth * r - small);
+    let mut labels = String::new();
+    svg.push_str(SHADOWS);
+    // The pie, with one slice for all that is told apart, in the middle of its right side.
+    let mut first = plot.clone();
+    let slices = &mut first.series[0];
+    second.points.iter().filter(|at| **at < count).for_each(|at| slices.values[*at] = None);
+    slices.values.push(Some(other));
+    slices.categories.resize(count, None);
+    slices.categories.push(Some(calc_value::CalcValue::text(calc_value::ExcelText::from_interop_assignment("Other"))));
+    let half = other / whole * 180.;
+    first.first_slice = 90. + half;
+    pie_ring(svg, &mut labels, chart, &first, (0, offset), ((cx, middle), 0., r), None, |_| 0.);
+    if other > 0. {
+        if second.bar {
+            // A column as high as the second pie would be, its first part on top.
+            let width = small;
+            let mut y = middle - small;
+            for at in &second.points {
+                let Some(value) = shown(at) else { continue };
+                let height = value / other * 2. * small;
+                let color = slice_color(chart, plot, series, *at, count + 1);
+                let look = filled(&series.paint, point_paint(series, *at), &color);
+                let _ = write!(svg, "<rect data-dnacalc=\"chart-mark\" x=\"{:.1}\" y=\"{y:.1}\" width=\"{width:.1}\" height=\"{height:.1}\" {look}", sx - width / 2.);
+                mark(svg, offset, *at, value);
+                svg.push_str("/>");
+                if let Some(text) = label_text(series, *at, value, Some(shown_share(chart, series, *at, value / whole)), &series.name) {
+                    let _ = write!(
+                        labels, "<text data-dnacalc=\"chart-data-label\" data-point=\"{at}\" x=\"{sx:.1}\" y=\"{:.1}\" text-anchor=\"middle\"{}>{}</text>",
+                        y + height / 2. + 4., label_look(series, *at), escape(&text)
+                    );
+                }
+                y += height;
+            }
+        } else {
+            let mut told = plot.clone();
+            let slices = &mut told.series[0];
+            (0..count).filter(|at| !second.points.contains(at)).for_each(|at| slices.values[at] = None);
+            slices.values.push(None);
+            told.first_slice = 0.;
+            pie_ring(svg, &mut labels, chart, &told, (0, offset), ((sx, middle), 0., small), Some(whole), |_| 0.);
+        }
+        if second.lines && !second.line.no_line {
+            // From the corners of the slice to the top and the bottom of what stands beside it.
+            let turn = half.to_radians();
+            let end = if second.bar { sx - small / 2. } else { sx };
+            let color = second.line.line.as_deref().unwrap_or(&chart.defaults.axis);
+            let width = second.line.width.unwrap_or(chart.defaults.grid_width);
+            for side in [-1., 1.] {
+                let (x, y) = (cx + r * turn.cos(), middle + side * r * turn.sin());
+                let _ = write!(
+                    svg, "<path data-dnacalc=\"chart-series-line\" d=\"M{x:.1} {y:.1}L{end:.1} {:.1}\" fill=\"none\" stroke=\"#{}\"{}{}/>",
+                    middle + side * small, escape(color), thickness(width), dashes(second.line.dash.as_deref(), width)
+                );
+            }
+        }
+    }
+    svg.push_str(&labels);
+}
+
+/// The color of a slice that states none, among `count` slices.
+fn slice_color(chart: &ChartView, plot: &PlotView, series: &calc_host::chart::SeriesView, at: usize, count: usize) -> String {
+    if plot.vary_colors && !series.explicit_color { calc_host::chart::automatic_colour(&chart.palette, at, count) } else { series.color.clone() }
+}
+/// The slices of series `k` between the radii `hole` and `r`, each moved out by `moved` pixels. `whole` is what the shares
+/// that labels show are of, where that is more than the slices of the ring.
+#[allow(clippy::too_many_arguments)]
 fn pie_ring(
     svg: &mut String,
     labels: &mut String,
@@ -3999,6 +4094,7 @@ fn pie_ring(
     plot: &PlotView,
     (k, offset): (usize, usize),
     ((cx, cy), hole, r): ((f64, f64), f64, f64),
+    whole: Option<f64>,
     moved: impl Fn(usize) -> f64,
 ) {
     let series = &plot.series[k];
@@ -4019,11 +4115,7 @@ fn pie_ring(
             let a = angle - std::f64::consts::FRAC_PI_2;
             (cx + radius * a.cos(), cy + radius * a.sin())
         };
-        let color = if plot.vary_colors && !series.explicit_color {
-            calc_host::chart::automatic_colour(&chart.palette, j, series.values.len())
-        } else {
-            series.color.clone()
-        };
+        let color = slice_color(chart, plot, series, j, series.values.len());
         let look = filled(&series.paint, point_paint(series, j), &color);
         let large = i32::from(sweep > std::f64::consts::PI);
         let d = if sweep >= std::f64::consts::TAU - 1e-9 {
@@ -4054,9 +4146,11 @@ fn pie_ring(
         );
         mark(svg, k + offset, j, v);
         svg.push_str("/>");
+        note(&format!("slice:{}:{j}", k + offset), [cx, cy, hole, r]);
+        note(&format!("slice-turn:{}:{j}", k + offset), [angle, sweep, 0., 0.]);
         // The slice's label (dc-zjsg.6): inside, or past its edge for `outEnd`. Where Excel moves the label of a narrow
         // slice outside is not known, so it stays inside here.
-        if let Some(text) = label_text(series, j, v, Some(shown_share(chart, series, j, v / total)), &series.name) {
+        if let Some(text) = label_text(series, j, v, Some(shown_share(chart, series, j, v / whole.unwrap_or(total))), &series.name) {
             // Excel writes `bestFit` for a label that was moved, and measures the way from where its series puts it.
             let place = label_position(series, j).filter(|place| *place != "bestFit")
                 .or_else(|| series.labels.as_ref().and_then(|labels| labels.position.as_deref()));
@@ -6376,6 +6470,28 @@ mod ui29_chart_tests {
         let above = lines((3., -30.), true);
         assert_eq!((above.len(), above[0].matches('L').count()), (1, 1), "{above:?}");
         assert_eq!(lines((0., 40.), true), Vec::<String>::new(), "on its own column");
+    }
+
+    /// Beside the pie stand the slices of its second plot, and the pie has one slice for them at its right.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_pie_has_a_second_plot() {
+        let mut chart = small_chart();
+        chart.plots[0].kind = ChartKind::Pie;
+        chart.plots[0].vary_colors = true;
+        let count = chart.plots[0].series[0].values.len();
+        chart.plots[0].series[0].labels = Some(calc_host::ChartLabels { category: true, percent: true, ..Default::default() });
+        let points = vec![count - 1];
+        let mut second = calc_host::chart::SecondPlot { bar: false, points, size: 0.75, gap: 1.5, lines: true, line: Default::default() };
+        for bar in [false, true] {
+            second.bar = bar;
+            chart.plots[0].second = Some(second.clone());
+            let svg = chart_svg(&chart, 640., 360.);
+            assert_eq!(svg.matches("data-dnacalc=\"chart-mark\"").count(), count + 1, "{svg}");
+            assert_eq!(svg.matches("<rect data-dnacalc=\"chart-mark\"").count(), usize::from(bar), "{svg}");
+            assert_eq!(svg.matches("chart-series-line").count(), 2, "{svg}");
+            assert!(svg.contains(">Other, "), "{svg}");
+        }
     }
 
     /// A label shows the text of its cell before its other parts, and its key before its text.

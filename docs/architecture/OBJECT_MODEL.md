@@ -1355,6 +1355,17 @@ The questions are in `fixtures/chart-labels`; Excel has not answered them yet. T
 - Excel's 6,889 answers of 26 December about the parts of all kinds of charts (`fixtures/chart-parts`) were compared again: 5,650 are equal
   without a drawing of charts. Most others need the drawing or concern settings of kinds that `ChartType` still refuses (pie of pie, surface).
 
+### 10zzh. Pies with a second plot, surfaces and pillars of other shapes (27 Dec 2026)
+
+The questions are in `fixtures/chart-kinds`; Excel has not answered them yet.
+
+- **`ChartType`** makes and names pie of pie (68), bar of pie (71), the four surfaces (83 to 86) and cylinders, cones and pyramids (92 to 112).
+  Bubbles in space (87) and stock charts with volumes (90, 91) are still refused. `space.rs` of calc-doc writes the first ones from a flat chart.
+- **A pie with a second plot** is drawn as two pies, or a pie and a column, with the lines between them. `ChartView`'s `second` says which
+  slices stand there, by `ChartGroup.SplitType` and `SplitValue`. `Point.SecondaryPlot` moves one, which makes the split a custom one
+  (`custSplit`). ASSUMED: without a setting a third of the points, rounded up, stands there; the gap is `GapWidth` percent of the second radius.
+- **A surface seen from above** is drawn as a flat grid. Cylinders, cones and pyramids are kept and saved, but drawn as the other pillars are.
+
 ## 11. Open items
 
 - Value date/currency conversion is measured in section 9 but not implemented in this profile yet.

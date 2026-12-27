@@ -1140,7 +1140,20 @@ fn read_chart_xml_within(
                     plot.style = val;
                 }
             }
-            (Some(p), "splitType" | "splitPos" | "secondPieSize" | "serLines" | "showNegBubbles" | "gapDepth" | "shape") if p.ends_with("Chart") => {
+            // The slices of a second plot, by their numbers, with commas between them.
+            (Some("ofPieChart"), "custSplit") => {
+                if let Some(plot) = plot {
+                    plot.settings.insert("custSplit".into(), String::new());
+                }
+            }
+            (Some("custSplit"), "secondPiePt") => {
+                if let (Some(plot), Some(point)) = (plot, val.and_then(|v| v.trim().parse::<u32>().ok())) {
+                    let points = plot.settings.entry("custSplit".into()).or_default();
+                    let comma = if points.is_empty() { "" } else { "," };
+                    points.push_str(&format!("{comma}{point}"));
+                }
+            }
+            (Some(p), "ofPieType" | "splitType" | "splitPos" | "secondPieSize" | "serLines" | "showNegBubbles" | "gapDepth" | "shape") if p.ends_with("Chart") => {
                 if let Some(plot) = plot {
                     plot.settings.insert(local.to_string(), val.unwrap_or_else(|| "1".into()));
                 }
