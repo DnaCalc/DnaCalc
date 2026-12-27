@@ -883,7 +883,7 @@ fn a_recompiled_xll_has_a_toolbar_and_a_dialog_box() {
 
     // A cell's function hears of Escape too: the key is down at first. FALSE forgets it.
     let keys = RefCell::new(vec![(false, false), (false, false), (false, false), (true, true)]);
-    let watch = crate::app::escape_watch(move || keys.borrow_mut().pop().unwrap_or_default(), std::time::Duration::from_secs(60));
+    let watch = crate::addins::escape_watch(move || keys.borrow_mut().pop().unwrap_or_default(), std::time::Duration::from_secs(60));
     program.native.borrow().native().set_escape_watch(watch);
     program.enter(1, "=EscapeSeen()");
     program.settle();
@@ -898,7 +898,7 @@ fn a_recompiled_xll_has_a_toolbar_and_a_dialog_box() {
 #[test]
 fn an_old_escape_stops_no_function() {
     let keys = RefCell::new(vec![(false, false), (false, true), (false, true)]);
-    let watch = crate::app::escape_watch(move || keys.borrow_mut().pop().unwrap_or_default(), std::time::Duration::from_secs(60));
+    let watch = crate::addins::escape_watch(move || keys.borrow_mut().pop().unwrap_or_default(), std::time::Duration::from_secs(60));
     assert_eq!([watch(false), watch(false), watch(false)], [false, true, false]);
 }
 
