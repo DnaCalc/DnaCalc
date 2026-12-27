@@ -24,7 +24,7 @@ mod quick_access;
 pub mod bridge;
 mod customize;
 mod document_chrome;
-mod file_page;
+pub mod file_page;
 mod host_desktop;
 mod landing;
 mod macros;

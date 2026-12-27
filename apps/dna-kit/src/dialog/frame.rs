@@ -274,7 +274,8 @@ pub(crate) fn opening_takes(session: Session, input: &KeyInput) -> bool {
     true
 }
 
-pub(crate) fn open_with_target(
+/// Opens a dialog over `resolve`'s target, whatever is selected.
+pub fn open_with_target(
     session: Session,
     family: &'static Family,
     resolve: impl FnOnce() -> Result<Target, String>,
