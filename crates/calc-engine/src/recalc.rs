@@ -2431,6 +2431,8 @@ pub fn step(
         work.failure = Some(RecalcFailure::WrongDestination);
     }
     work.progress.spans.begin();
+    let view = crate::span_memo::SpanView::of(state, Some(&work.requirements));
+    work.progress.settle_under(view);
     if work.failure.is_none()
         && (state.revision() != work.revision
             || inputs.revision() != work.revision
@@ -8605,16 +8607,21 @@ fn evaluate_with(
     // so the reads already stamped are looked up in a set, not walked for each read (dc-mlhgn).
     join_reads(&mut local.value_reads, local.stamped_reads);
     let new_reads = std::mem::replace(&mut local.stamped_reads, local.value_reads.len());
+    // Whether a formula read may hold an observation, which is this one's too. What an earlier slice or
+    // an earlier evaluation of this formula read, and what is not calculated yet, is looked at again.
+    let mut observed = new_reads > 0 || shared.progress.staged(node).is_some();
     for &(request, region) in &local.value_reads[new_reads..] {
         crate::work_count::add(|work| work.stamp_lookups += 1);
         if local.stamped.insert((request, region)) {
-            let versions = shared_span_versions_at(
+            let found = crate::contract::shared_span_at(
                 state,
                 shared.progress,
                 region,
                 Some(shared.requirements),
                 node,
             );
+            let versions = found.versions;
+            observed |= found.observed || versions.pending > 0;
             let mut boundary_caches = if versions.boundary_cache > 0 || versions.imported_cache > 0
             {
                 crate::contract::boundary_ancestry_at(state, shared.progress, region)
@@ -8750,19 +8757,17 @@ fn evaluate_with(
             }
         }
     }
-    for dependency in &local.read_stamps {
-        for observation in
-            crate::contract::observation_ancestry_at(
-            state,
-            shared.progress,
-            dependency.region,
-            Some(shared.requirements),
-        )
-        {
+    let ancestry = local.read_stamps.iter().flat_map(|read| {
+        crate::contract::observation_ancestry_at(state, shared.progress, read.region)
+    });
+    if observed {
+        for observation in ancestry {
             if !reads.observations.contains(&observation) {
                 reads.observations.push(observation);
             }
         }
+    } else {
+        debug_assert_eq!(ancestry.count(), 0, "no formula read by {at:?} holds an observation");
     }
     if reads.observations.iter().any(|read| read.external_cache) {
         reads.external_cache = true;

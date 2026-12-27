@@ -1178,11 +1178,25 @@ pub(crate) struct Progress {
     footprints: crate::spill::Footprints,
     /// The versions of areas already walked, which every change below keeps true.
     pub(crate) spans: crate::span_memo::SpanMemo,
+    /// Under what every step so far ran, while no staged result has been replaced, taken back or
+    /// scheduled again and none fills cells beside its own ([`Progress::settled`]).
+    settled: Settled,
     observations: Mutex<ObservationSnapshots>,
     /// The lines its exact lookups have searched.
     pub(crate) lines: crate::lines::Lines,
     /// What happened to each node since [`Progress::keep_journal`], for the segment index.
     journal: Option<Vec<(NodeId, Standing)>>,
+}
+
+/// Whether what the staged results read still stands as they read it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Settled {
+    /// No step has run and nothing is staged yet.
+    #[default]
+    Unread,
+    Under(crate::span_memo::SpanView),
+    /// Something happened after which each read is looked at again.
+    No,
 }
 
 /// One change the journal of a [`Progress`] holds.
@@ -1208,6 +1222,7 @@ impl Progress {
             scheduled: 0,
             footprints: crate::spill::Footprints::default(),
             spans: crate::span_memo::SpanMemo::default(),
+            settled: Settled::Unread,
             observations: Mutex::default(),
             lines: Default::default(),
             journal: None,
@@ -1239,6 +1254,7 @@ impl Progress {
         }
         if self.status(node) != SCHEDULED {
             self.spans.clear();
+            self.unsettle();
         }
         self.status.insert(node.slot(), SCHEDULED);
         self.note(node, Standing::Open);
@@ -1261,10 +1277,34 @@ impl Progress {
     pub(crate) fn set_footprint(&mut self, node: NodeId, filled: Option<GridArea>) {
         if self.footprints.remove(node).is_some() {
             self.spans.clear();
+            self.unsettle();
         }
         if let Some(area) = filled {
+            self.settled = Settled::No;
             self.spans.drop_meeting(area);
             self.footprints.insert(node, area);
+        }
+    }
+
+    /// Whether each area a staged result read without waiting still has the versions it read. By the
+    /// rules that keep an area walked once ([`crate::span_memo`]) a scheduled formula's first result
+    /// touches no such area, so nothing did as long as nothing else happened; `view` tells that the
+    /// state and the requirements are those every step ran under.
+    pub(crate) fn settled(&self, view: crate::span_memo::SpanView) -> bool {
+        self.settled == Settled::Under(view)
+    }
+    /// Each step says under what it reads: the state may change between two.
+    pub(crate) fn settle_under(&mut self, view: crate::span_memo::SpanView) {
+        self.settled = match self.settled {
+            Settled::Unread => Settled::Under(view),
+            Settled::Under(held) if held == view => self.settled,
+            _ => Settled::No,
+        };
+    }
+    /// A formula is scheduled or taken out, which nothing could have read before the first step.
+    fn unsettle(&mut self) {
+        if self.settled != Settled::Unread {
+            self.settled = Settled::No;
         }
     }
 
@@ -1276,6 +1316,11 @@ impl Progress {
         // A waiting formula's first result changes no area held: none holds a waiting formula.
         if self.status(node) != SCHEDULED {
             self.spans.clear();
+            self.settled = Settled::No;
+        }
+        // A result staged before the first step was read under something else.
+        if self.settled == Settled::Unread {
+            self.settled = Settled::No;
         }
         self.staged.insert(node.slot(), (node, result));
         self.status.insert(node.slot(), EVALUATED);
@@ -1289,6 +1334,7 @@ impl Progress {
             self.scheduled -= 1;
         }
         self.spans.clear();
+        self.unsettle();
         self.status.remove(node.slot());
         self.staged.remove(node.slot());
         self.footprints.remove(node);

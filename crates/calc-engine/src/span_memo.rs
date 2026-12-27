@@ -426,7 +426,7 @@ mod tests {
                 given.is_none_or(|given| given == now),
                 "{name}: what is held stands"
             );
-            let found = crate::contract::observation_ancestry_at(state, &progress, area, None);
+            let found = crate::contract::observation_ancestry_at(state, &progress, area);
             assert_eq!(found.is_empty(), !now.observed, "{name}: observations");
         };
         after("another formula's result fills the area", &|progress| {
@@ -461,7 +461,7 @@ mod tests {
                 .get(view, area)
                 .is_some_and(|held| held.observed)
         );
-        let found = crate::contract::observation_ancestry_at(state, &progress, area, None);
+        let found = crate::contract::observation_ancestry_at(state, &progress, area);
         assert_eq!(found.len(), 1);
     }
 }
