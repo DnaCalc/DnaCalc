@@ -97,6 +97,10 @@ for q in ('queue', 'hqueue'):
     work = open(f).read().split() if mtime(f) else []
     if work and q + '.sh' not in alive:
         out['lanes'].append([q, (time.time() - mtime(f)) / 86400, [work[0] + ' waits in it and it is ' + ('stopped on purpose' if mtime(f[:-3] + 'stop') else 'not running')]])
+# 27 Dec: log rotation on dna-firehorse had failed every night since 14 October, and an updater most nights since 20 October
+units = lambda *a: subprocess.run(['systemctl', *a, '--no-legend', '--plain', '--no-pager'], capture_output=True, text=True).stdout
+out['failed'] = [u for who in ([], ['--user']) for u in re.findall(r'^(\S+)\.service', units(*who, 'list-units', '--state=failed'), re.M)
+                 if u + '.timer' in units(*who, 'list-timers', '--all')]
 s = os.statvfs('/'); out['free_gb'] = s.f_bavail * s.f_frsize / 1e9
 out['nightly'] = (open(H + '/nightly-build/nights.tsv').read().rstrip().splitlines() or [''])[-1].split('\t') if mtime(H + '/nightly-build/nights.tsv') else None
 out['green'] = ([l.split('\t') for l in open(H + '/nightly-build/nights.tsv').read().splitlines() if l.split('\t')[2:3] == ['green']] or [None])[-1] if mtime(H + '/nightly-build/nights.tsv') else None
@@ -151,6 +155,8 @@ def check_stopped(hosts, open_beads):
             yield age(s['newest']), f'the fuzzer last ran {day(age(s["newest"]))} ago' + (f' ({" and ".join(s["stopped"])})' if s['stopped'] else '')
         if h['free_gb'] < 12:
             yield 50, f'{name} has {h["free_gb"]:.0f} GB free'
+        if h.get('failed'):
+            yield 40, f'{name}: scheduled jobs whose last run failed: {", ".join(h["failed"])} (journalctl -u, or --user -u)'
     # 20 Dec: AGENTS.md said keepers checked all of master every ten minutes; the last one had stopped on 24 November.
     # Now the nightly build (tools/xtask/src/nightly.rs) runs once a night on dna-koderbot and writes one line.
     last = max((h['nightly'] for h in hosts.values() if h and h.get('nightly') and h['nightly'][0][:2] == '20'), default=None)
@@ -322,7 +328,7 @@ def check_public(hosts, open_beads):
         rev = get('https://handbook.dnacalc.com/api/build.json')['source_revision']
         pin = get(f'https://raw.githubusercontent.com/DnaCalc/ExcelFunctionsHandbook/{rev}/tools/efh-engine/source.json')['revision']
         if not pin.startswith(good) and when(pin) < when(good):
-            yield (time.time() - when(pin)) / 86400, f'handbook.dnacalc.com computes with {pin[:9]}, not {good[:9]} (the newest nightly build that passed): pin it in ExcelFunctionsHandbook tools/efh-engine/source.json (revision and `git archive {good[:9]} | sha256sum` on dna-koderbot), push, run ~/codex-runs/handbook-daily/handbook-daily.sh there'
+            yield (time.time() - when(pin)) / 86400, f'handbook.dnacalc.com computes with {pin[:9]}, not {good[:9]} (the newest nightly build that passed): pin it in ExcelFunctionsHandbook tools/efh-engine/source.json (revision and `git archive {good[:9]} | sha256sum` on dna-koderbot) and make the Cargo.lock beside it from that commit\'s own, push, run ~/codex-runs/handbook-daily/handbook-daily.sh there'
     except Exception as e:
         yield 99, f'handbook.dnacalc.com engine: {e}'
     built = [os.path.getmtime(f) for f in glob.glob(os.path.join(ROOT, '..', 'codex-runs', '*', 'installer', '**', '*.msi'), recursive=True)]
