@@ -245,6 +245,7 @@ pub mod conditional;
 mod chart_points;
 mod number_width;
 mod row_growth;
+mod row_major;
 pub use number_width::{sample_text, widen_for_number};
 mod copy;
 mod entry;

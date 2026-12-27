@@ -1432,7 +1432,7 @@ impl RecalcWork {
     fn iterative_range(&self) -> bool {
         self.iteration.enabled()
             && matches!(self.admission.scope, CalcScope::Range(_))
-            && self.admission.selection != EvalSelection::FormulaEntry
+            && !self.admission.selection.enters_cycles()
     }
 
     /// Makes `nodes` formulas on a cycle, each starting from its last calculated value in `state`
@@ -1572,6 +1572,9 @@ fn begin_with_scope(
     if requested_selection == EvalSelection::FormulaEntry
         && !matches!(&scope, CalcScope::Range(areas) if areas.len() == 1 && areas[0].cell_count() == 1)
     {
+        return Err(StartError::InvalidScope { sheet: None });
+    }
+    if requested_selection == EvalSelection::SinglePass && !matches!(&scope, CalcScope::Range(_)) {
         return Err(StartError::InvalidScope { sheet: None });
     }
     let sheets: Vec<_> = match &scope {
@@ -1748,8 +1751,8 @@ fn begin_with_scope(
         state.contract.invalidate(state.by_anchor.values().copied());
         state.pending.extend(state.by_anchor.values().copied());
     }
-    let selection = if requested_selection == EvalSelection::FormulaEntry {
-        // Entry cannot consume a pending workbook-wide rebuild demand.
+    let selection = if requested_selection.enters_cycles() {
+        // Entry, or one pass over a range, cannot consume a pending workbook-wide rebuild demand.
         requested_selection
     } else if std::mem::take(&mut state.contract.force_all) {
         EvalSelection::ForceAll
@@ -1779,7 +1782,10 @@ fn begin_with_scope(
         state.contract.invalidate(affected.iter().copied());
         state.pending.extend(affected);
     }
-    let iteration = inputs.definitions().iteration();
+    let iteration = match inputs.definitions().iteration() {
+        settings if selection == EvalSelection::SinglePass => IterationSettings::new(true, 1, settings.max_change()),
+        settings => settings,
+    };
     if iteration.enabled() && !selection.forces_all() && !matches!(scope, CalcScope::Workbook) {
         // The cycles here go on by themselves: what reads them elsewhere shows an earlier value then.
         let cycles: BTreeSet<_> = state
@@ -1880,7 +1886,7 @@ fn begin_with_scope(
         Some(state.closure_edge_limit),
         // A Manual range calculation refuses the cycles and evaluates their readers once.
         iteration.enabled()
-            && (!matches!(&scope, CalcScope::Range(_)) || selection == EvalSelection::FormulaEntry),
+            && (!matches!(&scope, CalcScope::Range(_)) || selection.enters_cycles()),
     );
     state.readers_cache = cache;
     let Scheduled {
@@ -1895,7 +1901,7 @@ fn begin_with_scope(
     if iteration.enabled()
         && !cyclic.is_empty()
         && matches!(&scope, CalcScope::Range(_))
-        && selection != EvalSelection::FormulaEntry
+        && !selection.enters_cycles()
     {
         if poststate != RangePostState::StillRequired {
             return Err(iterative_range_refusal());
@@ -3880,7 +3886,10 @@ pub fn finish(
         state.cycle_members.extend(work.cyclic);
     }
     update_circular_reported(state, &was_circular, &work.kept);
-    state.last_calculation_iterated = work.iteration.enabled();
+    // One pass over a range says nothing about how the workbook's cycles were calculated.
+    if work.admission.selection != EvalSelection::SinglePass {
+        state.last_calculation_iterated = work.iteration.enabled();
+    }
     state.published_mode = Some(work.calculation.mode().clone());
     spill_changes.sort_by_key(|change| change.anchor);
     if let Some(evidence) = &mut differences {

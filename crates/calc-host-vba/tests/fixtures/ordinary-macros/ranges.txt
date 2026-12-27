@@ -40,6 +40,10 @@ Dim c As Range: Set c = Range("A2:A6").SpecialCells(xlCellTypeFormulas): r = Err
 Call Seed: r = Range("A:A").Find("zzz") Is Nothing
 # find_last | $E$6
 Call Seed: r = Cells.Find("*", SearchOrder:=xlByRows, SearchDirection:=xlPrevious).Address(True, True)
+# find_what_a_cell_holds | $E$4 $B$6 North*
+Call Seed: Range("G1").Value = "North": Range("G2").Value = 2
+r = Range("E1:E6").Find(Range("G1")).Address & " " & Range("B1:B6").Find(LookAt:=xlWhole, What:=Range("G2")).Address
+Range("H1").Value = "North*": Range("E1:E6").Replace Range("G1"), Range("H1"), xlWhole: r = r & " " & Range("E6").Value
 # findnext | $E$2$E$3$E$5
 Seed
 Dim c As Range, f As String: Set c = Range("E1:E6").Find("West", LookIn:=xlValues, LookAt:=xlWhole)

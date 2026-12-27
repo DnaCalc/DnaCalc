@@ -1,0 +1,91 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "lifted-text-fresh",
+ "shape": [
+  "lifting"
+ ],
+ "description": "The limit of 255 on texts of an element, asked with other formulas than the rule came from, and HYPERLINK over ranges and arrays.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Grid",
+    "cells": {
+     "A1": 300,
+     "A2": "=REPT(\"m\",A1)",
+     "A3": "word",
+     "A4": "=1/0",
+     "A5": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+     "A6": 3,
+     "A7": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+     "A8": true,
+     "C1": "=TEXTJOIN(\"|\",FALSE,LET(v,ERROR.TYPE({\"a\";#N/A}),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C2": "=TEXTJOIN(\"|\",FALSE,LET(v,ERROR.TYPE(A2&{\"\";\"b\"}),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C3": "=TEXTJOIN(\"|\",FALSE,LET(v,ERROR.TYPE(VSTACK(A2,A3,A4)),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C4": "=TEXTJOIN(\"|\",FALSE,LET(v,ERROR.TYPE(A2),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C5": "=TEXTJOIN(\"|\",FALSE,LET(v,ERROR.TYPE(SEQUENCE(1)&A2),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C6": "=TEXTJOIN(\"|\",FALSE,LET(v,ERROR.TYPE(IF({1;0},A2,A4)),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C7": "=TEXTJOIN(\"|\",FALSE,LET(v,ERROR.TYPE(A5:A8),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C8": "=TEXTJOIN(\"|\",FALSE,LET(v,IFERROR(ERROR.TYPE(A2:A8),\"none\"),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C9": "=TEXTJOIN(\"|\",FALSE,LET(v,IFNA(A2:A8,A5),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C10": "=TEXTJOIN(\"|\",FALSE,LET(v,IFNA(HSTACK(A3,NA()),A7),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C11": "=TEXTJOIN(\"|\",FALSE,LET(v,IFNA(HSTACK(A3,NA()),A5),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C12": "=TEXTJOIN(\"|\",FALSE,LET(v,IFNA(HSTACK(A5,NA()),1),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C13": "=TEXTJOIN(\"|\",FALSE,LET(v,IFNA(XLOOKUP({\"word\";\"no\"},A3:A4,A2:A3),\"none\"),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C14": "=TEXTJOIN(\"|\",FALSE,LET(v,IFNA(XLOOKUP({\"word\";\"no\"},A3:A4,A2:A3),A2),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C15": "=TEXTJOIN(\"|\",FALSE,LET(v,IFNA(REPT(\"p\",{255;256;10}),\"q\"),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C16": "=TEXTJOIN(\"|\",FALSE,LET(v,IFNA(IFERROR(A2:A4,\"in\"),\"out\"),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C17": "=TEXTJOIN(\"|\",FALSE,LET(v,IFNA(NA(),A2:A7),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C18": "=TEXTJOIN(\"|\",FALSE,LET(v,IFNA(NA(),A2),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C19": "=TEXTJOIN(\"|\",FALSE,LET(v,IFERROR(REPT(\"p\",{255;256;10}),\"q\"),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C20": "=TEXTJOIN(\"|\",FALSE,LET(v,IFERROR(1/{0;1},REPT(\"p\",255)),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C21": "=TEXTJOIN(\"|\",FALSE,LET(v,IFERROR(1/{0;1},REPT(\"p\",256)),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C22": "=TEXTJOIN(\"|\",FALSE,LET(v,IFERROR(1/0,A2:A7),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C23": "=TEXTJOIN(\"|\",FALSE,LET(v,IFERROR(1/0,A2),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C24": "=TEXTJOIN(\"|\",FALSE,LET(v,IFERROR(IFNA(A2:A4,\"in\"),\"out\"),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C25": "=TEXTJOIN(\"|\",FALSE,LET(v,IFERROR(A2:A4,A5:A7),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C26": "=TEXTJOIN(\"|\",FALSE,LET(v,IFERROR(SEQUENCE(1)&A2,\"one\"),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C27": "=TEXTJOIN(\"|\",FALSE,LET(v,IFERROR(A2:A4,IFERROR(A5:A7,\"x\")),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C28": "=TEXTJOIN(\"|\",FALSE,LET(v,IFERROR(MID(A2,{1;50},{255;256}),\"no\"),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C29": "=TEXTJOIN(\"|\",FALSE,LET(v,CHOOSE({1,2;2,1},A2,A3),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C30": "=TEXTJOIN(\"|\",FALSE,LET(v,CHOOSE(IF(A6:A7=3,1,2),A7,A5),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C31": "=TEXTJOIN(\"|\",FALSE,LET(v,CHOOSE({3;2;1},A2,A3,A5),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C32": "=TEXTJOIN(\"|\",FALSE,LET(v,LEN(CHOOSE({1;1},A7,1)),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C33": "=TEXTJOIN(\"|\",FALSE,LET(v,CHOOSE({1;2},A4,A2),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C34": "=TEXTJOIN(\"|\",FALSE,LET(v,IFERROR(CHOOSE({1;2},A2,A3),\"was long\"),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C35": "=TEXTJOIN(\"|\",FALSE,LET(v,HYPERLINK({\"a\";\"b\"},{\"c\";\"d\"}),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C36": "=TEXTJOIN(\"|\",FALSE,LET(v,HYPERLINK(A3:A4,A3:A4),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C37": "=TEXTJOIN(\"|\",FALSE,LET(v,HYPERLINK(\"a\",A6:A8),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C38": "=TEXTJOIN(\"|\",FALSE,LET(v,HYPERLINK({\"a\";\"b\"},A6:A7),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C39": "=TEXTJOIN(\"|\",FALSE,LET(v,HYPERLINK({\"a\";\"b\"},\"t\"),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C40": "=TEXTJOIN(\"|\",FALSE,LET(v,HYPERLINK({\"a\";\"b\"}),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C41": "=TEXTJOIN(\"|\",FALSE,LET(v,HYPERLINK(A6:A7),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C42": "=TEXTJOIN(\"|\",FALSE,LET(v,HYPERLINK(\"a\",{1,2;3,4}),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C43": "=TEXTJOIN(\"|\",FALSE,LET(v,HYPERLINK({\"a\",\"b\"},{\"c\";\"d\"}),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C44": "=TEXTJOIN(\"|\",FALSE,LET(v,HYPERLINK({\"a\";\"b\";\"c\"},{\"c\";\"d\"}),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C45": "=TEXTJOIN(\"|\",FALSE,LET(v,HYPERLINK(\"a\",+A6:A8),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))",
+     "C46": "=TEXTJOIN(\"|\",FALSE,LET(v,HYPERLINK(A6:A7,HSTACK(A6,A7)),IF(ISERROR(v),\"E\"&ERROR.TYPE(v),IF(LEN(v)>20,LEN(v)&LEFT(v,1),v))))"
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "Grid!A1",
+   254
+  ],
+  [
+   "set",
+   "Grid!A1",
+   255
+  ],
+  [
+   "set",
+   "Grid!A1",
+   256
+  ],
+  [
+   "calculate-full"
+  ]
+ ]
+}

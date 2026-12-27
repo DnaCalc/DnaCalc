@@ -1,0 +1,74 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "row-major-circle",
+ "shape": [
+  "order",
+  "cycle"
+ ],
+ "description": "A circle inside the range, with iteration on and off.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Grid",
+    "cells": {
+     "A1": 0,
+     "B1": "=C1+1",
+     "C1": "=IF(A1,B1*2,0)",
+     "D1": "=D1+1",
+     "B2": "=C2+B1",
+     "C2": "=A1+5"
+    }
+   }
+  ],
+  "iteration": [
+   true,
+   3,
+   0.001
+  ]
+ },
+ "steps": [
+  [
+   "calc-mode",
+   "manual"
+  ],
+  [
+   "set",
+   "Grid!A1",
+   1
+  ],
+  [
+   "calculate-row-major",
+   "Grid!B1:C1"
+  ],
+  [
+   "calculate-row-major",
+   "Grid!B1:C1"
+  ],
+  [
+   "calculate-row-major",
+   "Grid!D1"
+  ],
+  [
+   "calculate-range",
+   "Grid!D1"
+  ],
+  [
+   "calculate-row-major",
+   "Grid!B1:D2"
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "iteration",
+   false
+  ],
+  [
+   "calculate-row-major",
+   "Grid!B1:C2"
+  ],
+  [
+   "calculate"
+  ]
+ ]
+}

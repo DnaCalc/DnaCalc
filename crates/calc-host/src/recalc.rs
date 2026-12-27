@@ -247,7 +247,10 @@ fn step_inner(
                 let scope = host.transformed_calculation_scope.take().unwrap_or(scope);
                 let poststate = if host.calc_mode() == CalcMode::Manual
                     && matches!(scope, calc_engine::CalcScope::Range(_))
-                    && selection == calc_engine::EvalSelection::ForceAll
+                    && matches!(
+                        selection,
+                        calc_engine::EvalSelection::ForceAll | calc_engine::EvalSelection::SinglePass
+                    )
                 {
                     calc_engine::contract::RangePostState::StillRequired
                 } else {

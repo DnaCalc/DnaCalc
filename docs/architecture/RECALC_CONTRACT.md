@@ -135,6 +135,11 @@ Iteration and data tables return named bounded unsupported outcomes in the slice
 `CalcRange`, following P02's isolated run (O, 20527 safe mode). Automatic mode admits edit-triggered work
 before a later explicit range command; it must not inherit the Manual normalization blindly.
 `CalculateRowMajorOrder` is separate: P02's reversed chain returned 3 versus dependency-aware range's 11.
+It runs each formula of the range once, in reading order, on the values the cells hold, a member of a cycle included,
+whatever the iteration settings: `EvalSelection::SinglePass`, one admission per run of formulas that read none of the
+later ones (`calc-host` `row_major.rs`). Under automatic calculation both range methods are `CalcNow`: volatile formulas and
+cycles of the whole workbook go on, and nothing else runs (O, 20729, engine cases `row-major-*` and `circle-automatic`; P02
+`auto-range`, `auto-rowmajor`).
 
 | State, event | Transition |
 |---|---|

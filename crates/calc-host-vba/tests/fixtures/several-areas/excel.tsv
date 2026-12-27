@@ -1,0 +1,121 @@
+version	16.0.20729 27
+Value of C2:C3,E5:E6	done C2 =A1+$A$1; C3 =A2+$A$1; E5 =C4+$A$1; E6 =C5+$A$1; 
+Value of E5:E6,C2:C3	done E5 =A1+$A$1; E6 =A2+$A$1; C2 =#REF!+$A$1; C3 =#REF!+$A$1; 
+Value of C2:D3,C6:D7	done C2 =A1+$A$1; D2 =B1+$A$1; C3 =A2+$A$1; D3 =B2+$A$1; C6 =A5+$A$1; D6 =B5+$A$1; C7 =A6+$A$1; D7 =B6+$A$1; 
+Value of C2,E5	done C2 =A1+$A$1; E5 =C4+$A$1; 
+Value of C2:C4,C3:C5	done C2 =A1+$A$1; C3 =A2+$A$1; C4 =A3+$A$1; C3 =A2+$A$1; C4 =A3+$A$1; C5 =A4+$A$1; 
+Value2 of C2:C3,E5:E6	done C2 =A1+$A$1; C3 =A2+$A$1; E5 =C4+$A$1; E6 =C5+$A$1; 
+Value2 of E5:E6,C2:C3	done E5 =A1+$A$1; E6 =A2+$A$1; C2 =#REF!+$A$1; C3 =#REF!+$A$1; 
+Value2 of C2:D3,C6:D7	done C2 =A1+$A$1; D2 =B1+$A$1; C3 =A2+$A$1; D3 =B2+$A$1; C6 =A5+$A$1; D6 =B5+$A$1; C7 =A6+$A$1; D7 =B6+$A$1; 
+Value2 of C2,E5	done C2 =A1+$A$1; E5 =C4+$A$1; 
+Value2 of C2:C4,C3:C5	done C2 =A1+$A$1; C3 =A2+$A$1; C4 =A3+$A$1; C3 =A2+$A$1; C4 =A3+$A$1; C5 =A4+$A$1; 
+Formula of C2:C3,E5:E6	done C2 =A1+$A$1; C3 =A2+$A$1; E5 =C4+$A$1; E6 =C5+$A$1; 
+Formula of E5:E6,C2:C3	done E5 =A1+$A$1; E6 =A2+$A$1; C2 =#REF!+$A$1; C3 =#REF!+$A$1; 
+Formula of C2:D3,C6:D7	done C2 =A1+$A$1; D2 =B1+$A$1; C3 =A2+$A$1; D3 =B2+$A$1; C6 =A5+$A$1; D6 =B5+$A$1; C7 =A6+$A$1; D7 =B6+$A$1; 
+Formula of C2,E5	done C2 =A1+$A$1; E5 =C4+$A$1; 
+Formula of C2:C4,C3:C5	done C2 =A1+$A$1; C3 =A2+$A$1; C4 =A3+$A$1; C3 =A2+$A$1; C4 =A3+$A$1; C5 =A4+$A$1; 
+FormulaLocal of C2:C3,E5:E6	done C2 =A1+$A$1; C3 =A2+$A$1; E5 =C4+$A$1; E6 =C5+$A$1; 
+FormulaLocal of E5:E6,C2:C3	done E5 =A1+$A$1; E6 =A2+$A$1; C2 =#REF!+$A$1; C3 =#REF!+$A$1; 
+FormulaLocal of C2:D3,C6:D7	done C2 =A1+$A$1; D2 =B1+$A$1; C3 =A2+$A$1; D3 =B2+$A$1; C6 =A5+$A$1; D6 =B5+$A$1; C7 =A6+$A$1; D7 =B6+$A$1; 
+FormulaLocal of C2,E5	done C2 =A1+$A$1; E5 =C4+$A$1; 
+FormulaLocal of C2:C4,C3:C5	done C2 =A1+$A$1; C3 =A2+$A$1; C4 =A3+$A$1; C3 =A2+$A$1; C4 =A3+$A$1; C5 =A4+$A$1; 
+Formula2 of C2:C3,E5:E6	done C2 =A1+$A$1; C3 =A2+$A$1; E5 =C4+$A$1; E6 =C5+$A$1; 
+Formula2 of E5:E6,C2:C3	done E5 =A1+$A$1; E6 =A2+$A$1; C2 =#REF!+$A$1; C3 =#REF!+$A$1; 
+Formula2 of C2:D3,C6:D7	done C2 =A1+$A$1; D2 =B1+$A$1; C3 =A2+$A$1; D3 =B2+$A$1; C6 =A5+$A$1; D6 =B5+$A$1; C7 =A6+$A$1; D7 =B6+$A$1; 
+Formula2 of C2,E5	done C2 =A1+$A$1; E5 =C4+$A$1; 
+Formula2 of C2:C4,C3:C5	done C2 =A1+$A$1; C3 =A2+$A$1; C4 =A3+$A$1; C3 =A2+$A$1; C4 =A3+$A$1; C5 =A4+$A$1; 
+FormulaR1C1 of C2:C3,E5:E6	done C2 =A1+$A$1; C3 =A2+$A$1; E5 =C4+$A$1; E6 =C5+$A$1; 
+FormulaR1C1Local of C2:C3,E5:E6	done C2 =A1+$A$1; C3 =A2+$A$1; E5 =C4+$A$1; E6 =C5+$A$1; 
+two formulas in a list	done C2 =A1; C3 =A2; E5 =A1; E6 =A2; 
+two formulas in a column	done C2 =A1; C3 =B1; E5 =A1; E6 =A2; 
+a column of formulas over two columns	done C2 =A1; D2 =B1; C3 =B1; D3 =C1; 
+a range where one cell is meant, Value	done C2 =A1:A5*2; C3 =A2:A6*2; =@A1:A5*2
+with another cell active	done C2 =A1; C3 =A2; 
+a control on a sheet that isn't shown	done 144 120
+a control under a tall row	done 48 51
+SpecialEffect	2 Sheet1
+each cell, one row deleted	done A1=1 A2=2 A3=4 A4=5 A5=6 
+each row, three deleted	done A1 A2 A3 
+each cell, one row inserted	done A1=1 A2=2 A3=2 A4=3 A5=4 
+each cell, all rows deleted	done A1 A2 
+Application, kind 2 [], no argument	done String
+Application, kind 2 [], one argument	error 451 Property let procedure not defined and property get procedure did not return an object Empty
+Range, kind 2 [], 7	done Empty A1=5 A7=
+Collection, kind 2 [], 1	error 438 Object doesn't support this property or method Empty
+Application, kind 2 [_Default], no argument	done String
+Application, kind 2 [_Default], one argument	error 451 Property let procedure not defined and property get procedure did not return an object Empty
+Range, kind 2 [_Default], 7	done Empty A1=5 A7=
+Collection, kind 2 [_Default], 1	error 438 Object doesn't support this property or method Empty
+Application, kind 2 [Item], no argument	error 438 Object doesn't support this property or method Empty
+Application, kind 2 [Item], one argument	error 438 Object doesn't support this property or method Empty
+Range, kind 2 [Item], 7	done Empty A1=5 A7=
+Collection, kind 2 [Item], 1	error 438 Object doesn't support this property or method Empty
+Application, kind 2 [ ], no argument	error 438 Object doesn't support this property or method Empty
+Application, kind 2 [ ], one argument	error 438 Object doesn't support this property or method Empty
+Range, kind 2 [ ], 7	error 438 Object doesn't support this property or method Empty A1=5 A7=
+Collection, kind 2 [ ], 1	error 438 Object doesn't support this property or method Empty
+Application, kind 2 [Nowhere], no argument	error 438 Object doesn't support this property or method Empty
+Application, kind 2 [Nowhere], one argument	error 438 Object doesn't support this property or method Empty
+Range, kind 2 [Nowhere], 7	error 438 Object doesn't support this property or method Empty A1=5 A7=
+Collection, kind 2 [Nowhere], 1	error 438 Object doesn't support this property or method Empty
+Application, kind 4 [], no argument	error 446 Object doesn't support named arguments Empty
+Application, kind 4 [], one argument	error 450 Wrong number of arguments or invalid property assignment Empty
+Range, kind 4 [], 7	done Empty A1=7 A7=
+Collection, kind 4 [], 1	error 438 Object doesn't support this property or method Empty
+Application, kind 4 [_Default], no argument	error 446 Object doesn't support named arguments Empty
+Application, kind 4 [_Default], one argument	error 450 Wrong number of arguments or invalid property assignment Empty
+Range, kind 4 [_Default], 7	done Empty A1=7 A7=
+Collection, kind 4 [_Default], 1	error 438 Object doesn't support this property or method Empty
+Application, kind 4 [Item], no argument	error 446 Object doesn't support named arguments Empty
+Application, kind 4 [Item], one argument	error 438 Object doesn't support this property or method Empty
+Range, kind 4 [Item], 7	error 450 Wrong number of arguments or invalid property assignment Empty A1=5 A7=
+Collection, kind 4 [Item], 1	error 438 Object doesn't support this property or method Empty
+Application, kind 4 [ ], no argument	error 446 Object doesn't support named arguments Empty
+Application, kind 4 [ ], one argument	error 438 Object doesn't support this property or method Empty
+Range, kind 4 [ ], 7	error 438 Object doesn't support this property or method Empty A1=5 A7=
+Collection, kind 4 [ ], 1	error 438 Object doesn't support this property or method Empty
+Application, kind 4 [Nowhere], no argument	error 446 Object doesn't support named arguments Empty
+Application, kind 4 [Nowhere], one argument	error 438 Object doesn't support this property or method Empty
+Range, kind 4 [Nowhere], 7	error 438 Object doesn't support this property or method Empty A1=5 A7=
+Collection, kind 4 [Nowhere], 1	error 438 Object doesn't support this property or method Empty
+Application, kind 8 [], no argument	error 446 Object doesn't support named arguments Empty
+Application, kind 8 [], one argument	error 450 Wrong number of arguments or invalid property assignment Empty
+Range, kind 8 [], 7	error 438 Object doesn't support this property or method Empty A1=5 A7=
+Collection, kind 8 [], 1	error 438 Object doesn't support this property or method Empty
+Application, kind 8 [_Default], no argument	error 446 Object doesn't support named arguments Empty
+Application, kind 8 [_Default], one argument	error 450 Wrong number of arguments or invalid property assignment Empty
+Range, kind 8 [_Default], 7	error 438 Object doesn't support this property or method Empty A1=5 A7=
+Collection, kind 8 [_Default], 1	error 438 Object doesn't support this property or method Empty
+Application, kind 8 [Item], no argument	error 446 Object doesn't support named arguments Empty
+Application, kind 8 [Item], one argument	error 438 Object doesn't support this property or method Empty
+Range, kind 8 [Item], 7	error 438 Object doesn't support this property or method Empty A1=5 A7=
+Collection, kind 8 [Item], 1	error 438 Object doesn't support this property or method Empty
+Application, kind 8 [ ], no argument	error 446 Object doesn't support named arguments Empty
+Application, kind 8 [ ], one argument	error 438 Object doesn't support this property or method Empty
+Range, kind 8 [ ], 7	error 438 Object doesn't support this property or method Empty A1=5 A7=
+Collection, kind 8 [ ], 1	error 438 Object doesn't support this property or method Empty
+Application, kind 8 [Nowhere], no argument	error 446 Object doesn't support named arguments Empty
+Application, kind 8 [Nowhere], one argument	error 438 Object doesn't support this property or method Empty
+Range, kind 8 [Nowhere], 7	error 438 Object doesn't support this property or method Empty A1=5 A7=
+Collection, kind 8 [Nowhere], 1	error 438 Object doesn't support this property or method Empty
+Application, kind 1 [], no argument	error 438 Object doesn't support this property or method Empty
+Application, kind 1 [], one argument	error 438 Object doesn't support this property or method Empty
+Range, kind 1 [], 7	error 438 Object doesn't support this property or method Empty A1=5 A7=
+Collection, kind 1 [], 1	done String
+Application, kind 1 [_Default], no argument	error 438 Object doesn't support this property or method Empty
+Application, kind 1 [_Default], one argument	error 438 Object doesn't support this property or method Empty
+Range, kind 1 [_Default], 7	error 438 Object doesn't support this property or method Empty A1=5 A7=
+Collection, kind 1 [_Default], 1	error 438 Object doesn't support this property or method Empty
+Application, kind 1 [Item], no argument	error 438 Object doesn't support this property or method Empty
+Application, kind 1 [Item], one argument	error 438 Object doesn't support this property or method Empty
+Range, kind 1 [Item], 7	error 438 Object doesn't support this property or method Empty A1=5 A7=
+Collection, kind 1 [Item], 1	done String
+Application, kind 1 [ ], no argument	error 438 Object doesn't support this property or method Empty
+Application, kind 1 [ ], one argument	error 438 Object doesn't support this property or method Empty
+Range, kind 1 [ ], 7	error 438 Object doesn't support this property or method Empty A1=5 A7=
+Collection, kind 1 [ ], 1	error 438 Object doesn't support this property or method Empty
+Application, kind 1 [Nowhere], no argument	error 438 Object doesn't support this property or method Empty
+Application, kind 1 [Nowhere], one argument	error 438 Object doesn't support this property or method Empty
+Range, kind 1 [Nowhere], 7	error 438 Object doesn't support this property or method Empty A1=5 A7=
+Collection, kind 1 [Nowhere], 1	error 438 Object doesn't support this property or method Empty
+end	done

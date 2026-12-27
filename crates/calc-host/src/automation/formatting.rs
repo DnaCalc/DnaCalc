@@ -701,11 +701,13 @@ impl WorkbookAutomation {
 
     fn put_number_format(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         format_arity(call, 1)?;
-        let AutoValue::Text(text) = call.arg(0) else {
-            return Err(AutoError::not_modelled("Range.NumberFormat coercion to a format code", OWNER));
+        let code = match call.arg(0) {
+            AutoValue::Text(text) => String::from_utf16(text.utf16_code_units())
+                .map_err(|_| AutoError::not_modelled("Range.NumberFormat with unpaired UTF-16", OWNER))?,
+            // `NumberFormat = 0` for "0".
+            value => super::report_draw::number(value).map(|number| number.to_string())
+                .map_err(|_| AutoError::not_modelled("Range.NumberFormat coercion to a format code", OWNER))?,
         };
-        let code = String::from_utf16(text.utf16_code_units())
-            .map_err(|_| AutoError::not_modelled("Range.NumberFormat with unpaired UTF-16", OWNER))?;
         let profile = self.metadata()?.formats.profile.filter(|_| call.member.name == "NumberFormat" && in_american(call));
         let code = profile.map_or(code.clone(), |profile| code_of_region(&profile, &code));
         let patch = FormatPatch { number_format: Some(code.clone()), ..Default::default() };

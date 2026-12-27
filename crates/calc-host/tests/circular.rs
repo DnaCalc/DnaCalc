@@ -952,11 +952,11 @@ fn dc_hsa5_11__mixed_range_cancellation_and_supersession_keep_obligations() {
     }
 }
 
-/// The measured partial command applies only to Manual scalar work. An array
+/// The measured partial command applies only to Manual scalar work; under automatic calculation the call is F9. An array
 /// discovered during execution must fail without installing an unmeasured spill.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_hsa5_11__mixed_range_rejects_automatic_and_new_spills() {
+fn dc_hsa5_11__mixed_range_goes_on_in_automatic_and_rejects_new_spills() {
     use calc_host::value::GridArea;
     let bytes = include_bytes!(
         "../../calc-engine/tests/fixtures/excel-calc-probes/P14/eng10-20261104/inputs/E10-Range-mixed-n1-zero.xlsx"
@@ -970,18 +970,19 @@ fn dc_hsa5_11__mixed_range_rejects_automatic_and_new_spills() {
     p14_advance(&mut automatic);
     let sheet = automatic.host().sheets()[0].id();
     let at = |c| CellKey::new(sheet, 1, c).unwrap();
-    let receipt = automatic.dispatch(SkinIntent::CalculateRange {
-        areas: vec![GridArea::new(at(1), at(4)).unwrap()],
-    });
-    assert!(matches!(
-        receipt.recalc,
-        Some(calc_host::HostProgress::Failed(
-            calc_host::RecalcFailed::Refused(calc_engine::StartError::NotModeledScope {
-                owner: "dc-y2o",
-                ..
-            })
-        ))
-    ));
+    // Under automatic calculation the circles of the workbook go on, as with F9 (Excel 16.0.20729, engine case
+    // circle-automatic): this one goes on from where opening left it.
+    let before = p14_visible(&automatic, 1, 1);
+    assert!(
+        automatic
+            .dispatch(SkinIntent::CalculateRange { areas: vec![GridArea::new(at(1), at(4)).unwrap()] })
+            .accepted()
+    );
+    p14_advance(&mut automatic);
+    let after = p14_visible(&automatic, 1, 1);
+    assert_ne!(after, before, "the circle went on");
+    let page = project(automatic.host(), &ProjectionRequest { cells: vec![at(1)] }).unwrap();
+    assert!(page.recalc_failure().is_none());
 
     let mut book = session_without_recalc(bytes);
     assert!(

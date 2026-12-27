@@ -1,0 +1,80 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "lifted-text-choose",
+ "shape": [
+  "lifting"
+ ],
+ "description": "CHOOSE over an array index with long text from cells, ranges, constants and calculated arrays. D lists the length of each element, E for an error.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Grid",
+    "cells": {
+     "A1": 255,
+     "A2": "=REPT(\"x\",A1)",
+     "A3": "key",
+     "A4": "other",
+     "A5": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+     "A6": 1,
+     "A7": 2,
+     "A8": "=REPT(\"ab\",A1/2)",
+     "A9": "=REPT(UNICHAR(128512),(A1-1)/2)",
+     "C1": "=SUMPRODUCT(LEN(IFERROR(CHOOSE({1;2},A2,\"y\"),\"error\")))",
+     "D1": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(CHOOSE({1;2},A2,\"y\")),\"E\"))",
+     "C2": "=SUMPRODUCT(LEN(IFERROR(CHOOSE({1;2},A5,\"y\"),\"error\")))",
+     "D2": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(CHOOSE({1;2},A5,\"y\")),\"E\"))",
+     "C3": "=SUMPRODUCT(LEN(IFERROR(CHOOSE({2;2},A2,\"y\"),\"error\")))",
+     "D3": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(CHOOSE({2;2},A2,\"y\")),\"E\"))",
+     "C4": "=SUMPRODUCT(LEN(IFERROR(CHOOSE({1},A2,\"y\"),\"error\")))",
+     "D4": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(CHOOSE({1},A2,\"y\")),\"E\"))",
+     "C5": "=SUMPRODUCT(LEN(IFERROR(CHOOSE(A6:A7,A2,\"y\"),\"error\")))",
+     "D5": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(CHOOSE(A6:A7,A2,\"y\")),\"E\"))",
+     "C6": "=SUMPRODUCT(LEN(IFERROR(CHOOSE({1;2},A2:A5,\"y\"),\"error\")))",
+     "D6": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(CHOOSE({1;2},A2:A5,\"y\")),\"E\"))",
+     "C7": "=SUMPRODUCT(LEN(IFERROR(CHOOSE({1,2},A2:A5,A3:A6),\"error\")))",
+     "D7": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(CHOOSE({1,2},A2:A5,A3:A6)),\"E\"))",
+     "C8": "=SUMPRODUCT(LEN(IFERROR(CHOOSE(1,A2:A5,\"y\"),\"error\")))",
+     "D8": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(CHOOSE(1,A2:A5,\"y\")),\"E\"))",
+     "C9": "=SUMPRODUCT(LEN(IFERROR(CHOOSE({1,2},VSTACK(A2,\"k\"),A3:A4),\"error\")))",
+     "D9": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(CHOOSE({1,2},VSTACK(A2,\"k\"),A3:A4)),\"E\"))",
+     "C10": "=SUMPRODUCT(LEN(IFERROR(CHOOSE({1;2},A9,\"y\"),\"error\")))",
+     "D10": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(CHOOSE({1;2},A9,\"y\")),\"E\"))",
+     "C11": "=SUMPRODUCT(LEN(IFERROR(CHOOSE({1;2},LET(t,A2,t),\"y\"),\"error\")))",
+     "D11": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(CHOOSE({1;2},LET(t,A2,t),\"y\")),\"E\"))",
+     "C12": "=SUMPRODUCT(LEN(IFERROR(CHOOSE({1;2},INDEX(A2:A5,1),\"y\"),\"error\")))",
+     "D12": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(CHOOSE({1;2},INDEX(A2:A5,1),\"y\")),\"E\"))",
+     "C13": "=SUMPRODUCT(LEN(IFERROR(MAP({1;2},LAMBDA(i,CHOOSE(i,A2,\"y\"))),\"error\")))",
+     "D13": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(MAP({1;2},LAMBDA(i,CHOOSE(i,A2,\"y\")))),\"E\"))",
+     "C14": "=SUMPRODUCT(LEN(IFERROR(CHOOSE({1;2},CHOOSE({1;2},A2,\"y\"),\"z\"),\"error\")))",
+     "D14": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(CHOOSE({1;2},CHOOSE({1;2},A2,\"y\"),\"z\")),\"E\"))",
+     "C15": "=SUMPRODUCT(LEN(IFERROR(VLOOKUP(\"key\",CHOOSE({1,2},A3:A4,VSTACK(A2,\"q\")),2,FALSE),\"error\")))",
+     "D15": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(VLOOKUP(\"key\",CHOOSE({1,2},A3:A4,VSTACK(A2,\"q\")),2,FALSE)),\"E\"))",
+     "C16": "=SUMPRODUCT(LEN(IFERROR(VLOOKUP(\"key\",CHOOSE({1,2},A3:A5,A4:A6),2,FALSE),\"error\")))",
+     "D16": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(VLOOKUP(\"key\",CHOOSE({1,2},A3:A5,A4:A6),2,FALSE)),\"E\"))",
+     "C17": "=SUMPRODUCT(LEN(IFERROR(CHOOSE({1,2,1},A3:A4,A2),\"error\")))",
+     "D17": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(CHOOSE({1,2,1},A3:A4,A2)),\"E\"))"
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "Grid!A1",
+   256
+  ],
+  [
+   "set",
+   "Grid!A1",
+   258
+  ],
+  [
+   "set",
+   "Grid!A1",
+   254
+  ],
+  [
+   "calculate-full"
+  ]
+ ]
+}

@@ -3707,7 +3707,7 @@ fn dc_xepkm__range_value_is_a_currency_where_the_format_holds_the_regions_symbol
     let format_of = |model: &WorkbookAutomation, cell: &ObjectRef| {
         call(model, cell, "NumberFormat", InvokeKind::Get, vec![]).unwrap().as_text().unwrap()
     };
-    let (_host, model) = open(LocaleId::EnZa);
+    let (host, model) = open(LocaleId::EnZa);
     let cell = range(&model, "A1");
     let (red, plain) = ("R#,##0.00;[Red]-R#,##0.00", "R#,##0.00;-R#,##0.00");
     for (code, currency) in [
@@ -3733,6 +3733,7 @@ fn dc_xepkm__range_value_is_a_currency_where_the_format_holds_the_regions_symbol
         ("_-* #,##0.00_-;-* #,##0.00_-;_-* \"-\"??_-;_-@_-", false),
         ("0.00", false),
         ("0 \"Rand\"", false),
+        ("_ * #,##0_ ;_ * \\-#,##0_ ;_ * \"-\"??_ ;_ @_ ", false),
     ] {
         put(&model, &cell, "NumberFormat", AutoValue::text(code)).unwrap();
         for (number, units) in [(123.45678, 1_234_568), (-123.45678, -1_234_568), (0.0, 0)] {
@@ -3743,6 +3744,17 @@ fn dc_xepkm__range_value_is_a_currency_where_the_format_holds_the_regions_symbol
             assert_e6(invoke(&model, &cell, "Value2", vec![]), &Ok(AutoValue::R8(number)));
         }
     }
+    // The Currency style writes no sign after a backslash, so also where the file has lost the style's name this is a number.
+    let mut styles = (**host.session.borrow().host().styles()).clone();
+    let format = Some(styles.cell_formats.len() as u32);
+    let id = 230;
+    styles.number_formats.push(calc_doc_model::NumberFormat { id, code: r"\$#,##0_);[Red]\(\$#,##0\)".into() });
+    styles.cell_formats.push(calc_doc_model::CellFormat { number_format_id: Some(id), xf_id: Some(77), ..Default::default() });
+    let at = at(&host, 1, 1);
+    let edits = vec![CellEdit::Styles(Arc::new(styles)), CellEdit::SetFormat { at, format }];
+    assert!(host.session.borrow_mut().dispatch(SkinIntent::Edit { edits }).accepted());
+    put(&model, &cell, "Value2", AutoValue::R8(12.5)).unwrap();
+    assert_e6(invoke(&model, &cell, "Value", vec![]), &Ok(AutoValue::R8(12.5)));
     // =PMT gives its cell the format by itself.
     let payment = range(&model, "B1");
     put(&model, &payment, "Formula", AutoValue::text("=-PMT(0.095/12,240,250000)")).unwrap();
@@ -27107,6 +27119,41 @@ fn native_addins_hear_the_calculations_that_excel_tells_them_of() {
     assert_eq!(calculate(&app, "CalculateFull"), ended(0, 1));
     host.session.borrow_mut().cancel_calculation();
     assert_eq!(heard(), ended(0, 0), "nothing was calculating");
+}
+
+/// `Range.CalculateRowMajorOrder` under manual calculation: a formula that reads a later cell of the range takes the
+/// value that cell still has, area by area, and the cells wait for F9 still (Excel 16.0.20527, probe P02
+/// `reverse-rowmajor`: 3, then 11; 16.0.20729, engine case cw-order-forward).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn calculate_row_major_order_reads_later_cells_as_they_are() {
+    let (host, model, _) = blank_report();
+    let app = model.application();
+    let calculate = |object: &ObjectRef, member: &str| {
+        invoke_kind(&model, object, member, InvokeKind::Method, vec![]).unwrap()
+    };
+    let shown = |cell: &str| match invoke(&model, &range(&model, cell), "Value2", vec![]).unwrap() {
+        AutoValue::R8(number) => number,
+        other => panic!("{cell}: {other:?}"),
+    };
+    enter(&host, at(&host, 1, 3), "1");
+    enter(&host, at(&host, 1, 2), "=C1*2");
+    enter(&host, at(&host, 1, 1), "=B1+1");
+    enter(&host, at(&host, 2, 1), "=A1+C1");
+    invoke_kind(&model, &app, "Calculation", InvokeKind::Put, vec![AutoValue::I4(-4135)]).unwrap();
+    assert_eq!(["A1", "B1", "A2"].map(shown), [3., 2., 4.]);
+    enter(&host, at(&host, 1, 3), "5");
+    let row = range(&model, "A1:B1");
+    assert!(matches!(calculate(&row, "CalculateRowMajorOrder"), AutoValue::Null));
+    assert_eq!(["A1", "B1", "A2"].map(shown), [3., 10., 4.]);
+    calculate(&app, "Calculate");
+    assert_eq!(["A1", "B1", "A2"].map(shown), [11., 10., 16.]);
+    enter(&host, at(&host, 1, 3), "7");
+    calculate(&range(&model, "B1,A1:A2"), "CalculateRowMajorOrder");
+    assert_eq!(["A1", "B1", "A2"].map(shown), [15., 14., 22.], "the areas in the order given");
+    enter(&host, at(&host, 1, 3), "1");
+    calculate(&row, "Calculate");
+    assert_eq!(["A1", "B1", "A2"].map(shown), [3., 2., 22.]);
 }
 
 /// The records arrive as `GetRows` answers them, fields by records (dc-3zb90).

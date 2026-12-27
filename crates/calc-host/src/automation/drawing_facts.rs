@@ -1154,6 +1154,9 @@ impl WorkbookAutomation {
             on(collection, "Item", Method, |m, t, c| {
                 let (workbook, sheet, item) = Self::report_key(t)?;
                 let ReportItem::Controls(class) = item else { return Err(gone()) };
+                if let [AutoValue::Array(names)] = c.args.as_slice() {
+                    return m.several_objects(t, names);
+                }
                 let held = m.controls_of_class(t)?;
                 let found = match one(c)? {
                     AutoValue::Text(name) => {
@@ -2309,7 +2312,7 @@ impl WorkbookAutomation {
     fn control_items(&self, target: &ObjectRef) -> Result<Vec<String>, AutoError> {
         let id = self.control_only(target)?;
         self.read_host(target, |session, sheet, _| {
-            session.host().form_controls(sheet).into_iter().find(|view| view.control.id == id).map(|view| view.items).ok_or_else(gone)
+            session.host().displayed_form_control(sheet, id).map(|shown| shown.view.items).ok_or_else(gone)
         })
     }
 
@@ -2396,8 +2399,7 @@ impl WorkbookAutomation {
         self.drawing_edits(call, |session| {
             let host = session.host();
             let kind = Self::control_of(session, sheet, id)?.kind.clone();
-            let hidden = || AutoError::not_modelled(format!("{} of a hidden control", call.label()), SHAPES);
-            let shown = host.displayed_form_control(sheet, id).ok_or_else(hidden)?;
+            let shown = host.displayed_form_control(sheet, id).ok_or_else(gone)?;
             let used = match kind.as_str() {
                 "CheckBox" | "Radio" => {
                     let on = match asked { 1 | -1 => true, 0 | -4146 => false, _ => return Err(out_of_range()) };
@@ -2425,7 +2427,7 @@ impl WorkbookAutomation {
                 _ => return Err(AutoError::not_modelled(call.label(), SHAPES)),
             };
             // A locked cell of a protected sheet stays as it is, without an error.
-            let mut edits = host.use_form_control(sheet, id, used).ok_or_else(gone)?;
+            let mut edits = host.set_form_control(sheet, id, used).ok_or_else(gone)?;
             edits.retain(|edit| !matches!(edit, CellEdit::Set { at, .. } if self.guard_locked(session, &ReferenceLike::cell(*at)).is_err()));
             Ok(edits)
         })

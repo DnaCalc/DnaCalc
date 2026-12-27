@@ -1,3 +1,6 @@
+# number_format_given_as_a_number | 0/2
+Range("A1").NumberFormat = 0: Range("A2").Value = 2: Range("A3").NumberFormat = Range("A2")
+r = Range("A1").NumberFormat & "/" & Range("A3").NumberFormat
 # validation_list | 3/Yes,No,Maybe/True
 With Range("B2").Validation
 .Delete
