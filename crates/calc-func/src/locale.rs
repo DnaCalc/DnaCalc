@@ -597,7 +597,7 @@ const fn short_date_pattern(id: LocaleId) -> &'static str {
     match id {
         LocaleId::EnUs | LocaleId::EnPh => "M/d/yyyy",
         LocaleId::EnGb | LocaleId::EnIe | LocaleId::EnIn => "dd/MM/yyyy",
-        LocaleId::EnAu | LocaleId::EsEs | LocaleId::EsAr | LocaleId::ElGr => "d/M/yyyy",
+        LocaleId::EnAu | LocaleId::EsAr | LocaleId::ElGr => "d/M/yyyy",
         LocaleId::EnNz | LocaleId::EsCo => "d/MM/yyyy",
         LocaleId::EnZa => "yyyy/MM/dd",
         LocaleId::EnCa | LocaleId::LtLt | LocaleId::SvSe => "yyyy-MM-dd",
@@ -617,7 +617,7 @@ const fn short_date_pattern(id: LocaleId) -> &'static str {
         LocaleId::TrTr | LocaleId::BgBg => "d.MM.yyyy",
         LocaleId::PlPl => "d.MM.yyyy",
         LocaleId::SkSk => "d. M. yyyy",
-        LocaleId::FrFr | LocaleId::PtPt | LocaleId::ItIt | LocaleId::PtBr | LocaleId::EsMx => "dd/MM/yyyy",
+        LocaleId::EsEs | LocaleId::FrFr | LocaleId::PtPt | LocaleId::ItIt | LocaleId::PtBr | LocaleId::EsMx => "dd/MM/yyyy",
         LocaleId::NlNl | LocaleId::DaDk | LocaleId::EsCl => "dd-MM-yyyy",
         LocaleId::JaJp => "yyyy/MM/dd",
         LocaleId::KoKr => "yyyy. M. d.",
@@ -645,7 +645,8 @@ const fn system_long_date(id: LocaleId) -> Option<&'static str> {
 }
 
 /// The system time as a format code, measured as [`system_long_date`] is
-/// (TEXT(45000.75,"[$-F400]h:mm") is "18:00:00", TEXT(0.25,"[$-x-systime]") "06:00:00").
+/// (TEXT(45000.75,"[$-F400]h:mm") is "18:00:00", TEXT(0.25,"[$-x-systime]") "06:00:00"). Denmark's, Sweden's, Poland's, Spain's, Hungary's
+/// and Czechia's are what CStr writes in a macro there (Excel 16.0.20729, dc-jiaqa).
 const fn system_time(id: LocaleId) -> Option<&'static str> {
     match id {
         LocaleId::EnZa
@@ -655,8 +656,11 @@ const fn system_time(id: LocaleId) -> Option<&'static str> {
         | LocaleId::DeDe
         | LocaleId::DeCh
         | LocaleId::FrFr
-        | LocaleId::TrTr => Some("hh:mm:ss"),
-        LocaleId::JaJp => Some("h:mm:ss"),
+        | LocaleId::TrTr
+        | LocaleId::DaDk
+        | LocaleId::SvSe
+        | LocaleId::PlPl => Some("hh:mm:ss"),
+        LocaleId::JaJp | LocaleId::EsEs | LocaleId::HuHu | LocaleId::CsCz => Some("h:mm:ss"),
         LocaleId::EnUs => Some("h:mm:ss AM/PM"),
         _ => None,
     }
