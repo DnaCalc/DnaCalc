@@ -12,6 +12,7 @@
 //! closes it are the add-in's to answer.
 
 use crate::Session;
+use crate::form_picks::FormPicks;
 use crate::office_panes::{POINTS, edge_of};
 use crate::pane_form::{KeyInput, ready, watched};
 use crate::pane_place::{Dock, Edges, PanePlace, edges, follow_native};
@@ -142,17 +143,23 @@ fn pane(session: Session, id: SurfaceId, edges: Edges, title: Memo<String>, widt
             tell(wire::resized(width, height));
         }
     });
-    let on_event = Callback::new(move |event| {
-        if let Some(event) = wire::event(&event) {
-            tell(event);
-        }
-    });
+    let said = move |event| if let Some(event) = wire::event(&event) {
+        tell(event);
+    };
     let closed = move || session.surface_input(id, SurfaceInput::Closed, |_| {});
     if modal {
-        return dialog(title, form, failed, Signal::stored(None), ready, tell, closed);
+        return dialog(session, title, form, failed, Signal::stored(None), ready, tell, closed);
     }
+    let handle = Handle::default();
+    let picks = FormPicks::new(session, form, handle, true, move || element.try_get_untracked().flatten().map(Into::into), said);
+    let on_event = Callback::new(move |event| if !picks.hear(&event) {
+        said(event);
+    });
     // Escape gives the keys back to the sheet. An open list takes it first.
     let on_key = Callback::new(move |(input, _): (KeyInput, Option<String>)| {
+        if picks.key(&input) {
+            return true;
+        }
         let leaves = input.key == "Escape";
         if leaves {
             to_sheet();
@@ -184,7 +191,7 @@ fn pane(session: Session, id: SurfaceId, edges: Edges, title: Memo<String>, widt
             <Show when=move || native.get()><div class="dna-office-pane-native" node_ref=filled></div></Show>
             <div class="dna-office-pane-form" node_ref=element hidden=move || whole.get() || native.get()>
                 <Show when=move || ready.get() && shown.get()>
-                    <FormView form=Signal::derive(move || form.get().unwrap_or_else(empty)) handle=Handle::default()
+                    <FormView form=Signal::derive(move || form.get().unwrap_or_else(empty)) handle=handle
                         on_event=on_event on_key=on_key beside=true/>
                 </Show>
                 <For each=move || webs.with(|webs| webs.keys().filter(|id| !id.is_empty()).cloned().collect::<Vec<_>>()) key=Clone::clone
@@ -215,6 +222,7 @@ fn pane(session: Session, id: SurfaceId, edges: Edges, title: Memo<String>, widt
 /// A form as a dialog box. The add-in answers "accept" (Enter), "cancel" (Escape) and "closing" (the close button),
 /// or it does not: a second click on the close button closes the box of an add-in that says nothing.
 pub(crate) fn dialog(
+    session: Session,
     title: Memo<String>,
     form: RwSignal<Option<Form>>,
     failed: RwSignal<Option<String>>,
@@ -224,7 +232,26 @@ pub(crate) fn dialog(
     close: impl Fn() + Copy + Send + Sync + 'static,
 ) -> AnyView {
     let element = NodeRef::<leptos::html::Dialog>::new();
-    crate::dialog::show_modal(element);
+    // A box that takes cells leaves the sheet in reach.
+    let takes = Memo::new(move |_| form.with(|form| {
+        form.as_ref().is_some_and(|form| form.controls.iter().any(|control| matches!(control.kind, Kind::Reference { .. })))
+    }));
+    Effect::new(move |was: Option<Option<bool>>| {
+        let takes = takes.get();
+        let dialog = element.get()?;
+        if was.flatten() == Some(takes) {
+            return Some(takes);
+        }
+        if dialog.open() {
+            dialog.close();
+        }
+        if takes {
+            dialog.show();
+        } else {
+            let _ = dialog.show_modal();
+        }
+        Some(takes)
+    });
     crate::dialog::close_with_owner(element);
     let asked = StoredValue::new(false);
     // The box is still there, so the add-in has answered.
@@ -251,7 +278,23 @@ pub(crate) fn dialog(
             tell(json!({ "event": "closing" }));
         }
     };
+    let said = move |event| if let Some(event) = wire::event(&event) {
+        tell(event);
+    };
+    let picks = FormPicks::new(session, form, handle, false, move || {
+        element.try_get_untracked().flatten().filter(|dialog| dialog.open()).map(Into::into)
+    }, said);
+    let folded = Memo::new(move |was| {
+        let folded = picks.folds();
+        if folded && was != Some(&true) {
+            crate::dialog::pin(element);
+        }
+        folded
+    });
     let on_key = Callback::new(move |(input, focused): (KeyInput, Option<String>)| {
+        if picks.key(&input) {
+            return true;
+        }
         let taken = match input.key.as_str() {
             "Escape" => "cancel",
             // In a text of several lines Enter begins a line, and it presses the button that has the focus.
@@ -270,25 +313,24 @@ pub(crate) fn dialog(
         tell(json!({ "event": taken }));
         true
     });
-    let on_event = Callback::new(move |event| {
-        if let Some(event) = wire::event(&event) {
-            tell(event);
-        }
+    let on_event = Callback::new(move |event| if !picks.hear(&event) {
+        said(event);
     });
     view! {
         <dialog class="dna-workbook-dialog dna-dialog dna-dialog-drawn dna-addin-dialog" node_ref=element aria-label=title data-dnacalc="add-in-dialog"
+            class:dna-dialog-picks=move || takes.get() class:dna-dialog-folded=move || folded.get()
             on:cancel=move |event: leptos::ev::Event| event.prevent_default()
             // A click beside the controls leaves the focus where it is, or the next keys would reach nobody.
             on:mousedown=move |event: leptos::ev::MouseEvent| if event.target() == event.current_target() { event.prevent_default() }
             on:keydown=move |event: leptos::ev::KeyboardEvent| event.stop_propagation()
             on:keyup=move |event: leptos::ev::KeyboardEvent| event.stop_propagation()>
             <header on:mousedown=move |event: leptos::ev::MouseEvent| event.prevent_default()>
-                <h2>{title}</h2>
+                {crate::dialog::heading("dna-addin-dialog-title", element, move || title.get())}
                 <button type="button" tabindex="-1" aria-label="Close" data-dnacalc="add-in-dialog-close" on:click=leave>"×"</button>
             </header>
             {move || failed.get().map(|why| view! { <p role="alert">{why}</p> })}
             <Show when=move || shows.get()>
-                <FormView form=Signal::derive(move || form.get().unwrap_or_else(empty)) handle=handle
+                <FormView form=Signal::derive(move || picks.drawn().unwrap_or_else(empty)) handle=handle
                     on_event=on_event on_key=on_key/>
             </Show>
         </dialog>

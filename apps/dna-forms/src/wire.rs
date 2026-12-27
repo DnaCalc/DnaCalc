@@ -108,13 +108,18 @@ fn known(json: &Json, names: &[&str]) -> Result<()> {
     }
 }
 
+/// The attribute of a [`Kind::Reference`] that says what it takes, and its two values.
+pub const PICKS: &str = "data-picks";
+pub const PICKS_REFERENCE: &str = "reference";
+pub const PICKS_FORMULA: &str = "formula";
+
 fn control(json: &Json, id: String) -> Result<Control> {
     const COMMON: [&str; 11] =
         ["id", "kind", "place", "parent", "caption", "key", "tip", "enabled", "shown", "bold", "value"];
     let word = words(json, "kind")?;
     let own: &[&str] = match word.as_str() {
         "label" => &["wrap"],
-        "text" => &["lines", "secret", "locked", "most"],
+        "text" => &["lines", "secret", "locked", "most", "picks"],
         "choice" => &["group"],
         "button" => &["default"],
         "list" => &["columns", "choose", "marks", "items"],
@@ -125,6 +130,17 @@ fn control(json: &Json, id: String) -> Result<Control> {
     known(json, &[&COMMON, own].concat())?;
     let kind = match word.as_str() {
         "label" => Kind::Label { wrap: flag(json, "wrap", false)? },
+        // A box for cells, which its owner lets the person point at.
+        "text" if !json["picks"].is_null() => {
+            let picks = words(json, "picks")?;
+            if !matches!(picks.as_str(), PICKS_REFERENCE | PICKS_FORMULA) {
+                return Err(format!("picks is {PICKS_REFERENCE} or {PICKS_FORMULA}, not {picks}"));
+            }
+            if ["lines", "secret", "locked", "most"].iter().any(|name| !json[*name].is_null()) {
+                return Err("a text that picks has no lines, secret, locked or most".into());
+            }
+            Kind::Reference { folded: false }
+        }
         "text" => Kind::Text {
             lines: flag(json, "lines", false)?,
             secret: flag(json, "secret", false)?,
@@ -157,8 +173,8 @@ fn control(json: &Json, id: String) -> Result<Control> {
         cell => vec![shown(cell)],
     });
     let value = match (&kind, &json["value"]) {
-        (Kind::Text { .. } | Kind::Combo, Json::Null) => Value::Text(String::new()),
-        (Kind::Text { .. } | Kind::Combo, value) => Value::Text(shown(value)),
+        (Kind::Text { .. } | Kind::Reference { .. } | Kind::Combo, Json::Null) => Value::Text(String::new()),
+        (Kind::Text { .. } | Kind::Reference { .. } | Kind::Combo, value) => Value::Text(shown(value)),
         (Kind::Check | Kind::Toggle | Kind::Choice { .. }, value) => Value::Flag(Some(value.as_bool().unwrap_or(false))),
         (Kind::List { .. } | Kind::Drop | Kind::Tabs, Json::Array(rows)) => {
             Value::Rows(rows.iter().filter_map(Json::as_u64).map(|row| row as usize).collect())
@@ -178,6 +194,7 @@ fn control(json: &Json, id: String) -> Result<Control> {
         bold: flag(json, "bold", false)?,
         items: items.collect(),
         value,
+        marks: json["picks"].as_str().map(|picks| (PICKS.into(), picks.into())).into_iter().collect(),
         ..Control::new(id, kind, place)
     })
 }
@@ -259,6 +276,17 @@ mod tests {
         assert_eq!(one(r#"{ "id": "a", "kind": "text", "place": [0,0,1,1], "text": "x" }"#), "a: there is no text");
         assert_eq!(one(r#"{ "id": "a", "kind": "text" }"#), "a: place is not [left, top, width, height]");
         assert_eq!(one(r#"{ "id": "a", "kind": "check", "parent": "g", "place": [0,0,1,1] }"#), "a: no group g stands before it");
+    }
+
+    #[test]
+    fn dc_p1ef1__a_text_that_picks_is_a_box_for_cells() {
+        let one = |control: &str| form(&format!(r#"{{ "width": 1, "height": 1, "controls": [{control}] }}"#));
+        let made = one(r#"{ "id": "a", "kind": "text", "place": [0,0,90,18], "picks": "formula", "value": "=A1" }"#).unwrap();
+        assert_eq!((&made.controls[0].kind, &made.controls[0].value), (&Kind::Reference { folded: false }, &Value::Text("=A1".into())));
+        assert_eq!(made.controls[0].marks, [(PICKS.to_owned(), PICKS_FORMULA.to_owned())]);
+        let wrong = one(r#"{ "id": "a", "kind": "text", "place": [0,0,1,1], "picks": "cells" }"#).unwrap_err();
+        assert_eq!(wrong, "a: picks is reference or formula, not cells");
+        assert!(one(r#"{ "id": "a", "kind": "text", "place": [0,0,1,1], "picks": "formula", "lines": true }"#).is_err());
     }
 
     #[test]

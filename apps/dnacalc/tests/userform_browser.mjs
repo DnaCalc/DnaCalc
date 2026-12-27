@@ -10,6 +10,7 @@
 // SpinButton, whose handlers write A1:A3, holds the SpinButton's arrow down, and closes with CommandButton1.
 // With sheet-controls.xlsm it uses the ActiveX controls on a sheet, whose code writes A1:A4 and E1.
 // With sheet-buttons.xlsm it uses Forms controls and a shape on a sheet: macros write A1:A3, the linked cells are B1:B4.
+// With refedit.xlsm it points at cells for a RefEdit with the mouse and the keys, and folds the form.
 // With messages.xlsm the form's code asks with a MsgBox while it is created and in a click.
 import { spawn } from "node:child_process";
 import { resolve, join, basename } from "node:path";
@@ -83,6 +84,8 @@ try {
     await closedWith(["A1", "A2"], "A1=6 3 A2=1");
   } else if (basename(workbook) === "pages.xlsm") {
     await pages();
+  } else if (basename(workbook) === "refedit.xlsm") {
+    await refedit();
   } else {
     await controls();
   }
@@ -217,6 +220,41 @@ async function pages() {
   await shot("02-pages-used.png");
   await press(318, 18);
   await closedWith(["A1", "A2", "A3", "B1"], /^A1=page Page2 A2=tab 1 A3=spin ([4-9]|1[0-6]) B1=after$/);
+}
+
+async function refedit() {
+  const folded = () => js(`Boolean(document.querySelector(".dnacalc-uf-window[data-folded]"))`);
+  await holds("A1", "RefEdit A1:B2");
+  await shot("01-refedit-shown.png");
+  await click('[data-cell="C5"]');
+  await holds("A2", "Sheet1!$C$5 has 1 cells");
+  // Over more cells the form keeps out of the way of the mouse, and comes back.
+  const [from, to] = [await centre('[data-cell="A4"]'), await centre('[data-cell="B6"]')];
+  await mouse("mouseMoved", from);
+  await mouse("mousePressed", from);
+  await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...to, button: "left", buttons: 1 });
+  await until("the form folds", folded, 50);
+  await shot("02-refedit-drawing.png");
+  await mouse("mouseReleased", to);
+  await holds("A2", "Sheet1!$A$4:$B$6 has 6 cells");
+  await until("the form comes back", async () => !(await folded()), 50);
+  await page.key("ArrowDown");
+  await holds("A2", "Sheet1!$A$5 has 1 cells");
+  // Its button folds the form, and Enter brings it back.
+  await press(113, 69);
+  await until("the button folds the form", folded, 50);
+  await shot("03-refedit-folded.png");
+  await click('[data-cell="D7"]');
+  await holds("A2", "Sheet1!$D$7 has 1 cells");
+  await page.key("Enter");
+  await until("Enter brings it back", async () => !(await folded()), 50);
+  // F4 is the button too.
+  await page.key("F4");
+  await until("F4 folds the form", folded, 50);
+  await page.key("Escape");
+  await until("Escape brings it back", async () => !(await folded()), 50);
+  await click(".dnacalc-uf-close");
+  await closedWith(["A1", "A2"], "A1=RefEdit A1:B2 A2=Sheet1!$D$7 has 1 cells");
 }
 
 // A point of a control on the sheet, in points from its corner.
