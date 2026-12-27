@@ -183,7 +183,8 @@
     }
   };
   window.Worker = DesktopWorker;
-  // VBA UserForms (userform.js) travel on their own `@form` mark, apart from every Worker channel.
+  // VBA UserForms (userform.js) travel on their own `@form` mark, apart from every Worker channel, and so do the dialog
+  // boxes of add-ins, whose messages begin with `dialog:` (dna_kit::addin_dialog).
   var FORM_MARK = "@form" + CHANNEL_MARK;
   window.__dnacalcFormCarrier = {
     send: function (text) { host.postMessage(FORM_MARK + text); },
@@ -282,8 +283,6 @@
     var UPDATE_MARK = DESKTOP_MARK + "update:";
     // What the program did about the workbook's macros in a code editor (dna_kit::macro_editor::hear, as JSON).
     var MACROS_MARK = DESKTOP_MARK + "macros:";
-    // The dialog box of an add-in whose command waits for the person (dna_kit::addin_dialog).
-    var DIALOG_MARK = DESKTOP_MARK + "dialog:";
     // An add-in's command can ask whether the person pressed Escape (xlAbort). The program hears of it from here where it
     // doesn't see the page's keys itself.
     window.addEventListener("keydown", function (event) {
@@ -306,10 +305,6 @@
       }
       if (data.startsWith(MACROS_MARK)) {
         window.dispatchEvent(new CustomEvent("dnacalc-desktop-macros", { detail: data.slice(MACROS_MARK.length) }));
-        return;
-      }
-      if (data.startsWith(DIALOG_MARK)) {
-        window.dispatchEvent(new CustomEvent("dnacalc-desktop-dialog", { detail: data.slice(DIALOG_MARK.length) }));
         return;
       }
       if (data.startsWith(RUN_MARK)) {

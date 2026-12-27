@@ -1161,12 +1161,9 @@ fn run(
         }
         XLF_DIALOG_BOX if frame.kind == FrameKind::Macro => {
             require(1)?;
-            let (workbook, defined) = {
-                let state = frame.state.borrow();
-                (state.workbook.clone(), state.defined.clone())
-            };
+            let workbook = frame.state.borrow().workbook.clone();
             let workbook = workbook.ok_or((INVALID_FUNCTION, "dc-yovfx: DIALOG.BOX has no workbook binding".to_owned()))?;
-            workbook.dialog(&values[0], &|name| defined.get(&calc_value::fold_workbook_name(name)).cloned())?
+            workbook.dialog(&values[0], &calc_xll_values::OwnNames(&frame.state, |state| &mut state.defined))?
         }
         XL_STACK => {
             require(0)?;

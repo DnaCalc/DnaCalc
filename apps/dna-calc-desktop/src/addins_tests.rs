@@ -834,7 +834,7 @@ fn a_recompiled_xll_has_buttons_on_the_ribbon() {
 #[cfg(unix)]
 #[test]
 fn a_recompiled_xll_has_a_toolbar_and_a_dialog_box() {
-    use calc_host::c_api_macros::DialogStep;
+    use calc_host::c_api_macros::{DialogScreen, DialogStep};
     use calc_skin::Invocation;
     use std::cell::Cell;
     let folder = folder("dialog");
@@ -844,10 +844,11 @@ fn a_recompiled_xll_has_a_toolbar_and_a_dialog_box() {
     // The events of each dialog box, until it closes.
     let person = Rc::new(RefCell::new(Vec::<&str>::new()));
     let events = person.clone();
-    runtime.set_dialog_box(Rc::new(move |form: &str, hear: &mut dyn FnMut(&str) -> DialogStep| {
+    let show = Rc::new(move |form: &str, hear: &mut dyn FnMut(&str) -> DialogStep| {
         assert!(form.contains(r#""focus":"item3""#) && form.contains("Saute"), "{form}");
         events.borrow_mut().drain(..).any(|event| hear(event) == DialogStep::Close)
-    }));
+    });
+    runtime.set_dialog_box(DialogScreen { show, files: true });
     let cell = |row| match program.shown(row) {
         own if own.contains("Logical(true)") => "TRUE".to_owned(),
         own if own.contains("Logical(false)") => "FALSE".to_owned(),

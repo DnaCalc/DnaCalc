@@ -882,6 +882,7 @@ dependencies = [
  "calcforms-designer",
  "calcforms-formfile",
  "calcvba-office",
+ "dna-forms",
  "miniz_oxide 0.8.9",
  "scoped-tls-hkt",
  "serde_json",

@@ -1249,7 +1249,8 @@ Open the download page now?"
             ask_for_addin(app.window().frame, text, title, buttons)
         }));
         let weak = Rc::downgrade(&app);
-        runtime.set_dialog_box(Rc::new(move |form, hear| weak.upgrade().is_some_and(|app| app.show_addin_dialog(form, hear))));
+        let show = Rc::new(move |form: &str, hear: &mut dyn FnMut(&str) -> calc_host::c_api_macros::DialogStep| weak.upgrade().is_some_and(|app| app.show_addin_dialog(form, hear)));
+        runtime.set_dialog_box(calc_host::c_api_macros::DialogScreen { show, files: true });
     }
     runtime.let_macros_quit();
     #[cfg(not(windows))]

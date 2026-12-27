@@ -2,7 +2,7 @@
 //! person's changes in the form mean for the state.
 
 use super::frame::STANDARD_COLORS;
-use super::layout::{Layout, PALETTE_COLUMNS, Part, Placed, Rect};
+use super::layout::{Layout, PALETTE_COLUMNS, Part, Placed, Rect, marked};
 use super::model::{Choice, Field, FieldId, Focus, Kind, Own, State, Value, caption};
 use dna_forms::{Choose, Control, Event, Form, Kind as Drawn, Pick, Place, Value as Shown};
 
@@ -292,8 +292,10 @@ fn field_controls(state: &State, field: &Field, one: &Placed, enabled: bool, pie
 const SPIN: f32 = 12.;
 
 fn write_caption(control: &mut Control, label: &str, one: &Placed) {
-    control.caption = if one.lines.is_empty() { caption(label).0 } else { one.lines.join("\n") };
+    let (text, underlined) = marked(label);
+    control.caption = if one.lines.is_empty() { text } else { one.lines.join("\n") };
     control.key = caption(label).1;
+    control.underlined = underlined;
 }
 
 /// The dialog's form as it is now. `usable` says which fields can be used, `ready` whether the dialog can be.

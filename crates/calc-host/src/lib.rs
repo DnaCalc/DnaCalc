@@ -122,6 +122,7 @@ mod runtime;
 pub mod automation;
 pub mod c_api_commands;
 mod c_api_dialog;
+pub mod dialog_page;
 pub mod c_api_macros;
 mod formula_policy;
 mod navigation;
