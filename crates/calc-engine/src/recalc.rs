@@ -1463,9 +1463,10 @@ impl RecalcWork {
 
 /// The value a formula on a cycle starts iterating from: the value the cell holds, as Excel's
 /// iteration starts (dc-10y, see the module documentation). That is its last calculated value;
-/// before this engine has calculated it, the value the file stored for it; else 0. A formula
-/// entered (or entered again) since its last result starts from 0, whatever its cell held before:
-/// the result of a formula the cell no longer holds is no seed (Excel 16.0.20430, 2026-10-25,
+/// before this engine has calculated it, the value the file stored for it, or an empty text where
+/// the file stored none, as Excel loads such a cell: a sum with itself is #VALUE! and stays so
+/// (Excel 16.0.20729, 2026-12-27). A formula entered (or entered again) since its last result
+/// starts from 0, whatever its cell held before: the result of a formula the cell no longer holds is no seed (Excel 16.0.20430, 2026-10-25,
 /// iteration on, at most 1 iteration: C1 `=C1+1` stored as 100, entered as `=C1+2`, gives 2, and
 /// E1 `=E1+1` stored as 100 and entered again gives 1, while D1 `=D1+1` gives 101). The stored
 /// value only seeds the first pass: what is published is what the passes calculate from it.
@@ -1477,7 +1478,8 @@ fn starting_value(state: &EngineState, node: NodeId) -> CalcValue {
     match state.result(at) {
         Some(FormulaResult::Calculated { value, .. }) => value.clone(),
         Some(FormulaResult::FileCached(cache)) => cache.value().to_value(),
-        _ => CalcValue::number(0.0),
+        None => CalcValue::text(calc_value::ExcelText::from_utf16_code_units(Vec::new())),
+        Some(FormulaResult::NotModeled { .. }) => CalcValue::number(0.0),
     }
 }
 
