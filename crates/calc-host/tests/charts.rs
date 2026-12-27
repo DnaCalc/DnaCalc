@@ -1364,6 +1364,15 @@ fn log_command(
         base: base.map(str::to_owned),
     }
 }
+
+/// A step of an axis that stands on zero is zero, whatever the sum of the steps before it leaves over.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_zjsg_6__an_axis_passes_through_zero_itself() {
+    let scale = calc_host::chart::ChartScale { minimum: -0.6, maximum: 1., step: 0.2, log_base: None, reversed: false };
+    let ticks = scale.ticks();
+    assert_eq!((ticks.len(), ticks[3]), (9, 0.));
+}
 /// Log scales, authored bounds, direction and automatic linear restoration use ordinary history.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

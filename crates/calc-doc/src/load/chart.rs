@@ -891,7 +891,7 @@ fn read_chart_xml_within(
                 if let Some(title) = chart.axes.last_mut().and_then(|axis| axis.title.as_mut())
                     && !title.is_empty()
                 {
-                    title.push(' ');
+                    title.push('\n');
                 }
             }
             // Without a text of its own Excel writes the title itself.
@@ -979,10 +979,10 @@ fn read_chart_xml_within(
             ) if element.name.namespace.as_deref() == Some(CHART_NAMESPACE) => {
                 if let Some(axis) = chart.axes.last_mut() {
                     match local.as_str() {
-                        "axId" => axis.id = val.and_then(|s| s.parse().ok()).unwrap_or(0),
+                        "axId" => axis.id = val.as_deref().and_then(axis_number).unwrap_or(0),
                         "axPos" => axis.position = val,
                         "crossBetween" => axis.cross_between = val,
-                        "crossAx" => axis.cross_axis = val.and_then(|s| s.parse().ok()),
+                        "crossAx" => axis.cross_axis = val.as_deref().and_then(axis_number),
                         _ => axis.major_unit = val,
                     }
                 }
@@ -1027,7 +1027,7 @@ fn read_chart_xml_within(
                 if p.ends_with("Chart")
                     && element.name.namespace.as_deref() == Some(CHART_NAMESPACE) =>
             {
-                if let (Some(plot), Some(id)) = (plot, val.and_then(|s| s.parse().ok())) {
+                if let (Some(plot), Some(id)) = (plot, val.as_deref().and_then(axis_number)) {
                     plot.axis_ids.push(id);
                 }
             }
@@ -1243,6 +1243,8 @@ fn read_chart_xml_within(
                 title_cache = Some(events.text()?);
                 continue;
             }
+            // Each paragraph and each break begins a new line.
+            (_, "p" | "br") if in_title && names.contains(&"rich") && !title.is_empty() => title.push('\n'),
             (_, "t") if in_title => {
                 title.push_str(&events.text()?);
                 continue;
@@ -2464,6 +2466,12 @@ fn read_place(chart: &mut Chart, names: &[&str], local: &str, val: Option<&str>)
         "hMode" | "h" => size(&mut place.height, &place.y),
         _ => {}
     }
+}
+
+/// The number of an axis. The schema has only positive ones, but Excel writes the upper half of them as negative.
+pub(crate) fn axis_number(text: &str) -> Option<u32> {
+    let text = text.trim();
+    text.parse().ok().or_else(|| text.parse::<i32>().ok().map(i32::cast_unsigned))
 }
 
 /// Keeps how far a text is turned. A chart's title stands level by itself, and -60000000 leaves it to Excel how the
