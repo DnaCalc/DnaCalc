@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-subtotal-replace",
+  "shape": [
+    "subtotal"
+  ],
+  "source": {
+    "author": "Dave Bruns, Exceljet",
+    "url": "https://exceljet.net/functions/subtotal-function",
+    "section": "SUBTOTAL",
+    "statement": "A subtotal in a referenced range is skipped to avoid counting its inputs twice."
+  },
+  "description": "Change only the inner function, leaving its value unchanged. A total that tracks values alone can stay stale.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "A3": "=SUBTOTAL(9,A1:A2)",
+          "B1": "=SUBTOTAL(9,A1:A3)",
+          "B2": "=SUM(A1:A3)",
+          "B3": "=B1+10",
+          "C1": "=AGGREGATE(9,0,A1:A3)",
+          "C2": "=AGGREGATE(9,4,A1:A3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A3","=SUM(A1:A2)"],
+    ["calculate"],
+    ["formula","Grid!A3","=SUBTOTAL(9,A1:A2)"],
+    ["set","Grid!A3",5],
+    ["formula","Grid!A3","=SUBTOTAL(109,A1:A2)"],
+    ["set","Grid!A1",7],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

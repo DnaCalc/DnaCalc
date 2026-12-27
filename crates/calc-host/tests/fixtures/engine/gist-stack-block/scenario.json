@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gist-stack-block",
+  "shape": [
+    "stack"
+  ],
+  "source": {
+    "author": "ncalm",
+    "url": "https://gist.github.com/ncalm/a57db4074fdf318d49f2bfb9b5ca78ee",
+    "section": "Fibonacci-like sequences",
+    "statement": "A REDUCE accumulator can grow by appending a value derived from its last two rows."
+  },
+  "description": "Expand into a blocker, edit a seed while blocked and clear the obstacle. Follow both the last term and the total.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "A2": -2,
+          "A3": 4,
+          "C1": "=REDUCE(A1:A2,SEQUENCE(A3),LAMBDA(v,k,VSTACK(v,SUM(TAKE(v,-2)))))",
+          "E1": "=ROWS(C1#)",
+          "E2": "=TAKE(C1#,-1)",
+          "E3": "=SUM(C1#)",
+          "C8": 99
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A3",6],
+    ["set","Grid!A1",9],
+    ["clear","Grid!C8"],
+    ["set","Grid!A3",3],
+    ["set","Grid!A3",6],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

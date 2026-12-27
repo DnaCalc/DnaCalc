@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-lookup-permute",
+  "shape": [
+    "lookup"
+  ],
+  "source": {
+    "author": "Dave Bruns, Exceljet",
+    "url": "https://exceljet.net/formulas/xlookup-rearrange-columns",
+    "section": "Nested XLOOKUP",
+    "statement": "A second XLOOKUP can select or reorder columns of a returned array."
+  },
+  "description": "Reverse and duplicate requested headers, miss a header, then change the selected row.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B1": "p",
+          "C1": "q",
+          "D1": "t",
+          "A2": 1,
+          "A3": 2,
+          "B2": 4,
+          "C2": 5,
+          "D2": 6,
+          "B3": 7,
+          "C3": 8,
+          "D3": 9,
+          "F1": "t",
+          "G1": "p",
+          "E2": 1,
+          "F2": "=XLOOKUP(F1:G1,B1:D1,XLOOKUP(E2,A2:A3,B2:D3))",
+          "I2": "=SUM(F2#)",
+          "I3": "=G2"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!G1","t"],
+    ["set","Grid!F1","x"],
+    ["set","Grid!E2",2],
+    ["set","Grid!F1","q"],
+    ["set","Grid!C3",30],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gist-stack-recurrence",
+  "shape": [
+    "stack"
+  ],
+  "source": {
+    "author": "ncalm",
+    "url": "https://gist.github.com/ncalm/a57db4074fdf318d49f2bfb9b5ca78ee",
+    "section": "Fibonacci-like sequences",
+    "statement": "A REDUCE accumulator can grow by appending a value derived from its last two rows."
+  },
+  "description": "Reduce the step count to zero and restore it. Check that a failed sequence releases the former spill children.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "A2": -2,
+          "A3": 4,
+          "C1": "=REDUCE(A1:A2,SEQUENCE(A3),LAMBDA(v,k,VSTACK(v,SUM(TAKE(v,-2)))))",
+          "E1": "=ROWS(C1#)",
+          "E2": "=TAKE(C1#,-1)",
+          "E3": "=SUM(C1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A3",1],
+    ["set","Grid!A3",0],
+    ["set","Grid!A3",5],
+    ["set","Grid!A2",2],
+    ["set","Grid!A3",2],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

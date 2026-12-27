@@ -1,0 +1,58 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ep-name-scope",
+  "shape": [
+    "ep"
+  ],
+  "source": {
+    "author": "EPPlus issue tracker",
+    "url": "https://github.com/EPPlusSoftware/EPPlus/issues/2606",
+    "section": "EPPlus #2606",
+    "statement": "Two named LAMBDAs using the same parameter name inside LET can interfere during worksheet calculation."
+  },
+  "description": "Change a shared argument, calculate the caller sheet first, and compare both evaluation orders with an inline expression.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "B1": "=PlusTerm(A1)",
+          "B2": "=ScaleTerm(A1)",
+          "B3": "=PlusTerm(ScaleTerm(A1))"
+        }
+      },
+      {
+        "name": "Next",
+        "cells": {
+          "A1": "=ScaleTerm(Grid!B1)",
+          "A2": "=PlusTerm(Grid!B2)",
+          "A3": "=Grid!A1*3+2"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "PlusTerm",
+        "refers_to": "=LAMBDA(arg,LET(tmp,arg+2,tmp))"
+      },
+      {
+        "name": "ScaleTerm",
+        "refers_to": "=LAMBDA(arg,LET(tmp,arg*3,tmp))"
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A1",5],
+    ["calculate-sheet","Next"],
+    ["calculate-sheet","Grid"],
+    ["calculate"],
+    ["set","Grid!A1",-1],
+    ["calculate-sheet","Grid"],
+    ["calculate-sheet","Next"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
