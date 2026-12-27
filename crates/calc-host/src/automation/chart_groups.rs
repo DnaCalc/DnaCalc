@@ -55,6 +55,11 @@ pub(super) fn marks(plot: &ChartPlot, series: &ChartSeries) -> bool {
     }
 }
 
+/// Whether the plot keeps a gap between its bars, or between its two pies.
+fn gapped(plot: &ChartPlot) -> bool {
+    matches!(plot.kind.as_str(), "barChart" | "bar3DChart" | "ofPieChart")
+}
+
 fn apart(plot: &ChartPlot) -> bool {
     !plot.series.is_empty() && plot.series.iter().all(|series| series.exploded.iter().any(|(point, percent)| point.is_none() && *percent > 0))
 }
@@ -82,9 +87,21 @@ pub(super) fn plot_type(plot: &ChartPlot, marks: bool) -> Option<i32> {
         ("pieChart", _) => if apart(plot) { 69 } else { 5 },
         ("doughnutChart", _) => if apart(plot) { 80 } else { -4120 },
         ("pie3DChart", _) => if apart(plot) { 70 } else { -4102 },
+        // Pillars that are round or pointed have numbers of their own.
+        ("bar3DChart", bars) if plot.settings.get("shape").is_some_and(|shape| shape != "box") => {
+            let first = match plot.settings["shape"].as_str() {
+                "cylinder" => 92,
+                "cone" | "coneToMax" => 99,
+                _ => 106,
+            };
+            first + if grouping == Some("standard") { 6 } else if bars == Some("bar") { of(3, 4, 5) } else { of(0, 1, 2) }
+        }
         ("bar3DChart", _) if grouping == Some("standard") => -4100,
         ("bar3DChart", Some("bar")) => of(60, 61, 62),
         ("bar3DChart", _) => of(54, 55, 56),
+        ("ofPieChart", _) => if plot.settings.get("ofPieType").is_some_and(|kind| kind == "bar") { 71 } else { 68 },
+        ("surface3DChart", _) => if plot.wireframe { 84 } else { 83 },
+        ("surfaceChart", _) => if plot.wireframe { 86 } else { 85 },
         ("line3DChart", _) => -4101,
         ("stockChart", _) => if plot.up_down_bars { 89 } else { 88 },
         ("area3DChart", _) => of(-4098, 78, 79),
@@ -158,14 +175,14 @@ impl WorkbookAutomation {
         });
         on("ChartGroup", "GapWidth", Get, |m, t, c| {
             // Lines, too, answer the width that columns have until it is set.
-            m.group_number(t, c, |plot| Some(if plot.kind == "barChart" { plot.bar_gap as i32 } else { 150 }))
+            m.group_number(t, c, |plot| Some(if gapped(plot) { plot.bar_gap as i32 } else { 150 }))
         });
         on("ChartGroup", "GapWidth", Put, |m, t, c| {
-            m.put_group_number(t, c, 0..=500, |plot, value| (plot.kind == "barChart").then(|| plot.bar_gap = value as u32))
+            m.put_group_number(t, c, 0..=500, |plot, value| gapped(plot).then(|| plot.bar_gap = value as u32))
         });
         on("ChartGroup", "Overlap", Get, |m, t, c| m.group_number(t, c, |plot| Some(match plot.kind.as_str() {
             "barChart" => plot.bar_overlap,
-            "pieChart" | "doughnutChart" => 0,
+            "pieChart" | "doughnutChart" | "ofPieChart" | "bar3DChart" | "surfaceChart" | "surface3DChart" => 0,
             _ => 100,
         })));
         on("ChartGroup", "Overlap", Put, |m, t, c| {

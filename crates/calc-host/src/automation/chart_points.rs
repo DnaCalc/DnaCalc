@@ -512,7 +512,7 @@ impl WorkbookAutomation {
     }
 
     /// The zero-based point of a point or a thing of one.
-    fn point_of(target: &ObjectRef) -> Option<u32> {
+    pub(super) fn point_of(target: &ObjectRef) -> Option<u32> {
         match &target.key {
             ObjectKey::Report { item: ReportItem::Point(_, _, point), .. } => Some(*point),
             _ => None,

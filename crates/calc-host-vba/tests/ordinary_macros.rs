@@ -614,6 +614,13 @@ fn chart_label_questions() {
     println!("{} answers", ours.lines().count());
 }
 
+/// Pies with a second plot, surfaces and pillars of other shapes: what they answer and where their slices stand.
+#[test]
+fn chart_kind_questions() {
+    let ours = answers(include_str!("fixtures/chart-kinds/ChartKindQuestions.bas"), "Call AskChartKinds", "chart-kind-questions.tsv", calc_vba::Backend::Jit);
+    println!("{} answers", ours.lines().count());
+}
+
 /// 6,889 questions about the parts of 22 kinds of charts.
 #[test]
 fn chart_part_questions() {
@@ -918,6 +925,12 @@ fn gradients() {
 #[test]
 fn chart_label_boxes() {
     all_run(include_str!("fixtures/ordinary-macros/chart_label_boxes.txt"));
+}
+
+/// The kinds of charts beside the plain ones: pies with a second plot, surfaces, cylinders, cones and pyramids (dc-3zb90).
+#[test]
+fn chart_kinds() {
+    all_run(include_str!("fixtures/ordinary-macros/chart_kinds.txt"));
 }
 
 /// Titles, axes, legends and their looks (dc-3zb90), also in a workbook that was saved and opened again.

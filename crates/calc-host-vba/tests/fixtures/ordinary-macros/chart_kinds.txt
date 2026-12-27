@@ -1,0 +1,36 @@
+# kinds_kept | 68 71 83 84 85 86 92 94 96 98 99 103 106 112 5|again 68 71 83 84 85 86 92 94 96 98 99 103 106 112 5
+Dim kinds, i, c As Chart, w As Workbook, p, b: kinds = Array(68, 71, 83, 84, 85, 86, 92, 94, 96, 98, 99, 103, 106, 112, 5)
+Range("A1:D1").Value = Array("", "x", "y", "z"): For i = 2 To 7: Cells(i, 1).Value = "P" & i - 1: Range(Cells(i, 2), Cells(i, 4)).Value = i: Next i
+For i = 0 To UBound(kinds)
+Set c = ActiveSheet.ChartObjects.Add(10, 10 + 200 * i, 300, 180).Chart
+c.SetSourceData Range(IIf(kinds(i) = 68 Or kinds(i) = 71 Or kinds(i) = 5, "A1:B7", "A1:D7")): c.ChartType = kinds(i)
+Next i
+ActiveSheet.ChartObjects(UBound(kinds) + 1).Chart.ChartType = 71: ActiveSheet.ChartObjects(UBound(kinds) + 1).Chart.ChartType = 5
+r = Kinds_(ActiveSheet): p = Environ("TEMP") & "\kinds.xlsx": ActiveSheet.Copy: Set w = ActiveWorkbook: Application.DisplayAlerts = False: w.SaveAs p, 51: w.Close False
+Set w = Workbooks.Open(p): r = r & "|again " & Kinds_(w.Sheets(1)): w.Close False: Kill p
+Body = r
+End Function
+Private Function Kinds_(ByVal s As Worksheet) As String
+Dim i: For i = 1 To s.ChartObjects.Count: Kinds_ = Kinds_ & IIf(i > 1, " ", "") & s.ChartObjects(i).Chart.ChartType: Next i
+End Function
+Private Function Unused()
+Dim r
+# second_pie | 5/2 True 1 75 0 FFFFTT|4 TFFFFT|2 TTFFFF|3 25 50 TTTFFF|again 71 5/3 3 25 50 TTTFFF True|7 False
+Dim c As Chart, s As Series, g As ChartGroup, w As Workbook, p, i: Range("B1").Value = "x": For i = 1 To 6: Cells(i + 1, 1).Value = "P" & i: Cells(i + 1, 2).Value = i: Next i
+Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B7"): c.ChartType = xlPieOfPie: Set g = c.ChartGroups(1): Set s = c.SeriesCollection(1)
+r = c.Type & "/" & c.SubType & " " & g.HasSeriesLines & " " & g.SplitType & " " & g.SecondPlotSize & " " & g.FirstSliceAngle & " " & Second_(s)
+s.Points(1).SecondaryPlot = True: s.Points(5).SecondaryPlot = False: r = r & "|" & g.SplitType & " " & Second_(s)
+g.SplitType = xlSplitByValue: g.SplitValue = 3: r = r & "|" & g.SplitType & " " & Second_(s)
+g.SplitType = xlSplitByPercentValue: g.SplitValue = 25: g.SplitValue = 15: g.SecondPlotSize = 50: c.ChartType = xlBarOfPie
+Set g = c.ChartGroups(1): g.SplitType = xlSplitByPercentValue: g.SplitValue = 15: g.SecondPlotSize = 50: r = r & "|" & g.SplitType & " " & g.SplitValue + 10 & " " & g.SecondPlotSize & " " & Second_(s)
+p = Environ("TEMP") & "\second_pie.xlsx": ActiveSheet.Copy: Set w = ActiveWorkbook: Application.DisplayAlerts = False: w.SaveAs p, 51: w.Close False
+Set w = Workbooks.Open(p): Set c = w.Sheets(1).ChartObjects(1).Chart: Set g = c.ChartGroups(1)
+r = r & "|again " & c.ChartType & " " & c.Type & "/" & c.SubType & " " & g.SplitType & " " & g.SplitValue + 10 & " " & g.SecondPlotSize & " " & Second_(c.SeriesCollection(1)) & " " & g.HasSeriesLines
+c.SeriesCollection(1).HasDataLabels = True: r = r & "|" & c.SeriesCollection(1).DataLabels.Count: g.HasSeriesLines = False: r = r & " " & g.HasSeriesLines: w.Close False: Kill p
+Body = r
+End Function
+Private Function Second_(ByVal s As Series) As String
+Dim i: For i = 1 To 6: Second_ = Second_ & Left(CStr(s.Points(i).SecondaryPlot), 1): Next i
+End Function
+Private Function Unused()
+Dim r

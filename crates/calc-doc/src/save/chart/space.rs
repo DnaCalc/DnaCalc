@@ -1,4 +1,4 @@
-//! Charts in space (`c:bar3DChart` and its like) that DNA Calc makes itself (dc-3zb90).
+//! Charts in space (`c:bar3DChart` and its like), surfaces and pies with a second plot that DNA Calc makes itself (dc-3zb90).
 //!
 //! The flat chart of the same data is written first. This gives its plot the other name, takes away what a plot in
 //! space has no record for, and adds the view, the floor, the walls and the third axis.
@@ -13,7 +13,8 @@ fn flat_kind(kind: &str) -> Option<&'static str> {
         "bar3DChart" => "barChart",
         "line3DChart" => "lineChart",
         "area3DChart" => "areaChart",
-        "pie3DChart" => "pieChart",
+        "surfaceChart" | "surface3DChart" => "areaChart",
+        "pie3DChart" | "ofPieChart" => "pieChart",
         _ => return None,
     })
 }
@@ -47,7 +48,7 @@ pub(super) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
     let mut before = chart.clone();
     before.settings.retain(|key, _| !own(key));
     before.element_paint.retain(|key, _| !details::WALLS.contains(&key.as_str()));
-    before.plots[0].settings.retain(|key, _| !matches!(key.as_str(), "gapDepth" | "shape"));
+    before.plots[0].settings.retain(|key, _| !matches!(key.as_str(), "gapDepth" | "shape" | "ofPieType" | "splitType" | "splitPos" | "custSplit" | "secondPieSize" | "serLines"));
     let mut flat = before.clone();
     flat.axes.retain(|axis| axis.kind != "serAx");
     let across: Vec<u32> = flat.axes.iter().map(|axis| axis.id).collect();
@@ -56,6 +57,9 @@ pub(super) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
     lying.axis_ids.retain(|id| across.contains(id));
     if plot.grouping.as_deref() == Some("standard") && kind == "barChart" {
         lying.grouping = Some("clustered".into());
+    }
+    if plot.kind.starts_with("surface") {
+        lying.grouping = Some("standard".into());
     }
     lying.markers = true;
     lying.series.iter_mut().for_each(|series| series.marker = None);
@@ -74,12 +78,26 @@ pub(super) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
     if lying_apart(plot) {
         series = &grouped;
     }
+    let surface = plot.kind.starts_with("surface");
+    let smooth;
+    if surface {
+        // A surface has a word for its lines in the place of all that a plot says before its series, and no labels.
+        let first = series.find("<c:ser>").unwrap_or(series.len());
+        smooth = number("wireframe", if plot.wireframe { "1" } else { "0" }) + &series[first..];
+        series = &smooth;
+        if let Some((_, rest)) = tail.split_once("</c:dLbls>") {
+            tail = rest;
+        }
+    }
     let mut kept = String::new();
     for name in ["overlap", "marker", "smooth", "firstSliceAng", "holeSize"] {
         kept = without(tail, name);
         tail = &kept;
     }
     let mut tail = kept;
+    if plot.kind == "ofPieChart" {
+        tail.push_str(&number("gapWidth", &plot.bar_gap.to_string()));
+    }
     if kind != "pieChart" {
         // The third axis; a plot without one says 0.
         let end = tail.rfind("<c:axId ").and_then(|at| tail[at..].find("/>").map(|end| at + end + 2)).ok_or_else(broken)?;

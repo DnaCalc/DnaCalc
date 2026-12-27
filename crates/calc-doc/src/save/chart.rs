@@ -360,6 +360,7 @@ fn source_with_xml(
             old.kind.as_str(),
             "barChart" | "lineChart" | "areaChart" | "pieChart" | "doughnutChart" | "scatterChart"
                 | "radarChart" | "bubbleChart" | "stockChart" | "bar3DChart" | "line3DChart" | "area3DChart" | "pie3DChart"
+                | "ofPieChart" | "surfaceChart" | "surface3DChart"
         ) {
             return Err(invalid(
                 "Editing this plot's series is not modelled (dc-zjsg)",
@@ -2676,7 +2677,7 @@ fn series_child(kind: &str, local: &str) -> bool {
         ),
         "lineChart" => matches!(local, "marker" | "trendline" | "errBars" | "smooth"),
         "areaChart" => matches!(local, "pictureOptions" | "trendline" | "errBars"),
-        "pieChart" | "doughnutChart" | "pie3DChart" => local == "explosion",
+        "pieChart" | "doughnutChart" | "pie3DChart" | "ofPieChart" => local == "explosion",
         "bar3DChart" => matches!(local, "invertIfNegative" | "pictureOptions" | "shape"),
         "line3DChart" => matches!(local, "marker" | "smooth"),
         "area3DChart" => local == "pictureOptions",

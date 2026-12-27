@@ -41,7 +41,7 @@ pub(super) fn retain_plot(before: &ChartPlot, retained: &mut ChartPlot) -> Resul
     if before.vary_colors != retained.vary_colors && before.kind != "stockChart" {
         retained.vary_colors = before.vary_colors;
     }
-    if matches!(before.kind.as_str(), "barChart" | "bar3DChart") {
+    if matches!(before.kind.as_str(), "barChart" | "bar3DChart" | "ofPieChart") {
         if retained.bar_gap > 500 || !(-100..=100).contains(&retained.bar_overlap) {
             return Err("Use a gap from 0 to 500 and an overlap from -100 to 100");
         }
@@ -94,10 +94,10 @@ pub(super) fn retain_series(kind: &str, before: &ChartSeries, retained: &mut Cha
             retained.invert_color.clone_from(&before.invert_color);
         }
     }
-    if matches!(kind, "pieChart" | "doughnutChart" | "pie3DChart") {
+    if matches!(kind, "pieChart" | "doughnutChart" | "pie3DChart" | "ofPieChart") {
         retained.exploded.clone_from(&before.exploded);
     }
-    if matches!(kind, "barChart" | "bubbleChart" | "pieChart" | "doughnutChart" | "bar3DChart" | "pie3DChart") {
+    if matches!(kind, "barChart" | "bubbleChart" | "pieChart" | "doughnutChart" | "bar3DChart" | "pie3DChart" | "ofPieChart") {
         let held = |index: u32| before.points.iter().find(|(at, _)| *at == index).map_or(&nothing, |(_, paint)| paint);
         if retained.points.iter().any(|(index, paint)| !plain(held(*index), paint))
             || before.points.iter().any(|(index, _)| !retained.points.iter().any(|(at, _)| at == index))
@@ -344,13 +344,14 @@ pub(super) fn patch_plot(
     let mut put = |name: &str, at: usize, bytes: Vec<u8>| patches.push((place(name).unwrap_or((at, at)), bytes));
     let before_any = |names: &[&str]| found.iter().find(|(n, _)| names.iter().any(|name| n == name)).map_or(close, |(_, span)| span.0);
     if before.vary_colors != after.vary_colors {
-        let head = ["barDir", "grouping", "scatterStyle", "radarStyle", "wireframe"];
+        let head = ["barDir", "grouping", "ofPieType", "scatterStyle", "radarStyle", "wireframe"];
         let at = found.iter().filter(|(n, _)| head.iter().any(|name| n == name)).map(|(_, span)| span.1).max().unwrap_or(open);
         put("varyColors", at, flag("varyColors", after.vary_colors));
     }
     let bars = after.kind == "barChart";
-    if bars && if before.kind == "barChart" { before.bar_gap != after.bar_gap } else { after.bar_gap != 150 } {
-        put("gapWidth", before_any(&["overlap", "serLines", "axId", "extLst"]), fresh_number("gapWidth", &after.bar_gap.to_string()));
+    let gapped = |kind: &str| matches!(kind, "barChart" | "bar3DChart" | "ofPieChart");
+    if gapped(&after.kind) && if gapped(&before.kind) { before.bar_gap != after.bar_gap } else { after.bar_gap != 150 } {
+        put("gapWidth", before_any(&["overlap", "gapDepth", "shape", "splitType", "splitPos", "custSplit", "secondPieSize", "serLines", "axId", "extLst"]), fresh_number("gapWidth", &after.bar_gap.to_string()));
     }
     if bars && before.kind == after.kind && before.grouping == after.grouping && before.bar_overlap != after.bar_overlap {
         put("overlap", before_any(&["serLines", "axId", "extLst"]), fresh_number("overlap", &after.bar_overlap.to_string()));
