@@ -317,6 +317,7 @@ pub(crate) fn submit(
                     thread: crate::sys::current_thread_id(),
                     closed,
                     status: None,
+                    escape: None,
                     xl_set: None,
                     xlc: None,
                     worksheet: None,

@@ -44,6 +44,8 @@ pub(super) enum Pressed {
     Key(String),
     /// A command bar's button, and the opening of the shortcut menu that it was in.
     Button { token: u64, opening: Option<u64> },
+    /// A button or a drawing on a sheet, whose macro is this command of an add-in.
+    Object(String),
 }
 
 /// Excel's commands that an add-in called and DNA Calc does not have: all, and those nobody was told of yet.
@@ -248,6 +250,17 @@ impl HostRuntime {
     /// Press the button `token` of a command bar as soon as the program has time.
     pub fn ask_command_bar_button(&self, token: u64, opening: Option<u64>) {
         self.registered_macros.pressed.borrow_mut().push_back(Pressed::Button { token, opening });
+    }
+
+    /// Run what the pressed object of `workbook` is assigned to as soon as the program has time, when that is an add-in's
+    /// command. False when the workbook's own project has the macro, or nobody.
+    pub fn ask_object_command(&self, workbook: u64, assignment: &str) -> bool {
+        let name = assignment.rsplit_once('!').map_or(assignment, |(_, name)| name);
+        let asked = !self.project_knows(workbook, assignment) && self.addin_command(name).is_some();
+        if asked {
+            self.registered_macros.pressed.borrow_mut().push_back(Pressed::Object(name.to_owned()));
+        }
+        asked
     }
 
     /// Whether what `key` ran is gone for good: a command of an add-in that is no longer loaded.

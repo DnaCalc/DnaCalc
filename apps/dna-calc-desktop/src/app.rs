@@ -444,7 +444,6 @@ impl App {
         session.set_calculation_budget(calc_host::WorkBudget::evaluations(64));
         session.set_fetch_route(self.fetch.clone());
         session.set_import_route(Rc::new(LocalFiles));
-        session.set_rtd_connector(crate::office::beside(&self.addin_list.office.borrow(), self.rtd.clone()));
         if let Ok(addins) = self.addins.try_borrow() {
             session.set_async_source(crate::addins::async_source(Rc::downgrade(&addins.native_handle())));
         }
@@ -465,6 +464,8 @@ impl App {
         wire.host().set_wall_clock(calc_platform_desktop::local_serial_clock);
         wire.host().set_function_info_reader(calc_addin_host::function_info_beside);
         wire.host().set_number_shortcuts(crate::carrier::computer_shortcuts());
+        // Before the functions, whose cells may read live data. Each workbook that opens later gets it too.
+        wire.host().set_rtd_connector(crate::office::beside(&self.addin_list.office.borrow(), self.rtd.clone()));
         if let Some(functions) = self.functions.borrow().clone() {
             wire.host().set_external_functions(functions)?;
         }
@@ -511,6 +512,9 @@ impl App {
             let Ok(mut session) = session.try_borrow_mut() else { return };
             session.set_fetch_route(self.fetch.clone());
             session.set_import_route(Rc::new(LocalFiles));
+            if let Ok(addins) = self.addins.try_borrow() {
+                session.set_async_source(crate::addins::async_source(Rc::downgrade(&addins.native_handle())));
+            }
         }
         self.window().workbook.set(Some(shown));
         self.switch_classic_automation();
@@ -1144,6 +1148,8 @@ Open the download page now?"
         runtime.set_wait_pump(move || wait_pump(|| calc_platform_desktop::client_size(frame).is_none()));
         runtime.set_scheduled_macro_clock(calc_host_vba::files::native_vba_clock());
         runtime.set_message_box(Rc::new(move |text, title, buttons| ask_for_addin(frame, text, title, buttons)));
+        #[cfg(windows)]
+        set.native().set_escape_watch(crate::addins::escape_watch(calc_platform_desktop::escape_key, Duration::from_secs(3)));
         let opening = Rc::downgrade(&runtime);
         set.native().set_opening_handler(Rc::new(move |command, operands| {
             let runtime = opening.upgrade().ok_or((calc_xll_abi::FAILED, "DNA Calc is closing".to_owned()))?;

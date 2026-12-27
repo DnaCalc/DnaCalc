@@ -72,10 +72,15 @@ pub fn registration_docs(values: &[CalcValue]) -> RegistrationDocs {
         shortcut: optional_text(values.get(7)),
         help_topic: optional_text(values.get(8)),
         function_help: optional_text(values.get(9)),
-        argument_help: values
-            .iter()
-            .skip(10)
-            .map(|value| optional_text(Some(value)))
-            .collect(),
+        argument_help: argument_help(values.get(10..).unwrap_or_default()),
     }
+}
+
+/// Excel's Function Wizard cuts the end off the last argument's text, so PyXLL writes `.#` after it for Excel to cut.
+fn argument_help(values: &[CalcValue]) -> Vec<String> {
+    let mut texts: Vec<String> = values.iter().map(|value| optional_text(Some(value))).collect();
+    if let Some(last) = texts.last_mut() && last.ends_with(".#") {
+        last.pop();
+    }
+    texts
 }
