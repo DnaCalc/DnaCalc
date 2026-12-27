@@ -175,6 +175,37 @@ signs and exponents from −1 through −68.
 | Near the outer midpoint | 4712, 4713 | 93,875 | 2,484 | 0 |
 | Mixed | 4710 | 4,194,304 | 0 | 0 |
 
+### Intel F2XM1 odd table terms (2026-12-27)
+
+With z = cut67(t²), write G = a + z(b + zc) for the odd polynomial,
+with cuts at 67 and sums rounded to 64 bits. Look for an outer
+midpoint of G where t z G is also near a half-unit of t. Estimate
+the change in that second residue between successive midpoints of
+G. Keep only the crossings where the two neighbouring G values
+change the result in at least one mode at some table centre.
+
+For each such result invert both rounds and both cuts. This bounds
+the unrounded b + zc. To distinguish neighbouring c values put
+b + zc on its midpoint grid. The continuous outer sum is quadratic
+on that grid, with a slope close to 21/8 in the two sums' own units.
+For each residue modulo eight solve the quadratic after subtracting
+the 21/8 slope. Invert z to locate candidate inputs, then check
+the actual rounded steps and select a table centre. These questions
+fix changes of −6,357 and +4,576,296,960 steps in b and c on their
+67-bit grids. On 93,621 selected inputs each of the five even and
+odd coefficients had a witness against a one-step change in either
+direction, holding the others fixed.
+
+Fresh INTEL-6-60 comparisons against the model with the even repair
+count an input once across RN, RD, RU and RZ. The two-sum sample
+includes crossings aimed from both the old and an intermediate fit.
+
+| Selection | SplitMix64 seeds | Inputs | Before | After |
+|---|---|---:|---:|---:|
+| Last addition | 4751 | 25,433 | 22 | 0 |
+| Two sums | 4752–4754 | 25,954 | 12,194 | 0 |
+| Mixed | 4750 | 4,194,304 | 0 | 0 |
+
 ### Intel logarithm table correction (2026-12-27)
 
 Replaying the nine rows above on INTEL-6-60 gave the same processor

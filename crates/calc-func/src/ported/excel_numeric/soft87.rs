@@ -2225,13 +2225,12 @@ const F2XM1_TABLE_EVEN: [Big; 2] = [
     Big { neg: false, e: -10, m: 0xB60B_87BA_7203_9D4A_0000_0000_0000_0000 },
 ];
 
-/// Known misses remain near simultaneous midpoints of the odd terms.
 /// Powers 3, 5 and 7 fitted to rounding intervals on INTEL-6-60. See dc-gj1cr.4
 /// in docs/x87-atlas/CLAIMS.md for the two separate additions to t.
 const F2XM1_TABLE_ODD: [Big; 3] = [
     Big { neg: false, e: -3, m: 0xAAAA_AAAA_AAAA_AB09_E000_0000_0000_0000 },
-    Big { neg: false, e: -7, m: 0x8888_8888_84A1_A0BC_2000_0000_0000_0000 },
-    Big { neg: false, e: -13, m: 0xD00D_3112_4FD1_4C63_0000_0000_0000_0000 },
+    Big { neg: false, e: -7, m: 0x8888_8888_84A1_9DA1_8000_0000_0000_0000 },
+    Big { neg: false, e: -13, m: 0xD00D_3112_71E9_E463_0000_0000_0000_0000 },
 ];
 
 /// `F2XM1` from 1/4 to 1 in magnitude. For `x = s (c + r)`, c is the midpoint of
@@ -4215,11 +4214,11 @@ mod tests {
         }
     }
 
-    /// INTEL-6-60. Two close sums expose the coefficients of powers 4 and 6.
-    /// The last two measurements bound the sixth-power term from either side.
+    /// INTEL-6-60. Adjacent choices at the two Horner sums and the later
+    /// additions expose both sides of each 67-bit table coefficient.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn intel_f2xm1_even_table_midpoints() {
+    fn intel_f2xm1_table_midpoints() {
         let value = |h: u128| pack_raw(h >> 79 == 1, (h >> 64) as u16 & 0x7fff, h as u64);
         for (x, cw, result) in [
             (0x3ffe_f70f_c4f8_5ac6_5616, 0x133f, 0x3ffe_f3c1_eab5_dbff_4ce7),
@@ -4227,6 +4226,11 @@ mod tests {
             (0xbffe_9161_2a7a_6813_1f19, 0x1f3f, 0xbffd_a69a_6809_2d68_6173),
             (0x3ffe_9fd9_e91e_448a_0bb9, 0x173f, 0x3ffe_8aa5_9ebe_fbff_1464),
             (0x3ffe_e79a_aaf7_75a0_5b27, 0x1b3f, 0x3ffe_df45_e1f2_92e7_fbec),
+            // Odd terms, including the two bounds on the last coefficient.
+            (0x3ffe_8762_7c35_8f43_4c77, 0x173f, 0x3ffd_e2b3_6dd5_a22d_ab85),
+            (0x3ffe_f935_b5b7_8957_18e4, 0x133f, 0x3ffe_f6ac_3c32_11b1_2443),
+            (0x3ffe_dfb7_5fab_a40b_c059, 0x173f, 0x3ffe_d525_439e_9a69_dcc9),
+            (0x3ffe_d7e6_14da_20c1_5ac2, 0x133f, 0x3ffe_cb51_d0d5_0155_8e9c),
         ] {
             assert_eq!(intel::ext_f2xm1(&value(x), cw), value(result), "{x:020x} {cw:04x}");
         }

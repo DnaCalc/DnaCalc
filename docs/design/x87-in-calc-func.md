@@ -65,7 +65,7 @@ values outside Excel's chains. Exception flags remain with dc-r8tc9.
 | Intel logarithm table | Using the unscaled quotient in the series fixed eight [review rows](../x87-atlas/CLAIMS.md#review-of-the-intel-models-on-intel-6-207-2026-12-27). On 32,000 fresh midpoint inputs to FYL2X and FYL2XP1, differences fell from 2,296 to 0 across all four roundings ([measurements](../x87-atlas/CLAIMS.md#intel-logarithm-table-correction-2026-12-27)) |
 | Intel near-one logarithm coefficients | The ninth review row now agrees. On 80,304 fresh midpoint inputs across four roundings, differences fell from 162 to 0 ([measurements](../x87-atlas/CLAIMS.md#intel-logarithm-coefficients-near-one-2026-12-27)) |
 | Intel inner logarithm sums | Two higher table terms and the last near-one term changed. Each of the nine coefficients has a measured example on both sides. On 11,164 fresh inputs chosen near the inner sums, 1,624 differed before and 0 after across four rounding modes ([measurements](../x87-atlas/CLAIMS.md#inner-logarithm-sums-on-intel-6-60-2026-12-27)) |
-| Intel F2XM1, open | The odd terms in the table correction still miss some inputs near simultaneous rounding midpoints (dc-gj1cr.4). |
+| Intel F2XM1 odd table terms | Refining the fifth and seventh powers reduced differences from 12,216 to 0 on 51,387 fresh inputs chosen near the inner sums. On 4,194,304 mixed inputs 0 differed before or after ([measurements](../x87-atlas/CLAIMS.md#intel-f2xm1-odd-table-terms-2026-12-27)) |
 | both | precision control is ignored, as on the hardware; rounding control is honoured |
 
 On 2026-12-27 the Intel model matched all 222 recorded DNA Calc results on Intel in
