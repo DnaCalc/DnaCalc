@@ -7,9 +7,9 @@ use crate::{CellEdit, PasteMode, PasteSource, SessionCommand, WorkbookCommand};
 use InvokeKind::{Get, Method, Put};
 
 /// Members of a window that its active pane and the view of its active sheet have too.
-const OF_PANE: [(&str, InvokeKind); 7] = [
+const OF_PANE: [(&str, InvokeKind); 10] = [
     ("ScrollRow", Get), ("ScrollRow", Put), ("ScrollColumn", Get), ("ScrollColumn", Put), ("SmallScroll", Method),
-    ("LargeScroll", Method), ("VisibleRange", Get),
+    ("LargeScroll", Method), ("VisibleRange", Get), ("PointsToScreenPixelsX", Method), ("PointsToScreenPixelsY", Method), ("ScrollIntoView", Method),
 ];
 const OF_VIEW: [&str; 6] = ["DisplayGridlines", "DisplayFormulas", "DisplayHeadings", "DisplayOutline", "DisplayZeros", "DisplayDataTypeIcons"];
 

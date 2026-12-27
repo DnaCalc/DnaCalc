@@ -4,12 +4,16 @@
 //! the owner.
 
 use super::Out;
+use calc_host::c_api_macros::{DialogScreen, DialogStep};
+use calc_host::dialog_page::{self, DIALOG_MARK, DialogPage, Heard};
 use calc_host_vba::userforms::{PageForms, PageLink, PagePresenter};
 use std::{cell::RefCell, collections::VecDeque, rc::Rc, sync::mpsc, time::Duration};
 
 pub(super) struct BrowserForms {
     pub(super) shown: Rc<PageForms>,
     inputs: Rc<Inputs>,
+    /// The page the person last acted in, for the dialog box of an add-in.
+    page: Rc<RefCell<Option<Rc<SocketLink>>>>,
 }
 
 /// What a page says to its forms, with the number of its connection.
@@ -43,18 +47,19 @@ impl Inputs {
         seen.push_back(input);
     }
 
-    /// The oldest input of this page. A form hears only the page that shows it.
-    fn of(&self, page: u64) -> Option<String> {
+    /// The oldest input of this page to its forms, or to an add-in's dialog box. A form hears only the page that shows it.
+    fn of(&self, page: u64, dialog: bool) -> Option<String> {
         let mut seen = self.seen.borrow_mut();
-        let at = seen.iter().position(|(from, _)| *from == page)?;
+        let at = seen.iter().position(|(from, text)| *from == page && text.starts_with(DIALOG_MARK) == dialog)?;
         seen.remove(at).map(|(_, text)| text)
     }
+
 }
 
 impl BrowserForms {
     pub(super) fn new(inputs: mpsc::Receiver<Input>) -> Self {
         let inputs = Inputs { seen: RefCell::default(), channel: inputs };
-        Self { shown: PageForms::new(), inputs: Rc::new(inputs) }
+        Self { shown: PageForms::new(), inputs: Rc::new(inputs), page: Rc::default() }
     }
 
     /// Whether input came since the last call.
@@ -74,7 +79,25 @@ impl BrowserForms {
 
     /// The page the person last acted in shows the next form.
     pub(super) fn set_outlet(&self, page: u64, outlet: mpsc::Sender<Out>) {
-        self.shown.set_link(Rc::new(SocketLink { page, outlet, inputs: self.inputs.clone() }));
+        let link = Rc::new(SocketLink { page, outlet, inputs: self.inputs.clone() });
+        self.page.replace(Some(link.clone()));
+        self.shown.set_link(link);
+    }
+
+    /// The dialog boxes and message boxes of add-ins stand in the same page.
+    pub(super) fn show_for_addins(&self, runtime: &calc_host::automation::HostRuntime) {
+        let page = self.page.clone();
+        let show = Rc::new(move |form: &str, hear: &mut dyn FnMut(&str) -> DialogStep| {
+            let link = page.borrow().clone();
+            link.is_some_and(|link| dialog_page::show(link.as_ref(), form, hear))
+        });
+        // Who is at the page may be somebody else than the owner of this computer's files.
+        runtime.set_dialog_box(DialogScreen { show, files: false });
+        let page = self.page.clone();
+        runtime.set_message_box(Rc::new(move |text, title, buttons| {
+            let link = page.borrow().clone()?;
+            dialog_page::ask(link.as_ref(), text, title, buttons)
+        }));
     }
 }
 
@@ -91,7 +114,7 @@ impl PageLink for SocketLink {
 
     fn receive(&self) -> Option<String> {
         self.inputs.take_in();
-        self.inputs.of(self.page)
+        self.inputs.of(self.page, false)
     }
 
     fn wait(&self) -> Option<String> {
@@ -115,5 +138,32 @@ impl PageLink for SocketLink {
     /// A message box of the form's code can come and go while the form is open.
     fn prefers_pause(&self) -> bool {
         true
+    }
+}
+
+impl DialogPage for SocketLink {
+    fn send(&self, message: String) -> bool {
+        self.outlet.send(Out::Form(message)).is_ok()
+    }
+
+    fn begin(&self) {
+        self.inputs.take_in();
+        self.inputs.seen.borrow_mut().retain(|(_, text)| !text.starts_with(DIALOG_MARK));
+    }
+
+    fn next(&self, most: Duration) -> Heard {
+        self.inputs.take_in();
+        if let Some(said) = self.inputs.of(self.page, true) {
+            return Heard::Said(said[DIALOG_MARK.len()..].to_owned());
+        }
+        match self.inputs.channel.recv_timeout(most) {
+            Ok(input) => {
+                self.inputs.keep(input);
+                self.next(Duration::ZERO)
+            }
+            // A page that went away takes the dialog box with it.
+            Err(mpsc::RecvTimeoutError::Timeout) if self.outlet.send(Out::Probe).is_ok() => Heard::Nothing,
+            Err(_) => Heard::Gone,
+        }
     }
 }

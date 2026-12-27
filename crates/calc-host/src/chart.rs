@@ -293,6 +293,8 @@ pub struct SeriesView {
     pub label_values: Vec<Option<String>>,
     /// The same for each point whose labels have a number format of their own.
     pub formatted_values: Vec<Option<String>>,
+    /// The texts of the cells that the labels can show, by point.
+    pub label_cells: Vec<Option<String>>,
 }
 
 /// One plot of a chart.
@@ -347,6 +349,8 @@ pub struct PlotView {
     pub hole: f64,
     /// Where the first slice of a pie or doughnut starts, in degrees clockwise from the top.
     pub first_slice: f64,
+    /// The second plot of a pie of pie or a bar of pie.
+    pub second: Option<SecondPlot>,
     /// A surface plot drawn as a wireframe.
     pub wireframe: bool,
     /// An Excel 2016 chart's gap between bars as a share of a bar (`None`: the kind's default).
@@ -355,6 +359,52 @@ pub struct PlotView {
     pub box_visibility: [bool; 4],
     /// Whether stock plots show bars between the opening and closing values.
     pub up_down_bars: bool,
+}
+
+/// Whether a plot of this kind can have a third axis. A surface seen from above has one too.
+fn in_space(kind: &str) -> bool {
+    kind.contains("3D") || kind == "surfaceChart"
+}
+
+/// What stands beside a pie and shows some of its slices, which the pie draws as one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SecondPlot {
+    /// A column of bars and not a pie.
+    pub bar: bool,
+    /// The slices it shows, from 0.
+    pub points: Vec<usize>,
+    /// Its size as a share of the pie's.
+    pub size: f64,
+    /// The way between the two, as a share of its own radius.
+    pub gap: f64,
+    /// Whether lines join it to the slice it is of.
+    pub lines: bool,
+    pub line: PaintView,
+}
+
+/// The points of a pie's `values` that stand in its second plot by the plot's settings (`splitType`, `splitPos` and
+/// `custSplit` of the file). Without a setting a third of them does, the last ones: that this is rounded up is ASSUMED
+/// (Excel 16.0.20729 takes two of six).
+pub fn second_plot_points(settings: &std::collections::BTreeMap<String, String>, values: &[Option<f64>]) -> Vec<usize> {
+    let count = values.len();
+    let split = settings.get("splitPos").and_then(|text| text.trim().parse::<f64>().ok());
+    let below = |limit: f64, scale: f64| {
+        (0..count).filter(|at| values[*at].is_some_and(|value| value * scale < limit)).collect::<Vec<_>>()
+    };
+    let last = |points: usize| (count - points.min(count)..count).collect::<Vec<_>>();
+    match settings.get("splitType").map(String::as_str) {
+        Some("cust") => {
+            let points = settings.get("custSplit").map(String::as_str).unwrap_or_default();
+            points.split(',').filter_map(|point| point.parse().ok()).filter(|point| *point < count).collect()
+        }
+        Some("val") => below(split.unwrap_or(0.), 1.),
+        Some("percent") => {
+            let total: f64 = values.iter().flatten().filter(|value| **value > 0.).sum();
+            below(split.unwrap_or(0.), if total > 0. { 100. / total } else { 0. })
+        }
+        Some("pos") if split.is_some() => last(split.unwrap_or(0.).max(0.) as usize),
+        _ => last(count.div_ceil(3)),
+    }
 }
 
 /// What the parts of a chart look like that state nothing about it: Excel's defaults for what a file leaves out
@@ -745,7 +795,7 @@ impl HostState {
                         "barChart" | "bar3DChart" => ChartKind::Column,
                         "lineChart" | "line3DChart" => ChartKind::Line,
                         "areaChart" | "area3DChart" => ChartKind::Area,
-                        "pieChart" | "pie3DChart" => ChartKind::Pie,
+                        "pieChart" | "pie3DChart" | "ofPieChart" => ChartKind::Pie,
                         "doughnutChart" => ChartKind::Doughnut,
                         "scatterChart" => ChartKind::Scatter,
                         "radarChart" => ChartKind::Radar,
@@ -764,7 +814,7 @@ impl HostState {
                     PlotView {
                         // A 3-D plot drawn flat leaves out its series axis, and the id 0 a clustered 3-D column names
                         // for the series axis it does not have.
-                        axis_ids: if plot.kind.contains("3D") {
+                        axis_ids: if in_space(&plot.kind) {
                             plot.axis_ids
                                 .iter()
                                 .copied()
@@ -776,8 +826,8 @@ impl HostState {
                             plot.axis_ids.clone()
                         },
                         kind,
-                        three_d: plot.kind.contains("3D"),
-                        style: plot.style.clone(),
+                        three_d: in_space(&plot.kind),
+                        style: if plot.kind == "surfaceChart" { Some("above".into()) } else { plot.style.clone() },
                         bubble_scale: f64::from(plot.bubble_scale.unwrap_or(100).min(300)),
                         bar_gap: f64::from(plot.bar_gap.min(500)) / 100.,
                         // A 3-D plot states no overlap: its stacks always lie on each other.
@@ -799,6 +849,7 @@ impl HostState {
                         pareto: plot.pareto,
                         hole: f64::from(plot.hole.min(90)) / 100.,
                         first_slice: f64::from(plot.first_slice),
+                        second: None,
                         wireframe: plot.wireframe,
                         gap_width: plot
                             .gap_width
@@ -920,11 +971,7 @@ impl HostState {
                                     .or_else(|| plot.labels.clone())
                                     .filter(|l| {
                                         !l.deleted
-                                            && (l.value
-                                                || l.category
-                                                || l.series
-                                                || l.percent
-                                                || !l.points.is_empty())
+                                            && (l.shows() || !l.points.is_empty())
                                     })
                                     .map(|mut labels| {
                                         written(&mut labels.text);
@@ -944,7 +991,7 @@ impl HostState {
                                         labels
                                     });
                                 let label_values = if chart.data_table.is_some() || labels.as_ref().is_some_and(|l| {
-                                    l.value || l.points.iter().any(|(_, p)| p.value)
+                                    l.value || l.points.iter().any(|(_, p)| p.value || p.fields)
                                 }) {
                                     self.simple_value_labels(
                                         series.values.as_ref(),
@@ -1045,6 +1092,7 @@ impl HostState {
                                     labels,
                                     label_values,
                                     formatted_values,
+                                    label_cells: self.label_cells(series.label_cells.as_ref(), origin, layouts, &mut saved),
                                     error_bars,
                                     trendlines,
                                     sizes,
@@ -1062,6 +1110,19 @@ impl HostState {
                     }
                 })
                 .collect::<Vec<_>>();
+            let mut plots = plots;
+            for (view, plot) in plots.iter_mut().zip(&chart.plots).filter(|(_, plot)| plot.kind == "ofPieChart") {
+                let Some(series) = view.series.first() else { continue };
+                let share = |setting: &str| plot.settings.get(setting).and_then(|text| text.trim_end_matches('%').parse::<f64>().ok());
+                view.second = Some(SecondPlot {
+                    bar: plot.settings.get("ofPieType").is_some_and(|kind| kind == "bar"),
+                    points: second_plot_points(&plot.settings, &series.values),
+                    size: share("secondPieSize").unwrap_or(75.).clamp(5., 200.) / 100.,
+                    gap: f64::from(plot.bar_gap.min(500)) / 100.,
+                    lines: plot.settings.contains_key("serLines"),
+                    line: painted(&plot.series_lines_paint),
+                });
+            }
             if plots.is_empty() && chart.shapes.is_empty() {
                 unread += 1;
                 continue;
@@ -1119,7 +1180,7 @@ impl HostState {
                     .axes
                     .iter()
                     .filter(|a| {
-                        !(a.kind == "serAx" && chart.plots.iter().any(|p| p.kind.contains("3D")))
+                        !(a.kind == "serAx" && chart.plots.iter().any(|p| in_space(&p.kind)))
                     })
                     .cloned()
                     .map(|mut axis| {
@@ -1333,6 +1394,29 @@ impl HostState {
             (area.cell_count() == 1).then(|| self.formatted_number(area.first(), value))?
         })();
         shown.unwrap_or_else(|| text_of(value))
+    }
+
+    /// The texts of the cells that data labels show, as the cells show them.
+    fn label_cells(&self, data: Option<&ChartData>, origin: CellKey, layouts: Option<&AxisLayouts>, saved: &mut bool) -> Vec<Option<String>> {
+        let Some(data) = data else { return Vec::new() };
+        let read = self.source_values(data, origin, layouts);
+        *saved |= read.saved;
+        let cells: Vec<_> = data.formula.as_deref().filter(|_| !read.stored).into_iter()
+            .flat_map(|formula| self.chart_areas(formula, origin))
+            .flat_map(|area| {
+                let columns = area.first().column()..=area.last().column();
+                (area.first().row()..=area.last().row()).flat_map(move |row| columns.clone().map(move |column| (area.sheet(), row, column)))
+            })
+            .filter_map(|(sheet, row, column)| CellKey::new(sheet, row, column).ok())
+            .filter(|cell| layouts.is_none_or(|layouts| layouts.cell_visible(*cell)))
+            .take(read.values.len())
+            .collect();
+        read.values.iter().enumerate()
+            .map(|(at, value)| {
+                let value = value.as_ref()?;
+                Some(cells.get(at).and_then(|cell| self.formatted_number(*cell, value)).unwrap_or_else(|| text_of(value)))
+            })
+            .collect()
     }
 
     /// The number `value` of the cell at `at` as the cell's own format shows it; `None` for one that has none.
@@ -3684,6 +3768,7 @@ pub(crate) fn forget_removed(chart: &mut calc_doc_model::Chart) {
     if chart.legend.is_none() {
         gone.push("legend".into());
         chart.legend_hidden.clear();
+        gone.extend(chart.element_text.keys().filter(|key| key.starts_with("legend-entry:")).cloned());
     }
     crate::chart_styles::dress_added(chart);
     for part in gone {
@@ -3691,6 +3776,7 @@ pub(crate) fn forget_removed(chart: &mut calc_doc_model::Chart) {
         chart.element_paint.remove(&part);
         chart.element_turn.remove(&part);
         chart.element_place.remove(&part);
+        chart.settings.retain(|name, _| !name.strip_prefix(&part).is_some_and(|rest| rest.starts_with('/')));
     }
 }
 
@@ -3922,9 +4008,10 @@ pub(crate) fn make_series(
         SourceShape::Bubbles => count.div_ceil(2),
         SourceShape::First | SourceShape::Counted | SourceShape::Levels => 1,
     };
-    // Several category lines over several points are multi-level categories, which only the hierarchy charts take.
-    if categories > 1 && points > 1 && !matches!(shape, SourceShape::Levels | SourceShape::Counted) {
-        return Err(fail("Multi-level categories are not modelled"));
+    // Several category lines over several points are names in levels, which points in a plane do not have.
+    let levels = categories > 1 && points > 1 && matches!(shape, SourceShape::Series | SourceShape::First);
+    if categories > 1 && points > 1 && scatter {
+        return Err(fail("X values in several columns are not modelled"));
     }
     let cats = if shape == SourceShape::Counted {
         None
@@ -3981,8 +4068,18 @@ pub(crate) fn make_series(
             smooth: false,
             invert: false,
             invert_color: None,
+            label_cells: None,
             points: Vec::new(),
         });
+    }
+    if levels {
+        for series in &mut series {
+            let (names, outer) = host.category_levels(series, area.first(), None).ok_or_else(|| fail("Select the names beside the values"))?;
+            if let Some(held) = &mut series.categories {
+                held.cache = names.values.iter().map(|name| name.as_ref().map(text_of).filter(|name| !name.is_empty())).collect();
+            }
+            series.outer_levels = outer;
+        }
     }
     Ok(series)
 }

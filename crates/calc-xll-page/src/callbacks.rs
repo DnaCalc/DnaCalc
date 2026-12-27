@@ -403,19 +403,30 @@ impl<'a> Frame<'a> {
                 if !(1..=2).contains(&values.len()) {
                     return Err((INVALID_COUNT, "SET.NAME expects one or two arguments".into()));
                 }
-                if values.get(1).is_some_and(|value| !value.is_missing()) {
-                    return Err((INVALID_FUNCTION, "dc-snz.2: SET.NAME assignment".into()));
-                }
                 let name = fold_workbook_name(&text(&values[0])?);
-                self.addin.state.borrow_mut().names.remove(&name);
+                let state = &mut *self.addin.state.borrow_mut();
+                state.names.remove(&name);
+                state.defined.remove(&name);
+                if let Some(value) = values.get(1).filter(|value| !value.is_missing()) {
+                    // The register ID of a function makes the name that function's.
+                    let function = value.as_number().map(|id| id as u64).filter(|id| state.registrations.contains_key(id));
+                    match function {
+                        Some(id) => drop(state.names.insert(name, id)),
+                        None => drop(state.defined.insert(name, value.clone())),
+                    }
+                }
                 logical(true)
             }
             XLF_EVALUATE => {
                 require(1)?;
                 let expression = text(&values[0])?;
-                let registered = self.addin.state.borrow().names.get(&fold_workbook_name(&expression)).copied();
-                let value = match (registered, self.context.as_mut()) {
-                    (Some(id), _) => CalcValue::number(id as f64),
+                let name = fold_workbook_name(&expression);
+                let (registered, defined) = {
+                    let state = self.addin.state.borrow();
+                    (state.names.get(&name).copied(), state.defined.get(&name).cloned())
+                };
+                let value = match (registered.map(|id| CalcValue::number(id as f64)).or(defined), self.context.as_mut()) {
+                    (Some(value), _) => value,
                     (None, Some(context)) => {
                         context.evaluate_constant_expression(&expression, "dc-snz.2").map_err(failed)?
                     }
@@ -451,6 +462,12 @@ impl<'a> Frame<'a> {
             ribbon if (ribbon == XL_DNA_RIBBON || is_menu_function(ribbon)) && (self.workbook.is_some() || self.registration.is_none()) => {
                 let own = &mut self.addin.state.borrow_mut().ribbon;
                 let answer = if ribbon == XL_DNA_RIBBON { own.call(values)? } else { own.menu(ribbon, values)? };
+                Ok(Write::Value(answer).into())
+            }
+            XLF_DIALOG_BOX if self.workbook.is_some() => {
+                require(1)?;
+                let workbook = self.workbook.expect("it was just seen");
+                let answer = workbook.dialog(&values[0], &OwnNames(&self.addin.state, |state| &mut state.defined))?;
                 Ok(Write::Value(answer).into())
             }
             // A page has no status bar for an add-in's progress. The add-in is told so, and nobody else needs it.

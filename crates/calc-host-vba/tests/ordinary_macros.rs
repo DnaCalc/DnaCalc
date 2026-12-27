@@ -200,7 +200,7 @@ fn run_classes(
     runtime.set_macro_code_access(macro_code);
     let placement = calc_host_vba::Placement::new_book_in(&runtime).with_files(files.clone());
     let grant = calc_host_vba::ProjectGrant::trust_all("test", level);
-    let store = files.clone();
+    let (store, kept) = (files.clone(), files.clone());
     calc_host_vba::install_application_in(&runtime, calc_host_vba::ApplicationOptions {
         max_steps: 2_000_000,
         backend: Some(backend),
@@ -227,10 +227,17 @@ fn run_classes(
         Ok(cells.iter().map(size).collect::<std::collections::BTreeMap<_, _>>().into_iter().collect())
     };
     let run = || owner.run_procedure(&mut session, "Module1.Answer", &[]);
-    match calc_host::automation::with_autofit_measurement(&sizes, run).outcome {
+    let answer = match calc_host::automation::with_autofit_measurement(&sizes, run).outcome {
         Outcome::Success(ProcedureResult::Text(text)) => text,
         other => format!("{other:?}"),
+    };
+    // A workbook that the macro saved, to look at or to open in Excel.
+    if let (Ok(folder), Ok(saved)) = (std::env::var("DNACALC_ANSWERS"), std::env::var("DNACALC_SAVED"))
+        && let Ok(bytes) = kept.read(&format!(r"C:\Users\Browser\Documents\{saved}"))
+    {
+        std::fs::write(format!("{folder}/{saved}"), bytes).unwrap();
     }
+    answer
 }
 
 /// Every case of a file gives its result in both engines.
@@ -600,6 +607,27 @@ fn sheets_between_books_questions() {
     }
 }
 
+/// Labels that show the texts of cells, legend keys and bubble sizes.
+#[test]
+fn chart_label_questions() {
+    let ours = answers(include_str!("fixtures/chart-labels/ChartLabelQuestions.bas"), "Call AskChartLabels", "chart-label-questions.tsv", calc_vba::Backend::Jit);
+    println!("{} answers", ours.lines().count());
+}
+
+/// Pies with a second plot, surfaces and pillars of other shapes: what they answer and where their slices stand.
+#[test]
+fn chart_kind_questions() {
+    let ours = answers(include_str!("fixtures/chart-kinds/ChartKindQuestions.bas"), "Call AskChartKinds", "chart-kind-questions.tsv", calc_vba::Backend::Jit);
+    println!("{} answers", ours.lines().count());
+}
+
+/// 6,889 questions about the parts of 22 kinds of charts.
+#[test]
+fn chart_part_questions() {
+    let ours = answers(include_str!("fixtures/chart-parts/ChartPartQuestions.bas"), "Call AskAll", "chart-part-questions.tsv", calc_vba::Backend::Jit);
+    println!("{} answers", ours.lines().count());
+}
+
 /// `Workbook.Queries`, and a workbook with queries saved and opened again.
 #[test]
 fn workbook_query_questions() {
@@ -897,6 +925,12 @@ fn gradients() {
 #[test]
 fn chart_label_boxes() {
     all_run(include_str!("fixtures/ordinary-macros/chart_label_boxes.txt"));
+}
+
+/// The kinds of charts beside the plain ones: pies with a second plot, surfaces, cylinders, cones and pyramids (dc-3zb90).
+#[test]
+fn chart_kinds() {
+    all_run(include_str!("fixtures/ordinary-macros/chart_kinds.txt"));
 }
 
 /// Titles, axes, legends and their looks (dc-3zb90), also in a workbook that was saved and opened again.
@@ -1263,4 +1297,23 @@ fn chart_shadow_questions() {
         let wrong = questions(code, "Call AskChartShadows", "chart-shadow-questions.tsv", excel, known, "", backend);
         assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
     }
+}
+
+/// Drop lines, high-low lines, up and down bars, the labels of an axis, and `ClearFormats` of trendlines and error bars.
+#[test]
+fn chart_line_questions() {
+    let code = include_str!("fixtures/chart-lines/ChartLineQuestions.bas");
+    let excel = include_str!("fixtures/chart-lines/excel.tsv");
+    let known = include_str!("fixtures/chart-lines/known.txt");
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(code, "Call AskChartLines", "chart-line-questions.tsv", excel, known, "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// Letters of legend entries, series lines, what clearing a chart takes, corner points, and small members of sheets and windows.
+#[test]
+fn chart_text_questions() {
+    let code = include_str!("fixtures/chart-texts/ChartTextQuestions.bas");
+    println!("{}", answers(code, "Call AskChartTexts", "chart-text-questions.tsv", calc_vba::Backend::Interpreter));
 }

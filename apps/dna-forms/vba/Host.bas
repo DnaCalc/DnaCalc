@@ -67,9 +67,9 @@ End Sub
 
 ' Adds a control. Extra says what is special about it, by kind.
 Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As String, _
-        ByVal Accelerator As String, ByVal Extra As String, _
+        ByVal Accelerator As String, ByVal Underlined As Long, ByVal Extra As String, _
         ByVal L As Double, ByVal T As Double, ByVal W As Double, ByVal H As Double, _
-        ByVal FontName As String, ByVal FontSize As Double, ByVal Bold As Boolean)
+        ByVal FontName As String, ByVal FontSize As Double, ByVal Bold As Boolean, ByVal CloseText As Boolean)
     Dim Made As MSForms.IOxControl, Watcher As New Watch, Glyph As String
     Dim Label As MSForms.Label, Box As MSForms.TextBox, Check As MSForms.CheckBox, Choice As MSForms.OptionButton
     Dim Button As MSForms.CommandButton, Toggle As MSForms.ToggleButton, List As MSForms.ListBox
@@ -114,6 +114,7 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
         Set Made = Slide
     ElseIf Kind = "RefEdit" Then
         Set Cells = New RefEdit.RefEdit
+        Cells.KeepsWidth = True
         mForm.Controls.AddControl Cells, Name
         Set Made = Cells
     Else
@@ -130,6 +131,7 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
         Own.Font.Size = FontSize
         Own.Font.Bold = Bold
     End If
+    If Underlined > 0 Then Made.Core.AcceleratorAt = Underlined
     Select Case Kind
         Case "Label"
             Set Label = Made
@@ -144,9 +146,11 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
             If InStr(Extra, "secret") > 0 Then Box.PasswordChar = "*"
             Box.Locked = (InStr(Extra, "locked") > 0)
             If InStr(Extra, "most=") > 0 Then Box.MaxLength = Val(Mid$(Extra, InStr(Extra, "most=") + 5))
+            Box.SelectionMargin = Not CloseText
             Watcher.OnText Box
         Case "RefEdit"
             Cells.Folded = (Extra = "folded")
+            Cells.SelectionMargin = Not CloseText
             Watcher.OnReference Cells
         Case "CheckBox"
             Set Check = Made
@@ -173,6 +177,7 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
             Watcher.OnToggle Toggle
         Case "ListBox"
             Set List = Made
+            If CloseText Then Made.Core.RowTextInset = 0.75
             If InStr(Extra, "many") > 0 Then List.MultiSelect = fmMultiSelectMulti
             If InStr(Extra, "extended") > 0 Then List.MultiSelect = fmMultiSelectExtended
             If InStr(Extra, "marks") > 0 Then List.ListStyle = 1

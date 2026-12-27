@@ -137,6 +137,7 @@ pub(crate) struct SheetViewOverride {
     pub show_row_col_headers: Option<bool>,
     pub show_formulas: Option<bool>,
     pub show_zeros: Option<bool>,
+    pub right_to_left: Option<bool>,
     pub show_outline_symbols: Option<bool>,
     /// The color of the gridlines as an index of the workbook's colors; 64 is the automatic one.
     pub grid_color: Option<u8>,
@@ -2030,6 +2031,9 @@ impl HostState {
             if let Some(v) = o.show_zeros {
                 view.show_zeros = Some(v);
             }
+            if let Some(v) = o.right_to_left {
+                view.right_to_left = Some(v);
+            }
             if let Some(v) = o.show_outline_symbols {
                 view.show_outline_symbols = Some(v);
             }
@@ -2087,6 +2091,7 @@ impl HostState {
             show_row_col_headers: view.show_row_col_headers,
             show_formulas: view.show_formulas,
             show_zeros: view.show_zeros,
+            right_to_left: view.right_to_left,
             show_outline_symbols: view.show_outline_symbols,
             grid_color: view.grid_color,
             mode: view.mode,

@@ -172,6 +172,7 @@ fn data_labels(node: &Node) -> ChartLabels {
             leaders: false,
             leader_paint: Default::default(),
             turn: None,
+            ..Default::default()
         };
         labels.points.push((idx, resolved));
     }

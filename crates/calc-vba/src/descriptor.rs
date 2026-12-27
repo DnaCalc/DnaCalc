@@ -605,6 +605,13 @@ pub(crate) fn resolve_library_from_descriptor(
         });
     };
 
+    // The library's own answer, above, names all its types, and a project asks for that too. A project has dozens of single
+    // types, and the binder folds and sorts the names of each: a thousand names again for each was a third of a load.
+    let coclass_names: Vec<_> = if types_only {
+        coclass_names
+    } else {
+        coclass_names.into_iter().filter(|name| name.eq_ignore_ascii_case(requested)).collect()
+    };
     if is_excel && requested.eq_ignore_ascii_case("Global") {
         let app_id = descriptor.default_interface(descriptor.id("Application")?);
         let global_iid = bytes_to_com_iid(global_iid_bytes());

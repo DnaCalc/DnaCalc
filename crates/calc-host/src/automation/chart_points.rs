@@ -185,7 +185,7 @@ impl WorkbookAutomation {
         on("Series", "Smooth", Get, |m, t, c| {
             no_args(c)?;
             if !m.of_kind(t, &["lineChart", "scatterChart", "areaChart", "bubbleChart", "line3DChart"])? {
-                return Err(failed(c, "Series"));
+                return Err(AutoError::excel(1004, "Application-defined or object-defined error"));
             }
             Ok(AutoValue::Bool(m.series_at(t)?.1.smooth))
         });
@@ -512,7 +512,7 @@ impl WorkbookAutomation {
     }
 
     /// The zero-based point of a point or a thing of one.
-    fn point_of(target: &ObjectRef) -> Option<u32> {
+    pub(super) fn point_of(target: &ObjectRef) -> Option<u32> {
         match &target.key {
             ObjectKey::Report { item: ReportItem::Point(_, _, point), .. } => Some(*point),
             _ => None,

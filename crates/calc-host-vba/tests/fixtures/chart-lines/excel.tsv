@@ -1,0 +1,103 @@
+drop lines	names	DropLines, Dropline 1, in ChartGroup, by 1480803660
+drop lines	at first	Border 0/-4105/2/-4105, Line -1/1./1/0
+drop lines	Border.Color	Border 16711680/5/2/1, Line -1/1./1/16711680
+drop lines	Border.Weight	Border 16711680/5/-4138/1, Line -1/2./1/16711680
+drop lines	Border.LineStyle	Border 16711680/5/-4138/-4115, Line -1/2./7/16711680
+drop lines	Border.LineStyle = xlNone	Border -2/-4142/-4138/-4142, Line 0/-2147484000./-2/16777215
+drop lines	Format.Line.Visible	Border 0/1/-4138/1, Line -1/2./1/0
+drop lines	Format.Line.ForeColor	Border 255/3/-4138/1, Line -1/2./1/255
+drop lines	Format.Line.Weight	Border 255/3/-4138/1, Line -1/2.25/1/255
+drop lines	Format.Line.DashStyle	Border 255/3/-4138/-4118, Line -1/2.25/11/255
+drop lines	Select	 DropLines
+high-low lines	names	HiLoLines, HiLoline 1, in ChartGroup, by 1480803660
+high-low lines	at first	Border 0/-4105/2/-4105, Line -1/1./1/0
+high-low lines	Border.Color	Border 16711680/5/2/1, Line -1/1./1/16711680
+high-low lines	Border.Weight	Border 16711680/5/-4138/1, Line -1/2./1/16711680
+high-low lines	Border.LineStyle	Border 16711680/5/-4138/-4115, Line -1/2./7/16711680
+high-low lines	Border.LineStyle = xlNone	Border -2/-4142/-4138/-4142, Line 0/-2147484000./-2/16777215
+high-low lines	Format.Line.Visible	Border 0/1/-4138/1, Line -1/2./1/0
+high-low lines	Format.Line.ForeColor	Border 255/3/-4138/1, Line -1/2./1/255
+high-low lines	Format.Line.Weight	Border 255/3/-4138/1, Line -1/2.25/1/255
+high-low lines	Format.Line.DashStyle	Border 255/3/-4138/-4118, Line -1/2.25/11/255
+high-low lines	Select	 HiLoLines
+up bars	names	UpBars, UpBar 1, in ChartGroup, by 1480803660
+up bars	at first	Border 0/-4105/2/-4105, Line -1/1./1/0
+up bars	inside at first	Interior 16382457/-4105/-4105, Fill -1/16382457
+up bars	Border.Color	Border 16711680/5/2/1, Line -1/1./1/16711680
+up bars	Border.Weight	Border 16711680/5/-4138/1, Line -1/2./1/16711680
+up bars	Border.LineStyle	Border 16711680/5/-4138/-4115, Line -1/2./7/16711680
+up bars	Border.LineStyle = xlNone	Border -2/-4142/-4138/-4142, Line 0/-2147484000./-2/16777215
+up bars	Format.Line.Visible	Border 0/1/-4138/1, Line -1/2./1/0
+up bars	Format.Line.ForeColor	Border 255/3/-4138/1, Line -1/2./1/255
+up bars	Format.Line.Weight	Border 255/3/-4138/1, Line -1/2.25/1/255
+up bars	Format.Line.DashStyle	Border 255/3/-4138/-4118, Line -1/2.25/11/255
+up bars	Interior.Color	Interior 32768/10/1, Fill -1/32768
+up bars	Format.Fill.ForeColor	Interior 1971210/1/1, Fill -1/1971210
+up bars	Format.Fill.Visible = False	Interior -2/-4142/1, Fill 0/1971210
+up bars	Interior.ColorIndex	Interior 65535/6/1, Fill -1/65535
+up bars	Select	True UpBars
+down bars	after the up bars	Border 0/-4105/2/-4105, Line -1/1./1/0, Interior 4144959/-4105/-4105, Fill -1/4144959
+down bars	names	DownBars, DownBar 1, in ChartGroup, by 1480803660
+down bars	at first	Border 0/-4105/2/-4105, Line -1/1./1/0
+down bars	inside at first	Interior 4144959/-4105/-4105, Fill -1/4144959
+down bars	Border.Color	Border 16711680/5/2/1, Line -1/1./1/16711680
+down bars	Border.Weight	Border 16711680/5/-4138/1, Line -1/2./1/16711680
+down bars	Border.LineStyle	Border 16711680/5/-4138/-4115, Line -1/2./7/16711680
+down bars	Border.LineStyle = xlNone	Border -2/-4142/-4138/-4142, Line 0/-2147484000./-2/16777215
+down bars	Format.Line.Visible	Border 0/1/-4138/1, Line -1/2./1/0
+down bars	Format.Line.ForeColor	Border 255/3/-4138/1, Line -1/2./1/255
+down bars	Format.Line.Weight	Border 255/3/-4138/1, Line -1/2.25/1/255
+down bars	Format.Line.DashStyle	Border 255/3/-4138/-4118, Line -1/2.25/11/255
+down bars	Interior.Color	Interior 32768/10/1, Fill -1/32768
+down bars	Format.Fill.ForeColor	Interior 1971210/1/1, Fill -1/1971210
+down bars	Format.Fill.Visible = False	Interior -2/-4142/1, Fill 0/1971210
+down bars	Interior.ColorIndex	Interior 65535/6/1, Fill -1/65535
+down bars	Select	True DownBars
+groups	gap at first	150
+groups	drop lines taken away and put back	Border 0/-4105/2/-4105, Line -1/1./1/0
+groups	HiLoLines.Delete	 False
+groups	high-low lines put back	Border 0/-4105/2/-4105, Line -1/1./1/0
+groups	UpBars.Delete	 False
+groups	bars put back	Border 0/-4105/2/-4105, Line -1/1./1/0, Interior 16382457/-4105/-4105, Fill -1/16382457
+groups	DropLines of columns	
+groups	DropLines of columns	DropLines error 0 
+axis labels, one level	at first	Offset 100, Alignment -4108, MultiLevel True
+axis labels, one level	Offset = 250	Offset 250, Alignment -4108, MultiLevel True
+axis labels, one level	Offset = 0	Offset 0, Alignment -4108, MultiLevel True
+axis labels, one level	Offset = 1000	Offset 1000, Alignment -4108, MultiLevel True
+axis labels, one level	Offset = 1001	error 1004 Parameter not valid, Offset 1000, Alignment -4108, MultiLevel True
+axis labels, one level	Offset = -1	error 1004 Parameter not valid, Offset 1000, Alignment -4108, MultiLevel True
+axis labels, one level	Alignment = -4131	Offset 1000, Alignment -4131, MultiLevel True
+axis labels, one level	Alignment = -4152	Offset 1000, Alignment -4152, MultiLevel True
+axis labels, one level	Alignment = -4108	Offset 1000, Alignment -4108, MultiLevel True
+axis labels, one level	Alignment = 1	error -2147467259 Method 'Alignment' of object 'TickLabels' failed, Offset 1000, Alignment -4108, MultiLevel True
+axis labels, one level	Alignment = -4130	error -2147467259 Method 'Alignment' of object 'TickLabels' failed, Offset 1000, Alignment -4108, MultiLevel True
+axis labels, one level	MultiLevel = False	Offset 1000, Alignment -4108, MultiLevel False
+axis labels, one level	MultiLevel = True	Offset 1000, Alignment -4108, MultiLevel True
+axis labels, one level	of the value axis	Offset 100, Alignment error 440 Automation error, MultiLevel error 440 Automation error
+axis labels, one level	Offset of the value axis	Offset 50, Alignment error 440 Automation error, MultiLevel error 440 Automation error
+axis labels, one level	Alignment of the value axis	error -2147467259 Parameter not valid, Offset 50, Alignment error 440 Automation error, MultiLevel error 440 Automation error
+axis labels, one level	MultiLevel of the value axis	error -2147467259 Parameter not valid, Offset 50, Alignment error 440 Automation error, MultiLevel error 440 Automation error
+axis labels, two levels	at first	Offset 100, Alignment -4108, MultiLevel True
+axis labels, two levels	Offset = 250	Offset 250, Alignment -4108, MultiLevel True
+axis labels, two levels	Offset = 0	Offset 0, Alignment -4108, MultiLevel True
+axis labels, two levels	Offset = 1000	Offset 1000, Alignment -4108, MultiLevel True
+axis labels, two levels	Offset = 1001	error 1004 Parameter not valid, Offset 1000, Alignment -4108, MultiLevel True
+axis labels, two levels	Offset = -1	error 1004 Parameter not valid, Offset 1000, Alignment -4108, MultiLevel True
+axis labels, two levels	Alignment = -4131	Offset 1000, Alignment -4131, MultiLevel True
+axis labels, two levels	Alignment = -4152	Offset 1000, Alignment -4152, MultiLevel True
+axis labels, two levels	Alignment = -4108	Offset 1000, Alignment -4108, MultiLevel True
+axis labels, two levels	Alignment = 1	error -2147467259 Method 'Alignment' of object 'TickLabels' failed, Offset 1000, Alignment -4108, MultiLevel True
+axis labels, two levels	Alignment = -4130	error -2147467259 Method 'Alignment' of object 'TickLabels' failed, Offset 1000, Alignment -4108, MultiLevel True
+axis labels, two levels	MultiLevel = False	Offset 1000, Alignment -4108, MultiLevel False
+axis labels, two levels	MultiLevel = True	Offset 1000, Alignment -4108, MultiLevel True
+axis labels, two levels	of the value axis	Offset 100, Alignment error 440 Automation error, MultiLevel error 440 Automation error
+axis labels, two levels	Offset of the value axis	Offset 50, Alignment error 440 Automation error, MultiLevel error 440 Automation error
+axis labels, two levels	Alignment of the value axis	error -2147467259 Parameter not valid, Offset 50, Alignment error 440 Automation error, MultiLevel error 440 Automation error
+axis labels, two levels	MultiLevel of the value axis	error -2147467259 Parameter not valid, Offset 50, Alignment error 440 Automation error, MultiLevel error 440 Automation error
+ClearFormats, trendline	at first	Border 0/-4105/2/-4105, Line -1/1./1/0
+ClearFormats, trendline	painted	Border 255/3/4/-4118, Line -1/3./11/255
+ClearFormats, trendline	ClearFormats	Empty , Border 0/-4105/2/-4105, Line -1/1./1/0
+ClearFormats, error bars	at first	Border 0/-4105/2/-4105, Line -1/1./1/0
+ClearFormats, error bars	painted	Border 255/3/4/-4118, Line -1/3./11/255
+ClearFormats, error bars	ClearFormats	Empty , Border 0/-4105/2/-4105, Line -1/1./1/0

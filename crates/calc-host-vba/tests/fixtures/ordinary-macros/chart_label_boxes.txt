@@ -14,7 +14,7 @@ Boxes = Boxes & Hex(s.Points(1).DataLabel.Interior.Color) & "/" & Hex(s.Points(2
 End Function
 Private Function Unused()
 Dim r
-# data_table_saved | True 14 False True FF 595959/False|again True 14 False True FF 595959/False
+# data_table_saved | True 14 False True FF 0/False|again True 14 False True FF 0/False
 Dim c As Chart, t, w As Workbook, p: Range("A1:B4").Value = 5
 Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B4"): c.ChartType = 51: c.HasDataTable = True
 p = Environ("TEMP") & "\data_table.xlsx": ActiveSheet.Copy: Set w = ActiveWorkbook: Application.DisplayAlerts = False: w.SaveAs p, 51: w.Close False
@@ -36,3 +36,27 @@ Dim s As Series: Range("A1:C4").Value = 5: Range("A2:A4").Value = "x": Set s = A
 s.Formula = "=SERIES(Data!$B$1,Data!$A$2:$A$4,Data!$B$2:$B$4,1)": r = s.FormulaR1C1
 s.FormulaR1C1 = "=SERIES(Data!R1C3,Data!R2C1:R4C1,Data!R2C3:R4C3,1)": r = r & "/" & s.Formula
 s.FormulaLocal = "=SERIES(""a,b"",Data!$A$2:$A$4,{1,2},1)": r = r & "/" & s.FormulaLocal
+# labels_from_cells | True good, 3;5;12.5%, 2;late, 6|again True better, 3;5;12.5%, 2;late, 6|better, 3North/False
+Dim c As Chart, s As Series, w As Workbook, p, i
+For i = 1 To 4: Cells(i + 1, 1).Value = "P" & i: Cells(i + 1, 2).Value = Array(3, 5, 2, 6)(i - 1): Next i
+Range("B1").Value = "North": Range("C2").Value = "good": Range("C4").Value = 0.125: Range("C4").NumberFormat = "0.0%": Range("C5").Value = "late"
+Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B5"): c.ChartType = 51
+Set s = c.SeriesCollection(1): s.HasDataLabels = True
+s.DataLabels.Format.TextFrame2.TextRange.InsertChartField msoChartFieldRange, "=Data!$C$2:$C$5": s.DataLabels.ShowRange = True
+r = Labels(s): p = Environ("TEMP") & "\labels_from_cells.xlsx": ActiveSheet.Copy: Set w = ActiveWorkbook: Application.DisplayAlerts = False: w.SaveAs p, 51: w.Close False
+Set w = Workbooks.Open(p): w.Sheets(1).Rows(1).Insert: w.Sheets(1).Range("C3").Value = "better": w.Save: w.Close False
+Set w = Workbooks.Open(p): Set s = w.Sheets(1).ChartObjects(1).Chart.SeriesCollection(1): r = r & "|again " & Labels(s)
+s.Points(1).DataLabel.Format.TextFrame2.TextRange.InsertChartField msoChartFieldSeriesName
+r = r & "|" & s.Points(1).DataLabel.Text & "/" & s.Points(1).DataLabel.AutoText: w.Close False: Kill p
+Body = r
+End Function
+Private Function Labels(ByVal s As Series) As String
+Dim i: Labels = s.DataLabels.ShowRange & " "
+For i = 1 To 4: Labels = Labels & IIf(i > 1, ";", "") & s.Points(i).DataLabel.Text: Next i
+End Function
+Private Function Unused()
+Dim r
+# settings_bring_labels_back | False/True 5
+Dim c As Chart, d: Range("A1:B3").Value = 5: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B3"): c.ChartType = 51
+c.SeriesCollection(1).HasDataLabels = True: Set d = c.SeriesCollection(1).DataLabels: d.Type = xlDataLabelsShowNone: r = c.SeriesCollection(1).HasDataLabels
+d.ShowValue = True: r = r & "/" & c.SeriesCollection(1).HasDataLabels & " " & c.SeriesCollection(1).Points(1).DataLabel.Text

@@ -1,7 +1,7 @@
 //! Compare a local WebView2 test page with the pixels on the interactive desktop.
 //!
-//! The test page is the picture that the window shows already (`start_look.rs`), with a bar below it that only the
-//! browser draws. The check costs a page load, so an answer is kept in the browser's profile and holds until the
+//! The test page is the picture that the window shows already (`start_look.rs`), except that its bar is filled at the
+//! right and the window's at the left. The check costs a page load, so an answer is kept in the browser's profile and holds until the
 //! browser, a display adapter or its driver is another ([`remembered`]).
 
 use crate::shell::{client_size, pump_pending};
@@ -149,7 +149,7 @@ fn screen_paint(parent: HWND, look: &StartLook, scale: f64) -> Option<bool> {
     if width < 32 || height < 32 {
         return None;
     }
-    // The bar, in its filled part and in its other one.
+    // The bar, in its empty part and in its filled one.
     let px = |length: i32| (f64::from(length) * scale).round() as i32;
     let y = height / 2 + px(place::BAR_TOP + place::BAR_HEIGHT / 2);
     let aside = px(place::BAR_WIDTH * 3 / 10);
@@ -177,7 +177,7 @@ fn screen_paint(parent: HWND, look: &StartLook, scale: f64) -> Option<bool> {
     }
 }
 
-/// Whether two pixels of the screen are the filled part of the bar and its other part. Each has to be nearer to its own
+/// Whether two pixels of the screen are the bar of the test page: empty at the left and filled at the right. Each has to be nearer to its own
 /// color than to the picture's others. The colors themselves come out different where the display has a color profile of
 /// its own: on the PC of dc-yzv7z the browser's (49, 137, 149) is (67, 138, 148) on the screen.
 fn shows_bar(pixels: [u32; 2], look: &StartLook) -> bool {
@@ -188,7 +188,7 @@ fn shows_bar(pixels: [u32; 2], look: &StartLook) -> bool {
         };
         [filled, track, look.ground].into_iter().filter(|color| *color != wanted).all(|other| distance(wanted) < distance(other))
     };
-    is(pixels[0], filled) && is(pixels[1], track)
+    is(pixels[0], track) && is(pixels[1], filled)
 }
 
 /// How the browser of a profile gets its picture onto the screen.
@@ -284,14 +284,15 @@ mod tests {
         for dark in [false, true] {
             let look = StartLook::first("DNA Calc", dark);
             let shows = |left, right| shows_bar([pixel(left), pixel(right)], &look);
-            assert!(shows(look.accent, look.track()));
-            // Nothing drawn: the window's own picture, black or white; and one color over all.
+            assert!(shows(look.track(), look.accent));
+            // Nothing drawn: the window's own picture, whose bar is filled at the left; black or white; one color over all.
+            assert!(!shows(look.accent, look.track()));
             for nothing in [look.ground, [0; 3], [255; 3], look.accent, look.track()] {
                 assert!(!shows(nothing, nothing), "{nothing:?}");
             }
         }
         let light = StartLook::first("DNA Calc", false);
-        assert!(shows_bar([pixel([67, 138, 148]), pixel([220, 222, 223])], &light));
+        assert!(shows_bar([pixel([220, 222, 223]), pixel([67, 138, 148])], &light));
     }
 
     /// Native-only: the answer is kept in a file, and holds for the browser and the display adapters it was found with.

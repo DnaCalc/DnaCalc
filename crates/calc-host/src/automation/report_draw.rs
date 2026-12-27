@@ -688,6 +688,16 @@ impl WorkbookAutomation {
             }
             return self.design_chart(target, call, &[crate::ChartDesign::Kind("stock".into())]);
         }
+        if matches!(xl, 92..=112) {
+            // Columns and bars in space whose pillars are cylinders, cones or pyramids.
+            let whole = [54, 55, 56, 60, 61, 62, -4100][(xl as usize - 92) % 7];
+            let shape = ["cylinder", "cone", "pyramid"][(xl as usize - 92) / 7];
+            self.invoke_named(target, "ChartType", InvokeKind::Put, &[AutoValue::I4(whole)])?;
+            return self.change_chart(target, call, |chart| {
+                chart.plots.iter_mut().for_each(|plot| drop(plot.settings.insert("shape".into(), shape.into())));
+                Ok(())
+            });
+        }
         if matches!(xl, 69 | 70 | 80) {
             // The slices stand apart.
             let whole = match xl { 69 => 5, 70 => -4102, _ => -4120 };
@@ -2642,9 +2652,10 @@ impl WorkbookAutomation {
 }
 
 /// `XlChartType` of the charts in space that DNA Calc makes, by the chart commands' kinds.
-const IN_SPACE: [(i64, &str); 12] = [
+const IN_SPACE: [(i64, &str); 18] = [
     (54, "column-3d"), (55, "column-3d-stacked"), (56, "column-3d-percent"), (-4100, "column-3d-deep"), (60, "bar-3d"), (61, "bar-3d-stacked"),
     (62, "bar-3d-percent"), (-4101, "line-3d"), (-4098, "area-3d"), (78, "area-3d-stacked"), (79, "area-3d-percent"), (-4102, "pie-3d"),
+    (68, "pie-of-pie"), (71, "bar-of-pie"), (83, "surface"), (84, "surface-wireframe"), (85, "contour"), (86, "contour-wireframe"),
 ];
 
 /// Whether `value` is a member of `XlChartType`.

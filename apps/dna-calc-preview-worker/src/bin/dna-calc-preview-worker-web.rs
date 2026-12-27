@@ -1,5 +1,6 @@
 #[cfg(target_arch = "wasm32")]
 mod worker {
+    use calc_host::dialog_page::{DialogPage, Heard};
     use calc_js_host::{BrowserGuest, BrowserWorker, ExecLimits, JsHostError};
     use calc_skin::{Envelope, Message, Origin, Packet, Refusal, ViewId, WritePolicy, decode};
     use calc_skin_host::{Connection, Pace, SkinHost};
@@ -122,11 +123,19 @@ mod worker {
         (now.get_time() - now.get_timezone_offset() * 60_000.0) / 86_400_000.0 + 25_569.0
     }
 
+    fn global(name: &str) -> JsValue {
+        js_sys::Reflect::get(&js_sys::global(), &name.into()).unwrap_or(JsValue::UNDEFINED)
+    }
+
+    /// Whether a browser lets this Worker stop and wait.
+    fn isolated() -> bool {
+        global("crossOriginIsolated").as_bool() == Some(true)
+    }
+
     /// Take add-ins that run code where the page can: each runs in a Worker of its own and a calculation waits
     /// for it, which a browser allows only to a cross-origin-isolated page.
     fn offer_worker_addins(hosted: &Hosted) {
-        let global = |name: &str| js_sys::Reflect::get(&js_sys::global(), &name.into()).unwrap_or(JsValue::UNDEFINED);
-        if global("crossOriginIsolated").as_bool() != Some(true) {
+        if !isolated() {
             hosted.refuse_worker_addins("they need security headers that this website does not send");
             return;
         }
@@ -235,11 +244,81 @@ mod worker {
         Ok(())
     }
 
+    /// The page while this Worker is stopped, because an add-in's command waits for its dialog box. What this Worker
+    /// says still goes out on the channel, and what the page says comes through memory that both have. The page writes
+    /// it there piece by piece (web/form-carrier.js).
+    struct StoppedPage {
+        channel: MessagePort,
+        /// 0: free, 1: a piece and more to come, 2: the last piece. Then its length.
+        flags: js_sys::Int32Array,
+        bytes: js_sys::Uint8Array,
+    }
+
+    impl StoppedPage {
+        const BYTES: u32 = 64 * 1024;
+
+        fn new(channel: MessagePort) -> Result<Self, JsValue> {
+            let memory = js_sys::SharedArrayBuffer::new(8 + Self::BYTES);
+            let told = js_sys::Object::new();
+            js_sys::Reflect::set(&told, &"dialog".into(), &memory)?;
+            channel.post_message(&told)?;
+            let flags = js_sys::Int32Array::new_with_byte_offset_and_length(&memory, 0, 2);
+            Ok(Self { channel, flags, bytes: js_sys::Uint8Array::new_with_byte_offset(&memory, 8) })
+        }
+
+        /// The next piece, and whether it is the last of its message.
+        fn piece(&self, most: Duration) -> Result<Option<(Vec<u8>, bool)>, JsValue> {
+            js_sys::Atomics::wait_with_timeout(&self.flags, 0, 0, most.as_secs_f64() * 1000.)?;
+            let state = js_sys::Atomics::load(&self.flags, 0)?;
+            if state == 0 {
+                return Ok(None);
+            }
+            let length = js_sys::Atomics::load(&self.flags, 1)? as u32;
+            let piece = self.bytes.slice(0, length).to_vec();
+            js_sys::Atomics::store(&self.flags, 0, 0)?;
+            Ok(Some((piece, state == 2)))
+        }
+    }
+
+    impl DialogPage for StoppedPage {
+        fn send(&self, message: String) -> bool {
+            self.channel.post_message(&message.into()).is_ok()
+        }
+
+        fn begin(&self) {
+            let _ = js_sys::Atomics::store(&self.flags, 0, 0);
+        }
+
+        fn next(&self, most: Duration) -> Heard {
+            let mut said = Vec::new();
+            loop {
+                match self.piece(most) {
+                    Ok(Some((piece, last))) => {
+                        said.extend(piece);
+                        if last {
+                            return Heard::Said(String::from_utf8_lossy(&said).into_owned());
+                        }
+                    }
+                    Ok(None) if said.is_empty() => return Heard::Nothing,
+                    Ok(None) => {}
+                    Err(_) => return Heard::Gone,
+                }
+            }
+        }
+    }
+
     /// Show UserForms in the page, on the channel it gave this Worker (web/form-carrier.js).
     fn show_forms(scope: DedicatedWorkerGlobalScope, hosted: Rc<Hosted>, port: Rc<Connection>) {
         let Ok(channel) = js_sys::Reflect::get(&scope, &"__dnaForms".into()).and_then(JsCast::dyn_into::<MessagePort>) else {
             return;
         };
+        // Only such a page runs add-ins that have dialog boxes (`offer_worker_addins`).
+        if isolated() {
+            match StoppedPage::new(channel.clone()) {
+                Ok(page) => hosted.show_addin_dialogs(Rc::new(page)),
+                Err(reason) => web_sys::console::error_1(&reason),
+            }
+        }
         hosted.show_forms({
             let channel = channel.clone();
             move |message| {
