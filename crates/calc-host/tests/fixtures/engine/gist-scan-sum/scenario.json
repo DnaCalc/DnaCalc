@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gist-scan-sum",
+  "shape": [
+    "scan"
+  ],
+  "source": {
+    "author": "licht1stein",
+    "url": "https://gist.github.com/licht1stein/75212f44da8197d52f7aed76ea04c1d6",
+    "section": "Running totals",
+    "statement": "A running total exposes intermediate results of an accumulation."
+  },
+  "description": "Probe cancellation with SUM(t,v) inside SCAN. Compare the last element with a worksheet recurrence and REDUCE, varying the middle term by exact powers of two.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1000000000000000,
+          "A2": 0.125,
+          "A3": "=-A1",
+          "B1": "=SCAN(0,A1:A3,LAMBDA(t,v,SUM(t,v)))",
+          "C1": "=A1",
+          "C2": "=C1+A2",
+          "C3": "=C2+A3",
+          "D1": "=REDUCE(0,A1:A3,LAMBDA(t,v,SUM(t,v)))",
+          "E1": "=INDEX(B1#,3)",
+          "F1": "=SUM(A1:A3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",0.0625],
+    ["set","Grid!A2",0.25],
+    ["set","Grid!A2",0.5],
+    ["set","Grid!A2",1],
+    ["set","Grid!A2",2],
+    ["set","Grid!A2",0.1],
+    ["set","Grid!A1",1],
+    ["calculate-rebuild"]
+  ]
+}

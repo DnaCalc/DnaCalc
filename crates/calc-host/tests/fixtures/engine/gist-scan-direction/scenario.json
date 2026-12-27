@@ -1,0 +1,35 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gist-scan-direction",
+  "shape": [
+    "scan"
+  ],
+  "source": {
+    "author": "licht1stein",
+    "url": "https://gist.github.com/licht1stein/75212f44da8197d52f7aed76ea04c1d6",
+    "section": "Running totals",
+    "statement": "A running total depends on the order of the input array."
+  },
+  "description": "Transpose a two-dimensional input, then transpose back after SCAN. Use large cancelling terms to show traversal and rounding.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1000000000000000,
+          "A2": -1000000000000000,
+          "B1": 0.1,
+          "B2": 0.2,
+          "D1": "=SCAN(0,A1:B2,LAMBDA(t,v,t+v))",
+          "G1": "=TRANSPOSE(SCAN(0,TRANSPOSE(A1:B2),LAMBDA(t,v,t+v)))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",1],
+    ["set","Grid!A2",-1],
+    ["set","Grid!B2",0],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "lo-deleted-end",
+  "shape": [
+    "deleted"
+  ],
+  "source": {
+    "author": "LibreOffice Bugzilla",
+    "url": "https://bugs.documentfoundation.org/show_bug.cgi?id=172813",
+    "section": "Calc #172813",
+    "statement": "Deleting the last referenced row raised a reference error in a date difference."
+  },
+  "description": "Contrast a deleted scalar with a shrinking range and a surviving endpoint.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B2": 46000,
+          "B3": 46001,
+          "B4": 46002,
+          "B5": 46003,
+          "C1": "=B5-B2",
+          "D1": "=MAX(B2:B5)-B2",
+          "E1": "=B4-B2"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["delete-rows","Grid",5,1],
+    ["calculate"],
+    ["calculate-rebuild"],
+    ["insert-rows","Grid",5,1],
+    ["set","Grid!B5",46004],
+    ["calculate-full"]
+  ]
+}

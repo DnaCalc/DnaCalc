@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "lo-omitted",
+  "shape": [
+    "omitted"
+  ],
+  "source": {
+    "author": "LibreOffice Bugzilla",
+    "url": "https://bugs.documentfoundation.org/show_bug.cgi?id=97529",
+    "section": "Calc #97529",
+    "statement": "A trailing argument separator changes sample standard deviation."
+  },
+  "description": "Compare missing, explicit zero and reference arguments while clearing then restoring the last observation.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 3,
+          "A4": 4,
+          "A5": 5,
+          "B1": "=STDEV(A1:A5)",
+          "B2": "=STDEV(A1:A5,)",
+          "B3": "=STDEV(A1:A5,0)",
+          "B4": "=STDEV(A1:A5,A6)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["clear","Grid!A5"],
+    ["set","Grid!A6",0],
+    ["set","Grid!A5",5],
+    ["clear","Grid!A6"],
+    ["calculate-full"]
+  ]
+}

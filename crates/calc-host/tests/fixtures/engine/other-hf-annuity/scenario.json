@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-hf-annuity",
+  "shape": [
+    "hf"
+  ],
+  "source": {
+    "author": "HyperFormula issue tracker",
+    "url": "https://github.com/handsontable/hyperformula/issues/1963",
+    "section": "HyperFormula #1963",
+    "statement": "RATE can converge to a root close to minus one for advance payments and zero future value."
+  },
+  "description": "Scale the cash flows, switch payment timing, change the guess and round-trip the rate through PV.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 20,
+          "A2": -175,
+          "A3": 1000,
+          "A4": 1,
+          "A5": 0.1,
+          "B1": "=RATE(A1,A2,A3,0,A4,A5)",
+          "B2": "=PV(B1,A1,A2,0,A4)",
+          "B3": "=RATE(A1,100*A2,100*A3,0,A4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A4",0],
+    ["set","Grid!A4",1],
+    ["set","Grid!A5",0.01],
+    ["set","Grid!A5",0.25],
+    ["set","Grid!A2",-95],
+    ["calculate-rebuild"]
+  ]
+}

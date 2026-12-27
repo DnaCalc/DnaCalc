@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "lo-nested-if",
+  "shape": [
+    "nested"
+  ],
+  "source": {
+    "author": "LibreOffice Bugzilla",
+    "url": "https://bugs.documentfoundation.org/show_bug.cgi?id=100637",
+    "section": "Calc #100637",
+    "statement": "A scalar condition inside an array IF led to a different result."
+  },
+  "description": "Change the inner selector, then move the zero between rows. Check that the outer IF masks division by zero in both dynamic and legacy arrays.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 0,
+          "A3": 2,
+          "B1": 1,
+          "C1": "=IF(A1:A3,IF(B1,6/A1:A3,7),-1)"
+        },
+        "arrays": [
+          [
+            "D1:D3",
+            "=IF(A1:A3,IF(B1,6/A1:A3,7),-1)"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",0],
+    ["set","Grid!A2",3],
+    ["set","Grid!B1",1],
+    ["set","Grid!A3",0],
+    ["calculate-full"]
+  ]
+}

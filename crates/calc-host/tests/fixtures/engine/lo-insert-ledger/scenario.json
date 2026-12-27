@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "lo-insert-ledger",
+  "shape": [
+    "insert"
+  ],
+  "source": {
+    "author": "LibreOffice Bugzilla",
+    "url": "https://bugs.documentfoundation.org/show_bug.cgi?id=170925",
+    "section": "Calc #170925",
+    "statement": "Inserting a transaction can leave the next balance pointing past the new row."
+  },
+  "description": "Fill just the gap first, then repair the whole chain and edit the inserted transaction.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 100,
+          "B2": 3,
+          "B3": 7,
+          "B4": 2,
+          "B5": 6,
+          "C2": 1,
+          "C3": 2,
+          "C4": 3,
+          "C5": 4,
+          "A2": "=A1+B2-C2",
+          "A3": "=A2+B3-C3",
+          "A4": "=A3+B4-C4",
+          "A5": "=A4+B5-C5",
+          "D1": "=A5"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["insert-rows","Grid",4,1],
+    ["set","Grid!B4",17],
+    ["fill-down","Grid!A3:A4"],
+    ["calculate"],
+    ["fill-down","Grid!A3:A6"],
+    ["set","Grid!B4",19],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ep-excluded-entry",
+  "shape": [
+    "ep"
+  ],
+  "source": {
+    "author": "EPPlus issue tracker",
+    "url": "https://github.com/EPPlusSoftware/EPPlus/issues/1687",
+    "section": "EPPlus #1687",
+    "statement": "A candidate cycle in SUMIF may depend on the selected rows."
+  },
+  "description": "Enter the self-referencing SUMIF only after opening a workbook with no formulas in the result range. Then shorten it to exclude the formula by address.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "in",
+          "A2": "in",
+          "A3": "out",
+          "B1": 2,
+          "B2": 4,
+          "C1": "=B3+10"
+        }
+      }
+    ],
+    "iteration": [
+      false,
+      100,
+      0.001
+    ]
+  },
+  "steps": [
+    ["formula","Grid!B3","=SUMIF(A1:A3,\"in\",B1:B3)"],
+    ["set","Grid!B1",5],
+    ["calculate-full"],
+    ["calculate-rebuild"],
+    ["formula","Grid!B3","=SUMIF(A1:A2,\"in\",B1:B2)"],
+    ["set","Grid!B1",7],
+    ["calculate-full"]
+  ]
+}

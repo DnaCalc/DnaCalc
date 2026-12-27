@@ -1,0 +1,48 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ep-signed-criteria",
+  "shape": [
+    "ep"
+  ],
+  "source": {
+    "author": "EPPlus issue tracker",
+    "url": "https://github.com/EPPlusSoftware/EPPlus/issues/2674",
+    "section": "EPPlus #2674",
+    "statement": "A comparison against a negative number or a decimal without a leading zero may silently miss matches."
+  },
+  "description": "Use binary weights to identify matches for literal text and constructed criteria. Change direction at the boundary.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": -3,
+          "A2": -2,
+          "A3": -0.5,
+          "A4": 0,
+          "A5": 0.5,
+          "A6": 2,
+          "B1": 1,
+          "B2": 2,
+          "B3": 4,
+          "B4": 8,
+          "B5": 16,
+          "B6": 32,
+          "C1": -2,
+          "C2": ">",
+          "D1": "=SUMIF(A1:A6,C2&C1,B1:B6)",
+          "D2": "=SUMIF(A1:A6,\">-2\",B1:B6)",
+          "D3": "=SUMIF(A1:A6,\">.5\",B1:B6)",
+          "D4": "=COUNTIFS(A1:A6,C2&C1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!C2","<"],
+    ["set","Grid!C1",0.5],
+    ["set","Grid!C2",">="],
+    ["set","Grid!A2",0.5],
+    ["calculate-rebuild"]
+  ]
+}

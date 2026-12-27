@@ -1,0 +1,35 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gist-thunk-map",
+  "shape": [
+    "thunk"
+  ],
+  "source": {
+    "author": "pbartxl",
+    "url": "https://gist.github.com/pbartxl/0253416c8b83f4235ce381ca5bc711d9",
+    "section": "Deferred arrays of combinations",
+    "statement": "An array of zero-argument functions can hold results of unequal size until one is called."
+  },
+  "description": "Choose one closure by position from MAP, invoke it, then change its captured start and the selected height.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 6,
+          "B1": "=LET(pool,MAP(SEQUENCE(3),LAMBDA(k,LAMBDA(SEQUENCE(k,1,A2)))),pick,INDEX(pool,A1),pick())",
+          "D1": "=SEQUENCE(A1,1,A2)",
+          "E1": "=SUM(B1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",3],
+    ["set","Grid!A2",-1],
+    ["set","Grid!A1",1],
+    ["set","Grid!A1",2],
+    ["calculate-rebuild"]
+  ]
+}

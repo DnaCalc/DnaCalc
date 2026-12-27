@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-poi-array-if",
+  "shape": [
+    "poi"
+  ],
+  "source": {
+    "author": "Apache POI mailing list",
+    "url": "https://www.mail-archive.com/dev%40poi.apache.org/msg45575.html",
+    "section": "Element-wise IF in SUMPRODUCT",
+    "statement": "An IF feeding SUMPRODUCT can be evaluated once instead of per element."
+  },
+  "description": "Place an error in a masked row and unmask it. Compare omitted and explicit false arms with a spilled IF.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "A2": 1,
+          "A3": 1,
+          "B1": "=NA()",
+          "B2": 4,
+          "B3": 7,
+          "C1": "=SUMPRODUCT(IF(A1:A3,B1:B3,0))",
+          "C2": "=SUMPRODUCT(IF(A1:A3,B1:B3))",
+          "D1": "=IF(A1:A3,B1:B3,0)",
+          "E1": "=SUM(D1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",1],
+    ["set","Grid!B1",9],
+    ["set","Grid!A2",0],
+    ["formula","Grid!B2","=1/0"],
+    ["set","Grid!A2",1],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-hf-formula-held",
+  "shape": [
+    "hf"
+  ],
+  "source": {
+    "author": "HyperFormula issue tracker",
+    "url": "https://github.com/handsontable/hyperformula/issues/1744",
+    "section": "HyperFormula #1744",
+    "statement": "FORMULATEXT may miss a formula edit."
+  },
+  "description": "Change the formula in manual mode. Calculate the text reader before its target, then change a precedent and inspect the text again.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 4,
+          "B1": "=A1+1",
+          "C1": "=FORMULATEXT(B1)",
+          "D1": "=B1*2"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["formula","Grid!B1","=A1*3"],
+    ["calculate-range","Grid!C1"],
+    ["calculate-range","Grid!B1"],
+    ["calculate"],
+    ["set","Grid!A1",2],
+    ["formula","Grid!B1","=3*A1"],
+    ["calc-mode","automatic"],
+    ["calculate-rebuild"]
+  ]
+}

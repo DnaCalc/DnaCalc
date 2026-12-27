@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-cx-text-limit",
+  "shape": [
+    "cx"
+  ],
+  "source": {
+    "author": "ClosedXML issue tracker",
+    "url": "https://github.com/ClosedXML/ClosedXML/issues/2920",
+    "section": "ClosedXML #2920",
+    "statement": "A plain numeric format can be affected by the maximum date serial."
+  },
+  "description": "Walk across the last date. Compare numeric and date formats, an unformatted number and DATE at year 10000.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2958465,
+          "A2": 9999,
+          "B1": "=TEXT(A1,\"0.00\")",
+          "B2": "=TEXT(A1,\"yyyy-mm-dd\")",
+          "B3": "=A1+0",
+          "B4": "=IFERROR(DATE(A2,1,1),\"outside\")"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",2958466],
+    ["set","Grid!A2",10000],
+    ["set","Grid!A1",3000000],
+    ["set","Grid!A1",-1],
+    ["set","Grid!A1",60],
+    ["calculate-full"]
+  ]
+}

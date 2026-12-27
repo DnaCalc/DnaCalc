@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-py-gaps",
+  "shape": [
+    "py"
+  ],
+  "source": {
+    "author": "Pycel issue tracker",
+    "url": "https://github.com/dgorissen/pycel/issues/148",
+    "section": "Pycel #148",
+    "statement": "Text MATCH in approximate mode can return a different position when blank keys separate sorted values."
+  },
+  "description": "Add and remove text in gaps, then insert empty text. Compare exact and approximate positions.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "a",
+          "A3": "b",
+          "A5": "c",
+          "B1": "b",
+          "C1": "=MATCH(B1,A1:A6,1)",
+          "C2": "=MATCH(B1,A1:A6,0)",
+          "C3": "=LOOKUP(B1,A1:A6,ROW(A1:A6))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2","ab"],
+    ["set","Grid!A4","bb"],
+    ["clear","Grid!A2"],
+    ["formula","Grid!A4","=\"\""],
+    ["set","Grid!B1","bz"],
+    ["calculate-rebuild"]
+  ]
+}

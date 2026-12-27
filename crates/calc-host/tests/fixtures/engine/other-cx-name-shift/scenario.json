@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-cx-name-shift",
+  "shape": [
+    "cx"
+  ],
+  "source": {
+    "author": "ClosedXML issue tracker",
+    "url": "https://github.com/ClosedXML/ClosedXML/issues/2757",
+    "section": "ClosedXML #2757",
+    "statement": "Names below an inserted or deleted row may continue pointing at the original addresses."
+  },
+  "description": "Move a lower region by editing an upper region. Compare its total and position with direct references.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": 4,
+          "A3": 8,
+          "A5": 16,
+          "A6": 32,
+          "B1": "=SUM(UpperBlock)",
+          "C1": "=SUM(LowerBlock)",
+          "D1": "=SUM(A5:A6)",
+          "E1": "=ROW(INDEX(LowerBlock,1))"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "UpperBlock",
+        "refers_to": "=Grid!$A$2:$A$3"
+      },
+      {
+        "name": "LowerBlock",
+        "refers_to": "=Grid!$A$5:$A$6"
+      }
+    ]
+  },
+  "steps": [
+    ["insert-rows","Grid",3,2],
+    ["set","Grid!A3",1],
+    ["set","Grid!A5",2],
+    ["set","Grid!A7",64],
+    ["delete-rows","Grid",2,2],
+    ["calculate-rebuild"]
+  ]
+}

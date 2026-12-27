@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-uf-tiny-erf",
+  "shape": [
+    "uf"
+  ],
+  "source": {
+    "author": "Univer issue tracker",
+    "url": "https://github.com/dream-num/univer/issues/8576",
+    "section": "Univer #8576",
+    "statement": "ERF can lose most significant digits for very small inputs."
+  },
+  "description": "Compare single-argument and PRECISE forms with a first-order expression in a region near zero. Cross signs and exact zero.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1e-10,
+          "B1": "=ERF(A1)",
+          "B2": "=ERF.PRECISE(A1)",
+          "B3": "=2*A1/SQRT(PI())",
+          "B4": "=ERF(0,A1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",1e-16],
+    ["set","Grid!A1",1e-300],
+    ["set","Grid!A1",-1e-300],
+    ["set","Grid!A1",0],
+    ["set","Grid!A1",0.000001],
+    ["calculate-full"]
+  ]
+}

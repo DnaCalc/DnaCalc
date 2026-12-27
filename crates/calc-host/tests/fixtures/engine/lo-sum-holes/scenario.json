@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "lo-sum-holes",
+  "shape": [
+    "sum"
+  ],
+  "source": {
+    "author": "LibreOffice Bugzilla",
+    "url": "https://bugs.documentfoundation.org/show_bug.cgi?id=166203",
+    "section": "Calc #166203",
+    "statement": "A blank replaced by zero changed the low bits of a mixed-sign sum."
+  },
+  "description": "Move a gap relative to cancellation, then replace it with empty text. Compare grouped and serial addition.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1000000000000000,
+          "A2": 0.1,
+          "A4": -1000000000000000,
+          "A5": 0.2,
+          "A6": -0.3,
+          "B1": "=SUM(A1:A6)",
+          "B2": "=SUM(A1:A3)+SUM(A4:A6)",
+          "B3": "=A1+A2+A4+A5+A6",
+          "B4": "=SUM(A1:A6,1)-1"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A3",0],
+    ["formula","Grid!A3","=\"\""],
+    ["clear","Grid!A3"],
+    ["set","Grid!A1",0.1],
+    ["set","Grid!A2",1000000000000000],
+    ["calculate-rebuild"]
+  ]
+}
