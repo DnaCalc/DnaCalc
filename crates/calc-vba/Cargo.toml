@@ -48,6 +48,8 @@ calcvba-host = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5dc87d5f
 calcvba-symbol = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5dc87d5fda419eabc1faf9dde3de7e3d69722f0f", optional = true }
 
 [features]
+# Build-time program that runs the JIT in Node's WASI host.
+wasi-jit = ["calcvba-host/jit", "calcvba-host/browser-worker"]
 # The JIT's code of the forms library, made by this crate's build and put into the program, so that the first form of a
 # session does not wait for the compiler. 14 MB; for an application that people start.
 forms-code = ["dep:calcforms-calcvba-adapter", "dep:calcvba-host", "dep:calcvba-symbol"]

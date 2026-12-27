@@ -1,31 +1,67 @@
-//! The forms library as machine code, made when the program was built (build.rs, feature `forms-code`), so that the
-//! first form of a session does not wait for the JIT to compile the library.
+//! Stored library code from the native executable or the page's own bundle.
 use calcvba_host::{Error, Module};
 use std::sync::{Arc, OnceLock};
 
-static CODE: OnceLock<Arc<[u8]>> = OnceLock::new();
-/// Why this processor or build can't run the code. Known after the first form's project.
+static CODE: OnceLock<Result<Arc<[u8]>, String>> = OnceLock::new();
 static UNUSABLE: OnceLock<String> = OnceLock::new();
 
-/// The project `compile` gives, with the library's code. A processor older than the code was made for (x86-64-v2)
-/// compiles the library as it goes, which gives the same results later.
+#[cfg(target_arch = "wasm32")]
+struct Source {
+    fetch: fn() -> Result<Vec<u8>, String>,
+    warn: fn(&str),
+}
+#[cfg(target_arch = "wasm32")]
+static SOURCE: OnceLock<Source> = OnceLock::new();
+
+/// Install the worker's loader for trusted code shipped with the application.
+/// Never supply code from the workbook or an add-in.
+#[cfg(target_arch = "wasm32")]
+pub fn set_forms_code_source(fetch: fn() -> Result<Vec<u8>, String>, warn: fn(&str)) {
+    let _ = SOURCE.set(Source { fetch, warn });
+}
+
+/// Once a file fails to load or match, leave this and later projects on the ordinary JIT.
 pub(super) fn attach(compile: impl Fn() -> Result<Module, Error>) -> Result<Module, Error> {
     let module = compile()?;
     if UNUSABLE.get().is_some() {
         return Ok(module);
     }
-    let code = CODE.get_or_init(|| include_bytes!(concat!(env!("OUT_DIR"), "/forms.code")).as_slice().into());
-    match module.with_stored_code(code.clone()) {
-        Ok(module) => Ok(module),
+    #[cfg(forms_code)]
+    let (fetch, warn) = (
+        || {
+            Ok(include_bytes!(concat!(env!("OUT_DIR"), "/forms.code"))
+                .as_slice()
+                .into())
+        },
+        |line: &str| eprintln!("{line}"),
+    );
+    #[cfg(target_arch = "wasm32")]
+    let (fetch, warn) = match SOURCE.get() {
+        Some(source) => (|| (source.fetch)().map(Arc::from), source.warn),
+        None => return Ok(module),
+    };
+    let refuse = |why: String| {
+        UNUSABLE.get_or_init(|| {
+            warn(&format!("Forms open later in this session: the stored code of the forms library can't be used ({why})."));
+            why
+        });
+    };
+    match CODE.get_or_init(fetch) {
         Err(why) => {
-            let why = UNUSABLE.get_or_init(|| why.to_string());
-            eprintln!("Forms open later in this session: the stored code of the forms library can't be used ({why}).");
-            compile()
+            refuse(why.clone());
+            Ok(module)
         }
+        Ok(code) => match module.with_stored_code(code.clone()) {
+            Ok(module) => Ok(module),
+            Err(why) => {
+                refuse(why.to_string());
+                compile()
+            }
+        },
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, forms_code))]
 #[test]
 fn the_stored_code_fits_this_build() {
     let library = calcforms_calcvba_adapter::office::library_image();

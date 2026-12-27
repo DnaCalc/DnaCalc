@@ -652,6 +652,13 @@ fn dc_zjsg_2__shapes_paint_workbook() {
         )
         .unwrap();
     }
+    // Lines that stand together in the middle of the shape stay so.
+    let mut centred = paint_shapes();
+    let held = centred.iter_mut().filter(|shape| shape.text.is_some()).map(|shape| shape.body.anchor_centre = true).count();
+    let (kept, _) = save_model(&base, &edited(&base, vec![WorkbookOp::SetShapes { sheet, shapes: centred }]));
+    let kept = load(&kept);
+    assert!(held > 0);
+    assert_eq!(kept.sheets()[0].shapes().shapes.iter().filter(|shape| shape.body.anchor_centre).count(), held);
     // The committed workbook is that save: it reads back as the shapes made, with their text bodies.
     let committed = load(SHAPES_PAINT);
     let read = committed.sheets()[0].shapes();

@@ -838,6 +838,17 @@ impl WorkbookAutomation {
                 Ok(())
             })
         });
+        on("TextFrame2", "HorizontalAnchor", Get, |m, t, c| {
+            no_args(c)?;
+            m.shape_body(t, |_, body| Ok(AutoValue::I4(if body.anchor_centre { 2 } else { 1 })))
+        });
+        on("TextFrame2", "HorizontalAnchor", Put, |m, t, c| {
+            let centre = match geometry::integer(one(c)?)? { 1 => false, 2 => true, _ => return Err(out_of_range()) };
+            m.change_body(t, c, |_, body| {
+                body.anchor_centre = centre;
+                Ok(())
+            })
+        });
         on("TextFrame2", "WordWrap", Get, |m, t, c| {
             no_args(c)?;
             m.shape_body(t, |_, body| Ok(tri(body.wrap.as_deref() != Some("none"))))

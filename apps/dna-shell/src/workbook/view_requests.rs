@@ -25,8 +25,8 @@ pub(super) fn install(registry: &Registry, session: Session) {
         };
         let previous = match request {
             ViewRequest::Switch { view, sheet } => switch_view(session, view, sheet),
-            // The session goes on with its own click, presses the keys and scrolls the grid.
-            ViewRequest::FinishClick { .. } | ViewRequest::PressKeys { .. } | ViewRequest::ScrollTo { .. } => None,
+            // The session goes on with its own click, presses the keys, runs the command and scrolls the grid.
+            ViewRequest::FinishClick { .. } | ViewRequest::PressKeys { .. } | ViewRequest::ScrollTo { .. } | ViewRequest::RunOfficeCommand { .. } => None,
             ViewRequest::ShowPanel { panel, shown } => {
                 match panels.iter().copied().find(|spec| spec.id == panel) {
                     Some(panel) => {

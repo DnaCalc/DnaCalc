@@ -539,10 +539,7 @@ impl ModelRoot {
                                 .filter_map(|r| moved_position(edit, *r))
                                 .collect();
                         } else {
-                            f.columns = std::mem::take(&mut f.columns)
-                                .into_iter()
-                                .filter_map(|(c, v)| Some((moved_position(edit, c)?, v)))
-                                .collect();
+                            f.move_columns(|column| moved_position(edit, column));
                         }
                     }
                 }
@@ -703,11 +700,7 @@ impl ModelRoot {
                         .filter(|r| *r > area.first().row() && *r <= area.last().row())
                         .collect();
                 } else {
-                    filter.columns = filter
-                        .columns
-                        .into_iter()
-                        .filter_map(|(c, v)| Some((moved_position(edit, c)?, v)))
-                        .collect();
+                    filter.move_columns(|column| moved_position(edit, column));
                 }
             }
             next = next.with_auto_filter(sheet, Some(filter));

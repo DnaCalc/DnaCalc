@@ -764,11 +764,12 @@ fn object(shape: &Shape, remap: &Names, media: &MediaRels, stored: &StoredElemen
         }
         out.extend(
             format!(
-                "<xdr:txBody><a:bodyPr vertOverflow=\"{}\" horzOverflow=\"{}\"{}{body_attributes} rtlCol=\"0\" anchor=\"{}\"{}<a:lstStyle/>",
+                "<xdr:txBody><a:bodyPr vertOverflow=\"{}\" horzOverflow=\"{}\"{}{body_attributes} rtlCol=\"0\" anchor=\"{}\"{}{}<a:lstStyle/>",
                 attribute_text(body.vertical_overflow.as_deref().unwrap_or("clip")),
                 attribute_text(body.horizontal_overflow.as_deref().unwrap_or("clip")),
                 if text_box { " vert=\"horz\"" } else { "" },
                 attribute_text(body.anchor.as_deref().unwrap_or("t")),
+                if body.anchor_centre { " anchorCtr=\"1\"" } else { "" },
                 match body.fit {
                     calc_doc_model::ShapeFit::None => "/>",
                     calc_doc_model::ShapeFit::Shape => "><a:spAutoFit/></a:bodyPr>",

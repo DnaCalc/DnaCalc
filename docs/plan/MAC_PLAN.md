@@ -341,7 +341,8 @@ Excel for Mac's answers, with their values, and 1,698 questions to ask it next, 
 
 **The cost.** Nanoseconds for one call of a function through CalcFunc, all x87 arithmetic in software as on ARM, measured on an
 Intel server (2.1 GHz, 27 December 2026), not on a Mac. "Native" is an estimate: a call that does no arithmetic, and
-the machine's library function (6 to 12 ns).
+the machine's library function (6 to 12 ns). To measure
+it on a Mac: `cargo run --release -p calc-func --example processor-speed`.
 
 | | LN | EXP | SIN | COS | TAN | ATAN | PMT | NORM.S.DIST | BINOM.DIST | SUM of three |
 |---|---|---|---|---|---|---|---|---|---|---|

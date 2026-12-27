@@ -212,6 +212,14 @@ impl HostSession {
         Ok(())
     }
 
+    /// `UserInterfaceOnly` for a sheet that is protected: programs may edit it from now on.
+    pub(crate) fn open_to_programs(&mut self, sheet: SheetId) {
+        if let Some(held) = self.host.held_protection(sheet) {
+            self.host.sheet_protection_saves.insert(sheet, Some(HeldProtection { user_interface_only: true, ..held }));
+            self.host.skin_view += 1;
+        }
+    }
+
     /// Remove the protection of `sheet`, under its password when it has one.
     pub fn unprotect_sheet(&mut self, sheet: SheetId, password: Option<&str>) -> Result<(), ProtectionRefusal> {
         if let Some(held) = self.host.held_protection(sheet) {

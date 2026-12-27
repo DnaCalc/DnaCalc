@@ -2488,9 +2488,22 @@ impl WorkbookPort for Connection {
         let mut events: Vec<_> = if held { Vec::new() } else { local.macro_views.drain(..).map(Event::MacroView).collect() };
         // A macro that waits at a prompt or has ended leaves its keys to the page; nothing is drawn for them.
         if state.runtime.has_sent_keys() && self.presses_keys() {
-            let keys = state.runtime.take_sent_keys().into_iter()
-                .map(|calc_host::automation::SentKey { key, ctrl, alt, shift }| calc_skin::PressedKey { key, ctrl, alt, shift });
-            events.push(Event::MacroView(ViewRequest::PressKeys { keys: keys.collect() }));
+            use calc_host::automation::{Sent, SentKey};
+            let runs_commands = self.agreement.borrow().as_ref().is_some_and(|agreed| agreed.minor >= 111);
+            for sent in state.runtime.take_sent_keys() {
+                match sent {
+                    Sent::Key(SentKey { key, ctrl, alt, shift }) => {
+                        let key = calc_skin::PressedKey { key, ctrl, alt, shift };
+                        if let Some(Event::MacroView(ViewRequest::PressKeys { keys })) = events.last_mut() {
+                            keys.push(key);
+                        } else {
+                            events.push(Event::MacroView(ViewRequest::PressKeys { keys: vec![key] }));
+                        }
+                    }
+                    Sent::Command(id) if runs_commands => events.push(Event::MacroView(ViewRequest::RunOfficeCommand { id })),
+                    Sent::Command(_) => {}
+                }
+            }
         }
         let prior = local.last_stamp;
         let selection_changed = local.last_selection != state.selection_seq;

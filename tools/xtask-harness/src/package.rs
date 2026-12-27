@@ -151,7 +151,7 @@ fn package(ws: &Workspace, out: &Path, zip: bool, calc: bool) -> Result<Value, S
             .iter()
             .find(|app| app.key == "classic-preview")
             .ok_or("the Classic page is not registered")?;
-        let files = bundle(ws, classic, &calc_dir)?;
+        let files = crate::app::bundle_page(ws, classic, &calc_dir, false)?;
         let mut packed = Vec::new();
         for (name, _) in &files {
             let path = calc_dir.join(name);

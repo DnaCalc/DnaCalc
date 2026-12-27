@@ -44,3 +44,17 @@ Set n = ActiveWorkbook.Names.Add("Spot", "=Sheet1!$A$1")
 n.RefersToR1C1 = "=Sheet1!R2C3:R4C3": r = n.RefersTo & " " & n.RefersToR1C1
 n.RefersToR1C1 = "=Sheet1!R7C2": r = r & "|" & n.RefersTo
 n.RefersToR1C1 = "=OFFSET(Sheet1!R1C1,0,0,3,1)": r = r & "|" & n.RefersTo
+# a_series_takes_r1c1 | A2:A3/2/B2:B3
+w.Range("A1:B1").Value = Array("x", "y"): w.Range("A2:B2").Value = Array(1, 2): w.Range("A3:B3").Value = Array(3, 4): Set c = w.ChartObjects.Add(10, 10, 200, 100).Chart: Set s = c.SeriesCollection.NewSeries: s.Values = "='" & w.Name & "'!R2C2:R3C2": s.XValues = "='" & w.Name & "'!R2C1:R3C1": t = Split(Replace(s.Formula, "$", ""), ","): r = Mid(t(1), InStr(t(1), "!") + 1) & "/" & UBound(s.Values) & "/" & Mid(t(2), InStr(t(2), "!") + 1)
+# a_filter_over_merged_cells | FalseFalseTrueTrue
+w.Range("A1:B1").Merge: w.Range("A2:A3").Merge: w.Range("A1").Value = "h": w.Range("A2").Value = "a": w.Range("A4").Value = "b": w.Range("B2").Value = 1: w.Range("A1:B4").AutoFilter 1, "a", 1, , False: r = w.Rows(1).Hidden & w.Rows(2).Hidden & w.Rows(3).Hidden & w.Rows(4).Hidden
+# a_name_on_the_sheet_and_in_the_workbook | $B$2/$C$3/$C$3
+Set wb = w.Parent: wb.Names.Add "Both", "='" & w.Name & "'!$B$2": w.Names.Add "Both", "='" & w.Name & "'!$C$3": Set v = wb.Sheets.Add(, w): w.Activate: For Each c In wb.Names: r = r & IIf(TypeName(c.Parent) = "Workbook", c.RefersToRange.Address & "/", ""): Next: r = r & w.Names("Both").RefersToRange.Address: v.Activate: r = r & "/" & w.Names("Both").RefersToRange.Address
+# protected_again_for_the_person_only | TrueTrueTrue1004/0
+w.Protect: On Error Resume Next: w.Range("A1").Value = 1: n = Err.Number: Err.Clear: w.Protect UserInterfaceOnly:=True: w.Range("A1").Value = 2: r = (w.Range("A1").Value = 2) & w.ProtectContents & w.ProtectionMode & n & "/" & Err.Number
+# scrolled_into_frozen_rows | 4/2/9/2
+w.Activate: ActiveWindow.SplitColumn = 1: ActiveWindow.SplitRow = 3: ActiveWindow.FreezePanes = True: ActiveWindow.ScrollRow = 9: ActiveWindow.ScrollRow = 1: ActiveWindow.ScrollColumn = 1: r = ActiveWindow.ScrollRow & "/" & ActiveWindow.ScrollColumn: ActiveWindow.ScrollRow = 9: r = r & "/" & ActiveWindow.ScrollRow & "/" & ActiveWindow.ScrollColumn
+# a_series_of_a_list_in_text | 2|1,2.5|a "b",c|SERIES(,{"a ""b""","c"},{1,2.5},1)
+Set c = w.ChartObjects.Add(10, 10, 200, 100).Chart: Set s = c.SeriesCollection.NewSeries: s.Values = "2": For Each v In s.Values: r = r & v: Next: r = r & "|": s.Values = "={1,2.5}": For Each v In s.Values: r = r & IIf(Right(r, 1) = "|", "", ",") & Replace(CStr(v), ",", "."): Next: s.XValues = "={""a """"b"""""",""c""}": r = r & "|": For Each v In s.XValues: r = r & IIf(Right(r, 1) = "|", "", ",") & v: Next: r = r & "|" & Mid(s.Formula, 2)
+# text_of_a_shape_centered_as_a_block | 1/2/1/3
+Set c = w.Shapes.AddShape(1, 10, 10, 100, 50): r = c.TextFrame2.HorizontalAnchor: c.TextFrame2.HorizontalAnchor = 2: r = r & "/" & c.TextFrame2.HorizontalAnchor: c.TextFrame2.HorizontalAnchor = 1: c.TextFrame2.VerticalAnchor = 3: r = r & "/" & c.TextFrame2.HorizontalAnchor & "/" & c.TextFrame2.VerticalAnchor

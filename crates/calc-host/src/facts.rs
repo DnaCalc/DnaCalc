@@ -185,8 +185,22 @@ pub(crate) fn formatted_extent(
     edits: &[AxisEdit],
     sheet: SheetId,
 ) -> FormattedExtent {
+    extent_of_formats(model, loaded, edits, sheet, true)
+}
+
+/// The [`FormattedExtent`] of `sheet`, in which the formats of whole columns count only with `whole_columns`.
+pub(crate) fn extent_of_formats(
+    model: &ModelRoot,
+    loaded: Option<&LoadedSheet>,
+    edits: &[AxisEdit],
+    sheet: SheetId,
+    whole_columns: bool,
+) -> FormattedExtent {
     let definitions = model.definitions();
     let runs = &definitions.styles().runs;
+    let counts = |area: &GridArea| whole_columns || area.row_count() != MAX_ROWS;
+    // The part of a column's format above a row with one of its own: the column's last cell has it too.
+    let of_columns = |run: &StyleRun| CellKey::new(sheet, MAX_ROWS, run.area.first().column()).is_ok_and(|at| runs.get(at) == Some(run.format));
     let mut extent = FormattedExtent::default();
     for (at, format) in definitions.cell_formats() {
         if at.sheet() == sheet && format != 0 {
@@ -194,11 +208,21 @@ pub(crate) fn formatted_extent(
         }
     }
     let layers: Vec<StyleRun> = runs.iter().filter(|run| run.area.sheet() == sheet).collect();
+    // The part of a row's format over columns with one of their own: it says as much as the whole row.
+    let of_rows = |run: &StyleRun| {
+        let below = |column| CellKey::new(sheet, MAX_ROWS, column).ok().and_then(|at| runs.get(at));
+        let (first, last) = (run.area.first(), run.area.last());
+        let row = GridArea::new(CellKey::new(sheet, first.row(), 1).ok()?, CellKey::new(sheet, last.row(), MAX_COLUMNS).ok()?).ok()?;
+        let edges = (first.column() == 1 || below(first.column() - 1) != below(first.column()))
+            && (last.column() == MAX_COLUMNS || below(last.column() + 1) != below(last.column()));
+        (edges && layers.iter().any(|layer| whole_rows(layer) && layer.area.first().row() <= first.row() && layer.area.last().row() >= last.row()))
+            .then_some(row)
+    };
     for (index, run) in layers.iter().enumerate() {
         // A cell lies over the sheet's rows and columns, a row over its columns.
         let under = layers[..index].iter().filter(|under| under.area.row_count() == MAX_ROWS || whole_rows(under) && !whole_rows(run));
-        if differs(*run, under.copied()) {
-            extent.area(run.area);
+        if (whole_columns || !of_columns(run)) && differs(*run, under.copied()) {
+            extent.area(of_rows(run).filter(|_| !whole_columns).unwrap_or(run.area));
         }
     }
     if let Some(loaded) = loaded {
@@ -216,10 +240,10 @@ pub(crate) fn formatted_extent(
         let row = GridArea::new(CellKey::new(sheet, 1, 1).unwrap(), CellKey::new(sheet, 1, MAX_COLUMNS).unwrap()).unwrap();
         let columns = calc_doc_model::StyleRuns::regions(row, columns);
         for run in loaded.default_styles() {
-            let counts = if whole_rows(&run) { columns.iter().any(|part| part.format != run.format) } else { run.format != 0 };
+            let own = if whole_rows(&run) { columns.iter().any(|part| part.format != run.format) } else { run.format != 0 };
             // A row's or column's own format shows in its last cell, unless the session changed it.
-            if counts
-                && let Some(area) = moved(run.area)
+            if own
+                && let Some(area) = moved(run.area).filter(&counts)
                 && authored(area.last()).is_none_or(|format| format != 0)
             {
                 extent.area(area);
