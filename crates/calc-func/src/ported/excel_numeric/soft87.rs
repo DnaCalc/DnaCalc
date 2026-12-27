@@ -1777,12 +1777,11 @@ const F2XM1_INTEL_EVEN: [Big; 5] = [
     Big { neg: false, e: -29, m: 0x8F8B_6E1A_E3AF_B05D_6000_0000_0000_0000 },
 ];
 
-/// One half of that series in `z = t^2`: products cut to 67 bits, sums rounded to 64.
-fn f2xm1_intel_half(z: Big, c: &[Big; 5]) -> Big {
-    c[..4]
-        .iter()
-        .rev()
-        .fold(c[4], |sum, &c| near64(cut67(z.mul(sum)).add(c)))
+/// Horner's rule in the Intel series. Only the leading coefficient enters a product
+/// at its full precision. Each subsequent sum is a 64-bit multiplier operand.
+fn intel_poly(z: Big, c: &[Big]) -> Big {
+    let (&last, rest) = c.split_last().expect("nonempty polynomial");
+    rest.iter().rev().fold(last, |sum, &c| near64(cut67(z.mul(sum)).add(c)))
 }
 
 /// A value rounded to 64 bits, to nearest, ties away from zero.
@@ -1822,17 +1821,14 @@ fn f2xm1_cut67(x: &Ext80, cw: u16) -> Ext80 {
         // bits, so the cut 128 never sits on a tie).
         return t.to_ext(cw);
     }
-    let t = Big {
-        m: t.m & !((1u128 << 61) - 1),
-        ..t
-    };
+    let t = cut67(t);
     // e^t - 1 = t + Q, Q = t^2/2 + (the odd terms) + (the even terms), in the processor's steps:
     // z = t t64 cut to 67 bits (t64: t to 64 bits, ties away from zero), the two halves of the
     // series apart, every operand of a product that is itself a sum or a product in 64 bits.
     let t64 = away64(t);
     let z = cut67(t.mul(t64));
-    let odd = near64(z.mul(f2xm1_intel_half(z, &F2XM1_INTEL_ODD)));
-    let even = near64(z.mul(f2xm1_intel_half(z, &F2XM1_INTEL_EVEN)));
+    let odd = near64(z.mul(intel_poly(z, &F2XM1_INTEL_ODD)));
+    let even = near64(z.mul(intel_poly(z, &F2XM1_INTEL_EVEN)));
     let tail = near64(cut67(z.mul(even)).add(cut67(t.mul(odd))));
     let q64 = near64(z.scale2(-1).add(tail));
     let v = t.add(q64);
@@ -2121,23 +2117,32 @@ fn big_round_nearest(b: Big, bits: u32) -> Big {
     }
 }
 
-/// `F2XM1` from 1/4 to 1 in magnitude, the Intel table path: `x = s (c + r)` with
-/// `c = (2j + 1)/128`, `j = floor(64 |x|)` from 1/4 to 1/2 and `c = (2j + 1)/64`,
-/// `j = floor(32 |x|)` from 1/2 to 1, so `|r|` is at most half the spacing; `t = s r C` (C the
-/// 68-bit ln 2 of the small path); the result is `T + cut67(P * RN64(t64 + Q))` rounded once,
-/// with `T = 2^(s c) - 1` rounded to nearest at 67 bits, `P = 1 + T` rounded to nearest at 64
-/// bits, `t64 = t` rounded to 64 bits and `Q = e^t - 1 - t`. Measured on INTEL-6-60
-/// (docs/x87-atlas/CLAIMS.md, dc-gj1cr.4): from 1/4 to 1/2 99,044 of 100,000 random operands
-/// under RN, RD and RU together (exact rounding 93,345); from 1/2 to 1 98,966 of 100,000
-/// (exact rounding 93,453; `X87.F2XM1.INTEL-6-60.VALUE-table-half`).
+/// Table correction, powers 4 and 6. With the quadratic fixed at 1/2 these minimise
+/// the maximum absolute error in cosh(t) on |t| <= 0.01084 (Remez, rounded to 67 bits).
+const F2XM1_TABLE_EVEN: [Big; 2] = [
+    Big { neg: false, e: -5, m: 0xAAAA_AAAA_A72F_FFEE_C000_0000_0000_0000 },
+    Big { neg: false, e: -10, m: 0xB60B_87BA_7239_1C39_2000_0000_0000_0000 },
+];
+
+/// Powers 3, 5 and 7 fitted to rounding intervals on INTEL-6-60. See dc-gj1cr.4
+/// in docs/x87-atlas/CLAIMS.md for the two separate additions to t.
+const F2XM1_TABLE_ODD: [Big; 3] = [
+    Big { neg: false, e: -3, m: 0xAAAA_AAAA_AAAA_AB09_E000_0000_0000_0000 },
+    Big { neg: false, e: -7, m: 0x8888_8888_84A1_A0BC_2000_0000_0000_0000 },
+    Big { neg: false, e: -13, m: 0xD00D_3112_4FD1_4C63_0000_0000_0000_0000 },
+];
+
+/// `F2XM1` from 1/4 to 1 in magnitude. For `x = s (c + r)`, c is the midpoint of
+/// the interval of width 1/64 below 1/2 or 1/32 above it. Compute `T = 2^(s c) - 1`
+/// to nearest at 67 bits, then add the scaled correction for `s r`.
 fn f2xm1_table64(u: &Unpacked, cw: u16) -> Ext80 {
     // |x| = sig * 2^(exp - 63) with exp -2 or -1: j = sig >> 59 is floor(64 |x|) or
     // floor(32 |x|), in 16..=31, and c = (2j + 1) * 2^(exp - 5) = ((2j + 1) << 58) units.
     let j = u.sig >> 59;
     let c_units = (2 * j + 1) << 58;
-    let r = u.sig as i128 - c_units as i128; // |x| - c in units of 2^(exp - 63), |r| <= 2^57
+    let r = u.sig as i128 - c_units as i128; // |x| - c in units of 2^(exp - 63), |r| <= 2^58
     let sr = if u.neg { -r } else { r };
-    // t = s r C exactly: |r| < 2^58 and C < 2^68, so the product fits in 126 bits.
+    // t = s r C exactly: |r| <= 2^58 and C < 2^68, so the product fits in 126 bits.
     let t = if sr == 0 {
         BIG_ZERO
     } else {
@@ -2149,21 +2154,17 @@ fn f2xm1_table64(u: &Unpacked, cw: u16) -> Ext80 {
     let table = big_round_nearest(tm1, 67);
     // P is 1 + T (the 67-bit table value) rounded to nearest at 64 bits
     // (`X87.F2XM1.INTEL-6-60.VALUE-table-p`).
-    let p = big_round_nearest(Big::from_u64(1).add(table), 64);
-    // The body t64 + Q is a multiplier operand, rounded to nearest at 64 bits; the product is
-    // cut toward zero to 67 bits and added to T exactly (`VALUE-table-operand`).
-    let body = if t.is_zero() {
-        BIG_ZERO
-    } else {
-        let q = big_expm1(t).sub(t);
-        big_round_nearest(big_round_nearest(t, 64).add(q), 64)
-    };
-    let product = p.mul(body);
-    let product = Big {
-        m: product.m & !((1u128 << 61) - 1),
-        ..product
-    };
-    let (v, exact) = big_add_exact(table, product);
+    let p = near64(Big::from_u64(1).add(table));
+    // Here t is rounded before squaring. Add the even correction first. On a
+    // midpoint its rounding depends on the low bit of t, before the odd terms.
+    let t = near64(t);
+    let z = cut67(t.mul(t));
+    let h = intel_poly(z, &F2XM1_TABLE_EVEN);
+    let h = near64(Big::from_u64(1).scale2(-1).add(cut67(z.mul(h))));
+    let even = cut67(z.mul(h));
+    let odd = cut67(t.mul(cut67(z.mul(intel_poly(z, &F2XM1_TABLE_ODD)))));
+    let body = near64(near64(t.add(even)).add(odd));
+    let (v, exact) = big_add_exact(table, cut67(p.mul(body)));
     round_pack(v.neg, v.e, v.m, !exact, precision_of(cw), rc_of(cw))
 }
 
@@ -3755,7 +3756,48 @@ mod tests {
                 0xbff9_ff61_c606_a675_4c0c,
             ],
         ];
-        for [x, rn, rd, ru] in series {
+        // The two centred tables. First four rows from the same recording (247,
+        // 895, 1068, 1316). Last two from INTEL-6-60, seed 343, near midpoints
+        // of the odd correction where a relative-error polynomial differs.
+        let corrections: [[u128; 4]; 6] = [
+            [
+                0x3ffd_b9a7_e9d3_d89c_f1ec,
+                0x3ffd_924d_b67f_c7c9_dada,
+                0x3ffd_924d_b67f_c7c9_dad9,
+                0x3ffd_924d_b67f_c7c9_dada,
+            ],
+            [
+                0xbffd_8f07_3c2c_e3fc_e9c3,
+                0xbffc_b443_928a_9846_2106,
+                0xbffc_b443_928a_9846_2107,
+                0xbffc_b443_928a_9846_2106,
+            ],
+            [
+                0xbffe_c804_a762_eec0_ec4d,
+                0xbffd_d619_e1aa_cf75_d3dc,
+                0xbffd_d619_e1aa_cf75_d3dd,
+                0xbffd_d619_e1aa_cf75_d3dc,
+            ],
+            [
+                0x3ffe_88d7_bbc2_7ad7_f85f,
+                0x3ffd_e59f_7147_0a4b_0d2a,
+                0x3ffd_e59f_7147_0a4b_0d29,
+                0x3ffd_e59f_7147_0a4b_0d2a,
+            ],
+            [
+                0xbffe_b001_5308_d4e6_594c,
+                0xbffd_c216_bf14_c2f2_26ad,
+                0xbffd_c216_bf14_c2f2_26ae,
+                0xbffd_c216_bf14_c2f2_26ad,
+            ],
+            [
+                0x3ffe_ba32_0ead_76f7_ce58,
+                0x3ffe_a7d3_4ed2_03d9_832d,
+                0x3ffe_a7d3_4ed2_03d9_832c,
+                0x3ffe_a7d3_4ed2_03d9_832d,
+            ],
+        ];
+        for [x, rn, rd, ru] in series.into_iter().chain(corrections) {
             let x = value(x);
             assert_eq!(intel::ext_f2xm1(&x, CW_PC64_RN), value(rn), "{x:?}");
             assert_eq!(intel::ext_f2xm1(&x, 0x173f), value(rd), "{x:?}");
@@ -3914,7 +3956,7 @@ mod tests {
                 0xbffd_b135_811d_3773_9062,
             ],
         ];
-        // In both tables the body t64 + Q enters the product with P rounded to 64 bits (a
+        // In both tables the series result enters the product with P rounded to 64 bits (a
         // multiplier operand) and the product is cut to 67 bits: four operands the exact body
         // misses (holdout operands 0x87e1b001 and 0x87e1b002, same host, 2026-12-06, lane x87e).
         let operand: [[u128; 4]; 4] = [
@@ -4680,8 +4722,7 @@ mod hardware {
             equal[1][1]
         );
         if vendor == *b"GenuineIntel" {
-            // INTEL-6-60 (dna-koderbot): the model misses about one row in a thousand, from 2^-10
-            // up; the exact rounding misses about one row in ten.
+            // Also pin the series and table roundings with the recorded operands above.
             assert!(
                 equal[0][0] >= n * 99 / 100,
                 "Intel model to nearest: {}",

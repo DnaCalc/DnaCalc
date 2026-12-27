@@ -413,6 +413,34 @@ hosts agreed byte for byte on all 200,000 F2XM1 rows of that seed.
 From 1/4 to 1, `f2xm1_table64` uses centred intervals of width 1/64 below 1/2 and
 1/32 above it. At 1 in magnitude the reference rounding applies.
 
+### Table correction on INTEL-6-60 (2026-12-27)
+
+Write x as the signed interval centre plus r. As before, T is 2 raised to the signed
+centre minus 1, rounded to 67 bits. P is 1 + T rounded to 64 bits. With RN for nearest
+even at 64 bits and cut for truncation to 67 bits the result before the final rounding is
+`T + cut(P * RN(RN(t + E) + O))`. Here `t = RN(r C)`, `z = cut(t t)`,
+`E = cut(z RN(1/2 + cut(z H)))` and `O = cut(t cut(z G))`. H is linear and G quadratic
+in z. Each Horner step rounds the sum of a coefficient and a cut product.
+
+The jumps of the answers as the correction crosses a rounding midpoint distinguish
+the two additions. On 98 ties of the even term, the low bit before adding the odd
+term predicts all 98 directions, the low bit after it only 50. The even term's error
+oscillates with extrema near 0.595, 0.902 and 1 times the interval limit. With 1/2
+fixed, the degree-six minimax approximation to cosh on ±0.01084 gives the two
+coefficients (Remez). For the odd term, varying the centre with the same r exposed
+97,188 rounding decisions close to midpoints. Inverting the two cut products gives
+intervals for G. The three 67-bit coefficients are a fit inside those bounds. The
+bounds leave room for other coefficients.
+
+| Absolute input | Fresh rows | Differed before (RN, RD, RU) | Rows differing in any mode before | After, any mode |
+|---|---:|---|---:|---:|
+| [1/4, 1/2) | 2,098,250 | 6,427, 6,470, 6,450 | 13,618 | 0 |
+| [1/2, 1) | 2,096,054 | 7,049, 6,922, 6,936 | 14,826 | 0 |
+
+Seed `0x4a272`, same generator as above with exponents -2 and -1. On the 100,000
+table rows of seed 20261227, 684 differed before and 0 after. In
+`f2xm1_models_against_this_processor`, 0 of 20,000 differ to nearest and 0 toward zero.
+
 ### Earlier measurements
 
 | Id | Claim | Status | Evidence |
