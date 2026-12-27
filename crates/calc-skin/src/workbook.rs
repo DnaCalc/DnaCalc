@@ -2054,7 +2054,7 @@ pub enum ModelChange {
     ToggleAutoFilter {
         selected: Area,
     },
-    /// Ctrl+T: makes a table over the range (the current region of a single cell) named with the next free "TableN".
+    /// Ctrl+T: makes a table over the range (the current region of a single cell) named with the next free "TableN" unless it says a name.
     CreateTable {
         selected: Area,
         /// "My table has headers": unticked, Excel inserts a header row (Column1, Column2, ...) above the range.
@@ -2062,6 +2062,9 @@ pub enum ModelChange {
         /// The name of its style; Excel's default when it is not given. New in 1.27.
         #[serde(default)]
         style: Option<String>,
+        /// The table's name, in place of the next free one. New in 1.112.
+        #[serde(default)]
+        name: Option<String>,
     },
     /// Format as Table on a cell of a table: the table at `at` gets the style `style`. New in 1.27.
     StyleTable {

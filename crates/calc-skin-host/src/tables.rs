@@ -6,6 +6,27 @@ use calc_skin::{Refusal, TableEdit, TableOption};
 
 use crate::grid_area;
 
+/// Whether a person may give a table this name: one that a defined name could have, and that nothing else in the workbook has.
+/// `part` is the table that has it already.
+pub(crate) fn check_name(host: &HostState, part: Option<&str>, name: &str) -> Result<(), Refusal> {
+    let excel = |reason: &str| Refusal::Excel { reason: reason.into() };
+    let written = name.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '\\' | '?'));
+    if name.is_empty() || !written || calc_doc_model::table_display_name(name, |_| false) != *name {
+        return Err(excel(
+            "The syntax of this name isn't correct. A name begins with a letter or underscore (_), has no spaces \
+             or other invalid characters, and is not the address of a cell.",
+        ));
+    }
+    let same = |other: &str| calc_host::value::workbook_names_equal(other, name);
+    let definitions = host.model().definitions();
+    if definitions.names().iter().any(|other| same(&other.name))
+        || definitions.tables().iter().any(|other| Some(other.part.as_str()) != part && (same(&other.name) || same(&other.display_name)))
+    {
+        return Err(excel("The name already exists. Enter a unique name."));
+    }
+    Ok(())
+}
+
 pub(crate) fn prepare(session: &HostSession, host: &HostState, at: CellKey, change: &TableEdit) -> Result<Vec<CellEdit>, Refusal> {
     let excel = |reason: &str| Refusal::Excel { reason: reason.into() };
     let table = host.model().definitions().tables().iter().find(|table| table.area.contains(at))
@@ -13,21 +34,7 @@ pub(crate) fn prepare(session: &HostSession, host: &HostState, at: CellKey, chan
     let part = table.part.clone();
     let change = match change {
         TableEdit::Rename(name) => {
-            // Excel takes a name here that a defined name could have, and that nothing else in the workbook has.
-            let written = name.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '\\' | '?'));
-            if !written || calc_doc_model::table_display_name(name, |_| false) != *name {
-                return Err(excel(
-                    "The syntax of this name isn't correct. A name begins with a letter or underscore (_), has no spaces \
-                     or other invalid characters, and is not the address of a cell.",
-                ));
-            }
-            let same = |other: &str| calc_host::value::workbook_names_equal(other, name);
-            let definitions = host.model().definitions();
-            if definitions.names().iter().any(|other| same(&other.name))
-                || definitions.tables().iter().any(|other| other.part != part && (same(&other.name) || same(&other.display_name)))
-            {
-                return Err(excel("The name already exists. Enter a unique name."));
-            }
+            check_name(host, Some(&part), name)?;
             TableChange::Rename { part, name: name.clone() }
         }
         TableEdit::Resize(area) => {

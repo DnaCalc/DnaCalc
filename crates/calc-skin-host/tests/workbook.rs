@@ -3479,7 +3479,7 @@ fn dc_sei2d__a_pivot_tables_fields_are_told_and_moved() {
     assert_eq!(ask(&connection, query::PivotAt { at: first }), None);
     let by_name = |text: &str| ModelChange::ChangePivot { at: at_new, change: PivotEdit::SourceText(text.into()) };
     assert!(change(39, by_name("Nowhere")).is_err());
-    change(40, ModelChange::CreateTable { selected: Area(at(1, 1), at(4, 3)), headers: true, style: None }).unwrap();
+    change(40, ModelChange::CreateTable { selected: Area(at(1, 1), at(4, 3)), headers: true, style: None, name: None }).unwrap();
     let table = String::from("Table1");
     change(41, by_name(&table.to_uppercase())).unwrap();
     assert_eq!(ask(&connection, query::PivotAt { at: at_new }).unwrap().source, Some(table.clone()));
@@ -6821,13 +6821,13 @@ fn create_table_names_the_next_free_table_and_one_undo_removes_it() {
     data.base = Some(stamp().model);
     operator.commit(data).unwrap();
     // One cell stands for its current region.
-    let created = ModelChange::CreateTable { selected: Area(at(2, 1), at(2, 1)), headers: true, style: None };
+    let created = ModelChange::CreateTable { selected: Area(at(2, 1), at(2, 1)), headers: true, style: None, name: None };
     operator.commit(revised(2, stamp(), created)).unwrap();
     let bounds = geometry().table_bounds;
     assert_eq!(bounds.len(), 1, "{bounds:?}");
     assert_eq!(bounds[0].0, Area(at(1, 1), at(3, 2)));
     // A range that overlaps the table is Excel's refusal.
-    let again = operator.commit(revised(3, stamp(), ModelChange::CreateTable { selected: Area(at(1, 1), at(3, 2)), headers: true, style: None }));
+    let again = operator.commit(revised(3, stamp(), ModelChange::CreateTable { selected: Area(at(1, 1), at(3, 2)), headers: true, style: None, name: None }));
     assert!(matches!(again, Err(Refusal::Excel { .. })), "{again:?}");
     operator.run(Operation::Undo).unwrap();
     assert!(geometry().table_bounds.is_empty());
@@ -6852,7 +6852,7 @@ fn create_table_without_headers_inserts_a_header_row_and_one_undo_removes_it() {
     data.workbook = Some(stamp().workbook);
     data.base = Some(stamp().model);
     operator.commit(data).unwrap();
-    let created = ModelChange::CreateTable { selected: Area(at(2, 1), at(3, 2)), headers: false, style: None };
+    let created = ModelChange::CreateTable { selected: Area(at(2, 1), at(3, 2)), headers: false, style: None, name: None };
     operator.commit(revised(2, stamp(), created)).unwrap();
     let bounds = geometry().table_bounds;
     assert_eq!(bounds.len(), 1, "{bounds:?}");
@@ -6865,6 +6865,20 @@ fn create_table_without_headers_inserts_a_header_row_and_one_undo_removes_it() {
     assert!(geometry().table_bounds.is_empty());
     assert_eq!(text(at(2, 1)), words("a"));
     assert_eq!(text(at(3, 1)), words("b"));
+    // The person names the table in the same step, under the rules of the Table Design tab.
+    let named = |name: &str| ModelChange::CreateTable { selected: Area(at(2, 1), at(3, 2)), headers: false, style: None, name: Some(name.into()) };
+    for (id, wrong) in [(3, "Two words"), (4, ""), (5, "B7")] {
+        let refused = operator.commit(revised(id, stamp(), named(wrong)));
+        assert!(matches!(refused, Err(Refusal::Excel { .. })), "{wrong:?}: {refused:?}");
+    }
+    operator.commit(revised(6, stamp(), named("Sales"))).unwrap();
+    let mut sum = batch(7, vec![enter(at(1, 4), "=SUM(Sales)")]);
+    sum.workbook = Some(stamp().workbook);
+    sum.base = Some(stamp().model);
+    operator.commit(sum).unwrap();
+    assert!(matches!(text(at(1, 4)), RawValue::Number { .. }), "{:?}", text(at(1, 4)));
+    let again = ModelChange::CreateTable { selected: Area(at(8, 1), at(9, 1)), headers: true, style: None, name: Some("SALES".into()) };
+    assert!(matches!(operator.commit(revised(8, stamp(), again)), Err(Refusal::Excel { .. })));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -6949,7 +6963,7 @@ fn classic_cell_filter_uses_the_table_and_distinguishes_fill_from_font() {
     data.workbook = Some(stamp().workbook);
     data.base = Some(stamp().model);
     operator.commit(data).unwrap();
-    operator.commit(revised(2, stamp(), ModelChange::CreateTable { selected: Area(at(1), at(4)), headers: true, style: None })).unwrap();
+    operator.commit(revised(2, stamp(), ModelChange::CreateTable { selected: Area(at(1), at(4)), headers: true, style: None, name: None })).unwrap();
     let red = Some(FormatColor::Rgb([255, 0, 0]));
     operator.commit(format_cells(3, stamp(), vec![Area(at(2), at(3))], CellFormatting {
         fill_color: red, ..Default::default()
@@ -6985,7 +6999,7 @@ fn dc_s9mzo__format_as_table_and_cell_styles() {
         .cells.into_iter().find(|cell| cell.at == at(row, column)).unwrap();
 
     // A new table in the asked style; an unknown style makes none.
-    let create = |style: &str| ModelChange::CreateTable { selected: Area(at(1, 1), at(2, 2)), headers: true, style: Some(style.into()) };
+    let create = |style: &str| ModelChange::CreateTable { selected: Area(at(1, 1), at(2, 2)), headers: true, style: Some(style.into()), name: None };
     assert!(operator.commit(revised(2, stamp(), create("No Such Style"))).is_err());
     let tables = |place| ask(&operator, query::TableStylesAt { at: place });
     assert_eq!(tables(at(1, 1)).chosen, None);
@@ -8517,7 +8531,7 @@ fn dc_sei2d__remove_duplicates_keeps_the_first_row_and_moves_the_rest_up_inside_
     assert!(remove(6, one, &[3]).is_err());
 
     // A table loses the rows, and its totals row moves up.
-    operator.commit(revised(7, stamp(), ModelChange::CreateTable { selected: Area(at(1, 1), at(5, 3)), headers: true, style: None })).unwrap();
+    operator.commit(revised(7, stamp(), ModelChange::CreateTable { selected: Area(at(1, 1), at(5, 3)), headers: true, style: None, name: None })).unwrap();
     remove(8, one, &[2]).unwrap();
     let area = host.with_session(SelectionCause::Open, |session| session.host().model().definitions().tables()[0].area);
     assert_eq!((area.first().row(), area.last().row()), (1, 4));
@@ -8650,7 +8664,7 @@ fn dc_sei2d__subtotals_are_added_replaced_and_removed_as_one_step() {
     remove(8).unwrap();
     assert_eq!(stamp().model, model);
     // A table has its own totals row.
-    operator.commit(revised(9, stamp(), ModelChange::CreateTable { selected: Area(at(1, 1), at(6, 3)), headers: true, style: None })).unwrap();
+    operator.commit(revised(9, stamp(), ModelChange::CreateTable { selected: Area(at(1, 1), at(6, 3)), headers: true, style: None, name: None })).unwrap();
     assert!(matches!(add(10, SubtotalFunction::Sum, &[2], true, true), Err(Refusal::Excel { reason }) if reason.contains("table")));
 }
 
@@ -8895,7 +8909,7 @@ fn dc_coi23__table_rows_and_columns_come_and_go_in_the_table_alone() {
     data.workbook = Some(stamp().workbook);
     data.base = Some(stamp().model);
     operator.commit(data).unwrap();
-    operator.commit(revised(2, stamp(), ModelChange::CreateTable { selected: Area(at(1, 1), at(4, 3)), headers: true, style: None })).unwrap();
+    operator.commit(revised(2, stamp(), ModelChange::CreateTable { selected: Area(at(1, 1), at(4, 3)), headers: true, style: None, name: None })).unwrap();
     host.with_session(SelectionCause::Open, |session| {
         let revision = session.host().revision().get();
         let part = session.host().model().definitions().tables()[0].part.clone();
@@ -8985,7 +8999,7 @@ fn dc_s9mzo__tables_and_pivot_tables_are_drawn_in_their_style() {
     data.workbook = Some(stamp().workbook);
     data.base = Some(stamp().model);
     operator.commit(data).unwrap();
-    operator.commit(revised(2, stamp(), ModelChange::CreateTable { selected: Area(at(1, 1), at(5, 2)), headers: true, style: None })).unwrap();
+    operator.commit(revised(2, stamp(), ModelChange::CreateTable { selected: Area(at(1, 1), at(5, 2)), headers: true, style: None, name: None })).unwrap();
     while host.advance() {}
     let cells = || ask(&operator, query::Cells { interest: Interest::Area(Area(at(1, 1), at(6, 3))) }).cells;
     let cell = |row, column| cells().into_iter().find(|cell| cell.at == at(row, column));
@@ -11584,7 +11598,7 @@ fn dc_sei2d__table_design_changes_the_table_at_the_active_cell() {
     operator.commit(batch(next(), entries.iter().enumerate().flat_map(|(row, line)| {
         line.iter().enumerate().map(move |(column, text)| (row as u32 + 1, column as u32 + 1, *text))
     }).map(|(row, column, text)| enter(at(row, column), text)).collect())).unwrap();
-    change(ModelChange::CreateTable { selected: Area(at(1, 1), at(3, 2)), headers: true, style: None }).unwrap();
+    change(ModelChange::CreateTable { selected: Area(at(1, 1), at(3, 2)), headers: true, style: None, name: None }).unwrap();
     operator.commit(batch(next(), vec![enter(at(1, 5), "=SUM(Table1[Qty])")])).unwrap();
     while host.advance() {}
     let made = facts();
@@ -11916,7 +11930,7 @@ fn dc_q4i5y__a_filter_arrow_offers_the_colors_of_the_cells_and_not_of_the_table_
     data.workbook = Some(stamp().workbook);
     data.base = Some(stamp().model);
     operator.commit(data).unwrap();
-    operator.commit(revised(2, stamp(), ModelChange::CreateTable { selected: Area(at(1), at(5)), headers: true, style: None })).unwrap();
+    operator.commit(revised(2, stamp(), ModelChange::CreateTable { selected: Area(at(1), at(5)), headers: true, style: None, name: None })).unwrap();
     let menu = || ask(&operator, query::ColumnEntries { at: at(1), use_validation: true }).filter.expect("a filter arrow");
     let plain = menu();
     assert_eq!((plain.fills.len(), plain.fonts.len(), plain.fills[0].color.as_ref()), (1, 1, None));
@@ -13147,7 +13161,7 @@ fn dc_p1ef1__a_paste_past_the_end_of_a_table_loses_no_cell() {
         let below = if special == "empty" { 3 } else { 4 };
         send(vec![put(1, 1, "Item"), put(1, 2, "Amount"), put(2, 1, "x"), put(2, 2, "5"), put(3, 1, "y"), put(3, 2, "9"),
             put(1, 5, "100"), put(2, 5, "200"), put(3, 5, "300")]).unwrap();
-        send(vec![Change::Model(ModelChange::CreateTable { selected: area(1, 1, 3, 2), headers: true, style: None })]).unwrap();
+        send(vec![Change::Model(ModelChange::CreateTable { selected: area(1, 1, 3, 2), headers: true, style: None, name: None })]).unwrap();
         let mut part = PastePart::All;
         match special {
             "edge" => { send(vec![put(1_048_576, 2, "limit")]).unwrap(); }
@@ -13284,7 +13298,7 @@ fn dc_p1ef1_5__pastes_and_fills_beside_a_table_do_what_excel_does() {
             let Area(at, _) = range(&filled.to_ascii_uppercase());
             commit(vec![put(at.2, at.3, "mine".into())]);
         }
-        commit(vec![ModelChange::CreateTable { selected: range("A1:C4"), headers: true, style: None }]);
+        commit(vec![ModelChange::CreateTable { selected: range("A1:C4"), headers: true, style: None, name: None }]);
         let design = |option, on| commit(vec![ModelChange::ChangeTable { at: at(2, 1), change: TableEdit::Set { option, on } }]);
         let mut part = PastePart::All;
         for special in special.split(',') {
@@ -13524,7 +13538,7 @@ fn dc_7agsh__a_new_table_row_has_the_checkbox_and_formats_of_its_columns() {
         for (row, column, text) in [(20, 2, "Size"), (20, 3, "Price"), (21, 2, "1"), (22, 2, "2"), (22, 3, "3")] {
             send(&host, 10 + u64::from(row * 10 + column), ModelChange::Enter { at: key(row, column), text: text.into(), over: false });
         }
-        send(&host, 500, ModelChange::CreateTable { selected: area(20, 2, 22, 3), headers, style: None });
+        send(&host, 500, ModelChange::CreateTable { selected: area(20, 2, 22, 3), headers, style: None, name: None });
         let below = if headers { 23 } else { 24 };
         send(&host, 501, ModelChange::Enter { at: key(below, 3), text: "4".into(), over: false });
         assert_eq!(look(&host, below, 2), (Some("FFFFFF00".into()), false, "0.0".into(), false, false), "{headers}");
@@ -13781,7 +13795,7 @@ fn dc_l3q7i__autofit_leaves_room_for_a_filter_arrow() {
         operator.commit(format_cells(id, stamp(), vec![Area(at(1, column), at(2, column))], formatting)).unwrap();
     }
     assert_eq!(rooms(false), [None; 6]);
-    let table = ModelChange::CreateTable { selected: Area(at(1, 1), at(2, 3)), headers: true, style: None };
+    let table = ModelChange::CreateTable { selected: Area(at(1, 1), at(2, 3)), headers: true, style: None, name: None };
     operator.commit(revised(4, stamp(), table)).unwrap();
     assert_eq!(rooms(false), [Some(16), Some(32), None, None, None, None]);
     assert_eq!(rooms(true), [None; 6]);
