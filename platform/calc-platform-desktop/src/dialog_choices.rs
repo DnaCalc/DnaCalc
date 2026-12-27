@@ -8,6 +8,21 @@ pub struct FileFilter<'a> {
     pub patterns: &'a str,
 }
 
+impl FileFilter<'_> {
+    /// The name with the patterns behind it, `Add-ins (*.xll; *.xlam)`: what the list of our own dialogs shows, so that the
+    /// person sees which files it looks for. A macro's filter has the name that the macro gives it.
+    pub(crate) fn label(&self) -> String {
+        if self.name.contains("*.") { self.name.to_owned() } else { format!("{} ({})", self.name, self.patterns.replace(';', "; ")) }
+    }
+}
+
+/// The filters of one of our own dialogs with their [`FileFilter::label`]s, as `with` reads them.
+pub(crate) fn labelled<T>(filters: &[FileFilter<'_>], with: impl FnOnce(&[FileFilter<'_>]) -> T) -> T {
+    let labels: Vec<String> = filters.iter().map(FileFilter::label).collect();
+    let filters: Vec<_> = labels.iter().zip(filters).map(|(name, filter)| FileFilter { name, patterns: filter.patterns }).collect();
+    with(&filters)
+}
+
 /// What [`FileQuestion`] asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileUse {
@@ -80,6 +95,17 @@ pub enum Pressed {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Native-only: what our own dialogs name their file types.
+    #[test]
+    fn a_file_type_names_the_files_it_looks_for() {
+        let addins = FileFilter { name: "Add-ins", patterns: "*.xll;*.xlam" };
+        let template = FileFilter { name: "Excel Template (*.xltx)", patterns: "*.xltx" };
+        labelled(&[addins, template], |filters| {
+            assert_eq!(filters.iter().map(|filter| filter.name).collect::<Vec<_>>(), ["Add-ins (*.xll; *.xlam)", "Excel Template (*.xltx)"]);
+            assert_eq!(filters[0].patterns, addins.patterns);
+        });
+    }
 
     /// Native-only: looks at folders.
     #[test]

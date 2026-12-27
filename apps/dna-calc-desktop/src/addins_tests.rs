@@ -380,7 +380,7 @@ fn an_add_in_keeps_the_macro_security_its_person_chose() {
     program.browse(&files[0], Off);
     program.browse(&files[1], Off);
     let one = addin(&program, 0);
-    assert_eq!(one.security, Some(AddinSecurity { own: None, levels: vec![Off, Guarded, Unguarded] }));
+    assert_eq!(one.security, Some(AddinSecurity { own: None, levels: vec![Off, Guarded, Unguarded], default: None }));
     assert!(guarded(&one) && guarded(&addin(&program, 1)), "{:?}", program.list());
     assert!(set(&program, 0, Some(Unguarded), Off).unwrap_err().contains("already loaded"));
     for at in [0, 1] {

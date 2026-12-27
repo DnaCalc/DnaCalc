@@ -381,7 +381,7 @@ static LISTED: Own = Own {
             }
             let width = WIDTHS.iter().sum::<f64>() + dna_forms::SCROLL_BAR + 6.;
             let kind = Drawn::List { columns: WIDTHS.to_vec(), choose: Choose::One, marks: false };
-            let list = piece.put("rows", kind, 0., y + 14., width, 150.);
+            let list = piece.put("rows", kind, 0., y + 14., width, dna_forms::list_height(14));
             list.marks = known("find-results");
             list.marks.push(("aria-label".into(), "Find results".into()));
             list.value = Shown::Rows(chosen.into_iter().collect());

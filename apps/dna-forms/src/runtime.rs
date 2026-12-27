@@ -251,6 +251,10 @@ impl Control {
     /// Whether `other` differs only in what a control can change while it is on a form.
     fn is_same_control(&self, other: &Self) -> bool {
         let same_kind = self.kind == other.kind
+            || matches!((&self.kind, &other.kind), (
+                Kind::List { columns, choose, marks },
+                Kind::List { columns: others, choose: chooses, marks: marked },
+            ) if columns.len() == others.len() && choose == chooses && marks == marked)
             || matches!((&self.kind, &other.kind), (Kind::RibbonButton { .. }, Kind::RibbonButton { .. }) | (Kind::Reference { .. }, Kind::Reference { .. }) | (Kind::SheetTabs { .. }, Kind::SheetTabs { .. }));
         let fixed = |own: &Self| (own.key, own.underlined, own.bold, own.close, own.is_drawn());
         same_kind && self.id == other.id && self.font == other.font && fixed(self) == fixed(other)
@@ -321,9 +325,8 @@ impl Board {
                         extra.push_str("marks ");
                     }
                     if !columns.is_empty() {
-                        let widths: Vec<String> = columns.iter().map(|width| format!("{width:.1} pt")).collect();
                         extra.push_str("columns=");
-                        extra.push_str(&widths.join(";"));
+                        extra.push_str(&widths(columns));
                     }
                     ("ListBox", extra)
                 }
@@ -611,6 +614,9 @@ impl Board {
             }
             if let (Kind::Reference { folded }, true) = (&new.kind, old.kind != new.kind) {
                 self.runtime.call("SetFolded", &[id(), flag(*folded)])?;
+            }
+            if let (Kind::List { columns, .. }, true) = (&new.kind, old.kind != new.kind) {
+                self.runtime.call("SetColumns", &[id(), text(&widths(columns))])?;
             }
             let place = placed(form, new);
             if placed(&self.form, &old) != place {
@@ -1295,6 +1301,19 @@ fn item(row: &MenuRow) -> Option<&crate::MenuItem> {
 const TREE_EDGE: f64 = 1.5;
 /// How high a row of a [`Kind::Tree`] is, in points.
 pub const TREE_ROW: f64 = 15.0;
+/// How high a row of a list without check boxes is, in points.
+const LIST_ROW: f64 = 11.25;
+
+/// The widths of a list's columns as the forms' code reads them.
+fn widths(columns: &[f64]) -> String {
+    columns.iter().map(|width| format!("{width:.1} pt")).collect::<Vec<_>>().join(";")
+}
+
+/// The height of a [`Kind::List`] that shows this many whole rows, in points.
+pub const fn list_height(rows: usize) -> f64 {
+    rows as f64 * LIST_ROW + 3.0
+}
+
 /// How far above and below the view rows have page elements.
 const TREE_AROUND: f64 = 50.0 * TREE_ROW;
 const GALLERY_PAD: f64 = 3.0;
@@ -2010,6 +2029,63 @@ mod tests {
         let (_, first) = place(&board);
         assert!(first > 0);
         assert_eq!(press(&mut board, 4.0), serde_json::json!([first + 4]));
+    }
+
+    /// Excel counts a last row that is cut off as shown, and then no scroll bar comes and the row is never seen whole.
+    /// In our own windows that row can always be scrolled to, at every height of the list.
+    #[test]
+    fn the_last_row_of_a_list_of_any_height_can_be_seen_whole() {
+        let mut form = Form { title: "A list".into(), width: 200.0, height: 200.0, controls: Vec::new() };
+        let mut board = None;
+        for (count, marks) in [(8, false), (8, true), (3, false)] {
+            let items = (0..count).map(|row| vec![format!("Row {row}")]).collect();
+            let kind = Kind::List { columns: vec![60.0], choose: if marks { Choose::Many } else { Choose::One }, marks };
+            form.controls = vec![Control { items, ..control("list", kind, 9.0, 9.0, 140.0, 0.0) }];
+            for quarters in 24..160 {
+                let height = f64::from(quarters) * 0.75;
+                form.controls[0].place.h = height;
+                match &mut board {
+                    None => board = Some(Board::open(&form, Look::default()).unwrap()),
+                    Some(board) => board.update(&form, Look::default()).unwrap(),
+                }
+                let board = board.as_mut().unwrap();
+                board.scroll("list", 100).unwrap();
+                let (row, first) = board.list_place("list").unwrap();
+                let (room, seen) = (height - 3.0, (count - first) as f64 * row);
+                assert!(seen <= room + 0.01 || first + 1 == count, "{count} rows in {height}: from row {first} they take {seen} of {room}");
+                assert!(first == 0 || seen + row > room + 0.01, "{count} rows in {height}: row {first} is the first, though more fit ({row} high)");
+                board.scroll("list", -100).unwrap();
+            }
+        }
+        // The height for whole rows is just that: one row more has to be scrolled to.
+        let board = board.as_mut().unwrap();
+        let rows = |count: usize| (0..count).map(|row| vec![format!("Row {row}")]).collect();
+        let kind = Kind::List { columns: Vec::new(), choose: Choose::One, marks: false };
+        for (count, first) in [(8, 0), (9, 1)] {
+            form.controls = vec![Control { items: rows(count), ..control("list", kind.clone(), 9.0, 9.0, 140.0, list_height(8)) }];
+            board.update(&form, Look::default()).unwrap();
+            board.scroll("list", 100).unwrap();
+            assert_eq!(board.list_place("list").unwrap(), (LIST_ROW, first));
+        }
+    }
+
+    /// While a window is made larger its lists keep their rows, their place and the focus.
+    #[test]
+    fn a_list_takes_other_column_widths_and_keeps_its_place() {
+        let items = (0..40).map(|row| vec![format!("Row {row}"), "x".into()]).collect();
+        let kind = |first| Kind::List { columns: vec![first, 40.0], choose: Choose::One, marks: false };
+        let list = Control { items, value: Value::Rows(vec![7]), ..control("list", kind(60.0), 9.0, 9.0, 140.0, list_height(8)) };
+        let mut form = Form { title: "A list".into(), width: 300.0, height: 200.0, controls: vec![list] };
+        let mut board = Board::open(&form, Look::default()).unwrap();
+        board.focus("list").unwrap();
+        board.scroll("list", 3).unwrap();
+        let before = board.drawing().unwrap();
+        form.controls[0].kind = kind(120.0);
+        form.controls[0].place.w = 240.0;
+        board.update(&form, Look::default()).unwrap();
+        assert_ne!(board.drawing().unwrap(), before);
+        assert_eq!((board.list_place("list").unwrap().1, board.focused().unwrap().as_deref()), (3, Some("list")));
+        assert_eq!(board.described().unwrap()[0]["value"], serde_json::json!([7]));
     }
 
     #[test]

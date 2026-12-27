@@ -280,7 +280,7 @@ fn draw(session: Session) -> Piece {
     if let Some(says) = says {
         piece.text("says", says, 0., 0., false, LIST).marks = known("scenario-list");
     } else {
-        let list = piece.put("list", Drawn::List { columns: Vec::new(), choose: Choose::One, marks: false }, 0., 0., LIST, 84.);
+        let list = piece.put("list", Drawn::List { columns: Vec::new(), choose: Choose::One, marks: false }, 0., 0., LIST, dna_forms::list_height(8));
         list.value = Shown::Rows(scenarios.iter().position(|one| Some(one) == chosen.as_ref()).into_iter().collect());
         list.items = scenarios.iter().map(|one| vec![one.name.clone()]).collect();
         list.row_marks = scenarios.iter().map(|one| vec![("data-scenario".into(), one.name.clone())]).collect();

@@ -251,8 +251,43 @@ pub fn parse_range(text: &str, sheet: calc_skin::grid::Sheet) -> Option<Area> {
 
 #[cfg(test)]
 mod layout_tests {
-    use crate::dialog::{State, Target, layout::{layout, tests::{SIZES, sound}}};
+    use crate::dialog::{State, Target, layout::{Rect, layout, tests::{SIZES, overlap, sound}}};
     use calc_skin::grid::{Area, Key, Sheet};
+
+    /// On each tab, whatever size the person gives the window: every control stays inside it and over no other, and a list
+    /// opens with whole rows.
+    fn can_be_made_larger(state: &State, placed: &crate::dialog::layout::Layout) {
+        use dna_forms::{Control, Form, Kind};
+        let places = |form: &Form| -> Vec<(String, Rect)> {
+            let group = |control: &Control| form.controls.iter().find(|group| Some(&group.id) == control.parent.as_ref());
+            form.controls.iter().filter(|control| control.shown && control.kind != Kind::Group && control.kind != Kind::Tabs).map(|control| {
+                let (x, y) = group(control).map_or((0., 0.), |group| (group.place.x, group.place.y));
+                let at = control.place;
+                (control.id.clone(), Rect { x: (x + at.x) as f32, y: (y + at.y) as f32, width: at.w as f32, height: at.h as f32 })
+            }).collect()
+        };
+        for tab in 0..state.spec.tabs.len() {
+            let mut state = state.clone();
+            state.show(tab);
+            let form = crate::dialog::first_size(&state, placed);
+            for list in form.controls.iter().filter(|control| matches!(control.kind, Kind::List { .. })) {
+                let rows = ((list.place.h - 3.) / (dna_forms::list_height(1) - 3.)).round() as usize;
+                assert!((list.place.h - dna_forms::list_height(rows)).abs() < 0.01, "{}: {} opens with a part of a row", state.spec.id, list.id);
+            }
+            let before = places(&form);
+            for (wide, high) in [(150., 0.), (0., 120.), (333., 222.)] {
+                let grown = form.grown(wide, high, &crate::dialog::CORNER);
+                let after = places(&grown);
+                for (at, (name, one)) in after.iter().enumerate() {
+                    let says = format!("{}, tab {tab}, larger by {wide} and {high}: {name}", state.spec.id);
+                    assert!(one.right() <= grown.width as f32 + 0.01 && one.bottom() <= grown.height as f32 + 0.01, "{says} at {one:?}");
+                    for (other_at, (other, place)) in after.iter().enumerate().skip(at + 1) {
+                        assert!(!overlap(*one, *place) || overlap(before[at].1, before[other_at].1), "{says} at {one:?} over {other} at {place:?}");
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn dc_sei2d__every_dialog_has_a_place_for_each_control() {
@@ -270,6 +305,7 @@ mod layout_tests {
             let placed = layout(&spec, &|id| (family.shown)(&state, id), SIZES);
             sound(family.id, &placed);
             assert!(placed.width < 1000. && placed.height < 560., "{}: {} by {}", family.id, placed.width, placed.height);
+            can_be_made_larger(&state, &placed);
         }
     }
 }
