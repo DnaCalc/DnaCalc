@@ -219,21 +219,35 @@ impl App {
         let shown = self.window();
         let mut homes = self.form_homes.borrow_mut();
         match FormMessage::read(message) {
-            FormMessage::Opens(form) => {
+            FormMessage::Opens { form, modal } => {
                 homes.insert(form, Rc::downgrade(&shown));
+                if modal {
+                    self.modal_forms.borrow_mut().insert(form, self.asking());
+                }
                 shown
             }
-            FormMessage::Closes(form) => homes.remove(&form).and_then(|home| home.upgrade()).unwrap_or(shown),
+            FormMessage::Closes(form) => {
+                self.modal_forms.borrow_mut().remove(&form);
+                homes.remove(&form).and_then(|home| home.upgrade()).unwrap_or(shown)
+            }
             FormMessage::About(form) => homes.get(&form).and_then(|home| home.upgrade()).unwrap_or(shown),
             FormMessage::Other => shown,
         }
     }
 }
 
+impl App {
+    /// The window with the modal form that keeps `window` waiting. In Excel no window takes a click while a modal form is open.
+    pub(super) fn waits_for_form_of(&self, window: &Rc<Window>) -> Option<Rc<Window>> {
+        let form = *self.modal_forms.borrow().last_key_value()?.0;
+        self.form_homes.borrow().get(&form)?.upgrade().filter(|home| !Rc::ptr_eq(home, window))
+    }
+}
+
 /// What a message of the forms' runtime to a page is about, by the form's number (calc-vba `forms/page.rs`).
 #[derive(Debug, PartialEq, Eq)]
 enum FormMessage {
-    Opens(u64),
+    Opens { form: u64, modal: bool },
     About(u64),
     Closes(u64),
     Other,
@@ -243,7 +257,8 @@ impl FormMessage {
     fn read(message: &str) -> Self {
         let Ok(message) = serde_json::from_str::<serde_json::Value>(message) else { return Self::Other };
         let form = |part: &str| message.get(part)?.get("form")?.as_u64();
-        form("open").map(Self::Opens)
+        let modal = || message["open"]["modal"] == true;
+        form("open").map(|form| Self::Opens { form, modal: modal() })
             .or_else(|| form("state").map(Self::About))
             .or_else(|| message.get("close")?.as_u64().map(Self::Closes))
             .unwrap_or(Self::Other)
@@ -269,7 +284,8 @@ mod tests {
     /// Native-only: the desktop program's windows. A form's messages go to the window that opened it.
     #[test]
     fn dc_o1yy3__a_forms_messages_name_the_form() {
-        assert_eq!(FormMessage::read(r#"{"open":{"form":3,"caption":"Ask"}}"#), FormMessage::Opens(3));
+        assert_eq!(FormMessage::read(r#"{"open":{"form":3,"caption":"Ask","modal":true}}"#), FormMessage::Opens { form: 3, modal: true });
+        assert_eq!(FormMessage::read(r#"{"open":{"form":3,"caption":"Ask","modal":false}}"#), FormMessage::Opens { form: 3, modal: false });
         assert_eq!(FormMessage::read(r#"{"state":{"form":3,"caption":"Ask"}}"#), FormMessage::About(3));
         assert_eq!(FormMessage::read(r#"{"close":3}"#), FormMessage::Closes(3));
         assert_eq!(FormMessage::read(r#"{"copy":"3"}"#), FormMessage::Other);

@@ -118,8 +118,9 @@ impl TaskPane {
                 WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
                 0,
                 0,
-                300,
-                300,
+                // Office's has no size either until it lays the pane out, and add-ins read it (dc-3s093).
+                0,
+                0,
                 root as HWND,
                 std::ptr::null_mut(),
                 instance,

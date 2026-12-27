@@ -73,11 +73,9 @@ impl App {
     /// The other windows wait while a dialog of the program is open.
     pub(super) fn asking(&self) -> Asking {
         let shown = self.window();
-        let others: Vec<_> = self.open_windows().into_iter().filter(|window| !Rc::ptr_eq(window, &shown)).collect();
-        for window in &others {
-            enable_window(window.shell.hwnd(), false);
-        }
-        Asking(others)
+        // One that waits already is another dialog's to wake.
+        let others = self.open_windows().into_iter().filter(|window| !Rc::ptr_eq(window, &shown) && enable_window(window.shell.hwnd(), false));
+        Asking(others.collect())
     }
 
     /// Once per tick.
@@ -245,6 +243,10 @@ impl App {
     fn take_away(&self, window: &Rc<Window>) {
         self.windows.borrow_mut().retain(|open| !Rc::ptr_eq(open, window));
         self.break_held.borrow_mut().retain(|(of, _)| !Rc::ptr_eq(of, window));
+        // The form in it can't be answered any more: the others don't wait for it.
+        let homes = self.form_homes.borrow();
+        self.modal_forms.borrow_mut().retain(|form, _| !homes.get(form).and_then(|home| home.upgrade()).is_some_and(|home| Rc::ptr_eq(&home, window)));
+        drop(homes);
         window.shell.set_close_handler(None);
         // The add-ins know the program by its first window, which therefore stays, out of sight.
         show_window(window.shell.hwnd(), false);

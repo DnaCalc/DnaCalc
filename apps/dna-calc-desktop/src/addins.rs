@@ -1073,7 +1073,6 @@ impl AddinProvider for Provider<'_> {
 }
 
 /// The asynchronous returns of the add-ins of `native`, for a call that waits for them.
-#[cfg(any(windows, feature = "window"))]
 pub(crate) fn async_source(native: std::rc::Weak<calc_xll_host::XllHost>) -> calc_host::AsyncSource {
     std::rc::Rc::new(move |requests| {
         let Some(native) = native.upgrade() else { return Vec::new() };

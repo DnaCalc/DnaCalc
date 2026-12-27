@@ -59,6 +59,9 @@ pub(super) fn admit(_: &AddinHost, _: &ComAdmission) -> Result<(), String> {
 pub(super) fn refuse_calls(_: crate::vba_debug::Stopped, _: &mut bool) {}
 
 impl App {
+    /// Only Windows has the panes that ask.
+    pub(super) fn heard_pane_room(&self, _: &str) {}
+
     /// Classic's workbook has opened: the one the program held until then goes.
     pub(super) fn bind_classic_automation(&self) {
         drop(self.provisional.replace(None));

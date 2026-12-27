@@ -272,6 +272,8 @@ struct App {
     /// What the pages and the workbooks' forms tell each other, and the window that shows each open form.
     forms: RefCell<Option<Rc<calc_vba::calcforms::MessageLink>>>,
     form_homes: RefCell<std::collections::BTreeMap<u64, std::rc::Weak<Window>>>,
+    /// The other windows wait while one of these forms is open, which a macro waits for.
+    modal_forms: RefCell<std::collections::BTreeMap<u64, windows::Asking>>,
     /// What Finder and the menu bar asked for and the page has not been told yet.
     #[cfg(target_os = "macos")]
     asked: RefCell<VecDeque<calc_platform_desktop::Asked>>,
@@ -1217,6 +1219,7 @@ Open the download page now?"
         updates: Rc::new(updates),
         forms: RefCell::default(),
         form_homes: RefCell::default(),
+        modal_forms: RefCell::default(),
         #[cfg(target_os = "macos")]
         asked: RefCell::default(),
     });

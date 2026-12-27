@@ -30,7 +30,7 @@ pub(super) struct NativePanes {
     open: RefCell<BTreeMap<u64, Shown>>,
     /// Deleted by their add-ins, for the page to forget.
     gone: RefCell<Vec<(usize, u64)>>,
-    /// How high the last docked pane was, and the window around it, in CSS pixels.
+    /// How high a pane beside the sheet is, and the window around it, in CSS pixels.
     tall: Cell<Option<(i32, i32)>>,
 }
 
@@ -155,7 +155,7 @@ impl TaskPanes for NativePanes {
 
     fn room(&self) -> Option<(i32, i32)> {
         let (width, height) = inside(self.active())?;
-        // Until the page has laid one out, the height of the window's inside.
+        // Until the page has told, the height of the window's inside.
         let bars = self.tall.get().map_or(0, |(tall, window)| window - tall);
         Some((width, (height - bars).max(0)))
     }
@@ -169,6 +169,13 @@ impl TaskPanes for NativePanes {
 }
 
 impl App {
+    /// The page's sheet, and a pane beside it, is `tall` CSS pixels high.
+    pub(super) fn heard_pane_room(&self, tall: &str) {
+        if let (Ok(tall), Some((_, window))) = (tall.parse(), inside(self.window().shell.hwnd())) {
+            self.com.panes.tall.set(Some((tall, window)));
+        }
+    }
+
     pub(super) fn follow_native_panes(&self) {
         let Ok(projection) = self.addins.try_borrow().map(|addins| addins.projection_handle()) else { return };
         let panes = &self.com.panes;
