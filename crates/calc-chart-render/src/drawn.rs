@@ -235,7 +235,7 @@ pub fn drawn(shape: &Shape, theme: &[String], lines: &[i64]) -> Option<DrawnShap
             (None, None) => styled.then(|| style_line(theme, connector)),
         };
         // A shape or a line made here gets the theme's second line, as Excel's own style for it says.
-        let index = style.map(|s| s.line.index).or((matches!(shape.kind, calc_host::ShapeKind::Shape | calc_host::ShapeKind::Connector) && !lines.is_empty()).then_some(2));
+        let index = style.map(|s| s.line.index).or((matches!(shape.kind, calc_host::ShapeKind::Shape | calc_host::ShapeKind::Connector) && (shape.made || !lines.is_empty())).then_some(2));
         let weight = shape.line.weight.or_else(|| index.and_then(|index| style_line_weight(index, lines))).unwrap_or(if connector {
             STYLE_CONNECTOR_WEIGHT
         } else {

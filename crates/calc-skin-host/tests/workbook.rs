@@ -7501,6 +7501,39 @@ fn dc_zjsg_6__select_data_changes_all_the_series_of_a_chart_at_once() {
     }
 }
 
+/// A new workbook has no theme part. Its shapes and lines have the outline they have after saving and opening.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_zjsg_16__a_new_shape_looks_the_same_after_saving_and_opening() {
+    use calc_skin::NewDrawing;
+    let open = |bytes: Vec<u8>| {
+        let session = HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        let session = std::rc::Rc::new(std::cell::RefCell::new(session));
+        let runtime = calc_host::automation::HostRuntime::new();
+        let issued = runtime.adopt(session.clone());
+        let host = SkinHost::attach(runtime.clone(), issued, false, calc_host::portability::HostProfile::new(calc_host::portability::HostKind::local())).unwrap();
+        let sheet = Sheet::of(session.borrow().host().sheets()[0].id());
+        (runtime, session, host, sheet)
+    };
+    let looks = |of: &_, sheet| read_objects(of, sheet).drawings.into_iter().map(|drawing| drawing.appearance.unwrap()).collect::<Vec<_>>();
+    let (_runtime, session, host, sheet) = open(blank_package());
+    let connection = port(&host);
+    let shape = |geometry: &str| NewDrawing::Shape { geometry: geometry.into(), caption: "Mine".into() };
+    let line = NewDrawing::Line { start_arrow: false, end_arrow: true, flip_horizontal: false, flip_vertical: false };
+    for (number, drawing) in [shape("rect"), shape("ellipse"), line].into_iter().enumerate() {
+        let stamp = connection.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+        let frame = ObjectFrame::Absolute { x: 40., y: 40. + 90. * number as f64, width: 96., height: 48. };
+        connection.commit(revised(number as u64 + 1, stamp, ModelChange::InsertDrawing { sheet, drawing, frame })).unwrap();
+        while host.advance() {}
+    }
+    let held = looks(&connection, sheet);
+    assert!(held.len() == 3 && held.iter().all(|look| look.line.as_ref().is_some_and(|line| line.width == 2.)), "{held:?}");
+    let mut bytes = Vec::new();
+    session.borrow_mut().save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+    let (_other, _, second, there) = open(bytes);
+    assert_eq!(looks(&port(&second), there), held);
+}
+
 /// The formula bar gives a series other cells or another place, and lets a title show a cell that it then follows.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
