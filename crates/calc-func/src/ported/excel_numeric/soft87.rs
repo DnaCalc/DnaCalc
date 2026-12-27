@@ -2615,24 +2615,30 @@ fn fptan_sincos_intel(r: Big) -> (Big, Big) {
 /// The Intel FPTAN (measured on INTEL-6-60, docs/x87-atlas/CLAIMS.md, dc-gj1cr.7): `|x|` reduced
 /// by pi/2 with the 66-bit pi, exactly (k the nearest integer to `|x| / (pi66/2)`, `r = |x| - k
 /// pi66/2`); sin r and cos r as `fptan_sincos_intel` forms them; `S / C` for an even k and
-/// `-C / S` for an odd one, x's sign, rounded once. Below 2^-32 this gives the hardware's one unit
-/// less than the operand toward zero. From 2^62 in magnitude (and for special operands) the exact
-/// rounding.
+/// `-C / S` for an odd one, x's sign, rounded once. The integer reduction covers
+/// the last binade below 2^63 as well. At and beyond 2^63 the instruction leaves
+/// the finite operand in ST(0) and reports C2.
 fn fptan_intel(x: &Ext80, cw: u16) -> Ext80 {
     let u = unpack(x);
-    if u.class != Class::Finite || u.exp >= 62 {
+    if u.class != Class::Finite {
         return ext_tan(x, cw);
     }
+    if u.exp >= 63 {
+        return *x;
+    }
     if u.exp < -68 {
-        // Below 2^-68 the operand itself, exact (measured: every operand from 2^-16382 to just
-        // below 2^-68 under RD; from 2^-68 up one unit less, `RC-tiny`).
+        // Below 2^-68 the operand itself, with pseudo-denormals normalized.
         return round_pack(u.neg, u.exp, (u.sig as u128) << 64, false, precision_of(cw), rc_of(cw));
     }
     let (r, odd) = reduce_half_pi_66(&u);
     let (s, c) = fptan_sincos_intel(r);
-    let v = if odd { c.div(s).neg() } else { s.div(c) };
-    let v = if u.neg { v.neg() } else { v };
-    round_pack(v.neg, v.e, v.m, true, precision_of(cw), rc_of(cw))
+    let (num, den) = if odd { (c.neg(), s) } else { (s, c) };
+    let v = num.div(den);
+    // Both significands have at most 67 bits. If the denominator's odd part divides
+    // the numerator, the quotient terminates within those 67 bits. In particular
+    // the two cuts cancel for tiny power-of-two remainders near multiples of pi/2.
+    let sticky = !num.m.is_multiple_of(den.m >> den.m.trailing_zeros());
+    round_pack(v.neg != u.neg, v.e, v.m, sticky, precision_of(cw), rc_of(cw))
 }
 
 /// Common constant term inferred from AMD's tiny-angle rounding cycles.
@@ -3137,6 +3143,25 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn intel_fptan_returns_the_measured_intel_results() {
         let value = |h: u128| pack_raw(h >> 79 == 1, (h >> 64) as u16 & 0x7fff, h as u64);
+        // INTEL-6-60, 2026-12-27. Tiny powers of two, directly and after
+        // reduction by pi/2. All four control words return the same bits.
+        for (x, expected) in [
+            (0x3fbb_8000_0000_0000_0000, 0x3fbb_8000_0000_0000_0000),
+            (0x3fff_c90f_daa2_2168_c235, 0xc040_8000_0000_0000_0000),
+            (0x4000_c90f_daa2_2168_c235, 0x3fbf_8000_0000_0000_0000),
+            (0xc001_c90f_daa2_2168_c235, 0xbfc0_8000_0000_0000_0000),
+        ] {
+            for cw in [0x133f, 0x173f, 0x1b3f, 0x1f3f] {
+                assert_eq!(intel::ext_tan(&value(x), cw), value(expected), "{x:x}");
+            }
+        }
+        let last = value(0x403d_ffff_ffff_ffff_ffff);
+        for cw in [0x133f, 0x173f, 0x1f3f] {
+            assert_eq!(intel::ext_tan(&last, cw), value(0x3fff_ea57_f75b_8bfe_bb70));
+        }
+        assert_eq!(intel::ext_tan(&last, 0x1b3f), value(0x3fff_ea57_f75b_8bfe_bb71));
+        let limit = value(0x403e_8000_0000_0000_0000);
+        assert_eq!(intel::ext_tan(&limit, CW_PC64_RN), limit);
         // (x, RN, RD, RU) read on INTEL-6-60 (`x87-atlas intervals` on random operands,
         // 2026-12-06, lane x87b): two near 0.024 where the exact rounding is one unit off under
         // RN, and two below 2^-32 where the hardware returns the operand under RN and one unit
@@ -3382,8 +3407,8 @@ mod tests {
                 0x3ffe_efef_42a4_c3c0_4faf,
             ],
         ];
-        // Below 2^-68 the operand itself, exact, under RN, RD and RU (from 2^-68 up one unit less
-        // toward zero, `RC-tiny`); a pseudo-denormal comes back normalized (lane x87c).
+        // Below 2^-68 the operand itself under RN, RD and RU. A pseudo-denormal
+        // comes back normalized (lane x87c).
         let tiny: [[u128; 4]; 2] = [
             [
                 0x3fba_cbb1_6921_bad1_8806,

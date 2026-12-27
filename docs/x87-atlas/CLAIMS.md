@@ -953,8 +953,32 @@ in `dna-firehorse:~/codex-runs/ast1/run51/` (dc-gj1cr.7).
 bits, `VALUE-small-evaluation`; from 1/4 through a table,
 `VALUE-table-centred`, `VALUE-table-corrections`, `VALUE-table-cosine`, `VALUE-table-minimax`,
 `VALUE-table-square`) and their quotient, `S/C` or `-C/S` for an odd
-quotient, rounded once (calc-func `soft87::fptan_intel`, `fptan_sincos_intel`); from 2^62 in
-magnitude the exact rounding.
+quotient, rounded once (calc-func `soft87::fptan_intel`, `fptan_sincos_intel`). The reduction covers every finite magnitude
+below 2^63. At and beyond 2^63 the input stays in ST(0) (`RANGE-2p63`).
+
+### Reduction and directed rounding (2026-12-27, INTEL-6-60)
+
+Both 67-bit significands can have the same odd part. More generally the quotient
+terminates within 67 bits if the denominator's odd part divides the numerator.
+Always setting the sticky bit made directed rounding wrong in those cases. The
+operands `3fff:c90fdaa22168c235` and `4000:c90fdaa22168c235` give −2^65 and
+2^-64 respectively in all four modes. The same cancellation occurs for small
+powers of two without reduction.
+
+* Fresh constructed set, no random seed. For each exponent e from 1 through 61
+  and p from 0 through 32 solve `k PI66 ± 2^p = m 2^(e+2)` with k the least
+  nonnegative residue modulo 2^(e+2). Keep 64-bit normalized m and k with more
+  than one set bit. Test both signs. Of 802 rows, 802 differed before (401 RD,
+  401 RU) and 0 after across RN, RD and RU.
+* Seed `0x7a271`, 262,144 signed operands with significand within 128 units of
+  FLDPI and exponent 1 through 32. Differences fell from 1,039 to 0 rows.
+* The atlas previously gave no Intel result for [2^62, 2^63). The unreduced
+  series overflowed on `403d:ffffffffffffffff` with assertions enabled. It now
+  gives `3fff:ea57f75b8bfebb70` to nearest. On 1,048,576 random signed inputs
+  in this binade (seed `0x7a272`), 13 differed in any mode after extending the
+  reduction (6 RN, 7 RD, 7 RU).
+
+### Earlier measurements
 
 | Id | Claim | Status | Evidence |
 |---|---|---|---|

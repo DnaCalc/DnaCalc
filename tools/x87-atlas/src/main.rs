@@ -183,11 +183,11 @@ pub fn model(m: Model, name: &str, a: &Ext80, b: &Ext80, cw: u16) -> Option<Ext8
         let operand = mem_value(sets::form_of(name), b)?;
         return model(m, &base, a, &operand, cw);
     }
-    // The Intel FPTAN model reduces by its own 66-bit pi, so it answers below 2^62 in magnitude,
+    // The Intel FPTAN model reduces by its own 66-bit pi, so it answers below 2^63 in magnitude,
     // where the exact and AMD models (no reduction) do not.
     let intel_tan = m == Model::Intel && name == "FPTAN" && {
         let (se, _) = parts(b);
-        ((se & 0x7fff) as i32 - 16383) < 62
+        ((se & 0x7fff) as i32 - 16383) < 63
     };
     if !soft_defined(name, b) && !intel_tan {
         return None;
