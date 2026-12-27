@@ -134,13 +134,15 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
         Own.Font.Bold = Bold
     End If
     If Underlined > 0 Then Made.Core.AcceleratorAt = Underlined
+    If CloseText Then Made.Core.DialogText = True
     Select Case Kind
         Case "Label"
             Set Label = Made
             Label.WordWrap = (InStr(Extra, "wrap") > 0)
             Label.Caption = Caption
             Label.Accelerator = Accelerator
-            Label.BackStyle = 0
+            ' As in the dialogs of Windows, one that reaches over another covers it.
+            Label.BackStyle = IIf(CloseText, 1, 0)
         Case "TextBox"
             Set Box = Made
             Box.MultiLine = (InStr(Extra, "lines") > 0)
@@ -156,11 +158,13 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
             Watcher.OnReference Cells
         Case "CheckBox"
             Set Check = Made
+            Check.WordWrap = Not CloseText
             Check.Caption = Caption
             Check.Accelerator = Accelerator
             Watcher.OnCheck Check
         Case "OptionButton"
             Set Choice = Made
+            Choice.WordWrap = Not CloseText
             Choice.Caption = Caption
             Choice.Accelerator = Accelerator
             Choice.GroupName = Extra

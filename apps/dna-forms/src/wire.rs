@@ -9,8 +9,9 @@
 //!
 //! `"font": "Tahoma", "size": 8.25` beside the title gives all texts other letters than DNA Calc's own, and `"picture"` of
 //! a label or a button is an SVG file as text, which stands in the place of the caption.
-//! `"close": true` there starts the texts of boxes and lists close to their edge, as the dialogs of Windows do. A letter of
-//! a caption is underlined with `"key": "t"`: the first such letter, or the one at `"underlined"`, counted from 0.
+//! `"close": true` there places texts as the dialogs of Windows do: those of boxes and lists start close to their edge, a
+//! check box and a choice have one line, and a text wider than its button loses only its end.
+//! A letter of a caption is underlined with `"key": "t"`: the first such letter, or the one at `"underlined"`, counted from 0.
 //!
 //! A control of the kind `web` is a place that a web page fills: [`form`] leaves it out and [`webs`] tells of it.
 //!

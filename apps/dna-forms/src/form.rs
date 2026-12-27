@@ -62,7 +62,8 @@ pub struct Control {
     pub bold: bool,
     /// The font of its text and the size in points, where it isn't the one of DNA Calc's own forms.
     pub font: Option<(Arc<str>, f64)>,
-    /// Whether the texts of a box and of a list's rows start close to the edge, as in the dialogs of Windows.
+    /// Whether texts stand as in the dialogs of Windows: those of a box and of a list's rows start close to the edge, a
+    /// check box and a choice have one line, and a text wider than its button loses only its end.
     pub close: bool,
     /// An SVG file as text, for a [`Kind::RibbonButton`] or in the place of a label's text. Its first `width` and `height` are its size in pixels, or it is
     /// drawn as if it were 32 by 32.
