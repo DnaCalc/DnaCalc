@@ -49,7 +49,11 @@ fn parts(t: Big, c: &[Big]) -> (Big, Big, Big, Big, Big) {
         m: t.m >> 64 << 64,
         ..t
     }));
-    let v = rn(z.mul(z));
+    let v = if c.len() == 4 {
+        cut(z.mul(z))
+    } else {
+        rn(z.mul(z))
+    };
     let half = |i: usize| {
         let h = if c.len() == 6 {
             rn(abs(c[i + 2]).add(cut(v.mul(abs(c[i + 4])))))
@@ -60,7 +64,7 @@ fn parts(t: Big, c: &[Big]) -> (Big, Big, Big, Big, Big) {
     };
     let even = half(0);
     let odd = half(1);
-    let product = z.mul(cut(odd));
+    let product = z.mul(if c.len() == 4 { rn(odd) } else { cut(odd) });
     let g = cut(even).sub(cut(product));
     (z, even, odd, product, g)
 }
@@ -88,6 +92,8 @@ pub(super) fn draw(rng: &mut Rng, small: bool) -> Option<Args> {
             residue(product, c[0].e),
             2. * t * (magnitude(c[1]) + 3. * z * z * magnitude(c[3])) * scale,
         ),
+        // Each quotient step is one eighth of a 64-bit unit.
+        _ if !small => (phase(odd), t * z * magnitude(c[3]) * scale),
         _ => (residue(odd, c[1].e), 8. * t * z * magnitude(c[3]) * scale),
     };
     let tail = t0.mul(z0).mul(rn(g));
@@ -120,6 +126,11 @@ pub(super) fn draw(rng: &mut Rng, small: bool) -> Option<Args> {
                     continue;
                 }
                 cut(even).sub(Big { m, ..p })
+            }
+            _ if !small => {
+                let rounded = rn(odd);
+                let other = next(rounded, 64, rounded.m <= odd.m);
+                cut(even).sub(cut(z.mul(other)))
             }
             _ => cut(even).sub(cut(z.mul(next(cut(odd), 67, residue(odd, c[1].e) < 0.)))),
         };

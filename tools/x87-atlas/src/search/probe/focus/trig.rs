@@ -59,10 +59,12 @@ fn split(rng: &mut Rng, sine: bool) -> Option<crate::Ext80> {
     };
     let (t, v, h, g) = at(x);
     let rate = 4. * magnitude(t).powi(3);
+    // The even cosine sum grows past 1/2. Its midpoint spacing
+    // is twice the spacing of the leading coefficient.
     let speed = rate
         * (magnitude(c[i + 2]) + 2. * magnitude(v) * magnitude(c[i + 4]))
-        * 2f64.powi(t.e - c[i].e);
-    let inner = rate * magnitude(c[i + 4]) * 2f64.powi(t.e - c[i + 2].e);
+        * 2f64.powi(t.e - g.e);
+    let inner = rate * magnitude(c[i + 4]) * 2f64.powi(t.e - h.e);
     for (d, _) in Crossings::new(phase(g), speed, phase(h), inner, 0.002 + inner) {
         let x = inputs::step(x, d.round() as i64);
         if crate::parts(&x).0 != 16380 {

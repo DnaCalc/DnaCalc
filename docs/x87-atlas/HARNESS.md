@@ -144,13 +144,16 @@ search --only FYL2XP1 --seed 5620 --draws 5000 --path near --focus 2400000
 
 For FPTAN and FSINCOS use the drift from 15/4 or 21/8 in the two
 successive sums. For FSIN and FCOS on the small path walk the two
-halves in the fourth power separately. On the table path check
+halves in the fourth power separately. Use the exponent after adding
+the terms, since the leading cosine sum crosses 1/2. For example,
+`search --only FCOS --path small --seed 7175 --draws 5000 --focus 1000`
+exposes the earlier small cosine error at aaaa3948d. On the table path check
 whether the choice can survive into the sine or cosine correction
 before selecting a centre. For example, try
 `search --only FPTAN --path table --seed 7175 --draws 5000 --focus 20000`.
 
 For Intel FPATAN solve in 67-bit quotient units. Aim at the cut
-in one half of the series while the cubic correction is crossing
+or nearest rounding in one half of the series while the cubic correction is crossing
 a unit of the quotient. Invert the table transform, then vary x
 until a representable y gives that same quotient. Reproduce the
 table and direct probes with these arguments.
