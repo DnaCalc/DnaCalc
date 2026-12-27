@@ -29106,6 +29106,97 @@ const BOUNDARY_SOURCE: &[Action] = &[
     )),
 ];
 
+/// Both pages run the same reviewed macro and use the Greet button through the form's accessibility layer.
+pub(crate) const FORMS_GROUP: &[CaseGroup] = &[CaseGroup {
+    name: "forms-code",
+    start: 0,
+    end: 1,
+    core: 1,
+    setup: &[],
+}];
+
+const GREET: &[Action] = &[
+    Action::WriteDownload(
+        "Greeter.xlsm",
+        include_bytes!(
+            "../../../../crates/calc-host-vba/tests/fixtures/calcforms/workbook-greeter.xlsm"
+        ),
+    ),
+    Action::UploadDownloadTo("Greeter.xlsm", "open-file"),
+    Action::Wait(Check::Text("[class~='dna-book-title']", "Greeter.xlsm")),
+    Action::Click("review-file-macro"),
+    Action::Click("[data-dnacalc=macro-levels] button:nth-of-type(2)"),
+    Action::Wait(Check::Attr(
+        "[data-dnacalc=macro-levels] button:nth-of-type(2)",
+        "aria-pressed",
+        "true",
+    )),
+    Action::Into(
+        "[data-dnacalc=macro-card] input",
+        "GreeterEntry.ShowGreeter",
+    ),
+    Action::Click("[data-dnacalc=macro-card] button[type=submit]"),
+    Action::Wait(Check::TextContains(
+        "[data-dnacalc=macro-card]",
+        "Public Sub ShowGreeter()",
+    )),
+    Action::Wait(Check::Js(
+        "the worker has made no request for forms.code before the macro runs",
+        r#"(() => {
+        if (!window.codeProbe) {
+            window.codeProbe = new BroadcastChannel("forms.code");
+            codeProbe.onmessage = ({data}) => window[data.phase] = data;
+            codeProbe.postMessage("beforeMacro");
+        }
+        return window.beforeMacro?.requests === 0;
+    })()"#,
+    )),
+    Action::Click("macro-confirm"),
+    Action::Wait(Check::Js(
+        "the greeter has drawn and answers a click",
+        r#"(() => {
+        const greet = document.querySelector('.dnacalc-uf-window [data-control=Greet]');
+        if (!greet) return false;
+        greet.click();
+        return true;
+    })()"#,
+    )),
+    Action::Wait(Check::Text(
+        ".dnacalc-uf-window [data-control=Output]",
+        "Hello, Ada",
+    )),
+    Action::Wait(Check::Js(
+        "one request and a live JIT session with JSPI, no request or JIT code on VM3",
+        r#"(() => {
+        if (!window.afterClick) {
+            codeProbe.postMessage("afterClick");
+            return false;
+        }
+        return afterClick.jspi
+            ? afterClick.requests === 1 && afterClick.made.length > 0
+            : afterClick.requests === 0 && afterClick.made.length === 0 && afterClick.warnings.length === 0;
+    })()"#,
+    )),
+];
+
+pub(crate) const FORMS_USED: &[Case] = &[Case {
+    name: "forms-code-used",
+    actions: GREET,
+    checks: &[Check::Js(
+        "every MSForms procedure came from forms.code",
+        "afterClick.warnings.length === 0 && afterClick.made.every(([, stored]) => stored)",
+    )],
+}];
+
+pub(crate) const FORMS_MISSING: &[Case] = &[Case {
+    name: "forms-code-missing",
+    actions: GREET,
+    checks: &[Check::Js(
+        "only the JIT warns about the missing file and compiles every MSForms procedure",
+        "!afterClick.jspi || (afterClick.warnings.length === 1 && afterClick.warnings[0].includes('forms.code returned HTTP 404') && afterClick.made.every(([, stored]) => !stored))",
+    )],
+}];
+
 pub(crate) const PREVIEW_LATENCY_CASES: &[Case] = &[
     Case {
         name: "Classic type-ahead keeps successive values across delayed selection and edit replies",

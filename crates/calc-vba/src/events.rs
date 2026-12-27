@@ -593,7 +593,8 @@ fn load_project_impl(
     {
         return Err("VBA project exceeds its source/module limits (dc-hsa5.12)".into());
     }
-    let module = Module::load_event_project(context, modules, references, private_worksheet_lookup, events, debug)
+    let backend = backend.unwrap_or_else(crate::default_backend);
+    let module = Module::load_event_project(context, modules, references, private_worksheet_lookup, events, debug, backend)
         .map_err(|e| {
             if references.unavailable.is_empty() {
                 format!("document project (dc-hsa5.12): {e}")

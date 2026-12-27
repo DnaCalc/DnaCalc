@@ -10,6 +10,8 @@ pub use calcvba_host::{Backend, JitDecline};
 /// The way from a page's event into VBA that lets a macro on the JIT wait for the page.
 #[cfg(all(feature = "browser-jit", target_arch = "wasm32"))]
 pub use calcvba_host::wasm_code::coroutine::enter as enter_from_page;
+#[cfg(all(feature = "browser-jit", target_arch = "wasm32"))]
+pub use runtime::set_forms_code_source;
 pub mod calcforms;
 mod context;
 pub mod data_object;
@@ -21,6 +23,9 @@ mod msforms_constants;
 pub mod events;
 pub mod files;
 pub mod forms;
+#[cfg(target_os = "wasi")]
+#[path = "../forms_writer.rs"]
+pub mod forms_writer;
 mod invocation_model;
 pub mod office;
 pub mod policy;
@@ -170,13 +175,20 @@ pub fn load_module_in(
     profile: Profile,
 ) -> Result<UserFunctions, String> {
     let module = Module::load_spreadsheet(context, name, source).map_err(|e| e.to_string())?;
-    Ok(prepare_project(module, max_steps, backend, profile, None)?.functions)
+    Ok(prepare_project(
+        module,
+        max_steps,
+        backend.unwrap_or_else(default_backend),
+        profile,
+        None,
+    )?
+    .functions)
 }
 
 fn prepare_project(
     module: Module,
     max_steps: u64,
-    backend: Option<Backend>,
+    backend: Backend,
     profile: Profile,
     model: Option<Rc<dyn calc_object_model::ObjectModel>>,
 ) -> Result<events::LoadedProject, String> {
@@ -211,7 +223,6 @@ fn prepare_project(
             .map(|f| (f.name.clone(), f.qualified_name.clone(), NEEDS_A_WORKBOOK)),
     );
     let values_only = profile == Profile::ValuesOnly;
-    let backend = backend.unwrap_or_else(default_backend);
     let session = prepare_module(module, backend, model, values_only).map_err(|e| e.to_string())?;
     let session = Rc::new(session);
     let sheets = Rc::new(RefCell::new(Sheets { values_only: profile == Profile::ValuesOnly, ..Sheets::default() }));
