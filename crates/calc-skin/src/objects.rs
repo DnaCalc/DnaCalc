@@ -109,6 +109,17 @@ pub struct ChartFacts {
     /// The cell that the title shows, as `=Sheet1!$A$1`. New in 1.103.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title_formula: Option<String>,
+    /// How its texts look, by the part. The chart itself stands for the text that says nothing else. New in 1.105.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fonts: Vec<ChartFont>,
+}
+
+/// How the text of a part of a chart looks. New in 1.105.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChartFont {
+    /// The part, or none for the chart itself.
+    pub part: Option<crate::ChartPart>,
+    pub look: crate::TextLook,
 }
 
 /// An axis as [`crate::ChartPart`] names it. New in 1.98.
@@ -124,6 +135,11 @@ pub struct ChartAxisName {
     /// How it counts, of an axis whose settings can be changed. New in 1.100.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format: Option<Box<ChartAxisFormat>>,
+    /// The gridlines that start at it. New in 1.105.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub major_gridlines: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub minor_gridlines: bool,
 }
 
 /// How an axis counts and what stands beside it. Numbers are texts, and what is not there is automatic. New in 1.100.

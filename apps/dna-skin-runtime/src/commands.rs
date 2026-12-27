@@ -1049,6 +1049,8 @@ fn inches_text(inches: f64) -> String {
 pub enum ChartState {
     /// Nothing but that there is one.
     Any,
+    /// The name of the part that is chosen in it.
+    Part,
     /// It has a title, or none.
     Title(bool),
     Axis(ChartSide),
@@ -1075,6 +1077,7 @@ impl ChartState {
         }
         match self {
             Self::Any => "chart".into(),
+            Self::Part => "chart-part".into(),
             Self::Title(shown) => format!("chart-title:{}", if shown { "above" } else { "none" }),
             Self::Axis(axis) => format!("chart-axis:{}", name(&axis)),
             Self::AxisTitle(axis) => format!("chart-axis-title:{}", name(&axis)),
@@ -1097,7 +1100,7 @@ impl ChartState {
             ChartSide::Vertical => chart.vertical.as_ref(),
         }.ok_or("This kind of chart has no axes.");
         Ok(match self {
-            Self::Any => None,
+            Self::Any | Self::Part => None,
             Self::Title(shown) => Some(chart.title.is_some() == shown),
             Self::Axis(side) => Some(axis(side)?.shown),
             Self::AxisTitle(side) => Some(axis(side)?.title.is_some()),
@@ -1490,8 +1493,9 @@ pub struct StateFacts<'a> {
     /// The PivotTable of the active cell, and whether its field list is shown.
     pub pivot: Option<&'a PivotFacts>,
     pub pivot_fields: bool,
-    /// The chart that is selected alone.
+    /// The chart that is selected alone, and the part that is chosen in it.
     pub chart: Option<&'a ChartFacts>,
+    pub chart_part: Option<calc_skin::ChartPart>,
 }
 
 pub const PROTECTED: &str = "The cells are protected.";
@@ -1646,6 +1650,9 @@ impl CommandSpec {
             StateBinding::Chart(set) => match facts.chart {
                 Some(chart) => {
                     state.hidden = !set.offered(chart);
+                    if *set == ChartState::Part {
+                        state.value = Reading::Known(StateValue::Text(crate::chart_parts::name(chart, facts.chart_part)));
+                    }
                     match set.checked(chart) {
                         Ok(checked) => state.checked = checked.map_or(Reading::Unsupported, Reading::Known),
                         Err(reason) if state.enabled => {
@@ -2374,7 +2381,7 @@ mod tests {
     const OPEN: EditPermissions = EditPermissions { read_only: false, protected: false, entry: true, format: true };
 
     fn facts<'a>(format: Fact<&'a CellFormatFacts>, geometry: Fact<&'a WorksheetGeometry>, permissions: Fact<EditPermissions>) -> StateFacts<'a> {
-        StateFacts { comments_pane: false, watch_window: false, navigation_pane: false, object_size: None, stamp: None, selection_seq: 7, format, geometry, permissions, selected: None, border_tool: None, calculation: None, sparkline: None, pivot: None, pivot_fields: false, chart: None, all_notes: false, focus_cell: false, object_picker: false, format_stale_values: true, sheet_protected: false, structure_protected: false, formula_bar: true }
+        StateFacts { comments_pane: false, watch_window: false, navigation_pane: false, object_size: None, stamp: None, selection_seq: 7, format, geometry, permissions, selected: None, border_tool: None, calculation: None, sparkline: None, pivot: None, pivot_fields: false, chart: None, chart_part: None, all_notes: false, focus_cell: false, object_picker: false, format_stale_values: true, sheet_protected: false, structure_protected: false, formula_bar: true }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

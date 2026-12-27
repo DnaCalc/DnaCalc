@@ -7617,6 +7617,115 @@ fn dc_zjsg_6__the_formula_bar_changes_a_series_and_lets_a_title_show_a_cell() {
     assert_eq!(facts().series[0].texts.sizes, "Sheet1!$D$2:$D$4");
 }
 
+/// The Home tab gives the texts of a chart and of shapes another font, size, weight and color, and the file has it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_zjsg_6__the_texts_of_charts_and_shapes_get_another_look() {
+    use calc_skin::{ChartLook as Look, ChartPart as Part, DrawingEdit, FormatColor, HorizontalAlignment, LabelPlace, NewDrawing, ObjectFrame, TextLook, VerticalAlignment};
+    let open = |bytes: Vec<u8>| {
+        let session = HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        let session = std::rc::Rc::new(std::cell::RefCell::new(session));
+        let runtime = calc_host::automation::HostRuntime::new();
+        let issued = runtime.adopt(session.clone());
+        let host = SkinHost::attach(runtime.clone(), issued, false, calc_host::portability::HostProfile::new(calc_host::portability::HostKind::local())).unwrap();
+        let sheet = Sheet::of(session.borrow().host().sheets()[0].id());
+        (runtime, session, host, sheet)
+    };
+    let (_runtime, session, host, sheet) = open(blank_package());
+    let connection = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let number = std::cell::Cell::new(0);
+    let run = |change: ModelChange| {
+        number.set(number.get() + 1);
+        let stamp = connection.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+        let done = connection.commit(revised(number.get(), stamp, change));
+        while host.advance() {}
+        done
+    };
+    for (row, texts) in [["Month", "North", "South"], ["Jan", "10", "20"], ["Feb", "30", "40"], ["Mar", "5", "6"]].iter().enumerate() {
+        for (column, text) in texts.iter().enumerate() {
+            run(ModelChange::Enter { at: at(row as u32 + 1, column as u32 + 1), text: (*text).into(), over: false }).unwrap();
+        }
+    }
+    run(ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: ChartChoice::Column, shown: Area(at(7, 1), at(30, 12)) }).unwrap();
+    let SourceRef::Object { name, .. } = read_objects(&connection, sheet).charts[0].source.clone() else { panic!("a chart is an object") };
+    let edit = |change| run(ModelChange::ChangeChart { sheet, name: name.clone(), change });
+    edit(ChartEdit::Titles { title: Some("Sales".into()), horizontal: Some("Month".into()), vertical: Some("Tons".into()) }).unwrap();
+    edit(ChartEdit::Labels(Some(LabelPlace::OutsideEnd))).unwrap();
+    edit(ChartEdit::DataTable(Some(true))).unwrap();
+    let fonts_of = |of: &_, sheet| read_objects(of, sheet).charts.pop().unwrap().design.unwrap().fonts;
+    let picture = || read_objects(&connection, sheet).charts.pop().unwrap().image.data_url;
+    let look = |part: Option<Part>| fonts_of(&connection, sheet).into_iter().find(|font| font.part == part).unwrap_or_else(|| panic!("{part:?}")).look;
+    let set = |part, font: TextLook| edit(ChartEdit::Look { part, look: Look::Font(font) });
+
+    let axes: Vec<u32> = read_objects(&connection, sheet).charts[0].design.as_ref().unwrap().axes.iter().map(|axis| axis.id).collect();
+    let parts = [Part::Title, Part::Legend, Part::DataTable, Part::Axis(axes[0]), Part::AxisTitle(axes[1]), Part::Labels(0)];
+    for part in parts.map(Some) {
+        let before = look(part);
+        for (font, wanted) in [
+            (TextLook { size: Some("20.5".into()), ..Default::default() }, TextLook { size: Some("20.5".into()), ..before.clone() }),
+            (TextLook { bold: Some(true), italic: Some(true), ..Default::default() }, TextLook { size: Some("20.5".into()), bold: Some(true), italic: Some(true), ..before.clone() }),
+            (TextLook { face: Some("Courier New".into()), ..Default::default() }, TextLook { face: Some("Courier New".into()), size: Some("20.5".into()), bold: Some(true), italic: Some(true), ..before }),
+        ] {
+            let drawn = picture();
+            set(part, font).unwrap_or_else(|refused| panic!("{part:?}: {refused:?}"));
+            assert_eq!(look(part), wanted, "{part:?}");
+            assert_ne!(picture(), drawn, "{part:?}");
+        }
+        let drawn = picture();
+        set(part, TextLook { color: Some(FormatColor::Rgb([0xC0, 0, 0])), ..Default::default() }).unwrap();
+        let red = picture();
+        assert_ne!(red, drawn, "{part:?}");
+        set(part, TextLook { color: Some(FormatColor::Theme { index: 4, tint: -8_192 }), ..Default::default() }).unwrap();
+        assert_ne!(picture(), red, "{part:?}");
+    }
+    assert_ne!(look(Some(Part::Axis(axes[1]))).size.as_deref(), Some("20.5"), "the other axis keeps its text");
+    for part in [Part::Series(0), Part::PlotArea, Part::Gridlines { axis: axes[1], minor: false }].map(Some) {
+        assert!(set(part, TextLook { bold: Some(true), ..Default::default() }).is_err(), "{part:?} has no text");
+    }
+    assert!(set(Some(Part::Title), TextLook { underline: Some(true), ..Default::default() }).is_err());
+    assert!(set(Some(Part::Title), TextLook { size: Some("0".into()), ..Default::default() }).is_err());
+
+    // Two shapes, one of them with text.
+    let frame = |x| ObjectFrame::Absolute { x, y: 700.0, width: 150.0, height: 60.0 };
+    for (caption, x) in [("One", 10.0), ("Two", 200.0)] {
+        run(ModelChange::InsertDrawing { sheet, drawing: NewDrawing::Shape { geometry: "rect".into(), caption: caption.into() }, frame: frame(x) }).unwrap();
+    }
+    let names: Vec<String> = read_objects(&connection, sheet).drawings.iter().map(|drawing| drawing.name.clone()).collect();
+    let change = |names: &[String], change| run(ModelChange::ChangeDrawings { sheet, names: names.to_vec(), change });
+    for name in &names {
+        change(std::slice::from_ref(name), DrawingEdit::Text("Read this\nand that".into())).unwrap();
+    }
+    change(&names, DrawingEdit::Font(TextLook {
+        face: Some("Courier New".into()), size: Some("16".into()), bold: Some(true), italic: Some(true), underline: Some(true),
+        color: Some(FormatColor::Rgb([0xC0, 0, 0])), across: Some(HorizontalAlignment::Right), down: Some(VerticalAlignment::Bottom),
+    })).unwrap();
+    let texts_of = |of: &_, sheet| read_objects(of, sheet).drawings.into_iter().map(|drawing| drawing.appearance.unwrap().text.unwrap()).collect::<Vec<_>>();
+    let texts = texts_of(&connection, sheet);
+    for text in &texts {
+        assert_eq!((text.face.as_deref(), text.bold, text.italic, text.underline, text.anchor.as_str()), (Some("Courier New"), true, true, true, "b"));
+        assert!((text.size - 16.0 * 96.0 / 72.0).abs() < 1e-6 && text.paragraphs.len() == 2 && text.paragraphs.iter().all(|one| one.align == "r"), "{text:?}");
+        assert!(text.colour.to_lowercase().contains("c00000") || text.colour.contains("192"), "{}", text.colour);
+    }
+    change(&names[..1], DrawingEdit::Font(TextLook { bold: Some(false), ..Default::default() })).unwrap();
+    let texts = { let now = texts_of(&connection, sheet); assert!(!now[0].bold && now[1].bold && now[0].italic); now };
+
+    let fonts = fonts_of(&connection, sheet);
+    let mut bytes = Vec::new();
+    session.borrow_mut().save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+    let (_other, _, second, there) = open(bytes);
+    let again = port(&second);
+    assert_eq!(fonts_of(&again, there), fonts);
+    assert_eq!(texts_of(&again, there), texts);
+
+    // The chart itself gives a font to all its texts, and a title is a fifth larger.
+    set(None, TextLook { size: Some("10".into()), face: Some("Verdana".into()), ..Default::default() }).unwrap();
+    for part in [None, Some(Part::Legend), Some(Part::Axis(axes[0]))] {
+        assert_eq!((look(part).size.as_deref(), look(part).face.as_deref()), (Some("10"), Some("Verdana")), "{part:?}");
+    }
+    assert_eq!(look(Some(Part::Title)).size.as_deref(), Some("12"));
+}
+
 /// Format Trendline and Format Error Bars change what is there, keep its look, and the file has it.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

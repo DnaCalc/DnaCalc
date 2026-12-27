@@ -2,6 +2,7 @@
 
 pub mod assistant;
 pub mod blocks;
+pub mod chart_parts;
 pub mod client;
 pub mod colors;
 pub mod commands;

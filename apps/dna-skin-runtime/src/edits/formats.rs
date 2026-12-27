@@ -158,7 +158,7 @@ pub fn number(args: &Value) -> Option<f64> {
     }
 }
 
-fn font_name(args: &Value) -> Result<CellFormatting, String> {
+pub(super) fn font_name(args: &Value) -> Result<CellFormatting, String> {
     let name = args.as_str().map(str::trim).unwrap_or_default();
     if name.is_empty() || name.chars().count() > MAX_FONT_NAME {
         return Err(format!("A font name has 1 to {MAX_FONT_NAME} characters."));
@@ -166,7 +166,7 @@ fn font_name(args: &Value) -> Result<CellFormatting, String> {
     Ok(CellFormatting { font_name: Some(name.into()), ..Default::default() })
 }
 
-fn font_size(args: &Value) -> Result<CellFormatting, String> {
+pub(super) fn font_size(args: &Value) -> Result<CellFormatting, String> {
     let points = number(args)
         .filter(|points| (1. ..=409.).contains(points) && (points * 2.).fract() == 0.)
         .ok_or("Font size must be between 1 and 409 points, in whole or half points.")?;

@@ -2636,6 +2636,28 @@ pub enum DrawingEdit {
     Arrows { start: bool, end: bool },
     /// Two colors inside that run into each other. New in 1.102.
     Blend(crate::ColorBlend),
+    /// How the text in the objects looks and where it stands. New in 1.105.
+    Font(TextLook),
+}
+
+/// How the text of an object looks, and where it stands in it. In a change, what is not there stays as it is; in what
+/// the host says of a text, it is not known or differs within the text. New in 1.105.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TextLook {
+    /// The name of the typeface.
+    pub face: Option<String>,
+    /// The size in points.
+    pub size: Option<String>,
+    pub bold: Option<bool>,
+    pub italic: Option<bool>,
+    pub underline: Option<bool>,
+    /// Its color. `Automatic` is the one it has without a setting.
+    pub color: Option<crate::FormatColor>,
+    /// Left, centered, right or justified. A chart keeps its texts where they are.
+    pub across: Option<crate::HorizontalAlignment>,
+    /// At the top, in the middle or at the bottom.
+    pub down: Option<crate::VerticalAlignment>,
 }
 
 /// The preset dashes of a drawn line, by the names DrawingML gives them. New in 1.51.
@@ -2724,7 +2746,7 @@ pub enum ChartEdit {
 }
 
 /// One thing about how a part of a chart is drawn. New in 1.99.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ChartLook {
     /// The color inside, or none.
     Fill(Option<crate::FormatColor>),
@@ -2735,6 +2757,8 @@ pub enum ChartLook {
     OutlineDash(LineDash),
     /// Two colors inside that run into each other. New in 1.102.
     Blend(crate::ColorBlend),
+    /// How the part's text looks. The chart itself gives it to all its texts. New in 1.105.
+    Font(TextLook),
 }
 
 impl ChartLook {
@@ -2746,6 +2770,7 @@ impl ChartLook {
             DrawingEdit::Outline(color) => Self::Outline(*color),
             DrawingEdit::OutlineWidth(quarters) => Self::OutlineWidth(*quarters),
             DrawingEdit::OutlineDash(dash) => Self::OutlineDash(*dash),
+            DrawingEdit::Font(font) => Self::Font(font.clone()),
             _ => return None,
         })
     }
