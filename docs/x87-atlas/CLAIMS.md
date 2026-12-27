@@ -145,6 +145,32 @@ to a midpoint to tell).
 | FYL2XP1 | `3fff:ec6a44d92ed0e787` | `bffc:bf9327d50de9045c` | RD | `bffe:8d4aeb063539d4a4` | `bffe:8d4aeb063539d4a5` |
 | FYL2XP1 | `bfff:bde688f2f8aa63eb` | `3ffd:cd5fbd8c520d9c2c` | RD | `bffe:b8cde0dad5efa4c9` | `bffe:b8cde0dad5efa4c8` |
 
+### Intel small sine and cosine crossings (2026-12-27)
+
+FPTAN and FSINCOS evaluate a single chain per function. FSIN and
+FCOS split the same coefficients into two chains. An initial fit to
+the paired instructions lost FSIN inputs. At a midpoint in one
+half of a split series, find the threshold of its inner sum and
+divide back by the fourth power. That constrains the last coefficient
+of that half independently. Combine both halves with the paired
+bounds. The even cosine sum exceeds 1/2, so the step size for the
+search doubles there.
+
+Changes in magnitude on the 67-bit grid relative to ca15448818,
+with the first two coefficients fixed, on INTEL-6-60. The ranges
+are conditional on the earlier choices and the arithmetic in the
+model. The last two columns give the selected value in parentheses.
+
+| Series | Index 2 | Index 3 | Index 4 | Index 5 |
+|---|---:|---:|---:|---:|
+| H | 0 | +25 | 27,836…27,850 (27,843) | 21,689,415…21,691,747 (21,690,581) |
+| G | −1 | −324 | 3,326,367…3,326,448 (3,326,407) | 8,379,779,630…8,379,781,097 (8,379,780,364) |
+
+On 176 fresh crossings (7460–7467), checking all four rounding
+modes, differences fell from 9 on FPTAN, 22 on FSIN, 34 on FCOS and
+9 on FSINCOS to 0 each. `intel_trig_small_inner_sums` also guards
+an input lost in a preliminary fit.
+
 ### Intel table cosine crossings (2026-12-27)
 
 FPTAN, FSIN, FCOS and FSINCOS use the same cubic P in the table

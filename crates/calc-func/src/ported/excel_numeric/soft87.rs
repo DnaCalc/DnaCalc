@@ -2528,21 +2528,23 @@ const FPTAN_TABLE_Q: [Big; 4] = [
     Big { neg: false, e: -13, m: 0xD00D_00C1_6408_9D35_C000_0000_0000_0000 },
     Big { neg: true, e: -19, m: 0xB8EA_E2DC_C1E6_436B_2000_0000_0000_0000 },
 ];
+// Shared by the split and single-chain evaluations. Their independent
+// midpoint bounds leave intervals for the final two terms of each series.
 const FPTAN_SMALL_H: [Big; 6] = [
     Big { neg: false, e: -2, m: 0xFFFF_FFFF_FFFF_FFFF_C000_0000_0000_0000 },
     Big { neg: true, e: -5, m: 0xAAAA_AAAA_AAAA_A84E_E000_0000_0000_0000 },
     Big { neg: false, e: -10, m: 0xB60B_60B6_0B43_1437_4000_0000_0000_0000 },
-    Big { neg: true, e: -16, m: 0xD00D_00CE_B6AB_3E56_C000_0000_0000_0000 },
-    Big { neg: false, e: -22, m: 0x93F2_75EC_3EA6_84C7_8000_0000_0000_0000 },
-    Big { neg: true, e: -29, m: 0x8F49_E490_6A00_248A_4000_0000_0000_0000 },
+    Big { neg: true, e: -16, m: 0xD00D_00CE_B6AB_3E59_E000_0000_0000_0000 },
+    Big { neg: false, e: -22, m: 0x93F2_75EC_3EA6_925F_E000_0000_0000_0000 },
+    Big { neg: true, e: -29, m: 0x8F49_E490_6A29_83A4_E000_0000_0000_0000 },
 ];
 const FPTAN_SMALL_G: [Big; 6] = [
     Big { neg: false, e: -3, m: 0xAAAA_AAAA_AAAA_AAAA_A000_0000_0000_0000 },
     Big { neg: true, e: -7, m: 0x8888_8888_8888_87C6_A000_0000_0000_0000 },
-    Big { neg: false, e: -13, m: 0xD00D_00D0_0CEE_78EE_A000_0000_0000_0000 },
-    Big { neg: true, e: -19, m: 0xB8EF_1D29_EA12_ADD6_8000_0000_0000_0000 },
-    Big { neg: false, e: -26, m: 0xD732_2245_DF3A_4E26_A000_0000_0000_0000 },
-    Big { neg: true, e: -33, m: 0xB060_7E04_842B_92F7_6000_0000_0000_0000 },
+    Big { neg: false, e: -13, m: 0xD00D_00D0_0CEE_78EE_8000_0000_0000_0000 },
+    Big { neg: true, e: -19, m: 0xB8EF_1D29_EA12_ADAE_0000_0000_0000_0000 },
+    Big { neg: false, e: -26, m: 0xD732_2245_DF40_A65F_8000_0000_0000_0000 },
+    Big { neg: true, e: -33, m: 0xB060_7E04_C29A_BC98_E000_0000_0000_0000 },
 ];
 
 /// Sine and cosine of r after reduction by pi/2. For |r| >= 1/4 the centre c
@@ -4238,6 +4240,27 @@ mod tests {
         ] {
             assert_eq!(intel::ext_fpatan(&value(y), &value(x), cw), value(expected), "{y:x} {x:x}");
         }
+    }
+
+    /// INTEL-6-60. Single instructions use split sums, paired
+    /// instructions evaluate the same coefficients in one chain.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn intel_trig_small_inner_sums() {
+        let value = |h: u128| pack_raw(false, (h >> 64) as u16, h as u64);
+        let x = value(0x3ffc_f54e_9a63_8432_7c0e);
+        assert_eq!(intel::ext_tan(&x, 0x173f), value(0x3ffc_fa1c_20a1_8c0a_b3e5));
+        let x = value(0x3ffc_eb30_a7d1_ed82_751d);
+        assert_eq!(intel::ext_sin(&x, 0x133f), value(0x3ffc_e920_b256_4d52_b1d7));
+        let x = value(0x3ffc_de9d_2c85_ee06_6407);
+        assert_eq!(intel::ext_cos(&x, 0x173f), value(0x3ffe_f9f9_6f27_5f55_bdde));
+        let x = value(0x3ffc_ebbc_f445_f6b0_618a);
+        let s = value(0x3ffc_e9a9_4d6d_6745_e69d);
+        let c = value(0x3ffe_f93f_0465_f0b6_3e13);
+        assert_eq!(intel::ext_sincos(&x, 0x133f), (s, c));
+        // A fit to just the paired instructions lost this FSIN case.
+        let x = value(0x3ffc_d4d3_2801_d23c_e447);
+        assert_eq!(intel::ext_sin(&x, 0x173f), value(0x3ffc_d34b_c257_2d3f_9eec));
     }
 
     /// INTEL-6-60. Two successive cosine correction midpoints in the
