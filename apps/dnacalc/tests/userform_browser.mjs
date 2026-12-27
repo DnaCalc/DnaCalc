@@ -10,6 +10,7 @@
 // SpinButton, whose handlers write A1:A3, holds the SpinButton's arrow down, and closes with CommandButton1.
 // With sheet-controls.xlsm it uses the ActiveX controls on a sheet, whose code writes A1:A4 and E1.
 // With sheet-buttons.xlsm it uses Forms controls and a shape on a sheet: macros write A1:A3, the linked cells are B1:B4.
+// With sheet-presses.xlsm it selects with the mouse: the sheet's and the workbook's events write what they hear in F1.
 // With refedit.xlsm it points at cells for a RefEdit with the mouse and the keys, and folds the form.
 // With messages.xlsm the form's code asks with a MsgBox while it is created and in a click.
 import { spawn } from "node:child_process";
@@ -77,7 +78,8 @@ try {
   if (!sheet) await until("the form", () => js(`Boolean(document.querySelector(".dnacalc-uf-client canvas")?.style.width)`));
   await page.sleep(400);
   if (sheet) {
-    await (basename(workbook) === "sheet-buttons.xlsm" ? sheetButtons() : sheetControls());
+    const uses = { "sheet-buttons.xlsm": sheetButtons, "sheet-presses.xlsm": sheetPresses };
+    await (uses[basename(workbook)] ?? sheetControls)();
   } else if (basename(workbook) === "messages.xlsm") {
     await press(318, 18);
     await message("On the form", "OK");
@@ -411,4 +413,50 @@ async function sheetControls() {
   await holds("A2", "fig");
   await shot("05-sheet-reopened.png");
   if (shots) copyFileSync(join(folder, copy), join(shots, "saved.xlsm"));
+}
+
+// Macros hear of a press once, when the button is up, as in Excel 16.0.20729: a click, a drag, an entry that the press
+// ends, a heading and a sheet tab. The right button is heard of as it goes down.
+async function sheetPresses() {
+  let log = "";
+  const heard = async () => ((await cell("F1")) ?? "").trim();
+  const pressed = async (what, targets, says, button = "left") => {
+    let at;
+    for (const [index, target] of targets.entries()) {
+      at = await centre(target);
+      const buttons = button === "left" ? 1 : 2;
+      await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at, button: index ? button : "none", buttons: index ? buttons : 0 });
+      if (!index) await page.send("Input.dispatchMouseEvent", { type: "mousePressed", ...at, button, buttons, clickCount: 1 });
+      await page.sleep(100);
+    }
+    await page.sleep(500);
+    const early = button === "right" ? log + says : log;
+    if ((await heard()) !== early) throw new Error(`${what}, the button is down: ${await heard()}, expected ${early}`);
+    await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...at, button, buttons: 0, clickCount: 1 });
+    log += says;
+    await until(`${what}: ${log}`, async () => (await heard()) === log, 50).catch(async (error) => {
+      throw new Error(`${error.message}, heard ${await heard()}`);
+    });
+    await page.sleep(400);
+    if ((await heard()) !== log) throw new Error(`${what} is heard again: ${await heard()}`);
+  };
+  const at = (address) => `[data-cell="${address}"]`;
+  const tab = (number) => `[aria-label="Worksheets"] button[data-sheet-tab]:nth-of-type(${number})`;
+  await pressed("a click", [at("B3")], "B3;");
+  await pressed("a click on the same cell", [at("B3")], "");
+  await pressed("a drag", [at("B5"), at("C6"), at("D8"), at("C7")], "B5:C7;");
+  await pressed("a drag that comes back", [at("D9"), at("E10"), at("D9")], "D9;");
+  await page.type("7");
+  await pressed("a press that ends an entry", [at("D2")], "change D9 at D2;D2;");
+  await page.type("8");
+  await pressed("a drag that ends an entry", [at("B4"), at("C4")], "change D2 at B4;B4:C4;");
+  await pressed("headings", [`[data-sheet-column="C"]`, `[data-sheet-column="D"]`], "C:D;");
+  await page.key("ArrowDown");
+  log += "C2;";
+  await until("a key is heard of", async () => (await heard()) === log, 50);
+  await click('[data-dnacalc="new-sheet"]');
+  await until("the new sheet", () => js(`document.querySelector('${tab(2)}')?.getAttribute("aria-current") === "true"`));
+  log += "shown 2;";
+  await pressed("a sheet tab", [tab(1)], "shown 1;");
+  await pressed("the right button", [at("B8")], "B8;", "right");
 }

@@ -2057,6 +2057,7 @@ fn heading_press(session: Session, state: HeadingDragState, event: &leptos::ev::
     let Some(action) = heading_action(session, event, heading) else { return };
     state.pressed.set(true);
     session.mounted::<SelectingHeld>().0.set(true);
+    session.press_began();
     let select = move || {
         // The pointer went on to another heading meanwhile, and that is selected.
         if !state.moved.get_untracked() {
@@ -2654,6 +2655,7 @@ fn worksheet(
                 session.mounted::<ViewportScroll>().reveal_active.set(None);
             }
             held_down.set(false);
+            session.press_ended();
         }
         dragging.set(None);
         pointing_drag.set(None);
@@ -2689,6 +2691,7 @@ fn worksheet(
         presses.set_value(serial);
         press.set(Some(Press { serial, key, on_arrow, selected: false, to: key }));
         held_down.set(true);
+        session.press_began();
         dragging.set(None);
         let entering = session.mode().editing();
         let (shift, control) = (event.shift_key(), event.ctrl_key() || event.meta_key());
@@ -2788,6 +2791,7 @@ fn worksheet(
             if event.buttons() & 1 == 0 && held_down.get_untracked() {
                 // The button was let go where the page could not see it.
                 held_down.set(false);
+                session.press_ended();
             }
             if focus.try_get_untracked().flatten().is_some_and(|grid| event.target()
                 .and_then(|target| target.dyn_into::<leptos::web_sys::Node>().ok())
