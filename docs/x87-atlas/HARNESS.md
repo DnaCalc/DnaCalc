@@ -85,6 +85,48 @@ four only; what it costs per worksheet function is dc-xado4's measurement.
 here (`cargo build --release --target x86_64-pc-windows-msvc` with the link step replaced). It
 has not been linked or run on Windows.
 
+### Directed search
+
+From `tools/x87-atlas`, build with `cargo build --release --locked` and run
+`target/release/x87-atlas selftest`. Then use the command for the processor
+on the machine. A vendor mismatch stops the run before scoring.
+
+```
+target/release/x87-atlas search --model intel --seed 273101 --draws 5000000 > intel.tsv
+target/release/x87-atlas search --model amd --seed 273101 --draws 5000000 > amd.tsv
+```
+
+`--only FPATAN` selects an instruction. `--path table` selects a midpoint
+path and omits the other sets. Each path gets its own seed stream and
+draw budget. `--phase samples` runs only the limits, cancellation, operand
+forms and CalcFunc call shapes. `--cases` sets the number of generated
+forms and rows per call shape (default 65,536). The AMD run covers the
+four CalcFunc instructions. Intel adds FYL2XP1, FSIN, FCOS and FSINCOS.
+
+The build instruments the current software x87 in Cargo's temporary
+output directory. No second model is maintained. Use two traces to
+estimate a slope and move the operand toward a rounding boundary or
+align a small correction with the larger term's grid. Also try unshifted
+operands. Flip one decision at a time. Vary y to expose a changed
+logarithm. Ask the processor only if a final image differs under the flip.
+Check all four modes against the unmodified model. `stage` identifies the
+step in evaluation order and by source line and column. N is nearest
+even, A nearest with ties away, C a cut. The default `--window 5` accepts
+distances up to 2^-5 of a unit. Counts include the subset within 2^-10
+and the subset right on the boundary. Stop counting a step at `--goal`
+(default 10,000). A question counts once across modes and may recur at
+another step. A zero count gives no evidence about that step.
+
+`bound` gives remaining steps down and up in the coefficient's magnitude,
+holding the others fixed. `open` means unbounded by this run within 2^50
+steps. `target` counts extra questions distinguishing the current endpoints.
+`control` reports whether a one-unit coefficient change or a rounding
+changed to a cut was visible on a matching question. Check for missed
+controls before drawing conclusions. `diff` gives instruction, control
+word, y, x, processor, model and selection. FSINCOS lists sine then cosine.
+The search checks values, including some probes outside documented ranges.
+It does not compare exception flags.
+
 ## 2. One language or a sibling form
 
 **Decision: extend the generator language; keep the runner a sibling.** The inputs of an x87 probe

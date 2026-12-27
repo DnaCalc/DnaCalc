@@ -52,6 +52,7 @@ impl Step {
 #[derive(Default)]
 pub(super) struct Trace {
     pub steps: Vec<Step>,
+    pub align: Vec<Step>,
     pub groups: Vec<(&'static str, usize)>,
 }
 
@@ -94,6 +95,35 @@ fn record_round(_neg: bool, _e: i32, m: u128, sticky: bool) {
             s.side[s.outputs] = side;
         }
         s.outputs += 1;
+    });
+}
+
+// A correction can change the final rounding only close to a
+// multiple of the larger term's unit. Keep its continuous low bits
+// separately, before the larger term starts jumping in discrete steps.
+fn record_add(a: Big, b: Big) {
+    let (a, b) = if a.e >= b.e { (a, b) } else { (b, a) };
+    let gap = a.e - b.e;
+    if !(3..=47).contains(&gap) || a.m.trailing_zeros() < 61 || b.m == 0 {
+        return;
+    }
+    STATE.with_borrow_mut(|s| {
+        if s.tracing {
+            let site = Site {
+                line: 0,
+                column: 0,
+                bits: 67 - gap as u32,
+                mode: 'C',
+            };
+            s.trace.align.push(Step {
+                site,
+                m: b.m,
+                e: b.e,
+                neg: b.neg,
+                distance: 0,
+                rounds_up: false,
+            });
+        }
     });
 }
 
@@ -331,6 +361,7 @@ pub(super) fn evaluate(
         s.change = change;
         s.tracing = trace.is_some();
         s.trace.steps.clear();
+        s.trace.align.clear();
         s.trace.groups.clear();
         s.index = 0;
         s.log = None;

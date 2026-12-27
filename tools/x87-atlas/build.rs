@@ -48,6 +48,9 @@ fn main() {
         ] {
             line = line.replace(&format!("fn {f}("), &format!("fn original_{f}("));
         }
+        if line.contains("fn add(self, b: Big)") {
+            line.push_str(" record_add(self, b);");
+        }
         if line.starts_with("fn round_pack(") {
             line.push_str(" record_round(neg, e, m, sticky);");
         }
