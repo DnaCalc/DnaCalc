@@ -1468,14 +1468,13 @@ pub fn exact_cos(x: &Ext80) -> Option<Exact128> {
 }
 
 // ---------------------------------------------------------------------------------------------
-// The vendor models of the four microcoded instructions (dc-gj1cr.9, docs/x87-atlas).
+// The vendor models (dc-gj1cr.9, docs/x87-atlas).
 // ---------------------------------------------------------------------------------------------
 //
-// `F2XM1`, `FYL2X`, `FPATAN` and `FPTAN` are the instructions Excel's chains reach whose last
-// bit the manuals do not fix and on which Intel and AMD differ. Each vendor module answers them
-// as that vendor's processors do, as far as the x87 atlas has measured; everything not yet
-// measured is the exact value rounded once, the first guess. Each function's comment gives its
-// measured state as rows equal of rows run per host class.
+// Excel's chains reach F2XM1, FYL2X, FPATAN and FPTAN. The manuals leave
+// their last bits open and Intel and AMD can differ. The Intel module also
+// models FSIN, FCOS, FSINCOS and FYL2XP1 for the atlas. The measurements
+// by instruction and host are in docs/x87-atlas/CLAIMS.md.
 
 /// The control word a vendor model rounds a transcendental result under. The hardware ignores
 /// the precision-control field for these instructions and rounds to 64 bits: measured on
@@ -1925,8 +1924,9 @@ fn f2xm1_cut67(x: &Ext80, cw: u16) -> Ext80 {
     // the exact product cut to 67 bits.
     let t = Big::from_unpacked(&u).mul(ln2);
     if u.exp < -68 {
-        // Below 2^-68 the result is the product itself, rounded once (it has 130 significant
-        // bits, so the cut 128 never sits on a tie).
+        // Round the product once. Even a power of two leaves all 66
+        // significant bits of the constant, so a nonzero tail always
+        // follows the rounding bit at the extended precision or below.
         return round_intel(t.neg, t.e, t.m, true, cw);
     }
     let t = cut67(t);
@@ -2384,7 +2384,7 @@ fn fpatan_angle_intel(nu: &Unpacked, du: &Unpacked) -> (Big, bool) {
 /// `x > 0`, `|y| <= x`; and pi/2 less `a`, pi less `a`, or pi/2 plus `a` (a cut toward zero to 67
 /// bits, pi and pi/2 rounded to nearest at 67 bits) for `|y| > x > 0`, `x < 0` with
 /// `|y| <= |x|`, and `x < 0` with `|y| > |x|`. The sign is y's; the result is rounded once.
-/// Zeros, infinities and NaNs return `None` (the exact rounding's handling).
+/// Return `None` for zeros and infinities. The caller has already checked for NaNs.
 fn fpatan_table32(yu: &Unpacked, xu: &Unpacked, cw: u16) -> Option<Ext80> {
     if yu.class != Class::Finite || xu.class != Class::Finite {
         return None;
@@ -2403,7 +2403,7 @@ fn fpatan_table32(yu: &Unpacked, xu: &Unpacked, cw: u16) -> Option<Ext80> {
     Some(round_intel(yu.neg, v.e, v.m, !exact, cw))
 }
 
-/// The Intel FPATAN: the table path where it is measured, else the exact rounding.
+/// Intel FPATAN uses the shared reference for zeros and infinities.
 fn fpatan_intel(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
     if let Some(nan) = intel_nan([y, x]) {
         return nan;

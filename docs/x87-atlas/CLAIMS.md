@@ -1329,16 +1329,21 @@ identical to those from INTEL-6-207. The eight captures each have
 These are regression checks. The independent samples for each change
 are recorded in that instruction's section.
 
-| Instruction | Rows differing at 24077806cf | At b7ae36993 |
-|---|---:|---:|
-| F2XM1 | 798 | 0 |
-| FPTAN | 0 | 0 |
-| FPATAN | 6 | 0 |
-| FYL2X | 0 | 0 |
-| FSIN | 99,026 | 0 |
-| FCOS | 97,030 | 0 |
-| FSINCOS | 104,723 | 0 |
-| FYL2XP1 | 42,196 | 0 |
+A final independent run used the same distributions, seed `0x27e185b`,
+and 1,048,576 new inputs per instruction. Counts below are rows with a
+difference. Each pair compares 24077806cf with b7ae36993.
+
+| Instruction | Capture before | Capture after | Fresh before | Fresh after |
+|---|---:|---:|---:|---:|
+| F2XM1 | 798 | 0 | 4,135 | 0 |
+| FPTAN | 0 | 0 | 12 | 0 |
+| FPATAN | 6 | 0 | 25 | 0 |
+| FYL2X | 0 | 0 | 0 | 0 |
+| FSIN | 99,026 | 0 | 519,305 | 0 |
+| FCOS | 97,030 | 0 | 509,264 | 0 |
+| FSINCOS | 104,723 | 0 | 549,122 | 0 |
+| FYL2XP1 | 42,196 | 0 | 221,503 | 0 |
+| All eight | 343,779 | 0 | 1,803,366 | 0 |
 
 For FSIN, FCOS and FSINCOS the baseline includes the 320-bit reduction
 described [above](#intel-fsincos-dc-gj1cr8) for magnitudes from 1.
