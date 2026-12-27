@@ -124,6 +124,8 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
         ' Before all else: a list of whole rows gives up its height at every change of its look.
         Set List = Made
         List.IntegralHeight = False
+        ' A row that is cut off can be scrolled to, however high the list is.
+        List.LastRowWhole = True
     End If
     If Kind <> "SpinButton" Then
         Set Own = Made
@@ -265,6 +267,13 @@ Public Sub Resize(ByVal Width As Double, ByVal Height As Double)
     ' MSForms counts the window's borders and caption bar, which these forms don't have.
     mForm.Width = Width + 12
     mForm.Height = Height + 29.25
+End Sub
+
+' The widths of a list's columns, between semicolons.
+Public Sub SetColumns(ByVal Name As String, ByVal Widths As String)
+    Dim List As MSForms.ListBox
+    Set List = mForm.ControlByName(Name)
+    List.ColumnWidths = Widths
 End Sub
 
 Public Sub SetCaption(ByVal Name As String, ByVal Caption As String)
@@ -687,16 +696,11 @@ Public Sub ChangeTree(ByVal Name As String, ByVal Items As String)
 End Sub
 
 ' How high a row of a list is, in hundredths of a point, and the first row in view.
-' CalcForms keeps the height to itself, so this is its rule (OxListView.TextPixels) once more.
 Public Function ListPlace(ByVal Name As String) As String
-    Dim X As MSForms.IOxControl, List As MSForms.ListBox, High As Long, Ratio As Double
+    Dim X As MSForms.IOxControl, List As MSForms.ListBox
     Set X = mForm.ControlByName(Name)
     Set List = X
-    Ratio = 1.207
-    If LCase(List.FontName) = "arial" Then Ratio = 1.117
-    High = Int(Int(CDbl(List.FontSize) * 96 / 72 + 0.0001) * Ratio + 0.5)
-    If List.ListStyle = fmListStyleOption And High < 17 Then High = 17
-    ListPlace = CStr(High * 75) & "," & CStr(List.TopIndex)
+    ListPlace = CStr(CLng(List.RowHeight * 100)) & "," & CStr(List.TopIndex)
 End Function
 
 ' The marked row, how far the rows are scrolled and the size that they want, in hundredths of a point.

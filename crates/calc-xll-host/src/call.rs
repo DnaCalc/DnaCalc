@@ -197,26 +197,8 @@ fn to_units(value: &CalcValue) -> Outcome<Vec<u16>> {
         Err(_) => value_error(),
     }
 }
-/// Round to the nearest integer, halves upwards (measured: 0.5 gives 1, -0.5 gives 0, 2.5 gives 3).
-fn rounded(number: f64) -> f64 {
-    (number + 0.5).floor()
-}
-fn signed(number: f64, low: f64, high: f64) -> Outcome<f64> {
-    let number = rounded(number);
-    if (low..=high).contains(&number) {
-        Ok(number)
-    } else {
-        Err(Fail::Error(WorksheetErrorCode::Num))
-    }
-}
-/// Unsigned types take the absolute value first (measured: -5 gives 5).
-fn unsigned(number: f64, high: f64) -> Outcome<f64> {
-    let number = rounded(number.abs());
-    if (0. ..=high).contains(&number) {
-        Ok(number)
-    } else {
-        Err(Fail::Error(WorksheetErrorCode::Num))
-    }
+fn whole(kind: XllType, value: &CalcValue) -> Outcome<f64> {
+    whole_argument(kind, to_number(value)?).ok_or(Fail::Error(WorksheetErrorCode::Num))
 }
 
 enum Prepared {
@@ -267,17 +249,17 @@ fn prepare(
             storage.shorts.push(boxed);
             Prepared::Pointer(at)
         }
-        Short => Prepared::Short(signed(to_number(value)?, -32768., 32767.)? as i16),
+        Short => Prepared::Short(whole(kind, value)? as i16),
         ShortPointer => {
-            let mut boxed = Box::new(signed(to_number(value)?, -32768., 32767.)? as i16);
+            let mut boxed = Box::new(whole(kind, value)? as i16);
             let at = pointer(&mut boxed);
             storage.shorts.push(boxed);
             Prepared::Pointer(at)
         }
-        UShort => Prepared::UShort(unsigned(to_number(value)?, 65535.)? as u16),
-        Int => Prepared::Int(signed(to_number(value)?, -2147483648., 2147483647.)? as i32),
+        UShort => Prepared::UShort(whole(kind, value)? as u16),
+        Int => Prepared::Int(whole(kind, value)? as i32),
         IntPointer => {
-            let mut boxed = Box::new(signed(to_number(value)?, -2147483648., 2147483647.)? as i32);
+            let mut boxed = Box::new(whole(kind, value)? as i32);
             let at = pointer(&mut boxed);
             storage.ints.push(boxed);
             Prepared::Pointer(at)

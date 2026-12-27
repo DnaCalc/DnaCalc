@@ -95,7 +95,12 @@ Unguarded. While the add-in is not loaded, you choose it in the Add-ins window, 
 
 XLL and COM add-ins have no Guarded level. They are programs that run with all your rights, and DNA Calc cannot hold them back.
 
-**Default** in the list means that you have not chosen. DNA Calc keeps your choice on your computer and never takes it from the add-in's
+The list shows the level of each add-in. **Default (Off)** means that you have not chosen for this add-in and that your default is Off. A level
+on its own, such as **Unguarded**, is your choice for this add-in, and the default does not apply to it. Below the list the window says what
+that means for the add-in you selected. **Change the default…** opens [Macro security](macros.md), where the default for all workbooks and
+add-ins is.
+
+DNA Calc keeps your choice on your computer and never takes it from the add-in's
 file. When the file of an add-in changes, for example because you installed a new version, DNA Calc asks you again before it loads it. It looks
 at the add-in's own file and not at others beside it, except for an Office Add-in, where it looks at all of them. A COM add-in it knows by
 its registered name.

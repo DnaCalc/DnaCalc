@@ -247,8 +247,9 @@ fn arguments_become_the_registered_types() {
     assert_eq!(formula.call(&functions, "ECHO", &[CalcValue::error(WorksheetErrorCode::Div0)]).unwrap(), bad);
     assert!(given().is_empty());
 
-    assert_eq!(formula.call(&functions, "SHORT", &[CalcValue::number(-2.9)]).unwrap(), CalcValue::number(-2.));
-    assert!(formula.call(&functions, "SHORT", &[CalcValue::number(40_000.)]).is_err());
+    assert_eq!(formula.call(&functions, "SHORT", &[CalcValue::number(-2.9)]).unwrap(), CalcValue::number(-3.));
+    let too_large = formula.call(&functions, "SHORT", &[CalcValue::number(40_000.)]).unwrap();
+    assert_eq!(too_large, CalcValue::error(WorksheetErrorCode::Num));
     assert_eq!(formula.call(&functions, "WORDS", &[CalcValue::number(1.5)]).unwrap(), text("1.5"));
     // A reference on the caller's sheet stays one, and comes back as one.
     assert_eq!(formula.call(&functions, "AREA", &[cell.clone()]).unwrap(), cell);

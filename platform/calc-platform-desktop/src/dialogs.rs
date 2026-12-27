@@ -4,6 +4,7 @@
 //! command it handles, never from a pump. A cancelled dialog is `Ok(None)`. Only the filter text,
 //! which is plain data, is checked by this package's tests: opening a dialog needs a person.
 pub use crate::dialog_choices::{Buttons, FileFilter, FileQuestion, FileUse, Pressed};
+use crate::dialog_choices::labelled;
 use std::path::{Path, PathBuf};
 use windows_sys::Win32::{
     Foundation::HWND,
@@ -32,7 +33,7 @@ pub fn open_file(
     title: &str,
     filters: &[FileFilter<'_>],
 ) -> Result<Option<PathBuf>, String> {
-    first(choose(owner, &FileQuestion { usage: FileUse::Open, title, filters, filter: 0, place: "" }, ""))
+    first(labelled(filters, |filters| choose(owner, &FileQuestion { usage: FileUse::Open, title, filters, filter: 0, place: "" }, "")))
 }
 
 /// The file the person chooses to save as (asking before it replaces one), or `None` when they
@@ -55,7 +56,7 @@ pub fn save_file_named(
     name: &str,
     extension: &str,
 ) -> Result<Option<PathBuf>, String> {
-    first(choose(owner, &FileQuestion { usage: FileUse::Save, title, filters, filter: 0, place: name }, extension))
+    first(labelled(filters, |filters| choose(owner, &FileQuestion { usage: FileUse::Save, title, filters, filter: 0, place: name }, extension)))
 }
 
 /// What the person chooses for `question`: nothing when they cancel.

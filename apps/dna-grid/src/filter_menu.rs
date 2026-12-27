@@ -48,6 +48,15 @@ pub(super) struct Menu {
     /// The keys after a letter whose entry isn't drawn yet, and then those that go to the list of values.
     waiting: RwSignal<Option<Vec<KeyInput>>>,
     pub(super) early: RwSignal<Vec<KeyInput>>,
+    /// The size that the person gave the list of values, in points. The next filter menu has it too.
+    pub(super) size: RwSignal<Option<(f64, f64)>>,
+}
+
+impl Menu {
+    /// How wide the menu is, in points.
+    pub(super) fn width(self) -> f64 {
+        self.size.get().map_or(filter_list::WIDTH, |(wide, _)| wide.max(filter_list::WIDTH))
+    }
 }
 
 /// An entry of the menu, or a line or a heading between them.
@@ -130,7 +139,8 @@ impl Entry {
 
 /// The entries of the menu at `depth`, drawn.
 pub(super) fn draw(session: Session, title: &'static str, depth: usize, entries: Vec<Entry>) -> impl IntoView {
-    let open = session.mounted::<Menu>().open;
+    let menu = session.mounted::<Menu>();
+    let open = menu.open;
     let mut acts = Vec::new();
     // Each row has its place in the menu for a name.
     let rows: Vec<MenuRow> = entries.into_iter().enumerate().map(|(at, Entry { mut row, act })| {
@@ -153,9 +163,10 @@ pub(super) fn draw(session: Session, title: &'static str, depth: usize, entries:
         }).collect());
         let mut form = menu_form::form(title, rows);
         // The first menu is as wide as the list of values below it.
-        if depth == 0 && form.width < filter_list::WIDTH {
-            form.width = filter_list::WIDTH;
-            form.controls[0].place.w = filter_list::WIDTH;
+        let width = if depth == 0 { menu.width() } else { 0. };
+        if form.width < width {
+            form.width = width;
+            form.controls[0].place.w = width;
         }
         form
     });

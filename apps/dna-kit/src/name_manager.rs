@@ -326,7 +326,7 @@ fn draw(session: Session) -> Piece {
         let known_as = |draft: &Draft| draft.existing.as_ref().map(|existing| (existing.name.clone(), draft.scope.clone()));
         let chosen = known_as(&draft);
         let kind = Drawn::List { columns: WIDTHS.to_vec(), choose: Choose::One, marks: false };
-        let list = piece.put("rows", kind, 0., 40., width, 126.);
+        let list = piece.put("rows", kind, 0., 40., width, dna_forms::list_height(12));
         list.value = Shown::Rows(names.iter().position(|one| chosen.is_some() && known_as(one) == chosen).into_iter().collect());
         list.items = names.iter().map(|one| {
             let scope = scopes.iter().find(|(scope, _)| *scope == one.scope).map_or("Worksheet", |(_, name)| name);
