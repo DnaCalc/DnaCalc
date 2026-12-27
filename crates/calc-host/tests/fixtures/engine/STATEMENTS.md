@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **375 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **389 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 The [48 cases on names and conditional counts](#names-and-conditional-counts)
 expose two differences. Excel includes a named subtotal in an outer total
@@ -23,9 +23,55 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 375 or select a group](#run-from-the-repository-root).
+[Run all 389 or select a group](#run-from-the-repository-root).
 
 ## Further experiments
+
+### What-if tables and partial calculation
+
+The [one-cell test](creator-trial-one-cell/scenario.json) starts with a table
+of `input * 10 + 1`. In manual mode change the multiplier from 10 to 6.
+Ask Excel to calculate D3, the result for input 2. At step 3 Excel still
+shows 21 and DNA Calc shows 13. At step 5, after calculating the entire
+table body, the [Excel readings](creator-trial-one-cell/excel.json) are
+11, 21 and 41. DNA Calc gives 7, 13 and 25. An ordinary calculation
+brings the two back into agreement. [Changing a trial value](creator-trial-one-output/scenario.json)
+instead of the multiplier also exposes the difference.
+
+A second discrepancy occurs [before any edits](creator-trial-trial-formula/excel.json).
+A1 is 3 and the trial list is calculated from A1 minus one, A1 itself
+and A1 plus one. A second output echoes the substituted input. It shows
+2, 2, 3 in Excel and 2, 3, 4 in DNA Calc. The first output sums to 73
+versus 93. The [computed input control](creator-trial-input-formula/scenario.json)
+puts a formula in the input cell and constants in the list. It matches.
+
+Six workbooks have mismatched results. A seventh, the
+[linked tables case](creator-trial-linked/scenario.json), records 28 refusals
+because a substitution reaches another table. Those are counted separately
+from disagreements about a calculated value.
+
+```powershell
+cargo xtask scenario --case creator-trial-one-cell --case creator-trial-trial-formula --case creator-trial-input-formula --out target/table-trials
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `6232e37c4` were compared across 14 workbooks and 117 states. Of 1,674 formula readings, 1,577 matched and 69 differed. DNA Calc refused 28 readings. A fresh Excel session reproduced all 79 states in 9 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-array](creator-trial-array/scenario.json) | Vary the length of a dynamic array. Compare its sum and terminal element during trials and the restored spill after changes. | 0 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-blank-source](creator-trial-blank-source/scenario.json) | Start with a genuinely blank model input. Distinguish restoring a blank from leaving zero after the trial. | 0 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-header](creator-trial-header/scenario.json) | Change the output definition while everything is manual. Compare recalculating the header with calculating the range including headers. | 3 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-indirect](creator-trial-indirect/scenario.json) | Use a trial number to build a different INDIRECT address for each result. Edit a cell read only under substitution. | 0 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-input-formula](creator-trial-input-formula/scenario.json) | Use a computed input instead of a constant. Update its precedent and check that the real formula survives the substitutions. | 0 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-input-kind](creator-trial-input-kind/scenario.json) | Pass an empty cell, text, a logical value and a formula returning empty text. Record the type as a second output. | 0 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-linked](creator-trial-linked/scenario.json) | Make another table read an earlier table result. Only the second table substitutes the multiplier. Check both after an edit and rebuild. | 0 | 28 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-one-cell](creator-trial-one-cell/scenario.json) | Change the model multiplier in manual mode. Calculate one output, then one complete trial row and finally the entire result area. | 11 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-one-output](creator-trial-one-output/scenario.json) | Change a trial value and calculate one result column at a time. The second output echoes the trial input. | 7 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-only-results](creator-trial-only-results/scenario.json) | Calculate the table body while its two headers and the model are stale. Observe the real input and a dependent outside the table. | 9 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-selector](creator-trial-selector/scenario.json) | Select a different precedent in each trial, edit the currently inactive one, then switch the real branch. | 0 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-spill-element](creator-trial-spill-element/scenario.json) | Read the third child position of a spill that exists only on some trials. Also read its length from a separate header. | 0 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-trial-formula](creator-trial-trial-formula/scenario.json) | Derive each trial value from the original input. Check that changing the original does not keep the previous trial list. | 30 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-trial-two-models](creator-trial-two-models/scenario.json) | Give two separate tables the same input. Calculate the first body alone, then the second. Compare totals after a sheet calculation. | 9 | 0 |
 
 ### Findings from 57 workbooks
 
@@ -529,13 +575,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 375 cases against saved Excel readings.
+# Replay all 389 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 128 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 311 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 325 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.
