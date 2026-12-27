@@ -17,7 +17,7 @@ fn send(said: &Value) {
     }
 }
 
-pub fn mount() -> impl IntoView {
+pub fn mount(session: crate::Session) -> impl IntoView {
     let (form, failed, first) = (RwSignal::new(None::<Form>), RwSignal::new(None::<String>), RwSignal::new(None::<String>));
     let open = Memo::new(move |_| form.with(Option::is_some));
     let ready = crate::pane_form::ready();
@@ -57,7 +57,7 @@ pub fn mount() -> impl IntoView {
         <Show when=move || open.get()>
             {
                 let title = Memo::new(move |_| form.with(|form| form.as_ref().map(|form| form.title.clone()).unwrap_or_default()));
-                dialog(title, form, failed, first.into(), ready, tell, move || tell(json!({ "event": "cancel" })))
+                dialog(session, title, form, failed, first.into(), ready, tell, move || tell(json!({ "event": "cancel" })))
             }
         </Show>
     }

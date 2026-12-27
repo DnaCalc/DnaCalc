@@ -3,7 +3,7 @@
 use calc_skin::grid::{Area, Sheet};
 use calc_skin::metrics::GridMetrics;
 use calc_skin::{
-    Batch, Change, DrawingKind, ModelChange, DrawingObject, ObjectFrame, RawValue, Selection, SourceRef,
+    Batch, Change, DrawingKind, ModelChange, DrawingObject, ObjectFrame, ObjectRect, RawValue, Selection, SourceRef,
     WorksheetObjects, query,
 };
 use dna_formula_ui::style::styled;
@@ -11,6 +11,7 @@ use dna_kit::{InputMode, Invocation, Session, commands::CommandId};
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub(super) use super::object_drag::Drawn;
@@ -184,7 +185,108 @@ enum Visual {
     Slicer(u32, Box<calc_skin::SlicerObject>),
 }
 
+impl PaintedObject {
+    /// What a chart, picture, shape or slicer shows. `whole` draws the buttons of a slicer too.
+    fn picture(&self, width: f64, height: f64, scale: f64, whole: bool) -> AnyView {
+        match &self.visual {
+            Visual::Image { url, shadow, picture } => {
+                let shadow = shadow.as_ref().map(|shadow| {
+                    let [dx, dy, blur] = [shadow.dx, shadow.dy, shadow.blur].map(|length| length * scale);
+                    format!("drop-shadow({dx:.2}px {dy:.2}px {:.2}px {})", blur / 2.0, shadow.colour)
+                });
+                let [image_left, image_top, image_width, image_height] = picture
+                    .map(PictureStyle::crop_box)
+                    .unwrap_or_else(|| ["0%", "0%", "100%", "100%"].map(String::from));
+                view! { <img src=url.clone() alt=self.description.clone() draggable="false"
+                    style:left=image_left style:top=image_top style:width=image_width style:height=image_height style:filter=shadow/> }.into_any()
+            }
+            Visual::Shape { drawn, images } => {
+                let markup = shape_markup(drawn, images, width, height, scale).unwrap_or_default();
+                view! { <span use:styled=markup/> }.into_any()
+            }
+            Visual::Slicer(_, slicer) => {
+                let markup = slicers::markup(slicer, scale, whole);
+                view! { <span aria-hidden="true" class="dna-control-face" use:styled=markup/> }.into_any()
+            }
+            Visual::Control(_) | Visual::Live(_) => ().into_any(),
+        }
+    }
+}
+
+/// The handles around `rect` where they only show: the pointer holds the object in another pane.
+pub(super) fn still_handles(rect: impl Fn() -> ObjectRect + Clone + Send + Sync + 'static) -> impl IntoView {
+    HANDLES.map(|(x, y, _)| {
+        let (across, down) = (rect.clone(), rect.clone());
+        let at = |side: i8, start: f64, length: f64| pixels(start + length * (f64::from(side) + 1.0) / 2.0);
+        view! {
+            <span class="dna-object-handle" aria-hidden="true" inert
+                style:left=move || { let rect = across(); at(x, rect.x, rect.width) }
+                style:top=move || { let rect = down(); at(y, rect.y, rect.height) }></span>
+        }
+    })
+}
+
+/// The part of a dragged object that reaches into a pane where it does not stand (frozen panes cut the sheet in up to
+/// four). `standing` is its place on the sheet.
+fn passing(
+    session: Session, sheet: Sheet, objects: Arc<[(PaintedObject, ObjectRect, ObjectRect)]>, index: usize,
+    (column, row): (PaneAxis, PaneAxis), scale: f64,
+) -> Option<AnyView> {
+    let (object, standing, _) = &objects[index];
+    let SourceRef::Object { name, .. } = &object.source else { return None };
+    if !object.visual.movable() {
+        return None;
+    }
+    let (name, standing, degrees) = (name.clone(), *standing, object.visual.degrees());
+    let at = Memo::new(move |_| object_drag::shown(session, sheet, &name, standing)
+        .map(|rect| ObjectRect { x: rect.x - column.origin, y: rect.y - row.origin, ..rect })
+        .filter(|rect| {
+            let rect = rect.turned_extent(degrees);
+            rect.x < column.extent && rect.y < row.extent && rect.x + rect.width > 0.0 && rect.y + rect.height > 0.0
+        }));
+    let here = Memo::new(move |_| at.get().map(|rect| rect.width == standing.width && rect.height == standing.height));
+    let place = move || at.get().unwrap_or(standing);
+    Some(view! {
+        {move || here.get().map(|moved| {
+            let object = &objects[index].0;
+            // While its size changes only the outline shows it, as in its own pane.
+            let drawn = if moved {
+                let shape = matches!(object.visual, Visual::Shape { .. });
+                view! {
+                    <div class="dna-sheet-object" class:dna-sheet-shape=shape class:dna-sheet-picture=object.visual.picture().is_some()
+                        class:dna-sheet-slicer=matches!(object.visual, Visual::Slicer(..))
+                        data-object-passing="" data-object-selected="true" aria-hidden="true" inert
+                        style:left=move || pixels(place().x) style:top=move || pixels(place().y)
+                        style:width=pixels(standing.width) style:height=pixels(standing.height) style:transform=object.visual.transform()>
+                        {object.picture(standing.width, standing.height, scale, true)}
+                    </div>
+                }.into_any()
+            } else {
+                view! {
+                    <span class="dna-object-outline" aria-hidden="true" style:left=move || pixels(place().x) style:top=move || pixels(place().y)
+                        style:width=move || pixels(place().width) style:height=move || pixels(place().height)></span>
+                }.into_any()
+            };
+            view! { {drawn}{(degrees == 0.0).then(|| still_handles(place))} }
+        })}
+    }.into_any())
+}
+
 impl Visual {
+    /// Whether the mouse moves it.
+    fn movable(&self) -> bool {
+        match self {
+            Self::Control(_) | Self::Live(_) => false,
+            Self::Slicer(_, slicer) => !slicer.locked,
+            Self::Image { .. } | Self::Shape { .. } => true,
+        }
+    }
+
+    fn transform(&self) -> Option<String> {
+        self.picture().map(PictureStyle::transform)
+            .or_else(|| (matches!(self, Self::Shape { .. }) && self.degrees() != 0.0).then(|| format!("rotate({}deg)", self.degrees())))
+    }
+
     fn picture(&self) -> Option<PictureStyle> {
         match self {
             Self::Image { picture, .. } => *picture,
@@ -540,7 +642,7 @@ pub(super) fn layer(
     let columns = pane_axes(first.3, last.3, frozen_columns, layout.header_w,
         |index| layout.col_start(index) * column_scale);
     let rows = pane_axes(first.2, last.2, frozen_rows, layout.header_h, |index| layout.row_start(index));
-    let objects: Vec<_> = paintable(objects, Sheet(first.0, first.1)).into_iter().filter_map(|object| {
+    let objects: Arc<[_]> = paintable(objects, Sheet(first.0, first.1)).into_iter().filter_map(|object| {
         // Excel draws an object from the grid line before its first cell: one pixel up and to the left, at every zoom.
         let anchor = object.bounds.rect(layout, column_scale);
         let anchor = calc_skin::ObjectRect { x: anchor.x - 1.0, y: anchor.y - 1.0, ..anchor };
@@ -565,11 +667,12 @@ pub(super) fn layer(
     }).collect();
     session.mounted::<Drawn>().put(Placed::new(sheet, layout, column_scale, frames));
     let mut named = BTreeSet::new();
+    let several = rows.len() * columns.len() > 1;
     let mut panes = Vec::new();
     for row in rows {
         for &column in &columns {
             let pane = row.pane(column);
-            let fragments: Vec<_> = objects.iter().filter_map(|(object, placed, outline)| {
+            let fragments: Vec<_> = objects.iter().enumerate().filter_map(|(index, (object, placed, outline))| {
                 let SourceRef::Object { sheet, name } = &object.source else { return None };
                 let (sheet, selected) = (*sheet, name.clone());
                 let pressed = selected.clone();
@@ -578,7 +681,7 @@ pub(super) fn layer(
                 if visual_left >= column.extent || visual_top >= row.extent
                     || visual_left + outline.width <= 0.0 || visual_top + outline.height <= 0.0
                 {
-                    return None;
+                    return several.then(|| passing(session, sheet, objects.clone(), index, (column, row), layout.scale)).flatten();
                 }
                 // An object remains one keyboard and screen reader target across clipped panes.
                 let primary = named.insert(name.clone());
@@ -612,14 +715,14 @@ pub(super) fn layer(
                     Visual::Slicer(id, slicer) => Some((*id, &**slicer)),
                     _ => None,
                 };
-                let movable = control.is_none() && slicer.is_none_or(|(_, slicer)| !slicer.locked);
+                let movable = object.visual.movable();
                 let locked = picture.is_some();
                 let whole = *placed;
                 let dragged_name = name.clone();
                 let dragged = move || movable.then(|| object_drag::shown(session, sheet, &dragged_name, whole)).flatten()
                     .map(|rect| calc_skin::ObjectRect { x: rect.x - column.origin, y: rect.y - row.origin, ..rect });
                 let (across, down, dragged_place, chart_dragged, handles_at, outlined) = (dragged.clone(), dragged.clone(), dragged.clone(), dragged.clone(), dragged.clone(), dragged);
-                let handles = (movable && primary && object.visual.degrees() == 0.0).then(|| {
+                let handles = (movable && object.visual.degrees() == 0.0).then(|| {
                     let held = name.clone();
                     let chosen = move || session.selection().is_some_and(|selection| selection.target.object_names()
                         .is_some_and(|(owner, names)| owner == sheet && names.contains(&held)));
@@ -648,29 +751,10 @@ pub(super) fn layer(
                 let runs_click = runs_now.clone();
                 let used = control.cloned();
                 let link = object.link.clone();
-                let transform = picture.map(PictureStyle::transform)
-                    .or_else(|| (shape && object.visual.degrees() != 0.0).then(|| format!("rotate({}deg)", object.visual.degrees())));
+                let transform = object.visual.transform();
                 let inside = match &object.visual {
-                    Visual::Image { url, shadow, .. } => {
-                        let shadow = shadow.as_ref().map(|shadow| {
-                            let [dx, dy, blur] = [shadow.dx, shadow.dy, shadow.blur].map(|length| length * layout.scale);
-                            format!("drop-shadow({dx:.2}px {dy:.2}px {:.2}px {})", blur / 2.0, shadow.colour)
-                        });
-                        let [image_left, image_top, image_width, image_height] = picture
-                            .map(PictureStyle::crop_box)
-                            .unwrap_or_else(|| ["0%", "0%", "100%", "100%"].map(String::from));
-                        view! { <img src=url.clone() alt=object.description.clone() draggable="false"
-                            style:left=image_left style:top=image_top style:width=image_width style:height=image_height style:filter=shadow/> }.into_any()
-                    },
-                    Visual::Shape { drawn, images } => {
-                        let markup = shape_markup(drawn, images, width, height, layout.scale).unwrap_or_default();
-                        view! { <span use:styled=markup/> }.into_any()
-                    }
                     Visual::Live(_) => return None,
-                    Visual::Slicer(_, slicer) => {
-                        let markup = slicers::markup(slicer, layout.scale, false);
-                        view! { <span aria-hidden="true" class="dna-control-face" use:styled=markup/> }.into_any()
-                    }
+                    Visual::Image { .. } | Visual::Shape { .. } | Visual::Slicer(..) => object.picture(width, height, layout.scale, false),
                     Visual::Control(c) => {
                         let markup = control_face(c, width, height, layout.scale);
                         let pressed = c.clone();

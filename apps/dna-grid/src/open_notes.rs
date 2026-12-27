@@ -12,7 +12,7 @@ use dna_kit::{InputMode, Session, note_display::NoteDisplay};
 use leptos::{ev, prelude::*, wasm_bindgen::JsCast};
 
 use super::object_drag::{Grip, HANDLES, Placed, Pull, SLACK, pulled};
-use super::objects::{Viewport, pane_axes, pane_place, pixels};
+use super::objects::{Viewport, pane_axes, pane_place, pixels, still_handles};
 
 /// How far an arrow key moves a box, in pixels of the sheet. With Ctrl it is one.
 const STEP: f64 = 8.;
@@ -167,14 +167,15 @@ pub(super) fn layer(
     }).collect();
     let mut focusable = std::collections::BTreeSet::new();
     let mut panes = Vec::new();
+    let several = rows.len() * columns.len() > 1;
     for row in rows {
         for &column in &columns {
-            let drawn: Vec<_> = notes.iter().filter(|(_, rect, corner)| {
+            let drawn: Vec<_> = notes.iter().filter_map(|&(ref note, rect, corner)| {
                 // The line counts too.
                 let reaches = |low: f64, high: f64, pane: super::objects::PaneAxis| high > pane.origin && low < pane.origin + pane.extent;
-                reaches(rect.x.min(corner.0), (rect.x + rect.width).max(corner.0), column)
-                    && reaches(rect.y.min(corner.1), (rect.y + rect.height).max(corner.1), row)
-            }).map(|&(ref note, rect, corner)| {
+                let inside = move |rect: ObjectRect| reaches(rect.x.min(corner.0), (rect.x + rect.width).max(corner.0), column)
+                    && reaches(rect.y.min(corner.1), (rect.y + rect.height).max(corner.1), row);
+
                 let at = note.at;
                 let place = move || {
                     let rect = held.shown(at, rect);
@@ -184,11 +185,19 @@ pub(super) fn layer(
                         scale,
                     }
                 };
+                if !inside(rect) {
+                    // Frozen panes cut the sheet: a box that is dragged over the line shows on its other side too.
+                    let here = (several && writable).then(|| Memo::new(move |_| inside(held.shown(at, rect))))?;
+                    let note = note.clone();
+                    return Some(view! {
+                        {move || here.get().then(|| view! { {open_note(at, &note.text, &note.look, place)}{still_handles(move || place().rect)} })}
+                    }.into_any());
+                }
                 let primary = focusable.insert(at);
-                view! {
+                Some(view! {
                     {open_note(at, &note.text, &note.look, place)}
                     {writable.then(|| holder(session, grid, held, at, rect, place, primary))}
-                }
+                }.into_any())
             }).collect();
             if drawn.is_empty() {
                 continue;
@@ -217,7 +226,10 @@ fn holder(
 ) -> impl IntoView {
     let field = NodeRef::<leptos::html::Div>::new();
     let focus = move || if let Some(field) = field.get_untracked() {
-        let _ = field.focus();
+        // The browser would scroll a frozen pane to a box that it cuts off.
+        let options = leptos::web_sys::FocusOptions::new();
+        options.set_prevent_scroll(true);
+        let _ = field.focus_with_options(&options);
     };
     // The box is drawn anew after each change; it keeps the keys.
     Effect::new(move |_| {
@@ -304,7 +316,7 @@ fn holder(
         event.stop_propagation();
     };
     // They are there all the time: drawn anew at a press, a handle would lose the pointer.
-    let handles = primary.then(|| HANDLES.map(|(x, y, cursor)| {
+    let handles = HANDLES.map(|(x, y, cursor)| {
         let at = move |side: i8, start: f64, length: f64| pixels(start + length * (f64::from(side) + 1.) / 2.);
         view! {
             <span class="dna-object-handle" aria-hidden="true" data-note-handle=format!("{x},{y}") style:cursor=cursor style:display=move || (!holds()).then_some("none")
@@ -312,7 +324,7 @@ fn holder(
                 on:pointerdown=move |event| press(Grip::Edges(x, y), &event)
                 on:pointermove=pull on:pointerup=release on:pointercancel=move |_| { cancel(session); }></span>
         }
-    }));
+    });
     view! {
         <div node_ref=field class="dna-open-note-hold" data-note-hold=cell_name(at) data-held=move || holds().then_some("true") tabindex="-1"
             aria-label=format!("Note on {}", cell_name(at)) role="group"
@@ -322,8 +334,11 @@ fn holder(
             on:pointermove=pull on:pointerup=release on:pointercancel=move |_| { cancel(session); }
             on:dblclick=move |_| edit() on:keydown=key
             on:blur=move |event: ev::FocusEvent| {
-                // The box that is drawn in place of this one takes the keys again; elsewhere they leave the note.
-                if event.related_target().is_some() && held.note.get_untracked() == Some(at) {
+                // The box that is drawn in place of this one takes the keys again, and so does its piece in another
+                // frozen pane; elsewhere they leave the note.
+                let to = event.related_target().and_then(|target| target.dyn_into::<leptos::web_sys::Element>().ok());
+                let left = to.is_some_and(|to| to.get_attribute("data-note-hold").as_deref() != Some(cell_name(at).as_str()));
+                if left && held.note.get_untracked() == Some(at) {
                     held.note.set(None);
                 }
             }></div>

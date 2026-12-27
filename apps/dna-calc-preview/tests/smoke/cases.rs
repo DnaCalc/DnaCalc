@@ -23158,7 +23158,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-node='h-t.style.TableStyleMedium3']"),
             Action::Wait(Check::Rendered("[data-dialog='create-table'][data-dialog-ready='true']", true)),
             // One cell stands for the region around it.
-            Action::Wait(Check::Value("[data-field='create-table.range']", "=$A$1:$A$3")),
+            Action::Wait(Check::Value("[data-field='create-table.range']", "$A$1:$A$3")),
             Action::Keys("[data-field='create-table.range']", "\u{e007}"),
             Action::Wait(Check::Js("the header is filled and bold and every other row striped", "(() => { \
                 const look = at => getComputedStyle(document.querySelector(`[data-cell=${at}]`)); \
@@ -25843,6 +25843,14 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Drag("[data-dnacalc=add-in-pane] header h2", "[data-axis='row'][data-band='4']"),
             Action::Wait(Check::Attr("[data-dnacalc=add-in-pane]", "data-dock", "left")),
             Action::Wait(Check::TextContains("[data-cell=G8]", r#""dock":"left""#)),
+            // One box of the form takes cells: by dragging on the sheet, with F4, and with the arrow keys.
+            Action::Click("[data-dnacalc=add-in-pane] [data-control=customer]"),
+            Action::Drag("[data-cell=D3]", "[data-cell=E5]"),
+            Action::Wait(Check::Value("[data-dnacalc=add-in-pane] [data-control=customer]", "=$D$3:$E$5")),
+            Action::KeyChord("", "\u{e034}"),
+            Action::Wait(Check::Value("[data-dnacalc=add-in-pane] [data-control=customer]", "=D$3:E$5")),
+            Action::KeyChord("", "\u{e015}"),
+            Action::Wait(Check::Value("[data-dnacalc=add-in-pane] [data-control=customer]", "=$D$4")),
             Action::Click("[data-dnacalc=add-in-pane] [data-control=save]"),
             Action::Wait(Check::Text("[data-dnacalc=add-in-pane] [data-control=said]", "Saved 1")),
             Action::Wait(Check::Text("[data-cell=G5]", "1")),
@@ -26604,7 +26612,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-cell=A2]"),
             Action::Keys("grid", "\u{e009}t\u{e000}"),
             Action::Wait(Check::Rendered("[data-dialog='create-table'][data-dialog-ready='true']", true)),
-            Action::Wait(Check::Value("[data-field='create-table.range']", "=$A$1:$C$4")),
+            Action::Wait(Check::Value("[data-field='create-table.range']", "$A$1:$C$4")),
             Action::Keys("[data-field='create-table.range']", "\u{e007}"),
             Action::Wait(Check::Absent("[data-dialog]")),
             Action::Click("[data-command='view.board']"),
@@ -28112,15 +28120,25 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-dialog='create-table'][data-dialog-ready='true']", true)),
             Action::Wait(Check::Js("the sheet stays in reach", "!document.querySelector('[data-dialog]').matches(':modal')")),
             Action::Drag("[data-cell=A2]", "[data-cell=B3]"),
-            Action::Wait(Check::Value("[data-field='create-table.range']", "=$A$2:$B$3")),
+            Action::Wait(Check::Value("[data-field='create-table.range']", "$A$2:$B$3")),
             // Its button folds the dialog to the box, and Enter brings it back.
             Action::Click("[data-field-cells='create-table.range']"),
-            Action::Wait(Check::Rendered("[data-dnacalc=dialog-cells]", true)),
-            Action::Wait(Check::Js("it is folded", "document.querySelector('[data-dialog]').getBoundingClientRect().height < 90")),
+            Action::Wait(Check::Js("it is folded", "document.querySelector('[data-dialog].dna-dialog-folded')?.getBoundingClientRect().height < 90")),
+            Action::Wait(Check::Js("only the box shows", "getComputedStyle(document.querySelector(\"[data-field='create-table.range']\")).visibility === 'visible' && document.querySelector('[data-dnacalc=dialog-ok]')?.checkVisibility({ visibilityProperty: true }) !== true")),
             Action::Drag("[data-cell=A1]", "[data-cell=B3]"),
-            Action::Wait(Check::Text("[data-dnacalc=dialog-cells]", "=$A$1:$B$3")),
+            Action::Wait(Check::Value("[data-field='create-table.range']", "$A$1:$B$3")),
+            // F4 changes the dollar signs, and four times is once around.
+            Action::Keys("[data-field='create-table.range']", "\u{e034}"),
+            Action::Wait(Check::Value("[data-field='create-table.range']", "A$1:B$3")),
+            Action::Keys("[data-field='create-table.range']", "\u{e034}\u{e034}\u{e034}"),
+            Action::Wait(Check::Value("[data-field='create-table.range']", "$A$1:$B$3")),
+            // Ctrl with an arrow key goes to the edge of the data.
+            Action::KeyChord("\u{e009}", "\u{e015}"),
+            Action::Wait(Check::Value("[data-field='create-table.range']", "$A$3")),
+            Action::Drag("[data-cell=A1]", "[data-cell=B3]"),
+            Action::Wait(Check::Value("[data-field='create-table.range']", "$A$1:$B$3")),
             Action::Keys("[data-field='create-table.range']", "\u{e007}"),
-            Action::Wait(Check::Rendered("[data-dnacalc=dialog-cells]", false)),
+            Action::Wait(Check::Js("the dialog is back", "!document.querySelector('.dna-dialog-folded') && document.querySelector('[data-dialog]').getBoundingClientRect().height > 90")),
             // Its title moves it, and stays in the window.
             Action::Wait(Check::Js("where it stands is kept", "(() => { window.dnaAt = document.querySelector('[data-dialog]').getBoundingClientRect(); return dnaAt.height > 90; })()")),
             Action::Drag("[data-dialog] h2", "[data-cell=D9]"),
@@ -28145,6 +28163,12 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("[data-field='dv.formula']", "+"),
             Action::Click("[data-cell=A1]"),
             Action::Wait(Check::Value("[data-field='dv.formula']", "=2*$B$4+$A$1")),
+            // The arrow keys go on from there, and bring a cell into view.
+            Action::Keys("[data-field='dv.formula']", "\u{e015}\u{e014}"),
+            Action::Wait(Check::Value("[data-field='dv.formula']", "=2*$B$4+$B$2")),
+            Action::Keys("[data-field='dv.formula']", "\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}\u{e015}"),
+            Action::Wait(Check::Value("[data-field='dv.formula']", "=2*$B$4+$B$62")),
+            Action::Wait(Check::Rendered("[data-cell=B62]", true)),
             Action::Choose("[data-field='dv.allow']", "list"),
             Action::Click("[data-field='dv.source']"),
             Action::Click("[aria-label='Worksheets'] button[data-sheet-tab]"),
@@ -28152,6 +28176,18 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Drag("[data-cell=A2]", "[data-cell=A3]"),
             Action::Wait(Check::Value("[data-field='dv.source']", "=Sheet1!$A$2:$A$3")),
             Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog]")),
+            Action::Wait(Check::Text("[data-cell=A2]", "")),
+            // Ctrl+Page Up shows the sheet before, and the text stays until a cell there is picked.
+            Action::Click("[data-cell=E8]"),
+            Action::Keys("grid", "\u{e009}t\u{e000}"),
+            Action::Wait(Check::Value("[data-field='create-table.range']", "$E$8")),
+            Action::KeyChord("\u{e009}", "\u{e00e}"),
+            Action::Wait(Check::Text("[data-cell=A2]", "East")),
+            Action::Wait(Check::Value("[data-field='create-table.range']", "$E$8")),
+            Action::Click("[data-cell=A2]"),
+            Action::Wait(Check::Value("[data-field='create-table.range']", "Sheet1!$A$2")),
+            Action::Click("dialog-cancel"),
             Action::Wait(Check::Absent("[data-dialog]")),
             Action::Wait(Check::Text("[data-cell=A2]", "")),
             Action::Click("[data-cell=C2]"),
@@ -28374,6 +28410,99 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    // A drag over the line of frozen panes shows the object whole on both sides, with its handles.
+    Case {
+        name: "Classic shows a dragged chart and shape whole across frozen panes",
+        actions: &[
+            Action::Window(1500, 950),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Week\u{e004}Sales\u{e007}One\u{e004}4\u{e007}Two\u{e004}9\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B3]", "9")),
+            Action::Click("[data-cell=C4]"),
+            Action::Keys("grid", "\u{e03a}wff"),
+            Action::Wait(Check::Js("the panes are frozen", "document.querySelector('[data-object-pane=corner]')")),
+            Action::Wait(Check::Js("the pieces of an object can be looked at", "(() => { \
+                const box = (element) => element.getBoundingClientRect(); const near = (one, two) => Math.abs(one - two) < 2; \
+                window.dnaWhole = (name) => { const first = document.querySelector(name); if (!first) return false; const at = box(first); \
+                    const panes = [...document.querySelectorAll('.dna-sheet-objects')]; const crossed = {}; \
+                    for (const pane of panes) { const own = box(pane); \
+                        const over = at.left < own.right - 2 && at.right > own.left + 2 && at.top < own.bottom - 2 && at.bottom > own.top + 2; \
+                        if (over) crossed[pane.dataset.objectPane] ||= [...pane.querySelectorAll(name + ', [data-object-passing]')].some((piece) => { const on = box(piece); \
+                            return near(on.left, at.left) && near(on.top, at.top) && near(on.width, at.width) && near(on.height, at.height) && (piece.dataset.note || piece.querySelector('img, svg')); }); } \
+                    const corners = [-1, 0, 1].flatMap((x) => [-1, 0, 1].map((y) => [x, y])).filter(([x, y]) => x || y); \
+                    const held = corners.every(([x, y]) => { const [across, down] = [at.left + at.width * (x + 1) / 2, at.top + at.height * (y + 1) / 2]; \
+                        return [...document.querySelectorAll('.dna-object-handle')].some((handle) => { const on = box(handle); const own = box(handle.closest('.dna-sheet-objects')); \
+                            return near(on.left + on.width / 2, across) && near(on.top + on.height / 2, down) \
+                                && across >= own.left - 1 && across <= own.right + 1 && down >= own.top - 1 && down <= own.bottom + 1; }); }); \
+                    window.dnaCrossed = crossed; return Object.keys(crossed).length === 4 && Object.values(crossed).every(Boolean) && held; }; return true; })()")),
+            Action::Ribbon("n", &["TabInsert.GroupInsertIllustrations.ShapesInsertGallery", "TabInsert.GroupInsertIllustrations.ShapesInsertGallery.ellipse"]),
+            Action::Drag("[data-cell=F20]", "[data-cell=H28]"),
+            Action::Wait(Check::Rendered("[data-worksheet-shape^='Oval'][data-object-selected=true]", true)),
+            Action::DragHeld("[data-worksheet-shape^='Oval']", "[data-cell=C4]", Check::Js("the oval is whole while it is dragged", "window.dnaWhole(\"[data-worksheet-shape^='Oval']\")")),
+            Action::Wait(Check::Js("the oval is whole where it was put, and nothing passes any more",
+                "window.dnaWhole(\"[data-worksheet-shape^='Oval']\") && !document.querySelector('[data-object-passing]')")),
+            Action::Keys("grid", "\u{e017}"),
+            Action::Wait(Check::Absent("[data-worksheet-shape]")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e009}\u{e008}\u{e010}\u{e000}"),
+            Action::Keys("grid", "\u{e00a}\u{e031}\u{e000}"),
+            Action::Wait(Check::Rendered("[data-worksheet-chart][data-object-selected=true]", true)),
+            // Pressed while it is not selected, the chart itself moves and not its plot area.
+            Action::Click("[data-cell=A1]"),
+            Action::Drag("[data-worksheet-chart]", "[data-cell=J24]"),
+            Action::Wait(Check::Count("[data-worksheet-chart]", 1)),
+            Action::Click("[data-cell=A1]"),
+            Action::DragHeld("[data-worksheet-chart]", "[data-cell=C4]", Check::Js("the chart is whole while it is dragged", "window.dnaWhole('[data-worksheet-chart]')")),
+            Action::Wait(Check::Js("the chart is whole where it was put", "window.dnaWhole('[data-worksheet-chart]') && !document.querySelector('[data-object-passing]')")),
+            // The box of a note that stands open does the same.
+            Action::Keys("grid", "\u{e017}"),
+            Action::Wait(Check::Absent("[data-worksheet-chart]")),
+            Action::Click("[data-cell=F20]"),
+            Action::Ribbon("r", &["TabReview.GroupCommentsLegacy.ReviewNoteSplit", "TabReview.GroupCommentsLegacy.ReviewNoteSplit.NewCommentLegacy"]),
+            Action::Wait(Check::Rendered("[data-dialog='cell-note'][data-dialog-ready=true]", true)),
+            Action::Keys("[data-field='review.author']", "Ann"),
+            Action::Keys("[data-field='review.text']", "Look here"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-dialog='cell-note']", false)),
+            Action::Ribbon("r", &["TabReview.GroupCommentsLegacy.ReviewNoteSplit", "TabReview.GroupCommentsLegacy.ReviewNoteSplit.ShowCommentLegacy"]),
+            Action::Wait(Check::Rendered("[data-note-hold=F20]", true)),
+            Action::DragHeld("[data-note-hold=F20]", "[data-cell=C4]", Check::Js("the note is whole while it is dragged", "window.dnaWhole('[data-note=F20]')")),
+            Action::Wait(Check::Js("the note is whole where it was put", "window.dnaWhole('[data-note=F20]')")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
+    // The square at the corner of a chart's values: the outlines follow it and stay there when it is let go.
+    Case {
+        name: "Classic drags the corner of a chart's data range",
+        actions: &[
+            Action::Window(1500, 950),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Area\u{e004}Q1\u{e004}Q2\u{e007}East\u{e004}4\u{e004}6\u{e007}West\u{e004}9\u{e004}2\u{e007}North\u{e004}5\u{e004}7\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C4]", "7")),
+            Action::Click("[data-cell=A1]"),
+            Action::Drag("[data-cell=A1]", "[data-cell=C3]"),
+            Action::Keys("grid", "\u{e00a}\u{e031}\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dnacalc=chart-range-handle]", true)),
+            // Pressed while it is not selected, the chart itself moves and not its plot area.
+            Action::Click("[data-cell=A1]"),
+            Action::Drag("[data-worksheet-chart]", "[data-cell=J20]"),
+            Action::Wait(Check::Js("the ranges can be looked at", "(() => { \
+                window.dnaValues = (last) => { const at = document.querySelector(\"[data-range='values']\")?.getBoundingClientRect(); const cell = document.querySelector(`[data-cell=${last}]`).getBoundingClientRect(); \
+                    const square = document.querySelector('[data-dnacalc=chart-range-handle]')?.getBoundingClientRect(); \
+                    return at && square && Math.abs(at.right - cell.right) < 3 && Math.abs(at.bottom - cell.bottom) < 3 \
+                        && Math.abs(square.left + square.width / 2 - at.right) < 4 && Math.abs(square.top + square.height / 2 - at.bottom) < 4; }; \
+                window.dnaChart = () => { const url = document.querySelector('[data-worksheet-chart] img')?.src ?? ''; return url.includes('base64,') ? atob(url.split('base64,')[1]) : ''; }; \
+                window.dnaMade = window.dnaChart(); return window.dnaValues('C3') && !window.dnaMade.includes('North'); })()")),
+            Action::Wait(Check::Js("every frame is noted", "(() => { window.dnaWay = []; const note = () => { if (window.dnaWay) { window.dnaWay.push(!!window.dnaValues('C4')); requestAnimationFrame(note); } }; note(); return true; })()")),
+            Action::DragHeld("[data-dnacalc=chart-range-handle]", "[data-cell=C4]", Check::Js("the outline and its square follow", "window.dnaValues('C4')")),
+            Action::Wait(Check::Js("the chart has the new row", "window.dnaChart().includes('North') && window.dnaValues('C4')")),
+            Action::Wait(Check::Js("the outline did not jump back when it was let go", "(() => { const way = window.dnaWay ?? window.dnaWent; window.dnaWent = way; window.dnaWay = null; \
+                const there = way.indexOf(true); return there > 0 && !way.slice(there).includes(false); })()")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::Wait(Check::Js("one Undo takes it back", "window.dnaChart() === window.dnaMade && window.dnaValues('C3')")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
     // In Excel the selection moves as the button goes down, not when it is let go.
     Case {
         name: "A press selects before the button is let go: cells, headings, a sheet's tab, and out of an entry",
@@ -28418,7 +28547,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 730;
+const DIALOG_CASES: usize = 732;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -33087,5 +33216,7 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("chart-part-list", 726),
     dialog_single_case("chart-text-look", 727),
     dialog_single_case("chart-shadow", 728),
-    dialog_single_case("press-selects", 729),
+    dialog_single_case("drag-frozen-panes", 729),
+    dialog_single_case("chart-range-drag", 730),
+    dialog_single_case("press-selects", 731),
 ];

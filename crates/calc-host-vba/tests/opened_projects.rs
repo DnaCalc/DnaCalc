@@ -6853,6 +6853,71 @@ fn dc_3ir9d_multipage_tabstrip_and_spin_button_from_a_saved_form() {
     assert_eq!(text(3), "up 1");
 }
 
+/// A workbook whose form `Ev` holds Excel's RefEdit, as the bytes of MS-OFORMS 3.4's example save one. Its value is
+/// `A1:B2`, and it stands 48 by 60 points into the form.
+fn workbook_with_refedit(code: &str) -> Vec<u8> {
+    let bytes = |text: &str| -> Vec<u8> { text.split_whitespace().map(|pair| u8::from_str_radix(pair, 16).unwrap()).collect() };
+    let form = bytes(
+        "00 04 24 00 08 0C 10 0C 01 00 00 00 FF FF 00 00 01 00 00 00 00 7D 00 00 \
+         F2 16 00 00 31 12 00 00 9C 13 01 00 CE 89 00 00 \
+         03 52 E3 0B 91 8F CE 11 9D E3 00 AA 00 4B B8 51 01 00 00 00 90 01 44 42 01 00 07 56 65 72 64 61 6E 61 \
+         01 00 00 00 38 00 4B 00 00 00 00 00 00 00 \
+         12 45 02 00 00 00 00 00 C0 00 00 00 00 00 00 46 12 1D D2 8B 42 EC CE 11 9E 0D 00 AA 00 60 02 F3 \
+         18 45 02 00 00 00 00 00 C0 00 00 00 00 00 00 46 \
+         01 00 00 00 2C 00 00 00 00 01 9D 9D 00 00 24 00 E5 01 00 00 08 00 00 80 01 00 00 00 44 00 00 00 \
+         00 00 00 80 52 65 66 45 64 69 74 31 9D 06 00 00 45 08 00 00",
+    );
+    // The box, then its font.
+    let object = bytes(
+        "00 02 24 00 01 01 54 80 00 00 00 00 1B 48 80 2C 02 03 9D 9D 05 00 00 80 \
+         EC 09 00 00 7B 02 00 00 41 31 3A 42 32 9D 9D 9D \
+         00 02 18 00 35 00 00 00 06 00 00 80 A5 00 00 00 00 02 00 00 54 61 68 6F 6D 61 00 00",
+    );
+    vba_project::replace_with_streams(
+        include_bytes!("../../../apps/dnacalc/tests/fixtures/userforms/all-controls.xlsm"),
+        &[
+            ("Ev", code),
+            ("Module1", ""),
+            ("ThisWorkbook", include_str!("../../../apps/dnacalc/tests/fixtures/userforms/PagesWorkbook.bas")),
+            ("Sheet1", ""),
+        ],
+        &[("Ev/f", &form), ("Ev/o", &object)],
+    )
+}
+
+/// The form of apps/dnacalc/tests/fixtures/userforms/refedit.xlsm, which `DNACALC_WRITE_FIXTURE=<file>` makes this test
+/// write again.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1__a_saved_form_with_a_refedit_opens_and_takes_cells() {
+    let bytes = workbook_with_refedit(include_str!("../../../apps/dnacalc/tests/fixtures/userforms/RefEdit.bas"));
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(file) = std::env::var_os("DNACALC_WRITE_FIXTURE") {
+        std::fs::write(file, &bytes).unwrap();
+    }
+    let script = std::rc::Rc::new(crate::userforms::Script::default());
+    script.inputs.borrow_mut().extend(["pick\t9\t$A$2:$B$3", "close"].map(String::from));
+    calc_vba::forms::set_form_presenter(Some(std::rc::Rc::new(crate::userforms::Presenter(script.clone()))));
+    let name = "refedit.xlsm";
+    let runtime = calc_host::automation::HostRuntime::new();
+    let placement = calc_host_vba::Placement::new_book_in(&runtime);
+    let mut session = opened(&bytes, name);
+    let project = calc_host_vba::open_file_project(&placement, &grant(), &mut session, name, 1_000_000, Some(calc_vba::Backend::Interpreter))
+        .unwrap()
+        .unwrap();
+    project.clone().install(&mut session);
+    session.notify_workbook_open();
+    calc_vba::forms::set_form_presenter(None);
+    let text = |row: u32, column: u32| {
+        let at = calc_value::CellKey::new(session.host().model().sheets()[0].id(), row, column).unwrap();
+        match session.host().model().cell(at) {
+            Some(calc_host::CellInput::Text(text)) => text.text().to_string_lossy(),
+            other => format!("{other:?}"),
+        }
+    };
+    assert_eq!([text(1, 1), text(2, 1), text(1, 2)], ["RefEdit A1:B2", "$A$2:$B$3 has 4 cells", "after"]);
+}
+
 /// An assignment to a project's object-valued getter uses the returned Range's default Value.
 /// https://learn.microsoft.com/en-us/office/vba/api/excel.range.value
 #[cfg_attr(not(target_arch = "wasm32"), test)]

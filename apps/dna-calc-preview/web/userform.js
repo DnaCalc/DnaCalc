@@ -30,10 +30,31 @@
   function update(form, state) {
     if (state.caption !== undefined) { form.caption.textContent = state.caption; }
     if (state.steps) { form.drawing.draw(state); }
+    if (state.picks !== undefined) { picks(form, state.picks); }
     if (state.controls) { form.drawing.describe(state.controls); }
     if (state.pointer !== undefined) { form.drawing.point(state.pointer); }
     if (state.repeat !== undefined) { form.drawing.repeat(state.repeat); }
   }
+
+  // A RefEdit has the focus, or none has: the page lets the person point at cells (dna_kit::userform_picks), under a
+  // modal form too. While the box has folded the form, it is all that shows of it.
+  function picks(form, told) {
+    var folded = told && told.folded;
+    var at = folded ? told.place.map(function (points) { return points * 4 / 3; }) : [0, 0, form.width, form.height];
+    if (folded && !form.folded) {
+      var box = form.window.getBoundingClientRect();
+      css(form.window, { transform: "none", left: box.left + "px", top: box.top + "px" });
+    }
+    form.folded = folded;
+    css(form.client, { width: at[2] + "px", height: at[3] + "px" });
+    css(form.sheet, { left: -at[0] + "px", top: -at[1] + "px" });
+    if (form.modal) { css(form.root, { pointerEvents: told ? "none" : "auto" }); }
+    form.window.toggleAttribute("data-folded", !!folded);
+    window.dispatchEvent(new CustomEvent("dnacalc-form-picks", { detail: JSON.stringify({ form: form.id, picks: told }) }));
+  }
+
+  // What the page's pointing gives a box: {form, turn}.
+  window.addEventListener("dnacalc-form-pick", function (event) { carrier.send(event.detail); });
 
   function open(model) {
     var cover = element("div", "dnacalc-uf-cover");
@@ -67,6 +88,11 @@
     title.appendChild(close);
     var client = element("div", "dnacalc-uf-client");
     css(client, { width: model.width + "px", height: model.height + "px", position: "relative", overflow: "hidden", margin: "0 5px 5px 5px", userSelect: "text" });
+    // The whole form, of which a RefEdit that folds it shows a part.
+    var sheet = element("div");
+    css(sheet, { width: model.width + "px", height: model.height + "px", position: "absolute", left: "0", top: "0" });
+    client.appendChild(sheet);
+    win.setAttribute("data-form", model.form);
     win.appendChild(title);
     win.appendChild(client);
     cover.appendChild(win);
@@ -83,10 +109,13 @@
       window.addEventListener("pointerup", up);
     });
     document.body.appendChild(cover);
-    var form = { root: cover, window: win, caption: caption };
+    var form = {
+      id: model.form, modal: model.modal, root: cover, window: win, caption: caption, client: client, sheet: sheet,
+      width: model.width, height: model.height
+    };
     if (model.left !== null || model.top !== null) { place(form, model.left, model.top); }
     forms.set(model.form, form);
-    form.drawing = window.__dnacalcCalcForms.open(client, model.caption, function (turn) {
+    form.drawing = window.__dnacalcCalcForms.open(sheet, model.caption, function (turn) {
       carrier.send(JSON.stringify({ form: model.form, turn: turn }));
     });
   }
@@ -105,7 +134,11 @@
       navigator.clipboard.writeText(message.copy).catch(function (error) { console.error("The form's text was not copied:", error); });
     } else if (message.close !== undefined) {
       var shown = forms.get(message.close);
-      if (shown) { shown.root.remove(); forms.delete(message.close); }
+      if (shown) {
+        if (shown.folded !== undefined) { window.dispatchEvent(new CustomEvent("dnacalc-form-picks", { detail: JSON.stringify({ form: shown.id, picks: null }) })); }
+        shown.root.remove();
+        forms.delete(message.close);
+      }
     }
   });
 })();

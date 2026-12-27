@@ -253,6 +253,19 @@ pub(super) fn selected_bands(areas: &[calc_skin::grid::Area], rows: bool) -> Opt
     })).then(|| dna_kit::dialogs::axis_size::area_bands(areas, rows))
 }
 
+/// How large the range is that the mouse is drawing for a box that takes cells, beside the mouse as in Excel.
+pub(crate) fn picked_size(session: Session) -> impl IntoView {
+    let pick = session.local::<dna_kit::range_pick::RangePick>();
+    move || {
+        pick.size().map(|(size, (x, y))| view! {
+            <span class="dna-axis-resize-tooltip" data-dnacalc="picked-size" aria-hidden="true"
+                style:left=format!("{}px", x.saturating_add(10)) style:top=format!("{}px", y.saturating_add(18))>
+                {size}
+            </span>
+        })
+    }
+}
+
 pub(crate) fn tooltip(session: Session) -> impl IntoView {
     let state = session.mounted::<Resize>().0;
     move || {

@@ -22,6 +22,25 @@ pub struct Form {
     pub controls: Vec<Control>,
 }
 
+impl Form {
+    /// The form folded to its [`Kind::Reference`] called `id`, as wide as before. Every other control stays, unseen.
+    pub fn folded_to(&self, id: &str) -> Self {
+        const EDGE: f64 = 4.5;
+        let mut form = self.clone();
+        for control in &mut form.controls {
+            if control.id != id {
+                control.shown = false;
+            } else if let Kind::Reference { folded } = &mut control.kind {
+                *folded = true;
+                form.height = control.place.h + 2. * EDGE;
+                control.parent = None;
+                control.place = Place { x: EDGE, y: EDGE, w: form.width - 2. * EDGE, h: control.place.h };
+            }
+        }
+        form
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Control {
     /// Its name in the form, unlike every other: `replace`, `type=linear`. No tab and no line end.
@@ -52,8 +71,8 @@ pub struct Control {
     /// Attributes of the page element that stands for the control, for screen readers and tests:
     /// `("data-field", "replace")`.
     pub marks: Vec<(String, String)>,
-    /// The same for the arrow of a [`Kind::RibbonButton`] with [`Arrow::Split`], and for the button of a
-    /// [`Kind::SheetTabs`] for a new sheet.
+    /// The same for the arrow of a [`Kind::RibbonButton`] with [`Arrow::Split`], for the button of a
+    /// [`Kind::Reference`], and for the button of a [`Kind::SheetTabs`] for a new sheet.
     pub arrow_marks: Vec<(String, String)>,
     /// The rows of a [`Kind::Menu`], or what stands in a [`Kind::Gallery`].
     pub menu: Vec<MenuRow>,
@@ -98,6 +117,9 @@ pub enum Kind {
     Group,
     /// `most`: the longest text it takes, 0 for any.
     Text { lines: bool, secret: bool, locked: bool, most: u32 },
+    /// Excel's RefEdit: a box for a reference that ends in a button, which is reported as [`Event::Unfolded`]. The
+    /// owner folds the window then, points at cells and gives the box its text. `folded`: the button points back.
+    Reference { folded: bool },
     Check,
     /// One of the options that share `group`: choosing one clears the others.
     Choice { group: String },
@@ -308,7 +330,8 @@ pub enum Event {
     Changed { id: String, value: Value },
     /// A button was pressed.
     Pressed { id: String },
-    /// The arrow of a [`Kind::RibbonButton`] was pressed: the owner opens its menu.
+    /// The arrow of a [`Kind::RibbonButton`] was pressed: the owner opens its menu. Or the button of a
+    /// [`Kind::Reference`]: the owner folds the window or brings it back.
     Unfolded { id: String },
     /// An arrow of a [`Kind::Spin`] was pressed.
     Stepped { id: String, up: bool },
