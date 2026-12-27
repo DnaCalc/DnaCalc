@@ -452,6 +452,12 @@ impl WorkbookAutomation {
     fn put_range_hidden(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         format_arity(call, 1)?;
         let hidden = &bool_format_arg(call, "Range.Hidden")?;
+        if let Some(areas) = self.several_areas(target)? {
+            for area in areas {
+                self.put_range_hidden(&area, call)?;
+            }
+            return Ok(AutoValue::Empty);
+        }
         let view = match target.key {
             ObjectKey::RangeView { axis, .. } => axis,
             _ => RangeAxis::Cells,
@@ -483,19 +489,20 @@ impl WorkbookAutomation {
         if !(0.0..=limit).contains(&size) {
             return Err(format_error());
         }
+        if let Some(areas) = self.several_areas(target)? {
+            for area in areas {
+                self.put_dimension(&area, call, axis)?;
+            }
+            return Ok(AutoValue::Empty);
+        }
         let property = if rows { "RowHeight" } else { "ColumnWidth" };
         let guard = |session: &HostSession, area: GridArea| self.guard_dimension(session, area.sheet(), rows, property);
         self.mutate_range_guarded(target, call, OWNER, guard, |session, range| {
-            let [area] = range.areas() else {
-                return Err(AutoError::not_modelled(
-                    format!("{} with multiple areas", call.label()),
-                    OWNER,
-                ));
-            };
+            let area = range.areas()[0];
             if !rows && size > 0.0 {
                 check_dimension_font(session.host(), axis, call)?;
             }
-            let (first, last) = axis_span(*area, axis);
+            let (first, last) = axis_span(area, axis);
             Ok(SessionCommand::Command(WorkbookCommand::AxisFormat {
                 sheet: area.sheet(),
                 rows,
@@ -509,6 +516,12 @@ impl WorkbookAutomation {
 
     fn range_autofit(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         format_arity(call, 0)?;
+        if let Some(areas) = self.several_areas(target)? {
+            for area in areas {
+                self.range_autofit(&area, call)?;
+            }
+            return Ok(AutoValue::Bool(true));
+        }
         let view = match target.key {
             ObjectKey::RangeView { axis, .. } => axis,
             _ => RangeAxis::Cells,

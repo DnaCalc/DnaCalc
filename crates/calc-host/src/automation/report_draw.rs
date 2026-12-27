@@ -1454,7 +1454,8 @@ impl WorkbookAutomation {
     }
     /// What `OLEObjects` gives for `shape`.
     pub(super) fn ole_item(shape: &Shape) -> ReportItem {
-        if shape.control.is_some() { ReportItem::PlacedControl(shape.id) } else { ReportItem::OleObject(shape.name.clone()) }
+        let by_number = shape.control.is_some() || shape.made && shape.kept.is_some();
+        if by_number { ReportItem::PlacedControl(shape.id) } else { ReportItem::OleObject(shape.name.clone()) }
     }
     pub(super) fn ole_object<T>(&self, target: &ObjectRef, read: impl Fn(usize, &Shape) -> T) -> Result<T, AutoError> {
         self.read_host(target, |session, sheet, _| {

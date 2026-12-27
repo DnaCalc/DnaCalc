@@ -2451,6 +2451,35 @@ fn code_moves_a_control_on_a_sheet() {
     assert_eq!((x, width), (40.0, 200.0));
 }
 
+
+/// A control that a macro puts on a sheet shows itself, and its events run once that macro has ended (dc-m2mm5).
+#[test]
+fn a_macro_puts_a_button_on_the_sheet() {
+    let file = include_bytes!("../../../apps/dnacalc/tests/fixtures/userforms/sheet-controls.xlsm");
+    let source = "Private Sub RunButton_Click()\n Me.OLEObjects.Add \"Forms.CommandButton.1\", Left:=300, Top:=30, Width:=90, Height:=30\nEnd Sub\n\
+                  Private Sub CommandButton1_Click()\n Range(\"F30\").Value = CommandButton1.Caption & Range(\"F30\").Value\nEnd Sub\n";
+    let file = vba_project::replace_sources(file, &[("Sheet1", source)]);
+    let bench = Bench::with_file(calc_skin_host::MacroCarrier::Page, file, HostRuntime::new());
+    let sheet = bench.sheet();
+    let press = |control: &str| {
+        for action in [ControlMouse::Down, ControlMouse::Up] {
+            let workbook = bench.session.borrow().host().skin_stamp().workbook;
+            let input = ControlInput::Mouse { action, x: 10.0, y: 6.0, button: 1, shift: 0 };
+            bench.send(WorkbookRequest::Run(Operation::ControlInput { workbook, sheet, control: control.into(), input }));
+            bench.settle();
+        }
+    };
+    press("RunButton");
+    let query = query::Objects { sheet };
+    let answer = query::Objects::decode(WorkbookPort::ask(&bench.page, query.request(), BUDGET).unwrap()).unwrap();
+    let made = answer.body.drawings.into_iter().find(|drawing| drawing.name == "CommandButton1").expect("the new button");
+    assert!(made.control.is_some_and(|control| control.picture.starts_with("data:image/svg+xml;base64,")));
+    press("CommandButton1");
+    press("CommandButton1");
+    assert_eq!(bench.cell(30, 6), "CommandButton1CommandButton1");
+    assert_eq!(bench.failures(), Vec::<String>::new());
+}
+
 /// The ActiveX controls on a sheet come with their own picture, and take the person's input. A handler that asks waits
 /// for the answer.
 #[test]

@@ -6480,6 +6480,150 @@ End Function
     }
 }
 
+/// A macro puts controls on sheets, with and without others: they run at once, and the file keeps them (dc-m2mm5).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn dc_m2mm5_controls_that_a_macro_makes_run_and_stay_in_the_file() {
+    use calc_host_vba::{Outcome, ProcedureResult};
+    const CODE: &str = r#"
+Option Explicit
+Public Sub Build()
+    Dim Made As OLEObject
+    Set Made = Me.OLEObjects.Add(ClassType:="Forms.CheckBox.1", Link:=False, DisplayAsIcon:=False, Left:=30, Top:=60, Width:=90, Height:=18)
+    Made.Name = "Agreed"
+    With Made
+        .Object.Caption = "I agree"
+        .Object.Font.Bold = True
+        .LinkedCell = "D5"
+        .Object.Value = True
+    End With
+    With Me.OLEObjects.Add("forms.commandbutton.1", Left:=10, Top:=100, Width:=80, Height:=24).Object
+        .Font.Size = 14
+    End With
+    Me.OLEObjects.Add "Forms.TextBox.1", Left:=10, Top:=140, Width:=80, Height:=24
+    Me.OLEObjects("TextBox1").Delete
+End Sub
+Public Function Now() As String
+    Dim One As OLEObject, Cell As String
+    For Each One In Me.OLEObjects
+        Cell = ""
+        ' A button has no cell: Excel gives an error.
+        If One.progID <> "Forms.CommandButton.1" Then Cell = One.LinkedCell
+        Now = Now & One.Name & " " & One.progID & " " & One.Left & " " & One.Top & " " & One.Width & " " & One.Height & " " & Cell & " " & One.Object.Font.Size & One.Object.Font.Bold & " " & One.Object.Caption & "|"
+    Next
+    Now = Now & Me.Range("D5").Value
+End Function
+"#;
+    let now = "Agreed Forms.CheckBox.1 30 60 90 18 D5 8.25True I agree|CommandButton1 Forms.CommandButton.1 10 100 80 24  14False CommandButton1|True";
+    let grant = calc_host_vba::ProjectGrant::trust_all("authored controls", calc_macro_security::VbaPolicy::Guarded);
+    let name = "Controls.xlsm";
+    let with = workbook_with_controls(CODE, "Option Explicit\n", "", &[("Flag", "8BD21D40-EC42-11CE-9E0D-00AA006002F3", &[], "")]);
+    let without = calc_doc::source_vba_package_for_sheets(
+        &["Controls"],
+        &[calc_doc::SourceModule { name: "Sheet1", kind: calc_doc::SourceModuleKind::Worksheet, source: CODE }],
+    )
+    .unwrap();
+    for (file, before) in [(without, ""), (with, "Flag Forms.CheckBox.1 48 15 96 15  8.25False |")] {
+        let (mut file, before) = (file, before.to_owned());
+        for build in [true, false] {
+            let mut session = opened(&file, name);
+            let runtime = calc_host::automation::HostRuntime::new();
+            let placement = calc_host_vba::Placement::new_book_in(&runtime).with_context(calc_vba::LoadContext::default());
+            let project = calc_host_vba::open_file_project(&placement, &grant, &mut session, name, 1_000_000, None).unwrap().unwrap();
+            let mut run = |entry: &str| match project.run_procedure(&mut session, &format!("Sheet1.{entry}"), &[]).outcome {
+                Outcome::Success(ProcedureResult::Text(text)) => text,
+                Outcome::Success(_) => String::new(),
+                other => format!("{other:?}"),
+            };
+            if build {
+                assert_eq!(run("Now"), before);
+                assert_eq!(run("Build"), "");
+            }
+            assert_eq!(run("Now"), format!("{before}{now}"), "built now: {build}");
+            let mut saved = Vec::new();
+            session.save(&calc_host::SavePolicy::default(), &mut saved).unwrap();
+            let archive = support::parse_zip(&saved);
+            let named = |text: &str| archive.entries.iter().filter(|part| part.name.contains(text)).count();
+            assert_eq!((named("/activeX"), named("vmlDrawing")), (6 + 3 * before.matches('|').count(), 1));
+            file = saved;
+        }
+    }
+}
+
+/// A sheet with a button and an ActiveX control is copied with both, and the file keeps the copy's (dc-m2mm5).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn dc_m2mm5_a_sheet_is_copied_with_its_controls() {
+    use calc_host_vba::{Outcome, ProcedureResult};
+    const CODE: &str = r#"
+Option Explicit
+Public Sub Build()
+    With Me.Buttons.Add(10, 10, 80, 20)
+        .Caption = "Next month": .OnAction = "Sheet1.Copied"
+    End With
+    With Me.OLEObjects.Add("Forms.CheckBox.1", Left:=10, Top:=60, Width:=80, Height:=20)
+        .Object.Caption = "Paid"
+    End With
+    Me.Range("A1").AddComment "note"
+End Sub
+Public Sub Copied()
+    Me.CheckBox1.Value = True
+    Me.Copy After:=Worksheets(Worksheets.Count)
+End Sub
+Public Function Now() As String
+    Dim Sheet As Worksheet, One As Object
+    For Each Sheet In ThisWorkbook.Worksheets
+        Now = Now & Sheet.Name & ":"
+        For Each One In Sheet.Buttons: Now = Now & One.Name & " " & One.Caption & " " & Replace(One.OnAction, "Controls.xlsm!", "") & " " & One.Left & ";": Next
+        For Each One In Sheet.OLEObjects: Now = Now & One.Name & " " & One.progID & " " & One.Left & " " & One.Width & ";": Next
+        Now = Now & Sheet.Comments.Count & "|"
+    Next
+End Function
+"#;
+    let grant = calc_host_vba::ProjectGrant::trust_all("authored controls", calc_macro_security::VbaPolicy::Guarded);
+    let name = "Controls.xlsm";
+    let mut file = calc_doc::source_vba_package_for_sheets(
+        &["Month"],
+        &[calc_doc::SourceModule { name: "Sheet1", kind: calc_doc::SourceModuleKind::Worksheet, source: CODE }],
+    )
+    .unwrap();
+    let one = "Button 1 Next month Sheet1.Copied 10;CheckBox1 Forms.CheckBox.1 10 80;1|";
+    let (first, both) = (format!("Month:{one}"), format!("Month:{one}Month (2):{one}"));
+    for (entry, before, after) in [("Build", "Month:0|", first.as_str()), ("Copied", first.as_str(), both.as_str()), ("Now", both.as_str(), both.as_str())] {
+        let mut session = opened(&file, name);
+        let runtime = calc_host::automation::HostRuntime::new();
+        let placement = calc_host_vba::Placement::new_book_in(&runtime).with_context(calc_vba::LoadContext::default());
+        let project = calc_host_vba::open_file_project(&placement, &grant, &mut session, name, 1_000_000, None).unwrap().unwrap();
+        let mut run = |entry: &str| match project.run_procedure(&mut session, &format!("Sheet1.{entry}"), &[]).outcome {
+            Outcome::Success(ProcedureResult::Text(text)) => text,
+            Outcome::Success(_) => String::new(),
+            other => format!("{other:?}"),
+        };
+        assert_eq!(run("Now"), before);
+        let ran = run(entry);
+        assert!(ran.is_empty() || entry == "Now", "{entry}: {ran}");
+        assert_eq!(run("Now"), after, "after {entry}");
+        let mut saved = Vec::new();
+        session.save(&calc_host::SavePolicy::default(), &mut saved).unwrap();
+        file = saved;
+    }
+    // The control was checked when the sheet was copied, so the copy's is too.
+    let archive = support::parse_zip(&file);
+    let states: Vec<_> = archive.entries.iter().filter(|part| part.name.starts_with("xl/activeX/") && part.name.ends_with(".bin")).map(|part| part.payload(&file)).collect();
+    assert_eq!(states.len(), 2);
+    assert_eq!(states[0], states[1]);
+    // The note, the button and the control of a sheet stand in one legacy drawing, each with its own number.
+    let drawings: Vec<_> = archive.entries.iter().filter(|part| part.name.ends_with(".vml")).map(|part| support::d1::part_text(&file, &part.name)).collect();
+    assert_eq!(drawings.len(), 2);
+    for drawing in &drawings {
+        let mut numbers: Vec<_> = drawing.split("\"_x0000_s").skip(1).filter_map(|rest| rest.split('"').next()).collect();
+        numbers.sort_unstable();
+        let count = numbers.len();
+        numbers.dedup();
+        assert_eq!((count, numbers.len()), (3, 3), "{drawing}");
+    }
+}
+
 /// Code gives controls another place, size and font, and hides and shows them: in the file they are so too, in
 /// each of its places (dc-etcxb).
 #[cfg(not(target_arch = "wasm32"))]

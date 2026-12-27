@@ -2186,10 +2186,15 @@ impl WorkbookAutomation {
             let definitions = session.host().model().definitions();
             let mut controls = definitions.controls(sheet).to_vec();
             // Each sheet's controls have identities of their own block of 1,024.
+            let host = session.host();
+            let active_x: std::collections::BTreeSet<u32> = host.model().sheets().iter()
+                .flat_map(|entry| host.active_x_controls(entry.id()))
+                .map(|control| control.id / 1024 * 1024)
+                .collect();
             let id = match controls.iter().map(|control| control.id).max() {
                 Some(last) => last + 1,
                 None => (1..).map(|block: u32| block * 1024)
-                    .find(|block| !definitions.all_controls().any(|(_, held)| held.iter().any(|control| control.id / 1024 * 1024 == *block)))
+                    .find(|block| !definitions.all_controls().any(|(_, held)| held.iter().any(|control| control.id / 1024 * 1024 == *block)) && !active_x.contains(block))
                     .expect("a free block") + 1,
             };
             added = Some(id);

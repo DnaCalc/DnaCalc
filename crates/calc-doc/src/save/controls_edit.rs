@@ -279,6 +279,23 @@ pub struct ActiveXPlace {
     pub auto_load: Option<bool>,
 }
 
+impl ActiveXPlace {
+    /// Give `control` what is said here.
+    pub fn put_on(&self, control: &mut crate::SheetActiveXControl) {
+        if self.anchor.is_some() {
+            control.anchor = self.anchor;
+        }
+        control.hidden = self.hidden.unwrap_or(control.hidden);
+        control.prints = self.prints.unwrap_or(control.prints);
+        control.auto_load = self.auto_load.unwrap_or(control.auto_load);
+        for (own, held) in [(&mut control.linked_cell, &self.linked_cell), (&mut control.list_fill_range, &self.list_fill_range)] {
+            if let Some(held) = held {
+                own.clone_from(held);
+            }
+        }
+    }
+}
+
 /// Write the changed `places` of ActiveX controls of `sheet`, by the identifiers of their shapes: in the
 /// worksheet's `controls`, the legacy drawing and the hidden shape in the sheet's drawing.
 pub(super) fn place_active_x(

@@ -871,6 +871,8 @@ impl State {
             return;
         }
         self.macros.code_revision = revision;
+        // The new project makes the controls on the sheets again, from what they keep.
+        self.session_mut().keep_controls();
         let has_project = self.session().host().has_vba_project();
         self.macros.has_project = has_project;
         self.macros.epoch += 1;
