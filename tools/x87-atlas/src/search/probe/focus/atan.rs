@@ -49,11 +49,7 @@ fn parts(t: Big, c: &[Big]) -> (Big, Big, Big, Big, Big) {
         m: t.m >> 64 << 64,
         ..t
     }));
-    let v = if c.len() == 4 {
-        cut(z.mul(z))
-    } else {
-        rn(z.mul(z))
-    };
+    let v = cut(z.mul(z));
     let half = |i: usize| {
         let h = if c.len() == 6 {
             rn(abs(c[i + 2]).add(cut(v.mul(abs(c[i + 4])))))

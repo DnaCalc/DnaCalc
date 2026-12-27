@@ -2273,8 +2273,8 @@ fn f2xm1_table64(u: &Unpacked, cw: u16) -> Ext80 {
 
 /// Intel FPATAN uses t - t^3 G(t^2). The minimax fits for atan(t)/t
 /// were starting values. Inner roundings on INTEL-6-60 constrain the
-/// table coefficients. The last still has a range, and direct-path
-/// counterexamples remain (dc-gj1cr.6, docs/x87-atlas/CLAIMS.md).
+/// table coefficients. The last still has a range, as do the higher
+/// direct terms (dc-gj1cr.6, docs/x87-atlas/CLAIMS.md).
 const FPATAN_SMALL: [Big; 6] = [
     Big { neg: false, e: -2, m: 0xAAAA_AAAA_AAAA_AAA8_6000_0000_0000_0000 },
     Big { neg: true, e: -3, m: 0xCCCC_CCCC_CCCC_2D6E_6000_0000_0000_0000 },
@@ -2295,12 +2295,10 @@ const FPATAN_TABLE: [Big; 4] = [
 fn fpatan_correction(t: Big, c: &[Big]) -> Big {
     let t64 = Big { m: t.m >> 64 << 64, ..t };
     let z = near64(t.mul(t64));
-    // The direct series has six terms. The four-term table series
-    // cuts the fourth power and rounds the odd sum before multiplying
-    // it by z. Rounding the fourth power leaves incompatible bounds
-    // on the third coefficient.
+    // Both paths cut the fourth power. Only the four-term table
+    // series rounds the odd sum to 64 bits before multiplying by z.
     let table = c.len() == 4;
-    let z2 = if table { cut67(z.mul(z)) } else { near64(z.mul(z)) };
+    let z2 = cut67(z.mul(z));
     let half = |i: usize| {
         let tail = if c.len() == 6 {
             near64(c[i + 2].add(cut67(z2.mul(c[i + 4]))))
@@ -4261,6 +4259,21 @@ mod tests {
         // A fit to just the paired instructions lost this FSIN case.
         let x = value(0x3ffc_d4d3_2801_d23c_e447);
         assert_eq!(intel::ext_sin(&x, 0x173f), value(0x3ffc_d34b_c257_2d3f_9eec));
+    }
+
+    /// INTEL-6-60. Rounding the fourth power in the direct series
+    /// moves the result in opposite directions on these inputs.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn intel_fpatan_direct_fourth_power() {
+        let value = |h: u128| pack_raw(false, (h >> 64) as u16, h as u64);
+        for (y, x, cw, expected) in [
+            (0x3ffb_92f4_82c4_9080_0b69, 0x3fff_ddd1_9343_8a05_2164, 0x173f, 0x3ffa_a980_e3dd_24e3_3dbf),
+            (0x3ffa_ae86_2acc_4c7e_d10d, 0x3fff_93a8_80fe_24da_41c6, 0x173f, 0x3ffa_9738_6b64_c689_4b9d),
+            (0x3ffa_9769_c196_3fd4_978a, 0x3fff_8132_83cf_0fca_651e, 0x173f, 0x3ffa_95f1_612f_2d31_98dc),
+        ] {
+            assert_eq!(intel::ext_fpatan(&value(y), &value(x), cw), value(expected));
+        }
     }
 
     /// INTEL-6-60. Two successive cosine correction midpoints in the

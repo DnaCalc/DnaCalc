@@ -212,11 +212,27 @@ and seed 6250. On INTEL-6-60, fresh seed 6252 with 5,000 draws and
 neighbour checks. Of those 192 inputs, 16 differed before and 0
 after in any of the four rounding modes.
 
-The direct path through 3/64 still has counterexamples. Seed 6251
+The direct path through 3/64 also had counterexamples. Seed 6251
 found y = `3ffb:92f482c490800b69`, x = `3fff:ddd193438a052164`.
 Under RD the processor returned `3ffa:a980e3dd24e33dbf` and the
-model `3ffa:a980e3dd24e33dc0`. The table change leaves that
-separate polynomial alone.
+earlier model `3ffa:a980e3dd24e33dc0`. Another direct input,
+y = `3ffa:ae862acc4c7ed10d`, x = `3fff:93a880fe24da41c6`,
+moved the other way under RD. The processor gave
+`3ffa:97386b64c6894b9d` and the model `3ffa:97386b64c6894b9c`.
+
+Cutting z² to 67 bits on both paths explains both directions.
+For the direct polynomial the odd sum must still be cut. Rounding
+that sum breaks 111 of the recorded direct questions even with
+the corrected fourth power. No direct coefficient changed.
+With the others held fixed, the last even coefficient still admits
+changes from −281,530 to +25,824 units. The last odd term is much
+less constrained.
+
+Solve for inputs where changing the fourth power actually changes
+the rounded combined polynomial and crosses a final boundary.
+Five new pairs (7482) plus their neighbours, reflections and swaps
+gave 14 differences on 120 inputs before, 0 after across the four
+rounding modes. See `intel_fpatan_direct_fourth_power`.
 
 ### Intel F2XM1 small inner sums (2026-12-27)
 
