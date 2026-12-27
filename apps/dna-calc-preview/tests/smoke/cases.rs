@@ -28690,6 +28690,145 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    Case {
+        name: "Classic edits in the formula bar from the place that was clicked, and the arrow keys move the caret there",
+        actions: &[
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Click("[data-cell=C5]"),
+            Action::Keys("grid", "one two\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C5]", "one two")),
+            Action::Click("[data-cell=C5]"),
+            Action::Wait(Check::Value("formula-bar", "one two")),
+            Action::ClickInset("formula-bar", 1),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::KeyChord("", "\u{e014}"),
+            Action::KeyChord("", "\u{e014}"),
+            Action::KeyChord("", "\u{e012}"),
+            Action::KeyChord("", "X"),
+            Action::Wait(Check::Value("formula-bar", "oXne two")),
+            Action::Wait(Check::Value("name-box", "C5")),
+            Action::KeyChord("", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C5]", "oXne two")),
+            // Escape leaves the cell as it was, and a click on another cell enters the text and goes there.
+            Action::Click("[data-cell=C5]"),
+            Action::Wait(Check::Value("formula-bar", "oXne two")),
+            Action::ClickInset("formula-bar", 1),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::KeyChord("", "\u{e017}"),
+            Action::Wait(Check::Value("formula-bar", "Xne two")),
+            Action::KeyChord("", "\u{e00c}"),
+            Action::Wait(Check::Text("mode", "Ready")),
+            Action::Wait(Check::Text("[data-cell=C5]", "oXne two")),
+            Action::ClickInset("formula-bar", 1),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::Click("[data-cell=D9]"),
+            Action::Wait(Check::Value("name-box", "D9")),
+        ],
+        checks: &[Check::Text("mode", "Ready"), Check::Text("[data-cell=C5]", "oXne two"), Check::Text("[data-cell=D9]", "")],
+    },
+    Case {
+        name: "Classic keeps a click behind the keys before it, and gives the grid the keyboard while an entry is on its way",
+        actions: &[
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Value("name-box", "B2")),
+            // All in one turn of the page, before the editor of the first key is there.
+            Action::Wait(Check::Js("keys, a click and keys in one turn", r#"(() => {
+                const grid = document.querySelector('[data-dnacalc=grid]');
+                const type = text => { for (const key of text) document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); };
+                type('left');
+                const cell = document.querySelector('[data-cell=D4]'), box = cell.getBoundingClientRect();
+                const at = { bubbles: true, cancelable: true, button: 0, buttons: 1, pointerType: 'mouse', pointerId: 1, clientX: box.left + 9, clientY: box.top + 9 };
+                cell.dispatchEvent(new PointerEvent('pointerdown', at));
+                cell.dispatchEvent(new PointerEvent('pointerup', { ...at, buttons: 0 }));
+                cell.dispatchEvent(new MouseEvent('click', { ...at, buttons: 0 }));
+                type('right');
+                return true;
+            })()"#)),
+            Action::Wait(Check::Text("[data-cell=B2]", "left")),
+            Action::Wait(Check::Value("[data-cell=D4] [data-dna-editor] textarea", "right")),
+            Action::Wait(Check::Js("Enter gives the grid the keyboard at once", r#"(() => {
+                if (window.dnaAfterEnter === undefined) {
+                    window.dnaAfterEnter = '';
+                    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+                    queueMicrotask(() => queueMicrotask(() => setTimeout(() => window.dnaAfterEnter = document.activeElement.dataset.dnacalc)));
+                }
+                return window.dnaAfterEnter === 'grid';
+            })()"#)),
+            Action::Wait(Check::Text("[data-cell=D4]", "right")),
+            Action::Wait(Check::Value("name-box", "D5")),
+            // Text composed after F2 goes in at the caret.
+            Action::Click("[data-cell=D4]"),
+            Action::Wait(Check::Value("name-box", "D4")),
+            Action::Typed("\u{e032}\u{e011}", 0),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::InsertText("", "漢"),
+            Action::KeyChord("", "\u{e007}"),
+        ],
+        checks: &[Check::Text("[data-cell=D4]", "漢right"), Check::Text("[data-cell=B2]", "left"), Check::Value("name-box", "D5")],
+    },
+    // Excel 16.0.20729, 27 December 2026 (dc-kiafv).
+    Case {
+        name: "Classic enters typed text on a key that moves on the sheet, and points with Home, End and Page Down in a formula",
+        actions: &[
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Click("[data-cell=C1]"),
+            Action::Keys("grid", "1\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C1]", "1")),
+            Action::Click("[data-cell=C5]"),
+            Action::Typed("abc", 0),
+            Action::Wait(Check::Text("mode", "Enter")),
+            // Delete and Insert do nothing, End enters and stays.
+            Action::Typed("\u{e017}\u{e016}d\u{e010}", 0),
+            Action::Wait(Check::Text("[data-cell=C5]", "abcd")),
+            Action::Wait(Check::Value("name-box", "C5")),
+            Action::Typed("e", 0),
+            Action::Wait(Check::Text("mode", "Enter")),
+            Action::KeyChord("\u{e009}", "\u{e013}"),
+            Action::Wait(Check::Text("[data-cell=C5]", "e")),
+            Action::Wait(Check::Value("name-box", "C1")),
+            Action::Click("[data-cell=C5]"),
+            Action::Typed("f", 0),
+            Action::Wait(Check::Text("mode", "Enter")),
+            Action::KeyChord("\u{e008}", "\u{e011}"),
+            Action::Wait(Check::Text("[data-cell=C5]", "f")),
+            Action::Wait(Check::Attr("[data-cell=A5]", "aria-selected", "true")),
+            Action::Wait(Check::Value("name-box", "C5")),
+            Action::Click("[data-cell=C5]"),
+            Action::Typed("=1+\u{e011}", 0),
+            Action::Wait(Check::Value("[data-cell=C5] [data-dna-editor] textarea", "=1+A5")),
+            Action::Wait(Check::Text("mode", "Point")),
+            Action::Typed("+\u{e010}\u{e015}", 0),
+            Action::Wait(Check::Value("[data-cell=C5] [data-dna-editor] textarea", "=1+A5+C1048576")),
+            Action::Typed("\u{e00c}", 0),
+            Action::Wait(Check::Text("mode", "Ready")),
+            Action::Typed("=1+\u{e00f}", 0),
+            Action::Wait(Check::Js("Page Down points one page below", "(() => { const cell = /^=1\\+C(\\d+)$/.exec(document.querySelector('[data-dna-editor] textarea')?.value); return cell && +cell[1] > 10 && +cell[1] < 100; })()")),
+            Action::Typed("\u{e00c}", 0),
+            Action::Wait(Check::Text("mode", "Ready")),
+            Action::Typed("g\u{e00f}", 0),
+            Action::Wait(Check::Js("Page Down enters and goes a page down", "/^C(\\d+)$/.exec(document.querySelector('[data-dnacalc=name-box]').value)?.[1] > 10")),
+            Action::KeyChord("\u{e009}", "\u{e011}"),
+            Action::Wait(Check::Value("name-box", "A1")),
+            // With a second sheet, Ctrl+Page Down enters the text and goes there, also after F2.
+            Action::Click("new-sheet"),
+            Action::Wait(Check::Text("[aria-label='Worksheets'] [aria-current=true]", "Sheet2")),
+            Action::Click("[aria-label='Worksheets'] button:nth-of-type(1)"),
+            Action::Wait(Check::Text("[aria-label='Worksheets'] [aria-current=true]", "Sheet1")),
+            Action::Click("[data-cell=C5]"),
+            Action::Typed("\u{e032}", 0),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::Typed("h", 0),
+            Action::KeyChord("\u{e009}", "\u{e00f}"),
+            Action::Wait(Check::Text("[aria-label='Worksheets'] [aria-current=true]", "Sheet2")),
+            Action::Wait(Check::Text("mode", "Ready")),
+            Action::Typed("i\u{e007}", 0),
+            Action::Wait(Check::Text("[data-cell=A1]", "i")),
+            Action::KeyChord("\u{e009}", "\u{e00e}"),
+            Action::Wait(Check::Text("[aria-label='Worksheets'] [aria-current=true]", "Sheet1")),
+        ],
+        checks: &[Check::Text("[data-cell=C5]", "gh"), Check::Text("mode", "Ready"), Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -28702,7 +28841,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 733;
+const DIALOG_CASES: usize = 736;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -33375,4 +33514,7 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("chart-range-drag", 730),
     dialog_single_case("press-selects", 731),
     dialog_single_case("chart-part-formats", 732),
+    dialog_single_case("classic-formula-bar-click", 733),
+    dialog_single_case("classic-click-behind-keys", 734),
+    dialog_single_case("classic-keys-leave-entry", 735),
 ];

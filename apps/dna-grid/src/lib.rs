@@ -1687,14 +1687,33 @@ fn formula_bar_pointing(
         if input.alt || input.meta || input.alt_graph || input.composing {
             return false;
         }
-        if input.ctrl {
-            let editor = focused_cell().or_else(|| assist.has_focus().then_some(assist));
-            return editor.is_some_and(|editor| point_edge.key(editor, input));
+        let Some(editor) = focused_cell().or_else(|| assist.has_focus().then_some(assist)) else { return false };
+        let arrow = dna_formula_ui::formula_field::point_arrow_direction(&input.key).is_some();
+        if input.ctrl || arrow && untrack(|| session.end_mode()) && editor.can_pick_reference() {
+            session.consume_end_mode();
+            return point_edge.key(editor, input) || leave_entry_by_key(session, editor, input);
+        }
+        // Excel's other keys that point at a cell (16.0.20729, dc-kiafv).
+        if session.mode() != InputMode::Edit && editor.can_pick_reference() {
+            let page = || paging::in_view(session).map_or(1, |Area(first, last)| (last.2 - first.2).max(1));
+            let pointed = match input.key.as_str() {
+                "Home" => editor.point_from(input.shift, |(row, _)| (row, 1)),
+                "PageDown" => editor.point_from(input.shift, |(row, column)| (row.saturating_add(page()), column)),
+                "PageUp" => editor.point_from(input.shift, |(row, column)| (row.saturating_sub(page()), column)),
+                "End" if !input.shift => {
+                    session.toggle_end_mode();
+                    true
+                }
+                _ => false,
+            };
+            if pointed {
+                return true;
+            }
         }
         if !assist.has_focus() {
             return false;
         }
-        let picked = assist.point_arrow(&input.key, input.shift);
+        let picked = assist.point_arrow(&input.key, input.shift) || leave_entry_by_key(session, assist, input);
         if !picked && matches!(input.key.as_str(), "Home" | "End" | "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight") {
             session.start_caret_edit();
         }
@@ -1769,42 +1788,55 @@ fn InlineCellEditor(
     on_cleanup(move || {
         mounted_editor.try_set(None);
     });
-    // Excel's in-cell keys: in Enter mode an arrow that cannot point at a cell, or Home, enters the draft
-    // and moves the selection, as Enter does; Edit mode leaves the arrows to the caret.
+    // While the entry is on its way the worksheet has the keyboard already: text composed now is for the next cell, and this
+    // field goes away with the answer, in the middle of a composition perhaps. A refused entry gets the keyboard back.
+    let grid = session.mounted::<autofit::GridElement>().0;
+    Effect::new(move |lent: Option<bool>| {
+        let sent = matches!(session.seam(), dna_kit::Seam::Queued | dna_kit::Seam::Previewing | dna_kit::Seam::Committing);
+        let options = web_sys::FocusOptions::new();
+        options.set_prevent_scroll(true);
+        if sent && assist.has_focus() && let Some(grid) = grid.get_untracked() {
+            let _ = grid.focus_with_options(&options);
+            return true;
+        }
+        if !sent && lent == Some(true) {
+            take_back_keys(session, assist);
+            return false;
+        }
+        lent.unwrap_or(false)
+    });
+    let focused = window_event_listener(leptos::ev::focusin, move |_| take_back_keys(session, assist));
+    on_cleanup(move || focused.remove());
     let on_key = Callback::new(move |event: leptos::ev::KeyboardEvent| {
         if matches!(event.key().as_str(), "Backspace" | "Delete" | "F2") && !session.awaiting_input() {
             untrack(|| keep_percent(session, assist, percent));
         }
+        // The browser would scroll the sheet away from the entry.
+        if matches!(event.key().as_str(), "PageDown" | "PageUp") && !event.ctrl_key() && !event.meta_key() {
+            event.prevent_default();
+        }
         // After Enter the editor can still show the entry being committed. An arrow then belongs to
         // the worksheet and waits its turn with the other keys.
-        if session.mode() != InputMode::Enter || session.awaiting_input()
-            || event.ctrl_key() || event.alt_key() || event.meta_key() || event.is_composing()
-        {
-            return;
+        if leave_entry_by_key(session, assist, &dna_kit::session::key_input(&event)) {
+            event.prevent_default();
+            event.stop_propagation();
         }
-        let command = match (event.key().as_str(), event.shift_key()) {
-            ("ArrowDown", false) => "grid.move-down",
-            ("ArrowUp", false) => "grid.move-up",
-            ("ArrowLeft", false) => "grid.move-left",
-            ("ArrowRight", false) => "grid.move-right",
-            ("ArrowDown", true) => "grid.extend-down",
-            ("ArrowUp", true) => "grid.extend-up",
-            ("ArrowLeft", true) => "grid.extend-left",
-            ("ArrowRight", true) => "grid.extend-right",
-            // Excel 16.0.20625 enters the draft and goes to column A (dc-kiafv).
-            ("Home", false) => "grid.row-start",
-            _ => return,
-        };
-        event.prevent_default();
-        event.stop_propagation();
-        session.commit_edit_then(move || {
-            let _ = session.command(command);
-        });
     });
     view! {
         <div class="dna-inline-editor" data-dna-editor="true"
             on:keydown:capture=move |event: leptos::ev::KeyboardEvent| {
                 // While the entry is on its way, Undo is the worksheet's and no longer this field's.
+                // Keys that point at a cell in a formula, before the field takes them for its caret.
+                let points = matches!(event.key().as_str(), "Home" | "End" | "PageDown" | "PageUp")
+                    || event.key().starts_with("Arrow") && untrack(|| session.end_mode());
+                if points && !session.awaiting_input() && !assist.popup.with_untracked(dna_formula_ui::editor::Popup::is_open)
+                    && assist.can_pick_reference()
+                    && session.local::<dna_kit::formula_bar::FormulaBar>().point(&dna_kit::session::key_input(&event))
+                {
+                    event.prevent_default();
+                    event.stop_propagation();
+                    return;
+                }
                 let chord = (event.ctrl_key() || event.meta_key()) && !event.alt_key() && matches!(event.key().as_str(), "z" | "Z" | "y" | "Y");
                 if chord && session.awaiting_input() && session.key(&dna_kit::session::key_input(&event), dna_kit::Focus::Stage) {
                     event.prevent_default();
@@ -1836,6 +1868,29 @@ fn InlineCellEditor(
             {assist.anchored_field(Signal::derive(Vec::new), Some(on_key), 1, "")}
         </div>
     }.into_any()
+}
+
+/// Excel's keys while text is typed over a cell: in Enter mode a key that moves on the sheet, and cannot point at a cell in a
+/// formula, enters the draft and then moves, with Ctrl and Shift as well. In Edit mode these keys are the caret's, except that
+/// Ctrl+Page Up and Ctrl+Page Down enter a text and go to the next sheet. (What they do to a formula there was not asked of Excel.)
+fn leave_entry_by_key(session: Session, editor: FormulaAssist, input: &dna_kit::KeyInput) -> bool {
+    let moves = matches!(input.key.as_str(),
+        "ArrowDown" | "ArrowUp" | "ArrowLeft" | "ArrowRight" | "Home" | "End" | "PageDown" | "PageUp");
+    let next_sheet = input.ctrl && matches!(input.key.as_str(), "PageDown" | "PageUp")
+        && session.edit().is_some_and(|draft| !draft.text.starts_with('='));
+    let leaves = match session.mode() {
+        InputMode::Enter => moves,
+        InputMode::Edit => next_sheet,
+        _ => false,
+    };
+    if !leaves || input.alt || input.composing || session.awaiting_input()
+        || editor.can_pick_reference()
+    {
+        return false;
+    }
+    let input = input.clone();
+    session.commit_edit_then(move || { session.key(&input, dna_kit::Focus::Stage); });
+    true
 }
 
 /// The one in-cell editor of a draft stays the same element for the whole draft. The worksheet
@@ -1891,6 +1946,19 @@ fn EditorSlot(session: Session, mounted_editor: RwSignal<Option<FormulaAssist>, 
         }
     });
     view! { <span class="dna-editor-slot" node_ref=slot></span> }
+}
+
+/// The worksheet got the keyboard while an entry is open in a cell, from a message that was closed for example: the entry's
+/// editor takes it, with its caret where it was.
+fn take_back_keys(session: Session, assist: FormulaAssist) {
+    let on_grid = document().active_element().is_none_or(|active| active.matches("[data-dnacalc=grid], body").unwrap_or(false));
+    if on_grid && !session.awaiting_input() && session.edit().is_some_and(|draft| draft.surface == EditSurface::Cell)
+        && let Some(field) = assist.field.get_untracked().filter(|field| field.is_connected())
+    {
+        let options = web_sys::FocusOptions::new();
+        options.set_prevent_scroll(true);
+        let _ = field.focus_with_options(&options);
+    }
 }
 
 fn heading_area(at: Key, rows: bool, first: u32, last: u32) -> Area {
@@ -2065,11 +2133,7 @@ fn heading_press(session: Session, state: HeadingDragState, event: &leptos::ev::
             select_pressed_heading(session, heading, action);
         }
     };
-    if session.mode().editing() && !session.awaiting_input() {
-        session.commit_edit_then(select);
-    } else {
-        session.after_input(select);
-    }
+    session.leave_entry_then(|| false, select);
 }
 
 /// A press that brings the menu: on a Mac, Control with the only button.
@@ -2729,11 +2793,8 @@ fn worksheet(
                 }
             }
         };
-        if entering && !session.awaiting_input() {
-            session.commit_edit_then(select);
-        } else {
-            session.after_input(select);
-        }
+        let gesture = point_gesture(event);
+        session.leave_entry_then(move || point_fields.pick(|editor| editor.point_click(key.2, key.3, gesture)), select);
     };
     let paint_dragged = move |event: &leptos::ev::PointerEvent| {
         if editable && event.button() == 0 && painted_drag.get_untracked()

@@ -31,6 +31,17 @@ fn in_cell_editor(event: &web_sys::Event) -> bool {
         .is_some_and(|element| element.closest("[data-dna-editor]").is_ok_and(|editor| editor.is_some()))
 }
 
+/// Holds back what was typed before while a composition lasts in the grid: an entry that opens its editor now would take the
+/// keyboard and break the composition off.
+#[derive(Clone, Copy)]
+struct Composing(StoredValue<Option<Box<dyn FnOnce(())>>, LocalStorage>);
+
+impl Default for Composing {
+    fn default() -> Self {
+        Self(StoredValue::new_local(None))
+    }
+}
+
 /// `beforeinput` on the grid: text starts or continues the entry; nothing else edits the grid.
 /// A composition's own steps cannot be refused; [`composed`] takes their result.
 pub(super) fn before_input(session: Session, event: &web_sys::InputEvent) {
@@ -40,6 +51,10 @@ pub(super) fn before_input(session: Session, event: &web_sys::InputEvent) {
     }
     let kind = event.input_type();
     if kind == "insertCompositionText" || event.is_composing() {
+        let held = session.mounted::<Composing>().0;
+        if on_grid(event) && held.with_value(Option::is_none) {
+            held.set_value(Some(Box::new(session.before_next_input(|()| ()))));
+        }
         return;
     }
     event.prevent_default();
@@ -67,5 +82,8 @@ pub(super) fn composed(session: Session, event: &web_sys::CompositionEvent) {
     }
     if let Some(text) = event.data().filter(|text| !text.is_empty()) {
         session.type_on_stage(&text);
+    }
+    if let Some(go_on) = session.mounted::<Composing>().0.try_update_value(Option::take).flatten() {
+        go_on(());
     }
 }
