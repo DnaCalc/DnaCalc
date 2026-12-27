@@ -270,6 +270,9 @@ pub struct ChartSeriesTexts {
     pub name: String,
     pub categories: String,
     pub values: String,
+    /// The sizes of a bubble series. New in 1.101.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub sizes: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

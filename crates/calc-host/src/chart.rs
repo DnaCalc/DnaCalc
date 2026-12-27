@@ -1999,7 +1999,7 @@ pub(crate) fn prepare_series(
 fn series_can_change(plot: &calc_doc_model::ChartPlot) -> Result<(), String> {
     if !matches!(
         plot.kind.as_str(),
-        "barChart" | "lineChart" | "areaChart" | "pieChart" | "doughnutChart" | "scatterChart" | "radarChart"
+        "barChart" | "lineChart" | "areaChart" | "pieChart" | "doughnutChart" | "scatterChart" | "radarChart" | "bubbleChart"
     ) {
         return Err("Editing series of this chart type is not modelled (dc-zjsg)".into());
     }
@@ -2113,7 +2113,7 @@ pub(crate) fn put_series(
     if let Some(source) = categories {
         let next = match source {
             crate::ChartSeriesSource::Reference(text) if text.trim().is_empty() => None,
-            source => Some(source_data(source, p.kind == "scatterChart")?),
+            source => Some(source_data(source, matches!(p.kind.as_str(), "scatterChart" | "bubbleChart"))?),
         };
         if next.as_ref().map(|data| &data.formula) != changed.categories.as_ref().map(|data| &data.formula) {
             changed.outer_levels = Vec::new();
@@ -2126,6 +2126,9 @@ pub(crate) fn put_series(
     if changed.values.is_none() {
         return Err("Choose a values range for the new series (dc-zjsg)".into());
     }
+    if p.kind == "bubbleChart" && changed.bubble_sizes.is_none() {
+        changed.bubble_sizes = one_size(host, sheet, changed.values.as_ref());
+    }
     let index = changed.index;
     if let Some(i) = position {
         p.series[i] = changed;
@@ -2136,6 +2139,28 @@ pub(crate) fn put_series(
         chart.unique_next += 1;
     }
     Ok(index)
+}
+
+/// The sizes of a bubble series. An empty text draws all bubbles in one size.
+pub(crate) fn sizes_of_text(host: &HostState, sheet: SheetId, text: &str, values: Option<&ChartData>) -> Result<Option<ChartData>, String> {
+    Ok(match source_of_text(text, true)? {
+        None => one_size(host, sheet, values),
+        Some(crate::ChartSeriesSource::Reference(text)) => Some(range_data(host, CellKey::new(sheet, 1, 1).unwrap(), &text, true, false)?),
+        Some(crate::ChartSeriesSource::Literal(data)) => Some(data),
+    })
+}
+
+/// A size of 1 for each value, as Excel writes for Y values without sizes beside them (dc-zjsg.6).
+fn one_size(host: &HostState, sheet: SheetId, values: Option<&ChartData>) -> Option<ChartData> {
+    let values = values?;
+    let count = match &values.formula {
+        None => values.cache.len(),
+        Some(formula) => match host.resolve_reference_text(CellKey::new(sheet, 1, 1).unwrap(), formula) {
+            crate::ReferenceTarget::Area(area) => area.row_count().max(area.column_count()) as usize,
+            _ => values.cache.len().max(1),
+        },
+    };
+    Some(ChartData { cache: vec![Some("1".into()); count], numeric: true, ..Default::default() })
 }
 
 /// The parts of `=SERIES(name, categories, values, order)`, split at the commas outside quotes and brackets.
@@ -3427,35 +3452,41 @@ pub(crate) fn series_formula(series: &calc_doc_model::ChartSeries, number: usize
 
 /// The name, the categories and the values of a series as its `SERIES` formula has them.
 pub fn series_texts(series: &calc_doc_model::ChartSeries) -> [String; 3] {
-    let part = |source: Option<&calc_doc_model::ChartData>, named: bool| {
-        let Some(data) = source else {
-            return String::new();
-        };
-        if let Some(formula) = &data.formula {
-            return excel_reference(formula);
-        }
-        if data.cache.is_empty() {
-            return String::new();
-        }
-        let points = data
-            .cache
-            .iter()
-            .map(|point| {
-                point.as_ref().map(|point| {
-                    if data.numeric {
-                        point.clone()
-                    } else {
-                        format!("\"{}\"", point.replace('"', "\"\""))
-                    }
-                })
-            })
-            .collect::<Option<Vec<_>>>();
-        // A name in words stands without the braces of an array.
-        points
-            .map(|points| if named { points.join(",") } else { format!("{{{}}}", points.join(",")) })
-            .unwrap_or_default()
+    [source_text(series.name.as_ref(), true), source_text(series.categories.as_ref(), false), source_text(series.values.as_ref(), false)]
+}
+
+/// The same for the sizes of a bubble series.
+pub fn sizes_text(series: &calc_doc_model::ChartSeries) -> String {
+    source_text(series.bubble_sizes.as_ref(), false)
+}
+
+fn source_text(source: Option<&calc_doc_model::ChartData>, named: bool) -> String {
+    let Some(data) = source else {
+        return String::new();
     };
-    [part(series.name.as_ref(), true), part(series.categories.as_ref(), false), part(series.values.as_ref(), false)]
+    if let Some(formula) = &data.formula {
+        return excel_reference(formula);
+    }
+    if data.cache.is_empty() {
+        return String::new();
+    }
+    let points = data
+        .cache
+        .iter()
+        .map(|point| {
+            point.as_ref().map(|point| {
+                if data.numeric {
+                    point.clone()
+                } else {
+                    format!("\"{}\"", point.replace('"', "\"\""))
+                }
+            })
+        })
+        .collect::<Option<Vec<_>>>();
+    // A name in words stands without the braces of an array.
+    points
+        .map(|points| if named { points.join(",") } else { format!("{{{}}}", points.join(",")) })
+        .unwrap_or_default()
 }
 /// A sheet name as Excel writes it in a formula: quoted only when it has to be.
 pub(crate) fn excel_reference(canonical: &str) -> String {
