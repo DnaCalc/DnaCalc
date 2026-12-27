@@ -286,6 +286,10 @@ impl WorkbookAutomation {
         if given(5) {
             return Err(AutoError::not_modelled("Range.AutoFilter with a field of a data type (SubField)", "dc-3zb90"));
         }
+        // Without a field there is no arrow to hide.
+        if given(4) && !given(0) {
+            return Err(refused());
+        }
         let button = if given(4) { geometry::boolean(call.arg(4))? } else { true };
         let (field, criteria) = match call.arg(0) {
             AutoValue::Missing | AutoValue::Empty => (FilterField::Toggle, None),

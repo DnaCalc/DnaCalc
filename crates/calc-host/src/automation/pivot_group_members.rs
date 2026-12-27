@@ -78,7 +78,7 @@ impl WorkbookAutomation {
     /// `Range.Group(Start, End, By, Periods)` and `Range.Ungroup` where the range starts in a PivotTable. `None` elsewhere:
     /// then they are the outline's.
     pub(super) fn group_pivot_items(&self, target: &ObjectRef, call: &Call<'_>, group: bool) -> Result<Option<AutoValue>, AutoError> {
-        let (ObjectKey::Range(held) | ObjectKey::RangeView { reference: held, axis: RangeAxis::Cells, .. }) = &target.key else {
+        let (ObjectKey::Range(held) | ObjectKey::RangeView { reference: held, .. }) = &target.key else {
             return Ok(None);
         };
         let reply = self.with_write(|session| {

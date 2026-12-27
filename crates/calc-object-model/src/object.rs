@@ -321,6 +321,21 @@ impl ObjectRef {
     pub fn new(interface: InterfaceId, key: ObjectKey) -> ObjectRef {
         ObjectRef { interface, key }
     }
+    /// What the range counts: rows for `Range.Rows` and what comes from it, else its cells.
+    pub fn range_axis(&self) -> crate::geometry::RangeAxis {
+        match self.key {
+            ObjectKey::RangeView { axis, .. } => axis,
+            _ => crate::geometry::RangeAxis::Cells,
+        }
+    }
+    /// The member that makes each area of a range of several what the range itself counts.
+    pub fn area_view(&self) -> Option<&'static str> {
+        match self.range_axis() {
+            crate::geometry::RangeAxis::Cells => None,
+            crate::geometry::RangeAxis::Rows => Some("Rows"),
+            crate::geometry::RangeAxis::Columns => Some("Columns"),
+        }
+    }
 }
 
 /// What a chart fill applies to. (dc-oxh8w.31)

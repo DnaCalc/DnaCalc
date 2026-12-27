@@ -46,6 +46,9 @@ struct Paging {
     settling: RwSignal<Option<leptos::leptos_dom::helpers::TimeoutHandle>>,
     /// The sheet whose window the runtime was last asked about: a reload asks once per workbook sheet.
     asked: RwSignal<Option<(WorkbookId, Sheet)>>,
+    /// The sheets where another cell became active since their place was last reported. One that is left before that
+    /// comes back with its active cell in view.
+    moved: RwSignal<Vec<(WorkbookId, Sheet)>>,
     /// The window the grid's table shows now (the next one may still be loading).
     shown: RwSignal<Option<(WorkbookId, Area)>>,
     /// Where the scrolling body's top left is on the sheet, in painted pixels from the first
@@ -1219,6 +1222,16 @@ pub(super) fn show_fitted(session: Session) {
     }
 }
 
+/// Another cell of its sheet became active, which may scroll the sheet: what was reported of its place is no longer sure.
+pub(super) fn moved(session: Session, at: Key) {
+    let Some(stamp) = session.stamp() else { return };
+    let here = (stamp.workbook, Sheet(at.0, at.1));
+    let moved = session.mounted::<Paging>().moved;
+    if moved.with_untracked(|moved| !moved.contains(&here)) {
+        moved.update(|moved| moved.push(here));
+    }
+}
+
 /// Tells the runtime where the settled scroll left the top left cell of the active sheet.
 fn report_settled(session: Session) {
     let Some(at) = session.active() else { return; };
@@ -1238,7 +1251,11 @@ fn report_settled(session: Session) {
         window_scroll(session, &grid),
         (geometry.frozen_rows.min(super::PAGE_ROWS), geometry.frozen_columns.min(super::PAGE_COLUMNS)),
     );
-    session.report_scroll(Sheet(at.0, at.1), row, column);
+    let sheet = Sheet(at.0, at.1);
+    session.report_scroll(sheet, row, column);
+    session.mounted::<Paging>().moved.update(|moved| moved.retain(|(workbook, other)| {
+        session.stamp().is_none_or(|stamp| stamp.workbook != *workbook) || *other != sheet
+    }));
 }
 
 /// After a reload the runtime still has the window: asks where it was scrolled on the active sheet, once per workbook
@@ -1253,6 +1270,12 @@ pub(super) fn restore_from_runtime(session: Session) {
     model.asked.set(Some((stamp.workbook, sheet)));
     session.ask_scroll(sheet, move |answer| {
         let Some((row, column, _zoom)) = answer else { return; };
+        if model.moved.with_untracked(|moved| moved.contains(&(stamp.workbook, sheet)))
+            && session.active().is_some_and(|at| Sheet(at.0, at.1) == sheet)
+        {
+            place(session, Key(sheet.0, sheet.1, row.max(1), column.max(1)), true);
+            return;
+        }
         if (row, column) == (1, 1) || session.stamp().is_none_or(|now| now.workbook != stamp.workbook) {
             return;
         }

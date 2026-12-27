@@ -2409,7 +2409,7 @@ impl UserFunction for Probe {
             let model = self.model.upgrade().unwrap();
             if self.refuse {
                 let r = range(&model, "A3");
-                let error = invoke(&model, &r, "Value", vec![]).unwrap_err();
+                let error = invoke(&model, &r, "Value", vec![AutoValue::I4(11)]).unwrap_err();
                 // The projection records the refused call even if its client swallows it.
                 model.record_refusal(&error);
                 assert!(matches!(
@@ -3081,32 +3081,24 @@ fn command_writes_use_one_automation_transaction_and_calculate_real_formulas() {
     assert!(matches!(read.values[2], AutoValue::Bool(true)));
     assert!(matches!(read.values[3], AutoValue::Error(2042)));
     let log = host.session.borrow().intent_log().len();
-    let AutoValue::Array(mut wrong) = array() else {
+    let AutoValue::Array(mut column) = array() else {
         unreachable!()
     };
-    wrong.shape = calc_object_model::AutoArrayShape::Matrix {
+    column.shape = calc_object_model::AutoArrayShape::Matrix {
         rows: 2,
         columns: 1,
         lower: (1, 1),
     };
-    assert!(matches!(
-        invoke_kind(
-            &model,
-            &block,
-            "Value2",
-            InvokeKind::Put,
-            vec![AutoValue::Array(wrong)]
-        ),
-        Err(AutoError::NotModelled {
-            owner: "dc-1nbp.6",
-            ..
-        })
-    ));
-    assert_eq!(
-        host.session.borrow().intent_log().len(),
-        log,
-        "shape refusals are atomic"
-    );
+    column.values.truncate(2);
+    invoke_kind(&model, &block, "Value2", InvokeKind::Put, vec![AutoValue::Array(column)]).unwrap();
+    assert_eq!(host.session.borrow().intent_log().len(), log + 1, "one step");
+    let AutoValue::Array(read) = invoke(&model, &block, "Value2", vec![]).unwrap() else {
+        panic!("array");
+    };
+    let read: Vec<_> = read.values.iter().map(|value| format!("{value:?}")).collect();
+    let once = [AutoValue::R8(7.), AutoValue::text("ordinary text")].map(|value| format!("{value:?}"));
+    assert_eq!(read, [0, 0, 1, 1].map(|at: usize| once[at].clone()), "one column goes across");
+    let log = log + 1;
     // Without a clock a date without its year is refused (dc-r6b20) before any cell is written.
     let AutoValue::Array(mut dated) = array() else {
         unreachable!()
@@ -3130,25 +3122,14 @@ fn command_writes_use_one_automation_transaction_and_calculate_real_formulas() {
         log,
         "a refused text refuses before any cell is written"
     );
-    // A formula through Range.Value in Manual calculation is not measured (E11 ran Automatic).
+    // A formula goes in as Range.Formula enters it, and is calculated.
     let AutoValue::Array(mut formula) = array() else {
         unreachable!()
     };
     formula.values[3] = AutoValue::text("=1+1");
-    assert!(matches!(
-        invoke_kind(
-            &model,
-            &block,
-            "Value2",
-            InvokeKind::Put,
-            vec![AutoValue::Array(formula)]
-        ),
-        Err(AutoError::NotModelled {
-            owner: "dc-1nbp.6",
-            ..
-        })
-    ));
-    assert_eq!(host.session.borrow().intent_log().len(), log);
+    invoke_kind(&model, &block, "Value2", InvokeKind::Put, vec![AutoValue::Array(formula)]).unwrap();
+    let read = invoke(&model, &range(&model, "B21"), "Value2", vec![]).unwrap();
+    assert_eq!(format!("{read:?}"), format!("{:?}", AutoValue::R8(2.)));
     // Other texts read as Excel's E11 puts read them (ww17): a number, a logical, and the text
     // after an apostrophe.
     for (text, expected) in [
@@ -3836,7 +3817,9 @@ fn range_value_uses_current_session_formats_for_held_ranges_and_keeps_unknown_cl
         ("0.00", Some(AutoValue::R8(45292.25))),
         ("hh:mm:ss", Some(AutoValue::R8(45292.25))),
         ("yyyy\\-mm\\-dd", Some(AutoValue::Date(45292.25))),
-        ("[>=1]yyyy-mm-dd;0", None),
+        ("[>=1]yyyy-mm-dd;0", Some(AutoValue::Date(45292.25))),
+        ("0;yyyy-mm-dd", Some(AutoValue::R8(45292.25))),
+        ("yyyy-mm-dd\\", None),
     ] {
         assert!(
             host.session
@@ -6634,8 +6617,7 @@ fn dc_1nbp_6_e11_text_puts_read_back_as_excel() {
 /// E11 in ww7 (Excel 16.0.20527.20196, `ww7-e11-array-puts.json`): seven Range.Value2 puts of
 /// an array into two areas. Each area takes the array as a single-area put does (a 1x1 fills
 /// it, a smaller array leaves #N/A in the cells it does not reach) and the later area wins
-/// where two overlap. A one-row array into two-row areas laid out differently in the second
-/// area and stays refused. Every case reads back A1:G3 exactly as Excel's did, or is refused.
+/// where two overlap. A one-row array into two-row areas runs down the second area. Every case reads back A1:G3 exactly as Excel's did, or is refused.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_1nbp_6_e11_array_puts_into_areas_read_back_as_excel() {
@@ -6692,9 +6674,9 @@ fn dc_1nbp_6_e11_array_puts_into_areas_read_back_as_excel() {
     }
     assert_eq!(
         exact,
-        ["equal-areas", "broadcast", "unequal-height", "unequal-width", "overlap", "overlap-reversed"]
+        ["equal-areas", "broadcast", "unequal-height", "unequal-width", "wide-payload", "overlap", "overlap-reversed"]
     );
-    assert_eq!(refused, ["wide-payload"]);
+    assert!(refused.is_empty(), "{refused:?}");
 }
 
 /// Read a table through a worksheet cell, including the header and the gap between tables.
@@ -10501,20 +10483,20 @@ mod xlc {
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn status_bar_refuses_unmeasured_coercion_without_changing_text() {
+    fn the_status_bar_takes_every_kind_of_value() {
         let (_, model) = setup();
         let app = model.application();
         let put = |value| invoke_kind(&model, &app, "StatusBar", InvokeKind::Put, vec![value]);
         put(AutoValue::text("Working")).unwrap();
-        for value in [AutoValue::Bool(true), AutoValue::I4(1), AutoValue::Null] {
-            assert!(matches!(
-                put(value),
-                Err(AutoError::NotModelled {
-                    owner: "dc-oxh8w.9",
-                    ..
-                })
-            ));
-            assert_eq!(text(&model, &app, "StatusBar"), "Working");
+        // Excel's answers in fixtures/filters-and-sheets.
+        for (value, shown) in [(AutoValue::Bool(true), "TRUE"), (AutoValue::I4(7), "7"), (AutoValue::R8(12.5), "12.5"), (AutoValue::Date(46_024.0), "1/2/2026")] {
+            put(value).unwrap();
+            assert_eq!(text(&model, &app, "StatusBar"), shown);
+        }
+        for value in [AutoValue::text(""), AutoValue::Empty, AutoValue::Null] {
+            put(AutoValue::text("Working")).unwrap();
+            put(value).unwrap();
+            assert!(matches!(invoke(&model, &app, "StatusBar", vec![]), Ok(AutoValue::Bool(false))));
         }
         put(AutoValue::Bool(false)).unwrap();
         assert!(matches!(
@@ -11267,15 +11249,7 @@ fn dc_oxh8w_4__range_insert_and_delete_shift_cells_and_references() {
     assert_eq!(format("E41"), "0.00", "from above");
     call("E41", "Insert", vec![AutoValue::I4(-4121)]).unwrap();
     assert_eq!(format("E41"), "0.00", "default is from above");
-    // Whole rows with CopyOrigin below are refused typed; the sheet is unchanged.
-    assert!(matches!(
-        call(
-            "50:51",
-            "Insert",
-            vec![AutoValue::Missing, AutoValue::I4(1)]
-        ),
-        Err(AutoError::NotModelled { .. })
-    ));
+    call("50:51", "Insert", vec![AutoValue::Missing, AutoValue::I4(1)]).unwrap();
     assert!(matches!(cell_text(&model, "A20"), AutoValue::R8(7.)));
 }
 
@@ -15529,16 +15503,9 @@ fn dc_oxh8w_33_borders_collection_and_inside_edges() {
         invoke(&model, &all, "LineStyle", vec![]).unwrap(),
         AutoValue::Null
     ));
-    assert_eq!(
-        excel_error(put_font(
-            &model,
-            &border(&model, "B2", 11),
-            "LineStyle",
-            AutoValue::I4(1)
-        ))
-        .0,
-        1004
-    );
+    // One cell has no line inside: a put does nothing.
+    put_font(&model, &border(&model, "B2", 11), "LineStyle", AutoValue::I4(1)).unwrap();
+    assert_eq!(i4(&model, &border(&model, "B2", 11), "LineStyle"), -4142);
     let reopened = reopen_formatting(&host);
     assert_eq!(
         i4(&reopened, &border(&reopened, "B2:C3", 11), "LineStyle"),

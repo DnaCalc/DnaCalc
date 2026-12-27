@@ -107,6 +107,7 @@ mod excel4;
 mod mutation;
 mod navigation;
 mod office_controls;
+pub(crate) use office_controls::RibbonState;
 mod ownership;
 mod header_pictures;
 mod pictures;
@@ -1435,6 +1436,7 @@ impl WorkbookAutomation {
         if call.args.is_empty() || call.args.len() > 2 {
             return Err(geometry::bad_count());
         }
+        let mut axis = RangeAxis::Cells;
         let mut range = self.range_argument(access, meta, call.arg(0), sheet)?;
         if sheet.is_some_and(|sheet| range.sheet() != sheet) {
             return Err(AutoError::excel(1004, ""));
@@ -1468,8 +1470,12 @@ impl WorkbookAutomation {
             )
             .expect("valid endpoints");
             range = ReferenceLike::area(GridArea::new(first, last).expect("same worksheet"));
+            // From one row to another it is the rows between them.
+            if let AutoValue::Object(first) = call.arg(0) {
+                axis = first.range_axis();
+            }
         }
-        self.acquire(access, &range, RangeAxis::Cells)
+        self.acquire(access, &range, axis)
     }
     /// Member-independent access and lifetime validation, shared by workbook handlers.
     fn with_target(
@@ -2466,6 +2472,9 @@ impl ObjectModel for WorkbookAutomation {
                 ))
             }) {
                 return refusal;
+            }
+            if let Some(answer) = self.ribbon_bar(target, call) {
+                return answer;
             }
             // An add-in asks this at its start too, when no workbook may be open yet.
             if calc_object_model::command_bars::CommandBars::is_collection(target)

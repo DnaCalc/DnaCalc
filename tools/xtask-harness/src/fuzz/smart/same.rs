@@ -111,12 +111,14 @@ mod tests {
         let list = crate::cell_book::read_questions(&root.join("tools/intel-batch/questions.tsv")).unwrap();
         let known: Vec<_> = list.all.iter().filter(|question| question.kind == "last-bit").map(|question| &question.known).collect();
         assert_eq!((cases.len(), known.len()), (222, 222));
-        // The Intel model misses one EXP (docs/design/x87-in-calc-func.md).
-        for (processor, column, right) in [("Amd", 0, 222), ("Intel", 1, 221)] {
+        for (processor, column) in [("Amd", 0), ("Intel", 1)] {
             let mut settings = usual_settings();
             settings["processor"] = json!(processor);
             let answers = ours(&cases, &settings);
-            assert_eq!(answers.iter().zip(&known).filter(|(answer, known)| answer["value"] == known[column]).count(), right, "{processor}");
+            assert_eq!(answers.len(), cases.len(), "{processor}");
+            for ((case, answer), known) in cases.iter().zip(&answers).zip(&known) {
+                assert_eq!(answer["value"], known[column], "{processor} {}", case.shown());
+            }
         }
     }
 }

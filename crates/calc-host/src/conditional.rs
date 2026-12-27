@@ -257,6 +257,15 @@ pub(crate) fn cell_value(host: &HostState, at: CellKey) -> Option<CalcValue> {
     projected_value(page.cells().first()?.value())
 }
 
+/// [`cell_value`] of many cells, in one projection; an empty cell is not among them.
+pub(crate) fn cell_values(host: &HostState, cells: Vec<CellKey>) -> std::collections::HashMap<CellKey, CalcValue> {
+    if cells.is_empty() {
+        return Default::default();
+    }
+    let Ok(page) = project(host, &ProjectionRequest { cells }) else { return Default::default() };
+    page.cells().iter().filter_map(|cell| Some((cell.at(), projected_value(cell.value())?))).collect()
+}
+
 pub(crate) fn projected_value(value: &ProjectedValue) -> Option<CalcValue> {
     value.shown().map(std::borrow::Cow::into_owned)
 }

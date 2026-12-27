@@ -1341,6 +1341,14 @@ impl FormulaAssist {
         true
     }
 
+    /// Points at the cell that `to` makes of the one pointed at, or of the draft's own: Home and the page keys.
+    pub fn point_from(self, extend: bool, to: impl FnOnce((u32, u32)) -> (u32, u32)) -> bool {
+        let Some((config, text, point)) = self.point_move(Direction::Down, extend) else { return false };
+        let (row, column) = to(point.cursor);
+        self.move_point_to(&config, &text, point, (row.clamp(1, config.rows), column.clamp(1, config.columns)), extend);
+        true
+    }
+
     /// The reference cursor to start the worksheet's Ctrl+arrow data-edge query from.
     pub fn point_edge_origin(self, direction: Direction, extend: bool) -> Option<(u32, u32)> {
         self.point_move(direction, extend).map(|(_, _, point)| point.cursor)

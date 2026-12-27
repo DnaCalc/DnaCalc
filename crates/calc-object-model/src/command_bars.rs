@@ -13,6 +13,8 @@ use std::sync::LazyLock;
 
 type Reply = Result<AutoValue, AutoError>;
 const BAR_LIST: u64 = 1;
+/// `CommandBars("Ribbon")`, which goes only by its name: the collection doesn't count it.
+const RIBBON: u64 = 2;
 /// The owner of what an add-in made, or of its macro: it belongs to no workbook, and stays when one closes.
 pub const NO_WORKBOOK: u64 = 0;
 /// The Cell context menu commands that filter using the active cell.
@@ -639,6 +641,10 @@ impl State {
     fn excel() -> Self {
         let mut state = Self { entries: BTreeMap::new(), next: BAR_LIST, popup: None, revision: 0, action_control: None };
         state.insert(Entry::new(Kind::Bars, None, None));
+        let mut ribbon = Entry::new(Kind::Bar, Some(BAR_LIST), None);
+        (ribbon.builtin, ribbon.position, ribbon.caption) = (true, 1, words("Ribbon"));
+        let ribbon = state.insert(ribbon);
+        debug_assert_eq!(ribbon, RIBBON);
         // The list that the next control goes to, by depth.
         let mut lists = [BAR_LIST; 3];
         for line in &EXCEL.0 {
@@ -710,6 +716,11 @@ impl CommandBars {
     /// Whether `target` is the application's CommandBars collection itself.
     pub fn is_collection(target: &ObjectRef) -> bool {
         target.key == ObjectKey::Host(BAR_LIST) && target.interface == Kind::Bars.interface()
+    }
+
+    /// The ribbon as a command bar.
+    pub fn ribbon(&self) -> ObjectRef {
+        ObjectRef::new(Kind::Bar.interface(), ObjectKey::Host(RIBBON))
     }
 
     /// Whether this call addresses the application's command bars.

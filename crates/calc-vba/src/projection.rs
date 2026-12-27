@@ -271,6 +271,11 @@ pub(crate) fn unwrap_model_object(reference: &VbaObjectRef) -> Option<Rc<ModelOb
         .map(|p| p.0.clone())
 }
 
+/// The object of the model that a value is.
+fn own_object(value: &Variant) -> Option<Rc<ModelObject>> {
+    unwrap_model_object(&value.as_object_ref()?)
+}
+
 pub(crate) fn unwrap_host_document(reference: &VbaObjectRef) -> Option<HostObject> {
     HostObject::from_object_ref(reference).or_else(|| {
         let native = reference.project_field_get(calcvba_bundle::HOST_DOCUMENT_FIELD)?;
@@ -842,7 +847,9 @@ impl ModelObject {
             return answer.map_err(|(number, description)| fault(number, description));
         }
         let new_control = match key {
-            ObjectKey::Report { workbook, sheet, item: ReportItem::OleObjects } if member.name == "Add" => {
+            ObjectKey::Report { workbook, sheet, item }
+                if matches!((item, member.name.as_str()), (ReportItem::OleObjects, "Add") | (ReportItem::Shapes, "AddOLEObject")) =>
+            {
                 let sheet = ObjectKey::Worksheet { workbook: *workbook, sheet: *sheet };
                 if !crate::calcforms::takes_controls(space, &sheet) {
                     let refusal = AutoError::not_modelled("OLEObjects.Add on a sheet without a module of its own", "dc-m2mm5");
@@ -917,7 +924,10 @@ impl ModelObject {
             }
         }
         if let Some(sheet) = new_control
-            && !value.as_object_ref().and_then(|made| unwrap_model_object(&made)).is_some_and(|made| made.run_control(&sheet))
+            && !own_object(&value).and_then(|made| {
+                // Of a shape its control.
+                if member.name == "Add" { Some(made) } else { own_object(&own_object(&made.own_value("OLEFormat")?)?.own_value("Object")?) }
+            }).is_some_and(|made| made.run_control(&sheet))
         {
             return Err(fault(1004, "Cannot insert object."));
         }
@@ -956,7 +966,8 @@ impl ModelObject {
         };
         let place = || Some([side("Left")?, side("Top")?, side("Width")?, side("Height")?]);
         let (Some(class), Some(name), Some(place)) = (self.text_of("progID"), self.text_of("Name"), place()) else { return false };
-        crate::calcforms::add_sheet_control(self.model.identity_space(), sheet, &class, &name, place)
+        let sheet_name = self.own_value("Parent").and_then(|parent| own_object(&parent)?.text_of("Name")).unwrap_or_default();
+        crate::calcforms::add_sheet_control(self.model.identity_space(), sheet, &sheet_name, &class, &name, place)
     }
 
     /// Gives the caller's arguments the values that the call left in them.
@@ -1221,7 +1232,8 @@ impl ModelObject {
         self.invoke_member(member, &[], &[]).map(Some)
     }
 
-    fn enumerate_items(&self) -> Result<Vec<Variant>, api::TypedFault> {
+    /// What `For Each` goes through in a Range: its areas, or their rows or columns, each with how many it gives.
+    fn range_parts(&self) -> Result<Option<Vec<(Rc<ModelObject>, i32)>>, api::TypedFault> {
         check_lease(self.lease)?;
         let d = Descriptor::get();
         // For Range, iterate cells in each area in area order (matches Excel, OBJECT_MODEL.md §9).
@@ -1252,20 +1264,31 @@ impl ModelObject {
                 of: None,
             });
             let area_count = areas_obj.collection_count()?;
-            let mut items = Vec::new();
+            // A range of rows or columns (`Range.Rows`) gives those, of every area.
+            if area_count == 1 {
+                let own = self.self_weak.upgrade().ok_or_else(|| fault(424, "Object required"))?;
+                return Ok(Some(vec![(own, self.collection_count()?)]));
+            }
+            let view = self.object.area_view().and_then(|view| d.member(self.object.interface, view, InvokeKind::Get));
+            let mut areas = Vec::new();
             for a in 1..=area_count {
                 let area_var = areas_obj.collection_item(a)?;
                 let Some(area_ref) = area_var.as_object_ref().and_then(|r| unwrap_model_object(&r))
                 else {
                     return Err(fault(438, "Areas.Item did not return Range"));
                 };
+                let viewed = view.map(|view| area_ref.invoke_member(view, &[], &[])).transpose()?;
+                let area_ref = viewed.and_then(|viewed| viewed.as_object_ref()).and_then(|r| unwrap_model_object(&r)).unwrap_or(area_ref);
                 let cell_count = area_ref.collection_count()?;
-                for c in 1..=cell_count {
-                    items.push(area_ref.collection_item(c)?);
-                }
+                areas.push((area_ref, cell_count));
             }
-            return Ok(items);
+            return Ok(Some(areas));
         }
+        Ok(None)
+    }
+
+    fn enumerate_items(&self) -> Result<Vec<Variant>, api::TypedFault> {
+        let d = Descriptor::get();
         let count = self.collection_count()?;
         let mut items = Vec::with_capacity(count as usize);
         // The axes of a chart have no numbers of their own: a kind, and the group of series they belong to.
@@ -1446,6 +1469,20 @@ impl HostObjectServices for ModelObject {
     fn enumerator(&self, context: &mut api::TypedContext) -> Result<HostEnumerator, i32> {
         if let Some(own) = self.here() {
             return own.enumerator(context);
+        }
+        // The cells of a range are made one at a time: a loop over a whole column often ends early.
+        if let Some(parts) = api::with_native_call(context, || self.range_parts()).map_err(|fault| fault.publish(context))? {
+            let mut parts = parts.into_iter();
+            let (mut part, mut at) = (parts.next(), 0);
+            return Ok(HostEnumerator::new(move |context| {
+                while part.as_ref().is_some_and(|(_, count)| at >= *count) {
+                    (part, at) = (parts.next(), 0);
+                }
+                let Some((range, _)) = &part else { return Ok(None) };
+                at += 1;
+                let item = api::with_native_call(context, || range.collection_item(at)).map_err(|fault| fault.publish(context))?;
+                Ok(Some(api::Value::Variant(item)))
+            }));
         }
         let items = api::with_native_call(context, || self.enumerate_items())
             .map_err(|fault| fault.publish(context))?;

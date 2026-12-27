@@ -153,7 +153,8 @@ pub fn movement_supported(rule: &Validation) -> bool {
         let Some(XmlEvent::Start(root)) = events.next()? else {
             return Ok(false);
         };
-        if !root.name.is(MAIN_NAMESPACE, "dataValidation")
+        let extended = root.name.is(X14_NAMESPACE, "dataValidation");
+        if !(extended || root.name.is(MAIN_NAMESPACE, "dataValidation"))
             || root.attributes.iter().any(|a| {
                 !(a.name.namespace.is_none()
                     && matches!(
@@ -179,6 +180,9 @@ pub fn movement_supported(rule: &Validation) -> bool {
             })
         {
             return Ok(false);
+        }
+        if extended {
+            return Ok(root.attribute("sqref").is_none() && plain_x14(&mut events, rule)?);
         }
         let Some(scope) = root.attribute("sqref") else {
             return Ok(false);
@@ -230,4 +234,48 @@ pub fn movement_supported(rule: &Validation) -> bool {
         }
     };
     check().unwrap_or(false)
+}
+
+/// Whether an `x14:dataValidation`, whose start tag was just read, holds only the formulas of `rule` and its ranges.
+fn plain_x14(events: &mut Events<'_>, rule: &Validation) -> Result<bool, LoadError> {
+    let mut seen = [false; 3];
+    loop {
+        match events.next()? {
+            Some(XmlEvent::Start(e)) if e.attributes.is_empty() => {
+                let slot = match e.name.local.as_str() {
+                    "formula1" if e.name.is(X14_NAMESPACE, "formula1") => 0,
+                    "formula2" if e.name.is(X14_NAMESPACE, "formula2") => 1,
+                    "sqref" if e.name.is(XM_NAMESPACE, "sqref") => 2,
+                    _ => return Ok(false),
+                };
+                if std::mem::replace(&mut seen[slot], true) {
+                    return Ok(false);
+                }
+                if slot == 2 {
+                    let scope = events.text()?;
+                    if scope.trim().is_empty() || scope.split_whitespace().any(|part| super::address::area(part).is_none()) {
+                        return Ok(false);
+                    }
+                    continue;
+                }
+                let mut formulas = 0;
+                loop {
+                    match events.next()? {
+                        Some(XmlEvent::Start(e)) if e.name.is(XM_NAMESPACE, "f") && e.attributes.is_empty() => {
+                            events.text()?;
+                            formulas += 1;
+                        }
+                        Some(XmlEvent::Text(text)) if text.trim().is_empty() => {}
+                        Some(XmlEvent::End(_)) if formulas == 1 => break,
+                        _ => return Ok(false),
+                    }
+                }
+            }
+            Some(XmlEvent::Text(text)) if text.trim().is_empty() => {}
+            Some(XmlEvent::End(_)) => {
+                return Ok(seen == [rule.formula1.is_some(), rule.formula2.is_some(), true]);
+            }
+            _ => return Ok(false),
+        }
+    }
 }

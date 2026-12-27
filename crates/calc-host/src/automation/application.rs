@@ -915,8 +915,21 @@ impl WorkbookAutomation {
             return Err(geometry::bad_count());
         }
         let text = match call.arg(0) {
-            AutoValue::Text(_) => call.arg(0).as_text(),
-            AutoValue::Bool(false) => None,
+            // An empty text gives the bar back to the program, as False does (Excel's answers).
+            AutoValue::Text(_) => call.arg(0).as_text().filter(|text| !text.is_empty()),
+            AutoValue::Bool(false) | AutoValue::Empty | AutoValue::Null => None,
+            AutoValue::Bool(true) => AutoValue::text("TRUE").as_text(),
+            AutoValue::Date(date) => {
+                let region = self.metadata()?.formats.profile
+                    .unwrap_or_else(|| calc_func::locale::format_profile(calc_func::locale::LocaleId::EnUs));
+                let code = region.short_date_pattern.to_ascii_lowercase();
+                let shown = calc_func::cell_text(&region, calc_func::locale::DateSystem::System1900, &calc_value::CalcValue::number(*date), &code)
+                    .map_err(|_| geometry::type_mismatch())?;
+                AutoValue::text(&shown).as_text()
+            }
+            number @ (AutoValue::I2(_) | AutoValue::I4(_) | AutoValue::R4(_) | AutoValue::R8(_) | AutoValue::Currency(_)) => {
+                AutoValue::text(&Self::entry_of(number)?).as_text()
+            }
             _ => {
                 return Err(AutoError::not_modelled(
                     "Application.StatusBar coercion",

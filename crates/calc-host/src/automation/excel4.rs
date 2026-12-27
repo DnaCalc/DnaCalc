@@ -78,6 +78,11 @@ impl WorkbookAutomation {
         });
     }
 
+    /// Whether macros left the ribbon on the screen.
+    pub(super) fn ribbon_shown(&self) -> AutoValue {
+        self.runtime().app.kept.borrow().get(&ribbon_key()).cloned().unwrap_or(AutoValue::Bool(true))
+    }
+
     fn excel4(&self, text: &str) -> Reply {
         if let Some((span, file, open)) = file_reference(text) {
             return self.with_file_open(&file, || {
@@ -98,7 +103,7 @@ impl WorkbookAutomation {
             return Ok(AutoValue::Bool(true));
         }
         if name == "GET.TOOLBAR" && matches!(arguments.as_slice(), ["7", bar] if bar.trim_matches('"').eq_ignore_ascii_case("Ribbon")) {
-            return Ok(self.runtime().app.kept.borrow().get(&ribbon_key()).cloned().unwrap_or(AutoValue::Bool(true)));
+            return Ok(self.ribbon_shown());
         }
         if let Some((function, ..)) = INFORMATION.iter().find(|(_, own, _)| *own == name) {
             let operands = arguments.iter().map(|text| self.excel4_value(text)).collect::<Result<Vec<_>, _>>()?;

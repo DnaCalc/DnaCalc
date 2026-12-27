@@ -1,0 +1,208 @@
+version	16.0.20729 27
+hidden then other	done 2 3 4 6 
+hidden then same	done 3 4 5 
+hidden then all	done 
+hidden no condition	done TrueFalse
+hidden no field	error 1004 AutoFilter method of Range class failed False
+hidden in table	done 2 4 False
+table without arrows	done FalseTrue2 4 
+merged header	done $A$1:$C$6 3
+merged header, second column	done 2 3 4 
+merged after	done True
+unmerged	done
+tall header	done $A$1:$C$6 2 4 6 
+merged rows	done 2 4 6 
+merged rows, blanks	done 2 3 5 6 
+merged sort	error 1004 To do this, all the merged cells need to be the same size. 2
+range sort	done 0 1
+filter sort	done 2 0 5
+filter sort, then a condition	done 2
+filter sort, applied again	done 3,4,0,2,1 3 5 6 
+filter sort, column inserted	done $B$1:$D$6 $C$1:$C$6
+filter sort, key deleted	done $B$1:$C$6 1
+sheet sort	done 0 1
+whole	done
+whole, sizes	40 True 50 15 False 20 12 True 12 2 done
+whole, colors	65535 255  $A$1:$G$15 $A$1:$G$15 done
+whole, formats	done 40 20 255
+whole, values	done 15 8.43 a
+whole, at B2	error 1004 To copy all cells from another worksheet to this worksheet, make sure you paste them into the first cell (A1 or R1C1).
+one row, inside horizontal	done 7:-4142 8:-4142 9:-4142 10:-4142 11:-4142 12:-4142 
+one column, inside vertical	done 7:-4142 8:-4142 9:-4142 10:-4142 11:-4142 12:-4142 
+one cell, inside vertical	done 7:-4142 8:-4142 9:-4142 10:-4142 11:-4142 12:-4142 
+one row selected, no line	done
+one row, weight	done 7:-4142 8:-4142 9:-4142 10:-4142 11:-4142 12:-4142 
+a cell in a merged one	done $F$2:$H$4 $F$2
+through a merged one	done $E$2:$H$4 $E$3
+a column through it	done $F:$H $G$1
+a row through it	done $2:$4 $A$3
+activated	done $2:$4 $F$2
+values =series!R2C2:R6C2	done =SERIES(,,series!$B$2:$B$6,1)
+values ='series'!$B$2:$B$6	done =SERIES(,,series!$B$2:$B$6,1)
+values =series!B2:B6	done =SERIES(,,series!$B$2:$B$6,1)
+values series!R2C2:R6C2	done =SERIES(,,series!$B$2:$B$6,1)
+values =R2C2:R6C2	error 1004 Application-defined or object-defined error =SERIES(,,series!$B$2:$B$6,1)
+values ={1,2,3}	done =SERIES(,,{1,2,3},1)
+values {4,5}	done =SERIES(,,{4,5},1)
+values 7	error 1004 Application-defined or object-defined error =SERIES(,,{4,5},1)
+values =7	error 1004 Application-defined or object-defined error =SERIES(,,{4,5},1)
+values abc	error 1004 Application-defined or object-defined error =SERIES(,,{4,5},1)
+values ={1;2}	done =SERIES(,,{1,2},1)
+values ={"5",6}	done =SERIES(,,{0,6},1)
+values =nowhere!R1C1	done =SERIES(,,nowhere!$A$1,1)e
+categories =series!R2C1:R6C1	done =SERIES(,series!$A$2:$A$6,nowhere!$A$1,1)e
+categories =series!R2C1	done =SERIES(,series!$A$2,nowhere!$A$1,1)e
+categories =(series!R2C1:R3C1,series!R5C1:R6C1)	done =SERIES(,(series!$A$2:$A$3,series!$A$5:$A$6),nowhere!$A$1,1)e
+categories ={"p","q"}	done =SERIES(,{"p","q"},nowhere!$A$1,1)e
+name in numbers	done =SERIES(series!$B$1,{"p","q"},nowhere!$A$1,1)e
+protected, a value	error 1004 The cell or chart you're trying to change is on a protected sheet. To make a change, unprotect the sheet. You might be requested to enter a password.
+again for the person only	done TrueTrueTrueFalse
+then a value	done
+with one thing more	done TrueTrue
+back	done False
+back, a value	error 1004 The cell or chart you're trying to change is on a protected sheet. To make a change, unprotect the sheet. You might be requested to enter a password.
+with a password now	done True
+without it off	done True
+row 9	done 9 2 $B$9
+row 1	done 4 2 $B$4
+row 3	done 4 2 $B$4
+row 4	done 4 2 $B$4
+row 2	done 4 2 $B$4
+column 5	done 4 5
+column 1	done 4 2
+kind General	Double Double Double Double 
+kind [$-F800]dddd, mmmm dd, yyyy	Date Date Date Date 
+kind [$-F400]h:mm:ss AM/PM	Double Double Double Double 
+kind [$-411]ge.m.d	Date Date Date Date 
+kind ggge	Double Double Double Double 
+kind e	Double Double Double Double 
+kind [>=100]0.0;[<0]-0;0	Double Double Double Double 
+kind General" kg"	Double Double Double Double 
+kind [<5]yyyy;0	Date Date Date Date 
+kind [>5]yyyy;0	Date Date Date Date 
+kind [<100]yyyy;[>=50000]yyyy;0	Date Date Date Date 
+kind [=0]yyyy;0	Date Date Date Date 
+kind [Red][>5]yyyy;0	Date Date Date Date 
+kind [h]:mm	Double Double Double Double 
+kind [>5]$0;0	Currency Currency Currency Currency 
+kind [<5]$0;0	Currency Currency Currency Currency 
+kind 0;yyyy	Double Double Double Double 
+kind 0;0;yyyy	Double Double Double Double 
+kind yyyy;0	Date Date Date Date 
+kind @	Double Double Double Double 
+kind 0.00E+00	Double Double Double Double 
+kind # ?/?	Double Double Double Double 
+kind b2yyyy	Date Date Date Date 
+kind mmmmm	Date Date Date Date 
+kind [DBNum1]0	Double Double Double Double 
+kind [Color 12]0	Double Double Double Double 
+kind 0"d"	Double Double Double Double 
+kind \d0	Double Double Double Double 
+kind "d"0	Double Double Double Double 
+array 1 into A20:B21	done 1,2,,,,;4,5,,,,;,,,,,;,,,,,;,,,,,;
+array 2 into A20:B21	done 1,2,,,,;1,2,,,,;,,,,,;,,,,,;,,,,,;
+array 3 into A20:B21	done 1,1,,,,;2,2,,,,;,,,,,;,,,,,;,,,,,;
+array 4 into A20:B21	done 1,2,,,,;1,2,,,,;,,,,,;,,,,,;,,,,,;
+array 5 into A20:B21	done 1,2,,,,;1,2,,,,;,,,,,;,,,,,;,,,,,;
+array 6 into A20:B21	done 1,2,,,,;1,2,,,,;,,,,,;,,,,,;,,,,,;
+array 1 into A20:E24	done 1,2,3,#N/A,#N/A,;4,5,6,#N/A,#N/A,;7,8,9,#N/A,#N/A,;#N/A,#N/A,#N/A,#N/A,#N/A,;#N/A,#N/A,#N/A,#N/A,#N/A,;
+array 2 into A20:E24	done 1,2,3,#N/A,#N/A,;1,2,3,#N/A,#N/A,;1,2,3,#N/A,#N/A,;1,2,3,#N/A,#N/A,;1,2,3,#N/A,#N/A,;
+array 3 into A20:E24	done 1,1,1,1,1,;2,2,2,2,2,;3,3,3,3,3,;#N/A,#N/A,#N/A,#N/A,#N/A,;#N/A,#N/A,#N/A,#N/A,#N/A,;
+array 4 into A20:E24	done 1,2,3,#N/A,#N/A,;1,2,3,#N/A,#N/A,;1,2,3,#N/A,#N/A,;1,2,3,#N/A,#N/A,;1,2,3,#N/A,#N/A,;
+array 5 into A20:E24	done 1,2,3,#N/A,#N/A,;1,2,3,#N/A,#N/A,;1,2,3,#N/A,#N/A,;1,2,3,#N/A,#N/A,;1,2,3,#N/A,#N/A,;
+array 6 into A20:E24	done 1,2,3,#N/A,#N/A,;1,2,3,#N/A,#N/A,;1,2,3,#N/A,#N/A,;1,2,3,#N/A,#N/A,;1,2,3,#N/A,#N/A,;
+array 1 into A20	done 1,,,,,;,,,,,;,,,,,;,,,,,;,,,,,;
+array 2 into A20	done 1,,,,,;,,,,,;,,,,,;,,,,,;,,,,,;
+array 3 into A20	done 1,,,,,;,,,,,;,,,,,;,,,,,;,,,,,;
+array 4 into A20	done 1,,,,,;,,,,,;,,,,,;,,,,,;,,,,,;
+array 5 into A20	done 1,,,,,;,,,,,;,,,,,;,,,,,;,,,,,;
+array 6 into A20	done 1,,,,,;,,,,,;,,,,,;,,,,,;,,,,,;
+array 1 into A20:A22	done 1,,,,,;4,,,,,;7,,,,,;,,,,,;,,,,,;
+array 2 into A20:A22	done 1,,,,,;1,,,,,;1,,,,,;,,,,,;,,,,,;
+array 3 into A20:A22	done 1,,,,,;2,,,,,;3,,,,,;,,,,,;,,,,,;
+array 4 into A20:A22	done 1,,,,,;1,,,,,;1,,,,,;,,,,,;,,,,,;
+array 5 into A20:A22	done 1,,,,,;1,,,,,;1,,,,,;,,,,,;,,,,,;
+array 6 into A20:A22	done 1,,,,,;1,,,,,;1,,,,,;,,,,,;,,,,,;
+array 1 into A20:C20	done 1,2,3,,,;,,,,,;,,,,,;,,,,,;,,,,,;
+array 2 into A20:C20	done 1,2,3,,,;,,,,,;,,,,,;,,,,,;,,,,,;
+array 3 into A20:C20	done 1,1,1,,,;,,,,,;,,,,,;,,,,,;,,,,,;
+array 4 into A20:C20	done 1,2,3,,,;,,,,,;,,,,,;,,,,,;,,,,,;
+array 5 into A20:C20	done 1,2,3,,,;,,,,,;,,,,,;,,,,,;,,,,,;
+array 6 into A20:C20	done 1,2,3,,,;,,,,,;,,,,,;,,,,,;,,,,,;
+array 1 into A20:B21,D20:E21	done 1,2,,1,2,;4,5,,4,5,;,,,,,;,,,,,;,,,,,;
+array 2 into A20:B21,D20:E21	done 1,2,,1,1,;1,2,,2,2,;,,,,,;,,,,,;,,,,,;
+array 3 into A20:B21,D20:E21	done 1,1,,1,2,;2,2,,1,2,;,,,,,;,,,,,;,,,,,;
+array 4 into A20:B21,D20:E21	done 1,2,,1,2,;1,2,,1,2,;,,,,,;,,,,,;,,,,,;
+array 5 into A20:B21,D20:E21	done 1,2,,1,1,;1,2,,2,2,;,,,,,;,,,,,;,,,,,;
+array 6 into A20:B21,D20:E21	done 1,2,,1,1,;1,2,,2,2,;,,,,,;,,,,,;,,,,,;
+status bar Boolean	done String TRUE
+status bar Double	done String 12.5
+status bar Integer	done String 7
+status bar String	done Boolean False
+status bar String	done String words
+status bar Boolean	done String FALSE
+status bar Date	done String 1/2/2026
+status bar Empty	done Boolean False
+status bar Null	done Boolean False
+manual, by Value	done 3 4 5
+manual, after a change	3 5 0
+by Value =H1:H3*2	done =H1:H3*2 =@H1:H3*2 False False 
+by Formula =H1:H3*2	done =H1:H3*2 =@H1:H3*2 False False 
+by Value =H1:H3	done =H1:H3 =@H1:H3 False False 
+by Formula =H1:H3	done =H1:H3 =@H1:H3 False False 
+by Value =SUM(H1:H3*2)	done =SUM(H1:H3*2) =SUM(@H1:H3*2) False False 
+by Formula =SUM(H1:H3*2)	done =SUM(H1:H3*2) =SUM(@H1:H3*2) False False 
+by Value =ROW(H1:H3)	done =ROW(H1:H3) =@ROW(H1:H3) False False 
+by Formula =ROW(H1:H3)	done =ROW(H1:H3) =@ROW(H1:H3) False False 
+by Value =TRANSPOSE(H1:H3)	done =TRANSPOSE(H1:H3) =@TRANSPOSE(@H1:H3) False False 
+by Formula =TRANSPOSE(H1:H3)	done =TRANSPOSE(H1:H3) =@TRANSPOSE(@H1:H3) False False 
+by Value =IF(H1:H3>1,1,2)	done =IF(H1:H3>1,1,2) =IF(@H1:H3>1,1,2) False False 
+by Formula =IF(H1:H3>1,1,2)	done =IF(H1:H3>1,1,2) =IF(@H1:H3>1,1,2) False False 
+by Value =INDEX(H1:H3,2)	done =INDEX(H1:H3,2) =INDEX(H1:H3,2) False False 
+by Formula =INDEX(H1:H3,2)	done =INDEX(H1:H3,2) =INDEX(H1:H3,2) False False 
+by Value =SEQUENCE(3)	done =SEQUENCE(3) =@SEQUENCE(3) False False 
+by Formula =SEQUENCE(3)	done =SEQUENCE(3) =@SEQUENCE(3) False False 
+Find in a function	A2 next nothing 0 / A2 next nothing 0 / A3 next nothing 0
+Find in a function, after a change	A5 next nothing 0 / A2 next nothing 0
+RefersToRange one	done '[Sheet1]by value'!$A$1:$B$2
+RefersToRange both	done '[Sheet1]by value'!$A$1:$B$2,$D$4
+RefersToRange moving	done '[Sheet1]by value'!$A$1:$A$2
+RefersToRange indirect	done '[Sheet1]by value'!$A$1
+RefersToRange words	error 1004 Application-defined or object-defined error 
+RefersToRange number	error 1004 Application-defined or object-defined error 
+RefersToRange rows	done '[Sheet1]by value'!$5:$6
+RefersToRange sheets	error 1004 Application-defined or object-defined error 
+RefersToRange gone	error 1004 Application-defined or object-defined error 
+RefersToRange cross	done '[Sheet1]by value'!$B$2:$C$3
+RefersToRange indexed	done '[Sheet1]by value'!$B$2
+list choice 2	done 2 2 2
+list choice 0	done 0 0 0
+list choice 1	done 1 1 1
+list choice 3	error 1004 Unable to set the Value property of the DropDown class 1 1 1
+list choice -1	error 1004 Unable to set the Value property of the DropDown class 1 1 1
+list box choice 2	done 2 2
+list box choice 0	done 0 0
+list box choice 3	error 1004 Unable to set the Value property of the ListBox class 0 0
+rule, first row deleted	done 1 A2:A4 =$B2>A$1
+rule, two rows deleted	done 1 A1:A3 =$B1>1
+rule, first column deleted	done 1 A1:C1 =A$1=B$1
+rule, first cell deleted	done 2 A3 =#REF!+#REF!
+row inserted, format from below	done 16711680 16711680
+rows inserted, height from below	done 50 50 50 16711680
+column inserted, format from the right	done 16711680 20 20
+Shape.Visible = 1 Integer	done -1
+Shape.Visible = 0 Integer	done 0
+Shape.Visible = 2 Integer	done -1
+Shape.Visible = 0 Integer	done 0
+Shape.Visible = -2 Integer	error -2147024809 The specified value is out of range. 0
+Shape.Visible = 0 Integer	done 0
+Shape.Visible = 5 Integer	done -1
+Shape.Visible = 0 Integer	done 0
+Shape.Visible = True Boolean	done -1
+Shape.Visible = 0 String	done 0
+Shape.Visible = 1 String	done -1
+Shape.Visible = True String	error 13 Type mismatch -1
+Text in a function	1.50 / 27 Dec 2026 / Null
+labels	first 5 second 6 third 7
+saved	done
+end	done

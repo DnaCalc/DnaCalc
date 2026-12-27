@@ -153,7 +153,8 @@ impl FormulaBar {
         }
     }
 
-    pub(crate) fn point(self, key: &KeyInput) -> bool {
+    /// Offers a key to the draft's reference picker.
+    pub fn point(self, key: &KeyInput) -> bool {
         self.point_key.try_get_value().flatten().is_some_and(|point| point(key))
     }
 }

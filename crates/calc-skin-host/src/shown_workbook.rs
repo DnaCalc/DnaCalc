@@ -390,15 +390,30 @@ impl State {
         self.surface_settled.extend(settled);
     }
 
-    /// Takes in what the open workbooks show that the one on show is linked to (dc-z273c), and has what reads it calculated.
+    /// The workbooks whose links this window keeps up: the one on show, and in a program with one window the others too, because
+    /// a link can go through them.
+    fn keeps_links(&self) -> impl Iterator<Item = Rc<RefCell<HostSession>>> + '_ {
+        let others = if self.shelf.follows() { self.open_workbooks() } else { Vec::new() };
+        let others = others.into_iter().filter(|id| *id != self.workbook);
+        others.chain([self.workbook]).filter_map(|id| self.runtime.session_of(id))
+    }
+
+    /// Whether a workbook that a link leads to changed since, so that the next frame has something to take in. Nothing else
+    /// tells the window: Undo in another one calculates nothing.
+    pub(crate) fn links_behind(&self) -> bool {
+        self.keeps_links().any(|session| session.try_borrow().is_ok_and(|session| session.links_behind()))
+    }
+
+    /// Takes in what the open workbooks show that links lead to (dc-z273c), and has what reads it calculated.
     pub(crate) fn follow_linked_books(&mut self) {
-        let Some(session) = self.runtime.session_of(self.workbook) else { return };
-        let Ok(mut session) = session.try_borrow_mut() else { return };
-        if session.links_behind() && session.follow_links() && session.host().calc_mode() != calc_host::CalcMode::Manual {
-            session.dispatch(calc_host::SkinIntent::Calculate {
-                scope: calc_host::CalcScope::Workbook,
-                selection: calc_host::EvalSelection::DirtyAndVolatile,
-            });
+        for session in self.keeps_links() {
+            let Ok(mut session) = session.try_borrow_mut() else { continue };
+            if session.links_behind() && session.follow_links() && session.host().calc_mode() != calc_host::CalcMode::Manual {
+                session.dispatch(calc_host::SkinIntent::Calculate {
+                    scope: calc_host::CalcScope::Workbook,
+                    selection: calc_host::EvalSelection::DirtyAndVolatile,
+                });
+            }
         }
     }
 

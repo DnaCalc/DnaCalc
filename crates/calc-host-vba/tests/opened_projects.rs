@@ -1950,7 +1950,7 @@ fn mutable_owner_multicell_scalar_write_is_one_nested_change() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn mutable_owner_multicell_shape_refusal_is_atomic_and_survives_error_handling() {
+fn one_row_given_to_two_rows_fills_both_in_one_change() {
     for backend in backends() {
         let mut session = opened(&calc_host::blank_package(), "owner.xlsx");
         session.dispatch(SkinIntent::SetCalcMode(calc_host::CalcMode::Manual));
@@ -1958,7 +1958,7 @@ fn mutable_owner_multicell_shape_refusal_is_atomic_and_survives_error_handling()
         enter(&mut session, 1, 11, "2");
         let project = mutable_owner(
             &mut session,
-            "Private Sub Worksheet_Change(ByVal Target As Excel.Range)\n Dim app As Excel.Application\n Set app = Application\n On Error Resume Next\n app.Range(\"D1:E2\").Value2 = app.Range(\"J1:K1\").Value2\n Entries = Entries + 1\nEnd Sub\n",
+            "Private Sub Worksheet_Change(ByVal Target As Excel.Range)\n Dim app As Excel.Application\n Set app = Application\n If Target.Column = 1 Then app.Range(\"D1:E2\").Value2 = app.Range(\"J1:K1\").Value2 Else Entries = Entries + 1\nEnd Sub\n",
             OWNER_STATE,
             10000,
             backend,
@@ -1972,18 +1972,13 @@ fn mutable_owner_multicell_shape_refusal_is_atomic_and_survives_error_handling()
                 .as_number(),
             Some(1.0)
         );
-        let failures = session.workbook_event_failures();
-        assert_eq!(failures.failures.len(), 1);
-        assert!(
-            failures.failures[0].reason.contains("dc-hsa5.12")
-                && failures.failures[0].reason.contains("shape")
-        );
-        for row in [1, 2] {
-            for col in [4, 5] {
-                let at =
-                    calc_value::CellKey::new(session.host().sheets()[0].id(), row, col).unwrap();
-                assert!(session.host().model().cell(at).is_none());
-            }
+        assert!(session.workbook_event_failures().failures.is_empty(), "{:?}", session.workbook_event_failures());
+        let sheet = session.host().sheets()[0].id();
+        for (row, col, held) in [(1, 4, "Number(1.0)"), (1, 5, "Number(2.0)"), (2, 4, "Number(1.0)"), (2, 5, "Number(2.0)")] {
+            let at = calc_value::CellKey::new(sheet, row, col).unwrap();
+            let shown = calc_host::project(session.host(), &calc_host::ProjectionRequest { cells: vec![at] }).unwrap();
+            let value = format!("{:?}", shown.cells()[0].value());
+            assert!(value.contains(held), "{backend:?} {row} {col}: {value}");
         }
     }
 }
@@ -2445,6 +2440,39 @@ fn mutable_owner_recursive_target_writes_share_a_budget_and_release_the_next_eve
                 .to_string_lossy(),
             "clean;"
         );
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_change_that_writes_its_own_cell_without_end_stops_with_an_error() {
+    // As much stack as the Windows app has; a test's own thread has 2 MB.
+    #[cfg(not(target_arch = "wasm32"))]
+    std::thread::Builder::new().stack_size(16 << 20).spawn(endless_changes).unwrap().join().unwrap();
+    #[cfg(target_arch = "wasm32")]
+    endless_changes();
+}
+
+fn endless_changes() {
+    for backend in backends() {
+        for write in ["Target.Value2 = Target.Value2 + 1", "Me.Range(\"A1:B1,D1\").Value2 = Array(1, 2)"] {
+            let mut session = opened(&calc_host::blank_package(), "owner.xlsx");
+            session.dispatch(SkinIntent::SetCalcMode(calc_host::CalcMode::Manual));
+            let source = format!(
+                "Private Sub Worksheet_Change(ByVal Target As Excel.Range)\n If Target.Column = 1 Then\n Entries = Entries + 1\n {write}\n Else\n History = History & \"clean;\"\n End If\nEnd Sub\n"
+            );
+            let project = mutable_owner(&mut session, &source, OWNER_STATE, 1_000_000, backend);
+            enter(&mut session, 1, 1, "1");
+            let count = project.functions().call("EntryCount", &[]).unwrap().as_number().unwrap();
+            assert!(count > 10.0 && count < 200.0, "{backend:?} {write}: {count}");
+            let failures = session.take_workbook_event_failures();
+            assert!(failures.failures[0].reason.contains("Out of stack space"), "{backend:?} {write}: {failures:?}");
+            // The next event starts anew.
+            enter(&mut session, 1, 2, "2");
+            assert!(session.workbook_event_failures().failures.is_empty(), "{:?}", session.workbook_event_failures());
+            let heard = project.functions().call("Trace", &[]).unwrap();
+            assert_eq!(heard.as_text().unwrap().to_string_lossy(), "clean;");
+        }
     }
 }
 
@@ -4547,19 +4575,10 @@ fn a_handler_that_does_not_compile_reports_the_compilers_message() {
 /// refusals (unmaskable by `On Error Resume Next`, atomic on the sheet) as Application.Range.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_1nbp_7_multi_area_writes_keep_typed_refusals_through_error_handling() {
+fn dc_1nbp_7_typed_refusals_stay_through_error_handling() {
     use calc_host::{SheetEdit, SheetKey, SheetName};
     for backend in backends() {
-        for (label, stmt) in [
-            (
-                "shape_mismatch",
-                "Me.Range(\"A1:B1,D1\").Value2 = Array(1, 2)",
-            ),
-            (
-                "multi_area_formula",
-                "Worksheets(\"S\").Range(\"D1,E1\").Formula = \"=1+1\"",
-            ),
-        ] {
+        for (label, stmt) in [("spreadsheet_xml", "Dim Held: Held = Worksheets(\"S\").Range(\"D1\").Value(11)")] {
             let mut session = opened(&calc_host::blank_package(), "multi.xlsm");
             session.dispatch(SkinIntent::SetCalcMode(calc_host::CalcMode::Manual));
             assert!(
@@ -6514,7 +6533,7 @@ Public Function Now() As String
     Now = Now & Me.Range("D5").Value
 End Function
 "#;
-    let now = "Agreed Forms.CheckBox.1 30 60 90 18 D5 8.25True I agree|CommandButton1 Forms.CommandButton.1 10 100 80 24  14False CommandButton1|True";
+    let now = "Agreed Forms.CheckBox.1 30 60 90 18 D5 11.25True I agree|CommandButton1 Forms.CommandButton.1 9.75 99.75 80.25 24  14False CommandButton1|True";
     let grant = calc_host_vba::ProjectGrant::trust_all("authored controls", calc_macro_security::VbaPolicy::Guarded);
     let name = "Controls.xlsm";
     let with = workbook_with_controls(CODE, "Option Explicit\n", "", &[("Flag", "8BD21D40-EC42-11CE-9E0D-00AA006002F3", &[], "")]);
@@ -6587,7 +6606,7 @@ End Function
         &[calc_doc::SourceModule { name: "Sheet1", kind: calc_doc::SourceModuleKind::Worksheet, source: CODE }],
     )
     .unwrap();
-    let one = "Button 1 Next month Sheet1.Copied 10;CheckBox1 Forms.CheckBox.1 10 80;1|";
+    let one = "Button 1 Next month Sheet1.Copied 10;CheckBox1 Forms.CheckBox.1 9.75 80.25;1|";
     let (first, both) = (format!("Month:{one}"), format!("Month:{one}Month (2):{one}"));
     for (entry, before, after) in [("Build", "Month:0|", first.as_str()), ("Copied", first.as_str(), both.as_str()), ("Now", both.as_str(), both.as_str())] {
         let mut session = opened(&file, name);
@@ -7357,6 +7376,46 @@ End Function
         .unwrap();
         let run = project.run_procedure(&mut session, "Module1.LocalReentry", &[]);
         assert_eq!(run.outcome, Outcome::Success(ProcedureResult::Text("Double|4".into())), "{backend:?}");
+    }
+}
+
+/// A worksheet function searches cells, and calculates again when one of them changes.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_worksheet_function_finds_cells() {
+    use calc_host_vba::{Outcome, ProcedureResult};
+    let bytes = calc_doc::source_vba_package(&[calc_doc::SourceModule {
+        name: "Module1",
+        kind: calc_doc::SourceModuleKind::Standard,
+        source: r#"
+Public Function Place(ByVal Cells As Range, ByVal What As String, ByVal LookIn As Long) As String
+    Dim Found As Range
+    Set Found = Cells.Find(What, After:=Cells.Cells(Cells.Cells.Count), LookIn:=LookIn, LookAt:=xlWhole, SearchDirection:=xlNext)
+    If Found Is Nothing Then Place = "none" Else Place = Found.Address(False, False) & Found.Offset(0, 1).Value
+End Function
+Public Function Run() As String
+    Dim w As Worksheet
+    Set w = ThisWorkbook.Worksheets(1)
+    w.Range("A1").Value = 5: w.Range("A2").Formula = "=A1+2": w.Range("A3").Value = "seven": w.Range("B2").Value = "x": w.Range("B3").Value = "y"
+    w.Range("D1").Formula = "=Place(A1:A9,""7"",-4163)"
+    w.Range("D2").Formula = "=Place(A1:A9,""=A1+2"",-4123)"
+    w.Range("D3").Formula = "=Place(A1:A9,""SEVEN"",-4163)"
+    Run = w.Range("D1").Value & "|" & w.Range("D2").Value & "|" & w.Range("D3").Value
+    w.Range("A1").Value = 6
+    Run = Run & "|" & w.Range("D1").Value
+    w.Range("A1").Value = 5
+    Run = Run & "|" & w.Range("D1").Value
+End Function
+"#,
+    }])
+    .unwrap();
+    for backend in backends() {
+        let mut session = opened(&bytes, "Local.xlsm");
+        let runtime = calc_host::automation::HostRuntime::new();
+        let placement = calc_host_vba::Placement::new_book_in(&runtime);
+        let project = calc_host_vba::open_file_project(&placement, &grant(), &mut session, "Local.xlsm", 100_000, Some(backend)).unwrap().unwrap();
+        let run = project.run_procedure(&mut session, "Module1.Run", &[]);
+        assert_eq!(run.outcome, Outcome::Success(ProcedureResult::Text("A2x|A2x|A3y|none|A2x".into())), "{backend:?}");
     }
 }
 

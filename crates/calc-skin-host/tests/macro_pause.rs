@@ -1254,10 +1254,10 @@ End Sub
 fn ribbon_commands_of_a_macro_reach_the_page() {
     let module = "Public Sub Ask()
  On Error Resume Next
- Application.CommandBars.ExecuteMso \"minimizeribbon\"
+ Application.CommandBars.ExecuteMso \"MinimizeRibbon\"
  Range(\"A1\").Value = Err.Number: Err.Clear
  SendKeys \"a\"
- Application.CommandBars.ExecuteMso \"Bold\"
+ Application.CommandBars.ExecuteMso \"Underline\"
  Range(\"A2\").Value = Err.Number: Err.Clear
  Application.CommandBars.ExecuteMso \"NoSuchCommand\"
  Range(\"A3\").Value = Err.Number: Err.Clear
@@ -1283,8 +1283,8 @@ End Sub
         (sent.join(" "), [1, 2, 3, 4, 5].map(|row| bench.cell(row, 1)).join(" "))
     };
     let circles = "DataValidationCircleInvalid DataValidationClearValidationCircles";
-    assert_eq!(asked(MacroSecurity::Unguarded), (format!("MinimizeRibbon a Bold {circles}"), "0 0 5 0 Collapse the Ribbon".into()));
-    assert_eq!(asked(MacroSecurity::Guarded), (format!("MinimizeRibbon {circles}"), "0 70 5 0 Collapse the Ribbon".into()));
+    assert_eq!(asked(MacroSecurity::Unguarded), (format!("MinimizeRibbon:on a Underline {circles}"), "0 0 5 0 Collapse the Ribbon".into()));
+    assert_eq!(asked(MacroSecurity::Guarded), (format!("MinimizeRibbon:on {circles}"), "0 70 5 0 Collapse the Ribbon".into()));
 }
 
 #[test]

@@ -36,12 +36,9 @@ fn drawing_visible_argument(call: &Call<'_>) -> Result<bool, AutoError> {
         return Ok(*visible);
     }
     match number(value)? {
-        -1.0 => Ok(true),
         0.0 => Ok(false),
-        _ => Err(AutoError::not_modelled(
-            format!("{} with a value other than msoTrue or msoFalse", call.label()),
-            SHAPES,
-        )),
+        value if value == -1.0 || value > 0.0 => Ok(true),
+        _ => Err(AutoError::excel(0x8007_0057_u32 as i32, "The specified value is out of range.")),
     }
 }
 
@@ -84,9 +81,7 @@ fn written_list(text: &str) -> Option<Vec<AutoValue>> {
     let text = text.trim();
     let text = text.strip_prefix('=').unwrap_or(text).trim();
     let number = |text: &str| text.trim().parse::<f64>().ok().filter(|number| number.is_finite()).map(AutoValue::R8);
-    let Some(mut rest) = text.strip_prefix('{').and_then(|text| text.strip_suffix('}')) else {
-        return number(text).map(|number| vec![number]);
-    };
+    let mut rest = text.strip_prefix('{')?.strip_suffix('}')?;
     let mut list = Vec::new();
     loop {
         rest = rest.trim_start();
@@ -110,8 +105,25 @@ fn written_list(text: &str) -> Option<Vec<AutoValue>> {
         if after.is_empty() {
             return Some(list);
         }
-        rest = after.strip_prefix(',')?;
+        rest = after.strip_prefix([',', ';'])?;
     }
+}
+
+/// The areas of a reference as text: several stand in brackets with commas between them.
+fn written_areas(text: &str) -> Vec<String> {
+    let text = text.trim().trim_start_matches('=').trim();
+    let Some(inside) = text.strip_prefix('(').and_then(|text| text.strip_suffix(')')) else { return vec![text.to_owned()] };
+    let mut areas = vec![String::new()];
+    let mut quoted = false;
+    for letter in inside.chars() {
+        quoted ^= letter == '\'';
+        if letter == ',' && !quoted {
+            areas.push(String::new());
+        } else {
+            areas.last_mut().expect("one area at least").push(letter);
+        }
+    }
+    areas.iter().map(|area| area.trim().to_owned()).collect()
 }
 
 pub(super) fn literal_series_source(
@@ -1291,8 +1303,21 @@ impl WorkbookAutomation {
             AutoValue::Text(text) => {
                 let text = text.to_string_lossy();
                 match written_list(&text) {
-                    Some(list) => (None, Some(literal(&AutoArray::vector(1, list))?)),
-                    None => (None, Some(ChartSeriesSource::Reference(self.reference_in_a1(&text)?))),
+                    Some(mut list) => {
+                        // A text among the values counts as nothing, also one that reads as a number.
+                        for text in list.iter_mut().filter(|item| values && matches!(item, AutoValue::Text(_))) {
+                            *text = AutoValue::R8(0.0);
+                        }
+                        (None, Some(literal(&AutoArray::vector(1, list))?))
+                    }
+                    None => {
+                        let areas = written_areas(&text)
+                            .into_iter()
+                            .map(|area| Ok(self.reference_in_a1(&format!("={area}"))?.trim_start_matches('=').to_owned()))
+                            .collect::<Result<Vec<_>, AutoError>>()?;
+                        let text = if let [area] = areas.as_slice() { format!("={area}") } else { format!("=({})", areas.join(",")) };
+                        (None, Some(ChartSeriesSource::Reference(text)))
+                    }
                 }
             }
             AutoValue::Array(array) => (None, Some(literal(array)?)),
@@ -1315,6 +1340,14 @@ impl WorkbookAutomation {
                     let qualifier = format!("'{}'!", name.replace('\'', "''"));
                     let cells = geometry::address(&ReferenceLike::area(*area), AddressOptions::default(), None)?;
                     ChartSeriesSource::Reference(format!("{qualifier}{cells}"))
+                }
+                (None, Some(ChartSeriesSource::Reference(text))) => {
+                    let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
+                    let found = |cells: &str| matches!(s.host().resolve_reference_text(origin, cells), crate::ReferenceTarget::Area(_));
+                    if !written_areas(text).iter().all(|cells| found(cells)) {
+                        return Err(AutoError::excel(1004, ""));
+                    }
+                    ChartSeriesSource::Reference(text.clone())
                 }
                 (None, Some(source)) => source.clone(),
                 _ => return Err(geometry::type_mismatch()),
@@ -2472,6 +2505,8 @@ impl WorkbookAutomation {
                 match (shape.kind, shape.geometry.as_deref()) {
                     (ShapeKind::TextBox, _) => 17,
                     (ShapeKind::Picture, _) if shape.media.as_ref().is_some_and(|media| media.link.is_some()) => 11,
+                    // msoOLEControlObject
+                    (ShapeKind::Picture, _) if shape.kept.as_deref() == Some("ActiveX control") => 12,
                     (ShapeKind::Picture, _) => 13,
                     (ShapeKind::Group, _) => 6,
                     (ShapeKind::Slicer, _) => 25,

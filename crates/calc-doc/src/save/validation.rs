@@ -105,20 +105,20 @@ fn render(rule: &Validation) -> Result<(bool, Vec<u8>), SaveRefusal> {
         if let XmlEvent::Start(e) = event {
             if e.name.is(MAIN_NAMESPACE, "dataValidation") || e.name.is(X14, "dataValidation") {
                 x14 = e.name.is(X14, "dataValidation");
+                // What was changed since the file was read is written anew.
+                let held = crate::load::validation::from_attributes(&e);
+                let same = Validation {
+                    areas: rule.areas.clone(),
+                    source: rule.source.clone(),
+                    authored_copy: rule.authored_copy,
+                    formula1: rule.formula1.clone(),
+                    formula2: rule.formula2.clone(),
+                    ..held
+                };
+                if same != *rule {
+                    return render(&Validation { source: None, ..rule.clone() });
+                }
                 if !x14 {
-                    // What was changed since the file was read is written anew.
-                    let held = crate::load::validation::from_attributes(&e);
-                    let same = Validation {
-                        areas: rule.areas.clone(),
-                        source: rule.source.clone(),
-                        authored_copy: rule.authored_copy,
-                        formula1: rule.formula1.clone(),
-                        formula2: rule.formula2.clone(),
-                        ..held
-                    };
-                    if same != *rule {
-                        return render(&Validation { source: None, ..rule.clone() });
-                    }
                     let tag = RawTag::parse(&xml.bytes()[span.0..span.1]);
                     splice.replace(
                         span,
@@ -171,7 +171,7 @@ fn render(rule: &Validation) -> Result<(bool, Vec<u8>), SaveRefusal> {
         }
     }
     let wanted = i32::from(rule.formula1.is_some()) | i32::from(rule.formula2.is_some()) << 1;
-    if !x14 && formulas != wanted {
+    if formulas != wanted {
         return render(&Validation { source: None, ..rule.clone() });
     }
     Ok((x14, splice.finish()))

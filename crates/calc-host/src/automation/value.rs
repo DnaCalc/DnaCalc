@@ -74,7 +74,7 @@ impl Formats {
             return currency(number);
         }
         let symbol = self.profile.as_ref().map(|profile| profile.currency_symbol);
-        let class = class(code, number, symbol)?;
+        let class = class(code, symbol)?;
         if matches!(class, Class::Currency) {
             return currency(number);
         }
@@ -189,9 +189,8 @@ enum Class {
 /// What `Range.Value` makes of a number under this format code. It is a Currency where the code
 /// holds the region's currency symbol, bare or alone in quotes, and not in brackets, after a backslash or
 /// in a longer quoted text (Excel 16.0.20625, en-ZA and en-US, dc-xepkm).
-fn class(code: &str, number: f64, symbol: Option<&str>) -> Result<Class, AutoError> {
-    // Split sections only outside literals/brackets. Conditional sections need their own
-    // measured Automation classification and are intentionally refused below.
+fn class(code: &str, symbol: Option<&str>) -> Result<Class, AutoError> {
+    // Split sections only outside literals/brackets.
     let mut quoted = false;
     let mut bracket = false;
     let mut escaped = false;
@@ -229,29 +228,10 @@ fn class(code: &str, number: f64, symbol: Option<&str>) -> Result<Class, AutoErr
     if sections.len() > 4 {
         return Err(unknown());
     }
-    // Refuse conditional codes even when their condition is in an unselected section.
-    if sections
-        .iter()
-        .any(|s| s.contains("[<") || s.contains("[>") || s.contains("[="))
-    {
-        return Err(unknown());
-    }
-    let selected = if number < 0. && sections.len() > 1 {
-        1
-    } else if number == 0. && sections.len() > 2 {
-        2
-    } else {
-        0
-    };
-    // The first section decides on a Currency for every number: `R0;0` gives one for -1, `0;R0` does not.
-    let (first, currency) = section(sections[0], symbol)?;
-    if currency {
-        return Ok(Class::Currency);
-    }
-    if selected == 0 {
-        return Ok(first);
-    }
-    Ok(section(sections[selected], symbol)?.0)
+    // The first section decides for every number, whatever its condition: `yyyy;0` gives a Date for -1 and
+    // `0;yyyy` a Double (Excel's answers in fixtures/filters-and-sheets).
+    let (class, currency) = section(sections[0], symbol)?;
+    Ok(if currency { Class::Currency } else { class })
 }
 
 /// One section's class, without regard to currency, and whether it holds the currency symbol.
@@ -275,6 +255,10 @@ fn section(code: &str, symbol: Option<&str>) -> Result<(Class, bool), AutoError>
             at += mark.len();
             continue;
         }
+        if rest.starts_with("general") {
+            at += "general".len();
+            continue;
+        }
         let next = at + ch.len_utf8();
         at = match ch {
             '"' => {
@@ -287,12 +271,9 @@ fn section(code: &str, symbol: Option<&str>) -> Result<(Class, bool), AutoError>
             '[' => {
                 let end = next + rest[1..].find(']').ok_or_else(unknown)?;
                 let token = &lower[next..end];
-                if token.contains("f800") || token.contains("f400") {
-                    return Err(unknown());
-                }
                 if matches!(token, "h" | "hh" | "m" | "mm" | "s" | "ss") {
                     time = true;
-                } else if !(token.starts_with('$')
+                } else if !(token.starts_with(['$', '<', '>', '=']) || token.starts_with("dbnum")
                     || matches!(
                         token,
                         "black"
@@ -306,7 +287,7 @@ fn section(code: &str, symbol: Option<&str>) -> Result<(Class, bool), AutoError>
                     )
                     || token
                         .strip_prefix("color")
-                        .is_some_and(|v| v.parse::<u8>().is_ok_and(|v| (1..=56).contains(&v))))
+                        .is_some_and(|v| v.trim().parse::<u8>().is_ok_and(|v| (1..=56).contains(&v))))
                 {
                     return Err(unknown());
                 }
@@ -326,8 +307,10 @@ fn section(code: &str, symbol: Option<&str>) -> Result<(Class, bool), AutoError>
                 time = true;
                 next
             }
-            // Scientific notation's E is numeric, never a date's era token.
-            'e' if lower[next..].starts_with(['+', '-']) => next,
+            // Scientific notation's E is numeric. The year and the name of an era alone make no date,
+            // and b1 and b2 say which calendar the year is of.
+            'e' | 'g' => next,
+            'b' if lower[next..].starts_with(['1', '2']) => next + 1,
             c if c.is_ascii_alphabetic() => return Err(unknown()),
             _ => next,
         };
