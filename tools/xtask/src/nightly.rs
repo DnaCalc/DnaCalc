@@ -10,7 +10,7 @@
 //! ~/nightly-build/CalcVBA      the clone for step 5
 //! ~/nightly-build/nights.tsv   one line a night
 //! ~/nightly-build/logs/        <date>.check.log, .repair.md, .repair.patch, .publish.log,
-//!                              .calcvba.log, .addins.log, .differences.log
+//!                              .calcvba.log, .addins.log, .windows.log, .rules.log, .differences.log
 //! ~/nightly-build/libraries/   the packages of the libraries for other languages, from the last night
 //! ~/nightly-build/linux-addins/  sources and builds of step 7; packages/ holds what add-in authors need
 //! ~/nightly-build/CalcFunc-Evidence  every kept Excel answer, for step 8
@@ -41,9 +41,14 @@
 //!    That has a column of its own and publishes nothing. It downloads .NET and the sources, so a file
 //!    ~/nightly-build/addins.hold, whose first line says why, keeps it off.
 //!
-//! 8. Last, when DNA Calc passed, it is compared with every kept Excel answer (`cargo xtask differences measure`), and the
+//! 8. Then, when DNA Calc passed, it is compared with every kept Excel answer (`cargo xtask differences measure`), and the
 //!    lists of what differs are pushed. A column of its own; it holds nothing back. docs/maintenance/RESULTS.md says
 //!    what happens to a difference.
+//!
+//! 9. After that, two more things nothing else checks, each with a column of its own that holds nothing back:
+//!    the workspace and its tests are compiled for Windows (`cargo xwin check`, docs/plan/WINDOWS_CROSS_BUILD.md; nothing
+//!    is run), and the architecture rules, the licence ledger and the dependency ceiling are checked (`cargo xtask
+//!    sweep` without its slow steps).
 //!
 //! A red night files nothing here: the morning loose-ends run reads the line (AGENTS.md, "Red
 //! master").
@@ -56,8 +61,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::time::Instant;
 
-pub const USAGE: &str = "usage: cargo xtask nightly [--no-repair] [--no-publish] | --commit <commit> [--hold] | --publish | --calcvba | --differences\n       (--commit takes that commit of master instead of its tip and repairs nothing; --hold packs and\n       tries the site but leaves the publish to --publish; --calcvba only tests CalcVBA, and\n       --differences only compares with Excel's kept answers; these three\n       put their result in the newest night)";
-const HEADER: &str = "date\tcommit\tresult\tpassed\tfailed\tminutes\tnote\trepaired\tpublished\tcalcvba\tlibraries\taddins\tdifferences";
+pub const USAGE: &str = "usage: cargo xtask nightly [--no-repair] [--no-publish] | --commit <commit> [--hold] | --publish | --calcvba | --windows | --rules | --differences\n       (--commit takes that commit of master instead of its tip and repairs nothing; --hold packs and\n       tries the site but leaves the publish to --publish; --calcvba only tests CalcVBA,\n       --windows only compiles for Windows, --rules only checks the architecture rules, and\n       --differences only compares with Excel's kept answers; these five\n       put their result in the newest night)";
+const HEADER: &str = "date\tcommit\tresult\tpassed\tfailed\tminutes\tnote\trepaired\tpublished\tcalcvba\tlibraries\taddins\tdifferences\twindows\trules";
 const FREE_GB: u64 = 30;
 /// CalcVBA's build output was 18 GB with debug information, which this build leaves out.
 const CALCVBA_FREE_GB: u64 = 25;
@@ -67,6 +72,11 @@ const LIBRARIES_FREE_GB: u64 = 20;
 const ADDINS_FREE_GB: u64 = 25;
 /// Two builds of the harness, and the reports of three comparisons.
 const DIFFERENCES_FREE_GB: u64 = 25;
+/// The workspace and its tests, checked and not linked, for one more target.
+const WINDOWS_FREE_GB: u64 = 20;
+const WINDOWS: &str = "x86_64-pc-windows-msvc";
+/// The harness, and the native-only packages checked for the browser.
+const RULES_FREE_GB: u64 = 20;
 /// What a comparison writes in the repository.
 const MEASURED: [&str; 5] = [
     "crates/calc-func/witness-status.tsv",
@@ -102,6 +112,10 @@ pub struct Night {
     pub addins: String,
     /// The comparison with Excel's kept answers: how many cases differ and how many are new, why it did not run, or `-`.
     pub differences: String,
+    /// Whether everything compiles for Windows: `passed`, `failed: ...`, why it did not run, or `-`.
+    pub windows: String,
+    /// How many places break the architecture rules, by rule, or `-`.
+    pub rules: String,
 }
 
 impl Night {
@@ -124,12 +138,15 @@ impl Night {
             clean(&self.libraries),
             clean(&self.addins),
             clean(&self.differences),
+            clean(&self.windows),
+            clean(&self.rules),
         ]
         .join("\t")
     }
 
     /// Lines written before 22 December 2026 have seven columns, before the 24th nine, before the 25th ten,
-    /// before the 26th eleven, before the 28th twelve.
+    /// before the 26th eleven, before the 28th twelve,
+    /// before the 29th thirteen.
     fn parse(line: &str) -> Option<Self> {
         let f: Vec<&str> = line.split('\t').collect();
         if f.len() < 7 || !f[0].starts_with("20") {
@@ -150,6 +167,8 @@ impl Night {
             libraries: rest(10),
             addins: rest(11),
             differences: rest(12),
+            windows: rest(13),
+            rules: rest(14),
         })
     }
 }
@@ -606,6 +625,102 @@ fn addins(root: &Path, dir: &Path, log: &Path) -> Result<String, String> {
     Ok(addins_result(&built, Some(&run("test")?)))
 }
 
+/// Compiles the workspace and its tests for Windows, whose code no other scheduled run compiles.
+fn windows(root: &Path, log: &Path) -> Result<String, String> {
+    let free = free_gb()?;
+    if free < WINDOWS_FREE_GB {
+        return Ok(format!("did not run: only {free} GB free, {WINDOWS_FREE_GB} needed"));
+    }
+    if !Command::new("cargo-xwin").arg("--version").output().is_ok_and(|out| out.status.success()) {
+        return Ok("did not run: no cargo-xwin (docs/plan/WINDOWS_CROSS_BUILD.md)".into());
+    }
+    // clang-cl and lld-link are only in LLVM's own folder.
+    let llvm = fs::read_dir("/usr/lib").map_err(|e| e.to_string())?.flatten().map(|entry| entry.path());
+    let llvm = llvm.map(|path| path.join("bin")).filter(|bin| bin.join("clang-cl").exists()).max();
+    let path = std::env::var("PATH").unwrap_or_default();
+    let path = llvm.map_or(path.clone(), |bin| format!("{}:{path}", bin.display()));
+    let (code, text) = check::run_logged(root, Command::new("rustup").args(["target", "add", WINDOWS]), log)?;
+    if code != Some(0) {
+        return Ok(format!("did not run: {}", check::tail(&text, 1)));
+    }
+    let mut command = Command::new("timeout");
+    command
+        .args(["2h", "cargo", "xwin", "check", "--locked", "--workspace", "--all-targets", "--keep-going"])
+        .args(["--target", WINDOWS])
+        .env("PATH", path)
+        // The owner accepted the terms of Microsoft's files for this build on 11 November 2026.
+        .env("XWIN_ACCEPT_LICENSE", "1");
+    Ok(windows_result(&check::run_logged(root, &mut command, log)?))
+}
+
+fn windows_result((code, text): &Ran) -> String {
+    if *code == Some(0) {
+        return "passed".into();
+    }
+    let mut broken: Vec<String> = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("error: could not compile `"))
+        .filter_map(|line| Some(line.split(" due to").next()?.replace('`', "")))
+        .collect();
+    broken.sort_unstable();
+    broken.dedup();
+    if broken.is_empty() {
+        broken.push(format!("stopped with {code:?}"));
+    }
+    format!("failed: {}", broken.join(", "))
+}
+
+/// Checks the architecture rules, the licence ledger and the dependency ceiling. `before` is the last night's result.
+fn rules(root: &Path, log: &Path, before: &str) -> Result<String, String> {
+    let free = free_gb()?;
+    if free < RULES_FREE_GB {
+        return Ok(format!("did not run: only {free} GB free, {RULES_FREE_GB} needed"));
+    }
+    let mut command = Command::new("timeout");
+    command.arg("1h").arg(std::env::current_exe().map_err(|e| e.to_string())?).arg("sweep");
+    for slow in ["name-tables", "reader-fuzz", "wasm", "app-smoke", "acceptance", "release"] {
+        command.args(["--skip", slow]);
+    }
+    Ok(rules_result(&check::run_logged(root, &mut command, log)?.1, before))
+}
+
+/// Counts what `cargo xtask sweep` found under each rule. Old findings stay until somebody repairs them, so a night
+/// that has more than the one before says so.
+fn rules_result(text: &str, before: &str) -> String {
+    let Some((found, summary)) = text.split_once("\nSWEEP summary:") else {
+        return "did not run to its end".into();
+    };
+    let mut counts: Vec<(&str, usize)> = Vec::new();
+    let mut open = false;
+    for line in found.lines() {
+        if let Some(rest) = line.strip_prefix("SWEEP ") {
+            open = false;
+            if let Some(name) = rest.strip_prefix("failed architecture ").and_then(|rest| rest.split(':').next()) {
+                counts.push((name, 0));
+                open = true;
+            }
+        } else if open && line.starts_with("  ") {
+            counts.last_mut().unwrap().1 += 1;
+        }
+    }
+    for step in ["licence-ledger", "ceiling"] {
+        if summary.contains(&format!("SWEEP failed {step} ")) {
+            counts.push((step, 1));
+        }
+    }
+    let total: usize = counts.iter().map(|(_, count)| count).sum();
+    if total == 0 {
+        return if summary.contains("SWEEP failed") { "failed: see the log" } else { "passed" }.into();
+    }
+    let list: Vec<String> = counts.iter().map(|(name, count)| format!("{name} {count}")).collect();
+    let last = if before == "passed" { Some(0) } else { before.split(' ').next().and_then(|n| n.parse().ok()) };
+    let more = match last {
+        Some(last) if total > last => format!("; {} more than the night before", total - last),
+        _ => String::new(),
+    };
+    format!("{total} findings: {}{more}", list.join(", "))
+}
+
 type Ran = (Option<i32>, String);
 
 fn addins_result(built: &Ran, tested: Option<&Ran>) -> String {
@@ -745,6 +860,13 @@ fn newest_release(dir: &Path) -> Result<PathBuf, String> {
         .ok_or_else(|| format!("no release in {}", dir.display()))
 }
 
+/// The newest result of the rules from a night before the last line.
+fn rules_before(nights: &Path) -> Result<String, String> {
+    let nights = read_nights(nights)?;
+    let found = |night: &&Night| night.rules == "passed" || night.rules.contains(" findings: ");
+    Ok(nights.iter().rev().skip(1).find(found).map(|night| night.rules.clone()).unwrap_or_default())
+}
+
 fn start(raw: &[String]) -> Result<(), String> {
     let root = Workspace::load(&std::env::current_dir().map_err(|e| e.to_string())?)?.root;
     let dir = root.parent().ok_or("the clone has no parent folder")?.to_path_buf();
@@ -765,6 +887,19 @@ fn start(raw: &[String]) -> Result<(), String> {
         let log = dir.join("logs").join(format!("{}.calcvba.log", night.date));
         night.calcvba = calcvba(&dir, &log)?;
         println!("NIGHTLY calcvba {}", night.calcvba);
+        return record(&nights, &night, false);
+    }
+    if raw.iter().any(|a| a == "--windows") {
+        let mut night = read_nights(&nights)?.pop().ok_or("no night is recorded")?;
+        night.windows = windows(&root, &dir.join("logs").join(format!("{}.windows.log", night.date)))?;
+        println!("NIGHTLY windows {}", night.windows);
+        return record(&nights, &night, false);
+    }
+    if raw.iter().any(|a| a == "--rules") {
+        let mut night = read_nights(&nights)?.pop().ok_or("no night is recorded")?;
+        let log = dir.join("logs").join(format!("{}.rules.log", night.date));
+        night.rules = rules(&root, &log, &rules_before(&nights)?)?;
+        println!("NIGHTLY rules {}", night.rules);
         return record(&nights, &night, false);
     }
     if raw.iter().any(|a| a == "--differences") {
@@ -799,6 +934,8 @@ fn start(raw: &[String]) -> Result<(), String> {
             libraries: "-".into(),
             addins: "-".into(),
             differences: "-".into(),
+            windows: "-".into(),
+            rules: "-".into(),
             ..Default::default()
         },
         root,
@@ -835,13 +972,22 @@ fn start(raw: &[String]) -> Result<(), String> {
         record(&nights, &run.night, false)?;
         run.clear_target();
     }
+    // Last, so that they can't delay the Handbook, which takes the comparison's figures at 05:17.
+    run.night.windows = windows(&run.root, &run.log("windows.log")).unwrap_or_else(|e| format!("did not run: {e}"));
+    record(&nights, &run.night, false)?;
+    run.clear_target();
+    run.night.rules = rules_before(&nights)
+        .and_then(|before| rules(&run.root, &run.log("rules.log"), &before))
+        .unwrap_or_else(|e| format!("did not run: {e}"));
+    record(&nights, &run.night, false)?;
+    run.clear_target();
     result
 }
 
 pub fn run(raw: &[String]) -> ExitCode {
     let args: Vec<&str> = raw.iter().map(String::as_str).collect();
     let known = match args.as_slice() {
-        ["--calcvba"] | ["--publish"] | ["--differences"] => true,
+        ["--calcvba"] | ["--publish"] | ["--windows"] | ["--rules"] | ["--differences"] => true,
         ["--commit", commit, rest @ ..] => {
             commit.len() >= 9 && commit.chars().all(|c| c.is_ascii_hexdigit()) && matches!(rest, [] | ["--hold"])
         }
@@ -880,6 +1026,8 @@ mod tests {
             libraries: "failed: C# guide; not run: PowerShell (no pwsh)".into(),
             addins: "passed: 25 tests, 22 samples built".into(),
             differences: "191 cases differ, 2 of them new".into(),
+            windows: "failed: calc-host (lib)".into(),
+            rules: "2 findings: os-imports 2".into(),
         };
         let read = Night::parse(&night.line()).unwrap();
         assert_eq!(read.note, "a tab and a newline");
@@ -888,6 +1036,7 @@ mod tests {
         assert_eq!(read.libraries, night.libraries);
         assert_eq!(read.addins, night.addins);
         assert_eq!(read.differences, night.differences);
+        assert_eq!((read.windows, read.rules), (night.windows, night.rules));
         let old = Night::parse("2026-12-20\td1a8e99ee\tred\t1\t0\t14\t-").unwrap();
         assert_eq!((old.repaired.as_str(), old.published.as_str()), ("-", "-"));
         assert!(Night::parse(HEADER).is_none());
@@ -920,6 +1069,25 @@ mod tests {
             addins_result(&broken, None),
             "failed: did not build: xlOil needs numpy for /usr/bin/python3"
         );
+    }
+
+    #[test]
+    fn the_windows_line_names_the_packages_that_do_not_compile() {
+        assert_eq!(windows_result(&(Some(0), String::new())), "passed");
+        let text = "error[E0425]: x\nerror: could not compile `a` (lib) due to 1 previous error\nerror: could not compile `b` (lib test) due to 2 previous errors; 3 warnings emitted\n";
+        assert_eq!(windows_result(&(Some(101), text.to_owned())), "failed: a (lib), b (lib test)");
+        assert_eq!(windows_result(&(Some(124), String::new())), "failed: stopped with Some(124)");
+    }
+
+    #[test]
+    fn the_rules_line_counts_findings_and_says_when_they_grew() {
+        let text = "SWEEP running architecture\n  noise\nSWEEP failed architecture dependencies: 45 rules\n  one\nSWEEP failed architecture os-imports: files\n  two\n  three\nSWEEP passed architecture views: 8\nSWEEP running ceiling\nSWEEP summary:\nSWEEP failed architecture (0 min 1 s): x\nSWEEP failed ceiling (0 min 1 s): y\n";
+        let line = "4 findings: dependencies 1, os-imports 2, ceiling 1";
+        assert_eq!(rules_result(text, ""), line);
+        assert_eq!(rules_result(text, "4 findings: x 4"), line);
+        assert_eq!(rules_result(text, "1 findings: x 1"), format!("{line}; 3 more than the night before"));
+        assert_eq!(rules_result("a\nSWEEP summary:\nSWEEP passed architecture\n", line), "passed");
+        assert_eq!(rules_result("a\n", line), "did not run to its end");
     }
 
     #[test]

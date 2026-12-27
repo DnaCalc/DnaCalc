@@ -29,7 +29,8 @@
 //! The source scan does not follow `include!` or `include_str!`: a portable package that uses one,
 //! in a shipped target or its build script, fails `os-imports` until a bead extends it to read the
 //! included file. `include_bytes!` is allowed: raw bytes
-//! are data, never imports or identifiers, and the grid's GDI advance table is read that way.
+//! are data, never imports or identifiers, and the grid's GDI advance table is read that way. So is
+//! `include_str!` of a file whose name says that it is no Rust or assembly code ([`DATA_FILES`]).
 
 pub mod views;
 
@@ -377,14 +378,16 @@ fn dependencies(ws: &Workspace, config: &Config, resolved: &ResolvedTargets) -> 
             ));
         }
     }
+    // A rule may forbid an outside package too, such as leptos; the lock file knows its name.
+    let locked = std::fs::read_to_string(ws.root.join("Cargo.lock")).unwrap_or_default();
+    let locked: BTreeSet<&str> =
+        locked.lines().filter_map(|line| line.strip_prefix("name = \"")?.strip_suffix('"')).collect();
     for rule in &config.rules {
-        for name in std::iter::once(&rule.package).chain(&rule.forbidden) {
-            if ws.member(name).is_none() {
-                findings.push(format!(
-                    "the rule for {} names {name}, which is not a workspace member",
-                    rule.package
-                ));
-            }
+        if ws.member(&rule.package).is_none() {
+            findings.push(format!("the rule for {} is for no workspace member", rule.package));
+        }
+        for name in rule.forbidden.iter().filter(|name| !locked.contains(name.as_str())) {
+            findings.push(format!("the rule for {} names {name}, which Cargo.lock does not have", rule.package));
         }
     }
     let native_only: BTreeSet<&str> = ws
@@ -480,6 +483,18 @@ fn repeated_revisions(lock: &str) -> Vec<String> {
 /// not follow.
 const INCLUDE_MACROS: [&str; 2] = ["include", "include_str"];
 
+/// Files that a program reads as text: nothing in them is compiled into it.
+const DATA_FILES: [&str; 8] = [".tsv", ".csv", ".txt", ".json", ".md", ".css", ".js", ".html"];
+
+/// Whether the arguments of an `include_str!` are one plain name of a data file.
+fn names_a_data_file(arguments: Option<&TokenTree>) -> bool {
+    let Some(TokenTree::Group(group)) = arguments else { return false };
+    let mut tokens = group.stream().into_iter();
+    let (Some(TokenTree::Literal(name)), None) = (tokens.next(), tokens.next()) else { return false };
+    let name = name.to_string();
+    DATA_FILES.iter().any(|end| name.trim_end_matches('"').ends_with(end))
+}
+
 /// Every `include!` or `include_str!` in one file's non-test tokens, with its
 /// line. `check` names the check whose scan the macro defeats.
 fn include_uses(file: &SourceFile, check: &str, found: &mut BTreeSet<(usize, String)>) {
@@ -488,6 +503,7 @@ fn include_uses(file: &SourceFile, check: &str, found: &mut BTreeSet<(usize, Str
             if let Some(name) = rust_source::ident_text(tokens.get(i))
                 && INCLUDE_MACROS.contains(&name.as_str())
                 && matches!(tokens.get(i + 1), Some(TokenTree::Punct(p)) if p.as_char() == '!')
+                && !(name == "include_str" && names_a_data_file(tokens.get(i + 2)))
             {
                 found.insert((
                     rust_source::line_of(&tokens[i]),
@@ -709,7 +725,7 @@ fn idents_anywhere(stream: TokenStream) -> Vec<(String, usize)> {
 }
 
 /// What `os-imports` covers, recorded in every receipt.
-const OS_IMPORTS_SCOPE: &str = "the non-test code of the lib and bin targets of every portable package, as parsed, for denied std modules, ABIs and attributes, for processor checks (the denied intrinsic and is_*_feature_detected! names anywhere, #[target_feature] also inside cfg_attr while cfg(target_feature) stays allowed, and cpuid or xgetbv in the string literals of asm! and global_asm!) and for include! and include_str! (include_bytes! reads data and is allowed); build scripts run on the build host and are scanned only for those include macros; plain comments, tests/, benches/, examples/ and #[cfg(test)] items are outside the scan; OS-binding crates are denied as direct normal or build dependencies of a portable package on every resolved target and anywhere in its wasm32-unknown-unknown closure of normal dependencies excluding host proc-macro trees, while a transitive one on a native target (libc or rustix under a std-only crate) is allowed";
+const OS_IMPORTS_SCOPE: &str = "the non-test code of the lib and bin targets of every portable package, as parsed, for denied std modules, ABIs and attributes, for processor checks (the denied intrinsic and is_*_feature_detected! names anywhere, #[target_feature] also inside cfg_attr while cfg(target_feature) stays allowed, and cpuid or xgetbv in the string literals of asm! and global_asm!) and for include! and include_str! (include_bytes!, and include_str! of a data file by its extension, read data and are allowed); build scripts run on the build host and are scanned only for those include macros; plain comments, tests/, benches/, examples/ and #[cfg(test)] items are outside the scan; OS-binding crates are denied as direct normal or build dependencies of a portable package on every resolved target and anywhere in its wasm32-unknown-unknown closure of normal dependencies excluding host proc-macro trees, while a transitive one on a native target (libc or rustix under a std-only crate) is allowed";
 
 fn os_imports(
     ws: &Workspace,
@@ -1063,6 +1079,13 @@ mod tests {
             ],
             "{build:#?}"
         );
+    }
+
+    #[test]
+    fn a_text_file_that_is_read_in_is_data() {
+        let first = |text: &str| names_a_data_file(text.parse::<TokenStream>().unwrap().into_iter().next().as_ref());
+        assert!(first("(\"../data/help.tsv\")") && first("(\"office.js\")"));
+        assert!(!first("(\"kernel.s\")") && !first("(\"part.rs\")") && !first("(concat!(\"a\", \".txt\"))"));
     }
 
     /// PF.3 (dc-cnd41): the x87 backend is chosen when the crate is built, never by asking the
