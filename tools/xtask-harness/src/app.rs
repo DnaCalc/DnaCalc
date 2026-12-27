@@ -558,6 +558,12 @@ pub(crate) fn bundle_page(
     browser: bool,
 ) -> Result<Vec<(String, u64)>, String> {
     let bindgen = web_bindgen()?;
+    let with_forms_code = browser && app.key == "classic-preview";
+    if with_forms_code {
+        // Check the prerequisites and replace any old code before writing a new worker.
+        // If the writer fails, the previous bundle is still intact.
+        forms_code::write(ws, out)?;
+    }
     for (package, entry) in std::iter::once((app.package, app.entry)).chain(app.workers.iter().copied()) {
         println!(
             "{} building {} for {WASM_TARGET} (profile {})",
@@ -632,8 +638,7 @@ pub(crate) fn bundle_page(
     for (_, entry) in app.workers {
         names.extend([format!("{entry}.js"), format!("{entry}_bg.wasm")]);
     }
-    if browser && app.key == "classic-preview" {
-        forms_code::write(ws, out)?;
+    if with_forms_code {
         names.push("forms.code".into());
     }
     for name in names {

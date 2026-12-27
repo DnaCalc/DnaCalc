@@ -8,8 +8,15 @@ self.__dnaFormsCode = () => {
   const url = new URL("./forms.code", import.meta.url);
   const request = new XMLHttpRequest();
   request.open("GET", url, false);
+  // A stalled download must also let the local JIT take over.
+  request.timeout = 10_000;
   request.responseType = "arraybuffer";
-  request.send();
+  try {
+    request.send();
+  } catch (error) {
+    if (error.name === "TimeoutError") throw new Error("forms.code request timed out");
+    throw error;
+  }
   if (request.status !== 200) throw new Error(`forms.code returned HTTP ${request.status}`);
   if (request.responseURL !== url.href) throw new Error("forms.code was redirected");
   return new Uint8Array(request.response);

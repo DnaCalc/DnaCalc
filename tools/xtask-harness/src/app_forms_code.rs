@@ -24,7 +24,7 @@ pub(super) fn write(ws: &Workspace, out: &Path) -> Result<(), String> {
     // CalcVBA includes the verifier flag (set from debug assertions) in the JIT
     // configuration. A dev writer's file is refused by a web worker and vice versa.
     let profile = profile();
-    let target = ws.target_dir().join("forms-code");
+    let target = ws.target_dir();
     let build = cargo::output(
         Command::new(cargo::cargo_program())
             .current_dir(&ws.root)
@@ -102,6 +102,7 @@ pub(super) fn write(ws: &Workspace, out: &Path) -> Result<(), String> {
             cargo::tail(&run.stderr, 40)
         ));
     }
+    fs::create_dir_all(out).map_err(|e| format!("cannot create {}: {e}", out.display()))?;
     fs::write(out.join("forms.code"), run.stdout)
         .map_err(|e| format!("cannot write forms.code: {e}"))?;
     println!(

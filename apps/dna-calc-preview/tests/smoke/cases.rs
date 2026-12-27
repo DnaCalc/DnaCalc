@@ -28575,7 +28575,7 @@ pub(crate) const FORMS_GROUP: &[CaseGroup] = &[CaseGroup {
     name: "forms-code",
     start: 0,
     end: 1,
-    core: 0,
+    core: 1,
     setup: &[],
 }];
 
@@ -28630,10 +28630,15 @@ const GREET: &[Action] = &[
         "Hello, Ada",
     )),
     Action::Wait(Check::Js(
-        "one request and a live JIT session after Greet",
+        "one request and a live JIT session with JSPI, no request or JIT code on VM3",
         r#"(() => {
-        if (!window.afterClick) codeProbe.postMessage("afterClick");
-        return window.afterClick?.requests === 1 && afterClick.made.length > 0;
+        if (!window.afterClick) {
+            codeProbe.postMessage("afterClick");
+            return false;
+        }
+        return afterClick.jspi
+            ? afterClick.requests === 1 && afterClick.made.length > 0
+            : afterClick.requests === 0 && afterClick.made.length === 0 && afterClick.warnings.length === 0;
     })()"#,
     )),
 ];
@@ -28651,8 +28656,8 @@ pub(crate) const FORMS_MISSING: &[Case] = &[Case {
     name: "forms-code-missing",
     actions: GREET,
     checks: &[Check::Js(
-        "one warning explains the missing file and the JIT compiled every MSForms procedure",
-        "afterClick.warnings.length === 1 && afterClick.warnings[0].includes('forms.code returned HTTP 404') && afterClick.made.every(([, stored]) => !stored)",
+        "only the JIT warns about the missing file and compiles every MSForms procedure",
+        "!afterClick.jspi || (afterClick.warnings.length === 1 && afterClick.warnings[0].includes('forms.code returned HTTP 404') && afterClick.made.every(([, stored]) => !stored))",
     )],
 }];
 
