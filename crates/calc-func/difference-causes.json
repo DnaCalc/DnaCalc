@@ -260,7 +260,7 @@
    "functions": [
     "FORECAST.ETS.STAT"
    ],
-   "bead": "dc-mdn6p.12",
+   "bead": "dc-diiqt",
    "decided": "2026-12-27",
    "reader": "For four points with uneven gaps and a season of 2 given, the smoothing value differs from Excel's.",
    "why": "=FORECAST.ETS.STAT(B1:B4,C1:C4,1,2) over month ends (43890, 43920, 43950, 44000): Excel 0.998, ours 0.501. An ordinary question, found by the fuzzer on 26 December.",

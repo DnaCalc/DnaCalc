@@ -1,5 +1,5 @@
 //! `cargo xtask differences`: every case where DNA Calc and a recorded Excel answer disagree, each with a cause and
-//! a decision (dc-3w0kq). How the lists are kept, by whom and when: docs/maintenance/RESULTS.md.
+//! a decision (dc-1lmbf). How the lists are kept, by whom and when: docs/maintenance/RESULTS.md.
 //!
 //! Two files, one written by this program and one by whoever looks into a difference:
 //!

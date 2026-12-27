@@ -495,7 +495,7 @@ fn differences(root: &Path, dir: &Path, log: &Path) -> Result<String, String> {
     let found = found.split(" (list").next().unwrap_or_default().to_owned();
     git(root, &[&["add", "--"], &MEASURED[..]].concat())?;
     if !git(root, &["diff", "--cached", "--name-only"])?.is_empty() {
-        git(root, &["commit", "-q", "-m", &format!("dc-mdn6p: the night's comparison with Excel's kept answers: {found}")])?;
+        git(root, &["commit", "-q", "-m", &format!("dc-1lmbf: the night's comparison with Excel's kept answers: {found}")])?;
     }
     let pin = git(root, &["rev-parse", "HEAD"])?;
     push(root)?;
