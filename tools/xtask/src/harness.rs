@@ -37,6 +37,15 @@ pub(crate) fn build_runnable(
     build_with_features(ws, binary, profile, &[], &[])
 }
 
+/// The harness that compares with Excel's kept answers. Those come from an AMD machine, so on any other processor the four x87
+/// instructions that differ between makers are answered by the AMD model (crates/calc-func/Cargo.toml, `x87-amd`).
+pub fn comparing_executable(ws: &Workspace, profile: &str) -> Result<PathBuf, String> {
+    let processor = std::fs::read_to_string("/proc/cpuinfo").or_else(|_| std::env::var("PROCESSOR_IDENTIFIER"));
+    let features: &[&str] =
+        if processor.is_ok_and(|p| p.contains("AuthenticAMD")) { &[] } else { &["--features", "calc-func/x87-amd"] };
+    build_with_features(ws, "xtask-harness", profile, features, &[])
+}
+
 /// The same with settings for cargo, such as another target folder.
 pub(crate) fn build_in(
     ws: &Workspace,

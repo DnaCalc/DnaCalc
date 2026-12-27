@@ -1080,13 +1080,13 @@ pub(crate) fn replaced(host: &HostState, sheet: SheetId, part: &str, chart: Char
 
 /// The chart drawn from `area`, its series along rows when `rows` says so. The kind, title and looks stay. A series
 /// that stays in its place keeps its look.
-fn plotted(host: &HostState, sheet: SheetId, chart: &Chart, area: GridArea, rows: Option<bool>) -> Result<Chart, String> {
+///
+/// `follow`: a look goes with the row or column the series had before, and not with its place, as a macro has it
+/// (Excel 16.0.20729).
+pub(crate) fn plotted(host: &HostState, sheet: SheetId, chart: &Chart, area: GridArea, rows: Option<bool>, follow: bool) -> Result<Chart, String> {
     let mut layout = source_layout(host, area, rows, None);
     let shape = chart.plots.first().map_or(SourceShape::Series, SourceShape::of_plot);
     chart::with_x_values(shape, area, &mut layout);
-    if shape == SourceShape::Points && layout.categories == 0 {
-        return Err("Select X values beside the Y values for a scatter chart.".into());
-    }
     let fail = |reason: &str| reason.to_owned();
     let fresh = chart::make_series(host, area, shape, layout.rows, layout.headers, layout.categories, &fail)?;
     let [plot] = chart.plots.as_slice() else {
@@ -1116,7 +1116,18 @@ fn plotted(host: &HostState, sheet: SheetId, chart: &Chart, area: GridArea, rows
     };
     let mut unique = changed.unique_next;
     let own = changed.drawing_id.is_some();
-    changed.plots[0].series = fresh.into_iter().enumerate().map(|(at, series)| match old.get(at) {
+    let origin = calc_value::CellKey::new(sheet, 1, 1).expect("A1 is a cell");
+    let line = |series: &calc_doc_model::ChartSeries| match host.resolve_reference_text(origin, series.values.as_ref()?.formula.as_deref()?.trim_start_matches('=')) {
+        crate::ReferenceTarget::Area(area) if area.row_count() == 1 && area.column_count() > 1 => Some((area.sheet(), true, area.first().row())),
+        crate::ReferenceTarget::Area(area) if area.column_count() == 1 && area.row_count() > 1 => Some((area.sheet(), false, area.first().column())),
+        _ => None,
+    };
+    let held_by = |at: usize, series: &calc_doc_model::ChartSeries| {
+        if follow { line(series).and_then(|own| old.iter().find(|held| line(held) == Some(own))) } else { old.get(at) }
+    };
+    // A macro's new series takes the first index that no other has, and so the color of that place.
+    let mut taken: std::collections::BTreeSet<u32> = fresh.iter().enumerate().filter_map(|(at, series)| held_by(at, series)).map(|held| held.index).collect();
+    changed.plots[0].series = fresh.into_iter().enumerate().map(|(at, series)| match held_by(at, &series) {
         Some(held) => {
             let same_cells = held.categories.as_ref().map(|held| &held.formula) == series.categories.as_ref().map(|fresh| &fresh.formula);
             calc_doc_model::ChartSeries {
@@ -1129,7 +1140,7 @@ fn plotted(host: &HostState, sheet: SheetId, chart: &Chart, area: GridArea, rows
             }
         }
         None => {
-            let last = old.last();
+            let last = old.last().filter(|_| !follow);
             let mut made = calc_doc_model::ChartSeries {
                 index,
                 unique_id: own.then_some(unique),
@@ -1143,6 +1154,9 @@ fn plotted(host: &HostState, sheet: SheetId, chart: &Chart, area: GridArea, rows
             chart::interface_points(&plot.kind, &mut plain);
             if last.is_some_and(|last| (&last.marker, &last.paint) == (&plain.marker, &plain.paint)) {
                 chart::interface_points(&plot.kind, &mut made);
+            }
+            if follow {
+                made.index = (0..).find(|index| taken.insert(*index)).expect("fewer series than numbers");
             }
             index += 1;
             unique += 1;
@@ -1271,9 +1285,6 @@ fn as_kind(host: &HostState, sheet: SheetId, held: &Chart, kind: &str) -> Result
         let (rows, area) = host.chart_source_of(sheet, held).ok_or("Select the chart's data before you choose this kind.")?;
         let mut layout = source_layout(host, area, Some(rows), None);
         chart::with_x_values(shape, area, &mut layout);
-        if layout.categories == 0 && shape == SourceShape::Points {
-            return Err("Select X values beside the Y values for a scatter chart.".into());
-        }
         let fresh = chart::make_series(host, area, shape, layout.rows, layout.headers, layout.categories, &fail)?;
         let mut index = series.iter().map(|series| series.index + 1).max().unwrap_or(0);
         series = fresh.into_iter().enumerate().map(|(at, fresh)| match series.get(at) {
@@ -1322,7 +1333,6 @@ fn as_kind(host: &HostState, sheet: SheetId, held: &Chart, kind: &str) -> Result
             };
         }
     }
-    let categories = series.iter().any(|series| series.categories.is_some());
     let combo = kind.starts_with("combo");
     if combo && series.len() < 2 {
         return Err("Select at least two series for a combination chart.".into());
@@ -1350,7 +1360,7 @@ fn as_kind(host: &HostState, sheet: SheetId, held: &Chart, kind: &str) -> Result
         // A chart made on the page states its looks, its border among them.
         styled: in_file || held.area_border.color.is_some(),
     };
-    let edits = chart::assemble(host, sheet, kind, series, count, categories, new, &fail)?;
+    let edits = chart::assemble(host, sheet, kind, series, count, new, &fail)?;
     let Some(CellEdit::Charts { mut charts, .. }) = edits.into_iter().next() else { return Ok(Vec::new()) };
     let fresh = charts.pop().ok_or("The chart no longer exists.")?;
     let auto_title_deleted = title.is_none() && !automatic;
@@ -1543,11 +1553,11 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
         ChartDesign::SwitchRowColumn => {
             let (rows, area) = host.chart_source_of(sheet, held)
                 .ok_or("The data of this chart is too complex to switch its rows and columns.")?;
-            replaced(host, sheet, part, plotted(host, sheet, held, area, Some(!rows))?)
+            replaced(host, sheet, part, plotted(host, sheet, held, area, Some(!rows), false)?)
         }
         ChartDesign::Source(area) => {
             let area = crate::chart_source::data_region(host, *area).ok_or("Select the cells the chart is drawn from.")?;
-            replaced(host, sheet, part, plotted(host, sheet, held, area, None)?)
+            replaced(host, sheet, part, plotted(host, sheet, held, area, None, false)?)
         }
         ChartDesign::Look(piece, look) => {
             let mut changed = held.clone();

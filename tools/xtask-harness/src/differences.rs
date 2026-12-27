@@ -468,7 +468,7 @@ fn measure(root: &Path, folder: &Path, profile: &str) -> Result<(), String> {
         vec!["corpus".into(), "--oracle".into(), "--no-capture".into(), "--cache".into(), path("captures"), "--out".into(), path("corpus")],
         vec!["witness".into(), "judge".into(), "--bank".into(), "full".into(), "--trace".into(), path("bank.jsonl")],
     ];
-    let program = xtask::harness::profile_executable(&crate::cargo::Workspace::load(root)?, profile)?;
+    let program = xtask::harness::comparing_executable(&crate::cargo::Workspace::load(root)?, profile)?;
     let _copy = xtask::harness::CopyCleanup(program.clone());
     // The report each run must leave. A run that finds differences ends with a code of its own, so the code says little.
     for (args, report) in runs.iter().zip(["cells.json", "corpus/summary.json", "bank.jsonl"]) {

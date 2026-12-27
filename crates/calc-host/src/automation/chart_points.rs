@@ -7,9 +7,9 @@ use super::chart_parts::one;
 use super::ownership::class_name;
 use super::report::{report, text_arg};
 use super::*;
-use crate::{ChartDesign, series_lines};
+use crate::{ChartDesign, ChartSeriesSource, series_lines};
 use InvokeKind::{Get, Method, Put};
-use calc_doc_model::{Chart, ChartErrorBars, ChartLabels, ChartMarker, ChartPaint, ChartSeries, ChartTrendline};
+use calc_doc_model::{Chart, ChartData, ChartErrorBars, ChartLabels, ChartMarker, ChartPaint, ChartSeries, ChartTrendline};
 use calc_object_model::{Handler, ReportItem};
 
 /// `XlMarkerStyle` with the symbol the file writes; the automatic one is apart.
@@ -429,7 +429,7 @@ impl WorkbookAutomation {
             if on != m.series_at(t)?.1.error_bars.is_empty() {
                 return Ok(AutoValue::Empty);
             }
-            m.put_error_bars(t, c, &[None], on.then(|| ("both", "stdErr", None)))
+            m.put_error_bars(t, c, &[None], on.then(|| ("both", "stdErr", None)), [None, None])
         });
         on("Series", "ErrorBar", Method, Self::series_error_bar);
         on("Series", "ErrorBars", Get, |m, t, c| {
@@ -442,7 +442,7 @@ impl WorkbookAutomation {
         });
         on("ErrorBars", "Delete", Method, |m, t, c| {
             no_args(c)?;
-            m.put_error_bars(t, c, &[None], None)?;
+            m.put_error_bars(t, c, &[None], None, [None, None])?;
             Ok(AutoValue::Bool(true))
         });
         on("ErrorBars", "Name", Get, |m, t, c| {
@@ -675,13 +675,16 @@ impl WorkbookAutomation {
     /// The error bars of a series in these directions: of one sort, or none.
     fn put_error_bars(
         &self, target: &ObjectRef, call: &Call<'_>, ways: &[Option<&str>], bars: Option<(&str, &str, Option<String>)>,
+        amounts: [Option<ChartData>; 2],
     ) -> Reply {
         let (plot, _) = self.series_plot(target)?;
         let (can, points) = self.real_chart(target, |chart| {
             let plot = &chart.plots[plot];
             (series_lines(plot)[0], matches!(plot.kind.as_str(), "scatterChart" | "bubbleChart"))
         })?;
-        if bars.is_some() && !can || ways.contains(&Some("x")) && !points {
+        // Excel takes amounts of their own along X for a column too, and gives it its only error bars.
+        let own = bars.as_ref().is_some_and(|bars| bars.1 == "cust");
+        if bars.is_some() && !can || ways.contains(&Some("x")) && !points && !own {
             return Err(failed(call, "Series"));
         }
         // Points have them both ways; other series only along the values, without saying so.
@@ -701,12 +704,56 @@ impl WorkbookAutomation {
                         kind: Some((*kind).to_owned()),
                         value_type: Some((*sort).to_owned()),
                         value: value.clone(),
+                        plus: amounts[0].clone(),
+                        minus: amounts[1].clone(),
                         end_cap: true,
                         ..Default::default()
                     });
                 }
             }
             Ok(())
+        })
+    }
+
+    /// The amounts of custom error bars: a range, an array, one number for all points, or a formula, which the macro
+    /// recorder writes in R1C1.
+    fn error_amounts(&self, target: &ObjectRef, amount: &AutoValue) -> Result<Option<ChartData>, AutoError> {
+        let (_, sheet, _) = Self::report_key(target)?;
+        let wrong = |_: String| AutoError::excel(1004, "Application-defined or object-defined error");
+        let area = match amount {
+            AutoValue::Empty | AutoValue::Missing => return Ok(None),
+            AutoValue::Object(_) => {
+                let range = self.source_range(target, amount, sheet)?;
+                let [area] = range.areas() else { return Err(AutoError::excel(1004, "")) };
+                Some(*area)
+            }
+            _ => None,
+        };
+        self.read_host(target, |session, _, _| {
+            let host = session.host();
+            let read = |text: &str| crate::chart::amounts_of_text(host, sheet, text).map_err(wrong);
+            match (area, amount) {
+                (Some(area), _) => {
+                    let name = host.model().sheet_by_id(area.sheet()).map(|sheet| sheet.name().text().to_string_lossy()).ok_or_else(geometry::type_mismatch)?;
+                    let cells = geometry::address(&ReferenceLike::area(area), AddressOptions::default(), None)?;
+                    read(&format!("'{}'!{cells}", name.replace('\'', "''")))
+                }
+                (None, AutoValue::Text(text)) => {
+                    let text = text.to_string_lossy();
+                    read(&text).or_else(|why| {
+                        let a1 = crate::c_api_commands::r1c1_text_to_a1(text.trim_start_matches('='), || Ok((1, 1)));
+                        a1.map_err(|_| why).and_then(|a1| read(&a1))
+                    })
+                }
+                (None, AutoValue::Array(array)) => match super::report_draw::literal_series_source(array, true, &host.entry_environment())? {
+                    ChartSeriesSource::Literal(data) => Ok(Some(data)),
+                    ChartSeriesSource::Reference(text) => read(&text),
+                },
+                (None, number) => {
+                    let number = figure(number)?.ok_or_else(geometry::type_mismatch)?;
+                    read(&format!("={{{number}}}"))
+                }
+            }
         })
     }
 
@@ -721,14 +768,28 @@ impl WorkbookAutomation {
             2 => "percentage",
             -4155 => "stdDev",
             4 => "stdErr",
-            -4114 => return Err(AutoError::not_modelled("Series.ErrorBar Type:=xlErrorBarTypeCustom", OWNER)),
+            -4114 => "cust",
             _ => return Err(bad()),
         };
+        if sort == "cust" {
+            // An amount for the other side alone does not fit; none at all is another error.
+            let given = [3, 4].iter().any(|at| !matches!(call.arg(*at), AutoValue::Empty | AutoValue::Missing));
+            let plain = || if given { geometry::type_mismatch() } else { AutoError::excel(1004, "Application-defined or object-defined error") };
+            let sides = kind.map(|kind| (kind != "minus", kind != "plus"));
+            let mut amounts = [None, None];
+            for (at, wanted) in [(0, sides.is_some_and(|sides| sides.0)), (1, sides.is_some_and(|sides| sides.1))] {
+                if wanted {
+                    amounts[at] = Some(self.error_amounts(target, call.arg(3 + at))?.ok_or_else(plain)?);
+                }
+            }
+            self.put_error_bars(target, call, &[Some(way)], kind.map(|kind| (kind, sort, None)), amounts)?;
+            return Ok(AutoValue::Empty);
+        }
         let amount = figure(call.arg(3))?.filter(|_| sort != "stdErr");
         if sort != "stdErr" && kind.is_some() && amount.is_none() {
             return Err(bad());
         }
-        self.put_error_bars(target, call, &[Some(way)], kind.map(|kind| (kind, sort, amount)))?;
-        Ok(AutoValue::Bool(true))
+        self.put_error_bars(target, call, &[Some(way)], kind.map(|kind| (kind, sort, amount)), [None, None])?;
+        Ok(AutoValue::Empty)
     }
 }
