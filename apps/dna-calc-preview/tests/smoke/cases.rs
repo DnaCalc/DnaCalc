@@ -28274,7 +28274,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         name: "Classic writes the formula of a series and of a title in the formula bar",
         actions: &[
             Action::Click("[data-cell=A1]"),
-            Action::Keys("grid", "Area\u{e004}Q1\u{e004}Q2\u{e004}Plan\u{e007}East\u{e004}4\u{e004}6\u{e004}5\u{e007}West\u{e004}9\u{e004}2\u{e004}3\u{e007}North\u{e004}5\u{e004}7\u{e004}8\u{e007}"),
+            Action::Keys("grid", "Area\u{e004}Q1\u{e004}Q2\u{e004}Plan\u{e007}East\u{e004}4\u{e004}6\u{e004}5\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=D2]", "5")),
+            Action::Keys("grid", "West\u{e004}9\u{e004}2\u{e004}3\u{e007}North\u{e004}5\u{e004}7\u{e004}8\u{e007}"),
             Action::Wait(Check::Text("[data-cell=D4]", "8")),
             Action::Click("[data-cell=A1]"),
             Action::Drag("[data-cell=A1]", "[data-cell=C4]"),
