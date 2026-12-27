@@ -1502,14 +1502,15 @@ fn fyl2x_log2_chopped(y: &Ext80, x: &Ext80, cw: u16, bits: u32) -> Ext80 {
 const LOG2E_NEAR67: Big = Big { neg: false, e: 0, m: 0xB8AA_3B29_5C17_F0BB_C000_0000_0000_0000 };
 
 /// The Intel FYL2X polynomial from 7/8 to 9/8: with `s = 2 log2(e) z` and `w = s^2`, the terms of
-/// `2 log2(e) atanh(z) = s (1 + c0 w + c1 w^2 + ...)`, fitted on INTEL-6-207 (dc-gj1cr.5).
+/// `2 log2(e) atanh(z) = s (1 + c0 w + c1 w^2 + ...)`. The fit on INTEL-6-207
+/// is refined by the FYL2X and FYL2XP1 probes on INTEL-6-60 (dc-gj1cr.5 and .8).
 const FYL2X_INTEL_NEAR_ONE: [Big; 6] = [
     Big { neg: false, e: -5, m: 0xA3FE_9FFD_641D_A2E9_2000_0000_0000_0000 },
-    Big { neg: false, e: -9, m: 0xBD19_A0FD_6304_E869_8000_0000_0000_0000 },
-    Big { neg: false, e: -12, m: 0x81CA_80C3_64DB_ADA7_4000_0000_0000_0000 },
-    Big { neg: false, e: -16, m: 0xC201_14D2_C4F7_BBDF_0000_0000_0000_0000 },
-    Big { neg: false, e: -19, m: 0x9883_CD9D_A538_C0DF_C000_0000_0000_0000 },
-    Big { neg: false, e: -23, m: 0xFB5B_A9D6_1BDC_5862_A000_0000_0000_0000 },
+    Big { neg: false, e: -9, m: 0xBD19_A0FD_6304_E869_4000_0000_0000_0000 },
+    Big { neg: false, e: -12, m: 0x81CA_80C3_64DB_ADB8_4000_0000_0000_0000 },
+    Big { neg: false, e: -16, m: 0xC201_14D2_C4F9_2731_C000_0000_0000_0000 },
+    Big { neg: false, e: -19, m: 0x9883_CD9D_A50F_4476_4000_0000_0000_0000 },
+    Big { neg: false, e: -23, m: 0xFB5B_A9D4_763D_4A9D_C000_0000_0000_0000 },
 ];
 
 /// The same polynomial for the Intel FYL2X table path, where `|z| <= 1/144`.
@@ -1587,20 +1588,29 @@ fn fyl2x_intel_series(s: Big, c: &[Big]) -> Big {
         ..s
     };
     let w = near64(s.mul(s64));
-    let w2 = near64(w.mul(w));
+    // The near-one series keeps 67 bits of the fourth power, both for
+    // the two Horner chains and for the final product with the odd half.
+    let near_one = c.len() == FYL2X_INTEL_NEAR_ONE.len();
+    let w2 = if near_one { cut67(w.mul(w)) } else { near64(w.mul(w)) };
     let horner = |first: usize| {
         let mut terms = c[first..].iter().step_by(2).rev();
         let last = *terms.next().expect("each half of the series has a term");
         terms.fold(last, |sum, &c| near64(cut67(w2.mul(sum)).add(c)))
     };
     let (even, odd) = (horner(0), horner(1));
-    let q = near64(cut67(w.mul(even)).add(cut67(w.mul(cut67(w.mul(odd))))));
+    let odd_term = if near_one {
+        cut67(w2.mul(odd))
+    } else {
+        cut67(w.mul(cut67(w.mul(odd))))
+    };
+    let q = near64(cut67(w.mul(even)).add(odd_term));
     s.mul(q)
 }
 
 /// `log2(x)` as the Intel FYL2X forms it before it multiplies by `y`: 67 bits, `x` positive,
 /// finite and not 1. Found on INTEL-6-207, where the choice of `y` makes every one of those 67
-/// bits visible: 22 of 64,000,000 random `x` differ (dc-gj1cr.5, docs/x87-atlas/CLAIMS.md).
+/// bits visible. INTEL-6-60 probes of the near-one path refine the fourth
+/// power and the coefficients (dc-gj1cr.5 and .8, docs/x87-atlas/CLAIMS.md).
 fn fyl2x_intel_log2(x: &Unpacked) -> Big {
     let one = Big::from_u64(1);
     let near_one = (x.exp == -1 && x.sig >= 0xE000_0000_0000_0000)
@@ -2927,6 +2937,45 @@ mod tests {
             assert_eq!(intel::ext_fyl2x(&one, &x, CW_PC64_RN), image(rn), "{x:?}");
             assert_eq!(intel::ext_fyl2x(&one, &x, 0x173f), image(rd), "{x:?}");
             assert_eq!(intel::ext_fyl2x(&one, &x, 0x1b3f), image(ru), "{x:?}");
+        }
+        // INTEL-6-60, 2026-12-27. Varying y distinguishes adjacent 67-bit
+        // logarithms. These expose the fourth power and the two polynomial
+        // halves in the series shared with FYL2XP1.
+        let near: [[u128; 5]; 4] = [
+            [
+                0x3fff_b494_10d8_eb5f_6b36,
+                0x3fff_88b5_bfb1_26c5_e324,
+                0x3ffc_8933_e6ae_60af_6bf1,
+                0x3ffc_8933_e6ae_60af_6bf0,
+                0x3ffc_8933_e6ae_60af_6bf1,
+            ],
+            [
+                0x3fff_a5cc_eba3_aa34_3763,
+                0x3fff_8ed5_8e6c_88fa_4671,
+                0x3ffc_d1d5_81fb_2f34_eb1b,
+                0x3ffc_d1d5_81fb_2f34_eb1b,
+                0x3ffc_d1d5_81fb_2f34_eb1c,
+            ],
+            [
+                0x3fff_8e54_6324_4170_0f7e,
+                0x3ffe_e290_37bb_dede_94dd,
+                0xbffc_c8a9_460b_514b_f813,
+                0xbffc_c8a9_460b_514b_f814,
+                0xbffc_c8a9_460b_514b_f813,
+            ],
+            [
+                0x4004_85b6_6a1a_a59c_d991,
+                0x3ffe_ea3e_2f93_3bdc_4d6d,
+                0xc001_8911_d8ae_6db5_0f0c,
+                0xc001_8911_d8ae_6db5_0f0c,
+                0xc001_8911_d8ae_6db5_0f0b,
+            ],
+        ];
+        for [y, x, rn, rd, ru] in near {
+            let (y, x) = (image(y), image(x));
+            assert_eq!(intel::ext_fyl2x(&y, &x, CW_PC64_RN), image(rn), "{y:?} {x:?}");
+            assert_eq!(intel::ext_fyl2x(&y, &x, 0x173f), image(rd), "{y:?} {x:?}");
+            assert_eq!(intel::ext_fyl2x(&y, &x, 0x1b3f), image(ru), "{y:?} {x:?}");
         }
         // Outside that band, y = 1, and a power of two below 1, whose logarithm the hardware
         // leaves one unit short: (x, RN, RD, RU) read on INTEL-6-207, 2026-12-25 (dc-gj1cr.5).

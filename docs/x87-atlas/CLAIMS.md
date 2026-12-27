@@ -113,6 +113,32 @@ A power of two below 1 has no exact logarithm on the hardware: log2(1/2) is one 
 short of -1, so with y = 1 rounding up gives `bffe:ffffffffffffffff`. Checked on one Intel
 processor (family 6 model 207); INTEL-6-60 is not yet asked again with the new model.
 
+### The near-one fourth power on INTEL-6-60 (2026-12-27)
+
+Probing FYL2XP1 led to 69 FYL2X counterexamples near one. For example, with
+`y = 3fff:b49410d8eb5f6b36` and `x = 3fff:88b5bfb126c5e324` under RD the
+processor gives `3ffc:8933e6ae60af6bf0`. The old model gave
+`3ffc:8933e6ae60af6bf1`. Replaying all 69 with the capture instruction
+sequence confirmed the discrepancies.
+
+For the six-term polynomial near one let `w = RN64(s trunc64(s))` as before.
+Use `v = cut67(w w)` as the fourth power in both Horner chains and form the
+odd contribution with one product `cut67(v odd)`. The other contribution is
+`cut67(w even)`. Round the sum to 64 bits. Varying y distinguishes adjacent
+67-bit logarithms. Inputs near either half's rounding midpoint give intervals
+for its three coefficients. The new coefficients satisfy these probes,
+including 19,930 FYL2XP1 cases targeting the even half. The former 64-bit
+fourth power missed 980 of those 19,930 with the new coefficients.
+
+Fresh measurements count a difference in any of RN, RD and RU. Starting
+from 3,000,000 SplitMix64 draws (seed `0x8b02`) on the two sides of one,
+move x toward a midpoint of the even half using its slope. Retain inputs
+where the two choices give different 67-bit logarithms and draw y separately
+(seed `0x8b03`, exponents -8 through 7, both signs). Of 9,972 such rows,
+954 differed before and 0 after. On the 2026-12-27 capture distribution,
+0 of 8,388,608 fresh rows differed before or after (seeds `0x8b04` and
+`0x8b05`, 4,194,304 each).
+
 ### The model before 2026-12-25
 
 `Soft-Intel` and `Hybrid-Intel` answer FYL2X as log2(x) cut toward zero to 67 bits, times y
