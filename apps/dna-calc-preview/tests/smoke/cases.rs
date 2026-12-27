@@ -16265,8 +16265,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-dialog='go-to'][data-dialog-ready='true']", true)),
             Action::Wait(Check::Js(
                 "the list starts with where Go To was used from",
-                "document.querySelector(\"[data-field='go-to.list'] option\").value === 'Sheet1!$C$4'",
+                "document.querySelector(\"[data-field='go-to.list'] option\").value === '$C$4'",
             )),
+            Action::Wait(Check::Value("[data-field='go-to.reference']", "C4")),
             Action::Click("[data-field='go-to.special']"),
             Action::Wait(Check::Rendered("[data-dialog='go-to-special'][data-dialog-ready='true']", true)),
             Action::Wait(Check::Count("[data-field='special.select'] input[type='radio']", 15)),
@@ -28810,7 +28811,20 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("Page Down enters and goes a page down", "/^C(\\d+)$/.exec(document.querySelector('[data-dnacalc=name-box]').value)?.[1] > 10")),
             Action::KeyChord("\u{e009}", "\u{e011}"),
             Action::Wait(Check::Value("name-box", "A1")),
-            // With a second sheet, Ctrl+Page Down enters the text and goes there, also after F2.
+        ],
+        checks: &[Check::Text("[data-cell=C5]", "g"), Check::Text("mode", "Ready"), Check::Absent("[data-dnacalc=refusal]")],
+    },
+    // Excel 16.0.20729, 27 December 2026 (dc-kiafv).
+    Case {
+        name: "Classic enters what is edited and goes to the next sheet on Ctrl+Page Down, and points there for a formula that waits",
+        actions: &[
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Click("[data-cell=C1]"),
+            Action::Keys("grid", "1\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C1]", "1")),
+            Action::Click("[data-cell=C5]"),
+            Action::Keys("grid", "g\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C5]", "g")),
             Action::Click("new-sheet"),
             Action::Wait(Check::Text("[aria-label='Worksheets'] [aria-current=true]", "Sheet2")),
             Action::Click("[aria-label='Worksheets'] button:nth-of-type(1)"),
@@ -28826,6 +28840,28 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-cell=A1]", "i")),
             Action::KeyChord("\u{e009}", "\u{e00e}"),
             Action::Wait(Check::Text("[aria-label='Worksheets'] [aria-current=true]", "Sheet1")),
+            // A whole formula is entered as well. One that waits for a reference goes on, and takes a cell of that sheet.
+            Action::Click("[data-cell=D5]"),
+            Action::Typed("=C1+1\u{e007}", 0),
+            Action::Wait(Check::Text("[data-cell=D5]", "2")),
+            Action::Click("[data-cell=D5]"),
+            Action::Typed("\u{e032}", 0),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::KeyChord("\u{e009}", "\u{e00f}"),
+            Action::Wait(Check::Text("[aria-label='Worksheets'] [aria-current=true]", "Sheet2")),
+            Action::Wait(Check::Text("mode", "Ready")),
+            Action::KeyChord("\u{e009}", "\u{e00e}"),
+            Action::Wait(Check::Text("[aria-label='Worksheets'] [aria-current=true]", "Sheet1")),
+            Action::Typed("\u{e032}", 0),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::Typed("\u{e003}", 0),
+            Action::KeyChord("\u{e009}", "\u{e00f}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "i")),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Value("formula-bar", "=C1+Sheet2!B2")),
+            Action::Typed("\u{e007}", 0),
+            Action::Wait(Check::Text("[aria-label='Worksheets'] [aria-current=true]", "Sheet1")),
+            Action::Wait(Check::Text("[data-cell=D5]", "1")),
         ],
         checks: &[Check::Text("[data-cell=C5]", "gh"), Check::Text("mode", "Ready"), Check::Absent("[data-dnacalc=refusal]")],
     },
@@ -28841,7 +28877,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 736;
+const DIALOG_CASES: usize = 737;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -33608,4 +33644,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-formula-bar-click", 733),
     dialog_single_case("classic-click-behind-keys", 734),
     dialog_single_case("classic-keys-leave-entry", 735),
+    dialog_single_case("classic-keys-to-next-sheet", 736),
 ];

@@ -1805,7 +1805,8 @@ fn InlineCellEditor(
         }
         lent.unwrap_or(false)
     });
-    let focused = window_event_listener(leptos::ev::focusin, move |_| take_back_keys(session, assist));
+    // Moving the focus raises this event again at once, so it is moved after the event.
+    let focused = window_event_listener(leptos::ev::focusin, move |_| queue_microtask(move || take_back_keys(session, assist)));
     on_cleanup(move || focused.remove());
     let on_key = Callback::new(move |event: leptos::ev::KeyboardEvent| {
         if matches!(event.key().as_str(), "Backspace" | "Delete" | "F2") && !session.awaiting_input() {
@@ -1872,12 +1873,11 @@ fn InlineCellEditor(
 
 /// Excel's keys while text is typed over a cell: in Enter mode a key that moves on the sheet, and cannot point at a cell in a
 /// formula, enters the draft and then moves, with Ctrl and Shift as well. In Edit mode these keys are the caret's, except that
-/// Ctrl+Page Up and Ctrl+Page Down enter a text and go to the next sheet. (What they do to a formula there was not asked of Excel.)
+/// Ctrl+Page Up and Ctrl+Page Down enter the draft and go to the next sheet, unless a formula waits for a reference at the caret.
 fn leave_entry_by_key(session: Session, editor: FormulaAssist, input: &dna_kit::KeyInput) -> bool {
     let moves = matches!(input.key.as_str(),
         "ArrowDown" | "ArrowUp" | "ArrowLeft" | "ArrowRight" | "Home" | "End" | "PageDown" | "PageUp");
-    let next_sheet = input.ctrl && matches!(input.key.as_str(), "PageDown" | "PageUp")
-        && session.edit().is_some_and(|draft| !draft.text.starts_with('='));
+    let next_sheet = input.ctrl && matches!(input.key.as_str(), "PageDown" | "PageUp");
     let leaves = match session.mode() {
         InputMode::Enter => moves,
         InputMode::Edit => next_sheet,
@@ -1953,7 +1953,7 @@ fn EditorSlot(session: Session, mounted_editor: RwSignal<Option<FormulaAssist>, 
 fn take_back_keys(session: Session, assist: FormulaAssist) {
     let on_grid = document().active_element().is_none_or(|active| active.matches("[data-dnacalc=grid], body").unwrap_or(false));
     if on_grid && !session.awaiting_input() && session.edit().is_some_and(|draft| draft.surface == EditSurface::Cell)
-        && let Some(field) = assist.field.get_untracked().filter(|field| field.is_connected())
+        && let Some(field) = assist.field.try_get_untracked().flatten().filter(|field| field.is_connected())
     {
         let options = web_sys::FocusOptions::new();
         options.set_prevent_scroll(true);
