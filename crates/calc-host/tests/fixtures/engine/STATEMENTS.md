@@ -30,7 +30,7 @@ The [15 follow-up cases](#questions-that-followed) run with the full engine corp
 
 ## Where the differences stand
 
-On 28 December 2026 DNA Calc matches Excel in every one of the 330 workbooks but those under "Open" here.
+On 28 December 2026 DNA Calc matches Excel in every one of the 375 workbooks but those under "Open" here.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -39,6 +39,7 @@ On 28 December 2026 DNA Calc matches Excel in every one of the 330 workbooks but
 | Nested subtotals | SUBTOTAL and AGGREGATE leave out a cell whose own text calls one of them, in a LAMBDA or an untaken branch too, and the cells it spills into. They count a cell that gets its subtotal from a defined name. | `creator-subtotal-*`, `creator-nest-*`, `creator-aggregate-name` |
 | Sums near zero in SCAN and REDUCE | The last addition or subtraction of a LAMBDA's body is adjusted near zero, as a formula's is. LET's result is not. | `gist-scan-*`, `gist-cancel-*` |
 | Names for a range across sheets | As an argument the name is what the range itself is, `=SUM(RegionData)` as `=SUM(North:South!B2)`. | `creator-span-*` |
+| Two table columns with one heading | The column on the right gets the number, also when the heading was typed over the left one. | `creator-header-*` |
 | Two spills that cross in an opened file | The second is not on a circular reference with the first. | `gc-unblock-shrink` |
 | Formula text of EDATE and EOMONTH | A range given to a function that refuses ranges is shown without `@`. | `creator-lift-edate`, `creator-lift-eomonth` |
 

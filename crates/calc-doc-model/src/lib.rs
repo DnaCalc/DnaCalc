@@ -107,7 +107,7 @@ mod sheet;
 mod structural;
 mod table_names;
 pub use table_names::{
-    FreeColumnNames, added_column_name, free_column_name, numbered_duplicate, table_display_name,
+    FreeColumnNames, added_column_name, free_column_name, numbered_duplicate, table_display_name, typed_header,
 };
 mod style;
 mod wire;
