@@ -817,7 +817,7 @@ fn a_userform_module_compiles_with_its_default_instance_and_form_members() {
              Public Function Open2() As Long\n Dim f As UserForm1\n Set f = New UserForm1\n f.Move 5, 8\n f.Width = f.Height\n f.Show vbModeless\n Open2 = 8\nEnd Function\n",
         ),
     ];
-    modules.extend(crate::calcforms::support_modules(["UserForm1"]));
+    modules.extend(crate::calcforms::support_modules(["UserForm1"], false));
     for backend in backends() {
         let loaded = load_file_project_with(
             &LoadContext::default(),

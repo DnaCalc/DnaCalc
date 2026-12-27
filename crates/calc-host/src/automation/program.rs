@@ -344,7 +344,7 @@ impl ObjectModel for ProgramAutomation {
         answer
     }
     fn own_members(&self, target: &ObjectRef) -> &'static [Member] {
-        if matches!(target.key, ObjectKey::Application) { &*OWN_MEMBERS } else { &[] }
+        if matches!(target.key, ObjectKey::Application) { &*OWN_MEMBERS } else { super::form_design::extender_members(target) }
     }
     fn released(&self, target: &ObjectRef) {
         if let BookOf::Range(_) = super::books::book_of(target)

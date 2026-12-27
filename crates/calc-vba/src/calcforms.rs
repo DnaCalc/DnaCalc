@@ -329,8 +329,10 @@ pub fn sheet_controls_module(sheets: &[SheetControls]) -> ProjectModule {
 }
 
 /// The modules a project with CalcForms forms has beside them. `forms` are the names of its forms.
-pub fn support_modules<'f>(forms: impl IntoIterator<Item = &'f str>) -> impl Iterator<Item = ProjectModule> {
-    office::support_modules(forms).into_iter().map(|unit| ProjectModule {
+///
+/// A project that `writes_forms` asks its changed self for a form it does not know.
+pub fn support_modules<'f>(forms: impl IntoIterator<Item = &'f str>, writes_forms: bool) -> impl Iterator<Item = ProjectModule> {
+    office::support_modules(forms).into_iter().map(move |unit| if writes_forms { with_written_forms(unit) } else { unit }).map(|unit| ProjectModule {
         name: unit.module_name,
         source: unit.source.lines().fold(String::new(), |mut source, line| {
             push_own_line(&mut source, line);
@@ -341,6 +343,156 @@ pub fn support_modules<'f>(forms: impl IntoIterator<Item = &'f str>) -> impl Ite
             _ => ModuleKind::Class,
         },
     })
+}
+
+/// A project that a macro is changing goes on as it began, and what the macro wrote runs in the changed one. So the running
+/// project asks that one for each form, which may be new or drawn again, and to load or unload a form of its. Where nothing
+/// changed, `Application.Run` stays in this project.
+fn with_written_forms(mut unit: calcvba_symbol::manifest::ModuleUnit) -> calcvba_symbol::manifest::ModuleUnit {
+    let mut source = unit.source.replace("\r\n", "\n");
+    if unit.module_name == "CalcFormsUserForms" {
+        source = source
+            .replace("    Set Add = NewForm(LCase$(Name))\n    Load Add\n", &format!(
+                "    Set Add = Application.Run(\"{LIFETIME_MODULE}.CalcFormsHostMake\", Name)\n    \
+                 If Not TypeOf Add Is ICalcFormsLifecycle Then Asked = True\n",
+            ))
+            .replace("    Count = Forms.Count\n", &format!("    Count = Forms.Count\n    If Asked Then Count = Count + Application.Run(\"{LIFETIME_MODULE}.CalcFormsHostCount\")\n"))
+            .replace("    If Index < 0 Or Index >= Forms.Count Then Err.Raise 9\n", &format!(
+                "    If Asked And Index >= Forms.Count Then\n        \
+                 Set Item = Application.Run(\"{LIFETIME_MODULE}.CalcFormsHostItem\", Index - Forms.Count)\n        Exit Property\n    End If\n    \
+                 If Index < 0 Or Index >= Forms.Count Then Err.Raise 9\n",
+            ))
+            .replace("Private Forms As Collection\n", "Private Forms As Collection\nPrivate Asked As Boolean\n");
+        source.push_str("\
+Public Function CalcFormsHostNew(ByVal Name As String) As Object
+    Set CalcFormsHostNew = NewForm(LCase$(Name))
+    Load CalcFormsHostNew
+End Function
+");
+    } else if unit.module_name == LIFETIME_MODULE {
+        for (member, call) in [("Load", "Load"), ("Unload", "Unload")] {
+            let head = format!("Public Sub {member}(ByVal Form As Object)\n");
+            source = source.replace(&head, &format!(
+                "{head}    If Not Form Is Nothing Then\n        If Not TypeOf Form Is ICalcFormsLifecycle Then\n            \
+                 Application.Run \"{LIFETIME_MODULE}.CalcFormsHost{call}\", Form\n            Exit Sub\n        End If\n    End If\n",
+            ));
+        }
+        source.push_str("\
+Public Function CalcFormsHostMake(ByVal Name As String) As Object
+    Set CalcFormsHostMake = UserForms.CalcFormsHostNew(Name)
+End Function
+Public Function CalcFormsHostCall(ByVal Target As Object, ByVal Name As String, ByVal Kind As Long, Optional A As Variant, Optional B As Variant, Optional C As Variant, Optional D As Variant) As Variant
+    Dim Answer As Variant
+    If IsMissing(A) Then
+        Answer = Array(CallByName(Target, Name, Kind))
+    ElseIf IsMissing(B) Then
+        Answer = Array(CallByName(Target, Name, Kind, A))
+    ElseIf IsMissing(C) Then
+        Answer = Array(CallByName(Target, Name, Kind, A, B))
+    ElseIf IsMissing(D) Then
+        Answer = Array(CallByName(Target, Name, Kind, A, B, C))
+    Else
+        Answer = Array(CallByName(Target, Name, Kind, A, B, C, D))
+    End If
+    If IsObject(Answer(0)) Then Set CalcFormsHostCall = Answer(0) Else CalcFormsHostCall = Answer(0)
+End Function
+Public Function CalcFormsHostNth(ByVal Target As Object, ByVal Index As Long) As Variant
+    Dim Item As Variant
+    For Each Item In Target
+        If Index = 0 Then
+            If IsObject(Item) Then Set CalcFormsHostNth = Item Else CalcFormsHostNth = Item
+            Exit Function
+        End If
+        Index = Index - 1
+    Next Item
+    Err.Raise 9
+End Function
+Public Function CalcFormsHostCount() As Long
+    CalcFormsHostCount = UserForms.Count
+End Function
+Public Function CalcFormsHostItem(ByVal Index As Long) As Object
+    Set CalcFormsHostItem = UserForms.Item(Index)
+End Function
+Public Sub CalcFormsHostLoad(ByVal Form As Object)
+    Dim Lifecycle As ICalcFormsLifecycle
+    If Not TypeOf Form Is ICalcFormsLifecycle Then Err.Raise 361
+    Set Lifecycle = Form
+    Load Form
+End Sub
+Public Sub CalcFormsHostUnload(ByVal Form As Object)
+    If Not TypeOf Form Is ICalcFormsLifecycle Then Err.Raise 361
+    Unload Form
+End Sub
+");
+    }
+    unit.source = source;
+    unit
+}
+
+/// The modules of a project without forms whose macros make forms and show them.
+pub fn written_forms_modules() -> impl Iterator<Item = ProjectModule> {
+    support_modules([], true).map(|mut module| {
+        // LoadPicture needs CalcForms itself.
+        if let Some(from) = module.source.find("Public Function LoadPicture")
+            && let Some(to) = module.source[from..].find("End Function")
+        {
+            module.source.replace_range(from..from + to + "End Function".len(), "");
+        }
+        module
+    })
+}
+
+/// Whether macros with this code may show a form that they made: they reach the project's modules and `UserForms`.
+pub fn writes_forms(source: &str) -> bool {
+    let source = source.to_ascii_lowercase();
+    source.contains("vbcomponents") && source.contains("userforms")
+}
+
+/// A form's design is an object of the object model, and the controls of a running form are classes of CalcForms. A module that
+/// works on designs may hold either in a variable of a type of MSForms, so there these are plain object variables.
+pub fn design_variables(source: &str) -> String {
+    if !source.to_ascii_lowercase().contains(".designer") {
+        return source.to_owned();
+    }
+    source.split_inclusive('\n').map(|line| {
+        const TYPE: &str = " as msforms.";
+        let lower = line.to_ascii_lowercase();
+        let mut out = String::new();
+        let mut from = 0;
+        while let Some(at) = lower[from..].find(TYPE).map(|at| at + from) {
+            let name = at + TYPE.len();
+            let end = lower[name..].find(|c: char| !c.is_ascii_alphanumeric()).map_or(line.len(), |end| end + name);
+            // Constants of MSForms are numbers.
+            let kept = line[..at].matches('"').count() % 2 == 1 || lower[..at].contains("withevents ") || lower[name..].starts_with("fm");
+            out.push_str(&line[from..at]);
+            out.push_str(if kept { &line[at..end] } else { " As Object" });
+            from = end;
+        }
+        out + &line[from..]
+    }).collect()
+}
+
+/// `VBA.UserForms` and the like name what a project with forms has in modules of its own. Text in quotes stays as it is.
+pub fn own_operations(source: &str) -> String {
+    source.split_inclusive('\n').map(|line| {
+        let lower = line.to_ascii_lowercase();
+        if !lower.contains("vba.") {
+            return line.to_owned();
+        }
+        let mut out = line.to_owned();
+        for name in ["vba.userforms", "vba.unload", "vba.load "] {
+            let mut from = 0;
+            while let Some(at) = lower[from..].find(name).map(|at| at + from) {
+                from = at + name.len();
+                let quoted = line[..at].matches('"').count() % 2 == 1;
+                let inside = at > 0 && lower.as_bytes()[at - 1].is_ascii_alphanumeric();
+                if !quoted && !inside {
+                    out.replace_range(at..at + 4, "    ");
+                }
+            }
+        }
+        out
+    }).collect()
 }
 
 /// Whether `prog_id` is one of the two objects that [`create`] makes.
