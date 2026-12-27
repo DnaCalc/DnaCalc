@@ -1797,22 +1797,23 @@ fn fyl2x_amd(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
 const LN2_F2XM1_INTEL: u128 = 0xB172_17F7_D1CF_79AB_C000_0000_0000_0000;
 
 /// The Intel F2XM1 series below 1/4, `e^t - 1 = t + t^2/2 + c3 t^3 + ... + c12 t^12`: the odd
-/// coefficients c3 to c11, 67 bits each, fitted on INTEL-6-207 (dc-gj1cr.4).
+/// coefficients c3 to c11, 67 bits each. The INTEL-6-207 fit is refined by
+/// the rounding intervals on INTEL-6-60 (dc-gj1cr.4, docs/x87-atlas/CLAIMS.md).
 const F2XM1_INTEL_ODD: [Big; 5] = [
     Big { neg: false, e: -3, m: 0xAAAA_AAAA_AAAA_AAB1_C000_0000_0000_0000 },
-    Big { neg: false, e: -7, m: 0x8888_8888_8887_B6C4_6000_0000_0000_0000 },
-    Big { neg: false, e: -13, m: 0xD00D_00D0_2C76_7ACD_2000_0000_0000_0000 },
-    Big { neg: false, e: -19, m: 0xB8EF_1B1C_07C7_F502_E000_0000_0000_0000 },
-    Big { neg: false, e: -26, m: 0xD751_6CB0_3306_9E8D_8000_0000_0000_0000 },
+    Big { neg: false, e: -7, m: 0x8888_8888_8887_B6C4_2000_0000_0000_0000 },
+    Big { neg: false, e: -13, m: 0xD00D_00D0_2C76_8832_8000_0000_0000_0000 },
+    Big { neg: false, e: -19, m: 0xB8EF_1B1C_0709_8E75_6000_0000_0000_0000 },
+    Big { neg: false, e: -26, m: 0xD751_6CB6_81F3_81E4_6000_0000_0000_0000 },
 ];
 
 /// The even coefficients c4 to c12 of the same series.
 const F2XM1_INTEL_EVEN: [Big; 5] = [
     Big { neg: false, e: -5, m: 0xAAAA_AAAA_AAAA_AAB1_6000_0000_0000_0000 },
-    Big { neg: false, e: -10, m: 0xB60B_60B6_0B5F_A84A_6000_0000_0000_0000 },
-    Big { neg: false, e: -16, m: 0xD00D_00D0_2BA6_6484_8000_0000_0000_0000 },
-    Big { neg: false, e: -22, m: 0x93F2_7C1D_C6AC_DCB4_E000_0000_0000_0000 },
-    Big { neg: false, e: -29, m: 0x8F8B_6E1A_E3AF_B05D_6000_0000_0000_0000 },
+    Big { neg: false, e: -10, m: 0xB60B_60B6_0B5F_A85E_8000_0000_0000_0000 },
+    Big { neg: false, e: -16, m: 0xD00D_00D0_2BA3_6DB1_4000_0000_0000_0000 },
+    Big { neg: false, e: -22, m: 0x93F2_7C1D_E83A_C10B_E000_0000_0000_0000 },
+    Big { neg: false, e: -29, m: 0x8F8B_6D2B_A1A2_7590_A000_0000_0000_0000 },
 ];
 
 /// Horner's rule in the Intel series. Only the leading coefficient enters a product
@@ -4121,7 +4122,7 @@ mod tests {
         // The old 68-bit factor missed RD, RN, RU and RN respectively. Recorded on
         // INTEL-6-207 and repeated on INTEL-6-60, seed 20261227, one-based input rows
         // 1242, 1806, 12730 and 10582. Row 12730 has no difference between RD and RU.
-        let series: [[u128; 4]; 4] = [
+        let series: [[u128; 4]; 7] = [
             [
                 0x3ffa_bb95_26ce_c261_c47e,
                 0x3ffa_841b_aad8_9c72_b27b,
@@ -4145,6 +4146,26 @@ mod tests {
                 0xbff9_ff61_c606_a675_4c0d,
                 0xbff9_ff61_c606_a675_4c0d,
                 0xbff9_ff61_c606_a675_4c0c,
+            ],
+            // Near Horner rounding midpoints on INTEL-6-60. Seed 0x4a273,
+            // then 0x4a27b. The initial 67-bit coefficients missed these.
+            [
+                0xbffc_aa24_56d1_3b9f_542e,
+                0xbffb_deca_8ffd_5f05_0cc5,
+                0xbffb_deca_8ffd_5f05_0cc5,
+                0xbffb_deca_8ffd_5f05_0cc4,
+            ],
+            [
+                0xbffc_d989_91e3_602c_a1c8,
+                0xbffc_8c35_8c3c_fcbf_707d,
+                0xbffc_8c35_8c3c_fcbf_707d,
+                0xbffc_8c35_8c3c_fcbf_707c,
+            ],
+            [
+                0x3ffc_fa0b_1179_92a3_2e76,
+                0x3ffc_bcd9_0bd9_3ed7_ec50,
+                0x3ffc_bcd9_0bd9_3ed7_ec50,
+                0x3ffc_bcd9_0bd9_3ed7_ec50,
             ],
         ];
         // The two centred tables. First four rows from the same recording (247,

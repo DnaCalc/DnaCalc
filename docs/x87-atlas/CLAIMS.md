@@ -426,7 +426,7 @@ Otherwise t is x C cut to 67 significant bits. Multiply t by its 64-bit rounding
 away from zero) and cut to 67 bits to get z. Evaluate the odd and even parts of the
 degree-12 series separately in z, cutting products to 67 bits and rounding sums to
 64. Add the combined tail to z/2, round to 64 bits, then add to t under the requested
-rounding control. The coefficients in `soft87.rs` were fitted on INTEL-6-207.
+rounding control. The first fit was on INTEL-6-207, refined below on INTEL-6-60.
 This replaces the 68-bit factor in `VALUE-q64-68`.
 
 On INTEL-6-60, fresh seed `0x4a271`, 4,194,304 full-significand operands with random sign
@@ -445,6 +445,34 @@ RN, RD and RU gave 2 differing rows before and 0 after out of 138. In a
 separate test of behaviour beyond the documented range on INTEL-6-60,
 65,536 of 65,536 fresh rows differed before and 0 after (SplitMix64 seed
 `0x4a28a`, both signs, 1 to 2^48 significand steps beyond 1).
+
+### Refining the small exponential coefficients (2026-12-27)
+
+A longer test of the initial series (seed `0x4a273`, same distribution as
+`0x4a271`) differed on 1 of 16,777,216 rows. At `bffc:aa2456d13b9f542e`
+the odd polynomial is within 0.00019 of a 64-bit rounding midpoint, and
+both the next sum with z/2 and the final sum are ties.
+
+At a midpoint, evaluate the remaining steps for each adjacent 64-bit
+value. When the two results differ, the instruction gives an inequality
+for the polynomial. Work backwards through the cut product and the
+rounded sum at each Horner step to get a bound on the next coefficient.
+For the inner steps, use the slopes of successive sums to choose inputs
+close to several midpoints at once. Keep the leading coefficient of
+each polynomial and constrain the other four on the 67-bit grid. This
+gave 0 differences on 343,725 probes used for the refinement. The
+intervals do not determine every bit of every coefficient.
+
+Fresh INTEL-6-60 inputs after fixing the coefficients, counting a row
+once across RN, RD and RU. Before is the initial 67-bit series.
+
+| SplitMix64 seed | Selection | Rows | Before | After |
+|---|---|---:|---:|---:|
+| `0x4a28b` | successive midpoints, odd | 1,864 | 926 | 0 |
+| `0x4a28c` | successive midpoints, even | 129 | 57 | 0 |
+| `0x4a28d` | final Horner midpoint, odd | 75,674 | 987 | 0 |
+| `0x4a28e` | final Horner midpoint, even | 4,007 | 1,149 | 0 |
+| `0x4a28f` | uniform magnitudes [1/32, 1/4), both signs | 16,777,216 | 5 | 0 |
 
 ### Table correction on INTEL-6-60 (2026-12-27)
 
