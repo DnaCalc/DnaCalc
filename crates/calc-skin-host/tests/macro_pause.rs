@@ -1249,6 +1249,44 @@ End Sub
 }
 
 /// Keys that a macro sends reach the page that shows the workbook, in order, before it answers what the macro asks.
+/// `CommandBars.ExecuteMso` and `Worksheet.CircleInvalid` ask the page for the ribbon's own command.
+#[test]
+fn ribbon_commands_of_a_macro_reach_the_page() {
+    let module = "Public Sub Ask()
+ On Error Resume Next
+ Application.CommandBars.ExecuteMso \"minimizeribbon\"
+ Range(\"A1\").Value = Err.Number: Err.Clear
+ SendKeys \"a\"
+ Application.CommandBars.ExecuteMso \"Bold\"
+ Range(\"A2\").Value = Err.Number: Err.Clear
+ Application.CommandBars.ExecuteMso \"NoSuchCommand\"
+ Range(\"A3\").Value = Err.Number: Err.Clear
+ ActiveSheet.CircleInvalid
+ ActiveSheet.ClearCircles
+ Range(\"A4\").Value = Err.Number
+ Range(\"A5\").Value = Application.CommandBars.GetLabelMso(\"MinimizeRibbon\")
+End Sub
+";
+    let asked = |level| {
+        let bench = Bench::at_level(level, calc_skin_host::MacroCarrier::Desktop, package(module, "", ""), HostRuntime::new());
+        bench.start("Ask");
+        bench.settle();
+        let events = bench.packets().into_iter().filter_map(|(_, message)| match message {
+            Message::Frame(frame) => Some(frame.events),
+            _ => None,
+        });
+        let sent: Vec<_> = events.flatten().filter_map(|event| match event {
+            Event::MacroView(ViewRequest::PressKeys { keys }) => Some(keys.into_iter().map(|key| key.key).collect()),
+            Event::MacroView(ViewRequest::RunOfficeCommand { id }) => Some(id),
+            _ => None,
+        }).collect();
+        (sent.join(" "), [1, 2, 3, 4, 5].map(|row| bench.cell(row, 1)).join(" "))
+    };
+    let circles = "DataValidationCircleInvalid DataValidationClearValidationCircles";
+    assert_eq!(asked(MacroSecurity::Unguarded), (format!("MinimizeRibbon a Bold {circles}"), "0 0 5 0 Collapse the Ribbon".into()));
+    assert_eq!(asked(MacroSecurity::Guarded), (format!("MinimizeRibbon {circles}"), "0 70 5 0 Collapse the Ribbon".into()));
+}
+
 #[test]
 fn keys_that_a_macro_sends_reach_the_page() {
     let module = "Public Sub Press()

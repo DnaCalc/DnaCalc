@@ -147,8 +147,8 @@ pub(crate) struct AppState {
     pub code_waits: Cell<bool>,
     /// A page shows the workbooks and presses the keys that macros send.
     pub takes_keys: Cell<bool>,
-    /// The keys that macros sent and no page took yet.
-    pub sent_keys: RefCell<Vec<crate::automation::SentKey>>,
+    /// The keys and commands that macros sent and no page took yet.
+    pub sent_keys: RefCell<Vec<crate::automation::Sent>>,
     /// What the last member call changed of its arguments.
     pub changed_arguments: RefCell<Vec<(usize, calc_object_model::AutoValue)>>,
     /// The shape or Forms control a program selected (`Shape.Select`), with its workbook and sheet, until cells are selected.

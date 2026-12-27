@@ -553,6 +553,11 @@ impl RibbonProfile {
         self.nodes.get(id_mso).and_then(|def| def.command.as_deref())
     }
 
+    /// [`Self::command_for`] and the arguments its control gives it.
+    pub fn invocation(&self, id_mso: &str) -> Option<(&str, &Value)> {
+        self.command_for(id_mso).map(|command| (command, &self.nodes[id_mso].args))
+    }
+
     /// The built-in Office identifiers that stand for each command, in order of identifier.
     pub fn office_ids(&self) -> BTreeMap<String, Vec<String>> {
         let mut ids: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -994,7 +999,7 @@ mod tests {
         assert_eq!(profile.command_for("dna:grid.flash-fill"), None, "a local identifier is not an Office one");
         assert_eq!(profile.command_for("PasteValues"), Some("classic.paste-values"));
         assert_eq!(profile.office_ids().get("grid.bold"), Some(&vec!["Bold".to_owned()]));
-        assert_eq!(profile.office_ids().len(), 380);
+        assert_eq!(profile.office_ids().len(), 381);
         let font: Vec<_> = resolved.nodes("home-font").into_iter().map(|node| (node.id, node.kind, node.command)).collect();
         assert_eq!(font, [
             ("TabHome.GroupFont.Font".to_owned(), NodeKind::Combo, Some("grid.font-name".to_owned())),

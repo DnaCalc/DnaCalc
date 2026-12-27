@@ -51,6 +51,14 @@ pub enum Focus {
     Dialog,
 }
 
+/// What a macro sent for the window to do as if the person did it.
+#[derive(Clone)]
+enum Sent {
+    Key(calc_skin::PressedKey),
+    /// The Office identifier of a ribbon command.
+    Command(String),
+}
+
 #[derive(Clone)]
 struct EditorSelection {
     bounds: (usize, usize),
@@ -136,7 +144,7 @@ struct Inner {
     waiting_click: RefCell<Option<Box<dyn FnOnce()>>>,
     press: Cell<Press>,
     /// Keys that macros sent and the page has yet to press.
-    sent_keys: RefCell<VecDeque<calc_skin::PressedKey>>,
+    sent_keys: RefCell<VecDeque<Sent>>,
     pressing: Cell<bool>,
     alt_tap: Cell<bool>,
     /// The letter or digit that is held with Alt. It is a command or nothing, never text.
@@ -838,7 +846,12 @@ impl Session {
             return;
         }
         if let ViewRequest::PressKeys { keys } = request {
-            self.inner().sent_keys.borrow_mut().extend(keys);
+            self.inner().sent_keys.borrow_mut().extend(keys.into_iter().map(Sent::Key));
+            self.press_sent_keys();
+            return;
+        }
+        if let ViewRequest::RunOfficeCommand { id } = request {
+            self.inner().sent_keys.borrow_mut().push_back(Sent::Command(id));
             self.press_sent_keys();
             return;
         }
@@ -872,9 +885,31 @@ impl Session {
         let dialog = document().query_selector_all("dialog[open]").ok()
             .and_then(|open| (0..open.length()).rev().filter_map(|at| open.item(at)?.dyn_into::<leptos::web_sys::Element>().ok())
                 .find(|dialog| dialog.matches(":modal").unwrap_or(false) || focused_in("dialog[open]").is_some_and(|own| dialog.contains(Some(&own)))));
-        let Some(key) = inner.sent_keys.borrow().front().cloned() else {
+        let Some(sent) = inner.sent_keys.borrow().front().cloned() else {
             inner.pressing.set(false);
             return;
+        };
+        let key = match sent {
+            Sent::Key(key) => key,
+            // A command waits until the person has closed the dialog, as Excel's ribbon does.
+            Sent::Command(_) if dialog.is_some() => {
+                inner.pressing.set(false);
+                return;
+            }
+            Sent::Command(_) if self.peek(|client| !matches!(client.seam(), Seam::Idle)) => {
+                inner.pressing.set(false);
+                return;
+            }
+            Sent::Command(_) if self.awaiting_input() || self.editor_opens() || !inner.type_ahead.pending.borrow().is_empty() => {
+                set_timeout(move || self.press_sent_key(tries + 1), std::time::Duration::from_millis(20));
+                return;
+            }
+            Sent::Command(id) => {
+                inner.sent_keys.borrow_mut().pop_front();
+                self.run_office_command(&id);
+                set_timeout(move || self.press_sent_key(0), std::time::Duration::ZERO);
+                return;
+            }
         };
         let input = KeyInput { key: key.key, ctrl: key.ctrl, alt: key.alt, shift: key.shift, meta: false, alt_graph: false, composing: false };
         let again = move |tries, wait| set_timeout(move || self.press_sent_key(tries), std::time::Duration::from_millis(wait));
@@ -901,6 +936,14 @@ impl Session {
             inner.sent_keys.borrow_mut().pop_front();
             self.key_in_turn(input);
             again(0, 0);
+        }
+    }
+
+    /// Runs the ribbon's command with this Office identifier. A refusal is shown on the Strip.
+    fn run_office_command(self, id: &str) {
+        let profile = dna_skin_runtime::ribbon::RibbonProfile::excel();
+        if let Some((command, args)) = profile.invocation(id) {
+            let _ = self.run(&Invocation { command: CommandId::from(command), args: args.clone() });
         }
     }
 

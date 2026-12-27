@@ -299,7 +299,13 @@ impl WorkbookAutomation {
     /// The queries first, then the PivotTables that may stand on them.
     fn refresh_all(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        if self.refresh_text_queries(target)? {
+        let mut pivots_only = false;
+        self.with_target(target, |_, meta| {
+            let definitions = meta.model.definitions();
+            pivots_only = definitions.data_model().is_none() && definitions.pivots().tables().next().is_some();
+            Ok(AutoValue::Empty)
+        })?;
+        if self.refresh_text_queries(target)? || pivots_only && self.held_queries(target).is_ok_and(|queries| queries.connections.is_empty()) {
             let AutoValue::Object(caches) = self.invoke_named(target, "PivotCaches", InvokeKind::Method, &[])? else {
                 return Err(AutoError::excel(1004, "Method 'RefreshAll' of object '_Workbook' failed"));
             };

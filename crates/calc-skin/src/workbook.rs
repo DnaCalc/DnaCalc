@@ -916,6 +916,10 @@ pub struct WorksheetGeometry {
     /// Headers with an applied criterion, including filters that keep every row.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub filtered_headers: Vec<Key>,
+    /// The headers in `auto_filter_areas` without an arrow: a macro hid it, or the header is merged with the one
+    /// before. New in 1.111.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub no_filter_arrows: Vec<Key>,
     /// The cells with a PivotTable's filter arrow. New in 1.38.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pivot_arrows: Vec<Key>,

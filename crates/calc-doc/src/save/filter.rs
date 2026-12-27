@@ -92,14 +92,24 @@ pub(crate) fn render(prefix: &str, filter: &AutoFilter, definitions: &Definition
         }
     )
     .into_bytes();
-    for (col, criteria) in &filter.columns {
-        out.extend(
-            format!(
-                "<{prefix}filterColumn colId=\"{}\">",
-                col - a.first().column()
-            )
-            .bytes(),
-        );
+    for col in a.first().column()..=a.last().column() {
+        let criteria = filter.columns.get(&col);
+        let (hidden, merged) = (filter.hidden_buttons.contains(&col), filter.merged_buttons.contains(&col));
+        if criteria.is_none() && !hidden && !merged {
+            continue;
+        }
+        out.extend(format!("<{prefix}filterColumn colId=\"{}\"", col - a.first().column()).bytes());
+        if hidden {
+            out.extend(b" hiddenButton=\"1\"");
+        }
+        if merged {
+            out.extend(b" showButton=\"0\"");
+        }
+        let Some(criteria) = criteria else {
+            out.extend(b"/>");
+            continue;
+        };
+        out.push(b'>');
         match criteria {
             FilterCriteria::Values { values, blank } => {
                 out.extend(format!("<{prefix}filters blank=\"{}\">", u8::from(*blank)).bytes());
@@ -230,6 +240,16 @@ pub(crate) fn render(prefix: &str, filter: &AutoFilter, definitions: &Definition
             }
         }
         out.extend(format!("</{prefix}filterColumn>").bytes());
+    }
+    if !filter.sorted.is_empty() && a.last().row() > a.first().row() {
+        // As Excel writes it: the rows below the header, and each key with its header.
+        let (left, right) = (column_letters(a.first().column()), column_letters(a.last().column()));
+        out.extend(format!("<{prefix}sortState ref=\"{left}{}:{right}{}\">", a.first().row() + 1, a.last().row()).bytes());
+        for &(column, descending) in &filter.sorted {
+            let (column, descending) = (column_letters(column), if descending { " descending=\"1\"" } else { "" });
+            out.extend(format!("<{prefix}sortCondition{descending} ref=\"{column}{}:{column}{}\"/>", a.first().row(), a.last().row()).bytes());
+        }
+        out.extend(format!("</{prefix}sortState>").bytes());
     }
     // XLSX has one physical hidden bit. Keep its two causes in an allowed extension so a
     // DNA save/reopen can clear filtering without erasing independently authored manual hiding.

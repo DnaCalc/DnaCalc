@@ -251,6 +251,13 @@ impl Region<'_> {
         let total: f64 = lines.iter().map(height).sum::<f64>()
             + text.paragraphs.iter().flat_map(|paragraph| paragraph.room).sum::<f64>() * pixel;
         let mut y = top + pixel + inset[1] + match text.anchor.as_str() { "ctr" => (room - total) / 2., "b" => room - total, _ => 0. };
+        // Lines that stand together in the middle are aligned within the widest of them.
+        let between = right - left - inset[0] - inset[2];
+        let together = text.centred.then(|| lines.iter().map(|row| {
+            let [from, to, indent] = row.paragraph.indents.map(|part| part * pixel);
+            from + to + if row.first { indent } else { 0. } + row.parts.iter().map(|part| part.line.width).sum::<f64>()
+        }).fold(0., f64::max)).filter(|width| *width < between);
+        let aside = together.map_or(0., |width| (between - width) / 2.);
         let level = place[1] == 0. && place[0] > 0.;
         let clip = if level && (text.clip || text.clip_across) {
             clip.meet(Rect::between(f64::from(place[4]) + left, f64::from(clip.y), f64::from(place[4]) + right, f64::from(clip.bottom())))
@@ -262,10 +269,10 @@ impl Region<'_> {
             if row.first {
                 y += row.paragraph.room[0] * pixel;
             }
-            let width = right - left - inset[0] - inset[2] - from - to;
+            let width = together.unwrap_or(between) - from - to;
             let tall = height(row);
             let wide: f64 = row.parts.iter().map(|part| part.line.width).sum();
-            let mut x = left + inset[0] + from + match row.paragraph.align.as_str() {
+            let mut x = left + inset[0] + aside + from + match row.paragraph.align.as_str() {
                 "ctr" => (width - wide) / 2.,
                 "r" => width - wide,
                 _ if row.first => indent,

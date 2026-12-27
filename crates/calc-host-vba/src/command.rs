@@ -645,7 +645,7 @@ impl WorkbookEvents {
         answers: Option<&DialogAnswers>,
     ) -> Result<InvocationRecord, String> {
         let host = session.host();
-        if let Some(control) = host.loaded().worksheet_active_x_controls(sheet).into_iter().find(|control| control.id == id) {
+        if let Some(control) = host.active_x_controls(sheet).into_iter().find(|control| control.id == id) {
             // The person's click on a command button runs its code in the sheet's module.
             let names = host.vba_document_names().map_err(|error| format!("{error:?}"))?;
             let module = names.into_iter().find(|(_, own)| *own == Some(sheet)).map(|(name, _)| name)

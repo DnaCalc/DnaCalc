@@ -504,7 +504,7 @@ fn describe(op: &WorkbookOp) -> String {
             "filter {sheet:?} {:?}",
             filter
                 .as_ref()
-                .map(|f| (f.area, &f.columns, &f.filtered_rows, f.unsupported))
+                .map(|f| (f.area, &f.columns, &f.filtered_rows, &f.sorted, &f.hidden_buttons, &f.merged_buttons, f.unsupported))
         ),
         WorkbookOp::SetConditionalRules { sheet, rules } => format!(
             "conditional {sheet:?} {:?}",

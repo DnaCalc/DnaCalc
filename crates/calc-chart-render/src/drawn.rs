@@ -353,6 +353,7 @@ pub fn drawn(shape: &Shape, theme: &[String], lines: &[i64]) -> Option<DrawnShap
                 inset(body.bottom_inset, 45_720),
             ],
             anchor: body.anchor.clone().unwrap_or_else(|| "t".into()),
+            centred: body.anchor_centre,
             wrap: body.wrap.as_deref() != Some("none"),
             clip: body.vertical_overflow.as_deref().is_some_and(|overflow| overflow != "overflow"),
             clip_across: body.horizontal_overflow.as_deref() == Some("clip"),

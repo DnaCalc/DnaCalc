@@ -720,6 +720,21 @@ impl WorkbookAutomation {
         text_arg(&self.invoke_named(&self.application(), "ConvertFormula", Method, &args)?)
     }
 
+    /// A reference to cells as a chart takes it: Excel's recorded macros write `='Data'!R2C1:R9C1`.
+    pub(super) fn reference_in_a1(&self, formula: &str) -> Result<String, AutoError> {
+        let numbered = |cells: &str| {
+            let digits = |text: &str| text.chars().take_while(char::is_ascii_digit).count();
+            let Some(row) = cells.strip_prefix(['R', 'r']) else { return false };
+            let column = &row[digits(row)..];
+            digits(row) > 0 && column.strip_prefix(['C', 'c']).is_some_and(|column| digits(column) > 0)
+        };
+        if !formula.rsplit_once('!').is_some_and(|(_, cells)| numbered(cells)) {
+            return Ok(formula.to_owned());
+        }
+        let args = [AutoValue::text(formula), AutoValue::I4(-4150), AutoValue::I4(1), AutoValue::I4(1)];
+        text_arg(&self.invoke_named(&self.application(), "ConvertFormula", Method, &args)?)
+    }
+
     fn put_title_formula(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.element_shown(target)?;
         let text = text_arg(one(call)?)?;

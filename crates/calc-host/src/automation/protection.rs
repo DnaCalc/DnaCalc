@@ -9,8 +9,6 @@ use crate::{Allow, Editor, HostState, ProtectSheet, ProtectedEdit, ProtectionRef
 const OWNER: &str = "dc-9b7zd";
 /// Protecting the workbook's structure.
 const BOOK_OWNER: &str = "dc-x8cb5";
-/// Allow* arguments, and UserInterfaceOnly on a protected sheet (open).
-const ALLOW_OWNER: &str = "dc-ml3k0";
 
 /// Whether the cells of style `style` are locked: the format's own flag, else its cell style's, else locked.
 pub(crate) fn style_locked(host: &HostState, style: u32) -> bool {
@@ -417,10 +415,8 @@ impl WorkbookAutomation {
                 }
                 // Protecting a sheet that is already protected without a password leaves its protection as it is.
                 Some(held) if protect.user_interface_only && !call.arg(4).is_missing() && !held.user_interface_only => {
-                    return Err(AutoError::not_modelled(
-                        "Worksheet.Protect with UserInterfaceOnly on a sheet already protected",
-                        ALLOW_OWNER,
-                    ));
+                    // Workbook_Open procedures protect every sheet of the file so again, because no file keeps this.
+                    session.open_to_programs(sheet);
                 }
                 Some(_) => return Ok(AutoValue::Empty),
                 None => session.protect_sheet(sheet, &protect).map_err(protection_refusal)?,

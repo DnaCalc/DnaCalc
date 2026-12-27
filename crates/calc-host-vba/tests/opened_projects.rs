@@ -6430,6 +6430,56 @@ End Function
     }
 }
 
+/// Code deletes controls: each leaves the file with its own part, and the last one takes the legacy drawing with it.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn dc_3zb90_a_control_that_code_deletes_leaves_the_file() {
+    use calc_host_vba::{Outcome, ProcedureResult};
+    const CODE: &str = r#"
+Option Explicit
+Public Sub First()
+    Me.Shapes("Flag").Delete
+End Sub
+Public Sub Second()
+    Me.OLEObjects("Pick").Delete
+End Sub
+Public Function Now() As String
+    Dim One As OLEObject
+    For Each One In Me.OLEObjects: Now = Now & One.Name & " ": Next
+    Now = Now & Me.Shapes.Count
+End Function
+"#;
+    let bytes = workbook_with_controls(CODE, "Option Explicit\n", "", &[
+        ("Flag", "8BD21D40-EC42-11CE-9E0D-00AA006002F3", &[], ""),
+        ("Pick", "8BD21D30-EC42-11CE-9E0D-00AA006002F3", &[], ""),
+    ]);
+    let grant = calc_host_vba::ProjectGrant::trust_all("authored controls", calc_macro_security::VbaPolicy::Guarded);
+    let name = "Controls.xlsm";
+    let mut file = bytes;
+    for (entry, before, after, parts) in [("First", "Flag Pick 2", "Pick 1", 1), ("Second", "Pick 1", "0", 0)] {
+        let mut session = opened(&file, name);
+        let runtime = calc_host::automation::HostRuntime::new();
+        let placement = calc_host_vba::Placement::new_book_in(&runtime).with_context(calc_vba::LoadContext::default());
+        let project = calc_host_vba::open_file_project(&placement, &grant, &mut session, name, 1_000_000, None).unwrap().unwrap();
+        let mut run = |entry: &str| match project.run_procedure(&mut session, &format!("Sheet1.{entry}"), &[]).outcome {
+            Outcome::Success(ProcedureResult::Text(text)) => text,
+            Outcome::Success(_) => String::new(),
+            other => format!("{other:?}"),
+        };
+        assert_eq!(run("Now"), before);
+        assert_eq!(run(entry), "");
+        assert_eq!(run("Now"), after);
+        let mut saved = Vec::new();
+        session.save(&calc_host::SavePolicy::default(), &mut saved).unwrap();
+        let archive = support::parse_zip(&saved);
+        let named = |text: &str| archive.entries.iter().filter(|part| part.name.contains(text)).map(|part| part.name.clone()).collect::<Vec<_>>();
+        // The control, its state and what ties the two.
+        assert_eq!(named("/activeX").len(), 3 * parts, "{:?}", named("/activeX"));
+        assert_eq!(named("vmlDrawing").len(), parts, "{:?}", named("vmlDrawing"));
+        file = saved;
+    }
+}
+
 /// Code gives controls another place, size and font, and hides and shows them: in the file they are so too, in
 /// each of its places (dc-etcxb).
 #[cfg(not(target_arch = "wasm32"))]

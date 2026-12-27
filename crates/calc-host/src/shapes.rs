@@ -1950,7 +1950,11 @@ pub(crate) fn changed(
             shapes.push(shape);
         }
         ShapeChange::Delete { id } => {
-            let index = find_editable(&shapes, id)?;
+            // An ActiveX control goes with what the worksheet says of it.
+            let index = match shapes.iter().position(|shape| shape.id == id && shape.kept.as_deref() == Some("ActiveX control")) {
+                Some(index) => index,
+                None => find_editable(&shapes, id)?,
+            };
             shapes.remove(index);
             // A connector glued to the deleted shape stays where it is, unglued (Excel).
             for s in &mut shapes {

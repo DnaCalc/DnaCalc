@@ -153,6 +153,20 @@ pub(crate) struct Edited {
     repairs: Vec<crate::LoadRepair>,
 }
 
+impl Edited {
+    /// The ActiveX controls of the file that `sheet` holds no more, by the identifiers of their shapes.
+    fn active_x_gone(&self, sheet: calc_doc_model::value::SheetId) -> BTreeSet<u32> {
+        if self.model.sheet_by_id(sheet).is_none() {
+            return BTreeSet::new();
+        }
+        let now = self.model.definitions().shapes(sheet);
+        self.base.definitions().shapes(sheet).iter()
+            .filter(|shape| shape.kept.as_deref() == Some("ActiveX control") && !now.iter().any(|held| held.id == shape.id))
+            .map(|shape| shape.id)
+            .collect()
+    }
+}
+
 /// The ActiveX controls that changed since the load.
 #[derive(Clone, Debug, Default)]
 pub struct ActiveXChanges {
@@ -1762,6 +1776,9 @@ pub fn prepare_save(
             if snapshot.edit.as_ref().is_some_and(|edit| !edit.active_x.places.is_empty()) {
                 return Err(refusal("a control that moved".to_owned()));
             }
+            if snapshot.edit.as_ref().is_some_and(|edit| edit.sheets.iter().any(|sheet| !edit.active_x_gone(sheet.id()).is_empty())) {
+                return Err(refusal("a control that was deleted".to_owned()));
+            }
             let mut formulas_removed = false;
             if changes.touches_parts() {
                 let edit = snapshot.edit.as_ref().ok_or_else(|| refusal("a changed part".to_owned()))?;
@@ -1846,6 +1863,10 @@ pub fn prepare_save(
             let part = sheet.part().name();
             if !places.is_empty() && !changes.removed.iter().any(|removed| removed == part) {
                 controls_edit::place_active_x(package, part, &places, &mut changes)?;
+            }
+            let gone = edit.active_x_gone(sheet.id());
+            if !gone.is_empty() && !changes.removed.iter().any(|removed| removed == part) {
+                controls_edit::drop_active_x(package, &edit.workbook_part, part, &gone, &mut changes)?;
             }
         }
     }

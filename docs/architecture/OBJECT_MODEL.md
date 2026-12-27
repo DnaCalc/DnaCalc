@@ -1425,6 +1425,37 @@ control itself (`CheckBox1.LinkedCell`), as in Excel: CalcForms asks the sheet f
   An index of zero or past the end is an error; -1 is taken as left out.
 - `IndentLevel` moves `LeftIndent` by 36 points for each level, and a new `LineRuleWithin` and its like set the distance to 0.
 
+### 10zzk. Filters of real workbooks, whole worksheets and deleted controls (27 Dec 2026)
+
+Found by running the macros of public workbooks.
+
+- A filter remembers the order its list was sorted in (`AutoFilter::sorted`, the `sortState` within `autoFilter`), the
+  arrows that `VisibleDropDown:=False` hides (`hiddenButton`) and the headers merged with the one before (`showButton`).
+  Such a filter could not be changed before; about a quarter of the sheet filters in a set of public workbooks are so. A
+  sort by color, by an own list or with case still leaves the filter as the file has it.
+- A filter may begin over merged cells: a merged cell has its value in its first row, its other rows are blank.
+- `SubField` of `Range.AutoFilter` is refused.
+- `Cells.Copy` takes the columns under no cell as columns, with their formats, so that columns formatted up to the sheet's
+  edge don't make the copy too large. The heights of rows go with a whole worksheet too.
+- `Delete` of an ActiveX control (`Shape`, `OLEObject`) takes it out of the worksheet, the drawings and the package. An
+  embedded object is still refused. A binary workbook with a deleted control is saved as .xlsx or .xlsm only.
+- `Name.RefersToRange` of a workbook's name is that name's range also while the active worksheet has a name of the same
+  text, and a worksheet's name answers from its own worksheet.
+- `CommandBars.ExecuteMso` asks the page that shows the workbook for the ribbon's command (`ViewRequest::RunOfficeCommand`).
+  It runs in turn with the keys of `SendKeys`, once the macro has ended or asks something, for the 427 controls that the
+  ribbon's profile gives a command. Guarded macros run none but `MinimizeRibbon`. Without a page it is not available.
+  `GetLabelMso` gives the caption from Microsoft's published list. Which commands Excel runs at once is not measured yet.
+- `Worksheet.CircleInvalid` and `ClearCircles` go the same way, for the worksheet that is shown.
+- `Worksheet.Protect UserInterfaceOnly:=True` on a protected sheet without a password sets the protection anew: no file keeps
+  that setting, so `Workbook_Open` procedures do this to every sheet.
+- `Window.ScrollRow = 1` with frozen rows goes to the first row after them, and `ScrollColumn` likewise.
+- `Workbook.RefreshAll` with PivotTables and no connection refreshes each pivot cache.
+- `Series.Values` and `XValues` take a list as text (`={1,2.5}`, `={"a","b"}`) or one number, as recorded macros write.
+- A sort over merged cells of several sizes fails with Excel's sentence from Microsoft's support page.
+- `TextFrame2.HorizontalAnchor` (`anchorCtr`) puts the lines of a text together in the middle, each aligned within their
+  width.
+- Not measured in Excel: whether a later `AutoFilter` without `VisibleDropDown` shows a hidden arrow again (it does here).
+
 ## 11. Open items
 
 - Value date/currency conversion is measured in section 9 but not implemented in this profile yet.
@@ -1442,8 +1473,6 @@ control itself (`CheckBox1.LinkedCell`), as in Excel: CalcForms asks the sheet f
   writes use the observer's and VBA event host's scoped session loan.
 - Session WorksheetFunction calls supply numeric mode, environment and reference reads; unavailable
   catalogue services (for example SUBTOTAL exclusion facts) remain typed refusals.
-- Workbook.Names currently supports global names only. A collection containing sheet-local names,
-  or a held global RefersToRange shadowed by a local name, refuses explicitly (dc-hsa5.6).
 - Review findings of 2026-11-14, repaired by lane om-e with regression controls: one recursive
   result/event cleanup releases every acquisition not owned by a wrapper; borrowed client objects
   release at call end; Invoke positional arguments occupy slots 0..k-1; EXCEPINFO sets wCode=0 and

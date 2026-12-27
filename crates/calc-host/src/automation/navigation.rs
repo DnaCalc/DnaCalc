@@ -825,21 +825,17 @@ impl WorkbookAutomation {
             let at = self.book_active(&meta).ok_or_else(|| {
                 AutoError::not_modelled("Name.RefersToRange without active worksheet", OWNER)
             })?;
-            if meta
-                .model
-                .definitions()
-                .name_table()
-                .lookup(
-                    calc_doc_model::NameScope::Sheet(at.sheet()),
-                    &definition.name,
-                )
-                .is_some()
-            {
-                return Err(AutoError::not_modelled(
-                    "Name.RefersToRange with a worksheet-local shadow",
-                    "dc-hsa5.6",
-                ));
-            }
+            // Read from a sheet on which the name's text means this name and no other of the same text.
+            let names = meta.model.definitions().name_table();
+            let own = |sheet| names.lookup(calc_doc_model::NameScope::Sheet(sheet), &definition.name).is_none();
+            let sheet = match definition.scope {
+                calc_doc_model::NameScope::Sheet(sheet) => Some(sheet),
+                calc_doc_model::NameScope::Workbook if own(at.sheet()) => Some(at.sheet()),
+                calc_doc_model::NameScope::Workbook => meta.model.sheets().iter().map(|sheet| sheet.id()).find(|sheet| own(*sheet)),
+            };
+            let Some(at) = sheet.and_then(|sheet| CellKey::new(sheet, at.row(), at.column()).ok()) else {
+                return Err(AutoError::not_modelled("Name.RefersToRange of a name that every worksheet has too", "dc-hsa5.6"));
+            };
             let result = match &access {
                 Access::Session(session, _) => {
                     session.host().resolve_reference_text(at, &definition.name)

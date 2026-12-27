@@ -282,11 +282,16 @@ impl WorkbookAutomation {
         if call.args.len() > 6 {
             return Err(geometry::bad_count());
         }
+        let given = |index: usize| index < call.args.len() && !matches!(call.arg(index), AutoValue::Missing | AutoValue::Empty);
+        if given(5) {
+            return Err(AutoError::not_modelled("Range.AutoFilter with a field of a data type (SubField)", "dc-3zb90"));
+        }
+        let button = if given(4) { geometry::boolean(call.arg(4))? } else { true };
         let (field, criteria) = match call.arg(0) {
             AutoValue::Missing | AutoValue::Empty => (FilterField::Toggle, None),
             other => (FilterField::Relative(geometry::integer(other)?), Self::criterion(call)?),
         };
-        self.apply_range_filter(target, call, field, criteria.unwrap_or(CriteriaRequest::Comparison(None)))
+        self.apply_range_filter(target, call, field, criteria.unwrap_or(CriteriaRequest::Comparison(None)), button)
     }
 
     fn apply_range_filter(
@@ -295,6 +300,7 @@ impl WorkbookAutomation {
         call: &Call<'_>,
         field: FilterField,
         criteria: CriteriaRequest,
+        button: bool,
     ) -> Reply {
         self.mutate_range_with_owner(target, call, OWNER, |session, range| {
             let mut area = range.areas()[0];
@@ -340,7 +346,7 @@ impl WorkbookAutomation {
                         }
                         _ => return Err(error_1004()),
                     };
-                    match &criteria {
+                    let change = match &criteria {
                         CriteriaRequest::Comparison(criteria) => FilterChange::EnableColumn {
                             area,
                             column,
@@ -352,6 +358,10 @@ impl WorkbookAutomation {
                             at: selected,
                             cell_color: *fill,
                         },
+                    };
+                    match field {
+                        FilterField::Relative(_) => FilterChange::WithButton { column, shown: button, change: Box::new(change) },
+                        _ => change,
                     }
                 }
             };
@@ -394,7 +404,7 @@ impl WorkbookAutomation {
             SelectedCellFilter::Fill => CriteriaRequest::SelectedColor { fill: true },
             SelectedCellFilter::Font => CriteriaRequest::SelectedColor { fill: false },
         };
-        self.apply_range_filter(&cell, call, FilterField::SelectedCell, criteria)?;
+        self.apply_range_filter(&cell, call, FilterField::SelectedCell, criteria, true)?;
         Ok(AutoValue::Empty)
     }
 

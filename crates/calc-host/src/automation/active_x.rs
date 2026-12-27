@@ -82,7 +82,7 @@ impl WorkbookAutomation {
     fn kept_control(&self, target: &ObjectRef) -> Result<Kept, AutoError> {
         let (id, class) = self.ole_object(target, |_, shape| (shape.id, shape.description.clone()))?;
         self.read_host(target, |session, sheet, _| {
-            let controls = session.host().loaded().worksheet_active_x_controls(sheet);
+            let controls = session.host().active_x_controls(sheet);
             let control = controls.into_iter().find(|control| control.id == id);
             Ok(control.map_or_else(|| Kept::Embedded(class.clone()), |control| Kept::Control(Box::new(control))))
         })

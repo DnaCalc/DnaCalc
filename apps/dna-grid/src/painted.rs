@@ -201,6 +201,7 @@ impl Frame {
     fn arrow(&self, row: u32, column: u32) -> bool {
         self.geometry.as_ref().is_some_and(|geometry| {
             geometry.auto_filter_areas.iter().any(|Area(first, last)| row == first.2 && (first.3..=last.3).contains(&column))
+                && !geometry.no_filter_arrows.iter().any(|at| (at.2, at.3) == (row, column))
                 || geometry.pivot_arrows.iter().any(|at| (at.2, at.3) == (row, column))
         })
     }

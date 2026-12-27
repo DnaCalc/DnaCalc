@@ -611,7 +611,7 @@ fn workbook_members(
     }
     for (name, sheet) in host.vba_document_names().map_err(FileProjectError::Read)? {
         if let Some(sheet) = sheet {
-            let controls = host.loaded().worksheet_active_x_controls(sheet);
+            let controls = host.active_x_controls(sheet);
             members.references.add_worksheet_controls(
                 &name,
                 controls.into_iter().map(|control| (control.name, control.class_id)),
@@ -841,7 +841,7 @@ fn prepare_file_project_selected(
             if target == ModuleTarget::Form {
                 form_designs.insert(module.name.clone(), forms::design_of(&part.bytes, &module.name, project.code_page()));
             } else if let ModuleTarget::Worksheet(sheet) = target {
-                let mut controls = host.loaded().worksheet_active_x_controls(sheet);
+                let mut controls = host.active_x_controls(sheet);
                 for control in &mut controls {
                     let kept = control.data_part.as_deref().and_then(|part| host.active_x_state(part));
                     control.data = kept.map(<[u8]>::to_vec).or(control.data.take());

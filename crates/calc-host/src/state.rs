@@ -1036,6 +1036,16 @@ impl HostState {
         self.active_x.states.get(part).map(Vec::as_slice)
     }
 
+    /// The ActiveX controls that `sheet` holds, as the file has them; a deleted one is not among them.
+    pub fn active_x_controls(&self, sheet: SheetId) -> Vec<calc_doc::SheetActiveXControl> {
+        let mut controls = self.loaded.worksheet_active_x_controls(sheet);
+        let stands = |shapes: &[calc_doc_model::Shape], id: u32| shapes.iter().any(|shape| shape.id == id);
+        // A file may name a control without an object in its drawing; only one that had an object can lose it.
+        let opened = self.loaded.model().definitions().shapes(sheet);
+        controls.retain(|control| stands(self.shapes(sheet), control.id) || !stands(opened, control.id));
+        controls
+    }
+
     /// Where the save puts the ActiveX control `id` of `sheet`, as far as that changed since the file was opened.
     pub fn active_x_place(&self, sheet: SheetId, id: u32) -> Option<&calc_doc::ActiveXPlace> {
         self.active_x.places.get(&(sheet, id))
@@ -1459,8 +1469,13 @@ impl HostState {
     /// [`Self::used_area`] and what the sheet's formatting reaches ([`crate::facts::FormattedExtent`]).
     /// The views keep [`Self::used_area`].
     pub fn used_extent(&self, sheet: SheetId) -> Option<GridArea> {
+        self.extent_used(sheet, true)
+    }
+
+    /// [`Self::used_extent`], in which the formats of whole columns count only with `whole_columns`.
+    pub(crate) fn extent_used(&self, sheet: SheetId, whole_columns: bool) -> Option<GridArea> {
         let formatted =
-            crate::facts::formatted_extent(&self.model, self.loaded.sheet(sheet), &self.axis_edits, sheet);
+            crate::facts::extent_of_formats(&self.model, self.loaded.sheet(sheet), &self.axis_edits, sheet, whole_columns);
         let held = self.used_area(sheet);
         if held.is_none() && formatted == crate::facts::FormattedExtent::default() {
             return None;

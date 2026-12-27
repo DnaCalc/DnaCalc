@@ -529,9 +529,25 @@ impl CopySnapshot {
         // Whole columns: their format in the rows under the cells held here.
         if let Some(named) = named.as_ref().filter(|named| named.bounds.row_count() > snapshot.shape.bounds.row_count()) {
             let below = named.bounds.first().row() + snapshot.shape.size().0;
-            for column in 0..snapshot.shape.size().1 {
-                let at = CellKey::new(named.bounds.sheet(), below, snapshot.shape.source(0, column).column()).expect("inside the worksheet");
+            for column in 0..named.size().1 {
+                let at = CellKey::new(named.bounds.sheet(), below, named.source(0, column).column()).expect("inside the worksheet");
                 snapshot.styles.insert(at, host.cell_style(at));
+            }
+            // The whole worksheet: the formats of its rows beside those cells, one for each run of columns alike.
+            if named.size().1 > snapshot.shape.size().1 {
+                let mut before = None;
+                for column in snapshot.shape.size().1..named.size().1 {
+                    let column = named.source(0, column).column();
+                    let own = snapshot.styles.get(&CellKey::new(named.bounds.sheet(), below, column).expect("inside the worksheet")).cloned();
+                    if before.as_ref() == Some(&own) {
+                        continue;
+                    }
+                    before = Some(own);
+                    for row in 0..snapshot.shape.size().0 {
+                        let at = CellKey::new(named.bounds.sheet(), snapshot.shape.source(row, 0).row(), column).expect("inside the worksheet");
+                        snapshot.styles.insert(at, host.cell_style(at));
+                    }
+                }
             }
         }
         snapshot.named = named;
@@ -765,7 +781,7 @@ impl CopySnapshot {
         if ruled || self.shape.size().0 != 1 || to.cell_count() <= COPY_LIMIT || to.last().row() != calc_value::MAX_ROWS {
             return None;
         }
-        let row = used_corner(host).0.max(to.first().row()).min(calc_value::MAX_ROWS - 1);
+        let row = used_corner(host, true).0.max(to.first().row()).min(calc_value::MAX_ROWS - 1);
         GridArea::new(to.first(), CellKey::new(to.sheet(), row, to.last().column()).ok()?).ok()
     }
 
@@ -835,13 +851,14 @@ impl CopySnapshot {
     }
 }
 
-/// The last row and the last column that any worksheet uses, merged cells included.
-fn used_corner(host: &HostState) -> (u32, u32) {
+/// The last row and the last column that any worksheet uses, merged cells included; the formats of whole columns count
+/// only with `whole_columns`.
+fn used_corner(host: &HostState, whole_columns: bool) -> (u32, u32) {
     let mut used = (1, 1);
     for sheet in host.model.sheets() {
         let merged = host.merged_areas(sheet.id()).into_iter()
             .filter(|area| area.last().row() < calc_value::MAX_ROWS && area.last().column() < calc_value::MAX_COLUMNS);
-        for area in merged.chain(host.used_extent(sheet.id())) {
+        for area in merged.chain(host.extent_used(sheet.id(), whole_columns)) {
             used = (used.0.max(area.last().row()), used.1.max(area.last().column()));
         }
     }
@@ -867,6 +884,14 @@ fn whole_axes(host: &HostState, source: &calc_doc_model::ModelRoot, shape: &Copy
         for offset in 0..to.column_count() {
             follow(Axis::Columns, to.first().column() + offset, shape.source(0, offset % columns).column());
         }
+    }
+    if shape.bounds.column_count() == calc_value::MAX_COLUMNS && shape.bounds.row_count() == calc_value::MAX_ROWS {
+        // The whole worksheet: only the rows that say something of their own, here or there.
+        let own: BTreeSet<u32> = layouts.bands(to.sheet(), Axis::Rows).chain(source.definitions().axis_layouts().bands(from, Axis::Rows))
+            .map(|(row, _)| row).collect();
+        for row in own {
+            follow(Axis::Rows, row, row);
+        }
     } else if shape.bounds.column_count() == calc_value::MAX_COLUMNS {
         for offset in 0..to.row_count() {
             follow(Axis::Rows, to.first().row() + offset, shape.source(offset % rows, 0).row());
@@ -886,9 +911,10 @@ fn held_part(host: &HostState, areas: &[GridArea]) -> Result<(CopyShape, Option<
     if areas.is_empty() || to_the_end != areas.len() && (across != areas.len() || cells(MAX_ROWS) <= COPY_LIMIT) {
         return Ok((CopyShape::pack(areas)?, None));
     }
-    let used = used_corner(host);
+    // Of a whole worksheet the columns under no cell go as columns.
+    let used = used_corner(host, to_the_end != areas.len() || across != areas.len());
     let rows = if to_the_end == areas.len() { used.0 } else { MAX_ROWS };
-    let columns = if across == areas.len() && cells(rows) > COPY_LIMIT { used.1 } else { MAX_COLUMNS };
+    let columns = if across == areas.len() && (to_the_end == areas.len() || cells(rows) > COPY_LIMIT) { used.1 } else { MAX_COLUMNS };
     // An area that begins under the used cells keeps its first row.
     let held: Vec<GridArea> = areas.iter().map(|area| {
         let (first, last) = (area.first(), area.last());
@@ -2155,6 +2181,35 @@ fn copy_edits_from(
         for column in left..=to.last().column() {
             let source = shape.source(0, (column - left) % source_cols).column();
             band(to.sheet(), column, to.last().row() + 1, source_style(source_at(source)));
+        }
+        if let Some((whole, _)) = whole && named_to.column_count() > to.column_count() && named_to.column_count() == whole.size().1 {
+            let sheet = to.sheet();
+            let mut assign = |rows: (u32, u32), columns: (u32, u32), format| {
+                let at = |row, column| CellKey::new(sheet, row, column).expect("inside the worksheet");
+                let area = GridArea::new(at(rows.0, columns.0), at(rows.1, columns.1)).expect("one worksheet");
+                spliced_table.runs.assign(calc_doc_model::StyleRun { area, format });
+            };
+            let past = to.last().column() + 1;
+            let format = |column: u32| source_style(source_at(whole.source(0, column - left).column()));
+            let (mut first, end) = (past, named_to.last().column());
+            let mut alike = Vec::new();
+            for column in past..=end {
+                if column == end || format(column + 1) != format(first) {
+                    alike.push((first, column));
+                    first = column + 1;
+                }
+            }
+            for columns in alike {
+                let below = format(columns.0);
+                assign((1, calc_value::MAX_ROWS), columns, below);
+                for row in top..=to.last().row() {
+                    let own = source_style(CellKey::new(from.sheet(), shape.source((row - top) % source_rows, 0).row(), whole.source(0, columns.0 - left).column()).expect("inside the worksheet"));
+                    if own != below {
+                        assign((row, row), columns, own);
+                    }
+                }
+            }
+            bands = true;
         }
     }
     if !transpose && mode == PasteMode::All && let Some((shape, _)) = whole {

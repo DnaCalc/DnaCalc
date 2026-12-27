@@ -110,6 +110,12 @@ pub struct AutoFilter {
     /// Absolute worksheet column numbers, independent of the selected cell.
     pub columns: BTreeMap<u32, FilterCriteria>,
     pub filtered_rows: BTreeSet<u32>,
+    /// The columns the list was last sorted by, the first key first, and whether from high to low.
+    pub sorted: Vec<(u32, bool)>,
+    /// The columns whose arrow a macro took away (`VisibleDropDown`).
+    pub hidden_buttons: BTreeSet<u32>,
+    /// The columns without an arrow because their header is merged with the one before.
+    pub merged_buttons: BTreeSet<u32>,
     /// Unknown criteria/source attributes stay in the package and prevent destructive editing.
     pub unsupported: bool,
 }
@@ -122,7 +128,27 @@ impl AutoFilter {
             area,
             columns: BTreeMap::new(),
             filtered_rows: BTreeSet::new(),
+            sorted: Vec::new(),
+            hidden_buttons: BTreeSet::new(),
+            merged_buttons: BTreeSet::new(),
             unsupported: false,
+        }
+    }
+    /// Whether the header of `column` has an arrow.
+    pub fn has_button(&self, column: u32) -> bool {
+        (self.area.first().column()..=self.area.last().column()).contains(&column)
+            && !self.hidden_buttons.contains(&column)
+            && !self.merged_buttons.contains(&column)
+    }
+    /// Gives what is said of each column to the column that `place` names; nothing stays of one without a new place.
+    pub fn move_columns(&mut self, place: impl Fn(u32) -> Option<u32>) {
+        self.columns = std::mem::take(&mut self.columns)
+            .into_iter()
+            .filter_map(|(column, criteria)| Some((place(column)?, criteria)))
+            .collect();
+        self.sorted = self.sorted.iter().filter_map(|&(column, descending)| Some((place(column)?, descending))).collect();
+        for buttons in [&mut self.hidden_buttons, &mut self.merged_buttons] {
+            *buttons = buttons.iter().filter_map(|&column| place(column)).collect();
         }
     }
     pub fn valid(&self) -> bool {
