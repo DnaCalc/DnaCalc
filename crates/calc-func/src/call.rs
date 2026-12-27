@@ -1237,10 +1237,11 @@ fn given_as(entry: &CatalogueEntry, index: usize, value: CalcValue) -> Given {
             _ => Given::Value(value),
         };
     }
-    if !rule::toolpak(entry.spelling) {
+    let several_areas = value.as_reference().is_some_and(|reference| reference.areas().len() > 1);
+    if !(several_areas || value.is_missing()) || !rule::toolpak(entry.spelling) {
         return Given::Value(value);
     }
-    if value.as_reference().is_some_and(|reference| reference.areas().len() > 1) {
+    if several_areas {
         return Given::Value(CalcValue::error(WorksheetErrorCode::Value));
     }
     if value.is_missing() {

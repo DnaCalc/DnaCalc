@@ -1627,25 +1627,8 @@ fn begin_with_scope(
     // Required versions are authoritative demand, including transitive invalidation that
     // arrived before the next scheduler cut. A stale producer cannot remain unscheduled.
     let empty = Progress::new(0);
-    let context = (state.contract.environment, state.contract.bindings);
-    let mut candidates = std::mem::take(&mut state.certificate_candidates);
-    candidates.extend(state.certificate_watch.iter().copied());
-    if !state.contract.facility_roots.is_empty() {
-        candidates.extend(
-            dirty_closure(
-                state,
-                inputs,
-                state.contract.facility_roots.clone(),
-                &|node| invalidation_areas(state, inputs, node),
-            )
-            .members()
-            .iter()
-            .copied(),
-        );
-    }
-    if state.certificate_context != Some(context) {
-        candidates.extend(state.nodes().map(|node| node.id()));
-    }
+    let candidates = state.certificates_in_doubt(inputs);
+    state.certificate_candidates.clear();
     let invalid: Vec<_> = candidates
         .into_iter()
         .filter(|node| {
@@ -1684,7 +1667,7 @@ fn begin_with_scope(
             "certificate candidates cover every invalid clean result"
         );
     }
-    state.certificate_context = Some(context);
+    state.certificate_context = Some((state.contract.environment, state.contract.bindings));
     if !invalid.is_empty() {
         // A formula entry under Manual calculates only the entered cell, so an invalidated
         // producer can stay unsatisfied after this command. Its readers still hold stamps that
@@ -2992,7 +2975,6 @@ mod parallel {
         observer: &dyn ReadObserver,
     ) -> bool {
         state.threads > 1
-            && work.interest.is_empty()
             && !work.has_fences
             && work.suspended.is_empty()
             && work.local.activation.is_none()

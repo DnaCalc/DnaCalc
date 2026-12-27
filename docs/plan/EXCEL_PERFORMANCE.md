@@ -10,6 +10,7 @@ The goal: nothing that takes Excel or DNA Calc more than 0.2 seconds is slower i
 - On one of them a one-cell edit took 0.90 s in DNA Calc and 0.22 s in Excel, with 424 MB against 332 MB. Excel's full recalculation came out faster than its own one-cell edit, so that clock is not trusted yet.
 - `docs/plan/VBA_PERFORMANCE.md` has 19 macro programs, timed as plain code and not yet working on a sheet (dc-tey4.7).
 - 1,773 of 1,799 macro workbooks open in DNA Calc on Linux: half within 0.2 s of processor time, 1% over 3 s, and five hit the two-minute limit (dc-n1myy). Excel has not been timed on them.
+- `cargo xtask bench --models` writes 16 kinds of workbooks in up to three sizes, and `tools/model-drive` drives them through the C library, the object model, COM or Excel, many repetitions each, and compares the values bit by bit (`tools/model-drive/README.md`).
 - Nothing yet times saving, add-in functions, single functions, or the screen.
 
 ## What to time

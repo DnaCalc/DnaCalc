@@ -621,6 +621,8 @@ pub struct HostSession {
     screen_updating: RefCell<Rc<Cell<bool>>>,
     /// What tables do by themselves after an entry: the runtime's cell once an object model adopts it.
     table_typing: RefCell<Rc<Cell<crate::TableTyping>>>,
+    /// The application's MultiThreadedCalculation, once this session belongs to one.
+    multithreaded: RefCell<Option<Rc<Cell<crate::runtime::app_state::MultiThreaded>>>>,
     /// `Application.DefaultFilePath`: the runtime's cell once an object model adopts it, until then the session's own.
     default_file_path: RefCell<Rc<RefCell<Option<String>>>>,
     /// Set while [`HostSession::enter_in_break_mode`] commits: VBA is stopped in the debugger.
@@ -1022,6 +1024,7 @@ impl HostSession {
             screen_updating: RefCell::new(Rc::new(Cell::new(true))),
             default_file_path: RefCell::new(Rc::default()),
             table_typing: RefCell::default(),
+            multithreaded: RefCell::default(),
             in_break_mode: false,
         }
     }
@@ -1504,6 +1507,11 @@ impl HostSession {
     /// Adopt the runtime's ScreenUpdating cell, so the session and the object model read and write one value.
     pub(crate) fn share_screen_updating(&self, shared: Rc<Cell<bool>>) {
         *self.screen_updating.borrow_mut() = shared;
+    }
+
+    /// Adopt the runtime's MultiThreadedCalculation, which every calculation from now on follows.
+    pub(crate) fn share_multithreaded(&self, shared: Rc<Cell<crate::runtime::app_state::MultiThreaded>>) {
+        *self.multithreaded.borrow_mut() = Some(shared);
     }
 
     /// Adopt the runtime's choice of what tables do by themselves.
@@ -4984,6 +4992,9 @@ impl HostSession {
             .values()
             .flat_map(|subscription| self.interest_areas(&subscription.interest))
             .collect();
+        if let Some(setting) = &*self.multithreaded.borrow() {
+            self.host.set_threads(setting.get().calculation_threads());
+        }
         let watch = CALCULATIONS.with_borrow(Clone::clone);
         if let Some(watch) = &watch {
             watch(Some(self));
