@@ -44,6 +44,9 @@ pub const DECLARED_LINE: &str = " ' DNA Calc: a control of the form";
 const PUMP_PROG_ID: &str = "CalcForms.Pump";
 /// The module of CalcForms' procedures that the host calls between macros.
 pub(crate) const LIFETIME_MODULE: &str = "CalcFormsWorkbookLifetime";
+/// What loads and unloads a form that another project of the workbook made.
+pub(crate) const LOAD_FORM: &str = "CalcFormsWorkbookLifetime.CalcFormsHostLoad";
+pub(crate) const UNLOAD_FORM: &str = "CalcFormsWorkbookLifetime.CalcFormsHostUnload";
 /// What one input to a form, or the work of its modeless windows between macros, may run.
 const TURN_BLOCKS: u64 = 50_000_000;
 
@@ -219,6 +222,13 @@ pub fn compose(module: &ProjectModule, design: &FormDesign) -> Result<ProjectMod
     Ok(ProjectModule { name: module.name.clone(), source, kind: ModuleKind::Form })
 }
 
+/// Code that the VBA editor does not show.
+pub(crate) fn own_lines(code: &str) -> String {
+    let mut source = String::new();
+    code.lines().for_each(|line| push_own_line(&mut source, line));
+    source
+}
+
 /// Add a line that the VBA editor does not show. The mark at its end is a comment, which can't
 /// follow a line continuation: a continued line is joined with its next one.
 fn push_own_line(source: &mut String, line: &str) {
@@ -334,10 +344,7 @@ pub fn sheet_controls_module(sheets: &[SheetControls]) -> ProjectModule {
 pub fn support_modules<'f>(forms: impl IntoIterator<Item = &'f str>, writes_forms: bool) -> impl Iterator<Item = ProjectModule> {
     office::support_modules(forms).into_iter().map(move |unit| if writes_forms { with_written_forms(unit) } else { unit }).map(|unit| ProjectModule {
         name: unit.module_name,
-        source: unit.source.lines().fold(String::new(), |mut source, line| {
-            push_own_line(&mut source, line);
-            source
-        }),
+        source: own_lines(&unit.source),
         kind: match unit.module_kind {
             calcvba_symbol::manifest::ModuleKind::Procedural => ModuleKind::Standard,
             _ => ModuleKind::Class,
@@ -380,32 +387,6 @@ End Function
         source.push_str("\
 Public Function CalcFormsHostMake(ByVal Name As String) As Object
     Set CalcFormsHostMake = UserForms.CalcFormsHostNew(Name)
-End Function
-Public Function CalcFormsHostCall(ByVal Target As Object, ByVal Name As String, ByVal Kind As Long, Optional A As Variant, Optional B As Variant, Optional C As Variant, Optional D As Variant) As Variant
-    Dim Answer As Variant
-    If IsMissing(A) Then
-        Answer = Array(CallByName(Target, Name, Kind))
-    ElseIf IsMissing(B) Then
-        Answer = Array(CallByName(Target, Name, Kind, A))
-    ElseIf IsMissing(C) Then
-        Answer = Array(CallByName(Target, Name, Kind, A, B))
-    ElseIf IsMissing(D) Then
-        Answer = Array(CallByName(Target, Name, Kind, A, B, C))
-    Else
-        Answer = Array(CallByName(Target, Name, Kind, A, B, C, D))
-    End If
-    If IsObject(Answer(0)) Then Set CalcFormsHostCall = Answer(0) Else CalcFormsHostCall = Answer(0)
-End Function
-Public Function CalcFormsHostNth(ByVal Target As Object, ByVal Index As Long) As Variant
-    Dim Item As Variant
-    For Each Item In Target
-        If Index = 0 Then
-            If IsObject(Item) Then Set CalcFormsHostNth = Item Else CalcFormsHostNth = Item
-            Exit Function
-        End If
-        Index = Index - 1
-    Next Item
-    Err.Raise 9
 End Function
 Public Function CalcFormsHostCount() As Long
     CalcFormsHostCount = UserForms.Count

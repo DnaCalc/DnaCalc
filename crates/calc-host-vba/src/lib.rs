@@ -1342,6 +1342,7 @@ fn prepare_project_compiled(
     if !sheet_controls.is_empty() {
         modules.push(calcforms::sheet_controls_module(&sheet_controls));
     }
+    modules.extend(calc_vba::stand_in::helper_module(&modules));
     // One WorkbookAutomation instance owns every Excel/Office member call for this project.
     // The grant's policy wraps every host built for this load (CalcVBA's PolicyHost); a Guarded placement stays
     // Guarded.
@@ -1463,7 +1464,10 @@ fn prepare_project_compiled(
     if calcforms {
         owner.project.attach_calcforms();
     }
+    let model: Rc<dyn calc_object_model::ObjectModel> = automation.clone();
+    owner.project.share_objects(&model);
     let owner = Rc::new(owner);
+    command::may_be_called(&owner);
     *application.owner.borrow_mut() = Rc::downgrade(&owner);
     automation.set_lent_runner(Rc::new(book::LentBook(Rc::downgrade(&owner))));
     Ok(owner)

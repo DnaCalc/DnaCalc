@@ -17,7 +17,7 @@ pub(super) const FORM_PROPERTIES: &str = "\
     HelpContextID WhatsThisButton WhatsThisHelp RightToLeft StartUpPosition ShowModal";
 
 /// Properties that a control or form has in its design under the same name.
-const DESIGNED: [&str; 85] = [
+const DESIGNED: [&str; 86] = [
     "Accelerator", "Alignment", "AutoSize", "AutoTab", "AutoWordSelect", "BackColor", "BackStyle", "BorderColor", "BorderStyle",
     "BoundColumn", "Cancel", "Caption", "ColumnCount", "ColumnHeads", "ColumnWidths", "ControlSource", "ControlTipText", "Cycle",
     "Default", "Delay", "DragBehavior", "DrawBuffer", "DropButtonStyle", "Enabled", "EnterFieldBehavior", "EnterKeyBehavior",
@@ -26,7 +26,7 @@ const DESIGNED: [&str; 85] = [
     "MousePointer", "MultiLine", "MultiRow", "MultiSelect", "Name", "Orientation", "PasswordChar", "PictureAlignment",
     "PicturePosition", "PictureSizeMode", "PictureTiling", "ProportionalThumb", "RowSource", "ScrollBars", "ScrollHeight",
     "ScrollLeft", "ScrollTop", "ScrollWidth", "SelectionMargin", "ShowDropButtonWhen", "SmallChange", "SpecialEffect", "Style",
-    "TabIndex", "TabStop", "Tag", "TextAlign", "Top",
+    "TabIndex", "TabKeyBehavior", "TabStop", "Tag", "TextAlign", "Top",
     "TabFixedHeight", "TabFixedWidth", "TabOrientation", "TakeFocusOnClick", "TextColumn", "TripleState", "Value",
     "VerticalScrollBarSide", "Visible", "Width", "WordWrap", "Zoom",
 ];
@@ -950,7 +950,8 @@ mod tests {
             let extender = descriptor.id_in("MSForms", "IControl").expect("the members of every control");
             for name in look.as_object().expect("an object").keys() {
                 let known = descriptor.member(class, name, InvokeKind::Get).or_else(|| descriptor.member(extender, name, InvokeKind::Get));
-                if known.is_some() && !DESIGNED.contains(&name.as_str()) && !OF_ITS_OWN.contains(&name.as_str()) {
+                let mut here = DESIGNED.iter().chain(&OF_ITS_OWN);
+                if known.is_some() && !here.any(|own| own.eq_ignore_ascii_case(name)) {
                     missing.push(format!("{kind}.{name}"));
                 }
             }
