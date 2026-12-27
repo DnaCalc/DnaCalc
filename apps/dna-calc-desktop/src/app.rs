@@ -442,7 +442,7 @@ impl App {
         session.set_import_route(Rc::new(LocalFiles));
         session.set_rtd_connector(crate::office::beside(&self.addin_list.office.borrow(), self.rtd.clone()));
         if let Ok(addins) = self.addins.try_borrow() {
-            session.set_async_source(crate::automation::async_source(Rc::downgrade(&addins.native_handle())));
+            session.set_async_source(crate::addins::async_source(Rc::downgrade(&addins.native_handle())));
         }
         session.set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(level));
         // The workbook joins the program's runtime, which COM clients and add-ins reach (dc-7e5b6).
@@ -1155,7 +1155,7 @@ Open the download page now?"
         set.enable_async_continuations()?;
         let rtd: Rc<dyn calc_host::RtdConnector> = set.enable_rtd()?;
         session.borrow_mut().set_rtd_connector(rtd.clone());
-        session.borrow_mut().set_async_source(crate::automation::async_source(Rc::downgrade(&set.native_handle())));
+        session.borrow_mut().set_async_source(crate::addins::async_source(Rc::downgrade(&set.native_handle())));
         if !o.xlls.is_empty() {
             let table = vba_addins.functions(&set.callables()?)?;
             session.borrow_mut().set_user_functions(table.clone());
