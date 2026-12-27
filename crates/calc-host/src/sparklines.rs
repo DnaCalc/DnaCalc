@@ -362,7 +362,7 @@ impl HostState {
                 }
                 return Some(vec![crate::CellEdit::Controls { sheet, controls }]);
             }
-            ("List" | "Drop", ControlUse::Choose(item)) if (1..=control.view.items.len()).contains(&(item as usize)) => {
+            ("List" | "Drop", ControlUse::Choose(item)) if item as usize <= control.view.items.len() => {
                 State::Number(i64::from(item))
             }
             ("Scroll" | "Spin", ControlUse::Step(by)) => State::Number(moved(by.into(), own.increment.unwrap_or(1))),
@@ -400,8 +400,20 @@ impl HostState {
 
     /// Both worksheet views use the same radio groups and linked-cell precedence.
     pub fn displayed_form_controls(&self, sheet: SheetId) -> Vec<DisplayedFormControl> {
+        self.displayed_controls_of(sheet, |_| true)
+    }
+
+    /// One of [`Self::displayed_form_controls`], without the cells of the others: only option buttons share a state.
+    pub fn displayed_form_control(&self, sheet: SheetId, id: u32) -> Option<DisplayedFormControl> {
+        let radio = self.model().definitions().controls(sheet).iter().any(|control| control.id == id && control.kind == "Radio");
+        self.displayed_controls_of(sheet, |control| control.id == id || radio && matches!(control.kind.as_str(), "Radio" | "GBox"))
+            .into_iter()
+            .find(|shown| shown.view.control.id == id)
+    }
+
+    fn displayed_controls_of(&self, sheet: SheetId, wanted: impl Fn(&FormControl) -> bool) -> Vec<DisplayedFormControl> {
         use std::collections::BTreeMap;
-        let views = self.form_controls(sheet);
+        let views = self.form_controls_of(sheet, wanted);
         let number = |view: &FormControlView| match view.linked.as_ref().map(CalcValue::core_ref) {
             Some(CoreRef::Number(n)) => Some(n),
             Some(CoreRef::Logical(b)) => Some(if b { 1.0 } else { 0.0 }),
@@ -454,56 +466,49 @@ impl HostState {
     /// The sheet's form controls as the file states them, each with its linked cell's current value and its input
     /// range's texts (references rewritten through the session's inserts and deletes).
     pub fn form_controls(&self, sheet: SheetId) -> Vec<FormControlView> {
+        self.form_controls_of(sheet, |_| true)
+    }
+
+    fn form_controls_of(&self, sheet: SheetId, wanted: impl Fn(&FormControl) -> bool) -> Vec<FormControlView> {
         let Ok(origin) = CellKey::new(sheet, 1, 1) else {
             return Vec::new();
         };
-        self.model().definitions().controls(sheet)
+        let controls: Vec<_> = self.model().definitions().controls(sheet)
             .iter()
-            .filter(|control| !control.hidden)
+            .filter(|control| !control.hidden && wanted(control))
             .map(|control| {
-                let link = self
-                    .form_control_link_area(sheet, control)
-                    .map(GridArea::first);
-                let linked = link.and_then(|at| crate::conditional::cell_value(self, at));
-                let items = control
-                    .range
-                    .as_deref()
-                    .and_then(|text| {
-                        match self
-                            .resolve_reference_text(origin, &self.current_reference(text, sheet))
-                        {
-                            crate::ReferenceTarget::Area(area) if area.cell_count() <= 10_000 => {
-                                Some(area)
-                            }
-                            _ => None,
-                        }
-                    })
-                    .map(|area| {
-                        let (first, last) = (area.first(), area.last());
-                        (first.row()..=last.row())
-                            .flat_map(|row| {
-                                (first.column()..=last.column()).map(move |column| (row, column))
-                            })
-                            .filter_map(|(row, column)| {
-                                CellKey::new(sheet_of(area), row, column).ok()
-                            })
-                            .map(|at| {
-                                crate::conditional::cell_value(self, at)
-                                    .as_ref()
-                                    .map(crate::chart::text_of)
-                                    .unwrap_or_default()
-                            })
-                            .collect()
-                    })
-                    .unwrap_or_else(|| control.list.items.clone());
-                FormControlView {
-                    control: control.clone(),
-                    link,
-                    linked,
-                    items,
-                }
+                let link = self.form_control_link_area(sheet, control).map(GridArea::first);
+                let list = control.range.as_deref().and_then(|text| {
+                    match self.resolve_reference_text(origin, &self.current_reference(text, sheet)) {
+                        crate::ReferenceTarget::Area(area) if area.cell_count() <= 10_000 => Some(area),
+                        _ => None,
+                    }
+                });
+                (control, link, list)
             })
-            .collect()
+            .collect();
+        // All their cells in one question: each question looks at the state of the whole calculation.
+        let cells_of = |area: GridArea| {
+            let (first, last) = (area.first(), area.last());
+            (first.row()..=last.row())
+                .flat_map(move |row| (first.column()..=last.column()).map(move |column| (row, column)))
+                .filter_map(move |(row, column)| CellKey::new(area.sheet(), row, column).ok())
+        };
+        let mut cells: Vec<CellKey> = controls.iter()
+            .flat_map(|(_, link, list)| link.iter().copied().chain(list.iter().flat_map(|area| cells_of(*area))))
+            .collect();
+        cells.sort_unstable();
+        cells.dedup();
+        let values = crate::conditional::cell_values(self, cells);
+        controls.into_iter().map(|(control, link, list)| FormControlView {
+            control: control.clone(),
+            link,
+            linked: link.and_then(|at| values.get(&at).cloned()),
+            items: list.map_or_else(
+                || control.list.items.clone(),
+                |area| cells_of(area).map(|at| values.get(&at).map(crate::chart::text_of).unwrap_or_default()).collect(),
+            ),
+        }).collect()
     }
 }
 

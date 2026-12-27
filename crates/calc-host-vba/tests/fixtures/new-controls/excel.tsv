@@ -1,0 +1,1042 @@
+version	16.0.20729 27
+add CheckBox	done
+CheckBox.Name	String CheckBox1
+CheckBox.progID	String Forms.CheckBox.1
+CheckBox.OLEType	Long 2
+CheckBox.Left	Double 96
+CheckBox.Top	Double 45
+CheckBox.Width	Double 108
+CheckBox.Height	Double 21
+CheckBox.Index	Long 1
+CheckBox.Placement	Long 2
+CheckBox.PrintObject	Boolean True
+CheckBox.AutoLoad	Boolean False
+CheckBox.LinkedCell	String 
+CheckBox.ListFillRange	error 440 Automation error
+CheckBox.Visible	Boolean True
+CheckBox.Enabled	Boolean True
+CheckBox.Locked	Boolean True
+CheckBox.ZOrder	Long 1
+CheckBox.ShapeRange.Name	String CheckBox1
+CheckBox.ShapeRange.Type	Long 12
+CheckBox.ShapeRange.Count	Long 1
+CheckBox.ShapeRange.AlternativeText	String 
+CheckBox shape id block	1 and 1
+CheckBox.Object.Caption	String CheckBox1
+CheckBox.Object.Value	Boolean False
+CheckBox.Object.Text	error 438 Object doesn't support this property or method
+CheckBox.Object.BackColor	Long -2147483643
+CheckBox.Object.ForeColor	Long -2147483640
+CheckBox.Object.BackStyle	Long 1
+CheckBox.Object.BorderStyle	error 438 Object doesn't support this property or method
+CheckBox.Object.SpecialEffect	Long 2
+CheckBox.Object.TakeFocusOnClick	error 438 Object doesn't support this property or method
+CheckBox.Object.Min	error 438 Object doesn't support this property or method
+CheckBox.Object.Max	error 438 Object doesn't support this property or method
+CheckBox.Object.GroupName	String Sheet1
+CheckBox.Object.WordWrap	Boolean True
+CheckBox.Object.AutoSize	Boolean False
+CheckBox.Object.Font.Name	String Aptos Narrow
+CheckBox.Object.Font.Size	Currency 11.25
+CheckBox.Object.Font.Bold	Boolean False
+CheckBox.Object.Font.Weight	Integer 400
+CheckBox.Object.Font.Charset	Integer 0
+add ComboBox	done
+ComboBox.Name	String ComboBox1
+ComboBox.progID	String Forms.ComboBox.1
+ComboBox.OLEType	Long 2
+ComboBox.Left	Double 96
+ComboBox.Top	Double 45
+ComboBox.Width	Double 72
+ComboBox.Height	Double 18
+ComboBox.Index	Long 2
+ComboBox.Placement	Long 2
+ComboBox.PrintObject	Boolean True
+ComboBox.AutoLoad	Boolean False
+ComboBox.LinkedCell	String 
+ComboBox.ListFillRange	String 
+ComboBox.Visible	Boolean True
+ComboBox.Enabled	Boolean True
+ComboBox.Locked	Boolean True
+ComboBox.ZOrder	Long 2
+ComboBox.ShapeRange.Name	String ComboBox1
+ComboBox.ShapeRange.Type	Long 12
+ComboBox.ShapeRange.Count	Long 1
+ComboBox.ShapeRange.AlternativeText	String 
+ComboBox shape id block	1 and 2
+ComboBox.Object.Caption	error 438 Object doesn't support this property or method
+ComboBox.Object.Value	String 
+ComboBox.Object.Text	String 
+ComboBox.Object.BackColor	Long -2147483643
+ComboBox.Object.ForeColor	Long -2147483640
+ComboBox.Object.BackStyle	Long 1
+ComboBox.Object.BorderStyle	Long 0
+ComboBox.Object.SpecialEffect	Long 2
+ComboBox.Object.TakeFocusOnClick	error 438 Object doesn't support this property or method
+ComboBox.Object.Min	error 438 Object doesn't support this property or method
+ComboBox.Object.Max	error 438 Object doesn't support this property or method
+ComboBox.Object.GroupName	error 438 Object doesn't support this property or method
+ComboBox.Object.WordWrap	error 438 Object doesn't support this property or method
+ComboBox.Object.AutoSize	Boolean False
+ComboBox.Object.Font.Name	String Aptos Narrow
+ComboBox.Object.Font.Size	Currency 11.25
+ComboBox.Object.Font.Bold	Boolean False
+ComboBox.Object.Font.Weight	Integer 400
+ComboBox.Object.Font.Charset	Integer 0
+add CommandButton	done
+CommandButton.Name	String CommandButton1
+CommandButton.progID	String Forms.CommandButton.1
+CommandButton.OLEType	Long 2
+CommandButton.Left	Double 96
+CommandButton.Top	Double 45
+CommandButton.Width	Double 72
+CommandButton.Height	Double 24
+CommandButton.Index	Long 3
+CommandButton.Placement	Long 2
+CommandButton.PrintObject	Boolean True
+CommandButton.AutoLoad	Boolean False
+CommandButton.LinkedCell	error 440 Automation error
+CommandButton.ListFillRange	error 440 Automation error
+CommandButton.Visible	Boolean True
+CommandButton.Enabled	Boolean True
+CommandButton.Locked	Boolean True
+CommandButton.ZOrder	Long 3
+CommandButton.ShapeRange.Name	String CommandButton1
+CommandButton.ShapeRange.Type	Long 12
+CommandButton.ShapeRange.Count	Long 1
+CommandButton.ShapeRange.AlternativeText	String 
+CommandButton shape id block	1 and 3
+CommandButton.Object.Caption	String CommandButton1
+CommandButton.Object.Value	Boolean False
+CommandButton.Object.Text	error 438 Object doesn't support this property or method
+CommandButton.Object.BackColor	Long -2147483633
+CommandButton.Object.ForeColor	Long -2147483630
+CommandButton.Object.BackStyle	Long 1
+CommandButton.Object.BorderStyle	error 438 Object doesn't support this property or method
+CommandButton.Object.SpecialEffect	error 438 Object doesn't support this property or method
+CommandButton.Object.TakeFocusOnClick	Boolean True
+CommandButton.Object.Min	error 438 Object doesn't support this property or method
+CommandButton.Object.Max	error 438 Object doesn't support this property or method
+CommandButton.Object.GroupName	error 438 Object doesn't support this property or method
+CommandButton.Object.WordWrap	Boolean False
+CommandButton.Object.AutoSize	Boolean False
+CommandButton.Object.Font.Name	String Aptos Narrow
+CommandButton.Object.Font.Size	Currency 11.25
+CommandButton.Object.Font.Bold	Boolean False
+CommandButton.Object.Font.Weight	Integer 400
+CommandButton.Object.Font.Charset	Integer 0
+add Label	done
+Label.Name	String Label1
+Label.progID	String Forms.Label.1
+Label.OLEType	Long 2
+Label.Left	Double 96
+Label.Top	Double 45
+Label.Width	Double 72
+Label.Height	Double 18
+Label.Index	Long 4
+Label.Placement	Long 2
+Label.PrintObject	Boolean True
+Label.AutoLoad	Boolean False
+Label.LinkedCell	error 440 Automation error
+Label.ListFillRange	error 440 Automation error
+Label.Visible	Boolean True
+Label.Enabled	Boolean True
+Label.Locked	Boolean True
+Label.ZOrder	Long 4
+Label.ShapeRange.Name	String Label1
+Label.ShapeRange.Type	Long 12
+Label.ShapeRange.Count	Long 1
+Label.ShapeRange.AlternativeText	String 
+Label shape id block	1 and 4
+Label.Object.Caption	String Label1
+Label.Object.Value	error 438 Object doesn't support this property or method
+Label.Object.Text	error 438 Object doesn't support this property or method
+Label.Object.BackColor	Long -2147483643
+Label.Object.ForeColor	Long -2147483640
+Label.Object.BackStyle	Long 1
+Label.Object.BorderStyle	Long 0
+Label.Object.SpecialEffect	Long 0
+Label.Object.TakeFocusOnClick	error 438 Object doesn't support this property or method
+Label.Object.Min	error 438 Object doesn't support this property or method
+Label.Object.Max	error 438 Object doesn't support this property or method
+Label.Object.GroupName	error 438 Object doesn't support this property or method
+Label.Object.WordWrap	Boolean True
+Label.Object.AutoSize	Boolean False
+Label.Object.Font.Name	String Aptos Narrow
+Label.Object.Font.Size	Currency 11.25
+Label.Object.Font.Bold	Boolean False
+Label.Object.Font.Weight	Integer 400
+Label.Object.Font.Charset	Integer 0
+add ListBox	done
+ListBox.Name	String ListBox1
+ListBox.progID	String Forms.ListBox.1
+ListBox.OLEType	Long 2
+ListBox.Left	Double 96
+ListBox.Top	Double 45
+ListBox.Width	Double 72
+ListBox.Height	Double 72
+ListBox.Index	Long 5
+ListBox.Placement	Long 2
+ListBox.PrintObject	Boolean True
+ListBox.AutoLoad	Boolean False
+ListBox.LinkedCell	String 
+ListBox.ListFillRange	String 
+ListBox.Visible	Boolean True
+ListBox.Enabled	Boolean True
+ListBox.Locked	Boolean True
+ListBox.ZOrder	Long 5
+ListBox.ShapeRange.Name	String ListBox1
+ListBox.ShapeRange.Type	Long 12
+ListBox.ShapeRange.Count	Long 1
+ListBox.ShapeRange.AlternativeText	String 
+ListBox shape id block	1 and 5
+ListBox.Object.Caption	error 438 Object doesn't support this property or method
+ListBox.Object.Value	Null 
+ListBox.Object.Text	String 
+ListBox.Object.BackColor	Long -2147483643
+ListBox.Object.ForeColor	Long -2147483640
+ListBox.Object.BackStyle	error 438 Object doesn't support this property or method
+ListBox.Object.BorderStyle	Long 0
+ListBox.Object.SpecialEffect	Long 2
+ListBox.Object.TakeFocusOnClick	error 438 Object doesn't support this property or method
+ListBox.Object.Min	error 438 Object doesn't support this property or method
+ListBox.Object.Max	error 438 Object doesn't support this property or method
+ListBox.Object.GroupName	error 438 Object doesn't support this property or method
+ListBox.Object.WordWrap	error 438 Object doesn't support this property or method
+ListBox.Object.AutoSize	error 438 Object doesn't support this property or method
+ListBox.Object.Font.Name	String Aptos Narrow
+ListBox.Object.Font.Size	Currency 11.25
+ListBox.Object.Font.Bold	Boolean False
+ListBox.Object.Font.Weight	Integer 400
+ListBox.Object.Font.Charset	Integer 0
+add OptionButton	done
+OptionButton.Name	String OptionButton1
+OptionButton.progID	String Forms.OptionButton.1
+OptionButton.OLEType	Long 2
+OptionButton.Left	Double 96
+OptionButton.Top	Double 45
+OptionButton.Width	Double 108
+OptionButton.Height	Double 21
+OptionButton.Index	Long 6
+OptionButton.Placement	Long 2
+OptionButton.PrintObject	Boolean True
+OptionButton.AutoLoad	Boolean False
+OptionButton.LinkedCell	String 
+OptionButton.ListFillRange	error 440 Automation error
+OptionButton.Visible	Boolean True
+OptionButton.Enabled	Boolean True
+OptionButton.Locked	Boolean True
+OptionButton.ZOrder	Long 6
+OptionButton.ShapeRange.Name	String OptionButton1
+OptionButton.ShapeRange.Type	Long 12
+OptionButton.ShapeRange.Count	Long 1
+OptionButton.ShapeRange.AlternativeText	String 
+OptionButton shape id block	1 and 6
+OptionButton.Object.Caption	String OptionButton1
+OptionButton.Object.Value	Boolean False
+OptionButton.Object.Text	error 438 Object doesn't support this property or method
+OptionButton.Object.BackColor	Long -2147483643
+OptionButton.Object.ForeColor	Long -2147483640
+OptionButton.Object.BackStyle	Long 1
+OptionButton.Object.BorderStyle	error 438 Object doesn't support this property or method
+OptionButton.Object.SpecialEffect	Long 2
+OptionButton.Object.TakeFocusOnClick	error 438 Object doesn't support this property or method
+OptionButton.Object.Min	error 438 Object doesn't support this property or method
+OptionButton.Object.Max	error 438 Object doesn't support this property or method
+OptionButton.Object.GroupName	String Sheet1
+OptionButton.Object.WordWrap	Boolean True
+OptionButton.Object.AutoSize	Boolean False
+OptionButton.Object.Font.Name	String Aptos Narrow
+OptionButton.Object.Font.Size	Currency 11.25
+OptionButton.Object.Font.Bold	Boolean False
+OptionButton.Object.Font.Weight	Integer 400
+OptionButton.Object.Font.Charset	Integer 0
+add ScrollBar	done
+ScrollBar.Name	String ScrollBar1
+ScrollBar.progID	String Forms.ScrollBar.1
+ScrollBar.OLEType	Long 2
+ScrollBar.Left	Double 96
+ScrollBar.Top	Double 45
+ScrollBar.Width	Double 12.75
+ScrollBar.Height	Double 63.75
+ScrollBar.Index	Long 7
+ScrollBar.Placement	Long 2
+ScrollBar.PrintObject	Boolean True
+ScrollBar.AutoLoad	Boolean False
+ScrollBar.LinkedCell	String 
+ScrollBar.ListFillRange	error 440 Automation error
+ScrollBar.Visible	Boolean True
+ScrollBar.Enabled	Boolean True
+ScrollBar.Locked	Boolean True
+ScrollBar.ZOrder	Long 7
+ScrollBar.ShapeRange.Name	String ScrollBar1
+ScrollBar.ShapeRange.Type	Long 12
+ScrollBar.ShapeRange.Count	Long 1
+ScrollBar.ShapeRange.AlternativeText	String 
+ScrollBar shape id block	1 and 7
+ScrollBar.Object.Caption	error 438 Object doesn't support this property or method
+ScrollBar.Object.Value	Long 0
+ScrollBar.Object.Text	error 438 Object doesn't support this property or method
+ScrollBar.Object.BackColor	Long -2147483633
+ScrollBar.Object.ForeColor	Long -2147483630
+ScrollBar.Object.BackStyle	error 438 Object doesn't support this property or method
+ScrollBar.Object.BorderStyle	error 438 Object doesn't support this property or method
+ScrollBar.Object.SpecialEffect	error 438 Object doesn't support this property or method
+ScrollBar.Object.TakeFocusOnClick	error 438 Object doesn't support this property or method
+ScrollBar.Object.Min	Long 0
+ScrollBar.Object.Max	Long 32767
+ScrollBar.Object.GroupName	error 438 Object doesn't support this property or method
+ScrollBar.Object.WordWrap	error 438 Object doesn't support this property or method
+ScrollBar.Object.AutoSize	error 438 Object doesn't support this property or method
+add SpinButton	done
+SpinButton.Name	String SpinButton1
+SpinButton.progID	String Forms.SpinButton.1
+SpinButton.OLEType	Long 2
+SpinButton.Left	Double 96
+SpinButton.Top	Double 45
+SpinButton.Width	Double 12.75
+SpinButton.Height	Double 25.5
+SpinButton.Index	Long 8
+SpinButton.Placement	Long 2
+SpinButton.PrintObject	Boolean True
+SpinButton.AutoLoad	Boolean False
+SpinButton.LinkedCell	String 
+SpinButton.ListFillRange	error 440 Automation error
+SpinButton.Visible	Boolean True
+SpinButton.Enabled	Boolean True
+SpinButton.Locked	Boolean True
+SpinButton.ZOrder	Long 8
+SpinButton.ShapeRange.Name	String SpinButton1
+SpinButton.ShapeRange.Type	Long 12
+SpinButton.ShapeRange.Count	Long 1
+SpinButton.ShapeRange.AlternativeText	String 
+SpinButton shape id block	1 and 8
+SpinButton.Object.Caption	error 438 Object doesn't support this property or method
+SpinButton.Object.Value	Long 0
+SpinButton.Object.Text	error 438 Object doesn't support this property or method
+SpinButton.Object.BackColor	Long -2147483633
+SpinButton.Object.ForeColor	Long -2147483630
+SpinButton.Object.BackStyle	error 438 Object doesn't support this property or method
+SpinButton.Object.BorderStyle	error 438 Object doesn't support this property or method
+SpinButton.Object.SpecialEffect	error 438 Object doesn't support this property or method
+SpinButton.Object.TakeFocusOnClick	error 438 Object doesn't support this property or method
+SpinButton.Object.Min	Long 0
+SpinButton.Object.Max	Long 100
+SpinButton.Object.GroupName	error 438 Object doesn't support this property or method
+SpinButton.Object.WordWrap	error 438 Object doesn't support this property or method
+SpinButton.Object.AutoSize	error 438 Object doesn't support this property or method
+add TextBox	done
+TextBox.Name	String TextBox1
+TextBox.progID	String Forms.TextBox.1
+TextBox.OLEType	Long 2
+TextBox.Left	Double 96
+TextBox.Top	Double 45
+TextBox.Width	Double 72
+TextBox.Height	Double 18
+TextBox.Index	Long 9
+TextBox.Placement	Long 2
+TextBox.PrintObject	Boolean True
+TextBox.AutoLoad	Boolean False
+TextBox.LinkedCell	String 
+TextBox.ListFillRange	error 440 Automation error
+TextBox.Visible	Boolean True
+TextBox.Enabled	Boolean True
+TextBox.Locked	Boolean True
+TextBox.ZOrder	Long 9
+TextBox.ShapeRange.Name	String TextBox1
+TextBox.ShapeRange.Type	Long 12
+TextBox.ShapeRange.Count	Long 1
+TextBox.ShapeRange.AlternativeText	String 
+TextBox shape id block	1 and 9
+TextBox.Object.Caption	error 438 Object doesn't support this property or method
+TextBox.Object.Value	String 
+TextBox.Object.Text	String 
+TextBox.Object.BackColor	Long -2147483643
+TextBox.Object.ForeColor	Long -2147483640
+TextBox.Object.BackStyle	Long 1
+TextBox.Object.BorderStyle	Long 0
+TextBox.Object.SpecialEffect	Long 2
+TextBox.Object.TakeFocusOnClick	error 438 Object doesn't support this property or method
+TextBox.Object.Min	error 438 Object doesn't support this property or method
+TextBox.Object.Max	error 438 Object doesn't support this property or method
+TextBox.Object.GroupName	error 438 Object doesn't support this property or method
+TextBox.Object.WordWrap	Boolean True
+TextBox.Object.AutoSize	Boolean False
+TextBox.Object.Font.Name	String Aptos Narrow
+TextBox.Object.Font.Size	Currency 11.25
+TextBox.Object.Font.Bold	Boolean False
+TextBox.Object.Font.Weight	Integer 400
+TextBox.Object.Font.Charset	Integer 0
+add ToggleButton	done
+ToggleButton.Name	String ToggleButton1
+ToggleButton.progID	String Forms.ToggleButton.1
+ToggleButton.OLEType	Long 2
+ToggleButton.Left	Double 96
+ToggleButton.Top	Double 45
+ToggleButton.Width	Double 36
+ToggleButton.Height	Double 39.75
+ToggleButton.Index	Long 10
+ToggleButton.Placement	Long 2
+ToggleButton.PrintObject	Boolean True
+ToggleButton.AutoLoad	Boolean False
+ToggleButton.LinkedCell	String 
+ToggleButton.ListFillRange	error 440 Automation error
+ToggleButton.Visible	Boolean True
+ToggleButton.Enabled	Boolean True
+ToggleButton.Locked	Boolean True
+ToggleButton.ZOrder	Long 10
+ToggleButton.ShapeRange.Name	String ToggleButton1
+ToggleButton.ShapeRange.Type	Long 12
+ToggleButton.ShapeRange.Count	Long 1
+ToggleButton.ShapeRange.AlternativeText	String 
+ToggleButton shape id block	1 and 10
+ToggleButton.Object.Caption	String ToggleButton1
+ToggleButton.Object.Value	Boolean False
+ToggleButton.Object.Text	error 438 Object doesn't support this property or method
+ToggleButton.Object.BackColor	Long -2147483633
+ToggleButton.Object.ForeColor	Long -2147483630
+ToggleButton.Object.BackStyle	Long 1
+ToggleButton.Object.BorderStyle	error 438 Object doesn't support this property or method
+ToggleButton.Object.SpecialEffect	error 394 Get not supported (write-only property)
+ToggleButton.Object.TakeFocusOnClick	error 438 Object doesn't support this property or method
+ToggleButton.Object.Min	error 438 Object doesn't support this property or method
+ToggleButton.Object.Max	error 438 Object doesn't support this property or method
+ToggleButton.Object.GroupName	error 394 Get not supported (write-only property)
+ToggleButton.Object.WordWrap	Boolean True
+ToggleButton.Object.AutoSize	Boolean False
+ToggleButton.Object.Font.Name	String Aptos Narrow
+ToggleButton.Object.Font.Size	Currency 11.25
+ToggleButton.Object.Font.Bold	Boolean False
+ToggleButton.Object.Font.Weight	Integer 400
+ToggleButton.Object.Font.Charset	Integer 0
+add Image	done
+Image.Name	String Image1
+Image.progID	String Forms.Image.1
+Image.OLEType	Long 2
+Image.Left	Double 96
+Image.Top	Double 45
+Image.Width	Double 72
+Image.Height	Double 72
+Image.Index	Long 11
+Image.Placement	Long 2
+Image.PrintObject	Boolean True
+Image.AutoLoad	Boolean False
+Image.LinkedCell	error 440 Automation error
+Image.ListFillRange	error 440 Automation error
+Image.Visible	Boolean True
+Image.Enabled	Boolean True
+Image.Locked	Boolean True
+Image.ZOrder	Long 11
+Image.ShapeRange.Name	String Image1
+Image.ShapeRange.Type	Long 12
+Image.ShapeRange.Count	Long 1
+Image.ShapeRange.AlternativeText	String 
+Image shape id block	1 and 11
+Image.Object.Caption	error 438 Object doesn't support this property or method
+Image.Object.Value	error 438 Object doesn't support this property or method
+Image.Object.Text	error 438 Object doesn't support this property or method
+Image.Object.BackColor	Long -2147483633
+Image.Object.ForeColor	error 438 Object doesn't support this property or method
+Image.Object.BackStyle	Long 1
+Image.Object.BorderStyle	Long 1
+Image.Object.SpecialEffect	Long 0
+Image.Object.TakeFocusOnClick	error 438 Object doesn't support this property or method
+Image.Object.Min	error 438 Object doesn't support this property or method
+Image.Object.Max	error 438 Object doesn't support this property or method
+Image.Object.GroupName	error 438 Object doesn't support this property or method
+Image.Object.WordWrap	error 438 Object doesn't support this property or method
+Image.Object.AutoSize	Boolean False
+add Frame	done
+Frame.Name	String Frame1
+Frame.progID	String Forms.Frame.1
+Frame.OLEType	Long 2
+Frame.Left	Double 96
+Frame.Top	Double 45
+Frame.Width	Double 216
+Frame.Height	Double 144
+Frame.Index	Long 12
+Frame.Placement	Long 2
+Frame.PrintObject	Boolean True
+Frame.AutoLoad	Boolean False
+Frame.LinkedCell	error 440 Automation error
+Frame.ListFillRange	error 440 Automation error
+Frame.Visible	Boolean True
+Frame.Enabled	Boolean True
+Frame.Locked	Boolean True
+Frame.ZOrder	Long 12
+Frame.ShapeRange.Name	String Frame1
+Frame.ShapeRange.Type	Long 12
+Frame.ShapeRange.Count	Long 1
+Frame.ShapeRange.AlternativeText	String 
+Frame shape id block	1 and 12
+Frame.Object.Caption	String Frame1
+Frame.Object.Value	error 438 Object doesn't support this property or method
+Frame.Object.Text	error 438 Object doesn't support this property or method
+Frame.Object.BackColor	Long -2147483633
+Frame.Object.ForeColor	Long -2147483630
+Frame.Object.BackStyle	error 438 Object doesn't support this property or method
+Frame.Object.BorderStyle	Long 0
+Frame.Object.SpecialEffect	Long 3
+Frame.Object.TakeFocusOnClick	error 438 Object doesn't support this property or method
+Frame.Object.Min	error 438 Object doesn't support this property or method
+Frame.Object.Max	error 438 Object doesn't support this property or method
+Frame.Object.GroupName	error 438 Object doesn't support this property or method
+Frame.Object.WordWrap	error 438 Object doesn't support this property or method
+Frame.Object.AutoSize	error 438 Object doesn't support this property or method
+Frame.Object.Font.Name	String Aptos Narrow
+Frame.Object.Font.Size	Currency 11.25
+Frame.Object.Font.Bold	Boolean False
+Frame.Object.Font.Weight	Integer 400
+Frame.Object.Font.Charset	Integer 0
+add TabStrip	done
+TabStrip.Name	String TabStrip1
+TabStrip.progID	String Forms.TabStrip.1
+TabStrip.OLEType	Long 2
+TabStrip.Left	Double 96
+TabStrip.Top	Double 45
+TabStrip.Width	Double 144
+TabStrip.Height	Double 108
+TabStrip.Index	Long 13
+TabStrip.Placement	Long 2
+TabStrip.PrintObject	Boolean True
+TabStrip.AutoLoad	Boolean False
+TabStrip.LinkedCell	error 440 Automation error
+TabStrip.ListFillRange	error 440 Automation error
+TabStrip.Visible	Boolean True
+TabStrip.Enabled	Boolean True
+TabStrip.Locked	Boolean True
+TabStrip.ZOrder	Long 13
+TabStrip.ShapeRange.Name	String TabStrip1
+TabStrip.ShapeRange.Type	Long 12
+TabStrip.ShapeRange.Count	Long 1
+TabStrip.ShapeRange.AlternativeText	String 
+TabStrip shape id block	1 and 13
+TabStrip.Object.Caption	error 438 Object doesn't support this property or method
+TabStrip.Object.Value	Long 0
+TabStrip.Object.Text	error 438 Object doesn't support this property or method
+TabStrip.Object.BackColor	Long -2147483643
+TabStrip.Object.ForeColor	Long -2147483640
+TabStrip.Object.BackStyle	error 438 Object doesn't support this property or method
+TabStrip.Object.BorderStyle	error 438 Object doesn't support this property or method
+TabStrip.Object.SpecialEffect	error 438 Object doesn't support this property or method
+TabStrip.Object.TakeFocusOnClick	error 438 Object doesn't support this property or method
+TabStrip.Object.Min	error 438 Object doesn't support this property or method
+TabStrip.Object.Max	error 438 Object doesn't support this property or method
+TabStrip.Object.GroupName	error 438 Object doesn't support this property or method
+TabStrip.Object.WordWrap	error 438 Object doesn't support this property or method
+TabStrip.Object.AutoSize	error 438 Object doesn't support this property or method
+TabStrip.Object.Font.Name	String Aptos Narrow
+TabStrip.Object.Font.Size	Currency 11.25
+TabStrip.Object.Font.Bold	Boolean False
+TabStrip.Object.Font.Weight	Integer 400
+TabStrip.Object.Font.Charset	Integer 0
+add MultiPage	done
+MultiPage.Name	String MultiPage1
+MultiPage.progID	String Forms.MultiPage.1
+MultiPage.OLEType	Long 2
+MultiPage.Left	Double 96
+MultiPage.Top	Double 45
+MultiPage.Width	Double 144
+MultiPage.Height	Double 108
+MultiPage.Index	Long 14
+MultiPage.Placement	Long 2
+MultiPage.PrintObject	Boolean True
+MultiPage.AutoLoad	Boolean False
+MultiPage.LinkedCell	error 440 Automation error
+MultiPage.ListFillRange	error 440 Automation error
+MultiPage.Visible	Boolean True
+MultiPage.Enabled	Boolean True
+MultiPage.Locked	Boolean True
+MultiPage.ZOrder	Long 14
+MultiPage.ShapeRange.Name	String MultiPage1
+MultiPage.ShapeRange.Type	Long 12
+MultiPage.ShapeRange.Count	Long 1
+MultiPage.ShapeRange.AlternativeText	String 
+MultiPage shape id block	1 and 14
+MultiPage.Object.Caption	error 438 Object doesn't support this property or method
+MultiPage.Object.Value	Long 0
+MultiPage.Object.Text	error 438 Object doesn't support this property or method
+MultiPage.Object.BackColor	Long -2147483633
+MultiPage.Object.ForeColor	Long -2147483630
+MultiPage.Object.BackStyle	error 438 Object doesn't support this property or method
+MultiPage.Object.BorderStyle	error 438 Object doesn't support this property or method
+MultiPage.Object.SpecialEffect	error 438 Object doesn't support this property or method
+MultiPage.Object.TakeFocusOnClick	error 438 Object doesn't support this property or method
+MultiPage.Object.Min	error 438 Object doesn't support this property or method
+MultiPage.Object.Max	error 438 Object doesn't support this property or method
+MultiPage.Object.GroupName	error 438 Object doesn't support this property or method
+MultiPage.Object.WordWrap	error 438 Object doesn't support this property or method
+MultiPage.Object.AutoSize	error 438 Object doesn't support this property or method
+MultiPage.Object.Font.Name	String Aptos Narrow
+MultiPage.Object.Font.Size	Currency 11.25
+MultiPage.Object.Font.Bold	Boolean False
+MultiPage.Object.Font.Weight	Integer 400
+MultiPage.Object.Font.Charset	Integer 0
+add with a place	done
+placed.Name	String CheckBox2
+placed.progID	String Forms.CheckBox.1
+placed.OLEType	Long 2
+placed.Left	Double 30
+placed.Top	Double 60
+placed.Width	Double 90
+placed.Height	Double 18.75
+placed.Index	Long 15
+placed.Placement	Long 2
+placed.PrintObject	Boolean True
+placed.AutoLoad	Boolean False
+placed.LinkedCell	String 
+placed.ListFillRange	error 440 Automation error
+placed.Visible	Boolean True
+placed.Enabled	Boolean True
+placed.Locked	Boolean True
+placed.ZOrder	Long 15
+placed.ShapeRange.Name	String CheckBox2
+placed.ShapeRange.Type	Long 12
+placed.ShapeRange.Count	Long 1
+placed.ShapeRange.AlternativeText	String 
+placed shape id block	1 and 15
+placed.Object.Caption	String CheckBox2
+placed.Object.Value	Boolean False
+placed.Object.Text	error 438 Object doesn't support this property or method
+placed.Object.BackColor	Long -2147483643
+placed.Object.ForeColor	Long -2147483640
+placed.Object.BackStyle	Long 1
+placed.Object.BorderStyle	error 438 Object doesn't support this property or method
+placed.Object.SpecialEffect	Long 2
+placed.Object.TakeFocusOnClick	error 438 Object doesn't support this property or method
+placed.Object.Min	error 438 Object doesn't support this property or method
+placed.Object.Max	error 438 Object doesn't support this property or method
+placed.Object.GroupName	String Sheet1
+placed.Object.WordWrap	Boolean True
+placed.Object.AutoSize	Boolean False
+placed.Object.Font.Name	String Aptos Narrow
+placed.Object.Font.Size	Currency 11.25
+placed.Object.Font.Bold	Boolean False
+placed.Object.Font.Weight	Integer 400
+placed.Object.Font.Charset	Integer 0
+by its new name	done Agreed
+as a member of the sheet at once	done CheckBox2
+name of another	done CheckBox1
+linked	done True
+class without its number	error 1004 Cannot insert object.
+class in small letters	done
+class that isn't there	error 1004 Cannot insert object.
+no class	error 1004 Add method of OLEObjects class failed
+place outside	done
+outside.Name	String CheckBox3
+outside.progID	String Forms.CheckBox.1
+outside.OLEType	Long 2
+outside.Left	Double 0
+outside.Top	Double 6.75
+outside.Width	Double 108
+outside.Height	Double 21
+outside.Index	Long 17
+outside.Placement	Long 2
+outside.PrintObject	Boolean True
+outside.AutoLoad	Boolean False
+outside.LinkedCell	String 
+outside.ListFillRange	error 440 Automation error
+outside.Visible	Boolean True
+outside.Enabled	Boolean True
+outside.Locked	Boolean True
+outside.ZOrder	Long 17
+outside.ShapeRange.Name	String CheckBox3
+outside.ShapeRange.Type	Long 12
+outside.ShapeRange.Count	Long 1
+outside.ShapeRange.AlternativeText	String 
+outside shape id block	1 and 19
+outside.Object.Caption	String CheckBox3
+outside.Object.Value	Boolean False
+outside.Object.Text	error 438 Object doesn't support this property or method
+outside.Object.BackColor	Long -2147483643
+outside.Object.ForeColor	Long -2147483640
+outside.Object.BackStyle	Long 1
+outside.Object.BorderStyle	error 438 Object doesn't support this property or method
+outside.Object.SpecialEffect	Long 2
+outside.Object.TakeFocusOnClick	error 438 Object doesn't support this property or method
+outside.Object.Min	error 438 Object doesn't support this property or method
+outside.Object.Max	error 438 Object doesn't support this property or method
+outside.Object.GroupName	String Sheet1
+outside.Object.WordWrap	Boolean True
+outside.Object.AutoSize	Boolean False
+outside.Object.Font.Name	String Aptos Narrow
+outside.Object.Font.Size	Currency 11.25
+outside.Object.Font.Bold	Boolean False
+outside.Object.Font.Weight	Integer 400
+outside.Object.Font.Charset	Integer 0
+Shapes.AddOLEObject	done
+by shapes.Name	String CheckBox4
+by shapes.progID	String Forms.CheckBox.1
+by shapes.OLEType	Long 2
+by shapes.Left	Double 300
+by shapes.Top	Double 60
+by shapes.Width	Double 79.5
+by shapes.Height	Double 18
+by shapes.Index	Long 18
+by shapes.Placement	Long 2
+by shapes.PrintObject	Boolean True
+by shapes.AutoLoad	Boolean False
+by shapes.LinkedCell	String 
+by shapes.ListFillRange	error 440 Automation error
+by shapes.Visible	Boolean True
+by shapes.Enabled	Boolean True
+by shapes.Locked	Boolean True
+by shapes.ZOrder	Long 18
+by shapes.ShapeRange.Name	String CheckBox4
+by shapes.ShapeRange.Type	Long 12
+by shapes.ShapeRange.Count	Long 1
+by shapes.ShapeRange.AlternativeText	String 
+by shapes shape id block	1 and 20
+by shapes.Object.Caption	String CheckBox4
+by shapes.Object.Value	Boolean False
+by shapes.Object.Text	error 438 Object doesn't support this property or method
+by shapes.Object.BackColor	Long -2147483643
+by shapes.Object.ForeColor	Long -2147483640
+by shapes.Object.BackStyle	Long 1
+by shapes.Object.BorderStyle	error 438 Object doesn't support this property or method
+by shapes.Object.SpecialEffect	Long 2
+by shapes.Object.TakeFocusOnClick	error 438 Object doesn't support this property or method
+by shapes.Object.Min	error 438 Object doesn't support this property or method
+by shapes.Object.Max	error 438 Object doesn't support this property or method
+by shapes.Object.GroupName	String Sheet1
+by shapes.Object.WordWrap	Boolean True
+by shapes.Object.AutoSize	Boolean False
+by shapes.Object.Font.Name	String Aptos Narrow
+by shapes.Object.Font.Size	Currency 11.25
+by shapes.Object.Font.Bold	Boolean False
+by shapes.Object.Font.Weight	Integer 400
+by shapes.Object.Font.Charset	Integer 0
+delete	done
+the number after a deletion	done CommandButton1
+frame 0	done
+in frame 0 CheckBox	done
+in frame 0 CheckBox.Name	String CheckBox1
+in frame 0 CheckBox.Left	Single 0
+in frame 0 CheckBox.Top	Single 0
+in frame 0 CheckBox.Width	Single 108
+in frame 0 CheckBox.Height	Single 21
+in frame 0 CheckBox.Visible	Boolean True
+in frame 0 CheckBox.TabIndex	Integer 0
+in frame 0 CheckBox.TabStop	Boolean True
+in frame 0 CheckBox.Caption	String 
+in frame 0 CheckBox.Font.Name	String Aptos Narrow
+in frame 0 CheckBox.Font.Size	Currency 11.25
+in frame 0 ComboBox	done
+in frame 0 ComboBox.Name	String ComboBox1
+in frame 0 ComboBox.Left	Single 0
+in frame 0 ComboBox.Top	Single 0
+in frame 0 ComboBox.Width	Single 72
+in frame 0 ComboBox.Height	Single 18
+in frame 0 ComboBox.Visible	Boolean True
+in frame 0 ComboBox.TabIndex	Integer 1
+in frame 0 ComboBox.TabStop	Boolean True
+in frame 0 ComboBox.Caption	error 438 Object doesn't support this property or method
+in frame 0 ComboBox.Font.Name	String Aptos Narrow
+in frame 0 ComboBox.Font.Size	Currency 11.25
+in frame 0 CommandButton	done
+in frame 0 CommandButton.Name	String CommandButton1
+in frame 0 CommandButton.Left	Single 0
+in frame 0 CommandButton.Top	Single 0
+in frame 0 CommandButton.Width	Single 72
+in frame 0 CommandButton.Height	Single 24
+in frame 0 CommandButton.Visible	Boolean True
+in frame 0 CommandButton.TabIndex	Integer 2
+in frame 0 CommandButton.TabStop	Boolean True
+in frame 0 CommandButton.Caption	String 
+in frame 0 CommandButton.Font.Name	String Aptos Narrow
+in frame 0 CommandButton.Font.Size	Currency 11.25
+in frame 0 Label	done
+in frame 0 Label.Name	String Label1
+in frame 0 Label.Left	Single 0
+in frame 0 Label.Top	Single 0
+in frame 0 Label.Width	Single 72
+in frame 0 Label.Height	Single 18
+in frame 0 Label.Visible	Boolean True
+in frame 0 Label.TabIndex	Integer 3
+in frame 0 Label.TabStop	error 438 Object doesn't support this property or method
+in frame 0 Label.Caption	String 
+in frame 0 Label.Font.Name	String Aptos Narrow
+in frame 0 Label.Font.Size	Currency 11.25
+in frame 0 ListBox	done
+in frame 0 ListBox.Name	String ListBox1
+in frame 0 ListBox.Left	Single 0
+in frame 0 ListBox.Top	Single 0
+in frame 0 ListBox.Width	Single 72
+in frame 0 ListBox.Height	Single 72
+in frame 0 ListBox.Visible	Boolean True
+in frame 0 ListBox.TabIndex	Integer 4
+in frame 0 ListBox.TabStop	Boolean True
+in frame 0 ListBox.Caption	error 438 Object doesn't support this property or method
+in frame 0 ListBox.Font.Name	String Aptos Narrow
+in frame 0 ListBox.Font.Size	Currency 11.25
+in frame 0 OptionButton	done
+in frame 0 OptionButton.Name	String OptionButton1
+in frame 0 OptionButton.Left	Single 0
+in frame 0 OptionButton.Top	Single 0
+in frame 0 OptionButton.Width	Single 108
+in frame 0 OptionButton.Height	Single 21
+in frame 0 OptionButton.Visible	Boolean True
+in frame 0 OptionButton.TabIndex	Integer 5
+in frame 0 OptionButton.TabStop	Boolean True
+in frame 0 OptionButton.Caption	String 
+in frame 0 OptionButton.Font.Name	String Aptos Narrow
+in frame 0 OptionButton.Font.Size	Currency 11.25
+in frame 0 ScrollBar	done
+in frame 0 ScrollBar.Name	String ScrollBar1
+in frame 0 ScrollBar.Left	Single 0
+in frame 0 ScrollBar.Top	Single 0
+in frame 0 ScrollBar.Width	Single 12.75
+in frame 0 ScrollBar.Height	Single 63.8
+in frame 0 ScrollBar.Visible	Boolean True
+in frame 0 ScrollBar.TabIndex	Integer 6
+in frame 0 ScrollBar.TabStop	Boolean True
+in frame 0 ScrollBar.Caption	error 438 Object doesn't support this property or method
+in frame 0 SpinButton	done
+in frame 0 SpinButton.Name	String SpinButton1
+in frame 0 SpinButton.Left	Single 0
+in frame 0 SpinButton.Top	Single 0
+in frame 0 SpinButton.Width	Single 12.75
+in frame 0 SpinButton.Height	Single 25.5
+in frame 0 SpinButton.Visible	Boolean True
+in frame 0 SpinButton.TabIndex	Integer 7
+in frame 0 SpinButton.TabStop	Boolean True
+in frame 0 SpinButton.Caption	error 438 Object doesn't support this property or method
+in frame 0 TextBox	done
+in frame 0 TextBox.Name	String TextBox1
+in frame 0 TextBox.Left	Single 0
+in frame 0 TextBox.Top	Single 0
+in frame 0 TextBox.Width	Single 72
+in frame 0 TextBox.Height	Single 18
+in frame 0 TextBox.Visible	Boolean True
+in frame 0 TextBox.TabIndex	Integer 8
+in frame 0 TextBox.TabStop	Boolean True
+in frame 0 TextBox.Caption	error 438 Object doesn't support this property or method
+in frame 0 TextBox.Font.Name	String Aptos Narrow
+in frame 0 TextBox.Font.Size	Currency 11.25
+in frame 0 ToggleButton	done
+in frame 0 ToggleButton.Name	String ToggleButton1
+in frame 0 ToggleButton.Left	Single 0
+in frame 0 ToggleButton.Top	Single 0
+in frame 0 ToggleButton.Width	Single 36
+in frame 0 ToggleButton.Height	Single 40
+in frame 0 ToggleButton.Visible	Boolean True
+in frame 0 ToggleButton.TabIndex	Integer 9
+in frame 0 ToggleButton.TabStop	Boolean True
+in frame 0 ToggleButton.Caption	String 
+in frame 0 ToggleButton.Font.Name	String Aptos Narrow
+in frame 0 ToggleButton.Font.Size	Currency 11.25
+in frame 0 Image	done
+in frame 0 Image.Name	String Image1
+in frame 0 Image.Left	Single 0
+in frame 0 Image.Top	Single 0
+in frame 0 Image.Width	Single 72
+in frame 0 Image.Height	Single 72
+in frame 0 Image.Visible	Boolean True
+in frame 0 Image.TabIndex	error 438 Object doesn't support this property or method
+in frame 0 Image.TabStop	error 438 Object doesn't support this property or method
+in frame 0 Image.Caption	error 438 Object doesn't support this property or method
+in frame 0 Frame	done
+in frame 0 Frame.Name	String Frame1
+in frame 0 Frame.Left	Single 0
+in frame 0 Frame.Top	Single 0
+in frame 0 Frame.Width	Single 216
+in frame 0 Frame.Height	Single 144
+in frame 0 Frame.Visible	Boolean True
+in frame 0 Frame.TabIndex	Integer 10
+in frame 0 Frame.TabStop	Boolean True
+in frame 0 Frame.Caption	String 
+in frame 0 Frame.Font.Name	String Aptos Narrow
+in frame 0 Frame.Font.Size	Currency 11.25
+in frame 0 TabStrip	done
+in frame 0 TabStrip.Name	String TabStrip1
+in frame 0 TabStrip.Left	Single 0
+in frame 0 TabStrip.Top	Single 0
+in frame 0 TabStrip.Width	Single 144
+in frame 0 TabStrip.Height	Single 108
+in frame 0 TabStrip.Visible	Boolean True
+in frame 0 TabStrip.TabIndex	Integer 11
+in frame 0 TabStrip.TabStop	Boolean True
+in frame 0 TabStrip.Caption	error 438 Object doesn't support this property or method
+in frame 0 TabStrip.Font.Name	String Aptos Narrow
+in frame 0 TabStrip.Font.Size	Currency 11.25
+in frame 0 MultiPage	done
+in frame 0 MultiPage.Name	String MultiPage1
+in frame 0 MultiPage.Left	Single 0
+in frame 0 MultiPage.Top	Single 0
+in frame 0 MultiPage.Width	Single 144
+in frame 0 MultiPage.Height	Single 108
+in frame 0 MultiPage.Visible	Boolean True
+in frame 0 MultiPage.TabIndex	Integer 12
+in frame 0 MultiPage.TabStop	Boolean True
+in frame 0 MultiPage.Caption	error 438 Object doesn't support this property or method
+in frame 0 MultiPage.Font.Name	String Aptos Narrow
+in frame 0 MultiPage.Font.Size	Currency 11.25
+frame 1	done
+in frame 1 CheckBox	done
+in frame 1 CheckBox.Name	String CheckBox1
+in frame 1 CheckBox.Left	Single 0
+in frame 1 CheckBox.Top	Single 0
+in frame 1 CheckBox.Width	Single 108
+in frame 1 CheckBox.Height	Single 24
+in frame 1 CheckBox.Visible	Boolean True
+in frame 1 CheckBox.TabIndex	Integer 0
+in frame 1 CheckBox.TabStop	Boolean True
+in frame 1 CheckBox.Caption	String 
+in frame 1 CheckBox.Font.Name	String Arial
+in frame 1 CheckBox.Font.Size	Currency 14.25
+in frame 1 ComboBox	done
+in frame 1 ComboBox.Name	String ComboBox1
+in frame 1 ComboBox.Left	Single 0
+in frame 1 ComboBox.Top	Single 0
+in frame 1 ComboBox.Width	Single 72
+in frame 1 ComboBox.Height	Single 18
+in frame 1 ComboBox.Visible	Boolean True
+in frame 1 ComboBox.TabIndex	Integer 1
+in frame 1 ComboBox.TabStop	Boolean True
+in frame 1 ComboBox.Caption	error 438 Object doesn't support this property or method
+in frame 1 ComboBox.Font.Name	String Arial
+in frame 1 ComboBox.Font.Size	Currency 14.25
+in frame 1 CommandButton	done
+in frame 1 CommandButton.Name	String CommandButton1
+in frame 1 CommandButton.Left	Single 0
+in frame 1 CommandButton.Top	Single 0
+in frame 1 CommandButton.Width	Single 72
+in frame 1 CommandButton.Height	Single 24
+in frame 1 CommandButton.Visible	Boolean True
+in frame 1 CommandButton.TabIndex	Integer 2
+in frame 1 CommandButton.TabStop	Boolean True
+in frame 1 CommandButton.Caption	String 
+in frame 1 CommandButton.Font.Name	String Arial
+in frame 1 CommandButton.Font.Size	Currency 14.25
+in frame 1 Label	done
+in frame 1 Label.Name	String Label1
+in frame 1 Label.Left	Single 0
+in frame 1 Label.Top	Single 0
+in frame 1 Label.Width	Single 72
+in frame 1 Label.Height	Single 18
+in frame 1 Label.Visible	Boolean True
+in frame 1 Label.TabIndex	Integer 3
+in frame 1 Label.TabStop	error 438 Object doesn't support this property or method
+in frame 1 Label.Caption	String 
+in frame 1 Label.Font.Name	String Arial
+in frame 1 Label.Font.Size	Currency 14.25
+in frame 1 ListBox	done
+in frame 1 ListBox.Name	String ListBox1
+in frame 1 ListBox.Left	Single 0
+in frame 1 ListBox.Top	Single 0
+in frame 1 ListBox.Width	Single 72
+in frame 1 ListBox.Height	Single 72
+in frame 1 ListBox.Visible	Boolean True
+in frame 1 ListBox.TabIndex	Integer 4
+in frame 1 ListBox.TabStop	Boolean True
+in frame 1 ListBox.Caption	error 438 Object doesn't support this property or method
+in frame 1 ListBox.Font.Name	String Arial
+in frame 1 ListBox.Font.Size	Currency 14.25
+in frame 1 OptionButton	done
+in frame 1 OptionButton.Name	String OptionButton1
+in frame 1 OptionButton.Left	Single 0
+in frame 1 OptionButton.Top	Single 0
+in frame 1 OptionButton.Width	Single 108
+in frame 1 OptionButton.Height	Single 24
+in frame 1 OptionButton.Visible	Boolean True
+in frame 1 OptionButton.TabIndex	Integer 5
+in frame 1 OptionButton.TabStop	Boolean True
+in frame 1 OptionButton.Caption	String 
+in frame 1 OptionButton.Font.Name	String Arial
+in frame 1 OptionButton.Font.Size	Currency 14.25
+in frame 1 ScrollBar	done
+in frame 1 ScrollBar.Name	String ScrollBar1
+in frame 1 ScrollBar.Left	Single 0
+in frame 1 ScrollBar.Top	Single 0
+in frame 1 ScrollBar.Width	Single 12.75
+in frame 1 ScrollBar.Height	Single 63.8
+in frame 1 ScrollBar.Visible	Boolean True
+in frame 1 ScrollBar.TabIndex	Integer 6
+in frame 1 ScrollBar.TabStop	Boolean True
+in frame 1 ScrollBar.Caption	error 438 Object doesn't support this property or method
+in frame 1 SpinButton	done
+in frame 1 SpinButton.Name	String SpinButton1
+in frame 1 SpinButton.Left	Single 0
+in frame 1 SpinButton.Top	Single 0
+in frame 1 SpinButton.Width	Single 12.75
+in frame 1 SpinButton.Height	Single 25.5
+in frame 1 SpinButton.Visible	Boolean True
+in frame 1 SpinButton.TabIndex	Integer 7
+in frame 1 SpinButton.TabStop	Boolean True
+in frame 1 SpinButton.Caption	error 438 Object doesn't support this property or method
+in frame 1 TextBox	done
+in frame 1 TextBox.Name	String TextBox1
+in frame 1 TextBox.Left	Single 0
+in frame 1 TextBox.Top	Single 0
+in frame 1 TextBox.Width	Single 72
+in frame 1 TextBox.Height	Single 18
+in frame 1 TextBox.Visible	Boolean True
+in frame 1 TextBox.TabIndex	Integer 8
+in frame 1 TextBox.TabStop	Boolean True
+in frame 1 TextBox.Caption	error 438 Object doesn't support this property or method
+in frame 1 TextBox.Font.Name	String Arial
+in frame 1 TextBox.Font.Size	Currency 14.25
+in frame 1 ToggleButton	done
+in frame 1 ToggleButton.Name	String ToggleButton1
+in frame 1 ToggleButton.Left	Single 0
+in frame 1 ToggleButton.Top	Single 0
+in frame 1 ToggleButton.Width	Single 36
+in frame 1 ToggleButton.Height	Single 40
+in frame 1 ToggleButton.Visible	Boolean True
+in frame 1 ToggleButton.TabIndex	Integer 9
+in frame 1 ToggleButton.TabStop	Boolean True
+in frame 1 ToggleButton.Caption	String 
+in frame 1 ToggleButton.Font.Name	String Arial
+in frame 1 ToggleButton.Font.Size	Currency 14.25
+in frame 1 Image	done
+in frame 1 Image.Name	String Image1
+in frame 1 Image.Left	Single 0
+in frame 1 Image.Top	Single 0
+in frame 1 Image.Width	Single 72
+in frame 1 Image.Height	Single 72
+in frame 1 Image.Visible	Boolean True
+in frame 1 Image.TabIndex	error 438 Object doesn't support this property or method
+in frame 1 Image.TabStop	error 438 Object doesn't support this property or method
+in frame 1 Image.Caption	error 438 Object doesn't support this property or method
+in frame 1 Frame	done
+in frame 1 Frame.Name	String Frame1
+in frame 1 Frame.Left	Single 0
+in frame 1 Frame.Top	Single 0
+in frame 1 Frame.Width	Single 216
+in frame 1 Frame.Height	Single 144
+in frame 1 Frame.Visible	Boolean True
+in frame 1 Frame.TabIndex	Integer 10
+in frame 1 Frame.TabStop	Boolean True
+in frame 1 Frame.Caption	String 
+in frame 1 Frame.Font.Name	String Arial
+in frame 1 Frame.Font.Size	Currency 14.25
+in frame 1 TabStrip	done
+in frame 1 TabStrip.Name	String TabStrip1
+in frame 1 TabStrip.Left	Single 0
+in frame 1 TabStrip.Top	Single 0
+in frame 1 TabStrip.Width	Single 144
+in frame 1 TabStrip.Height	Single 108
+in frame 1 TabStrip.Visible	Boolean True
+in frame 1 TabStrip.TabIndex	Integer 11
+in frame 1 TabStrip.TabStop	Boolean True
+in frame 1 TabStrip.Caption	error 438 Object doesn't support this property or method
+in frame 1 TabStrip.Font.Name	String Arial
+in frame 1 TabStrip.Font.Size	Currency 14.25
+in frame 1 MultiPage	done
+in frame 1 MultiPage.Name	String MultiPage1
+in frame 1 MultiPage.Left	Single 0
+in frame 1 MultiPage.Top	Single 0
+in frame 1 MultiPage.Width	Single 144
+in frame 1 MultiPage.Height	Single 108
+in frame 1 MultiPage.Visible	Boolean True
+in frame 1 MultiPage.TabIndex	Integer 12
+in frame 1 MultiPage.TabStop	Boolean True
+in frame 1 MultiPage.Caption	error 438 Object doesn't support this property or method
+in frame 1 MultiPage.Font.Name	String Arial
+in frame 1 MultiPage.Font.Size	Currency 14.25
+on a protected sheet	error 1004 Cannot insert object.
+count	20 20
+module variable at once	5
+module variable later	0
+as a member of the sheet later	done CheckBox1
+end	all asked

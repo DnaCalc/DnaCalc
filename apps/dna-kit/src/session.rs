@@ -950,9 +950,12 @@ impl Session {
 
     /// Runs the ribbon's command with this Office identifier. A refusal is shown on the Strip.
     fn run_office_command(self, id: &str) {
+        // `MinimizeRibbon:on` leaves a ribbon that is folded as it is.
+        let (id, state) = id.split_once(':').map_or((id, None), |(id, state)| (id, Some(state == "on")));
         let profile = dna_skin_runtime::ribbon::RibbonProfile::excel();
         if let Some((command, args)) = profile.invocation(id) {
-            let _ = self.run(&Invocation { command: CommandId::from(command), args: args.clone() });
+            let args = state.map_or_else(|| args.clone(), |on| serde_json::json!({ "on": on }));
+            let _ = self.run(&Invocation { command: CommandId::from(command), args });
         }
     }
 

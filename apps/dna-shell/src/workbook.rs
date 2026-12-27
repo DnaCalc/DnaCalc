@@ -486,7 +486,7 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
         }
         Ok(())
     });
-    session.register(spec(dna_kit::command_bar::FOLD_RIBBON, "Collapse or expand the Ribbon", "!editing"), move |_| {
+    session.register(spec(dna_kit::command_bar::FOLD_RIBBON, "Collapse or expand the Ribbon", "!editing"), move |invocation| {
         let ribbon = untrack(|| match session.document() {
             Some(document) => document.manifest.chrome.ribbon.is_some(),
             None => session.layout().ribbon,
@@ -494,7 +494,8 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
         if !ribbon {
             return Err("This view has no ribbon.".into());
         }
-        chrome.deck_folded.update(|folded| *folded = !*folded);
+        let on = invocation.args["on"].as_bool();
+        chrome.deck_folded.update(|folded| *folded = on.unwrap_or(!*folded));
         Ok(())
     });
     session.register(spec(TOGGLE_FORMULA_BAR, "Expand or collapse the Formula Bar", ""), move |_| {

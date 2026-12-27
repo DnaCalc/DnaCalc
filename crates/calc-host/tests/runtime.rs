@@ -1085,10 +1085,12 @@ fn office_focus_cell_tracks_the_application_toggle() {
     // How an add-in asks whether the ribbon can be used now.
     let answer = |name, control| command(&first, name, control);
     assert!(matches!(answer("GetEnabledMso", "FileNewDefault"), Ok(AutoValue::Bool(true))));
-    assert!(matches!(answer("GetVisibleMso", "bold"), Ok(AutoValue::Bool(true))));
+    assert!(matches!(answer("GetVisibleMso", "Bold"), Ok(AutoValue::Bool(true))));
     assert!(matches!(answer("GetPressedMso", "Bold"), Ok(AutoValue::Bool(false))));
     assert_eq!(answer("GetEnabledMso", "NoSuchControl").unwrap_err().number(), 5);
-    assert!(answer("GetEnabledMso", "Undo").unwrap_err().description().contains("CommandBars.GetEnabledMso(\"Undo\")"));
+    // The names go by their case, and a macro's own changes can't be undone from the ribbon.
+    assert_eq!(answer("GetVisibleMso", "bold").unwrap_err().number(), 5);
+    assert!(matches!(answer("GetEnabledMso", "Undo"), Ok(AutoValue::Bool(false))));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

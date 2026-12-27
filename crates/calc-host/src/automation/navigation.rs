@@ -438,30 +438,31 @@ impl WorkbookAutomation {
         if call.args.len() > 2 || call.arg(0).is_missing() {
             return Err(geometry::bad_count());
         }
+        // Rows stay rows: `Range.Rows(2)` counts one row, and so does what Offset and Resize make of it.
         let range = geometry::item(range, axis, call.arg(0), call.arg(1))?;
-        self.acquire(access, &range, RangeAxis::Cells)
+        self.acquire(access, &range, axis)
     }
     fn range_offset(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.with_range(target, |access, _, range, _| {
+        self.with_range(target, |access, _, range, axis| {
             if call.args.len() > 2 {
                 return Err(geometry::bad_count());
             }
             self.acquire(
                 access,
                 &geometry::offset(range, call.arg(0), call.arg(1))?,
-                RangeAxis::Cells,
+                axis,
             )
         })
     }
     fn range_resize(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.with_range(target, |access, _, range, _| {
+        self.with_range(target, |access, _, range, axis| {
             if call.args.len() > 2 {
                 return Err(geometry::bad_count());
             }
             self.acquire(
                 access,
                 &geometry::resize(range, call.arg(0), call.arg(1))?,
-                RangeAxis::Cells,
+                axis,
             )
         })
     }
@@ -469,18 +470,14 @@ impl WorkbookAutomation {
         self.with_range(target, |access, _, range, _| {
             no_args(call)?;
             let whole = geometry::entire_row(range, call.arg(0), call.arg(1))?;
-            // Of a whole sheet the member's name alone says which is meant (`Cells.EntireColumn.AutoFit`).
-            let axis = if whole_sheet(&whole) { RangeAxis::Rows } else { RangeAxis::Cells };
-            self.acquire(access, &whole, axis)
+            self.acquire(access, &whole, RangeAxis::Rows)
         })
     }
     fn range_entire_column(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_range(target, |access, _, range, _| {
             no_args(call)?;
             let whole = geometry::entire_column(range, call.arg(0), call.arg(1))?;
-            // Of a whole sheet the member's name alone says which is meant (`Cells.EntireColumn.AutoFit`).
-            let axis = if whole_sheet(&whole) { RangeAxis::Columns } else { RangeAxis::Cells };
-            self.acquire(access, &whole, axis)
+            self.acquire(access, &whole, RangeAxis::Columns)
         })
     }
 
@@ -847,19 +844,22 @@ impl WorkbookAutomation {
                     self.acquire(access, &ReferenceLike::area(area), RangeAxis::Cells)
                 }
                 ReferenceTarget::Invalid => Err(AutoError::excel(1004, "")),
-                _ => Err(AutoError::not_modelled(
-                    "Name.RefersToRange definition form",
-                    "dc-hsa5.6",
-                )),
+                // Several areas, or a formula: its value may be a range. A constant has none.
+                _ => {
+                    let session = Self::session_of(access, call)?;
+                    let refused = |why: String| AutoError::not_modelled(format!("Name.RefersToRange: {why}"), "dc-hsa5.6");
+                    let open = session.host().inspect_formula(at).map_err(|why| refused(why.to_string()))?;
+                    let value = open
+                        .evaluate_reference(&format!("={}", definition.name))
+                        .map_err(|why| refused(crate::inspection_reason(&why).to_string()))?;
+                    match value.as_reference().cloned() {
+                        Some(range) => self.acquire(access, &range, RangeAxis::Cells),
+                        None => Err(AutoError::excel(1004, "")),
+                    }
+                }
             }
         })
     }
-}
-
-fn whole_sheet(range: &ReferenceLike) -> bool {
-    range.areas().first().is_some_and(|area| {
-        area.row_count() == calc_value::MAX_ROWS && area.column_count() == calc_value::MAX_COLUMNS
-    })
 }
 
 /// The names that Excel makes itself, which its files hold with the prefix `_xlnm.` (ECMA-376 18.2.5).

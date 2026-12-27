@@ -2252,7 +2252,7 @@ impl WorkbookAutomation {
     fn control_chosen(&self, target: &ObjectRef) -> Result<Vec<bool>, AutoError> {
         let id = self.control_only(target)?;
         self.read_host(target, |session, sheet, _| {
-            let shown = session.host().displayed_form_controls(sheet).into_iter().find(|shown| shown.view.control.id == id).ok_or_else(gone)?;
+            let shown = session.host().displayed_form_control(sheet, id).ok_or_else(gone)?;
             let list = &shown.view.control.list;
             Ok((0..shown.view.items.len()).map(|at| match list.choice {
                 Some(_) => list.chosen.contains(&(at as u32 + 1)),
@@ -2318,7 +2318,10 @@ impl WorkbookAutomation {
         let id = self.control_only(target)?;
         self.read_host(target, |session, sheet, _| {
             let control = Self::control_of(session, sheet, id)?.clone();
-            let shown = session.host().displayed_form_controls(sheet).into_iter().find(|shown| shown.view.control.id == id);
+            // What the file states of a control needs no cell.
+            let shown = matches!(call.member.name.as_str(), "Value" | "_Default" | "ListIndex" | "ListCount")
+                .then(|| session.host().displayed_form_control(sheet, id))
+                .flatten();
             let list = matches!(control.kind.as_str(), "List" | "Drop");
             let refused = || Self::list_failed(call);
             let whole = |value: i64| AutoValue::I4(i32::try_from(value).unwrap_or(i32::MAX));
@@ -2394,7 +2397,7 @@ impl WorkbookAutomation {
             let host = session.host();
             let kind = Self::control_of(session, sheet, id)?.kind.clone();
             let hidden = || AutoError::not_modelled(format!("{} of a hidden control", call.label()), SHAPES);
-            let shown = host.displayed_form_controls(sheet).into_iter().find(|shown| shown.view.control.id == id).ok_or_else(hidden)?;
+            let shown = host.displayed_form_control(sheet, id).ok_or_else(hidden)?;
             let used = match kind.as_str() {
                 "CheckBox" | "Radio" => {
                     let on = match asked { 1 | -1 => true, 0 | -4146 => false, _ => return Err(out_of_range()) };
@@ -2407,8 +2410,9 @@ impl WorkbookAutomation {
                     ControlUse::Press
                 }
                 "List" | "Drop" => {
-                    let item = u32::try_from(asked).ok().filter(|item| (1..=shown.view.items.len()).contains(&(*item as usize)));
-                    ControlUse::Choose(item.ok_or_else(|| AutoError::not_modelled(format!("{} with no item of that number", call.label()), SHAPES))?)
+                    // 0 takes the choice away.
+                    let item = u32::try_from(asked).ok().filter(|item| *item as usize <= shown.view.items.len());
+                    ControlUse::Choose(item.ok_or_else(|| Self::list_failed(call))?)
                 }
                 "Scroll" => ControlUse::Value(asked),
                 "Spin" if shown.link.is_none() => {

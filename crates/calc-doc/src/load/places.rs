@@ -12,7 +12,7 @@ const EXCEL_VML: &str = "urn:schemas-microsoft-com:office:excel";
 pub struct SheetPlaces {
     /// The cells under each drawing or control that moves with its cells.
     pub objects: Vec<(u32, u32, u32, u32)>,
-    /// The ranges of extension settings, such as Excel 2010's validation rules.
+    /// The ranges of extension settings, such as sparklines. Excel 2010's validation rules are in the model.
     pub settings: Vec<(u32, u32, u32, u32)>,
 }
 
@@ -22,6 +22,7 @@ pub(super) fn read(package: &Package, part: &str) -> Option<SheetPlaces> {
     let mut reader = xml.reader();
     let mut depth = 0usize;
     let mut extensions = None;
+    let mut validations = None;
     let mut ranges = false;
     let mut text = String::new();
     while let Some(event) = reader.next_event().ok()? {
@@ -36,7 +37,8 @@ pub(super) fn read(package: &Package, part: &str) -> Option<SheetPlaces> {
                 match local {
                     "smartTags" if depth == 2 => return None,
                     "extLst" if depth == 2 => extensions = Some(depth),
-                    "sqref" if extensions.is_some() => {
+                    "dataValidations" if extensions.is_some() => validations = Some(depth),
+                    "sqref" if extensions.is_some() && validations.is_none() => {
                         ranges = true;
                         text.clear();
                     }
@@ -54,6 +56,9 @@ pub(super) fn read(package: &Package, part: &str) -> Option<SheetPlaces> {
                 }
                 if extensions == Some(depth) {
                     extensions = None;
+                }
+                if validations == Some(depth) {
+                    validations = None;
                 }
                 depth -= 1;
             }

@@ -1,2247 +1,2248 @@
 # The names of Excel's built-in controls, for CommandBars.GetEnabledMso and its kin. Those with a dash are only on tabs and
-# menus that come with a selection. Then an x where DNA Calc's ribbon has the command, and the caption.
+# menus that come with a selection. Then an x where DNA Calc's ribbon has the command, a t for what is pressed or not and a
+# g for tabs and groups, and the caption (of FontSize and GridlinesExcel as Excel 16.0.20729 says it).
 # From apps/dna-skin-runtime/data/excel-365.controls.tsv: Microsoft's published list, MIT licence, Copyright (c) Microsoft
 # Corporation.
-About		About
-AccessibilityChecker		Check Accessibility
-AccessibilityHelp		Accessibility Help
--AccessibleChartColorsGallery		Change Colors
-AccountingFormat	x	Accounting Number Format
-AccountingFormatExcel		
-AccountingFormatMenu	x	Accounting Number Format
-AccountingFormatMoreExcel	x	More Accounting Formats...
-ActivateOffice		
-ActiveXButton		Command Button
-ActiveXCheckBox		Check Box
-ActiveXComboBox		Combo Box
-ActiveXImage		Image
-ActiveXLabel		Label
-ActiveXListBox		List Box
-ActiveXRadioButton		Option Button
-ActiveXScrollBar		Scroll Bar
-ActiveXSpinButton		Spin Button
-ActiveXTextBox		Text Box
-ActiveXToggleButton		Toggle Button
--AddChartElementMenu		Add Chart Element
--AddDataLabelShapesMenu		Add Data Label
--AddDataLabelsShapesMenu		Add Data Labels
-AddInManager	x	Excel Add-ins...
--AddNode		Add Point
--AdvancedEdit3DModel		Pan & Zoom
-AdvancedFileProperties		View Document Properties...
-AdvancedFilterDialog	x	Advanced...
-AdvertisePublishAs		Find add-ins for other file formats
-AlignBottomExcel	x	Bottom Align
-AlignCenter	x	Center
--AlignDistributeHorizontally		Distribute Horizontally
-AlignDistributeHorizontallyClassic	x	Distribute Horizontally
--AlignDistributeVertically		Distribute Vertically
-AlignDistributeVerticallyClassic	x	Distribute Vertically
-AlignJustify		Justify
-AlignLeft	x	Align Left
-AlignLeftToRightMenu		Left-to-Right
-AlignMiddleExcel	x	Middle Align
-AlignRight	x	Align Right
-AlignTopExcel	x	Top Align
-AllScripts		All Scripts
-AllowPersonallyIdentifiableInformation		
-AltTextPaneRibbon	x	Alt Text
-AlternativeText		Size and Properties...
-AnalyzeData		Analyze Data
-AppGuardTrustPromotion		Trust File
-AppShare		
-ApplicationOptionsDialog		Options
--ArrowStyleGallery		Arrows
--ArrowsMore		More Arrows...
--ArtisticEffectsDialog		Artistic Effects Options...
-AskCommunity		Community
-AsppRelationships		Relationships
--AutoAlternativeText		View Alt Text...
-AutoCorrect		AutoCorrect Options...
-AutoFilterClassic		AutoFilter
-AutoFormatDialog		AutoFormat...
-AutoSaveSwitch		AutoSave
-AutoSum	x	Sum
-AutoSumAverage	x	Average
-AutoSumCount	x	Count Numbers
-AutoSumMax	x	Max
-AutoSumMenu	x	AutoSum
-AutoSumMin	x	Min
-AutoSumMoreFunctions	x	More Functions...
--BIVisualChangeType		
--BIVisualFormat		
--BIVisualSourceDataGrid		
-BackgroundRemovalClose		Discard All Changes
--BevelShapeGallery		Bevel
--BevelTextGallery		Bevel
-BlogSite		Excel Blog
-Bold	x	Bold
-BorderBottom		Bottom Border
-BorderBottomNoToggle	x	Bottom Border
-BorderColorPickerExcel		Line Color
-BorderDiagonalDown		Diagonal Down Border
-BorderDiagonalUp		Diagonal Up Border
-BorderDoubleBottom	x	Bottom Double Border
-BorderDrawGrid	x	Draw Border Grid
-BorderDrawLine	x	Draw Border
-BorderDrawMenu		Draw Border
-BorderErase	x	Erase Border
-BorderInside		Inside Borders
-BorderInsideHorizontal		Inside Horizontal Border
-BorderInsideVertical		Inside Vertical Border
-BorderLeft		Left Border
-BorderLeftNoToggle	x	Left Border
-BorderMoreColorsDialog	x	More Colors...
-BorderNone	x	No Border
-BorderOutside	x	Outside Borders
-BorderRight		Right Border
-BorderRightNoToggle	x	Right Border
-BorderStyle		Line Style
-BorderThickBottom	x	Thick Bottom Border
-BorderThickOutside	x	Thick Outside Borders
-BorderTop		Top Border
-BorderTopAndBottom	x	Top and Bottom Border
-BorderTopAndDoubleBottom	x	Top and Double Bottom Border
-BorderTopAndThickBottom	x	Top and Thick Bottom Border
-BorderTopNoToggle	x	Top Border
-BordersAll	x	All Borders
-BordersGallery	x	Borders
-BordersMoreDialog	x	More Borders...
-BrightnessLess		Less Brightness
-BrightnessMore		More Brightness
-BulletsAndNumberingBulletsDialog		Bullets and Numbering...
--BulletsAndNumberingNumberingDialog		Bullets and Numbering...
--BulletsGallery		Bullets
-ButtonCategoryCloudServices		
-ButtonCategoryLocalServices		
-ButtonCategoryRecentDocuments		
-ButtonGroupCloudServices		
-ButtonGroupItemSaveCloudServices		
-ButtonGroupItemSaveLocalServices		
-ButtonGroupLocalServices		
-ButtonGroupRecentDocuments		
-ButtonGroupsSave		
-ButtonOpenBrowse		
-ButtonTaskDynamicServiceProvider		
-ButtonTaskFixItHub		
-ButtonTaskRecentDocuments		
-ButtonTaskSharedWithMe		
-CalculateFull		TBA
-CalculateNow	x	Calculate Now
-CalculateSheet	x	Calculate Sheet
-CalculationOptionsAutomatically	x	Automatic
-CalculationOptionsAutomaticallyExceptDataTables	x	Partial
-CalculationOptionsManuallly	x	Manual
-CalculationOptionsMenu		Calculation Options
-Calculator		Calculator
-Camera		Camera
-CellAlignmentOptions	x	Format Cell Alignment
-CellFillColorPicker	x	Fill Color
-CellStyleNew	x	New Cell Style...
-CellStylesGallery		Cell Styles
-CellStylesMerge		Merge Styles...
-CellsDelete	x	Delete Cells...
-CellsDeleteSmart		Delete Cells...
-CellsInsertDialog	x	Insert Cells...
-CellsInsertSmart		Insert Cells
-CenterAcrossSelection	x	Center Across Selection
--ChangeIcon		From Icons...
-ChangesDiscardAndRefresh		Discard Changes and Refresh
--Chart3DView		3-D Rotation...
--ChartAddAxis		Add Axis
--ChartAxes		Axes
--ChartAxesGallery		Axes
--ChartAxesOptionsDialog		More Axis Options...
--ChartAxesTitlesOptionsDialog	x	More Axis Title Options...
--ChartAxisTitles		Axis Titles
--ChartAxisTitlesGallery		Axis Titles
--ChartCalloutDataLabelAdd		Add Data Callout
--ChartCalloutDataLabelsAdd		Add Data Callouts
--ChartChangeDataLabelShapeGallery		Change Data Label Shape
--ChartChangeDataLabelShapesGallery		Change Data Label Shapes
--ChartChangeType	x	Change Chart Type...
--ChartColorsGallery		Change Colors
--ChartDataLabel		Data Labels
--ChartDataLabelAdd		Add Data Label
--ChartDataLabelDialog		More Data Label Options...
--ChartDataLabelsAdd		Add Data Labels
--ChartDataTable		Data Table
--ChartDataTableOptionsDialog	x	More Data Table Options...
--ChartDelete		Delete
--ChartDeleteSeries		Delete Series
--ChartDepthAxis		Depth Axis
--ChartDepthAxisOptionsDialog		More Depth Axis Options...
--ChartDepthAxisTitle		Depth Axis Title
--ChartDepthAxisTitleOptionsDialog		More Depth Axis Title Options...
--ChartDepthGridlines		Depth Gridlines
--ChartDepthGridlinesOptionsDialog		More Depth Gridlines Options...
--ChartDesigner		
-ChartDialogLauncherAll	x	Recommended Charts
--ChartEditDataMenu		Edit Data...
--ChartEditDataSource	x	Select Data...
--ChartEditText		Edit Text
--ChartElementSelector	x	Chart Elements
--ChartErrorBars		Error Bars
--ChartErrorBarsOptionsDialog	x	More Error Bars Options...
--ChartExitEditText		Exit Edit Text
--ChartExpandCollapseMenu		Expand/Collapse
--ChartFloor		Chart Floor
--ChartFloorOptionsDialog		More Floor Options...
--ChartFormatAxis		Format Axis...
--ChartFormatAxisAndSelect		Format Axis...
--ChartFormatAxisTitle		Format Axis Title...
--ChartFormatBackWall		Format Back Wall...
--ChartFormatChartArea		Format Chart Area...
--ChartFormatChartTitle		Format Chart Title...
--ChartFormatDataLabel		Format Data Label...
--ChartFormatDataLabelAndSelect		Format Data Label...
--ChartFormatDataLabels		Format Data Labels...
--ChartFormatDataLabelsAndSelect		Format Data Labels...
--ChartFormatDataPoint		Format Data Point...
--ChartFormatDataPointAndSelect		Format Data Point...
--ChartFormatDataSeries		Format Data Series...
--ChartFormatDataSeriesAndSelect		Format Data Series...
--ChartFormatDataTable		Format Data Table...
--ChartFormatDisplayUnit		Format Display Unit...
--ChartFormatDownBars		Format Down Bars...
--ChartFormatDropLines		Format Drop Lines...
--ChartFormatErrorBars		Format Error Bars...
--ChartFormatFloor		Format Floor...
--ChartFormatGridlines		Format Gridlines...
--ChartFormatHighLowLine		Format High-Low Lines...
--ChartFormatLeaderLines		Format Leader Lines...
--ChartFormatLegend		Format Legend...
--ChartFormatLegendEntry		Format Legend Entry...
--ChartFormatMajorGridlinesAndSelect		Format Major Gridlines...
--ChartFormatMinorGridlinesAndSelect		Format Minor Gridlines...
--ChartFormatParetoLine		Format Pareto Line...
--ChartFormatPlotArea		Format Plot Area...
--ChartFormatSelection	x	Format Selection
--ChartFormatSeriesLine		Format Series Lines...
--ChartFormatSideWall		Format Side Wall...
--ChartFormatTrendline		Format Trendline...
--ChartFormatTrendlineAndSelect		Format Trendline...
--ChartFormatTrendlineLabel		Format Trendline Label...
--ChartFormatUpBars		Format Up Bars...
--ChartFormatWalls		Format Walls...
--ChartGridlineOptionsDialog	x	More Gridline Options...
--ChartGridlines		Gridlines
--ChartGridlinesGallery		Gridlines
-ChartInsert		Chart...
--ChartInsertDataField		Insert Data Label Field
-ChartInsertGalleryNew		Recommended Charts
--ChartLayoutGallery		Quick Layout
--ChartLegend		Legend
--ChartLegendOptionsDialogDialog	x	More Legend Options...
--ChartLines		Lines
--ChartMajorGridlinesAdd		Add Major Gridlines
--ChartMinorGridlinesAdd		Add Minor Gridlines
--ChartName		Chart Name
--ChartNameLabel		Chart Name:
--ChartNavDrillDownDrillUpMenu		Drill Down/Drill Up
--ChartPlacement	x	Move Chart...
--ChartPlotArea		Plot Area
--ChartPlotAreaOptionsDialog		More Plot Area Options...
--ChartPrimaryHorizontalAxis		Primary Horizontal Axis
--ChartPrimaryHorizontalAxisOptionsDialog		More Primary Horizontal Axis Options...
--ChartPrimaryHorizontalAxisTitle		Primary Horizontal Axis Title
--ChartPrimaryHorizontalAxisTitleOptionsDialog		More Primary Horizontal Axis Title Options...
--ChartPrimaryHorizontalGridlines		Primary Horizontal Gridlines
--ChartPrimaryHorizontalGridlinesOptionsDialog		More Primary Horizontal Gridlines Options...
--ChartPrimaryVerticalAxis		Primary Vertical Axis
--ChartPrimaryVerticalAxisOptionsDialog		More Primary Vertical Axis Options...
--ChartPrimaryVerticalAxisTitle		Primary Vertical Axis Title
--ChartPrimaryVerticalAxisTitleOptionsDialog		More Primary Vertical Axis Title Options...
--ChartPrimaryVerticalGridlines		Primary Vertical Gridlines
--ChartPrimaryVerticalGridlinesOptionsDialog		More Primary Vertical Gridlines Options...
--ChartPropertiesInTooltips		Show properties in tooltips
--ChartQuickExplore		Quick Explore
--ChartResetToMatchStyle	x	Reset to Match Style
--ChartSaveTemplates		Save as Template...
--ChartSecondaryHorizontalAxis		Secondary Horizontal Axis
--ChartSecondaryHorizontalAxisOption		More Secondary Horizontal Axis Options...
--ChartSecondaryHorizontalAxisTitle		Secondary Horizontal Axis Title
--ChartSecondaryHorizontalAxisTitleOptionsDialog		More Secondary Horizontal Axis Title Options...
--ChartSecondaryHorizontalGridlines		Secondary Horizontal Gridlines
--ChartSecondaryHorizontalGridlinesOptionsDialog		More Secondary Horizontal Gridlines Options...
--ChartSecondaryVerticalAxis		Secondary Vertical Axis
--ChartSecondaryVerticalAxisOptionsDialog		More Secondary Vertical Axis Options...
--ChartSecondaryVerticalAxisTitle		Secondary Vertical Axis Title
--ChartSecondaryVerticalAxisTitleOptionsDialog		More Secondary Vertical Axis Title Options...
--ChartSecondaryVerticalGridlines		Secondary Vertical Gridlines
--ChartSecondaryVerticalGridlinesOptionsDialog		More Secondary Vertical Gridlines Options...
--ChartSeriesTypeChange		Change Series Chart Type...
--ChartShowBigPicture		
--ChartShowDataContextualMenu		Edit Data in Excel
--ChartShowDataGrid		Edit Data
--ChartShowHideLevelsMenu		Show/Hide Levels
--ChartSortAscending		Sort Smallest to Largest
--ChartSortDescending		Sort Largest to Smallest
--ChartSortReset		Reset to data
--ChartSortRightClickMenu		Sort
--ChartSourceDataContextualMenu		Select Data...
--ChartStylesGallery		Quick Styles
--ChartSwitchRowColumn	x	Switch Row/Column
--ChartTitle		Chart Title
--ChartTitleOptionsDialog	x	More Title Options...
--ChartTrendline		Trendline
--ChartTrendlineAdd		Add Trendline...
--ChartTrendlineOptionsDialog	x	More Trendline Options...
-ChartTypeAllInsertDialog		All Chart Types...
-ChartTypeColumnInsertDialog	x	More Column Charts...
-ChartTypeColumnInsertGallery		Insert Column or Bar Chart
-ChartTypeComboInsertDialog		Create Custom Combo Chart...
-ChartTypeComboInsertGallery		Insert Combo Chart
-ChartTypeCustomVisualInsertDialog		More Custom Visuals...
-ChartTypeCustomVisualInsertGallery		Insert Custom Visual
-ChartTypeHierarchyInsertDialog	x	More Hierarchy Charts...
-ChartTypeHierarchyInsertGallery		Insert Hierarchy Chart
-ChartTypeLineInsertDialog	x	More Line Charts...
-ChartTypeLineInsertGallery		Insert Line or Area Chart
-ChartTypeMapsInsertDialog		More Map Charts
-ChartTypeMapsInsertGallery		Maps
-ChartTypePieInsertDialog	x	More Pie Charts...
-ChartTypePieInsertGallery		Insert Pie or Doughnut Chart
-ChartTypeScatterInsertDialog	x	More Scatter Charts...
-ChartTypeStatisticalInsertDialog	x	More Statistical Charts...
-ChartTypeStatisticalInsertGallery		Insert Statistic Chart
-ChartTypeStockInsertDialog	x	More Stock Charts...
-ChartTypeWaterfallInsertChartGallery		Insert Waterfall, Funnel, Stock, Surface, or Radar Chart
-ChartTypeXYScatterInsertGallery		Insert Scatter (X, Y) or Bubble Chart
--ChartUpDownBars		Up/Down Bars
--ChartUpDownBarsOptionsDialog	x	More Up/Down Bars Options...
--ChartWall		Chart Wall
--ChartWallOptionsDialog		More Walls Options...
--ChartWaterfallSetAsTotal		Set as Total
--ChartWaterfallUnsetTotal		Clear Total
-CheckForUpdates		Check for Updates
-CheckPerformance		Check Performance
-CircularReferences		Circular References
-ClassifyLabelProtect		Sensitivity
-CleanupWorkbook		
-ClearAll	x	Clear All
-ClearComments		Clear Comments
-ClearContents	x	Clear Contents
-ClearFormats	x	Clear Formats
-ClearMenu		Clear
-ClearThreadedCommentsAndNotes	x	Clear Comments and Notes
-ClipArtInsert		Clip Art...
-ClipArtInsertDialog		Online Pictures...
--ClosePath		Close Path
-CloudFixItHub		
-CloudSkyDriveUpsellGroup		
-CodeEdit		Code
-Collaborate		Share
-CollaborateActivity		Version History
-CollaborateChanges		
-CollaborateComments		Comments
-CollapseArrays		
-ColonSign		Colon
--ColorPickerChartLineStyles	x	Picture Border
-ColumnWidth	x	Column Width...
-ColumnWidthAutoFit	x	AutoFit Column Width
-ColumnWidthDefault	x	Default Width...
-ColumnsHide	x	Hide Columns
-ColumnsUnhide	x	Unhide Columns
-ComAddInsDialog	x	COM Add-ins...
-CombineCharacters		Yoko-Gumi
-CommaSign		Comma
-CommaStyle	x	Comma Style
-CompareAndMergeWorkbooks		Compare and Merge Workbooks...
-ConditionalFormattingAboveAverage	x	Above Average...
-ConditionalFormattingBelowAverage	x	Below Average...
-ConditionalFormattingBottomNItems	x	Bottom 10 Items...
-ConditionalFormattingBottomNPercent	x	Bottom 10 %...
-ConditionalFormattingClearMenu		Clear Rules
-ConditionalFormattingClearPivotTable		Clear Rules from This PivotTable
-ConditionalFormattingClearSelectedCells	x	Clear Rules from Selected Cells
-ConditionalFormattingClearSheet	x	Clear Rules from Entire Sheet
-ConditionalFormattingClearTable	x	Clear Rules from This Table
-ConditionalFormattingColorScalesGallery		Color Scales
-ConditionalFormattingColorScalesMore	x	More Rules...
-ConditionalFormattingDataBarsGallery		Data Bars
-ConditionalFormattingDataBarsMoreOptions	x	More Rules...
-ConditionalFormattingHighlightBetween	x	Between...
-ConditionalFormattingHighlightCellsMenu		Highlight Cells Rules
-ConditionalFormattingHighlightDateOccuring	x	A Date Occurring...
-ConditionalFormattingHighlightDuplicateValues	x	Duplicate Values...
-ConditionalFormattingHighlightEqualTo	x	Equal To...
-ConditionalFormattingHighlightGreaterThan	x	Greater Than...
-ConditionalFormattingHighlightLessThan	x	Less Than...
-ConditionalFormattingHighlightRulesMore	x	More Rules...
-ConditionalFormattingHighlightTextContaining	x	Text that Contains...
-ConditionalFormattingIconSetsGallery		Icon Sets
-ConditionalFormattingIconSetsMore	x	More Rules...
-ConditionalFormattingMenu		Conditional Formatting
-ConditionalFormattingNewRule	x	New Rule...
-ConditionalFormattingTopBottomMenu		Top/Bottom Rules
-ConditionalFormattingTopBottomMore	x	More Rules...
-ConditionalFormattingTopNItems	x	Top 10 Items...
-ConditionalFormattingTopNPercent	x	Top 10 %...
-ConditionalFormattingsManage	x	Manage Rules...
-ConnectionProperties		Connection Properties...
-Connections		Connections
-Consolidate	x	Consolidate...
-ConstrainNumeric		Constrain Numeric
-ContactUs		Contact Support...
--ContextMenu3DModel		
--ContextMenuActiveXControl		
--ContextMenuAutoFill		
--ContextMenuCell		
--ContextMenuCellLayout		
--ContextMenuChartArea		
--ContextMenuChartAxis		
--ContextMenuChartAxisLabel		
--ContextMenuChartAxisTitle		
--ContextMenuChartBackWall		
--ContextMenuChartDataLabel		
--ContextMenuChartDataLabels		
--ContextMenuChartDataPoint		
--ContextMenuChartDataSeries		
--ContextMenuChartDataTable		
--ContextMenuChartDisplayUnit		
--ContextMenuChartDownBars		
--ContextMenuChartDropLines		
--ContextMenuChartErrorBars		
--ContextMenuChartFloor		
--ContextMenuChartGridlines		
--ContextMenuChartHighLowLine		
--ContextMenuChartLeaderLines		
--ContextMenuChartLegend		
--ContextMenuChartLegendEntry		
--ContextMenuChartParetoLine		
--ContextMenuChartPlotArea		
--ContextMenuChartSeriesLine		
--ContextMenuChartSideWall		
--ContextMenuChartTitle		
--ContextMenuChartTrendline		
--ContextMenuChartTrendlineLabel		
--ContextMenuChartUpBars		
--ContextMenuChartWalls		
--ContextMenuColumn		
--ContextMenuColumnLayout		
--ContextMenuColumnTouch		
--ContextMenuConnectorClassic		
--ContextMenuCurve		
--ContextMenuCurveNode		
--ContextMenuCurveSegment		
--ContextMenuDesktop		
--ContextMenuDialogPly		
--ContextMenuDrawnObject		
--ContextMenuFormControl		
--ContextMenuFormulaBar		
--ContextMenuFormulaDropdown		
--ContextMenuGraphic		
--ContextMenuGraphicsCompatibility		
--ContextMenuInk		
--ContextMenuListRange		
--ContextMenuListRangeLayout		
--ContextMenuMacroCell		
--ContextMenuObjectEditPoint		
--ContextMenuObjectEditSegment		
--ContextMenuObjectsGroup		
--ContextMenuOfficeWebExtension		
--ContextMenuOleObject		
--ContextMenuPhoneticEdit		
--ContextMenuPicture		
--ContextMenuPictureClassic		
--ContextMenuPivotTable		
--ContextMenuPivotTableSimpleTouch		
--ContextMenuPivotTableTouch		
--ContextMenuPreviewer		
--ContextMenuQuery		
--ContextMenuQueryLayout		
--ContextMenuRightDragDrop		
--ContextMenuRow		
--ContextMenuRowLayout		
--ContextMenuRowTouch		
--ContextMenuShape		
--ContextMenuShapeConnector		
--ContextMenuShapeFreeform		
--ContextMenuSlicer		
--ContextMenuSmartArtBackground		
--ContextMenuSmartArtContentPane		
--ContextMenuSmartArtEdit1DShape		
--ContextMenuSmartArtEdit1DShapeText		
--ContextMenuSmartArtEditSmartArt		
--ContextMenuSmartArtEditText		
--ContextMenuTextEdit		
--ContextMenuTimeSlicer		
--ContextMenuTimeSlicerLevel		
--ContextMenuTitleBar		
--ContextMenuWorkbook		
--ContextMenuWorkbookPly		
--ContextMenuXmlRange		
--ContextMenuXmlRangeLayout		
-ContrastLess		Less Contrast
-ContrastMore		More Contrast
-ControlProperties		Properties
-ControlsGallery		Insert
-ConvertComments	x	Convert to Comments
-ConvertTextToTable	x	Text to Columns...
--ConvertToExcelValues		Excel Value
-ConvertToLinkedEntity		Data Types
-Copilot		
-Copy	x	Copy
-CopyAsPicture		Copy as Picture...
-CopySplitButton	x	Copy
--CornerVertex		Corner Point
-CreatePivotTableFromDataModel		From Data Model
-CreatePivotTableFromExternalDataSource		From External Data Source
-CreatePivotTableFromTableRange	x	From Table/Range
--CreateVisioDataVisualizer		Export Table to Visio Diagram...
-CustomViews		Custom Views
-Cut	x	Cut
-DarkModeOn		Switch Modes
-DarkShading		Dark Shading
-DataCleansing		
-DataFormExcel		Form...
-DataFromClipboardImage		Picture From Clipboard
-DataFromPicture		From Picture
-DataFromScreenshot		Picture From File...
-DataModelManage		Manage Data Model
-DataRangeProperties		Properties
-DataTable	x	Data Table...
-DataTypeIcons		Data Type Icons
-DataValidation	x	Data Validation...
-DataValidationCircleInvalid	x	Circle Invalid Data
-DataValidationClearValidationCircles	x	Clear Validation Circles
-DataValidationMenu		Data Validation...
-DatabaseQueryNew		New Database Query...
-DecimalsDecrease	x	Decrease Decimal
-DecimalsIncrease	x	Increase Decimal
--DeleteNode		Delete Point
--DeleteSegment		Delete Segment
-DesignMode		Design Mode
-DiagrammingOnline		Ink to Shape
-DisableGdiHWAcceleration		
-DivisionSign		Division Sign
-DocuemntVersionHistory		
-DocumentLocation		Address:
-DollarSign		Dollar Sign
-DrawInkMode		Draw
-DrawingCanvasExpand		Expand
-DrawingCanvasFit		Fit
-DrawingCanvasResize		Resize
-EditLinks		Edit Links
-EditQuery		Edit Query...
-EqualSign		Equal Sign
--EquationAccentGallery		Accent
--EquationDelimiterGallery		Bracket
--EquationFractionGallery		Fraction
--EquationFunctionGallery		Function
--EquationInsertGallery		Equation
-EquationInsertNew		Insert New Equation
--EquationIntegralGallery		Integral
--EquationLargeOperatorGallery		Large Operator
--EquationLimitGallery		Limit and Log
--EquationLinearFormat		Linear
--EquationMatrixGallery		Matrix
--EquationNormalText		Normal Text
--EquationOperatorGallery		Operator
--EquationOptions		Equation Options...
--EquationOptionsGallery		Math Options
--EquationProfessional		Professional
--EquationRadicalGallery		Radical
--EquationScriptGallery		Script
--EquationSymbolsInsertGallery		Equation Symbols
-ErrorChecking	x	Error Checking...
-ErrorCheckingMenu		Error Checking...
-ExchangeFolder		Exchange Folder...
--ExitEditCurve		Exit Edit Point
-ExitSheetView		Exit
-ExponentiationSign		Exponentiation Sign
-ExtensibilityExperimentation		
--FifthCorrectionAlternative		(No Suggestion)
-FileAddDigitalSignature		Add a Digital Signature
-FileCheckIn		Check In
-FileCheckOut		Check Out
-FileCheckOutDiscard		Discard Check Out
-FileClose	x	Close
-FileCloseAll		Close All
-FileCompatibilityChecker		Check Compatibility
-FileCreateDocumentWorkspace		Create Document Workspace
-FileDiscardCachedChanges		Discard Changes
-FileDocumentEncrypt		Encrypt Document
-FileDocumentInspect		Inspect Document
-FileDocumentManagementInformation		Document Management Information
-FileEmailAsPdfEmailAttachment		E-mail as PDF Attachment
-FileEmailAsXpsEmailAttachment		E-mail as XPS Attachment
-FileExcelServicesOptions		Publish Options
-FileExit		Exit
-FileInternetFax		Internet Fax
-FileLinksToFiles		Edit Links to Files
-FileMarkAsFinal		Mark as Final
-FileMarkAsReadOnlyRecommended		Always Open Read-Only
-FileNew	x	New
-FileNewDefault		New
-FileOpen	x	Open
-FileOpenRecentFile		Open Recent File...
-FileOpenUsingBackstage		Open
-FilePermission		Permission
-FilePermissionDoNotDistribute		Restricted Access
-FilePermissionRestrictAs		Manage Credentials
-FilePermissionRestrictMenu		Restrict Permission
-FilePermissionUnrestricted		Unrestricted Access
-FilePermissionView		View Permission
-FilePrepareMenu		Prepare
-FilePrint		Print
-FilePrintMenu		Preview and Print
-FilePrintPreview		Print Preview
-FilePrintQuick		Quick Print
-FileProperties		Properties
-FilePublishAsWebPage		Publish as Web Page...
-FilePublishExcelServices		Publish to Excel Services...
-FileSave	x	Save
-FileSaveACopy		Save a Copy
-FileSaveAs	x	Save As
-FileSaveAsExcel97_2003		Excel 97-2003 Workbook
-FileSaveAsExcelOpenDocumentSpreadsheet		OpenDocument Spreadsheet
-FileSaveAsExcelXlsb		Binary Workbook
-FileSaveAsExcelXlsx		Workbook
-FileSaveAsExcelXlsxMacro		Macro-Enabled Workbook
-FileSaveAsMenu		Save As Other Format
-FileSaveAsOtherFormats		Save As
-FileSaveAsPdfOrXps		Publish as PDF or XPS
-FileSaveAsWebPage		Single Web Page (*.mht)
-FileSaveToDocumentManagementServer		Document Management Server
-FileSendAsAttachment		Email
-FileSendMenu		Send
-FileServerTasksMenu		Server
-FileStartWorkflow		Workflows
-FileTypeChange		
-FileTypes		
-FileUpdate		Update File
-FileVersionHistory		View Version History
-FileViewDigitalSignatures		View Signatures
-FileWorkflowTasks		View Workflow Tasks
-FillAcrossWorksheets	x	Across Worksheets...
-FillDown	x	Down
-FillJustify		Justify
-FillLeft	x	Left
-FillMenu		Fill
-FillRight	x	Right
-FillSeries	x	Series...
-FillUp	x	Up
-Filter	x	Filter
-FilterReapply	x	Reapply
-FindDialogExcel	x	Find...
-FindTellMe		
-FingerPaintingMode		Draw with Touch
--FirstCorrectionAlternative		(No Suggestion)
-FixItHub		
-FlyoutAnchorInsertPictures		
-FlyoutAnchorPowerQueryCombine		
-FlyoutAnchorPowerQueryCombineSubscription		Combine Queries
-FlyoutAnchorPowerQueryNewQuery		
-FlyoutAnchorPowerQueryNewQuerySubscription		New Query
--FlyoutAnchorPowerQueryRefresh		Refresh
-FocusActiveCell	x	Focus Cell
-Font	x	Font
-FontColorCycle		Color
-FontColorMoreColorsDialogExcel	x	More Colors...
-FontColorPicker	x	Font Color
--FontDialog		Font...
-FontShadingColorMoreColorsDialog	x	More Colors...
-FontSize	x	Font Size
-FontSizeDecrease	x	Decrease Font Size
-FontSizeIncrease	x	Increase Font Size
-ForecastInsert		Forecast Sheet
-FormControlButton		Button
-FormControlCheckBox		Check Box
-FormControlCombinationDropDownEdit		Combination Drop-Down Edit
-FormControlCombinationListEdit		Combination List-Edit
-FormControlComboBox		Combo Box
-FormControlEditBox		Edit Box
-FormControlGroupBox		Group Box
-FormControlLabel		Label
-FormControlListBox		List Box
-FormControlRadioButton		Option Button
-FormControlScrollBar		Scroll Bar
-FormControlSpinner		Spinner
--FormatAsTableAccessibleGallery		Format as Table
-FormatAsTableGallery		Format as Table
-FormatCellsDialog	x	Format Cells...
-FormatCellsFontDialog	x	Format Cell Font
-FormatCellsMenu		Format
-FormatCellsNumberDialog	x	Format Cell Number
--FormatDialog3DModel		Format 3D Model...
-FormatPainter	x	Format Painter
-FormulaEvaluate	x	Evaluate Formula
-FormulaMoreFunctionsMenu		More Functions
--FourthCorrectionAlternative		(No Suggestion)
-FreezeFirstColumn	x	Freeze First Column
-FreezePanes	x	Freeze Panes
-FreezeTopRow	x	Freeze Top Row
-FunctionWizard	x	Insert Function...
-FunctionsAzureInsertGallery		
-FunctionsCompatibility		Compatibility
-FunctionsCubeInsertGallery		Cube
-FunctionsDateTimeInsertGallery		Date & Time
-FunctionsEngineeringInsertGallery		Engineering
-FunctionsFinancialInsertGallery		Financial
-FunctionsInformationInsertGallery		Information
-FunctionsLogicalInsertGallery		Logical
-FunctionsLookupReferenceInsertGallery		Lookup & Reference
-FunctionsMathTrigInsertGallery		Math & Trig
-FunctionsRecentlyUsedtInsertGallery		Recently Used
-FunctionsStatisticalInsertGallery		Statistical
-FunctionsTextInsertGallery		Text
-FunctionsWebInsertGallery		Web
--Gallery3DModelViewPresets		Views
--GalleryAccessibleCellStyles		Cell Styles
--GalleryAccessiblePivotTableStyles		PivotTable Styles
--GalleryAccessibleTableStyles		Table Styles
--GalleryAccessibleThemeStyles		Quick Styles
--GallerySketchyShapes		Sketched
-GenerateAutoAltText		Suggest a description for me
-GetExternalDataExistingConnections		Existing Connections
-GetExternalDataFromAccess		From Access
-GetExternalDataFromOtherSources		From Other Sources
-GetExternalDataFromText		From Text
-GetExternalDataFromWeb		From Web
-GetExternalDataImportClassic		Import External Data
-GetPowerQueryAppend		Append
-GetPowerQueryDataFromAccessDatabase		From Microsoft Access Database
-GetPowerQueryDataFromActiveDirectory		From Active Directory
-GetPowerQueryDataFromAzure		
-GetPowerQueryDataFromAzureDataLakeStore		
-GetPowerQueryDataFromAzureDataLakeStoreGen2		From Azure Data Lake Storage Gen2
-GetPowerQueryDataFromAzureDataWarehouse		From Azure Synapse Analytics
-GetPowerQueryDataFromAzureSqlDatabase		From Azure SQL Database
-GetPowerQueryDataFromAzureSubscription		From Azure
-GetPowerQueryDataFromCsv		From CSV
-GetPowerQueryDataFromDatabase		
-GetPowerQueryDataFromDatabaseSubscription		From Database
-GetPowerQueryDataFromDynamicsCRM		From Dynamics 365 (online)
-GetPowerQueryDataFromEmptyFormula		Blank Query
-GetPowerQueryDataFromExcel		From Excel Workbook
-GetPowerQueryDataFromFile		
-GetPowerQueryDataFromFileSubscription		From File
-GetPowerQueryDataFromFolder		From Folder
-GetPowerQueryDataFromHdfsFile		From Hadoop File (HDFS)
-GetPowerQueryDataFromIbmDb2Database		From IBM Db2 Database
-GetPowerQueryDataFromJson		From JSON
-GetPowerQueryDataFromMicrosoftExchange		From Microsoft Exchange
-GetPowerQueryDataFromMicrosoftExchangeOnline		From Microsoft Exchange Online
-GetPowerQueryDataFromMySqlDatabase		From MySQL Database
-GetPowerQueryDataFromODBC		From ODBC
-GetPowerQueryDataFromODataFeed		From OData Feed
-GetPowerQueryDataFromOLEDB		From OLEDB
-GetPowerQueryDataFromOnlineServices		
-GetPowerQueryDataFromOnlineServicesSubscription		From Online Services
-GetPowerQueryDataFromOracleDatabase		From Oracle Database
-GetPowerQueryDataFromOtherSource		
-GetPowerQueryDataFromOtherSourceSubscription		From Other Sources
-GetPowerQueryDataFromPostgreSqlDatabase		From PostgreSQL Database
-GetPowerQueryDataFromSalesforceObjects		From Salesforce Objects
-GetPowerQueryDataFromSalesforceReports		From Salesforce Reports
-GetPowerQueryDataFromSapHanaDatabase		From SAP HANA Database
-GetPowerQueryDataFromSharePointFolder		From SharePoint Folder
-GetPowerQueryDataFromSharePointList		From SharePoint List
-GetPowerQueryDataFromSharePointOnlineList		From SharePoint Online List
-GetPowerQueryDataFromSqlServerASServices		From SQL Server Analysis Services Database
-GetPowerQueryDataFromSqlServerDatabase		From SQL Server Database
-GetPowerQueryDataFromSybaseDatabase		From Sybase Database
-GetPowerQueryDataFromTeradataDatabase		From Teradata Database
-GetPowerQueryDataFromText		From Text
-GetPowerQueryDataFromWeb		From Web
-GetPowerQueryDataFromWindowsAzureBlob		From Azure Blob Storage
-GetPowerQueryDataFromWindowsAzureHdInsight		From Azure HDInsight (HDFS)
-GetPowerQueryDataFromWindowsAzureTable		From Azure Table Storage
-GetPowerQueryDataFromXml		From XML
-GetPowerQueryDataSourceSettings		Data Source Settings...
-GetPowerQueryExcelDataFromTable		From Table
-GetPowerQueryGetTransformDataFromAnalysisServices		From Analysis Services
-GetPowerQueryGetTransformDataFromDatabaseSubscription		
-GetPowerQueryGetTransformDataFromFile		
-GetPowerQueryGetTransformDataFromMicrosoftQuery		
-GetPowerQueryGetTransformDataFromOtherSource		
-GetPowerQueryGetTransformDataFromSqlServerASServices		From SQL Server Analysis Services Database (Import)
-GetPowerQueryGetTransformDataFromTable		From Table/Range
-GetPowerQueryGetTransformDataFromText		From Text/CSV
-GetPowerQueryGetTransformDataLegacyWizard		Legacy Wizards
-GetPowerQueryMerge		Merge
--GetPowerQueryRefresh		Refresh
-GetTransformExistingConnections		Existing Connections
--GlowColorMoreColorsDialog		More Colors...
--GlowColorPicker		More Glow Colors
--GlowsMoreOptions		Glow Options...
-GoTo	x	Go To...
-GoToComments		Comments
-GoToCommentsLegacy	x	Notes
-GoToConditionalFormatting	x	Conditional Formatting
-GoToConstants	x	Constants
-GoToDataValidation	x	Data Validation
--GoToFooter		Go to Footer
-GoToFormulas	x	Formulas
--GoToHeader		Go to Header
-GoToSpecial	x	Go To Special...
-GoalSeek	x	Goal Seek...
--GradientGallery		Gradient
--GraphicChangeMenu		Change Graphic
--GraphicsColorPicker		Graphics Fill
--GraphicsEffectsMenu		Graphics Effects
--GraphicsFormatDialog		Format Graphic...
--GraphicsOutlineColorPicker		Graphics Outline
--GraphicsStylesGallery		Graphics Styles
-GridlinesExcel	x	Gridlines
-GridlinesLabel		Gridlines
-Group3DEffects		3-D Effects
--Group3DModelPlay		Play 3D
--Group3DModelSize		Size
--Group3DModelStyles		3D Model Views
-GroupAIAssistance		Assistance
-GroupARMPreview		
-GroupAboutOfficeProducts		
-GroupAccessibility		Accessibility
--GroupAccessibleAuthoringColor		Color
--GroupAccessibleAuthoringFormat		Format
--GroupAccessibleAuthoringNames		Names
--GroupAccessibleAuthoringResources		Resources
--GroupAccessibleAuthoringReview		Review
--GroupAccessibleAuthoringStyle		Style
-GroupActivation		
-GroupAddInsCustomToolbars		Custom Toolbars
-GroupAddInsMenuCommands		Menu Commands
-GroupAddInsToolbarCommands		Toolbar Commands
-GroupAddLocation		
-GroupAddLocationLocal		
-GroupAddins		Add-ins
--GroupAdjust3DModel		Adjust
-GroupAlignmentExcel		Alignment
--GroupAltText		Accessibility
-GroupAppShare		
-GroupArrange		Arrange
--GroupArrangeWith3DEditor		Arrange
--GroupBIVisualTools		
-GroupBackgroundRemovalClose		Close
-GroupBackgroundRemovalMode		Refine
-GroupBackstageIdentity		
-GroupBackstagePrivacy		
-GroupBackstageSignIn		
-GroupBackstageSignInDisabled		
-GroupCalculation		Calculation
-GroupCellControls		Controls
-GroupCells		Cells
-GroupChangesExcel		
--GroupChartAnalysis		Analysis
--GroupChartAxes		Axes
--GroupChartBackground		Background
--GroupChartCurrentSelection		Current Selection
--GroupChartData		Data
--GroupChartLabels		Labels
--GroupChartLayouts		Chart Layouts
--GroupChartLocation		Location
--GroupChartProperties		Properties
--GroupChartShapeStyles		Shape Styles
--GroupChartShapes		Insert
--GroupChartStyles		Chart Styles
--GroupChartType		Type
-GroupCheckIn		
-GroupClassifyLabelProtect		Sensitivity
-GroupClickToRunUpdateStatus		
-GroupClipboard		Clipboard
-GroupCloudGettingStartedOpenMRUPlacesOrNavSlab		
-GroupCode		Code
-GroupComments		Comments
-GroupCommentsLegacy		Notes
-GroupConnections		Connections
-GroupControls		Controls
-GroupCreatePdfOrXpsDocument		
-GroupCreatePdfOrXpsDocumentSlab		
-GroupDataQueriesAndConnections		
-GroupDataQueriesAndConnectionsWorkbookLinks		Queries & Connections
-GroupDataTools		Data Tools
-GroupDebug		Debug
-GroupDocumentProperties		
-GroupDrawBorders		Draw Borders
-GroupDrawWithTouch		Touch
-GroupDrawingTools		Drawing Tools
-GroupDynamicSaveCloudServiceProvider		
-GroupDynamicSaveLocalServiceProvider		
-GroupDynamicSavePinnableCloudServiceProvider		
-GroupDynamicServiceProvider		
-GroupEditingExcel		Editing
--GroupEquationStructures		Structures
--GroupEquationSymbols		Symbols
--GroupEquationTools		Tools
-GroupExcelCommunity		Community
-GroupFileConvert		
-GroupFileSave		
-GroupFont		Font
-GroupForecast		Forecast
-GroupFormulaAuditing		Formula Auditing
-GroupFunctionLibrary		Function Library
-GroupGetExternalData		Get External Data
-GroupGettingStartedOpenMRUPlacesOrNavSlab		
-GroupGettingStartedSaveAsMRUCloudPlacesOrNavSlab		
-GroupGettingStartedSaveAsMRULocalPlacesOrNavSlab		
-GroupGettingStartedSaveAsMRUPlacesOrNavSlab		
--GroupGraphicsSize		Size
--GroupGraphicsStyles		Graphics Styles
--GroupHeaderFooter		Header & Footer
--GroupHeaderFooterElements		Header & Footer Elements
--GroupHeaderFooterNavigation		Navigation
--GroupHeaderFooterOptions		Options
-GroupHelpAndSupport		Help
-GroupHomePowerOptions		Power Options
--GroupIcons		Change
-GroupIdeas		
--GroupImagePlay		Play GIF
-GroupInk		Ink
-GroupInkClose		Close
-GroupInkConvertOneNote		Convert
--GroupInkFormat		Format
--GroupInkPens		Pens
-GroupInkSelect		Select
-GroupInputMode		Input Mode
-GroupInsertChartsExcel		Charts
-GroupInsertComments		Comments
-GroupInsertIllustrations		Illustrations
-GroupInsertLinks		Links
-GroupInsertSymbols		Symbols
-GroupInsertTablesExcel		Tables
-GroupInsertText		Text
-GroupInsights		Insights
-GroupLanguage		Language
-GroupLineage		Changes
-GroupLineageClearHistory		
-GroupLinkedEntityConvert		Data Types
-GroupLocalGettingStartedOpenMRUPlacesOrNavSlab		
-GroupMacros		Macros
-GroupModernOpenPlaces		
-GroupNamedCells		Defined Names
-GroupNamedSheetView		Sheet View
-GroupNightMode		Dark Mode
-GroupNumber		Number
-GroupOfficeBranding		
-GroupOfficeExtension		Add-ins
-GroupOfficeExtensionsAddinFlyout		Add-ins
-GroupOfficeInsider		Microsoft 365 Insider
-GroupOfficeInsiderAbout		
-GroupOfficeInsiderChannel		
-GroupOfficeInsiderHelp		
-GroupOfficeInsiderRegistration		
-GroupOfficeScripts		Office Scripts Gallery
-GroupOfficeSendFrown		
-GroupOfficeSendSmile		
-GroupOfficeSendSuggestion		
-GroupOfficeStart		
-GroupOpenPlaces		
-GroupOutline		Outline
-GroupPageLayoutScaleToFit		Scale to Fit
-GroupPageLayoutSheetOptions		Sheet Options
-GroupPageSetup		Page Setup
-GroupPenAndInkHelp		Help
--GroupPens		Pens
-GroupPens2		Pens
-GroupPensOneNote		
--GroupPensWrite		Write
-GroupPerformance		Performance
-GroupPermissions		
--GroupPictureSize		Size
--GroupPictureStyles		Picture Styles
--GroupPictureTools		Adjust
-GroupPinnableCloudSaveAsAccessibility		
-GroupPinnableGettingStartedSaveAsMRUCloudPlacesOrNav		
--GroupPivotActions		Actions
--GroupPivotChartActions		Actions
--GroupPivotChartActiveField		Active Field
--GroupPivotChartCalculations		Calculations
--GroupPivotChartData		Data
--GroupPivotChartFilter		Filter
--GroupPivotChartOptions		PivotChart
--GroupPivotChartShowOrHide		Show/Hide
--GroupPivotTableActiveField		Active Field
--GroupPivotTableCalculations		Calculations
--GroupPivotTableCalculationsDeprecated		Calculations
--GroupPivotTableData		Data
--GroupPivotTableGroup		Group
--GroupPivotTableLayout		Layout
--GroupPivotTableOptions		PivotTable
--GroupPivotTableShowHide		Show
--GroupPivotTableSort		Filter
--GroupPivotTableStyleOptions		PivotTable Style Options
--GroupPivotTableStyles		PivotTable Styles
--GroupPivotTableTools		Tools
-GroupPowerAutomate		Power Automate
-GroupPowerMap		
-GroupPowerQueryData		
-GroupPowerQueryDataSubscription		Get & Transform
-GroupPowerQueryGetTransformData		
-GroupPowerQueryGetTransformDataSubscription19		Get & Transform Data
--GroupPowerQueryQueryCombine		Combine
--GroupPowerQueryQueryData		Edit
--GroupPowerQueryQueryExport		Share
--GroupPowerQueryQueryLoad		Load
--GroupPowerQueryQueryManage		Reuse
-GroupPrepareForSharing		
-GroupPrintPreview		
-GroupPrintPreviewPreview		Preview
-GroupPrintPreviewPrint		Print
-GroupPrintPreviewZoom		Zoom
-GroupPrintProtectedView		
-GroupPrintSettings		
-GroupProofing		Proofing
-GroupProtectExcel		Protect
-GroupProtectedView		
-GroupPublishToExcelServices		
-GroupPythonChunk		
-GroupPythonChunkCommercialPreview		
-GroupPythonChunkConsumerPreview		
-GroupPythonChunkLFT		
-GroupReadOnly		
-GroupReadOnlyCached		
-GroupReadOnlyCachedOffline		
-GroupReadOnlyCheckOutRequired		
-GroupReadOnlyOffline		
-GroupReadOnlyServer		
-GroupRecentCloudPlaces		
-GroupRecentDocuments		
-GroupRecentDocumentsNew		
-GroupRecentLocalPlaces		
-GroupRecentPinnableCloudPlaces		
-GroupRecentPlaces		
-GroupRecoverUnsavedFiles		
-GroupScriptingTools		Scripting Tools
-GroupSecurityInformation		
-GroupSecurityWarning		
-GroupSendAsAttachment		
-GroupSendAsInternetFax		
-GroupSendAsLink		
-GroupSendAsPdf		
-GroupSendAsXps		
-GroupSendByInstantMessage		
-GroupSendUsingEmail		
-GroupShadowEffects		Shadow Effects
--GroupShapeStyles		Shape Styles
--GroupShapes		Insert Shapes
--GroupShapesChart		Insert Shapes
-GroupShare		
-GroupSharedWithMeDocuments		
-GroupSharedWithMeDocumentsNew		
-GroupSignatures		
--GroupSize		Size
-GroupSlicerInsert		Filters
--GroupSlicerOptions		Slicer
--GroupSlicerRowColumnSize		Buttons
--GroupSlicerStyles		Slicer Styles
--GroupSmartArtCreateGraphic		Create Graphic
--GroupSmartArtLayouts		Layouts
--GroupSmartArtQuickStyles		SmartArt Styles
--GroupSmartArtReset		Reset
--GroupSmartArtShapes		Shapes
--GroupSmartArtSize		Size
-GroupSortFilter		Sort & Filter
--GroupSparklineDataEdit		Sparkline
--GroupSparklineDetailsShow		Show
--GroupSparklineGroup		Group
--GroupSparklineStyle		Style
--GroupSparklineType		Type
-GroupSparklinesInsert		Sparklines
-GroupStyles		Styles
--GroupTableExternalData		External Table Data
--GroupTableProperties		Properties
--GroupTableStyleOptions		Table Style Options
--GroupTableStylesExcel		Table Styles
--GroupTableTools		Tools
-GroupThemesExcel		Themes
-GroupThreadedComments		Comments
-GroupThumbnail		
--GroupTimeSlicerOptions		Timeline
--GroupTimeSlicerShowOptions		Show
--GroupTimelineStyles		Timeline Styles
-GroupUpdateChannel		
-GroupUploadErrors		
-GroupVersions		
-GroupViewDebug		Debug
-GroupViewShowHide		Show
-GroupWhatsNewInOfficeProducts		
-GroupWindow		Window
--GroupWordArtStyles		WordArt Styles
-GroupWorkbookViews		Workbook Views
-GroupWorkflowStart		
-GroupWorkflows		
-GroupWorkflowsUnavailable		
-GroupWrite		
-GroupXml		XML
-GroupZoom		Zoom
-GrupPolicyWarning		
-HangulHanjaConversion		Hangul Hanja Conversion...
--HeaderFooterAlignMargins		Align with Page Margins
--HeaderFooterCurrentDate		Current Date
--HeaderFooterCurrentTimeInsert		Current Time
--HeaderFooterDifferentFirstPageExcel		Different First Page
--HeaderFooterDifferentOddEvenPageExcel		Different Odd & Even Pages
--HeaderFooterFileNameInsert		File Name
--HeaderFooterFilePathInsert		File Path
--HeaderFooterFooterGallery		Footer
--HeaderFooterFormatPicture		Format Picture
--HeaderFooterHeaderGallery		Header
-HeaderFooterInsert		Header & Footer...
--HeaderFooterNumberOfPagesInsert		Number of Pages
--HeaderFooterPageNumberInsertExcel		Page Number
--HeaderFooterPictureInsert		Picture
--HeaderFooterScaleWithDocument		Scale with Document
--HeaderFooterSheetNameInsert		Sheet Name
-HeadingsLabel		Headings
-Help	x	Help
-HelpTab		Help
-HideAndUnhideMenu		Hide & Unhide
-HideInk		Hide Ink
-HideInkSplitButton		Hide Ink
-HideRibbon		Hide the Ribbon
-HistoryTab		
-HomePageSlabCreateNew		
-HomePlaceRecommendedDocuments		
--HyperlinkEdit		Edit Link
-HyperlinkInsert		Link
--HyperlinkOpenDefaultSettingMenu		Set open default
--HyperlinkOpenExcel		Open Link
--HyperlinkOpenInMenu		Open with
--HyperlinkOpenInNative		Desktop
--HyperlinkOpenInWeb		Browser
--HyperlinkRemove		Remove Link
-HyperlinksClear	x	Clear Hyperlinks
-HyperlinksRemove	x	Remove Hyperlinks
-IconInsertFromFile		Icons
--ImagePlay		Play
--ImeReconvert		Reconvert
-ImportAccessFileLegacy		From Access (Legacy)
-ImportTextFileLegacy		From Text (Legacy)
-InCellPictureCellFormat		
-InCellStarRating		
-IndentDecreaseExcel	x	Decrease Indent
-IndentIncreaseExcel	x	Increase Indent
-InitPyEditor		
--InkBallpointPen		Pen
-InkColorMoreColorsDialog		More Ink Colors...
--InkColorPicker		Color
-InkColorPicker2		Color
-InkCopyAsText		Copy Ink As Text
-InkDeleteAll		Delete All Ink in Workbook
-InkDeleteAllInk		Delete All Ink
-InkDeleteAllOnSheet		Delete All Ink on Sheet
-InkEquation		Ink Equation
-InkEraser		Stroke Eraser
--InkFeltTipPen		Felt Tip Pen
--InkHighlighter		Highlighter
-InkReplay		Replay
-InkSelect		
-InkStopInkingReadingView		Stop Inking
-InkToolbox		
-InkToolboxWithEraserAndLasso		Drawing Tools
-InkToolsClose		Close Ink Tools
-InkingStart		Start Inking
-Insert3DModelDefault		3D Models
-Insert3DModelDropdown		3D Models
-Insert3DModelFallback		3D Models
-Insert3DModelFromFile		This Device...
-Insert3DModelFromFileConsumer		
-Insert3DModelFromOnline		Stock 3D Models...
-Insert3DModelFromOnlineConsumer		
-InsertBuildingBlocksEquationsGallery		Equation
-InsertCellClipArtDialog		Online Pictures...
-InsertCellM365Picture		Stock Images...
-InsertCellMobilePicture		
-InsertCellPictureFromFile		This Device...
-InsertCellstMenu		Insert
-InsertInCellCheckbox	x	Checkbox
-InsertLinkGallery	x	Link
-InsertM365Picture		Stock Images...
-InsertMobilePicture		
-InsertNewComment	x	Comment
-InsertPicturePlaceInCellsMenu		Place in Cell
-InsertPicturePlaceOverCellsMenu		Place over Cells
-InsertPicturesInCellOverCellsMenu		Pictures
-InsertPivotTableDropdown	x	PivotTable
-InsertPivotTableSplit		PivotTable
-InsertPython		
-InsertPythonMenu		
-InsertTimeline		Timeline
-Insights		Smart Lookup
-Italic	x	Italic
-KeepBackgroundRemoval		Keep Changes
-KeepTemporarySheetView		Keep
--LabelActiveField		Active Field:
-LassoSelect		
-LeaveReader		Enable Editing
-LightShading		Light Shading
-LineStylesDialog		More Lines...
--LineThickness		Thickness
-LineThickness2		Thickness
-LineageClearHistory		Reset Changes Pane
-LineageShowChanges		Show Changes
--LineageShowChangesFromSheetTab		Show Changes
--LinkToSheet		Link to this Sheet
-LinkedEntityMoreDataBtn		
-ListSynchronize		Synchronize List
-LoadingCloudServicesGroup		
-LoadingServicesGroup		
-LocalSave		
-Lock	x	Lock Cell
--MacroAssign		Assign Macro...
-MacroPlay	x	Macros
-MacroRecord		Record Macro...
-MacroRelativeReferences		Use Relative References
-MacroSecurity	x	Macro Security
--MakeSegmentCurved		Curved Segment
--MakeSegmentStraight		Straight Segment
-ManagePrivacy		Manage Settings
-ManageServices		
-MarginsCustomMargins	x	Custom Margins...
-MarginsShowHide		Show Margins
-MarkAsDecorative		Mark as decorative
-MdiChildSystemMenu		Document
-MenuAccessibility		Check Accessibility
-MenuMacros	x	Macros
-MenuPublish		Publish
-MergeCells	x	Merge Cells
-MergeCellsAcross	x	Merge Across
-MergeCenter	x	Merge & Center
-MergeCenterMenu	x	Merge & Center
-MinimizeRibbon	x	Collapse the Ribbon
-MinusSign		Minus Sign
-ModernSaveGroup		
-MoreControlsDialog		More Controls...
--MoreCorrectionAlternatives		More...
--MoreLines2		More Lines...
--MoreTextureOptions		More Textures...
-MoveDocument		
-MsFormDelete		
-MsFormEdit		Edit Form
-MsFormInsert		New Form
-MsFormPreview		Preview Form
-MsFormSend		Send Form
-MultiplicationSign		Multiplication Sign
-NameCreateFromSelection	x	Create from Selection...
-NameDefine	x	Define Name...
-NameDefineMenu		Define Name
-NameManager	x	Name Manager
-NamePasteName	x	Paste Names...
-NameUseInFormula		Use in Formula
--NamedSetManager		Manage Sets...
-NamesApply	x	Apply Names...
-NavigationPaneExcelFeature	x	Navigation
-NewCommentLegacy	x	New Note
-NewPivotChartSplitButton		PivotChart
-NewPivotTable		PivotTable
-NewScript		
-NewSheetView		New
-NewThreadedComment	x	New Comment
-NewWebQueryLegacy		From Web (Legacy)
-NextCommentLegacy	x	Next Note
-NextThreadedComment	x	Next Comment
-NoTcid		
-NumberFormatGallery	x	Number Format
-NumberFormatsDialog		More Number Formats...
--NumberingGallery		Numbering
--ObjectAddText		Add Text
-ObjectAlignMenu		Align
--ObjectBorderOutlineColorMoreColorsDialog	x	More Outline Colors...
-ObjectBringForward	x	Bring Forward
-ObjectBringForwardMenu	x	Bring Forward
-ObjectBringToFront	x	Bring to Front
-ObjectBringToFrontMenu		Bring to Front
--ObjectEditPoints		Edit Points
--ObjectEditShapeMenu		Edit Shape
--ObjectEditText		Edit Text
--ObjectEffectGlowGallery		Glow
--ObjectEffectPresetGallery		Preset
--ObjectEffectShadowGallery		Shadow
--ObjectEffectSoftEdgesGallery		Soft Edges
--ObjectFillMoreColorsDialog	x	More Fill Colors...
-ObjectFlipHorizontal		Flip Horizontal
-ObjectFlipVertical		Flip Vertical
--ObjectFormatDialog		Format Object...
-ObjectNudgeDown		Down
-ObjectNudgeLeft		Left
-ObjectNudgeRight		Right
-ObjectNudgeUp		Up
--ObjectPictureFill		Picture...
-ObjectRotateFree		Free Rotate
-ObjectRotateGallery		Rotate
-ObjectRotateLeft90		Rotate Left 90°
-ObjectRotateRight90		Rotate Right 90°
-ObjectRotationOptionsDialog		More Rotation Options...
--ObjectSaveAsPicture		Save as Picture...
-ObjectSendBackward	x	Send Backward
-ObjectSendBackwardMenu	x	Send Backward
-ObjectSendToBack	x	Send to Back
-ObjectSendToBackMenu		Send to Back
-ObjectSetShapeDefaults		Set AutoShape Defaults
-ObjectShadowColorMoreColorsDialog		More Shadow Colors...
-ObjectSizeAndPositionDialog		Size and Position...
--ObjectSizeAndPropertiesDialog		Size and Properties...
-ObjectsAlignBottom	x	Align Bottom
--ObjectsAlignBottomSmart		Align Bottom
-ObjectsAlignCenterHorizontal	x	Align Center
--ObjectsAlignCenterHorizontalSmart		Align Center
-ObjectsAlignLeft	x	Align Left
--ObjectsAlignLeftSmart		Align Left
-ObjectsAlignMiddleVertical	x	Align Middle
--ObjectsAlignMiddleVerticalSmart		Align Middle
-ObjectsAlignRight	x	Align Right
--ObjectsAlignRightSmart		Align Right
-ObjectsAlignTop	x	Align Top
--ObjectsAlignTopSmart		Align Top
-ObjectsArrangeMenu		Arrange
-ObjectsGroup	x	Group
-ObjectsGroupMenu		Group
-ObjectsMultiSelect		Select Multiple Objects
-ObjectsRegroup		Regroup
-ObjectsSelect	x	Select Objects
-ObjectsUngroup	x	Ungroup
-OfficeExtensionsAppStore		Get Add-ins
-OfficeExtensionsDialog		See All...
-OfficeExtensionsFeaturedApp1		
-OfficeExtensionsFeaturedApp2		
-OfficeExtensionsFeaturedApp3		
-OfficeExtensionsFeaturedApp4		
-OfficeExtensionsFeaturedApp5		
-OfficeExtensionsFeaturedApp6		
-OfficeExtensionsGallery2		My Add-ins
-OfficeExtensionsGallery3		Add-ins
-OfficeExtensionsGetAddinsButtonOnBackstageBelowOpenDivider		Get Add-ins
-OfficeExtensionsManageOtherAddins		Manage Other Add-ins...
-OfficeExtensionsShowAddinFlyout		Add-ins
-OfficeFeedback		Feedback
-OfficeFeedbackBackstage		Feedback
-OfficeFeedbackHelpTab		
-OfficeFeedbackIcon	x	Feedback
-OfficePolicyTips		
-OfficeScriptsGallery		Office Scripts
-OleObjectctInsert		Object...
--OpenDefaultNative		Desktop
--OpenDefaultWeb		Browser
-OpenOptionsAddIns		Options: AddIns
-OpenOptionsAdvanced		Options: Advanced Options
-OpenOptionsCustomization		Options: Quick Access Toolbar
-OpenOptionsData		Options: Data
-OpenOptionsEaseOfAcess		Options: Accessibility
-OpenOptionsExcelCustomizeRibbon		Options: Customize Ribbon
-OpenOptionsExcelTrustCenter		Options: Trust Center
-OpenOptionsExperimentSettings		
-OpenOptionsFormulas		Options: Formulas
-OpenOptionsLanguage		Options: Language
-OpenOptionsSaving		Options: Saving
-OpenOptionsSetup		Options: Home
-OpenOptionsSpelling		Options: Spelling and Proofing
-OpenOptionsTrustCenterSettings		Options: Trust Center Settings
--OpenPath		Open Path
-OrientationMenu		Orientation
-OutlineAuto	x	Auto Outline
-OutlineClear	x	Clear Outline
--OutlineColorPicker	x	Picture Border
--OutlineDashesGallery		Dashes
-OutlineGroup	x	Group...
-OutlineGroupMenu		Group...
-OutlineHideDetail	x	Hide Detail
-OutlineSettings	x	Group and Outline Settings
-OutlineShowDetail	x	Show Detail
-OutlineSubtotals	x	Subtotal
-OutlineSymbolsShowHide		Show Outline Symbols
-OutlineUngroup	x	Ungroup...
-OutlineUngroupMenu		Ungroup...
--OutlineWeightGallery		Weight
-OutlookTaskCreate		Create Microsoft Outlook Task
-PageBreakInsertExcel	x	Insert Page Break
-PageBreakInsertOrRemove		Insert Page Break
-PageBreakMenu		Breaks
-PageBreakRemove	x	Remove Page Break
-PageBreaksResetAll	x	Reset All Page Breaks
-PageMarginsGallery		Margins
-PageNext		Next Page
-PageOrientationGallery		Orientation
-PagePrevious		Previous Page
-PageScaleToFitHeight	x	Height
-PageScaleToFitOptionsDialog		More Pages...
-PageScaleToFitScale	x	Scale
-PageScaleToFitWidth	x	Width
-PageSetupPageDialog	x	Page Setup
-PageSetupSheetDialog	x	Sheet Options
-PageSizeGallery		Size
-PageSizeMorePaperSizesDialogExcel	x	More Paper Sizes...
--ParagraphDialog		Paragraph...
-ParagraphDistributed		Distributed
-ParenthesisLeft		Left Parenthesis
-ParenthesisRight		Right Parenthesis
-Paste	x	Paste
-PasteAsHyperlink		Paste as Hyperlink
-PasteAsPicture		Picture
-PasteAsPictureMenu		As Picture
-PasteDestinationFormatting		Match Destination Formatting
-PasteDestinationTheme		Use Destination Theme
-PasteFormatting	x	Formatting
-PasteFormulas	x	Formulas
-PasteFormulasAndNumberFormatting	x	Formulas & Number Formatting
-PasteGallery		Paste
--PasteGalleryMini		Paste Options
-PasteInk		Ink
-PasteLink	x	Paste Link...
-PasteMenu	x	Paste
-PasteMergeConditionalFormatting		Merge Conditional Formatting
-PasteNoBorders	x	No Borders
-PastePictureLink		Linked Picture
-PasteRefreshableWebQuery		Refreshable Web Query...
-PasteSourceFormatting		Keep Source Formatting
-PasteSourceTheme		Keep Source Formatting
-PasteSpecialDialog	x	Paste Special...
-PasteTextOnly		Keep Text Only
-PasteTranspose	x	Transpose
-PasteUsingTextImportWizard		Use Text Import Wizard...
-PasteValues	x	Values
-PasteValuesAndNumberFormatting	x	Values & Number Formatting
-PasteValuesAndSourceFormatting		Values & Source Formatting
-PasteWithColumnWidths		Keep Source Column Widths
-PenAddFavorite		Add Current Pen to Favorite Pens
-PenAndInkHelp		Ink Help
--PensGallery		Pens
-PensGallery2		Pens
-PercentSign		Percent Sign
-PercentStyle	x	Percent Style
-Personalization		
-PhoneticGuideEdit		Edit Phonetic
-PhoneticGuideFieldShow		Show Phonetic Field
-PhoneticGuideMenu		Phonetic Guide
-PhoneticGuideSettings		Phonetic Settings...
--PictureArtisticEffectsGallery		Artistic Effects
-PictureArtisticEffectsReset		Reset Artistic Effects
--PictureAttributionNavigateToSource		View Source...
--PictureBackgroundRemoval		Remove Background
-PictureBackgroundRemovalMarkBackground		Mark Areas to Remove
-PictureBackgroundRemovalMarkDelete		Delete Mark
-PictureBackgroundRemovalMarkForeground		Mark Areas to Keep
--PictureBrightnessAndContrastGallery		Brightness & Contrast...
-PictureBrightnessGallery		Brightness
--PictureChange		Change Picture...
--PictureChangeFromClipboard		From Clipboard...
--PictureChangeFromFile		From a File...
--PictureChangeFromM365		From Stock Images...
--PictureChangeFromMobile		
--PictureChangeFromOnline		From Online Sources...
--PictureChangeMenu		Change Picture
--PictureColorDialog		Picture Color Options...
--PictureColorMenu		Color
-PictureColorReset		Reset Picture Color
--PictureColorTempertatureGallery		Color Tone
-PictureContrastGallery		Contrast
-PictureCorrectionsDialog		Picture Corrections Options...
--PictureCorrectionsMenu		Corrections
-PictureCorrectionsReset		Reset Picture Corrections
--PictureCrop		Crop
--PictureCropAspectRatio16To10		16:10
--PictureCropAspectRatio16To9		16:9
--PictureCropAspectRatio1To1		1:1
--PictureCropAspectRatio2To3		2:3
--PictureCropAspectRatio3To2		3:2
--PictureCropAspectRatio3To4		3:4
--PictureCropAspectRatio3To5		3:5
--PictureCropAspectRatio4To3		4:3
--PictureCropAspectRatio4To5		4:5
--PictureCropAspectRatio5To3		5:3
--PictureCropAspectRatio5To4		5:4
--PictureCropAspectRatioMenu		Aspect Ratio
--PictureCropTools		Crop Tools
--PictureEdit		Edit Picture
--PictureEffectsGlowGallery		Glow
--PictureEffectsMenu		Picture Effects
--PictureEffectsPresetGallery		Preset
--PictureEffectsShadowGallery		Shadow
--PictureEffectsSoftEdgesGallery		Soft Edges
--PictureFillCrop		Fill
--PictureFitCrop		Fit
--PictureFormatDialog		Picture...
-PictureInsertFromFile	x	Pictures...
--PictureMoreTransparency		Picture Transparency Options...
--PicturePlaceInCell		Place in Cell
--PictureRecolorGallery		Recolor
--PictureRecolorMoreColorsDialog		More Colors...
--PictureReflectionGallery		Reflection
--PictureReset		Reset Picture
--PictureResetAndSize		Reset Picture & Size
--PictureResetSplitButton		Reset Picture
--PictureRotationGallery		3-D Rotation
--PictureSaturationGallery		Color Saturation
--PictureSetTransparentColor		Set Transparent Color
--PictureShapeGallery		Change Shape
--PictureSharpenSoftenGallery		Sharpen & Soften
--PictureStylesGallery		Quick Styles
--PictureTransparencyGallery		Transparency
--PicturesCompress		Compress Pictures...
--PicturesConvertToSmartArt		Picture Layout
-PinnableGroupCloudGettingStartedOpenMRUPlacesOrNavSlab		
--PivotActionPopup		Additional Actions
--PivotChartCreateTableBasedOnAxisMenu		Create Set Based on Axis Items...
--PivotChartDatapointShowDetail		Show Detail
-PivotChartFilterShow		PivotChart Filter
--PivotChartFormulasMenu		Fields, Items, & Sets
--PivotChartHideButtons		Hide All
-PivotChartInsert		PivotChart
--PivotChartInsertClassic		PivotChart
--PivotChartOlapTools		OLAP Tools
--PivotChartOptionsPopup		PivotChart Options...
--PivotChartRefresh		Refresh Data
--PivotChartShowAxisFieldButtons		Show Axis Field Buttons
--PivotChartShowExpandCollapseButtons		Show Expand/Collapse Entire Field Buttons
--PivotChartShowFieldButtons		Field Buttons
--PivotChartShowFieldButtonsMenu		Display Buttons
--PivotChartShowLegendFieldButtons		Show Legend Field Buttons
--PivotChartShowReportFilterFieldButtons		Show Report Filter Field Buttons
--PivotChartShowValueFieldButtons		Show Value Field Buttons
--PivotChartSlicerShare		Filter Connections...
--PivotClearAll	x	Clear All
--PivotClearFilters		Clear Filters
--PivotCollapseField	x	Collapse Field
--PivotFieldListShowHide	x	Field List
--PivotFieldListShowHideContextual		Field List
--PivotFieldName		PivotField Name:
--PivotPlusMinusButtonsShowHide	x	+/- Buttons
--PivotPlusMinusFieldHeadersShowHide	x	Field Headers
--PivotTableAutoCalculate		Automatically Calculate Changes
--PivotTableBlankRowsInsert	x	Insert Blank Line after Each Item
--PivotTableBlankRowsRemove	x	Remove Blank Line after Each Item
--PivotTableCalculateChanges		Calculate PivotTable with Changes
--PivotTableCalculatedItem	x	Calculated Item...
--PivotTableChangeDataSource	x	Change Data Source...
--PivotTableClearMenu		Clear
--PivotTableCreateMeasures		MDX Calculated Measure...
--PivotTableCreateMembers		MDX Calculated Member...
--PivotTableCreateTableBasedOnColumn		Create Set Based on Column Items...
--PivotTableCreateTableBasedOnLegendMenu		Create Set Based on Legend Items...
--PivotTableCreateTableBasedOnRow		Create Set Based on Row Items...
--PivotTableDiscardChanges		Discard Changes
--PivotTableDoNotRepeatItemLabels	x	Do Not Repeat Item Labels
--PivotTableEditDataSource	x	Edit Data Source
--PivotTableEnableSelection		Enable Selection
--PivotTableEnableWhatIfAnalysis		Enable What-If Analysis
--PivotTableExpandField	x	Expand Field
--PivotTableFieldInsert	x	Calculated Field...
--PivotTableFieldSettings	x	Field Settings
--PivotTableFilterMenu		Filter
--PivotTableFormulasMenu		Fields, Items, & Sets
--PivotTableGenerateGetPivotData		Generate GetPivotData
--PivotTableGrandTotalsOffForRowsAndColumns	x	Off for Rows and Columns
--PivotTableGrandTotalsOnForColumnsOnly	x	On for Columns Only
--PivotTableGrandTotalsOnForRowsAndColumns	x	On for Rows and Columns
--PivotTableGrandTotalsOnForRowsOnly	x	On for Rows Only
--PivotTableGroupField	x	Group Field
--PivotTableGroupSelection	x	Group Selection
-PivotTableInsert		PivotTable
--PivotTableLayoutBlankRows		Blank Rows
--PivotTableLayoutGrandTotals		Grand Totals
--PivotTableLayoutReportLayout		Report Layout
--PivotTableLayoutShowInCompactForm	x	Show in Compact Form
--PivotTableLayoutShowInOutlineForm	x	Show in Outline Form
--PivotTableLayoutShowInTabularForm	x	Show in Tabular Form
--PivotTableLayoutSubtotals		Subtotals
--PivotTableListFormulas	x	List Formulas
--PivotTableManageCalculations		Manage Calculations...
--PivotTableMove	x	Move PivotTable
--PivotTableName	x	PivotTable Name:
--PivotTableNameLabel		PivotTable Name:
-PivotTableNewStyle		New PivotTable Style...
--PivotTableNonVisualTotals		Include Filtered Items in Totals
--PivotTableOlapConvertToFormulas		Convert to Formulas
--PivotTableOlapOffline		Offline OLAP...
--PivotTableOlapPropertyFields		Property Fields...
--PivotTableOlapTools		OLAP Tools
--PivotTableOptions	x	Options
--PivotTableOptionsMenu		Table Options
--PivotTablePublishChanges		Publish Changes
--PivotTableRefreshDataSourceValue		Refresh Data Source Values
--PivotTableReorderingMenu		Move
--PivotTableRepeatItemLabels	x	Repeat All Item Labels
-PivotTableReport		PivotTable and PivotChart Wizard
--PivotTableSelectData		Values
--PivotTableSelectEntireTable	x	Entire PivotTable
--PivotTableSelectFlyout		Select
--PivotTableSelectLabel		Labels
--PivotTableSelectLabelAndData		Labels and Values
--PivotTableShowAs		No Calculation
--PivotTableShowAsDifference		Difference From...
--PivotTableShowAsIndex		Index
--PivotTableShowAsMenu		Show Values As
--PivotTableShowAsMore		More Options...
--PivotTableShowAsPercentDifference		% Difference From...
--PivotTableShowAsPercentOf		% Of...
--PivotTableShowAsPercentOfColumn		% of Column Total
--PivotTableShowAsPercentOfParent		% of Parent Total...
--PivotTableShowAsPercentOfParentColumn		% of Parent Column Total
--PivotTableShowAsPercentOfParentRow		% of Parent Row Total
--PivotTableShowAsPercentOfRow		% of Row Total
--PivotTableShowAsPercentOfTotal		% of Grand Total
--PivotTableShowAsPercentRunningTotal		% Running Total In...
--PivotTableShowAsRangAscending		Rank Smallest to Largest...
--PivotTableShowAsRankDescending		Rank Largest to Smallest...
--PivotTableShowAsRunningTotal		Running Total In...
--PivotTableShowDetails	x	Show Details
--PivotTableShowPages	x	Show Report Filter Pages...
--PivotTableSolveOrder	x	Solve Order...
--PivotTableSortMenu		Sort
--PivotTableStylesGallery		Quick Styles
--PivotTableSubtotalsDoNotShow	x	Do Not Show Subtotals
--PivotTableSubtotalsOnBottom	x	Show all Subtotals at Bottom of Group
--PivotTableSubtotalsOnTop	x	Show all Subtotals at Top of Group
-PivotTableSuggestion		Recommended PivotTables
--PivotTableSummarizeByAverage		Average
--PivotTableSummarizeByCount		Count
--PivotTableSummarizeByMaximum		Max
--PivotTableSummarizeByMenu		Summarize Values By
--PivotTableSummarizeByMinimum		Min
--PivotTableSummarizeByMore		More Options...
--PivotTableSummarizeByProduct		Product
--PivotTableSummarizeBySum		Sum
--PivotTableWhatIfAnalysisMenu		What-If Analysis
--PivotTableWhatIfAnalysisSettings		Settings...
-PlaceTabHome		
-PlayMacro	x	View Macros
-PlusSign		Plus Sign
-PointerModeOptions		Touch/Mouse Mode
-PowerAutomate		Automation Templates
-PowerBIData		From Power BI
-PowerBIDataInsert		From Power BI
-PowerMapAddData		Add Selected Data to 3D Maps
-PowerMapLaunch		Open 3D Maps
--PowerQueryAppendQuery		Append
--PowerQueryCancelRefresh		Cancel Refresh
-PowerQueryDataFromAdobeAnalytics		From Adobe Analytics
-PowerQueryDataFromKusto		From Azure Data Explorer
-PowerQueryDataFromMicrosoftDynamics365BusinessCentral		From Dynamics 365 Business Central
-PowerQueryDataFromPDFFile		From PDF
-PowerQueryDataFromPowerBIDataFlows		From Dataflows
-PowerQueryDataFromPowerBIDataVerse		From Dataverse
-PowerQueryDataFromPowerPlatform		From Power Platform
-PowerQueryDataFromSnowflake		From Snowflake
--PowerQueryDeleteQuery		Delete
--PowerQueryDuplicateQuery		Duplicate
--PowerQueryEditQuery		Edit
--PowerQueryExportConnectionFile		Export Connection File
-PowerQueryGetTransformDataCombine		
-PowerQueryGetTransformDataCombineSubscription19		Combine Queries
-PowerQueryGetTransformDataFromAzure		
-PowerQueryGetTransformDataFromAzureSubscription19		From Azure
-PowerQueryGetTransformDataFromDatabaseSubscription19		From Database
-PowerQueryGetTransformDataFromFileSubscription19		From File
-PowerQueryGetTransformDataFromOnlineServices		
-PowerQueryGetTransformDataFromOnlineServicesSubscription19		From Online Services
-PowerQueryGetTransformDataFromOtherSourceSubscription19		From Other Sources
-PowerQueryGetTransformDataLaunchQueryEditor		Launch Power Query Editor...
-PowerQueryGetTransformDataMenu		
-PowerQueryGetTransformDataMenuSubscription19		Get Data
-PowerQueryLaunchQueryEditor		Launch Power Query Editor
-PowerQueryManageWorkbookQueries		Show Queries
--PowerQueryMergeQuery		Merge
-PowerQueryModernGetData		Get Data (Preview)
--PowerQueryQueryLoadOptions		Load To
--PowerQueryQueryProperties		Properties
-PowerQueryRecentSources		Recent Sources
--PowerQueryReferenceQuery		Reference
-PowerQueryShowQuerySettings		Query Options
-PowerViewInsert		Power View
-PreviousCommentLegacy	x	Previous Note
-PreviousThreadedComment	x	Previous Comment
-PrintAreaAddToPrintArea	x	Add to Print Area
-PrintAreaClearPrintArea	x	Clear Print Area
-PrintAreaMenu		Print Area
-PrintAreaSetPrintArea	x	Set Print Area
-PrintListRange		Print List
-PrintPreviewAndPrint	x	Print Preview and Print
-PrintPreviewClose		Close Print Preview
-PrintPreviewFullScreen		Print Preview Full Screen
-PrintTitles	x	Print Titles
-PrivacyOptionsDialog		Privacy Options...
-PropertySheet		Property Sheet
-Publish2ButtonCategory		
-Publish2Group		
-Publish2Tab		
-PublishGroup		
-PublishToPowerBI		
-PythonClearGlobals		
-PythonInExcelOption		
--PythonObject		Python Object
-PythonResetMenu		
-PythonResetRuntime		
-QueryParameters		Parameters
-QuickAccessToolbarCustomization		Customize Quick Access Toolbar...
-QuickCode	x	Flash Fill
-ReadOnly		Toggle Read Only
-ReadOnlyCachedOffline		
--RecolorColorPicker		More Variations
-RecordActions		
-Redo		Redo
--ReflectionGallery		Reflection
--ReflectionsMoreOptions		Reflection Options...
-Refresh	x	Refresh
-RefreshAll	x	Refresh All
-RefreshAllMenu	x	Refresh
-RefreshCancel		Cancel Refresh
--RefreshMenu		Refresh
-RefreshServerFile		Refresh
-RefreshStatus		Refresh Status
-RemoveDuplicates	x	Remove Duplicates
-ReopenFromServer		Reopen Document
-ReopenServerFile		Reopen
-Repeat		Repeat
-ReplaceDialog	x	Replace...
-Replay		Ink Replay
--Reset3DModel		Reset 3D Model
--Reset3DModelAndSize		Reset 3D Model and Size
--Reset3DModelSplitButton		Reset 3D Model
-ResetAddinShortcuts		Reset Office Add-in Shortcut Preferences
-ReviewAcceptOrRejectChangeDialog		Accept/Reject Changes
-ReviewAllowUsersToEditRanges		
-ReviewAllowUsersToEditRangesCoauth	x	Allow Edit Ranges
-ReviewDeleteComment	x	Delete
-ReviewEndReview		End Review...
-ReviewHighlightChanges		Highlight Changes...
-ReviewNewComment		New Comment
-ReviewNextComment		Next
-ReviewNoteSplit		Notes
-ReviewPreviousComment		Previous
-ReviewProtectAndShareWorkbook		
-ReviewProtectAndShareWorkbookLegacy		Protect Sharing (Legacy)
-ReviewProtectWorkbook		Protect Workbook...
-ReviewProtectWorkbookMenu		Protect Workbook
-ReviewReplyWithChanges		Reply with Changes...
-ReviewRestrictEditing	x	Protect Workbook...
-ReviewSendForReview		Send for Review...
-ReviewShareWorkbook		
-ReviewShareWorkbookLegacy		Share Workbook (Legacy)
-ReviewShowAllComments		Show All Comments
-ReviewShowOrHideComment		Show/Hide Comment
-ReviewTrackChangesMenu		
-ReviewTrackChangesMenuLegacy		Track Changes (Legacy)
-RibbonCustomization		Customize the Ribbon...
-RightToLeftDocument		Right-to-Left Document
-RowHeight	x	Row Height...
-RowHeightAutoFit	x	AutoFit Row Height
-RowsHide	x	Hide Rows
-RowsUnhide	x	Unhide Rows
-RunDialog		Run Dialog
--SVGEdit		Convert to Shape
-SameAsName		Unshare Workbook
-Save		
-SaveCloudServices		
-SaveGroup		
-ScenarioGallery		Scenario:
-ScenarioManager	x	Scenario Manager...
-ScreenClipping		Screen Clipping
-ScreenshotInsertGallery		Screenshot
--SecondCorrectionAlternative		(No Suggestion)
-SelectAll		Select All
--SelectAllSheets		Select All Sheets
-SelectCurrentRegion		Select Current Region
-SelectMenuExcel		Find & Select
--SelectedItemNavDrillDown		Drill Down
--SelectedItemNavDrillUp		Drill Up
--SelectedItemNavDrillUpSplitButton		Drill Up
-SelectionPane	x	Selection Pane...
-SelectionToMathConvert		Ink to Math
-SendByInstantMessage		
-SendCopySelectNames		Select Names
-SendCopySendNow		Send Now
-SendCopySendToMailRecipient		Mail Recipient
-SendUsingEmail		
-ShadowColorPickerClassic		Shadow Color
-ShadowNudgeDownClassic		Nudge Shadow Down
-ShadowNudgeLeftClassic		Nudge Shadow Left
-ShadowNudgeRightClassic		Nudge Shadow Right
-ShadowNudgeUpClassic		Nudge Shadow Up
-ShadowOnOrOffClassic		Shadow On/Off
--ShadowOptionsDialog		Shadow Options...
-ShadowSemitransparentClassic		Semitransparent Shadow
-ShadowStyleGalleryClassic		Shadow Effects
-ShapeArc		Arc
--ShapeChangeShapeGallery		Change Shape
--ShapeConnectorStyleCurved		Curved Connector
--ShapeConnectorStyleElbow		Connector: Elbow
--ShapeConnectorStyleMenu		Connector Types
--ShapeConnectorStyleStraight		Straight Connector
-ShapeConvertToFreeform		Convert to Freeform
-ShapeCurve		Curve
-ShapeDownArrow		Arrow: Down
--ShapeEffectsMenu		Shape Effects
-ShapeElbowConnector		Connector: Elbow
-ShapeElbowConnectorArrow		Connector: Elbow Arrow
--ShapeFillColorPicker	x	Shape Fill
--ShapeFillMoreGradientsDialog	x	More Gradients...
--ShapeFillTextureGallery		Texture
-ShapeFreeform		Freeform: Shape
--ShapeHeight	x	Height:
-ShapeIsoscelesTriangle		Isosceles Triangle
-ShapeLeftBrace		Left Brace
--ShapeOutlineColorPicker	x	Picture Border
-ShapeOval		Oval
-ShapeRectangle		Rectangle
--ShapeRerouteConnectors		Reroute Connectors
-ShapeRightArrow		Arrow: Right
-ShapeRightBrace		Right Brace
-ShapeRoundedRectangle		Rectangle: Rounded Corners
-ShapeRoundedRectangularCallout		Speech Bubble: Rectangle with Corners Rounded
-ShapeScribble		Freeform: Scribble
-ShapeStar		Star: 5 Points
-ShapeStraightConnector		Straight Connector
-ShapeStraightConnectorArrow		Straight Arrow Connector
--ShapeStylesGallery		Quick Styles
--ShapeStylesOtherThemeFillsGallery		Other Theme Fills
--ShapeWidth	x	Width:
-ShapesInsertGallery		Shapes
-Share		
-ShareDocument		
-ShareWithPeopleFromSharePane		
-SharedScripts		
-SheetBackground		Background...
-SheetColumnsDelete	x	Delete Sheet Columns
-SheetColumnsInsert	x	Insert Sheet Columns
-SheetDelete	x	Delete Sheet
-SheetHide	x	Hide Sheet
-SheetInsert	x	Insert Sheet
--SheetInsertPage		Insert...
-SheetMoveOrCopy	x	Move or Copy Sheet...
-SheetPrintGridlines	x	Print
-SheetPrintHeadings	x	Print
-SheetProtect	x	Protect Sheet...
-SheetRename	x	Rename Sheet
-SheetRowsDelete	x	Delete Sheet Rows
-SheetRowsInsert	x	Insert Sheet Rows
-SheetTabColorGallery		Tab Color
-SheetTabColorMoreColorsDialog	x	More Colors...
-SheetUnhide	x	Unhide Sheet...
-SheetViewComboBox		Switch Sheet View
-SheetViewOptions		Options
-ShowAllCommentsLegacy	x	Show All Notes
-ShowClipboard		Office Clipboard...
-ShowCommentLegacy	x	Show/Hide Note
-ShowExternalCodeDiagnostics		
-ShowFormulas	x	Show Formulas
-ShowQueriesAndConnections		Queries & Connections
-ShowThreadedComments	x	Show Comments
-ShowTraining		Show Training
-SignatureLineInsert		Signature Line
-SignatureLineInsertMenu		Signature Line
-SignatureServicesAdd		Add Signature Services...
-SkyDriveUpsellGroup		
-SlabCloudSaveAsAccessibility		
-SlabLocalSaveAsAccessibility		
-SlabSaveAsAccessibility		
-SlabShareWithPeopleFromSharePane		
--SlicerClearFilter		Clear Filter from Slicer
--SlicerColumnWidth		Width:
--SlicerConnectionsMenu		Report Connections...
-SlicerCreate	x	Insert Slicer...
--SlicerCreateNewStyle		New Slicer Style...
--SlicerDataSourceOrder		Sort Data Source Order
--SlicerDelete		Remove Slicer
-SlicerInsert	x	Slicer...
-SlicerInsertMenu		Slicer
--SlicerMultiSelect		Slicer Multi Select
--SlicerName		Slicer Caption:
--SlicerNameLabel		Slicer Caption:
--SlicerNumberOfColumns		Columns:
--SlicerRefresh		Refresh
--SlicerRowHeight		Height:
--SlicerSettings		Slicer Settings...
-SlicerShare		Filter Connections...
--SlicerSortDown		Sort Largest to Smallest
--SlicerSortUp		Sort Smallest to Largest
--SlicerStyles		Quick Styles
--SmartArtAddAssistant		Add Assistant
--SmartArtAddBullet		Add Bullet
--SmartArtAddShape		Add Shape
--SmartArtAddShapeAbove		Add Shape Above
--SmartArtAddShapeAfter		Add Shape After
--SmartArtAddShapeBefore		Add Shape Before
--SmartArtAddShapeBelow		Add Shape Below
--SmartArtAddShapeMenu		Add Shape
--SmartArtAddShapeSplitMenu		Add Shape Options
--SmartArtChangeColorsGallery		Change Colors
--SmartArtChangeLayout		Change Layout...
--SmartArtConvertToShapes		Convert to Shapes
--SmartArtDemote		Demote
--SmartArtEditIn2D		Edit in 2-D
-SmartArtInsert		SmartArt...
--SmartArtLargerShape		Larger
--SmartArtLayoutGallery		Change Layout
--SmartArtMoreLayoutsDialog		More Layouts...
--SmartArtOrganizationChartBoth		Both
--SmartArtOrganizationChartLeftHanging		Left Hanging
--SmartArtOrganizationChartMenu		Layout
--SmartArtOrganizationChartRightHanging		Right Hanging
--SmartArtOrganizationChartStandard		Standard
--SmartArtPromote		Promote
--SmartArtRecolorImages		Recolor Pictures in SmartArt Graphic
--SmartArtReorderDown		Move After
--SmartArtReorderUp		Move Before
--SmartArtResetGraphic		Reset Graphic
--SmartArtResetShape		Reset Shape
--SmartArtRightToLeft		Right to Left
--SmartArtSmallerShape		Smaller
--SmartArtStylesGallery		Quick Styles
--SmartArtTextPane		Text Pane
-SmartLookup		Smart Lookup
--SmoothVertex		Smooth Point
-SnapToGrid		Snap to Grid
-SnapToShapes		Snap to Shape
--SoftEdgesMoreOptions		Soft Edges Options...
-SortAscendingExcel	x	Sort Ascending
-SortClear	x	Clear
-SortCustomExcel	x	Custom Sort...
-SortDescendingExcel	x	Sort Descending
-SortDialog	x	Sort...
-SortDialogClassic		Sort...
-SortFilterMenu		Sort & Filter
--SparkLineNegativePointColorPicker		Negative Points
--SparklineAccentColorMenu		Marker Color
--SparklineAxisDateType	x	Date Axis Type...
--SparklineAxisGeneralType	x	General Axis Type
--SparklineAxisMenu		Axis
--SparklineClearMenu	x	Clear
--SparklineClearSelected	x	Clear Selected Sparklines
--SparklineClearSelectedGroups	x	Clear Selected Sparkline Groups
--SparklineColorPicker		Sparkline Color
--SparklineColorStyleGallery		Sparkline Style
-SparklineColumnInsert	x	Column
--SparklineConvertToColumn	x	Column
--SparklineConvertToLine	x	Line
--SparklineConvertToWinLoss	x	Win/Loss
--SparklineCustomWeight	x	Custom Weight...
--SparklineEditLocationAndData	x	Edit Group Location & Data...
--SparklineEditLocationAndDataMenu	x	Edit Data
--SparklineEditSingleData	x	Edit Single Sparkline's Data...
--SparklineFirstPointColorPicker		First Point
--SparklineFirstPointMoreColors	x	More Colors...
--SparklineHiddenAndEmptyCells	x	Hidden & Empty Cells...
--SparklineHighPointColorPicker		High Point
--SparklineHighPointMoreColors	x	More Colors...
--SparklineHorizontalAxisToggle	x	Show Axis
--SparklineLastPointColorPicker		Last Point
--SparklineLastPointMoreColors	x	More Colors...
-SparklineLineInsert	x	Line
--SparklineLineWeightGallery		Weight
--SparklineLowPointColorPicker		Low Point
--SparklineLowPointMoreColors	x	More Colors...
--SparklineMarkerColorPicker		Markers
--SparklineMarkerMoreColors	x	More Colors...
--SparklineMoreColors	x	More Colors...
--SparklineNegativePointMoreColors	x	More Colors...
--SparklinePlotDataRightToLeft	x	Plot Data Right-to-Left
--SparklineToggleFirstPoint	x	First Point
--SparklineToggleHighPoint	x	High Point
--SparklineToggleLastPoint	x	Last Point
--SparklineToggleLowPoint	x	Low Point
--SparklineToggleMarkers	x	Markers
--SparklineToggleNegativePoints	x	Negative Points
--SparklineVerticalAxisAutomaticMaximumValue	x	Automatic for Each Sparkline
--SparklineVerticalAxisAutomaticMinimumValue	x	Automatic for Each Sparkline
--SparklineVerticalAxisCustomMaximumValue	x	Custom Value...
--SparklineVerticalAxisCustomMinimumValue	x	Custom Value...
--SparklineVerticalAxisSameMaximumValue	x	Same for All Sparklines
--SparklineVerticalAxisSameMinimumValue	x	Same for All Sparklines
-SparklineWinLossInsert	x	Win/Loss
--SparklinesGroupSelected	x	Group
--SparklinesUngroupSelected	x	Ungroup
-SpeakByColumns		By Columns
-SpeakByRows		By Rows
-SpeakCells		Speak Cells
-SpeakOnEnter		On Enter
-SpeakStop		Stop Speaking
-Spelling		Spelling...
-SplitButtonMsForm		Forms
-SplitButtonPowerMap		3D Map
-SplitCells		Split Cells...
-StaleValueNotification	x	Format Stale Values
-StatusWorkbookStatistics	x	Workbook Statistics
--StraightVertex		Straight Point
-Strikethrough	x	Strikethrough
-StyleGalleryClassic		Style:
-StylesDialogClassic		Edit Cell Styles
-Subscript		Subscript
--SuggestPivot		Recommended PivotTables
-Superscript		Superscript
--SwitchSparklineRowColumn	x	Switch Row/Column
-SxNewPivotChartAndTable		PivotChart & PivotTable
-SymbolInsert	x	Symbol...
--Tab3DModelToolsFormat		3D Model
--TabAccessibleAuthoring		Accessibility
-TabAddIns		Add-ins
-TabAutomate		Automate
--TabBIVisualTools		
-TabBackgroundRemoval		Background Removal
--TabChartToolsDesign		Design
--TabChartToolsDesignNew		Chart Design
--TabChartToolsDesignPivotChart		Design
--TabChartToolsFormat		Format
--TabChartToolsFormatNew		Format
--TabChartToolsFormatPivotChart		Format
--TabChartToolsLayout		Layout
-TabData		Data
-TabDeveloper		Developer
-TabDrawInk		Draw
--TabDrawingToolsFormat		Shape Format
--TabEquationToolsDesign		Equation
-TabFormulas		Formulas
--TabGraphicsToolsFormat		Graphics Format
--TabHeaderAndFooterToolsDesign		Header & Footer
-TabHelp		
-TabHome		Home
-TabInfo		
--TabInkToolsPens		Ink
-TabInsert		Insert
-TabOfficeFeedback		
-TabOfficeStart		
-TabOrder		Tab Order...
-TabPageLayoutExcel		Page Layout
--TabPictureToolsFormat		Picture Format
--TabPivotChartToolsAnalyze		PivotChart Analyze
--TabPivotChartToolsDesign		Design
--TabPivotChartToolsFormat		Format
--TabPivotChartToolsLayout		Layout
--TabPivotTableToolsDesign		Design
--TabPivotTableToolsDesignDeprecated		Design
--TabPivotTableToolsOptions		PivotTable Analyze
--TabPowerQueryQueryEdit		Query
-TabPrint		
-TabPrintPreview		Print Preview
-TabPublish		
-TabRecent		
-TabReview		Review
-TabSave		
--TabSet3DModelTools		3D Model Tools
--TabSetAccessibleAuthoring		Accessibility
--TabSetBIVisualTools		
--TabSetChartTools		Chart Tools
--TabSetDrawingTools		Drawing Tools
--TabSetEquationTools		Equation Tools
--TabSetHeaderAndFooterTools		Header & Footer Tools
--TabSetInkTools		Ink Tools
--TabSetPictureTools		Picture Tools
--TabSetPivotChartTools		PivotChart Tools
--TabSetPivotTableTools		PivotTable Tools
--TabSetPowerQueryEdit		Query Tools
--TabSetSVGTools		Graphics Tools
--TabSetSlicerTools		Slicer Tools
--TabSetSmartArtTools		SmartArt Tools
--TabSetSparkline		Sparkline Tools
--TabSetTableToolsExcel		Table Tools
--TabSetTimeSlicerTools		Timeline Tools
-TabShare		
--TabSlicerDesign		Slicer
--TabSmartArtToolsDesign		SmartArt Design
--TabSmartArtToolsFormat		Format
--TabSparklineDesign		Sparkline
--TabTableToolsDesignExcel		Table Design
--TabTimeSlicerDesign		Timeline
-TabView		View
-TableColumnsDeleteExcel	x	Delete Table Columns
-TableColumnsInsertLeftExcel	x	Insert Table Columns to the Left
-TableColumnsInsertRightExcel	x	Insert Table Columns to the Right
--TableConvertToRange	x	Convert to Range
-TableDeleteRowsAndColumnsMenu		Delete
--TableExportMenu		Export
--TableExportTableToSharePointList		Export Table to SharePoint List...
--TableExportTableToVisioPivotDiagram		Export Table to Visio PivotDiagram...
-TableInsertExcel	x	Table
--TableName	x	Table Name:
--TableNameLabel		Table Name:
--TableOpenInBrowser		Open in Browser
--TableResize	x	Resize Table
-TableRowsDeleteExcel	x	Delete Table Rows
-TableRowsInsertAboveExcel	x	Insert Table Rows Above
-TableRowsInsertBelowExcel	x	Insert Table Row Below
-TableSelectVisibleCells		Select Visible Cells
--TableSlicerInsert	x	Insert Slicer...
--TableStyleBandedColumns	x	Banded Columns
--TableStyleBandedRows	x	Banded Rows
--TableStyleClear	x	Clear
--TableStyleColumnHeaders	x	Column Headers
--TableStyleFilterButton	x	Filter Button
--TableStyleFirstColumn	x	First Column
--TableStyleHeaderRow	x	Header Row
--TableStyleLastColumn	x	Last Column
-TableStyleNew		New Table Style...
--TableStyleRowHeaders	x	Row Headers
--TableStyleTotalsRow	x	Total Row
--TableStylesGalleryExcel		Quick Styles
--TableSummarizeWithPivot		Summarize with PivotTable
--TableUnlinkExternalData		Unlink
-TextBoxInsertExcel	x	Text Box
-TextBoxInsertHorizontal		Draw Horizontal Text Box
-TextBoxInsertMenu		Text Box
-TextBoxInsertVertical		Vertical Text Box
-TextDirectionContext		Context
-TextDirectionLeftToRight		Left-to-Right
-TextDirectionRightToLeft		Right-to-Left
--TextEditModeExit		Exit Edit Text
--TextEffectGlowGallery		Glow
--TextEffectShadowGallery		Shadow
--TextEffectTransformGallery		Transform
--TextEffects3DRotationGallery		3-D Rotation
--TextEffects3DRotationOptionsDialog		3-D Rotation Options...
--TextEffectsBevelMore3DOptionsDialog		3-D Options...
--TextEffectsGlowsMoreOptions		Glow Options...
--TextEffectsMenu		Text Effects
--TextEffectsMoreShadowsDialog		Shadow Options...
--TextEffectsReflectionsMoreOptions		Reflection Options...
--TextFillColorMoreColorsDialog		More Fill Colors...
--TextFillColorPicker		Text Fill
--TextFillGradientGallery		Gradient
--TextFillMoreGradientsDialog		More Gradients...
--TextFillMoreTextures		More Textures...
--TextFillTextureGallery		Texture
--TextGlowColorMoreColorsDialog		More Colors...
--TextGlowColorPicker		More Glow Colors
-TextOrientationAngleClockwise	x	Angle Clockwise
-TextOrientationAngleCounterclockwise	x	Angle Counterclockwise
-TextOrientationRotateDown	x	Rotate Text Down
-TextOrientationRotateUp	x	Rotate Text Up
-TextOrientationVertical	x	Vertical Text
--TextOutlineColorMoreColorsDialog		More Outline Colors...
--TextOutlineColorPicker		Text Outline
--TextOutlineDashesGallery		Dashes
--TextOutlineMoreLinesDialog		More Lines...
--TextOutlineWeightGallery		Weight
--TextPictureFill		Picture...
--TextReflectionGallery		Reflection
--TextStylesGallery		Quick Styles
--TextboxFlyoutMenuAnchor		Text Box
-ThemeBrowseForThemes		Browse for Themes...
-ThemeColorsCreateNew		Customize Colors...
-ThemeColorsGallery		Colors
-ThemeEffectsGallery		Effects
-ThemeFontsCreateNew		Customize Fonts...
-ThemeFontsGallery		Fonts
-ThemeSaveCurrent		Save Current Theme...
-ThemeSearchOfficeOnline		Enable Content Updates from Office.com...
-ThemesGallery		Themes
-Theming		
-Thesaurus		Thesaurus...
--ThirdCorrectionAlternative		(No Suggestion)
--TimeSlicerClearFilter		Clear Filter from Timeline
--TimeSlicerCreate		Insert Timeline...
--TimeSlicerDelete		Remove Timeline
--TimeSlicerName		Timeline Caption:
--TimeSlicerNameLabel		Timeline Caption:
--TimeSlicerRefresh		Refresh
--TimeSlicerShowHeader		Header
--TimeSlicerShowScrollbar		Scrollbar
--TimeSlicerShowSelectionLabel		Selection Label
--TimeSlicerShowTimeLevel		Time Level
--TimelineCreateNewStyle		New Timeline Style...
--TimelineStyles		Quick Styles
-TraceDependentRemoveArrows	x	Remove Dependent Arrows
-TraceDependents	x	Trace Dependents
-TraceError	x	Trace Error
-TracePrecedents	x	Trace Precedents
-TracePrecedentsRemoveArrows	x	Remove Precedent Arrows
-TraceRemoveAllArrows	x	Remove Arrows
-TraceRemoveArrowsMenu		Remove Arrows
-Translate		Translate
-TranslationPane		Translate...
-Translator		Translate
-TryPythonSamples		
-UXPPPowerOptions		
-Underline	x	Underline
-UnderlineDouble	x	Double Underline
-UnderlineGallery	x	Underline
-Undo		Undo
--UngroupSheets		Ungroup Sheets
-UnmergeCells	x	Unmerge Cells
-UpdateChannel		
-UpgradeDocument		Convert
-UpgradeWorkbook		Convert
-UsagePermissions		
-VerticallyDistributed		Vertically Distributed
-ViewCode		View Code
-ViewCustomViews		Custom Views...
-ViewDocumentActionsPane		Document Actions
-ViewFormulaBar	x	Formula Bar
-ViewFreezePanesGallery		Freeze Panes
-ViewFullScreenView		Full Screen
-ViewGridlinesToggleExcel		View Gridlines
-ViewHeadings	x	Headings
-ViewMessageBar		Message Bar
-ViewNormalViewExcel	x	Normal
-ViewPageBreakPreviewView	x	Page Break Preview
-ViewPageLayoutView	x	Page Layout
-ViewRulerExcel		Ruler
--ViewScript		View Script
-ViewSheetGridlines	x	View
-ViewSheetHeadings	x	View
-ViewSideBySide		View Side by Side
--ViewVisualBasicCode		View Code
-VisualBasic	x	Visual Basic
-WatchWindow	x	Watch Window
-WebGoBack		Back
-WebGoForward		Forward
-WebOptionsDialog		Web Options...
-WebPagePreview		Web Page Preview
-WhatIfAnalysisMenu		What-If Analysis
-WhatsNewRecentUpdates		What's New
-WindowClose		Close
-WindowHide		Hide
-WindowMinimize		Minimize
-WindowNew		New Window
-WindowResetPosition		Reset Window Position
-WindowRestore		Restore
-WindowSaveWorkspace		Save Workspace...
-WindowSideBySideSynchronousScrolling		Synchronous Scrolling
-WindowSplitToggle		Split
-WindowSwitchWindowsMenuExcel		Switch Windows
-WindowUnhide		Unhide...
-WindowsArrangeAll		Arrange All
--WordArtClear		Clear WordArt
--WordArtFormatDialog		Format Text Effects...
-WordArtInsertGallery		WordArt
-WordArtVerticalText		Vertical Text
-WorkbookLinks		Workbook Links
-Workflow		
-WorkflowStart		
-WorkflowsUnavailable		
-WrapText	x	Wrap Text
-XlNewDcwConnLegacy		From Data Connection Wizard (Legacy)
-XlNewOdataConnLegacy		From OData Data Feed (Legacy)
-XlNewSqlConnLegacy		From SQL Server (Legacy)
-XlNewXmlConnLegacy		From XML Data Import (Legacy)
-XmlDataRefresh		Refresh Data
-XmlExpansionPacksExcel		Expansion Packs
-XmlExport		Export
-XmlImport		Import
-XmlMapProperties		Map Properties
-XmlSource		Source...
-ZoomClassic	x	Zoom:
-ZoomCurrent100	x	100%
-ZoomDialog	x	Zoom...
-ZoomIn		Zoom In
-ZoomOut		Zoom Out
-ZoomPrintPreviewExcel		Zoom
-ZoomToSelection	x	Zoom to Selection
--_3DBevelOptionsDialog		3-D Options...
--_3DBevelPictureTopGallery		Bevel
-_3DDirectionGalleryClassic		Direction
-_3DEffectColorPickerClassic		3-D Color
-_3DEffectColorPickerMoreClassic		More 3-D Colors...
-_3DEffectsGalleryClassic		3-D Effects
-_3DEffectsOnOffClassic		3-D On/Off
-_3DExtrusionDepthGalleryClassic		Depth
-_3DExtrusionParallelClassic		Parallel
-_3DExtrusionPerspectiveClassic		Perspective
-_3DLightingDimClassic		Dim
-_3DLightingFlatClassic		Bright
-_3DLightingGalleryClassic		Lighting
-_3DLightingNormalClassic		Normal
--_3DModelPlay		Play
--_3DModelSceneGallery		Scenes
--_3DRotationGallery		3-D Rotation
--_3DRotationOptionsDialog		3-D Rotation Options...
-_3DSurfaceMaterialClassic		Surface
-_3DSurfaceMaterialGalleryClassic		Surface
-_3DSurfaceMatteClassic		Matte
-_3DSurfaceMetalClassic		Metal
-_3DSurfacePlasticClassic		Plastic
-_3DSurfaceWireFrameClassic		Wire Frame
-_3DTiltDownClassic		Tilt Down
-_3DTiltLeftClassic		Tilt Left
-_3DTiltRightClassic		Tilt Right
-_3DTiltUpClassic		Tilt Up
+About			About
+AccessibilityChecker			Check Accessibility
+AccessibilityHelp			Accessibility Help
+-AccessibleChartColorsGallery			Change Colors
+AccountingFormat	x		Accounting Number Format
+AccountingFormatExcel			
+AccountingFormatMenu	x		Accounting Number Format
+AccountingFormatMoreExcel	x		More Accounting Formats...
+ActivateOffice			
+ActiveXButton			Command Button
+ActiveXCheckBox			Check Box
+ActiveXComboBox			Combo Box
+ActiveXImage			Image
+ActiveXLabel			Label
+ActiveXListBox			List Box
+ActiveXRadioButton			Option Button
+ActiveXScrollBar			Scroll Bar
+ActiveXSpinButton			Spin Button
+ActiveXTextBox			Text Box
+ActiveXToggleButton			Toggle Button
+-AddChartElementMenu			Add Chart Element
+-AddDataLabelShapesMenu			Add Data Label
+-AddDataLabelsShapesMenu			Add Data Labels
+AddInManager	x		Excel Add-ins...
+-AddNode			Add Point
+-AdvancedEdit3DModel		t	Pan & Zoom
+AdvancedFileProperties			View Document Properties...
+AdvancedFilterDialog	x		Advanced...
+AdvertisePublishAs			Find add-ins for other file formats
+AlignBottomExcel	x	t	Bottom Align
+AlignCenter	x	t	Center
+-AlignDistributeHorizontally			Distribute Horizontally
+AlignDistributeHorizontallyClassic	x		Distribute Horizontally
+-AlignDistributeVertically			Distribute Vertically
+AlignDistributeVerticallyClassic	x		Distribute Vertically
+AlignJustify		t	Justify
+AlignLeft	x	t	Align Left
+AlignLeftToRightMenu			Left-to-Right
+AlignMiddleExcel	x	t	Middle Align
+AlignRight	x	t	Align Right
+AlignTopExcel	x	t	Top Align
+AllScripts			All Scripts
+AllowPersonallyIdentifiableInformation			
+AltTextPaneRibbon	x	t	Alt Text
+AlternativeText			Size and Properties...
+AnalyzeData			Analyze Data
+AppGuardTrustPromotion			Trust File
+AppShare			
+ApplicationOptionsDialog			Options
+-ArrowStyleGallery			Arrows
+-ArrowsMore			More Arrows...
+-ArtisticEffectsDialog			Artistic Effects Options...
+AskCommunity			Community
+AsppRelationships			Relationships
+-AutoAlternativeText			View Alt Text...
+AutoCorrect			AutoCorrect Options...
+AutoFilterClassic			AutoFilter
+AutoFormatDialog			AutoFormat...
+AutoSaveSwitch		t	AutoSave
+AutoSum	x		Sum
+AutoSumAverage	x		Average
+AutoSumCount	x		Count Numbers
+AutoSumMax	x		Max
+AutoSumMenu	x		AutoSum
+AutoSumMin	x		Min
+AutoSumMoreFunctions	x		More Functions...
+-BIVisualChangeType			
+-BIVisualFormat			
+-BIVisualSourceDataGrid			
+BackgroundRemovalClose			Discard All Changes
+-BevelShapeGallery			Bevel
+-BevelTextGallery			Bevel
+BlogSite			Excel Blog
+Bold	x	t	Bold
+BorderBottom		t	Bottom Border
+BorderBottomNoToggle	x		Bottom Border
+BorderColorPickerExcel			Line Color
+BorderDiagonalDown			Diagonal Down Border
+BorderDiagonalUp			Diagonal Up Border
+BorderDoubleBottom	x		Bottom Double Border
+BorderDrawGrid	x	t	Draw Border Grid
+BorderDrawLine	x	t	Draw Border
+BorderDrawMenu			Draw Border
+BorderErase	x	t	Erase Border
+BorderInside			Inside Borders
+BorderInsideHorizontal			Inside Horizontal Border
+BorderInsideVertical			Inside Vertical Border
+BorderLeft		t	Left Border
+BorderLeftNoToggle	x		Left Border
+BorderMoreColorsDialog	x		More Colors...
+BorderNone	x		No Border
+BorderOutside	x		Outside Borders
+BorderRight		t	Right Border
+BorderRightNoToggle	x		Right Border
+BorderStyle			Line Style
+BorderThickBottom	x		Thick Bottom Border
+BorderThickOutside	x		Thick Outside Borders
+BorderTop		t	Top Border
+BorderTopAndBottom	x		Top and Bottom Border
+BorderTopAndDoubleBottom	x		Top and Double Bottom Border
+BorderTopAndThickBottom	x		Top and Thick Bottom Border
+BorderTopNoToggle	x		Top Border
+BordersAll	x		All Borders
+BordersGallery	x		Borders
+BordersMoreDialog	x		More Borders...
+BrightnessLess			Less Brightness
+BrightnessMore			More Brightness
+BulletsAndNumberingBulletsDialog			Bullets and Numbering...
+-BulletsAndNumberingNumberingDialog			Bullets and Numbering...
+-BulletsGallery			Bullets
+ButtonCategoryCloudServices			
+ButtonCategoryLocalServices			
+ButtonCategoryRecentDocuments			
+ButtonGroupCloudServices			
+ButtonGroupItemSaveCloudServices			
+ButtonGroupItemSaveLocalServices			
+ButtonGroupLocalServices			
+ButtonGroupRecentDocuments			
+ButtonGroupsSave			
+ButtonOpenBrowse			
+ButtonTaskDynamicServiceProvider			
+ButtonTaskFixItHub			
+ButtonTaskRecentDocuments			
+ButtonTaskSharedWithMe			
+CalculateFull			TBA
+CalculateNow	x		Calculate Now
+CalculateSheet	x		Calculate Sheet
+CalculationOptionsAutomatically	x	t	Automatic
+CalculationOptionsAutomaticallyExceptDataTables	x	t	Partial
+CalculationOptionsManuallly	x	t	Manual
+CalculationOptionsMenu			Calculation Options
+Calculator			Calculator
+Camera			Camera
+CellAlignmentOptions	x		Format Cell Alignment
+CellFillColorPicker	x		Fill Color
+CellStyleNew	x		New Cell Style...
+CellStylesGallery			Cell Styles
+CellStylesMerge			Merge Styles...
+CellsDelete	x		Delete Cells...
+CellsDeleteSmart			Delete Cells...
+CellsInsertDialog	x		Insert Cells...
+CellsInsertSmart			Insert Cells
+CenterAcrossSelection	x	t	Center Across Selection
+-ChangeIcon			From Icons...
+ChangesDiscardAndRefresh			Discard Changes and Refresh
+-Chart3DView			3-D Rotation...
+-ChartAddAxis			Add Axis
+-ChartAxes			Axes
+-ChartAxesGallery			Axes
+-ChartAxesOptionsDialog			More Axis Options...
+-ChartAxesTitlesOptionsDialog	x		More Axis Title Options...
+-ChartAxisTitles			Axis Titles
+-ChartAxisTitlesGallery			Axis Titles
+-ChartCalloutDataLabelAdd			Add Data Callout
+-ChartCalloutDataLabelsAdd			Add Data Callouts
+-ChartChangeDataLabelShapeGallery			Change Data Label Shape
+-ChartChangeDataLabelShapesGallery			Change Data Label Shapes
+-ChartChangeType	x		Change Chart Type...
+-ChartColorsGallery			Change Colors
+-ChartDataLabel			Data Labels
+-ChartDataLabelAdd			Add Data Label
+-ChartDataLabelDialog			More Data Label Options...
+-ChartDataLabelsAdd			Add Data Labels
+-ChartDataTable			Data Table
+-ChartDataTableOptionsDialog	x		More Data Table Options...
+-ChartDelete			Delete
+-ChartDeleteSeries			Delete Series
+-ChartDepthAxis			Depth Axis
+-ChartDepthAxisOptionsDialog			More Depth Axis Options...
+-ChartDepthAxisTitle			Depth Axis Title
+-ChartDepthAxisTitleOptionsDialog			More Depth Axis Title Options...
+-ChartDepthGridlines			Depth Gridlines
+-ChartDepthGridlinesOptionsDialog			More Depth Gridlines Options...
+-ChartDesigner			
+ChartDialogLauncherAll	x		Recommended Charts
+-ChartEditDataMenu			Edit Data...
+-ChartEditDataSource	x		Select Data...
+-ChartEditText			Edit Text
+-ChartElementSelector	x		Chart Elements
+-ChartErrorBars			Error Bars
+-ChartErrorBarsOptionsDialog	x		More Error Bars Options...
+-ChartExitEditText			Exit Edit Text
+-ChartExpandCollapseMenu			Expand/Collapse
+-ChartFloor			Chart Floor
+-ChartFloorOptionsDialog			More Floor Options...
+-ChartFormatAxis			Format Axis...
+-ChartFormatAxisAndSelect			Format Axis...
+-ChartFormatAxisTitle			Format Axis Title...
+-ChartFormatBackWall			Format Back Wall...
+-ChartFormatChartArea			Format Chart Area...
+-ChartFormatChartTitle			Format Chart Title...
+-ChartFormatDataLabel			Format Data Label...
+-ChartFormatDataLabelAndSelect			Format Data Label...
+-ChartFormatDataLabels			Format Data Labels...
+-ChartFormatDataLabelsAndSelect			Format Data Labels...
+-ChartFormatDataPoint			Format Data Point...
+-ChartFormatDataPointAndSelect			Format Data Point...
+-ChartFormatDataSeries			Format Data Series...
+-ChartFormatDataSeriesAndSelect			Format Data Series...
+-ChartFormatDataTable			Format Data Table...
+-ChartFormatDisplayUnit			Format Display Unit...
+-ChartFormatDownBars			Format Down Bars...
+-ChartFormatDropLines			Format Drop Lines...
+-ChartFormatErrorBars			Format Error Bars...
+-ChartFormatFloor			Format Floor...
+-ChartFormatGridlines			Format Gridlines...
+-ChartFormatHighLowLine			Format High-Low Lines...
+-ChartFormatLeaderLines			Format Leader Lines...
+-ChartFormatLegend			Format Legend...
+-ChartFormatLegendEntry			Format Legend Entry...
+-ChartFormatMajorGridlinesAndSelect			Format Major Gridlines...
+-ChartFormatMinorGridlinesAndSelect			Format Minor Gridlines...
+-ChartFormatParetoLine			Format Pareto Line...
+-ChartFormatPlotArea			Format Plot Area...
+-ChartFormatSelection	x		Format Selection
+-ChartFormatSeriesLine			Format Series Lines...
+-ChartFormatSideWall			Format Side Wall...
+-ChartFormatTrendline			Format Trendline...
+-ChartFormatTrendlineAndSelect			Format Trendline...
+-ChartFormatTrendlineLabel			Format Trendline Label...
+-ChartFormatUpBars			Format Up Bars...
+-ChartFormatWalls			Format Walls...
+-ChartGridlineOptionsDialog	x		More Gridline Options...
+-ChartGridlines			Gridlines
+-ChartGridlinesGallery			Gridlines
+ChartInsert			Chart...
+-ChartInsertDataField			Insert Data Label Field
+ChartInsertGalleryNew			Recommended Charts
+-ChartLayoutGallery			Quick Layout
+-ChartLegend			Legend
+-ChartLegendOptionsDialogDialog	x		More Legend Options...
+-ChartLines			Lines
+-ChartMajorGridlinesAdd			Add Major Gridlines
+-ChartMinorGridlinesAdd			Add Minor Gridlines
+-ChartName			Chart Name
+-ChartNameLabel			Chart Name:
+-ChartNavDrillDownDrillUpMenu			Drill Down/Drill Up
+-ChartPlacement	x		Move Chart...
+-ChartPlotArea			Plot Area
+-ChartPlotAreaOptionsDialog			More Plot Area Options...
+-ChartPrimaryHorizontalAxis			Primary Horizontal Axis
+-ChartPrimaryHorizontalAxisOptionsDialog			More Primary Horizontal Axis Options...
+-ChartPrimaryHorizontalAxisTitle			Primary Horizontal Axis Title
+-ChartPrimaryHorizontalAxisTitleOptionsDialog			More Primary Horizontal Axis Title Options...
+-ChartPrimaryHorizontalGridlines			Primary Horizontal Gridlines
+-ChartPrimaryHorizontalGridlinesOptionsDialog			More Primary Horizontal Gridlines Options...
+-ChartPrimaryVerticalAxis			Primary Vertical Axis
+-ChartPrimaryVerticalAxisOptionsDialog			More Primary Vertical Axis Options...
+-ChartPrimaryVerticalAxisTitle			Primary Vertical Axis Title
+-ChartPrimaryVerticalAxisTitleOptionsDialog			More Primary Vertical Axis Title Options...
+-ChartPrimaryVerticalGridlines			Primary Vertical Gridlines
+-ChartPrimaryVerticalGridlinesOptionsDialog			More Primary Vertical Gridlines Options...
+-ChartPropertiesInTooltips			Show properties in tooltips
+-ChartQuickExplore			Quick Explore
+-ChartResetToMatchStyle	x		Reset to Match Style
+-ChartSaveTemplates			Save as Template...
+-ChartSecondaryHorizontalAxis			Secondary Horizontal Axis
+-ChartSecondaryHorizontalAxisOption			More Secondary Horizontal Axis Options...
+-ChartSecondaryHorizontalAxisTitle			Secondary Horizontal Axis Title
+-ChartSecondaryHorizontalAxisTitleOptionsDialog			More Secondary Horizontal Axis Title Options...
+-ChartSecondaryHorizontalGridlines			Secondary Horizontal Gridlines
+-ChartSecondaryHorizontalGridlinesOptionsDialog			More Secondary Horizontal Gridlines Options...
+-ChartSecondaryVerticalAxis			Secondary Vertical Axis
+-ChartSecondaryVerticalAxisOptionsDialog			More Secondary Vertical Axis Options...
+-ChartSecondaryVerticalAxisTitle			Secondary Vertical Axis Title
+-ChartSecondaryVerticalAxisTitleOptionsDialog			More Secondary Vertical Axis Title Options...
+-ChartSecondaryVerticalGridlines			Secondary Vertical Gridlines
+-ChartSecondaryVerticalGridlinesOptionsDialog			More Secondary Vertical Gridlines Options...
+-ChartSeriesTypeChange			Change Series Chart Type...
+-ChartShowBigPicture			
+-ChartShowDataContextualMenu			Edit Data in Excel
+-ChartShowDataGrid			Edit Data
+-ChartShowHideLevelsMenu			Show/Hide Levels
+-ChartSortAscending			Sort Smallest to Largest
+-ChartSortDescending			Sort Largest to Smallest
+-ChartSortReset			Reset to data
+-ChartSortRightClickMenu			Sort
+-ChartSourceDataContextualMenu			Select Data...
+-ChartStylesGallery			Quick Styles
+-ChartSwitchRowColumn	x		Switch Row/Column
+-ChartTitle			Chart Title
+-ChartTitleOptionsDialog	x		More Title Options...
+-ChartTrendline			Trendline
+-ChartTrendlineAdd			Add Trendline...
+-ChartTrendlineOptionsDialog	x		More Trendline Options...
+ChartTypeAllInsertDialog			All Chart Types...
+ChartTypeColumnInsertDialog	x		More Column Charts...
+ChartTypeColumnInsertGallery			Insert Column or Bar Chart
+ChartTypeComboInsertDialog			Create Custom Combo Chart...
+ChartTypeComboInsertGallery			Insert Combo Chart
+ChartTypeCustomVisualInsertDialog			More Custom Visuals...
+ChartTypeCustomVisualInsertGallery			Insert Custom Visual
+ChartTypeHierarchyInsertDialog	x		More Hierarchy Charts...
+ChartTypeHierarchyInsertGallery			Insert Hierarchy Chart
+ChartTypeLineInsertDialog	x		More Line Charts...
+ChartTypeLineInsertGallery			Insert Line or Area Chart
+ChartTypeMapsInsertDialog			More Map Charts
+ChartTypeMapsInsertGallery			Maps
+ChartTypePieInsertDialog	x		More Pie Charts...
+ChartTypePieInsertGallery			Insert Pie or Doughnut Chart
+ChartTypeScatterInsertDialog	x		More Scatter Charts...
+ChartTypeStatisticalInsertDialog	x		More Statistical Charts...
+ChartTypeStatisticalInsertGallery			Insert Statistic Chart
+ChartTypeStockInsertDialog	x		More Stock Charts...
+ChartTypeWaterfallInsertChartGallery			Insert Waterfall, Funnel, Stock, Surface, or Radar Chart
+ChartTypeXYScatterInsertGallery			Insert Scatter (X, Y) or Bubble Chart
+-ChartUpDownBars			Up/Down Bars
+-ChartUpDownBarsOptionsDialog	x		More Up/Down Bars Options...
+-ChartWall			Chart Wall
+-ChartWallOptionsDialog			More Walls Options...
+-ChartWaterfallSetAsTotal			Set as Total
+-ChartWaterfallUnsetTotal			Clear Total
+CheckForUpdates			Check for Updates
+CheckPerformance			Check Performance
+CircularReferences			Circular References
+ClassifyLabelProtect			Sensitivity
+CleanupWorkbook			
+ClearAll	x		Clear All
+ClearComments			Clear Comments
+ClearContents	x		Clear Contents
+ClearFormats	x		Clear Formats
+ClearMenu			Clear
+ClearThreadedCommentsAndNotes	x		Clear Comments and Notes
+ClipArtInsert		t	Clip Art...
+ClipArtInsertDialog			Online Pictures...
+-ClosePath		t	Close Path
+CloudFixItHub		g	
+CloudSkyDriveUpsellGroup		g	
+CodeEdit			Code
+Collaborate		t	Share
+CollaborateActivity		t	Version History
+CollaborateChanges			
+CollaborateComments		t	Comments
+CollapseArrays		t	
+ColonSign			Colon
+-ColorPickerChartLineStyles	x		Picture Border
+ColumnWidth	x		Column Width...
+ColumnWidthAutoFit	x		AutoFit Column Width
+ColumnWidthDefault	x		Default Width...
+ColumnsHide	x		Hide Columns
+ColumnsUnhide	x		Unhide Columns
+ComAddInsDialog	x		COM Add-ins...
+CombineCharacters		t	Yoko-Gumi
+CommaSign			Comma
+CommaStyle	x		Comma Style
+CompareAndMergeWorkbooks			Compare and Merge Workbooks...
+ConditionalFormattingAboveAverage	x		Above Average...
+ConditionalFormattingBelowAverage	x		Below Average...
+ConditionalFormattingBottomNItems	x		Bottom 10 Items...
+ConditionalFormattingBottomNPercent	x		Bottom 10 %...
+ConditionalFormattingClearMenu			Clear Rules
+ConditionalFormattingClearPivotTable			Clear Rules from This PivotTable
+ConditionalFormattingClearSelectedCells	x		Clear Rules from Selected Cells
+ConditionalFormattingClearSheet	x		Clear Rules from Entire Sheet
+ConditionalFormattingClearTable	x		Clear Rules from This Table
+ConditionalFormattingColorScalesGallery			Color Scales
+ConditionalFormattingColorScalesMore	x		More Rules...
+ConditionalFormattingDataBarsGallery			Data Bars
+ConditionalFormattingDataBarsMoreOptions	x		More Rules...
+ConditionalFormattingHighlightBetween	x		Between...
+ConditionalFormattingHighlightCellsMenu			Highlight Cells Rules
+ConditionalFormattingHighlightDateOccuring	x		A Date Occurring...
+ConditionalFormattingHighlightDuplicateValues	x		Duplicate Values...
+ConditionalFormattingHighlightEqualTo	x		Equal To...
+ConditionalFormattingHighlightGreaterThan	x		Greater Than...
+ConditionalFormattingHighlightLessThan	x		Less Than...
+ConditionalFormattingHighlightRulesMore	x		More Rules...
+ConditionalFormattingHighlightTextContaining	x		Text that Contains...
+ConditionalFormattingIconSetsGallery			Icon Sets
+ConditionalFormattingIconSetsMore	x		More Rules...
+ConditionalFormattingMenu			Conditional Formatting
+ConditionalFormattingNewRule	x		New Rule...
+ConditionalFormattingTopBottomMenu			Top/Bottom Rules
+ConditionalFormattingTopBottomMore	x		More Rules...
+ConditionalFormattingTopNItems	x		Top 10 Items...
+ConditionalFormattingTopNPercent	x		Top 10 %...
+ConditionalFormattingsManage	x		Manage Rules...
+ConnectionProperties			Connection Properties...
+Connections			Connections
+Consolidate	x		Consolidate...
+ConstrainNumeric			Constrain Numeric
+ContactUs			Contact Support...
+-ContextMenu3DModel			
+-ContextMenuActiveXControl			
+-ContextMenuAutoFill			
+-ContextMenuCell			
+-ContextMenuCellLayout			
+-ContextMenuChartArea			
+-ContextMenuChartAxis			
+-ContextMenuChartAxisLabel			
+-ContextMenuChartAxisTitle			
+-ContextMenuChartBackWall			
+-ContextMenuChartDataLabel			
+-ContextMenuChartDataLabels			
+-ContextMenuChartDataPoint			
+-ContextMenuChartDataSeries			
+-ContextMenuChartDataTable			
+-ContextMenuChartDisplayUnit			
+-ContextMenuChartDownBars			
+-ContextMenuChartDropLines			
+-ContextMenuChartErrorBars			
+-ContextMenuChartFloor			
+-ContextMenuChartGridlines			
+-ContextMenuChartHighLowLine			
+-ContextMenuChartLeaderLines			
+-ContextMenuChartLegend			
+-ContextMenuChartLegendEntry			
+-ContextMenuChartParetoLine			
+-ContextMenuChartPlotArea			
+-ContextMenuChartSeriesLine			
+-ContextMenuChartSideWall			
+-ContextMenuChartTitle			
+-ContextMenuChartTrendline			
+-ContextMenuChartTrendlineLabel			
+-ContextMenuChartUpBars			
+-ContextMenuChartWalls			
+-ContextMenuColumn			
+-ContextMenuColumnLayout			
+-ContextMenuColumnTouch			
+-ContextMenuConnectorClassic			
+-ContextMenuCurve			
+-ContextMenuCurveNode			
+-ContextMenuCurveSegment			
+-ContextMenuDesktop			
+-ContextMenuDialogPly			
+-ContextMenuDrawnObject			
+-ContextMenuFormControl			
+-ContextMenuFormulaBar			
+-ContextMenuFormulaDropdown			
+-ContextMenuGraphic			
+-ContextMenuGraphicsCompatibility			
+-ContextMenuInk			
+-ContextMenuListRange			
+-ContextMenuListRangeLayout			
+-ContextMenuMacroCell			
+-ContextMenuObjectEditPoint			
+-ContextMenuObjectEditSegment			
+-ContextMenuObjectsGroup			
+-ContextMenuOfficeWebExtension			
+-ContextMenuOleObject			
+-ContextMenuPhoneticEdit			
+-ContextMenuPicture			
+-ContextMenuPictureClassic			
+-ContextMenuPivotTable			
+-ContextMenuPivotTableSimpleTouch			
+-ContextMenuPivotTableTouch			
+-ContextMenuPreviewer			
+-ContextMenuQuery			
+-ContextMenuQueryLayout			
+-ContextMenuRightDragDrop			
+-ContextMenuRow			
+-ContextMenuRowLayout			
+-ContextMenuRowTouch			
+-ContextMenuShape			
+-ContextMenuShapeConnector			
+-ContextMenuShapeFreeform			
+-ContextMenuSlicer			
+-ContextMenuSmartArtBackground			
+-ContextMenuSmartArtContentPane			
+-ContextMenuSmartArtEdit1DShape			
+-ContextMenuSmartArtEdit1DShapeText			
+-ContextMenuSmartArtEditSmartArt			
+-ContextMenuSmartArtEditText			
+-ContextMenuTextEdit			
+-ContextMenuTimeSlicer			
+-ContextMenuTimeSlicerLevel			
+-ContextMenuTitleBar			
+-ContextMenuWorkbook			
+-ContextMenuWorkbookPly			
+-ContextMenuXmlRange			
+-ContextMenuXmlRangeLayout			
+ContrastLess			Less Contrast
+ContrastMore			More Contrast
+ControlProperties			Properties
+ControlsGallery			Insert
+ConvertComments	x		Convert to Comments
+ConvertTextToTable	x		Text to Columns...
+-ConvertToExcelValues		t	Excel Value
+ConvertToLinkedEntity			Data Types
+Copilot			
+Copy	x		Copy
+CopyAsPicture			Copy as Picture...
+CopySplitButton	x		Copy
+-CornerVertex		t	Corner Point
+CreatePivotTableFromDataModel			From Data Model
+CreatePivotTableFromExternalDataSource			From External Data Source
+CreatePivotTableFromTableRange	x		From Table/Range
+-CreateVisioDataVisualizer			Export Table to Visio Diagram...
+CustomViews			Custom Views
+Cut	x		Cut
+DarkModeOn		t	Switch Modes
+DarkShading			Dark Shading
+DataCleansing			
+DataFormExcel			Form...
+DataFromClipboardImage			Picture From Clipboard
+DataFromPicture			From Picture
+DataFromScreenshot			Picture From File...
+DataModelManage			Manage Data Model
+DataRangeProperties			Properties
+DataTable	x		Data Table...
+DataTypeIcons		t	Data Type Icons
+DataValidation	x		Data Validation...
+DataValidationCircleInvalid	x		Circle Invalid Data
+DataValidationClearValidationCircles	x		Clear Validation Circles
+DataValidationMenu			Data Validation...
+DatabaseQueryNew			New Database Query...
+DecimalsDecrease	x		Decrease Decimal
+DecimalsIncrease	x		Increase Decimal
+-DeleteNode			Delete Point
+-DeleteSegment			Delete Segment
+DesignMode		t	Design Mode
+DiagrammingOnline			Ink to Shape
+DisableGdiHWAcceleration		t	
+DivisionSign			Division Sign
+DocuemntVersionHistory		g	
+DocumentLocation			Address:
+DollarSign			Dollar Sign
+DrawInkMode		t	Draw
+DrawingCanvasExpand			Expand
+DrawingCanvasFit			Fit
+DrawingCanvasResize			Resize
+EditLinks			Edit Links
+EditQuery			Edit Query...
+EqualSign			Equal Sign
+-EquationAccentGallery			Accent
+-EquationDelimiterGallery			Bracket
+-EquationFractionGallery			Fraction
+-EquationFunctionGallery			Function
+-EquationInsertGallery			Equation
+EquationInsertNew			Insert New Equation
+-EquationIntegralGallery			Integral
+-EquationLargeOperatorGallery			Large Operator
+-EquationLimitGallery			Limit and Log
+-EquationLinearFormat			Linear
+-EquationMatrixGallery			Matrix
+-EquationNormalText		t	Normal Text
+-EquationOperatorGallery			Operator
+-EquationOptions			Equation Options...
+-EquationOptionsGallery			Math Options
+-EquationProfessional			Professional
+-EquationRadicalGallery			Radical
+-EquationScriptGallery			Script
+-EquationSymbolsInsertGallery			Equation Symbols
+ErrorChecking	x		Error Checking...
+ErrorCheckingMenu			Error Checking...
+ExchangeFolder			Exchange Folder...
+-ExitEditCurve			Exit Edit Point
+ExitSheetView			Exit
+ExponentiationSign			Exponentiation Sign
+ExtensibilityExperimentation			
+-FifthCorrectionAlternative			(No Suggestion)
+FileAddDigitalSignature			Add a Digital Signature
+FileCheckIn			Check In
+FileCheckOut			Check Out
+FileCheckOutDiscard			Discard Check Out
+FileClose	x		Close
+FileCloseAll			Close All
+FileCompatibilityChecker			Check Compatibility
+FileCreateDocumentWorkspace		t	Create Document Workspace
+FileDiscardCachedChanges			Discard Changes
+FileDocumentEncrypt		t	Encrypt Document
+FileDocumentInspect			Inspect Document
+FileDocumentManagementInformation		t	Document Management Information
+FileEmailAsPdfEmailAttachment			E-mail as PDF Attachment
+FileEmailAsXpsEmailAttachment			E-mail as XPS Attachment
+FileExcelServicesOptions			Publish Options
+FileExit			Exit
+FileInternetFax			Internet Fax
+FileLinksToFiles			Edit Links to Files
+FileMarkAsFinal		t	Mark as Final
+FileMarkAsReadOnlyRecommended		t	Always Open Read-Only
+FileNew	x		New
+FileNewDefault			New
+FileOpen	x		Open
+FileOpenRecentFile			Open Recent File...
+FileOpenUsingBackstage			Open
+FilePermission			Permission
+FilePermissionDoNotDistribute		t	Restricted Access
+FilePermissionRestrictAs			Manage Credentials
+FilePermissionRestrictMenu			Restrict Permission
+FilePermissionUnrestricted		t	Unrestricted Access
+FilePermissionView			View Permission
+FilePrepareMenu			Prepare
+FilePrint			Print
+FilePrintMenu			Preview and Print
+FilePrintPreview			Print Preview
+FilePrintQuick			Quick Print
+FileProperties		t	Properties
+FilePublishAsWebPage			Publish as Web Page...
+FilePublishExcelServices			Publish to Excel Services...
+FileSave	x		Save
+FileSaveACopy			Save a Copy
+FileSaveAs	x		Save As
+FileSaveAsExcel97_2003			Excel 97-2003 Workbook
+FileSaveAsExcelOpenDocumentSpreadsheet			OpenDocument Spreadsheet
+FileSaveAsExcelXlsb			Binary Workbook
+FileSaveAsExcelXlsx			Workbook
+FileSaveAsExcelXlsxMacro			Macro-Enabled Workbook
+FileSaveAsMenu			Save As Other Format
+FileSaveAsOtherFormats			Save As
+FileSaveAsPdfOrXps			Publish as PDF or XPS
+FileSaveAsWebPage			Single Web Page (*.mht)
+FileSaveToDocumentManagementServer			Document Management Server
+FileSendAsAttachment			Email
+FileSendMenu			Send
+FileServerTasksMenu			Server
+FileStartWorkflow			Workflows
+FileTypeChange			
+FileTypes			
+FileUpdate			Update File
+FileVersionHistory			View Version History
+FileViewDigitalSignatures		t	View Signatures
+FileWorkflowTasks			View Workflow Tasks
+FillAcrossWorksheets	x		Across Worksheets...
+FillDown	x		Down
+FillJustify			Justify
+FillLeft	x		Left
+FillMenu			Fill
+FillRight	x		Right
+FillSeries	x		Series...
+FillUp	x		Up
+Filter	x	t	Filter
+FilterReapply	x		Reapply
+FindDialogExcel	x		Find...
+FindTellMe			
+FingerPaintingMode		t	Draw with Touch
+-FirstCorrectionAlternative			(No Suggestion)
+FixItHub		g	
+FlyoutAnchorInsertPictures			
+FlyoutAnchorPowerQueryCombine			
+FlyoutAnchorPowerQueryCombineSubscription			Combine Queries
+FlyoutAnchorPowerQueryNewQuery			
+FlyoutAnchorPowerQueryNewQuerySubscription			New Query
+-FlyoutAnchorPowerQueryRefresh			Refresh
+FocusActiveCell	x	t	Focus Cell
+Font	x		Font
+FontColorCycle			Color
+FontColorMoreColorsDialogExcel	x		More Colors...
+FontColorPicker	x		Font Color
+-FontDialog			Font...
+FontShadingColorMoreColorsDialog	x		More Colors...
+FontSize	x		Font Size:
+FontSizeDecrease	x		Decrease Font Size
+FontSizeIncrease	x		Increase Font Size
+ForecastInsert			Forecast Sheet
+FormControlButton			Button
+FormControlCheckBox			Check Box
+FormControlCombinationDropDownEdit			Combination Drop-Down Edit
+FormControlCombinationListEdit			Combination List-Edit
+FormControlComboBox			Combo Box
+FormControlEditBox			Edit Box
+FormControlGroupBox			Group Box
+FormControlLabel			Label
+FormControlListBox			List Box
+FormControlRadioButton			Option Button
+FormControlScrollBar			Scroll Bar
+FormControlSpinner			Spinner
+-FormatAsTableAccessibleGallery			Format as Table
+FormatAsTableGallery			Format as Table
+FormatCellsDialog	x		Format Cells...
+FormatCellsFontDialog	x		Format Cell Font
+FormatCellsMenu			Format
+FormatCellsNumberDialog	x		Format Cell Number
+-FormatDialog3DModel			Format 3D Model...
+FormatPainter	x		Format Painter
+FormulaEvaluate	x		Evaluate Formula
+FormulaMoreFunctionsMenu			More Functions
+-FourthCorrectionAlternative			(No Suggestion)
+FreezeFirstColumn	x		Freeze First Column
+FreezePanes	x		Freeze Panes
+FreezeTopRow	x		Freeze Top Row
+FunctionWizard	x		Insert Function...
+FunctionsAzureInsertGallery			
+FunctionsCompatibility			Compatibility
+FunctionsCubeInsertGallery			Cube
+FunctionsDateTimeInsertGallery			Date & Time
+FunctionsEngineeringInsertGallery			Engineering
+FunctionsFinancialInsertGallery			Financial
+FunctionsInformationInsertGallery			Information
+FunctionsLogicalInsertGallery			Logical
+FunctionsLookupReferenceInsertGallery			Lookup & Reference
+FunctionsMathTrigInsertGallery			Math & Trig
+FunctionsRecentlyUsedtInsertGallery			Recently Used
+FunctionsStatisticalInsertGallery			Statistical
+FunctionsTextInsertGallery			Text
+FunctionsWebInsertGallery			Web
+-Gallery3DModelViewPresets			Views
+-GalleryAccessibleCellStyles			Cell Styles
+-GalleryAccessiblePivotTableStyles			PivotTable Styles
+-GalleryAccessibleTableStyles			Table Styles
+-GalleryAccessibleThemeStyles			Quick Styles
+-GallerySketchyShapes			Sketched
+GenerateAutoAltText			Suggest a description for me
+GetExternalDataExistingConnections			Existing Connections
+GetExternalDataFromAccess			From Access
+GetExternalDataFromOtherSources			From Other Sources
+GetExternalDataFromText			From Text
+GetExternalDataFromWeb			From Web
+GetExternalDataImportClassic			Import External Data
+GetPowerQueryAppend			Append
+GetPowerQueryDataFromAccessDatabase			From Microsoft Access Database
+GetPowerQueryDataFromActiveDirectory			From Active Directory
+GetPowerQueryDataFromAzure			
+GetPowerQueryDataFromAzureDataLakeStore			
+GetPowerQueryDataFromAzureDataLakeStoreGen2			From Azure Data Lake Storage Gen2
+GetPowerQueryDataFromAzureDataWarehouse			From Azure Synapse Analytics
+GetPowerQueryDataFromAzureSqlDatabase			From Azure SQL Database
+GetPowerQueryDataFromAzureSubscription			From Azure
+GetPowerQueryDataFromCsv			From CSV
+GetPowerQueryDataFromDatabase			
+GetPowerQueryDataFromDatabaseSubscription			From Database
+GetPowerQueryDataFromDynamicsCRM			From Dynamics 365 (online)
+GetPowerQueryDataFromEmptyFormula			Blank Query
+GetPowerQueryDataFromExcel			From Excel Workbook
+GetPowerQueryDataFromFile			
+GetPowerQueryDataFromFileSubscription			From File
+GetPowerQueryDataFromFolder			From Folder
+GetPowerQueryDataFromHdfsFile			From Hadoop File (HDFS)
+GetPowerQueryDataFromIbmDb2Database			From IBM Db2 Database
+GetPowerQueryDataFromJson			From JSON
+GetPowerQueryDataFromMicrosoftExchange			From Microsoft Exchange
+GetPowerQueryDataFromMicrosoftExchangeOnline			From Microsoft Exchange Online
+GetPowerQueryDataFromMySqlDatabase			From MySQL Database
+GetPowerQueryDataFromODBC			From ODBC
+GetPowerQueryDataFromODataFeed			From OData Feed
+GetPowerQueryDataFromOLEDB			From OLEDB
+GetPowerQueryDataFromOnlineServices			
+GetPowerQueryDataFromOnlineServicesSubscription			From Online Services
+GetPowerQueryDataFromOracleDatabase			From Oracle Database
+GetPowerQueryDataFromOtherSource			
+GetPowerQueryDataFromOtherSourceSubscription			From Other Sources
+GetPowerQueryDataFromPostgreSqlDatabase			From PostgreSQL Database
+GetPowerQueryDataFromSalesforceObjects			From Salesforce Objects
+GetPowerQueryDataFromSalesforceReports			From Salesforce Reports
+GetPowerQueryDataFromSapHanaDatabase			From SAP HANA Database
+GetPowerQueryDataFromSharePointFolder			From SharePoint Folder
+GetPowerQueryDataFromSharePointList			From SharePoint List
+GetPowerQueryDataFromSharePointOnlineList			From SharePoint Online List
+GetPowerQueryDataFromSqlServerASServices			From SQL Server Analysis Services Database
+GetPowerQueryDataFromSqlServerDatabase			From SQL Server Database
+GetPowerQueryDataFromSybaseDatabase			From Sybase Database
+GetPowerQueryDataFromTeradataDatabase			From Teradata Database
+GetPowerQueryDataFromText			From Text
+GetPowerQueryDataFromWeb			From Web
+GetPowerQueryDataFromWindowsAzureBlob			From Azure Blob Storage
+GetPowerQueryDataFromWindowsAzureHdInsight			From Azure HDInsight (HDFS)
+GetPowerQueryDataFromWindowsAzureTable			From Azure Table Storage
+GetPowerQueryDataFromXml			From XML
+GetPowerQueryDataSourceSettings			Data Source Settings...
+GetPowerQueryExcelDataFromTable			From Table
+GetPowerQueryGetTransformDataFromAnalysisServices			From Analysis Services
+GetPowerQueryGetTransformDataFromDatabaseSubscription			
+GetPowerQueryGetTransformDataFromFile			
+GetPowerQueryGetTransformDataFromMicrosoftQuery			
+GetPowerQueryGetTransformDataFromOtherSource			
+GetPowerQueryGetTransformDataFromSqlServerASServices			From SQL Server Analysis Services Database (Import)
+GetPowerQueryGetTransformDataFromTable			From Table/Range
+GetPowerQueryGetTransformDataFromText			From Text/CSV
+GetPowerQueryGetTransformDataLegacyWizard			Legacy Wizards
+GetPowerQueryMerge			Merge
+-GetPowerQueryRefresh			Refresh
+GetTransformExistingConnections			Existing Connections
+-GlowColorMoreColorsDialog			More Colors...
+-GlowColorPicker			More Glow Colors
+-GlowsMoreOptions			Glow Options...
+GoTo	x		Go To...
+GoToComments			Comments
+GoToCommentsLegacy	x		Notes
+GoToConditionalFormatting	x		Conditional Formatting
+GoToConstants	x		Constants
+GoToDataValidation	x		Data Validation
+-GoToFooter			Go to Footer
+GoToFormulas	x		Formulas
+-GoToHeader			Go to Header
+GoToSpecial	x		Go To Special...
+GoalSeek	x		Goal Seek...
+-GradientGallery			Gradient
+-GraphicChangeMenu			Change Graphic
+-GraphicsColorPicker			Graphics Fill
+-GraphicsEffectsMenu			Graphics Effects
+-GraphicsFormatDialog			Format Graphic...
+-GraphicsOutlineColorPicker			Graphics Outline
+-GraphicsStylesGallery			Graphics Styles
+GridlinesExcel	x	t	View
+GridlinesLabel			Gridlines
+Group3DEffects		g	3-D Effects
+-Group3DModelPlay		g	Play 3D
+-Group3DModelSize		g	Size
+-Group3DModelStyles		g	3D Model Views
+GroupAIAssistance		g	Assistance
+GroupARMPreview		g	
+GroupAboutOfficeProducts		g	
+GroupAccessibility		g	Accessibility
+-GroupAccessibleAuthoringColor		g	Color
+-GroupAccessibleAuthoringFormat		g	Format
+-GroupAccessibleAuthoringNames		g	Names
+-GroupAccessibleAuthoringResources		g	Resources
+-GroupAccessibleAuthoringReview		g	Review
+-GroupAccessibleAuthoringStyle		g	Style
+GroupActivation		g	
+GroupAddInsCustomToolbars		g	Custom Toolbars
+GroupAddInsMenuCommands		g	Menu Commands
+GroupAddInsToolbarCommands		g	Toolbar Commands
+GroupAddLocation		g	
+GroupAddLocationLocal		g	
+GroupAddins		g	Add-ins
+-GroupAdjust3DModel		g	Adjust
+GroupAlignmentExcel		g	Alignment
+-GroupAltText		g	Accessibility
+GroupAppShare		g	
+GroupArrange		g	Arrange
+-GroupArrangeWith3DEditor		g	Arrange
+-GroupBIVisualTools		g	
+GroupBackgroundRemovalClose		g	Close
+GroupBackgroundRemovalMode		g	Refine
+GroupBackstageIdentity		g	
+GroupBackstagePrivacy		g	
+GroupBackstageSignIn		g	
+GroupBackstageSignInDisabled		g	
+GroupCalculation		g	Calculation
+GroupCellControls		g	Controls
+GroupCells		g	Cells
+GroupChangesExcel		g	
+-GroupChartAnalysis		g	Analysis
+-GroupChartAxes		g	Axes
+-GroupChartBackground		g	Background
+-GroupChartCurrentSelection		g	Current Selection
+-GroupChartData		g	Data
+-GroupChartLabels		g	Labels
+-GroupChartLayouts		g	Chart Layouts
+-GroupChartLocation		g	Location
+-GroupChartProperties		g	Properties
+-GroupChartShapeStyles		g	Shape Styles
+-GroupChartShapes		g	Insert
+-GroupChartStyles		g	Chart Styles
+-GroupChartType		g	Type
+GroupCheckIn		g	
+GroupClassifyLabelProtect		g	Sensitivity
+GroupClickToRunUpdateStatus		g	
+GroupClipboard		g	Clipboard
+GroupCloudGettingStartedOpenMRUPlacesOrNavSlab		g	
+GroupCode		g	Code
+GroupComments		g	Comments
+GroupCommentsLegacy		g	Notes
+GroupConnections		g	Connections
+GroupControls		g	Controls
+GroupCreatePdfOrXpsDocument		g	
+GroupCreatePdfOrXpsDocumentSlab		g	
+GroupDataQueriesAndConnections		g	
+GroupDataQueriesAndConnectionsWorkbookLinks		g	Queries & Connections
+GroupDataTools		g	Data Tools
+GroupDebug		g	Debug
+GroupDocumentProperties		g	
+GroupDrawBorders		g	Draw Borders
+GroupDrawWithTouch		g	Touch
+GroupDrawingTools		g	Drawing Tools
+GroupDynamicSaveCloudServiceProvider		g	
+GroupDynamicSaveLocalServiceProvider		g	
+GroupDynamicSavePinnableCloudServiceProvider		g	
+GroupDynamicServiceProvider		g	
+GroupEditingExcel		g	Editing
+-GroupEquationStructures		g	Structures
+-GroupEquationSymbols		g	Symbols
+-GroupEquationTools		g	Tools
+GroupExcelCommunity		g	Community
+GroupFileConvert		g	
+GroupFileSave		g	
+GroupFont		g	Font
+GroupForecast		g	Forecast
+GroupFormulaAuditing		g	Formula Auditing
+GroupFunctionLibrary		g	Function Library
+GroupGetExternalData		g	Get External Data
+GroupGettingStartedOpenMRUPlacesOrNavSlab		g	
+GroupGettingStartedSaveAsMRUCloudPlacesOrNavSlab		g	
+GroupGettingStartedSaveAsMRULocalPlacesOrNavSlab		g	
+GroupGettingStartedSaveAsMRUPlacesOrNavSlab		g	
+-GroupGraphicsSize		g	Size
+-GroupGraphicsStyles		g	Graphics Styles
+-GroupHeaderFooter		g	Header & Footer
+-GroupHeaderFooterElements		g	Header & Footer Elements
+-GroupHeaderFooterNavigation		g	Navigation
+-GroupHeaderFooterOptions		g	Options
+GroupHelpAndSupport		g	Help
+GroupHomePowerOptions		g	Power Options
+-GroupIcons		g	Change
+GroupIdeas		g	
+-GroupImagePlay		g	Play GIF
+GroupInk		g	Ink
+GroupInkClose		g	Close
+GroupInkConvertOneNote		g	Convert
+-GroupInkFormat		g	Format
+-GroupInkPens		g	Pens
+GroupInkSelect		g	Select
+GroupInputMode		g	Input Mode
+GroupInsertChartsExcel		g	Charts
+GroupInsertComments		g	Comments
+GroupInsertIllustrations		g	Illustrations
+GroupInsertLinks		g	Links
+GroupInsertSymbols		g	Symbols
+GroupInsertTablesExcel		g	Tables
+GroupInsertText		g	Text
+GroupInsights		g	Insights
+GroupLanguage		g	Language
+GroupLineage		g	Changes
+GroupLineageClearHistory		g	
+GroupLinkedEntityConvert		g	Data Types
+GroupLocalGettingStartedOpenMRUPlacesOrNavSlab		g	
+GroupMacros		g	Macros
+GroupModernOpenPlaces		g	
+GroupNamedCells		g	Defined Names
+GroupNamedSheetView		g	Sheet View
+GroupNightMode		g	Dark Mode
+GroupNumber		g	Number
+GroupOfficeBranding		g	
+GroupOfficeExtension		g	Add-ins
+GroupOfficeExtensionsAddinFlyout		g	Add-ins
+GroupOfficeInsider		g	Microsoft 365 Insider
+GroupOfficeInsiderAbout			
+GroupOfficeInsiderChannel			
+GroupOfficeInsiderHelp			
+GroupOfficeInsiderRegistration			
+GroupOfficeScripts		g	Office Scripts Gallery
+GroupOfficeSendFrown		g	
+GroupOfficeSendSmile		g	
+GroupOfficeSendSuggestion		g	
+GroupOfficeStart		g	
+GroupOpenPlaces			
+GroupOutline		g	Outline
+GroupPageLayoutScaleToFit		g	Scale to Fit
+GroupPageLayoutSheetOptions		g	Sheet Options
+GroupPageSetup		g	Page Setup
+GroupPenAndInkHelp		g	Help
+-GroupPens		g	Pens
+GroupPens2		g	Pens
+GroupPensOneNote		g	
+-GroupPensWrite		g	Write
+GroupPerformance		g	Performance
+GroupPermissions		g	
+-GroupPictureSize		g	Size
+-GroupPictureStyles		g	Picture Styles
+-GroupPictureTools		g	Adjust
+GroupPinnableCloudSaveAsAccessibility		g	
+GroupPinnableGettingStartedSaveAsMRUCloudPlacesOrNav		g	
+-GroupPivotActions		g	Actions
+-GroupPivotChartActions		g	Actions
+-GroupPivotChartActiveField		g	Active Field
+-GroupPivotChartCalculations		g	Calculations
+-GroupPivotChartData		g	Data
+-GroupPivotChartFilter		g	Filter
+-GroupPivotChartOptions		g	PivotChart
+-GroupPivotChartShowOrHide		g	Show/Hide
+-GroupPivotTableActiveField		g	Active Field
+-GroupPivotTableCalculations		g	Calculations
+-GroupPivotTableCalculationsDeprecated		g	Calculations
+-GroupPivotTableData		g	Data
+-GroupPivotTableGroup		g	Group
+-GroupPivotTableLayout		g	Layout
+-GroupPivotTableOptions		g	PivotTable
+-GroupPivotTableShowHide		g	Show
+-GroupPivotTableSort		g	Filter
+-GroupPivotTableStyleOptions		g	PivotTable Style Options
+-GroupPivotTableStyles		g	PivotTable Styles
+-GroupPivotTableTools		g	Tools
+GroupPowerAutomate		g	Power Automate
+GroupPowerMap		g	
+GroupPowerQueryData		g	
+GroupPowerQueryDataSubscription		g	Get & Transform
+GroupPowerQueryGetTransformData		g	
+GroupPowerQueryGetTransformDataSubscription19		g	Get & Transform Data
+-GroupPowerQueryQueryCombine		g	Combine
+-GroupPowerQueryQueryData		g	Edit
+-GroupPowerQueryQueryExport		g	Share
+-GroupPowerQueryQueryLoad		g	Load
+-GroupPowerQueryQueryManage		g	Reuse
+GroupPrepareForSharing		g	
+GroupPrintPreview		g	
+GroupPrintPreviewPreview		g	Preview
+GroupPrintPreviewPrint		g	Print
+GroupPrintPreviewZoom		g	Zoom
+GroupPrintProtectedView		g	
+GroupPrintSettings		g	
+GroupProofing		g	Proofing
+GroupProtectExcel		g	Protect
+GroupProtectedView		g	
+GroupPublishToExcelServices		g	
+GroupPythonChunk		g	
+GroupPythonChunkCommercialPreview		g	
+GroupPythonChunkConsumerPreview		g	
+GroupPythonChunkLFT		g	
+GroupReadOnly		g	
+GroupReadOnlyCached		g	
+GroupReadOnlyCachedOffline		g	
+GroupReadOnlyCheckOutRequired		g	
+GroupReadOnlyOffline		g	
+GroupReadOnlyServer		g	
+GroupRecentCloudPlaces		g	
+GroupRecentDocuments		g	
+GroupRecentDocumentsNew		g	
+GroupRecentLocalPlaces		g	
+GroupRecentPinnableCloudPlaces		g	
+GroupRecentPlaces		g	
+GroupRecoverUnsavedFiles		g	
+GroupScriptingTools		g	Scripting Tools
+GroupSecurityInformation		g	
+GroupSecurityWarning		g	
+GroupSendAsAttachment		g	
+GroupSendAsInternetFax		g	
+GroupSendAsLink		g	
+GroupSendAsPdf		g	
+GroupSendAsXps		g	
+GroupSendByInstantMessage		g	
+GroupSendUsingEmail		g	
+GroupShadowEffects		g	Shadow Effects
+-GroupShapeStyles		g	Shape Styles
+-GroupShapes		g	Insert Shapes
+-GroupShapesChart		g	Insert Shapes
+GroupShare			
+GroupSharedWithMeDocuments		g	
+GroupSharedWithMeDocumentsNew		g	
+GroupSignatures		g	
+-GroupSize		g	Size
+GroupSlicerInsert		g	Filters
+-GroupSlicerOptions		g	Slicer
+-GroupSlicerRowColumnSize		g	Buttons
+-GroupSlicerStyles		g	Slicer Styles
+-GroupSmartArtCreateGraphic		g	Create Graphic
+-GroupSmartArtLayouts		g	Layouts
+-GroupSmartArtQuickStyles		g	SmartArt Styles
+-GroupSmartArtReset		g	Reset
+-GroupSmartArtShapes		g	Shapes
+-GroupSmartArtSize		g	Size
+GroupSortFilter		g	Sort & Filter
+-GroupSparklineDataEdit		g	Sparkline
+-GroupSparklineDetailsShow		g	Show
+-GroupSparklineGroup		g	Group
+-GroupSparklineStyle		g	Style
+-GroupSparklineType		g	Type
+GroupSparklinesInsert		g	Sparklines
+GroupStyles		g	Styles
+-GroupTableExternalData		g	External Table Data
+-GroupTableProperties		g	Properties
+-GroupTableStyleOptions		g	Table Style Options
+-GroupTableStylesExcel		g	Table Styles
+-GroupTableTools		g	Tools
+GroupThemesExcel		g	Themes
+GroupThreadedComments		g	Comments
+GroupThumbnail		g	
+-GroupTimeSlicerOptions		g	Timeline
+-GroupTimeSlicerShowOptions		g	Show
+-GroupTimelineStyles		g	Timeline Styles
+GroupUpdateChannel		g	
+GroupUploadErrors		g	
+GroupVersions		g	
+GroupViewDebug		g	Debug
+GroupViewShowHide		g	Show
+GroupWhatsNewInOfficeProducts		g	
+GroupWindow		g	Window
+-GroupWordArtStyles		g	WordArt Styles
+GroupWorkbookViews		g	Workbook Views
+GroupWorkflowStart		g	
+GroupWorkflows		g	
+GroupWorkflowsUnavailable		g	
+GroupWrite		g	
+GroupXml		g	XML
+GroupZoom		g	Zoom
+GrupPolicyWarning		g	
+HangulHanjaConversion			Hangul Hanja Conversion...
+-HeaderFooterAlignMargins		t	Align with Page Margins
+-HeaderFooterCurrentDate			Current Date
+-HeaderFooterCurrentTimeInsert			Current Time
+-HeaderFooterDifferentFirstPageExcel		t	Different First Page
+-HeaderFooterDifferentOddEvenPageExcel		t	Different Odd & Even Pages
+-HeaderFooterFileNameInsert			File Name
+-HeaderFooterFilePathInsert			File Path
+-HeaderFooterFooterGallery			Footer
+-HeaderFooterFormatPicture			Format Picture
+-HeaderFooterHeaderGallery			Header
+HeaderFooterInsert			Header & Footer...
+-HeaderFooterNumberOfPagesInsert			Number of Pages
+-HeaderFooterPageNumberInsertExcel			Page Number
+-HeaderFooterPictureInsert			Picture
+-HeaderFooterScaleWithDocument		t	Scale with Document
+-HeaderFooterSheetNameInsert			Sheet Name
+HeadingsLabel			Headings
+Help	x		Help
+HelpTab		g	Help
+HideAndUnhideMenu			Hide & Unhide
+HideInk		t	Hide Ink
+HideInkSplitButton			Hide Ink
+HideRibbon		t	Hide the Ribbon
+HistoryTab			
+HomePageSlabCreateNew		g	
+HomePlaceRecommendedDocuments		g	
+-HyperlinkEdit			Edit Link
+HyperlinkInsert			Link
+-HyperlinkOpenDefaultSettingMenu			Set open default
+-HyperlinkOpenExcel			Open Link
+-HyperlinkOpenInMenu			Open with
+-HyperlinkOpenInNative			Desktop
+-HyperlinkOpenInWeb			Browser
+-HyperlinkRemove			Remove Link
+HyperlinksClear	x		Clear Hyperlinks
+HyperlinksRemove	x		Remove Hyperlinks
+IconInsertFromFile			Icons
+-ImagePlay			Play
+-ImeReconvert			Reconvert
+ImportAccessFileLegacy			From Access (Legacy)
+ImportTextFileLegacy			From Text (Legacy)
+InCellPictureCellFormat			
+InCellStarRating			
+IndentDecreaseExcel	x		Decrease Indent
+IndentIncreaseExcel	x		Increase Indent
+InitPyEditor			
+-InkBallpointPen		t	Pen
+InkColorMoreColorsDialog			More Ink Colors...
+-InkColorPicker			Color
+InkColorPicker2			Color
+InkCopyAsText			Copy Ink As Text
+InkDeleteAll			Delete All Ink in Workbook
+InkDeleteAllInk			Delete All Ink
+InkDeleteAllOnSheet			Delete All Ink on Sheet
+InkEquation			Ink Equation
+InkEraser		t	Stroke Eraser
+-InkFeltTipPen		t	Felt Tip Pen
+-InkHighlighter		t	Highlighter
+InkReplay		g	Replay
+InkSelect		t	
+InkStopInkingReadingView			Stop Inking
+InkToolbox			
+InkToolboxWithEraserAndLasso			Drawing Tools
+InkToolsClose			Close Ink Tools
+InkingStart			Start Inking
+Insert3DModelDefault			3D Models
+Insert3DModelDropdown			3D Models
+Insert3DModelFallback			3D Models
+Insert3DModelFromFile			This Device...
+Insert3DModelFromFileConsumer			
+Insert3DModelFromOnline			Stock 3D Models...
+Insert3DModelFromOnlineConsumer			
+InsertBuildingBlocksEquationsGallery			Equation
+InsertCellClipArtDialog			Online Pictures...
+InsertCellM365Picture			Stock Images...
+InsertCellMobilePicture			
+InsertCellPictureFromFile			This Device...
+InsertCellstMenu			Insert
+InsertInCellCheckbox	x		Checkbox
+InsertLinkGallery	x		Link
+InsertM365Picture			Stock Images...
+InsertMobilePicture			
+InsertNewComment	x		Comment
+InsertPicturePlaceInCellsMenu			Place in Cell
+InsertPicturePlaceOverCellsMenu			Place over Cells
+InsertPicturesInCellOverCellsMenu			Pictures
+InsertPivotTableDropdown	x		PivotTable
+InsertPivotTableSplit			PivotTable
+InsertPython			
+InsertPythonMenu			
+InsertTimeline			Timeline
+Insights			Smart Lookup
+Italic	x	t	Italic
+KeepBackgroundRemoval			Keep Changes
+KeepTemporarySheetView			Keep
+-LabelActiveField			Active Field:
+LassoSelect		t	
+LeaveReader			Enable Editing
+LightShading			Light Shading
+LineStylesDialog			More Lines...
+-LineThickness			Thickness
+LineThickness2			Thickness
+LineageClearHistory			Reset Changes Pane
+LineageShowChanges		t	Show Changes
+-LineageShowChangesFromSheetTab			Show Changes
+-LinkToSheet			Link to this Sheet
+LinkedEntityMoreDataBtn			
+ListSynchronize			Synchronize List
+LoadingCloudServicesGroup		g	
+LoadingServicesGroup		g	
+LocalSave			
+Lock	x	t	Lock Cell
+-MacroAssign			Assign Macro...
+MacroPlay	x		Macros
+MacroRecord			Record Macro...
+MacroRelativeReferences		t	Use Relative References
+MacroSecurity	x		Macro Security
+-MakeSegmentCurved			Curved Segment
+-MakeSegmentStraight			Straight Segment
+ManagePrivacy			Manage Settings
+ManageServices		g	
+MarginsCustomMargins	x		Custom Margins...
+MarginsShowHide		t	Show Margins
+MarkAsDecorative			Mark as decorative
+MdiChildSystemMenu			Document
+MenuAccessibility			Check Accessibility
+MenuMacros	x		Macros
+MenuPublish			Publish
+MergeCells	x		Merge Cells
+MergeCellsAcross	x		Merge Across
+MergeCenter	x	t	Merge & Center
+MergeCenterMenu	x		Merge & Center
+MinimizeRibbon	x	t	Collapse the Ribbon
+MinusSign			Minus Sign
+ModernSaveGroup		g	
+MoreControlsDialog			More Controls...
+-MoreCorrectionAlternatives			More...
+-MoreLines2			More Lines...
+-MoreTextureOptions			More Textures...
+MoveDocument			
+MsFormDelete			
+MsFormEdit			Edit Form
+MsFormInsert			New Form
+MsFormPreview			Preview Form
+MsFormSend			Send Form
+MultiplicationSign			Multiplication Sign
+NameCreateFromSelection	x		Create from Selection...
+NameDefine	x		Define Name...
+NameDefineMenu			Define Name
+NameManager	x		Name Manager
+NamePasteName	x		Paste Names...
+NameUseInFormula			Use in Formula
+-NamedSetManager			Manage Sets...
+NamesApply	x		Apply Names...
+NavigationPaneExcelFeature	x	t	Navigation
+NewCommentLegacy	x		New Note
+NewPivotChartSplitButton			PivotChart
+NewPivotTable			PivotTable
+NewScript			
+NewSheetView			New
+NewThreadedComment	x		New Comment
+NewWebQueryLegacy			From Web (Legacy)
+NextCommentLegacy	x		Next Note
+NextThreadedComment	x		Next Comment
+NoTcid			
+NumberFormatGallery	x		Number Format
+NumberFormatsDialog			More Number Formats...
+-NumberingGallery			Numbering
+-ObjectAddText			Add Text
+ObjectAlignMenu			Align
+-ObjectBorderOutlineColorMoreColorsDialog	x		More Outline Colors...
+ObjectBringForward	x		Bring Forward
+ObjectBringForwardMenu	x		Bring Forward
+ObjectBringToFront	x		Bring to Front
+ObjectBringToFrontMenu			Bring to Front
+-ObjectEditPoints		t	Edit Points
+-ObjectEditShapeMenu			Edit Shape
+-ObjectEditText			Edit Text
+-ObjectEffectGlowGallery			Glow
+-ObjectEffectPresetGallery			Preset
+-ObjectEffectShadowGallery			Shadow
+-ObjectEffectSoftEdgesGallery			Soft Edges
+-ObjectFillMoreColorsDialog	x		More Fill Colors...
+ObjectFlipHorizontal			Flip Horizontal
+ObjectFlipVertical			Flip Vertical
+-ObjectFormatDialog			Format Object...
+ObjectNudgeDown			Down
+ObjectNudgeLeft			Left
+ObjectNudgeRight			Right
+ObjectNudgeUp			Up
+-ObjectPictureFill			Picture...
+ObjectRotateFree			Free Rotate
+ObjectRotateGallery			Rotate
+ObjectRotateLeft90			Rotate Left 90°
+ObjectRotateRight90			Rotate Right 90°
+ObjectRotationOptionsDialog			More Rotation Options...
+-ObjectSaveAsPicture			Save as Picture...
+ObjectSendBackward	x		Send Backward
+ObjectSendBackwardMenu	x		Send Backward
+ObjectSendToBack	x		Send to Back
+ObjectSendToBackMenu			Send to Back
+ObjectSetShapeDefaults			Set AutoShape Defaults
+ObjectShadowColorMoreColorsDialog			More Shadow Colors...
+ObjectSizeAndPositionDialog			Size and Position...
+-ObjectSizeAndPropertiesDialog			Size and Properties...
+ObjectsAlignBottom	x		Align Bottom
+-ObjectsAlignBottomSmart			Align Bottom
+ObjectsAlignCenterHorizontal	x		Align Center
+-ObjectsAlignCenterHorizontalSmart			Align Center
+ObjectsAlignLeft	x		Align Left
+-ObjectsAlignLeftSmart			Align Left
+ObjectsAlignMiddleVertical	x		Align Middle
+-ObjectsAlignMiddleVerticalSmart			Align Middle
+ObjectsAlignRight	x		Align Right
+-ObjectsAlignRightSmart			Align Right
+ObjectsAlignTop	x		Align Top
+-ObjectsAlignTopSmart			Align Top
+ObjectsArrangeMenu			Arrange
+ObjectsGroup	x		Group
+ObjectsGroupMenu			Group
+ObjectsMultiSelect			Select Multiple Objects
+ObjectsRegroup			Regroup
+ObjectsSelect	x	t	Select Objects
+ObjectsUngroup	x		Ungroup
+OfficeExtensionsAppStore			Get Add-ins
+OfficeExtensionsDialog			See All...
+OfficeExtensionsFeaturedApp1			
+OfficeExtensionsFeaturedApp2			
+OfficeExtensionsFeaturedApp3			
+OfficeExtensionsFeaturedApp4			
+OfficeExtensionsFeaturedApp5			
+OfficeExtensionsFeaturedApp6			
+OfficeExtensionsGallery2			My Add-ins
+OfficeExtensionsGallery3			Add-ins
+OfficeExtensionsGetAddinsButtonOnBackstageBelowOpenDivider			Get Add-ins
+OfficeExtensionsManageOtherAddins			Manage Other Add-ins...
+OfficeExtensionsShowAddinFlyout		t	Add-ins
+OfficeFeedback			Feedback
+OfficeFeedbackBackstage			Feedback
+OfficeFeedbackHelpTab			
+OfficeFeedbackIcon	x		Feedback
+OfficePolicyTips		g	
+OfficeScriptsGallery			Office Scripts
+OleObjectctInsert			Object...
+-OpenDefaultNative			Desktop
+-OpenDefaultWeb			Browser
+OpenOptionsAddIns			Options: AddIns
+OpenOptionsAdvanced			Options: Advanced Options
+OpenOptionsCustomization			Options: Quick Access Toolbar
+OpenOptionsData			Options: Data
+OpenOptionsEaseOfAcess			Options: Accessibility
+OpenOptionsExcelCustomizeRibbon			Options: Customize Ribbon
+OpenOptionsExcelTrustCenter			Options: Trust Center
+OpenOptionsExperimentSettings			
+OpenOptionsFormulas			Options: Formulas
+OpenOptionsLanguage			Options: Language
+OpenOptionsSaving			Options: Saving
+OpenOptionsSetup			Options: Home
+OpenOptionsSpelling			Options: Spelling and Proofing
+OpenOptionsTrustCenterSettings			Options: Trust Center Settings
+-OpenPath		t	Open Path
+OrientationMenu			Orientation
+OutlineAuto	x		Auto Outline
+OutlineClear	x		Clear Outline
+-OutlineColorPicker	x		Picture Border
+-OutlineDashesGallery			Dashes
+OutlineGroup	x		Group...
+OutlineGroupMenu			Group...
+OutlineHideDetail	x		Hide Detail
+OutlineSettings	x		Group and Outline Settings
+OutlineShowDetail	x		Show Detail
+OutlineSubtotals	x		Subtotal
+OutlineSymbolsShowHide			Show Outline Symbols
+OutlineUngroup	x		Ungroup...
+OutlineUngroupMenu			Ungroup...
+-OutlineWeightGallery			Weight
+OutlookTaskCreate			Create Microsoft Outlook Task
+PageBreakInsertExcel	x		Insert Page Break
+PageBreakInsertOrRemove			Insert Page Break
+PageBreakMenu			Breaks
+PageBreakRemove	x		Remove Page Break
+PageBreaksResetAll	x		Reset All Page Breaks
+PageMarginsGallery			Margins
+PageNext			Next Page
+PageOrientationGallery			Orientation
+PagePrevious			Previous Page
+PageScaleToFitHeight	x		Height
+PageScaleToFitOptionsDialog			More Pages...
+PageScaleToFitScale	x		Scale
+PageScaleToFitWidth	x		Width
+PageSetupPageDialog	x		Page Setup
+PageSetupSheetDialog	x		Sheet Options
+PageSizeGallery			Size
+PageSizeMorePaperSizesDialogExcel	x		More Paper Sizes...
+-ParagraphDialog			Paragraph...
+ParagraphDistributed		t	Distributed
+ParenthesisLeft			Left Parenthesis
+ParenthesisRight			Right Parenthesis
+Paste	x		Paste
+PasteAsHyperlink			Paste as Hyperlink
+PasteAsPicture			Picture
+PasteAsPictureMenu			As Picture
+PasteDestinationFormatting			Match Destination Formatting
+PasteDestinationTheme			Use Destination Theme
+PasteFormatting	x		Formatting
+PasteFormulas	x		Formulas
+PasteFormulasAndNumberFormatting	x		Formulas & Number Formatting
+PasteGallery			Paste
+-PasteGalleryMini			Paste Options
+PasteInk			Ink
+PasteLink	x		Paste Link...
+PasteMenu	x		Paste
+PasteMergeConditionalFormatting			Merge Conditional Formatting
+PasteNoBorders	x		No Borders
+PastePictureLink			Linked Picture
+PasteRefreshableWebQuery			Refreshable Web Query...
+PasteSourceFormatting			Keep Source Formatting
+PasteSourceTheme			Keep Source Formatting
+PasteSpecialDialog	x		Paste Special...
+PasteTextOnly			Keep Text Only
+PasteTranspose	x		Transpose
+PasteUsingTextImportWizard			Use Text Import Wizard...
+PasteValues	x		Values
+PasteValuesAndNumberFormatting	x		Values & Number Formatting
+PasteValuesAndSourceFormatting			Values & Source Formatting
+PasteWithColumnWidths			Keep Source Column Widths
+PenAddFavorite			Add Current Pen to Favorite Pens
+PenAndInkHelp			Ink Help
+-PensGallery			Pens
+PensGallery2			Pens
+PercentSign			Percent Sign
+PercentStyle	x		Percent Style
+Personalization		g	
+PhoneticGuideEdit			Edit Phonetic
+PhoneticGuideFieldShow		t	Show Phonetic Field
+PhoneticGuideMenu			Phonetic Guide
+PhoneticGuideSettings			Phonetic Settings...
+-PictureArtisticEffectsGallery			Artistic Effects
+PictureArtisticEffectsReset			Reset Artistic Effects
+-PictureAttributionNavigateToSource			View Source...
+-PictureBackgroundRemoval		t	Remove Background
+PictureBackgroundRemovalMarkBackground		t	Mark Areas to Remove
+PictureBackgroundRemovalMarkDelete		t	Delete Mark
+PictureBackgroundRemovalMarkForeground		t	Mark Areas to Keep
+-PictureBrightnessAndContrastGallery			Brightness & Contrast...
+PictureBrightnessGallery			Brightness
+-PictureChange			Change Picture...
+-PictureChangeFromClipboard			From Clipboard...
+-PictureChangeFromFile			From a File...
+-PictureChangeFromM365			From Stock Images...
+-PictureChangeFromMobile			
+-PictureChangeFromOnline			From Online Sources...
+-PictureChangeMenu			Change Picture
+-PictureColorDialog			Picture Color Options...
+-PictureColorMenu			Color
+PictureColorReset			Reset Picture Color
+-PictureColorTempertatureGallery			Color Tone
+PictureContrastGallery			Contrast
+PictureCorrectionsDialog			Picture Corrections Options...
+-PictureCorrectionsMenu			Corrections
+PictureCorrectionsReset			Reset Picture Corrections
+-PictureCrop		t	Crop
+-PictureCropAspectRatio16To10			16:10
+-PictureCropAspectRatio16To9			16:9
+-PictureCropAspectRatio1To1			1:1
+-PictureCropAspectRatio2To3			2:3
+-PictureCropAspectRatio3To2			3:2
+-PictureCropAspectRatio3To4			3:4
+-PictureCropAspectRatio3To5			3:5
+-PictureCropAspectRatio4To3			4:3
+-PictureCropAspectRatio4To5			4:5
+-PictureCropAspectRatio5To3			5:3
+-PictureCropAspectRatio5To4			5:4
+-PictureCropAspectRatioMenu			Aspect Ratio
+-PictureCropTools			Crop Tools
+-PictureEdit			Edit Picture
+-PictureEffectsGlowGallery			Glow
+-PictureEffectsMenu			Picture Effects
+-PictureEffectsPresetGallery			Preset
+-PictureEffectsShadowGallery			Shadow
+-PictureEffectsSoftEdgesGallery			Soft Edges
+-PictureFillCrop			Fill
+-PictureFitCrop			Fit
+-PictureFormatDialog			Picture...
+PictureInsertFromFile	x		Pictures...
+-PictureMoreTransparency			Picture Transparency Options...
+-PicturePlaceInCell			Place in Cell
+-PictureRecolorGallery			Recolor
+-PictureRecolorMoreColorsDialog			More Colors...
+-PictureReflectionGallery			Reflection
+-PictureReset			Reset Picture
+-PictureResetAndSize			Reset Picture & Size
+-PictureResetSplitButton			Reset Picture
+-PictureRotationGallery			3-D Rotation
+-PictureSaturationGallery			Color Saturation
+-PictureSetTransparentColor		t	Set Transparent Color
+-PictureShapeGallery			Change Shape
+-PictureSharpenSoftenGallery			Sharpen & Soften
+-PictureStylesGallery			Quick Styles
+-PictureTransparencyGallery			Transparency
+-PicturesCompress			Compress Pictures...
+-PicturesConvertToSmartArt			Picture Layout
+PinnableGroupCloudGettingStartedOpenMRUPlacesOrNavSlab		g	
+-PivotActionPopup			Additional Actions
+-PivotChartCreateTableBasedOnAxisMenu			Create Set Based on Axis Items...
+-PivotChartDatapointShowDetail			Show Detail
+PivotChartFilterShow		t	PivotChart Filter
+-PivotChartFormulasMenu			Fields, Items, & Sets
+-PivotChartHideButtons		t	Hide All
+PivotChartInsert			PivotChart
+-PivotChartInsertClassic			PivotChart
+-PivotChartOlapTools			OLAP Tools
+-PivotChartOptionsPopup			PivotChart Options...
+-PivotChartRefresh			Refresh Data
+-PivotChartShowAxisFieldButtons		t	Show Axis Field Buttons
+-PivotChartShowExpandCollapseButtons		t	Show Expand/Collapse Entire Field Buttons
+-PivotChartShowFieldButtons		t	Field Buttons
+-PivotChartShowFieldButtonsMenu			Display Buttons
+-PivotChartShowLegendFieldButtons		t	Show Legend Field Buttons
+-PivotChartShowReportFilterFieldButtons		t	Show Report Filter Field Buttons
+-PivotChartShowValueFieldButtons		t	Show Value Field Buttons
+-PivotChartSlicerShare			Filter Connections...
+-PivotClearAll	x		Clear All
+-PivotClearFilters			Clear Filters
+-PivotCollapseField	x		Collapse Field
+-PivotFieldListShowHide	x	t	Field List
+-PivotFieldListShowHideContextual		t	Field List
+-PivotFieldName			PivotField Name:
+-PivotPlusMinusButtonsShowHide	x	t	+/- Buttons
+-PivotPlusMinusFieldHeadersShowHide	x	t	Field Headers
+-PivotTableAutoCalculate		t	Automatically Calculate Changes
+-PivotTableBlankRowsInsert	x		Insert Blank Line after Each Item
+-PivotTableBlankRowsRemove	x		Remove Blank Line after Each Item
+-PivotTableCalculateChanges			Calculate PivotTable with Changes
+-PivotTableCalculatedItem	x		Calculated Item...
+-PivotTableChangeDataSource	x		Change Data Source...
+-PivotTableClearMenu			Clear
+-PivotTableCreateMeasures			MDX Calculated Measure...
+-PivotTableCreateMembers			MDX Calculated Member...
+-PivotTableCreateTableBasedOnColumn			Create Set Based on Column Items...
+-PivotTableCreateTableBasedOnLegendMenu			Create Set Based on Legend Items...
+-PivotTableCreateTableBasedOnRow			Create Set Based on Row Items...
+-PivotTableDiscardChanges			Discard Changes
+-PivotTableDoNotRepeatItemLabels	x		Do Not Repeat Item Labels
+-PivotTableEditDataSource	x		Edit Data Source
+-PivotTableEnableSelection		t	Enable Selection
+-PivotTableEnableWhatIfAnalysis		t	Enable What-If Analysis
+-PivotTableExpandField	x		Expand Field
+-PivotTableFieldInsert	x		Calculated Field...
+-PivotTableFieldSettings	x		Field Settings
+-PivotTableFilterMenu			Filter
+-PivotTableFormulasMenu			Fields, Items, & Sets
+-PivotTableGenerateGetPivotData		t	Generate GetPivotData
+-PivotTableGrandTotalsOffForRowsAndColumns	x		Off for Rows and Columns
+-PivotTableGrandTotalsOnForColumnsOnly	x		On for Columns Only
+-PivotTableGrandTotalsOnForRowsAndColumns	x		On for Rows and Columns
+-PivotTableGrandTotalsOnForRowsOnly	x		On for Rows Only
+-PivotTableGroupField	x		Group Field
+-PivotTableGroupSelection	x		Group Selection
+PivotTableInsert			PivotTable
+-PivotTableLayoutBlankRows			Blank Rows
+-PivotTableLayoutGrandTotals			Grand Totals
+-PivotTableLayoutReportLayout			Report Layout
+-PivotTableLayoutShowInCompactForm	x		Show in Compact Form
+-PivotTableLayoutShowInOutlineForm	x		Show in Outline Form
+-PivotTableLayoutShowInTabularForm	x		Show in Tabular Form
+-PivotTableLayoutSubtotals			Subtotals
+-PivotTableListFormulas	x		List Formulas
+-PivotTableManageCalculations			Manage Calculations...
+-PivotTableMove	x		Move PivotTable
+-PivotTableName	x		PivotTable Name:
+-PivotTableNameLabel			PivotTable Name:
+PivotTableNewStyle			New PivotTable Style...
+-PivotTableNonVisualTotals		t	Include Filtered Items in Totals
+-PivotTableOlapConvertToFormulas			Convert to Formulas
+-PivotTableOlapOffline			Offline OLAP...
+-PivotTableOlapPropertyFields			Property Fields...
+-PivotTableOlapTools			OLAP Tools
+-PivotTableOptions	x		Options
+-PivotTableOptionsMenu			Table Options
+-PivotTablePublishChanges			Publish Changes
+-PivotTableRefreshDataSourceValue			Refresh Data Source Values
+-PivotTableReorderingMenu			Move
+-PivotTableRepeatItemLabels	x		Repeat All Item Labels
+PivotTableReport			PivotTable and PivotChart Wizard
+-PivotTableSelectData			Values
+-PivotTableSelectEntireTable	x		Entire PivotTable
+-PivotTableSelectFlyout			Select
+-PivotTableSelectLabel			Labels
+-PivotTableSelectLabelAndData			Labels and Values
+-PivotTableShowAs		t	No Calculation
+-PivotTableShowAsDifference		t	Difference From...
+-PivotTableShowAsIndex		t	Index
+-PivotTableShowAsMenu			Show Values As
+-PivotTableShowAsMore			More Options...
+-PivotTableShowAsPercentDifference		t	% Difference From...
+-PivotTableShowAsPercentOf		t	% Of...
+-PivotTableShowAsPercentOfColumn		t	% of Column Total
+-PivotTableShowAsPercentOfParent		t	% of Parent Total...
+-PivotTableShowAsPercentOfParentColumn		t	% of Parent Column Total
+-PivotTableShowAsPercentOfParentRow		t	% of Parent Row Total
+-PivotTableShowAsPercentOfRow		t	% of Row Total
+-PivotTableShowAsPercentOfTotal		t	% of Grand Total
+-PivotTableShowAsPercentRunningTotal		t	% Running Total In...
+-PivotTableShowAsRangAscending		t	Rank Smallest to Largest...
+-PivotTableShowAsRankDescending		t	Rank Largest to Smallest...
+-PivotTableShowAsRunningTotal		t	Running Total In...
+-PivotTableShowDetails	x		Show Details
+-PivotTableShowPages	x		Show Report Filter Pages...
+-PivotTableSolveOrder	x		Solve Order...
+-PivotTableSortMenu			Sort
+-PivotTableStylesGallery			Quick Styles
+-PivotTableSubtotalsDoNotShow	x		Do Not Show Subtotals
+-PivotTableSubtotalsOnBottom	x		Show all Subtotals at Bottom of Group
+-PivotTableSubtotalsOnTop	x		Show all Subtotals at Top of Group
+PivotTableSuggestion			Recommended PivotTables
+-PivotTableSummarizeByAverage		t	Average
+-PivotTableSummarizeByCount		t	Count
+-PivotTableSummarizeByMaximum		t	Max
+-PivotTableSummarizeByMenu			Summarize Values By
+-PivotTableSummarizeByMinimum		t	Min
+-PivotTableSummarizeByMore			More Options...
+-PivotTableSummarizeByProduct		t	Product
+-PivotTableSummarizeBySum		t	Sum
+-PivotTableWhatIfAnalysisMenu			What-If Analysis
+-PivotTableWhatIfAnalysisSettings			Settings...
+PlaceTabHome		g	
+PlayMacro	x		View Macros
+PlusSign			Plus Sign
+PointerModeOptions			Touch/Mouse Mode
+PowerAutomate			Automation Templates
+PowerBIData			From Power BI
+PowerBIDataInsert			From Power BI
+PowerMapAddData			Add Selected Data to 3D Maps
+PowerMapLaunch			Open 3D Maps
+-PowerQueryAppendQuery			Append
+-PowerQueryCancelRefresh			Cancel Refresh
+PowerQueryDataFromAdobeAnalytics			From Adobe Analytics
+PowerQueryDataFromKusto			From Azure Data Explorer
+PowerQueryDataFromMicrosoftDynamics365BusinessCentral			From Dynamics 365 Business Central
+PowerQueryDataFromPDFFile			From PDF
+PowerQueryDataFromPowerBIDataFlows			From Dataflows
+PowerQueryDataFromPowerBIDataVerse			From Dataverse
+PowerQueryDataFromPowerPlatform			From Power Platform
+PowerQueryDataFromSnowflake			From Snowflake
+-PowerQueryDeleteQuery			Delete
+-PowerQueryDuplicateQuery			Duplicate
+-PowerQueryEditQuery			Edit
+-PowerQueryExportConnectionFile			Export Connection File
+PowerQueryGetTransformDataCombine			
+PowerQueryGetTransformDataCombineSubscription19			Combine Queries
+PowerQueryGetTransformDataFromAzure			
+PowerQueryGetTransformDataFromAzureSubscription19			From Azure
+PowerQueryGetTransformDataFromDatabaseSubscription19			From Database
+PowerQueryGetTransformDataFromFileSubscription19			From File
+PowerQueryGetTransformDataFromOnlineServices			
+PowerQueryGetTransformDataFromOnlineServicesSubscription19			From Online Services
+PowerQueryGetTransformDataFromOtherSourceSubscription19			From Other Sources
+PowerQueryGetTransformDataLaunchQueryEditor			Launch Power Query Editor...
+PowerQueryGetTransformDataMenu			
+PowerQueryGetTransformDataMenuSubscription19			Get Data
+PowerQueryLaunchQueryEditor			Launch Power Query Editor
+PowerQueryManageWorkbookQueries		t	Show Queries
+-PowerQueryMergeQuery			Merge
+PowerQueryModernGetData			Get Data (Preview)
+-PowerQueryQueryLoadOptions			Load To
+-PowerQueryQueryProperties			Properties
+PowerQueryRecentSources			Recent Sources
+-PowerQueryReferenceQuery			Reference
+PowerQueryShowQuerySettings			Query Options
+PowerViewInsert			Power View
+PreviousCommentLegacy	x		Previous Note
+PreviousThreadedComment	x		Previous Comment
+PrintAreaAddToPrintArea	x		Add to Print Area
+PrintAreaClearPrintArea	x		Clear Print Area
+PrintAreaMenu			Print Area
+PrintAreaSetPrintArea	x		Set Print Area
+PrintListRange			Print List
+PrintPreviewAndPrint	x		Print Preview and Print
+PrintPreviewClose			Close Print Preview
+PrintPreviewFullScreen			Print Preview Full Screen
+PrintTitles	x		Print Titles
+PrivacyOptionsDialog			Privacy Options...
+PropertySheet			Property Sheet
+Publish2ButtonCategory			
+Publish2Group			
+Publish2Tab		g	
+PublishGroup			
+PublishToPowerBI		g	
+PythonClearGlobals			
+PythonInExcelOption			
+-PythonObject		t	Python Object
+PythonResetMenu			
+PythonResetRuntime			
+QueryParameters			Parameters
+QuickAccessToolbarCustomization			Customize Quick Access Toolbar...
+QuickCode	x		Flash Fill
+ReadOnly			Toggle Read Only
+ReadOnlyCachedOffline			
+-RecolorColorPicker			More Variations
+RecordActions			
+Redo			Redo
+-ReflectionGallery			Reflection
+-ReflectionsMoreOptions			Reflection Options...
+Refresh	x		Refresh
+RefreshAll	x		Refresh All
+RefreshAllMenu	x		Refresh
+RefreshCancel			Cancel Refresh
+-RefreshMenu			Refresh
+RefreshServerFile			Refresh
+RefreshStatus			Refresh Status
+RemoveDuplicates	x		Remove Duplicates
+ReopenFromServer			Reopen Document
+ReopenServerFile			Reopen
+Repeat			Repeat
+ReplaceDialog	x		Replace...
+Replay		t	Ink Replay
+-Reset3DModel			Reset 3D Model
+-Reset3DModelAndSize			Reset 3D Model and Size
+-Reset3DModelSplitButton			Reset 3D Model
+ResetAddinShortcuts			Reset Office Add-in Shortcut Preferences
+ReviewAcceptOrRejectChangeDialog			Accept/Reject Changes
+ReviewAllowUsersToEditRanges			
+ReviewAllowUsersToEditRangesCoauth	x		Allow Edit Ranges
+ReviewDeleteComment	x		Delete
+ReviewEndReview			End Review...
+ReviewHighlightChanges			Highlight Changes...
+ReviewNewComment			New Comment
+ReviewNextComment			Next
+ReviewNoteSplit			Notes
+ReviewPreviousComment			Previous
+ReviewProtectAndShareWorkbook			
+ReviewProtectAndShareWorkbookLegacy			Protect Sharing (Legacy)
+ReviewProtectWorkbook		t	Protect Workbook...
+ReviewProtectWorkbookMenu			Protect Workbook
+ReviewReplyWithChanges			Reply with Changes...
+ReviewRestrictEditing	x	t	Protect Workbook...
+ReviewSendForReview			Send for Review...
+ReviewShareWorkbook			
+ReviewShareWorkbookLegacy			Share Workbook (Legacy)
+ReviewShowAllComments		t	Show All Comments
+ReviewShowOrHideComment			Show/Hide Comment
+ReviewTrackChangesMenu			
+ReviewTrackChangesMenuLegacy			Track Changes (Legacy)
+RibbonCustomization			Customize the Ribbon...
+RightToLeftDocument		t	Right-to-Left Document
+RowHeight	x		Row Height...
+RowHeightAutoFit	x		AutoFit Row Height
+RowsHide	x		Hide Rows
+RowsUnhide	x		Unhide Rows
+RunDialog			Run Dialog
+-SVGEdit			Convert to Shape
+SameAsName			Unshare Workbook
+Save			
+SaveCloudServices			
+SaveGroup			
+ScenarioGallery			Scenario:
+ScenarioManager	x		Scenario Manager...
+ScreenClipping			Screen Clipping
+ScreenshotInsertGallery			Screenshot
+-SecondCorrectionAlternative			(No Suggestion)
+SelectAll			Select All
+-SelectAllSheets			Select All Sheets
+SelectCurrentRegion			Select Current Region
+SelectMenuExcel			Find & Select
+-SelectedItemNavDrillDown			Drill Down
+-SelectedItemNavDrillUp			Drill Up
+-SelectedItemNavDrillUpSplitButton			Drill Up
+SelectionPane	x	t	Selection Pane...
+SelectionToMathConvert			Ink to Math
+SendByInstantMessage			
+SendCopySelectNames			Select Names
+SendCopySendNow			Send Now
+SendCopySendToMailRecipient		t	Mail Recipient
+SendUsingEmail			
+ShadowColorPickerClassic			Shadow Color
+ShadowNudgeDownClassic			Nudge Shadow Down
+ShadowNudgeLeftClassic			Nudge Shadow Left
+ShadowNudgeRightClassic			Nudge Shadow Right
+ShadowNudgeUpClassic			Nudge Shadow Up
+ShadowOnOrOffClassic		t	Shadow On/Off
+-ShadowOptionsDialog			Shadow Options...
+ShadowSemitransparentClassic		t	Semitransparent Shadow
+ShadowStyleGalleryClassic			Shadow Effects
+ShapeArc		t	Arc
+-ShapeChangeShapeGallery			Change Shape
+-ShapeConnectorStyleCurved		t	Curved Connector
+-ShapeConnectorStyleElbow		t	Connector: Elbow
+-ShapeConnectorStyleMenu			Connector Types
+-ShapeConnectorStyleStraight		t	Straight Connector
+ShapeConvertToFreeform			Convert to Freeform
+ShapeCurve		t	Curve
+ShapeDownArrow		t	Arrow: Down
+-ShapeEffectsMenu			Shape Effects
+ShapeElbowConnector		t	Connector: Elbow
+ShapeElbowConnectorArrow		t	Connector: Elbow Arrow
+-ShapeFillColorPicker	x		Shape Fill
+-ShapeFillMoreGradientsDialog	x		More Gradients...
+-ShapeFillTextureGallery			Texture
+ShapeFreeform		t	Freeform: Shape
+-ShapeHeight	x		Height:
+ShapeIsoscelesTriangle		t	Isosceles Triangle
+ShapeLeftBrace		t	Left Brace
+-ShapeOutlineColorPicker	x		Picture Border
+ShapeOval		t	Oval
+ShapeRectangle		t	Rectangle
+-ShapeRerouteConnectors		t	Reroute Connectors
+ShapeRightArrow		t	Arrow: Right
+ShapeRightBrace		t	Right Brace
+ShapeRoundedRectangle		t	Rectangle: Rounded Corners
+ShapeRoundedRectangularCallout		t	Speech Bubble: Rectangle with Corners Rounded
+ShapeScribble		t	Freeform: Scribble
+ShapeStar		t	Star: 5 Points
+ShapeStraightConnector		t	Straight Connector
+ShapeStraightConnectorArrow		t	Straight Arrow Connector
+-ShapeStylesGallery			Quick Styles
+-ShapeStylesOtherThemeFillsGallery			Other Theme Fills
+-ShapeWidth	x		Width:
+ShapesInsertGallery			Shapes
+Share			
+ShareDocument			
+ShareWithPeopleFromSharePane			
+SharedScripts			
+SheetBackground			Background...
+SheetColumnsDelete	x		Delete Sheet Columns
+SheetColumnsInsert	x		Insert Sheet Columns
+SheetDelete	x		Delete Sheet
+SheetHide	x		Hide Sheet
+SheetInsert	x		Insert Sheet
+-SheetInsertPage			Insert...
+SheetMoveOrCopy	x		Move or Copy Sheet...
+SheetPrintGridlines	x	t	Print
+SheetPrintHeadings	x	t	Print
+SheetProtect	x		Protect Sheet...
+SheetRename	x		Rename Sheet
+SheetRowsDelete	x		Delete Sheet Rows
+SheetRowsInsert	x		Insert Sheet Rows
+SheetTabColorGallery			Tab Color
+SheetTabColorMoreColorsDialog	x		More Colors...
+SheetUnhide	x		Unhide Sheet...
+SheetViewComboBox			Switch Sheet View
+SheetViewOptions			Options
+ShowAllCommentsLegacy	x	t	Show All Notes
+ShowClipboard			Office Clipboard...
+ShowCommentLegacy	x		Show/Hide Note
+ShowExternalCodeDiagnostics			
+ShowFormulas	x	t	Show Formulas
+ShowQueriesAndConnections		t	Queries & Connections
+ShowThreadedComments	x	t	Show Comments
+ShowTraining			Show Training
+SignatureLineInsert			Signature Line
+SignatureLineInsertMenu			Signature Line
+SignatureServicesAdd			Add Signature Services...
+SkyDriveUpsellGroup		g	
+SlabCloudSaveAsAccessibility		g	
+SlabLocalSaveAsAccessibility		g	
+SlabSaveAsAccessibility		g	
+SlabShareWithPeopleFromSharePane		g	
+-SlicerClearFilter			Clear Filter from Slicer
+-SlicerColumnWidth			Width:
+-SlicerConnectionsMenu			Report Connections...
+SlicerCreate	x		Insert Slicer...
+-SlicerCreateNewStyle			New Slicer Style...
+-SlicerDataSourceOrder		t	Sort Data Source Order
+-SlicerDelete			Remove Slicer
+SlicerInsert	x		Slicer...
+SlicerInsertMenu			Slicer
+-SlicerMultiSelect			Slicer Multi Select
+-SlicerName			Slicer Caption:
+-SlicerNameLabel			Slicer Caption:
+-SlicerNumberOfColumns			Columns:
+-SlicerRefresh			Refresh
+-SlicerRowHeight			Height:
+-SlicerSettings			Slicer Settings...
+SlicerShare			Filter Connections...
+-SlicerSortDown		t	Sort Largest to Smallest
+-SlicerSortUp		t	Sort Smallest to Largest
+-SlicerStyles			Quick Styles
+-SmartArtAddAssistant			Add Assistant
+-SmartArtAddBullet			Add Bullet
+-SmartArtAddShape			Add Shape
+-SmartArtAddShapeAbove			Add Shape Above
+-SmartArtAddShapeAfter			Add Shape After
+-SmartArtAddShapeBefore			Add Shape Before
+-SmartArtAddShapeBelow			Add Shape Below
+-SmartArtAddShapeMenu			Add Shape
+-SmartArtAddShapeSplitMenu			Add Shape Options
+-SmartArtChangeColorsGallery			Change Colors
+-SmartArtChangeLayout			Change Layout...
+-SmartArtConvertToShapes			Convert to Shapes
+-SmartArtDemote			Demote
+-SmartArtEditIn2D		t	Edit in 2-D
+SmartArtInsert			SmartArt...
+-SmartArtLargerShape			Larger
+-SmartArtLayoutGallery			Change Layout
+-SmartArtMoreLayoutsDialog			More Layouts...
+-SmartArtOrganizationChartBoth			Both
+-SmartArtOrganizationChartLeftHanging			Left Hanging
+-SmartArtOrganizationChartMenu			Layout
+-SmartArtOrganizationChartRightHanging			Right Hanging
+-SmartArtOrganizationChartStandard			Standard
+-SmartArtPromote			Promote
+-SmartArtRecolorImages		t	Recolor Pictures in SmartArt Graphic
+-SmartArtReorderDown			Move After
+-SmartArtReorderUp			Move Before
+-SmartArtResetGraphic			Reset Graphic
+-SmartArtResetShape			Reset Shape
+-SmartArtRightToLeft		t	Right to Left
+-SmartArtSmallerShape			Smaller
+-SmartArtStylesGallery			Quick Styles
+-SmartArtTextPane		t	Text Pane
+SmartLookup			Smart Lookup
+-SmoothVertex		t	Smooth Point
+SnapToGrid		t	Snap to Grid
+SnapToShapes		t	Snap to Shape
+-SoftEdgesMoreOptions			Soft Edges Options...
+SortAscendingExcel	x		Sort Ascending
+SortClear	x		Clear
+SortCustomExcel	x		Custom Sort...
+SortDescendingExcel	x		Sort Descending
+SortDialog	x		Sort...
+SortDialogClassic			Sort...
+SortFilterMenu			Sort & Filter
+-SparkLineNegativePointColorPicker			Negative Points
+-SparklineAccentColorMenu			Marker Color
+-SparklineAxisDateType	x	t	Date Axis Type...
+-SparklineAxisGeneralType	x	t	General Axis Type
+-SparklineAxisMenu			Axis
+-SparklineClearMenu	x		Clear
+-SparklineClearSelected	x		Clear Selected Sparklines
+-SparklineClearSelectedGroups	x		Clear Selected Sparkline Groups
+-SparklineColorPicker			Sparkline Color
+-SparklineColorStyleGallery			Sparkline Style
+SparklineColumnInsert	x		Column
+-SparklineConvertToColumn	x	t	Column
+-SparklineConvertToLine	x	t	Line
+-SparklineConvertToWinLoss	x	t	Win/Loss
+-SparklineCustomWeight	x	t	Custom Weight...
+-SparklineEditLocationAndData	x		Edit Group Location & Data...
+-SparklineEditLocationAndDataMenu	x		Edit Data
+-SparklineEditSingleData	x		Edit Single Sparkline's Data...
+-SparklineFirstPointColorPicker			First Point
+-SparklineFirstPointMoreColors	x		More Colors...
+-SparklineHiddenAndEmptyCells	x		Hidden & Empty Cells...
+-SparklineHighPointColorPicker			High Point
+-SparklineHighPointMoreColors	x		More Colors...
+-SparklineHorizontalAxisToggle	x	t	Show Axis
+-SparklineLastPointColorPicker			Last Point
+-SparklineLastPointMoreColors	x		More Colors...
+SparklineLineInsert	x		Line
+-SparklineLineWeightGallery			Weight
+-SparklineLowPointColorPicker			Low Point
+-SparklineLowPointMoreColors	x		More Colors...
+-SparklineMarkerColorPicker			Markers
+-SparklineMarkerMoreColors	x		More Colors...
+-SparklineMoreColors	x		More Colors...
+-SparklineNegativePointMoreColors	x		More Colors...
+-SparklinePlotDataRightToLeft	x	t	Plot Data Right-to-Left
+-SparklineToggleFirstPoint	x	t	First Point
+-SparklineToggleHighPoint	x	t	High Point
+-SparklineToggleLastPoint	x	t	Last Point
+-SparklineToggleLowPoint	x	t	Low Point
+-SparklineToggleMarkers	x	t	Markers
+-SparklineToggleNegativePoints	x	t	Negative Points
+-SparklineVerticalAxisAutomaticMaximumValue	x	t	Automatic for Each Sparkline
+-SparklineVerticalAxisAutomaticMinimumValue	x	t	Automatic for Each Sparkline
+-SparklineVerticalAxisCustomMaximumValue	x	t	Custom Value...
+-SparklineVerticalAxisCustomMinimumValue	x	t	Custom Value...
+-SparklineVerticalAxisSameMaximumValue	x	t	Same for All Sparklines
+-SparklineVerticalAxisSameMinimumValue	x	t	Same for All Sparklines
+SparklineWinLossInsert	x		Win/Loss
+-SparklinesGroupSelected	x		Group
+-SparklinesUngroupSelected	x		Ungroup
+SpeakByColumns		t	By Columns
+SpeakByRows		t	By Rows
+SpeakCells			Speak Cells
+SpeakOnEnter		t	On Enter
+SpeakStop			Stop Speaking
+Spelling			Spelling...
+SplitButtonMsForm			Forms
+SplitButtonPowerMap			3D Map
+SplitCells			Split Cells...
+StaleValueNotification	x	t	Format Stale Values
+StatusWorkbookStatistics	x		Workbook Statistics
+-StraightVertex		t	Straight Point
+Strikethrough	x	t	Strikethrough
+StyleGalleryClassic			Style:
+StylesDialogClassic			Edit Cell Styles
+Subscript		t	Subscript
+-SuggestPivot			Recommended PivotTables
+Superscript		t	Superscript
+-SwitchSparklineRowColumn	x		Switch Row/Column
+SxNewPivotChartAndTable			PivotChart & PivotTable
+SymbolInsert	x		Symbol...
+-Tab3DModelToolsFormat		g	3D Model
+-TabAccessibleAuthoring		g	Accessibility
+TabAddIns		g	Add-ins
+TabAutomate		g	Automate
+-TabBIVisualTools		g	
+TabBackgroundRemoval		g	Background Removal
+-TabChartToolsDesign		g	Design
+-TabChartToolsDesignNew		g	Chart Design
+-TabChartToolsDesignPivotChart		g	Design
+-TabChartToolsFormat		g	Format
+-TabChartToolsFormatNew		g	Format
+-TabChartToolsFormatPivotChart		g	Format
+-TabChartToolsLayout		g	Layout
+TabData		g	Data
+TabDeveloper		g	Developer
+TabDrawInk		g	Draw
+-TabDrawingToolsFormat		g	Shape Format
+-TabEquationToolsDesign		g	Equation
+TabFormulas		g	Formulas
+-TabGraphicsToolsFormat		g	Graphics Format
+-TabHeaderAndFooterToolsDesign		g	Header & Footer
+TabHelp		g	
+TabHome		g	Home
+TabInfo		g	
+-TabInkToolsPens		g	Ink
+TabInsert		g	Insert
+TabOfficeFeedback		g	
+TabOfficeStart		g	
+TabOrder			Tab Order...
+TabPageLayoutExcel		g	Page Layout
+-TabPictureToolsFormat		g	Picture Format
+-TabPivotChartToolsAnalyze		g	PivotChart Analyze
+-TabPivotChartToolsDesign		g	Design
+-TabPivotChartToolsFormat		g	Format
+-TabPivotChartToolsLayout		g	Layout
+-TabPivotTableToolsDesign		g	Design
+-TabPivotTableToolsDesignDeprecated		g	Design
+-TabPivotTableToolsOptions		g	PivotTable Analyze
+-TabPowerQueryQueryEdit		g	Query
+TabPrint		g	
+TabPrintPreview		g	Print Preview
+TabPublish		g	
+TabRecent		g	
+TabReview		g	Review
+TabSave		g	
+-TabSet3DModelTools		g	3D Model Tools
+-TabSetAccessibleAuthoring		g	Accessibility
+-TabSetBIVisualTools		g	
+-TabSetChartTools		g	Chart Tools
+-TabSetDrawingTools		g	Drawing Tools
+-TabSetEquationTools		g	Equation Tools
+-TabSetHeaderAndFooterTools		g	Header & Footer Tools
+-TabSetInkTools		g	Ink Tools
+-TabSetPictureTools		g	Picture Tools
+-TabSetPivotChartTools		g	PivotChart Tools
+-TabSetPivotTableTools		g	PivotTable Tools
+-TabSetPowerQueryEdit		g	Query Tools
+-TabSetSVGTools		g	Graphics Tools
+-TabSetSlicerTools		g	Slicer Tools
+-TabSetSmartArtTools		g	SmartArt Tools
+-TabSetSparkline		g	Sparkline Tools
+-TabSetTableToolsExcel		g	Table Tools
+-TabSetTimeSlicerTools		g	Timeline Tools
+TabShare		g	
+-TabSlicerDesign		g	Slicer
+-TabSmartArtToolsDesign		g	SmartArt Design
+-TabSmartArtToolsFormat		g	Format
+-TabSparklineDesign		g	Sparkline
+-TabTableToolsDesignExcel		g	Table Design
+-TabTimeSlicerDesign		g	Timeline
+TabView		g	View
+TableColumnsDeleteExcel	x		Delete Table Columns
+TableColumnsInsertLeftExcel	x		Insert Table Columns to the Left
+TableColumnsInsertRightExcel	x		Insert Table Columns to the Right
+-TableConvertToRange	x		Convert to Range
+TableDeleteRowsAndColumnsMenu			Delete
+-TableExportMenu			Export
+-TableExportTableToSharePointList			Export Table to SharePoint List...
+-TableExportTableToVisioPivotDiagram			Export Table to Visio PivotDiagram...
+TableInsertExcel	x		Table
+-TableName	x		Table Name:
+-TableNameLabel			Table Name:
+-TableOpenInBrowser			Open in Browser
+-TableResize	x		Resize Table
+TableRowsDeleteExcel	x		Delete Table Rows
+TableRowsInsertAboveExcel	x		Insert Table Rows Above
+TableRowsInsertBelowExcel	x		Insert Table Row Below
+TableSelectVisibleCells			Select Visible Cells
+-TableSlicerInsert	x		Insert Slicer...
+-TableStyleBandedColumns	x	t	Banded Columns
+-TableStyleBandedRows	x	t	Banded Rows
+-TableStyleClear	x		Clear
+-TableStyleColumnHeaders	x	t	Column Headers
+-TableStyleFilterButton	x	t	Filter Button
+-TableStyleFirstColumn	x	t	First Column
+-TableStyleHeaderRow	x	t	Header Row
+-TableStyleLastColumn	x	t	Last Column
+TableStyleNew			New Table Style...
+-TableStyleRowHeaders	x	t	Row Headers
+-TableStyleTotalsRow	x	t	Total Row
+-TableStylesGalleryExcel			Quick Styles
+-TableSummarizeWithPivot			Summarize with PivotTable
+-TableUnlinkExternalData			Unlink
+TextBoxInsertExcel	x	t	Text Box
+TextBoxInsertHorizontal		t	Draw Horizontal Text Box
+TextBoxInsertMenu			Text Box
+TextBoxInsertVertical		t	Vertical Text Box
+TextDirectionContext		t	Context
+TextDirectionLeftToRight		t	Left-to-Right
+TextDirectionRightToLeft		t	Right-to-Left
+-TextEditModeExit			Exit Edit Text
+-TextEffectGlowGallery			Glow
+-TextEffectShadowGallery			Shadow
+-TextEffectTransformGallery			Transform
+-TextEffects3DRotationGallery			3-D Rotation
+-TextEffects3DRotationOptionsDialog			3-D Rotation Options...
+-TextEffectsBevelMore3DOptionsDialog			3-D Options...
+-TextEffectsGlowsMoreOptions			Glow Options...
+-TextEffectsMenu			Text Effects
+-TextEffectsMoreShadowsDialog			Shadow Options...
+-TextEffectsReflectionsMoreOptions			Reflection Options...
+-TextFillColorMoreColorsDialog			More Fill Colors...
+-TextFillColorPicker			Text Fill
+-TextFillGradientGallery			Gradient
+-TextFillMoreGradientsDialog			More Gradients...
+-TextFillMoreTextures			More Textures...
+-TextFillTextureGallery			Texture
+-TextGlowColorMoreColorsDialog			More Colors...
+-TextGlowColorPicker			More Glow Colors
+TextOrientationAngleClockwise	x	t	Angle Clockwise
+TextOrientationAngleCounterclockwise	x	t	Angle Counterclockwise
+TextOrientationRotateDown	x	t	Rotate Text Down
+TextOrientationRotateUp	x	t	Rotate Text Up
+TextOrientationVertical	x	t	Vertical Text
+-TextOutlineColorMoreColorsDialog			More Outline Colors...
+-TextOutlineColorPicker			Text Outline
+-TextOutlineDashesGallery			Dashes
+-TextOutlineMoreLinesDialog			More Lines...
+-TextOutlineWeightGallery			Weight
+-TextPictureFill			Picture...
+-TextReflectionGallery			Reflection
+-TextStylesGallery			Quick Styles
+-TextboxFlyoutMenuAnchor			Text Box
+ThemeBrowseForThemes			Browse for Themes...
+ThemeColorsCreateNew			Customize Colors...
+ThemeColorsGallery			Colors
+ThemeEffectsGallery			Effects
+ThemeFontsCreateNew			Customize Fonts...
+ThemeFontsGallery			Fonts
+ThemeSaveCurrent			Save Current Theme...
+ThemeSearchOfficeOnline			Enable Content Updates from Office.com...
+ThemesGallery			Themes
+Theming		g	
+Thesaurus			Thesaurus...
+-ThirdCorrectionAlternative			(No Suggestion)
+-TimeSlicerClearFilter			Clear Filter from Timeline
+-TimeSlicerCreate			Insert Timeline...
+-TimeSlicerDelete			Remove Timeline
+-TimeSlicerName			Timeline Caption:
+-TimeSlicerNameLabel			Timeline Caption:
+-TimeSlicerRefresh			Refresh
+-TimeSlicerShowHeader		t	Header
+-TimeSlicerShowScrollbar		t	Scrollbar
+-TimeSlicerShowSelectionLabel		t	Selection Label
+-TimeSlicerShowTimeLevel		t	Time Level
+-TimelineCreateNewStyle			New Timeline Style...
+-TimelineStyles			Quick Styles
+TraceDependentRemoveArrows	x		Remove Dependent Arrows
+TraceDependents	x		Trace Dependents
+TraceError	x		Trace Error
+TracePrecedents	x		Trace Precedents
+TracePrecedentsRemoveArrows	x		Remove Precedent Arrows
+TraceRemoveAllArrows	x		Remove Arrows
+TraceRemoveArrowsMenu			Remove Arrows
+Translate			Translate
+TranslationPane			Translate...
+Translator			Translate
+TryPythonSamples			
+UXPPPowerOptions			
+Underline	x	t	Underline
+UnderlineDouble	x	t	Double Underline
+UnderlineGallery	x		Underline
+Undo			Undo
+-UngroupSheets			Ungroup Sheets
+UnmergeCells	x		Unmerge Cells
+UpdateChannel			
+UpgradeDocument			Convert
+UpgradeWorkbook			Convert
+UsagePermissions			
+VerticallyDistributed			Vertically Distributed
+ViewCode			View Code
+ViewCustomViews			Custom Views...
+ViewDocumentActionsPane		t	Document Actions
+ViewFormulaBar	x	t	Formula Bar
+ViewFreezePanesGallery			Freeze Panes
+ViewFullScreenView		t	Full Screen
+ViewGridlinesToggleExcel		t	View Gridlines
+ViewHeadings	x	t	Headings
+ViewMessageBar		t	Message Bar
+ViewNormalViewExcel	x	t	Normal
+ViewPageBreakPreviewView	x	t	Page Break Preview
+ViewPageLayoutView	x	t	Page Layout
+ViewRulerExcel		t	Ruler
+-ViewScript			View Script
+ViewSheetGridlines	x	t	View
+ViewSheetHeadings	x	t	View
+ViewSideBySide		t	View Side by Side
+-ViewVisualBasicCode			View Code
+VisualBasic	x		Visual Basic
+WatchWindow	x	t	Watch Window
+WebGoBack			Back
+WebGoForward			Forward
+WebOptionsDialog			Web Options...
+WebPagePreview			Web Page Preview
+WhatIfAnalysisMenu			What-If Analysis
+WhatsNewRecentUpdates			What's New
+WindowClose			Close
+WindowHide			Hide
+WindowMinimize			Minimize
+WindowNew			New Window
+WindowResetPosition			Reset Window Position
+WindowRestore			Restore
+WindowSaveWorkspace			Save Workspace...
+WindowSideBySideSynchronousScrolling		t	Synchronous Scrolling
+WindowSplitToggle		t	Split
+WindowSwitchWindowsMenuExcel			Switch Windows
+WindowUnhide			Unhide...
+WindowsArrangeAll			Arrange All
+-WordArtClear			Clear WordArt
+-WordArtFormatDialog			Format Text Effects...
+WordArtInsertGallery			WordArt
+WordArtVerticalText			Vertical Text
+WorkbookLinks			Workbook Links
+Workflow			
+WorkflowStart			
+WorkflowsUnavailable			
+WrapText	x	t	Wrap Text
+XlNewDcwConnLegacy			From Data Connection Wizard (Legacy)
+XlNewOdataConnLegacy			From OData Data Feed (Legacy)
+XlNewSqlConnLegacy			From SQL Server (Legacy)
+XlNewXmlConnLegacy			From XML Data Import (Legacy)
+XmlDataRefresh			Refresh Data
+XmlExpansionPacksExcel			Expansion Packs
+XmlExport			Export
+XmlImport			Import
+XmlMapProperties			Map Properties
+XmlSource		t	Source...
+ZoomClassic	x		Zoom:
+ZoomCurrent100	x		100%
+ZoomDialog	x		Zoom...
+ZoomIn			Zoom In
+ZoomOut			Zoom Out
+ZoomPrintPreviewExcel		t	Zoom
+ZoomToSelection	x	t	Zoom to Selection
+-_3DBevelOptionsDialog			3-D Options...
+-_3DBevelPictureTopGallery			Bevel
+_3DDirectionGalleryClassic			Direction
+_3DEffectColorPickerClassic			3-D Color
+_3DEffectColorPickerMoreClassic			More 3-D Colors...
+_3DEffectsGalleryClassic			3-D Effects
+_3DEffectsOnOffClassic		t	3-D On/Off
+_3DExtrusionDepthGalleryClassic			Depth
+_3DExtrusionParallelClassic		t	Parallel
+_3DExtrusionPerspectiveClassic		t	Perspective
+_3DLightingDimClassic		t	Dim
+_3DLightingFlatClassic		t	Bright
+_3DLightingGalleryClassic			Lighting
+_3DLightingNormalClassic		t	Normal
+-_3DModelPlay			Play
+-_3DModelSceneGallery			Scenes
+-_3DRotationGallery			3-D Rotation
+-_3DRotationOptionsDialog			3-D Rotation Options...
+_3DSurfaceMaterialClassic			Surface
+_3DSurfaceMaterialGalleryClassic			Surface
+_3DSurfaceMatteClassic		t	Matte
+_3DSurfaceMetalClassic		t	Metal
+_3DSurfacePlasticClassic		t	Plastic
+_3DSurfaceWireFrameClassic		t	Wire Frame
+_3DTiltDownClassic			Tilt Down
+_3DTiltLeftClassic			Tilt Left
+_3DTiltRightClassic			Tilt Right
+_3DTiltUpClassic			Tilt Up

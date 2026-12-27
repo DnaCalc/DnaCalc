@@ -931,7 +931,7 @@ fn interned(text: String) -> &'static str {
     })
 }
 
-/// How deep `Application.Run` may nest before it raises VBA's "Out of stack space" (error 28).
+/// How deep `Application.Run` and events that macros raise may nest before VBA's "Out of stack space" (error 28).
 /// Excel's own limit is not measured here (dc-oxh8w.34, RUN-ON-WINDOWS); this keeps the native stack safe.
 const RUN_NESTING_LIMIT: usize = 48;
 
@@ -939,9 +939,9 @@ thread_local! {
     static RUN_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-struct RunDepth;
+pub(crate) struct RunDepth;
 impl RunDepth {
-    fn enter() -> Option<Self> {
+    pub(crate) fn enter() -> Option<Self> {
         RUN_DEPTH.with(|depth| {
             if depth.get() >= RUN_NESTING_LIMIT {
                 None

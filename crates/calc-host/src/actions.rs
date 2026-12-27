@@ -3153,7 +3153,7 @@ fn sort_rows(
         return Err(unavailable("rows with a picture, shape or control in them"));
     }
     if host.current_areas(area.sheet(), &places.settings).iter().filter_map(|range| range.intersection(data)).any(|part| part.row_count() != data.row_count()) {
-        return Err(unavailable("a part of a range with validation rules or sparklines"));
+        return Err(unavailable("a part of a range with sparklines or data bars"));
     }
     if host.axis_edits.iter().any(|e| e.sheet() == area.sheet())
         && host
@@ -3171,17 +3171,6 @@ fn sort_rows(
     {
         return Err(unavailable(
             "notes after row or column edits; save and reopen first",
-        ));
-    }
-    if host.axis_edits.iter().any(|e| e.sheet() == area.sheet())
-        && !host
-            .model()
-            .definitions()
-            .conditional_rules(area.sheet())
-            .is_empty()
-    {
-        return Err(unavailable(
-            "conditional formatting after row or column edits; save and reopen first",
         ));
     }
     let review = host.sheet_review(area.sheet());

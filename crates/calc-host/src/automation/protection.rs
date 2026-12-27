@@ -413,10 +413,18 @@ impl WorkbookAutomation {
                     }
                     session.protect_sheet(sheet, &protect).map_err(protection_refusal)?;
                 }
-                // Protecting a sheet that is already protected without a password leaves its protection as it is.
-                Some(held) if protect.user_interface_only && !call.arg(4).is_missing() && !held.user_interface_only => {
-                    // Workbook_Open procedures protect every sheet of the file so again, because no file keeps this.
-                    session.open_to_programs(sheet);
+                // Protecting a sheet that is already protected without a password leaves its protection as it is, but
+                // not where UserInterfaceOnly is said (Excel's answers in fixtures/filters-and-sheets).
+                Some(held) if !call.arg(4).is_missing() => {
+                    let same = protect.password.is_none()
+                        && (protect.objects, protect.contents, protect.scenarios, protect.allow) == (held.objects, held.contents, held.scenarios, held.allow);
+                    if !same || !protect.user_interface_only && held.user_interface_only {
+                        let protect = ProtectSheet { no_select: held.no_select, ..protect.clone() };
+                        session.protect_sheet(sheet, &protect).map_err(protection_refusal)?;
+                    } else if protect.user_interface_only {
+                        // Workbook_Open procedures protect every sheet of the file so again, because no file keeps this.
+                        session.open_to_programs(sheet);
+                    }
                 }
                 Some(_) => return Ok(AutoValue::Empty),
                 None => session.protect_sheet(sheet, &protect).map_err(protection_refusal)?,
