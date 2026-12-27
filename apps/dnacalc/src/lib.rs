@@ -34,7 +34,7 @@ compile_error!("dnacalc is native-only");
 mod addin_objects;
 mod application_addins;
 mod cells;
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 #[path = "../tests/support/native_addin.rs"]
 mod native_addin_fixture;
 #[cfg(test)]

@@ -2114,12 +2114,12 @@ End Function
     std::fs::remove_file(&planted).unwrap();
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "support/native_addin.rs"]
 mod native_addin;
 
 /// Native-only: compiles a C add-in and verifies a recalculated file cache.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn recalc_save_replaces_an_old_native_addin_cache() {
     use calc_doc::model::value::{CellKey, ExcelText, WorksheetErrorCode};
@@ -2167,7 +2167,7 @@ fn recalc_save_replaces_an_old_native_addin_cache() {
 }
 
 /// Native-only: compiles a C add-in and invokes it from an authored workbook.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn cli_loads_a_native_addin_only_unguarded() {
     let path = native_addin::build();
@@ -2216,7 +2216,7 @@ End Sub"#,
         report["error"]
             .as_str()
             .unwrap()
-            .contains("built again for Linux")
+            .contains(if cfg!(target_os = "macos") { "built again for the Mac" } else { "built again for Linux" })
     );
 
     let (_, code, text) = dnacalc(&[
@@ -3023,7 +3023,7 @@ fn print_goes_past_the_limits_of_the_preview() {
 }
 
 /// Native-only: compiles a C API add-in for Linux and runs its command by the program's own route.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn a_native_add_ins_command_writes_the_workbook_and_its_file() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
