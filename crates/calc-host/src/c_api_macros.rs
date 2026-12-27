@@ -309,7 +309,7 @@ impl MacroWorkbook for AddinWorkbook {
         let screen = runtime.dialog_box().ok_or((INVALID_FUNCTION, "dc-yovfx: DIALOG.BOX needs a program with a window".to_owned()))?;
         let form = dialog.form();
         if !(screen.show)(&form, &mut |event| dialog.hear(event, &notation)) {
-            return Err((INVALID_FUNCTION, "dc-yovfx: DIALOG.BOX needs a window with a page that shows it".into()));
+            return Err((INVALID_FUNCTION, "dc-yovfx: no window has shown this DIALOG.BOX to its end".into()));
         }
         for (name, chosen) in dialog.choices() {
             names.set(&name, chosen);

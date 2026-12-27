@@ -62,7 +62,10 @@ pub fn mount(session: crate::Session) -> impl IntoView {
                 }
                 send(&json!({ "shown": true }));
             }
-            Err(why) => send(&json!({ "failed": why })),
+            Err(why) => {
+                leptos::logging::error!("An add-in's dialog box: {why}");
+                send(&json!({ "failed": why }));
+            }
         }
     };
     let hear = Closure::<dyn FnMut(JsValue)>::new(hear);

@@ -170,7 +170,7 @@ mod tests {
     use calc_value::CalcArray;
 
     /// Excel's own numbers for each box, and ours. Only a width that comes from a text may differ, by two pixels: Excel
-    /// moves some letters nearer to each other.
+    /// moves some letters nearer to each other. The page takes each box too.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn each_item_stands_where_excel_puts_it() {
@@ -182,6 +182,10 @@ mod tests {
             let table = CalcArray::from_rows(rows.map(|row| row.split('\t').map(cell).collect()).collect()).unwrap();
             let excel: Vec<Vec<i32>> = lines.lines().filter_map(|line| line.strip_prefix("> ")).map(|line| line.split(' ').map(|own| own.parse().unwrap()).collect()).collect();
             let dialog = Dialog::new(&table, list, &Fixed, false).unwrap_or_else(|why| panic!("{name}: {why}"));
+            let told: serde_json::Value = serde_json::from_str(&dialog.form()).unwrap();
+            if let Err(why) = dna_forms::wire::form(&told["form"].to_string()) {
+                wrong.push(format!("{name}, the page can't show it: {why}"));
+            }
             let (places, size) = dialog.layout();
             let shown = |at: &usize| dialog.items[*at].kind != (Kind::List { linked: true, drops: true }) && places[*at].is_some();
             let shown: Vec<usize> = (0..places.len()).filter(shown).collect();

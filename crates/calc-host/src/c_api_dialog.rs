@@ -381,13 +381,14 @@ impl Dialog {
                 Kind::Edit(_) => match self.items.get(at + 1).filter(|next| next.kind == Kind::List { linked: true, drops: true }) {
                     Some(list) => set(json!({ "kind": "combo", "value": item.typed, "items": list.rows })),
                     None => {
-                        set(json!({ "kind": "text", "value": item.typed, "lines": place[3] > 22 }));
+                        set(json!({ "kind": "text", "value": item.typed }));
                         // These two point at cells, as in Excel. A box of several lines has no room for that.
-                        match item.kind {
-                            Kind::Edit(Edit::Reference) if place[3] <= 22 => set(json!({ "picks": "reference" })),
-                            Kind::Edit(Edit::Formula) if place[3] <= 22 => set(json!({ "picks": "formula" })),
-                            _ => {}
-                        }
+                        set(match item.kind {
+                            _ if place[3] > 22 => json!({ "lines": true }),
+                            Kind::Edit(Edit::Reference) => json!({ "picks": "reference" }),
+                            Kind::Edit(Edit::Formula) => json!({ "picks": "formula" }),
+                            _ => json!({}),
+                        });
                     }
                 },
                 Kind::Option => {
