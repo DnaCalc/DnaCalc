@@ -17,7 +17,7 @@ const SHOW_PANE: &str = "grid.object-menu.selection-pane";
 const CLIPBOARD: [(&str, &str); 3] = [("classic.cut-cells", "Cut"), ("classic.copy-cells", "Copy"), (paste_special::PASTE, "Paste")];
 
 /// The entries for one selected chart, in Excel's order.
-const CHART: [(&str, &str); 9] = [
+const CHART: [(&str, &str); 11] = [
     ("grid.delete-objects", "Delete"),
     ("classic.chart-kind", "Change Chart Type..."),
     ("classic.chart-data", "Select Data..."),
@@ -26,6 +26,8 @@ const CHART: [(&str, &str); 9] = [
     ("classic.format-axis", "Format Axis..."),
     ("classic.format-series", "Format Data Series..."),
     ("classic.format-labels", "Format Data Labels..."),
+    ("classic.format-trendline", "Format Trendline..."),
+    ("classic.format-error-bars", "Format Error Bars..."),
     ("classic.alt-text", "View Alt Text..."),
 ];
 

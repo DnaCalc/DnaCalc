@@ -381,6 +381,25 @@ impl EventSource {
         Some(Self { hub, object, model, standalone: None, name: None })
     }
 
+    /// The objects of `model` that `WithEvents` variables hold.
+    pub fn heard_objects(model: &Rc<dyn ObjectModel>) -> Vec<ObjectRef> {
+        projection::EventHub::objects(model)
+    }
+
+    /// An event of an Office or editor object: the `objects` it is about, and what the handlers read and set after them.
+    pub fn object_event(&self, name: &str, objects: Vec<ObjectRef>, flags: &mut [bool], max_steps: u64) -> Result<(), String> {
+        let before = objects.len();
+        let wrap = |object| api::Value::Object(Some(projection::wrap_object(self.model.clone(), object, None)));
+        let mut args: Vec<_> = objects.into_iter().map(wrap).chain(flags.iter().map(|flag| api::Value::Boolean(*flag))).collect();
+        self.raise(name, &mut args, None, max_steps, next_lease())?;
+        for (flag, told) in flags.iter_mut().zip(&args[before..]) {
+            if let api::Value::Boolean(set) = told {
+                *flag = *set;
+            }
+        }
+        Ok(())
+    }
+
     /// `BeforeRefresh(Cancel)` of a query table: whether a handler set Cancel.
     pub fn before_refresh(&self, max_steps: u64) -> Result<bool, String> {
         self.cancellable_model("BeforeRefresh", Vec::new(), false, max_steps, next_lease())
@@ -1374,7 +1393,8 @@ impl super::LoadedProject {
             (None, parameters)
         };
         let scalar_start = usize::from(leading.is_some());
-        if arguments.len() + scalar_start > parameters.len() {
+        let fixed = parameters.len() - usize::from(parameters.last().is_some_and(|p| p.param_array));
+        if fixed == parameters.len() && arguments.len() + scalar_start > parameters.len() {
             return Err(ProcedureError::Arguments);
         }
         // An optional slot can be omitted in the middle of the argument list.
@@ -1387,7 +1407,7 @@ impl super::LoadedProject {
         let mut args: Vec<Variant> = leading.into_iter().collect();
         let scalars = arguments
             .iter()
-            .zip(&parameters[scalar_start..])
+            .zip(parameters[..fixed].get(scalar_start..).unwrap_or_default())
             .map(|(a, parameter)| Ok(match a {
                 ProcedureArg::Empty => Variant::empty(),
                 ProcedureArg::Missing => return default(parameter),
@@ -1400,8 +1420,20 @@ impl super::LoadedProject {
             }))
             .collect::<Result<Vec<_>, _>>()?;
         args.extend(scalars);
-        for parameter in parameters.iter().skip(args.len()) {
+        for parameter in parameters[..fixed].iter().skip(args.len()) {
             args.push(default(parameter)?);
+        }
+        if fixed < parameters.len() {
+            let rest = arguments.iter().skip(fixed.saturating_sub(scalar_start)).map(|given| match given {
+                ProcedureArg::Empty => Variant::empty(),
+                ProcedureArg::Missing => Variant::from_error_code(-2147352572),
+                ProcedureArg::Bool(b) => Variant::from_bool(*b),
+                ProcedureArg::Integer(n) => Variant::from_i16(*n),
+                ProcedureArg::Number(n) => Variant::from_f64(*n),
+                ProcedureArg::Text(text) => Variant::from_string(text.as_str()),
+                ProcedureArg::Held(value) => value.0.clone(),
+            });
+            args.push(Variant::from_safearray(calcvba_runtime::safe_array::SafeArray::from_variants(rest.collect())));
         }
         Ok(PreparedCall { bound, parameters, output, args })
     }

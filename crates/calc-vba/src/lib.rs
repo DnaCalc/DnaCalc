@@ -29,6 +29,7 @@ mod projection;
 mod recordset;
 pub mod run_values;
 mod runtime;
+pub mod shared_projects;
 pub mod stand_in;
 pub mod typelib_table;
 mod virtual_fs;
@@ -213,7 +214,7 @@ fn prepare_project(
     let mut functions = UserFunctions::new();
     for (index, metadata) in metadata.into_iter().enumerate() {
         // A person gets no list with what the program itself adds.
-        if needs_workbook(&metadata) || [stand_in::MODULE, calcforms::LIFETIME_MODULE].contains(&metadata.module.as_str()) {
+        if needs_workbook(&metadata) || metadata.name.starts_with(shared_projects::ENTRY) || [stand_in::MODULE, calcforms::LIFETIME_MODULE].contains(&metadata.module.as_str()) {
             continue;
         }
         // A Variant parameter receives a reference argument as a Range, unread (measured for

@@ -291,6 +291,25 @@ fn macros_write_macros() {
     all_run_on_code(include_str!("fixtures/ordinary-macros/macro_code.txt"));
 }
 
+/// A project calls another workbook's project that it refers to: its procedures with the arguments that they change, its
+/// properties, variables, constants and classes. First with the reference that a macro adds, then with the saved one.
+#[test]
+fn a_project_refers_to_the_macros_of_an_add_in() {
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let answer = run_on_code("", include_str!("fixtures/ordinary-macros/shared_projects.bas"), backend);
+        assert_eq!(answer.trim_end(), include_str!("fixtures/ordinary-macros/shared_projects.txt").trim_end(), "{backend:?}");
+    }
+}
+
+/// A macro listens to its own toolbar buttons and to the references of a project.
+#[test]
+fn a_macro_listens_to_buttons_and_references() {
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let answer = run_on_code("", include_str!("fixtures/ordinary-macros/office_events.bas"), backend);
+        assert_eq!(answer.trim_end(), include_str!("fixtures/ordinary-macros/office_events.txt").trim_end(), "{backend:?}");
+    }
+}
+
 /// The person fills in a form that the running macro has just made: the macro waits at `Show`, the form's own code hears the
 /// click, and the macro goes on with what was typed.
 #[test]

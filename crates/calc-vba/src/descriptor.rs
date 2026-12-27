@@ -133,6 +133,8 @@ pub(crate) fn event_for_object<'a>(
         "ChartEvents"
     } else if bare.eq_ignore_ascii_case("QueryTable") {
         "RefreshEvents"
+    } else if let Some((_, events)) = OBJECT_EVENTS.iter().find(|(ty, _)| bare.eq_ignore_ascii_case(ty)) {
+        events
     } else {
         return None;
     };
@@ -140,6 +142,14 @@ pub(crate) fn event_for_object<'a>(
     let shape = event_shape(member)?;
     Some((member, shape))
 }
+
+/// The objects of Office and of the VBA editor that raise events, by their interface, with the interface of the events.
+pub(crate) const OBJECT_EVENTS: [(&str, &str); 4] = [
+    ("_CommandBarButton", "_CommandBarButtonEvents"),
+    ("_CommandBarComboBox", "_CommandBarComboBoxEvents"),
+    ("CommandBarEvents", "_dispCommandBarControlEvents"),
+    ("ReferencesEvents", "_dispReferencesEvents"),
+];
 
 fn bare_type(host_document_type: &str) -> &str {
     host_document_type.rsplit('.').next().unwrap_or(host_document_type)

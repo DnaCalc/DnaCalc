@@ -590,8 +590,8 @@ pub enum CodePlace {
     Events,
     /// `Events.ReferencesEvents` of a project.
     ReferencesEvents,
-    /// `Events.CommandBarEvents` of an entry in a menu.
-    BarEvents,
+    /// `Events.CommandBarEvents` of the control with this token. It is of no workbook.
+    BarEvents(u64),
 }
 
 /// `SlicerCaches` and the objects in it. A cache goes by its name, and an item by its value: `None` is the empty cells'.

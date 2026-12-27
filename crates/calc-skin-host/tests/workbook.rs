@@ -7617,6 +7617,123 @@ fn dc_zjsg_6__the_formula_bar_changes_a_series_and_lets_a_title_show_a_cell() {
     assert_eq!(facts().series[0].texts.sizes, "Sheet1!$D$2:$D$4");
 }
 
+/// Format Trendline and Format Error Bars change what is there, keep its look, and the file has it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_zjsg_6__trendlines_and_error_bars_are_changed_after_they_are_made() {
+    use calc_skin::{ChartErrorBarsFormat as Bars, ChartTrendlineFormat as Line, ErrorBarAmount as Amount, ErrorBarSides as Sides, ErrorBars, Trendline, TrendlineKind as Trend};
+    let open = |bytes: Vec<u8>| {
+        let session = HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        let session = std::rc::Rc::new(std::cell::RefCell::new(session));
+        let runtime = calc_host::automation::HostRuntime::new();
+        let issued = runtime.adopt(session.clone());
+        let host = SkinHost::attach(runtime.clone(), issued, false, calc_host::portability::HostProfile::new(calc_host::portability::HostKind::local())).unwrap();
+        let sheet = Sheet::of(session.borrow().host().sheets()[0].id());
+        (runtime, session, host, sheet)
+    };
+    let facts_of = |of: &_, sheet| *read_objects(of, sheet).charts.pop().unwrap().design.unwrap();
+    for (kind, points) in [(ChartChoice::Column, false), (ChartChoice::Line, false), (ChartChoice::Scatter, true)] {
+        let (_runtime, session, host, sheet) = open(blank_package());
+        let connection = port(&host);
+        let at = |row, column| Key(sheet.0, sheet.1, row, column);
+        let number = std::cell::Cell::new(0);
+        let run = |change: ModelChange| {
+            number.set(number.get() + 1);
+            let stamp = connection.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+            let done = connection.commit(revised(number.get(), stamp, change));
+            while host.advance() {}
+            done
+        };
+        for (row, texts) in [["X", "Y", "Off"], ["1", "10", "2"], ["2", "14", "1"], ["3", "13", "3"], ["4", "21", "4"]].iter().enumerate() {
+            for (column, text) in texts.iter().enumerate() {
+                run(ModelChange::Enter { at: at(row as u32 + 1, column as u32 + 1), text: (*text).into(), over: false }).unwrap();
+            }
+        }
+        run(ModelChange::InsertChart { selected: Area(at(1, if points { 1 } else { 2 }), at(5, 2)), chart: kind, shown: Area(at(7, 1), at(30, 12)) }).unwrap();
+        let facts = || facts_of(&connection, sheet);
+        let SourceRef::Object { name, .. } = read_objects(&connection, sheet).charts[0].source.clone() else { panic!("a chart is an object") };
+        let edit = |change| run(ModelChange::ChangeChart { sheet, name: name.clone(), change });
+        let picture = |of: &_, sheet| {
+            use base64::Engine as _;
+            let url = read_objects(of, sheet).charts.pop().unwrap().image.data_url;
+            String::from_utf8(base64::engine::general_purpose::STANDARD.decode(url.split_once("base64,").unwrap().1).unwrap()).unwrap()
+        };
+
+        // Trendlines.
+        let line = |kind| Line { kind, forward: None, backward: None, intercept: None, equation: false, r_squared: false, name: None };
+        let format = |place, format: Line| edit(ChartEdit::TrendlineFormat { series: 0, line: place, format: Box::new(format) });
+        assert!(format(0, line(Trend::Linear)).is_err(), "there is none yet");
+        for kind in [Trend::Linear, Trend::Exponential] {
+            edit(ChartEdit::Trendline(Some(Trendline { series: 0, kind, forward: None, backward: None, intercept: None }))).unwrap();
+        }
+        assert_eq!(facts().series[0].trendline_formats, [line(Trend::Linear), line(Trend::Exponential)], "{kind:?}");
+        let plain = picture(&connection, sheet);
+        let wanted = Line { forward: Some("1".into()), intercept: Some("5".into()), equation: true, r_squared: true, name: Some("Best guess".into()), ..line(Trend::Polynomial(3)) };
+        format(0, wanted.clone()).unwrap();
+        assert_eq!(facts().series[0].trendline_formats, [wanted.clone(), line(Trend::Exponential)], "{kind:?}");
+        assert_ne!(picture(&connection, sheet), plain, "{kind:?}");
+        // A moving average has no equation and no intercept.
+        format(1, Line { equation: true, intercept: Some("1".into()), ..line(Trend::MovingAverage(3)) }).unwrap();
+        assert_eq!(facts().series[0].trendline_formats[1], line(Trend::MovingAverage(3)), "{kind:?}");
+        for wrong in [line(Trend::Polynomial(7)), line(Trend::MovingAverage(5)), Line { forward: Some("-1".into()), ..line(Trend::Linear) }, Line { intercept: Some("a".into()), ..line(Trend::Linear) }] {
+            assert!(format(0, wrong.clone()).is_err(), "{kind:?} {wrong:?}");
+        }
+        assert!(format(2, line(Trend::Linear)).is_err());
+
+        // Error bars.
+        let bars = |sides, caps, amount| Bars { sides, caps, amount };
+        let set = |horizontal, format: Bars| edit(ChartEdit::ErrorBarsFormat { series: 0, horizontal, format: Box::new(format) });
+        let custom = |plus: &str, minus: &str| Amount::Custom { plus: plus.into(), minus: minus.into() };
+        assert!(set(false, bars(Sides::Both, true, Amount::StandardError)).is_err());
+        edit(ChartEdit::ErrorBars(Some(ErrorBars::Percentage))).unwrap();
+        let usual = bars(Sides::Both, true, Amount::Percentage("5".into()));
+        let read = || {
+            let series = facts().series.remove(0);
+            (series.error_bars.map(|bars| *bars), series.horizontal_error_bars.map(|bars| *bars))
+        };
+        assert_eq!(read(), (Some(usual.clone()), points.then(|| usual.clone())), "{kind:?}");
+        let mut seen = vec![picture(&connection, sheet)];
+        for wanted in [
+            bars(Sides::Plus, false, Amount::Fixed("2.5".into())), bars(Sides::Minus, true, Amount::StandardDeviation("2".into())), bars(Sides::Both, true, Amount::StandardError),
+            bars(Sides::Both, true, custom("Sheet1!$C$2:$C$5", "{1,1,2,2}")), bars(Sides::Plus, true, custom("Sheet1!$C$2:$C$5", "")),
+        ] {
+            set(false, wanted.clone()).unwrap_or_else(|refused| panic!("{kind:?} {wanted:?}: {refused:?}"));
+            assert_eq!(read(), (Some(wanted.clone()), points.then(|| usual.clone())), "{kind:?}");
+            let drawn = picture(&connection, sheet);
+            assert!(!seen.contains(&drawn), "{kind:?} {wanted:?}");
+            seen.push(drawn);
+        }
+        for wrong in [custom("", ""), custom("Sheet1!$C$2:$C$4", ""), custom("nowhere", ""), Amount::Fixed("-1".into()), Amount::Fixed(String::new())] {
+            assert!(set(false, bars(Sides::Plus, true, wrong.clone())).is_err(), "{kind:?} {wrong:?}");
+        }
+        assert_eq!(set(true, bars(Sides::Plus, true, Amount::Fixed("0.5".into()))).is_ok(), points, "{kind:?}");
+
+        // The file has it all.
+        let mut bytes = Vec::new();
+        session.borrow_mut().save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        let (_other, again, second, there) = open(bytes);
+        let reopened = port(&second);
+        assert_eq!(facts_of(&reopened, there).series, facts().series.iter().cloned().map(|mut series| {
+            for area in [&mut series.name_cells, &mut series.category_cells, &mut series.value_cells].into_iter().flatten() {
+                (area.0.0, area.0.1, area.1.0, area.1.1) = (there.0, there.1, there.0, there.1);
+            }
+            series
+        }).collect::<Vec<_>>(), "{kind:?}");
+        assert_eq!(picture(&reopened, there), picture(&connection, sheet), "{kind:?}");
+        // And a chart of a file is changed in its file.
+        let stamp = reopened.ask(query::Geometry { sheet: there }.request(), BUDGET).unwrap().stamp;
+        let change = ChartEdit::ErrorBarsFormat { series: 0, horizontal: false, format: Box::new(bars(Sides::Both, false, custom("Sheet1!$C$2:$C$5", "Sheet1!$C$2:$C$5"))) };
+        reopened.commit(revised(1, stamp, ModelChange::ChangeChart { sheet: there, name: name.clone(), change })).unwrap();
+        while second.advance() {}
+        let mut bytes = Vec::new();
+        again.borrow_mut().save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        let (_third, _, third, last) = open(bytes);
+        let held = facts_of(&port(&third), last).series.remove(0);
+        assert_eq!(*held.error_bars.unwrap(), bars(Sides::Both, false, custom("Sheet1!$C$2:$C$5", "Sheet1!$C$2:$C$5")), "{kind:?}");
+        assert_eq!(held.trendline_formats[0], wanted, "{kind:?}");
+    }
+}
+
 /// Shape Fill and Shape Outline draw the chosen part of a chart in another way, Chart Styles and Change Colors the whole
 /// of it, and Reset to Match Style takes the first back.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

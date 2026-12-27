@@ -22,6 +22,9 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
+/// How far above and below its room a line of text may be drawn, in points: what whole pixels can move it.
+const ROUNDING: f32 = 1.5;
+
 /// The steps that draw `scene` whole.
 pub fn steps(scene: &Scene) -> Value {
     let mut list = List { scene, steps: Vec::new() };
@@ -172,7 +175,8 @@ impl PrimSink for List<'_> {
                 let font = json!([name, style, lines, run.metrics.advance]);
                 let step = json!(["text", run.source, left, base, size, paint(color), key, font]);
                 if *clip {
-                    self.push_clip(*rect);
+                    // The page puts the line on whole pixels, which can take the feet of its letters out of its room.
+                    self.push_clip(RectF::new(rect.x, rect.y - ROUNDING, rect.w, rect.h + 2.0 * ROUNDING));
                 }
                 self.add(step);
                 if *clip {
@@ -371,5 +375,30 @@ mod tests {
         assert_eq!(width("Not Measured", 0, "a\u{4e00}"), 15.0);
         assert!(LetterWidths::read(r#"{"ranges":[[97,98]],"tables":[[1,2,3,4]],"faces":[]}"#).is_err());
         assert!(LetterWidths::read(r#"{"ranges":[[0,4294967295]],"tables":[],"faces":[]}"#).unwrap_err().contains("more letter widths"));
+    }
+
+    /// A line of text on a tight room keeps the feet of its letters when the page draws it on the next whole pixel.
+    #[test]
+    fn dc_zjsg_6__a_line_of_text_has_room_for_whole_pixels() {
+        use calcforms_pal::scene::{SceneNode, TextFlags};
+        use calcforms_pal::{DpiScale, SurfaceSize};
+        let widths = LetterWidths::read(r#"{"ranges":[[97,98]],"tables":[[9000,2000,10000,5000,6000]],"faces":[["Tahoma",[0,0,0,0]]]}"#).unwrap();
+        let key = TextKey {
+            font: FontFace::id("Tahoma", 0), size_milli_pt: 10_000, wrap_width_milli_pt: None, accelerator_index: None, device_scale_micros: None,
+            device_em_pixels: None,
+        };
+        let run = widths.shape(&key, "ab");
+        let mut scene = Scene::new(SurfaceSize { width: 100, height: 100 }, DpiScale { dpi_x: 96.0, dpi_y: 96.0, scale_x: None, scale_y: None }, NodeId(0));
+        let rect = RectF::new(3.0, 5.0, 40.0, run.metrics.ascent + run.metrics.descent);
+        let text = Prim::DrawText {
+            run: run.id, rect, align: TextAlign::Left, wrap: false, clip: true, paint: Paint::Solid(Color::rgba(0, 0, 0, 255)), flags: TextFlags::default(),
+        };
+        scene.upsert_text_run(run);
+        scene.nodes = vec![SceneNode { prims: vec![text], ..SceneNode::new(NodeId(0)) }];
+        let steps = steps(&scene);
+        let clip = steps.as_array().unwrap().iter().find(|step| step[0] == "clip").unwrap();
+        let [x, y, w, h] = std::array::from_fn(|at| clip[at + 1].as_f64().unwrap() as f32);
+        // One pixel of a screen at 100% is 0.75 points.
+        assert!((x, w) == (rect.x, rect.w) && y <= rect.y - 0.75 && y + h >= rect.y + rect.h + 0.75, "{clip}");
     }
 }

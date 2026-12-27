@@ -110,7 +110,7 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         .args(Args::Schema(json!({ "type": "string" })))
         .state(StateBinding::Chart(ChartState::Any)),
         ViewCommand::new(view, "grid.format-chart-part", "Format Selection", &[], move |_| {
-            let open = opened(untrack(|| dna_kit::charts::chosen_part(session))).ok_or("Choose an axis, a series or data labels in the chart first.")?;
+            let open = opened(untrack(|| dna_kit::charts::chosen_part(session))).ok_or("Choose an axis, a series, its labels, a trendline or error bars in the chart first.")?;
             session.command(open).map(|_| ()).map_err(|_| "There is nothing to format there.".into())
         })
         .when("!editing && writable")
@@ -189,6 +189,8 @@ pub(super) fn opened(part: Option<calc_skin::ChartPart>) -> Option<&'static str>
         Part::Axis(_) | Part::AxisTitle(_) | Part::Gridlines { .. } => Some("classic.format-axis"),
         Part::Series(_) | Part::Point { .. } => Some("classic.format-series"),
         Part::Labels(_) | Part::Label { .. } => Some("classic.format-labels"),
+        Part::Trendline { .. } => Some("classic.format-trendline"),
+        Part::ErrorBars(_) => Some("classic.format-error-bars"),
         _ => None,
     }
 }

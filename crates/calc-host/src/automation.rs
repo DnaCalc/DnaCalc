@@ -31,6 +31,7 @@ use std::{
 const OWNER: &str = "dc-oxh8w";
 type Reply = Result<AutoValue, AutoError>;
 mod addin_list;
+pub use macro_code::macros_of_file;
 pub use addin_list::{AddinSource, KnownAddin};
 mod app_members;
 mod application;
@@ -2647,6 +2648,8 @@ pub enum ApplicationEvent<'a> {
     WindowActivation { window: u32, active: bool },
     /// The originating workbook became the application's active one, or was it until now.
     WorkbookActivation { active: bool },
+    /// An event of an object of Office or of the VBA editor, for the variables that hold the object.
+    OfObject(&'a crate::DocumentEvent),
 }
 
 /// A workbook project that owns subscriptions to its application's events.
@@ -2692,7 +2695,7 @@ impl ApplicationEventSource {
         let recipients: Vec<_> = runtime.application_event_observers.borrow().keys().copied().collect();
         let mut failure = None;
         for workbook in recipients {
-            if !session.workbook_events_enabled() {
+            if !session.workbook_events_enabled() && !matches!(event, ApplicationEvent::OfObject(_)) {
                 break;
             }
             let observer = runtime.application_event_observers.borrow().get(&workbook)
@@ -2766,6 +2769,7 @@ impl WorkbookEventObserver for ApplicationEventSource {
             E::BeforeRightClick { ref areas } => ApplicationEvent::SheetBeforeRightClick { target: areas },
             // The application has no event of a chart or a query table.
             E::Chart { .. } | E::QueryTable { .. } => return Ok(()),
+            E::BarPressed { .. } | E::Reference { .. } => ApplicationEvent::OfObject(event),
             E::FollowHyperlink { at } => ApplicationEvent::SheetFollowHyperlink { at },
             E::NewSheet { sheet } => ApplicationEvent::WorkbookNewSheet { sheet },
             E::SheetActivate { sheet } => ApplicationEvent::SheetActivation { sheet, active: true },
@@ -3044,6 +3048,21 @@ impl WorkbookEventObserver for AutomationObserver {
                         None => self.events.raise_with_cancel(&query, "RefreshEvents", "BeforeRefresh", &[], cancel),
                         Some(success) => self.events.raise(&query, "RefreshEvents", "AfterRefresh", &[AutoValue::Bool(success)]),
                     }
+                }).map_err(|error: AutoError| error.description());
+            }
+            crate::DocumentEvent::BarPressed { .. } | crate::DocumentEvent::Reference { .. } => {
+                let told = self.model.object_events(event);
+                return self.model.with_event_session(session, false, || {
+                    for own in told {
+                        let mut args: Vec<_> = own.about.into_iter().map(AutoValue::Object).collect();
+                        // `handled` of the VBA editor's Click comes before CancelDefault.
+                        args.extend((1..own.flags).map(|_| AutoValue::Bool(false)));
+                        match own.flags {
+                            0 => self.events.raise(&own.source, own.interface, own.name, &args)?,
+                            _ => self.events.raise_with_cancel(&own.source, own.interface, own.name, &args, cancel)?,
+                        }
+                    }
+                    Ok(())
                 }).map_err(|error: AutoError| error.description());
             }
             crate::DocumentEvent::FollowHyperlink { at } => {

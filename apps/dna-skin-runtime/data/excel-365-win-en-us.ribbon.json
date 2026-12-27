@@ -3929,6 +3929,11 @@
   "ChartUpDownBars": {
    "kind": "menu"
   },
+  "ChartErrorBarsOptionsDialog": {
+   "kind": "button",
+   "command": "classic.format-error-bars",
+   "state": "chart"
+  },
   "ChartTrendlineOptionsDialog": {
    "kind": "button",
    "command": "classic.chart-trendline",
@@ -7317,6 +7322,10 @@
             {
              "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartErrorBars.standard-deviation",
              "ref": "dna:chart-error-bars.standard-deviation"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartErrorBars.options",
+             "ref": "ChartErrorBarsOptionsDialog"
             }
            ]
           },
