@@ -9183,7 +9183,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-worksheet-picture='Pic PNG crop']"),
             Action::Wait(Check::Attr("[data-worksheet-picture='Pic PNG crop']", "aria-pressed", "true")),
             Action::Wait(Check::Text("mode", "Object")),
-            Action::Wait(Check::Value("name-box", "C3")),
+            Action::Wait(Check::Value("name-box", "Pic PNG crop")),
             Action::Keys("grid", "\u{e00c}"),
         ],
         checks: &[

@@ -4007,7 +4007,10 @@ fn worksheet(
                                     });
                                 } else {
                                     let caret = alignment::caret(&event);
-                                    session.click(vec![Area(key, key)], false, move || double_clicked(session, key, caret));
+                                    // Its first press may still wait for an entry on its way, and this comes after it.
+                                    session.after_input(move || {
+                                        session.click(vec![Area(key, key)], false, move || double_clicked(session, key, caret));
+                                    });
                                 }
                             }
                         }
