@@ -17,7 +17,7 @@
 //! ~/nightly-build/measured/    what step 8 found, for the Handbook: the reports, and `pin`, the commit that holds the lists
 //! ```
 //!
-//! 1. Pull master, build the workspace and run every test (`check --all`).
+//! 1. Pull master, build the workspace and run every test, and compile every portable package for the browser (`check --all`).
 //! 2. A test that fails is run once more alone. When all of them then pass, the night is green and
 //!    the note names them.
 //! 3. Otherwise one Claude run gets the failures and may commit a small repair. Everything is

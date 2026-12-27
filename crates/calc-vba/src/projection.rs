@@ -846,35 +846,75 @@ impl ModelObject {
         if let Some(answer) = crate::calcforms::ole_member(space, key, member, values) {
             return answer.map_err(|(number, description)| fault(number, description));
         }
-        let new_control = match key {
-            ObjectKey::Report { workbook, sheet, item }
-                if matches!((item, member.name.as_str()), (ReportItem::OleObjects, "Add") | (ReportItem::Shapes, "AddOLEObject")) =>
-            {
-                let sheet = ObjectKey::Worksheet { workbook: *workbook, sheet: *sheet };
-                if !crate::calcforms::takes_controls(space, &sheet) {
-                    let refusal = AutoError::not_modelled("OLEObjects.Add on a sheet without a module of its own", "dc-m2mm5");
-                    return Err(map_auto_error(&*self.model, refusal));
-                }
-                Some(sheet)
-            }
-            _ => None,
-        };
-        let with_records;
-        let values = if crate::recordset::is_copy(member) {
+        let new_control = self.sheet_for_new_control(space, key, member)?;
+        let value = self.ask_model(member, &self.given_values(member, values, names)?, names)?;
+        self.follow_control(space, key, control.as_ref(), new_control.as_ref(), member, &value)?;
+        Ok(value)
+    }
+
+    /// The worksheet that takes the control which `OLEObjects.Add` or `Shapes.AddOLEObject` makes; `None` for every other member.
+    fn sheet_for_new_control(&self, space: usize, key: &ObjectKey, member: &Member) -> Result<Option<ObjectKey>, api::TypedFault> {
+        let ObjectKey::Report { workbook, sheet, item } = key else { return Ok(None) };
+        if !matches!((item, member.name.as_str()), (ReportItem::OleObjects, "Add") | (ReportItem::Shapes, "AddOLEObject")) {
+            return Ok(None);
+        }
+        let sheet = ObjectKey::Worksheet { workbook: *workbook, sheet: *sheet };
+        if !crate::calcforms::takes_controls(space, &sheet) {
+            let refusal = AutoError::not_modelled("OLEObjects.Add on a sheet without a module of its own", "dc-m2mm5");
+            return Err(map_auto_error(&*self.model, refusal));
+        }
+        Ok(Some(sheet))
+    }
+
+    /// The values of a call as the member takes them: the records of a recordset, and the value of an object that is
+    /// assigned without `Set`.
+    fn given_values<'v>(
+        &self,
+        member: &Member,
+        values: &'v [Variant],
+        names: &[Option<&str>],
+    ) -> Result<std::borrow::Cow<'v, [Variant]>, api::TypedFault> {
+        if crate::recordset::is_copy(member) {
             let outside = outside_of(&self.model);
-            with_records = crate::recordset::with_records(values, names, outside.as_deref())
-                .map_err(|(number, description)| fault(number, description))?;
-            &with_records
-        } else if member.invoke == InvokeKind::Put
+            return crate::recordset::with_records(values, names, outside.as_deref())
+                .map(Into::into)
+                .map_err(|(number, description)| fault(number, description));
+        }
+        if member.invoke == InvokeKind::Put
             && !takes_object(self.object.interface, member)
             && let Some((value, given)) = values.split_last()
             && let Some(plain) = self.plain_value(value)?
         {
-            with_records = given.iter().cloned().chain([plain]).collect();
-            &with_records
-        } else {
-            values
+            return Ok(given.iter().cloned().chain([plain]).collect::<Vec<_>>().into());
+        }
+        Ok(values.into())
+    }
+
+    /// The call itself. `Application.Run` nests here once for each macro that runs another, so what is only needed
+    /// before or after the call stands in functions of its own: their stack is free again while the macro runs.
+    fn ask_model(&self, member: &Member, values: &[Variant], names: &[Option<&str>]) -> Result<Variant, api::TypedFault> {
+        let (args, handed) = self.arguments_for(member, values, names)?;
+        let call = Call {
+            interface: self.object.interface,
+            member,
+            args,
+            lcid: 0,
         };
+        let invoke = || self.model.invoke_with_observation(&self.object, &call);
+        let (result, returned) = match handed {
+            Some(given) => crate::run_values::calling(given, invoke),
+            None => (invoke(), None),
+        };
+        self.answer_of(member, result, returned)
+    }
+
+    /// The arguments of a call for the object model, and for `Application.Run` the values that its macro gets.
+    fn arguments_for<'v>(
+        &self,
+        member: &Member,
+        values: &'v [Variant],
+        names: &[Option<&str>],
+    ) -> Result<(Vec<AutoValue>, Option<&'v [Variant]>), api::TypedFault> {
         // The macro that `Application.Run` starts gets the values themselves, also those the object model has no form for.
         let handed = match values {
             [name, given @ ..] if member.name == "Run" && d_is_application(self.object.interface) && names.iter().all(Option::is_none) => {
@@ -888,26 +928,26 @@ impl ModelObject {
             None => bind_arguments(member, values, names),
         };
         let args = args.map_err(|err| map_auto_error(&*self.model, err))?;
-        let call = Call {
-            interface: self.object.interface,
-            member,
-            args,
-            lcid: 0,
-        };
-        // What the macro said of its own error comes back from Application.Run, whatever its number.
-        let runs = call.member.name == "Run";
-        let told = |err| match err {
-            AutoError::Excel { number, description } if runs && !description.is_empty() => api::TypedFault { description, ..fault(number, "") },
+        Ok((args, handed.map(|(_, given)| given)))
+    }
+
+    /// The value of a call that the object model answered with `result`; `returned` is what a macro gave back itself.
+    fn answer_of(
+        &self,
+        member: &Member,
+        result: Result<(AutoValue, Option<std::num::NonZeroU32>), AutoError>,
+        returned: Option<Variant>,
+    ) -> Result<Variant, api::TypedFault> {
+        let (result, observation) = result.map_err(|err| match err {
+            // What the macro said of its own error comes back from Application.Run, whatever its number.
+            AutoError::Excel { number, description } if member.name == "Run" && !description.is_empty() => {
+                api::TypedFault { description, ..fault(number, "") }
+            }
             err => map_auto_error(&*self.model, err),
-        };
-        let invoke = || self.model.invoke_with_observation(&self.object, &call).map_err(told);
-        let (result, observation) = match handed {
-            Some((_, given)) => match crate::run_values::calling(given, invoke) {
-                (Ok(_), Some(returned)) => return Ok(returned),
-                (result, _) => result?,
-            },
-            None => invoke()?,
-        };
+        })?;
+        if let Some(returned) = returned {
+            return Ok(returned);
+        }
         let mut value = if matches!(result, AutoValue::Empty) && returns_object(member) {
             Variant::nothing()
         } else {
@@ -916,6 +956,19 @@ impl ModelObject {
         if let Some(tag) = observation {
             value.set_observation_tag(tag);
         }
+        Ok(value)
+    }
+
+    /// Let the running controls follow a call that made, renamed or linked one of them. `value` is what the call gave.
+    fn follow_control(
+        &self,
+        space: usize,
+        key: &ObjectKey,
+        control: Option<&ObjectKey>,
+        new_control: Option<&ObjectKey>,
+        member: &Member,
+        value: &Variant,
+    ) -> Result<(), api::TypedFault> {
         if member.invoke == InvokeKind::Put && matches!(member.name.as_str(), "LinkedCell" | "ListFillRange") {
             // The control works with the cells as the workbook keeps them from now on.
             let kept = self.named(Some(member.name.as_str()), InvokeKind::Get).map(|read| self.invoke_member(read, &[], &[]));
@@ -924,21 +977,21 @@ impl ModelObject {
             }
         }
         if let Some(sheet) = new_control
-            && !own_object(&value).and_then(|made| {
+            && !own_object(value).and_then(|made| {
                 // Of a shape its control.
                 if member.name == "Add" { Some(made) } else { own_object(&own_object(&made.own_value("OLEFormat")?)?.own_value("Object")?) }
-            }).is_some_and(|made| made.run_control(&sheet))
+            }).is_some_and(|made| made.run_control(sheet))
         {
             return Err(fault(1004, "Cannot insert object."));
         }
         if member.invoke == InvokeKind::Put
             && member.name == "Name"
-            && let Some(ObjectKey::Report { workbook, sheet, item: ReportItem::OleObject(before) }) = &control
+            && let Some(ObjectKey::Report { workbook, sheet, item: ReportItem::OleObject(before) }) = control
             && let Some(name) = self.text_of("Name")
         {
             crate::calcforms::rename_sheet_control(space, &ObjectKey::Worksheet { workbook: *workbook, sheet: *sheet }, before, &name);
         }
-        Ok(value)
+        Ok(())
     }
 
     /// The object by its name, as the running controls know it, where it is one that code put on the sheet.
