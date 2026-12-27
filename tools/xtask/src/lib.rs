@@ -9,6 +9,7 @@ pub mod covered;
 pub mod harness;
 pub mod health;
 pub mod libraries;
+pub mod light;
 pub mod licence;
 pub mod nightly;
 pub mod prune;

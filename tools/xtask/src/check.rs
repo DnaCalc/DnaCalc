@@ -1,5 +1,7 @@
-//! Light per-commit checks. The nightly build (nightly.rs) runs everything.
+//! The check before a push. The changed files decide how much it does (light.rs); the nightly build (nightly.rs) runs
+//! everything.
 use crate::cargo::{self, Resolved, Workspace};
+use crate::light::{self, Slow};
 use crate::libraries;
 use crate::test_output;
 use serde_json::{Value, json};
@@ -10,10 +12,18 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-pub const USAGE: &str = "usage: cargo xtask check [--dependents | --all] [--base <rev>]";
+pub const USAGE: &str = "usage: cargo xtask check [--full | --dependents | --all] [--base <rev>]
+       cargo xtask check --times [--all] [--base <rev>]
+  Without an option the changed files choose the level: documents, part or full. It says which, and why.
+  --full        every test of the changed packages, also when they passed before
+  --dependents  builds the workspace and tests the changed packages and all that depend on them
+  --all         builds the workspace and runs every test, as the nightly build does
+  --times       times the tests of the changed packages (or all) and renews tools/xtask/slow-tests.tsv";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Options {
+    pub full: bool,
+    pub times: bool,
     pub dependents: bool,
     pub all: bool,
     pub base: Option<String>,
@@ -24,6 +34,8 @@ impl Options {
         let mut args = raw.iter();
         while let Some(arg) = args.next() {
             match arg.as_str() {
+                "--full" if !options.full => options.full = true,
+                "--times" if !options.times => options.times = true,
                 "--dependents" if !options.dependents => options.dependents = true,
                 "--all" if !options.all => options.all = true,
                 "--base" if options.base.is_none() => {
@@ -37,7 +49,10 @@ impl Options {
                 _ => return Err(USAGE.into()),
             }
         }
-        if options.all && options.dependents {
+        let modes = [options.all, options.dependents, options.full];
+        if modes.into_iter().filter(|on| *on).count() > 1
+            || options.times && (options.dependents || options.full)
+        {
             return Err(USAGE.into());
         }
         Ok(options)
@@ -92,7 +107,8 @@ fn cargo_command(verb: &str) -> Command {
     command
 }
 
-fn build_command(options: &Options, touched: &BTreeSet<String>) -> Command {
+/// Compiles what the tests do not: the packages built on the changed ones, or the workspace.
+fn build_command(options: &Options, dependents: &BTreeSet<String>) -> Command {
     if options.all || options.dependents {
         let mut build = cargo_command("build");
         build.arg("--workspace");
@@ -100,12 +116,11 @@ fn build_command(options: &Options, touched: &BTreeSet<String>) -> Command {
     }
 
     let mut check = cargo_command("check");
-    check.arg("--all-targets");
-    if touched.is_empty() {
+    if dependents.is_empty() {
         // An unowned Rust source can be included by a workspace target.
-        check.arg("--workspace");
+        check.args(["--all-targets", "--workspace"]);
     } else {
-        for package in touched {
+        for package in dependents {
             check.args(["-p", package]);
         }
     }
@@ -151,6 +166,22 @@ pub fn changed_paths(root: &Path, base: &str) -> Result<BTreeSet<String>, String
     Ok(paths)
 }
 
+/// The members whose own dependencies are all that changed between two versions of Cargo.lock: a member that takes
+/// another member or a locked package leaves every other build as it was. `None` when an outside package changed.
+fn lock_changes(old: &str, new: &str) -> Option<BTreeSet<String>> {
+    let blocks = |text: &str| -> BTreeSet<String> {
+        text.replace('\r', "").split("\n\n").map(|block| block.trim().to_owned()).collect()
+    };
+    let (old, new) = (blocks(old), blocks(new));
+    old.symmetric_difference(&new)
+        .map(|block| {
+            let name = block.lines().find_map(|line| line.strip_prefix("name = \""))?;
+            let outside = block.lines().any(|line| line.starts_with("source = "));
+            (!outside).then(|| name.trim_end_matches('"').to_owned())
+        })
+        .collect()
+}
+
 fn workspace_build_file(path: &str) -> bool {
     matches!(path, "Cargo.toml" | "Cargo.lock" | "rust-toolchain" | "rust-toolchain.toml")
         || path.starts_with(".cargo/")
@@ -168,6 +199,10 @@ pub fn touched_packages(ws: &Workspace, paths: &BTreeSet<String>) -> BTreeSet<St
     for path in paths {
         if workspace_build_file(path) {
             touched.extend(ws.members.iter().map(|member| member.name.clone()));
+            continue;
+        }
+        // A package's documents; Markdown below src or tests can be compiled in.
+        if path.ends_with(".md") && !path.contains("/src/") && !path.contains("/tests/") {
             continue;
         }
         // Excel's kept questions are data that `cargo xtask cells judge` compares; no build or
@@ -414,6 +449,97 @@ impl Report {
     }
 }
 
+/// Runs the tests of `packages` and judges them: what failed, and whether all of it was known.
+fn run_tests(
+    ws: &Workspace,
+    options: &Options,
+    packages: &BTreeSet<String>,
+    left: &[Slow],
+    log: &Path,
+    errors: &mut Vec<String>,
+) -> Result<(Vec<Failure>, bool), String> {
+    println!("CHECK testing packages {packages:?}");
+    let mut test = cargo_command("test");
+    test.args(["--no-fail-fast", "--message-format=json-render-diagnostics"]);
+    for package in packages {
+        test.args(["-p", package]);
+    }
+    test.args(["--", "--show-output"]);
+    if !left.is_empty() {
+        test.arg("--exact");
+        for slow in left {
+            test.args(["--skip", &slow.name]);
+        }
+    }
+    let (code, text) = run_logged(&ws.root, &mut test, log)?;
+    let found = failures(ws, &text);
+    let mut identified = false;
+    let summary = test_output::summarize(&text);
+    println!(
+        "CHECK tests: {} passed, {} failed, {} ignored, {} not run in {} harnesses",
+        summary.counts.passed,
+        summary.counts.failed,
+        summary.counts.ignored,
+        summary.not_run,
+        summary.harnesses
+    );
+    if code != Some(0) || summary.counts.failed != 0 {
+        let known = if options.allow_known_red() {
+            match br(&ws.root, &["list", "--label", "master-red", "--json"]) {
+                Ok(text) => known_red(
+                    &serde_json::from_str::<Value>(&text).map_err(|e| e.to_string())?,
+                    platform(),
+                ),
+                Err(e) => {
+                    println!("CHECK warning: cannot read known red tests: {e}");
+                    BTreeMap::new()
+                }
+            }
+        } else {
+            BTreeMap::new()
+        };
+        for failure in &found {
+            if let Some(bead) = known.get(failure) {
+                println!("CHECK {:?}: failed, known red ({bead})", failure);
+            } else {
+                println!("CHECK failed {:?}", failure);
+            }
+        }
+        // Compilation, process crashes, doctest or unparsed failures cannot be excused.
+        identified = identified_failures(code, &text, &found);
+        let only_known =
+            identified && found.iter().all(|f| known.contains_key(f));
+        if !only_known {
+            errors.push("tests".into());
+            println!("{}", tail(&text, 60));
+        }
+    }
+    Ok((found, identified))
+}
+
+/// Times every test of `packages` and puts the slow ones in the list.
+fn time_tests(ws: &Workspace, packages: &BTreeSet<String>, host: &str, log: &Path) -> Result<(), String> {
+    if cfg!(windows) {
+        return Err("--times needs Linux or a Mac: it starts the tests through `env`".into());
+    }
+    let mut slow = Vec::new();
+    for package in packages {
+        let mut test = cargo_command("test");
+        test.args(["--no-fail-fast", "--all-targets", "-p", package, "--", "-Zunstable-options", "--report-time"]);
+        // Only the test programs get the variable that lets the stable toolchain report times: cargo would compile
+        // everything again with it.
+        let runner = format!("CARGO_TARGET_{}_RUNNER", host.replace('-', "_").to_uppercase());
+        test.env(runner, "env RUSTC_BOOTSTRAP=1");
+        let (code, text) = run_logged(&ws.root, &mut test, log)?;
+        let times = light::read_times(&text);
+        println!("CHECK {package}: {} tests timed, exit {code:?}", times.len());
+        slow.extend(times.into_iter().map(|(name, seconds)| Slow { package: package.clone(), seconds, name }));
+    }
+    let kept = light::write_slow_tests(&ws.root, packages, slow)?;
+    println!("CHECK {} now lists {kept} slow tests", light::SLOW_TESTS);
+    Ok(())
+}
+
 fn step(
     ws: &Workspace,
     command: &mut Command,
@@ -471,20 +597,52 @@ fn execute_checks(ws: &Workspace, options: &Options) -> Result<Report, String> {
         .clone()
         .unwrap_or_else(|| new_text_base(&ws.root).0);
     let paths = changed_paths(&ws.root, &base)?;
-    let touched = touched_packages(ws, &paths);
+    // The packages whose own files changed. A file of the workspace's build changes them all, below.
+    let mut touched = touched_packages(ws, &paths.iter().filter(|path| !workspace_build_file(path)).cloned().collect());
+    let mut build_files = paths.iter().any(|path| workspace_build_file(path));
+    if build_files
+        && !paths.iter().any(|path| path != "Cargo.lock" && workspace_build_file(path))
+        && let Ok(old) = cargo::git(&ws.root, &["show", &format!("{base}:Cargo.lock")])
+        && let Ok(new) = fs::read_to_string(ws.root.join("Cargo.lock"))
+        && let Some(members) = lock_changes(&old, &new)
+    {
+        build_files = false;
+        touched.extend(ws.members.iter().map(|m| m.name.clone()).filter(|name| members.contains(name)));
+    }
     println!(
         "CHECK {} changed paths since {base}; touched packages {touched:?}",
         paths.len()
     );
     let host = cargo::rustc_version()?.0;
-    let packages = if options.all {
-        ws.members.iter().map(|m| m.name.clone()).collect()
-    } else if options.dependents && !touched.is_empty() {
-        with_dependents(ws, &Resolved::load(ws, &host)?, &touched)
-    } else {
-        touched.clone()
+    let everything = || ws.members.iter().map(|m| m.name.clone()).collect::<BTreeSet<_>>();
+    if options.times {
+        let packages = if options.all { everything() } else { touched };
+        time_tests(ws, &packages, &host, &log)?;
+        return Ok(Report {
+            passed: true,
+            failures: Vec::new(),
+            errors,
+            identified_test_failures: false,
+            log,
+            seconds: started.elapsed().as_secs_f64(),
+        });
+    }
+    let wide = options.all || options.dependents;
+    let sources = |path: &&String| {
+        workspace_build_file(path) || !touched_packages(ws, &BTreeSet::from([(*path).clone()])).is_empty()
     };
-    if !options.all && touched.is_empty() && !paths.iter().any(|path| path.ends_with(".rs")) {
+    let change = light::change(&ws.root, &paths.iter().filter(sources).cloned().collect())?;
+    let (level, why) = light::choose(&touched, wide || options.full, build_files);
+    println!("CHECK level: {}. {why}", level.name());
+    let dependents = if options.all || build_files {
+        everything()
+    } else if touched.is_empty() {
+        BTreeSet::new()
+    } else {
+        with_dependents(ws, &Resolved::load(ws, &host)?, &touched)
+    };
+    let packages = if wide || build_files || light::shared(&touched) { dependents.clone() } else { touched.clone() };
+    if packages.is_empty() && !paths.iter().any(|path| path.ends_with(".rs")) {
         println!("CHECK note: no workspace package or build file changed; build and tests skipped");
         let report = Report {
             passed: errors.is_empty(),
@@ -502,60 +660,37 @@ fn execute_checks(ws: &Workspace, options: &Options) -> Result<Report, String> {
         );
         return Ok(report);
     }
-    let mut build = build_command(options, &touched);
-    step(ws, &mut build, &log, "workspace", &mut errors)?;
+    let repeated = !wide && !options.full && light::passed_before(&ws.root, level, &change);
+    if repeated {
+        println!("CHECK this change passed before: it is compiled with what was merged since, its tests are not repeated (--full repeats them)");
+    }
+    // `cargo test` compiles every target of a package itself.
+    if wide || packages.is_empty() || packages != dependents {
+        let mut build = build_command(options, &dependents);
+        step(ws, &mut build, &log, "workspace", &mut errors)?;
+    }
+    if repeated {
+        let mut build = cargo_command("test");
+        build.arg("--no-run");
+        for package in &packages {
+            build.args(["-p", package]);
+        }
+        step(ws, &mut build, &log, "the tests' compilation", &mut errors)?;
+    }
+    let mut left = Vec::new();
+    if !wide && !repeated {
+        let run;
+        (run, left) = light::split_slow(light::slow_tests(&ws.root), level, &touched, &packages, &paths);
+        println!(
+            "CHECK slow tests: {} run, {} of parts that did not change are left to the nightly build",
+            run.len(),
+            left.len()
+        );
+    }
     let mut found = Vec::new();
     let mut identified_test_failures = false;
-    if errors.is_empty() && !packages.is_empty() {
-        println!("CHECK testing packages {packages:?}");
-        let mut test = cargo_command("test");
-        test.args(["--no-fail-fast", "--message-format=json-render-diagnostics"]);
-        for package in &packages {
-            test.args(["-p", package]);
-        }
-        test.args(["--", "--show-output"]);
-        let (code, text) = run_logged(&ws.root, &mut test, &log)?;
-        found = failures(ws, &text);
-        let summary = test_output::summarize(&text);
-        println!(
-            "CHECK tests: {} passed, {} failed, {} ignored, {} not run in {} harnesses",
-            summary.counts.passed,
-            summary.counts.failed,
-            summary.counts.ignored,
-            summary.not_run,
-            summary.harnesses
-        );
-        if code != Some(0) || summary.counts.failed != 0 {
-            let known = if options.allow_known_red() {
-                match br(&ws.root, &["list", "--label", "master-red", "--json"]) {
-                    Ok(text) => known_red(
-                        &serde_json::from_str::<Value>(&text).map_err(|e| e.to_string())?,
-                        platform(),
-                    ),
-                    Err(e) => {
-                        println!("CHECK warning: cannot read known red tests: {e}");
-                        BTreeMap::new()
-                    }
-                }
-            } else {
-                BTreeMap::new()
-            };
-            for failure in &found {
-                if let Some(bead) = known.get(failure) {
-                    println!("CHECK {:?}: failed, known red ({bead})", failure);
-                } else {
-                    println!("CHECK failed {:?}", failure);
-                }
-            }
-            // Compilation, process crashes, doctest or unparsed failures cannot be excused.
-            identified_test_failures = identified_failures(code, &text, &found);
-            let only_known =
-                identified_test_failures && found.iter().all(|f| known.contains_key(f));
-            if !only_known {
-                errors.push("tests".into());
-                println!("{}", tail(&text, 60));
-            }
-        }
+    if errors.is_empty() && !packages.is_empty() && !repeated {
+        (found, identified_test_failures) = run_tests(ws, options, &packages, &left, &log, &mut errors)?;
     }
     if cfg!(target_os = "linux") && WINDOW_PACKAGES.iter().any(|package| packages.contains(*package)) {
         if has_window_libraries() {
@@ -576,7 +711,7 @@ fn execute_checks(ws: &Workspace, options: &Options) -> Result<Report, String> {
             errors.push("the libraries' samples".into());
         }
     }
-    if !options.all && !options.dependents {
+    if !wide {
         if cfg!(windows) && !touched.is_empty() {
             let out = Command::new("rustup")
                 .args(["target", "list", "--installed"])
@@ -599,19 +734,21 @@ fn execute_checks(ws: &Workspace, options: &Options) -> Result<Report, String> {
                 );
             }
         }
-        let portable: Vec<_> = ws
-            .members
-            .iter()
-            .filter(|m| m.is_portable() && touched.contains(&m.name))
-            .collect();
-        if !portable.is_empty() {
-            let mut command = cargo_command("check");
-            command.args(["--target", cargo::WASM_TARGET]);
-            for member in portable {
-                command.args(["-p", &member.name]);
-            }
-            step(ws, &mut command, &log, "wasm32", &mut errors)?;
+    }
+    // The night compiles every portable package for the browser, the check before a push only the changed ones.
+    let changed = if wide { &packages } else { &touched };
+    let portable: Vec<_> = ws
+        .members
+        .iter()
+        .filter(|m| m.is_portable() && changed.contains(&m.name))
+        .collect();
+    if !portable.is_empty() {
+        let mut command = cargo_command("check");
+        command.args(["--target", cargo::WASM_TARGET]);
+        for member in portable {
+            command.args(["-p", &member.name]);
         }
+        step(ws, &mut command, &log, "wasm32", &mut errors)?;
     }
     let report = Report {
         passed: errors.is_empty(),
@@ -621,6 +758,9 @@ fn execute_checks(ws: &Workspace, options: &Options) -> Result<Report, String> {
         log,
         seconds: started.elapsed().as_secs_f64(),
     };
+    if report.passed {
+        light::remember(&ws.root, level, &change)?;
+    }
     fs::write(dir.join("results.json"), report.json().to_string()).map_err(|e| e.to_string())?;
     println!(
         "CHECK RESULT {}: {:.3}s; log {}",
@@ -696,6 +836,23 @@ mod tests {
     }
 
     #[test]
+    fn a_lock_file_names_the_members_that_took_another_member() {
+        let lock = |a: &str, serde: &str| {
+            format!(
+                "version = 4\n\n[[package]]\nname = \"a\"\nversion = \"0.3.0\"\n{a}\n[[package]]\nname = \"serde\"\n\
+                 version = \"{serde}\"\nsource = \"registry\"\n"
+            )
+        };
+        let old = lock("", "1.0.0");
+        assert_eq!(lock_changes(&old, &old), Some(BTreeSet::new()));
+        assert_eq!(
+            lock_changes(&old, &lock("dependencies = [\n \"serde\",\n]\n", "1.0.0")),
+            Some(BTreeSet::from(["a".to_owned()]))
+        );
+        assert_eq!(lock_changes(&old, &lock("", "1.0.1")), None);
+    }
+
+    #[test]
     fn a_path_touches_the_package_whose_directory_holds_it() {
         let ws = Workspace {
             root: PathBuf::from("/w"),
@@ -713,7 +870,7 @@ mod tests {
             BTreeSet::from(["calc-func".to_owned()])
         );
         assert_eq!(
-            touched_packages(&ws, &paths(&["crates/calc-func/function-sweep.tsv"])),
+            touched_packages(&ws, &paths(&["crates/calc-func/function-sweep.tsv", "crates/calc-func/CONTRACT.md"])),
             BTreeSet::new()
         );
         assert_eq!(
@@ -758,7 +915,7 @@ mod tests {
         assert_eq!(touched_packages(&ws, &BTreeSet::from([kept])), BTreeSet::new());
     }
     #[test]
-    fn light_checks_only_touched_native_packages() {
+    fn a_light_check_compiles_the_named_packages() {
         let touched = BTreeSet::from(["calc-func".to_owned()]);
         let args = |options| {
             cargo::argv(&build_command(&options, &touched))
@@ -768,7 +925,7 @@ mod tests {
         };
         assert_eq!(
             args(Options::default()),
-            ["check", "--locked", "--all-targets", "-p", "calc-func"]
+            ["check", "--locked", "-p", "calc-func"]
         );
         assert_eq!(
             args(Options {
@@ -797,9 +954,13 @@ mod tests {
         assert_eq!(dependent.base.as_deref(), Some("HEAD~2"));
         assert!(!dependent.allow_known_red());
         assert!(!parse(&["--all"]).unwrap().allow_known_red());
+        assert!(parse(&["--full"]).unwrap().allow_known_red());
+        assert!(parse(&["--times", "--all"]).unwrap().times);
         for args in [
             &["--base"][..],
             &["--all", "--dependents"],
+            &["--all", "--full"],
+            &["--times", "--full"],
             &["--all", "--all"],
             &["--base", "--all"],
             &["--other"],
