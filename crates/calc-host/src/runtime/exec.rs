@@ -137,6 +137,7 @@ impl HostRuntime {
             let held = session.borrow();
             held.share_events_switch(self.app.enable_events.clone());
             held.share_screen_updating(self.app.screen_updating.clone());
+            held.share_multithreaded(self.app.multithreaded.clone());
             held.share_table_typing(self.app.table_typing.clone());
             self.share_calculation_mode(id, &held);
             held.share_default_file_path(self.app.default_file_path.clone());

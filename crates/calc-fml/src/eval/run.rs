@@ -1838,10 +1838,10 @@ impl Run<'_, '_> {
         // Legacy controls confirm the first argument, including beneath
         // SUMPRODUCT and after INDEX; eng13 q01/q03 confirm the second.
         // A one-cell reference still supplies its value.
-        if rejects_multi_cell_reference(target, index)
-            && let CoreRef::Reference(reference) = value.core_ref()
+        if let CoreRef::Reference(reference) = value.core_ref()
             && let [area] = reference.areas()
             && area.cell_count() > 1
+            && rejects_multi_cell_reference(target, index)
         {
             // A call that an array beside it repeats reads the range by turns ([`RangeTurn`]);
             // [`Self::admit_arguments`] refuses it in any other call.
@@ -1851,7 +1851,9 @@ impl Run<'_, '_> {
                 CalcValue::error(WorksheetErrorCode::Value)
             });
         }
-        if calc_catalogue::arguments::bounds_computed_text(target.0.spelling()) {
+        if matches!(value.core_ref(), CoreRef::Text(_) | CoreRef::Array(_))
+            && calc_catalogue::arguments::bounds_computed_text(target.0.spelling())
+        {
             return self.admit_value(bounded_text(value), admission);
         }
         self.admit_value(value, admission)

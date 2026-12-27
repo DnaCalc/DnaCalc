@@ -150,7 +150,7 @@ pub(super) const SHAPES: [Shape; 18] = [
 
 /// What a generated cell holds.
 #[derive(Debug, PartialEq)]
-enum Content {
+pub(super) enum Content {
     Number(f64),
     /// A text, which needs no escape in XML.
     Text(String),
@@ -162,18 +162,26 @@ enum Content {
     Member(f64),
     /// A one-input column data table, with its last row and first cached answer.
     Table(u32, f64),
+    /// A formula without a saved value.
+    Uncalculated(String),
+    /// A dynamic array without a saved value: how far it spills shows when it is calculated.
+    Dynamic(String),
 }
 
 /// A generated worksheet: its name, and its cells in row-major order (1-based row and column).
-struct Sheet {
-    name: &'static str,
-    cells: Vec<(u32, u32, Content)>,
+pub(super) struct Sheet {
+    pub(super) name: String,
+    pub(super) cells: Vec<(u32, u32, Content)>,
 }
 
 /// A generated workbook: its sheets, and the input cell (sheet index, row, column) the edit sets.
 pub(super) struct Generated {
-    sheets: Vec<Sheet>,
-    edit: (usize, u32, u32),
+    pub(super) sheets: Vec<Sheet>,
+    pub(super) edit: (usize, u32, u32),
+    /// Calculation iterates over circles.
+    pub(super) iterate: bool,
+    /// The `vbaProject.bin` whose document modules are `ThisWorkbook`, `Sheet1`, `Sheet2` and so on.
+    pub(super) macros: Option<Vec<u8>>,
 }
 
 impl Shape {
@@ -448,21 +456,21 @@ impl Shape {
                     second.push((k, 1, formula(format!("Sheet1!A{k}+1"), 1, k, 1)));
                 }
                 sheets.push(Sheet {
-                    name: "Sheet1",
+                    name: "Sheet1".to_owned(),
                     cells,
                 });
                 sheets.push(Sheet {
-                    name: "Sheet2",
+                    name: "Sheet2".to_owned(),
                     cells: second,
                 });
-                return Generated { sheets, edit };
+                return Generated { sheets, edit, iterate: false, macros: None };
             }
         }
         sheets.push(Sheet {
-            name: "Sheet1",
+            name: "Sheet1".to_owned(),
             cells,
         });
-        Generated { sheets, edit }
+        Generated { sheets, edit, iterate: false, macros: None }
     }
 }
 
@@ -475,10 +483,12 @@ pub(crate) fn formulas_package(formulas: &[&str]) -> Vec<u8> {
         .collect();
     Generated {
         sheets: vec![Sheet {
-            name: "Sheet1",
+            name: "Sheet1".to_owned(),
             cells,
         }],
         edit: (0, 1, 1),
+        iterate: false,
+        macros: None,
     }
     .package()
 }
@@ -498,14 +508,18 @@ impl Generated {
     }
 
     /// How many cells hold a formula (a spill's anchor counts once, its spilled cells not).
-    fn formulas(&self) -> usize {
+    pub(super) fn formulas(&self) -> usize {
         self.sheets
             .iter()
             .flat_map(|sheet| &sheet.cells)
             .filter(|(_, _, content)| {
                 matches!(
                     content,
-                    Content::Formula(..) | Content::Spill(..) | Content::Table(..)
+                    Content::Formula(..)
+                        | Content::Spill(..)
+                        | Content::Table(..)
+                        | Content::Uncalculated(_)
+                        | Content::Dynamic(_)
                 )
             })
             .count()
@@ -517,15 +531,19 @@ impl Generated {
             .sheets
             .iter()
             .flat_map(|sheet| &sheet.cells)
-            .any(|(_, _, content)| matches!(content, Content::Spill(..)));
+            .any(|(_, _, content)| matches!(content, Content::Spill(..) | Content::Dynamic(_)));
         let mut types = String::from(concat!(
             r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
             r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">"#,
             r#"<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>"#,
             r#"<Default Extension="xml" ContentType="application/xml"/>"#,
-            r#"<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>"#,
             r#"<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>"#,
         ));
+        let _ = write!(
+            types,
+            r#"<Override PartName="/xl/workbook.xml" ContentType="application/vnd.{}.main+xml"/>"#,
+            if self.macros.is_some() { "ms-excel.sheet.macroEnabled" } else { "openxmlformats-officedocument.spreadsheetml.sheet" }
+        );
         let mut relationships = String::from(concat!(
             r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
             r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#,
@@ -534,8 +552,8 @@ impl Generated {
         let mut workbook = String::from(concat!(
             r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
             r#"<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">"#,
-            r#"<sheets>"#,
         ));
+        workbook.push_str(if self.macros.is_some() { r#"<workbookPr codeName="ThisWorkbook"/><sheets>"# } else { "<sheets>" });
         let mut parts: Vec<(String, Vec<u8>)> = Vec::new();
         for (index, sheet) in self.sheets.iter().enumerate() {
             let id = index + 1;
@@ -556,7 +574,7 @@ impl Generated {
             );
             parts.push((
                 format!("xl/worksheets/sheet{id}.xml"),
-                worksheet(sheet).into_bytes(),
+                worksheet(sheet, self.macros.is_some().then_some(id)).into_bytes(),
             ));
         }
         if spill {
@@ -564,9 +582,19 @@ impl Generated {
             relationships.push_str(r#"<Relationship Id="rIdM" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sheetMetadata" Target="metadata.xml"/>"#);
             parts.push(("xl/metadata.xml".to_owned(), METADATA.as_bytes().to_vec()));
         }
+        if let Some(project) = &self.macros {
+            types.push_str(r#"<Override PartName="/xl/vbaProject.bin" ContentType="application/vnd.ms-office.vbaProject"/>"#);
+            relationships.push_str(r#"<Relationship Id="rIdV" Type="http://schemas.microsoft.com/office/2006/relationships/vbaProject" Target="vbaProject.bin"/>"#);
+            parts.push(("xl/vbaProject.bin".to_owned(), project.clone()));
+        }
         types.push_str("</Types>");
         relationships.push_str("</Relationships>");
-        workbook.push_str(r#"</sheets><calcPr calcId="191029"/></workbook>"#);
+        workbook.push_str("</sheets>");
+        workbook.push_str(if self.iterate {
+            r#"<calcPr calcId="191029" iterate="1"/></workbook>"#
+        } else {
+            r#"<calcPr calcId="191029"/></workbook>"#
+        });
         let mut all: Vec<(String, Vec<u8>)> = vec![
             ("[Content_Types].xml".to_owned(), types.into_bytes()),
             (
@@ -634,7 +662,7 @@ const METADATA: &str = concat!(
 );
 
 /// The A1 name of a cell (1-based row and column).
-fn a1(row: u32, column: u32) -> String {
+pub(super) fn a1(row: u32, column: u32) -> String {
     let mut letters = Vec::new();
     let mut c = column;
     while c > 0 {
@@ -646,11 +674,15 @@ fn a1(row: u32, column: u32) -> String {
     format!("{}{row}", String::from_utf8(letters).unwrap_or_default())
 }
 
-fn worksheet(sheet: &Sheet) -> String {
+fn worksheet(sheet: &Sheet, code: Option<usize>) -> String {
     let mut xml = String::from(concat!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
-        r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>"#,
+        r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">"#,
     ));
+    if let Some(code) = code {
+        let _ = write!(xml, r#"<sheetPr codeName="Sheet{code}"/>"#);
+    }
+    xml.push_str("<sheetData>");
     let mut open_row = None;
     for (row, column, content) in &sheet.cells {
         if open_row != Some(*row) {
@@ -680,6 +712,8 @@ fn worksheet(sheet: &Sheet) -> String {
                 r#"<c r="{at}" cm="1"><f t="array" ref="{at}:{}">{text}</f><v>{value}</v></c>"#,
                 a1(row + rows - 1, *column)
             ),
+            Content::Uncalculated(text) => write!(xml, r#"<c r="{at}"><f>{text}</f></c>"#),
+            Content::Dynamic(text) => write!(xml, r#"<c r="{at}" cm="1"><f t="array" ref="{at}">{text}</f></c>"#),
         };
     }
     if open_row.is_some() {
@@ -858,7 +892,7 @@ fn key(
     row: u32,
     column: u32,
 ) -> Result<CellKey, String> {
-    let name = generated.sheets[sheet].name;
+    let name = generated.sheets[sheet].name.as_str();
     let id = ids
         .get(name)
         .ok_or_else(|| format!("the workbook holds no sheet {name}"))?;

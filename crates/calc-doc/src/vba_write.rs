@@ -154,7 +154,9 @@ fn source_vba_workbook(
     ))
 }
 
-fn document_project(
+/// The `vbaProject.bin` of a workbook whose document modules are `ThisWorkbook` and `code_names`, for a package
+/// that names those codes itself. Document modules that `modules` leaves out are empty.
+pub fn document_project(
     code_names: &[String],
     modules: &[SourceModule<'_>],
 ) -> Result<Vec<u8>, VbaWriteError> {

@@ -15,12 +15,18 @@ pub struct ReferenceTracker {
     next: Cell<u64>,
     epoch: Cell<u64>,
     closed: Cell<bool>,
-    entries: RefCell<BTreeMap<u64, ReferenceLike>>,
+    table: RefCell<Rc<RefCell<Table>>>,
     leases: RefCell<BTreeMap<u64, usize>>,
     /// The slot of each reference by its areas and whether it is a cell ([`ReferenceLike::is_cell`]), which
     /// equality leaves out: `E2` and the area `E2:E2` are two references to a function that tells them apart.
     index: RefCell<HashMap<(ReferenceLike, bool), u64>>,
-    refused: RefCell<BTreeSet<u64>>,
+}
+/// Where the retained references are between two structural edits. An edit starts a new table and leaves the old
+/// one to the views pinned before it, so a pin copies nothing. Slots are never used twice.
+#[derive(Debug, Default)]
+struct Table {
+    entries: BTreeMap<u64, ReferenceLike>,
+    refused: BTreeSet<u64>,
 }
 fn key(reference: &ReferenceLike) -> (ReferenceLike, bool) {
     (reference.clone(), reference.is_cell())
@@ -41,10 +47,9 @@ impl ReferenceTracker {
             next: Cell::new(1),
             epoch: Cell::new(0),
             closed: Cell::new(false),
-            entries: RefCell::default(),
+            table: RefCell::default(),
             leases: RefCell::default(),
             index: RefCell::default(),
-            refused: RefCell::default(),
         })
     }
     /// Captures the current retained references for a single invocation.
@@ -52,40 +57,43 @@ impl ReferenceTracker {
         Rc::new(ReferenceView {
             owner: self.clone(),
             epoch: self.epoch.get(),
-            entries: RefCell::new(self.entries.borrow().clone()),
-            refused: self.refused.borrow().clone(),
+            table: self.table.borrow().clone(),
         })
     }
     /// Closes the workbook and invalidates every retained handle.
     pub fn close(&self) {
         self.closed.set(true);
-        self.entries.borrow_mut().clear();
+        *self.table.borrow().borrow_mut() = Table::default();
         self.leases.borrow_mut().clear();
         self.index.borrow_mut().clear();
-        self.refused.borrow_mut().clear();
     }
     /// Transforms live handles to the locations that survive a structural edit.
     pub fn apply(&self, edit: &StructuralEdit) {
-        let mut entries = self.entries.borrow_mut();
-        let mut refused = self.refused.borrow_mut();
-        entries.retain(|slot, reference| match transformed(reference, edit) {
-            Ok(Some(next)) => {
-                *reference = next;
-                true
+        let mut next = Table::default();
+        {
+            let pinned = self.table.borrow();
+            let pinned = pinned.borrow();
+            next.refused.clone_from(&pinned.refused);
+            for (slot, reference) in &pinned.entries {
+                match transformed(reference, edit) {
+                    Ok(Some(moved)) => {
+                        next.entries.insert(*slot, moved);
+                    }
+                    Ok(None) => {}
+                    Err(_) => {
+                        next.refused.insert(*slot);
+                    }
+                }
             }
-            Ok(None) => false,
-            Err(_) => {
-                refused.insert(*slot);
-                false
-            }
-        });
+        }
         let mut index = self.index.borrow_mut();
         index.clear();
         index.extend(
-            entries
+            next.entries
                 .iter()
                 .map(|(slot, reference)| (key(reference), *slot)),
         );
+        *self.table.borrow_mut() = Rc::new(RefCell::new(next));
         self.epoch.set(
             self.epoch
                 .get()
@@ -109,7 +117,7 @@ impl ReferenceTracker {
             slot.checked_add(1)
                 .expect("range handle identity exhausted"),
         );
-        self.entries.borrow_mut().insert(slot, reference.clone());
+        self.table.borrow().borrow_mut().entries.insert(slot, reference.clone());
         self.leases.borrow_mut().insert(slot, 1);
         self.index.borrow_mut().insert(key(reference), slot);
         Ok(StoredReference::Tracked {
@@ -123,8 +131,7 @@ impl ReferenceTracker {
 pub struct ReferenceView {
     owner: Rc<ReferenceTracker>,
     epoch: u64,
-    entries: RefCell<BTreeMap<u64, ReferenceLike>>,
-    refused: BTreeSet<u64>,
+    table: Rc<RefCell<Table>>,
 }
 impl ReferenceHandles for ReferenceView {
     fn release(&self, reference: &StoredReference) {
@@ -143,25 +150,23 @@ impl ReferenceHandles for ReferenceView {
             return;
         }
         leases.remove(slot);
-        if let Some(reference) = self.owner.entries.borrow_mut().remove(slot) {
+        let current = self.owner.table.borrow();
+        let removed = current.borrow_mut().entries.remove(slot);
+        if let Some(reference) = removed {
             let mut index = self.owner.index.borrow_mut();
             let key = key(&reference);
             if index.get(&key) == Some(slot) {
                 index.remove(&key);
             }
         }
-        self.owner.refused.borrow_mut().remove(slot);
-        self.entries.borrow_mut().remove(slot);
+        current.borrow_mut().refused.remove(slot);
+        self.table.borrow_mut().entries.remove(slot);
     }
     fn retain(&self, reference: &ReferenceLike) -> Result<StoredReference, Error> {
         if self.epoch != self.owner.epoch.get() {
             return Err(Error::ExpiredView);
         }
-        let handle = self.owner.retain(reference)?;
-        if let StoredReference::Tracked { slot, .. } = handle {
-            self.entries.borrow_mut().insert(slot, reference.clone());
-        }
-        Ok(handle)
+        self.owner.retain(reference)
     }
     fn resolve(&self, reference: &StoredReference) -> Result<ReferenceLike, Error> {
         if self.owner.closed.get() {
@@ -169,13 +174,14 @@ impl ReferenceHandles for ReferenceView {
         }
         match reference {
             StoredReference::Tracked { owner, slot }
-                if *owner == self.owner.owner && self.refused.contains(slot) =>
+                if *owner == self.owner.owner && self.table.borrow().refused.contains(slot) =>
             {
                 Err(Error::NotModelledEdit)
             }
             StoredReference::Tracked { owner, slot } if *owner == self.owner.owner => self
-                .entries
+                .table
                 .borrow()
+                .entries
                 .get(slot)
                 .filter(|_| self.owner.leases.borrow().contains_key(slot))
                 .cloned()
@@ -231,12 +237,29 @@ mod tests {
         });
         // Releasing through the admitted old view also removes the transformed entry/index.
         second.release(&handle);
-        assert!(tracker.entries.borrow().is_empty());
+        assert!(tracker.table.borrow().borrow().entries.is_empty());
         assert!(tracker.index.borrow().is_empty());
         assert!(tracker.leases.borrow().is_empty());
         assert_eq!(first.resolve(&handle), Err(Error::Deleted));
         let next = tracker.pin().retain(&range).unwrap();
         assert_ne!(next, handle, "released identities never revive");
+    }
+    /// Every call of a macro's function pins the references, so a pin costs nothing however many there are.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_pin_shares_the_references_until_an_edit() {
+        let sheet = IdAllocator::<SheetId>::new().issue().unwrap();
+        let range = ReferenceLike::cell(CellKey::new(sheet, 2, 1).unwrap());
+        let tracker = ReferenceTracker::new();
+        let first = tracker.pin();
+        let handle = first.retain(&range).unwrap();
+        let second = tracker.pin();
+        assert!(Rc::ptr_eq(&first.table, &second.table));
+        tracker.apply(&StructuralEdit::Insert { sheet, axis: super::super::EditAxis::Rows, first: 1, count: 1 });
+        let third = tracker.pin();
+        assert!(!Rc::ptr_eq(&second.table, &third.table));
+        assert_eq!(second.resolve(&handle).unwrap(), range);
+        assert_eq!(third.resolve(&handle).unwrap(), ReferenceLike::cell(CellKey::new(sheet, 3, 1).unwrap()));
     }
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

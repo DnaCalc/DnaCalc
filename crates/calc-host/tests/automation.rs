@@ -9965,6 +9965,14 @@ mod xlc {
             put("ThreadMode", AutoValue::I4(1));
             assert_eq!(read(), (true, 1, 1024));
         }
+        // A calculation follows the setting, up to the processors there are.
+        for (count, on) in [(1, true), (2, true), (1024, true), (1024, false)] {
+            put("ThreadCount", AutoValue::I4(count));
+            put("Enabled", AutoValue::Bool(on));
+            invoke_kind(&model, &app, "CalculateFull", InvokeKind::Method, vec![]).unwrap();
+            let expected = if on { i64::from(count).min(automatic_count) } else { 1 };
+            assert_eq!(host.session.borrow().host().threads() as i64, expected);
+        }
         put("Enabled", AutoValue::Bool(false));
         let fresh_runtime = calc_host::automation::HostRuntime::new();
         let fresh = WorkbookAutomation::with_runtime(host, &fresh_runtime);

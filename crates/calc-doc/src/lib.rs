@@ -182,6 +182,7 @@ pub use session::{
 pub use source::{MemorySource, PackageRead, PackageWrite, SinkError, SourceError};
 pub use vba::{VBA_PROJECT_CONTENT_TYPE, VbaProjectPart, VbaReadError, VbaReadPolicy};
 pub use vba_write::{
+    document_project,
     SourceModule, SourceModuleKind, SourceRibbon, VbaWriteError, compress_vba_stream,
     source_vba_package, source_vba_package_for_sheets, source_vba_package_with_ribbon,
     write_vba_project,
