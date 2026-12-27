@@ -25,7 +25,7 @@ owner keeps for now. The wrappers live in `crates/calc-hosting-ffi`: `python/`, 
 - **The processor** (dc-vnkxi): four x87 instructions of Intel and AMD differ, mostly in the last bit, so
   `dna_settings.processor` chooses whose bits an engine gives: this machine's own, or the software model of Intel's
   or of AMD's. A model gives the same bits on every platform; the default does not, because it is the machine's
-  own where there is one, as in Excel, and the AMD model elsewhere. "This machine's" where the library
+  own where there is one, as in Excel, the Intel model on a Mac with an Apple processor, and the AMD model elsewhere. "This machine's" where the library
   cannot use it is refused, never replaced. The choice covers the functions, formulas and workbooks of the
   engine for its life; no file remembers it. `dna_processor` tells which is in use. Every wrapper has it as one
   optional setting; the COM server has it as a property of its application. The shape is ours and the owner may change it.

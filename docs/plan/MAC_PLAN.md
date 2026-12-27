@@ -293,11 +293,11 @@ of Intel's ([design](../design/x87-in-calc-func.md)). On an M processor:
 
 | The setting `processor` | Calculates as | On an M processor |
 |---|---|---|
-| Default | AMD, because the Excel we compare with runs on AMD | the software AMD model |
+| Default | on x86 the machine's own processor, elsewhere AMD, and on an Apple processor Intel (Govert, 27 December 2026) | the software Intel model |
 | AMD, Intel | that maker's processor | the software model, as on every other machine |
 | This | the machine's own x87 | refused: there is none |
 
-So Default, AMD and Intel must each give **the same bits on the Mac as on Linux and Windows**. That is question 1.
+So AMD and Intel must each give **the same bits on the Mac as on Linux and Windows**. That is question 1.
 Questions 2 and 3 use the Mac to learn something new:
 
 | | Question | Needs Excel for Mac |
@@ -331,7 +331,26 @@ Measured on 2026-12-26 on a **real** M processor (M3 Ultra, macOS 27.3, Excel fo
 | Excel for Mac, ASIN, ACOS, ACOTH | not Apple's `asin`, `acos`, `atanh(1/x)`: 44 of 66 agree native. Not explained |
 | Large arguments of COS and TAN, 25 questions | Excel for Windows is further from the true value, by up to 3e-11 of it: its answers are those of a reduction with pi of 64 bits (checked here with 300 bits). Excel for Mac has Apple's |
 
-Untried: the statistical and financial functions in Excel for Mac, and how it adds long columns.
+| The same questions as AMD and as Intel on an Intel processor (Linux, family 6 model 207), against the M3's answers | the same bits in all 51,882, both ways |
+
+All 133 are among the 222 questions chosen because Intel and AMD differ there; on the other 51,660 nothing differs. On the 222
+Rosetta gives our Intel model's answer 132 times, AMD's 89 times and neither once. The tester's counts were made again from the files.
+
+Excel for Mac's answers, with their values, and 1,698 questions to ask it next, most of them statistical and financial, are in
+[tools/mac-batch](../../tools/mac-batch/README.md).
+
+**The cost.** Nanoseconds for one call of a function through CalcFunc, all x87 arithmetic in software as on ARM, measured on an
+Intel server (2.1 GHz, 27 December 2026), not on a Mac. "Native" is an estimate: a call that does no arithmetic, and
+the machine's library function (6 to 12 ns).
+
+| | LN | EXP | SIN | COS | TAN | ATAN | PMT | NORM.S.DIST | BINOM.DIST | SUM of three |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Intel | 960 | 1,417 | 1,729 | 1,711 | 1,576 | 2,130 | 2,713 | 2,531 | 9,431 | the same |
+| AMD | 625 | 554 | 681 | 663 | 531 | 754 | 1,816 | 1,978 | 7,434 | the same |
+| Native, estimated | 180 | 180 | 185 | 185 | 190 | 185 | not known | not known | not known | not known |
+
+So 100,000 cells of LN or TAN take 0.1 to 0.2 seconds as Intel, and about 0.02 as native. Sums, products and lookups do not
+reach the four instructions and cost the same as Intel and as AMD.
 
 ### One Mac holds several witnesses
 
@@ -483,10 +502,11 @@ VBA's own `Exp`, `Sin` and `Log` have their own code in the CalcVBA repository. 
 1. Who has the Mac, and whether an agent may use its screen.
 2. The Apple Developer Program membership (a yearly fee) and the name on it. Only for giving the program to others.
 3. **An Excel for Mac, signed in to Microsoft 365**, on that Mac, for steps 4 to 6 and 9 of section 4. The other steps do without it.
-4. **Whether DNA Calc should also offer Excel for Mac's own last bits**, as a third setting beside AMD and Intel. Decide it after step 4 of section 4,
-   which shows whether there is a difference at all. For it: a Mac user sees the same digits in both programs. Against it: the reference is
+4. **Whether DNA Calc should also offer Excel for Mac's own last bits**, as a third setting beside AMD and Intel. Decided for now (Govert, 27 December 2026):
+   not at this stage, and the option stays open. A credible one needs far more tests on Macs. On a Mac we emulate Excel for Windows on Intel by default, or on AMD.
+   Meanwhile Excel for Mac's own answers are collected in `tools/mac-batch`. For it: a Mac user sees the same digits in both programs. Against it: the reference is
    Excel for Windows, with no Mac flavour for now (policy, rule 6), and it means a second set of recorded answers for every
-   function. Until then the Mac calculates as AMD, as the browser does.
+   function.
 5. Publishing. Nothing goes on a website, a release page or Homebrew without the owner's yes.
 
 Already decided ([MACOS_POLICY.md](../design/MACOS_POLICY.md), section 7): the Mac behaves as Excel for Windows; Apple

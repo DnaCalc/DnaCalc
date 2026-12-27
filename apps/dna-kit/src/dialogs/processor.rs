@@ -2,13 +2,27 @@
 //! Calc's own, not Excel's.
 use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
 use crate::{Live, processor};
-use calc_skin::Processor;
+use calc_skin::{Processor, ProcessorFacts};
 
 pub const OPEN: &str = "classic.processor";
 const AS: FieldId = "processor.as";
 const WHY: FieldId = "processor.why";
 const VERSION: FieldId = "processor.excel-version";
 const WHY_VERSION: FieldId = "processor.why-version";
+
+/// What the choice is about. Intel is the default only on a Mac with an Apple processor.
+fn why(facts: &ProcessorFacts) -> String {
+    let mut text = "Excel's results on Intel and AMD computers can differ in the last digit, in functions such as LN and \
+                    TAN."
+        .to_owned();
+    if facts.default == Some(Processor::Intel) && !facts.this_available {
+        text.push_str(
+            " This Mac's processor is neither, so DNA Calc emulates Excel for Windows on one of them. Excel for Mac \
+             calculates in its own way, and its last digits can differ from both.",
+        );
+    }
+    text
+}
 
 pub static FAMILY: Family = Family {
     id: "processor",
@@ -26,12 +40,7 @@ pub static FAMILY: Family = Family {
             label: "Processor",
             fields: vec![
                 Field::new(AS, "&Calculate as:", Kind::DropDown(Vec::new())),
-                Field::new(
-                    WHY,
-                    "Excel's results on Intel and AMD computers can differ in the last digit, in functions such as LN \
-                     and TAN.",
-                    Kind::Note,
-                ),
+                Field::new(WHY, "", Kind::Note),
                 Field::new(VERSION, "&Excel version:", Kind::DropDown(Vec::new())),
                 Field::new(
                     WHY_VERSION,
@@ -56,9 +65,13 @@ pub static FAMILY: Family = Family {
         let choices = offered
             .into_iter()
             .filter(|(processor, _)| *processor != Processor::This || facts.this_available)
-            .map(|(processor, label)| Choice::new(processor::name(processor), label));
+            .map(|(processor, label)| {
+                let default = if facts.default == Some(processor) { " (default)" } else { "" };
+                Choice::new(processor::name(processor), format!("{label}{default}"))
+            });
         state.set_choices(AS, choices.collect());
         state.set_choice(AS, processor::name(facts.in_use));
+        state.set_text(WHY, why(&facts));
         if let Some(excel) = summary.excel_version {
             let label = |at, version| if at == 0 { format!("{version} (newest)") } else { format!("{version}") };
             let versions = excel.known.iter().enumerate();
@@ -87,3 +100,17 @@ pub static FAMILY: Family = Family {
     done: Family::no_done,
     modal: true,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_mac_is_told_that_its_processor_is_emulated() {
+        let facts = |this_available, default| ProcessorFacts { in_use: default, this_available, default: Some(default) };
+        assert!(why(&facts(false, Processor::Intel)).contains("Excel for Mac"));
+        assert!(!why(&facts(false, Processor::Amd)).contains("Mac"));
+        assert!(!why(&facts(true, Processor::This)).contains("Mac"));
+    }
+}

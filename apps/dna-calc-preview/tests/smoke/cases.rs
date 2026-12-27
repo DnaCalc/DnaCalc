@@ -26837,7 +26837,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-dialog='processor'][data-dialog-ready='true']", true)),
             Action::Wait(Check::Js("a browser cannot offer its own processor, and AMD is in use", "(() => { \
                 const list = document.querySelector(\"[data-field='processor.as']\"); \
-                return list.value === 'amd' && [...list.options].map(choice => choice.value).join() === 'amd,intel'; })()")),
+                return list.value === 'amd' && [...list.options].map(choice => choice.value).join() === 'amd,intel' && list.options[0].text === 'AMD (default)'; })()")),
             Action::Choose("[data-field='processor.as']", "intel"),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("[data-dialog='processor']")),

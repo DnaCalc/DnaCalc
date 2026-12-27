@@ -3,7 +3,8 @@
 //! `same` compares the two files of answers. Each question is asked three times: as the build calculates by
 //! default, and with the software models of AMD's and of Intel's processors. The models must agree everywhere.
 //! The questions of `tools/intel-batch` whose last bit differs between the two makers are always among them.
-//! The default is this machine's own processor on x86 and the AMD model elsewhere, so there the last bits may differ.
+//! The default is this machine's own processor on x86, the Intel model on a Mac with an Apple processor and the AMD model
+//! elsewhere, so there the last bits may differ.
 
 use super::excel::{Verdict, judge, usual_settings};
 use super::{Options, USAGE, case::Case, visit};

@@ -5922,7 +5922,9 @@ fn dc_vnkxi__the_processor_is_chosen_and_the_formulas_follow() {
     // LN of this number has another last bit on AMD's processors than on Intel's.
     let differs = || ask(&operator, query::Cells { interest: Interest::Area(Area(at(2), at(2))) }).cells.remove(0).text;
     let first = facts();
-    assert_eq!(first.in_use, if first.this_available { This } else { Amd });
+    let apple = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+    assert_eq!(first.in_use, if first.this_available { This } else if apple { Intel } else { Amd });
+    assert_eq!(first.default, Some(first.in_use));
     operator.run(Operation::SetCalculation(calc_skin::CalculationMode::Manual)).unwrap();
     let cells = vec![
         enter(at(1), "=14971650289+519538/2^19"),
