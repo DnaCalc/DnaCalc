@@ -198,19 +198,19 @@ pub(super) fn pulled(rect: ObjectRect, grip: Grip, pull: Pull, locked: bool, sna
     }
 }
 
-/// A press on an object or on one of its handles. Its click still selects it when the pointer stays where it is.
-pub(super) fn press(session: Session, target: &SourceRef, grip: Grip, locked: bool, event: &PointerEvent) {
+/// A press on an object or on one of its handles: whether a drag can go on from it.
+pub(super) fn press(session: Session, target: &SourceRef, grip: Grip, locked: bool, event: &PointerEvent) -> bool {
     let state = session.mounted::<ObjectDrag>();
     state.ended.set(false);
-    let SourceRef::Object { sheet, name } = target else { return };
+    let SourceRef::Object { sheet, name } = target else { return false };
     let ready = matches!(session.mode(), InputMode::Ready | InputMode::Object);
     let allowed = || session.command_state(&CommandId::new(PLACE)).is_some_and(|state| state.enabled);
     if event.button() != 0 || dna_kit::mac::control_held(&event) || !ready || !allowed() {
-        return;
+        return false;
     }
     let element = event.current_target().and_then(|element| element.dyn_into::<leptos::web_sys::Element>().ok());
     if element.is_none_or(|element| element.set_pointer_capture(event.pointer_id()).is_err()) {
-        return;
+        return false;
     }
     state.drag.set(Some(Drag {
         pointer: Some(event.pointer_id()),
@@ -221,6 +221,15 @@ pub(super) fn press(session: Session, target: &SourceRef, grip: Grip, locked: bo
         locked,
         pull: None,
     }));
+    true
+}
+
+/// The button went down on an object: it is selected at once, as in Excel. One of several selected objects stays with the
+/// others, because all of them may be about to move; the click selects it alone.
+pub(super) fn take(session: Session, target: &SourceRef) {
+    if let SourceRef::Object { sheet, name } = target && !holds(session, *sheet, name) {
+        let _ = session.run(&Invocation { command: CommandId::new("grid.select-object"), args: serde_json::json!(target) });
+    }
 }
 
 pub(super) fn pulls(session: Session, event: &PointerEvent) {
@@ -231,11 +240,8 @@ pub(super) fn pulls(session: Session, event: &PointerEvent) {
         if dx.abs().max(dy.abs()) < SLACK {
             return;
         }
-        // An object that was not selected moves alone.
-        if !holds(session, drag.sheet, &drag.name) {
-            let target = SourceRef::Object { sheet: drag.sheet, name: drag.name.clone() };
-            let _ = session.run(&Invocation { command: CommandId::new("grid.select-object"), args: serde_json::json!(target) });
-        }
+        // The press has selected it, except a checkbox, which a click ticks.
+        take(session, &SourceRef::Object { sheet: drag.sheet, name: drag.name.clone() });
     }
     drag.pull = Some(Pull { dx, dy, steady: event.shift_key(), snap: event.alt_key() });
     if event.alt_key() {
