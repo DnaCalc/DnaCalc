@@ -698,7 +698,18 @@ impl WorkbookAutomation {
         let formula = self.formula_argument(value).ok_or_else(geometry::type_mismatch)??;
         let formula = if call.member.name.ends_with("Local") { self.formula_of_region(&formula)? } else { formula };
         if call.member.name.contains("R1C1") && !matches!(value, AutoValue::Object(_)) {
-            return Err(AutoError::not_modelled(format!("{} given as R1C1 text", call.label()), "dc-jiaqa"));
+            // Its relative references are kept from A1, as those of a name that `Names.Add` makes.
+            let formula = self.with_name(target, &call.with(Vec::new()), |_, meta, definition| {
+                let sheet = match definition.scope {
+                    calc_doc_model::NameScope::Sheet(sheet) => Some(sheet),
+                    calc_doc_model::NameScope::Workbook => self.book_active(meta).map(CellKey::sheet).or_else(|| meta.model.sheets().first().map(|sheet| sheet.id())),
+                };
+                sheet.and_then(|sheet| calc_engine::convert_defined_name_r1c1(&meta.model, formula.strip_prefix('=').unwrap_or(&formula), sheet))
+                    .map(|formula| AutoValue::text(&formula))
+                    .ok_or_else(|| AutoError::excel(1004, "Application-defined or object-defined error"))
+            })?;
+            let formula = formula.as_text().unwrap_or_default();
+            return self.change_name(target, call, |definition| definition.formula.clone_from(&formula));
         }
         self.change_name(target, call, |definition| definition.formula.clone_from(&formula))
     }

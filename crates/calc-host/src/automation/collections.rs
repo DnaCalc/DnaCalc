@@ -72,7 +72,12 @@ impl WorkbookAutomation {
             m.invoke_named(&m.ole_shape(t)?, "ZOrderPosition", Get, &[])
         });
         for member in ["Left", "Top", "Width", "Height", "Visible", "Placement", "Locked", "Name"] {
-            on("OLEObject", member, Put, |m, t, c| m.invoke_named(&m.ole_shape(t)?, &c.member.name, Put, &c.args));
+            on("OLEObject", member, Put, |m, t, c| {
+                if c.member.name == "Placement" && !matches!(c.args.first().map(geometry::integer).transpose()?, Some(1..=3)) {
+                    return Err(AutoError::excel(1004, "Application-defined or object-defined error"));
+                }
+                m.invoke_named(&m.ole_shape(t)?, &c.member.name, Put, &c.args)
+            });
         }
 
         // All of them at once.

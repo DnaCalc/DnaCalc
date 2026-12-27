@@ -2471,7 +2471,7 @@ pub(crate) fn conditional_edits(
             if parsed.has_unheld_extension() {
                 return Err("Editing extension-backed rules is unavailable; the imported rule is preserved (dc-971p)".into());
             }
-            replaced = Some((held.priority, held.stop, parsed.dxf));
+            replaced = Some((held.priority, held.stop, parsed.dxf, parsed.format));
             (*change, false)
         }
         change => (change, false),
@@ -2550,13 +2550,20 @@ pub(crate) fn conditional_edits(
         }
         _ => None,
     };
-    if let Some((mut source, (priority, stop, dxf))) = added.clone().zip(replaced) {
-        if let (ConditionalChange::Condition { .. }, Some(dxf)) = (&change, dxf) {
-            source = calc_doc::conditional_with_dxf(&source, dxf)?;
+    if let Some((mut source, (priority, stop, dxf, format))) = added.clone().zip(replaced) {
+        if let ConditionalChange::Condition { .. } = &change {
+            if let Some(dxf) = dxf {
+                source = calc_doc::conditional_with_dxf(&source, dxf)?;
+                staged_styles = None;
+            } else if let Some(format) = format {
+                let mut styles = (**host.styles()).clone();
+                source = calc_doc::conditional_with_dxf(&source, styles.differential_formats.len() as u32)?;
+                styles.differential_formats.push(*format);
+                staged_styles = Some(styles);
+            }
         }
         (source.priority, source.stop, source.authored) = (priority, stop, true);
         rules[index.expect("a rule was found there") as usize] = source;
-        staged_styles = None;
     } else if let Some(mut source) = added {
         source.priority = rules
             .iter()

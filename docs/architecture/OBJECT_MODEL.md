@@ -842,6 +842,9 @@ them. Text with a line feed that a macro enters turns `WrapText` on.
 - `DisplayFormat` gives what a rule gives the cell, else the cell's own (`shown.rs`, key `ShownFormat`). Its borders are refused
   where a rule may reach the cells.
 - `Range.PrintOut` and `PrintPreview` ask the page for the cells (`Service::Print`, `Service::Preview`), as Print Selection does.
+- A condition that asks for cells of another sheet, or a text rule with a cell in it, stands only in the worksheet's
+  extension list (`x14:cfRule`), with its format inside. It is a rule like any other here (`ConditionalRule::format`), and a
+  save puts it back there. Given another format, it becomes a rule of the worksheet. (27 Dec 2026)
 
 ## 10zb. Gradient fills of cells (dc-3zb90)
 
@@ -1390,9 +1393,37 @@ control itself (`CheckBox1.LinkedCell`), as in Excel: CalcForms asks the sheet f
   told where their cells are before they read or write one (`WorkbookEvents::build_controls`), else a CheckBox whose cell
   just moved away writes False into the empty cell that is there now.
 - A reference written without `$` moves as the same cell would, not as a relative reference in a name.
-- Not compared with Excel yet: how Excel writes `LinkedCell` after such a move, and what is left of it when its row is
-  deleted.
+- Excel's answers (124, 27 December 2026): `=h2` is kept as H2 and `'Data'!A1` as Data!A1. What names no cells, R1C1 text,
+  a leading blank and, for a list, several areas leave the control without cells, and no error says so. A command button,
+  label, image or frame has neither member and answers error 440, as does the list of a control other than a combo box or
+  list box. When the row of the cell is deleted, `LinkedCell` is `#REF!`. `OLEObjects.PrintObject` can be set but not
+  read. A placement other than 1 to 3 is error 1004.
+- `OLEObjects("Flag").Object.LinkedCell` is error 438 in Excel, since `Object` is the control without the sheet's
+  members. Here it still answers.
 - Not there: another placement, and `TopLeftCell` after code moved the control (it answers for the place in the file).
+
+### 10zzj. A part of a shape's text (27 Dec 2026)
+
+`TextRange2.Characters`, `Paragraphs`, `Runs` and `Item` give a part of a shape's text, as does the older
+`TextFrame.Characters(Start, Length)`. A part has its own `Font`, `ParagraphFormat` and `Text`; `InsertAfter`,
+`InsertBefore`, `Delete` and `TrimText` change it (`automation/shape_text.rs`).
+
+- The model keeps a text as runs for each paragraph (`ShapeBody::runs`), with what each states beside its typeface, size and
+  color in `RunLook`, and what a paragraph states in `ParagraphLook`. Runs that look alike are joined.
+- A font set for the whole text changes that one setting in every run; before, all runs became alike.
+- A typeface of the theme (`+mn-lt`) stays one in the file.
+- A save writes a changed part from the run that stood there in the file, so that what the model doesn't keep (the
+  language) stays. A text with line breaks, fields or effects of letters in it (`ShapeBody::other_parts`) has one font
+  for a macro: a part of it is refused.
+- Raised and lowered letters are drawn at two thirds of their size, small capitals at 80%. A double or wavy underline is
+  drawn as a single line.
+- Not there: `Lines`, `Words`, `Sentences`, `Find`, `Replace`, `ChangeCase`, bullets, tab stops, `BoundLeft` and its like.
+- Excel's answers (217, 27 December 2026; `tests/fixtures/shape-text`, two differ): a part whose letters differ answers -2 for
+  bold and italic, -2147483648 for a color and the kerning, "" for a typeface, and the first letter's value for the rest. The
+  older `Font` answers False, the first size and "Regular". `Paragraphs(1).Text` has the line's end, which is CR; a line
+  feed stays inside a paragraph, but the older frame makes a CR of it. The older `Characters(3)` runs to the end of the text.
+  An index of zero or past the end is an error; -1 is taken as left out.
+- `IndentLevel` moves `LeftIndent` by 36 points for each level, and a new `LineRuleWithin` and its like set the distance to 0.
 
 ## 11. Open items
 

@@ -154,6 +154,23 @@ impl Bars {
         self.blocks.extend(block);
     }
 
+    /// Adds a condition that only the extension list can hold, with its own `format` (`x14:dxf`), for the cells `sqref`.
+    pub(super) fn add_condition(&mut self, rule: &ConditionalRule, format: &[u8], sqref: &str) {
+        let id = self.new_id();
+        let mut block = format!(
+            "<x14:conditionalFormatting xmlns:x14=\"{X14}\" xmlns:xm=\"{XM}\"><x14:cfRule{} id=\"{id}\">", super::conditional::attributes(rule),
+        ).into_bytes();
+        for formula in &rule.formulas {
+            block.extend(b"<xm:f>");
+            xstring(&formula.encode_utf16().collect::<Vec<_>>(), &mut block);
+            block.extend(b"</xm:f>");
+        }
+        block.extend(format);
+        block.extend(format!("</x14:cfRule><xm:sqref>{sqref}</xm:sqref></x14:conditionalFormatting>").as_bytes());
+        self.ids.insert(id);
+        self.blocks.extend(block);
+    }
+
     /// Takes the extension of the rule in `part`, for its cells `sqref`, with its formulas `moved` from the first to the
     /// second of each pair. The result is the id the rule had and the
     /// one it is saved with, when they differ: each rule of a worksheet has its own.

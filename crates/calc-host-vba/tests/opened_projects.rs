@@ -6384,6 +6384,22 @@ Public Function Now() As String
     Flag.LinkedCell = "no cell"
     Now = Now & "|" & Err.Number & " " & Flag.LinkedCell
 End Function
+Public Function Kept() As String
+    Dim Text As Variant, Flagged As OLEObject, Picked As OLEObject
+    Set Flagged = Me.OLEObjects("Flag"): Set Picked = Me.OLEObjects("Pick")
+    For Each Text In Array("H2", "$H$2", "Controls!H2", "'Controls'!$H$2", "h2", "H2:H3", "R2C8", "=H2", " H2", "nowhere", "Missing!A1", Chr(35) & "REF!", "")
+        Flagged.LinkedCell = Text: Kept = Kept & Flagged.LinkedCell & ";"
+    Next
+    For Each Text In Array("J1:J3", "$J$1:$J$4", "Controls!J1:J2", "J1:J2,J4", "nowhere", "")
+        Picked.ListFillRange = Text: Kept = Kept & Picked.ListFillRange & ";"
+    Next
+    On Error Resume Next
+    Flagged.ListFillRange = "J1:J2": Kept = Kept & Err.Number: Err.Clear
+    Text = Flagged.ListFillRange: Kept = Kept & Err.Number: Err.Clear
+    Flagged.Placement = 4: Kept = Kept & Err.Number: Err.Clear
+    Me.OLEObjects.PrintObject = False: Kept = Kept & Err.Number & Picked.PrintObject
+    Text = Me.OLEObjects.PrintObject: Kept = Kept & Err.Number
+End Function
 "#;
     let cells = concat!(
         r#"<row r="1"><c r="D1" t="inlineStr"><is><t>apple</t></is></c></row>"#,
@@ -6405,9 +6421,12 @@ End Function
             Outcome::Success(_) => String::new(),
             other => format!("{other:?}"),
         };
-        assert_eq!(run("Now"), "C1 TrueFalse 2 $B$2|Controls!D1:D3 3False||C1|C12|1004 C1", "{backend:?}");
+        assert_eq!(run("Now"), "C1 TrueFalse 2 $B$2|Controls!D1:D3 3False||C1|C12|0 ", "{backend:?}");
         assert_eq!(run("Change"), "", "{backend:?}");
-        assert_eq!(run("Now"), "C4 FalseFalse 2 $B$2|D1:D2 2True|True|C4|C42|1004 C4", "{backend:?}");
+        assert_eq!(run("Now"), "C4 FalseFalse 2 $B$2|D1:D2 2True|True|C4|C42|0 ", "{backend:?}");
+        // As Excel answered (27 December 2026).
+        let kept = "H2;$H$2;Controls!H2;Controls!$H$2;H2;H2:H3;;H2;;;;;;J1:J3;$J$1:$J$4;Controls!J1:J2;;;;44044010040False1004";
+        assert_eq!(run("Kept"), kept, "{backend:?}");
     }
 }
 

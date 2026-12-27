@@ -431,8 +431,7 @@ impl HostState {
         });
         let stats = (condition.is_none() && average.is_none()).then(|| self.stats(areas));
         let dxf = rule
-            .dxf
-            .and_then(|i| self.styles().differential_formats.get(i as usize))
+            .differential(self.styles())
             .map(|format| look::appearance(format, self.theme_colours()))
             .unwrap_or_default();
         Prepared {

@@ -210,6 +210,62 @@ fn differential(open: &mut [Option<Open>]) -> Option<&mut DifferentialFormat> {
     })
 }
 
+/// Reads a differential format that stands by itself (`x14:dxf` of a conditional rule), whose start tag was just read.
+pub(crate) fn read_differential(events: &mut Events<'_>) -> Result<DifferentialFormat, LoadError> {
+    let mut format = DifferentialFormat::default();
+    loop {
+        let element = match events.next()? {
+            Some(XmlEvent::Start(element)) => element,
+            Some(XmlEvent::Text(_)) => continue,
+            Some(XmlEvent::End(_)) => return Ok(format),
+            None => return Err(events.invalid("the part ends inside dxf")),
+        };
+        match element.name.local.as_str() {
+            "font" => {
+                let mut font = Font::default();
+                below(events, |child| font_child(&mut font, child))?;
+                format.font = Some(font);
+            }
+            "fill" => {
+                let mut fill = Fill::default();
+                below(events, |child| fill_child(&mut fill, child))?;
+                format.fill = Some(fill);
+            }
+            "border" => {
+                let (mut border, mut edge_name) = (border_start(&element), None);
+                below(events, |child| border_child(&mut border, &mut edge_name, child))?;
+                format.border = Some(border);
+            }
+            other => {
+                match other {
+                    "numFmt" => format.number_format = number_format(&element),
+                    "alignment" => format.alignment = Some(alignment(&element)),
+                    "protection" => format.protection = Some(protection(&element)),
+                    _ => {}
+                }
+                events.skip()?;
+            }
+        }
+    }
+}
+
+/// Gives `take` every element below the one whose start tag was just read, and reads its end.
+fn below(events: &mut Events<'_>, mut take: impl FnMut(&XmlElement)) -> Result<(), LoadError> {
+    let mut depth = 1u32;
+    while depth > 0 {
+        match events.next()? {
+            Some(XmlEvent::Start(element)) => {
+                take(&element);
+                depth += 1;
+            }
+            Some(XmlEvent::End(_)) => depth -= 1,
+            Some(XmlEvent::Text(_)) => {}
+            None => return Err(events.invalid("the part ends inside dxf")),
+        }
+    }
+    Ok(())
+}
+
 /// Reads the styles part `part`, whose formats name `complements`.
 pub(crate) fn read_styles(package: &Package, part: &str, complements: &super::checkboxes::Complements) -> Result<StyleTable, LoadError> {
     let xml = read_xml(package, part)?;

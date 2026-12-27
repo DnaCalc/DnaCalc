@@ -1,0 +1,211 @@
+program	Microsoft Excel 16.0 20729
+empty shape	Bold=Long 0; Italic=Long 0; Size=Single 11; Name=String Aptos Narrow; NameAscii=String Aptos Narrow; NameFarEast=String +mn-ea; NameComplexScript=String +mn-cs; NameOther=String ; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 0; Allcaps=Long 0; Smallcaps=Long 0; BaselineOffset=Single 0; Superscript=Long 0; Subscript=Long 0; Spacing=Single 0; Kerning=Single 0; RGB=16777215
+empty shape paragraph	Alignment=Long 1; BaselineAlignment=Long 5; FirstLineIndent=Single 0; LeftIndent=Single 0; RightIndent=Single 0; IndentLevel=Long 1; HangingPunctuation=Long -1; TextDirection=Long -2; SpaceWithin=Single 1; LineRuleWithin=Long -1; SpaceBefore=Single 0; LineRuleBefore=Long 0; SpaceAfter=Single 0; LineRuleAfter=Long 0; 
+empty shape range	Text=String ; Start=Long 1; Length=Long 0; Count=Long 1
+shape	Bold=Long 0; Italic=Long 0; Size=Single 11; Name=String Aptos Narrow; NameAscii=String Aptos Narrow; NameFarEast=String +mn-ea; NameComplexScript=String +mn-cs; NameOther=String ; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 0; Allcaps=Long 0; Smallcaps=Long 0; BaselineOffset=Single 0; Superscript=Long 0; Subscript=Long 0; Spacing=Single 0; Kerning=Single 0; RGB=16777215
+box	Bold=Long 0; Italic=Long 0; Size=Single 11; Name=String Aptos Narrow; NameAscii=String Aptos Narrow; NameFarEast=String +mn-ea; NameComplexScript=String +mn-cs; NameOther=String ; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 0; Allcaps=Long 0; Smallcaps=Long 0; BaselineOffset=Single 0; Superscript=Long 0; Subscript=Long 0; Spacing=Single 0; Kerning=Single 0; RGB=0
+box paragraph	Alignment=Long 1; BaselineAlignment=Long 5; FirstLineIndent=Single 0; LeftIndent=Single 0; RightIndent=Single 0; IndentLevel=Long 1; HangingPunctuation=Long -1; TextDirection=Long -2; SpaceWithin=Single 1; LineRuleWithin=Long -1; SpaceBefore=Single 0; LineRuleBefore=Long 0; SpaceAfter=Single 0; LineRuleAfter=Long 0; 
+all	Text=String Alpha beta gamma; Start=Long 1; Length=Long 16; Count=Long 1
+Characters()	Text=String Alpha beta gamma; Start=Long 1; Length=Long 16; Count=Long 16
+Characters(1)	Text=String A; Start=Long 1; Length=Long 1; Count=Long 1
+Characters(7)	Text=String b; Start=Long 7; Length=Long 1; Count=Long 1
+Characters(16)	Text=String a; Start=Long 16; Length=Long 1; Count=Long 1
+Characters(17)	error -2147024809 The index into the specified collection is out of bounds.
+Characters(40)	error -2147024809 The index into the specified collection is out of bounds.
+Characters(0)	error -2147024809 The index into the specified collection is out of bounds.
+Characters(-1)	Text=String Alpha beta gamma; Start=Long 1; Length=Long 16; Count=Long 16
+Characters(-2)	error -2147024809 The index into the specified collection is out of bounds.
+Characters(1,5)	Text=String Alpha; Start=Long 1; Length=Long 5; Count=Long 5
+Characters(7,4)	Text=String beta; Start=Long 7; Length=Long 4; Count=Long 4
+Characters(12,50)	error -2147024809 The index into the specified collection is out of bounds.
+Characters(17,1)	error -2147024809 The index into the specified collection is out of bounds.
+Characters(0,3)	error -2147024809 The index into the specified collection is out of bounds.
+Characters(3,0)	Text=String ; Start=Long 3; Length=Long 0; Count=Long 0
+Characters(3,-1)	Text=String p; Start=Long 3; Length=Long 1; Count=Long 1
+Characters(-1,3)	Text=String Alp; Start=Long 1; Length=Long 3; Count=Long 3
+Characters(20,2)	error -2147024809 The index into the specified collection is out of bounds.
+Characters(7,4).Characters(2,2)	Text=String et; Start=Long 8; Length=Long 2; Count=Long 2
+Characters(7,4).Item(2)	Text=String e; Start=Long 8; Length=Long 1; Count=Long 1
+all.Item(1)	Text=String Alpha beta gamma; Start=Long 1; Length=Long 16; Count=Long 1
+all.Item(2)	error -2147024809 The index into the specified collection is out of bounds.
+Characters(1,5).Font.Bold = -1	taken, then Long -1
+bold part	Bold=Long -1; Italic=Long 0; Size=Single 11; Name=String Aptos Narrow; NameAscii=String Aptos Narrow; NameFarEast=String +mn-ea; NameComplexScript=String +mn-cs; NameOther=String ; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 0; Allcaps=Long 0; Smallcaps=Long 0; BaselineOffset=Single 0; Superscript=Long 0; Subscript=Long 0; Spacing=Single 0; Kerning=Single 0; RGB=0
+part not bold	Bold=Long 0; Italic=Long 0; Size=Single 11; Name=String Aptos Narrow; NameAscii=String Aptos Narrow; NameFarEast=String +mn-ea; NameComplexScript=String +mn-cs; NameOther=String ; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 0; Allcaps=Long 0; Smallcaps=Long 0; BaselineOffset=Single 0; Superscript=Long 0; Subscript=Long 0; Spacing=Single 0; Kerning=Single 0; RGB=0
+all, bold differs	Bold=Long -2; Italic=Long 0; Size=Single 11; Name=String Aptos Narrow; NameAscii=String Aptos Narrow; NameFarEast=String +mn-ea; NameComplexScript=String +mn-cs; NameOther=String ; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 0; Allcaps=Long 0; Smallcaps=Long 0; BaselineOffset=Single 0; Superscript=Long 0; Subscript=Long 0; Spacing=Single 0; Kerning=Single 0; RGB=0
+Runs	Text=String Alpha beta gamma; Start=Long 1; Length=Long 16; Count=Long 2
+Runs(1)	Text=String Alpha; Start=Long 1; Length=Long 5; Count=Long 1
+Runs(2)	Text=String  beta gamma; Start=Long 6; Length=Long 11; Count=Long 1
+Runs(3) failed	error -2147024809 The index into the specified collection is out of bounds.
+Characters(7,4).Font.Size = 18	taken, then Single 18
+Characters(7,4).Font.Name = Arial	taken, then String Arial
+Characters(7,4).Font.Italic = -1	taken, then Long -1
+red part	Bold=Long 0; Italic=Long -1; Size=Single 18; Name=String Arial; NameAscii=String Arial; NameFarEast=String +mn-ea; NameComplexScript=String +mn-cs; NameOther=String ; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 0; Allcaps=Long 0; Smallcaps=Long 0; BaselineOffset=Single 0; Superscript=Long 0; Subscript=Long 0; Spacing=Single 0; Kerning=Single 0; RGB=255
+all, much differs	Bold=Long -2; Italic=Long -2; Size=Single 11; Name=String ; NameAscii=String ; NameFarEast=String +mn-ea; NameComplexScript=String +mn-cs; NameOther=String ; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 0; Allcaps=Long 0; Smallcaps=Long 0; BaselineOffset=Single 0; Superscript=Long 0; Subscript=Long 0; Spacing=Single 0; Kerning=Single 0; RGB=-2147483648
+older, all	Bold=Boolean False; Italic=Boolean False; Size=Double 11; Name=String ; Underline=Long -4142; Strikethrough=Boolean False; Superscript=Boolean False; Subscript=Boolean False; FontStyle=String Regular; Color=Long -2147483648; 
+older, part	Bold=Boolean False; Italic=Boolean True; Size=Double 18; Name=String Arial; Underline=Long -4142; Strikethrough=Boolean False; Superscript=Boolean False; Subscript=Boolean False; FontStyle=String Italic; Color=Long 255; 
+older, two parts	Bold=Boolean False; Italic=Boolean False; Size=Double 11; Name=String ; Underline=Long -4142; Strikethrough=Boolean False; Superscript=Boolean False; Subscript=Boolean False; FontStyle=String Regular; Color=Long -2147483648; 
+older Characters(7).Text	String beta gamma; Count=Long 10
+older Characters(7,4).Text	String beta; Count=Long 4
+NOT CAUGHT BY THE QUESTION	error 1004 Application-defined or object-defined error
+all.Font.Bold = -1	taken, then Long -1
+all bold, the rest stays	Bold=Long -1; Italic=Long -1; Size=Single 18; Name=String Arial; NameAscii=String Arial; NameFarEast=String +mn-ea; NameComplexScript=String +mn-cs; NameOther=String ; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 0; Allcaps=Long 0; Smallcaps=Long 0; BaselineOffset=Single 0; Superscript=Long 0; Subscript=Long 0; Spacing=Single 0; Kerning=Single 0; RGB=255
+all.Font.Size = 12	taken, then Single 12
+all 12 points, the rest stays	Bold=Long -1; Italic=Long -1; Size=Single 12; Name=String Arial; NameAscii=String Arial; NameFarEast=String +mn-ea; NameComplexScript=String +mn-cs; NameOther=String ; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 0; Allcaps=Long 0; Smallcaps=Long 0; BaselineOffset=Single 0; Superscript=Long 0; Subscript=Long 0; Spacing=Single 0; Kerning=Single 0; RGB=255
+older Characters(12,5).Font.Bold = True	taken, then Boolean True
+older Characters(12,5).Font.Italic = True	taken, then Boolean True
+older Characters(12,5).Font.Underline = True	error 1004 Application-defined or object-defined error, then Long -4142
+older Characters(12,5).Font.Strikethrough = True	taken, then Boolean True
+older Characters(12,5).Font.Superscript = True	taken, then Boolean True
+older Characters(12,5).Font.Subscript = True	taken, then Boolean True
+older last part	Bold=Boolean True; Italic=Boolean True; Size=Double 12; Name=String Aptos Narrow; Underline=Long -4142; Strikethrough=Boolean True; Superscript=Boolean False; Subscript=Boolean True; FontStyle=String Bold Italic; Color=Long 0; 
+last part	Bold=Long -1; Italic=Long -1; Size=Single 12; Name=String Aptos Narrow; NameAscii=String Aptos Narrow; NameFarEast=String +mn-ea; NameComplexScript=String +mn-cs; NameOther=String ; UnderlineStyle=Long 0; Strike=Long 1; StrikeThrough=Long -1; DoubleStrikeThrough=Long 0; Caps=Long 0; Allcaps=Long 0; Smallcaps=Long 0; BaselineOffset=Single -0.25; Superscript=Long 0; Subscript=Long -1; Spacing=Single 0; Kerning=Single 0; RGB=0
+Font.Strike = 1	taken, then Long 1
+Font.Strike = 2	taken, then Long 2
+Font.Strike = 0	taken, then Long 0
+Font.Strike = 3	error 5 Invalid procedure call or argument, then Long 0
+Font.StrikeThrough = -1	taken, then Long -1
+Font.DoubleStrikeThrough = -1	taken, then Long -1
+Font.DoubleStrikeThrough = 0	taken, then Long 0
+Font.Caps = 1	taken, then Long 1
+Font.Caps = 2	taken, then Long 2
+Font.Caps = 0	taken, then Long 0
+Font.Allcaps = -1	taken, then Long -1
+Font.Smallcaps = -1	taken, then Long -1
+Font.Smallcaps = 0	taken, then Long 0
+Font.BaselineOffset = 0.3	taken, then Single 0.3
+Font.BaselineOffset = -0.25	taken, then Single -0.25
+Font.BaselineOffset = 2	error 5 Invalid procedure call or argument, then Single -0.25
+Font.BaselineOffset = 0	taken, then Single 0
+Font.Superscript = -1	taken, then Long -1
+Font.Subscript = -1	taken, then Long -1
+Font.Subscript = 0	taken, then Long 0
+Font.Spacing = 2	taken, then Single 2
+Font.Spacing = -1.5	taken, then Single -1.5
+Font.Spacing = 2000	taken, then Single 2000
+Font.Kerning = 12	taken, then Single 12
+Font.Kerning = 0	taken, then Single 0
+Font.Kerning = -1	error 440 Automation error, then Single 0
+Font.UnderlineStyle = 3	taken, then Long 3
+Font.UnderlineStyle = 15	taken, then Long 15
+Font.UnderlineStyle = 1	taken, then Long 1
+Font.UnderlineStyle = 18	error 5 Invalid procedure call or argument, then Long 1
+Font.UnderlineStyle = 0	taken, then Long 0
+Font.Size = 0	error 5 Invalid procedure call or argument, then Single 11
+Font.Size = 0.5	error 440 Automation error, then Single 11
+Font.Size = 10.55	taken, then Single 10.55
+Font.Size = 5000	error 5 Invalid procedure call or argument, then Single 10.55
+Font.Name = +mn-lt	taken, then String Aptos Narrow
+after Name:+mn-lt	Bold=Long 0; Italic=Long 0; Size=Single 10.55; Name=String Aptos Narrow; NameAscii=String Aptos Narrow; NameFarEast=String +mn-ea; NameComplexScript=String +mn-cs; NameOther=String ; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 0; Allcaps=Long 0; Smallcaps=Long 0; BaselineOffset=Single 0; Superscript=Long 0; Subscript=Long 0; Spacing=Single 2000; Kerning=Single 0; RGB=0
+Font.Name = Courier New	taken, then String Courier New
+after Name:Courier New	Bold=Long 0; Italic=Long 0; Size=Single 10.55; Name=String Courier New; NameAscii=String Courier New; NameFarEast=String +mn-ea; NameComplexScript=String +mn-cs; NameOther=String ; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 0; Allcaps=Long 0; Smallcaps=Long 0; BaselineOffset=Single 0; Superscript=Long 0; Subscript=Long 0; Spacing=Single 2000; Kerning=Single 0; RGB=0
+Font.NameFarEast = +mn-ea	taken, then String +mn-ea
+after NameFarEast:+mn-ea	Bold=Long 0; Italic=Long 0; Size=Single 10.55; Name=String Courier New; NameAscii=String Courier New; NameFarEast=String +mn-ea; NameComplexScript=String +mn-cs; NameOther=String ; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 0; Allcaps=Long 0; Smallcaps=Long 0; BaselineOffset=Single 0; Superscript=Long 0; Subscript=Long 0; Spacing=Single 2000; Kerning=Single 0; RGB=0
+Font.NameFarEast = MS Gothic	taken, then String MS Gothic
+after NameFarEast:MS Gothic	Bold=Long 0; Italic=Long 0; Size=Single 10.55; Name=String Courier New; NameAscii=String Courier New; NameFarEast=String MS Gothic; NameComplexScript=String +mn-cs; NameOther=String ; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 0; Allcaps=Long 0; Smallcaps=Long 0; BaselineOffset=Single 0; Superscript=Long 0; Subscript=Long 0; Spacing=Single 2000; Kerning=Single 0; RGB=0
+Font.NameComplexScript = +mn-cs	taken, then String +mn-cs
+after NameComplexScript:+mn-cs	Bold=Long 0; Italic=Long 0; Size=Single 10.55; Name=String Courier New; NameAscii=String Courier New; NameFarEast=String MS Gothic; NameComplexScript=String +mn-cs; NameOther=String ; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 0; Allcaps=Long 0; Smallcaps=Long 0; BaselineOffset=Single 0; Superscript=Long 0; Subscript=Long 0; Spacing=Single 2000; Kerning=Single 0; RGB=0
+Font.NameComplexScript = Tahoma	taken, then String Tahoma
+after NameComplexScript:Tahoma	Bold=Long 0; Italic=Long 0; Size=Single 10.55; Name=String Courier New; NameAscii=String Courier New; NameFarEast=String MS Gothic; NameComplexScript=String Tahoma; NameOther=String ; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 0; Allcaps=Long 0; Smallcaps=Long 0; BaselineOffset=Single 0; Superscript=Long 0; Subscript=Long 0; Spacing=Single 2000; Kerning=Single 0; RGB=0
+Font.NameAscii = Georgia	taken, then String Georgia
+after NameAscii:Georgia	Bold=Long 0; Italic=Long 0; Size=Single 10.55; Name=String Georgia; NameAscii=String Georgia; NameFarEast=String MS Gothic; NameComplexScript=String Tahoma; NameOther=String ; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 0; Allcaps=Long 0; Smallcaps=Long 0; BaselineOffset=Single 0; Superscript=Long 0; Subscript=Long 0; Spacing=Single 2000; Kerning=Single 0; RGB=0
+Font.NameOther = Verdana	taken, then String Verdana
+after NameOther:Verdana	Bold=Long 0; Italic=Long 0; Size=Single 10.55; Name=String Georgia; NameAscii=String Georgia; NameFarEast=String MS Gothic; NameComplexScript=String Tahoma; NameOther=String Verdana; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 0; Allcaps=Long 0; Smallcaps=Long 0; BaselineOffset=Single 0; Superscript=Long 0; Subscript=Long 0; Spacing=Single 2000; Kerning=Single 0; RGB=0
+Font.Name = 	taken, then String 
+after Name:	Bold=Long 0; Italic=Long 0; Size=Single 10.55; Name=String ; NameAscii=String ; NameFarEast=String MS Gothic; NameComplexScript=String Tahoma; NameOther=String Verdana; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 0; Allcaps=Long 0; Smallcaps=Long 0; BaselineOffset=Single 0; Superscript=Long 0; Subscript=Long 0; Spacing=Single 2000; Kerning=Single 0; RGB=0
+Font.Name = +mj-lt	taken, then String Aptos Display
+after Name:+mj-lt	Bold=Long 0; Italic=Long 0; Size=Single 10.55; Name=String Aptos Display; NameAscii=String Aptos Display; NameFarEast=String MS Gothic; NameComplexScript=String Tahoma; NameOther=String Verdana; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 0; Allcaps=Long 0; Smallcaps=Long 0; BaselineOffset=Single 0; Superscript=Long 0; Subscript=Long 0; Spacing=Single 2000; Kerning=Single 0; RGB=0
+raised	Bold=Long 0; Italic=Long 0; Size=Single 11; Name=String ; NameAscii=String ; NameFarEast=String ; NameComplexScript=String ; NameOther=String ; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 0; Allcaps=Long 0; Smallcaps=Long 0; BaselineOffset=Single 0.3; Superscript=Long -1; Subscript=Long 0; Spacing=Single 0; Kerning=Single -2.147484E+09; RGB=0
+a new text keeps the font	Bold=Long 0; Italic=Long 0; Size=Single 11; Name=String Aptos Narrow; NameAscii=String Aptos Narrow; NameFarEast=String +mn-ea; NameComplexScript=String +mn-cs; NameOther=String ; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 1; Allcaps=Long 0; Smallcaps=Long -1; BaselineOffset=Single 0; Superscript=Long 0; Subscript=Long 0; Spacing=Single 3; Kerning=Single 0; RGB=0
+paragraph text	Text=String First line|Second||Fourth; Start=Long 1; Length=Long 25; Count=Long 1
+Paragraphs	Text=String First line|Second||Fourth; Start=Long 1; Length=Long 25; Count=Long 4
+Paragraphs(1)	Text=String First line|; Start=Long 1; Length=Long 11; Count=Long 1
+Paragraphs(2)	Text=String Second|; Start=Long 12; Length=Long 7; Count=Long 1
+Paragraphs(3)	Text=String |; Start=Long 19; Length=Long 1; Count=Long 1
+Paragraphs(4)	Text=String Fourth; Start=Long 20; Length=Long 6; Count=Long 1
+Paragraphs(5) failed	error -2147024809 The index into the specified collection is out of bounds.
+Paragraphs(2,3)	Text=String Second||Fourth; Start=Long 12; Length=Long 14; Count=Long 3
+Characters(9,5)	Text=String ne|Se; Start=Long 9; Length=Long 5; Count=Long 5
+Runs of paragraphs	Text=String First line|Second||Fourth; Start=Long 1; Length=Long 25; Count=Long 1
+Runs(1) of paragraphs	Text=String First line|Second||Fourth; Start=Long 1; Length=Long 25; Count=Long 1
+Paragraph 2.Alignment = 2	taken, then Long 2
+Paragraph 2.Alignment = 6	taken, then Long 6
+Paragraph 2.BaselineAlignment = 2	taken, then Long 2
+Paragraph 2.BaselineAlignment = 4	taken, then Long 4
+Paragraph 2.BaselineAlignment = 9	error 5 Invalid procedure call or argument, then Long 4
+Paragraph 2.FirstLineIndent = 18	taken, then Single 18
+Paragraph 2.FirstLineIndent = -9	taken, then Single -9
+Paragraph 2.FirstLineIndent = 5000	error 5 Invalid procedure call or argument, then Single -9
+Paragraph 2.LeftIndent = 36	taken, then Single 36
+Paragraph 2.LeftIndent = -1	error 5 Invalid procedure call or argument, then Single 36
+Paragraph 2.RightIndent = 12	taken, then Single 12
+Paragraph 2.IndentLevel = 2	taken, then Long 2
+Paragraph 2.IndentLevel = 9	taken, then Long 9
+Paragraph 2.IndentLevel = 10	error 5 Invalid procedure call or argument, then Long 9
+Paragraph 2.IndentLevel = 0	error 5 Invalid procedure call or argument, then Long 9
+Paragraph 2.HangingPunctuation = 0	taken, then Long 0
+Paragraph 2.HangingPunctuation = -1	taken, then Long -1
+Paragraph 2.TextDirection = 2	taken, then Long 2
+Paragraph 2.TextDirection = 1	taken, then Long 1
+Paragraph 2.SpaceWithin = 1.5	taken, then Single 1.5
+Paragraph 2.SpaceWithin = -1	error 5 Invalid procedure call or argument, then Single 1.5
+Paragraph 2.LineRuleWithin = 0	taken, then Long 0
+Paragraph 2.SpaceWithin = 20	taken, then Single 20
+Paragraph 2.LineRuleWithin = -1	taken, then Long -1
+Paragraph 2.SpaceBefore = 6	taken, then Single 6
+Paragraph 2.LineRuleBefore = -1	taken, then Long -1
+Paragraph 2.SpaceBefore = 0.5	taken, then Single 0.5
+Paragraph 2.LineRuleBefore = 0	taken, then Long 0
+Paragraph 2.SpaceAfter = 3	taken, then Single 3
+Paragraph 2.SpaceAfter = -1	error 5 Invalid procedure call or argument, then Single 3
+Paragraph 2.LineRuleAfter = -1	taken, then Long -1
+paragraph 2	Alignment=Long 6; BaselineAlignment=Long 4; FirstLineIndent=Single -9; LeftIndent=Single 324; RightIndent=Single 12; IndentLevel=Long 9; HangingPunctuation=Long -1; TextDirection=Long 1; SpaceWithin=Single 0; LineRuleWithin=Long -1; SpaceBefore=Single 0; LineRuleBefore=Long 0; SpaceAfter=Single 0; LineRuleAfter=Long -1; 
+paragraph 1	Alignment=Long 1; BaselineAlignment=Long 5; FirstLineIndent=Single 0; LeftIndent=Single 0; RightIndent=Single 0; IndentLevel=Long 1; HangingPunctuation=Long -1; TextDirection=Long -2; SpaceWithin=Single 1; LineRuleWithin=Long -1; SpaceBefore=Single 0; LineRuleBefore=Long 0; SpaceAfter=Single 0; LineRuleAfter=Long 0; 
+all paragraphs	Alignment=Long -2; BaselineAlignment=Long -2; FirstLineIndent=Single -2.147484E+09; LeftIndent=Single -2.147484E+09; RightIndent=Single -2.147484E+09; IndentLevel=Long 32768; HangingPunctuation=Long -2; TextDirection=Long -2; SpaceWithin=Single -2.147484E+09; LineRuleWithin=Long -2; SpaceBefore=Single -2.147484E+09; LineRuleBefore=Long -2; SpaceAfter=Single -2.147484E+09; LineRuleAfter=Long -2; 
+within paragraph 2	Alignment=Long 6; BaselineAlignment=Long 4; FirstLineIndent=Single -9; LeftIndent=Single 324; RightIndent=Single 12; IndentLevel=Long 9; HangingPunctuation=Long -1; TextDirection=Long 1; SpaceWithin=Single 0; LineRuleWithin=Long -1; SpaceBefore=Single 0; LineRuleBefore=Long 0; SpaceAfter=Single 0; LineRuleAfter=Long -1; 
+older alignment, mixed	error 1004 Application-defined or object-defined error
+InsertAfter	Text=String dish; Start=Long 4; Length=Long 4; Count=Long 4
+inserted after	Bold=Long -1; Italic=Long 0; Size=Single 11; Name=String Aptos Narrow; NameAscii=String Aptos Narrow; NameFarEast=String +mn-ea; NameComplexScript=String +mn-cs; NameOther=String ; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 0; Allcaps=Long 0; Smallcaps=Long 0; BaselineOffset=Single 0; Superscript=Long 0; Subscript=Long 0; Spacing=Single 0; Kerning=Single 0; RGB=0
+InsertBefore	Text=String very ; Start=Long 9; Length=Long 5; Count=Long 5
+inserted before	Bold=Long 0; Italic=Long 0; Size=Single 11; Name=String Aptos Narrow; NameAscii=String Aptos Narrow; NameFarEast=String +mn-ea; NameComplexScript=String +mn-cs; NameOther=String ; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 0; Allcaps=Long 0; Smallcaps=Long 0; BaselineOffset=Single 0; Superscript=Long 0; Subscript=Long 0; Spacing=Single 0; Kerning=Single 0; RGB=0
+text then	Text=String reddish very green blue; Start=Long 1; Length=Long 23; Count=Long 1
+part text then	Text=String bludish very green blue; Start=Long 1; Length=Long 23; Count=Long 1
+part text font	Bold=Long -1; Italic=Long 0; Size=Single 11; Name=String Aptos Narrow; NameAscii=String Aptos Narrow; NameFarEast=String +mn-ea; NameComplexScript=String +mn-cs; NameOther=String ; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 0; Allcaps=Long 0; Smallcaps=Long 0; BaselineOffset=Single 0; Superscript=Long 0; Subscript=Long 0; Spacing=Single 0; Kerning=Single 0; RGB=0
+deleted then	Text=String very green blue; Start=Long 1; Length=Long 15; Count=Long 1
+InsertAfter lines	Text=String |next |last  ; Start=Long 16; Length=Long 13; Count=Long 1
+lines then	Text=String very green blue|next |last  ; Start=Long 1; Length=Long 28; Count=Long 1
+lines paragraphs	Text=String very green blue|next |last  ; Start=Long 1; Length=Long 28; Count=Long 2
+TrimText	Text=String very green blue|next |last; Start=Long 1; Length=Long 26; Count=Long 1
+older part text then	Text=String slow green blue|next |last  ; Start=Long 1; Length=Long 28; Count=Long 1
+older Insert then	Text=String slowly; Start=Long 1; Length=Long 6; Count=Long 1
+older Delete then	Text=String ; Start=Long 1; Length=Long 0; Count=Long 1
+breaks	Text=String up|down~side; Start=Long 1; Length=Long 12; Count=Long 1
+breaks paragraphs	Text=String up|down~side; Start=Long 1; Length=Long 12; Count=Long 1
+bold before a break then	Bold=Long -1; Italic=Long 0; Size=Single 11; Name=String Aptos Narrow; NameAscii=String Aptos Narrow; NameFarEast=String +mn-ea; NameComplexScript=String +mn-cs; NameOther=String ; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 0; Allcaps=Long 0; Smallcaps=Long 0; BaselineOffset=Single 0; Superscript=Long 0; Subscript=Long 0; Spacing=Single 0; Kerning=Single 0; RGB=0
+Characters.Parent	TextFrame2
+Characters.Font.Parent	TextRange2
+Paragraphs.ParagraphFormat.Parent	TextRange2
+older Characters.Parent	TextBox
+opened Box	Text=String Alpha beta gamma; Start=Long 1; Length=Long 16; Count=Long 1
+opened Box font	Bold=Long -1; Italic=Long -2; Size=Single 12; Name=String ; NameAscii=String ; NameFarEast=String +mn-ea; NameComplexScript=String +mn-cs; NameOther=String ; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 0; Allcaps=Long 0; Smallcaps=Long 0; BaselineOffset=Single 0; Superscript=Long 0; Subscript=Long 0; Spacing=Single 0; Kerning=Single 0; RGB=-2147483648
+opened Box run 1	Text=String Alpha ; Start=Long 1; Length=Long 6; Count=Long 1
+opened Box run 1 font	Bold=Long -1; Italic=Long 0; Size=Single 12; Name=String Aptos Narrow; NameAscii=String Aptos Narrow; NameFarEast=String +mn-ea; NameComplexScript=String +mn-cs; NameOther=String ; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 0; Allcaps=Long 0; Smallcaps=Long 0; BaselineOffset=Single 0; Superscript=Long 0; Subscript=Long 0; Spacing=Single 0; Kerning=Single 0; RGB=0
+opened Box run 2	Text=String beta; Start=Long 7; Length=Long 4; Count=Long 1
+opened Box run 2 font	Bold=Long -1; Italic=Long -1; Size=Single 12; Name=String Arial; NameAscii=String Arial; NameFarEast=String +mn-ea; NameComplexScript=String +mn-cs; NameOther=String ; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 0; Allcaps=Long 0; Smallcaps=Long 0; BaselineOffset=Single 0; Superscript=Long 0; Subscript=Long 0; Spacing=Single 0; Kerning=Single 0; RGB=255
+opened Box run 3	Text=String  ; Start=Long 11; Length=Long 1; Count=Long 1
+opened Box run 3 font	Bold=Long -1; Italic=Long 0; Size=Single 12; Name=String Aptos Narrow; NameAscii=String Aptos Narrow; NameFarEast=String +mn-ea; NameComplexScript=String +mn-cs; NameOther=String ; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 0; Allcaps=Long 0; Smallcaps=Long 0; BaselineOffset=Single 0; Superscript=Long 0; Subscript=Long 0; Spacing=Single 0; Kerning=Single 0; RGB=0
+opened Box run 4	Text=String gamma; Start=Long 12; Length=Long 5; Count=Long 1
+opened Box run 4 font	Bold=Long -1; Italic=Long -1; Size=Single 12; Name=String Aptos Narrow; NameAscii=String Aptos Narrow; NameFarEast=String +mn-ea; NameComplexScript=String +mn-cs; NameOther=String ; UnderlineStyle=Long 0; Strike=Long 1; StrikeThrough=Long -1; DoubleStrikeThrough=Long 0; Caps=Long 0; Allcaps=Long 0; Smallcaps=Long 0; BaselineOffset=Single -0.25; Superscript=Long 0; Subscript=Long -1; Spacing=Single 0; Kerning=Single 0; RGB=0
+opened Box paragraph 1	Alignment=Long 1; BaselineAlignment=Long 5; FirstLineIndent=Single 0; LeftIndent=Single 0; RightIndent=Single 0; IndentLevel=Long 1; HangingPunctuation=Long -1; TextDirection=Long -2; SpaceWithin=Single 1; LineRuleWithin=Long -1; SpaceBefore=Single 0; LineRuleBefore=Long 0; SpaceAfter=Single 0; LineRuleAfter=Long 0; 
+opened Settings	Text=String New words; Start=Long 1; Length=Long 9; Count=Long 1
+opened Settings font	Bold=Long 0; Italic=Long 0; Size=Single 11; Name=String Aptos Narrow; NameAscii=String Aptos Narrow; NameFarEast=String +mn-ea; NameComplexScript=String +mn-cs; NameOther=String ; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 1; Allcaps=Long 0; Smallcaps=Long -1; BaselineOffset=Single 0; Superscript=Long 0; Subscript=Long 0; Spacing=Single 3; Kerning=Single 0; RGB=0
+opened Settings run 1	Text=String New words; Start=Long 1; Length=Long 9; Count=Long 1
+opened Settings run 1 font	Bold=Long 0; Italic=Long 0; Size=Single 11; Name=String Aptos Narrow; NameAscii=String Aptos Narrow; NameFarEast=String +mn-ea; NameComplexScript=String +mn-cs; NameOther=String ; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 1; Allcaps=Long 0; Smallcaps=Long -1; BaselineOffset=Single 0; Superscript=Long 0; Subscript=Long 0; Spacing=Single 3; Kerning=Single 0; RGB=0
+opened Settings paragraph 1	Alignment=Long 1; BaselineAlignment=Long 5; FirstLineIndent=Single 0; LeftIndent=Single 0; RightIndent=Single 0; IndentLevel=Long 1; HangingPunctuation=Long -1; TextDirection=Long -2; SpaceWithin=Single 1; LineRuleWithin=Long -1; SpaceBefore=Single 0; LineRuleBefore=Long 0; SpaceAfter=Single 0; LineRuleAfter=Long 0; 
+opened Paragraphs	Text=String First line|Second||Fourth; Start=Long 1; Length=Long 25; Count=Long 1
+opened Paragraphs font	Bold=Long 0; Italic=Long 0; Size=Single 11; Name=String Aptos Narrow; NameAscii=String Aptos Narrow; NameFarEast=String +mn-ea; NameComplexScript=String +mn-cs; NameOther=String ; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 0; Allcaps=Long 0; Smallcaps=Long 0; BaselineOffset=Single 0; Superscript=Long 0; Subscript=Long 0; Spacing=Single 0; Kerning=Single 0; RGB=0
+opened Paragraphs paragraph 1	Alignment=Long 1; BaselineAlignment=Long 5; FirstLineIndent=Single 0; LeftIndent=Single 0; RightIndent=Single 0; IndentLevel=Long 1; HangingPunctuation=Long -1; TextDirection=Long -2; SpaceWithin=Single 1; LineRuleWithin=Long -1; SpaceBefore=Single 0; LineRuleBefore=Long 0; SpaceAfter=Single 0; LineRuleAfter=Long 0; 
+opened Paragraphs paragraph 2	Alignment=Long 6; BaselineAlignment=Long 4; FirstLineIndent=Single -9; LeftIndent=Single 324; RightIndent=Single 12; IndentLevel=Long 9; HangingPunctuation=Long -1; TextDirection=Long 1; SpaceWithin=Single 0; LineRuleWithin=Long -1; SpaceBefore=Single 0; LineRuleBefore=Long 0; SpaceAfter=Single 0; LineRuleAfter=Long -1; 
+opened Paragraphs paragraph 3	Alignment=Long 1; BaselineAlignment=Long 5; FirstLineIndent=Single 0; LeftIndent=Single 0; RightIndent=Single 0; IndentLevel=Long 1; HangingPunctuation=Long -1; TextDirection=Long -2; SpaceWithin=Single 1; LineRuleWithin=Long -1; SpaceBefore=Single 0; LineRuleBefore=Long 0; SpaceAfter=Single 0; LineRuleAfter=Long 0; 
+opened Paragraphs paragraph 4	Alignment=Long 1; BaselineAlignment=Long 5; FirstLineIndent=Single 0; LeftIndent=Single 0; RightIndent=Single 0; IndentLevel=Long 1; HangingPunctuation=Long -1; TextDirection=Long -2; SpaceWithin=Single 1; LineRuleWithin=Long -1; SpaceBefore=Single 0; LineRuleBefore=Long 0; SpaceAfter=Single 0; LineRuleAfter=Long 0; 
+opened Edits	Text=String ; Start=Long 1; Length=Long 0; Count=Long 1
+opened Edits font	Bold=Long 0; Italic=Long 0; Size=Single 11; Name=String Aptos Narrow; NameAscii=String Aptos Narrow; NameFarEast=String +mn-ea; NameComplexScript=String +mn-cs; NameOther=String ; UnderlineStyle=Long 0; Strike=Long 0; StrikeThrough=Long 0; DoubleStrikeThrough=Long 0; Caps=Long 0; Allcaps=Long 0; Smallcaps=Long 0; BaselineOffset=Single 0; Superscript=Long 0; Subscript=Long 0; Spacing=Single 0; Kerning=Single 0; RGB=0
