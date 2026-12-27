@@ -5144,6 +5144,56 @@ fn a_document_procedure_that_only_looks_like_an_event_is_an_ordinary_one() {
     }
 }
 
+/// `Range("[Book]Sheet!A1")` is that workbook's range, whichever workbook is active.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_address_that_names_a_workbook_is_in_that_workbook() {
+    use std::{cell::RefCell, rc::Rc};
+    const SOURCE: &str = "Public Function Ask() As String
+ Dim a As Workbook, b As Workbook
+ Set a = Workbooks.Add
+ Set b = Workbooks.Add
+ a.Worksheets(1).Range(\"B2\").Value = 5
+ b.Activate
+ Range(\"[\" & a.Name & \"]Sheet1!C3\").Value = 7
+ Ask = Range(\"'[\" & a.Name & \"]Sheet1'!$B$2\").Value & \"/\" & a.Worksheets(1).Range(\"C3\").Value & \"/\" & (Range(\"[\" & a.Name & \"]Sheet1!B2\").Parent.Parent.Name = a.Name)
+ Ask = Ask & \"/\" & (Range(\"[\" & b.Name & \"]Sheet1!B2\").Parent.Parent.Name = b.Name) & \"/\" & (ActiveWorkbook.Name = b.Name)
+ On Error Resume Next
+ Ask = Ask & \"/\" & Range(\"[no such book]Sheet1!B2\").Value
+ Ask = Ask & Err.Number
+End Function
+";
+    let runtime = calc_host::automation::HostRuntime::new();
+    let session = Rc::new(RefCell::new(opened(LOCAL, "CallerBook.xlsm")));
+    runtime.adopt(session.clone());
+    calc_host_vba::install_application_in(&runtime, calc_host_vba::ApplicationOptions {
+        context: Default::default(),
+        max_steps: 1_000_000,
+        backend: None,
+        loader: None,
+        saver: None,
+        grant: Some(grant()),
+    });
+    let caller = calc_host_vba::prepare(
+        &calc_host_vba::Placement::new_book_in(&runtime),
+        session.borrow().host(),
+        "CallerBook.xlsm",
+        &[calc_host_vba::ModuleSource {
+            name: "Module1".into(),
+            target: calc_host_vba::ModuleTarget::Standard,
+            source: SOURCE.into(),
+        }],
+        1_000_000,
+        None,
+    )
+    .unwrap();
+    let record = caller.run_procedure(&mut session.borrow_mut(), "Module1.Ask", &[]);
+    assert_eq!(
+        record.outcome,
+        calc_host_vba::Outcome::Success(calc_host_vba::ProcedureResult::Text("5/7/True/True/True1004".into()))
+    );
+}
+
 /// dc-9spk9 (rw13 finding 3): a template whose `Workbook_Open` itself calls
 /// `Workbooks.Add(Template:=...)` re-enters the factory while it is naming the book; that
 /// panicked with a RefCell `BorrowMutError`.

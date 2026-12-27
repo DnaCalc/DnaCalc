@@ -668,6 +668,7 @@ fn a_sub_mutates_the_workbook_and_a_function_returns() {
         let (mut session, owner) = project(calc_macro_security::VbaPolicy::Guarded, backend);
         let names: Vec<String> = owner.procedures().iter().map(|p| p.name.clone()).collect();
         assert!(names.contains(&"Fill".to_owned()) && names.contains(&"Add2".to_owned()), "{names:?}");
+        assert!(!names.iter().any(|name| name.starts_with("CalcVba")), "{names:?}");
         let fill = owner.run_procedure(&mut session, "Module1.Fill", &[]);
         assert_eq!(fill.outcome, Outcome::Success(ProcedureResult::Empty), "{fill:?}");
         assert!(fill.denials.is_empty());

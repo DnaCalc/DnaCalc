@@ -167,6 +167,10 @@ def check_stopped(hosts, open_beads):
     # 25 Dec: a second run of one commit that leaves the publish to later (--commit --hold) made this line cry wolf
     elif last and last[8:9] and last[8][:2] != '20' and not any(h and age(h.get('published') or '2000-01-01') < 2 for h in hosts.values()):
         yield 80, f'nightly build of {last[0]} passed, but dnacalc.com was {last[8]}; log dna-koderbot:~/nightly-build/logs/{last[0]}.publish.log'
+    # 27 Dec: the Claude app updated itself at 05:49 and took the Excel answer service with it; no check looked
+    excel = os.path.join(ROOT, '..', 'codex-runs', 'excel-service-v2')
+    if os.path.exists(os.path.join(excel, 'status.json')) and age_of(os.path.join(excel, 'status.json')) > 1 / 24 and not os.path.exists(os.path.join(excel, 'stop')):
+        yield 60, f'the Excel answer service on this PC has been down for {day(age_of(os.path.join(excel, "status.json")))}, and nobody asked it to stop'
     for pid_file in glob.glob(os.path.join(ROOT, '..', 'codex-runs', '*', 'loop.pid')):  # 10 Dec 2026: an app restart killed one
         lane = os.path.dirname(pid_file)
         with open(pid_file) as f:

@@ -150,6 +150,10 @@ mod picture;
 #[cfg(all(windows, feature = "xll"))]
 mod rtd_native;
 #[cfg(windows)]
+mod sheet_controls;
+#[cfg(windows)]
+pub use sheet_controls::SheetControlWindows;
+#[cfg(windows)]
 mod runtime;
 #[cfg(all(windows, test))]
 mod tests;

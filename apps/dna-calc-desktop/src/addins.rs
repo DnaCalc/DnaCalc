@@ -423,6 +423,32 @@ pub(crate) struct Addins {
     vba_ribbons: RefCell<BTreeMap<String, (u64, RibbonDocument)>>,
     /// The host's revision of them when they were last shown.
     ribbons_shown: Cell<u64>,
+    /// What the COM add-ins that XLLs brought have on the ribbon, and whether the page still has to get it.
+    xll_com: RefCell<Vec<XllComRibbon>>,
+    xll_com_waits: Cell<bool>,
+    /// The XLLs that have such a ribbon on the page.
+    xll_com_shown: RefCell<BTreeSet<String>>,
+}
+
+/// The ribbon of a COM add-in that an XLL brought, as PyXLL and Excel-DNA do. It belongs to the XLL's entry on the list.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) struct XllComRibbon {
+    pub(crate) file: PathBuf,
+    pub(crate) progid: String,
+    pub(crate) ribbon: RibbonDocument,
+    /// What its callbacks failed at.
+    pub(crate) wrong: Vec<String>,
+}
+
+impl XllComRibbon {
+    fn is_of(&self, addin: &AddinSummary) -> bool {
+        addin.kind == AddinKind::Xll && place(&self.file).is_ok_and(|file| file.eq_ignore_ascii_case(&addin.place))
+    }
+
+    /// A press names the COM add-in before the control.
+    fn controls(&self) -> Vec<calc_skin::ContributedControl> {
+        ribbon_controls(&self.ribbon, &|id| format!("{COM}{}:{id}", self.progid))
+    }
 }
 
 /// The mark of a COM add-in's id on the list and in `addins.json`. A file's is its path.
@@ -559,6 +585,9 @@ impl Addins {
             ribbons: RefCell::default(),
             vba_ribbons: RefCell::default(),
             ribbons_shown: Cell::default(),
+            xll_com: RefCell::default(),
+            xll_com_waits: Cell::default(),
+            xll_com_shown: RefCell::default(),
         }
     }
 
@@ -607,21 +636,48 @@ impl Addins {
     fn show_ribbons(&self, program: &dyn AddinProgram) {
         let Ok(native) = program.native().try_borrow() else { return };
         let revision = native.native().ribbon_revision();
-        if self.ribbons_shown.replace(revision) == revision {
+        if self.ribbons_shown.replace(revision) == revision && !self.xll_com_waits.get() {
             return;
         }
+        let com = self.xll_com.borrow();
+        let mut found = 0;
         let mut ribbons = self.ribbons.borrow_mut();
         ribbons.retain(|place, _| native.xlls().iter().any(|held| held == Path::new(place)));
         for addin in self.desk.list().addins.into_iter().filter(|addin| matches!(addin.kind, AddinKind::Xll | AddinKind::Com)) {
             let texts = native.native().ribbon(native.code_of(Path::new(&addin.place)));
-            if texts.is_empty() && !ribbons.contains_key(&addin.id) {
+            let from_com: Vec<_> = com.iter().filter(|one| one.is_of(&addin)).collect();
+            found += from_com.len();
+            let had = self.xll_com_shown.borrow_mut().remove(&addin.id);
+            if !from_com.is_empty() {
+                self.xll_com_shown.borrow_mut().insert(addin.id.clone());
+            }
+            if texts.is_empty() && from_com.is_empty() && !had && !ribbons.contains_key(&addin.id) {
                 continue;
             }
-            let ribbon = ribbons.entry(addin.id.clone()).or_default();
-            if let Err(why) = ribbon.show(texts) {
-                self.desk.report(&addin.id, why);
+            for one in from_com.iter().filter(|one| !one.wrong.is_empty()) {
+                self.desk.report(&addin.id, format!("Ribbon: {}", one.wrong.join("; ")));
             }
-            self.desk.set_ribbon(&addin.id, ribbon.controls());
+            let mut controls = Vec::new();
+            if !texts.is_empty() || ribbons.contains_key(&addin.id) {
+                let ribbon = ribbons.entry(addin.id.clone()).or_default();
+                if let Err(why) = ribbon.show(texts) {
+                    self.desk.report(&addin.id, why);
+                }
+                controls = ribbon.controls();
+            }
+            controls.extend(from_com.iter().flat_map(|one| one.controls()));
+            self.desk.set_ribbon(&addin.id, controls);
+        }
+        // An XLL can come on the list after its COM add-in has connected.
+        self.xll_com_waits.set(found < com.len());
+    }
+
+    /// What the COM add-ins that XLLs brought have on the ribbon now, all of them.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(crate) fn set_xll_com_ribbons(&self, ribbons: Vec<XllComRibbon>) {
+        if !(ribbons.is_empty() && self.xll_com.borrow().is_empty()) {
+            self.xll_com.replace(ribbons);
+            self.xll_com_waits.set(true);
         }
     }
 
@@ -1032,11 +1088,16 @@ impl AddinProvider for Provider<'_> {
                 LivePress::Used(id, input) => live.invoke_ribbon(&id, input, false),
             };
         }
+        if let Some((progid, control)) = press.control.strip_prefix(COM).and_then(|rest| rest.split_once(':')) {
+            return self.program.press_com(progid, &RibbonPress { control: control.into(), how: press.how.clone() });
+        }
         let run = {
             let mut ribbons = self.addins.ribbons.borrow_mut();
             let ribbon = ribbons.get_mut(&addin.id).ok_or("The add-in has no buttons.")?;
             let run = ribbon.press(press)?;
-            self.addins.desk.set_ribbon(&addin.id, ribbon.controls());
+            let com = self.addins.xll_com.borrow();
+            let from_com = com.iter().filter(|one| one.is_of(addin)).flat_map(|one| one.controls());
+            self.addins.desk.set_ribbon(&addin.id, ribbon.controls().into_iter().chain(from_com).collect());
             run
         };
         if let Some(event) = run.event {

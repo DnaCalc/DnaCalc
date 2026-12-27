@@ -1108,6 +1108,11 @@ impl SkinHost {
     }
 
     /// Lets the native application perform its existing file or automation operation on this session.
+    /// Look at the workbook. `None` while something else changes it.
+    pub fn read_session<R>(&self, read: impl FnOnce(&HostSession) -> R) -> Option<R> {
+        self.state.try_borrow().ok().map(|state| read(&state.session()))
+    }
+
     pub fn with_session<R>(
         &self,
         cause: SelectionCause,

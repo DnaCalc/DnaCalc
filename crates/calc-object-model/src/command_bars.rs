@@ -577,6 +577,9 @@ pub struct TurnedEntry {
     pub line: bool,
 }
 
+/// Excel's button for the design mode of the controls on its sheets.
+const DESIGN_MODE: i32 = 1605;
+
 /// One of Excel's own controls.
 struct BuiltIn {
     id: i32,
@@ -1113,10 +1116,19 @@ impl CommandBars {
     /// The macro behind `control`, which `CommandBarControl.Execute` runs, with the workbook that made it. `None`: it has none.
     pub fn macro_of(&self, control: &ObjectRef) -> Result<Option<(u64, u64, String)>, AutoError> {
         let ObjectKey::Host(token) = control.key else { return Err(AutoError::Disconnected) };
-        let state = self.state();
+        let mut state = self.state();
         let entry = state.entries.get(&token).ok_or(AutoError::Disconnected)?;
         if !entry.enabled {
             return Err(AutoError::Status(FAILED));
+        }
+        // On or off is all there is to it here: the controls on a sheet work in both. An add-in turns it on to change its
+        // own control, as PyXLL does.
+        if entry.builtin && entry.builtin_id == Some(DESIGN_MODE) {
+            let pressed = if entry.pressed == 0 { -1 } else { 0 };
+            for own in state.entries.values_mut().filter(|own| own.builtin_id == Some(DESIGN_MODE)) {
+                own.pressed = pressed;
+            }
+            return Ok(None);
         }
         if entry.builtin {
             return Err(AutoError::not_modelled(format!("CommandBarControl.Execute of Excel's own control {}", entry.builtin_id.unwrap_or_default()), "dc-1r82v"));

@@ -32,6 +32,7 @@ use windows::{
 mod panes;
 mod ribbon;
 mod vsto;
+pub(crate) use panes::keep_owned;
 pub use panes::TaskPanes;
 pub use ribbon::ComRibbon;
 

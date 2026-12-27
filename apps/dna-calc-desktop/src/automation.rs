@@ -3,7 +3,7 @@
 //! or the provisional one before Classic's page connects); the `--engine` harness holds its
 //! `HostSession` directly. Member semantics live in `calc_host::automation`.
 use calc_addin_host::AddinHost;
-use calc_object_model::{AutoError, AutoValue, EventSource, ObjectRef};
+use calc_object_model::EventSource;
 use std::{
     cell::{Cell, RefCell},
     rc::{Rc, Weak},
@@ -206,28 +206,8 @@ impl calc_host::automation::AutomationHost for DesktopAutomationHost {
     }
 }
 
-/// Hands a workbook's events to the add-ins and COM clients. The thread's runtime keeps its workbooks to the end of
-/// the process, and the COM objects have to go before COM does: so a workbook does not keep them.
-struct Heard(std::rc::Weak<calc_com_host::Projection>);
-
-impl EventSource for Heard {
-    fn raise(&self, source: &ObjectRef, interface: &str, event: &str, args: &[AutoValue]) -> Result<(), AutoError> {
-        self.0.upgrade().map_or(Ok(()), |to| to.raise(source, interface, event, args))
-    }
-    fn raise_with_cancel(
-        &self,
-        source: &ObjectRef,
-        interface: &str,
-        event: &str,
-        args: &[AutoValue],
-        cancel: &mut bool,
-    ) -> Result<(), AutoError> {
-        self.0.upgrade().map_or(Ok(()), |to| to.raise_with_cancel(source, interface, event, args, cancel))
-    }
-}
-
 fn heard(addins: &AddinHost) -> Rc<dyn EventSource> {
-    Rc::new(Heard(Rc::downgrade(&addins.projection_handle())))
+    addins.projection_handle().workbook_events()
 }
 
 type Bound = (Rc<calc_host::automation::WorkbookAutomation>, Rc<dyn calc_host::WorkbookEventObserver>);
@@ -360,6 +340,7 @@ pub(crate) fn attach_automation(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use calc_object_model::{AutoError, AutoValue, ObjectRef};
 
     fn blank() -> Rc<RefCell<calc_host::HostSession>> {
         Rc::new(RefCell::new(

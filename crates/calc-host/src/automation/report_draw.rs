@@ -1368,23 +1368,27 @@ impl WorkbookAutomation {
             .into_iter()
             .filter_map(|item| match item {
                 crate::DrawingItem::Shape(id) if seen.insert(id) => shapes.iter().find(|shape| {
-                    shape.id == id && matches!(shape.kept.as_deref(), Some("ActiveX control" | "OLE object"))
+                    shape.id == id && (shape.control.is_some() || matches!(shape.kept.as_deref(), Some("ActiveX control" | "OLE object")))
                 }),
                 _ => None,
             })
             .collect()
     }
-    fn ole_name(target: &ObjectRef) -> Result<&str, AutoError> {
+    fn is_ole_object(target: &ObjectRef, shape: &Shape) -> bool {
         match &target.key {
-            ObjectKey::Report { item: ReportItem::OleObject(name), .. } => Ok(name),
-            _ => Err(geometry::type_mismatch()),
+            ObjectKey::Report { item: ReportItem::OleObject(name), .. } => shape.name.eq_ignore_ascii_case(name),
+            ObjectKey::Report { item: ReportItem::PlacedControl(id), .. } => shape.id == *id,
+            _ => false,
         }
     }
-    fn ole_object<T>(&self, target: &ObjectRef, read: impl Fn(usize, &Shape) -> T) -> Result<T, AutoError> {
-        let name = Self::ole_name(target)?;
+    /// What `OLEObjects` gives for `shape`.
+    pub(super) fn ole_item(shape: &Shape) -> ReportItem {
+        if shape.control.is_some() { ReportItem::PlacedControl(shape.id) } else { ReportItem::OleObject(shape.name.clone()) }
+    }
+    pub(super) fn ole_object<T>(&self, target: &ObjectRef, read: impl Fn(usize, &Shape) -> T) -> Result<T, AutoError> {
         self.read_host(target, |session, sheet, _| {
             let objects = Self::ole_objects_of(session, sheet);
-            let at = objects.iter().position(|shape| shape.name.eq_ignore_ascii_case(name));
+            let at = objects.iter().position(|shape| Self::is_ole_object(target, shape));
             at.map(|at| read(at, objects[at])).ok_or_else(|| AutoError::excel(424, "Object required"))
         })
     }
@@ -1418,7 +1422,7 @@ impl WorkbookAutomation {
             };
             let found = found
                 .ok_or_else(|| AutoError::excel(1004, "Unable to get the OLEObjects property of the Worksheet class"))?;
-            Ok(report(workbook, sheet, "OLEObject", ReportItem::OleObject(found.name.clone())))
+            Ok(report(workbook, sheet, "OLEObject", Self::ole_item(found)))
         })
     }
     pub(super) fn ole_object_name(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -1436,17 +1440,18 @@ impl WorkbookAutomation {
     pub(super) fn ole_object_top_left_cell(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.shape_top_left_cell(&self.ole_shape(target)?, call)
     }
+    /// Excel gives the place of these objects as a Double, and a shape's as a Single.
     pub(super) fn ole_object_left(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.shape_left(&self.ole_shape(target)?, call)
+        self.shape_left(&self.ole_shape(target)?, call).map(double)
     }
     pub(super) fn ole_object_top(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.shape_top(&self.ole_shape(target)?, call)
+        self.shape_top(&self.ole_shape(target)?, call).map(double)
     }
     pub(super) fn ole_object_width(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.shape_width(&self.ole_shape(target)?, call)
+        self.shape_width(&self.ole_shape(target)?, call).map(double)
     }
     pub(super) fn ole_object_height(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.shape_height(&self.ole_shape(target)?, call)
+        self.shape_height(&self.ole_shape(target)?, call).map(double)
     }
 
     // --- shapes ---------------------------------------------------------------------------------
@@ -2656,4 +2661,11 @@ fn chart_kind(xl_type: i64) -> Result<(&'static str, bool), AutoError> {
             ));
         }
     })
+}
+
+fn double(value: AutoValue) -> AutoValue {
+    match value {
+        AutoValue::R4(value) => AutoValue::R8(value.into()),
+        other => other,
+    }
 }

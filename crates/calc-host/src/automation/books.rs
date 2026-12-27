@@ -294,6 +294,8 @@ pub struct HostRuntime {
     workbook_made: RefCell<Option<Rc<dyn Fn(u64, MadeBy)>>>,
     /// The workbooks whose `Workbooks.Open` waits for their macros, each with the workbook that was active before.
     opening: RefCell<Vec<(u64, Option<u64>)>>,
+    /// The controls that add-ins put on sheets ([`calc_object_model::sheet_controls`]).
+    pub(super) controls: super::sheet_controls::SheetControls,
     /// The one table of tracked `Range` leases, keyed by the workbook that holds them (HOST_LAYERS 5.4).
     pub(crate) leases: RefCell<std::collections::HashMap<(u64, StoredReference), super::RangeLeases>>,
     /// What each open workbook keeps for the callers of it (HOST_LAYERS 5.4): one record per workbook, however many
@@ -359,6 +361,7 @@ impl HostRuntime {
             open_providers: Default::default(),
             workbook_made: RefCell::default(),
             opening: RefCell::default(),
+            controls: Default::default(),
             leases: Default::default(),
             book_state: Default::default(),
             scopes: Default::default(),
@@ -1851,6 +1854,21 @@ impl WorkbookAutomation {
         };
         runtime.command_bars.set_action_control(before);
         ran.map(|_| AutoValue::Empty)
+    }
+
+    /// The open workbook that the address `text` names.
+    pub(super) fn book_named_in(&self, text: &str) -> Option<u64> {
+        let (name, _) = super::book_in_address(text)?;
+        let books = self.open_books().ok()?;
+        books.iter().find(|book| calc_value::workbook_names_equal(super::book_name(&book.full_name), &name)).map(|book| book.id)
+    }
+    /// Forward `call` to the open workbook `book`. `None` when that is this one.
+    pub(super) fn call_other_book(&self, book: u64, target: &ObjectRef, call: &Call<'_>) -> Option<Reply> {
+        let own = self.metadata().ok()?.workbook;
+        if book == own {
+            return None;
+        }
+        self.call_book(&self.open_books().ok()?, book, target, call)
     }
     /// If `reference` is held by another open workbook, forward `call` to that workbook.
     pub(super) fn range_book_call(
