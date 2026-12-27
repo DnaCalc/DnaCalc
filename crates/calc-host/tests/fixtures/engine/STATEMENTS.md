@@ -2,22 +2,25 @@
 
 ## Summary
 
-DNA Calc matched Excel on 2,387 of 2,414 formula observations (98.88%).
-Five workbooks exposed two differences across 537 workbook states.
+DNA Calc matches Excel on all 2,414 formula observations of the 64 cases, and on
+all 2,133 of the 15 workbooks that followed from them. The first run, on
+27 December 2026, matched 2,387 (98.88%). It exposed two differences, both
+repaired the same day:
 
-- **Row-major recalculation (7 mismatches).** In manual mode, Excel can use
-  an old value from a cell later in the range. DNA Calc calculates that
-  precedent first. Start with [the forward chain](cw-order-forward/scenario.json)
+- **Row-major recalculation (7 mismatches).** In manual mode, Excel uses
+  the old value of a cell that comes later in the range. DNA Calc calculated that
+  precedent first. See [the forward chain](cw-order-forward/scenario.json)
   at step 4 and [the two-row block](ms-order-block/scenario.json) at step 3.
 - **Long text in CHOOSE (20 mismatches).** With an array selector, Excel
-  returned `#VALUE!` at 256 and 257 characters, while DNA Calc returned text.
-  Both agreed at 255. [The boundary test](cw-lifting-width/scenario.json),
+  returns `#VALUE!` at 256 and 257 characters, while DNA Calc returned the text.
+  Both agree at 255. [The boundary test](cw-lifting-width/scenario.json),
   [legacy and dynamic arrays](cw-lifting-legacy/scenario.json) and
   [the scalar and IF controls](ms-choose-text/scenario.json) isolate the difference.
 
-See [the failing cells and Excel readings](#what-differed) and the
+See [what the first run found](#what-the-first-run-found), [the questions that
+followed](#questions-that-followed) and the
 [full index of tests and sources](#index-of-statements). To replay just
-the five affected workbooks, run this from the repository root.
+the five workbooks that differed, run this from the repository root.
 
 ```powershell
 cargo xtask scenario --case cw-order-forward --case ms-order-block --case cw-lifting-width --case cw-lifting-legacy --case ms-choose-text --out target/statement-differences
@@ -64,13 +67,13 @@ notice in the newly launched test process and records the action in
 
 The default command reports differences and fails on an incomplete run. Add
 `-Strict` to fail on any reported difference, including formula text, sheet
-order, constants and spill cells. This currently exits nonzero. For the
+order, constants and spill cells. For the
 existing regression check use `cargo test -p workbook-cases`. It checks the
 registered per-case counts and hashes and the completeness of these readings.
 It permits improvements. A new difference can offset a repaired one in the
 same case, so use the full difference reports to check a repair.
 
-## What differed
+## What the first run found
 
 The two runs on 2026-12-27 used Excel for Windows 16.0.20729.20116, Current
 Channel, en-ZA, and DNA Calc at `21b0eb35b` with the scenario changes here.
@@ -94,19 +97,33 @@ rate does not estimate the rate in ordinary workbooks.
 
 | Case and Excel evidence | States | Cells | First difference |
 |---|---|---|---|
-| [cw-order-forward](cw-order-forward/excel.json) | 4, 5, 9 | B1, C1 at 4 and 9, B1 at 5 | In manual mode, after changing A1 from 2 to 7, one row-major pass produces 13, 12, 21 in B1:D1. DNA Calc already has 43, 42, 21. Subsequent passes converge. |
-| [ms-order-block](ms-order-block/excel.json) | 3 | B1, C2 | In a two-row rectangle Excel reads the old B2 in B1 and the new B2 in C2. Excel returns 21 and 111. DNA Calc returns 91 and 181. |
-| [cw-lifting-width](cw-lifting-width/excel.json) | 1, 2 | D1 | At 256 and 257 characters Excel returns #VALUE! for LEN over array CHOOSE. DNA Calc returns the length. |
-| [cw-lifting-legacy](cw-lifting-legacy/excel.json) | 1–3 | C1, E1 | Dynamic and legacy array CHOOSE both show the error in Excel. DNA Calc returns text. Both IF controls return text. |
+| [cw-order-forward](cw-order-forward/excel.json) | 4, 5, 9 | B1, C1 at 4 and 9, B1 at 5 | In manual mode, after changing A1 from 2 to 7, one row-major pass produces 13, 12, 21 in B1:D1. DNA Calc already had 43, 42, 21. Subsequent passes converge. |
+| [ms-order-block](ms-order-block/excel.json) | 3 | B1, C2 | In a two-row rectangle Excel reads the old B2 in B1 and the new B2 in C2. Excel returns 21 and 111. DNA Calc returned 91 and 181. |
+| [cw-lifting-width](cw-lifting-width/excel.json) | 1, 2 | D1 | At 256 and 257 characters Excel returns #VALUE! for LEN over array CHOOSE. DNA Calc returned the length. |
+| [cw-lifting-legacy](cw-lifting-legacy/excel.json) | 1–3 | C1, E1 | Dynamic and legacy array CHOOSE both show the error in Excel. DNA Calc returned text. Both IF controls return text. |
 | [ms-choose-text](ms-choose-text/excel.json) | 2–4 | D1, E1, G1, H1 | Both referenced text and inline REPT show the split. The scalar CHOOSE control and 255-character case agree. A full calculation retains the difference. |
 
 The [Microsoft method description](https://learn.microsoft.com/en-us/office/vba/api/excel.range.calculaterowmajororder)
 and [Williams's range notes](https://www.decisionmodels.com/calcsecretsg.htm) distinguish row order from
 dependency order. The Excel job calls the specified method. In DNA Calc,
-[the automation handler](../../../../../crates/calc-host/src/automation/small_members.rs)
-currently forwards the row-major method to ordinary range calculation.
-The scenario runner dispatches the same host intent. When these product paths
-separate, change the dispatch of `Step::CalculateRowMajor` too.
+[`HostSession::calculate_row_major`](../../../../../crates/calc-host/src/row_major.rs)
+calculates a range that way, for the object model and for the scenario runner.
+
+## Questions that followed
+
+The two differences left open where each rule ends. Fifteen more workbooks asked
+Excel (the same build, en-ZA), in three rounds. The last round put fresh
+questions after the rules were written down.
+
+| Cases | What Excel answered |
+|---|---|
+| [row-major-then-f9](row-major-then-f9/scenario.json), [row-major-outside](row-major-outside/scenario.json), [row-major-dynamic](row-major-dynamic/scenario.json), [row-major-text-tables](row-major-text-tables/scenario.json) | Each formula runs once, in reading order, on the values the cells hold, also with spills and INDIRECT. The cells still wait for F9 afterwards. |
+| [row-major-circle](row-major-circle/scenario.json), [row-major-circle-off](row-major-circle-off/scenario.json), [row-major-circle-passes](row-major-circle-passes/scenario.json), [row-major-circle-fresh](row-major-circle-fresh/scenario.json) | The same holds for circular formulas, with iteration on or off and whatever the maximum number of iterations. `=D1+1` in D1 goes up by 1 for each call. Range.Calculate leaves the circle as it is. |
+| [circle-automatic](circle-automatic/scenario.json) | Under automatic calculation both range methods do what F9 does: every circle of the workbook goes on, wherever the range lies. DNA Calc reported a failure here. |
+| [lifted-text-choose](lifted-text-choose/scenario.json), [lifted-text-others](lifted-text-others/scenario.json), [lifted-text-arrays](lifted-text-arrays/scenario.json), [lifted-text-errors](lifted-text-errors/scenario.json), [lifted-text-readers](lifted-text-readers/scenario.json), [lifted-text-fresh](lifted-text-fresh/scenario.json) | IFERROR and IFNA have the limit of 255 too when their first argument is an array: longer text counts as `#VALUE!`. ERROR.TYPE has it always. IF, IFS, SWITCH and the other functions asked have none. HYPERLINK gives every link of an array the first of its names. |
+
+What no workbook here can show: how often a function is called, which needs a
+function that counts, and what conditional formats do during a range calculation.
 
 ## Reading the evidence
 

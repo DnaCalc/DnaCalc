@@ -27142,6 +27142,41 @@ fn native_addins_hear_the_calculations_that_excel_tells_them_of() {
     assert_eq!(heard(), ended(0, 0), "nothing was calculating");
 }
 
+/// `Range.CalculateRowMajorOrder` under manual calculation: a formula that reads a later cell of the range takes the
+/// value that cell still has, area by area, and the cells wait for F9 still (Excel 16.0.20527, probe P02
+/// `reverse-rowmajor`: 3, then 11; 16.0.20729, engine case cw-order-forward).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn calculate_row_major_order_reads_later_cells_as_they_are() {
+    let (host, model, _) = blank_report();
+    let app = model.application();
+    let calculate = |object: &ObjectRef, member: &str| {
+        invoke_kind(&model, object, member, InvokeKind::Method, vec![]).unwrap()
+    };
+    let shown = |cell: &str| match invoke(&model, &range(&model, cell), "Value2", vec![]).unwrap() {
+        AutoValue::R8(number) => number,
+        other => panic!("{cell}: {other:?}"),
+    };
+    enter(&host, at(&host, 1, 3), "1");
+    enter(&host, at(&host, 1, 2), "=C1*2");
+    enter(&host, at(&host, 1, 1), "=B1+1");
+    enter(&host, at(&host, 2, 1), "=A1+C1");
+    invoke_kind(&model, &app, "Calculation", InvokeKind::Put, vec![AutoValue::I4(-4135)]).unwrap();
+    assert_eq!(["A1", "B1", "A2"].map(shown), [3., 2., 4.]);
+    enter(&host, at(&host, 1, 3), "5");
+    let row = range(&model, "A1:B1");
+    assert!(matches!(calculate(&row, "CalculateRowMajorOrder"), AutoValue::Null));
+    assert_eq!(["A1", "B1", "A2"].map(shown), [3., 10., 4.]);
+    calculate(&app, "Calculate");
+    assert_eq!(["A1", "B1", "A2"].map(shown), [11., 10., 16.]);
+    enter(&host, at(&host, 1, 3), "7");
+    calculate(&range(&model, "B1,A1:A2"), "CalculateRowMajorOrder");
+    assert_eq!(["A1", "B1", "A2"].map(shown), [15., 14., 22.], "the areas in the order given");
+    enter(&host, at(&host, 1, 3), "1");
+    calculate(&row, "Calculate");
+    assert_eq!(["A1", "B1", "A2"].map(shown), [3., 2., 22.]);
+}
+
 /// The records arrive as `GetRows` answers them, fields by records (dc-3zb90).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

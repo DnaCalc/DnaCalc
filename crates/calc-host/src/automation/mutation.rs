@@ -1337,6 +1337,26 @@ impl WorkbookAutomation {
             })
         }))
     }
+    pub(super) fn calculate_row_major(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.untold(crate::events::Unheard::Sheets, || self.with_write(|session| {
+            no_args(call)?;
+            self.validate(target, &*self.metadata()?)?;
+            let (ObjectKey::Range(held) | ObjectKey::RangeView { reference: held, .. } | ObjectKey::RangeEdge { reference: held, .. }) =
+                &target.key
+            else {
+                return Err(geometry::type_mismatch());
+            };
+            let range = self.resolve(&mut Access::Session(session, false), held)?;
+            session.calculate_row_major(range.areas(), |session, receipt| {
+                if let Some(error) = receipt.error {
+                    return Err(refused_edit(format!("{}: {error}", call.label()), OWNER));
+                }
+                Self::settle(session, receipt.recalc, call)
+            })?;
+            self.context_changed(session);
+            Ok(AutoValue::Empty)
+        }))
+    }
     pub(super) fn mutate(
         &self,
         target: &ObjectRef,

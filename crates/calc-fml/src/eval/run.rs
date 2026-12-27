@@ -2760,6 +2760,16 @@ impl Run<'_, '_> {
         arguments: &[CalcValue],
         synthetic: bool,
     ) -> Result<CalcValue, EvalFault> {
+        // Every link of an array has the first name of an array of names, whatever the shapes (Excel 16.0.20729,
+        // 27 December 2026, engine case lifted-text-fresh: `=HYPERLINK({"a";"b";"c"},{"c";"d"})` is c|c|c), while
+        // one link gives the array of names.
+        if target.0.spelling() == "HYPERLINK"
+            && let [link, name] = arguments
+            && lifted_array(link).is_some()
+            && let Some(names) = lifted_array(name)
+        {
+            return self.lifted_elements(target, &[link.clone(), first_element(names)], synthetic);
+        }
         let form = self.instance.plan.form;
         let refused = refused(target, arguments);
         let lifted: Vec<usize> = (0..arguments.len())
@@ -3155,7 +3165,7 @@ impl Run<'_, '_> {
             .map(|argument| self.worked(argument))
             .collect::<Result<Vec<_>, _>>()?;
         let value = match &work.run {
-            DeferredRun::Lazy(picked) => self.lazy_element(work.target, &arguments, picked)?,
+            DeferredRun::Lazy { picked, bounds } => self.lazy_element(work.target, &arguments, picked, *bounds)?,
             DeferredRun::Padded(index) => padded(work.target, &arguments, *index),
             DeferredRun::Eager { over_references } => {
                 let week = self.week.filter(|_| runs_in_order(work.target));
@@ -3472,6 +3482,8 @@ impl Run<'_, '_> {
         let mut cells = Vec::with_capacity(lifted_size(shape.rows, shape.cols)?);
         let mut element: Vec<CalcValue> = arguments.to_vec();
         let mut picked: Vec<CalcValue> = Vec::new();
+        let bounds = calc_catalogue::arguments::bounds_lifted_text(target.0.spelling())
+            && arguments.first().is_some_and(|first| lifted_array(first).is_some());
         for row in 0..shape.rows {
             for col in 0..shape.cols {
                 picked.clear();
@@ -3511,10 +3523,10 @@ impl Run<'_, '_> {
                 // `=SUM(IF({1,0,0,0},B2:E2,0))` reads E2, `=INDEX(IF({1,1,1,0},B2:E2,0),1,1)` does
                 // not): one that holds an element not read yet is not worked out.
                 if element.iter().any(|value| value.unread_cell().is_some()) {
-                    cells.push(Deferred::element(target, &element, DeferredRun::Lazy(picked.clone())));
+                    cells.push(Deferred::element(target, &element, DeferredRun::Lazy { picked: picked.clone(), bounds }));
                     continue;
                 }
-                cells.push(self.lazy_element(target, &element, &picked)?);
+                cells.push(self.lazy_element(target, &element, &picked, bounds)?);
             }
         }
         let array = CalcValue::array(CalcArray::new(shape, cells).expect("one result per cell of the shape"));
@@ -3522,15 +3534,22 @@ impl Run<'_, '_> {
     }
 
     /// One element of a lazy entry lifted over arrays ([`Run::lifted_lazy`]); `picked` are the
-    /// references the element took from arrays of references.
+    /// references the element took from arrays of references. `bounds` is whether long text is #VALUE!
+    /// ([`calc_catalogue::arguments::bounds_lifted_text`]).
     #[inline(never)]
     fn lazy_element(
         &mut self,
         target: Target,
         element: &[CalcValue],
         picked: &[CalcValue],
+        bounds: bool,
     ) -> Result<CalcValue, EvalFault> {
-                let value = self.lazy_once(target, element)?;
+                let value = if bounds && element.iter().any(long_text) {
+                    let element: Vec<_> = element.iter().cloned().map(bounded_text).collect();
+                    self.lazy_once(target, &element)?
+                } else {
+                    self.lazy_once(target, element)?
+                };
                 // dc-b1l: an element's result that is a reference it took from an array of
                 // references is #VALUE! (Excel 16.0.20527, Touchstone 2026-11-17, family
                 // reference-arrays: `=SUM(IF({1;1;0},OFFSET(A1,{0;1;2},0),5))` and
@@ -3549,7 +3568,9 @@ impl Run<'_, '_> {
                 // W111 lifted IF/IFERROR/IFNA and Dynamic fn2 q193 CHOOSE selections
                 // materialize selected blanks into zero.
                 // Scalar calls retain their kernels' blank policy (dc-ibp2 controls).
-                Ok(lifted_element(self.lifted_selection(target, value)))
+                let value = lifted_element(self.lifted_selection(target, value));
+                // A reference given whole is read only once it is chosen.
+                Ok(if bounds { bounded_text(value) } else { value })
     }
 
     /// Direct calls retain the same argument/capture frame until their body completes. This frame
@@ -4315,7 +4336,7 @@ enum DeferredRun {
     /// Not at all: an array was too small for the element at this argument ([`padded`]).
     Padded(usize),
     /// [`Run::lazy_element`], with the references the element took from arrays of references.
-    Lazy(Vec<CalcValue>),
+    Lazy { picked: Vec<CalcValue>, bounds: bool },
 }
 
 impl Deferred {
@@ -5256,19 +5277,23 @@ impl PreparedArguments for Evaluated<'_> {
     }
 }
 
+/// Whether `value` is a text of more than 255 UTF-16 code units.
+fn long_text(value: &CalcValue) -> bool {
+    matches!(value.core_ref(), CoreRef::Text(text) if text.len_utf16_code_units() > 255)
+}
+
 /// `value`, not read from a cell, with each text over 255 UTF-16 code units in it as #VALUE!
 /// ([`calc_catalogue::arguments::bounds_computed_text`]); a reference is left as it is.
 fn bounded_text(value: CalcValue) -> CalcValue {
-    let long = |value: &CalcValue| matches!(value.core_ref(), CoreRef::Text(text) if text.len_utf16_code_units() > 255);
     match value.core_ref() {
         _ if value.callable_value().is_some() => value,
-        CoreRef::Array(array) if array.iter_row_major().any(long) => {
+        CoreRef::Array(array) if array.iter_row_major().any(long_text) => {
             let cells = array.iter_row_major().map(|cell| {
-                if long(cell) { CalcValue::error(WorksheetErrorCode::Value) } else { cell.clone() }
+                if long_text(cell) { CalcValue::error(WorksheetErrorCode::Value) } else { cell.clone() }
             });
             CalcValue::array(CalcArray::new(array.shape(), cells.collect()).expect("the same shape"))
         }
-        _ if long(&value) => CalcValue::error(WorksheetErrorCode::Value),
+        _ if long_text(&value) => CalcValue::error(WorksheetErrorCode::Value),
         _ => value,
     }
 }

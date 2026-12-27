@@ -1,0 +1,94 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "lifted-text-others",
+ "shape": [
+  "lifting"
+ ],
+ "description": "The other functions that work element by element, with a long text beside an array. Shows whether CHOOSE alone has the limit of 255.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Grid",
+    "cells": {
+     "A1": 255,
+     "A2": "=REPT(\"x\",A1)",
+     "A3": "key",
+     "A4": "other",
+     "A5": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+     "A6": 1,
+     "A7": 2,
+     "A8": "=REPT(\"ab\",A1/2)",
+     "A9": "=REPT(UNICHAR(128512),(A1-1)/2)",
+     "C1": "=SUMPRODUCT(LEN(IFERROR(IF({1;0},A2,\"y\"),\"error\")))",
+     "D1": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(IF({1;0},A2,\"y\")),\"E\"))",
+     "C2": "=SUMPRODUCT(LEN(IFERROR(IF({1;0},A5,\"y\"),\"error\")))",
+     "D2": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(IF({1;0},A5,\"y\")),\"E\"))",
+     "C3": "=SUMPRODUCT(LEN(IFERROR(IFERROR(VSTACK(1/0,\"k\"),A2),\"error\")))",
+     "D3": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(IFERROR(VSTACK(1/0,\"k\"),A2)),\"E\"))",
+     "C4": "=SUMPRODUCT(LEN(IFERROR(IFNA(VSTACK(NA(),\"k\"),A2),\"error\")))",
+     "D4": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(IFNA(VSTACK(NA(),\"k\"),A2)),\"E\"))",
+     "C5": "=SUMPRODUCT(LEN(IFERROR(IFS({1;0},A2,TRUE,\"y\"),\"error\")))",
+     "D5": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(IFS({1;0},A2,TRUE,\"y\")),\"E\"))",
+     "C6": "=SUMPRODUCT(LEN(IFERROR(SWITCH({1;2},1,A2,\"y\"),\"error\")))",
+     "D6": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(SWITCH({1;2},1,A2,\"y\")),\"E\"))",
+     "C7": "=SUMPRODUCT(LEN(IFERROR(SWITCH({1;2},9,1,A2),\"error\")))",
+     "D7": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(SWITCH({1;2},9,1,A2)),\"E\"))",
+     "C8": "=SUMPRODUCT(LEN(IFERROR(A2&{\"\";\"a\"},\"error\")))",
+     "D8": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(A2&{\"\";\"a\"}),\"E\"))",
+     "C9": "=SUMPRODUCT(LEN(IFERROR(UPPER(VSTACK(A2,\"k\")),\"error\")))",
+     "D9": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(UPPER(VSTACK(A2,\"k\"))),\"E\"))",
+     "C10": "=SUMPRODUCT(LEN(IFERROR(LEFT(A2,{256;300}),\"error\")))",
+     "D10": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(LEFT(A2,{256;300})),\"E\"))",
+     "C11": "=SUMPRODUCT(LEN(IFERROR(MID(A2,{1;2},300),\"error\")))",
+     "D11": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(MID(A2,{1;2},300)),\"E\"))",
+     "C12": "=SUMPRODUCT(LEN(IFERROR(RIGHT(A2,{300;1}),\"error\")))",
+     "D12": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(RIGHT(A2,{300;1})),\"E\"))",
+     "C13": "=SUMPRODUCT(LEN(IFERROR(REPT(\"x\",A6:A7*A1),\"error\")))",
+     "D13": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(REPT(\"x\",A6:A7*A1)),\"E\"))",
+     "C14": "=SUMPRODUCT(LEN(IFERROR(SUBSTITUTE(A2,{\"x\";\"q\"},\"x\"),\"error\")))",
+     "D14": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(SUBSTITUTE(A2,{\"x\";\"q\"},\"x\")),\"E\"))",
+     "C15": "=SUMPRODUCT(LEN(IFERROR(SUBSTITUTE({\"a\";\"b\"},\"a\",A2),\"error\")))",
+     "D15": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(SUBSTITUTE({\"a\";\"b\"},\"a\",A2)),\"E\"))",
+     "C16": "=SUMPRODUCT(LEN(IFERROR(REPLACE(A2,{1;2},0,\"\"),\"error\")))",
+     "D16": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(REPLACE(A2,{1;2},0,\"\")),\"E\"))",
+     "C17": "=SUMPRODUCT(LEN(IFERROR(FIND(\"x\",A2,{1;2}),\"error\")))",
+     "D17": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(FIND(\"x\",A2,{1;2})),\"E\"))",
+     "C18": "=SUMPRODUCT(LEN(IFERROR(EXACT(A2,VSTACK(A2,\"k\")),\"error\")))",
+     "D18": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(EXACT(A2,VSTACK(A2,\"k\"))),\"E\"))",
+     "C19": "=SUMPRODUCT(LEN(IFERROR(INDEX(A2:A5,{1;4}),\"error\")))",
+     "D19": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(INDEX(A2:A5,{1;4})),\"E\"))",
+     "C20": "=SUMPRODUCT(LEN(IFERROR(TRIM(VSTACK(A2,\"k\")),\"error\")))",
+     "D20": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(TRIM(VSTACK(A2,\"k\"))),\"E\"))",
+     "C21": "=SUMPRODUCT(LEN(IFERROR(CONCATENATE(A2,{\"\";\"a\"}),\"error\")))",
+     "D21": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(CONCATENATE(A2,{\"\";\"a\"})),\"E\"))",
+     "C22": "=SUMPRODUCT(LEN(IFERROR(TEXT({1;2},A8),\"error\")))",
+     "D22": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(TEXT({1;2},A8)),\"E\"))",
+     "C23": "=SUMPRODUCT(LEN(IFERROR(XLOOKUP({\"key\";\"none\"},A3:A4,A4:A5,A2),\"error\")))",
+     "D23": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(XLOOKUP({\"key\";\"none\"},A3:A4,A4:A5,A2)),\"E\"))",
+     "C24": "=SUMPRODUCT(LEN(IFERROR(TEXTBEFORE({\"a-b\";\"c\"},\"-\",1,0,0,A2),\"error\")))",
+     "D24": "=TEXTJOIN(\",\",TRUE,IFERROR(LEN(TEXTBEFORE({\"a-b\";\"c\"},\"-\",1,0,0,A2)),\"E\"))"
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "Grid!A1",
+   256
+  ],
+  [
+   "set",
+   "Grid!A1",
+   258
+  ],
+  [
+   "set",
+   "Grid!A1",
+   254
+  ],
+  [
+   "calculate-full"
+  ]
+ ]
+}
