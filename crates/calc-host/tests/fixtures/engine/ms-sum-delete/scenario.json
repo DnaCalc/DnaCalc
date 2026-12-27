@@ -1,0 +1,55 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-sum-delete",
+  "shape": [
+    "sum"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/functions/sum-function",
+    "section": "Problems after deleting rows or columns",
+    "statement": "Deleting a cell inside a SUM range can shrink the reference whereas explicit addition can retain a broken reference."
+  },
+  "description": "Delete an interior row, then an endpoint. Insert and populate a row while manual and compare the repaired shape after a rebuild.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": 1,
+          "A3": 2,
+          "A4": 4,
+          "A5": 8,
+          "B1": "=SUM(A2:A5)",
+          "C1": "=A2+A3+A4+A5",
+          "D1": "=IFERROR(C1,B1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    [
+      "delete-rows",
+      "Grid",
+      3,
+      1
+    ],
+    [
+      "delete-rows",
+      "Grid",
+      2,
+      1
+    ],
+    ["calc-mode", "manual"],
+    [
+      "insert-rows",
+      "Grid",
+      3,
+      1
+    ],
+    ["set", "Grid!A3", 16],
+    ["calculate"],
+    ["calc-mode", "automatic"],
+    ["calculate-rebuild"]
+  ]
+}

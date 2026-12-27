@@ -258,6 +258,7 @@ function Invoke-Step($Book, $Step) {
         'calculate' { $excel.Calculate() }
         'calculate-sheet' { $Book.Worksheets.Item([string]$Step[1]).Calculate() }
         'calculate-range' { [void](Get-StepRange $Book ([string]$Step[1])).Calculate() }
+        'calculate-row-major' { [void](Get-StepRange $Book ([string]$Step[1])).CalculateRowMajorOrder() }
         'calculate-full' { $excel.CalculateFull() }
         'calculate-rebuild' { $excel.CalculateFullRebuild() }
         # One property put each: Excel calculates after every one of them.

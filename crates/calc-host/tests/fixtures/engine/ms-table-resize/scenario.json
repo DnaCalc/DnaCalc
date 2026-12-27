@@ -1,0 +1,50 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-table-resize",
+  "shape": [
+    "table"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/using-structured-references-with-excel-tables",
+    "section": "Structured reference syntax",
+    "statement": "Structured references follow changes in the data area of a table."
+  },
+  "description": "Grow a table over existing data, shrink it, edit a now excluded value and grow it again. Check both range and spill consumers.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Item",
+          "B1": "Cost",
+          "A2": "a",
+          "A3": "b",
+          "A4": "c",
+          "A5": "d",
+          "B2": 1,
+          "B3": 2,
+          "B4": 4,
+          "B5": 8,
+          "D1": "=SUM(Prices[Cost])",
+          "D2": "=ROWS(Prices[Cost])",
+          "E1": "=Prices[Cost]"
+        },
+        "tables": [
+          {
+            "name": "Prices",
+            "ref": "A1:B3"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["table-resize", "Prices", "Grid!A1:B5"],
+    ["table-resize", "Prices", "Grid!A1:B2"],
+    ["set", "Grid!B5", 32],
+    ["table-resize", "Prices", "Grid!A1:B5"],
+    ["set", "Grid!B1", "Unit Price"],
+    ["calculate-rebuild"]
+  ]
+}

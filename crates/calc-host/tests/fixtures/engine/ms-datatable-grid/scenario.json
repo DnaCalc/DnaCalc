@@ -1,0 +1,50 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-datatable-grid",
+  "shape": [
+    "datatable"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation",
+    "section": "Calculation Modes, Commands, Selective Recalculation, and Data Tables",
+    "statement": "A two-variable data table varies both inputs while producing one result grid."
+  },
+  "description": "A noncommutative formula distinguishes interchanged row and column inputs. Change both headers and an external multiplier. Check that original inputs survive.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "A3": 7,
+          "B1": "=(A1-A2)*A3",
+          "C1": "=B1",
+          "D1": 1,
+          "E1": 2,
+          "C2": 4,
+          "C3": 8,
+          "G1": "=SUM(D2:E3)",
+          "G2": "=A1-A2"
+        },
+        "data_tables": [
+          [
+            "C1:E3",
+            "A1",
+            "A2"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set", "Grid!A3", 11],
+    ["set", "Grid!D1", -3],
+    ["calc-mode", "manual"],
+    ["set", "Grid!C3", 7],
+    ["calculate"],
+    ["calc-mode", "automatic"],
+    ["calculate-rebuild"]
+  ]
+}

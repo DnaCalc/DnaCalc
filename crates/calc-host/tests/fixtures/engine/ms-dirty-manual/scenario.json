@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dirty-manual",
+  "shape": [
+    "dirty"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/vba/excel/concepts/excel-performance/excel-improving-calculation-performance",
+    "section": "Calculation process",
+    "statement": "Excel tracks changes to dependencies even in manual mode."
+  },
+  "description": "Repoint a formula twice before F9. Edit the old source, the temporary source and the final source. Watch the dependent across a partial calculation.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 3,
+          "B1": "=A1*10",
+          "C1": "=B1+1"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode", "manual"],
+    ["formula", "Grid!B1", "=A2*10"],
+    ["set", "Grid!A1", 7],
+    ["formula", "Grid!B1", "=A3*10"],
+    ["set", "Grid!A2", 8],
+    ["set", "Grid!A3", 9],
+    ["calculate-range", "Grid!C1"],
+    ["calculate"],
+    ["set", "Grid!A3", 11],
+    ["calc-mode", "automatic"],
+    ["calculate-rebuild"]
+  ]
+}

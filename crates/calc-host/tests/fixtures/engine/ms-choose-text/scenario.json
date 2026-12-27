@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-choose-text",
+  "shape": [
+    "choose"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/functions/choose-function",
+    "section": "Remarks, array selector",
+    "statement": "An array index changes how CHOOSE evaluates its alternatives."
+  },
+  "description": "Follow up cw-lifting-width. Compare raw spilled text from scalar and array selectors with a cell reference, an inline expression, IF and a downstream LEN.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 254,
+          "B1": "=REPT(\"a\",A1)",
+          "C1": "=CHOOSE(1,B1,\"z\")",
+          "D1": "=CHOOSE({1;2},B1,\"z\")",
+          "E1": "=CHOOSE({1;2},REPT(\"a\",A1),\"z\")",
+          "F1": "=IF({1;0},B1,\"z\")",
+          "G1": "=LEN(E1#)",
+          "H1": "=LEN(CHOOSE({1;2},B1,\"z\"))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set", "Grid!A1", 255],
+    ["set", "Grid!A1", 256],
+    ["calculate-full"],
+    ["set", "Grid!A1", 257],
+    ["set", "Grid!A1", 255],
+    ["calculate-rebuild"]
+  ]
+}

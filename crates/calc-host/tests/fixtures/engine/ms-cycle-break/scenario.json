@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-cycle-break",
+  "shape": [
+    "cycle"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation",
+    "section": "Dependence, Dirty Cells, and Recalculated Cells",
+    "statement": "A dependency that leads back to the formula is circular, including through another cell."
+  },
+  "description": "Close a three-cell loop in manual mode, calculate, break it with a literal, then restore the acyclic formula. Check recovery without reopening.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "B1": "=A1+1",
+          "C1": "=B1*3",
+          "D1": "=C1/4"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode", "manual"],
+    ["formula", "Grid!A1", "=C1-1"],
+    ["calculate"],
+    ["calculate-full"],
+    ["set", "Grid!B1", 8],
+    ["calculate"],
+    ["set", "Grid!A1", 4],
+    ["formula", "Grid!B1", "=A1+1"],
+    ["calc-mode", "automatic"],
+    ["calculate-rebuild"]
+  ]
+}

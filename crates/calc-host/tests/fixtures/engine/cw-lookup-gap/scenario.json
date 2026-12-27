@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-lookup-gap",
+  "shape": [
+    "lookup"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://fastexcel.wordpress.com/2012/03/29/vlookup-tricks-why-2-vlookups-are-better-than-1-vlookup/",
+    "section": "The magic solution",
+    "statement": "Approximate VLOOKUP can return a smaller key when an exact key is missing."
+  },
+  "description": "Compare default, exact and guarded lookups at a gap, duplicate and outer boundaries. Edit the duplicate and its payload.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 4,
+          "A3": 4,
+          "A4": 9,
+          "B1": 11,
+          "B2": 22,
+          "B3": 33,
+          "B4": 44,
+          "C1": 3,
+          "D1": "=VLOOKUP(C1,A1:B4,2)",
+          "D2": "=VLOOKUP(C1,A1:B4,2,FALSE)",
+          "D3": "=IF(VLOOKUP(C1,A1:B4,1,TRUE)=C1,VLOOKUP(C1,A1:B4,2,TRUE),NA())"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set", "Grid!C1", 0],
+    ["set", "Grid!C1", 4],
+    ["set", "Grid!B3", 88],
+    ["set", "Grid!A3", 5],
+    ["set", "Grid!C1", 6],
+    ["set", "Grid!C1", 10],
+    ["calculate-full"]
+  ]
+}

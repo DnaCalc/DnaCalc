@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-variance-2003",
+  "shape": [
+    "variance"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/troubleshoot/excel/statistical-functions-rsq",
+    "section": "Conclusions, VAR and STDEV",
+    "statement": "Excel 2003 also revised variance and standard deviation calculations to reduce cancellation."
+  },
+  "description": "Translate a tight cluster until the spacing of representable numbers changes. Compare sample and population, legacy and modern spellings, including an outlier.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "B1": "=A1+1",
+          "B2": "=A1+2",
+          "B3": "=A1+4",
+          "B4": "=A1+9",
+          "C1": "=VAR(B1:B4)",
+          "C2": "=VAR.S(B1:B4)",
+          "C3": "=VARP(B1:B4)",
+          "C4": "=STDEV(B1:B4)",
+          "C5": "=STDEV.P(B1:B4)",
+          "C6": "=DEVSQ(B1:B4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set", "Grid!A1", 1000000000],
+    ["formula", "Grid!A1", "=2^52"],
+    ["formula", "Grid!A1", "=2^54"],
+    ["set", "Grid!B4", -1],
+    ["set", "Grid!A1", 0],
+    ["calculate-full"]
+  ]
+}

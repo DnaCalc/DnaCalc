@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-operator-reference",
+  "shape": [
+    "operator"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/calculation-operators-and-precedence-in-excel",
+    "section": "Reference operators",
+    "statement": "Excel evaluates reference operators before arithmetic."
+  },
+  "description": "Compare intersection, union and a duplicated area with simple SUM. Shift references structurally and watch errors and duplicates.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "B1": 4,
+          "B2": 8,
+          "C1": 16,
+          "C2": 32,
+          "D1": "=SUM(A1:B2 B2:C2)",
+          "D2": "=SUM((A1:B2,B2:C2))",
+          "D3": "=SUM(A1:A2 C1:C2)",
+          "D4": "=AREAS((A1:B2,B2:C2))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set", "Grid!B2", 9],
+    [
+      "insert-cols",
+      "Grid",
+      2,
+      1
+    ],
+    [
+      "delete-cols",
+      "Grid",
+      3,
+      1
+    ],
+    ["calculate-rebuild"]
+  ]
+}

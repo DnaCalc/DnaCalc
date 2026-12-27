@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-match-mixed",
+  "shape": [
+    "match"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://fastexcel.wordpress.com/2011/09/18/does-match-handle-mixed-alphabetic-and-numeric-data-when-sorted/",
+    "section": "Mixed Numbers and Textual Numbers",
+    "statement": "MATCH can distinguish numeric keys from numeric text in approximate searches."
+  },
+  "description": "Probe the numeric to text boundary, including missing keys, then replace a text key with a numeric key.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 3,
+          "A3": "=\"1\"",
+          "A4": "=\"3\"",
+          "A5": "b",
+          "B1": 3,
+          "C1": "=MATCH(B1,A1:A5,1)",
+          "C2": "=MATCH(B1,A1:A5,0)",
+          "C3": "=MATCH(B1&\"\",A1:A5,1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set", "Grid!B1", 0.5],
+    ["set", "Grid!B1", 3.5],
+    ["formula", "Grid!B1", "=\"3\""],
+    ["set", "Grid!A3", 4],
+    ["set", "Grid!B1", "a"],
+    ["set", "Grid!B1", "b"],
+    ["calculate-full"]
+  ]
+}

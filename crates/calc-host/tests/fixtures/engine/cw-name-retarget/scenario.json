@@ -1,0 +1,50 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-name-retarget",
+  "shape": [
+    "name"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://www.decisionmodels.com/calcsecretsb.htm",
+    "section": "Formula evaluation circumstances",
+    "statement": "A change to a name can make formulas using it need recalculation."
+  },
+  "description": "Change the reference of a name in manual mode. Delete and recreate it, watching direct, nested and text-based readers.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 4,
+          "B1": "=SUM(PickBlock)",
+          "B2": "=TwicePick",
+          "B3": "=SUM(INDIRECT(\"PickBlock\"))"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "PickBlock",
+        "refers_to": "=Grid!$A$1:$A$2"
+      },
+      {
+        "name": "TwicePick",
+        "refers_to": "=SUM(PickBlock)*2"
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode", "manual"],
+    ["name", "PickBlock", "=Grid!$A$2:$A$3"],
+    ["calculate"],
+    ["set", "Grid!A3", 11],
+    ["calc-mode", "automatic"],
+    ["delete-name", "PickBlock"],
+    ["name", "PickBlock", "=Grid!$A$1"],
+    ["set", "Grid!A1", 9],
+    ["calculate-rebuild"]
+  ]
+}
