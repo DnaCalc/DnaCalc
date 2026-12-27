@@ -1,6 +1,6 @@
 //! PyXLL, a commercial add-in for Python, unmodified in the engine on Windows. It is not a part of this repository: the
 //! test takes the one that is installed. `PYXLL_XLL` is its pyxll.xll, and `PYXLL_PYTHON` a pythonw.exe that suits it and
-//! has the packages pyxll, numpy, pandas and pywin32.
+//! has the packages pyxll, numpy, pandas and pywin32. `DNACALC_EXE` names the engine for a test that was built on Linux.
 #![cfg(windows)]
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -73,7 +73,8 @@ fn installed(name: &str) -> PathBuf {
 
 /// The engine with PyXLL and the sample in `folder`, in a process of its own: PyXLL starts one Python in each.
 fn engine(folder: &Path, arguments: &[&str]) -> Value {
-    let ran = std::process::Command::new(env!("CARGO_BIN_EXE_dnacalc"))
+    let engine = std::env::var("DNACALC_EXE").unwrap_or_else(|_| env!("CARGO_BIN_EXE_dnacalc").into());
+    let ran = std::process::Command::new(engine)
         .env("PYXLL_CONFIG_FILE", folder.join("pyxll.cfg"))
         .args(arguments)
         .args(["--json", "--macro-level", "unguarded", "--addin", installed("PYXLL_XLL").to_str().unwrap()])
@@ -98,8 +99,8 @@ fn pyxll_functions_and_macros_run_in_the_engine() {
         at = folder.display(),
     );
     std::fs::write(folder.join("pyxll.cfg"), settings).unwrap();
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dna-calc-preview/tests/fixtures/diff.xlsx");
-    let source = source.to_str().unwrap();
+    // Cargo starts a test in the folder of its package.
+    let source = "../dna-calc-preview/tests/fixtures/diff.xlsx";
 
     let report = engine(&folder, &[
         "set", source, "--wait", "10",
