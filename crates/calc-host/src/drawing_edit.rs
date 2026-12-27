@@ -83,6 +83,8 @@ pub enum DrawingChange {
     },
     /// How the text looks and where it stands. Objects that hold no text stay as they are.
     Font(ShapeFontChange),
+    /// The shadow, or none.
+    Shadow(Option<calc_doc_model::ShapeShadow>),
 }
 
 /// What changes about the text of a shape. What is not there stays.
@@ -200,6 +202,7 @@ fn one(host: &HostState, sheet: SheetId, id: u32, chosen: &[u32], change: &Drawi
         }
         DrawingChange::Font(_) if !matches!(shape.kind, ShapeKind::Shape | ShapeKind::TextBox) => return Ok(Vec::new()),
         DrawingChange::Font(change) => ShapeChange::Body { id, body: Box::new(change.body(shape)) },
+        DrawingChange::Shadow(shadow) => ShapeChange::Shadow { id, shadow: shadow.clone() },
         DrawingChange::Group => unreachable!("a group is one step"),
     };
     shapes::prepare(host, sheet, host.revision().get(), change)

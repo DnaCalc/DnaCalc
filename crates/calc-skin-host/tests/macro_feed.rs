@@ -2685,4 +2685,59 @@ fn dc_sqheu__a_page_follows_a_window_that_code_scrolls() {
     let area = Area(Key::of(at), Key::of(at));
     let answer = page.ask(WorkbookQuery::Cells { interest: Interest::Area(area) }, BUDGET).unwrap();
     assert_eq!(answer.body["cells"][0]["text"], "60");
+
+/// `Application.DecimalSeparator` and `ThousandsSeparator`: the page shows and reads numbers with them, in every open
+/// workbook and in one that is opened later, and with the region's again after `UseSystemSeparators`.
+#[test]
+fn dc_3zb90__a_page_shows_and_reads_numbers_with_a_macros_separators() {
+    use calc_object_model::AutoValue;
+    let runtime = HostRuntime::new();
+    let opened = |name: &str| {
+        let options = HostOptions { locale: calc_host::FormatProfile::for_culture("en-US"), ..HostOptions::default() };
+        let source = Arc::new(MemorySource::new(calc_host::blank_package()));
+        let session = Rc::new(RefCell::new(HostSession::open_named(source, &OpenPolicy::default(), options, name).unwrap()));
+        let id = runtime.adopt(session.clone());
+        let host = SkinHost::attach(runtime.clone(), id, false, HostProfile::new(HostKind::local())).unwrap();
+        let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        page.welcome().unwrap();
+        (session, host, page)
+    };
+    type Opened = (Rc<RefCell<HostSession>>, SkinHost, calc_skin_host::Connection);
+    let at = |book: &Opened, row| {
+        let Sheet(slot, generation) = Sheet::of(book.0.borrow().host().sheets()[0].id());
+        Key(slot, generation, row, 1)
+    };
+    let shown = |book: &Opened, row| {
+        let at = at(book, row);
+        let query = query::Cells { interest: Interest::Area(Area(at, at)) };
+        query::Cells::decode(book.2.ask(query.request(), BUDGET).unwrap()).unwrap().body.cells.first().map(|cell| cell.text.clone()).unwrap_or_default()
+    };
+    let enter = |book: &Opened, id: &str, row, text: &str| {
+        let stamp = book.2.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        let batch = Batch {
+            id: id.into(), workbook: Some(stamp.workbook), base: Some(stamp.model), expects: Vec::new(), selection_seq: None, label: None,
+            changes: vec![Change::Model(ModelChange::Enter { at: at(book, row), text: text.into(), over: false })],
+        };
+        book.2.commit(batch).unwrap();
+    };
+    let (one, two) = (opened("one.xlsx"), opened("two.xlsx"));
+    for book in [&one, &two] {
+        enter(book, "1", 1, "1,234.50");
+        enter(book, "2", 2, "=A1/4");
+        assert_eq!((shown(book, 1), shown(book, 2)), ("1,234.50".to_owned(), "308.625".to_owned()));
+    }
+    com(&runtime, &one.0, "DecimalSeparator", Some(AutoValue::text(",")));
+    com(&runtime, &one.0, "ThousandsSeparator", Some(AutoValue::text(".")));
+    assert_eq!(shown(&one, 1), "1,234.50", "the system's are still in use");
+    com(&runtime, &one.0, "UseSystemSeparators", Some(AutoValue::Bool(false)));
+    let three = opened("three.xlsx");
+    enter(&three, "1", 1, "1.234,50");
+    enter(&three, "2", 2, "=A1/4");
+    for book in [&one, &two, &three] {
+        assert_eq!((shown(book, 1), shown(book, 2)), ("1.234,50".to_owned(), "308,625".to_owned()));
+    }
+    com(&runtime, &one.0, "UseSystemSeparators", Some(AutoValue::Bool(true)));
+    for book in [&one, &two, &three] {
+        assert_eq!((shown(book, 1), shown(book, 2)), ("1,234.50".to_owned(), "308.625".to_owned()));
+    }
 }

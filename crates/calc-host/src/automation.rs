@@ -31,8 +31,12 @@ use std::{
 const OWNER: &str = "dc-oxh8w";
 type Reply = Result<AutoValue, AutoError>;
 mod addin_list;
+mod custom_views;
+mod recent_files;
+mod watch_list;
 pub use macro_code::macros_of_file;
 pub use addin_list::{AddinSource, KnownAddin};
+pub use recent_files::RecentFiles;
 mod app_members;
 mod application;
 pub use application::qualified_address;
@@ -79,6 +83,7 @@ pub(crate) mod macro_code;
 pub(crate) mod macro_editor;
 mod module_text;
 mod link_values;
+mod local_text;
 mod mail_links;
 mod more_members;
 mod book_settings;
@@ -716,6 +721,9 @@ impl WorkbookAutomation {
         Self::register_kept(&mut handlers);
         Self::register_print_files(&mut handlers);
         Self::register_addin_list(&mut handlers);
+        Self::register_recent_files(&mut handlers);
+        Self::register_watch_list(&mut handlers);
+        Self::register_custom_views(&mut handlers);
         Self::register_app_members(&mut handlers);
         Self::register_more_members(&mut handlers);
         Self::register_plain_facts(&mut handlers);
@@ -782,6 +790,7 @@ impl WorkbookAutomation {
             .coverage("workbook", &self.fallback.handlers().implemented())
     }
     fn worksheet_functions(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let dates = self.dates_of_active_book();
         self.with_access(|access| {
             // File add-ins can pass a range from another open workbook. Its
             // session supplies the worksheet function's reference services.
@@ -857,7 +866,7 @@ impl WorkbookAutomation {
                                 Ok(v.clone())
                             })
                             .collect::<Result<Vec<_>, _>>()?;
-                        function_on(session, *strict, target, name, &args, None)
+                        function_on(session, *strict, target, name, &args, None, dates)
                     }
                 }),
             );
@@ -866,6 +875,17 @@ impl WorkbookAutomation {
                 _ => reply,
             }
         })
+    }
+    /// How the active workbook counts dates, where that is another workbook: `WorksheetFunction` counts them so.
+    fn dates_of_active_book(&self) -> Option<calc_func::locale::DateSystem> {
+        let runtime = self.runtime();
+        let books = runtime.open_beside(None);
+        if books.len() < 2 {
+            return None;
+        }
+        let own = self.workbook_identity().ok()?;
+        let active = self.active_book_id(own).ok().filter(|active| *active != own)?;
+        books.iter().find(|book| book.id == active)?.look(|session| session.host().entry_environment().date_system)
     }
     /// Create a session observer that forwards workbook events to `events`.
     pub fn observer(self: &Rc<Self>, events: Rc<dyn EventSource>) -> Rc<dyn WorkbookEventObserver> {
@@ -3359,7 +3379,8 @@ fn read_session(
     .ok_or_else(|| AutoError::not_modelled("Range.Value array shape", OWNER))
 }
 
-/// One worksheet function on the cells of `session`. `now` is the time it reads, or else that of the last calculation.
+/// One worksheet function on the cells of `session`. `now` is the time it reads, or else that of the last calculation,
+/// and `dates` how it counts dates, or else as the workbook does.
 fn function_on(
     session: &HostSession,
     strict: bool,
@@ -3367,8 +3388,10 @@ fn function_on(
     name: &str,
     args: &[CalcValue],
     now: Option<f64>,
+    dates: Option<calc_func::locale::DateSystem>,
 ) -> Result<CalcValue, AutoError> {
     let mut environment = session.host().entry_environment();
+    environment.date_system = dates.unwrap_or(environment.date_system);
     environment.now = now.or(environment.now);
     let numeric = session.host().recalc_context().numeric;
     let mut random = target

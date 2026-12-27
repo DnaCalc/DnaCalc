@@ -1775,20 +1775,34 @@ impl FormatProfile {
     }
 
     /// This profile with the decimal and thousands separators a host's settings name (Windows
-    /// lets a user change both), or `None` for a separator outside the ones a profile holds.
+    /// lets a user change both), or `None` for one without a character. The first character counts, whatever it is.
     pub fn with_separators(self, decimal: &str, thousands: &str) -> Option<FormatProfile> {
         // A format code reads the separators the host uses (Excel on this machine, en-ZA with a
         // space as the group separator, read `#,##0` with `,` as a literal).
-        let (decimal, thousands) = (working_separator(decimal)?, working_separator(thousands)?);
+        let (decimal, thousands) = (any_separator(decimal)?, any_separator(thousands)?);
         Some(FormatProfile {
             decimal_separator: decimal,
             thousands_separator: thousands,
             format_code_decimal_token: decimal,
             format_code_group_token: thousands,
             format_code_token_policy: FormatCodeTokenPolicy::LocalizedExcel,
+            // Between arguments Excel uses a semicolon where the comma is the decimal separator.
+            list_separator: if decimal == "," { ";" } else { self.list_separator },
             ..self
         })
     }
+}
+
+/// [`working_separator`], or the first character of `text`: Excel separates numbers with a letter or a digit too, if told so.
+fn any_separator(text: &str) -> Option<&'static str> {
+    use std::sync::Mutex;
+    static MADE: Mutex<std::collections::BTreeMap<char, &'static str>> = Mutex::new(std::collections::BTreeMap::new());
+    let first = text.chars().next()?;
+    working_separator(first.encode_utf8(&mut [0; 4])).or_else(|| {
+        let mut made = MADE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        // One small text for each character that is ever used.
+        Some(*made.entry(first).or_insert_with(|| Box::leak(first.to_string().into_boxed_str())))
+    })
 }
 
 /// The separator Excel works with when a host's settings name `text`, or `None` for one outside

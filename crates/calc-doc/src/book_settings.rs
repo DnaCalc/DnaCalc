@@ -40,6 +40,8 @@ pub struct BookSettings {
     pub broken_links: BTreeSet<u32>,
     /// The connections and query tables; `None` leaves the file's own.
     pub queries: Option<crate::Queries>,
+    /// The custom views; `None` leaves the file's own.
+    pub custom_views: Option<Vec<crate::CustomView>>,
 }
 
 /// The places in the formula `text` that name another workbook, `[2]` of `[2]Sheet1!A1`: the digits' range, and the number.

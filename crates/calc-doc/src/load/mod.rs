@@ -1821,6 +1821,11 @@ impl LoadedWorkbook {
         crate::queries::held(&self.package, &self.workbook_part, &self.sheets)
     }
 
+    /// The workbook's custom views (`Workbook.CustomViews`).
+    pub fn custom_views(&self) -> Result<Vec<crate::CustomView>, crate::PartReadError> {
+        crate::custom_views::held(&self.package, &self.workbook_part, &self.sheets)
+    }
+
     /// The workbook's custom XML items as `Workbook.CustomXMLParts` lists them, without DNA Calc's own.
     pub fn custom_xml_parts(&self) -> Result<Vec<crate::CustomXmlPart>, crate::PartReadError> {
         Ok(crate::custom_xml::held_parts(&self.package)?.into_iter().map(|held| held.part).collect())

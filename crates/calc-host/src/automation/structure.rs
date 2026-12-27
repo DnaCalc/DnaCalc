@@ -663,7 +663,6 @@ impl WorkbookAutomation {
             AutoValue::Missing => true,
             stated => super::drawing_facts::truth(stated)?,
         };
-        // The names of functions and the separators are those of the workbook's language here, which is English.
         let name = if call.arg(0).is_missing() { call.arg(6) } else { call.arg(0) }
             .as_text()
             .ok_or_else(|| AutoError::not_modelled("Names.Add without a Name text", OWNER))?;
@@ -681,6 +680,7 @@ impl WorkbookAutomation {
         let formula = self.formula_argument(call.arg(formula_argument.0)).ok_or_else(|| {
             AutoError::not_modelled(format!("Names.Add {} of this kind", formula_argument.1), OWNER)
         })??;
+        let formula = if formula_argument.0 == 7 { self.formula_of_region(&formula)? } else { formula };
         let made = self.define_name_in(target, call, &name, &formula, r1c1)?;
         if !visible && let AutoValue::Object(own) = &made {
             self.invoke_named(own, "Visible", InvokeKind::Put, &[AutoValue::Bool(false)])?;

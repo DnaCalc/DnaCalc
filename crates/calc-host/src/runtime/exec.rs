@@ -132,6 +132,7 @@ impl HostRuntime {
     /// Bind `session` to workbook `id`, an identity a scope of it already holds (a VBA project's): its events,
     /// screen-updating and default-path switches become the runtime's, and its selection and view cells window 1's.
     pub fn bind_session(&self, id: u64, session: Rc<RefCell<crate::HostSession>>) {
+        self.settle_region(&session);
         {
             let held = session.borrow();
             held.share_events_switch(self.app.enable_events.clone());
@@ -249,7 +250,9 @@ impl HostRuntime {
 
     /// Set the regional settings before any workbook is open, for a host that loads add-ins first.
     pub fn set_regional_options(&self, options: &crate::HostOptions) {
-        self.app.regional.replace(options.regional());
+        let mut own = options.regional();
+        own.locale = self.region_in_use(own.locale);
+        self.app.regional.replace(own);
     }
 
     /// Whose processor's last bits the application's workbooks have, never [`Processor::Default`] (dc-vnkxi).
