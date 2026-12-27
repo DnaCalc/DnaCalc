@@ -737,7 +737,7 @@ pub(super) fn layer(
                             <span class="dna-object-handle" aria-hidden="true" data-object-handle=format!("{x},{y}")
                                 style:left=move || { let rect = across(); at(x, rect.x, rect.width) }
                                 style:top=move || { let rect = down(); at(y, rect.y, rect.height) } style:cursor=cursor
-                                on:pointerdown=move |event| object_drag::press(session, &target, Grip::Edges(x, y), locked, &event)></span>
+                                on:pointerdown=move |event| { object_drag::press(session, &target, Grip::Edges(x, y), locked, &event); }></span>
                         }
                     }))
                 });
@@ -817,7 +817,8 @@ pub(super) fn layer(
                         style:left=move || pixels(across().map_or(left, |rect| if rect.width == width && rect.height == height { rect.x } else { left }))
                         style:top=move || pixels(down().map_or(top, |rect| if rect.width == width && rect.height == height { rect.y } else { top }))
                         style:width=pixels(width) style:height=pixels(height) style:transform=transform
-                        on:pointerdown=move |event| if movable && (dna_kit::mac::control_held(&event) || runs_now(&event).is_none()) { object_drag::press(session, &press_target, Grip::Move, locked, &event) }
+                        on:pointerdown=move |event| if movable && (dna_kit::mac::control_held(&event) || runs_now(&event).is_none())
+                            && object_drag::press(session, &press_target, Grip::Move, locked, &event) && toggle.is_none() { object_drag::take(session, &press_target) }
                         on:contextmenu=move |event| super::object_menu::on_context(session, &context_target, event)
                         on:dblclick=move |_| super::object_draw::double_click(session, &double_target)
                         on:click=move |event: leptos::ev::MouseEvent| {
