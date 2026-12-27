@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ic-tail",
+  "shape": [
+    "ic"
+  ],
+  "source": {
+    "author": "IronCalc issue tracker",
+    "url": "https://github.com/ironcalc/IronCalc/issues/1818",
+    "section": "IronCalc #1818",
+    "statement": "Trailing blanks can change the answer of an approximate lookup."
+  },
+  "description": "Move a key into the blank tail and remove it. Compare short and long lookup ranges above the last populated key.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 4,
+          "A3": 8,
+          "B1": 20,
+          "B2": 40,
+          "B3": 80,
+          "D1": 10,
+          "E1": "=VLOOKUP(D1,A1:B5,2,TRUE)",
+          "E2": "=VLOOKUP(D1,A1:B3,2,TRUE)",
+          "E3": "=MATCH(D1,A1:A5,1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B4",90],
+    ["set","Grid!A4",9],
+    ["clear","Grid!A4"],
+    ["formula","Grid!A4","=\"\""],
+    ["set","Grid!D1",6],
+    ["calculate-rebuild"]
+  ]
+}

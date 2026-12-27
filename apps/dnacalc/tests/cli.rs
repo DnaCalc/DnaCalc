@@ -1361,6 +1361,30 @@ fn run_open_clicks_a_shape_and_a_macro() {
     assert_eq!((code, &report["clicks"][0]["outcome"]["kind"]), (1, &serde_json::json!("runtime-error")));
 }
 
+/// On an ActiveX control `--click` is a press of the mouse: its value changes and its events run.
+#[test]
+fn run_open_presses_the_controls_of_a_sheet() {
+    use calc_doc::{SourceModule, SourceModuleKind};
+
+    let module = |name, kind, source| SourceModule { name, kind, source };
+    let bytes = calc_doc::source_vba_package(&[
+        module("Module1", SourceModuleKind::Standard,
+            "Sub Make()\n With ActiveSheet.OLEObjects\n .Add(\"Forms.CheckBox.1\", Left:=10, Top:=10, Width:=80, Height:=20).Name = \"Tick\"\n .Add(\"Forms.CommandButton.1\", Left:=10, Top:=50, Width:=80, Height:=20).Name = \"Go\"\n End With\nEnd Sub\n"),
+        module("Sheet1", SourceModuleKind::Worksheet,
+            "Private Sub Tick_Click()\n Range(\"A2\").Value = \"ticked \" & Tick.Value\nEnd Sub\nPrivate Sub Go_Click()\n MsgBox \"Sure?\"\n Err.Raise 1000\nEnd Sub\n"),
+    ]).unwrap();
+    let path = temp("press.xlsm");
+    std::fs::write(&path, bytes).unwrap();
+    let made = temp("pressed.xlsm");
+    let (_, code, text) = dnacalc(&["run", &path, "--macro", "Module1.Make", "--out", &made, "--macro-level", "guarded", "--json"]);
+    assert_eq!(code, 0, "{text}");
+    let (report, _, text) = dnacalc(&["run", &made, "--open", "A2", "--click", "Tick", "--click", "Go", "--macro-level", "guarded", "--json"]);
+    assert_eq!(report["cells"][0]["value"]["value"], "ticked True", "{text}");
+    assert_eq!(report["clicks"][0]["entry"], "Sheet1.Tick_Click");
+    assert_eq!(report["clicks"][0]["outcome"]["kind"], "success", "{text}");
+    assert_eq!(report["clicks"][1]["outcome"]["kind"], "not-available-here", "a message box without an answer: {text}");
+}
+
 #[test]
 fn run_open_drives_sheet_events_through_grid_actions() {
     use calc_doc::{SourceModule, SourceModuleKind};

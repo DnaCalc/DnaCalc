@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-uf-offset-left",
+  "shape": [
+    "uf"
+  ],
+  "source": {
+    "author": "Univer issue tracker",
+    "url": "https://github.com/dream-num/univer/issues/7566",
+    "section": "Univer #7566",
+    "statement": "A negative OFFSET height or width can extend backwards from the anchor."
+  },
+  "description": "Reverse the width of a reference. Cross zero, extend beyond the sheet boundary and recover. Numbers identify each included cell.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 4,
+          "B1": 8,
+          "B2": 16,
+          "B3": 32,
+          "C1": 64,
+          "C2": 128,
+          "C3": 256,
+          "E1": 1,
+          "E2": -2,
+          "F1": "=SUM(OFFSET(C3,0,0,E1,E2))",
+          "F2": "=ROWS(OFFSET(C3,0,0,E1,E2))",
+          "F3": "=COLUMNS(OFFSET(C3,0,0,E1,E2))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!E2",-3],
+    ["set","Grid!E2",-4],
+    ["set","Grid!E2",0],
+    ["set","Grid!E2",1],
+    ["set","Grid!E2",-1],
+    ["set","Grid!E2",-2],
+    ["calculate-full"]
+  ]
+}

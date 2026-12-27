@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-unique-totals",
+  "shape": [
+    "unique"
+  ],
+  "source": {
+    "author": "Excel Off The Grid",
+    "url": "https://exceloffthegrid.com/advanced-dynamic-array-formula-techniques/",
+    "section": "Excel Off The Grid / Advanced dynamic array techniques",
+    "statement": "Distinct keys can drive per-key totals through a spill reference or inside one formula."
+  },
+  "description": "Remove and reintroduce distinct keys. Compare the two-stage summary to a combined result and track a downstream total.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "oak",
+          "A2": "fir",
+          "A3": "oak",
+          "A4": "ash",
+          "B1": 1,
+          "B2": 4,
+          "B3": 2,
+          "B4": 8,
+          "D1": "=UNIQUE(A1:A4)",
+          "E1": "=SUMIFS(B1:B4,A1:A4,D1#)",
+          "G1": "=LET(keys,UNIQUE(A1:A4),HSTACK(keys,SUMIFS(B1:B4,A1:A4,keys)))",
+          "J1": "=SUM(E1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2","oak"],
+    ["set","Grid!A4","oak"],
+    ["set","Grid!A3","ash"],
+    ["clear","Grid!A1"],
+    ["set","Grid!B1",16],
+    ["calculate-rebuild"]
+  ]
+}

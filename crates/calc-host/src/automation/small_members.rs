@@ -10,8 +10,8 @@ use InvokeKind::{Get, Method, Put};
 use super::everyday::HEADINGS;
 
 /// The built-in properties that say who made a workbook and what it is about.
-const ABOUT: [&str; 11] = [
-    "Title", "Subject", "Author", "Keywords", "Comments", "Last author", "Category", "Manager", "Company", "Content type", "Content status",
+const ABOUT: [&str; 10] = [
+    "Title", "Subject", "Author", "Keywords", "Comments", "Last author", "Category", "Manager", "Company", "Content status",
 ];
 
 /// What Excel puts on the clipboard for copied cells.

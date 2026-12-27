@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "lo-coupon",
+  "shape": [
+    "coupon"
+  ],
+  "source": {
+    "author": "LibreOffice Bugzilla",
+    "url": "https://bugs.documentfoundation.org/show_bug.cgi?id=137465",
+    "section": "Calc #137465",
+    "statement": "YIELD switches calculation in the last coupon period."
+  },
+  "description": "Cross the penultimate coupon date in both directions, then approach maturity. Round-trip the yield through PRICE.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=DATE(2025,7,1)",
+          "A2": "=DATE(2026,1,1)",
+          "A3": -1,
+          "B1": "=A1+A3",
+          "C1": "=YIELD(B1,A2,0.05,98,100,2,0)",
+          "D1": "=PRICE(B1,A2,0.05,C1,100,2,0)",
+          "E1": "=COUPNUM(B1,A2,2,0)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A3",0],
+    ["set","Grid!A3",1],
+    ["set","Grid!A3",183],
+    ["set","Grid!A3",184],
+    ["set","Grid!A3",-1],
+    ["calculate-rebuild"]
+  ]
+}

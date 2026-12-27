@@ -684,6 +684,22 @@ fn new_control_questions() {
     }
 }
 
+/// One formula or one array for a range of several areas, what `For Each` goes through while the loop deletes and
+/// inserts cells, and `CallByName` with an empty name and with the default member's.
+#[test]
+fn several_area_questions() {
+    // A sheet that the same macro added takes no controls yet, and CalcForms' check box has no SpecialEffect.
+    let left_out = |line: &&str| !["\"version\"", "that isn't shown", "SpecialEffect"].iter().any(|text| line.contains(text)) && !line.starts_with("version");
+    let kept = |text: &str| text.replace("\r\n", "\n").lines().filter(left_out).fold(String::new(), |all, line| all + line + "\n");
+    let code = kept(include_str!("fixtures/several-areas/AreaQuestions.bas"));
+    let excel = kept(include_str!("fixtures/several-areas/excel.tsv"));
+    let known = include_str!("fixtures/several-areas/known.txt");
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(&code, "Call AskAreas", "several-areas.tsv", &excel, known, "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
 /// Labels that show the texts of cells, legend keys and bubble sizes.
 #[test]
 fn chart_label_questions() {

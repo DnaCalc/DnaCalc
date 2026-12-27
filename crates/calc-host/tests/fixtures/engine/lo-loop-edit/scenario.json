@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "lo-loop-edit",
+  "shape": [
+    "loop"
+  ],
+  "source": {
+    "author": "LibreOffice Bugzilla",
+    "url": "https://bugs.documentfoundation.org/show_bug.cgi?id=93328",
+    "section": "Calc #93328",
+    "statement": "Editing one formula in a circular chain can leave errors throughout the loop."
+  },
+  "description": "Swap the offset in each leg of a damped two-cell loop, then break the cycle.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 4,
+          "B1": "=(C1+A1)/2",
+          "C1": "=B1/2",
+          "D1": "=B1-C1"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      80,
+      1e-8
+    ]
+  },
+  "steps": [
+    ["formula","Grid!C1","=B1/2+1"],
+    ["calculate"],
+    ["formula","Grid!B1","=(C1+A1)/2+1"],
+    ["calculate-full"],
+    ["set","Grid!C1",0],
+    ["calculate-rebuild"]
+  ]
+}

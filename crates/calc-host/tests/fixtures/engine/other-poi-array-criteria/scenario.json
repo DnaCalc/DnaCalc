@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-poi-array-criteria",
+  "shape": [
+    "poi"
+  ],
+  "source": {
+    "author": "Apache POI mailing list",
+    "url": "https://www.mail-archive.com/dev%40poi.apache.org/msg45578.html",
+    "section": "Bug 65059 / criteria arrays",
+    "statement": "A criteria range can ask for a whole array of answers, including inside another aggregation."
+  },
+  "description": "Preserve duplicate criteria. Compare a direct spill, SUMPRODUCT and an indexed element as keys change.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "a",
+          "A2": "b",
+          "A3": "a",
+          "A4": "d",
+          "B1": 1,
+          "B2": 4,
+          "B3": 2,
+          "B4": 8,
+          "D1": "a",
+          "D2": "b",
+          "E1": "=SUMIFS(B1:B4,A1:A4,D1:D2)",
+          "F1": "=SUMPRODUCT(SUMIFS(B1:B4,A1:A4,D1:D2))",
+          "F2": "=INDEX(SUMIF(A1:A4,D1:D2,B1:B4),2)",
+          "F3": "=SUM(E1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!D2","a"],
+    ["set","Grid!B3",32],
+    ["set","Grid!D1","z"],
+    ["set","Grid!D2","*"],
+    ["calculate-rebuild"]
+  ]
+}

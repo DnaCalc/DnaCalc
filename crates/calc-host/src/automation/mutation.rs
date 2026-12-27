@@ -1137,8 +1137,15 @@ impl WorkbookAutomation {
                         area.first().column() + column,
                     )
                     .unwrap();
-                    let value = super::formula::laid(rows, columns, one_dimension, index, row, column)
-                        .map_or(&not_reached, |(row, column)| &values[(row * columns + column) as usize]);
+                    let laid = super::formula::laid(rows, columns, one_dimension, index, row, column);
+                    let value = laid.map_or(&not_reached, |[(row, column), _]| &values[(row * columns + column) as usize]);
+                    // The cell that a formula was written for: of an array, the first with that element.
+                    let origin = match laid {
+                        Some([_, (row, column)]) if array.is_some() => {
+                            CellKey::new(area.sheet(), area.first().row() + row, area.first().column() + column).unwrap()
+                        }
+                        _ => origin,
+                    };
                     let (input, format) = match value {
                         Put::Input(input) => (input.clone(), None),
                         Put::Text(text) if mode == RangeValueMode::Records => {
@@ -1178,11 +1185,11 @@ impl WorkbookAutomation {
                     }
                     let edit = match input {
                         // A formula is entered as Range.Formula enters it: it takes one value where it could give
-                        // several, and one text for the whole range is relative to the range's first cell.
+                        // several, and what stands in more cells than one is relative to the first of them.
                         Some(CellInput::Formula(formula)) => {
                             let formula = calc_doc_model::FormulaText::with_form(formula.text().clone(), calc_doc_model::FormulaForm::Legacy)
                                 .expect("a formula has a text");
-                            let formula = if array.is_some() || at == origin {
+                            let formula = if at == origin {
                                 formula
                             } else {
                                 calc_engine::relocate_formula(session.host().model(), &formula, origin, at)

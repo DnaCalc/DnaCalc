@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-tocol-columns",
+  "shape": [
+    "tocol"
+  ],
+  "source": {
+    "author": "My Online Training Hub",
+    "url": "https://www.myonlinetraininghub.com/excel-functions/excel-tocol-function",
+    "section": "My Online Training Hub / TOCOL",
+    "statement": "TOCOL can skip blanks and errors and scan by row or by column."
+  },
+  "description": "Scan by columns with every ignore setting. Contrast a real gap, empty text, zero and a propagated error.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "B1": "=NA()",
+          "A2": "=\"\"",
+          "B3": 3,
+          "A3": 0,
+          "D1": true,
+          "E1": "=TOCOL(A1:B3,0,D1)",
+          "F1": "=TOCOL(A1:B3,1,D1)",
+          "G1": "=TOCOL(A1:B3,2,D1)",
+          "H1": "=TOCOL(A1:B3,3,D1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B2",2],
+    ["clear","Grid!A2"],
+    ["set","Grid!B1",4],
+    ["set","Grid!D1",false],
+    ["calculate-rebuild"]
+  ]
+}

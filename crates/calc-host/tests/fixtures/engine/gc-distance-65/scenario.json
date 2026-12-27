@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gc-distance-65",
+  "shape": [
+    "distance"
+  ],
+  "source": {
+    "author": "GridCraft issue tracker",
+    "url": "https://github.com/storytold/gridcraft/issues/139",
+    "section": "GridCraft #139",
+    "statement": "Clearing an obstruction 65 rows from the anchor may behave differently from clearing one 64 rows away."
+  },
+  "description": "Remove the only occupied cell at distance 65. Shrink, reblock with empty text, expand and clear again.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "C1": 66,
+          "A1": "=SEQUENCE(C1)",
+          "A66": 5,
+          "D1": "=ROWS(A1#)",
+          "D2": "=A66",
+          "D3": "=SUM(A1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["clear","Grid!A66"],
+    ["set","Grid!C1",1],
+    ["formula","Grid!A66","=\"\""],
+    ["set","Grid!C1",66],
+    ["clear","Grid!A66"],
+    ["calculate-full"]
+  ]
+}

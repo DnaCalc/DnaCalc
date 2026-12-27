@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "lo-angle",
+  "shape": [
+    "angle"
+  ],
+  "source": {
+    "author": "LibreOffice Bugzilla",
+    "url": "https://bugs.documentfoundation.org/show_bug.cgi?id=137927",
+    "section": "Calc #137927",
+    "statement": "An angle change failed to propagate through RADIANS to TAN."
+  },
+  "description": "Compare staged and nested conversion near a pole and on return.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 40,
+          "A2": "=RADIANS(A1)",
+          "A3": "=TAN(A2)",
+          "B1": "=TAN(RADIANS(A1))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",50],
+    ["set","Grid!A1",90],
+    ["set","Grid!A1",89.9999999],
+    ["set","Grid!A1",40],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

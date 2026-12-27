@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gc-contest-volatile",
+  "shape": [
+    "contest"
+  ],
+  "source": {
+    "author": "GridCraft issue tracker",
+    "url": "https://github.com/storytold/gridcraft/issues/5232",
+    "section": "GridCraft #5232",
+    "statement": "Readers of the blocked anchor of overlapping volatile arrays can see its proposed value instead of an error."
+  },
+  "description": "Distinguish scalar and spill readers from a cell in the overlap. Force unrelated edits before changing the multiplier and unblocking the loser.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "H1": 1,
+          "E1": "=A2",
+          "E2": "=SUM(A2#)",
+          "E3": "=B2",
+          "E4": "=IFERROR(ERROR.TYPE(A2),0)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!B1","=INDIRECT(\"H1\")*SEQUENCE(4)"],
+    ["formula","Grid!A2","=INDIRECT(\"H1\")*SEQUENCE(2,3,10)"],
+    ["set","Grid!G7",9],
+    ["set","Grid!H1",3],
+    ["calculate"],
+    ["calculate-full"],
+    ["clear","Grid!B1"],
+    ["calculate-rebuild"]
+  ]
+}

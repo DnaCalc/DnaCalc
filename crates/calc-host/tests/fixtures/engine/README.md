@@ -7,7 +7,8 @@ every step, so an engine error (stale cell, wrong order, missing recalculation, 
 extent) shows as a difference at the step that caused it.
 
 See [Excel calculation statements and executable cases](STATEMENTS.md) for the
-`cw-*` and `ms-*` cases drawn from Charles Williams and Microsoft. It links each case to
+cases drawn from Charles Williams, Microsoft, spreadsheet implementations'
+issue trackers and mailing lists, GitHub Gists and creator posts. It links each case to
 the statement it probes and explains how to replay the set or take fresh Excel readings.
 
 One command: `cargo xtask scenario` replays every case in DNA Calc against the committed Excel
@@ -191,7 +192,8 @@ For each case the job builds `book.xlsx` from the spec when the case has none (s
 raw directory, never anywhere else), opens a copy of it, replays the steps and writes
 `excel.json`. `-Install` copies new `book.xlsx` and `excel.json` files into the case directories.
 `make-scenarios.py` writes the generated cases' `scenario.json` files (all cases but
-`cw-*`, `ms-*`, `row-major-*`, `lifted-text-*` and `circle-automatic`, which are authored directly, `probe-basic`, `random-*`, whose generator is retired, and `fuzz-*`, which come from
+`cw-*`, `ms-*`, `gc-*`, `lo-*`, `gist-*`, `creator-*`, `other-*`,
+`row-major-*`, `lifted-text-*` and `circle-automatic`, which are authored directly, `probe-basic`, `random-*`, whose generator is retired, and `fuzz-*`, which come from
 `cargo xtask workbook-fuzz questions`); a case whose `scenario.json` changed needs a new `excel.json`, and a new
 `book.xlsx` when its `workbook` member changed. `-SaveStates` keeps a copy of the workbook after
 every step for triage; never take readings with it (a save calculates circular cells).

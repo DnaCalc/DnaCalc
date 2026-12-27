@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ex-inverse-tail",
+  "shape": [
+    "ex"
+  ],
+  "source": {
+    "author": "Excelize issue tracker",
+    "url": "https://github.com/qax-os/excelize/issues/2556",
+    "section": "Excelize #2556",
+    "statement": "Inverse chi-square and gamma functions can produce inaccurate values for large shape parameters."
+  },
+  "description": "Vary degrees of freedom across the overflow region of an unscaled factorial. Compare modern, legacy and equivalent gamma forms.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 340,
+          "A2": 0.05,
+          "B1": "=CHISQ.INV.RT(A2,A1)",
+          "B2": "=CHIINV(A2,A1)",
+          "B3": "=GAMMA.INV(1-A2,A1/2,2)",
+          "B4": "=CHISQ.DIST.RT(B1,A1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",342],
+    ["set","Grid!A1",344],
+    ["set","Grid!A1",1000],
+    ["set","Grid!A2",0.5],
+    ["set","Grid!A2",0.001],
+    ["calculate-full"]
+  ]
+}

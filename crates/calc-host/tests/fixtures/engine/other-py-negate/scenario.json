@@ -1,0 +1,35 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-py-negate",
+  "shape": [
+    "py"
+  ],
+  "source": {
+    "author": "Pycel issue tracker",
+    "url": "https://github.com/dgorissen/pycel/issues/105",
+    "section": "Pycel #105",
+    "statement": "Consecutive unary operators may bind in the wrong order."
+  },
+  "description": "Compare double and triple negatives over a power and a Boolean expression.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "B1": "=--A1^2",
+          "B2": "=---A1^2",
+          "B3": "=--(A1>0)",
+          "B4": "=-(-(-A1))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",-2],
+    ["set","Grid!A1",0],
+    ["set","Grid!A1",true],
+    ["set","Grid!A1","x"],
+    ["calculate-full"]
+  ]
+}

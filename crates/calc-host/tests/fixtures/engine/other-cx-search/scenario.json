@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-cx-search",
+  "shape": [
+    "cx"
+  ],
+  "source": {
+    "author": "ClosedXML issue tracker",
+    "url": "https://github.com/ClosedXML/ClosedXML/issues/2920",
+    "section": "ClosedXML #2920",
+    "statement": "A star inside a SEARCH pattern may accidentally require a match up to the end of the input."
+  },
+  "description": "Compare a wildcard substring with a literal match. Change start position and escape a star.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "xxProfit margin",
+          "A2": "p*t",
+          "A3": 1,
+          "B1": "=SEARCH(A2,A1,A3)",
+          "B2": "=FIND(A2,A1,A3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A3",3],
+    ["set","Grid!A3",4],
+    ["set","Grid!A1","xxp*t!"],
+    ["set","Grid!A3",1],
+    ["set","Grid!A2","p~*t"],
+    ["set","Grid!A3",0],
+    ["calculate-rebuild"]
+  ]
+}

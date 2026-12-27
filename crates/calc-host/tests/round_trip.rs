@@ -34760,6 +34760,56 @@ fn dc_971p__a_sheet_is_renamed_unless_unread_content_names_it() {
     assert!(outcome(&named, calc_host::SheetChange::Remove).is_err());
 }
 
+/// Excel keeps a rule that asks for another sheet in the extension list. It follows that sheet's new name and its removal,
+/// in the file as in the workbook; a sparkline still keeps its sheet.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_3zb90__rules_of_the_extension_list_follow_a_sheets_name_and_removal() {
+    let mut book = session(&calc_host::blank_package());
+    let add = calc_host::WorkbookCommand::Sheet { sheet: None, change: calc_host::SheetChange::Add { name: "My list".into() } };
+    let receipt = book.dispatch(SkinIntent::Command(add));
+    assert!(receipt.accepted(), "{receipt:?}");
+    let two = saved_bytes(&mut book);
+    let with = |sparkline: &str| {
+        package_with_part_from(&two, "xl/worksheets/sheet1.xml", |xml| {
+            let lists = concat!(
+                r#"<extLst><ext uri="{78C0D931-6437-407d-A8EE-F0AAD7539E65}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main">"#,
+                r#"<x14:conditionalFormattings><x14:conditionalFormatting xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main">"#,
+                r#"<x14:cfRule type="expression" priority="1" id="{11111111-2222-4333-8444-555555555555}"><xm:f>A1&gt;'My list'!$A$1</xm:f>"#,
+                r#"<x14:dxf><font><b/></font></x14:dxf></x14:cfRule><xm:sqref>A1:A3</xm:sqref></x14:conditionalFormatting></x14:conditionalFormattings></ext>"#,
+                r#"<ext uri="{CCE6A557-97BC-4b89-ADB6-D9C93CAAB3DF}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main">"#,
+                r#"<x14:dataValidations count="1" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main">"#,
+                r#"<x14:dataValidation type="list" allowBlank="1"><x14:formula1><xm:f>'My list'!$A$1:$A$3</xm:f></x14:formula1><xm:sqref>B1</xm:sqref></x14:dataValidation>"#,
+                r#"</x14:dataValidations></ext>"#,
+            );
+            assert!(xml.contains("</worksheet>") && !xml.contains("<extLst>"), "{xml}");
+            xml.replace("</worksheet>", &format!("{lists}{sparkline}</extLst></worksheet>"))
+        })
+    };
+    let changed = |bytes: &[u8], change| {
+        let mut book = session(bytes);
+        let sheet = book.host().sheets()[1].id();
+        let receipt = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Sheet { sheet: Some(sheet), change }));
+        receipt.accepted().then(|| {
+            let saved = saved_bytes(&mut book);
+            session(&saved);
+            part_text(&saved, "xl/worksheets/sheet1.xml")
+        }).ok_or_else(|| format!("{:?}", receipt.error))
+    };
+    let rename = || calc_host::SheetChange::Rename { name: "Plan".into() };
+    let xml = changed(&with(""), rename()).unwrap();
+    assert!(xml.contains("Plan!$A$1</xm:f>") && xml.contains("Plan!$A$1:$A$3</xm:f>") && !xml.contains("My list"), "{xml}");
+    let xml = changed(&with(""), calc_host::SheetChange::Remove).unwrap();
+    assert!(xml.matches("#REF!").count() >= 2 && !xml.contains("My list"), "{xml}");
+    let sparkline = concat!(
+        r#"<ext uri="{05C60535-1F16-4fd2-B633-F4F36F0B64E0}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main">"#,
+        r#"<x14:sparklineGroups xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"><x14:sparklineGroup><x14:sparklines><x14:sparkline>"#,
+        r#"<xm:f>'My list'!A1:A3</xm:f><xm:sqref>C1</xm:sqref></x14:sparkline></x14:sparklines></x14:sparklineGroup></x14:sparklineGroups></ext>"#,
+    );
+    let refused = changed(&with(sparkline), rename()).unwrap_err();
+    assert!(refused.contains("a rule or a sparkline on the sheet 'Sheet1' names it"), "{refused}");
+}
+
 /// Some programs write a sheet's AutoFilter range with `$`, which Excel's own files don't have.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

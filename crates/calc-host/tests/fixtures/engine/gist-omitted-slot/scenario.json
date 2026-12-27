@@ -1,0 +1,34 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gist-omitted-slot",
+  "shape": [
+    "omitted"
+  ],
+  "source": {
+    "author": "teleksterling",
+    "url": "https://gist.github.com/teleksterling/b1e7e130d0cfa5d110fbf1f9c959eb5c",
+    "section": "IfOmitted",
+    "statement": "A missing argument can be detected independently from its fallback."
+  },
+  "description": "Compare an empty position to a reference to a blank, zero or empty text. Include an explicit empty string.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 9,
+          "B1": "=LAMBDA(x,y,IF(ISOMITTED(y),x,y))(A1,)",
+          "C1": "=LAMBDA(x,y,IF(ISOMITTED(y),x,y))(A1,A2)",
+          "D1": "=LAMBDA(x,y,IF(ISOMITTED(y),x,y))(A1,\"\")"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",0],
+    ["formula","Grid!A2","=\"\""],
+    ["set","Grid!A1",7],
+    ["clear","Grid!A2"],
+    ["calculate-rebuild"]
+  ]
+}

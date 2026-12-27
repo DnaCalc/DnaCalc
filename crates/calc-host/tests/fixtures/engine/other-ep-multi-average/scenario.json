@@ -1,0 +1,50 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ep-multi-average",
+  "shape": [
+    "ep"
+  ],
+  "source": {
+    "author": "EPPlus issue tracker",
+    "url": "https://github.com/EPPlusSoftware/EPPlus/issues/2459",
+    "section": "EPPlus #2459",
+    "statement": "Multiple criteria ranges can produce an incorrect dependency chain or apparent circular reference."
+  },
+  "description": "Keep the formula row excluded by at least one criterion. Transfer the exclusion between criteria and compare the two criteria orders with the same two input rows.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 1,
+          "A3": 1,
+          "B1": 1,
+          "B2": 1,
+          "B3": 0,
+          "C1": 2,
+          "C2": 4,
+          "C3": "=AVERAGEIFS(C1:C3,A1:A3,1,B1:B3,1)",
+          "D1": 2,
+          "D2": 4,
+          "D3": "=AVERAGEIFS(D1:D3,B1:B3,1,A1:A3,1)",
+          "E1": "=AVERAGEIFS(C1:C2,A1:A2,1,B1:B2,1)"
+        }
+      }
+    ],
+    "iteration": [
+      false,
+      100,
+      0.001
+    ]
+  },
+  "steps": [
+    ["set","Grid!B2",0],
+    ["set","Grid!A3",0],
+    ["set","Grid!B3",1],
+    ["set","Grid!B2",1],
+    ["set","Grid!A1",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

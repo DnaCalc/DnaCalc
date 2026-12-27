@@ -5172,7 +5172,10 @@ mod tests {
     fn statement_cases_have_sources_and_complete_excel_readings() {
         let root = default_root();
         for name in case_names(&root).unwrap() {
-            if !(name.starts_with("cw-") || name.starts_with("ms-")) {
+            if !matches!(
+                name.split_once('-'),
+                Some(("cw" | "ms" | "gc" | "lo" | "gist" | "creator" | "other", _))
+            ) {
                 continue;
             }
             let read = |file: &str| -> Value {

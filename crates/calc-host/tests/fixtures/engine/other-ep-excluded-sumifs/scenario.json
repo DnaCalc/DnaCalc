@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ep-excluded-sumifs",
+  "shape": [
+    "ep"
+  ],
+  "source": {
+    "author": "EPPlus issue tracker",
+    "url": "https://github.com/EPPlusSoftware/EPPlus/issues/1687",
+    "section": "EPPlus #1687",
+    "statement": "A conditional aggregate can include its own cell in the result range without selecting that row."
+  },
+  "description": "Keep the last key excluded throughout. Compare the aggregate with a two-row control and a separate dependent after edits, full calculation and rebuild.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "in",
+          "A2": "in",
+          "A3": "out",
+          "B1": 2,
+          "B2": 4,
+          "B3": "=SUMIFS(B1:B3,A1:A3,\"in\")",
+          "C1": "=B3+10",
+          "D1": "=SUMIF(A1:A2,\"in\",B1:B2)"
+        }
+      }
+    ],
+    "iteration": [
+      false,
+      100,
+      0.001
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",5],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"],
+    ["set","Grid!A2","out"],
+    ["set","Grid!B1",7],
+    ["set","Grid!A2","in"],
+    ["calculate-rebuild"]
+  ]
+}

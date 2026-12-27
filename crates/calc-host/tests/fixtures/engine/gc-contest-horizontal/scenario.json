@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gc-contest-horizontal",
+  "shape": [
+    "contest"
+  ],
+  "source": {
+    "author": "GridCraft issue tracker",
+    "url": "https://github.com/storytold/gridcraft/issues/964",
+    "section": "GridCraft #964",
+    "statement": "The first of two intersecting spills may lose ownership of their shared cells on a full calculation."
+  },
+  "description": "Enter the horizontal array first, recalculate and clear the original winner. Restore both in reverse order. Read both anchors, the shared child and both ranges.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "E1": "=B1",
+          "E2": "=A2",
+          "E3": "=B2",
+          "F1": "=SUM(B1#)",
+          "F2": "=SUM(A2#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A2","=SEQUENCE(2,3,20)"],
+    ["formula","Grid!B1","=SEQUENCE(4,1,10)"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"],
+    ["clear","Grid!A2"],
+    ["formula","Grid!A2","=SEQUENCE(2,3,20)"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

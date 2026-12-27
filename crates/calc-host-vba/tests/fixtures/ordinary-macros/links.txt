@@ -25,3 +25,5 @@ r = r & "/" & ThisWorkbook.Worksheets("Data").Range("A1").Formula & "/" & ThisWo
 Dim wb: Set wb = Workbooks.Add: wb.Worksheets(1).Range("A1").Value = 5: wb.Worksheets(1).Range("A2").Value = 6: Application.DisplayAlerts = False: wb.SaveAs ThisWorkbook.Path & "\other.xlsx": ThisWorkbook.Activate: Range("A1").FormulaR1C1 = "=[other.xlsx]Sheet1!RC": Range("A1").AutoFill Range("A1:A2"): r = Range("A1").Value & "/" & Range("A2").Value & "/" & Range("A2").Formula & "/" & Replace(Range("A2").FormulaR1C1, "RC", "R[0]C[0]"): Range("A1").Copy: Range("A2").PasteSpecial xlPasteFormulas: r = r & "/" & Range("A2").Value: wb.Close False
 # l_own_name | 4
 Range("B1").Value = 4: Range("A1").Formula = "=[" & ThisWorkbook.Name & "]Data!B1": r = Range("A1").Value
+# l_other_kinds_of_links | 1/True/True/True
+Dim wb: Set wb = Workbooks.Open(ThisWorkbook.Path & "\linked.xlsx"): r = UBound(wb.LinkSources(xlLinkTypeExcelLinks)) & "/" & IsEmpty(wb.LinkSources(xlOLELinks)) & "/" & IsEmpty(wb.LinkSources(xlPublishers)) & "/" & IsEmpty(ThisWorkbook.LinkSources(2)): wb.Close False

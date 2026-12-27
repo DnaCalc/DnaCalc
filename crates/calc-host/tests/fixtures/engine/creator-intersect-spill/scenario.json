@@ -1,0 +1,35 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-intersect-spill",
+  "shape": [
+    "intersect"
+  ],
+  "source": {
+    "author": "Excel Off The Grid",
+    "url": "https://exceloffthegrid.com/cell-ranges-basic-things-99-users-dont-know/",
+    "section": "Excel Off The Grid / Intersection operator",
+    "statement": "A space between references selects their common cells."
+  },
+  "description": "Grow a dynamic reference until it intersects a fixed row, then shrink it away and compare with a literal intersection.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "B1": "=SEQUENCE(A1,2)",
+          "F1": "=SUM(B1# B3:D3)",
+          "G1": "=SUM(B1:C4 B3:D3)",
+          "H1": "=ISREF(B1# B3:D3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",3],
+    ["set","Grid!A1",4],
+    ["set","Grid!A1",2],
+    ["set","Grid!A1",3],
+    ["calculate-rebuild"]
+  ]
+}

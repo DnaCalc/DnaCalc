@@ -1229,6 +1229,12 @@ impl super::LoadedProject {
         self.run_waiting(crate::calcforms::SHEET_CONTROLS_MODULE, crate::calcforms::TURN_SHEET_CONTROLS, &arguments, max_steps, false)
     }
 
+    /// The same input where no page is: a dialog gets the answers that the caller holds, or is refused.
+    pub fn sheet_controls_input_recorded(&self, module: &str, input: &str, max_steps: u64) -> (Result<ProcedureResult, ProcedureError>, Vec<(String, String)>) {
+        let arguments = [ProcedureArg::Text(module.into()), ProcedureArg::Text(input.into())];
+        self.run_procedure_recorded(crate::calcforms::SHEET_CONTROLS_MODULE, crate::calcforms::TURN_SHEET_CONTROLS, &arguments, max_steps)
+    }
+
     fn run_waiting(
         &self,
         module: &str,
