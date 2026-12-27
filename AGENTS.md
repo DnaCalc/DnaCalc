@@ -249,7 +249,8 @@ first uses it.
 - **Per milestone:** `cargo xtask sweep` on Windows (it includes wasm in headless Chrome and
   Firefox), and the tests on Linux (a WSL clone of the pushed commit; WSL is offline and builds
   from `~/cargo-vendor`).
-- **GitHub CI:** the `ci` workflow is disabled (owner, 2026-10-20). Do not enable or dispatch it.
+- **GitHub CI:** the `ci` workflow is disabled (owner, 2026-10-20). Do not enable or dispatch it. `dotnet-for-add-ins`
+  is another workflow, started by hand only (owner, 2026-12-28): which .NET add-ins get, on a Windows machine without .NET.
 - **Excel on this machine** (owner ruling, 2026-10-21): any agent may use Excel here. That
   includes opening any workbook, macros, add-ins, COM automation, `cargo xtask capture`, and
   several Excel processes at once. Stop only the Excel processes your own scripts started; the
