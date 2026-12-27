@@ -120,8 +120,13 @@ another step. A zero count gives no evidence about that step.
 The Intel F2XM1 table path also solves for simultaneous midpoints
 of the two even sums. For every eight steps of the inner sum the
 outer sum moves by almost fifteen. Solve for the small drift, then
-choose a table centre that exposes the last bit. `--focus N` controls
-these extra attempts (default four times the draw budget). The
+choose a table centre that exposes the last bit. For the odd powers
+walk successive midpoints and predict the residue of the last addition.
+Below 1/4 the slopes of consecutive Horner sums are close to 7/4
+and 21/8 in their own units. Step through cycles of the difference
+from these ratios and check the phase of a third sum.
+`--focus N` controls these extra attempts per path (default four
+times the draw budget). The
 `focus` line gives attempts and candidates passed to the usual
 stage checks. Their questions are already in the stage counts.
 
