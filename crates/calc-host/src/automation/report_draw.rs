@@ -79,6 +79,41 @@ fn colour_to_rgb(hex: u32) -> i64 {
     ((v >> 16) & 0xFF) | (v & 0xFF00) | ((v & 0xFF) << 16)
 }
 
+/// The list that a recorded macro writes as text: `={1,2.5}`, `={"a","b"}` or one number alone.
+fn written_list(text: &str) -> Option<Vec<AutoValue>> {
+    let text = text.trim();
+    let text = text.strip_prefix('=').unwrap_or(text).trim();
+    let number = |text: &str| text.trim().parse::<f64>().ok().filter(|number| number.is_finite()).map(AutoValue::R8);
+    let Some(mut rest) = text.strip_prefix('{').and_then(|text| text.strip_suffix('}')) else {
+        return number(text).map(|number| vec![number]);
+    };
+    let mut list = Vec::new();
+    loop {
+        rest = rest.trim_start();
+        let after = if let Some(quoted) = rest.strip_prefix('"') {
+            let mut item = String::new();
+            let mut letters = quoted.char_indices().peekable();
+            let end = loop {
+                match letters.next()? {
+                    (at, '"') if letters.peek().is_none_or(|(_, next)| *next != '"') => break at + 1,
+                    (_, '"') => item.push(letters.next()?.1),
+                    (_, letter) => item.push(letter),
+                }
+            };
+            list.push(AutoValue::text(&item));
+            quoted[end..].trim_start()
+        } else {
+            let end = rest.find([',', ';', '\\']).unwrap_or(rest.len());
+            list.push(number(&rest[..end])?);
+            &rest[end..]
+        };
+        if after.is_empty() {
+            return Some(list);
+        }
+        rest = after.strip_prefix(',')?;
+    }
+}
+
 pub(super) fn literal_series_source(
     array: &AutoArray,
     values: bool,
@@ -1242,6 +1277,9 @@ impl WorkbookAutomation {
         let part = Self::chart_token(target)?;
         let (_, sheet, _) = Self::report_key(target)?;
         let arg = call.args.last().ok_or_else(geometry::bad_count)?;
+        let literal = |array: &AutoArray| {
+            self.read_host(target, |session, _, _| literal_series_source(array, values, &session.host().entry_environment()))
+        };
         let (reference, source) = match arg {
             AutoValue::Object(_) => {
                 let range = self.source_range(target, arg, sheet)?;
@@ -1250,16 +1288,14 @@ impl WorkbookAutomation {
                 }
                 (Some(range.areas()[0]), None)
             }
-            AutoValue::Text(text) => (
-                None,
-                Some(ChartSeriesSource::Reference(text.to_string_lossy())),
-            ),
-            AutoValue::Array(array) => {
-                let source = self.read_host(target, |session, _, _| {
-                    literal_series_source(array, values, &session.host().entry_environment())
-                })?;
-                (None, Some(source))
+            AutoValue::Text(text) => {
+                let text = text.to_string_lossy();
+                match written_list(&text) {
+                    Some(list) => (None, Some(literal(&AutoArray::vector(1, list))?)),
+                    None => (None, Some(ChartSeriesSource::Reference(self.reference_in_a1(&text)?))),
+                }
             }
+            AutoValue::Array(array) => (None, Some(literal(array)?)),
             _ => {
                 return Err(AutoError::not_modelled(
                     "Series.Values/XValues put of this type",
@@ -1418,7 +1454,8 @@ impl WorkbookAutomation {
     }
     /// What `OLEObjects` gives for `shape`.
     pub(super) fn ole_item(shape: &Shape) -> ReportItem {
-        if shape.control.is_some() { ReportItem::PlacedControl(shape.id) } else { ReportItem::OleObject(shape.name.clone()) }
+        let by_number = shape.control.is_some() || shape.made && shape.kept.is_some();
+        if by_number { ReportItem::PlacedControl(shape.id) } else { ReportItem::OleObject(shape.name.clone()) }
     }
     pub(super) fn ole_object<T>(&self, target: &ObjectRef, read: impl Fn(usize, &Shape) -> T) -> Result<T, AutoError> {
         self.read_host(target, |session, sheet, _| {

@@ -46,7 +46,7 @@ mod registered_macros;
 pub use registered_macros::{AddinCommands, CallAddin};
 mod scheduled;
 mod send_keys;
-pub use send_keys::SentKey;
+pub use send_keys::{Sent, SentKey};
 pub use calc_object_model::command_bars::{MenuItem as CommandBarMenuItem, PopupMenu as CommandBarPopupMenu};
 pub use books::{
     AppCalculate, BookFactory, BookRunner, BookTarget, ChangedCode, MadeBy, Renewed, Told, HostRuntime, PausableMacro, ReadFile, opener_events_enabled, macro_and_book, set_book_factory,
@@ -2516,6 +2516,12 @@ impl ObjectModel for WorkbookAutomation {
                     return Err(geometry::bad_count());
                 }
                 return self.execute_sort_clear(call.lcid);
+            }
+            if calc_object_model::command_bars::CommandBars::is_collection(target)
+                && member == "ExecuteMso"
+                && let Some(answer) = self.office_control(call)
+            {
+                return answer;
             }
             return runtime.command_bars.invoke(self.application(), target, call, Some(workbook));
         }

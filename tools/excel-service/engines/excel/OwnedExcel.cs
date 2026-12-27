@@ -203,6 +203,10 @@ sealed class OwnedExcel
         }
         AddinsOpen.Sort(StringComparer.Ordinal);
         mtc = a.MultiThreadedCalculation; namesObj = Book.Names; sheetsObj = Book.Worksheets; booksObj = a.Workbooks;
+        // After a crash Windows would start Excel again, on the visible desktop and with this machine's recovered files.
+        // And a book of ours that stays open must leave no autosaved file among the user's own.
+        a.ExecuteExcel4Macro("CALL(\"kernel32\",\"UnregisterApplicationRestart\",\"J\")");
+        Book.EnableAutoRecover = false;
         Snapshot0 = FullSnapshot();
         Baseline = Fingerprint();
         Env = BuildEnv(mtThreads);

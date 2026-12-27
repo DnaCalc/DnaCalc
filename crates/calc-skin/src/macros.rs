@@ -86,6 +86,9 @@ pub enum ViewRequest {
     /// Code scrolled this window on `sheet`: its first scrolling cell is (`row`, `column`). `show_active`: a cell was
     /// selected after that, so the window goes on to the active cell where it is out of view. New in 1.107.
     ScrollTo { sheet: crate::grid::Sheet, row: u32, column: u32, show_active: bool },
+    /// Run the ribbon's command with this Office identifier for the person (`CommandBars.ExecuteMso`), in this window
+    /// only. New in 1.111.
+    RunOfficeCommand { id: String },
 }
 
 /// A key by the browser's name for it, and what is held down with it.

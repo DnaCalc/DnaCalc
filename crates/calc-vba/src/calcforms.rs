@@ -29,7 +29,7 @@ use std::{
 
 pub use calcforms_calcvba_adapter::office::{ControlKind, PersistedControl, PersistedPage, SavedForm};
 pub use calcforms_calcvba_adapter::session::{FormInput, Picking};
-pub use sheet::{SheetControls, SheetState, read_control as read_sheet_control, write_control as write_sheet_control};
+pub use sheet::{SheetControls, SheetState, read_control as read_sheet_control, new_control as new_sheet_control, write_control as write_sheet_control};
 pub use calcforms_calcvba_adapter::surface::SharedShaper;
 pub use calc_form_drawing::{LetterWidths, PageLetters};
 use calc_form_drawing as drawing;
@@ -64,6 +64,20 @@ thread_local! {
     /// The sheets whose controls run on CalcForms.
     static SHEETS: RefCell<Vec<ControlSheet>> = const { RefCell::new(Vec::new()) };
     static PROJECTS: RefCell<Vec<Weak<calcvba_host::OwnedSession>>> = const { RefCell::new(Vec::new()) };
+}
+
+fn live_projects() -> Vec<Rc<calcvba_host::OwnedSession>> {
+    PROJECTS.with_borrow(|projects| projects.iter().filter_map(Weak::upgrade).collect())
+}
+
+/// The library procedures published by the live form projects and whether they came from
+/// stored code. Ask only when measuring, so an ordinary session does no accounting.
+pub fn jit_made() -> impl Iterator<Item = (String, bool)> {
+    live_projects()
+        .into_iter()
+        .flat_map(|session| session.jit_made())
+        .filter(|body| body.project == "MSForms")
+        .map(|body| (body.procedure, body.stored))
 }
 
 /// Set the thread's text measure: the one of the canvas that will draw the forms.
@@ -322,6 +336,10 @@ Public Function CalcFormsHostOleMember(ByVal Sheet As String, ByVal Name As Stri
     Set Control = CalcFormsHostSheetControl(Sheet, Name)
     If Member = \"\" Then
         CalcFormsHostOleMember = TypeName(Control)
+    ElseIf Puts And Member = \"Name\" Then
+        Dim Own As MSForms.IOxControl
+        Set Own = Control
+        Own.Core.Name = Value
     ElseIf Puts Then
         VBA.CallByName Control, Member, VBA.vbLet, Value
     Else
@@ -804,6 +822,29 @@ pub(crate) fn put_ole_cells(space: usize, object: &ObjectKey, member: &str, cell
     }
 }
 
+/// Whether code runs beside the sheet that can take a new control.
+pub(crate) fn takes_controls(space: usize, sheet: &ObjectKey) -> bool {
+    control_sheet(space, sheet).is_some_and(|(session, _)| {
+        session.procedures().any(|found| found.module == sheet::SHEET_CONTROLS_MODULE && found.name == sheet::ADD_SHEET_CONTROL)
+    })
+}
+
+/// Make the running control for a new `OLEObject` of the workbook: its class as `Forms.CheckBox.1`, its name, and its left,
+/// top, width and height in points. Whether that worked.
+pub(crate) fn add_sheet_control(space: usize, sheet: &ObjectKey, class: &str, name: &str, place: [f64; 4]) -> bool {
+    let Some((session, module)) = control_sheet(space, sheet) else { return false };
+    let place = place.map(|side| side.to_string()).join(" ");
+    let args = [module.as_str(), class, name, place.as_str()].map(Variant::from_string);
+    matches!(call_procedure(&session, sheet::SHEET_CONTROLS_MODULE, sheet::ADD_SHEET_CONTROL, &args), Some(Ok(_)))
+}
+
+/// The control `from` of a sheet that a macro made is called `to` now.
+pub(crate) fn rename_sheet_control(space: usize, sheet: &ObjectKey, from: &str, to: &str) {
+    if let Some((session, module)) = control_sheet(space, sheet) {
+        let _ = call_ole_member(&session, &module, from, "Name", true, Variant::from_string(to));
+    }
+}
+
 fn call_ole_member(
     session: &Rc<calcvba_host::OwnedSession>,
     module: &str,
@@ -972,8 +1013,7 @@ fn call_projects(procedure: &str, args: &[Variant]) -> Result<(), TypedFault> {
     if WINDOWS.with(|windows| windows.borrow().is_empty()) {
         return Ok(());
     }
-    let projects: Vec<_> = PROJECTS.with(|projects| projects.borrow().iter().filter_map(Weak::upgrade).collect());
-    for session in projects {
+    for session in live_projects() {
         let Some(result) = call_procedure(&session, LIFETIME_MODULE, procedure, args) else {
             continue;
         };

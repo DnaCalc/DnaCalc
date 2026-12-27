@@ -3324,6 +3324,18 @@ fn sort_rows(
         if tables != host.model().definitions().tables() {
             edits.push(CellEdit::Tables(tables));
         }
+        // The filter of a sheet remembers a sort of its own list too.
+        if let Some(filter) = host.model().definitions().auto_filter(data.sheet())
+            && !filter.unsupported
+            && data.last() == filter.area.last()
+            && (data.first().row(), data.first().column()) == (filter.area.first().row() + 1, filter.area.first().column())
+        {
+            let mut now = filter.clone();
+            now.sorted = keys.iter().filter(|_| plain).map(|key| (key.column, key.descending)).collect();
+            if now != *filter {
+                edits.push(CellEdit::AutoFilter { sheet: data.sheet(), filter: Some(now) });
+            }
+        }
     }
     Ok((edits, rows))
 }
@@ -3646,13 +3658,11 @@ fn check_sorted_merges(host: &HostState, data: GridArea, keys: &[SortKey]) -> Re
             || (area.first().column() - start) % width != 0
             || !anchors.insert(area.first())
         {
-            return Err(
-                "Sorting requires identically sized merged cells that fill the range".into(),
-            );
+            return Err(crate::tables::says::MERGED_SIZES.into());
         }
     }
     if anchors.len() as u64 * u64::from(width) * u64::from(height) != data.cell_count() {
-        return Err("Sorting requires identically sized merged cells that fill the range".into());
+        return Err(crate::tables::says::MERGED_SIZES.into());
     }
     if keys.iter().any(|key| (key.column - start) % width != 0) {
         return Err(

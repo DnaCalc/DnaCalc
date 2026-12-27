@@ -1361,6 +1361,7 @@ fn text_body(body: &Node) -> ShapeBody {
         read.right_inset = properties.number("rIns");
         read.bottom_inset = properties.number("bIns");
         read.anchor = properties.attribute("anchor").map(str::to_owned);
+        read.anchor_centre = properties.attribute("anchorCtr").is_some_and(|value| matches!(value, "1" | "true"));
         read.wrap = properties.attribute("wrap").map(str::to_owned);
         read.vertical_overflow = properties.attribute("vertOverflow").map(str::to_owned);
         read.fit = match () {

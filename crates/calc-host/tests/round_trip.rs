@@ -14431,9 +14431,9 @@ fn dc_971p_64__sorts_a_range_tiled_by_uniform_horizontal_merges() {
     };
     let revision = book.host().revision();
     for (first, last, column, reason) in [
-        ("B1", "D2", 3, "identically sized"),
-        ("A1", "C2", 3, "identically sized"),
-        ("A1", "E2", 3, "identically sized"),
+        ("B1", "D2", 3, "the same size"),
+        ("A1", "C2", 3, "the same size"),
+        ("A1", "E2", 3, "the same size"),
         ("A1", "D2", 4, "covered column"),
     ] {
         let refused = sort(&mut book, first, last, column);
@@ -34045,16 +34045,18 @@ fn dc_971p_37__default_button_columns_and_unread_metadata_keep_one_filter_route(
     let mut bytes = Vec::new();
     base.save(&SavePolicy::default(), &mut bytes).unwrap();
     let supported = r#"<filterColumn colId="0" hiddenButton="false" showButton="1"/><filterColumn colId="1" hiddenButton="0" showButton="true"><customFilters and="false"><customFilter operator="greaterThan" val="5"/></customFilters></filterColumn>"#;
+    // A hidden arrow, a merged header and the last sort order, as Excel writes them.
+    let remembered = r#"<filterColumn colId="0" hiddenButton="1"/><filterColumn colId="1" showButton="0"><customFilters and="false"><customFilter operator="greaterThan" val="5"/></customFilters></filterColumn><sortState ref="A2:B4"><sortCondition descending="1" ref="B1:B4"/><sortCondition ref="A1:A4"/></sortState>"#;
     let malformed = [
         r#"<filterColumn colId="0"><filters blank="invalid"><filter val="First"/></filters></filterColumn>"#,
         r#"<filterColumn colId="1"><customFilters and="invalid"><customFilter val="9"/></customFilters></filterColumn>"#,
-        r#"<filterColumn colId="0" hiddenButton="1"/>"#,
-        r#"<filterColumn colId="0" showButton="0"/>"#,
+        r#"<filterColumn colId="0" hiddenButton="maybe"/>"#,
+        r#"<sortState ref="A2:B4"><sortCondition sortBy="cellColor" ref="B1:B4" dxfId="0"/></sortState>"#,
         r#"<filterColumn colId="0"/><filterColumn colId="0"/>"#,
         r#"<filterColumn colId="0" vendor="keep"/>"#,
     ];
     for (supported, body) in
-        std::iter::once((true, supported)).chain(malformed.into_iter().map(|s| (false, s)))
+        [(true, supported), (true, remembered)].into_iter().chain(malformed.into_iter().map(|s| (false, s)))
     {
         let source = format!(
             r#"<autoFilter xmlns:xr="http://schemas.microsoft.com/office/spreadsheetml/2014/revision" xr:uid="{{01234567-89AB-CDEF-0123-456789ABCDEF}}" ref="A1:B4">{body}</autoFilter>"#
@@ -34143,6 +34145,16 @@ fn dc_971p_37__default_button_columns_and_unread_metadata_keep_one_filter_route(
             part_text(&saved, "xl/worksheets/sheet1.xml")
                 .contains("01234567-89AB-CDEF-0123-456789ABCDEF")
         );
+        if body == remembered {
+            let written = part_text(&saved, "xl/worksheets/sheet1.xml");
+            for part in [
+                r#"<filterColumn colId="0" hiddenButton="1"/>"#,
+                r#"<filterColumn colId="1" showButton="0">"#,
+                r#"<sortState ref="A2:B4"><sortCondition descending="1" ref="B1:B4"/><sortCondition ref="A1:A4"/></sortState>"#,
+            ] {
+                assert!(written.contains(part), "{part} in {written}");
+            }
+        }
         let mut reopened = session(&saved);
         let t = reopened.host().sheets()[0].id();
         assert!(reopened.dispatch(SkinIntent::Recalculate).accepted());
@@ -34152,6 +34164,21 @@ fn dc_971p_37__default_button_columns_and_unread_metadata_keep_one_filter_route(
                 .as_number(),
             Some(0.)
         );
+        if body == remembered {
+            // `VisibleDropDown` goes with a condition, in one step; a header without its arrow has no list.
+            assert_eq!(calc_host::filter_header_area(reopened.host(), at(t, "A1")), None);
+            let area = GridArea::new(at(t, "A1"), at(t, "B4")).unwrap();
+            let change = |shown| F::WithButton {
+                column: 1,
+                shown,
+                change: Box::new(F::EnableColumn { area, column: 1, criteria: None }),
+            };
+            for shown in [true, false] {
+                let revision = reopened.host().revision().get();
+                assert!(reopened.dispatch(SkinIntent::Command(W::AutoFilter { sheet: t, revision, change: change(shown) })).accepted());
+                assert_eq!(calc_host::filter_header_area(reopened.host(), at(t, "A1")).is_some(), shown);
+            }
+        }
         let revision = reopened.host().revision().get();
         assert!(
             reopened

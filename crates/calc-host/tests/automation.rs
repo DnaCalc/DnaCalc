@@ -23373,10 +23373,10 @@ fn dc_6q9t4__advanced_filter_guards_its_destination_not_its_source() {
 }
 
 /// rw12 finding 7 (dc-6q9t4, dc-5oumk): Protect's Allow* arguments (5..16) are stored and the sheet protects;
-/// UserInterfaceOnly on an already-protected sheet is not modelled and is refused typed (dc-ml3k0).
+/// UserInterfaceOnly on an already-protected sheet without a password protects it so from then on.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_6q9t4__protect_allow_arguments_and_user_interface_only_are_refused_typed() {
+fn dc_6q9t4__protect_takes_the_allow_arguments_and_user_interface_only() {
     let (_host, model, _) = blank_report();
     let sheets = worksheets(&model);
     let sheet = obj(invoke(&model, &sheets, "Item", vec![AutoValue::I4(1)]).unwrap());
@@ -23399,24 +23399,16 @@ fn dc_6q9t4__protect_allow_arguments_and_user_interface_only_are_refused_typed()
         invoke_kind(&model, &sheet, "Unprotect", InvokeKind::Method, vec![]).unwrap();
     }
     protect(vec![]).unwrap();
-    let r = protect(vec![
+    assert!(!flag("ProtectionMode"));
+    protect(vec![
         AutoValue::Missing,
         AutoValue::Missing,
         AutoValue::Missing,
         AutoValue::Missing,
         AutoValue::Bool(true),
-    ]);
-    assert!(
-        matches!(
-            r,
-            Err(AutoError::NotModelled {
-                owner: "dc-ml3k0",
-                ..
-            })
-        ),
-        "{r:?}"
-    );
-    assert!(!flag("ProtectionMode"));
+    ])
+    .unwrap();
+    assert!(flag("ProtectionMode") && flag("ProtectContents"));
 }
 
 /// dc-ml3k0 (ww22 allow/observations.jsonl, Excel 16.0.20625.20108): Protect again with the same Password re-protects
@@ -23789,13 +23781,15 @@ fn dc_p7gpy_refusals_cite_open_beads() {
         "Workbooks.Add without factory must cite dc-oxh8w.75: {add_book:?}"
     );
 
-    // 4. autofilter.rs: host refusal on merged range -> dc-oxh8w.43 (was closed dc-0f1k.24)
+    // 4. autofilter.rs: a filter over merged cells is one like any other; a field of a data type -> dc-3zb90
     let merged = range(&model, "D1:E2");
     invoke_kind(&model, &merged, "Merge", InvokeKind::Method, vec![]).unwrap();
-    let af = invoke_kind(&model, &merged, "AutoFilter", InvokeKind::Method, vec![]);
+    let missing = || AutoValue::Missing;
+    let of_field = vec![AutoValue::I4(1), AutoValue::text("X"), missing(), missing(), missing(), AutoValue::text("Name")];
+    let af = invoke_kind(&model, &merged, "AutoFilter", InvokeKind::Method, of_field);
     assert!(
-        matches!(&af, Err(AutoError::NotModelled { owner, .. }) if *owner == "dc-oxh8w.43"),
-        "Range.AutoFilter host refusal must cite dc-oxh8w.43: {af:?}"
+        matches!(&af, Err(AutoError::NotModelled { owner, .. }) if *owner == "dc-3zb90"),
+        "Range.AutoFilter with SubField must cite dc-3zb90: {af:?}"
     );
 
     // 5. application.rs: Application.Calculation inside invocation without UserView.settings -> dc-1nbp.6 (was closed dc-oxh8w.52)

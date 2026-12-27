@@ -506,7 +506,7 @@ impl WorkbookAutomation {
     }
 
     /// The workbook's connections and query tables, as set since opening, else the file's.
-    fn held_queries(&self, target: &ObjectRef) -> Result<Queries, AutoError> {
+    pub(super) fn held_queries(&self, target: &ObjectRef) -> Result<Queries, AutoError> {
         let mut found = Queries::default();
         self.with_target(target, |access, _| {
             let Access::Session(session, _) = access else { return Err(failed()) };

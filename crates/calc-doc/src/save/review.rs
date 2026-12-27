@@ -27,6 +27,7 @@ const VML_REL: &str =
 const REL_ATTR: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const XR: &str = "http://schemas.microsoft.com/office/spreadsheetml/2014/revision";
 const VML: &str = "urn:schemas-microsoft-com:vml";
+const OFFICE: &str = "urn:schemas-microsoft-com:office:office";
 const EXCEL: &str = "urn:schemas-microsoft-com:office:excel";
 
 pub(crate) fn sources(
@@ -970,8 +971,12 @@ fn finish_vml(
     opened: &BTreeMap<(u32, u32), NoteBox>,
     out: &mut Changes,
 ) -> Result<(), SaveRefusal> {
-    let name = related(package, sheet, "/vmlDrawing")
-        .unwrap_or_else(|| new_part(package, out, workbook, "drawings", "vml"));
+    // A sheet has one legacy drawing: this save may have made it already, for the sheet's first control.
+    let name = match related(package, sheet, "/vmlDrawing") {
+        Some(name) => name,
+        None => super::controls_new::current_drawing(package, sheet, out)?
+            .unwrap_or_else(|| new_part(package, out, workbook, "drawings", "vml")),
+    };
     let empty=b"<xml xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"urn:schemas-microsoft-com:office:excel\"></xml>";
     let xml = parts::current_part(package, out, &name, empty)?;
     let xml = if moves.is_empty() {
@@ -993,6 +998,8 @@ fn finish_vml(
     let mut positions = BTreeSet::new();
     let mut ids = BTreeSet::new();
     let mut types = BTreeSet::new();
+    // The drawing's first block of 1,024 identifiers.
+    let mut block = 1u32;
     while let Some((event, span)) = reader.next()? {
         if let XmlEvent::Start(e) = event {
             if let Some(id) = e.attribute("id") {
@@ -1000,6 +1007,15 @@ fn finish_vml(
                 if e.name.is(VML, "shapetype") {
                     types.insert(id.to_owned());
                 }
+            }
+            // A control has its name in `id` and its number here.
+            if let Some(number) = e.attributes.iter().find(|own| own.name.is(OFFICE, "spid")) {
+                ids.insert(number.value.clone());
+            }
+            if e.name.is(OFFICE, "idmap")
+                && let Some(first) = e.attribute("data").and_then(|blocks| blocks.split(',').next()?.trim().parse().ok())
+            {
+                block = first;
             }
             if e.name.is(VML, "shape") {
                 let end = reader.element_end()?;
@@ -1069,7 +1085,7 @@ fn finish_vml(
     };
     for note in notes {
         if positions.insert((note.at.row(), note.at.column())) {
-            let id = (1025u32..)
+            let id = (block * 1024 + 1..)
                 .map(|n| format!("_x0000_s{n}"))
                 .find(|id| !ids.contains(id))
                 .expect("shape identity");

@@ -25,6 +25,7 @@ mod slicers;
 mod sparkline;
 pub(crate) mod controls;
 mod controls_edit;
+mod controls_new;
 pub use conditional_bars::BarFill;
 pub use controls_edit::ActiveXPlace;
 pub use conditional::{
@@ -153,6 +154,41 @@ pub(crate) struct Edited {
     repairs: Vec<crate::LoadRepair>,
 }
 
+impl Edited {
+    /// The ActiveX controls of the file that `sheet` holds no more, by the identifiers of their shapes.
+    fn active_x_gone(&self, sheet: calc_doc_model::value::SheetId) -> BTreeSet<u32> {
+        if self.model.sheet_by_id(sheet).is_none() {
+            return BTreeSet::new();
+        }
+        let now = self.model.definitions().shapes(sheet);
+        self.base.definitions().shapes(sheet).iter()
+            .filter(|shape| shape.kept.as_deref() == Some("ActiveX control") && !now.iter().any(|held| held.id == shape.id))
+            .map(|shape| shape.id)
+            .collect()
+    }
+
+    /// The ActiveX controls that `sheet` holds and the file does not, as they are now.
+    fn active_x_new(&self, sheet: calc_doc_model::value::SheetId) -> Vec<crate::SheetActiveXControl> {
+        let now = self.model.definitions().shapes(sheet);
+        let mut new: Vec<_> = self.active_x.added.iter()
+            .filter(|(own, _)| *own == sheet)
+            .filter_map(|(_, control)| {
+                let shape = now.iter().find(|shape| shape.id == control.id)?;
+                Some(crate::SheetActiveXControl { name: shape.name.clone(), ..control.clone() })
+            })
+            .collect();
+        for control in &mut new {
+            if let Some(state) = control.data_part.as_ref().and_then(|part| self.active_x.states.get(part)) {
+                control.data = Some(state.clone());
+            }
+            if let Some(place) = self.active_x.places.get(&(sheet, control.id)) {
+                place.put_on(control);
+            }
+        }
+        new
+    }
+}
+
 /// The ActiveX controls that changed since the load.
 #[derive(Clone, Debug, Default)]
 pub struct ActiveXChanges {
@@ -160,6 +196,8 @@ pub struct ActiveXChanges {
     pub states: BTreeMap<String, Vec<u8>>,
     /// Where they stand, by sheet and [`crate::SheetActiveXControl::id`].
     pub places: BTreeMap<(calc_doc_model::value::SheetId, u32), ActiveXPlace>,
+    /// The ones that are not in the file; each has its name from its drawing object, and doesn't count without one. Of `places` and `states` the later state counts, as for the others.
+    pub added: Vec<(calc_doc_model::value::SheetId, crate::SheetActiveXControl)>,
 }
 
 impl DocumentSnapshot {
@@ -1762,6 +1800,12 @@ pub fn prepare_save(
             if snapshot.edit.as_ref().is_some_and(|edit| !edit.active_x.places.is_empty()) {
                 return Err(refusal("a control that moved".to_owned()));
             }
+            if snapshot.edit.as_ref().is_some_and(|edit| edit.sheets.iter().any(|sheet| !edit.active_x_gone(sheet.id()).is_empty())) {
+                return Err(refusal("a control that was deleted".to_owned()));
+            }
+            if snapshot.edit.as_ref().is_some_and(|edit| edit.model.sheets().iter().any(|sheet| !edit.active_x_new(sheet.id()).is_empty())) {
+                return Err(refusal("a control that a macro made".to_owned()));
+            }
             let mut formulas_removed = false;
             if changes.touches_parts() {
                 let edit = snapshot.edit.as_ref().ok_or_else(|| refusal("a changed part".to_owned()))?;
@@ -1838,14 +1882,22 @@ pub fn prepare_save(
         }
     }
     if let Some(edit) = snapshot.edit.as_ref().filter(|_| policy.format != SaveFormat::Xlsb) {
-        for sheet in edit.sheets.iter() {
+        for sheet in sheets::expanded(package, &edit.workbook_part, &edit.sheets, &edit.model) {
             let places: BTreeMap<_, _> = edit.active_x.places.iter()
-                .filter(|((own, _), _)| *own == sheet.id())
+                .filter(|((own, id), _)| *own == sheet.id() && !edit.active_x.added.iter().any(|(at, new)| at == own && new.id == *id))
                 .map(|((_, id), place)| (*id, place))
                 .collect();
             let part = sheet.part().name();
             if !places.is_empty() && !changes.removed.iter().any(|removed| removed == part) {
                 controls_edit::place_active_x(package, part, &places, &mut changes)?;
+            }
+            let gone = edit.active_x_gone(sheet.id());
+            if !gone.is_empty() && !changes.removed.iter().any(|removed| removed == part) {
+                controls_edit::drop_active_x(package, &edit.workbook_part, part, &gone, &mut changes)?;
+            }
+            let new = edit.active_x_new(sheet.id());
+            if !new.is_empty() && !changes.removed.iter().any(|removed| removed == part) {
+                controls_new::add(package, &edit.workbook_part, part, &new, &mut changes)?;
             }
         }
     }

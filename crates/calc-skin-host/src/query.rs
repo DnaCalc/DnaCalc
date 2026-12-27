@@ -2921,6 +2921,10 @@ fn geometry_with_plan(
         show_grid_lines: view.and_then(|v| v.show_grid_lines),
         hide_headings: view.as_ref().and_then(|v| v.show_row_col_headers) == Some(false),
         auto_filter_areas: filters.clone().map(|filter| Area::of(filter.area)).collect(),
+        no_filter_arrows: filters.clone().flat_map(|filter| {
+            let Key(slot, generation, row, _) = Key::of(filter.area.first());
+            filter.hidden_buttons.union(&filter.merged_buttons).map(move |&col| Key(slot, generation, row, col))
+        }).collect(),
         filtered_headers: filters.flat_map(|filter| {
             let Key(slot, generation, row, _) = Key::of(filter.area.first());
             filter.columns.keys().map(move |&col| Key(slot, generation, row, col))
