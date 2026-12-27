@@ -1227,3 +1227,27 @@ In the atlas canary 0 of 4,096 random rows differed under each control
 word. In the walk, 0 of the 3,072 modelled rows differed under each of RN,
 RD and RU. The guard excludes 1,024 rows. Special encodings and extended
 underflow and overflow are outside these claims.
+
+## Intel results at the extended exponent limits (2026-12-27)
+
+A normal significand rounded to 64 bits and then shifted into the
+subnormal range can round twice. Round once at the final exponent,
+retaining a carry into the least normal. On overflow, directed rounding
+toward zero in magnitude gives the greatest finite magnitude. FPTAN
+returns the tiny input itself, normalizing a pseudo-denormal.
+
+On INTEL-6-60 each set below starts SplitMix64 at `0x8c01` and has
+65,536 inputs with random significands and signs. Count a row once
+if RN, RD or RU differs. The baseline is the ordinary-input model
+above, which flushes extended subnormal results.
+
+| Instruction | Sets | Rows | Before | After |
+|---|---|---:|---:|---:|
+| F2XM1 | Subnormal x, then x in the lowest three normal binades | 131,072 | 75,358 | 0 |
+| FPTAN | Subnormal x | 65,536 | 65,536 | 0 |
+| FPATAN | Subnormal y, tiny normal y divided by a larger x, very widely separated exponents | 196,608 | 147,146 | 0 |
+| FYL2X | Subnormal y, tiny normal y with x near 1, y in the top four binades with x at least 2^10 | 196,608 | 164,108 | 0 |
+| FYL2XP1 | Subnormal x, tiny normal x with small y, very small normal x and y | 196,608 | 133,800 | 0 |
+
+These are value comparisons with exceptions masked. No Excel chain
+needs this range. The AMD product still rounds as before.

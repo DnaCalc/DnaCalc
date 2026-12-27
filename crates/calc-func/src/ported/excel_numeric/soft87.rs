@@ -19,8 +19,9 @@
 //! operation and chain by chain (see `tests`).
 //!
 //! # Range
-//! Results stay inside the extended exponent range in every chain Excel runs; an extended result
-//! below `2^-16382` is flushed to zero (the hardware would give an extended subnormal), and
+//! Results stay inside the normal extended exponent range in every chain Excel runs. The Intel
+//! transcendental value models also handle extended subnormal results. Other operations flush
+//! extended results below `2^-16382` to zero.
 //! `FPREM1` reduces in one exact step whatever the exponent difference (the hardware reports the
 //! quotient bits of its last partial step, which can differ when the difference is 64 or more).
 
@@ -1485,6 +1486,25 @@ fn transcendental_cw(cw: u16) -> u16 {
     cw | 0x0300
 }
 
+/// Round once to the extended format, including subnormal results, for
+/// Intel transcendentals. The precision control field does not apply.
+fn round_intel(neg: bool, e: i32, m: u128, sticky: bool, cw: u16) -> Ext80 {
+    let rc = rc_of(cw);
+    if e < 1 - BIAS {
+        // A carry out of the 63 fraction bits makes the least normal.
+        let shift = 64 + (1 - BIAS - e) as u32;
+        let sig = round_shift(m, shift, sticky, neg, rc) as u64;
+        return pack_raw(neg, (sig >> 63) as u16, sig);
+    }
+    if e > BIAS {
+        return match (rc, neg) {
+            (Rc::Zero, _) | (Rc::Down, false) | (Rc::Up, true) => pack_raw(neg, 0x7ffe, u64::MAX),
+            _ => inf(neg),
+        };
+    }
+    round_pack(neg, e, m, sticky, 64, rc)
+}
+
 /// `FYL2X` as `log2(x)` cut toward zero to its `bits` leading bits, multiplied by `y` exactly,
 /// the product rounded once under `cw`. `bits` is between 65 and 96. The first form of
 /// the Intel model: the tests show with it which recorded rows need the hardware's own steps.
@@ -1659,7 +1679,7 @@ fn fyl2x_intel(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
     if yu.class != Class::Finite || xu.class != Class::Finite || xu.neg || one {
         return ext_fyl2x(y, x, cw);
     }
-    fyl2x_times_cut(&yu, fyl2x_intel_log2(&xu), cw, 67)
+    fyl2x_times_intel(&yu, fyl2x_intel_log2(&xu), cw)
 }
 
 /// Intel FYL2XP1. Near zero, forming 2 + x at 67 bits can lose low bits
@@ -1681,11 +1701,22 @@ fn fyl2xp1_intel(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
     } else {
         fyl2x_intel_table(cut67(Big::from_u64(1).add(f)))
     };
-    fyl2x_times_cut(&yu, log2, cw, 67)
+    fyl2x_times_intel(&yu, log2, cw)
 }
 
 /// `log2` cut toward zero to its `bits` leading bits, times `y` exactly, rounded once.
 fn fyl2x_times_cut(yu: &Unpacked, log2: Big, cw: u16, bits: u32) -> Ext80 {
+    let (e, m, sticky) = fyl2x_product(yu, log2, bits);
+    round_pack(yu.neg != log2.neg, e, m, sticky, precision_of(cw), rc_of(cw))
+}
+
+fn fyl2x_times_intel(yu: &Unpacked, log2: Big, cw: u16) -> Ext80 {
+    let (e, m, sticky) = fyl2x_product(yu, log2, 67);
+    round_intel(yu.neg != log2.neg, e, m, sticky, cw)
+}
+
+/// Normalized exponent, significand and sticky bit before the final rounding.
+fn fyl2x_product(yu: &Unpacked, log2: Big, bits: u32) -> (i32, u128, bool) {
     // The cut logarithm is `l * 2^(log2.e + 1 - bits)`, `l` an integer of `bits` bits.
     let l = log2.m >> (128 - bits);
     // The exact product `yu.sig * l`, up to `64 + bits` bits, as two 128-bit halves.
@@ -1706,14 +1737,7 @@ fn fyl2x_times_cut(yu: &Unpacked, log2: Big, cw: u16, bits: u32) -> Ext80 {
     };
     // value = product * 2^(yu.exp - 63 + log2.e + 1 - bits), leading bit at `top`.
     let e = top + yu.exp + log2.e - 62 - bits as i32;
-    round_pack(
-        yu.neg != log2.neg,
-        e,
-        m,
-        sticky,
-        precision_of(cw),
-        rc_of(cw),
-    )
+    (e, m, sticky)
 }
 
 /// Round a Big intermediate to 68 significant bits, nearest-even.
@@ -1866,7 +1890,7 @@ fn f2xm1_cut67(x: &Ext80, cw: u16) -> Ext80 {
     if u.exp < -68 {
         // Below 2^-68 the result is the product itself, rounded once (it has 130 significant
         // bits, so the cut 128 never sits on a tie).
-        return t.to_ext(cw);
+        return round_intel(t.neg, t.e, t.m, true, cw);
     }
     let t = cut67(t);
     // e^t - 1 = t + Q, Q = t^2/2 + (the odd terms) + (the even terms), in the processor's steps:
@@ -2340,14 +2364,7 @@ fn fpatan_table32(yu: &Unpacked, xu: &Unpacked, cw: u16) -> Option<Ext80> {
         (true, true) => (pi67(0).sub(cut67(fpatan_angle_intel(yu, xu).0)), false),
         (true, false) => (pi67(-1).add(cut67(fpatan_angle_intel(xu, yu).0)), false),
     };
-    Some(round_pack(
-        yu.neg,
-        v.e,
-        v.m,
-        inexact,
-        precision_of(cw),
-        rc_of(cw),
-    ))
+    Some(round_intel(yu.neg, v.e, v.m, inexact, cw))
 }
 
 /// The Intel FPATAN: the table path where it is measured, else the exact rounding.
@@ -2541,6 +2558,11 @@ fn sincos_reduced_intel(r: Big, paired: bool) -> ((Big, bool), (Big, bool)) {
     ((if r.neg { s.0.neg() } else { s.0 }, s.1), c)
 }
 
+/// A subnormal stays as supplied. A pseudo-denormal becomes a normal.
+fn tiny_angle_intel(x: &Ext80, u: &Unpacked) -> Ext80 {
+    if u.exp < 1 - BIAS { *x } else { pack(u.neg, u.exp, u.sig) }
+}
+
 /// FSIN, FCOS and FSINCOS. The signs and the exchange of sine and cosine precede
 /// directed rounding.
 fn sincos_intel(x: &Ext80, cw: u16, paired: bool) -> (Ext80, Ext80) {
@@ -2556,8 +2578,7 @@ fn sincos_intel(x: &Ext80, cw: u16, paired: bool) -> (Ext80, Ext80) {
     }
     if u.exp < -68 {
         // All roundings give the operand (including a subnormal) and one.
-        let sin = if u.exp < 1 - BIAS { *x } else { pack(u.neg, u.exp, u.sig) };
-        return (sin, ext_one());
+        return (tiny_angle_intel(x, &u), ext_one());
     }
     let (r, k) = reduce_quadrant_66(&u);
     let (s, c) = sincos_reduced_intel(r, paired);
@@ -2584,7 +2605,7 @@ fn fptan_intel(x: &Ext80, cw: u16) -> Ext80 {
     }
     if u.exp < -68 {
         // Below 2^-68 the operand itself, with pseudo-denormals normalized.
-        return round_pack(u.neg, u.exp, (u.sig as u128) << 64, false, precision_of(cw), rc_of(cw));
+        return tiny_angle_intel(x, &u);
     }
     let (r, odd) = reduce_half_pi_66(&u);
     let ((s, _), (c, _)) = sincos_reduced_intel(r, true);
@@ -2761,6 +2782,27 @@ mod tests {
         let mut b = [0u8; 16];
         b[..10].copy_from_slice(&x.0);
         u128::from_le_bytes(b)
+    }
+
+    /// INTEL-6-60. At the smallest subnormal, a half-unit ratio, and overflow.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn intel_rounds_at_the_extended_exponent_limits() {
+        let least = ext_const(0, 1);
+        let negative = pack_raw(true, 0, 3);
+        let greatest = ext_const(0x7ffe, u64::MAX);
+        let two = ext_from_f64(2.0);
+        let four = ext_from_f64(4.0);
+        for cw in [0x133f, 0x173f, 0x1b3f] {
+            let up = cw == 0x1b3f;
+            let down = cw == 0x173f;
+            assert_eq!(intel::ext_tan(&negative, cw), negative);
+            assert_eq!(intel::ext_f2xm1(&least, cw), if down { zero(false) } else { least });
+            assert_eq!(intel::ext_fpatan(&least, &two, cw), if up { least } else { zero(false) });
+            assert_eq!(intel::ext_fyl2xp1(&ext_one(), &least, cw), ext_const(0, 1 + u64::from(up)));
+            assert_eq!(intel::ext_fyl2x(&least, &two, cw), least);
+            assert_eq!(intel::ext_fyl2x(&greatest, &four, cw), if down { greatest } else { inf(false) });
+        }
     }
 
     /// The hardware's transcendental instructions ignore precision control (SDM vol. 1 8.1.5.2,
