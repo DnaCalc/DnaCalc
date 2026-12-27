@@ -149,7 +149,7 @@ impl WorkbookAutomation {
         handlers.on("Worksheet", "DisplayAutomaticPageBreaks", Get, |m, t, c| m.invoke_named(t, "DisplayPageBreaks", Get, &c.args));
         handlers.on("Worksheet", "DisplayAutomaticPageBreaks", Put, |m, t, c| m.invoke_named(t, "DisplayPageBreaks", Put, &c.args));
         handlers.on("Range", "CalculateRowMajorOrder", Method, |m, t, c| {
-            m.invoke_named(t, "Calculate", Method, &c.args)?;
+            m.calculate_row_major(t, c)?;
             Ok(AutoValue::Null)
         });
         // Range.Sort with its arguments in another order; the method of sorting comes first.

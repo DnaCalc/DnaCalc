@@ -1,0 +1,49 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "row-major-text-tables",
+ "shape": [
+  "order"
+ ],
+ "description": "A summary above the rows it adds up, as in reports with totals at the top.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Grid",
+    "cells": {
+     "A1": "total",
+     "B1": "=SUM(B3:B8)",
+     "C1": "=B1/2",
+     "A2": 3
+    },
+    "fill": [
+     [
+      "B3:B8",
+      "=ROW()*A$2+B2*0"
+     ]
+    ]
+   }
+  ]
+ },
+ "steps": [
+  [
+   "calc-mode",
+   "manual"
+  ],
+  [
+   "set",
+   "Grid!A2",
+   5
+  ],
+  [
+   "calculate-row-major",
+   "Grid!A1:C8"
+  ],
+  [
+   "calculate-row-major",
+   "Grid!A1:C8"
+  ],
+  [
+   "calculate"
+  ]
+ ]
+}

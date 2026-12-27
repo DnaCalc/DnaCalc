@@ -1,0 +1,59 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "lifted-text-arrays",
+ "shape": [
+  "lifting"
+ ],
+ "description": "The same limit in cells: a spill, a legacy array formula, and a text in a range chosen by an array index.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Grid",
+    "cells": {
+     "A1": 255,
+     "A2": "=REPT(\"x\",A1)",
+     "A3": "key",
+     "A4": "other",
+     "A5": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+     "A6": 1,
+     "A7": 2,
+     "A8": "=REPT(\"ab\",A1/2)",
+     "A9": "=REPT(UNICHAR(128512),(A1-1)/2)",
+     "C1": "=CHOOSE({1,2},A2:A5,A3:A6)",
+     "F1": "=CHOOSE({1;2},A5,\"y\")",
+     "I1": "=CHOOSE(A6,A2:A5,\"y\")"
+    },
+    "arrays": [
+     [
+      "G1:G2",
+      "=CHOOSE({1;2},A2,\"y\")"
+     ],
+     [
+      "H1:H2",
+      "=CHOOSE({1;2},A2:A3,A4:A5)"
+     ]
+    ]
+   }
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "Grid!A1",
+   256
+  ],
+  [
+   "set",
+   "Grid!A1",
+   258
+  ],
+  [
+   "set",
+   "Grid!A1",
+   254
+  ],
+  [
+   "calculate-full"
+  ]
+ ]
+}

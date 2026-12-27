@@ -1874,12 +1874,15 @@ pub(crate) fn apply(
             let selection = EvalSelection::ForceAll;
             send(session, SkinIntent::Calculate { scope, selection }, drive)
         }
-        // CalcHost currently forwards CalculateRowMajorOrder to Range.Calculate
-        // (automation/small_members.rs). Keep the distinct step so that when the
-        // product gives it its own intent, replay can follow that change too.
-        Step::CalculateRange { range } | Step::CalculateRowMajor { range } => {
+        // Range.Calculate.
+        Step::CalculateRange { range } => {
             let areas = vec![area_of(session.host(), range)?];
             send(session, SkinIntent::CalculateRange { areas }, drive)
+        }
+        // Range.CalculateRowMajorOrder, by the call the object model makes.
+        Step::CalculateRowMajor { range } => {
+            let areas = [area_of(session.host(), range)?];
+            session.calculate_row_major(&areas, |session, receipt| received(session, receipt, drive))
         }
         // Application.CalculateFull.
         Step::CalculateFull => {

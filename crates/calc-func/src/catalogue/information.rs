@@ -471,7 +471,10 @@ fn na(_: &[CalcValue], _: &mut EvalServices<'_>) -> Result<CalcValue, FunctionFa
     Ok(CalcValue::error(WorksheetErrorCode::NA))
 }
 
-/// ERROR.TYPE: the number of an error ([`error_type_number`]), and #N/A for any other value.
+/// ERROR.TYPE: the number of an error ([`error_type_number`]), and #N/A for any other value. Text of more than 255
+/// UTF-16 code units is read as #VALUE!, so it gives 3, as a single value, in a range and in an array (Excel
+/// 16.0.20729, 27 December 2026, engine cases lifted-text-readers and lifted-text-fresh: `=ERROR.TYPE(A2)` is 3 with
+/// 256 or 300 characters in A2, #N/A with 254 or 255), while ISERROR and the other IS functions take the text whole.
 fn error_type(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
@@ -479,6 +482,9 @@ fn error_type(
     let site = Site::new(ERROR_TYPE, services);
     let step = scalar(&site, &arguments[0]).and_then(|core| match core {
         CoreRef::Error(code) => Ok(CalcValue::number(f64::from(error_type_number(code)))),
+        CoreRef::Text(text) if text.len_utf16_code_units() > 255 => {
+            Ok(CalcValue::number(f64::from(error_type_number(WorksheetErrorCode::Value))))
+        }
         _ => Err(Exit::Error(WorksheetErrorCode::NA)),
     });
     Site::finish(step)
