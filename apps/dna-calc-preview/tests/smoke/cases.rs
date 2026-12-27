@@ -28865,6 +28865,34 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("[data-cell=C5]", "gh"), Check::Text("mode", "Ready"), Check::Absent("[data-dnacalc=refusal]")],
     },
+    // dc-p1ef1.21
+    Case {
+        name: "Classic comes back to a sheet that was left right after Ctrl+Home with that cell in view",
+        actions: &[
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Click("new-sheet"),
+            Action::Wait(Check::Text("[aria-label='Worksheets'] [aria-current=true]", "Sheet2")),
+            Action::Click("[aria-label='Worksheets'] button:nth-of-type(1)"),
+            Action::Wait(Check::Text("[aria-label='Worksheets'] [aria-current=true]", "Sheet1")),
+            Action::Typed("\u{e00f}\u{e00f}\u{e00f}", 0),
+            Action::Wait(Check::Js("the sheet is far down and its place is known", r#"(() => {
+                const below = document.querySelector('[data-dnacalc=grid]').scrollTop > 300 && !document.querySelector('[data-cell=A1]');
+                window.dnaBelow = below ? window.dnaBelow ?? performance.now() : undefined;
+                return below && performance.now() - window.dnaBelow > 600;
+            })()"#)),
+            // In one turn of the page: the key, and then the other sheet.
+            Action::Wait(Check::Js("Ctrl+Home and at once the other sheet", r#"(() => {
+                document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', ctrlKey: true, bubbles: true, cancelable: true }));
+                document.querySelectorAll("[aria-label='Worksheets'] button[data-sheet-tab]")[1].click();
+                return true;
+            })()"#)),
+            Action::Wait(Check::Text("[aria-label='Worksheets'] [aria-current=true]", "Sheet2")),
+            Action::Click("[aria-label='Worksheets'] button:nth-of-type(1)"),
+            Action::Wait(Check::Text("[aria-label='Worksheets'] [aria-current=true]", "Sheet1")),
+            Action::Wait(Check::Value("name-box", "A1")),
+        ],
+        checks: &[Check::Rendered("[data-cell=A1]", true)],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -28877,7 +28905,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 737;
+const DIALOG_CASES: usize = 738;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -33645,4 +33673,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-click-behind-keys", 734),
     dialog_single_case("classic-keys-leave-entry", 735),
     dialog_single_case("classic-keys-to-next-sheet", 736),
+    dialog_single_case("classic-sheet-place-after-key", 737),
 ];

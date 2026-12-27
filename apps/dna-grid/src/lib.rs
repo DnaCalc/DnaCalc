@@ -2890,6 +2890,9 @@ fn worksheet(
                 && !session.scroll_lock()
             {
                 let same_sheet = previous.is_some_and(|previous| (previous.0, previous.1) == (at.0, at.1));
+                if same_sheet {
+                    paging::moved(session, at);
+                }
                 if same_sheet && paging::has_the_view(session) {
                     paging::keep(session, at);
                     return Some(at);
