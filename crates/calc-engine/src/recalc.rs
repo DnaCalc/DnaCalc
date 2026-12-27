@@ -2975,7 +2975,6 @@ mod parallel {
         observer: &dyn ReadObserver,
     ) -> bool {
         state.threads > 1
-            && work.interest.is_empty()
             && !work.has_fences
             && work.suspended.is_empty()
             && work.local.activation.is_none()
