@@ -2871,7 +2871,7 @@ impl ReferenceReader for WorkbookReader<'_> {
     }
 
     /// What SUBTOTAL and AGGREGATE leave out of `area`: the cells whose bound formula calls
-    /// SUBTOTAL or AGGREGATE, and the rows the snapshot holds hidden, by hand or by a filter
+    /// SUBTOTAL or AGGREGATE and those it fills, and the rows the snapshot holds hidden, by hand or by a filter
     /// ([`calc_doc_model::Definitions::hidden_rows`]); a row the snapshot does not list is visible.
     fn subtotal_exclusions(&mut self, area: GridArea) -> Option<SubtotalExclusions> {
         let view = self.view;
@@ -2885,6 +2885,16 @@ impl ReferenceReader for WorkbookReader<'_> {
                 .collect(),
             ..SubtotalExclusions::default()
         };
+        // The cells that such a formula fills are left out as its own cell is: under `=BYROW(A2:A4,
+        // LAMBDA(r,SUBTOTAL(9,r)))` in B1, `=SUBTOTAL(9,B2:B3)` is 0 (Excel 16.0.20729, engine case
+        // creator-nest-spill).
+        let filled = view.spills.meeting(area).into_iter().chain(view.state.spills.meeting(area));
+        for spill in filled.filter(|spill| view.state.subtotal_cells.contains(&spill.anchor())) {
+            let part = area.intersection(spill.area()).into_iter().flat_map(crate::data_table::cells_of);
+            exclusions.nested_subtotals.extend(part.filter(|at| {
+                matches!(view.spill_at_any(*at), Ok(Some(filling)) if filling.anchor() == spill.anchor())
+            }));
+        }
         for (row, why) in view.inputs.definitions().hidden_rows(
             area.sheet(),
             area.first().row(),
