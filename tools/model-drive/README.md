@@ -16,7 +16,7 @@ Drives one workbook as a program drives one: inputs in, calculate, answers out, 
 }
 ```
 
-`setup` holds steps done once before the first repetition. `each` is one repetition. `whole` is read in full before the first repetition and after the last. `macros` allows the workbook's macros.
+`setup` holds steps done once before the first repetition. `each` is one repetition. `whole` is read in full before the first repetition and after the last. `macros` allows the workbook's macros. `addins` names XLL files that are loaded before the workbook.
 
 | step | what it does |
 |---|---|
@@ -44,6 +44,8 @@ A write under automatic calculation calculates before it returns, so its time ho
 | `excel:<window handle>` | the Excel that a session host started (`tools/excel-session`), and no other |
 
 `--library` names the DNA Calc library, `--processor` the processor its functions follow, `--threads` the calculation threads, `--repeat` replaces the case's own count.
+
+`--addins` is the folder with the XLLs that cases name; without it these cases are left out. Only the COM routes load an XLL. The `xll` models use our own fixture, which runs unchanged in Excel: `cargo build --release -p calc-xll-fixture --target x86_64-pc-windows-msvc`, copied to that folder as `fixture.xll`.
 
 Use the PC's own processor model (3 for an AMD) when the values are compared with that PC's Excel, and the default when only time matters.
 

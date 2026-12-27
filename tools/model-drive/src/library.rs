@@ -311,6 +311,10 @@ impl Program for Through {
         format!("DNA Calc library, processor {processor}")
     }
 
+    fn addin(&mut self, _: &Path) -> Result<(), String> {
+        Err("the C library loads no XLL".to_owned())
+    }
+
     fn open(&mut self, path: &Path) -> Result<(), String> {
         let path = wide(&path.to_string_lossy());
         let mut book = null_mut();

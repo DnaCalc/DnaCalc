@@ -27,8 +27,12 @@
 //! | udf | order lines priced by a macro's functions, one of cells and one of a range | changes a rate, reads the totals |
 //! | macro | a macro that runs scenarios over a cashflow: writes, calculates, reads, keeps | runs the macro |
 //! | events | a workbook whose macros watch every change and calculation | changes one line, reads what they noted |
+//! | watch | a class that watches the application's events, as an add-in does, over many lines | changes one line, reads what it noted |
+//! | table | order lines in a table, with structured references in its rows and in a report | changes one quantity, reads the report |
+//! | whatif | a loan's schedule under two what-if tables | changes the fee, reads both tables |
+//! | xll | an XLL's functions: numbers, a range, a reference, a call back into the program, some on every thread | changes a rate, reads the totals |
 
-use super::growth::{Content, Generated, Sheet, a1};
+use super::growth::{Content, Generated, Sheet, Table, a1};
 use calc_doc::{SourceModule, SourceModuleKind, document_project};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -54,7 +58,7 @@ impl Filling {
         self.0.insert((row, column), Content::Dynamic(escaped(text.as_ref())));
     }
     fn sheet(self, name: impl Into<String>) -> Sheet {
-        Sheet { name: name.into(), cells: self.0.into_iter().map(|((row, column), content)| (row, column, content)).collect() }
+        Sheet { name: name.into(), cells: self.0.into_iter().map(|((row, column), content)| (row, column, content)).collect(), table: None }
     }
 }
 
@@ -455,8 +459,10 @@ fn circular(years: u32) -> Model {
     for column in 3..years + 3 {
         let (c, p) = (a1(1, column).trim_end_matches('1').to_owned(), a1(1, column - 1).trim_end_matches('1').to_owned());
         s.number(3, column, 1200.0);
-        s.formula(4, column, format!("AVERAGE({p}2,{c}2)*$A$1"));
-        s.formula(2, column, format!("{p}2+{c}4-{c}3"));
+        // With a stored 0, as Excel writes: from a cell without a value the loop would be #VALUE! for ever.
+        for (row, text) in [(4, format!("AVERAGE({p}2,{c}2)*$A$1")), (2, format!("{p}2+{c}4-{c}3"))] {
+            s.0.insert((row, column), Content::Formula(text, 0.0));
+        }
     }
     let last = a1(2, years + 2);
     Model { sheets: vec![s.sheet("Debt")], iterate: true, macros: Vec::new(), drive: json!({"repeat": 200, "each": [["ramp", "Debt!A1", 0.05, 0.0005, 80], ["read", format!("Debt!C2:{last}")]]}) }
@@ -578,6 +584,153 @@ End Sub
     }
 }
 
+fn watch(rows: u32) -> Model {
+    let mut model = events(rows);
+    model.macros = vec![
+        module("Watching", SourceModuleKind::Standard, "\
+Private Watcher As Watch
+
+Public Sub StartWatching()
+    Set Watcher = New Watch
+    Set Watcher.App = Application
+End Sub
+"),
+        module("Watch", SourceModuleKind::Class, "\
+Public WithEvents App As Application
+Private Calculated As Long, Changed As Double
+
+Private Sub App_SheetCalculate(ByVal Sh As Object)
+    Calculated = Calculated + 1
+End Sub
+
+Private Sub App_SheetChange(ByVal Sh As Object, ByVal Target As Range)
+    If Sh.Name <> \"Lines\" Then Exit Sub
+    Changed = Changed + 1
+    App.EnableEvents = False
+    With Sh.Parent.Worksheets(\"Notes\")
+        .Range(\"A2\").Value = Changed
+        .Range(\"A3\").Value = Calculated
+        .Range(\"A4\").Value = Target.Row * 1000 + Target.Value
+    End With
+    App.EnableEvents = True
+End Sub
+"),
+    ];
+    model.drive["setup"] = json!([["run", "StartWatching"]]);
+    model
+}
+
+fn table(rows: u32) -> Model {
+    const PRODUCTS: u32 = 12;
+    let (mut s, mut r) = (Filling::default(), Filling::default());
+    let headers = &["Product", "Quantity", "Price", "Discount", "Amount", "Share"];
+    for (column, header) in (1..).zip(headers) {
+        s.text(1, column, *header);
+    }
+    for row in 2..=rows + 1 {
+        s.text(row, 1, format!("Product {}", 1 + (scattered(29, row) * f64::from(PRODUCTS)) as u32));
+        s.number(row, 2, 1.0 + (scattered(30, row) * 50.0).floor());
+        s.number(row, 3, (scattered(31, row) * 10_000.0).round() / 100.0);
+        s.number(row, 4, (scattered(32, row) * 20.0).floor() / 100.0);
+        s.formula(row, 5, "Lines[[#This Row],[Quantity]]*Lines[[#This Row],[Price]]*(1-Lines[[#This Row],[Discount]])");
+        s.formula(row, 6, "Lines[[#This Row],[Amount]]/Report!$B$1");
+    }
+    r.formula(1, 2, "SUM(Lines[Amount])");
+    r.formula(2, 2, "SUBTOTAL(101,Lines[Price])");
+    r.formula(3, 2, "INDEX(Lines[Product],MATCH(MAX(Lines[Amount]),Lines[Amount],0))");
+    r.formula(4, 2, "ROWS(Lines[#Data])+COLUMNS(Lines[[#Headers],[Quantity]:[Amount]])");
+    for product in 1..=PRODUCTS {
+        let row = product + 5;
+        r.text(row, 1, format!("Product {product}"));
+        r.formula(row, 2, format!("SUMIFS(Lines[Amount],Lines[Product],A{row})"));
+        r.formula(row, 3, format!("SUMIFS(Lines[Share],Lines[Product],A{row},Lines[Quantity],\">10\")"));
+        r.formula(row, 4, format!("COUNTIFS(Lines[Product],A{row})"));
+    }
+    let mut lines = s.sheet("Lines");
+    lines.table = Some(Table { name: "Lines", headers, last: rows + 1 });
+    let repeat = (400_000 / rows).clamp(10, 200);
+    Model {
+        sheets: vec![lines, r.sheet("Report")],
+        iterate: false,
+        macros: Vec::new(),
+        drive: json!({"repeat": repeat, "each": [["ramp", "Lines!B5", 1, 1, 90], ["read", format!("Report!B1:D{}", PRODUCTS + 5)]]}),
+    }
+}
+
+fn whatif(rows: u32) -> Model {
+    const MONTHS: u32 = 120;
+    let mut s = Filling::default();
+    for (row, (name, value)) in (1..).zip([("Amount", 250_000.0), ("Rate", 0.06), ("Fee", 12.5)]) {
+        s.text(row, 1, name);
+        s.number(row, 2, value);
+    }
+    s.formula(4, 2, format!("-PMT(B2/12,{MONTHS},B1)"));
+    for month in 1..=MONTHS {
+        let row = month + 5;
+        let before = if month == 1 { "$B$1".to_owned() } else { format!("C{}", row - 1) };
+        s.number(row, 1, f64::from(month));
+        s.formula(row, 2, format!("{before}*$B$2/12"));
+        s.formula(row, 3, format!("{before}+B{row}+$B$3-$B$4"));
+    }
+    s.formula(5, 2, format!("SUM(B6:B{})", MONTHS + 5));
+    // Rates down and amounts across; beside it, rates down with two results.
+    let filled = |s: &mut Filling, top: u32, left: u32, right: u32, attributes: &str| {
+        for row in top..top + rows {
+            for column in left..=right {
+                let first = (row, column) == (top, left);
+                let attributes = format!("ref=\"{}:{}\" {attributes}", a1(top, left), a1(top + rows - 1, right));
+                s.0.insert((row, column), if first { Content::Table(attributes, 0.0) } else { Content::Member(0.0) });
+            }
+        }
+    };
+    s.formula(1, 5, "B5");
+    for column in 6..=10 {
+        s.number(1, column, 100_000.0 * f64::from(column - 5));
+    }
+    s.formula(1, 13, "B5+B3");
+    s.formula(1, 14, format!("ROUND(C{},2)", MONTHS + 5));
+    for row in 2..=rows + 1 {
+        s.number(row, 5, 0.01 + f64::from(row) / 1_024.0);
+        s.number(row, 12, 0.02 + f64::from(row) / 1_024.0);
+    }
+    filled(&mut s, 2, 6, 10, "dt2D=\"1\" dtr=\"1\" r1=\"B1\" r2=\"B2\"");
+    filled(&mut s, 2, 13, 14, "r1=\"B2\"");
+    let read = format!("Loan!F2:N{}", rows + 1);
+    Model {
+        sheets: vec![s.sheet("Loan")],
+        iterate: false,
+        macros: Vec::new(),
+        drive: json!({"repeat": (600 / rows).clamp(10, 100), "each": [["ramp", "Loan!B3", 12.5, 0.25, 60], ["read", read]]}),
+    }
+}
+
+/// The functions are those of crates/calc-xll-fixture.
+fn xll(rows: u32) -> Model {
+    let mut s = Filling::default();
+    s.number(1, 8, 0.02);
+    for row in 1..=rows {
+        s.number(row, 1, (scattered(27, row) * 100_000.0).round() / 100.0);
+        s.number(row, 2, (scattered(28, row) * 1_000.0).round() / 8.0);
+        s.formula(row, 3, format!("_xll.MyAdd(A{row}*$H$1,B{row})"));
+        s.formula(row, 4, format!("_xll.MyThreadSafe(C{row})"));
+        if row % 10 == 0 {
+            s.formula(row, 5, format!("_xll.MyFpSum(C{}:D{row})", row - 9));
+            s.formula(row, 6, format!("_xll.MyCallbacks(C{row},D{row})"));
+            s.formula(row, 7, format!("_xll.MyReference(C{row})"));
+        }
+    }
+    for (row, column) in (2..).zip(["C", "D", "E", "F", "G"]) {
+        s.formula(row, 8, format!("SUM({column}1:{column}{rows})"));
+    }
+    let repeat = (40_000 / rows).clamp(5, 200);
+    Model {
+        sheets: vec![s.sheet("Calls")],
+        iterate: false,
+        macros: Vec::new(),
+        drive: json!({"repeat": repeat, "addins": ["fixture.xll"], "each": [["ramp", "Calls!H1", 0.02, 0.0005, 100], ["read", "Calls!H2:H6"]]}),
+    }
+}
+
 const SCENARIOS: &str = "\
 Public Sub RunScenarios()
     Dim inputs As Worksheet, summary As Worksheet, kept As Worksheet
@@ -603,7 +756,7 @@ End Sub
 type Make = fn(u32) -> Model;
 
 /// Each model with its sizes: small, middle and large. A size of 0 is left out.
-const MODELS: [(&str, Make, [u32; 3]); 19] = [
+const MODELS: [(&str, Make, [u32; 3]); 23] = [
     ("loan", |_| loan(), [1, 0, 0]),
     ("cashflow", |n| cashflow(n, 120), [1, 8, 60]),
     ("ledger", |n| ledger(n, false), [1_000, 20_000, 200_000]),
@@ -623,6 +776,10 @@ const MODELS: [(&str, Make, [u32; 3]); 19] = [
     ("udf", udf, [200, 5_000, 50_000]),
     ("macro", scenarios, [1, 8, 0]),
     ("events", events, [200, 20_000, 0]),
+    ("watch", watch, [200, 20_000, 0]),
+    ("table", table, [200, 5_000, 50_000]),
+    ("whatif", whatif, [5, 40, 0]),
+    ("xll", xll, [200, 5_000, 50_000]),
 ];
 const SIZES: [&str; 3] = ["s", "m", "l"];
 
@@ -698,9 +855,9 @@ mod tests {
     #[test]
     fn small_models_calculate_without_an_error() {
         for (name, make, scales) in MODELS {
-            let (generated, _) = make(scales[0]).generated();
-            if generated.macros.is_some() {
-                // This program has no macros: `model-drive` runs these.
+            let (generated, drive) = make(scales[0]).generated();
+            if generated.macros.is_some() || drive.get("addins").is_some() {
+                // This program has no macros and no XLL: `model-drive` runs these.
                 continue;
             }
             let mut host = HostState::open(Arc::new(MemorySource::new(generated.package())), &OpenPolicy::default(), HostOptions::default()).expect(name);
@@ -710,7 +867,7 @@ mod tests {
             let mut cells = Vec::new();
             for (at, sheet) in generated.sheets.iter().enumerate() {
                 for (row, column, content) in &sheet.cells {
-                    if matches!(content, Content::Uncalculated(_) | Content::Dynamic(_)) {
+                    if !matches!(content, Content::Number(_) | Content::Text(_)) {
                         cells.push(calc_host::value::CellKey::new(ids[at], *row, *column).unwrap());
                     }
                 }

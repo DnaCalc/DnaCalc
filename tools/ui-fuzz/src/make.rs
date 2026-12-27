@@ -197,6 +197,7 @@ impl Maker<'_> {
                 selected: self.list(),
                 headers: self.flag(),
                 style: None,
+                name: None,
             },
             2 => {
                 let at = self.key();
