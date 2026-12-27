@@ -320,7 +320,18 @@ Measured on 2026-12-24 on an **emulated** ARM processor (Linux, `qemu-aarch64`),
 So the rules of ARM arithmetic are not the problem. An emulator is not an M processor, though, and Linux is not macOS: Apple's compiler
 settings, linker and libraries, and the speed, are what the Mac has to show.
 
-Untried: everything on a real M processor, Rosetta, and Excel for Mac. Nobody here has seen a last bit of Excel for Mac.
+Measured on 2026-12-26 on a **real** M processor (M3 Ultra, macOS 27.3, Excel for Mac 16.118.1; reported in
+[issue 6](https://github.com/DnaCalc/DnaCalc/issues/6), not repeated by us):
+
+| | Result |
+|---|---|
+| 51,882 questions, the ARM build against the Intel build under Rosetta | as AMD and as Intel the same bits in all. As Default 133 differ in the last bits: there the Intel build uses Rosetta's x87 and the ARM build our AMD model |
+| Excel for Mac, `tools/arm-batch` | rounds **once**, 224 of 224, native and under Rosetta. So it is the program, not the processor |
+| Excel for Mac, SIN, COS, TAN, LN, EXP, ATAN | the bits of Apple's mathematics library, 281 of 281, both native (its ARM half) and under Rosetta (its x86-64 half) |
+| Excel for Mac, ASIN, ACOS, ACOTH | not Apple's `asin`, `acos`, `atanh(1/x)`: 44 of 66 agree native. Not explained |
+| Large arguments of COS and TAN, 25 questions | Excel for Windows is further from the true value, by up to 3e-11 of it: its answers are those of a reduction with pi of 64 bits (checked here with 300 bits). Excel for Mac has Apple's |
+
+Untried: the statistical and financial functions in Excel for Mac, and how it adds long columns.
 
 ### One Mac holds several witnesses
 
@@ -536,5 +547,7 @@ Add a line for each step you did: date, macOS version, Mac model, commit, what y
 | 2026-12-26 | step 4 | Mac with M3 Ultra, macOS 27.3 | a5d8dbbf5, with changes | two workbooks, each in its own window: File, New; closing the newer one; Quit with a change asks, Cancel keeps both, Don't Save ends the program |
 | 2026-12-26 | step 5 | Mac with M3 Ultra, macOS 27.3 | a5d8dbbf5, with changes | 1 to 4 written, in a pull request of its own. Not tried: a double-click in Finder, trackpad, two screens, input methods |
 | 2026-12-26 | step 7 | Mac with M3 Ultra, macOS 27.3 | a5d8dbbf5, with changes | `deploy/mac/package.sh`, in a pull request of its own, makes the program and a disk image of 83 MB, with the local signature. That build starts and quits; the one of the day before, from bc1ca910d, also calculated, ran the form of step 4 and saved. Not tried: any other Mac |
+| 2026-12-26 | section 4, steps 2 and 3 | Mac with M3 Ultra, macOS 27.3 | 6d376b280 | AMD and Intel: 51,882 of 51,882 the same as under Rosetta; Default: 133 differ in the last bits. Rosetta takes about 1.8 times the processor time of ARM (issue 6) |
+| 2026-12-26 | section 4, steps 4 to 6 | the same, Excel for Mac 16.118.1 | 6d376b280 | Excel for Mac rounds once and has Apple's elementary functions, native and under Rosetta (issue 6) |
 
 The project's own work item is dc-17spk.23. Commit messages of its own people begin with it; yours need not.
