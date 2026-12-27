@@ -28639,7 +28639,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Absent("[data-dialog='chart-kind']")),
             // Drop lines, by Format Selection, and a double-click on one shows what they have now.
             Action::Ribbon("chart", &["TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu", "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartLines", "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartLines.drop"]),
-            Action::Wait(Check::Js("a line drops from each point", "window.dnaTags('chart-drop-line').length === 6")),
+            Action::Wait(Check::Js("a line drops from the highest point of each week", "window.dnaTags('chart-drop-line').length === 3")),
             Action::Click("[data-ribbon-tab='chart-format']"),
             Action::Choose("[data-node-choices$='ChartElementSelector']", "Drop Lines"),
             Action::Wait(Check::Value("[data-node$='ChartElementSelector']", "Drop Lines")),
