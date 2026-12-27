@@ -1162,3 +1162,33 @@ FSINCOS above. The two shorter ranges draw uniformly with both signs.
 | FCOS | `0x8a276` | 2026-12-27 capture | 2,097,152 | 1,018,126 | 0 |
 | FSIN | `0x8a277` | [1/32, 1/4) | 2,097,152 | 8,037 | 0 |
 | FCOS | `0x8a278` | [1/32, 1/4) | 2,097,152 | 28,779 | 0 |
+
+## Intel FYL2XP1 (dc-gj1cr.8)
+
+As with FYL2X, y can distinguish consecutive 67-bit values of the
+logarithm. The measured value predicted the product with an independent y
+on all 400,000 initial rows (INTEL-6-60, seed 808). Below 1/8 in magnitude
+the first product uses x directly, `a = cut67(x log2(e))`. The reduction
+uses `d = cut67(2 + x)`, `z = (d - 2) / d`, then `s = cut67(a - a z)`.
+Keeping x in the numerator of z instead produced a bias, about twice
+as large for positive x as for negative x. The different spacing on the
+two sides of 2 accounts for this. From 1/8, including -1/8, use 1 + x
+with all its bits in the FYL2X table. The two paths share the corresponding
+FYL2X polynomials and the product with y.
+
+Fresh SplitMix64 samples on INTEL-6-60. Counts compare the former 128-bit
+series rounded once with the Intel model. A row differs if RN, RD or RU
+differs. The last three sets use a random exponent and significand and
+both signs for x, then y with exponent -8 through 7.
+
+| Seed | Inputs | Rows | Before | After |
+|---|---|---:|---:|---:|
+| `0x8b06` | 2026-12-27 capture distribution | 2,097,152 | 442,646 | 0 |
+| `0x8b07` | exponents -68 through -4 | 1,048,576 | 216,115 | 0 |
+| `0x8b08` | exponents -4 through -2 within [sqrt(1/2) - 1, sqrt(2) - 1] | 1,048,576 | 207,618 | 0 |
+| `0x8b09` | exponents -300 through -59 | 262,144 | 32,375 | 0 |
+
+In the atlas canary 0 of 4,096 random rows differed under each control
+word. In the walk, 0 of the 3,072 modelled rows differed under each of RN,
+RD and RU. The guard excludes 1,024 rows. Special encodings and extended
+underflow and overflow are outside these claims.

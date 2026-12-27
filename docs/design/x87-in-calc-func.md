@@ -54,6 +54,7 @@ encodings, NaN payloads and flags are dc-r8tc9 and no Excel chain reaches them):
 | Intel FYL2X near one | Probes for FYL2XP1 exposed 69 FYL2X differences. On 9,972 fresh inputs selected near rounding midpoints, 954 differed before and 0 after. On the wider distribution 0 of 8,388,608 differed before or after ([measurements](../x87-atlas/CLAIMS.md#the-near-one-fourth-power-on-intel-6-60-2026-12-27)) |
 | Intel FSINCOS | Outside Excel's chains. Both results agreed across three roundings on 2,097,152 fresh inputs. On the special canary set 11 of 47 differed ([measurements](../x87-atlas/CLAIMS.md#intel-fsincos-dc-gj1cr8)) |
 | Intel FSIN and FCOS | Outside Excel's chains. Each instruction gave 0 differences on 4,194,304 fresh inputs across three roundings. They can differ from FSINCOS for small reduced angles ([measurements](../x87-atlas/CLAIMS.md#intel-fsin-and-fcos-dc-gj1cr8)) |
+| Intel FYL2XP1 | Outside Excel's chains. A separate reduction feeds the FYL2X series. On 4,456,448 fresh inputs, 898,754 differed before and 0 after across three roundings ([measurements](../x87-atlas/CLAIMS.md#intel-fyl2xp1-dc-gj1cr8)) |
 | both | precision control is ignored, as on the hardware; rounding control is honoured |
 
 The 220 recorded Excel answers with scalar arguments that the default build misses on an Intel

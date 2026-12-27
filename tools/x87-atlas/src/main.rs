@@ -104,7 +104,7 @@ fn soft_defined(name: &str, b: &Ext80) -> bool {
     }
 }
 
-/// Which software answer: the exact value rounded once, or a vendor model of the four.
+/// Which software answer to compare with the instruction.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Model {
     Exact,
@@ -218,6 +218,7 @@ pub fn model(m: Model, name: &str, a: &Ext80, b: &Ext80, cw: u16) -> Option<Ext8
         ("F2XM1", Model::Intel) => intel::ext_f2xm1(b, cw),
         ("F2XM1", Model::Amd) => amd::ext_f2xm1(b, cw),
         ("FYL2X", Model::Intel) => intel::ext_fyl2x(a, b, cw),
+        ("FYL2XP1", Model::Intel) => intel::ext_fyl2xp1(a, b, cw),
         ("FYL2X", Model::Amd) => amd::ext_fyl2x(a, b, cw),
         ("FPATAN", Model::Intel) => intel::ext_fpatan(a, b, cw),
         ("FPATAN", Model::Amd) => amd::ext_fpatan(a, b, cw),

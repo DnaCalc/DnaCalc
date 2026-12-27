@@ -1615,22 +1615,28 @@ fn fyl2x_intel_log2(x: &Unpacked) -> Big {
     let one = Big::from_u64(1);
     let near_one = (x.exp == -1 && x.sig >= 0xE000_0000_0000_0000)
         || (x.exp == 0 && x.sig < 0x9000_0000_0000_0000);
+    let arg = Big::from_unpacked(x);
     if near_one {
-        // z = f / (2 + f), and s = 2 log2(e) z comes from f log2(e) (1 - z).
-        let f = Big::from_unpacked(x).sub(one);
-        let a = cut67(f.mul(LOG2E_NEAR67));
-        let z = f.div(f.add(Big::from_u64(2)));
-        let s = cut67(a.sub(a.mul(z)));
-        return cut67(s.add(fyl2x_intel_series(s, &FYL2X_INTEL_NEAR_ONE)));
+        fyl2x_intel_near_one(arg.sub(one), arg.add(one))
+    } else {
+        fyl2x_intel_table(arg)
     }
-    // x = 2^k m; m against the middle c of its 1/32 of [1, 2): z = (m - c) / (m + c) in 64-bit
-    // steps, log2(m) = log2(c) + 2 log2(e) atanh(z).
-    let m = Big {
-        neg: false,
-        e: 0,
-        m: (x.sig as u128) << 64,
-    };
-    let j = (x.sig >> 58) as usize & 31;
+}
+
+/// For log2(1 + f) take the full f in the first product. The reduction
+/// uses the difference between the supplied denominator and two.
+fn fyl2x_intel_near_one(f: Big, denominator: Big) -> Big {
+    let a = cut67(f.mul(LOG2E_NEAR67));
+    let z = denominator.sub(Big::from_u64(2)).div(denominator);
+    let s = cut67(a.sub(a.mul(z)));
+    cut67(s.add(fyl2x_intel_series(s, &FYL2X_INTEL_NEAR_ONE)))
+}
+
+/// x = 2^k m. The middle c of m's 1/32 of [1, 2) gives z = (m - c) / (m + c)
+/// in 64-bit steps. log2(m) = log2(c) + 2 log2(e) atanh(z).
+fn fyl2x_intel_table(x: Big) -> Big {
+    let m = Big { e: 0, ..x };
+    let j = (m.m >> 122) as usize & 31;
     let c = Big::from_u64(2 * j as u64 + 65).scale2(-6);
     let z = near64(m.sub(c).div(near64(m.add(c))));
     let b = if z.is_zero() {
@@ -1639,8 +1645,8 @@ fn fyl2x_intel_log2(x: &Unpacked) -> Big {
         let s = cut67(z.mul(LOG2E_NEAR67).scale2(1));
         near64(s.add(cut67(fyl2x_intel_series(s, &FYL2X_INTEL_TABLE))))
     };
-    let k = Big::from_u64(x.exp.unsigned_abs() as u64);
-    let table = FYL2X_INTEL_LOG2[j].add(if x.exp < 0 { k.neg() } else { k });
+    let k = Big::from_u64(x.e.unsigned_abs() as u64);
+    let table = FYL2X_INTEL_LOG2[j].add(if x.e < 0 { k.neg() } else { k });
     // The table's part below its 67 bits joins the small term first.
     let high = cut67(table);
     cut67(high.add(cut67(table.sub(high).add(b))))
@@ -1654,6 +1660,28 @@ fn fyl2x_intel(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
         return ext_fyl2x(y, x, cw);
     }
     fyl2x_times_cut(&yu, fyl2x_intel_log2(&xu), cw, 67)
+}
+
+/// Intel FYL2XP1. Near zero, forming 2 + x at 67 bits can lose low bits
+/// of x before the division. From 1/8 in magnitude, 1 + x goes straight
+/// into the FYL2X table, with all 67 bits retained (dc-gj1cr.8).
+fn fyl2xp1_intel(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
+    let (yu, xu) = (unpack(y), unpack(x));
+    if yu.class != Class::Finite || xu.class != Class::Finite {
+        return ext_fyl2xp1(y, x, cw);
+    }
+    if xu.neg && xu.exp >= 0 {
+        // Beyond the documented range Intel returns x for x <= -1.
+        return *x;
+    }
+    let f = Big::from_unpacked(&xu);
+    let log2 = if xu.exp < -3 {
+        let denominator = cut67(big_add_exact(Big::from_u64(2), f).0);
+        fyl2x_intel_near_one(f, denominator)
+    } else {
+        fyl2x_intel_table(cut67(Big::from_u64(1).add(f)))
+    };
+    fyl2x_times_cut(&yu, log2, cw, 67)
 }
 
 /// `log2` cut toward zero to its `bits` leading bits, times `y` exactly, rounded once.
@@ -2650,6 +2678,12 @@ pub(crate) mod intel {
         super::fyl2x_intel(y, x, transcendental_cw(cw))
     }
 
+    /// Intel FYL2XP1 shares the logarithm series and the product with FYL2X.
+    #[allow(dead_code)] // read by tools/x87-atlas, outside Excel's chains
+    pub(crate) fn ext_fyl2xp1(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
+        super::fyl2xp1_intel(y, x, transcendental_cw(cw))
+    }
+
     /// The angle of the smaller ratio (below 3/64 the arctangent of the quotient cut to 67 bits,
     /// below 2^-40 that quotient itself; a table of atan(j/32) from 3/64 to 1), and outside the
     /// first octant pi/2 or pi with that angle cut to 67 bits (`fpatan_table32`, dc-gj1cr.6).
@@ -3112,6 +3146,81 @@ mod tests {
         ] {
             assert_eq!(amd::ext_tan(&value(x), cw), value(expected));
         }
+    }
+
+    /// INTEL-6-60, seed 808, both endpoints at 1/8 and tiny inputs.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn intel_fyl2xp1_keeps_the_input_for_the_first_product() {
+        let value = |h: u128| pack_raw(h >> 79 == 1, (h >> 64) as u16 & 0x7fff, h as u64);
+        let rows: [[u128; 5]; 8] = [
+            [
+                0xbffb_b985_55be_ff30_dbd6,
+                0x3ffd_bae1_3608_12f5_88a8,
+                0xbffa_a68f_8dbc_75f6_4150,
+                0xbffa_a68f_8dbc_75f6_4151,
+                0xbffa_a68f_8dbc_75f6_4150,
+            ],
+            [
+                0xc001_f386_9d39_3bd9_7f2a,
+                0x3ffc_bddb_c1e1_66ee_5afe,
+                0xbfff_ef07_a220_a6d0_d23a,
+                0xbfff_ef07_a220_a6d0_d23b,
+                0xbfff_ef07_a220_a6d0_d23a,
+            ],
+            [
+                0xbffb_af08_4305_1ff1_aa02,
+                0xbfed_9c97_b32f_4a36_d0b9,
+                0x3fea_9a76_911e_eeb1_a349,
+                0x3fea_9a76_911e_eeb1_a348,
+                0x3fea_9a76_911e_eeb1_a349,
+            ],
+            [
+                0x3ffa_f09b_c3cc_fc03_9f52,
+                0xbfc1_986b_5213_e657_f8ef,
+                0xbfbd_ceac_771c_428c_28e9,
+                0xbfbd_ceac_771c_428c_28e9,
+                0xbfbd_ceac_771c_428c_28e8,
+            ],
+            [
+                0x4000_c000_0000_0000_0000,
+                0x3ffc_8000_0000_0000_0000,
+                0x3ffe_8280_9d5b_e707_2dbe,
+                0x3ffe_8280_9d5b_e707_2dbd,
+                0x3ffe_8280_9d5b_e707_2dbe,
+            ],
+            [
+                0x4000_c000_0000_0000_0000,
+                0xbffc_8000_0000_0000_0000,
+                0xbffe_93f3_9040_7e6f_2e66,
+                0xbffe_93f3_9040_7e6f_2e67,
+                0xbffe_93f3_9040_7e6f_2e66,
+            ],
+            [
+                0x4000_c000_0000_0000_0000,
+                0x3fba_8000_0000_0000_0000,
+                0x3fbc_8a7f_ac5f_0511_f48d,
+                0x3fbc_8a7f_ac5f_0511_f48c,
+                0x3fbc_8a7f_ac5f_0511_f48d,
+            ],
+            [
+                0x4000_c000_0000_0000_0000,
+                0xbfba_8000_0000_0000_0000,
+                0xbfbc_8a7f_ac5f_0511_f48d,
+                0xbfbc_8a7f_ac5f_0511_f48d,
+                0xbfbc_8a7f_ac5f_0511_f48c,
+            ],
+        ];
+        for [y, x, rn, rd, ru] in rows {
+            let (y, x) = (value(y), value(x));
+            for (cw, result) in [(0x133f, rn), (0x123f, rn), (0x173f, rd), (0x1b3f, ru)] {
+                assert_eq!(intel::ext_fyl2xp1(&y, &x, cw), value(result), "{y:?} {x:?}");
+            }
+        }
+        let y = value(0xbffe_c000_0000_0000_0000);
+        assert_eq!(intel::ext_fyl2xp1(&y, &zero(false), CW_PC64_RN), zero(true));
+        let outside = value(0xc000_8000_0000_0000_0000);
+        assert_eq!(intel::ext_fyl2xp1(&y, &outside, CW_PC64_RN), outside);
     }
 
     /// INTEL-6-60, seed 805 and the largest operand below 2^63.
