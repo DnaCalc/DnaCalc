@@ -107,12 +107,43 @@ record of how the older model was reached.
 | Id | Set | Intel model equal of rows (RN; RD; RU) | Exact rounding |
 |---|---|---|---|
 | `X87.FYL2X.INTEL-6-207.VALUE-holdout-steps` | `map-ln`; `map-log10`; `map-pow`, `map --seed 0x7c412251 --rows 1048576`, numbers not used in the fit | 1,048,576; 1,048,576; 1,048,576 / 1,048,576; 1,048,576; 1,048,576 / 1,048,576; 1,048,576; 1,048,576 of 1,048,576 each | 982,990; 982,981; 982,981 / 983,122; 982,835; 982,835 / 983,223; 982,956; 982,956 |
-| `X87.FYL2X.INTEL-6-207.VALUE-log-67` | The 67-bit logarithm itself, random x (the C form of the same steps) | 22 of 64,000,000 differ | |
+| `X87.FYL2X.INTEL-6-207.VALUE-log-67` | The 67-bit logarithm itself, random x (the C form of the same steps) | 22 of 64,000,000 differ, with the near-one constants of 2026-12-25 | |
 | `X87.FYL2X.INTEL-6-207.VALUE-model-test` | calc-func test `fyl2x_models_against_this_processor` | 20,000 of 20,000 to nearest and toward zero | |
 
 A power of two below 1 has no exact logarithm on the hardware: log2(1/2) is one unit at 67 bits
 short of -1, so with y = 1 rounding up gives `bffe:ffffffffffffffff`. The result for 1/2 was
 recorded on INTEL-6-207 and confirmed on INTEL-6-60 on 2026-12-27.
+
+### Review of the Intel models on INTEL-6-207 (2026-12-27)
+
+Answers of INTEL-6-207 that the author of the 2026-12-27 changes did not have, each row under RN,
+RD and RU together, both FSINCOS results included: 500,000 rows for each of the eight
+instructions, 0 of 4,000,000 differ. Fresh rows from another seed (`0xf43bc28381c04a5d`,
+4,000,000 for each instruction): 0 of 32,000,000 differ. On those the models before the changes
+differed on 15,853 (F2XM1), 101 (FPATAN), 54 (FPTAN) and 0 (FYL2X). FYL2X again, 40,000,000 fresh
+rows: 0 differ before and after. Constructed operands (table edges and centres, path limits,
+powers of two, multiples of pi, integers, simple fractions, special values): 0 of 5,423,670 differ
+under eight control words. AMD model before and after: the same on 20,786,752 comparisons.
+
+`X87.FYL2X.INTEL-6-207.VALUE-known-misses`, `X87.FYL2XP1.INTEL-6-207.VALUE-known-misses`: a search
+for operands that bring an inner 64-bit rounding within 1/1024 of a unit of its midpoint, among
+about 44,000,000 draws for FYL2X and 40,000,000 for FYL2XP1, found these, open. The first FYL2X row
+is on the near-one path, and the model before 2026-12-27 had it right. The other four are on the
+table path, and that model missed them too. The same search found 0 for F2XM1 (35,000,000 draws),
+FPTAN, FSIN and FCOS (20,000,000 each) and FPATAN (50,000,000, of which only 36 came close enough
+to a midpoint to tell).
+
+| Instruction | y | x | Rounding | Processor | Model |
+|---|---|---|---|---|---|
+| FYL2X | `bfff:cfb2829489daf662` | `3fff:8e269f9b4545f236` | RD | `bffc:fb5cb736eb97166c` | `bffc:fb5cb736eb97166d` |
+| FYL2X | `bfff:8e92cd616d9f1bcd` | `3ffe:c89400dd9f03818f` | RN | `3ffd:c8bb4fe0e70f4c74` | `3ffd:c8bb4fe0e70f4c75` |
+| FYL2X | `bfff:8bae5e03c784890c` | `3fff:9436e8d4d0f74cdc` | RN | `bffc:ec635e9774ba3cb4` | `bffc:ec635e9774ba3cb5` |
+| FYL2X | `bfff:fe10d27fe816ba6b` | `3fff:9433bf89697d03f7` | RD | `bffd:d6dc5e5a645decf4` | `bffd:d6dc5e5a645decf5` |
+| FYL2X | `3fff:82d970e39f6ffdf4` | `3ffe:cc7a5ed013913ebc` | RD | `bffd:a9af3a950c27d625` | `bffd:a9af3a950c27d626` |
+| FYL2XP1 | `3fff:bf0e68ee390ef6a4` | `bffc:a132c061491b9e14` | RN | `bffd:bcd9ed06655dbf1f` | `bffd:bcd9ed06655dbf1e` |
+| FYL2XP1 | `3fff:a904ab099d92d43b` | `bffc:bfb324139e143f8f` | RD | `bffd:ca2c35f59e670967` | `bffd:ca2c35f59e670966` |
+| FYL2XP1 | `3fff:ec6a44d92ed0e787` | `bffc:bf9327d50de9045c` | RD | `bffe:8d4aeb063539d4a4` | `bffe:8d4aeb063539d4a5` |
+| FYL2XP1 | `bfff:bde688f2f8aa63eb` | `3ffd:cd5fbd8c520d9c2c` | RD | `bffe:b8cde0dad5efa4c9` | `bffe:b8cde0dad5efa4c8` |
 
 ### The near-one fourth power on INTEL-6-60 (2026-12-27)
 

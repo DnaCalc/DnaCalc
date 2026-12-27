@@ -12,7 +12,9 @@
 //! * the transcendental instructions `F2XM1`, `FYL2X`, `FPATAN`, `FPTAN`, `FSIN` and `FCOS`, as
 //!   the exact function of their extended operands rounded once to the precision field. The
 //!   value is formed in a 128-bit software float (series after argument reduction) whose error
-//!   is far below the 64-bit rounding step.
+//!   is far below the 64-bit rounding step;
+//! * the same instructions as an Intel and as an AMD processor answer them (`intel`, `amd`),
+//!   with each maker's reduction, tables, polynomials and roundings in between.
 //!
 //! The hardware transcendental instructions are microcode, not specified to round correctly; the
 //! module tests measure where the exact-then-rounded form and the hardware differ, operation by
@@ -1652,6 +1654,8 @@ fn fyl2x_intel_series(s: Big, c: &[Big]) -> Big {
 /// finite and not 1. Found on INTEL-6-207, where the choice of `y` makes every one of those 67
 /// bits visible. INTEL-6-60 probes of the near-one path refine the fourth
 /// power and the coefficients (dc-gj1cr.5 and .8, docs/x87-atlas/CLAIMS.md).
+/// Rare misses are known where an inner sum lies almost at a rounding midpoint
+/// (`X87.FYL2X.INTEL-6-207.VALUE-known-misses`).
 fn fyl2x_intel_log2(x: &Unpacked) -> Big {
     let one = Big::from_u64(1);
     let near_one = (x.exp == -1 && x.sig >= 0xE000_0000_0000_0000)
@@ -2746,9 +2750,8 @@ pub(crate) mod intel {
         super::f2xm1_cut67(x, transcendental_cw(cw))
     }
 
-    /// `log2(x)` cut to 67 bits, times `y` exactly, rounded once: the form lane fsp1 fitted to
-    /// probe results on INTEL-6-60 (dc-as2q1). Measured state there: see the test
-    /// `fyl2x_models_against_this_processor`.
+    /// `log2(x)` formed in the processor's steps and cut to 67 bits (`fyl2x_intel_log2`), times
+    /// `y` exactly, rounded once (dc-gj1cr.5).
     pub(crate) fn ext_fyl2x(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
         super::fyl2x_intel(y, x, transcendental_cw(cw))
     }
@@ -5274,14 +5277,16 @@ mod hardware {
             equal[1][1]
         );
         if vendor == *b"GenuineIntel" {
-            // Also pin the series and table roundings with the recorded operands above.
-            assert!(
-                equal[0][0] >= n * 99 / 100,
-                "Intel model to nearest: {}",
-                equal[0][0]
-            );
-            assert!(equal[1][0] >= n * 99 / 100);
-            assert!(equal[0][0] > equal[0][1]);
+            // INTEL-6-207, 2026-12-27: 20,000 of 20,000 under both control words. The recorded
+            // operands above also pin the series and table roundings.
+            for k in 0..2 {
+                assert!(
+                    equal[k][0] >= n - 2,
+                    "Intel model, control word {k}: {}",
+                    equal[k][0]
+                );
+                assert!(equal[k][0] > equal[k][1]);
+            }
         } else if vendor == *b"AuthenticAMD" {
             // AMD-23-1 (dna-firehorse, 2026-12-06): the 68-bit rational model equals 19,993 to
             // nearest and 19,991 toward zero (exact rounding 19,470 and 19,494; Intel model

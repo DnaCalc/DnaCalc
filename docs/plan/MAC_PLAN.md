@@ -314,7 +314,7 @@ Measured on 2026-12-24 on an **emulated** ARM processor (Linux, `qemu-aarch64`),
 |---|---|
 | The tests of `calc-func`, with Excel's recorded answers | all pass: 936 and 1,323, one left out on every machine |
 | 52,409 questions the fuzzer chose on 480 functions, each as Default, AMD and Intel | the same bits in all three |
-| The 222 questions where Intel and AMD differ | ARM gives AMD's answer to 222 as Default and as AMD; as Intel it gives Intel's to 221, as x86-64 does |
+| The 222 questions where Intel and AMD differ | ARM gives AMD's answer to 222 as Default and as AMD; as Intel it gave Intel's to 221, as x86-64 did then. x86-64 gives all 222 since 2026-12-27, and ARM has not been asked again |
 | The type check of all this for `aarch64-apple-darwin`, the fuzzer and its tools included | passes |
 
 So the rules of ARM arithmetic are not the problem. An emulator is not an M processor, though, and Linux is not macOS: Apple's compiler
