@@ -476,7 +476,7 @@ pub(super) fn build(
     let vba = vba_table(root)?;
     let fuzz = fuzz_section(root)?;
     let portfolio = portfolio_section(root)?;
-    let builds = builds_table(root, version, commit, built)?;
+    let builds = builds_table(version, commit, built);
     let runner = runner_commands(root)?;
     let live = live_box(layout.explorer)?;
     let small = formula_box(prefix);
@@ -1485,40 +1485,11 @@ fn portfolio_section(root: &Path) -> Result<String, String> {
     Ok(html)
 }
 
-fn builds_table(root: &Path, version: &str, commit: &str, built: &str) -> Result<String, String> {
-    let path = super::PUBLISHED_FILE;
-    let data: Value =
-        serde_json::from_str(&source(root, path)?).map_err(|e| format!("{path}: {e}"))?;
-    let mut html = String::from(
-        r#"<h2>Web builds</h2><div class="site-table"><table><thead><tr><th>Build</th><th>Version</th><th>Recorded UTC</th><th>Source commit</th></tr></thead><tbody>"#,
-    );
-    let _ = write!(
-        html,
-        "<tr><td>Local site preview, including both apps</td><td>{version}</td><td>{built}</td><td><code>{commit}</code></td></tr>"
-    );
-    for (key, name) in [
-        ("calc", "DNA Calc (public web app)"),
-        ("onecalc", "DNA Calc - Formula Explorer (public web app)"),
-    ] {
-        let release = &data["sites"][key];
-        let published = release["published_utc"]
-            .as_str()
-            .ok_or_else(|| format!("{path}: missing {key} publish time"))?;
-        let revision = release["commit"]
-            .as_str()
-            .ok_or_else(|| format!("{path}: missing {key} commit"))?;
-        let live_manifest = cargo::git(root, &["show", &format!("{revision}:Cargo.toml")])?;
-        let live_version = super::version_from_manifest(&live_manifest)?;
-        let _ = write!(
-            html,
-            "<tr><td>{name}</td><td>{}</td><td>{}</td><td><code>{}</code></td></tr>",
-            escape(&live_version),
-            escape(published),
-            escape(revision)
-        );
-    }
-    html.push_str("</tbody></table></div><p class=\"site-note\">The committed public web build record supplies the build identities and file hashes. Formula measurements below come from their own evidence snapshots.</p>");
-    Ok(html)
+/// The build that this site is. The apps under /app/ and /onecalc/ are packed with it.
+fn builds_table(version: &str, commit: &str, built: &str) -> String {
+    format!(
+        r#"<h2>Web build</h2><div class="site-table"><table><thead><tr><th>Build</th><th>Version</th><th>Built UTC</th><th>Source commit</th></tr></thead><tbody><tr><td>This website, with DNA Calc and the Formula Explorer in it</td><td>{version}</td><td>{built}</td><td><code>{commit}</code></td></tr></tbody></table></div>"#
+    )
 }
 
 #[derive(Deserialize)]
