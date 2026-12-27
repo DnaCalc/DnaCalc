@@ -269,7 +269,7 @@ mod layout_tests {
         for tab in 0..state.spec.tabs.len() {
             let mut state = state.clone();
             state.show(tab);
-            let form = crate::dialog::drawn(&state, placed);
+            let form = crate::dialog::first_size(&state, placed);
             for list in form.controls.iter().filter(|control| matches!(control.kind, Kind::List { .. })) {
                 let rows = ((list.place.h - 3.) / (dna_forms::list_height(1) - 3.)).round() as usize;
                 assert!((list.place.h - dna_forms::list_height(rows)).abs() < 0.01, "{}: {} opens with a part of a row", state.spec.id, list.id);

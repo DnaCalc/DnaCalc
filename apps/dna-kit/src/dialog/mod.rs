@@ -28,7 +28,7 @@ pub(crate) const CORNER: [&str; 2] = [controls::OK, controls::CLOSE];
 
 /// A dialog's form at its first size, without what its families place themselves.
 #[cfg(test)]
-pub(crate) fn drawn(state: &State, placed: &layout::Layout) -> dna_forms::Form {
+pub(crate) fn first_size(state: &State, placed: &layout::Layout) -> dna_forms::Form {
     controls::form(state, placed, &controls::Pieces::new(), &|_| true, true)
 }
 
