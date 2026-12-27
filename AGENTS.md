@@ -72,7 +72,8 @@ host level (skin 0). The Formula Explorer is also a tool inside DNA Calc.
    ruling, 2026-10-23).
 3. **Commit in working chunks.** Each commit:
    - starts with `git pull --no-rebase`;
-   - passes `cargo xtask check` on the machine you work on (Windows or Linux);
+   - passes `cargo xtask check` on the machine you work on (Windows or Linux), which does nothing for documents and
+     chooses how much to test for the rest ("How lanes build");
    - is then pushed.
 
    The message starts with the bead ID and names the legacy repository, commit and paths it
@@ -121,15 +122,28 @@ required for every commit.
 
 ## How lanes build
 
-- While editing, use `cargo test -p <package>` for the touched crates. Run `cargo xtask check`
-  before pushing. It checks all enabled targets of touched packages and runs their default tests.
-  It also checks those packages for Linux on Windows if installed, and touched portable packages
-  for wasm32. Workspace Cargo and toolchain changes select all members.
-  On a Linux machine with `libwebkit2gtk-4.1-dev` it also compiles DNA Calc's Linux window (the feature `window`)
-  when one of its packages is checked, so each night too; without that package it says so.
-- For shared types and contracts, use `cargo xtask check --dependents`. It builds the workspace
-  and tests touched packages and their transitive dependents. `--all` builds the workspace and
-  runs every member's default tests. Each mode prunes superseded artifacts older than two hours.
+- While editing, use `cargo test -p <package>` with the name of a test. Before pushing, run `cargo xtask check` once. It
+  looks at the changed files, chooses one of three levels (Govert, 2026-12-27) and prints which one and why:
+  - **documents** (no source of a package changed, also Markdown and the tracker): nothing is compiled or tested. You
+    may leave the command out.
+  - **part** (most changes): compiles the changed packages and all packages built on them, and tests the changed ones.
+    Tests that take more than 2 seconds (`tools/xtask/slow-tests.tsv`) run only when their module or name begins with
+    the same word as a changed file or folder; the nightly build runs them all.
+  - **full** (the engine core or the shared types): every test of the changed packages. For shared types also the tests
+    of all packages built on them, without the slow ones.
+- **The engine core** is `calc-func`, `calc-fml`, `calc-engine` and `calc-formula-kernel`. **The shared types** are
+  `calc-value`, `calc-catalogue`, `calc-syntax`, `calc-doc-model`, `calc-session-types`, `calc-skin`,
+  `calc-object-model`, `calc-macro-security` and `calc-verdict`, and with them the workspace's `Cargo.toml`, toolchain
+  and outside packages in `Cargo.lock`. The lists are in `tools/xtask/src/light.rs`; change both together.
+- **When only master moved** (a refused push, a pull), run the command again: it knows that your change passed, compiles
+  it with what was merged and does not repeat its tests.
+- To ask for more: `--full` runs every test of the changed packages, `--dependents` every test of all packages built on
+  them too, `--all` everything, as the nightly build does. Add a slow test, or see the check grow slow:
+  `cargo xtask check --times` (Linux) times the changed packages' tests and renews the list.
+- The check also compiles touched portable packages for wasm32, and on Windows the touched packages for Linux if that
+  target is installed. On a Linux machine with `libwebkit2gtk-4.1-dev` it also compiles DNA Calc's Linux window (the
+  feature `window`) when one of its packages is checked, so each night too; without that package it says so. Each run
+  prunes superseded artifacts older than two hours.
 
 ## Extend, never duplicate
 
@@ -188,7 +202,7 @@ second copy is really needed, say why in the commit message.
 - Never use branches, worktrees, rebase, force push or `reset --hard`. The one exception is the licence
   history cleanup (dc-96l.7): the orchestrator force-pushes once per repository, after a
   backup and with the lanes paused. No lane agent force-pushes.
-- If a push is rejected, pull with `--no-rebase`, re-run the light check and push again.
+- If a push is rejected, pull with `--no-rebase`, run `cargo xtask check` again (it does not repeat tests that passed) and push again.
 - Never run two cargo invocations in one target directory at the same time.
 - Everyday work builds debug; `cargo xtask bench` measures the `perf` profile (release optimisation with line tables).
 - Before any performance change lands, including CPU features (`target-cpu`, FMA), SIMD or rewritten arithmetic, run `cargo xtask corpus --oracle --profile perf` and `cargo xtask witness judge --bank full --profile perf --report <json>`; their counts must match debug.
@@ -218,17 +232,17 @@ first uses it.
 
 ## Red master
 
-- **The nightly build** (`cargo xtask nightly`, tools/xtask/src/nightly.rs) runs at 22:00 on dna-koderbot in its own clone, `~/nightly-build/DnaCalc`. It builds all of master and runs every test. When something small broke, one Claude run repairs it, everything is checked again, and the repair is pushed only if that passes. After a pass it publishes dnacalc.com from that commit (owner, 2026-12-22). Last it tests CalcVBA's master in `~/nightly-build/CalcVBA`, natively and as WebAssembly in Node; that result has its own column and holds nothing back. So has the last step, `cargo xtask libraries`, which makes the packages of the three C libraries and runs their samples. After a green night it also compares master with every kept Excel answer and pushes the lists of what differs. One line a night goes to `~/nightly-build/nights.tsv`, which the project's Control Room page shows, and the output to `~/nightly-build/logs/`.
+- **The nightly build** (`cargo xtask nightly`, tools/xtask/src/nightly.rs) runs at 22:00 on dna-koderbot in its own clone, `~/nightly-build/DnaCalc`. It builds all of master, runs every test and compiles every portable package for wasm32, so it catches what the check before a push leaves out. When something small broke, one Claude run repairs it, everything is checked again, and the repair is pushed only if that passes. After a pass it publishes dnacalc.com from that commit (owner, 2026-12-22). Last it tests CalcVBA's master in `~/nightly-build/CalcVBA`, natively and as WebAssembly in Node; that result has its own column and holds nothing back. So has the last step, `cargo xtask libraries`, which makes the packages of the three C libraries and runs their samples. After a green night it also compares master with every kept Excel answer and pushes the lists of what differs. One line a night goes to `~/nightly-build/nights.tsv`, which the project's Control Room page shows, and the output to `~/nightly-build/logs/`.
 - When the line is red, the morning loose-ends run (`tools/housekeeping/housekeeping.py`) files one `master-red` P0 bead naming the last green commit, with a line `failing: linux <package> <target> <test>` for each failing test (the known-red rule below reads those lines), or updates the open one; when it is green again, it closes the bead.
 - The Handbook (handbook.dnacalc.com) and the function fuzzer on dna-firehorse (`cargo xtask fuzz smart`) run on the newest commit whose nightly line is green, not on master (owner, 2026-12-21). The morning loose-ends run moves them; `refresh-binary.sh` takes that commit as its argument.
 - Windows and the browsers have no scheduled check: run `cargo xtask sweep` on Windows at a milestone, between 01:00 and 07:00. `cargo xtask health` is run by hand with it; a count that grew goes into one P2 bead 'Code health drift', never a P0.
 - Keep pushing after the light check; an exact test named for this platform in an open `master-red` bead is printed as failed, known red. Full checks never excuse it.
-- Fix forward the same day, with the causing lane or a repair lane citing the bead.
+- A fault the night finds is repaired the same day (Govert, 2026-12-27): fix forward, with the causing lane or a repair lane citing the bead.
 - Revert only for a major blunder: a platform cannot compile and has no fix within 30 minutes; secrets, unlicensed source or bulk corpus committed; corrupted evidence; or four hours red with no repair under way.
 
 ## Platforms
 
-- **Per commit:** `cargo xtask check` on the machine you work on, Windows or Linux. Windows-only
+- **Per push:** `cargo xtask check` on the machine you work on, Windows or Linux. Windows-only
   behaviour (Excel, COM, x87 on this CPU) is exercised by the Windows sessions and the sweep.
 - Tests with platform-dependent behaviour assert both branches with `#[cfg(windows)]` and
   `#[cfg(not(windows))]`; an unavailable capability needs an asserted refusal.

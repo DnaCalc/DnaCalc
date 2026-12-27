@@ -1004,6 +1004,14 @@ fn required_scalar_parameters_get_a_documented_fixture() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn application_run_recursion_ends_within_the_calls_step_budget() {
+    // As much stack as the Windows app has; a test's own thread has 2 MB.
+    #[cfg(not(target_arch = "wasm32"))]
+    std::thread::Builder::new().stack_size(16 << 20).spawn(endless_runs).unwrap().join().unwrap();
+    #[cfg(target_arch = "wasm32")]
+    endless_runs();
+}
+
+fn endless_runs() {
     for backend in backends() {
         let (mut session, owner) = project(calc_macro_security::VbaPolicy::Guarded, backend);
         let run = owner.run_procedure(&mut session, "Module1.RunForever", &[]);
