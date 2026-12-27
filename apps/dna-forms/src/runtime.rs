@@ -111,7 +111,11 @@ fn runtime() -> Result<Rc<Runtime>> {
     Ok(made)
 }
 
-/// The width and height of a text in points, broken into lines no wider than `wrap`.
+/// What a label of several lines needs below them: it begins 0.75 points down (`OxControlPaint.bas`), and a page
+/// may draw its last line a pixel lower.
+const BELOW_LINES: f64 = 1.5;
+
+/// The width and height of a text in points, broken into lines no wider than `wrap`. A label this large shows all of it.
 pub fn text_size(text: &str, bold: bool, wrap: Option<f64>) -> (f64, f64) {
     let key = TextKey {
         font: FontFace::id(FONT, u8::from(bold)),
@@ -141,7 +145,7 @@ pub fn text_size(text: &str, bold: bool, wrap: Option<f64>) -> (f64, f64) {
         widest = widest.max(measure(&so_far).advance.into());
         lines += 1;
     }
-    (widest, height * f64::from(lines))
+    (widest, height * f64::from(lines) + if lines > 1 { BELOW_LINES } else { 0. })
 }
 
 fn text(value: &str) -> Variant {
@@ -2102,6 +2106,6 @@ mod tests {
     fn a_long_text_breaks_into_lines() {
         let (width, height) = text_size("one two three", false, None);
         let (narrow, higher) = text_size("one two three", false, Some(width / 2.0));
-        assert!(narrow <= width / 2.0 && higher > height * 1.5);
+        assert!(narrow <= width / 2.0 && higher >= height * 2.0 + BELOW_LINES);
     }
 }
