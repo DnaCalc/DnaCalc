@@ -1002,6 +1002,7 @@ impl UserFunction for XllFunction {
                 self.state.borrow().workers.clone().ok_or_else(|| {
                     context.refuse_by("native calculation pool stopped", "dc-snz.23")
                 })?;
+            let _reading = reading_with(context.environment());
             let arguments = crate::worker::read_arguments(self, arguments, context)?;
             let call = crate::worker::submit(self, &pool, &arguments, context.caller(), true)
                 .map_err(|why| {

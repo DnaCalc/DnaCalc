@@ -6,8 +6,10 @@
 //! `save` (scale x, scale y, move x, move y) and `clip` (rectangle) hold until their `restore`.
 //! A line `width` of 0 is one pixel of the screen.
 
+mod cut;
 mod svg;
 
+pub use cut::{Cut, cut_text};
 pub use svg::{place_of, svg};
 
 use base64::Engine as _;

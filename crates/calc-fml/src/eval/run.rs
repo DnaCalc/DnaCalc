@@ -1495,10 +1495,14 @@ impl Run<'_, '_> {
                         source: _,
                         argc,
                     } => {
+                        let argc = match *argc {
+                            super::FRAME_ARGUMENTS => self.stack.len() - self.block_base,
+                            argc => argc,
+                        };
                         if !self.user_call_slice(
                             name,
                             *binding,
-                            *argc,
+                            argc,
                             instance.plan.blocks[..index]
                                 .iter()
                                 .map(|block| block.len())
@@ -3587,6 +3591,22 @@ impl Run<'_, '_> {
         // `=MAP({-1;-2},LET(f,ABS,f(1,2)))` spills 1, 2).
         let arguments: Vec<CalcValue> = self.stack.drain(start..).collect();
         let callee = self.stack.pop().expect("callee");
+        if let Some(block) = self.instance.plan().registered_call(&callee) {
+            let stack_base = self.stack.len();
+            self.stack.extend(arguments.into_iter().map(read_whole));
+            *pending = Some(Box::new(PendingBlock {
+                block,
+                frame: self.locals.len(),
+                stack_base,
+                cost: 0,
+                cursor: BlockCursor { base: Some(stack_base), ..BlockCursor::default() },
+                name: None,
+                named: false,
+                lambda: None,
+                called: None,
+            }));
+            return Ok(false);
+        }
         Ok(match self.prepare_closure(&callee, arguments)? {
             ClosureCall::Value(value) => {
                 self.stack.push(value);

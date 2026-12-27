@@ -529,6 +529,7 @@ fn compile_analyzed_as(
         names: HashMap::new(),
         name_bindings: Vec::new(),
         callable_bindings: Vec::new(),
+        registered: Vec::new(),
         name_context: crate::reference::NameEvaluationContext::for_formula(anchor),
         name_uses: collect_name_uses.then(Vec::new),
         last_name: None,
@@ -552,6 +553,7 @@ fn compile_analyzed_as(
         externals: lowering.externals.into_boxed_slice(),
         name_bindings: lowering.name_bindings.into_boxed_slice(),
         callable_bindings: lowering.callable_bindings.into_boxed_slice(),
+        registered: lowering.registered.into_boxed_slice(),
         name_ranges: lowering.name_ranges.into_boxed_slice(),
         trace: {
             let mut marks = lowering.trace.unwrap_or_default();
@@ -647,6 +649,7 @@ struct Lowering<'c> {
     >,
     name_bindings: Vec<NameBindingProof>,
     callable_bindings: Vec<crate::CallableBindingProof>,
+    registered: Vec<(u64, usize)>,
     name_context: crate::reference::NameEvaluationContext,
     name_uses: Option<Vec<crate::reference::NameUse>>,
     last_name: Option<BoundName>,
@@ -1013,13 +1016,24 @@ impl<'c> Lowering<'c> {
                         // built-in shadows it. A file stores the value as `_xleta.SUM`, so a
                         // bare identifier of a loaded formula stays a name. The bare name of a C API add-in's
                         // function is a hidden name for its register ID (Excel XLL SDK, xlfRegister), which
-                        // PyXLL's arguments of the type `function` take.
+                        // PyXLL's arguments of the type `function` take. Where the formula calls that number, it
+                        // calls the function (Excel 16.0.20729: `=LET(g,F,g(4))`, `=LAMBDA(f,f(4))(F)` and
+                        // `=LET(g,F+0,g(4))` are `F(4)`; `=MAP({1,2},F)` is #VALUE!).
                         let id = |handle| self.functions.and_then(|functions| functions.register_id(handle));
                         if self.functions.and_then(|functions| functions.bind(None, text)).and_then(id).is_some()
                             && let Resolved::Registered(handle) = self.resolve(text, Position::Value, span)
                             && let Some(id) = self.functions.and_then(|functions| functions.register_id(handle))
                         {
                             self.watch_callable(None, text);
+                            if !self.registered.iter().any(|(held, _)| *held == id) {
+                                self.registered.push((id, self.blocks.len()));
+                                self.blocks.push(vec![Instruction::UserCall {
+                                    name: calc_func::value::fold_workbook_name(text),
+                                    binding: Some(handle),
+                                    source: None,
+                                    argc: super::FRAME_ARGUMENTS,
+                                }]);
+                            }
                             self.blocks[block].push(Instruction::Literal(Literal::Number(f64::to_bits(id as f64))));
                             return Ok(());
                         }
