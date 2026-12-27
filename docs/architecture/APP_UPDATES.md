@@ -139,7 +139,9 @@ cargo xtask package update-check --product dna-calc-windows-x64 --out <updates> 
 # 6. The files go to the site, release.json last.
 ```
 
-For Linux the product is `dna-calc-linux-x64` and the folders are the unpacked tarballs of `package-desktop.sh`.
+For Linux the product is `dna-calc-linux-x64` and the folders are the unpacked tarballs of `package-desktop.sh`. The Omarchy
+package of the same version goes out before that list or with it: it holds the same program in a folder that DNA Calc may not
+write to, so its people are told of the new version and have to find the package.
 
 A bad release is not taken back: the next one, with a higher build number, repairs it. To stop one that is only just out, put the
 list and signature of the release before it back; those who do not have the bad one yet stay where they are.
@@ -182,7 +184,8 @@ and a site on the computer itself. On the Windows computer `Try-Update.ps1` in t
 
 1. Done on 26 December 2026: the owner made the two keys, and the public halves are in the program (`deploy/OWNER_STEPS.md`,
    section 4a).
-2. The owner agrees to the folder `/updates/` on dnacalc.com, which the receiver of site releases does not touch.
+2. Done on 27 December 2026: the folder `/updates/` is on dnacalc.com, with the owner's yes. The receiver of site releases does
+   not touch it.
 3. Done on 26 December 2026: one round on a Windows computer.
 4. The first public release for Windows has to have the updater inside. A DNA Calc without it (Linux 0.1.0 and 0.2.0) is
    installed anew once.

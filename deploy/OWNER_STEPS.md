@@ -167,7 +167,7 @@ an installed DNA Calc any more, and everybody has to install anew.
 
 Each release: `minisign -S -s dnacalc-update.key -m release.json`, which writes `release.json.minisig`.
 
-**The folder on the site host.**
+**The folder on the site host.** Done on 27 December 2026.
 
 ```text
   sudo install -d -o koderbot -g koderbot -m 755 /srv/dnacalc-site/updates

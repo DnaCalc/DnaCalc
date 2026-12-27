@@ -625,6 +625,11 @@ pub fn dormant_references(
     })
 }
 
+/// Lend the call of the formula whose VBA function runs. `false` when no formula calls VBA.
+pub fn lend_formula(call: &mut dyn FnMut(&mut dyn calc_func::UserFunctionContext)) -> bool {
+    calc_vba::with_active_invocation(call).is_some()
+}
+
 /// Procedure status counts `(runs, may_stop, cannot_run)` from a portability analysis.
 pub fn portability_counts(
     analysis: Option<&calc_vba::office::PortabilityAnalysis>,
