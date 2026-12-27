@@ -666,6 +666,11 @@ fn name_edit(name: &calc_doc_model::DefinedName, formula: String, added: SheetId
     if !name.hidden && name.comment.is_none() {
         return CellEdit::SetName { name: name.name.clone(), scope, formula: Some(formula) };
     }
+    kept_name(name, formula, scope)
+}
+
+/// The edit that defines `name` with its comment and whether people see it.
+pub(crate) fn kept_name(name: &calc_doc_model::DefinedName, formula: String, scope: NameScope) -> CellEdit {
     let mut table = calc_doc_model::NameTable::default();
     table.set_formula(scope, &name.name, Some(&formula));
     let key = calc_value::NameKey::new(scope, &name.name);

@@ -166,6 +166,15 @@ impl EventHub {
         })
     }
 
+    /// The objects of `model` that somebody listens to.
+    pub(crate) fn objects(model: &Rc<dyn ObjectModel>) -> Vec<ObjectRef> {
+        let model = Rc::downgrade(model);
+        EVENT_HUBS.with(|hubs| {
+            let hubs = hubs.borrow();
+            hubs.iter().filter(|(owner, _, hub)| hub.strong_count() > 0 && owner.ptr_eq(&model)).map(|(_, object, _)| object.clone()).collect()
+        })
+    }
+
     pub(crate) fn subscription_count(&self) -> usize {
         self.callbacks.borrow().len()
     }
@@ -213,13 +222,17 @@ pub(crate) struct ModelObject {
     pub(crate) object: ObjectRef,
     /// When `Some`, this object is an event `Target` bound to a specific event lease.
     pub(crate) lease: Option<u64>,
+    /// The object that this one is for the running project ([`ModelObject::here`]), and which holds the lease.
+    of: Option<Rc<ModelObject>>,
 }
 
 struct ModelPayload(Rc<ModelObject>);
 
 impl Drop for ModelObject {
     fn drop(&mut self) {
-        self.model.released(&self.object);
+        if self.of.is_none() {
+            self.model.released(&self.object);
+        }
     }
 }
 
@@ -231,7 +244,7 @@ pub(crate) fn wrap_object(
 ) -> HostObject {
     let iid = descriptor::interface_iid_bytes(object.interface);
     let new = |model, object| {
-        let inner = Rc::new_cyclic(|weak| ModelObject { self_weak: weak.clone(), model, object, lease });
+        let inner = Rc::new_cyclic(|weak| ModelObject { self_weak: weak.clone(), model, object, lease, of: None });
         make_view(inner, iid)
     };
     if lease.is_some() {
@@ -807,6 +820,7 @@ fn takes_object(interface: InterfaceId, member: &Member) -> bool {
     match Descriptor::get().ty(interface).name.as_str() {
         "Series" => matches!(member.name.as_str(), "Values" | "XValues"),
         "IconSetCondition" => member.name == "IconSet",
+        "Watches" => matches!(member.name.as_str(), "Add" | "Item" | "_Default"),
         _ => false,
     }
 }
@@ -857,13 +871,16 @@ impl ModelObject {
             args,
             lcid: 0,
         };
-        let invoke = || self.model.invoke_with_observation(&self.object, &call).map_err(|err| map_auto_error(&*self.model, err));
+        // What the macro said of its own error comes back from Application.Run, whatever its number.
+        let runs = call.member.name == "Run";
+        let told = |err| match err {
+            AutoError::Excel { number, description } if runs && !description.is_empty() => api::TypedFault { description, ..fault(number, "") },
+            err => map_auto_error(&*self.model, err),
+        };
+        let invoke = || self.model.invoke_with_observation(&self.object, &call).map_err(told);
         let (result, observation) = match handed {
-            Some((name, given)) => match crate::run_values::calling(&crate::stand_in::given(given), invoke) {
-                (Ok(_), Some(returned)) => {
-                    let application = self.self_weak.upgrade().filter(|_| crate::stand_in::returns_one(name));
-                    return Ok(application.map_or_else(|| returned.clone(), |own| crate::stand_in::of(returned.clone(), &own)));
-                }
+            Some((_, given)) => match crate::run_values::calling(given, invoke) {
+                (Ok(_), Some(returned)) => return Ok(returned),
                 (result, _) => result?,
             },
             None => invoke()?,
@@ -1057,6 +1074,36 @@ impl ModelObject {
         api::with_native_call(context, || crate::dialog::with_events(call, || self.model.resume_events()))
     }
 
+    /// This object as the running project's own `Application` gives it, where it came from another project, whose object
+    /// model has no workbook to work with now.
+    fn here(&self) -> Option<HostObject> {
+        let model = crate::stand_in::running_model()?;
+        let other = !Rc::ptr_eq(&model, &self.model) && model.identity_space() == self.model.identity_space();
+        let of = self.self_weak.upgrade().filter(|_| other && self.lease.is_none())?;
+        let object = self.object.clone();
+        let own = Rc::new_cyclic(|weak| ModelObject { self_weak: weak.clone(), model, object, lease: None, of: Some(of) });
+        Some(make_view(own, descriptor::interface_iid_bytes(self.object.interface)))
+    }
+
+    /// `Workbooks("Rates.xlsm").Refresh` and `Worksheets("Data").Total`: what the workbook's or sheet's own module
+    /// has, once the object itself does not know the name.
+    fn module_member(
+        &self, call: &DynamicMemberCall, arguments: &mut [Variant], context: &mut api::TypedContext,
+    ) -> Option<Result<Variant, api::TypedFault>> {
+        let class = Descriptor::get().ty(self.object.interface).name.as_str();
+        let name = call.name.as_deref().filter(|name| {
+            matches!(class, "_Workbook" | "_Worksheet" | "_Chart")
+                && [InvokeKind::Get, InvokeKind::Put, InvokeKind::Method].iter().all(|kind| self.named(Some(name), *kind).is_none())
+        })?;
+        let (book, module) = api::with_native_call(context, || {
+            let read = |of: &Self, name| of.invoke_late(Some(name), InvokeKind::Get, &[], &[]).ok();
+            let text = |of: &Self, name| Some(read(of, name)?.as_bstr()?.to_string());
+            let book = if class == "_Workbook" { None } else { Some(unwrap_model_object(&read(self, "Parent")?.as_object_ref()?)?) };
+            Some((text(book.as_deref().unwrap_or(self), "Name")?, text(self, "CodeName")?))
+        })?;
+        crate::stand_in::module_member(&self.model, &book, &module, name, call, arguments, context)
+    }
+
     /// Keep what was asked, for whoever wants to know why a macro stopped (`crate::events::take_last_failure`).
     fn note_failure(&self, member: &str, arguments: &[Variant], fault: &api::TypedFault) {
         let argument = |value: &Variant| match (value.as_bstr(), value.as_f64()) {
@@ -1139,6 +1186,7 @@ impl ModelObject {
                 model: self.model.clone(),
                 object: areas_ref,
                 lease: None,
+                of: None,
             });
             let area_count = areas_obj.collection_count()?;
             let mut items = Vec::new();
@@ -1169,8 +1217,8 @@ impl ModelObject {
             }
             return Ok(items);
         }
-        // The controls, pages and tabs of a form count from 0.
-        let first = i32::from(!of_forms(self.object.interface));
+        // The controls, pages and tabs of a form count from 0, and so do the watches.
+        let first = if of_forms(self.object.interface) { 0 } else { d.first_item(self.object.interface) };
         for i in first..first + count {
             items.push(self.collection_item(i)?);
         }
@@ -1275,6 +1323,9 @@ impl HostObjectServices for ModelObject {
     }
 
     fn default_value(&self, context: &mut api::TypedContext) -> Option<Result<Variant, api::TypedFault>> {
+        if let Some(own) = self.here() {
+            return own.default_value(context);
+        }
         api::with_native_call(context, || self.default_member_value()).transpose()
     }
 
@@ -1297,6 +1348,9 @@ impl HostObjectServices for ModelObject {
         arguments: &mut [Variant],
         context: &mut api::TypedContext,
     ) -> Result<Variant, api::TypedFault> {
+        if let Some(own) = self.here() {
+            return own.invoke_early(call, arguments, context);
+        }
         let kind = to_invoke_kind(call.kind);
         let names = names_from_specs(call.arguments);
         self.host_call(context, || {
@@ -1314,15 +1368,22 @@ impl HostObjectServices for ModelObject {
         arguments: &mut [Variant],
         context: &mut api::TypedContext,
     ) -> Result<Variant, api::TypedFault> {
+        if let Some(own) = self.here() {
+            return own.invoke_dynamic(call, arguments, context);
+        }
         let kind = to_invoke_kind(call.kind);
         let names = names_from_specs(&call.arguments);
         self.host_call(context, || self.invoke_late(call.name.as_deref(), kind, arguments, &names)
             .inspect(|_| self.write_back(arguments, &names, || self.named(call.name.as_deref(), kind)))
             .map_err(|fault| failed(worded(fault, None), self.object.interface, call.name.as_deref(), kind)))
+            .or_else(|fault| self.module_member(call, arguments, context).unwrap_or(Err(fault)))
             .inspect_err(|fault| self.note_failure(call.name.as_deref().unwrap_or("the default member"), arguments, fault))
     }
 
     fn enumerator(&self, context: &mut api::TypedContext) -> Result<HostEnumerator, i32> {
+        if let Some(own) = self.here() {
+            return own.enumerator(context);
+        }
         let items = api::with_native_call(context, || self.enumerate_items())
             .map_err(|fault| fault.publish(context))?;
         let mut iter = items.into_iter().map(api::Value::Variant);
@@ -1340,11 +1401,12 @@ impl HostObjectServices for ModelObject {
         });
         let of_a_chart = Descriptor::get().ty(self.object.interface).name == "_Chart";
         // The objects without a module of their own have a hub from the first listener on.
-        let without_module = of_a_chart || Descriptor::get().ty(self.object.interface).name == "_QueryTable";
+        let of_office = descriptor::OBJECT_EVENTS.iter().find(|(ty, _)| *ty == Descriptor::get().ty(self.object.interface).name);
+        let without_module = of_a_chart || of_office.is_some() || Descriptor::get().ty(self.object.interface).name == "_QueryTable";
         let hub = hub.or_else(|| without_module.then(|| EventHub::new(&self.model, &self.object)));
         let Some(hub) = hub else {
             let err = AutoError::not_modelled(
-                "spreadsheet WithEvents subscriptions are not modelled",
+                format!("events of {} for WithEvents variables", Descriptor::get().ty(self.object.interface).name),
                 "dc-hsa5.12",
             );
             self.model.record_refusal(&err);
@@ -1374,7 +1436,7 @@ impl HostObjectServices for ModelObject {
             "_Worksheet" => ("Worksheet", "DocEvents"),
             "_Workbook" => ("Workbook", "WorkbookEvents"),
             "_Application" => ("Application", "AppEvents"),
-            _ => return Err(459),
+            _ => *of_office.ok_or(459)?,
         };
         let expected_events = descriptor::interface_iid_bytes(d.id(event_interface).expect("event interface in descriptor"));
         let valid = descriptor.interface == expected_events

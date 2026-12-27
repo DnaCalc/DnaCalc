@@ -176,6 +176,38 @@ pub struct PaintView {
     pub width: Option<f64>,
     /// The outline's `a:prstDash`.
     pub dash: Option<String>,
+    /// The shadow it throws.
+    pub shadow: Option<ShadowView>,
+}
+
+/// A shadow with its lengths in pixels at 96 dots per inch.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShadowView {
+    /// How far it lies to the right and down.
+    pub offset: (f64, f64),
+    /// How far its edge fades.
+    pub blur: f64,
+    pub color: String,
+    /// How opaque it is, from 0 to 1.
+    pub opacity: f64,
+}
+
+impl ShadowView {
+    /// The view of a shadow whose color is resolved; `None` for one in a color of the theme.
+    pub fn of(shadow: &calc_doc_model::ShapeShadow) -> Option<Self> {
+        use calc_doc_model::ShapeColour;
+        let (rgb, opacity) = match &shadow.colour {
+            ShapeColour::Rgb(rgb) => (*rgb, 1.),
+            ShapeColour::Modified(base, modifiers) => match **base {
+                ShapeColour::Rgb(rgb) => (rgb, crate::shape_colour::modify(rgb, modifiers).alpha),
+                _ => return None,
+            },
+            ShapeColour::Scheme(_) => return None,
+        };
+        let (down, right) = (shadow.direction as f64 / 60_000.).to_radians().sin_cos();
+        let distance = shadow.distance as f64 / 9525.;
+        Some(Self { offset: (right * distance, down * distance), blur: shadow.blur as f64 / 9525., color: format!("{rgb:06X}"), opacity })
+    }
 }
 
 /// A fill that runs from color to color.
@@ -183,8 +215,10 @@ pub struct PaintView {
 pub struct GradientView {
     /// Where each color stands, from 0 to 1.
     pub stops: Vec<(f64, String)>,
-    /// Its direction in degrees, clockwise from the right; `None` runs from the middle outward.
+    /// Its direction in degrees, clockwise from the right; `None` runs from `focus` outward.
     pub angle: Option<f64>,
+    /// Where one without a direction begins, in parts of the width and the height.
+    pub focus: (f64, f64),
     /// No gradient but a pattern of this preset (`a:pattFill prst`), in the first color on the second.
     pub pattern: Option<String>,
 }
@@ -611,10 +645,31 @@ impl HostState {
                 scheme(colour)
             }
         };
+        // A shadow in the color that shows.
+        let shade = |shadow: &calc_doc_model::ShapeShadow| -> Option<calc_doc_model::ShapeShadow> {
+            use calc_doc_model::ShapeColour;
+            let (base, modifiers) = match &shadow.colour {
+                ShapeColour::Modified(base, modifiers) => (&**base, modifiers.as_slice()),
+                plain => (plain, &[][..]),
+            };
+            let mut color = match base {
+                ShapeColour::Rgb(rgb) => format!("{rgb:06X}"),
+                ShapeColour::Scheme(name) => name.clone(),
+                ShapeColour::Modified(..) => return None,
+            };
+            for (name, value) in modifiers {
+                color += &format!("+{name}={value}");
+            }
+            let shown = ShapeColour::Rgb(u32::from_str_radix(&resolved(&Some(color))?, 16).ok()?);
+            let opacity = (crate::shape_colour::modify(0, modifiers).alpha * 100_000.).round() as i64;
+            let colour = ShapeColour::Modified(Box::new(shown), vec![("alpha".to_owned(), opacity)]);
+            Some(calc_doc_model::ShapeShadow { colour, ..shadow.clone() })
+        };
         // The same kind of paint with the colors that show.
         let filled = |paint: &mut calc_doc_model::ChartPaint| {
             (paint.fill, paint.line) = (resolved(&paint.fill), resolved(&paint.line));
             paint.gradient.iter_mut().flat_map(|gradient| &mut gradient.stops).for_each(|(_, color)| *color = resolved(color));
+            paint.shadow = paint.shadow.as_ref().and_then(shade);
         };
         let painted = |paint: &calc_doc_model::ChartPaint| PaintView {
             fill: resolved(&paint.fill),
@@ -630,7 +685,10 @@ impl HostState {
                     }).collect();
                 stops.sort_by(|a, b| a.0.total_cmp(&b.0));
                 let angle = (!gradient.path).then(|| f64::from(gradient.angle.unwrap_or(0)) / 60_000.);
-                (stops.len() > 1).then_some(GradientView { stops, angle, pattern: gradient.pattern.clone() })
+                // The middle of the rectangle that the colors begin at.
+                let [left, top, right, bottom] = gradient.focus.unwrap_or([50_000; 4]).map(|side| f64::from(side) / 100_000.);
+                let focus = ((left + 1. - right) / 2., (top + 1. - bottom) / 2.);
+                (stops.len() > 1).then_some(GradientView { stops, angle, focus, pattern: gradient.pattern.clone() })
             }),
             opacity: paint.alpha.map(|alpha| f64::from(alpha.min(100_000)) / 100_000.),
             no_fill: paint.no_fill,
@@ -638,6 +696,7 @@ impl HostState {
             no_line: paint.no_line,
             width: paint.width.map(|emu| f64::from(emu) / 9525.),
             dash: paint.dash.clone(),
+            shadow: paint.shadow.as_ref().and_then(shade).as_ref().and_then(ShadowView::of),
         };
         // What this session changed is in the older fields, and counts before the paint read from the file.
         let framed = |paint: &calc_doc_model::ChartPaint, fill: &Option<String>, border: &calc_doc_model::ChartBorder| {
@@ -652,6 +711,7 @@ impl HostState {
                 no_line,
                 width: border.width.filter(|_| !no_line).map(|emu| f64::from(emu) / 9525.),
                 dash: border.dash.clone().filter(|_| !no_line),
+                shadow: read.shadow,
             }
         };
         let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
@@ -869,6 +929,7 @@ impl HostState {
                                     .map(|mut labels| {
                                         written(&mut labels.text);
                                         filled(&mut labels.paint);
+                                        filled(&mut labels.leader_paint);
                                         // The cell a point's label shows, as it reads now.
                                         for (_, point) in &mut labels.points {
                                             written(&mut point.text);
@@ -1227,7 +1288,7 @@ impl HostState {
     }
 
     /// The text of the cell a linked title shows as it is now; `None` for another title and a cell that cannot be read.
-    fn linked_title(&self, sheet: SheetId, formula: Option<&String>) -> Option<String> {
+    pub(crate) fn linked_title(&self, sheet: SheetId, formula: Option<&String>) -> Option<String> {
         let source = ChartData { formula: Some(formula?.clone()), ..ChartData::default() };
         let origin = CellKey::new(sheet, 1, 1).ok()?;
         let read = self.source_values(&source, origin, None);
@@ -2150,6 +2211,15 @@ pub(crate) fn sizes_of_text(host: &HostState, sheet: SheetId, text: &str, values
     })
 }
 
+/// The amounts of error bars that are written as a reference or as `{1,2}`, or none.
+pub(crate) fn amounts_of_text(host: &HostState, sheet: SheetId, text: &str) -> Result<Option<ChartData>, String> {
+    Ok(match source_of_text(text.strip_prefix('=').unwrap_or(text), true)? {
+        None => None,
+        Some(crate::ChartSeriesSource::Reference(text)) => Some(range_data(host, CellKey::new(sheet, 1, 1).unwrap(), &text, true, false)?),
+        Some(crate::ChartSeriesSource::Literal(data)) => Some(data),
+    })
+}
+
 /// A size of 1 for each value, as Excel writes for Y values without sizes beside them (dc-zjsg.6).
 fn one_size(host: &HostState, sheet: SheetId, values: Option<&ChartData>) -> Option<ChartData> {
     let values = values?;
@@ -2161,6 +2231,12 @@ fn one_size(host: &HostState, sheet: SheetId, values: Option<&ChartData>) -> Opt
         },
     };
     Some(ChartData { cache: vec![Some("1".into()); count], numeric: true, ..Default::default() })
+}
+
+/// The one cell that `=Sheet1!A1` names, as `Sheet1!$A$1`.
+pub(crate) fn one_cell(host: &HostState, sheet: SheetId, formula: &str) -> Result<String, String> {
+    Ok(range_data(host, CellKey::new(sheet, 1, 1).unwrap(), formula, false, true)
+        .map_err(|_| "A title shows the text of one cell, as in =Sheet1!A1.")?.formula.unwrap_or_default())
 }
 
 /// The parts of `=SERIES(name, categories, values, order)`, split at the commas outside quotes and brackets.
@@ -3458,6 +3534,11 @@ pub fn series_texts(series: &calc_doc_model::ChartSeries) -> [String; 3] {
 /// The same for the sizes of a bubble series.
 pub fn sizes_text(series: &calc_doc_model::ChartSeries) -> String {
     source_text(series.bubble_sizes.as_ref(), false)
+}
+
+/// The same for custom amounts of error bars.
+pub fn amounts_text(amounts: Option<&calc_doc_model::ChartData>) -> String {
+    source_text(amounts, false)
 }
 
 fn source_text(source: Option<&calc_doc_model::ChartData>, named: bool) -> String {

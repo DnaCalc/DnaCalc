@@ -98,6 +98,8 @@ pub struct ChartLabels {
     pub moved: Option<(String, String)>,
     /// `showLeaderLines`: lines from labels that were moved to their points.
     pub leaders: bool,
+    /// `leaderLines/spPr`: what those lines are drawn with.
+    pub leader_paint: ChartPaint,
     /// `txPr/a:bodyPr rot`: how far the text is turned, in 60000ths of a degree clockwise.
     pub turn: Option<i32>,
 }
@@ -157,6 +159,8 @@ pub struct ChartPaint {
     pub width: Option<u32>,
     /// `a:prstDash val`.
     pub dash: Option<String>,
+    /// `a:effectLst`'s `a:outerShdw`.
+    pub shadow: Option<crate::ShapeShadow>,
 }
 
 /// Where someone put an element of a chart (`c:manualLayout`). The numbers stay as the file writes them.
@@ -188,8 +192,10 @@ pub struct ChartGradient {
     pub stops: Vec<(u32, Option<String>)>,
     /// `a:lin ang`, in 60000ths of a degree clockwise.
     pub angle: Option<i32>,
-    /// `a:path`: the colors run from the middle outward.
+    /// `a:path`: the colors run from the middle outward, or from `focus`.
     pub path: bool,
+    /// `a:fillToRect` `l`, `t`, `r`, `b` of a path in 100000ths; `None` for the middle.
+    pub focus: Option<[u32; 4]>,
     /// `a:pattFill`: no gradient but a pattern of this preset, whose lines have the first color and whose ground the second.
     pub pattern: Option<String>,
 }

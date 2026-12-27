@@ -106,6 +106,16 @@ pub enum ShapeChange {
     },
     /// Fill a shape with an image, stretched over it.
     FillPicture { id: u32, content_type: String, bytes: std::sync::Arc<[u8]> },
+    /// The place of an ActiveX control that an add-in puts on the sheet: a white picture until the program shows the
+    /// control over it.
+    AddControl {
+        class: String,
+        name: String,
+        left: Points,
+        top: Points,
+        width: Points,
+        height: Points,
+    },
     /// (dc-zjsg.4).
     AddPicture {
         /// The horizontal offset from the worksheet’s left edge, in points.
@@ -1840,6 +1850,11 @@ pub(crate) fn changed(
                 (height * EMU_PER_POINT).round() as i64,
             );
             (shape.flip_horizontal, shape.flip_vertical) = flips;
+            if kind != ShapeKind::Connector {
+                // As a new shape is written: text ends at its sides.
+                let clip = Some("clip".to_owned());
+                (shape.body.vertical_overflow, shape.body.horizontal_overflow) = (clip.clone(), clip);
+            }
             shapes.push(shape);
         }
         ShapeChange::Slicer { id, slicer } => {
@@ -1860,6 +1875,19 @@ pub(crate) fn changed(
             shape.edit_as = Some("absolute".into());
             shape.slicer = Some(slicer);
             set_place(host, sheet, &mut shape, false, place);
+            shapes.push(shape);
+        }
+        ShapeChange::AddControl { class, name, left, top, width, height } => {
+            let place = [left, top, width, height].map(Points::get);
+            let [x, y, w, h] = place;
+            if !place.into_iter().all(finite) || x < 0.0 || y < 0.0 || w <= 0.0 || h <= 0.0 {
+                return Err(refusal("Use a position and size on the worksheet"));
+            }
+            let anchor = ChartAnchor::TwoCell { from: host.point_at(sheet, x, y), to: host.point_at(sheet, x + w, y + h) };
+            let mut shape = picture(next_id(), name, anchor, place, "image/png".into(), std::sync::Arc::from(WHITE));
+            shape.edit_as = Some("oneCell".into());
+            shape.lock_aspect = false;
+            shape.control = Some(class);
             shapes.push(shape);
         }
         ShapeChange::AddPicture {
@@ -2881,6 +2909,11 @@ pub(crate) fn kept_sizes(host: &HostState, sheet: SheetId, edits: &[CellEdit]) -
 fn insertable(content_type: &str) -> bool {
     matches!(content_type, "image/png" | "image/jpeg" | "image/gif" | "image/bmp" | "image/tiff" | "image/x-emf" | "image/x-wmf")
 }
+
+/// A picture of one white pixel.
+const WHITE: &[u8] = b"\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\x01\x00\x00\x00\x01\x08\x00\x00\x00\x00\x3a\
+    \x7e\x9b\x55\x00\x00\x00\x0a\x49\x44\x41\x54\x78\x9c\x63\xf8\x0f\x00\x01\x01\x01\x00\xb1\x38\xf6\x14\x00\x00\x00\x00\x49\
+    \x45\x4e\x44\xae\x42\x60\x82";
 
 /// A picture as a program puts one on a sheet or in a chart, its place and size in points.
 pub(crate) fn picture(

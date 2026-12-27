@@ -51,6 +51,8 @@ fn guarded_compile_audit(
         msforms: false,
         worksheet_controls: Default::default(),
         types_only: Default::default(),
+        projects: vec![],
+        shared: false,
     };
     let loaded = load_file_project_with(
         &context,
@@ -1096,6 +1098,8 @@ fn dao_application_object_members_run_unqualified() {
         msforms: false,
         worksheet_controls: Default::default(),
         types_only: Default::default(),
+        projects: vec![],
+        shared: false,
     };
     let source = r#"Option Explicit
 Public Function RoundTrip(ByVal Path As String) As String

@@ -2634,6 +2634,47 @@ pub enum DrawingEdit {
     OutlineDash(LineDash),
     /// Whether lines and connectors have an arrowhead at their start and at their end. New in 1.51.
     Arrows { start: bool, end: bool },
+    /// Two colors inside that run into each other. New in 1.102.
+    Blend(crate::ColorBlend),
+    /// How the text in the objects looks and where it stands. New in 1.105.
+    Font(TextLook),
+    /// One of Excel's outer shadows, or none. New in 1.106.
+    Shadow(Option<ShadowPlace>),
+}
+
+/// Where a shadow falls: the outer shadows of Shape Effects. New in 1.106.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ShadowPlace {
+    BottomRight,
+    Bottom,
+    BottomLeft,
+    Right,
+    Center,
+    Left,
+    TopRight,
+    Top,
+    TopLeft,
+}
+
+/// How the text of an object looks, and where it stands in it. In a change, what is not there stays as it is; in what
+/// the host says of a text, it is not known or differs within the text. New in 1.105.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TextLook {
+    /// The name of the typeface.
+    pub face: Option<String>,
+    /// The size in points.
+    pub size: Option<String>,
+    pub bold: Option<bool>,
+    pub italic: Option<bool>,
+    pub underline: Option<bool>,
+    /// Its color. `Automatic` is the one it has without a setting.
+    pub color: Option<crate::FormatColor>,
+    /// Left, centered, right or justified. A chart keeps its texts where they are.
+    pub across: Option<crate::HorizontalAlignment>,
+    /// At the top, in the middle or at the bottom.
+    pub down: Option<crate::VerticalAlignment>,
 }
 
 /// The preset dashes of a drawn line, by the names DrawingML gives them. New in 1.51.
@@ -2677,12 +2718,20 @@ pub enum ChartEdit {
     ErrorBars(Option<ErrorBars>),
     /// One more trendline, or with none all of them go. New in 1.58.
     Trendline(Option<Trendline>),
+    /// Format Trendline, of one of the lines of the series at this place, by its number among them. New in 1.104.
+    TrendlineFormat { series: u32, line: u32, format: Box<crate::ChartTrendlineFormat> },
+    /// Format Error Bars, of the series at this place: those along the values, or the horizontal ones of points. New in
+    /// 1.104.
+    ErrorBarsFormat { series: u32, horizontal: bool, format: Box<crate::ChartErrorBarsFormat> },
     /// The table of the numbers under the chart, with or without the legend's keys, or none. New in 1.58.
     DataTable(Option<bool>),
     /// A part that was chosen goes. New in 1.98.
     Remove(ChartPart),
     /// The text of a title of the chart or of any of its axes. New in 1.98.
     Text { part: ChartPart, text: String },
+    /// What the formula bar takes for a part: `=SERIES(name, labels, values, order)` of a series, with the sizes at the
+    /// end in a bubble chart, and `=Sheet1!$A$1` of a title that shows a cell. New in 1.103.
+    Formula { part: ChartPart, formula: String },
     /// Select Data: all the series the chart has from now on, in their order. New in 1.99.
     Data(Vec<ChartSeriesEntry>),
     /// The label of one point goes this far to the right and down from where it is, in millionths of the chart's width and
@@ -2714,7 +2763,7 @@ pub enum ChartEdit {
 }
 
 /// One thing about how a part of a chart is drawn. New in 1.99.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ChartLook {
     /// The color inside, or none.
     Fill(Option<crate::FormatColor>),
@@ -2723,6 +2772,28 @@ pub enum ChartLook {
     /// How wide that is, in quarters of a point.
     OutlineWidth(u16),
     OutlineDash(LineDash),
+    /// Two colors inside that run into each other. New in 1.102.
+    Blend(crate::ColorBlend),
+    /// How the part's text looks. The chart itself gives it to all its texts. New in 1.105.
+    Font(TextLook),
+    /// A shadow under it, or none. New in 1.106.
+    Shadow(Option<ShadowPlace>),
+}
+
+impl ChartLook {
+    /// What a chart or a part of it takes of a change of drawings.
+    pub fn of(edit: &DrawingEdit) -> Option<Self> {
+        Some(match edit {
+            DrawingEdit::Fill(color) => Self::Fill(*color),
+            DrawingEdit::Blend(blend) => Self::Blend(*blend),
+            DrawingEdit::Outline(color) => Self::Outline(*color),
+            DrawingEdit::OutlineWidth(quarters) => Self::OutlineWidth(*quarters),
+            DrawingEdit::OutlineDash(dash) => Self::OutlineDash(*dash),
+            DrawingEdit::Font(font) => Self::Font(font.clone()),
+            DrawingEdit::Shadow(place) => Self::Shadow(*place),
+            _ => return None,
+        })
+    }
 }
 
 /// A series in Select Data. New in 1.99.

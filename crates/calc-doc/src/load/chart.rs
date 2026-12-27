@@ -10,6 +10,7 @@
 use super::{Events, LoadError, read_xml};
 use crate::opc::{Package, TargetMode};
 use crate::xml::{XmlElement, XmlEvent, XmlPart};
+use calc_doc_model::ShapeColour;
 
 const DRAWING: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing";
 const CHART: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart";
@@ -1366,6 +1367,7 @@ fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(boo
     // The parts that the labels state. Excel 16.0.20625 shows those that a file of its own time leaves out.
     let mut stated = [false; 4];
     let mut in_separator = false;
+    let mut in_leaders = false;
     let mut depth = 0usize;
     let mut count = 0usize;
     let mut valid = true;
@@ -1384,6 +1386,10 @@ fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(boo
                 shown.text = read_text_style_shape(events, &mut shown.turn, &mut None)?.0;
                 shown.turn = shown.turn.filter(|turn| turn.abs() <= 5_400_000);
                 valid = false;
+            }
+            Some(XmlEvent::Start(element)) if in_leaders && element.name.local.as_str() == "spPr" => {
+                shown.leader_paint = read_label_paint(events)?;
+                in_leaders = false;
             }
             Some(XmlEvent::Start(element)) if depth == 0 && element.name.is(CHART_NAMESPACE, "spPr") => {
                 shown.paint = read_label_paint(events)?;
@@ -1447,6 +1453,9 @@ fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(boo
                     }
                 } else if depth > 2 && !linked_text.is_empty() {
                     linked_text.push(element.name.local.as_str().to_owned());
+                }
+                if point.is_none() && matches!(depth, 1 | 3) && element.name.local.as_str() == "leaderLines" {
+                    in_leaders = true;
                 }
                 // Since Excel 2013 labels of any chart can have lines, which an extension says.
                 if depth == 3 && point.is_none() && element.name.local.as_str() == "showLeaderLines" {
@@ -1539,6 +1548,7 @@ fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(boo
             source: p.source,
             moved: p.moved,
             leaders: false,
+            leader_paint: Default::default(),
             turn: p.turn,
         };
         shown.points.push((p.idx, resolved));
@@ -2185,7 +2195,7 @@ fn read_label_paint(events: &mut Events<'_>) -> Result<calc_doc_model::ChartPain
             }
             Some(XmlEvent::End(_)) => {
                 if names.pop().is_none() {
-                    let nothing = paint.no_fill && paint.no_line && paint.fill.is_none() && paint.line.is_none();
+                    let nothing = paint.no_fill && paint.no_line && paint.fill.is_none() && paint.line.is_none() && paint.shadow.is_none();
                     return Ok(if nothing { calc_doc_model::ChartPaint::default() } else { paint });
                 }
             }
@@ -2236,6 +2246,10 @@ fn paint_part(paint: &mut calc_doc_model::ChartPaint, rest: &[&str], element: &X
                 }
                 ([], "lin") => gradient.angle = Some(number("ang").unwrap_or(0)),
                 ([], "path") => gradient.path = true,
+                (["path"], "fillToRect") => {
+                    let sides = ["l", "t", "r", "b"].map(|side| number(side).map_or(0, i32::unsigned_abs));
+                    gradient.focus = Some(sides).filter(|sides| *sides != [50_000; 4]);
+                }
                 _ => {}
             }
         }
@@ -2243,8 +2257,48 @@ fn paint_part(paint: &mut calc_doc_model::ChartPaint, rest: &[&str], element: &X
         (["ln"], "noFill") => paint.no_line = true,
         (["ln"], "prstDash") => paint.dash = val.map(str::to_owned),
         (["ln", "solidFill"], "srgbClr" | "schemeClr") => paint.line = color(),
+        (["effectLst"], "outerShdw") => {
+            let number = |name: &str| element.attribute(name).and_then(|n| n.parse().ok());
+            paint.shadow = Some(calc_doc_model::ShapeShadow {
+                blur: number("blurRad").unwrap_or(0),
+                distance: number("dist").unwrap_or(0),
+                direction: number("dir").unwrap_or(0),
+                scale: (number("sx").unwrap_or(100_000), number("sy").unwrap_or(100_000)),
+                align: element.attribute("algn").map(str::to_owned),
+                rotate_with_shape: element.attribute("rotWithShape").is_none_or(|on| matches!(on, "1" | "true")),
+                colour: ShapeColour::Rgb(0),
+            });
+        }
+        (["effectLst", "outerShdw"], "srgbClr" | "schemeClr" | "prstClr") => {
+            let own = if local == "prstClr" { val.and_then(super::drawing::preset_colour).map(ShapeColour::Rgb) } else { color().as_deref().and_then(shape_colour) };
+            match (&mut paint.shadow, own) {
+                (Some(shadow), Some(own)) => shadow.colour = own,
+                _ => paint.shadow = None,
+            }
+        }
+        // The modifiers of a scheme color came with it.
+        (["effectLst", "outerShdw", "srgbClr" | "prstClr"], modifier) => {
+            if let (Some(shadow), Some(value)) = (&mut paint.shadow, val.and_then(|value| value.parse().ok())) {
+                let (base, mut modifiers) = match std::mem::replace(&mut shadow.colour, ShapeColour::Rgb(0)) {
+                    ShapeColour::Modified(base, modifiers) => (base, modifiers),
+                    plain => (Box::new(plain), Vec::new()),
+                };
+                modifiers.push((modifier.to_owned(), value));
+                shadow.colour = ShapeColour::Modified(base, modifiers);
+            }
+        }
         _ => {}
     }
+}
+
+/// A color as this module reads it for charts, as shapes hold it.
+fn shape_colour(text: &str) -> Option<ShapeColour> {
+    let mut parts = text.split('+');
+    let name = parts.next()?;
+    let rgb = name.len() == 6 && name.bytes().all(|b| b.is_ascii_hexdigit());
+    let base = if rgb { ShapeColour::Rgb(u32::from_str_radix(name, 16).ok()?) } else { ShapeColour::Scheme(name.to_owned()) };
+    let modifiers: Vec<_> = parts.filter_map(|part| part.split_once('=')).filter_map(|(name, value)| Some((name.to_owned(), value.parse().ok()?))).collect();
+    Some(if modifiers.is_empty() { base } else { ShapeColour::Modified(Box::new(base), modifiers) })
 }
 
 /// An open `a:schemeClr` read to its end: its name with the modifiers it holds, in order, as in

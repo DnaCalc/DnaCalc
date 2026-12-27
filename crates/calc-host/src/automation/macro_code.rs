@@ -142,6 +142,20 @@ pub(super) fn part(interface: &str, workbook: u64, place: CodePlace) -> AutoValu
     AutoValue::Object(named(interface, workbook, place))
 }
 
+/// An event of an object of Office or of the VBA editor.
+pub struct ObjectEvent {
+    /// The object that a listener holds.
+    pub source: ObjectRef,
+    /// The interface of its events.
+    pub interface: &'static str,
+    /// The event.
+    pub name: &'static str,
+    /// The first arguments.
+    pub about: Vec<ObjectRef>,
+    /// How many Booleans follow. The last of them is CancelDefault.
+    pub flags: usize,
+}
+
 fn named(interface: &str, workbook: u64, place: CodePlace) -> ObjectRef {
     let id = Descriptor::get().id_in("VBIDE", interface).expect("a type of VBIDE");
     ObjectRef::new(Descriptor::get().default_interface(id), ObjectKey::BookPart { workbook, part: BookPart::Code(place) })
@@ -179,6 +193,25 @@ fn split(text: &str) -> Vec<String> {
     text.replace("\r\n", "\n").replace('\r', "\n").split('\n').map(str::to_owned).collect()
 }
 
+/// The path in a reference to a project: `*\CC:\Add-ins\Tools.xlam`, where the letter says of which kind the project is.
+fn path_of(reference: &str) -> &str {
+    reference.strip_prefix("*\\").and_then(|path| path.get(1..)).unwrap_or(reference)
+}
+
+fn file_of(path: &str) -> &str {
+    path.rsplit(['\\', '/']).next().unwrap_or(path)
+}
+
+/// The files of the projects to which the workbook's project refers.
+fn referred_files(host: &crate::HostState) -> Vec<String> {
+    let Ok(Some(part)) = host.vba_project(&calc_doc::VbaReadPolicy::default()) else { return Vec::new() };
+    let Ok(project) = Project::read_bin_for_execution(&part.bytes, &calcvba_office::ReadLimits::default()) else { return Vec::new() };
+    project.references.iter().filter_map(|own| match &own.kind {
+        ReferenceKind::Project { absolute, .. } => Some(path_of(absolute).to_owned()),
+        _ => None,
+    }).collect()
+}
+
 /// The lines of text that is put into a module.
 fn entered(text: &str) -> Vec<String> {
     let mut lines = split(text);
@@ -186,14 +219,22 @@ fn entered(text: &str) -> Vec<String> {
     lines
 }
 
+/// The project of macros in the workbook file `bytes`, as the file holds it.
+pub fn macros_of_file(bytes: Vec<u8>) -> Option<Arc<[u8]>> {
+    let document = calc_doc::open(Arc::new(calc_doc::MemorySource::new(bytes)), &calc_doc::OpenPolicy::default()).ok()?;
+    let loaded = calc_doc::load(&document, &mut crate::value::IdAllocator::new()).ok()?;
+    Some(loaded.vba_project(&calc_doc::VbaReadPolicy::default()).ok()??.bytes.into())
+}
+
 fn library(reference: &Reference) -> Library {
     let libid = match &reference.kind {
         ReferenceKind::Registered { libid } => libid.as_str(),
         ReferenceKind::Control { original, extended, .. } => original.as_deref().unwrap_or(extended),
-        ReferenceKind::Project { absolute, major, minor, .. } => {
-            let path = absolute.trim_start_matches("*\\").get(1..).unwrap_or(absolute).to_owned();
+        ReferenceKind::Project { absolute, .. } => {
+            let path = path_of(absolute).to_owned();
             return Library {
-                name: reference.name.clone(), guid: String::new(), major: *major, minor: u32::from(*minor), path,
+                // Excel gives a project no version, whatever its file says.
+                name: reference.name.clone(), guid: String::new(), major: 0, minor: 0, path,
                 description: String::new(), built_in: false,
             };
         }
@@ -961,7 +1002,120 @@ impl WorkbookAutomation {
             code.refer_to(own);
             Ok(())
         })?;
-        Ok(part("Reference", place(target)?.0, CodePlace::Reference(name.to_owned())))
+        self.reference_added(target, name)
+    }
+
+    /// A reference to the macros of the workbook file `path`.
+    fn add_project(&self, target: &ObjectRef, path: &str) -> Reply {
+        let Some(Ok(bytes)) = self.read_file(path) else { return Err(AutoError::excel(48, "Error in loading DLL")) };
+        let Some(bytes) = macros_of_file(bytes) else {
+            return Err(AutoError::not_modelled("References.AddFromFile of a library that DNA Calc does not know", CODE));
+        };
+        let other = Project::read_bin_for_execution(&bytes, &calcvba_office::ReadLimits::default()).map_err(unread)?;
+        let name = other.properties.name;
+        self.change(target, |code| {
+            if code.project.properties.name.eq_ignore_ascii_case(&name) || code.find(&name).is_some()
+                || code.libraries().iter().any(|own| own.name.eq_ignore_ascii_case(&name))
+            {
+                return Err(AutoError::excel(32813, "Name conflicts with existing module, project, or object library"));
+            }
+            let file = format!("*\\C{path}");
+            code.project.references.push(Reference {
+                name: name.clone(),
+                kind: ReferenceKind::Project {
+                    absolute: file.clone(), relative: file, major: other.properties.version_major, minor: other.properties.version_minor,
+                },
+            });
+            Ok(())
+        })?;
+        // Excel opens the file that is referred to, and the workbook that was active stays so.
+        self.open_beside(path)?;
+        self.reference_added(target, &name)
+    }
+
+    /// Opens the file `path`, if it is not open, and leaves the active workbook as it is.
+    fn open_beside(&self, path: &str) -> Result<(), AutoError> {
+        if !matches!(self.locate_book(file_of(path)), Ok(BookTarget::Closed)) {
+            return Ok(());
+        }
+        let runtime = self.runtime();
+        let before = runtime.active_workbook();
+        let books = self.invoke_named(&self.application(), "Workbooks", InvokeKind::Get, &[])?;
+        let AutoValue::Object(books) = books else { return Err(AutoError::Disconnected) };
+        // The workbook that refers to it may be lent to this call, so its changed macros can't start anew yet.
+        let waits = runtime.app.code_waits.replace(false);
+        let opened = self.invoke_named(&books, "Open", InvokeKind::Method, &[AutoValue::text(path)]);
+        runtime.app.code_waits.set(waits || runtime.app.code_waits.get());
+        opened?;
+        if let Some(before) = before.filter(|before| runtime.active_workbook() != Some(*before)) {
+            runtime.activate_workbook(before);
+        }
+        Ok(())
+    }
+
+    /// Opens the workbooks to whose macros those of workbook `id`, just opened, refer. One that is no longer where the reference
+    /// says opens at the first call of its macros (Excel 16.0.20729).
+    pub(super) fn open_referred(&self, id: u64) {
+        let session = self.runtime().session_of(id);
+        let files = session.and_then(|session| session.try_borrow().ok().map(|session| referred_files(session.host()))).unwrap_or_default();
+        for path in files {
+            if self.host.workbook_files().is_some_and(|files| files.exists(&path)) {
+                // A file that does not open leaves the reference broken, and no error.
+                let _ = self.open_beside(&path);
+            }
+        }
+    }
+
+    /// Whether the macros of another open workbook refer to those of the workbook `id`, whose file is named `name`.
+    pub(super) fn code_is_referred_to(&self, id: u64, name: &str) -> bool {
+        let runtime = self.runtime();
+        let ask = |id: u64, ask: &dyn Fn(&crate::HostState) -> bool| {
+            if self.metadata().is_ok_and(|own| own.workbook == id)
+                && let Some(answer) = self.with_lent_session(|session| ask(session.host()))
+            {
+                return answer;
+            }
+            runtime.session_of(id).is_some_and(|session| session.try_borrow().is_ok_and(|session| ask(session.host())))
+        };
+        let refers = |host: &crate::HostState| referred_files(host).iter().any(|path| file_of(path).eq_ignore_ascii_case(name));
+        ask(id, &|host| host.has_vba_project()) && runtime.open_workbook_ids().into_iter().any(|other| other != id && ask(other, &refers))
+    }
+
+    /// The new reference `name`, of which the listeners of `ReferencesEvents` hear.
+    fn reference_added(&self, target: &ObjectRef, name: &str) -> Reply {
+        let workbook = place(target)?.0;
+        self.runtime().tell_of(workbook, crate::DocumentEvent::Reference { workbook, name: name.to_owned(), added: true });
+        Ok(part("Reference", workbook, CodePlace::Reference(name.to_owned())))
+    }
+
+    /// Who hears of `event`, a [`DocumentEvent::is_of_office`](crate::DocumentEvent::is_of_office), and with what.
+    pub fn object_events(&self, event: &crate::DocumentEvent) -> Vec<ObjectEvent> {
+        match event {
+            crate::DocumentEvent::Reference { workbook, name, added } => vec![ObjectEvent {
+                source: named("ReferencesEvents", *workbook, CodePlace::ReferencesEvents),
+                interface: "_dispReferencesEvents",
+                name: if *added { "ItemAdded" } else { "ItemRemoved" },
+                about: vec![named("Reference", *workbook, CodePlace::Reference(name.clone()))],
+                flags: 0,
+            }],
+            crate::DocumentEvent::BarPressed { control, .. } => {
+                let Some((pressed, _, heard)) = self.runtime().command_bars.listeners(*control) else { return Vec::new() };
+                let button = Descriptor::get().ty(pressed.interface).name == "_CommandBarButton";
+                let (interface, name, flags) =
+                    if button { ("_CommandBarButtonEvents", "Click", 1) } else { ("_CommandBarComboBoxEvents", "Change", 0) };
+                heard.into_iter().map(|own| ObjectEvent {
+                    source: ObjectRef::new(pressed.interface, ObjectKey::Host(own)), interface, name, about: vec![pressed.clone()], flags,
+                }).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Whether the project or library `own` is not there. DNA Calc has the libraries that it knows itself.
+    fn is_missing(&self, own: &Library) -> bool {
+        let there = |file: &str| self.host.workbook_files().is_some_and(|files| files.exists(file))
+            || !matches!(self.locate_book(file.rsplit(['\\', '/']).next().unwrap_or(file)), Ok(BookTarget::Closed) | Err(_));
+        own.guid.is_empty() && !there(&own.path)
     }
 
     fn remove_library(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -969,6 +1123,10 @@ impl WorkbookAutomation {
         let CodePlace::Reference(name) = place(own)?.1 else { return Err(geometry::type_mismatch()) };
         if OWN_LIBRARIES.iter().any(|(own, ..)| own == name) {
             return Err(AutoError::excel(57101, "Can't remove default reference"));
+        }
+        if self.code(target, |code| Ok(code.libraries().iter().any(|own| own.name == *name)))? {
+            let workbook = place(target)?.0;
+            self.runtime().tell_of(workbook, crate::DocumentEvent::Reference { workbook, name: name.clone(), added: false });
         }
         self.change(target, |code| {
             code.project.references.retain(|own| own.name != *name);
@@ -1365,10 +1523,7 @@ impl WorkbookAutomation {
             let file = |path: &str| path.trim_end_matches("\\3").rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
             match LIBRARIES.iter().find(|(.., own, _)| file(own) == file(&path)) {
                 Some(own) => m.add_library(t, own),
-                None if m.read_file(&m.full_path(&path)).is_some_and(|read| read.is_ok()) => {
-                    Err(AutoError::not_modelled("References.AddFromFile of a library or project that DNA Calc does not know", CODE))
-                }
-                None => Err(AutoError::excel(48, "Error in loading DLL")),
+                None => m.add_project(t, &m.full_path(&path)),
             }
         });
         handlers.on("References", "Remove", Method, Self::remove_library);
@@ -1380,7 +1535,10 @@ impl WorkbookAutomation {
             ("FullPath", |m, t, _| m.library_of(t, |own| AutoValue::text(&own.path))),
             ("Description", |m, t, _| m.library_of(t, |own| AutoValue::text(&own.description))),
             ("BuiltIn", |m, t, _| m.library_of(t, |own| AutoValue::Bool(own.built_in))),
-            ("IsBroken", |m, t, _| m.library_of(t, |_| AutoValue::Bool(false))),
+            ("IsBroken", |m, t, _| {
+                let own = m.library_of(t, |own| own)?;
+                Ok(AutoValue::Bool(m.is_missing(&own)))
+            }),
             ("Type", |m, t, _| m.library_of(t, |own| AutoValue::I4(i32::from(own.guid.is_empty())))),
         ] {
             handlers.on("Reference", member, Get, read);

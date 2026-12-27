@@ -1,7 +1,7 @@
 //! The changes the page makes to a selected chart (the Chart Design tab) and to selected drawing objects: deleting
 //! them, moving them and changing their size. The chart changes go through the preparations the object model uses.
 
-use calc_doc_model::{Chart, ChartErrorBars, ChartLabels, ChartPaint, ChartPlot, ChartTrendline};
+use calc_doc_model::{Chart, ChartErrorBars, ChartLabels, ChartPaint, ChartPlot, ChartTextStyle, ChartTrendline};
 use calc_value::{GridArea, SheetId};
 
 use crate::chart::SourceShape;
@@ -81,10 +81,17 @@ pub enum ChartDesign {
     },
     /// No trendlines at all.
     NoTrendlines,
+    /// Format Trendline: one of the lines of the series at this place, by its number. Its look stays.
+    TrendlineSettings { series: usize, place: usize, line: ChartTrendline },
+    /// Format Error Bars, of the series at this place: those along the values, or the horizontal ones of points. Their
+    /// look stays. Custom amounts come as they are written, plus and minus.
+    ErrorBarSettings { series: usize, horizontal: bool, bars: ChartErrorBars, amounts: Option<[String; 2]> },
     /// One part goes.
     Remove(ChartPiece),
     /// The text of the chart's title or of an axis' title.
     Text(ChartPiece, String),
+    /// What the formula bar takes: the `SERIES` formula of a series, or the cell that a title shows.
+    Formula(ChartPiece, String),
     /// Select Data: the chart's series, all of them, in their order.
     Data(Vec<SeriesEntry>),
     /// Chart Styles: the number that `Chart.ChartStyle` has.
@@ -380,6 +387,147 @@ pub enum PartLook {
     Width(u32),
     /// How it is broken into dashes: a preset of DrawingML.
     Dash(String),
+    /// Colors inside that run into each other.
+    Blend(calc_doc_model::ChartGradient),
+    /// How its text looks.
+    Font(FontChange),
+    /// The shadow under it, or none.
+    Shadow(Option<calc_doc_model::ShapeShadow>),
+}
+
+/// What changes about the letters of a chart's text. What is not there stays.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FontChange {
+    /// The name of the typeface.
+    pub family: Option<String>,
+    /// The size in hundredths of a point.
+    pub size: Option<u32>,
+    pub bold: Option<bool>,
+    pub italic: Option<bool>,
+    /// The color, or the one it has without a setting.
+    pub color: Option<Option<String>>,
+}
+
+impl FontChange {
+    pub(crate) fn put(&self, style: &mut ChartTextStyle) {
+        if self.size.is_some() { style.size = self.size }
+        if self.bold.is_some() { style.bold = self.bold }
+        if self.italic.is_some() { style.italic = self.italic }
+        if self.family.is_some() { style.family.clone_from(&self.family) }
+        if let Some(color) = &self.color { style.color.clone_from(color) }
+    }
+
+    /// The font of the chart itself is that of every text in it.
+    pub(crate) fn put_all(&self, chart: &mut Chart) {
+        self.put(&mut chart.text_style);
+        let mut texts: Vec<String> = chart.element_text.keys().cloned().collect();
+        if shows_title(chart) {
+            texts.push("title".into());
+        }
+        for text in texts {
+            self.put(chart.element_text.entry(text).or_default());
+        }
+        // A title is a fifth larger, also when it had a size of its own (Excel 16.0.20729).
+        if chart.text_style.size.is_some() && let Some(title) = chart.element_text.get_mut("title") {
+            title.size = None;
+        }
+    }
+
+    /// The font of a series' labels. The labels that differ take it as well.
+    pub(crate) fn put_labels(&self, labels: &mut ChartLabels) {
+        self.put(&mut labels.text);
+        labels.points.iter_mut().for_each(|(_, own)| self.put(&mut own.text));
+    }
+}
+
+/// Whether the chart shows a title.
+pub(crate) fn shows_title(chart: &Chart) -> bool {
+    chart.title.is_some() || chart.title_formula.is_some() || chart.automatic_title()
+        || !chart.auto_title_deleted && chart.plots.iter().map(|plot| plot.series.len()).sum::<usize>() == 1
+}
+
+/// How a text of a chart shows, with what it takes from the chart.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShownFont {
+    /// In hundredths of a point.
+    pub size: u32,
+    pub bold: bool,
+    /// The text or the chart says whether it is bold, which else follows from what it is.
+    pub states_bold: bool,
+    pub italic: bool,
+    pub family: String,
+    /// The color, where something states one.
+    pub color: Option<String>,
+}
+
+/// `own` is what the text says itself. `title` is the chart's title, bold by itself where that is so, and `axis` the
+/// title of an axis.
+pub(crate) fn shown_font(host: &HostState, all: &ChartTextStyle, own: &ChartTextStyle, title: Option<bool>, axis: bool) -> ShownFont {
+    let plain = if title.is_some() { all.size.map_or(1800, |size| size.saturating_mul(6) / 5) } else { all.size.unwrap_or(1000) };
+    ShownFont {
+        size: own.size.unwrap_or(plain),
+        bold: own.bold.or(all.bold).unwrap_or_else(|| title.unwrap_or(axis)),
+        states_bold: own.bold.or(all.bold).is_some(),
+        italic: own.italic.or(all.italic).unwrap_or(false),
+        family: host.theme_typeface(own.family.as_deref().or(all.family.as_deref())),
+        color: own.color.as_ref().or(all.color.as_ref()).cloned(),
+    }
+}
+
+/// The key of a part in [`Chart::element_text`].
+fn text_key(piece: ChartPiece) -> Option<String> {
+    Some(match piece {
+        ChartPiece::Title => "title".into(),
+        ChartPiece::Legend | ChartPiece::LegendEntry(_) => "legend".into(),
+        ChartPiece::Axis(id) => format!("axis:{id}"),
+        ChartPiece::AxisTitle(id) => format!("axis-title:{id}"),
+        _ => return None,
+    })
+}
+
+/// How the text of a part shows in `view`, or none where it has no text. Without a part, the text that says nothing else.
+pub fn chart_font(host: &HostState, chart: &Chart, view: &crate::ChartView, piece: Option<ChartPiece>) -> Option<ShownFont> {
+    let labels = |place: usize| {
+        let (at, own) = series_at(chart, place)?;
+        let plot = &chart.plots[at];
+        plot.series[own].labels.as_ref().or(plot.labels.as_ref())
+    };
+    let own = match piece {
+        None => ChartTextStyle::default(),
+        Some(ChartPiece::DataTable) => chart.data_table.as_ref()?.text.clone(),
+        Some(ChartPiece::Labels(place)) => labels(place)?.text.clone(),
+        Some(ChartPiece::Label { series, point }) => {
+            let labels = labels(series)?;
+            labels.points.iter().find(|(at, _)| *at == point).map_or(&labels.text, |(_, own)| &own.text).clone()
+        }
+        Some(piece) => view.element_text.get(&text_key(piece)?).cloned().unwrap_or_default(),
+    };
+    let title = (piece == Some(ChartPiece::Title)).then_some(chart.looks.title_bold);
+    Some(shown_font(host, &view.text_style, &own, title, matches!(piece, Some(ChartPiece::AxisTitle(_)))))
+}
+
+/// Gives the text of `piece` another look; without one all texts of the chart.
+fn lettered(chart: &mut Chart, piece: Option<ChartPiece>, change: &FontChange) -> Result<(), String> {
+    const GONE: &str = "This part of the chart no longer exists.";
+    match piece {
+        None => change.put_all(chart),
+        Some(ChartPiece::DataTable) => change.put(&mut chart.data_table.as_mut().ok_or(GONE)?.text),
+        Some(ChartPiece::Labels(place)) => {
+            let (at, own) = series_at(chart, place).ok_or(GONE)?;
+            let plot = &mut chart.plots[at];
+            let inherited = plot.labels.clone();
+            change.put_labels(plot.series[own].labels.get_or_insert_with(|| inherited.unwrap_or_default()));
+        }
+        Some(ChartPiece::Label { series, point }) => change.put(&mut own_label(chart, series, point)?.text),
+        Some(piece) => {
+            let key = text_key(piece).ok_or("This part of a chart has no text. Choose its title, its legend, an axis or labels.")?;
+            if chart.element_text_complex.contains(&key) {
+                return Err("Changing a text whose parts look different is not modelled yet (dc-zjsg.6).".into());
+            }
+            change.put(chart.element_text.entry(key).or_default());
+        }
+    }
+    Ok(())
 }
 
 impl PartLook {
@@ -391,6 +539,13 @@ impl PartLook {
             Self::Line(color) => (paint.line, paint.no_line) = (color.clone(), color.is_none()),
             Self::Width(width) => paint.width = Some(*width),
             Self::Dash(dash) => paint.dash = Some(dash.clone()),
+            Self::Blend(gradient) => {
+                let first = gradient.stops.first().and_then(|(_, color)| color.clone());
+                (paint.fill, paint.no_fill, paint.gradient, paint.alpha) = (first, false, Some(gradient.clone()), None);
+            }
+            // A text is changed where it is ([`lettered`]).
+            Self::Font(_) => {}
+            Self::Shadow(shadow) => paint.shadow.clone_from(shadow),
         }
     }
 
@@ -406,6 +561,9 @@ impl PartLook {
             }
             Self::Width(width) => border.width = Some(*width),
             Self::Dash(dash) => border.dash = Some(dash.clone()),
+            // That field has one color.
+            Self::Blend(_) => *fill = None,
+            Self::Font(_) | Self::Shadow(_) => {}
         }
     }
 }
@@ -414,7 +572,16 @@ impl PartLook {
 fn painted(chart: &mut Chart, piece: Option<ChartPiece>, look: &PartLook) -> Result<(), String> {
     const GONE: &str = "This part of the chart no longer exists.";
     const NO_INSIDE: &str = "This part of a chart is only a line and has no fill.";
-    let lined = matches!(look, PartLook::Fill(_));
+    if let PartLook::Font(change) = look {
+        return lettered(chart, piece, change);
+    }
+    if matches!(look, PartLook::Shadow(_)) && matches!(piece, Some(
+        ChartPiece::Axis(_) | ChartPiece::Gridlines { .. } | ChartPiece::ErrorBars(_) | ChartPiece::Trendline { .. }
+            | ChartPiece::DropLines | ChartPiece::HighLowLines | ChartPiece::UpDownBars | ChartPiece::DataTable
+    )) {
+        return Err("A shadow under this part of a chart is not modelled yet (dc-zjsg.6).".into());
+    }
+    let lined = matches!(look, PartLook::Fill(_) | PartLook::Blend(_));
     let element = |chart: &mut Chart, key: String| look.paint(chart.element_paint.entry(key).or_default());
     let plots = |chart: &mut Chart, of: fn(&mut ChartPlot) -> Vec<&mut ChartPaint>| chart.plots.iter_mut().flat_map(of).for_each(|paint| look.paint(paint));
     match piece {
@@ -436,6 +603,10 @@ fn painted(chart: &mut Chart, piece: Option<ChartPiece>, look: &PartLook) -> Res
             } else {
                 let held = series.fill.clone();
                 look.paint_all(&mut series.fill, &mut series.paint, &mut series.line);
+                // Both the line and its markers throw it.
+                if marked && matches!(look, PartLook::Shadow(_)) && let Some(marker) = &mut series.marker {
+                    look.paint(&mut marker.paint);
+                }
                 // A line has its color as the color of the series too.
                 if let (true, PartLook::Line(color)) = (marked, look) {
                     series.fill = color.clone().or(held);
@@ -603,6 +774,56 @@ pub struct SeriesEntry {
     pub shown: bool,
     /// The sizes of a bubble series. With an empty text all bubbles are one size.
     pub sizes: String,
+}
+
+/// How many values these are.
+fn count(host: &HostState, sheet: SheetId, data: Option<&calc_doc_model::ChartData>) -> usize {
+    data.map_or(0, |data| host.chart_data_values(data, calc_value::CellKey::new(sheet, 1, 1).expect("A1 is a cell"), None).0.len())
+}
+
+/// Whether a series of so many points can have this trendline.
+fn check_trendline(line: &ChartTrendline, points: usize) -> Result<(), String> {
+    let number = |text: &Option<String>| text.as_ref().is_none_or(|text| text.parse::<f64>().is_ok_and(f64::is_finite));
+    let distance = |text: &Option<String>| number(text) && text.as_ref().is_none_or(|text| !text.starts_with('-'));
+    match line.kind.as_str() {
+        "poly" if !line.order.is_some_and(|order| (2..=6).contains(&order)) => return Err("The order must be a whole number between 2 and 6.".into()),
+        "movingAvg" if !line.period.is_some_and(|period| period >= 2 && period as usize <= points.max(2)) => {
+            return Err(format!("The period must be a whole number between 2 and {}.", points.max(2)));
+        }
+        "linear" | "exp" | "log" | "power" | "poly" | "movingAvg" => {}
+        _ => return Err("Choose one of the kinds of trendline.".into()),
+    }
+    if !distance(&line.forward) || !distance(&line.backward) {
+        return Err("The forecast must be a number that is not negative.".into());
+    }
+    if !number(&line.intercept) {
+        return Err("The intercept must be a number.".into());
+    }
+    if line.name.as_ref().is_some_and(|name| name.chars().count() > 255) {
+        return Err("The name of a trendline has at most 255 characters.".into());
+    }
+    Ok(())
+}
+
+/// The rows of Select Data after the series at `place` got this `SERIES` formula.
+fn rewritten(held: &Chart, place: usize, formula: &str) -> Result<Vec<SeriesEntry>, String> {
+    let parts = chart::series_arguments(formula).filter(|parts| matches!(parts.len(), 4 | 5))
+        .ok_or("A series has the formula =SERIES(name, labels, values, order).")?;
+    let all: Vec<_> = held.plots.iter().flat_map(|plot| &plot.series).collect();
+    let mut entries: Vec<_> = held.series_order().into_iter().filter_map(|at| all.get(at)).enumerate().map(|(at, series)| {
+        SeriesEntry { was: Some(at), texts: chart::series_texts(series), shown: !series.filtered, sizes: chart::sizes_text(series) }
+    }).collect();
+    if place >= entries.len() {
+        return Err("The series no longer exists.".into());
+    }
+    let mut own = entries.remove(place);
+    own.texts = [parts[0].clone(), parts[1].clone(), parts[2].clone()];
+    if let Some(sizes) = parts.get(4) {
+        own.sizes.clone_from(sizes);
+    }
+    let order: usize = parts[3].parse().ok().filter(|order| *order > 0).ok_or("The last part of a series is its place among the series, from 1.")?;
+    entries.insert((order - 1).min(entries.len()), own);
+    Ok(entries)
 }
 
 /// Select Data: the chart with these series, in this order.
@@ -1426,6 +1647,21 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
             replaced(host, sheet, part, changed)
         }
         ChartDesign::Data(entries) => replaced(host, sheet, part, with_series(host, sheet, held, entries)?),
+        ChartDesign::Formula(ChartPiece::Series(place) | ChartPiece::Point { series: place, .. }, formula) => {
+            replaced(host, sheet, part, with_series(host, sheet, held, &rewritten(held, *place, formula)?)?)
+        }
+        ChartDesign::Formula(piece @ (ChartPiece::Title | ChartPiece::AxisTitle(_)), text) => {
+            if !text.trim_start().starts_with('=') {
+                return design(host, sheet, held, &ChartDesign::Text(*piece, text.clone()));
+            }
+            let formula = chart::one_cell(host, sheet, text.trim())?;
+            let shown = host.linked_title(sheet, Some(&formula)).unwrap_or_default();
+            if let ChartPiece::AxisTitle(id) = piece {
+                return with_axis(*id, &|axis| (axis.title, axis.title_formula) = (Some(shown.clone()), Some(formula.clone())));
+            }
+            replaced(host, sheet, part, Chart { title: Some(shown), title_formula: Some(formula), auto_title_deleted: false, ..held.clone() })
+        }
+        ChartDesign::Formula(..) => Err("Only a series and a title have a formula.".into()),
         // The title it shows already stays an automatic one.
         ChartDesign::Title(title) if title.is_some() && *title == host.shown_chart_title(sheet, held) => Ok(Vec::new()),
         ChartDesign::Title(title) => chart::prepare_properties(host, sheet, revision, part, title.clone(), true, None),
@@ -1548,25 +1784,8 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
             if !series_lines(&held.plots[at])[1] {
                 return Err("A trendline cannot be added to this kind of series.".into());
             }
-            let points = held.plots[at].series.iter().find(|series| series.index == index)
-                .and_then(|series| series.values.as_ref())
-                .map_or(0, |values| host.chart_data_values(values, calc_value::CellKey::new(sheet, 1, 1).expect("A1 is a cell"), None).0.len());
-            let number = |text: &Option<String>| text.as_ref().is_none_or(|text| text.parse::<f64>().is_ok_and(f64::is_finite));
-            let distance = |text: &Option<String>| number(text) && text.as_ref().is_none_or(|text| !text.starts_with('-'));
-            match line.kind.as_str() {
-                "poly" if !line.order.is_some_and(|order| (2..=6).contains(&order)) => return Err("The order must be a whole number between 2 and 6.".into()),
-                "movingAvg" if !line.period.is_some_and(|period| period >= 2 && period as usize <= points.max(2)) => {
-                    return Err(format!("The period must be a whole number between 2 and {}.", points.max(2)));
-                }
-                "linear" | "exp" | "log" | "power" | "poly" | "movingAvg" => {}
-                _ => return Err("Choose one of the kinds of trendline.".into()),
-            }
-            if !distance(&line.forward) || !distance(&line.backward) {
-                return Err("The forecast must be a number that is not negative.".into());
-            }
-            if !number(&line.intercept) {
-                return Err("The intercept must be a number.".into());
-            }
+            let points = count(host, sheet, held.plots[at].series[own].values.as_ref());
+            check_trendline(line, points)?;
             let mut changed = held.clone();
             for series in changed.plots[at].series.iter_mut().filter(|series| series.index == index) {
                 // It has the series' own color, which a file states.
@@ -1575,6 +1794,58 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
                 let paint = calc_doc_model::ChartPaint { line: color, width: Some(19_050), dash: Some("sysDot".into()), ..Default::default() };
                 series.trendlines.push(ChartTrendline { paint, ..line.clone() });
             }
+            replaced(host, sheet, part, changed)
+        }
+        ChartDesign::TrendlineSettings { series: place, place: number, line } => {
+            let (at, own) = series_at(held, *place).ok_or("The series no longer exists.")?;
+            check_trendline(line, count(host, sheet, held.plots[at].series[own].values.as_ref()))?;
+            let mut changed = held.clone();
+            let was = changed.plots[at].series[own].trendlines.get_mut(*number).ok_or("The trendline no longer exists.")?;
+            // The equation of a moving average is none, and only some kinds can be held to an intercept.
+            let equation = line.kind != "movingAvg";
+            *was = ChartTrendline {
+                shows_equation: line.shows_equation && equation,
+                shows_r_squared: line.shows_r_squared && equation,
+                intercept: line.intercept.clone().filter(|_| matches!(line.kind.as_str(), "linear" | "exp" | "poly")),
+                paint: was.paint.clone(),
+                label_format: was.label_format.clone(),
+                ..line.clone()
+            };
+            replaced(host, sheet, part, changed)
+        }
+        ChartDesign::ErrorBarSettings { series: place, horizontal, bars, amounts } => {
+            let (at, own) = series_at(held, *place).ok_or("The series no longer exists.")?;
+            let mut changed = held.clone();
+            let points = count(host, sheet, held.plots[at].series[own].values.as_ref());
+            let was = changed.plots[at].series[own].error_bars.iter_mut().find(|bars| (bars.direction.as_deref() == Some("x")) == *horizontal)
+                .ok_or("The error bars no longer exist.")?;
+            let mut now = ChartErrorBars { direction: was.direction.clone(), paint: was.paint.clone(), plus: None, minus: None, ..bars.clone() };
+            if let Some(amounts) = amounts {
+                now.value_type = Some("cust".into());
+                now.value = None;
+                for (at, (text, side)) in amounts.iter().zip(["plus", "minus"]).enumerate() {
+                    let own = [&was.plus, &was.minus][at];
+                    let needed = matches!(now.kind.as_deref(), Some(kind) if kind == "both" || kind == side);
+                    let data = if text.trim() == chart::amounts_text(own.as_ref()) {
+                        own.clone()
+                    } else {
+                        let data = chart::amounts_of_text(host, sheet, text.trim())?;
+                        if data.is_some() && count(host, sheet, data.as_ref()) != points {
+                            return Err(format!("Give one amount for each of the {points} values."));
+                        }
+                        data
+                    };
+                    if needed && data.is_none() {
+                        return Err(format!("Give the amounts of the {side} side."));
+                    }
+                    *[&mut now.plus, &mut now.minus][at] = data;
+                }
+            } else if now.value_type.as_deref() == Some("stdErr") {
+                now.value = None;
+            } else if !now.value.as_ref().is_some_and(|value| value.parse::<f64>().is_ok_and(|value| value.is_finite() && value >= 0.)) {
+                return Err("The amount must be a number that is not negative.".into());
+            }
+            *was = now;
             replaced(host, sheet, part, changed)
         }
         ChartDesign::Remove(ChartPiece::Title) => design(host, sheet, held, &ChartDesign::Title(None)),
@@ -1634,6 +1905,8 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
                             let mut labels = series.labels.take().filter(|labels| !labels.deleted)
                                 .unwrap_or_else(|| {
                                     let mut labels = chart::plain_labels(&plot.kind);
+                                    // Excel's pies have lines to the labels that are moved.
+                                    labels.leaders = matches!(plot.kind.as_str(), "pieChart" | "doughnutChart" | "pie3DChart");
                                     if let Some(look) = axis_look {
                                         labels.text = look.clone();
                                     }

@@ -34,7 +34,8 @@ mod projection;
 mod recordset;
 pub mod run_values;
 mod runtime;
-mod stand_in;
+pub mod shared_projects;
+pub mod stand_in;
 pub mod typelib_table;
 mod virtual_fs;
 pub use dialog::{
@@ -50,6 +51,13 @@ use std::{cell::RefCell, collections::BTreeSet, fmt, rc::Rc};
 
 thread_local! {
     static CODE_CACHE: RefCell<CodeCache> = RefCell::new(CodeCache::new(16,8*1024*1024));
+}
+
+/// Whether the program itself adds the procedure `name` of `module` to a project. A person gets no list with it, and nothing
+/// runs it unasked.
+pub fn is_added(module: &str, name: &str) -> bool {
+    name.starts_with(shared_projects::ENTRY)
+        || [stand_in::MODULE, calcforms::LIFETIME_MODULE, shared_projects::RECORDS].contains(&module)
 }
 
 /// The engine of a load that names none: the JIT on x86-64 (dc-irxz8), and in a browser where a macro
@@ -223,7 +231,7 @@ fn prepare_project(
     )));
     let mut functions = UserFunctions::new();
     for (index, metadata) in metadata.into_iter().enumerate() {
-        if needs_workbook(&metadata) {
+        if needs_workbook(&metadata) || is_added(&metadata.module, &metadata.name) {
             continue;
         }
         // A Variant parameter receives a reference argument as a Range, unread (measured for

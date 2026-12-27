@@ -35,20 +35,35 @@ impl Polled {
 
 pub(crate) struct ApplicationAddins {
     pub(crate) office: OfficeAddins,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     native: Option<calc_addin_host::AddinHost>,
     /// The native add-ins' RTD client (Excel-DNA's ExcelAsyncUtil.Observe/Run, ExcelRtdServer,
     /// xlfRtd), started with the first native add-in.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     rtd: Option<std::rc::Rc<calc_addin_host::RtdClient>>,
+    /// The hidden window that native add-ins find as Excel's and get their messages through. It goes after them.
+    #[cfg(windows)]
+    shell: Option<calc_platform_desktop::Shell>,
+    #[cfg(windows)]
+    objects: std::cell::RefCell<Option<crate::addin_objects::Bound>>,
     functions: std::cell::RefCell<CallableTable>,
     /// What the native add-ins had registered when `functions` was made, as numbers and uses.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     registered: std::cell::RefCell<Option<Vec<(u64, u32)>>>,
     level: MacroSecurity,
     windows_compatibility: bool,
     /// What Windows compatibility could not give an add-in, by its file.
     notes: Vec<(String, String)>,
+}
+
+/// `path` as add-ins expect their own: without the `\\?\` that `canonicalize` puts before it.
+#[cfg(windows)]
+fn plain(path: &Path) -> std::path::PathBuf {
+    let text = path.to_string_lossy();
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) if !rest.starts_with("UNC") => rest.into(),
+        _ => path.to_owned(),
+    }
 }
 
 fn native_path(path: &str) -> bool {
@@ -114,8 +129,8 @@ fn admit_native(level: MacroSecurity) -> Result<(), String> {
             level.label()
         ));
     }
-    if !cfg!(target_os = "linux") {
-        return Err("recompiled native add-ins in dnacalc require Linux".into());
+    if !cfg!(any(target_os = "linux", windows)) {
+        return Err("native add-ins in dnacalc require Linux or Windows".into());
     }
     Ok(())
 }
@@ -153,12 +168,16 @@ impl ApplicationAddins {
         let functions = office.functions().clone();
         let mut addins = Self {
             office,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             native: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             rtd: None,
+            #[cfg(windows)]
+            shell: None,
+            #[cfg(windows)]
+            objects: Default::default(),
             functions: std::cell::RefCell::new(functions),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             registered: Default::default(),
             level,
             windows_compatibility,
@@ -176,7 +195,7 @@ impl ApplicationAddins {
 
     /// Take up what the native add-ins have registered since the last time. Whether there was something.
     pub(crate) fn registered_again(&self) -> Result<bool, String> {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         if let Some(host) = &self.native {
             let now: Vec<_> = host.registrations().into_iter().map(|own| (own.id, own.use_count)).collect();
             if self.registered.borrow().as_ref() == Some(&now) {
@@ -193,7 +212,7 @@ impl ApplicationAddins {
 
     /// Let the native add-ins' opening and closing code reach the commands (`xlc...`) that need no workbook.
     pub(crate) fn serve_opening(&self, runtime: &std::rc::Rc<calc_host::automation::HostRuntime>) {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         if let Some(host) = &self.native {
             let of_functions = runtime.clone();
             let runtime = std::rc::Rc::downgrade(runtime);
@@ -208,7 +227,7 @@ impl ApplicationAddins {
                 std::rc::Rc::new(move |operands| functions.call(operands))
             });
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", windows)))]
         let _ = runtime;
     }
 
@@ -239,7 +258,7 @@ impl ApplicationAddins {
         let mut all: Vec<_> = self.office.loaded.iter()
             .map(|addin| (calc_skin::AddinKind::Office, addin.path.clone(), features(if single { names() } else { Vec::new() })))
             .collect();
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         if let Some(host) = &self.native {
             let commands = host.xll_commands().into_iter().map(|(_, commands)| commands);
             all.extend(host.xll_functions().into_iter().zip(commands).map(|((path, names), commands)| {
@@ -256,7 +275,7 @@ impl ApplicationAddins {
         document: &Document<'_>,
     ) -> Result<(), String> {
         admit_native(self.level)?;
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         {
             let real =
                 std::fs::canonicalize(path).map_err(|error| format!("{}: {error}", path.display()))?;
@@ -269,6 +288,12 @@ impl ApplicationAddins {
             let host = match &mut self.native {
                 Some(host) => host,
                 slot @ None => {
+                    #[cfg(windows)]
+                    let mut host = {
+                        let shell = self.shell.insert(calc_platform_desktop::Shell::new("dnacalc")?);
+                        calc_addin_host::AddinHost::new(shell, document)?
+                    };
+                    #[cfg(not(windows))]
                     let mut host = calc_addin_host::AddinHost::new(document)?;
                     // An add-in's asynchronous returns and its real-time data come back to the
                     // owner thread, as in the desktop application: `poll` takes them.
@@ -277,17 +302,22 @@ impl ApplicationAddins {
                     slot.insert(host)
                 }
             };
+            #[cfg(target_os = "linux")]
             if self.windows_compatibility {
                 let notes = host.load_compatibly(&real)?;
                 self.notes.extend(notes.into_iter().map(|note| (real.to_string_lossy().into_owned(), note)));
             } else {
                 host.load(&real)?;
             }
+            #[cfg(windows)]
+            host.load(&plain(&real))?;
             let mut functions = self.office.functions().clone();
             if let Err(reason) = host
                 .callables_for_policy(self.level)
                 .and_then(|native| functions.add_from(&native))
             {
+                #[cfg(windows)]
+                let real = plain(&real);
                 return match host.unload(&real) {
                     Ok(()) => Err(reason),
                     Err(unload) => Err(format!(
@@ -298,7 +328,7 @@ impl ApplicationAddins {
             }
             self.functions.replace(functions);
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", windows)))]
         let _ = (path, document);
         Ok(())
     }
@@ -306,17 +336,17 @@ impl ApplicationAddins {
     /// The native add-ins' RTD client, once a native add-in loaded: what each workbook's RTD
     /// reads connect through.
     pub(crate) fn rtd_connector(&self) -> Option<std::rc::Rc<dyn calc_host::RtdConnector>> {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         {
             self.rtd.clone().map(|rtd| rtd as std::rc::Rc<dyn calc_host::RtdConnector>)
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", windows)))]
         None
     }
 
     /// How a command that ends drives live data: it asks the servers for their news at once, not every two seconds.
     pub(crate) fn hurry(&self) {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         if let Some(rtd) = &self.rtd {
             rtd.set_throttle_interval(0);
         }
@@ -324,7 +354,7 @@ impl ApplicationAddins {
 
     /// The cells that read live data.
     pub(crate) fn live_cells(&self) -> Vec<calc_host::value::CellKey> {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         if let Some(rtd) = &self.rtd {
             return rtd.callers().into_iter().collect();
         }
@@ -333,7 +363,7 @@ impl ApplicationAddins {
 
     /// The registered name of a native add-in's command, whatever the case of `name`.
     pub(crate) fn command(&self, name: &str) -> Option<String> {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         if let Some(host) = &self.native {
             let commands = host.xll_commands().into_iter().flat_map(|(_, commands)| commands);
             return commands.into_iter().find(|command| command.eq_ignore_ascii_case(name));
@@ -344,18 +374,18 @@ impl ApplicationAddins {
 
     /// Whether a native add-in set exists (a native add-in was loaded).
     pub(crate) fn native_loaded(&self) -> bool {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         {
             self.native.is_some()
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", windows)))]
         false
     }
 
     /// Names the workbook's sheets to the native add-ins' C API, the first as the active one: the
     /// workbook their macros and references address.
     pub(crate) fn bind_sheets(&self, sheets: &[(calc_host::value::SheetId, String)]) {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         if let Some(host) = &self.native {
             for (id, name) in sheets {
                 host.bind_sheet(*id, name);
@@ -366,17 +396,37 @@ impl ApplicationAddins {
 
     /// Whether the native add-ins' threads queued macros (Excel-DNA's QueueAsMacro).
     pub(crate) fn has_queued_macros(&self) -> bool {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         if let Some(host) = &self.native {
             return host.native().has_queued_macros();
         }
         false
     }
 
+    /// Give the native add-ins the workbook that `runtime` holds as `workbook`: they reach it over COM too.
+    #[cfg(windows)]
+    pub(crate) fn bind_workbook(
+        &self,
+        runtime: &std::rc::Rc<calc_host::automation::HostRuntime>,
+        session: &std::rc::Rc<std::cell::RefCell<calc_host::HostSession>>,
+        workbook: u64,
+    ) -> Result<(), String> {
+        if let Some(host) = &self.native {
+            self.objects.replace(Some(crate::addin_objects::bind(host, runtime, session, workbook)?));
+        }
+        Ok(())
+    }
+
+    /// The objects over which the native add-ins reach `workbook`.
+    #[cfg(windows)]
+    pub(crate) fn objects_of(&self, workbook: u64) -> Option<crate::addin_objects::Bound> {
+        self.objects.borrow().as_ref().filter(|bound| bound.workbook == workbook).cloned()
+    }
+
     /// Runs the queued macros on `workbook`, as Excel runs them when it is idle.
     pub(crate) fn run_queued_macros(&self, workbook: std::rc::Rc<dyn MacroWorkbook>) -> Result<(), String> {
         self.with_macro_workbook(workbook, |addins| {
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             if let Some(host) = &addins.native {
                 host.native().run_queued_macros()?;
             }
@@ -391,7 +441,7 @@ impl ApplicationAddins {
     }
 
     fn with_macro_workbook<T>(&self, workbook: std::rc::Rc<dyn MacroWorkbook>, run: impl FnOnce(&Self) -> T) -> T {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         if let Some(host) = &self.native {
             let before = host.native().set_macro_workbook(Some(workbook));
             let ran = run(self);
@@ -404,7 +454,7 @@ impl ApplicationAddins {
 
     /// Runs a native add-in's registered command by name (xlcRun), as the person runs a macro.
     pub(crate) fn run_command(&self, name: &str) -> Result<calc_host::value::CalcValue, String> {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         if let Some(host) = &self.native {
             return host.run(name, &[]);
         }
@@ -414,21 +464,40 @@ impl ApplicationAddins {
 
     /// Tell the native add-ins that asked for it which calculations ended.
     pub(crate) fn tell_calculations(&self, take: impl FnOnce() -> calc_host::CalculationEndings) {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         if let Some(host) = &self.native
             && host.native().hears_calculations()
         {
             let ended = take();
             host.native().tell_calculations(ended.cancelled, ended.completed);
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", windows)))]
         let _ = take;
+    }
+
+    /// The add-ins' other threads reach this one through window messages on Windows.
+    pub(crate) fn take_messages(&self) {
+        #[cfg(windows)]
+        if self.shell.is_some() {
+            calc_platform_desktop::pump_pending();
+        }
+    }
+
+    /// [`Self::take_messages`] with `session` lent to the add-ins: PyXLL formats the cells of a function when such a
+    /// message arrives.
+    pub(crate) fn take_messages_on(&self, session: &mut calc_host::HostSession) {
+        #[cfg(windows)]
+        if let Some(bound) = self.objects_of(session.host().skin_stamp().workbook.0) {
+            return bound.model.with_event_session(session, false, || self.take_messages());
+        }
+        let _ = session;
+        self.take_messages();
     }
 
     /// What the native add-ins sent back since the last turn: asynchronous returns, and the RTD
     /// updates (only those an evaluation in progress may see while `evaluating`).
     pub(crate) fn poll(&self, evaluating: bool) -> Polled {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         if let Some(host) = &self.native {
             return Polled {
                 returns: host.take_async_returns(),

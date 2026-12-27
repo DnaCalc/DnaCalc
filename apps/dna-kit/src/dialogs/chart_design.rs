@@ -23,12 +23,12 @@ const PLACE: FieldId = "move-chart.place";
 const NEW_SHEET: FieldId = "move-chart.new-sheet";
 const WORKSHEET: FieldId = "move-chart.worksheet";
 const TREND_SERIES: FieldId = "chart-trendline.series";
-const TREND_KIND: FieldId = "chart-trendline.kind";
-const ORDER: FieldId = "chart-trendline.order";
-const PERIOD: FieldId = "chart-trendline.period";
-const FORWARD: FieldId = "chart-trendline.forward";
-const BACKWARD: FieldId = "chart-trendline.backward";
-const INTERCEPT: FieldId = "chart-trendline.intercept";
+pub(super) const TREND_KIND: FieldId = "chart-trendline.kind";
+pub(super) const ORDER: FieldId = "chart-trendline.order";
+pub(super) const PERIOD: FieldId = "chart-trendline.period";
+pub(super) const FORWARD: FieldId = "chart-trendline.forward";
+pub(super) const BACKWARD: FieldId = "chart-trendline.backward";
+pub(super) const INTERCEPT: FieldId = "chart-trendline.intercept";
 
 /// The kinds a chart can change to, by the names that Insert > Charts gives them.
 pub const KINDS: [(ChartChoice, &str); 28] = [
@@ -192,7 +192,7 @@ fn show_series(state: &mut State, looks: &[(String, SeriesLook)], at: usize) {
     }
 }
 
-pub static FAMILIES: [Family; 8] = [
+pub static FAMILIES: [Family; 10] = [
     Family {
         commit: |state, target| {
             let kind = KINDS.iter().find(|(_, label)| state.choice(KIND) == Some(*label)).map(|(kind, _)| *kind).ok_or("Choose a chart type.");
@@ -243,6 +243,8 @@ pub static FAMILIES: [Family; 8] = [
     super::chart_axis::FAMILY,
     super::chart_series::SERIES_FAMILY,
     super::chart_series::LABELS_FAMILY,
+    super::chart_analysis::TRENDLINE_FAMILY,
+    super::chart_analysis::ERROR_BARS_FAMILY,
     Family {
         commit: |state, target| {
             let text = |field| Some(state.text(field).trim().to_owned()).filter(|text: &String| !text.is_empty());
@@ -292,13 +294,7 @@ pub static FAMILIES: [Family; 8] = [
             Target::sheet(session)
         },
         poll: poll_trendline,
-        enabled: |state, field| match field {
-            ORDER => state.choice(TREND_KIND) == Some("polynomial"),
-            PERIOD => state.choice(TREND_KIND) == Some("moving-average"),
-            FORWARD | BACKWARD => state.choice(TREND_KIND) != Some("moving-average"),
-            INTERCEPT => matches!(state.choice(TREND_KIND), Some("exponential" | "linear" | "polynomial")),
-            _ => true,
-        },
+        enabled: trend_enabled,
         commit: |state, target| Ok(edit(state, target, "Trendline", ChartEdit::Trendline(Some(trendline(state)?)))),
         ..family("chart-trendline", "classic.chart-trendline", "Add Trendline", |_| one_tab("chart-trendline", "Add Trendline", vec![
             Field::new(TREND_SERIES, "Add a trendline based on &series:", Kind::List(Vec::new(), 5)),
@@ -313,7 +309,7 @@ pub static FAMILIES: [Family; 8] = [
 ];
 
 /// The kinds of trendline in Excel's order.
-const TRENDLINES: [(&str, &str, TrendlineKind); 6] = [
+pub(super) const TRENDLINES: [(&str, &str, TrendlineKind); 6] = [
     ("exponential", "Exponential", TrendlineKind::Exponential),
     ("linear", "Linear", TrendlineKind::Linear),
     ("logarithmic", "Logarithmic", TrendlineKind::Logarithmic),
@@ -322,7 +318,25 @@ const TRENDLINES: [(&str, &str, TrendlineKind); 6] = [
     ("moving-average", "Moving Average", TrendlineKind::MovingAverage(2)),
 ];
 
+/// Which settings the chosen kind has.
+pub(super) fn trend_enabled(state: &State, field: FieldId) -> bool {
+    match field {
+        ORDER => state.choice(TREND_KIND) == Some("polynomial"),
+        PERIOD => state.choice(TREND_KIND) == Some("moving-average"),
+        FORWARD | BACKWARD => state.choice(TREND_KIND) != Some("moving-average"),
+        INTERCEPT => matches!(state.choice(TREND_KIND), Some("exponential" | "linear" | "polynomial")),
+        _ => true,
+    }
+}
+
 fn trendline(state: &State) -> Result<Trendline, String> {
+    let (kind, [forward, backward, intercept]) = trend(state)?;
+    let series = state.choice(TREND_SERIES).and_then(|at| at.parse().ok()).ok_or("Choose a series.")?;
+    Ok(Trendline { series, kind, forward, backward, intercept })
+}
+
+/// The kind, how far it goes on and back, and the intercept.
+pub(super) fn trend(state: &State) -> Result<(TrendlineKind, [Option<String>; 3]), String> {
     let whole = |field, message: &str| state.text(field).trim().parse::<u32>().map_err(|_| message.to_owned());
     let kind = match state.choice(TREND_KIND) {
         Some("polynomial") => {
@@ -339,10 +353,9 @@ fn trendline(state: &State) -> Result<Trendline, String> {
         }
         chosen => TRENDLINES.iter().find(|(value, ..)| Some(*value) == chosen).map(|(.., kind)| *kind).ok_or("Choose a type of trendline.")?,
     };
-    let family = FAMILIES.iter().find(|family| family.id == "chart-trendline").expect("the dialog is listed");
     let number = |field, what: &str| -> Result<Option<String>, String> {
         let text = state.text(field).trim();
-        if text.is_empty() || !(family.enabled)(state, field) {
+        if text.is_empty() || !trend_enabled(state, field) {
             return Ok(None);
         }
         match text.parse::<f64>() {
@@ -352,13 +365,7 @@ fn trendline(state: &State) -> Result<Trendline, String> {
     };
     // No forecast is what the file leaves out.
     let ahead = |text: Option<String>| text.filter(|text| text != "0");
-    Ok(Trendline {
-        series: state.choice(TREND_SERIES).and_then(|at| at.parse().ok()).ok_or("Choose a series.")?,
-        kind,
-        forward: ahead(number(FORWARD, "The forecast")?),
-        backward: ahead(number(BACKWARD, "The forecast")?),
-        intercept: number(INTERCEPT, "The intercept")?,
-    })
+    Ok((kind, [ahead(number(FORWARD, "The forecast")?), ahead(number(BACKWARD, "The forecast")?), number(INTERCEPT, "The intercept")?]))
 }
 
 fn poll_trendline(session: Session, _: &Target, state: &mut State) -> Live<()> {

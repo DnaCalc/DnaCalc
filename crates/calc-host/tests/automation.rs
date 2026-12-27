@@ -737,6 +737,70 @@ fn dc_17spk_12_formula2_reads_the_ww36_saved_operators() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// A control that an add-in puts on a sheet is there while the program runs, under the name the add-in gives it, and a save
+/// leaves it out.
+#[test]
+fn an_add_in_puts_a_control_on_a_sheet() {
+    #[derive(Default)]
+    struct Controls(RefCell<Vec<String>>);
+    impl calc_object_model::sheet_controls::SheetControlHost for Controls {
+        fn create(&self, class: &str) -> Result<u64, AutoError> {
+            if class == "No.Such" {
+                return Err(AutoError::Status(-2147221005));
+            }
+            self.0.borrow_mut().push(format!("made {class}"));
+            Ok(7)
+        }
+        fn object(&self, control: u64) -> Reply {
+            Ok(AutoValue::text(&format!("control {control}")))
+        }
+        fn end(&self, control: u64) {
+            self.0.borrow_mut().push(format!("ended {control}"));
+        }
+    }
+    let (host, model) = setup();
+    let runtime = calc_host::automation::HostRuntime::thread_default();
+    let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+    let objects = obj(invoke_kind(&model, &sheet, "OLEObjects", InvokeKind::Method, vec![]).unwrap());
+    let add = |class: &str| {
+        let mut args = vec![AutoValue::text(class)];
+        args.extend((0..6).map(|_| AutoValue::Empty));
+        args.extend([48.0, 45.0, 400.0, 300.0].map(AutoValue::R8));
+        invoke_kind(&model, &objects, "Add", InvokeKind::Method, args)
+    };
+    assert!(matches!(add("Own.Web.1"), Err(AutoError::NotModelled { .. })), "without a program to hold the control");
+    let controls = Rc::new(Controls::default());
+    runtime.set_sheet_control_host(Some(controls.clone()));
+    assert!(matches!(add("No.Such"), Err(AutoError::Status(-2147221005))));
+    let object = obj(add("Own.Web.1").unwrap());
+    assert_eq!(text(&model, &object, "Name"), "Web1");
+    assert_eq!(text(&model, &object, "progID"), "Own.Web.1");
+    assert_eq!(text(&model, &object, "Object"), "control 7");
+    invoke_kind(&model, &object, "Name", InvokeKind::Put, vec![AutoValue::text("Chart of B3")]).unwrap();
+    invoke_kind(&model, &object, "Width", InvokeKind::Put, vec![AutoValue::R8(200.0)]).unwrap();
+    assert_eq!(text(&model, &object, "Name"), "Chart of B3");
+    let by_name = obj(invoke_kind(&model, &objects, "Item", InvokeKind::Method, vec![AutoValue::text("Chart of B3")]).unwrap());
+    assert_eq!(by_name, object);
+    // To the nearest pixel.
+    let width = invoke(&model, &by_name, "Width", vec![]).unwrap();
+    assert!(matches!(width, AutoValue::R8(width) if (width - 200.0).abs() < 0.4), "{width:?}");
+    let placed = runtime.placed_controls();
+    assert_eq!(placed.iter().map(|one| one.control).collect::<Vec<_>>(), [7]);
+
+    let mut saved = Vec::new();
+    host.session.borrow_mut().save(&SavePolicy::default(), &mut saved).unwrap();
+    let again = HostSession::open(Arc::new(MemorySource::new(saved)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+    assert!(again.host().shapes(again.host().sheets()[0].id()).iter().all(|shape| shape.name != "Chart of B3"));
+
+    invoke_kind(&model, &object, "Delete", InvokeKind::Method, vec![]).unwrap();
+    assert!(invoke_kind(&model, &objects, "Item", InvokeKind::Method, vec![AutoValue::text("Chart of B3")]).is_err());
+    runtime.end_control(7);
+    assert!(runtime.placed_controls().is_empty());
+    runtime.set_sheet_control_host(None);
+    assert_eq!(*controls.0.borrow(), ["made Own.Web.1", "ended 7"]);
+    host.session.borrow_mut().save(&SavePolicy::default(), &mut Vec::new()).unwrap();
+}
+
 /// Excel writes a hidden shape beside each embedded object, with the same identifier: OLEObjects has the object once.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -3409,7 +3473,7 @@ fn name_r1c1_formula_uses_the_stored_definition_origin() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn name_refers_to_local_requires_supported_formula_syntax() {
+fn name_refers_to_local_has_the_regions_separators() {
     let (_, model) = setup_session(
         HostSession::open(
             Arc::new(MemorySource::new(blank_package())),
@@ -3431,11 +3495,9 @@ fn name_refers_to_local_requires_supported_formula_syntax() {
         vec![AutoValue::text("LocalTotal"), AutoValue::text("=SUM(1.5,2)")],
     ).unwrap());
     assert_eq!(text(&model, &name, "RefersTo"), "=SUM(1.5,2)");
+    // The region's separators, with English function names (Excel 16.0.20729, 27 December 2026).
     for property in ["RefersToLocal", "RefersToR1C1Local"] {
-        assert!(matches!(
-            invoke(&model, &name, property, vec![]),
-            Err(AutoError::NotModelled { what, .. }) if what.contains("language or separators")
-        ));
+        assert_eq!(text(&model, &name, property), "=SUM(1,5;2)");
     }
 }
 
@@ -3655,8 +3717,14 @@ fn dc_xepkm__range_value_is_a_currency_where_the_format_holds_the_regions_symbol
             .unwrap(),
         )
     };
-    let put = |model: &WorkbookAutomation, cell: &ObjectRef, member, value| {
-        invoke_kind(model, cell, member, InvokeKind::Put, vec![value])
+    // The program that asked Excel said South Africa's locale with each call, so `$` is no currency of the region for it.
+    let call = |model: &WorkbookAutomation, cell: &ObjectRef, member, kind, args| {
+        let member = Descriptor::get().member(cell.interface, member, kind).unwrap();
+        model.invoke(cell, &Call { interface: cell.interface, member, args, lcid: 0x1C09 })
+    };
+    let put = |model: &WorkbookAutomation, cell: &ObjectRef, member, value| call(model, cell, member, InvokeKind::Put, vec![value]);
+    let format_of = |model: &WorkbookAutomation, cell: &ObjectRef| {
+        call(model, cell, "NumberFormat", InvokeKind::Get, vec![]).unwrap().as_text().unwrap()
     };
     let (_host, model) = open(LocaleId::EnZa);
     let cell = range(&model, "A1");
@@ -3704,7 +3772,7 @@ fn dc_xepkm__range_value_is_a_currency_where_the_format_holds_the_regions_symbol
     put(&model, &written, "Value", AutoValue::Currency(1_234_567)).unwrap();
     assert_e6(invoke(&model, &written, "Value2", vec![]), &Ok(AutoValue::R8(123.46)));
     assert_e6(invoke(&model, &written, "Value", vec![]), &Ok(AutoValue::Currency(1_234_600)));
-    assert_eq!(text(&model, &written, "NumberFormat"), plain);
+    assert_eq!(format_of(&model, &written), plain);
     let dollars = range(&model, "D1");
     put(&model, &dollars, "NumberFormat", AutoValue::text("$#,##0.00")).unwrap();
     put(&model, &dollars, "Value", AutoValue::Currency(1_234_567)).unwrap();
@@ -3732,9 +3800,16 @@ fn dc_xepkm__range_value_is_a_currency_where_the_format_holds_the_regions_symbol
             put(model, &cell, "NumberFormat", AutoValue::text("@")).unwrap();
             put(model, &cell, "Value", AutoValue::Currency(units)).unwrap();
             assert_eq!(text(model, &cell, "Value2"), shown);
-            assert_eq!(text(model, &cell, "NumberFormat"), format);
+            assert_eq!(format_of(model, &cell), format);
         }
     }
+
+    // A macro's `$` is the region's currency.
+    let macros = range(&model, "G1");
+    invoke_kind(&model, &macros, "NumberFormat", InvokeKind::Put, vec![AutoValue::text("$#,##0.00")]).unwrap();
+    put(&model, &macros, "Value2", AutoValue::R8(1.5)).unwrap();
+    assert_e6(invoke(&model, &macros, "Value", vec![]), &Ok(AutoValue::Currency(15_000)));
+    assert_eq!((text(&model, &macros, "NumberFormat").as_str(), format_of(&model, &macros).as_str()), ("$#,##0.00", "R#,##0.00"));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

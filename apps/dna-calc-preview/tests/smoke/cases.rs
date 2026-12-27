@@ -23898,8 +23898,13 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-cell=A5]"),
             Action::Wait(Check::Rendered("[data-note=B2]", true)),
             // The box goes where the mouse takes it, its handles change its size, and the arrow keys move it.
+            Action::Wait(Check::Js("its way is noted", "(() => { window.noteWay = []; const note = () => { const at = document.querySelector('[data-note=B2]')?.getBoundingClientRect(); \
+                if (window.noteWay) { if (at) window.noteWay.push(Math.round(at.left) + ',' + Math.round(at.top)); requestAnimationFrame(note); } }; note(); return true; })()")),
             Action::Drag("[data-note-hold=B2]", "[data-cell=F12]"),
             Action::Wait(Check::Js("the note stands around F12", "(() => { const at = (name => document.querySelector(name).getBoundingClientRect()); const [note, cell] = [at('[data-note=B2]'), at('[data-cell=F12]')]; window.noteWidth = note.width; return document.querySelector('[data-held]') !== null && Math.abs(note.x + note.width / 2 - cell.x - cell.width / 2) < 4 && Math.abs(note.y + note.height / 2 - cell.y - cell.height / 2) < 4; })()")),
+            Action::Wait(Check::Js("the workbook has the place", "performance.now() - (window.noteSince ??= performance.now()) > 1500")),
+            Action::Wait(Check::Js("it did not jump back when it was let go", "(() => { const way = window.noteWay ?? window.noteWent; window.noteWent = way; window.noteWay = null; \
+                const left = way.findIndex((at) => at !== way[0]); return left > 0 && !way.slice(left).includes(way[0]); })()")),
             Action::Drag("[data-note-handle='1,1']", "[data-cell=I17]"),
             Action::Wait(Check::Js("the note is larger", "(() => { const at = (name => document.querySelector(name).getBoundingClientRect()); const [note, cell] = [at('[data-note=B2]'), at('[data-cell=I17]')]; window.noteLeft = note.x; return note.width > window.noteWidth + 60 && Math.abs(note.right - cell.x - cell.width / 2) < 4 && Math.abs(note.bottom - cell.y - cell.height / 2) < 4; })()")),
             Action::Keys("[data-note-hold=B2]", "\u{e014}"),
@@ -24667,10 +24672,23 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("dialog-ok"),
             Action::Wait(Check::Js("the title is drawn", "[...document.querySelectorAll('[data-worksheet-chart]')].some((chart) => (chart.title + (atob(chart.querySelector('img')?.src.split(',')[1] ?? ''))).includes('Harvest'))")),
             Action::Wait(Check::Js("its place is noted", "(() => { const at = document.querySelector('[data-worksheet-chart]').getBoundingClientRect(); window.dnaChartAt = [at.left, at.top, at.width, at.height]; return true; })()")),
-            Action::Drag("[data-worksheet-chart]", "[data-cell=F14]"),
+            // Its handles go along while the button is down, and nothing jumps back when it is let go.
+            Action::Wait(Check::Js("its way is noted", "(() => { \
+                window.dnaHandles = (box) => { const at = box.getBoundingClientRect(); const all = [...document.querySelectorAll('[data-object-handle]')]; \
+                    return all.length === 8 && all.every((handle) => { const [x, y] = handle.dataset.objectHandle.split(',').map(Number); const own = handle.getBoundingClientRect(); \
+                        return Math.abs(own.left + own.width / 2 - at.left - at.width * (x + 1) / 2) < 2 && Math.abs(own.top + own.height / 2 - at.top - at.height * (y + 1) / 2) < 2; }); }; \
+                window.dnaWay = []; const note = () => { const at = document.querySelector('[data-worksheet-chart]')?.getBoundingClientRect(); \
+                    if (window.dnaWay) { if (at) window.dnaWay.push(Math.round(at.left) + ',' + Math.round(at.top)); requestAnimationFrame(note); } }; note(); return true; })()")),
+            Action::DragHeld("[data-worksheet-chart]", "[data-cell=F14]", Check::Js("the handles are at the chart that is dragged", "(() => { \
+                const chart = document.querySelector('[data-worksheet-chart]'); const at = chart.getBoundingClientRect(); \
+                return Math.abs(at.left - window.dnaChartAt[0]) + Math.abs(at.top - window.dnaChartAt[1]) > 10 && window.dnaHandles(chart); })()")),
             Action::Wait(Check::Js("the drag moved it and kept its size", "(() => { const at = document.querySelector('[data-worksheet-chart]').getBoundingClientRect(); const [left, top, width, height] = window.dnaChartAt; return Math.abs(at.left - left) + Math.abs(at.top - top) > 10 && Math.abs(at.width - width) < 1.5 && Math.abs(at.height - height) < 1.5; })()")),
-            Action::Wait(Check::Js("its size is noted", "(() => { const at = document.querySelector('[data-worksheet-chart]').getBoundingClientRect(); window.dnaChartAt = [at.left, at.top, at.width, at.height]; return true; })()")),
-            Action::Drag("[data-object-handle='1,1']", "[data-cell=F14]"),
+            Action::Wait(Check::Js("the drag is over and the workbook has the place", "performance.now() - (window.dnaSince ??= performance.now()) > 1500 && window.dnaHandles(document.querySelector('[data-worksheet-chart]'))")),
+            Action::Wait(Check::Js("it was at its first place only before the drag", "(() => { const way = window.dnaWay ?? window.dnaWent; window.dnaWent = way; \
+                const left = way.findIndex((at) => at !== way[0]); return left > 0 && !way.slice(left).includes(way[0]); })()")),
+            Action::Wait(Check::Js("its size is noted", "(() => { window.dnaWay = null; const at = document.querySelector('[data-worksheet-chart]').getBoundingClientRect(); window.dnaChartAt = [at.left, at.top, at.width, at.height]; return true; })()")),
+            Action::DragHeld("[data-object-handle='1,1']", "[data-cell=F14]", Check::Js("the handles are at the outline that is pulled",
+                "document.querySelector('.dna-object-outline') && window.dnaHandles(document.querySelector('.dna-object-outline'))")),
             Action::Wait(Check::Js("the handle made it smaller", "(() => { const at = document.querySelector('[data-worksheet-chart]').getBoundingClientRect(); const [left, top, width, height] = window.dnaChartAt; return Math.abs(at.left - left) < 1.5 && Math.abs(at.top - top) < 1.5 && at.width < width - 10 && at.height < height - 10; })()")),
             Action::ContextClick("[data-worksheet-chart]", false),
             Action::Wait(Check::Rendered("[data-dnacalc=worksheet-object-menu] [data-command='classic.chart-kind']", true)),
@@ -28017,7 +28035,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "\u{e009}z\u{e000}"),
             Action::Wait(Check::Js("an Undo gives the title its place back", "window.dnaChart() === window.dnaMade")),
             // The legend keeps its size there, and so both of its entries.
-            Action::Drag("[data-dnacalc=chart-parts] [data-entry] text", "[data-dnacalc=chart-parts] [data-chart-text^='axis:']"),
+            Action::DragHeld("[data-dnacalc=chart-parts] [data-entry] text", "[data-dnacalc=chart-parts] [data-chart-text^='axis:']", Check::Js("its frame and its grips go along", "(() => { \
+                const at = document.querySelector('.dna-chart-pulled')?.getBoundingClientRect(); const grips = [...document.querySelectorAll('.dna-chart-grip')]; \
+                return at && grips.length === 8 && grips.every((grip) => { const [x, y] = JSON.parse(grip.dataset.grip); const own = grip.getBoundingClientRect(); \
+                    return Math.abs(own.left + own.width / 2 - at.left - at.width * (x + 1) / 2) < 3 && Math.abs(own.top + own.height / 2 - at.top - at.height * (y + 1) / 2) < 3; }); })()")),
             Action::Wait(Check::Js("the legend stands somewhere else with both entries", "(() => { const now = window.dnaChart(); \
                 return now !== window.dnaMade && now.split('data-dnacalc=\"chart-legend\"').length === 3 && !now.includes('chart-legend-overflow'); })()")),
             Action::Keys("grid", "\u{e009}z\u{e000}"),
@@ -28139,6 +28160,220 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[],
     },
+    // Fill Effects runs two colors into each other in cells, and More Gradients does it in the chosen part of a chart.
+    Case {
+        name: "Classic fills cells and a part of a chart with two colors",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Area\u{e004}Q1\u{e007}East\u{e004}4\u{e007}West\u{e004}9\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B3]", "9")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e009}1\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+            Action::Click("[role=tab][value='fill']"),
+            Action::Wait(Check::Absent("[data-field='fill.blend-first']")),
+            Action::Click("[data-field='fill.effects']"),
+            Action::Choose("[data-field='fill.blend-first']", "FFFF00"),
+            Action::Choose("[data-field='fill.blend-second']", "FF0000"),
+            Action::Choose("[data-field='fill.blend-style']", "vertical"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='format-cells']")),
+            Action::Wait(Check::Js("yellow runs into red from the left", "getComputedStyle(document.querySelector('[data-cell=A1]')).backgroundImage.startsWith('linear-gradient(90deg, rgb(255, 255, 0) 0%, rgb(255, 0, 0) 100%')")),
+            Action::Keys("grid", "\u{e009}1\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js("the dialog has them", "window.__dnaProbe().dialog.fields['fill.blend-second'] === 'FF0000' && window.__dnaProbe().dialog.fields['fill.blend-style'] === 'vertical'")),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("[data-dialog='format-cells']")),
+            Action::Click("[data-cell=A2]"),
+            Action::Ribbon("n", &["TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery", "TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery.column"]),
+            Action::Wait(Check::Rendered("[data-dnacalc=chart-parts] [data-series='0'][data-point='1']", true)),
+            Action::Click("[data-dnacalc=chart-parts] [data-series='0'][data-point='1']"),
+            Action::Ribbon("chart-format", &["TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeFillColorPicker", "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeFillColorPicker.GradientGallery", "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeFillColorPicker.GradientGallery.ShapeFillMoreGradientsDialog"]),
+            Action::Wait(Check::Rendered("[data-dialog='shape-gradient'][data-dialog-ready='true']", true)),
+            Action::Choose("[data-field='blend.style']", "from-corner"),
+            Action::Choose("[data-field='blend.variant']", "4"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='shape-gradient']")),
+            Action::Wait(Check::Js("the columns have it", "(() => { const url = document.querySelector('[data-worksheet-chart] img')?.src ?? ''; return url.includes('base64,') && atob(url.split('base64,')[1]).includes('<radialGradient id=\"gradient-0\" cx=\"1\" cy=\"1\"'); })()")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
+    // The formula bar of a chosen series, and of a title that is to show a cell.
+    Case {
+        name: "Classic writes the formula of a series and of a title in the formula bar",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Area\u{e004}Q1\u{e004}Q2\u{e004}Plan\u{e007}East\u{e004}4\u{e004}6\u{e004}5\u{e007}West\u{e004}9\u{e004}2\u{e004}3\u{e007}North\u{e004}5\u{e004}7\u{e004}8\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=D4]", "8")),
+            Action::Click("[data-cell=A1]"),
+            Action::Drag("[data-cell=A1]", "[data-cell=C4]"),
+            Action::Keys("grid", "\u{e00a}\u{e031}\u{e000}"),
+            Action::Wait(Check::Js("the chart has parts to choose", "document.querySelector(\"[data-dnacalc=chart-parts] [data-chart-text=title]\")")),
+            Action::Wait(Check::Js("the bar of a whole chart takes no text", "document.querySelector('[data-dnacalc=formula-bar]').readOnly")),
+            Action::Click("[data-dnacalc=chart-parts] [data-series='1'][data-point='0']"),
+            Action::Wait(Check::Value("formula-bar", "=SERIES(Sheet1!$C$1,Sheet1!$A$2:$A$4,Sheet1!$C$2:$C$4,2)")),
+            // Escape drops what was written.
+            Action::Into("formula-bar", "=SERIES(\u{e00c}"),
+            Action::Wait(Check::Value("formula-bar", "=SERIES(Sheet1!$C$1,Sheet1!$A$2:$A$4,Sheet1!$C$2:$C$4,2)")),
+            Action::Into("formula-bar", "=SERIES(Sheet1!$D$1,Sheet1!$A$2:$A$4,Sheet1!$D$2:$D$4,2)\u{e007}"),
+            Action::Wait(Check::Text("[data-dnacalc=chart-parts] [data-entry='1']", "Plan")),
+            Action::Wait(Check::Value("formula-bar", "=SERIES(Sheet1!$D$1,Sheet1!$A$2:$A$4,Sheet1!$D$2:$D$4,2)")),
+            Action::Click("[data-dnacalc=chart-parts] [data-chart-text=title]"),
+            Action::Wait(Check::Value("formula-bar", "")),
+            Action::Into("formula-bar", "=Sheet1!A2\u{e007}"),
+            Action::Wait(Check::Text("[data-dnacalc=chart-parts] [data-chart-text=title]", "East")),
+            Action::Wait(Check::Value("formula-bar", "=Sheet1!$A$2")),
+            // The cell changes, and the title with it. The bar belongs to the cells again.
+            Action::Click("[data-cell=A2]"),
+            Action::Wait(Check::Value("formula-bar", "East")),
+            Action::Into("formula-bar", "Far east\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A2]", "Far east")),
+            Action::Click("[data-worksheet-chart]"),
+            Action::Wait(Check::Js("the title follows its cell", "document.querySelector(\"[data-dnacalc=chart-parts] [data-chart-text=title]\")?.textContent === 'Far east'")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
+    // A trendline and error bars are changed after they are made, each in its own window.
+    Case {
+        name: "Classic changes a trendline and the error bars of a chart",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Week\u{e004}Sales\u{e004}\u{e004}Off\u{e007}One\u{e004}4\u{e004}\u{e004}1\u{e007}Two\u{e004}9\u{e004}\u{e004}2\u{e007}Three\u{e004}7\u{e004}\u{e004}3\u{e007}Four\u{e004}12\u{e004}\u{e004}2\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=D5]", "2")),
+            Action::Click("[data-cell=A1]"),
+            Action::Drag("[data-cell=A1]", "[data-cell=B5]"),
+            Action::Keys("grid", "\u{e00a}\u{e031}\u{e000}"),
+            Action::Wait(Check::Js("the chart is there", "(() => { \
+                window.dnaChart = () => { const url = document.querySelector('[data-worksheet-chart] img')?.src ?? ''; return url.includes('base64,') ? atob(url.split('base64,')[1]) : ''; }; \
+                return window.dnaChart().includes('chart-mark') && document.querySelector('[data-dnacalc=chart-parts] [data-series]'); })()")),
+            Action::Ribbon("chart", &["TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu", "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTrendline", "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTrendline.linear"]),
+            Action::Wait(Check::Js("the trendline is there to click", "document.querySelector('[data-dnacalc=chart-parts] [data-dnacalc=chart-trendline]')")),
+            Action::Click("[data-dnacalc=chart-parts] [data-dnacalc=chart-trendline]"),
+            Action::Ribbon("chart-format", &["TabSetChartTools.TabChartToolsFormatNew.GroupChartCurrentSelection.ChartFormatSelection"]),
+            Action::Wait(Check::Rendered("[data-field='format-trendline.equation']", true)),
+            Action::Choose("[data-field='chart-trendline.kind']", "polynomial"),
+            Action::Into("[data-field='format-trendline.name']", "Outlook"),
+            Action::Click("[data-field='format-trendline.equation']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='format-trendline']")),
+            Action::Wait(Check::Js("its equation stands on the chart", "window.dnaChart().includes('chart-trendline-label')")),
+            Action::Ribbon("chart", &["TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu", "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartErrorBars", "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartErrorBars.percentage"]),
+            Action::Wait(Check::Js("four bars are drawn", "(window.dnaBars = window.dnaChart()).split('chart-error-bar').length === 5")),
+            Action::Ribbon("chart", &["TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu", "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartErrorBars", "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartErrorBars.options"]),
+            Action::Wait(Check::Value("[data-field='format-error-bars.value']", "5")),
+            Action::Choose("[data-field='format-error-bars.amount']", "custom"),
+            Action::Choose("[data-field='format-error-bars.direction']", "plus"),
+            Action::Into("[data-field='format-error-bars.plus']", "=Sheet1!D2:D5"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='format-error-bars']")),
+            Action::Wait(Check::Js("the bars are other ones", "window.dnaChart().split('chart-error-bar').length === 5 && window.dnaChart() !== window.dnaBars")),
+            // The window shows what the chart has now.
+            Action::Click("[data-dnacalc=chart-parts] [data-dnacalc=chart-error-bar][data-point='3']"),
+            Action::Ribbon("chart-format", &["TabSetChartTools.TabChartToolsFormatNew.GroupChartCurrentSelection.ChartFormatSelection"]),
+            Action::Wait(Check::Value("[data-field='format-error-bars.plus']", "=Sheet1!$D$2:$D$5")),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("[data-dialog='format-error-bars']")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
+    // The Chart Elements box names the chosen part, and lists the parts to choose from.
+    Case {
+        name: "Classic chooses a part of a chart from the list",
+        actions: &[
+            Action::Window(1900, 1000),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Week\u{e004}Sales\u{e007}One\u{e004}4\u{e007}Two\u{e004}9\u{e007}Three\u{e004}7\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B4]", "7")),
+            Action::Click("[data-cell=A1]"),
+            Action::Drag("[data-cell=A1]", "[data-cell=B4]"),
+            Action::Keys("grid", "\u{e00a}\u{e031}\u{e000}"),
+            Action::Wait(Check::Js("the chart is there", "document.querySelector('[data-dnacalc=chart-parts] [data-series]')")),
+            Action::Click("[data-ribbon-tab='chart-format']"),
+            Action::Wait(Check::Value("[data-node$='ChartElementSelector']", "Chart Area")),
+            Action::Choose("[data-node-choices$='ChartElementSelector']", "Vertical (Value) Axis"),
+            Action::Wait(Check::Value("[data-node$='ChartElementSelector']", "Vertical (Value) Axis")),
+            Action::Ribbon("chart-format", &["TabSetChartTools.TabChartToolsFormatNew.GroupChartCurrentSelection.ChartFormatSelection"]),
+            Action::Wait(Check::Rendered("[data-dialog='format-axis']", true)),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("[data-dialog='format-axis']")),
+            // A click on the chart is told by the box too, and a part that goes leaves its list.
+            Action::Click("[data-dnacalc=chart-parts] [data-series]"),
+            Action::Wait(Check::Value("[data-node$='ChartElementSelector']", "Series \"Sales\"")),
+            Action::Choose("[data-node-choices$='ChartElementSelector']", "Vertical (Value) Axis Major Gridlines"),
+            Action::Wait(Check::Value("[data-node$='ChartElementSelector']", "Vertical (Value) Axis Major Gridlines")),
+            Action::Keys("grid", "\u{e017}"),
+            Action::Wait(Check::Js("the gridlines are gone from the list", "![...document.querySelectorAll(\"[data-node-choices$='ChartElementSelector'] option\")].some(option => option.value.includes('Gridlines'))")),
+            Action::Wait(Check::Value("[data-node$='ChartElementSelector']", "Chart Area")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
+    // The Home tab shows and changes the text of the chosen part of a chart, and of a shape.
+    Case {
+        name: "Classic gives the texts of a chart and a shape another look",
+        actions: &[
+            Action::Window(1900, 1000),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Week\u{e004}Sales\u{e007}One\u{e004}4\u{e007}Two\u{e004}9\u{e007}Three\u{e004}7\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B4]", "7")),
+            Action::Click("[data-cell=A1]"),
+            Action::Drag("[data-cell=A1]", "[data-cell=B4]"),
+            Action::Keys("grid", "\u{e00a}\u{e031}\u{e000}"),
+            Action::Wait(Check::Js("the chart is there", "(() => { \
+                window.dnaChart = () => { const url = document.querySelector('[data-worksheet-chart] img')?.src ?? ''; return url.includes('base64,') ? atob(url.split('base64,')[1]) : ''; }; \
+                return document.querySelector('[data-dnacalc=chart-parts] [data-chart-text=title]'); })()")),
+            Action::Click("[data-dnacalc=chart-parts] [data-chart-text=title]"),
+            Action::Click("[data-ribbon-tab='h']"),
+            Action::Wait(Check::Value("[data-node='TabHome.GroupFont.FontSize']", "14")),
+            Action::Choose("[data-node-choices='TabHome.GroupFont.FontSize']", "24"),
+            Action::Wait(Check::Value("[data-node='TabHome.GroupFont.FontSize']", "24")),
+            Action::Click("[data-node='h-1']"),
+            Action::Wait(Check::Attr("[data-node='h-1']", "aria-pressed", "true")),
+            Action::Ribbon("h", &["TabHome.GroupFont.FontSizeIncrease"]),
+            Action::Wait(Check::Value("[data-node='TabHome.GroupFont.FontSize']", "26")),
+            Action::Wait(Check::Js("the title is drawn that way", "/data-dnacalc=.chart-title.[^>]*font-weight=.(700|bold)/.test(window.dnaChart())")),
+            // More Colors works for the title too.
+            Action::Ribbon("h", &["TabHome.GroupFont.FontColorPicker", "TabHome.GroupFont.FontColorPicker.FontColorMoreColorsDialogExcel"]),
+            Action::Wait(Check::Rendered("[data-dialog='font-colors'][data-dialog-ready='true']", true)),
+            Action::Choose("[data-field='colors.color']", "C00000"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='font-colors']")),
+            Action::Wait(Check::Js("the title is red", "/data-dnacalc=.chart-title.[^>]*#C00000/i.test(window.dnaChart())")),
+            // A series has no text, so its size is empty.
+            Action::Click("[data-dnacalc=chart-parts] [data-series]"),
+            Action::Wait(Check::Value("[data-node='TabHome.GroupFont.FontSize']", "")),
+            Action::Wait(Check::Js("bold is gray", "document.querySelector(\"[data-node='h-1']\").disabled || document.querySelector(\"[data-node='h-1']\").getAttribute('aria-disabled') === 'true'")),
+            // Cells again: theirs.
+            Action::Click("[data-cell=A1]"),
+            Action::Wait(Check::Value("[data-node='TabHome.GroupFont.FontSize']", "11")),
+            Action::Wait(Check::Attr("[data-node='h-1']", "aria-pressed", "false")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
+    // Shape Effects puts a shadow under a chosen series, the chart as a whole and a shape.
+    Case {
+        name: "Classic puts a shadow under a chart and its series",
+        actions: &[
+            Action::Window(1900, 1000),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Week\u{e004}Sales\u{e007}One\u{e004}4\u{e007}Two\u{e004}9\u{e007}Three\u{e004}7\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B4]", "7")),
+            Action::Click("[data-cell=A1]"),
+            Action::Drag("[data-cell=A1]", "[data-cell=B4]"),
+            Action::Keys("grid", "\u{e00a}\u{e031}\u{e000}"),
+            Action::Wait(Check::Js("the chart is there", "(() => { \
+                window.dnaChart = () => { const url = document.querySelector('[data-worksheet-chart] img')?.src ?? ''; return url.includes('base64,') ? atob(url.split('base64,')[1]) : ''; }; \
+                window.dnaAround = () => document.querySelector('[data-worksheet-chart] img')?.style.filter ?? ''; \
+                return document.querySelector('[data-dnacalc=chart-parts] [data-series]') && !window.dnaChart().includes('filter') && window.dnaAround() === ''; })()")),
+            Action::Ribbon("chart-format", &["TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeEffectsMenu", "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeEffectsMenu.ObjectEffectShadowGallery", "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeEffectsMenu.ObjectEffectShadowGallery.bottom-right"]),
+            Action::Wait(Check::Js("the chart as a whole has one", "window.dnaAround().includes('drop-shadow') && !window.dnaChart().includes('filter')")),
+            Action::Click("[data-dnacalc=chart-parts] [data-series]"),
+            Action::Ribbon("chart-format", &["TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeEffectsMenu", "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeEffectsMenu.ObjectEffectShadowGallery", "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeEffectsMenu.ObjectEffectShadowGallery.bottom"]),
+            Action::Wait(Check::Js("each column has one", "window.dnaChart().split('url(#shadow-0)').length === 4")),
+            Action::Ribbon("chart-format", &["TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeEffectsMenu", "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeEffectsMenu.ObjectEffectShadowGallery", "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeEffectsMenu.ObjectEffectShadowGallery.none"]),
+            Action::Wait(Check::Js("the columns have none, the chart keeps its own", "!window.dnaChart().includes('filter') && window.dnaAround().includes('drop-shadow')")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -28151,7 +28386,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 723;
+const DIALOG_CASES: usize = 729;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -32905,4 +33140,10 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("chart-elements", 720),
     dialog_single_case("chart-sheet-parts", 721),
     dialog_single_case("dialog-picks", 722),
+    dialog_single_case("fill-effects", 723),
+    dialog_single_case("chart-formula", 724),
+    dialog_single_case("chart-analysis", 725),
+    dialog_single_case("chart-part-list", 726),
+    dialog_single_case("chart-text-look", 727),
+    dialog_single_case("chart-shadow", 728),
 ];

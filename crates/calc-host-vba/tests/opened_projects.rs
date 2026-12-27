@@ -530,6 +530,67 @@ fn a_macro_opens_a_workbook_with_its_macros_off() {
     }
 }
 
+/// `Application.Run` hands objects from one workbook to another and back, as add-ins give out theirs.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_macro_works_with_objects_of_another_workbook() {
+    use calc_doc::{SourceModule, SourceModuleKind};
+    use calc_host::automation::HostRuntime;
+    use std::{cell::RefCell, rc::Rc};
+
+    let class = SourceModuleKind::Class;
+    let addin = calc_doc::source_vba_package(&[
+        SourceModule { name: "ThisWorkbook", kind: SourceModuleKind::Workbook, source: "Public Function Greets(ByVal Who As String) As String\n Greets = \"Hello \" & Who\nEnd Function\n" },
+        SourceModule { name: "Module1", kind: SourceModuleKind::Standard, source: include_str!("fixtures/shared-objects/Addin.bas") },
+        SourceModule { name: "Thing", kind: class, source: include_str!("fixtures/shared-objects/Thing.cls") },
+    ]).unwrap();
+    let caller = calc_doc::source_vba_package(&[
+        SourceModule { name: "ThisWorkbook", kind: SourceModuleKind::Workbook, source: "Public Counted As Long\nPrivate Sub Workbook_Open()\n Ask\nEnd Sub\n" },
+        SourceModule { name: "Module1", kind: SourceModuleKind::Standard, source: include_str!("fixtures/shared-objects/Caller.bas") },
+        SourceModule { name: "Listener", kind: class, source: include_str!("fixtures/shared-objects/Listener.cls") },
+        SourceModule { name: "Thing", kind: class, source: "Public Name As String\n" },
+    ]).unwrap();
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let addin = addin.clone();
+        let session = Rc::new(RefCell::new(HostSession::open(
+            Arc::new(MemorySource::new(caller.clone()).named("Caller.xlsm")), &OpenPolicy::default(), HostOptions::default(),
+        ).unwrap()));
+        let runtime = HostRuntime::new();
+        let id = runtime.adopt(session.clone());
+        calc_host_vba::install_application_in(&runtime, calc_host_vba::ApplicationOptions {
+            max_steps: 1_000_000,
+            backend: Some(backend),
+            loader: Some(Rc::new(move |_: &str| Ok(addin.clone()))),
+            saver: None,
+            grant: Some(grant()),
+            context: Default::default(),
+        });
+        let project = calc_host_vba::prepare_file_project(
+            &calc_host_vba::Placement::in_runtime(&runtime, id), &grant(), session.borrow().host(), "Caller.xlsm", 1_000_000, Some(backend),
+        ).unwrap().unwrap();
+        project.clone().install(&mut session.borrow_mut());
+        project.adopt_shared(session.clone(), true);
+        session.borrow_mut().notify_workbook_open();
+        let failed = session.borrow().workbook_event_failures();
+        let session = session.borrow();
+        let answers: Vec<String> = (1..)
+            .map_while(|row| {
+                let at = calc_host::value::CellKey::new(session.host().sheets()[0].id(), row, 1).unwrap();
+                match session.host().model().cell(at) {
+                    Some(calc_host::CellInput::Text(text)) => Some(text.text().to_string_lossy()),
+                    _ => None,
+                }
+            })
+            .collect();
+        assert!(failed.failures.is_empty(), "{backend:?}: {failed:?} after {answers:#?}");
+        // What makes this work is in no list of functions.
+        let functions: Vec<_> = project.functions().registrations().filter(|(_, name)| name.starts_with("CalcVba")).map(|(_, name)| name.to_owned()).collect();
+        assert_eq!(functions, Vec::<String>::new());
+        let expected: Vec<&str> = include_str!("fixtures/shared-objects/answers.txt").lines().collect();
+        assert_eq!(answers, expected, "{backend:?}");
+    }
+}
+
 /// Excel has one set of regional settings for the application: a workbook a macro makes or opens,
 /// and an add-in's own sheet, format and read text as the workbook that opened them does.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -5081,6 +5142,56 @@ fn a_document_procedure_that_only_looks_like_an_event_is_an_ordinary_one() {
             "{backend:?}"
         );
     }
+}
+
+/// `Range("[Book]Sheet!A1")` is that workbook's range, whichever workbook is active.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_address_that_names_a_workbook_is_in_that_workbook() {
+    use std::{cell::RefCell, rc::Rc};
+    const SOURCE: &str = "Public Function Ask() As String
+ Dim a As Workbook, b As Workbook
+ Set a = Workbooks.Add
+ Set b = Workbooks.Add
+ a.Worksheets(1).Range(\"B2\").Value = 5
+ b.Activate
+ Range(\"[\" & a.Name & \"]Sheet1!C3\").Value = 7
+ Ask = Range(\"'[\" & a.Name & \"]Sheet1'!$B$2\").Value & \"/\" & a.Worksheets(1).Range(\"C3\").Value & \"/\" & (Range(\"[\" & a.Name & \"]Sheet1!B2\").Parent.Parent.Name = a.Name)
+ Ask = Ask & \"/\" & (Range(\"[\" & b.Name & \"]Sheet1!B2\").Parent.Parent.Name = b.Name) & \"/\" & (ActiveWorkbook.Name = b.Name)
+ On Error Resume Next
+ Ask = Ask & \"/\" & Range(\"[no such book]Sheet1!B2\").Value
+ Ask = Ask & Err.Number
+End Function
+";
+    let runtime = calc_host::automation::HostRuntime::new();
+    let session = Rc::new(RefCell::new(opened(LOCAL, "CallerBook.xlsm")));
+    runtime.adopt(session.clone());
+    calc_host_vba::install_application_in(&runtime, calc_host_vba::ApplicationOptions {
+        context: Default::default(),
+        max_steps: 1_000_000,
+        backend: None,
+        loader: None,
+        saver: None,
+        grant: Some(grant()),
+    });
+    let caller = calc_host_vba::prepare(
+        &calc_host_vba::Placement::new_book_in(&runtime),
+        session.borrow().host(),
+        "CallerBook.xlsm",
+        &[calc_host_vba::ModuleSource {
+            name: "Module1".into(),
+            target: calc_host_vba::ModuleTarget::Standard,
+            source: SOURCE.into(),
+        }],
+        1_000_000,
+        None,
+    )
+    .unwrap();
+    let record = caller.run_procedure(&mut session.borrow_mut(), "Module1.Ask", &[]);
+    assert_eq!(
+        record.outcome,
+        calc_host_vba::Outcome::Success(calc_host_vba::ProcedureResult::Text("5/7/True/True/True1004".into()))
+    );
 }
 
 /// dc-9spk9 (rw13 finding 3): a template whose `Workbook_Open` itself calls

@@ -1,15 +1,18 @@
 //! Arrange on Page Layout and on the Shape Format and Picture Format tabs, and the colors of a shape.
 
 use calc_skin::grid::Sheet;
-use calc_skin::{ChartEdit, ChartLook, DrawingEdit, FormatColor, ModelChange, ObjectFrame, ObjectRect};
-use dna_kit::charts::{ActiveChart, chosen_part};
+use calc_skin::{
+    DrawingEdit, FormatColor, HorizontalAlignment, ModelChange, ObjectFrame, ObjectRect, TextLook, VerticalAlignment, WorksheetObjects,
+};
+use dna_kit::charts::{NO_OBJECT, change};
 use dna_kit::commands::{Args, StateBinding};
+use dna_kit::edits::in_common;
 use dna_kit::{Session, ViewCommand};
 use leptos::prelude::*;
 use serde_json::json;
 
 use super::object_drag::{Drawn, INCH};
-use super::{charts, model_batch};
+use super::model_batch;
 
 /// Commands that do one thing to every selected object.
 const EDITS: [(&str, &str, DrawingEdit); 11] = [
@@ -85,32 +88,9 @@ fn arranged(rects: &[ObjectRect], arrange: Arrange) -> Vec<ObjectRect> {
 }
 
 fn chosen(session: Session) -> Result<(Sheet, Vec<String>), String> {
-    let selection = session.selection().ok_or("Select a worksheet object first.")?;
-    let (sheet, names) = selection.target.object_names().ok_or("Select a worksheet object first.")?;
+    let selection = session.selection().ok_or(NO_OBJECT)?;
+    let (sheet, names) = selection.target.object_names().ok_or(NO_OBJECT)?;
     Ok((sheet, names.to_vec()))
-}
-
-/// What a chart takes of these edits.
-fn look(edit: &DrawingEdit) -> Option<ChartLook> {
-    Some(match edit {
-        DrawingEdit::Fill(color) => ChartLook::Fill(*color),
-        DrawingEdit::Outline(color) => ChartLook::Outline(*color),
-        DrawingEdit::OutlineWidth(quarters) => ChartLook::OutlineWidth(*quarters),
-        DrawingEdit::OutlineDash(dash) => ChartLook::OutlineDash(*dash),
-        _ => return None,
-    })
-}
-
-fn change(session: Session, label: &str, change: DrawingEdit) -> Result<(), String> {
-    // The colors and lines of a chart are those of the part that is chosen in it.
-    if session.local::<ActiveChart>().0.with_untracked(Option::is_some) && let Some(look) = look(&change) {
-        let part = untrack(|| chosen_part(session));
-        return charts::design(session, label, |_| ChartEdit::Look { part, look });
-    }
-    let (sheet, names) = chosen(session)?;
-    let stamp = session.stamp().ok_or("The workbook is unavailable.")?;
-    session.submit(model_batch(stamp, label, ModelChange::ChangeDrawings { sheet, names, change }));
-    Ok(())
 }
 
 fn place(session: Session, label: &str, arrange: Arrange) -> Result<(), String> {
@@ -133,6 +113,33 @@ fn place(session: Session, label: &str, arrange: Arrange) -> Result<(), String> 
         session.submit(model_batch(stamp, label, ModelChange::PlaceObjects { sheet, places }));
     }
     Ok(())
+}
+
+/// How the text of the selected shapes looks, as far as it is one look.
+pub(super) fn text_look(objects: &WorksheetObjects, names: &[String]) -> Option<TextLook> {
+    let points = |pixels: f64| ((pixels * 75.0).round() / 100.0).to_string();
+    in_common(objects.drawings.iter().filter(|drawing| names.contains(&drawing.name)).filter_map(|drawing| {
+        let text = drawing.appearance.as_ref()?.text.as_ref()?;
+        let across = |align: &str| match align {
+            "ctr" => HorizontalAlignment::Center,
+            "r" => HorizontalAlignment::Right,
+            "just" => HorizontalAlignment::Justify,
+            _ => HorizontalAlignment::Left,
+        };
+        let down = match text.anchor.as_str() {
+            "ctr" => VerticalAlignment::Center,
+            "b" => VerticalAlignment::Bottom,
+            _ => VerticalAlignment::Top,
+        };
+        let one = |face: &Option<String>, size: f64, bold, italic, underline, align: &str| TextLook {
+            face: face.clone().or_else(|| text.face.clone()), size: Some(points(size)), bold: Some(bold), italic: Some(italic), underline: Some(underline),
+            color: None, across: Some(across(align)), down: Some(down),
+        };
+        in_common(text.paragraphs.iter().flat_map(|paragraph| {
+            let whole = paragraph.runs.is_empty().then(|| one(&None, text.size, text.bold, text.italic, text.underline, &paragraph.align));
+            whole.into_iter().chain(paragraph.runs.iter().map(|run| one(&run.face, run.size, run.bold, run.italic, run.underline, &paragraph.align)))
+        }))
+    }))
 }
 
 /// The arrow keys move the selected objects, and with Ctrl by one pixel (Microsoft's blog "Nudging"). How far Excel
@@ -254,6 +261,17 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
     .when(object)
     .args(Args::Schema(json!({
         "enum": ["solid", "sysDot", "sysDash", "dash", "dashDot", "lgDash", "lgDashDot", "lgDashDotDot"],
+    }))));
+    commands.push(ViewCommand::new(view, "grid.shape-shadow", "Shadow", &[], move |invocation| {
+        let place = match invocation.args.as_str() {
+            Some("none") => None,
+            _ => Some(serde_json::from_value(invocation.args.clone()).map_err(|_| "Choose a shadow from the list.")?),
+        };
+        change(session, "Shadow", DrawingEdit::Shadow(place))
+    })
+    .when(object)
+    .args(Args::Schema(json!({
+        "enum": ["none", "bottomRight", "bottom", "bottomLeft", "right", "center", "left", "topRight", "top", "topLeft"],
     }))));
     commands.push(ViewCommand::new(view, "grid.line-arrows", "Arrows", &[], move |invocation| {
         let (start, end) = match invocation.args.as_str() {

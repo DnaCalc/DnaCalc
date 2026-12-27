@@ -23,6 +23,7 @@ pub mod macro_files;
 mod application_events;
 use calc_host::automation::ApplicationEvent;
 mod ribbon;
+mod referenced;
 mod forms;
 mod trust;
 pub use calc_vba::policy::OutsideCall;
@@ -67,6 +68,8 @@ pub struct WorkbookEvents {
     click_cancelled: Cell<bool>,
     /// A macro the application started waits at this prompt.
     waiting_macro: std::cell::RefCell<Option<(DialogQuestion, PausedMacro)>>,
+    /// What the projects of other workbooks may know of this one.
+    shared: std::cell::OnceCell<Rc<calc_vba::shared_projects::SharedProject>>,
 }
 
 pub use command::{shown_shape, 
@@ -773,6 +776,9 @@ fn prepare_file_project_selected(
     };
     let mut references =
         calc_vba::events::ProjectReferences::of(&project).map_err(FileProjectError::Preparation)?;
+    let shared = referenced::shared(&project, name);
+    references.set_shared(shared.is_some());
+    referenced::find(placement, grant, &project, name).into_iter().for_each(|other| references.add_project(other));
     let mut form_designs = BTreeMap::new();
     let mut sheet_designs = Vec::new();
     let mut documents = BTreeMap::new();
@@ -882,7 +888,12 @@ fn prepare_file_project_selected(
         Some(grant.clone()),
         automatic_events,
     )
-    .map(Some)
+    .map(|project| {
+        if let Some(shared) = shared {
+            let _ = project.shared.set(Rc::new(shared));
+        }
+        Some(project)
+    })
     .map_err(FileProjectError::Preparation)
 }
 
@@ -1001,7 +1012,7 @@ impl WorkbookEvents {
         {
             session.set_formula_policy(calc_host::FormulaPolicy::guarded());
         }
-        calc_vba::region::set_region(session.host().entry_environment().profile);
+        calc_vba::region::set_region(self.automation.runtime().region_of_code(session.host().entry_environment().profile));
         self.sync_current_directory(session);
         // The project is what this workbook offers the other open workbooks' qualified calls (dc-snz.9).
         session.set_project_functions(Some(self.functions()));
@@ -1342,6 +1353,7 @@ fn prepare_project_compiled(
     if !sheet_controls.is_empty() {
         modules.push(calcforms::sheet_controls_module(&sheet_controls));
     }
+    modules.extend(calc_vba::stand_in::helper_module(&modules));
     // One WorkbookAutomation instance owns every Excel/Office member call for this project.
     // The grant's policy wraps every host built for this load (CalcVBA's PolicyHost); a Guarded placement stays
     // Guarded.
@@ -1434,6 +1446,7 @@ fn prepare_project_compiled(
         paused: Cell::new(false),
         click_cancelled: Cell::new(false),
         waiting_macro: Default::default(),
+        shared: Default::default(),
     };
     // Attach all new identities before replacing any live registration. A failed
     // attachment drops only the new project; its handlers have never been raised.
@@ -1463,7 +1476,10 @@ fn prepare_project_compiled(
     if calcforms {
         owner.project.attach_calcforms();
     }
+    let model: Rc<dyn calc_object_model::ObjectModel> = automation.clone();
+    owner.project.share_objects(&model);
     let owner = Rc::new(owner);
+    command::may_be_called(&owner);
     *application.owner.borrow_mut() = Rc::downgrade(&owner);
     automation.set_lent_runner(Rc::new(book::LentBook(Rc::downgrade(&owner))));
     Ok(owner)
@@ -1603,6 +1619,7 @@ impl WorkbookEvents {
                     }
                 }
             }
+            E::BarPressed { .. } | E::Reference { .. } => self.tell_objects(&self.automation, session, event, &mut cancel)?,
             E::FollowHyperlink { at } => {
                 let link = |session: &calc_host::HostSession| {
                     self.automation.event_hyperlink(session, at).map_err(|error| error.description())
@@ -1823,7 +1840,7 @@ impl WorkbookEventHandler for WorkbookEvents {
         self.require_automatic_events()?;
         // What a handler may cancel is decided before the host goes on, so these do not wait. Only the call of a
         // macro that prints is made again.
-        if matches!(event, E::BeforeClose | E::QueryTable { success: None, .. })
+        if matches!(event, E::BeforeClose | E::QueryTable { success: None, .. } | E::BarPressed { decides: true, .. } | E::Reference { added: false, .. })
             || matches!(event, E::BeforePrint) && !calc_vba::dialog::call_can_wait()
         {
             self.document_events(session, event)

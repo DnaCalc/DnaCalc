@@ -192,7 +192,9 @@ fn run_classes(
     files.write(r"C:\Users\Browser\Documents\linked.xlsx", include_bytes!("../../calc-host/tests/fixtures/dc_ylr/oracle.xlsx")).unwrap();
     // A table that a Power Query formula fills.
     files.write(r"C:\Users\Browser\Documents\list.xlsx", include_bytes!("fixtures/connections/list.xlsx")).unwrap();
-    let options = HostOptions { locale, ..HostOptions::default() };
+    // Windows says apart from the region's dates whether it writes the hour with two digits.
+    let time_leading_zero = locale.and_then(|region| region.system_time).is_some_and(|time| time.starts_with("hh"));
+    let options = HostOptions { locale, time_leading_zero, ..HostOptions::default() };
     let runtime = calc_host::automation::HostRuntime::new();
     runtime.set_regional_options(&options);
     runtime.set_macro_code_access(macro_code);
@@ -289,6 +291,25 @@ fn numbers_and_dates_are_read_as_excel_reads_them_in_each_region() {
 #[test]
 fn macros_write_macros() {
     all_run_on_code(include_str!("fixtures/ordinary-macros/macro_code.txt"));
+}
+
+/// A project calls another workbook's project that it refers to: its procedures with the arguments that they change, its
+/// properties, variables, constants and classes. First with the reference that a macro adds, then with the saved one.
+#[test]
+fn a_project_refers_to_the_macros_of_an_add_in() {
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let answer = run_on_code("", include_str!("fixtures/ordinary-macros/shared_projects.bas"), backend);
+        assert_eq!(answer.trim_end(), include_str!("fixtures/ordinary-macros/shared_projects.txt").trim_end(), "{backend:?}");
+    }
+}
+
+/// A macro listens to its own toolbar buttons and to the references of a project.
+#[test]
+fn a_macro_listens_to_buttons_and_references() {
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let answer = run_on_code("", include_str!("fixtures/ordinary-macros/office_events.bas"), backend);
+        assert_eq!(answer.trim_end(), include_str!("fixtures/ordinary-macros/office_events.txt").trim_end(), "{backend:?}");
+    }
 }
 
 /// The person fills in a form that the running macro has just made: the macro waits at `Show`, the form's own code hears the
@@ -511,9 +532,12 @@ fn labelled(text: &str) -> std::collections::BTreeMap<(String, usize), &str> {
 
 /// What a macro of questions writes into its file.
 fn answers(code: &str, body: &str, file: &str, backend: calc_vba::Backend) -> String {
+    answers_in(calc_host::FormatProfile::for_culture("en-US"), code, body, file, backend)
+}
+
+fn answers_in(locale: Option<calc_host::FormatProfile>, code: &str, body: &str, file: &str, backend: calc_vba::Backend) -> String {
     let code = code.split_once("Option Explicit").expect("the code follows its header").1.replace("\r\n", "\n");
     let read = format!("Open ThisWorkbook.Path & Application.PathSeparator & \"{file}\" For Input As #7: r = Input(LOF(7), #7): Close #7");
-    let locale = calc_host::FormatProfile::for_culture("en-US");
     let ours = run_level(locale, &["Sheet1"], &code, &format!("{body}: {read}"), backend, calc_macro_security::VbaPolicy::Full, true).replace('\r', "");
     if let Ok(folder) = std::env::var("DNACALC_ANSWERS") {
         std::fs::write(format!("{folder}/{file}"), &ours).unwrap();
@@ -1123,6 +1147,94 @@ fn shape_kind_questions() {
     let (excel, known) = (include_str!("fixtures/shape-kinds/excel.tsv"), include_str!("fixtures/shape-kinds/known.txt"));
     for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
         let wrong = questions(code, "Call AskKinds", "kind-questions.tsv", excel, known, "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// The separators that a macro gives the application: numbers in cells and formulas, entries, `FormulaLocal`, text files. Excel ran
+/// under South Africa's settings with a point and a space.
+#[test]
+fn separator_questions() {
+    let code = include_str!("fixtures/separators/SeparatorQuestions.bas");
+    let (excel, known) = (include_str!("fixtures/separators/excel.tsv"), include_str!("fixtures/separators/known.txt"));
+    let region = calc_host::FormatProfile::for_culture("en-ZA").and_then(|region| region.with_separators(".", "\u{a0}"));
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let ours = answers_in(region, code, "Call AskSeparators", "separator-questions.tsv", backend);
+        let wrong = different(&ours.lines().collect::<Vec<_>>(), &excel.lines().collect::<Vec<_>>(), known);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// Projects that refer to each other's macros, and what happens to buttons and references.
+#[test]
+fn reference_questions() {
+    let code = include_str!("fixtures/project-references/ReferenceQuestions.bas");
+    let (excel, known) = (include_str!("fixtures/project-references/excel.tsv"), include_str!("fixtures/project-references/known.txt"));
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(code, "Call AskReferences", "reference-questions.tsv", excel, known, "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// Custom views have identities of their own each time, and their names stand in the order of those.
+fn views_alike(text: &str) -> Vec<String> {
+    const NAME: &str = "custom views\ta name\t";
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    let mut names: Vec<String> = lines.iter().filter(|line| line.starts_with(NAME)).cloned().collect();
+    for name in &mut names {
+        if let Some(at) = name.find("!Z_").filter(|at| name[at + 3..].len() > 36) {
+            name.replace_range(at + 3..at + 39, "view");
+        }
+    }
+    names.sort();
+    let mut names = names.into_iter();
+    for line in lines.iter_mut().filter(|line| line.starts_with(NAME)) {
+        *line = names.next().unwrap();
+    }
+    // Excel had made one workbook fewer before.
+    let watched = |line: &String| line.starts_with("watches\t");
+    if lines.iter().any(|line| watched(line) && line.contains("[Book5]")) {
+        for line in lines.iter_mut().filter(|line| watched(line)) {
+            *line = line.replace("[Book4]", "[Book3]").replace("[Book5]", "[Book4]");
+        }
+    }
+    lines
+}
+
+/// `Workbook.Date1904`, `RecentFiles`, `Watches` and `CustomViews` (Excel under South Africa's settings).
+/// `known.txt`: Excel's list of files was full already, and where the sheets are not in the order they were made in, Excel
+/// leaves the active sheet alone when a view is shown.
+#[test]
+fn small_area_questions() {
+    let code = include_str!("fixtures/small-areas/SmallAreaQuestions.bas");
+    let excel = views_alike(include_str!("fixtures/small-areas/excel.tsv"));
+    let region = calc_host::FormatProfile::for_culture("en-ZA").and_then(|region| region.with_separators(".", "\u{a0}"));
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let ours = views_alike(&answers_in(region, code, "Call AskSmallAreas", "small-area-questions.tsv", backend));
+        let known = include_str!("fixtures/small-areas/known.txt");
+        let wrong = different(&ours.iter().map(String::as_str).collect::<Vec<_>>(), &excel.iter().map(String::as_str).collect::<Vec<_>>(), known);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// `For Each` begins with the first watch, whose number is 0.
+#[test]
+fn watches_are_enumerated_from_the_first() {
+    let body = "Dim w As Watch, i As Long\nFor i = 1 To 3: Application.Watches.Add ActiveSheet.Cells(i, i): Next\n\
+        For Each w In Application.Watches: r = r & w.Source.Address(False, False) & \" \": Next\n\
+        r = r & Application.Watches(0).Source.Address(False, False)";
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        assert_eq!(run_book(None, &["Sheet1"], "", body, backend), "A1 B2 C3 A1");
+    }
+}
+
+/// What a custom view gives back: sheets, windows, rows, filters and print settings, also from a file and under protection.
+#[test]
+fn custom_view_questions() {
+    let code = include_str!("fixtures/small-areas/ViewQuestions.bas");
+    let (excel, known) = (include_str!("fixtures/small-areas/views-excel.tsv"), include_str!("fixtures/small-areas/views-known.txt"));
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(code, "Call AskViewsAgain", "view-questions.tsv", excel, known, "", backend);
         assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
     }
 }

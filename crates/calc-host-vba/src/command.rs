@@ -280,6 +280,18 @@ impl PausedPrompt {
     }
 }
 
+thread_local! {
+    /// The projects of this thread whose objects another one may call.
+    static PROJECTS: std::cell::RefCell<Vec<std::rc::Weak<WorkbookEvents>>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+pub(crate) fn may_be_called(project: &Rc<WorkbookEvents>) {
+    PROJECTS.with_borrow_mut(|projects| {
+        projects.retain(|project| project.strong_count() > 0);
+        projects.push(Rc::downgrade(project));
+    });
+}
+
 impl WorkbookEvents {
     /// Let the prompts of event handlers, and of the macros the application starts, wait for a page that takes
     /// them with [`Self::take_prompt`] after everything that can run them.
@@ -445,9 +457,9 @@ impl WorkbookEvents {
         result.map(|_| ()).map_err(|error| format!("{}.Auto_Open: {error:?}", entry.module))
     }
 
-    /// Subs and Functions in the project's procedural modules.
+    /// Subs and Functions in the project's procedural modules, without those that the program itself adds to a project.
     pub fn procedures(&self) -> Vec<ProcedureEntry> {
-        self.project.procedures()
+        self.project.procedures().into_iter().filter(|entry| !calc_vba::is_added(&entry.module, &entry.name)).collect()
     }
 
     /// Qualified names of public, parameterless Subs in the project's standard modules.
@@ -481,7 +493,7 @@ impl WorkbookEvents {
         let (module, name) = request.split_once('.')
             .map_or((None, request), |(module, name)| (Some(module), name));
         let documents = module.into_iter().flat_map(|_| self.project.document_procedures());
-        let named: Vec<_> = self.procedures().into_iter().chain(documents).filter(|procedure| {
+        let named: Vec<_> = self.project.procedures().into_iter().chain(documents).filter(|procedure| {
             procedure.name.eq_ignore_ascii_case(name)
                 && module.is_none_or(|module| procedure.module.eq_ignore_ascii_case(module))
         }).collect();
@@ -1105,6 +1117,9 @@ impl WorkbookEvents {
             requests.push(request);
             return Ok(AutoValue::Bool(true));
         }
+        if let Some((owner, request)) = calc_vba::stand_in::called_project(name) {
+            return self.run_in(owner, name, request, arguments);
+        }
         let request = match macro_and_book(name) {
             (Some(book), request) => {
                 let book = unquote_book(book);
@@ -1129,11 +1144,47 @@ impl WorkbookEvents {
         if let Some(renewed) = renewed.and_then(|project| project.downcast::<Self>().ok())
             && !std::ptr::eq(&*renewed, self)
         {
-            return self.automation
-                .with_lent_session(|session| renewed.automation.with_event_session(session, renewed.file_project, || renewed.run_here(name, request, arguments)))
-                .unwrap_or_else(|| Err(calc_host::automation::busy()));
+            return self.run_beside(&renewed, name, request, arguments);
         }
         self.run_here(name, request, arguments)
+    }
+
+    /// Run `request` in `other`, another project of this workbook.
+    fn run_beside(
+        &self,
+        other: &Self,
+        name: &str,
+        request: &str,
+        arguments: &[calc_object_model::AutoValue],
+    ) -> Result<calc_object_model::AutoValue, calc_object_model::AutoError> {
+        self.automation
+            .with_lent_session(|session| other.automation.with_event_session(session, other.file_project, || other.run_here(name, request, arguments)))
+            .unwrap_or_else(|| Err(calc_host::automation::busy()))
+    }
+
+    /// Run `request` in the project that made the object of a call, `owner` ([`calc_vba::stand_in`]).
+    fn run_in(
+        &self,
+        owner: u64,
+        name: &str,
+        request: &str,
+        arguments: &[calc_object_model::AutoValue],
+    ) -> Result<calc_object_model::AutoValue, calc_object_model::AutoError> {
+        let made = PROJECTS.with_borrow(|projects| {
+            projects.iter().filter_map(std::rc::Weak::upgrade).find(|project| project.project.object_owner() == owner)
+        });
+        // Its workbook is closed, or `End` cleared its variables.
+        let Some(made) = made else { return Err(calc_object_model::AutoError::Disconnected) };
+        if std::ptr::eq(&*made, self) {
+            return self.run_here(name, request, arguments);
+        }
+        for runner in self.automation.other_runners()? {
+            let project = runner.project().or_else(|| runner.running_project()).and_then(|project| project.downcast::<Self>().ok());
+            if project.is_some_and(|project| Rc::ptr_eq(&project, &made)) {
+                return runner.run(name, request, arguments);
+            }
+        }
+        self.run_beside(&made, name, request, arguments)
     }
 
     /// Whether this project holds a procedure `request` resolves to.

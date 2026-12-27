@@ -14,6 +14,7 @@ mod page;
 mod paste;
 mod sheet;
 mod tables;
+mod texts;
 
 pub use cells::{shifts_sideways, whole_rows};
 pub use formats::{choices, color, number};
@@ -21,6 +22,8 @@ pub use merge::{Merge, Plan, WARNING as MERGE_WARNING, merge, plan};
 pub use page::{PAPERS, PrintArea, absolute, print_area};
 pub use paste::{pasted, special};
 pub use sheet::outlined;
+pub use texts::{NO_TEXT, as_format, in_common, on_objects};
+use formats::NO_COLOR;
 
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::{

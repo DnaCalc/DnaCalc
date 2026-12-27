@@ -1024,8 +1024,16 @@ with `Handlers::on_in`.
   millimetre; lengths are read rounded to a twentieth of a point.
 - **A form that the running macro made.** It is part of the changed project, and the macro runs in the one before the change. A
   project whose code names both `VBComponents` and `UserForms` asks the changed project for a form it does not know
-  (`with_written_forms` in calc-vba `calcforms.rs`), and gets a stand-in (`stand_in.rs`): each call of it is an `Application.Run`
-  in the changed project, so `Show` waits for the person as any macro does. It passes at most four arguments, by value.
+  (`with_written_forms` in calc-vba `calcforms.rs`), and gets the form itself, an object of another project (below). `Show` waits for
+  the person as any macro does.
+- **Objects of another project.** `Set t = Application.Run("Addin.xlam!NewThing")` gives the instance itself, so `Is`, collections and
+  arrays need nothing special. An instance runs only in the session that made it. When a macro calls one of another session, CalcVBA
+  asks for a stand-in (`calcvba_runtime::stand_in`), and calc-vba `stand_in.rs` makes each call an `Application.Run` of a helper in
+  the project that made it (`CalcVbaObjects`, hidden from the editor and from lists of functions). So the call has that project's rights, lends its workbook
+  and may wait for the person. ByRef arguments come back. `Workbooks("Addin.xlam").Greets` and `Worksheets("Data").Total` reach the public
+  procedures of the workbook's or sheet's own module the same way. An object of the Excel library that another project gives answers
+  through the object model of the project that uses it (`ModelObject::here`). Not there: more than 10 arguments, named arguments,
+  `WithEvents` of a class of another project. After its workbook closed, a call gives error 424 (not measured in Excel).
 - **`As MSForms.TextBox`.** In a project with forms these names are the classes of CalcForms, which run a form, and an object of a
   design is none of them. In a module that names `.Designer` such variables hold any object (`design_variables`).
 - **What Excel does and one would not guess** (16.0.20729, 27 Dec 2026, 2,013 answers in `fixtures/form-design`; `known.txt` has
@@ -1035,7 +1043,18 @@ with `Handlers::on_in`.
   as Microsoft documents it. `Properties("Font").Value` is a `Properties` of its own there, and the font here.
 - **The editor's windows** (`automation/macro_editor.rs`). There are none: what a macro does with a pane, a window's place or the
   active project is remembered and answered, and nothing shows. `Addins` and `LinkedWindows` are empty.
-- **Not there.** The events of `VBE.Events`, a reference to the project of another workbook, pictures on a design, the members
+- **A reference to another workbook's project** (Tools > References to an .xlam). Each project keeps its own session. The project that
+  refers is compiled against a stand-in of the other (calc-vba `shared_projects.rs`): its constants, enumerations and types, and
+  for each public procedure and variable of its standard modules one that calls `Application.Run`, which opens the other file
+  at the first call when it is not open. A project that can be referred to gets a function `CalcVbaEntry_Name` for each of them, which gives back
+  the result and the arguments, so ByRef arguments come back. Its classes are `Object` there. Not there: a user-defined type as an
+  argument (error 13), more than 20 arguments of a ParamArray. The source comes from the open workbook, or from the file unless the macro is Guarded.
+- **Events of Office and of the editor.** `WithEvents` of `Office.CommandBarButton` (`Click`), `Office.CommandBarComboBox` (`Change`),
+  `VBIDE.CommandBarEvents` (`Click`) and `VBIDE.ReferencesEvents` (`ItemAdded`, `ItemRemoved`); COM add-ins hear the same. They travel as
+  `DocumentEvent::BarPressed` and `Reference`, and `object_events` says who hears them and with what. `EnableEvents = False` does not stop them. As
+  Office documents it, a press is told to the listeners of all controls with the same Id and Tag. The events come before the macro of
+  `OnAction`, which `CancelDefault = True` keeps from running, and `ItemRemoved` before the reference goes. That order was not measured in Excel.
+- **Not there.** Pictures on a design, the members
   for projects of Visual Basic itself (`SaveAs`, `VBProjects.Add`: they fail as in Excel). `CodePanes` lists every module, where Excel counts
   those that were opened.
 
@@ -1249,6 +1268,29 @@ answers that still differ). What one would not guess:
 - `Worksheet.StandardWidth` can be set, not where protection holds the columns.
 - `Application.AutomationSecurity` at 3: what a macro opens then runs no macros of its own, though the person can still allow
   them. At 1 and 2 the person's own choice counts, as before: no value lets more run than that.
+
+### 10zzc. Separators, dates from 1904, recent files, watches and custom views (27 Dec 2026)
+
+Excel's answers are in `fixtures/separators`, `fixtures/project-references` and `fixtures/small-areas` of calc-host-vba.
+
+- **Separators** (runtime/separators.rs). `DecimalSeparator` and `ThousandsSeparator` count once `UseSystemSeparators` is
+  False. Every open workbook, and one opened later, then calculates, reads entries and shows numbers with them. `CStr`, `Format`
+  and `Val` keep the region's. An empty text changes nothing, and the first character counts.
+- **`FormulaLocal`** has the separators in use and English function names. `SaveAs` as CSV writes the region's form only with
+  `Local:=True`. `NumberFormat` gives built-in dates, times and currencies as the United States write them.
+- **`Workbook.Date1904`** recalculates nothing: cells keep their values and show as other dates. It empties Undo and sets
+  `Saved` to False. In such a workbook a negative time shows with its sign, and a date before 1904 can't be put (1004).
+  `WorksheetFunction` counts dates as the active workbook does.
+- **`Application.RecentFiles`** lists what macros put there with `Add` or `AddToMru:=True`. The person's own list is not
+  told to a macro.
+- **`Application.Watches`** (watch_list.rs) counts from 0, which `Descriptor::first_item` tells enumerations. `Add` takes one cell. Text is
+  read on the sheet of the active workbook that was made first. A watched cell that is cut takes its watch along.
+- **`Workbook.CustomViews`** (calc-doc and calc-host custom_views.rs). A name that is there is replaced and goes last. With a table in
+  the workbook, `Add` and `Show` give 1004. Hidden rows and columns, filtered cells, print area and titles are hidden names `Z_…_.wvu.Rows` of
+  their sheet, so they follow the cells. `Show` stops at the first protected sheet that has a filter in the view. Row
+  heights are not kept. A binary save refuses changed views.
+- Still different: Excel lists a hidden `_FilterDatabase` name for a sheet with an AutoFilter, and where the sheets are not in the
+  order they were made in, it leaves the active sheet alone when a view is shown.
 
 ## 11. Open items
 

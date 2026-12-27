@@ -68,6 +68,9 @@ pub struct ChartObject {
     /// What the Chart Design tab shows of it. New in 1.41.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub design: Option<Box<ChartFacts>>,
+    /// The shadow around it. New in 1.106.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shadow: Option<crate::ShapeShadow>,
 }
 
 /// The parts of a chart as the Chart Design tab names them.
@@ -106,6 +109,20 @@ pub struct ChartFacts {
     /// Its axes that are drawn. New in 1.98.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub axes: Vec<ChartAxisName>,
+    /// The cell that the title shows, as `=Sheet1!$A$1`. New in 1.103.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_formula: Option<String>,
+    /// How its texts look, by the part. The chart itself stands for the text that says nothing else. New in 1.105.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fonts: Vec<ChartFont>,
+}
+
+/// How the text of a part of a chart looks. New in 1.105.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChartFont {
+    /// The part, or none for the chart itself.
+    pub part: Option<crate::ChartPart>,
+    pub look: crate::TextLook,
 }
 
 /// An axis as [`crate::ChartPart`] names it. New in 1.98.
@@ -115,9 +132,17 @@ pub struct ChartAxisName {
     /// As Excel lists it: `Horizontal (Category) Axis`, `Secondary Vertical (Value) Axis`.
     pub name: String,
     pub title: Option<String>,
+    /// The cell that the title shows, as `=Sheet1!$A$1`. New in 1.103.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_formula: Option<String>,
     /// How it counts, of an axis whose settings can be changed. New in 1.100.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format: Option<Box<ChartAxisFormat>>,
+    /// The gridlines that start at it. New in 1.105.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub major_gridlines: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub minor_gridlines: bool,
 }
 
 /// How an axis counts and what stands beside it. Numbers are texts, and what is not there is automatic. New in 1.100.
@@ -220,6 +245,66 @@ pub struct ChartSeriesFacts {
     /// What its labels say, where it shows any. New in 1.100.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub labels: Option<Box<ChartLabelsFormat>>,
+    /// Its trendlines, as [`Self::trendlines`] counts them. New in 1.104.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trendline_formats: Vec<ChartTrendlineFormat>,
+    /// Its error bars along the values, and the horizontal ones that points can have too. New in 1.104.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_bars: Option<Box<ChartErrorBarsFormat>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub horizontal_error_bars: Option<Box<ChartErrorBarsFormat>>,
+}
+
+/// The settings of a trendline. New in 1.104.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChartTrendlineFormat {
+    pub kind: crate::TrendlineKind,
+    /// As in [`crate::Trendline`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forward: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backward: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intercept: Option<String>,
+    /// Its equation and its R² stand beside it.
+    pub equation: bool,
+    pub r_squared: bool,
+    /// A name of its own in the legend, or none for the one that says its kind and series.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+/// The settings of the error bars of a series. New in 1.104.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChartErrorBarsFormat {
+    pub sides: ErrorBarSides,
+    /// They end in a short line across.
+    pub caps: bool,
+    pub amount: ErrorBarAmount,
+}
+
+/// New in 1.104.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ErrorBarSides {
+    Both,
+    Plus,
+    Minus,
+}
+
+/// How long error bars are. New in 1.104.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ErrorBarAmount {
+    /// A number as text, the same for each value.
+    Fixed(String),
+    /// Percent of each value.
+    Percentage(String),
+    /// This many standard deviations.
+    StandardDeviation(String),
+    StandardError,
+    /// One amount for each value: a reference, or `{1,2}`. Empty for a side without bars.
+    Custom { plus: String, minus: String },
 }
 
 /// How a series is drawn. What is not there doesn't count for its kind of chart. New in 1.100.

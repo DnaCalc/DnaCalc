@@ -158,7 +158,7 @@ const PRESETS: [&[(i64, u32)]; 24] = [
 ];
 
 /// The gradient that these colours make in `MsoGradientStyle` and a variant; none for a style from the title.
-fn two_colours(style: i64, variant: i64, fore: ShapeColour, back: ShapeColour) -> Option<ShapeGradient> {
+pub(crate) fn two_colours(style: i64, variant: i64, fore: ShapeColour, back: ShapeColour) -> Option<ShapeGradient> {
     styled(style, variant, &[(0, fore), (100_000, back)])
 }
 

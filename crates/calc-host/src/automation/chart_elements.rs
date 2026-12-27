@@ -10,7 +10,7 @@ use super::ownership::class_name;
 use super::report::{report, text_arg};
 use super::*;
 use InvokeKind::{Get, Method, Put};
-use calc_doc_model::{Chart, ChartBorder, ChartLabels, ChartPaint, ChartTextStyle};
+use calc_doc_model::{Chart, ChartBorder, ChartLabels, ChartPaint};
 use calc_object_model::{ChartElement, ElementFace, Handler, Paint, ReportItem, Wall};
 
 /// The classes of the elements that have a text of their own.
@@ -677,20 +677,18 @@ impl WorkbookAutomation {
         self.read_host(target, |session, sheet, _| {
             let view = session.host().chart_view_by_part(sheet, &part, true).ok_or_else(|| AutoError::excel(424, "Object required"))?;
             let own = labels.clone().or_else(|| view.element_text.get(key.as_ref()?).cloned()).unwrap_or_default();
-            let all = &view.text_style;
-            let title = element == ChartElement::Title;
-            let plain = if title { all.size.map_or(1800, |size| size.saturating_mul(6) / 5) } else { all.size.unwrap_or(1000) };
-            let color = own.color.as_ref().or(all.color.as_ref());
+            let title = (element == ChartElement::Title).then_some(bold_title);
+            let font = crate::chart_design::shown_font(session.host(), &view.text_style, &own, title, matches!(element, ChartElement::AxisTitle(_)));
             let theme = session.host().theme_colours();
             Ok(Shown {
-                size: own.size.unwrap_or(plain),
-                bold: own.bold.or(all.bold).unwrap_or(if title { bold_title } else { matches!(element, ChartElement::AxisTitle(_)) }),
-                states_bold: own.bold.or(all.bold).is_some(),
-                italic: own.italic.or(all.italic).unwrap_or(false),
-                family: session.host().theme_typeface(own.family.as_deref().or(all.family.as_deref())),
-                color: color.and_then(|color| crate::shape_colour::resolve(&super::chart_fills::colour_of(color), theme))
+                size: font.size,
+                bold: font.bold,
+                states_bold: font.states_bold,
+                italic: font.italic,
+                family: font.family,
+                color: font.color.as_ref().and_then(|color| crate::shape_colour::resolve(&super::chart_fills::colour_of(color), theme))
                     .and_then(|color| super::chart_format::bgr(&format!("{:06X}", color.rgb))).unwrap_or(0),
-                colored: color.is_some(),
+                colored: font.color.is_some(),
             })
         })
     }
@@ -755,7 +753,7 @@ impl WorkbookAutomation {
             AutoValue::Bool(on) => Ok(*on),
             other => geometry::integer(other).map(|on| on != 0),
         };
-        let mut change = ChartTextStyle::default();
+        let mut change = crate::FontChange::default();
         match member {
             "Size" => {
                 let points = super::report_draw::number(value)?;
@@ -771,10 +769,10 @@ impl WorkbookAutomation {
                 let style = text_arg(value)?.to_ascii_lowercase();
                 (change.bold, change.italic) = (Some(style.contains("bold")), Some(style.contains("italic")));
             }
-            "Color" => change.color = Some(color_text(value)?),
+            "Color" => change.color = Some(Some(color_text(value)?)),
             "ColorIndex" => match geometry::integer(value)? {
-                -4105 => change.color = Some("000000".into()),
-                index => change.color = Some(palette_color(index).ok_or_else(|| failed(call, "Font"))?),
+                -4105 => change.color = Some(Some("000000".into())),
+                index => change.color = Some(Some(palette_color(index).ok_or_else(|| failed(call, "Font"))?)),
             },
             "Underline" | "UnderlineStyle" | "Strikethrough" | "Superscript" | "Subscript" | "Shadow" | "OutlineFont" => {
                 let none = matches!(value, AutoValue::Bool(false)) || matches!(geometry::integer(value), Ok(0 | -4142));
@@ -784,48 +782,25 @@ impl WorkbookAutomation {
         }
         let element = Self::element_of(target).ok_or_else(geometry::type_mismatch)?;
         self.element_shown(target)?;
-        let put = |style: &mut ChartTextStyle| {
-            if change.size.is_some() { style.size = change.size }
-            if change.bold.is_some() { style.bold = change.bold }
-            if change.italic.is_some() { style.italic = change.italic }
-            if change.family.is_some() { style.family.clone_from(&change.family) }
-            if change.color.is_some() { style.color.clone_from(&change.color) }
-        };
         if let ChartElement::Label(..) = element {
             let (class, item) = Self::element_owner(&Self::chart_token(target)?, element, "");
             let (workbook, sheet, _) = Self::report_key(target)?;
-            return self.labels_edit(&object(class, ObjectKey::Report { workbook, sheet, item }), call, |labels| put(&mut labels.text));
+            return self.labels_edit(&object(class, ObjectKey::Report { workbook, sheet, item }), call, |labels| change.put(&mut labels.text));
         }
         self.change_chart(target, call, |chart| {
             match element {
-                // The font of the chart area is that of every text in it.
-                ChartElement::Area => {
-                    put(&mut chart.text_style);
-                    let mut texts: Vec<String> = chart.element_text.keys().cloned().collect();
-                    if Self::shows_title(chart) {
-                        texts.push("title".into());
-                    }
-                    for text in texts {
-                        put(chart.element_text.entry(text).or_default());
-                    }
-                    // A title is a fifth larger, also when it had a size of its own (Excel 16.0.20729).
-                    if chart.text_style.size.is_some() && let Some(title) = chart.element_text.get_mut("title") {
-                        title.size = None;
-                    }
-                }
+                ChartElement::Area => change.put_all(chart),
                 ChartElement::Labels(series) => {
                     let labels = super::chart_groups::series_mut(chart, series)?.labels.as_mut().ok_or_else(|| AutoError::excel(424, "Object required"))?;
-                    put(&mut labels.text);
-                    // The labels that differ take it as well.
-                    labels.points.iter_mut().for_each(|(_, own)| put(&mut own.text));
+                    change.put_labels(labels);
                 }
-                ChartElement::Table => put(&mut chart.data_table.as_mut().ok_or_else(|| AutoError::excel(424, "Object required"))?.text),
+                ChartElement::Table => change.put(&mut chart.data_table.as_mut().ok_or_else(|| AutoError::excel(424, "Object required"))?.text),
                 _ => {
                     let key = text_key(chart, element).ok_or_else(geometry::type_mismatch)?;
                     if chart.element_text_complex.contains(&key) {
                         return Err(AutoError::not_modelled(format!("{} of a text in several looks", call.label()), OWNER));
                     }
-                    put(chart.element_text.entry(key).or_default());
+                    change.put(chart.element_text.entry(key).or_default());
                 }
             }
             Ok(())

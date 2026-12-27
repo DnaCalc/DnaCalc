@@ -36,10 +36,17 @@ thread_local! {
 /// Make the call `call` of `Application.Run` with `arguments`, the name left out. What the macro returned, when one ran.
 pub(crate) fn calling<T>(arguments: &[Variant], call: impl FnOnce() -> T) -> (T, Option<Variant>) {
     let last = arguments.iter().rposition(|value| !is_missing(value)).map_or(0, |last| last + 1);
+    crate::stand_in::expect_objects();
     let before = GIVEN.replace(Some(arguments[..last].to_vec()));
     let result = call();
     GIVEN.set(before);
     (result, ANSWER.take())
+}
+
+/// The project that made the object which is the first argument of the call.
+pub(crate) fn first_owner() -> Option<u64> {
+    use calcvba_runtime::ObjectRefExt;
+    GIVEN.with_borrow(|given| given.as_ref()?.first()?.as_object_ref()?.object_owner_id())
 }
 
 pub(crate) fn is_missing(value: &Variant) -> bool {

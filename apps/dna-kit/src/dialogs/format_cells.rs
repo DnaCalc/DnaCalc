@@ -3,6 +3,7 @@
 //! The dialog opens showing what the selected cells share and commits only what was changed, as
 //! one `ModelChange::FormatCells`: one workbook edit and one Undo.
 
+use super::blend;
 use super::number_format::{self as number, Choices};
 use crate::dialog::piece::{Piece, known};
 use crate::dialog::{self, Choice, Commit, Family, Field, FieldId, Kind, Own, Spec, State, Tab, Target, Value};
@@ -19,6 +20,16 @@ pub const OPEN_NUMBER: &str = "classic.format-cells-number";
 pub const OPEN_ALIGNMENT: &str = "classic.format-cells-alignment";
 pub const OPEN_FONT: &str = "classic.format-cells-font";
 pub const OPEN_BORDER: &str = "classic.format-cells-border";
+
+/// Fill Effects is chosen in place of a color or a pattern. Not a field that shows.
+const BLENDED: FieldId = "meta.blended";
+const BLEND: blend::Ids = blend::Ids {
+    first: "fill.blend-first",
+    second: "fill.blend-second",
+    style: "fill.blend-style",
+    variant: "fill.blend-variant",
+    sample: "fill.sample",
+};
 
 pub static FAMILY: Family = Family {
     id: "format-cells",
@@ -245,8 +256,7 @@ fn spec(_: &Target) -> Spec {
                         PATTERNS.iter().map(|(pattern, label)| Choice::new(pattern.name(), *label)).collect(),
                     )),
                     Field::new("fill.effects", "F&ill Effects...", Kind::Button),
-                    Field::new("fill.sample", "Sample", Kind::Own(&FILL)),
-                ],
+                ].into_iter().chain(blend::fields(&BLEND, || color("No Color"), &FILL)).collect(),
             },
             Tab {
                 id: "protection",
@@ -477,6 +487,8 @@ fn fill(state: &mut State, target: &Target, facts: &CellFormatFacts) {
     state.set("fill.color", color_value(common.fill_color));
     state.set("fill.pattern-color", color_value(common.pattern_color));
     state.set("fill.pattern", Value::Choice(common.pattern.map(|pattern| pattern.name().to_owned())));
+    blend::show(state, &BLEND, common.blend.as_ref(), None);
+    state.set(BLENDED, Value::Flag(Some(common.blend.is_some())));
     state.set("protect.locked", Value::Flag(common.locked));
     state.set("protect.hidden", Value::Flag(common.hidden));
 }
@@ -495,6 +507,7 @@ pub(super) fn shown(state: &State, id: FieldId) -> bool {
         "number.type" => matches!(category, number::DATE | number::TIME | number::FRACTION | number::SPECIAL | number::CUSTOM),
         "number.code" => category == number::CUSTOM,
         "number.locale" => matches!(category, number::DATE | number::TIME | number::SPECIAL),
+        id if id.starts_with("fill.blend-") => state.flag(BLENDED) == Some(true),
         _ => true,
     }
 }
@@ -558,6 +571,8 @@ pub(super) fn changed(state: &mut State, id: FieldId) {
                 }
             }
         }
+        "fill.color" | "fill.pattern" | "fill.pattern-color" => state.set_flag(BLENDED, false),
+        id if id == BLEND.style => blend::changed(state, &BLEND, id),
         "font.superscript" if state.flag(id) == Some(true) => state.set_flag("font.subscript", false),
         "font.subscript" if state.flag(id) == Some(true) => state.set_flag("font.superscript", false),
         _ => {}
@@ -596,7 +611,8 @@ fn press(state: &mut State, id: FieldId) {
             }
         }
         "fill.effects" => {
-            state.message = Some("Fill Effects (gradient fills) is not available yet (dc-s2xup).".into());
+            let on = state.flag(BLENDED) == Some(true);
+            state.set_flag(BLENDED, !on);
         }
         edge if EDGES.iter().any(|(known, _)| *known == edge) => {
             // A click draws the chosen line, and takes away a line that is already the chosen one.
@@ -704,15 +720,20 @@ pub fn formatting(state: &State) -> Result<CellFormatting, String> {
         diagonal_down: edge("border.diagonal-down"),
         diagonal_up: edge("border.diagonal-up"),
     };
-    if state.changed("fill.color") {
+    let blended = state.flag(BLENDED) == Some(true);
+    if blended && (state.changed(BLENDED) || BLEND.all().into_iter().any(|field| state.changed(field))) {
+        format.blend = Some(blend::read(state, &BLEND)?);
+    }
+    // Without its two colors a cell has the one that the dialog shows, or none.
+    if !blended && (state.changed("fill.color") || state.changed(BLENDED)) {
         format.fill_color = state.choice("fill.color").and_then(color_of);
     }
-    if state.changed("fill.pattern") {
+    if !blended && state.changed("fill.pattern") {
         format.pattern = state.choice("fill.pattern").and_then(FillPattern::named);
     }
     // Excel keeps a pattern colour only with a pattern that has marks to colour.
     let patterned = !matches!(state.choice("fill.pattern"), None | Some("none" | "solid"));
-    if state.changed("fill.pattern-color") && patterned {
+    if !blended && state.changed("fill.pattern-color") && patterned {
         format.pattern_color = state.choice("fill.pattern-color").and_then(color_of);
     }
     if state.changed("protect.locked") {
@@ -737,9 +758,11 @@ fn commit(state: &State, target: &Target) -> Result<Commit, String> {
     Ok(if warn { Commit::ConfirmMerge(batch) } else { Commit::Edit(batch) })
 }
 
-fn css_color(value: Option<&str>, automatic: &'static str) -> String {
+pub(super) fn css_color(value: Option<&str>, automatic: &'static str) -> String {
     match value {
         Some(rgb) if rgb != "auto" && rgb.len() == 6 => format!("#{rgb}"),
+        // A color of the theme says at its end what it is now.
+        Some(theme) if theme.starts_with("theme:") => format!("#{}", theme.rsplit(':').next().unwrap_or_default()),
         _ => automatic.to_owned(),
     }
 }
@@ -832,12 +855,24 @@ static FONT: Own = Own::drawn(|session| {
 });
 
 static FILL: Own = Own::drawn(|session| {
-    const SIZE: (f64, f64) = (120., 36.);
-    let fill = dialog::read(session, |state| css_color(state.choice("fill.color"), "none")).unwrap_or_default();
-    let mut piece = picture("sample", SIZE, &framed(SIZE, &fill), "format-fill-sample");
-    piece.controls[0].marks.push(("data-fill".into(), fill));
-    piece
+    let (fill, blend) = dialog::read(session, |state| {
+        let blend = (state.flag(BLENDED) == Some(true)).then(|| blend::drawn(state, &BLEND, |color| css_color(color, "none"))).flatten();
+        (css_color(state.choice("fill.color"), "none"), blend)
+    }).unwrap_or_default();
+    fill_sample(&fill, blend)
 });
+
+/// A box filled with `fill`, or with the paint server `blend`.
+pub(super) fn fill_sample(fill: &str, blend: Option<String>) -> Piece {
+    const SIZE: (f64, f64) = (120., 36.);
+    let inside = match &blend {
+        Some(blend) => format!("<defs>{blend}</defs>{}", framed(SIZE, "url(#blend)")),
+        None => framed(SIZE, fill),
+    };
+    let mut piece = picture("sample", SIZE, &inside, "format-fill-sample");
+    piece.controls[0].marks.push(("data-fill".into(), if blend.is_some() { "blend".into() } else { fill.to_owned() }));
+    piece
+}
 
 /// The diagram draws each of the eight borders the dialog now holds. One that differs in the selection is paler.
 static BORDER: Own = Own::drawn(|session| {
@@ -940,6 +975,7 @@ mod tests {
                 fill_color: Some(FormatColor::Automatic),
                 pattern: Some(FillPattern::None),
                 pattern_color: Some(FormatColor::Automatic),
+                blend: None,
                 locked: Some(true),
                 hidden: Some(false),
             },
@@ -1147,5 +1183,34 @@ mod tests {
         assert_eq!(formatting(&state).unwrap(), CellFormatting::default(), "greyed again leaves wrapping as it is");
         set(&mut state, "number.category", Value::Choice(Some("Percentage".into())));
         assert_eq!(formatting(&state).unwrap().number_format.as_deref(), Some("0.00%"));
+    }
+
+    /// Fill Effects shows two colors, and a plain color takes their place.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_zjsg_6__fill_effects_makes_two_colors_run_into_each_other() {
+        use calc_skin::{BlendStyle, ColorBlend};
+        let mut state = opened(&facts());
+        assert!(!shown(&state, BLEND.first));
+        press(&mut state, "fill.effects");
+        assert!(BLEND.all().into_iter().all(|field| shown(&state, field)));
+        set(&mut state, BLEND.first, Value::Choice(Some("FFFF00".into())));
+        set(&mut state, BLEND.style, Value::Choice(Some("from-corner".into())));
+        set(&mut state, BLEND.variant, Value::Choice(Some("3".into())));
+        let blend = ColorBlend { first: FormatColor::Rgb([255, 255, 0]), second: FormatColor::Rgb([0x44, 0x72, 0xC4]), style: BlendStyle::FromCorner, variant: 3 };
+        assert_eq!(formatting(&state), Ok(CellFormatting { blend: Some(blend), ..Default::default() }));
+        assert!(blend::drawn(&state, &BLEND, |color| css_color(color, "none")).unwrap().contains(r##"cx="0" cy="1" r="1.4142"><stop offset="0" stop-color="#FFFF00""##));
+        set(&mut state, "fill.color", Value::Choice(Some("0070C0".into())));
+        assert!(!shown(&state, BLEND.first));
+        assert_eq!(formatting(&state), Ok(CellFormatting { fill_color: Some(FormatColor::Rgb([0, 0x70, 0xC0])), ..Default::default() }));
+
+        // Cells that have one show it. Without it they have no color.
+        let mut held = facts();
+        held.common.blend = Some(blend);
+        let mut state = opened(&held);
+        assert_eq!((state.choice(BLEND.first), state.choice(BLEND.variant)), (Some("FFFF00"), Some("3")));
+        assert_eq!(commit(&state, &target()), Ok(Commit::Nothing));
+        press(&mut state, "fill.effects");
+        assert_eq!(formatting(&state), Ok(CellFormatting { fill_color: Some(FormatColor::Automatic), ..Default::default() }));
     }
 }

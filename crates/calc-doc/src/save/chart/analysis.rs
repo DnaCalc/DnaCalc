@@ -69,13 +69,13 @@ fn valid_trendline(line: &ChartTrendline) -> bool {
 }
 
 fn plain(bars: &ChartErrorBars) -> bool {
-    bars.plus.is_none()
-        && bars.minus.is_none()
-        && matches!(bars.direction.as_deref(), None | Some("x" | "y"))
+    let amounts = bars.plus.is_some() || bars.minus.is_some();
+    matches!(bars.direction.as_deref(), None | Some("x" | "y"))
         && matches!(bars.kind.as_deref(), Some("both" | "plus" | "minus"))
         && match bars.value_type.as_deref() {
-            Some("stdErr") => bars.value.is_none(),
-            Some("fixedVal" | "percentage" | "stdDev") => bars.value.as_deref().is_some_and(number),
+            Some("stdErr") => bars.value.is_none() && !amounts,
+            Some("fixedVal" | "percentage" | "stdDev") => bars.value.as_deref().is_some_and(number) && !amounts,
+            Some("cust") => amounts,
             _ => false,
         }
 }
@@ -197,12 +197,13 @@ fn error_bars_xml(bars: &ChartErrorBars) -> Vec<u8> {
         ("errBarType", bars.kind.as_deref()),
         ("errValType", bars.value_type.as_deref()),
         ("noEndCap", Some(if bars.end_cap { "0" } else { "1" })),
-        ("val", bars.value.as_deref()),
     ] {
-        if let Some(value) = value {
-            bytes.extend(fresh_number(name, value));
-        }
+        bytes.extend(value.map(|value| fresh_number(name, value)).unwrap_or_default());
     }
+    for (name, amounts) in [("plus", &bars.plus), ("minus", &bars.minus)] {
+        bytes.extend(super::data_xml(name, amounts.as_ref()));
+    }
+    bytes.extend(bars.value.as_deref().map(|value| fresh_number("val", value)).unwrap_or_default());
     if bars.paint != ChartPaint::default() {
         bytes.extend(line_xml(&bars.paint));
     }

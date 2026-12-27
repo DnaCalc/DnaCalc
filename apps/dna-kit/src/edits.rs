@@ -6,13 +6,15 @@ pub use dna_skin_runtime::edits::*;
 use leptos::prelude::untrack;
 use serde_json::Value;
 
-/// A command of the table. It works on a ready, writable sheet.
+/// A command of the table. It works on a ready, writable sheet, and on selected objects where it changes these too.
 pub fn command(
     view: &(impl crate::view::Scoped + ?Sized), session: Session, id: &'static str, label: &'static str, chords: &[&'static str],
 ) -> ViewCommand {
     debug_assert!(rule(id).is_some(), "{id} is not in the table");
+    // Without an argument it may refuse, but it knows whether it is for objects.
+    let objects = on_objects(id, &Value::Null, None).is_some();
     ViewCommand::new(view, id, label, chords, move |invocation| run(session, id, label, &invocation.args))
-        .when("mode:ready && writable")
+        .when(if objects { "!editing && !mode:notebook-command && !mode:key-tips && writable" } else { "mode:ready && writable" })
 }
 
 /// Does what the table says for a command.
@@ -27,6 +29,13 @@ pub fn run_at(session: Session, id: &str, label: &str, args: &Value, off_origin:
         _ => Vec::new(),
     };
     let label = step_name(id, label);
+    // With an object selected the Home tab is for its text and its fill.
+    if crate::charts::object_selected(session) {
+        let now = untrack(|| crate::charts::object_text(session));
+        if let Some(made) = on_objects(id, args, now.as_ref()) {
+            return made?.map_or(Ok(()), |edit| crate::charts::change(session, label, edit));
+        }
+    }
     let make = match rule(id).ok_or_else(|| format!("{id} is not in the table."))? {
         Rule::Make(make) => make,
         Rule::Format(format) => {

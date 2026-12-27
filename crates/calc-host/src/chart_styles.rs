@@ -70,7 +70,7 @@ fn paint(text: &str, own: &str) -> ChartPaint {
                     Some((at.parse().ok()?, Some(colored(color, own))))
                 }).collect();
                 made.fill = stops.first().and_then(|(_, color)| color.clone());
-                made.gradient = Some(ChartGradient { stops, angle: angle.parse().ok(), path: angle == "path", pattern: None });
+                made.gradient = Some(ChartGradient { stops, angle: angle.parse().ok(), path: angle == "path", ..Default::default() });
             }
             None if fill.starts_with("pattern:") => {
                 let mut words = fill["pattern:".len()..].split('|');

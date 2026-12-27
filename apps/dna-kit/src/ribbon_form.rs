@@ -453,11 +453,18 @@ impl Boxes {
             .map(|control| control.id.clone()).collect::<Vec<_>>()));
         let side = move |id: String, at: usize| move || place(&id).map(|place| format!("{}px", place[at]));
         let list = move |id: String| {
-            let node = self.node.run(id.clone()).filter(|node| !node.choices.is_empty())?;
+            let node = self.node.run(id.clone())?;
             let picked = id.clone();
-            let labels = StoredValue::new(node.choices.iter().map(|choice| choice.label.clone()).collect::<Vec<_>>());
-            Some(view! {
-                <select class="dna-ribbon-choices" data-node-choices=id.clone() tabindex="-1" aria-label=format!("{} choices", node.label)
+            let own = id.clone();
+            // The workbook fills some of the lists, such as the parts of the selected chart.
+            let labels = Memo::new(move |_| {
+                self.bar.shown.track();
+                self.node.run(own.clone()).map(|node| node.choices.into_iter().map(|choice| choice.label).collect::<Vec<_>>()).unwrap_or_default()
+            });
+            let empty = Memo::new(move |_| labels.with(Vec::is_empty));
+            let name = StoredValue::new((id, picked, format!("{} choices", node.label)));
+            Some(move || (!empty.get()).then(|| { let (id, picked, title) = name.get_value(); view! {
+                <select class="dna-ribbon-choices" data-node-choices=id.clone() tabindex="-1" aria-label=title
                     style:left={let id = id.clone(); move || place(&id).map(|[x, _, w, _]| format!("{}px", x + w - 16.))}
                     style:top=side(id.clone(), 1) style:height=side(id, 3)
                     on:change=move |event| {
@@ -470,9 +477,9 @@ impl Boxes {
                         }
                     }>
                     <option value="" selected=true hidden=true></option>
-                    {labels.get_value().into_iter().map(|label| view! { <option value=label.clone()>{label.clone()}</option> }).collect_view()}
+                    {move || labels.get().into_iter().map(|label| view! { <option value=label.clone()>{label.clone()}</option> }).collect_view()}
                 </select>
-            })
+            }}))
         };
         view! { <For each=move || shown.get() key=|id| id.clone() children=list /> }
     }

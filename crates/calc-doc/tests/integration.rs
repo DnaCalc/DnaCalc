@@ -48,6 +48,8 @@ mod drawing_schema_order;
 
 #[path = "font_effects.rs"]
 mod font_effects;
+#[path = "custom_views.rs"]
+mod custom_views;
 #[path = "table_styles.rs"]
 mod table_styles;
 

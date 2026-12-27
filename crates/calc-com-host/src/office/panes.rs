@@ -35,7 +35,7 @@ pub(super) struct PaneData {
 
 /// The caller holds `held` references on `control`. A control that gave back more than it took, as PyXLL's does when its
 /// window goes, gets the missing ones again: without them it would end while the caller still holds it.
-fn keep_owned(control: &IUnknown, held: u32) {
+pub(crate) fn keep_owned(control: &IUnknown, held: u32) {
     let count = unsafe {
         (control.vtable().AddRef)(control.as_raw());
         (control.vtable().Release)(control.as_raw())

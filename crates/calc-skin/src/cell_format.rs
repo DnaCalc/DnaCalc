@@ -66,6 +66,29 @@ pub enum FormatColor {
     Theme { index: u8, tint: i16 },
 }
 
+/// Two colors that run into each other, as Fill Effects makes them. New in 1.102.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ColorBlend {
+    pub first: FormatColor,
+    pub second: FormatColor,
+    pub style: BlendStyle,
+    /// From 1 to 4. A straight blend goes from the first color to the second, from the second to the first, from the
+    /// first to the second and back, or from the second to the first and back. One from a corner has the first color
+    /// at the upper left, upper right, lower left or lower right.
+    pub variant: u8,
+}
+
+/// Which way a [`ColorBlend`] runs. New in 1.102.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BlendStyle {
+    Horizontal,
+    Vertical,
+    DiagonalUp,
+    DiagonalDown,
+    FromCorner,
+    FromCenter,
+}
+
 /// The Border tab's line styles, in the order of its Style box, after None.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BorderLine {
@@ -321,6 +344,9 @@ pub struct CellFormatting {
     pub pattern: Option<FillPattern>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pattern_color: Option<FormatColor>,
+    /// Two colors in place of the pattern. New in 1.102.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blend: Option<ColorBlend>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub locked: Option<bool>,
     /// Protection's Hidden: the formula is not shown while the sheet is protected.

@@ -94,6 +94,8 @@ pub struct ChangedCode {
     pub waits: bool,
     /// What runs the changed modules while the project before them is running.
     pub beside: Option<Rc<dyn std::any::Any>>,
+    /// What ran them before they changed again: the running macro may hold objects of it.
+    pub before: Vec<Rc<dyn std::any::Any>>,
     /// Why the changed macros don't run.
     pub failed: Option<String>,
 }
@@ -159,6 +161,7 @@ impl WorkbookAutomation {
                 }
             };
             if let Some(now) = runtime.app.changed_code.borrow_mut().get_mut(&id) {
+                now.before.extend(now.beside.take());
                 (now.beside, now.failed) = match renewed {
                     Ok(beside) => (beside, None),
                     Err(why) => (None, Some(why)),
@@ -291,6 +294,8 @@ pub struct HostRuntime {
     workbook_made: RefCell<Option<Rc<dyn Fn(u64, MadeBy)>>>,
     /// The workbooks whose `Workbooks.Open` waits for their macros, each with the workbook that was active before.
     opening: RefCell<Vec<(u64, Option<u64>)>>,
+    /// The controls that add-ins put on sheets ([`calc_object_model::sheet_controls`]).
+    pub(super) controls: super::sheet_controls::SheetControls,
     /// The one table of tracked `Range` leases, keyed by the workbook that holds them (HOST_LAYERS 5.4).
     pub(crate) leases: RefCell<std::collections::HashMap<(u64, StoredReference), super::RangeLeases>>,
     /// What each open workbook keeps for the callers of it (HOST_LAYERS 5.4): one record per workbook, however many
@@ -356,6 +361,7 @@ impl HostRuntime {
             open_providers: Default::default(),
             workbook_made: RefCell::default(),
             opening: RefCell::default(),
+            controls: Default::default(),
             leases: Default::default(),
             book_state: Default::default(),
             scopes: Default::default(),
@@ -863,14 +869,37 @@ impl HostRuntime {
 
     /// Dispatch an announced command bar button through its owning workbook's macro project.
     pub fn press_command_bar_button(&self, token: u64, opening: Option<u64>) -> Result<(), AutoError> {
-        let (workbook, procedure) = self.command_bars.action(token, opening)?;
+        let action = self.command_bars.action(token, opening)?;
         self.command_bars.set_action_control(Some(token));
-        let outcome = self.run_registered(workbook, &procedure);
+        let kept = self.tell_bar_press(token, action.is_some());
+        let outcome = match action {
+            Some((workbook, procedure)) if !kept => self.run_registered(workbook, &procedure),
+            _ => Ok(()),
+        };
         // A macro that waits at a prompt goes on with the same control.
         if !self.macro_waits() {
             self.command_bars.set_action_control(None);
         }
         outcome
+    }
+
+    /// Tell who listens to the control `token` that it was pressed. Answers whether one of them cancelled what it does,
+    /// which only counts when it has a macro (`decides`).
+    pub(super) fn tell_bar_press(&self, token: u64, decides: bool) -> bool {
+        let owner = self.command_bars.listeners(token).and_then(|(_, owner, _)| owner);
+        let book = owner.filter(|owner| *owner != NO_WORKBOOK).or_else(|| self.active_workbook());
+        book.is_some_and(|book| self.tell_of(book, crate::DocumentEvent::BarPressed { control: token, decides }))
+    }
+
+    /// Tell the listeners of the workbook `workbook`, and the application's, of `event`, while a macro runs or not.
+    pub(super) fn tell_of(&self, workbook: u64, event: crate::DocumentEvent) -> bool {
+        let Some(own) = self.automation_of(workbook) else { return false };
+        if own.is_lent() {
+            return own.with_lent_session(|session| session.notify_document_event(event)).unwrap_or(false);
+        }
+        let Some(session) = self.session_of(workbook) else { return false };
+        let Ok(mut session) = session.try_borrow_mut() else { return false };
+        session.notify_document_event(event)
     }
 
     /// Begin a macro that may be paused at a prompt. Its application settings last from slice to slice.
@@ -1593,8 +1622,14 @@ impl WorkbookAutomation {
             let id = self.make_workbook(|| {
                 factory.open(&path, place.as_deref(), &|path| self.read_file(path), read_only, password.as_deref())
             })?;
+            if matches!(call.arg(12), AutoValue::Bool(true)) {
+                self.runtime().app.recent_files.borrow_mut().add(&path);
+            }
             self.opened_from(id, path);
             set_book_read_only(id, read_only);
+            if factory.runs_unguarded(id) {
+                self.open_referred(id);
+            }
             if let Told::Later(error) = factory.tell_opened(id) {
                 self.runtime().opening.borrow_mut().push((id, before));
                 return Err(error);
@@ -1808,7 +1843,14 @@ impl WorkbookAutomation {
     /// `CommandBarControl.Execute`: run its macro now, on or hidden. A control without a macro does nothing.
     pub(super) fn execute_command_bar_control(&self, control: &ObjectRef) -> Reply {
         let runtime = self.runtime();
-        let Some((token, owner, procedure)) = runtime.command_bars.macro_of(control)? else { return Ok(AutoValue::Empty) };
+        let action = runtime.command_bars.macro_of(control)?;
+        let ObjectKey::Host(token) = control.key else { return Err(AutoError::Disconnected) };
+        // A box tells only of what a person chooses in it.
+        let button = Descriptor::get().ty(control.interface).name == "_CommandBarButton";
+        if button && runtime.tell_bar_press(token, action.is_some()) {
+            return Ok(AutoValue::Empty);
+        }
+        let Some((token, owner, procedure)) = action else { return Ok(AutoValue::Empty) };
         let before = runtime.command_bars.action_control();
         runtime.command_bars.set_action_control(Some(token));
         let ran = if owner == NO_WORKBOOK || owner == self.workbook_identity()? {
@@ -1820,6 +1862,21 @@ impl WorkbookAutomation {
         };
         runtime.command_bars.set_action_control(before);
         ran.map(|_| AutoValue::Empty)
+    }
+
+    /// The open workbook that the address `text` names.
+    pub(super) fn book_named_in(&self, text: &str) -> Option<u64> {
+        let (name, _) = super::book_in_address(text)?;
+        let books = self.open_books().ok()?;
+        books.iter().find(|book| calc_value::workbook_names_equal(super::book_name(&book.full_name), &name)).map(|book| book.id)
+    }
+    /// Forward `call` to the open workbook `book`. `None` when that is this one.
+    pub(super) fn call_other_book(&self, book: u64, target: &ObjectRef, call: &Call<'_>) -> Option<Reply> {
+        let own = self.metadata().ok()?.workbook;
+        if book == own {
+            return None;
+        }
+        self.call_book(&self.open_books().ok()?, book, target, call)
     }
     /// If `reference` is held by another open workbook, forward `call` to that workbook.
     pub(super) fn range_book_call(
@@ -1938,6 +1995,9 @@ impl WorkbookAutomation {
             )
         })?;
         let runtime = self.runtime();
+        if self.code_is_referred_to(book.id, super::book_name(&book.full_name)) {
+            return Err(AutoError::excel(1004, "This workbook is currently referenced by another workbook and cannot be closed."));
+        }
         let prior_f12 = runtime.app.shortcut_bindings.borrow().get(F12).cloned()
             .filter(|(workbook, procedure)| *workbook == book.id && !procedure.is_empty());
         let closed = if save == Some(true) {

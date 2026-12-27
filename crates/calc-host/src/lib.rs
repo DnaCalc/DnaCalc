@@ -117,6 +117,7 @@
 
 mod actions;
 mod between_books;
+mod blend;
 mod runtime;
 pub mod automation;
 pub mod c_api_commands;
@@ -139,6 +140,7 @@ pub use calc_doc_model::{PageBreak, PageSetup};
 pub use formula_policy::{FormulaAuditRecord, FormulaPolicy};
 pub use page_setup::{PageSetupChange, print_name, print_references};
 mod outline;
+pub use blend::{blend_of_cell, cell_blend, drawn_blend};
 mod templates;
 pub use outline::OutlineChange;
 mod filter;
@@ -161,6 +163,8 @@ pub use pivot_slicers::{pivot_part_at, pivot_slicer_items, pivot_slicer_tables, 
 pub use slicers::{SlicerItem, SlicerItems, slicer_items};
 mod special_cells;
 pub mod text_file;
+pub mod watches;
+pub mod custom_views;
 pub use special_cells::{SpecialKind, SpecialLimits, SpecialRefusal, ValueKinds, current_array, rectangles, special_cells};
 mod consolidate;
 pub use consolidate::Consolidation;
@@ -202,10 +206,10 @@ mod drawing_edit;
 pub mod picture_size;
 mod object_copy;
 pub use object_copy::{ChartDestination, ObjectCopy};
-pub use drawing_edit::{DrawingChange, NewObject};
+pub use drawing_edit::{DrawingChange, NewObject, ShapeFontChange};
 pub use chart_quick::{laid_out as chart_laid_out, layouts_of as chart_layouts_of};
 pub use chart_styles::{is_color as is_chart_color, is_style as is_chart_style, restyle as restyle_chart, shown_colors as shown_chart_colors, style_of as chart_style_of, styles_of as chart_styles_of};
-pub use chart_design::{ChartDesign, ChartPiece, ObjectsChange, PartLook, AxisSettings, SeriesSettings, SeriesEntry, SeriesPlot, label_places, on_secondary, plot_lines, primary_axis, series_lines};
+pub use chart_design::{FontChange, ShownFont, chart_font, ChartDesign, ChartPiece, ObjectsChange, PartLook, AxisSettings, SeriesSettings, SeriesEntry, SeriesPlot, label_places, on_secondary, plot_lines, primary_axis, series_lines};
 mod chart_source;
 mod command;
 mod domain;
@@ -267,7 +271,7 @@ pub mod trendline;
 pub use trial::{CalculationTrial, TrialError, TrialGraph, TrialUnavailable};
 pub mod validation;
 
-pub use chart::{ChartCorner, ChartKind, ChartPlace, ChartView, PlotView, SeriesView, series_texts, sizes_text};
+pub use chart::{ChartCorner, ChartKind, ChartPlace, ChartView, PlotView, SeriesView, amounts_text, series_texts, sizes_text};
 pub use command::{CellEdit, CommandError, CommandReceipt, HostCommand, dispatch, dispatch_slice};
 pub use conditional::{BarLook, CellLook, ConditionalFormats, IconLook, LookColor, LookUnderline};
 pub use copy::{COPY_LIMIT, CopyRefusal, CopySnapshot, PasteMode, check_destination, keep_locks, shows_date};

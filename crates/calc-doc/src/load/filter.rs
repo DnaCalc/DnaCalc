@@ -105,7 +105,7 @@ fn extension_icon(events: &mut Events<'_>) -> Result<Option<FilterCriteria>, Loa
     Ok(found.filter(|_| !unread))
 }
 
-pub(super) fn read(
+pub(crate) fn read(
     events: &mut Events<'_>,
     root: &XmlElement,
     sheet: SheetId,

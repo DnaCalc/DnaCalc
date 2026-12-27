@@ -422,3 +422,17 @@ fn dc_1r82v__excels_controls_answer_with_and_without_a_workbook() {
         }
     }
 }
+
+/// PyXLL turns Excel's design mode on before it changes its control on a sheet, and off again.
+#[test]
+fn a_macro_turns_design_mode_on_and_off() {
+    let client = client();
+    client.add();
+    let bars = client.at(&[("CommandBars", &[])]);
+    let AutoValue::Object(button) = client.call(&bars, "FindControl", "call", vec![AutoValue::I4(1), AutoValue::I4(1605)]).unwrap() else { panic!() };
+    let state = || client.call(&button, "State", "get", vec![]);
+    for expected in [0, -1, 0] {
+        assert!(matches!(state(), Ok(AutoValue::I4(now)) if now == expected), "{:?}", state());
+        client.call(&button, "Execute", "call", vec![]).unwrap();
+    }
+}

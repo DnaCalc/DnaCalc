@@ -131,6 +131,7 @@ struct Inner {
     after_commit: RefCell<Option<Box<dyn FnOnce(Stamp)>>>,
     type_ahead: TypeAhead,
     macro_view: RefCell<Option<Rc<dyn Fn(ViewRequest)>>>,
+    scroll_to: RefCell<Option<Rc<dyn Fn(Key, bool)>>>,
     /// What the last click does by itself, while its macro may wait at a question.
     waiting_click: RefCell<Option<Box<dyn FnOnce()>>>,
     /// Keys that macros sent and the page has yet to press.
@@ -317,6 +318,7 @@ impl Session {
                 after_commit: RefCell::new(None),
                 type_ahead: TypeAhead::default(),
                 macro_view: RefCell::new(None),
+                scroll_to: RefCell::new(None),
                 waiting_click: RefCell::new(None),
                 sent_keys: RefCell::default(),
                 pressing: Cell::new(false),
@@ -827,6 +829,13 @@ impl Session {
             self.press_sent_keys();
             return;
         }
+        if let ViewRequest::ScrollTo { sheet, row, column, show_active } = request {
+            let handle = self.inner().scroll_to.borrow().clone();
+            if let Some(handle) = handle {
+                handle(Key(sheet.0, sheet.1, row, column), show_active);
+            }
+            return;
+        }
         let handle = self.inner().macro_view.borrow().clone();
         if let Some(handle) = handle {
             handle(request);
@@ -885,6 +894,12 @@ impl Session {
     /// The shell owns presentation requests. The session holds them while a text draft is active.
     pub fn on_macro_view(self, handle: impl Fn(ViewRequest) + 'static) {
         self.inner().macro_view.replace(Some(Rc::new(handle)));
+    }
+
+    /// The grid scrolls itself where code scrolls its window: to this first cell, and then to the active cell where
+    /// that is out of view and the second value is true.
+    pub fn on_scroll_to(self, handle: impl Fn(Key, bool) + 'static) {
+        self.inner().scroll_to.replace(Some(Rc::new(handle)));
     }
 
     /// Shows a failure the carrier met (a worker that would not start, a file that would not read).
@@ -987,6 +1002,13 @@ impl Session {
     /// Whether a change to the workbook has taken longer than [`WORKING_AFTER`] and isn't on the page yet.
     pub fn working(self) -> bool {
         self.working.get()
+    }
+
+    /// Whether a change that was sent is still without its answer, or the page doesn't show yet what it made.
+    pub fn change_on_its_way(self) -> bool {
+        self.seam.track();
+        self.stamp.track();
+        !self.peek(|client| matches!(client.seam(), Seam::Idle)) || self.inner().unshown.get().is_some()
     }
 
     /// Follows how long the workbook takes over a change, for [`Self::working`].
@@ -2631,6 +2653,16 @@ impl Session {
             Some(crate::commands::StateBinding::Pivot(_)) => pivot.get_untracked(),
             _ => None,
         };
+        // With an object selected the Home tab shows how its text looks.
+        use crate::commands::StateBinding as Binding;
+        let lettered = matches!(
+            spec.state,
+            Some(Binding::Bold | Binding::Italic | Binding::Underline | Binding::FontName | Binding::FontSize | Binding::Horizontal(_) | Binding::Vertical(_))
+        );
+        let text = (lettered && cells.is_none()).then(|| {
+            let text = || crate::charts::object_text(self);
+            if aim { text() } else { untrack(text) }
+        }).flatten().map(|look| dna_skin_runtime::edits::as_format(&look));
         let mut state = spec.state(&context, &StateFacts {
             sparkline: sparkline.as_deref(),
             pivot: pivot.as_deref(),
@@ -2638,7 +2670,7 @@ impl Session {
             chart: chart.as_deref().map(|chart| &chart.facts),
             stamp,
             selection_seq: selection.as_ref().map_or(0, |selection| selection.seq),
-            format: fact(&format, |facts| Some(facts.active) == active),
+            format: text.as_ref().map_or_else(|| fact(&format, |facts| Some(facts.active) == active), Fact::Known),
             geometry: fact(&geometry, |_| on_sheet),
             selected: match cells.as_ref().map(|(areas, _)| areas.as_slice()) { Some([one]) => Some(*one), _ => None },
             sheet_protected: protected(crate::dialogs::protection::sheet_protected),
@@ -2662,6 +2694,10 @@ impl Session {
                 let mode = || self.summary().and_then(|book| book.calculation);
                 if aim { mode() } else { untrack(mode) }
             },
+            chart_part: {
+                let part = || crate::charts::chosen_part(self);
+                if aim { part() } else { untrack(part) }
+            },
             border_tool: {
                 let tool = || self.local::<crate::border_pen::BorderPen>().tool.get();
                 if aim { tool() } else { untrack(tool) }
@@ -2672,6 +2708,20 @@ impl Session {
                 Fact::Unsupported => Fact::Unsupported,
             },
         });
+        if state.enabled && lettered && cells.is_none() {
+            let chart = self.local::<crate::charts::ActiveChart>().0;
+            let chart = if aim { chart.with(Option::is_some) } else { chart.with_untracked(Option::is_some) };
+            let why = if text.is_none() {
+                Some(dna_skin_runtime::edits::NO_TEXT)
+            } else if chart && matches!(spec.state, Some(Binding::Underline | Binding::Horizontal(_) | Binding::Vertical(_))) {
+                Some("The texts of a chart cannot be underlined or aligned yet.")
+            } else {
+                None
+            };
+            if let Some(why) = why {
+                (state.enabled, state.reason) = (false, Some(why.into()));
+            }
+        }
         if inner.commands.borrow().is_declared(&spec.id) {
             (state.enabled, state.reason) = (false, Some(crate::commands::NOT_IN_THIS_WINDOW.into()));
         }

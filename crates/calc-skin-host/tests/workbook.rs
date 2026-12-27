@@ -7501,6 +7501,442 @@ fn dc_zjsg_6__select_data_changes_all_the_series_of_a_chart_at_once() {
     }
 }
 
+/// A new workbook has no theme part. Its shapes and lines have the outline they have after saving and opening.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_zjsg_16__a_new_shape_looks_the_same_after_saving_and_opening() {
+    use calc_skin::NewDrawing;
+    let open = |bytes: Vec<u8>| {
+        let session = HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        let session = std::rc::Rc::new(std::cell::RefCell::new(session));
+        let runtime = calc_host::automation::HostRuntime::new();
+        let issued = runtime.adopt(session.clone());
+        let host = SkinHost::attach(runtime.clone(), issued, false, calc_host::portability::HostProfile::new(calc_host::portability::HostKind::local())).unwrap();
+        let sheet = Sheet::of(session.borrow().host().sheets()[0].id());
+        (runtime, session, host, sheet)
+    };
+    let looks = |of: &_, sheet| read_objects(of, sheet).drawings.into_iter().map(|drawing| drawing.appearance.unwrap()).collect::<Vec<_>>();
+    let (_runtime, session, host, sheet) = open(blank_package());
+    let connection = port(&host);
+    let shape = |geometry: &str| NewDrawing::Shape { geometry: geometry.into(), caption: "Mine".into() };
+    let line = NewDrawing::Line { start_arrow: false, end_arrow: true, flip_horizontal: false, flip_vertical: false };
+    for (number, drawing) in [shape("rect"), shape("ellipse"), line].into_iter().enumerate() {
+        let stamp = connection.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+        let frame = ObjectFrame::Absolute { x: 40., y: 40. + 90. * number as f64, width: 96., height: 48. };
+        connection.commit(revised(number as u64 + 1, stamp, ModelChange::InsertDrawing { sheet, drawing, frame })).unwrap();
+        while host.advance() {}
+    }
+    let held = looks(&connection, sheet);
+    assert!(held.len() == 3 && held.iter().all(|look| look.line.as_ref().is_some_and(|line| line.width == 2.)), "{held:?}");
+    let mut bytes = Vec::new();
+    session.borrow_mut().save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+    let (_other, _, second, there) = open(bytes);
+    assert_eq!(looks(&port(&second), there), held);
+}
+
+/// The formula bar gives a series other cells or another place, and lets a title show a cell that it then follows.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_zjsg_6__the_formula_bar_changes_a_series_and_lets_a_title_show_a_cell() {
+    use calc_skin::ChartPart as Part;
+    let (host, sheet) = workbook();
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let connection = port(&host);
+    let number = std::cell::Cell::new(0);
+    let run = |change: ModelChange| {
+        number.set(number.get() + 1);
+        let stamp = connection.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+        let done = connection.commit(revised(number.get(), stamp, change));
+        while host.advance() {}
+        done
+    };
+    let write = |row, column, text: &str| run(ModelChange::Enter { at: at(row, column), text: text.into(), over: false }).unwrap();
+    for (row, texts) in [["Month", "North", "South", "Plan"], ["Jan", "10", "20", "15"], ["Feb", "30", "40", "35"], ["Mar", "5", "6", "7"]].iter().enumerate() {
+        for (column, text) in texts.iter().enumerate() {
+            write(row as u32 + 1, column as u32 + 1, text);
+        }
+    }
+    write(1, 6, "Sales of 2026");
+    run(ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: ChartChoice::Column, shown: Area(at(6, 1), at(30, 12)) }).unwrap();
+    let chart = || read_objects(&connection, sheet).charts.pop().unwrap();
+    let facts = || *chart().design.unwrap();
+    let SourceRef::Object { name, .. } = chart().source else { panic!("a chart is an object") };
+    let edit = |change| run(ModelChange::ChangeChart { sheet, name: name.clone(), change });
+    let give = |part, formula: &str| edit(ChartEdit::Formula { part, formula: formula.into() });
+    let formulas = || facts().series.iter().map(|series| series.formula.clone()).collect::<Vec<_>>();
+    let north = "=SERIES(Sheet1!$B$1,Sheet1!$A$2:$A$4,Sheet1!$B$2:$B$4,1)";
+    let south = "=SERIES(Sheet1!$C$1,Sheet1!$A$2:$A$4,Sheet1!$C$2:$C$4,2)";
+    assert_eq!(formulas(), [north, south]);
+
+    // What the bar shows changes nothing.
+    let held = facts();
+    give(Part::Series(1), south).unwrap();
+    assert_eq!(facts(), held);
+
+    // Other cells, and a place before the first.
+    give(Part::Point { series: 1, point: 0 }, "=series(Sheet1!D1, Sheet1!$A$2:$A$4, Sheet1!D2:D4, 1)").unwrap();
+    assert_eq!(formulas(), ["=SERIES(Sheet1!$D$1,Sheet1!$A$2:$A$4,Sheet1!$D$2:$D$4,1)", &north.replace(",1)", ",2)")]);
+    assert_eq!(facts().series[0].name, "Plan");
+    connection.run(Operation::Undo).unwrap();
+    while host.advance() {}
+    assert_eq!(facts(), held);
+    for wrong in ["", "South", "=SUM(A1:A2)", "=SERIES(Sheet1!$C$1,,Sheet1!$C$2:$C$4)", "=SERIES(,,Sheet1!$C$2:$C$4,0)", "=SERIES(,,nowhere,1)", "=SERIES(,,,1)"] {
+        assert!(give(Part::Series(0), wrong).is_err(), "{wrong}");
+    }
+    assert!(give(Part::Series(9), north).is_err());
+    assert!(give(Part::Legend, "=Sheet1!$F$1").is_err());
+    assert_eq!(facts(), held);
+
+    // A title shows a cell and follows it; text of its own ends that.
+    let axis = facts().axes[0].id;
+    let titles = || {
+        let facts = facts();
+        let axis = &facts.axes[0];
+        [(facts.title.clone(), facts.title_formula.clone()), (axis.title.clone(), axis.title_formula.clone())]
+    };
+    for (index, part) in [Part::Title, Part::AxisTitle(axis)].into_iter().enumerate() {
+        write(1, 6, "Sales of 2026");
+        give(part, "=Sheet1!F1").unwrap();
+        assert_eq!(titles()[index], (Some("Sales of 2026".into()), Some("=Sheet1!$F$1".into())), "{part:?}");
+        write(1, 6, "Sales of 2027");
+        assert_eq!(titles()[index].0.as_deref(), Some("Sales of 2027"), "{part:?}");
+        for wrong in ["=Sheet1!$F$1:$G$2", "=1+2", "=Nowhere!A1"] {
+            assert!(give(part, wrong).is_err_and(|refused| format!("{refused:?}").contains("one cell")), "{part:?} {wrong}");
+        }
+        give(part, "Mine").unwrap();
+        assert_eq!(titles()[index], (Some("Mine".into()), None), "{part:?}");
+        write(1, 6, "Other");
+        assert_eq!(titles()[index].0.as_deref(), Some("Mine"), "{part:?}");
+    }
+
+    // The formula of a bubble series has its sizes at the end.
+    give(Part::Title, "=Sheet1!$F$1").unwrap();
+    edit(ChartEdit::Kind(ChartChoice::Bubble)).unwrap();
+    assert_eq!(formulas(), ["=SERIES(Sheet1!$B$1,Sheet1!$A$2:$A$4,Sheet1!$B$2:$B$4,1,Sheet1!$C$2:$C$4)"]);
+    give(Part::Series(0), "=SERIES(Sheet1!$B$1,Sheet1!$A$2:$A$4,Sheet1!$B$2:$B$4,1,Sheet1!$D$2:$D$4)").unwrap();
+    assert_eq!(facts().series[0].texts.sizes, "Sheet1!$D$2:$D$4");
+}
+
+/// Shape Effects, Shadow: for shapes, a chart and its parts, saved as new parts and changed where the file has them.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_zjsg_6__shapes_charts_and_their_parts_get_a_shadow() {
+    use calc_skin::{ChartLook as Look, ChartPart as Part, DrawingEdit, LabelPlace, NewDrawing, ObjectFrame, ShadowPlace};
+    let open = |bytes: Vec<u8>| {
+        let session = HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        let session = std::rc::Rc::new(std::cell::RefCell::new(session));
+        let runtime = calc_host::automation::HostRuntime::new();
+        let issued = runtime.adopt(session.clone());
+        let host = SkinHost::attach(runtime.clone(), issued, false, calc_host::portability::HostProfile::new(calc_host::portability::HostKind::local())).unwrap();
+        let sheet = Sheet::of(session.borrow().host().sheets()[0].id());
+        (runtime, session, host, sheet)
+    };
+    let number = std::cell::Cell::new(0);
+    let run = |host: &_, sheet, change: ModelChange| {
+        number.set(number.get() + 1);
+        let connection = port(host);
+        let stamp = connection.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+        let done = connection.commit(revised(number.get(), stamp, change));
+        while host.advance() {}
+        done
+    };
+    let (_runtime, session, host, sheet) = open(blank_package());
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    for (row, texts) in [["Month", "North", "South"], ["Jan", "10", "20"], ["Feb", "30", "40"], ["Mar", "5", "6"]].iter().enumerate() {
+        for (column, text) in texts.iter().enumerate() {
+            run(&host, sheet, ModelChange::Enter { at: at(row as u32 + 1, column as u32 + 1), text: (*text).into(), over: false }).unwrap();
+        }
+    }
+    for (kind, top) in [(ChartChoice::Column, 7), (ChartChoice::Line, 40)] {
+        run(&host, sheet, ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: kind, shown: Area(at(top, 1), at(top + 23, 12)) }).unwrap();
+    }
+    let names: Vec<String> = read_objects(&port(&host), sheet).charts.iter().map(|chart| {
+        let SourceRef::Object { name, .. } = chart.source.clone() else { panic!("a chart is an object") };
+        name
+    }).collect();
+    let charts = |host: &_, sheet| read_objects(&port(host), sheet).charts.into_iter().map(|chart| (chart.image.data_url, chart.shadow)).collect::<Vec<_>>();
+    let set = |host: &_, sheet, name: &str, part, place| run(host, sheet, ModelChange::ChangeChart { sheet, name: name.into(), change: ChartEdit::Look { part, look: Look::Shadow(place) } });
+    let parts = [None, Some(Part::Title), Some(Part::Legend), Some(Part::PlotArea), Some(Part::Series(0)), Some(Part::Labels(0)), Some(Part::Point { series: 1, point: 2 })];
+    for (which, name) in names.iter().enumerate() {
+        for change in [ChartEdit::Titles { title: Some("Sales".into()), horizontal: None, vertical: None }, ChartEdit::Labels(Some(if which == 0 { LabelPlace::OutsideEnd } else { LabelPlace::Above }))] {
+            run(&host, sheet, ModelChange::ChangeChart { sheet, name: name.clone(), change }).unwrap();
+        }
+        for part in &parts[..if which == 0 { 7 } else { 6 }] {
+            let plain = charts(&host, sheet);
+            set(&host, sheet, name, *part, Some(ShadowPlace::BottomRight)).unwrap_or_else(|refused| panic!("{part:?}: {refused:?}"));
+            let first = charts(&host, sheet);
+            assert_ne!(first[which], plain[which], "{part:?}");
+            set(&host, sheet, name, *part, None).unwrap();
+            assert_eq!(charts(&host, sheet), plain, "{part:?}");
+            set(&host, sheet, name, *part, Some(ShadowPlace::TopLeft)).unwrap();
+            let second = charts(&host, sheet);
+            assert!(second[which] != first[which] && second[which] != plain[which], "{part:?}");
+        }
+        let axis = read_objects(&port(&host), sheet).charts[which].design.as_ref().unwrap().axes[0].id;
+        assert!(set(&host, sheet, name, Some(Part::Axis(axis)), Some(ShadowPlace::Top)).is_err());
+    }
+    let around = charts(&host, sheet)[0].1.clone().expect("the chart as a whole has one");
+    assert!(around.dx < -2.0 && (around.dx - around.dy).abs() < 1e-9 && around.colour == "rgba(0,0,0,0.4)", "{around:?}");
+
+    let frame = ObjectFrame::Absolute { x: 10.0, y: 1_400.0, width: 150.0, height: 60.0 };
+    run(&host, sheet, ModelChange::InsertDrawing { sheet, drawing: NewDrawing::Shape { geometry: "rect".into(), caption: "One".into() }, frame }).unwrap();
+    let shape = read_objects(&port(&host), sheet).drawings[0].name.clone();
+    let shape_shadow = |host: &_, sheet| read_objects(&port(host), sheet).drawings[0].appearance.clone().unwrap().shadow;
+    assert_eq!(shape_shadow(&host, sheet), None);
+    let shade = |place| run(&host, sheet, ModelChange::ChangeDrawings { sheet, names: vec![shape.clone()], change: DrawingEdit::Shadow(place) });
+    shade(Some(ShadowPlace::Center)).unwrap();
+    let center = shape_shadow(&host, sheet).unwrap();
+    assert!(center.dx == 0.0 && center.dy == 0.0 && center.scale == [1.02, 1.02] && center.align == "ctr", "{center:?}");
+    shade(None).unwrap();
+    assert_eq!(shape_shadow(&host, sheet), None);
+    shade(Some(ShadowPlace::Bottom)).unwrap();
+
+    let save = |session: &std::rc::Rc<std::cell::RefCell<HostSession>>| {
+        let mut bytes = Vec::new();
+        session.borrow_mut().save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    };
+    let drawn = charts(&host, sheet);
+    let (_second, file, again, there) = open(save(&session));
+    assert_eq!(charts(&again, there), drawn, "a new chart");
+    assert_eq!(shape_shadow(&again, there), shape_shadow(&host, sheet));
+    // The file has the parts now, and they are changed where they stand.
+    for (which, name) in names.iter().enumerate() {
+        for (n, part) in parts[..if which == 0 { 7 } else { 6 }].iter().enumerate() {
+            set(&again, there, name, *part, (n % 2 == 0).then_some(ShadowPlace::Bottom)).unwrap();
+        }
+    }
+    let drawn = charts(&again, there);
+    let (_third, _, last, third) = open(save(&file));
+    assert_eq!(charts(&last, third), drawn, "a chart of a file");
+}
+
+/// The Home tab gives the texts of a chart and of shapes another font, size, weight and color, and the file has it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_zjsg_6__the_texts_of_charts_and_shapes_get_another_look() {
+    use calc_skin::{ChartLook as Look, ChartPart as Part, DrawingEdit, FormatColor, HorizontalAlignment, LabelPlace, NewDrawing, ObjectFrame, TextLook, VerticalAlignment};
+    let open = |bytes: Vec<u8>| {
+        let session = HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        let session = std::rc::Rc::new(std::cell::RefCell::new(session));
+        let runtime = calc_host::automation::HostRuntime::new();
+        let issued = runtime.adopt(session.clone());
+        let host = SkinHost::attach(runtime.clone(), issued, false, calc_host::portability::HostProfile::new(calc_host::portability::HostKind::local())).unwrap();
+        let sheet = Sheet::of(session.borrow().host().sheets()[0].id());
+        (runtime, session, host, sheet)
+    };
+    let (_runtime, session, host, sheet) = open(blank_package());
+    let connection = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let number = std::cell::Cell::new(0);
+    let run = |change: ModelChange| {
+        number.set(number.get() + 1);
+        let stamp = connection.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+        let done = connection.commit(revised(number.get(), stamp, change));
+        while host.advance() {}
+        done
+    };
+    for (row, texts) in [["Month", "North", "South"], ["Jan", "10", "20"], ["Feb", "30", "40"], ["Mar", "5", "6"]].iter().enumerate() {
+        for (column, text) in texts.iter().enumerate() {
+            run(ModelChange::Enter { at: at(row as u32 + 1, column as u32 + 1), text: (*text).into(), over: false }).unwrap();
+        }
+    }
+    run(ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: ChartChoice::Column, shown: Area(at(7, 1), at(30, 12)) }).unwrap();
+    let SourceRef::Object { name, .. } = read_objects(&connection, sheet).charts[0].source.clone() else { panic!("a chart is an object") };
+    let edit = |change| run(ModelChange::ChangeChart { sheet, name: name.clone(), change });
+    edit(ChartEdit::Titles { title: Some("Sales".into()), horizontal: Some("Month".into()), vertical: Some("Tons".into()) }).unwrap();
+    edit(ChartEdit::Labels(Some(LabelPlace::OutsideEnd))).unwrap();
+    edit(ChartEdit::DataTable(Some(true))).unwrap();
+    let fonts_of = |of: &_, sheet| read_objects(of, sheet).charts.pop().unwrap().design.unwrap().fonts;
+    let picture = || read_objects(&connection, sheet).charts.pop().unwrap().image.data_url;
+    let look = |part: Option<Part>| fonts_of(&connection, sheet).into_iter().find(|font| font.part == part).unwrap_or_else(|| panic!("{part:?}")).look;
+    let set = |part, font: TextLook| edit(ChartEdit::Look { part, look: Look::Font(font) });
+
+    let axes: Vec<u32> = read_objects(&connection, sheet).charts[0].design.as_ref().unwrap().axes.iter().map(|axis| axis.id).collect();
+    let parts = [Part::Title, Part::Legend, Part::DataTable, Part::Axis(axes[0]), Part::AxisTitle(axes[1]), Part::Labels(0)];
+    for part in parts.map(Some) {
+        let before = look(part);
+        for (font, wanted) in [
+            (TextLook { size: Some("20.5".into()), ..Default::default() }, TextLook { size: Some("20.5".into()), ..before.clone() }),
+            (TextLook { bold: Some(true), italic: Some(true), ..Default::default() }, TextLook { size: Some("20.5".into()), bold: Some(true), italic: Some(true), ..before.clone() }),
+            (TextLook { face: Some("Courier New".into()), ..Default::default() }, TextLook { face: Some("Courier New".into()), size: Some("20.5".into()), bold: Some(true), italic: Some(true), ..before }),
+        ] {
+            let drawn = picture();
+            set(part, font).unwrap_or_else(|refused| panic!("{part:?}: {refused:?}"));
+            assert_eq!(look(part), wanted, "{part:?}");
+            assert_ne!(picture(), drawn, "{part:?}");
+        }
+        let drawn = picture();
+        set(part, TextLook { color: Some(FormatColor::Rgb([0xC0, 0, 0])), ..Default::default() }).unwrap();
+        let red = picture();
+        assert_ne!(red, drawn, "{part:?}");
+        set(part, TextLook { color: Some(FormatColor::Theme { index: 4, tint: -8_192 }), ..Default::default() }).unwrap();
+        assert_ne!(picture(), red, "{part:?}");
+    }
+    assert_ne!(look(Some(Part::Axis(axes[1]))).size.as_deref(), Some("20.5"), "the other axis keeps its text");
+    for part in [Part::Series(0), Part::PlotArea, Part::Gridlines { axis: axes[1], minor: false }].map(Some) {
+        assert!(set(part, TextLook { bold: Some(true), ..Default::default() }).is_err(), "{part:?} has no text");
+    }
+    assert!(set(Some(Part::Title), TextLook { underline: Some(true), ..Default::default() }).is_err());
+    assert!(set(Some(Part::Title), TextLook { size: Some("0".into()), ..Default::default() }).is_err());
+
+    // Two shapes, one of them with text.
+    let frame = |x| ObjectFrame::Absolute { x, y: 700.0, width: 150.0, height: 60.0 };
+    for (caption, x) in [("One", 10.0), ("Two", 200.0)] {
+        run(ModelChange::InsertDrawing { sheet, drawing: NewDrawing::Shape { geometry: "rect".into(), caption: caption.into() }, frame: frame(x) }).unwrap();
+    }
+    let names: Vec<String> = read_objects(&connection, sheet).drawings.iter().map(|drawing| drawing.name.clone()).collect();
+    let change = |names: &[String], change| run(ModelChange::ChangeDrawings { sheet, names: names.to_vec(), change });
+    for name in &names {
+        change(std::slice::from_ref(name), DrawingEdit::Text("Read this\nand that".into())).unwrap();
+    }
+    change(&names, DrawingEdit::Font(TextLook {
+        face: Some("Courier New".into()), size: Some("16".into()), bold: Some(true), italic: Some(true), underline: Some(true),
+        color: Some(FormatColor::Rgb([0xC0, 0, 0])), across: Some(HorizontalAlignment::Right), down: Some(VerticalAlignment::Bottom),
+    })).unwrap();
+    let texts_of = |of: &_, sheet| read_objects(of, sheet).drawings.into_iter().map(|drawing| drawing.appearance.unwrap().text.unwrap()).collect::<Vec<_>>();
+    let texts = texts_of(&connection, sheet);
+    for text in &texts {
+        assert_eq!((text.face.as_deref(), text.bold, text.italic, text.underline, text.anchor.as_str()), (Some("Courier New"), true, true, true, "b"));
+        assert!((text.size - 16.0 * 96.0 / 72.0).abs() < 1e-6 && text.paragraphs.len() == 2 && text.paragraphs.iter().all(|one| one.align == "r"), "{text:?}");
+        assert!(text.colour.to_lowercase().contains("c00000") || text.colour.contains("192"), "{}", text.colour);
+    }
+    change(&names[..1], DrawingEdit::Font(TextLook { bold: Some(false), ..Default::default() })).unwrap();
+    let texts = { let now = texts_of(&connection, sheet); assert!(!now[0].bold && now[1].bold && now[0].italic); now };
+
+    let fonts = fonts_of(&connection, sheet);
+    let mut bytes = Vec::new();
+    session.borrow_mut().save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+    let (_other, _, second, there) = open(bytes);
+    let again = port(&second);
+    assert_eq!(fonts_of(&again, there), fonts);
+    assert_eq!(texts_of(&again, there), texts);
+
+    // The chart itself gives a font to all its texts, and a title is a fifth larger.
+    set(None, TextLook { size: Some("10".into()), face: Some("Verdana".into()), ..Default::default() }).unwrap();
+    for part in [None, Some(Part::Legend), Some(Part::Axis(axes[0]))] {
+        assert_eq!((look(part).size.as_deref(), look(part).face.as_deref()), (Some("10"), Some("Verdana")), "{part:?}");
+    }
+    assert_eq!(look(Some(Part::Title)).size.as_deref(), Some("12"));
+}
+
+/// Format Trendline and Format Error Bars change what is there, keep its look, and the file has it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_zjsg_6__trendlines_and_error_bars_are_changed_after_they_are_made() {
+    use calc_skin::{ChartErrorBarsFormat as Bars, ChartTrendlineFormat as Line, ErrorBarAmount as Amount, ErrorBarSides as Sides, ErrorBars, Trendline, TrendlineKind as Trend};
+    let open = |bytes: Vec<u8>| {
+        let session = HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        let session = std::rc::Rc::new(std::cell::RefCell::new(session));
+        let runtime = calc_host::automation::HostRuntime::new();
+        let issued = runtime.adopt(session.clone());
+        let host = SkinHost::attach(runtime.clone(), issued, false, calc_host::portability::HostProfile::new(calc_host::portability::HostKind::local())).unwrap();
+        let sheet = Sheet::of(session.borrow().host().sheets()[0].id());
+        (runtime, session, host, sheet)
+    };
+    let facts_of = |of: &_, sheet| *read_objects(of, sheet).charts.pop().unwrap().design.unwrap();
+    for (kind, points) in [(ChartChoice::Column, false), (ChartChoice::Line, false), (ChartChoice::Scatter, true)] {
+        let (_runtime, session, host, sheet) = open(blank_package());
+        let connection = port(&host);
+        let at = |row, column| Key(sheet.0, sheet.1, row, column);
+        let number = std::cell::Cell::new(0);
+        let run = |change: ModelChange| {
+            number.set(number.get() + 1);
+            let stamp = connection.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+            let done = connection.commit(revised(number.get(), stamp, change));
+            while host.advance() {}
+            done
+        };
+        for (row, texts) in [["X", "Y", "Off"], ["1", "10", "2"], ["2", "14", "1"], ["3", "13", "3"], ["4", "21", "4"]].iter().enumerate() {
+            for (column, text) in texts.iter().enumerate() {
+                run(ModelChange::Enter { at: at(row as u32 + 1, column as u32 + 1), text: (*text).into(), over: false }).unwrap();
+            }
+        }
+        run(ModelChange::InsertChart { selected: Area(at(1, if points { 1 } else { 2 }), at(5, 2)), chart: kind, shown: Area(at(7, 1), at(30, 12)) }).unwrap();
+        let facts = || facts_of(&connection, sheet);
+        let SourceRef::Object { name, .. } = read_objects(&connection, sheet).charts[0].source.clone() else { panic!("a chart is an object") };
+        let edit = |change| run(ModelChange::ChangeChart { sheet, name: name.clone(), change });
+        let picture = |of: &_, sheet| {
+            use base64::Engine as _;
+            let url = read_objects(of, sheet).charts.pop().unwrap().image.data_url;
+            String::from_utf8(base64::engine::general_purpose::STANDARD.decode(url.split_once("base64,").unwrap().1).unwrap()).unwrap()
+        };
+
+        // Trendlines.
+        let line = |kind| Line { kind, forward: None, backward: None, intercept: None, equation: false, r_squared: false, name: None };
+        let format = |place, format: Line| edit(ChartEdit::TrendlineFormat { series: 0, line: place, format: Box::new(format) });
+        assert!(format(0, line(Trend::Linear)).is_err(), "there is none yet");
+        for kind in [Trend::Linear, Trend::Exponential] {
+            edit(ChartEdit::Trendline(Some(Trendline { series: 0, kind, forward: None, backward: None, intercept: None }))).unwrap();
+        }
+        assert_eq!(facts().series[0].trendline_formats, [line(Trend::Linear), line(Trend::Exponential)], "{kind:?}");
+        let plain = picture(&connection, sheet);
+        let wanted = Line { forward: Some("1".into()), intercept: Some("5".into()), equation: true, r_squared: true, name: Some("Best guess".into()), ..line(Trend::Polynomial(3)) };
+        format(0, wanted.clone()).unwrap();
+        assert_eq!(facts().series[0].trendline_formats, [wanted.clone(), line(Trend::Exponential)], "{kind:?}");
+        assert_ne!(picture(&connection, sheet), plain, "{kind:?}");
+        // A moving average has no equation and no intercept.
+        format(1, Line { equation: true, intercept: Some("1".into()), ..line(Trend::MovingAverage(3)) }).unwrap();
+        assert_eq!(facts().series[0].trendline_formats[1], line(Trend::MovingAverage(3)), "{kind:?}");
+        for wrong in [line(Trend::Polynomial(7)), line(Trend::MovingAverage(5)), Line { forward: Some("-1".into()), ..line(Trend::Linear) }, Line { intercept: Some("a".into()), ..line(Trend::Linear) }] {
+            assert!(format(0, wrong.clone()).is_err(), "{kind:?} {wrong:?}");
+        }
+        assert!(format(2, line(Trend::Linear)).is_err());
+
+        // Error bars.
+        let bars = |sides, caps, amount| Bars { sides, caps, amount };
+        let set = |horizontal, format: Bars| edit(ChartEdit::ErrorBarsFormat { series: 0, horizontal, format: Box::new(format) });
+        let custom = |plus: &str, minus: &str| Amount::Custom { plus: plus.into(), minus: minus.into() };
+        assert!(set(false, bars(Sides::Both, true, Amount::StandardError)).is_err());
+        edit(ChartEdit::ErrorBars(Some(ErrorBars::Percentage))).unwrap();
+        let usual = bars(Sides::Both, true, Amount::Percentage("5".into()));
+        let read = || {
+            let series = facts().series.remove(0);
+            (series.error_bars.map(|bars| *bars), series.horizontal_error_bars.map(|bars| *bars))
+        };
+        assert_eq!(read(), (Some(usual.clone()), points.then(|| usual.clone())), "{kind:?}");
+        let mut seen = vec![picture(&connection, sheet)];
+        for wanted in [
+            bars(Sides::Plus, false, Amount::Fixed("2.5".into())), bars(Sides::Minus, true, Amount::StandardDeviation("2".into())), bars(Sides::Both, true, Amount::StandardError),
+            bars(Sides::Both, true, custom("Sheet1!$C$2:$C$5", "{1,1,2,2}")), bars(Sides::Plus, true, custom("Sheet1!$C$2:$C$5", "")),
+        ] {
+            set(false, wanted.clone()).unwrap_or_else(|refused| panic!("{kind:?} {wanted:?}: {refused:?}"));
+            assert_eq!(read(), (Some(wanted.clone()), points.then(|| usual.clone())), "{kind:?}");
+            let drawn = picture(&connection, sheet);
+            assert!(!seen.contains(&drawn), "{kind:?} {wanted:?}");
+            seen.push(drawn);
+        }
+        for wrong in [custom("", ""), custom("Sheet1!$C$2:$C$4", ""), custom("nowhere", ""), Amount::Fixed("-1".into()), Amount::Fixed(String::new())] {
+            assert!(set(false, bars(Sides::Plus, true, wrong.clone())).is_err(), "{kind:?} {wrong:?}");
+        }
+        assert_eq!(set(true, bars(Sides::Plus, true, Amount::Fixed("0.5".into()))).is_ok(), points, "{kind:?}");
+
+        // The file has it all.
+        let mut bytes = Vec::new();
+        session.borrow_mut().save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        let (_other, again, second, there) = open(bytes);
+        let reopened = port(&second);
+        assert_eq!(facts_of(&reopened, there).series, facts().series.iter().cloned().map(|mut series| {
+            for area in [&mut series.name_cells, &mut series.category_cells, &mut series.value_cells].into_iter().flatten() {
+                (area.0.0, area.0.1, area.1.0, area.1.1) = (there.0, there.1, there.0, there.1);
+            }
+            series
+        }).collect::<Vec<_>>(), "{kind:?}");
+        assert_eq!(picture(&reopened, there), picture(&connection, sheet), "{kind:?}");
+        // And a chart of a file is changed in its file.
+        let stamp = reopened.ask(query::Geometry { sheet: there }.request(), BUDGET).unwrap().stamp;
+        let change = ChartEdit::ErrorBarsFormat { series: 0, horizontal: false, format: Box::new(bars(Sides::Both, false, custom("Sheet1!$C$2:$C$5", "Sheet1!$C$2:$C$5"))) };
+        reopened.commit(revised(1, stamp, ModelChange::ChangeChart { sheet: there, name: name.clone(), change })).unwrap();
+        while second.advance() {}
+        let mut bytes = Vec::new();
+        again.borrow_mut().save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        let (_third, _, third, last) = open(bytes);
+        let held = facts_of(&port(&third), last).series.remove(0);
+        assert_eq!(*held.error_bars.unwrap(), bars(Sides::Both, false, custom("Sheet1!$C$2:$C$5", "Sheet1!$C$2:$C$5")), "{kind:?}");
+        assert_eq!(held.trendline_formats[0], wanted, "{kind:?}");
+    }
+}
+
 /// Shape Fill and Shape Outline draw the chosen part of a chart in another way, Chart Styles and Change Colors the whole
 /// of it, and Reset to Match Style takes the first back.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -13515,4 +13951,104 @@ fn dc_p1ef1_11__slicers_of_excel_s_files_show_what_excel_shows() {
     expected.push(format!("808080 A6A6A6 | BFBFBF 999999 000000 | D9D9D9 CCCCCC 000000 | {light}"));
     expected.push("4F81BD 4F81BD | A6BDE0 999999 000000 | D3E1F5 CCCCCC 828282 | E9ECEF CCCCCC 000000".into());
     assert_eq!(drawn, expected);
+}
+
+/// Fill Effects: two colors run into each other in cells, in a shape and in every part of a chart that has an inside, all
+/// ways it offers, and the saved file has them.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_zjsg_6__two_colors_run_into_each_other_in_cells_shapes_and_charts() {
+    use base64::Engine as _;
+    use calc_skin::{BlendStyle as Style, CellFormatting, ChartLook as Look, ChartPart as Part, ColorBlend, DrawingEdit, FormatColor, NewDrawing};
+    let runtime = calc_host::automation::HostRuntime::new();
+    let open = |bytes: Vec<u8>| {
+        let session = HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        let session = std::rc::Rc::new(std::cell::RefCell::new(session));
+        let issued = runtime.adopt(session.clone());
+        let host = SkinHost::attach(runtime.clone(), issued, false, calc_host::portability::HostProfile::new(calc_host::portability::HostKind::local())).unwrap();
+        let sheet = Sheet::of(session.borrow().host().sheets()[0].id());
+        (session, host, sheet)
+    };
+    let (session, host, sheet) = open(blank_package());
+    let connection = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let number = std::cell::Cell::new(0);
+    let run = |change: ModelChange| {
+        number.set(number.get() + 1);
+        let stamp = connection.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+        let done = connection.commit(revised(number.get(), stamp, change));
+        while host.advance() {}
+        done
+    };
+    for (row, column, text) in [(1, 1, "North"), (1, 2, "South"), (2, 1, "3"), (2, 2, "4"), (3, 1, "5"), (3, 2, "2")] {
+        run(ModelChange::Enter { at: at(row, column), text: text.into(), over: false }).unwrap();
+    }
+    run(ModelChange::InsertChart { selected: Area(at(1, 1), at(3, 2)), chart: ChartChoice::Column, shown: Area(at(6, 1), at(30, 12)) }).unwrap();
+    let frame = ObjectFrame::Absolute { x: 700., y: 40., width: 96., height: 48. };
+    run(ModelChange::InsertDrawing { sheet, drawing: NewDrawing::Shape { geometry: "rect".into(), caption: "Box".into() }, frame }).unwrap();
+    let shape = read_objects(&connection, sheet).drawings[0].name.clone();
+    let SourceRef::Object { name, .. } = read_objects(&connection, sheet).charts[0].source.clone() else { panic!("a chart is an object") };
+    let edit = |change| run(ModelChange::ChangeChart { sheet, name: name.clone(), change });
+    edit(ChartEdit::Title(Some("Sales".into()))).unwrap();
+    edit(ChartEdit::Labels(Some(LabelPlace::OutsideEnd))).unwrap();
+
+    // Each part, the shape and a cell have a blend of their own.
+    let (red, blue) = (FormatColor::Rgb([0xC1, 0x02, 0x03]), FormatColor::Rgb([0x01, 0x02, 0xC3]));
+    let styles = [Style::Horizontal, Style::Vertical, Style::DiagonalUp, Style::DiagonalDown, Style::FromCorner, Style::FromCenter];
+    let blends: Vec<_> = styles.into_iter().flat_map(|style| (1..=4).map(move |variant| ColorBlend { first: red, second: blue, style, variant })).collect();
+    let picture = |of: &_, sheet| {
+        let chart = read_objects(of, sheet).charts.pop().unwrap();
+        let url = chart.image.data_url;
+        String::from_utf8(base64::engine::general_purpose::STANDARD.decode(url.split_once("base64,").unwrap().1).unwrap()).unwrap()
+    };
+    let parts = [None, Some(Part::Title), Some(Part::Legend), Some(Part::PlotArea), Some(Part::Series(0)), Some(Part::Point { series: 1, point: 1 }), Some(Part::Labels(0))];
+    let plain = picture(&connection, sheet);
+    for (index, blend) in blends.iter().enumerate() {
+        let part = parts[index % parts.len()];
+        edit(ChartEdit::Look { part, look: Look::Blend(*blend) }).unwrap_or_else(|refused| panic!("{part:?} {blend:?}: {refused:?}"));
+        let drawn = picture(&connection, sheet);
+        assert!(drawn != plain && drawn.contains("Gradient id=\"gradient-") && drawn.contains("#C10203") && drawn.contains("#0102C3"), "{part:?} {blend:?}: {drawn}");
+        run(ModelChange::ChangeDrawings { sheet, names: vec![shape.clone()], change: DrawingEdit::Blend(*blend) }).unwrap();
+        let cell = at(index as u32 + 1, 9);
+        run(ModelChange::FormatCells { areas: vec![Area(cell, cell)], format: Box::new(CellFormatting { blend: Some(*blend), ..Default::default() }) }).unwrap();
+    }
+    // One from a corner begins there.
+    edit(ChartEdit::Look { part: None, look: Look::Blend(ColorBlend { first: red, second: blue, style: Style::FromCorner, variant: 4 }) }).unwrap();
+    assert!(picture(&connection, sheet).contains("cx=\"1\" cy=\"1\" r=\"1.4142\""));
+    let theme = ColorBlend { first: FormatColor::Theme { index: 0, tint: 0 }, second: FormatColor::Theme { index: 4, tint: -16_384 }, style: Style::Vertical, variant: 1 };
+    edit(ChartEdit::Look { part: Some(Part::PlotArea), look: Look::Blend(theme) }).unwrap();
+    assert!(edit(ChartEdit::Look { part: Some(Part::Title), look: Look::Blend(ColorBlend { variant: 5, ..theme }) }).is_err());
+    assert!(edit(ChartEdit::Look { part: Some(Part::Title), look: Look::Blend(ColorBlend { first: FormatColor::Automatic, ..theme }) }).is_err());
+    let axis = read_objects(&connection, sheet).charts[0].design.as_ref().unwrap().axes[0].id;
+    assert!(edit(ChartEdit::Look { part: Some(Part::Axis(axis)), look: Look::Blend(theme) }).is_err(), "a line has no inside");
+
+    let read = |of: &_, sheet: Sheet, row: u32| {
+        let cell = Key(sheet.0, sheet.1, row, 9);
+        ask(of, query::CellFormatFor { areas: vec![Area(cell, cell)], active: cell }).common
+    };
+    let mut bytes = Vec::new();
+    session.borrow_mut().save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+    let (_, second, there) = open(bytes);
+    let again = port(&second);
+    assert_eq!(picture(&again, there), picture(&connection, sheet), "saved and opened again");
+    let look = |of: &_, sheet| read_objects(of, sheet).drawings[0].appearance.clone().unwrap().gradient;
+    assert!(look(&connection, sheet).is_some());
+    assert_eq!(look(&again, there), look(&connection, sheet));
+    for (index, blend) in blends.iter().enumerate() {
+        for (of, sheet) in [(&connection, sheet), (&again, there)] {
+            // What a file can't tell apart is said the first way: from the second color and back is from the first with the colors changed over.
+            let there = blend.variant == 4 && blend.style != Style::FromCorner || blend.variant == 2 && blend.style == Style::FromCenter;
+            let expected = if there { ColorBlend { first: blend.second, second: blend.first, variant: blend.variant - 1, ..*blend } } else { *blend };
+            assert_eq!(read(of, sheet, index as u32 + 1).blend, Some(expected));
+        }
+    }
+    // A plain color takes its place, and No Color takes it away.
+    let fill = |fill_color| run(ModelChange::FormatCells { areas: vec![Area(at(1, 9), at(1, 9))], format: Box::new(CellFormatting { fill_color: Some(fill_color), ..Default::default() }) }).unwrap();
+    fill(blue);
+    let held = read(&connection, sheet, 1);
+    assert_eq!((held.blend, held.fill_color), (None, Some(blue)));
+    connection.run(Operation::Undo).unwrap();
+    assert_eq!(read(&connection, sheet, 1).blend, Some(blends[0]));
+    fill(FormatColor::Automatic);
+    assert_eq!(read(&connection, sheet, 1).blend, None);
 }

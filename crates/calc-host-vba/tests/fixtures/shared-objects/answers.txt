@@ -1,0 +1,21 @@
+True
+Thing first False
+first of 1 in Addin.xlsm
+changed, I am changed, I am changed
+42 3 6
+changed's twin, changed's twin's twin of 4 in Addin.xlsm
+10;20;
+with with of 4 in Addin.xlsm
+left;right;right 2
+7 no such luck
+438 Object doesn't support this property or method
+438 Object doesn't support this property or method
+13 False True
+heard a word in Caller.xlsm 1 1
+True False
+Addin.xlsm Hello you 1
+Hello me
+6 6
+by the caller2;by the caller3; [Addin.xlsm]Sheet1!$B$2 by the caller
+[Caller.xlsm]Sheet1!$D$1:$D$2 Caller.xlsm filled
+424

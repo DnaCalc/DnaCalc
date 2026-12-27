@@ -1132,7 +1132,8 @@ impl SysvProjection {
             }
         }
         let there = f64::from(wanted) <= self.count(collection)?;
-        there.then(|| self.ask(collection, "Item", Some(wanted))).transpose()
+        let place = wanted - 1 + Descriptor::get().first_item(collection.interface);
+        there.then(|| self.ask(collection, "Item", Some(place))).transpose()
     }
 }
 
@@ -1648,10 +1649,10 @@ impl SysvProjection {
     fn source_interfaces(&self, target: &ObjectRef) -> Vec<InterfaceId> {
         let d = Descriptor::get();
         d.types()
-            .filter(|(_, ty)| {
-                ty.coclass_interfaces
-                    .iter()
-                    .any(|i| i.default && !i.source && d.id(&i.name) == Some(target.interface))
+            .filter(|(id, ty)| {
+                // The objects of the VBA editor's events go by their class: their interface has no members.
+                *id == target.interface
+                    || ty.coclass_interfaces.iter().any(|i| i.default && !i.source && d.id(&i.name) == Some(target.interface))
             })
             .flat_map(|(_, ty)| {
                 ty.coclass_interfaces.iter().filter(|i| i.source).filter_map(|i| d.id(&i.name))

@@ -4,7 +4,7 @@ use calc_doc_model::{Chart, ChartAxis, ChartErrorBars, ChartPlot, ChartTrendline
 use calc_host::value::SheetId;
 use calc_host::{ChartDesign, ChartPiece, HostState, PartLook, SeriesEntry, SeriesPlot, label_places, on_secondary, plot_lines, primary_axis, series_lines, series_texts, sizes_text};
 use calc_skin::grid::Area;
-use calc_skin::{ChartLabelsFormat, ChartMarkerFormat, ChartSeriesFormat, AxisLabels, AxisMarks, ChartAxisFormat, ChartAxisFacts, ChartAxisName, ChartPart, ChartChoice, ChartEdit, ChartFacts, ChartLines, ChartLook, ChartSide, ChartSeriesFacts, ChartSeriesTexts, DataTableFacts, ErrorBarFacts, ErrorBars, LabelPlace, LegendPlace, Refusal, SeriesKind, SeriesLook, TrendlineKind};
+use calc_skin::{ChartErrorBarsFormat, ChartTrendlineFormat, ErrorBarAmount, ErrorBarSides, ChartLabelsFormat, ChartMarkerFormat, ChartSeriesFormat, AxisLabels, AxisMarks, ChartAxisFormat, ChartAxisFacts, ChartAxisName, ChartPart, ChartChoice, ChartEdit, ChartFacts, ChartFont, ChartLines, ChartLook, ChartSide, ChartSeriesFacts, ChartSeriesTexts, DataTableFacts, ErrorBarFacts, ErrorBars, LabelPlace, LegendPlace, Refusal, SeriesKind, SeriesLook, TextLook, TrendlineKind};
 
 const LEGENDS: [(LegendPlace, &str); 5] = [
     (LegendPlace::Right, "r"),
@@ -99,7 +99,9 @@ fn series(host: &HostState, sheet: SheetId, chart: &Chart, view: &calc_host::Cha
             let name = place.map_or_else(saved, |place| drawn[place].name.clone());
             let trendlines = series_lines(plot)[1].then_some(series.trendlines.len() as u32);
             let (format, labels) = (series_format(plot, series).map(Box::new), labels_format(plot, series).map(Box::new));
-            (series, ChartSeriesFacts { name, look, trendlines, format, labels, drawn: place.map(|place| place as u32), ..Default::default() })
+            let lines = if trendlines.is_some() { series.trendlines.iter().map(trendline_format).collect() } else { Vec::new() };
+            let (bars, across) = (error_bars_format(series, false), error_bars_format(series, true));
+            (series, ChartSeriesFacts { name, look, trendlines, format, labels, trendline_formats: lines, error_bars: bars, horizontal_error_bars: across, drawn: place.map(|place| place as u32), ..Default::default() })
         })
     }).collect();
     found.sort_by_key(|(series, _)| series.order.unwrap_or(series.index));
@@ -108,6 +110,11 @@ fn series(host: &HostState, sheet: SheetId, chart: &Chart, view: &calc_host::Cha
         let [name_cells, category_cells, value_cells] = cells.map(|area| area.map(Area::of));
         let [name, categories, values] = series_texts(held);
         let sizes = sizes_text(held);
+        // The sizes of a bubble series stand at the end.
+        let formula = match formula.strip_suffix(')') {
+            Some(rest) if !sizes.is_empty() => format!("{rest},{sizes})"),
+            _ => formula,
+        };
         let texts = ChartSeriesTexts { name, categories, values, sizes };
         ChartSeriesFacts { formula, name_cells, category_cells, value_cells, texts, hidden: held.filtered, ..facts }
     }).collect()
@@ -135,6 +142,11 @@ fn piece(part: ChartPart) -> ChartPiece {
     }
 }
 
+/// The cell that a title shows, as the formula bar has it.
+fn linked(formula: &Option<String>) -> Option<String> {
+    formula.as_ref().map(|formula| format!("={formula}"))
+}
+
 /// The axes that are drawn, by the names Excel lists them with.
 fn axes(host: &HostState, sheet: SheetId, chart: &Chart) -> Vec<ChartAxisName> {
     chart.axes.iter().filter(|axis| !axis.deleted).map(|axis| {
@@ -145,7 +157,15 @@ fn axes(host: &HostState, sheet: SheetId, chart: &Chart) -> Vec<ChartAxisName> {
             "serAx" => "Depth (Series) Axis".to_owned(),
             kind => format!("{}{way} ({}) Axis", if secondary { "Secondary " } else { "" }, if kind == "valAx" { "Value" } else { "Category" }),
         };
-        ChartAxisName { id: axis.id, name, title: host.shown_axis_title(sheet, axis), format: axis_format(host, sheet, chart, axis).map(Box::new) }
+        ChartAxisName {
+            id: axis.id,
+            name,
+            title: host.shown_axis_title(sheet, axis),
+            title_formula: linked(&axis.title_formula),
+            format: axis_format(host, sheet, chart, axis).map(Box::new),
+            major_gridlines: axis.major_gridlines.is_some(),
+            minor_gridlines: axis.minor_gridlines.is_some(),
+        }
     }).collect()
 }
 
@@ -167,6 +187,50 @@ fn series_format(plot: &calc_doc_model::ChartPlot, series: &calc_doc_model::Char
         marker: matches!(kind, "lineChart" | "scatterChart").then(|| ChartMarkerFormat { shape, size: series.marker.as_ref().and_then(|marker| marker.size) }),
     };
     (format != ChartSeriesFormat::default()).then_some(format)
+}
+
+/// How a file names the kind, with the order or the period.
+fn trendline_kind(kind: TrendlineKind) -> (&'static str, Option<u32>, Option<u32>) {
+    match kind {
+        TrendlineKind::Exponential => ("exp", None, None),
+        TrendlineKind::Linear => ("linear", None, None),
+        TrendlineKind::Logarithmic => ("log", None, None),
+        TrendlineKind::Polynomial(order) => ("poly", Some(order), None),
+        TrendlineKind::Power => ("power", None, None),
+        TrendlineKind::MovingAverage(period) => ("movingAvg", None, Some(period)),
+    }
+}
+
+fn trendline_format(line: &ChartTrendline) -> ChartTrendlineFormat {
+    let kind = match line.kind.as_str() {
+        "exp" => TrendlineKind::Exponential,
+        "log" => TrendlineKind::Logarithmic,
+        "poly" => TrendlineKind::Polynomial(line.order.unwrap_or(2)),
+        "power" => TrendlineKind::Power,
+        "movingAvg" => TrendlineKind::MovingAverage(line.period.unwrap_or(2)),
+        _ => TrendlineKind::Linear,
+    };
+    ChartTrendlineFormat {
+        kind, forward: line.forward.clone(), backward: line.backward.clone(), intercept: line.intercept.clone(),
+        equation: line.shows_equation, r_squared: line.shows_r_squared, name: line.name.clone(),
+    }
+}
+
+/// The error bars of a series along its values, or its horizontal ones.
+fn error_bars_format(series: &calc_doc_model::ChartSeries, horizontal: bool) -> Option<Box<ChartErrorBarsFormat>> {
+    let bars = series.error_bars.iter().find(|bars| (bars.direction.as_deref() == Some("x")) == horizontal)?;
+    let value = || bars.value.clone().unwrap_or_default();
+    Some(Box::new(ChartErrorBarsFormat {
+        sides: match bars.kind.as_deref() { Some("plus") => ErrorBarSides::Plus, Some("minus") => ErrorBarSides::Minus, _ => ErrorBarSides::Both },
+        caps: bars.end_cap,
+        amount: match bars.value_type.as_deref() {
+            Some("percentage") => ErrorBarAmount::Percentage(value()),
+            Some("stdDev") => ErrorBarAmount::StandardDeviation(value()),
+            Some("stdErr") => ErrorBarAmount::StandardError,
+            Some("cust") => ErrorBarAmount::Custom { plus: calc_host::amounts_text(bars.plus.as_ref()), minus: calc_host::amounts_text(bars.minus.as_ref()) },
+            _ => ErrorBarAmount::Fixed(value()),
+        },
+    }))
 }
 
 fn labels_format(plot: &calc_doc_model::ChartPlot, series: &calc_doc_model::ChartSeries) -> Option<ChartLabelsFormat> {
@@ -257,16 +321,40 @@ pub(crate) fn change(edit: &ChartEdit) -> Result<ChartDesign, Refusal> {
         ChartEdit::Lines(lines) => ChartDesign::Lines { drop: *lines == ChartLines::Drop, high_low: *lines == ChartLines::HighLow },
         ChartEdit::DataTable(keys) => ChartDesign::DataTable(*keys),
         ChartEdit::UpDownBars(shown) => ChartDesign::UpDownBars(*shown),
+        ChartEdit::Formula { part, formula } => ChartDesign::Formula(piece(*part), formula.clone()),
         ChartEdit::Remove(part) => ChartDesign::Remove(piece(*part)),
         ChartEdit::Text { part, text } => ChartDesign::Text(piece(*part), text.clone()),
         ChartEdit::Look { part, look } => {
             let shown = |wanted: &Option<calc_skin::FormatColor>| wanted.map(|wanted| crate::drawing_edit::color(wanted).map(|color| token(&color))).transpose();
             ChartDesign::Look(part.map(piece), match look {
                 ChartLook::Fill(wanted) => PartLook::Fill(shown(wanted)?),
+                ChartLook::Blend(blend) => {
+                    let made = crate::drawing_edit::blend(blend)?;
+                    PartLook::Blend(calc_doc_model::ChartGradient {
+                        stops: made.stops.iter().map(|(at, color)| (*at as u32, Some(token(color)))).collect(),
+                        angle: made.angle.map(|angle| angle as i32),
+                        path: made.path.is_some(),
+                        focus: made.focus.map(|sides| sides.map(|side| side as u32)).filter(|sides| *sides != [50_000; 4]),
+                        pattern: None,
+                    })
+                }
                 ChartLook::Outline(wanted) => PartLook::Line(shown(wanted)?),
                 // A quarter of a point is 3175 EMU.
                 ChartLook::OutlineWidth(quarters) => PartLook::Width(u32::from(*quarters) * 3_175),
                 ChartLook::OutlineDash(dash) => PartLook::Dash(crate::drawing_edit::dash_name(*dash).into()),
+                ChartLook::Shadow(place) => PartLook::Shadow(place.map(crate::drawing_edit::shadow)),
+                ChartLook::Font(font) => {
+                    if font.underline == Some(true) || font.across.is_some() || font.down.is_some() {
+                        return Err(Refusal::NotModelled { owner: "dc-zjsg.6".into(), what: "Underlining or aligning the texts of a chart".into() });
+                    }
+                    PartLook::Font(calc_host::FontChange {
+                        family: font.face.clone(),
+                        size: font.size.as_deref().map(crate::drawing_edit::hundredths).transpose()?,
+                        bold: font.bold,
+                        italic: font.italic,
+                        color: font.color.map(crate::drawing_edit::letters).transpose()?.map(|color| color.map(|color| token(&color))),
+                    })
+                }
             })
         }
         ChartEdit::MatchStyle(part) => ChartDesign::MatchStyle(part.map(piece)),
@@ -316,15 +404,33 @@ pub(crate) fn change(edit: &ChartEdit) -> Result<ChartDesign, Refusal> {
             ERROR_BARS.iter().find(|(own, ..)| *own == bars).map(|(_, kind, amount)| (*kind, amount.map(str::to_owned)))
         })),
         ChartEdit::Trendline(None) => ChartDesign::NoTrendlines,
-        ChartEdit::Trendline(Some(line)) => {
-            let (kind, order, period) = match line.kind {
-                TrendlineKind::Exponential => ("exp", None, None),
-                TrendlineKind::Linear => ("linear", None, None),
-                TrendlineKind::Logarithmic => ("log", None, None),
-                TrendlineKind::Polynomial(order) => ("poly", Some(order), None),
-                TrendlineKind::Power => ("power", None, None),
-                TrendlineKind::MovingAverage(period) => ("movingAvg", None, Some(period)),
+        ChartEdit::TrendlineFormat { series, line, format } => {
+            let ChartTrendlineFormat { kind, forward, backward, intercept, equation, r_squared, name } = (**format).clone();
+            let (kind, order, period) = trendline_kind(kind);
+            ChartDesign::TrendlineSettings {
+                series: *series as usize,
+                place: *line as usize,
+                line: ChartTrendline {
+                    kind: kind.into(), order, period, forward, backward, intercept, shows_equation: equation, shows_r_squared: r_squared,
+                    name: name.filter(|name| !name.is_empty()), ..Default::default()
+                },
+            }
+        }
+        ChartEdit::ErrorBarsFormat { series, horizontal, format } => {
+            let ChartErrorBarsFormat { sides, caps, amount } = (**format).clone();
+            let (value_type, value, amounts) = match amount {
+                ErrorBarAmount::Fixed(value) => ("fixedVal", Some(value), None),
+                ErrorBarAmount::Percentage(value) => ("percentage", Some(value), None),
+                ErrorBarAmount::StandardDeviation(value) => ("stdDev", Some(value), None),
+                ErrorBarAmount::StandardError => ("stdErr", None, None),
+                ErrorBarAmount::Custom { plus, minus } => ("cust", None, Some([plus, minus])),
             };
+            let kind = match sides { ErrorBarSides::Both => "both", ErrorBarSides::Plus => "plus", ErrorBarSides::Minus => "minus" };
+            let bars = ChartErrorBars { kind: Some(kind.into()), value_type: Some(value_type.into()), value, end_cap: caps, ..Default::default() };
+            ChartDesign::ErrorBarSettings { series: *series as usize, horizontal: *horizontal, bars, amounts }
+        }
+        ChartEdit::Trendline(Some(line)) => {
+            let (kind, order, period) = trendline_kind(line.kind);
             ChartDesign::Trendline {
                 series: line.series as usize,
                 line: ChartTrendline {
@@ -381,6 +487,28 @@ fn kind(chart: &Chart) -> Option<ChartChoice> {
 }
 
 
+/// How the texts of the chart look: its own, and those of the parts that have one.
+fn fonts(host: &HostState, chart: &Chart, view: &calc_host::ChartView) -> Vec<ChartFont> {
+    let mut parts = vec![None, Some(ChartPart::Title), Some(ChartPart::Legend), Some(ChartPart::DataTable)];
+    for axis in chart.axes.iter().filter(|axis| !axis.deleted) {
+        parts.extend([Some(ChartPart::Axis(axis.id)), Some(ChartPart::AxisTitle(axis.id))]);
+    }
+    let count = chart.plots.iter().map(|plot| plot.series.len()).sum::<usize>() as u32;
+    parts.extend((0..count).map(|series| Some(ChartPart::Labels(series))));
+    parts.into_iter().filter_map(|part| {
+        let font = calc_host::chart_font(host, chart, view, part.map(piece))?;
+        let look = TextLook {
+            face: Some(font.family),
+            size: Some((f64::from(font.size) / 100.0).to_string()),
+            bold: Some(font.bold),
+            italic: Some(font.italic),
+            underline: Some(false),
+            ..Default::default()
+        };
+        Some(ChartFont { part, look })
+    }).collect()
+}
+
 pub(crate) fn facts(host: &HostState, sheet: SheetId, chart: &Chart, view: &calc_host::ChartView) -> ChartFacts {
     let place = |name: &str| LABELS.iter().find(|(_, own)| *own == name).map(|(place, _)| *place);
     let plot = chart.plots.first();
@@ -423,6 +551,8 @@ pub(crate) fn facts(host: &HostState, sheet: SheetId, chart: &Chart, view: &calc
         label_places: places.iter().filter_map(|name| place(name)).collect(),
         series: series(host, sheet, chart, view),
         axes: axes(host, sheet, chart),
+        title_formula: linked(&chart.title_formula),
+        fonts: fonts(host, chart, view),
         line_choices,
         lines,
         up_down_bars,

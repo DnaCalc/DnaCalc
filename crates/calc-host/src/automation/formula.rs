@@ -197,9 +197,10 @@ impl WorkbookAutomation {
             }
             let cells = Self::session_cells(access, area, "Range.Formula")?;
             let local = call.member.name.ends_with("Local");
-            if local && let Access::Session(session, _) = access {
-                require_formula2_local_profile(session.host(), call)?;
-            }
+            let region = match access {
+                Access::Session(session, _) if local => session.host().entry_environment().profile,
+                _ => None,
+            };
             let formula2 = call.member.name.starts_with("Formula2");
             // The one local member whose answers for spilled cells and data tables were measured.
             let local = call.member.name == "Formula2Local";
@@ -272,16 +273,17 @@ impl WorkbookAutomation {
                     } else if let (true, Some(root)) = (r1c1, root) {
                         convert_text(root, &text, at, false)?
                     } else {
-                        let shown = calc_fml::eval::display_legacy_formula(&text);
+                        let shown = calc_fml::assist::display_formula_functions(&calc_fml::eval::display_legacy_formula(&text));
                         match root {
                             Some(root) => crate::shown::table_references(root, at, shown),
                             None => shown,
                         }
                     };
-                    Ok(AutoValue::text(&match root {
+                    let shown = match root {
                         Some(root) => crate::shown::book_names(root, shown),
                         None => shown,
-                    }))
+                    };
+                    Ok(AutoValue::text(&local_text::shown(region, shown)))
                 })
                 .collect::<Result<Vec<_>, AutoError>>()?;
             Self::shaped(area, values)
@@ -583,10 +585,18 @@ impl WorkbookAutomation {
             if call.args.len() != 1 {
                 return Err(geometry::bad_count());
             }
-            if call.member.name.ends_with("Local") {
-                require_formula2_local_profile(session.host(), call)?;
-            }
             let area = range.areas()[0];
+            let region = session.host().entry_environment().profile.filter(|_| call.member.name.ends_with("Local"));
+            // A value that is no text has no separators of the region yet.
+            let entry_of = |value: &AutoValue| -> Result<String, AutoError> {
+                let entry = Self::entry_of(value)?;
+                Ok(match region {
+                    Some(region) if matches!(value, AutoValue::R4(_) | AutoValue::R8(_) | AutoValue::Currency(_)) => {
+                        entry.replace('.', region.decimal_separator)
+                    }
+                    _ => entry,
+                })
+            };
             let mut entries = match call.arg(0) {
                 AutoValue::Array(a) => {
                     let (rows, columns) = a.grid_size();
@@ -612,7 +622,7 @@ impl WorkbookAutomation {
                             .expect("cell in valid area");
                             let source = if one_dimensional { 0 } else { row };
                             let entry = if source < rows && column < columns {
-                                Self::entry_of(&a.values[(source * columns + column) as usize])?
+                                entry_of(&a.values[(source * columns + column) as usize])?
                             } else {
                                 "#N/A".to_owned()
                             };
@@ -621,8 +631,14 @@ impl WorkbookAutomation {
                     }
                     entries
                 }
-                other => vec![(area, Self::entry_of(other)?)],
+                other => vec![(area, entry_of(other)?)],
             };
+            if call.member.name.ends_with("Local") {
+                for (_, entry) in &mut entries {
+                    *entry = local_text::read(region, entry)
+                        .ok_or_else(|| AutoError::excel(1004, "Application-defined or object-defined error"))?;
+                }
+            }
             if r1c1 {
                 for (cells, entry) in &mut entries {
                     if entry.starts_with('=') {
@@ -633,25 +649,6 @@ impl WorkbookAutomation {
             Ok(SessionCommand::EnterEntries { entries, form, regional: call.member.name.ends_with("Local") })
         }))
     }
-}
-
-/// Whether local formula text uses the same function names and separators as stored formulas.
-pub(super) fn local_formula_syntax_is_invariant(profile: Option<calc_fml::FormatProfile>) -> bool {
-    profile.is_none_or(|profile| {
-        profile.id.stable_name().starts_with("en-")
-            && profile.decimal_separator == "."
-            && profile.list_separator == ","
-    })
-}
-
-fn require_formula2_local_profile(host: &crate::HostState, call: &Call<'_>) -> Result<(), AutoError> {
-    if !local_formula_syntax_is_invariant(host.entry_environment().profile) {
-        return Err(AutoError::not_modelled(
-            format!("{} for this language or separators", call.label()),
-            FORMULA_OWNER,
-        ));
-    }
-    Ok(())
 }
 
 /// `Range.Formula` of a cell, for a worksheet function that runs.
@@ -678,7 +675,7 @@ fn formula_while_calculating(
             } else if r1c1 {
                 convert_text(root, &text, at, false)?
             } else {
-                crate::shown::table_references(root, at, calc_fml::eval::display_legacy_formula(&text))
+                crate::shown::table_references(root, at, calc_fml::assist::display_formula_functions(&calc_fml::eval::display_legacy_formula(&text)))
             };
             Ok(AutoValue::text(&shown))
         }

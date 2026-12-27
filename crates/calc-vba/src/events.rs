@@ -226,8 +226,18 @@ pub struct ProjectReferences {
     worksheet_controls: BTreeMap<String, Vec<sheet_controls::Member>>,
     /// Loaded `TypesOnly` descriptors keyed by library GUID (dc-9brxh).
     pub(crate) types_only: std::sync::Arc<crate::typelib_table::TypeLibraryTable>,
+    /// The other workbooks' projects that this one refers to.
+    pub(crate) projects: Vec<Rc<crate::shared_projects::SharedProject>>,
+    /// Other projects can refer to this one ([`crate::shared_projects::may_be_referenced`]).
+    pub(crate) shared: bool,
 }
 impl ProjectReferences {
+    pub fn add_project(&mut self, project: Rc<crate::shared_projects::SharedProject>) {
+        self.projects.push(project);
+    }
+    pub fn set_shared(&mut self, shared: bool) {
+        self.shared = shared;
+    }
     pub fn none() -> Self {
         Self::default()
     }
@@ -299,6 +309,8 @@ impl ProjectReferences {
                 msforms: project.lists_msforms(),
                 worksheet_controls: BTreeMap::new(),
                 types_only: std::sync::Arc::new(crate::typelib_table::TypeLibraryTable::new()),
+            projects: Vec::new(),
+            shared: false,
             });
         }
         let libraries: Vec<String> = project
@@ -330,6 +342,8 @@ impl ProjectReferences {
             msforms: project.lists_msforms(),
             worksheet_controls: BTreeMap::new(),
             types_only: std::sync::Arc::new(crate::typelib_table::TypeLibraryTable::new()),
+            projects: Vec::new(),
+            shared: false,
         })
     }
 }

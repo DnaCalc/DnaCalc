@@ -41,6 +41,8 @@ mod document_properties;
 mod theme_part;
 pub(crate) mod file_form;
 mod filter;
+pub(crate) use filter::render as filter_xml;
+pub(crate) use reader::element_sources;
 mod geometry;
 mod manifest;
 mod merges;
@@ -1703,7 +1705,7 @@ pub fn prepare_save(
             SaveFormat::Xlsb => &crate::BookSettings { broken_links: BTreeSet::new(), ..settings.as_ref().clone() },
             _ => settings.as_ref(),
         };
-        book_settings::write(converted, workbook, settings, &sheets, &mut changes)?;
+        book_settings::write(converted, workbook, settings, &sheets, snapshot.edit.as_ref().map(|edit| edit.model.as_ref()), &mut changes)?;
     }
     if policy.format != SaveFormat::Xlsb
         && let Some(relocation) = &policy.relocation

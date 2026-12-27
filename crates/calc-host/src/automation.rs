@@ -31,7 +31,12 @@ use std::{
 const OWNER: &str = "dc-oxh8w";
 type Reply = Result<AutoValue, AutoError>;
 mod addin_list;
+mod custom_views;
+mod recent_files;
+mod watch_list;
+pub use macro_code::macros_of_file;
 pub use addin_list::{AddinSource, KnownAddin};
+pub use recent_files::RecentFiles;
 mod app_members;
 mod application;
 pub use application::qualified_address;
@@ -78,6 +83,7 @@ pub(crate) mod macro_code;
 pub(crate) mod macro_editor;
 mod module_text;
 mod link_values;
+mod local_text;
 mod mail_links;
 mod more_members;
 mod book_settings;
@@ -93,6 +99,7 @@ mod shape_links;
 mod note_shapes;
 mod sought_formats;
 mod shape_looks;
+pub(crate) use shape_looks::two_colours;
 mod shape_styles;
 mod sparkline_groups;
 pub(crate) mod object_clipboard;
@@ -134,6 +141,8 @@ mod chart_points;
 mod chart_settings;
 mod drawing_facts;
 mod drawing_objects;
+mod sheet_controls;
+pub use sheet_controls::PlacedControl;
 pub(crate) mod freeforms;
 pub(crate) mod chart_layouts;
 mod chart_styles;
@@ -187,12 +196,17 @@ pub enum InputBoxAnswer {
 /// `[Book1]Sheet1!A1` or `'[Book1]Sheet 1'!A1` as the workbook named `own` has it, without its name. `None` where the
 /// text does not name that workbook.
 fn without_book(text: &str, own: &str) -> Option<String> {
+    let (book, rest) = book_in_address(text)?;
+    calc_value::workbook_names_equal(&book, own).then_some(rest)
+}
+
+/// The workbook that an address such as `'[Book 2]Sheet1'!A1` names, and the address in it.
+fn book_in_address(text: &str) -> Option<(String, String)> {
     let text = text.trim_start();
     let (quote, rest) = text.strip_prefix('\'').map_or(("", text), |rest| ("'", rest));
     let (book, rest) = rest.strip_prefix('[')?.split_once(']')?;
     // A structured reference has no sheet after it.
-    let named = rest.contains('!') && calc_value::workbook_names_equal(&book.replace("''", "'"), own);
-    named.then(|| format!("{quote}{rest}"))
+    rest.contains('!').then(|| (book.replace("''", "'"), format!("{quote}{rest}")))
 }
 
 pub trait AutomationHost: ApplicationHost {
@@ -707,6 +721,9 @@ impl WorkbookAutomation {
         Self::register_kept(&mut handlers);
         Self::register_print_files(&mut handlers);
         Self::register_addin_list(&mut handlers);
+        Self::register_recent_files(&mut handlers);
+        Self::register_watch_list(&mut handlers);
+        Self::register_custom_views(&mut handlers);
         Self::register_app_members(&mut handlers);
         Self::register_more_members(&mut handlers);
         Self::register_plain_facts(&mut handlers);
@@ -725,6 +742,7 @@ impl WorkbookAutomation {
         Self::register_web_publishing(&mut handlers);
         Self::register_threads(&mut handlers);
         Self::register_drawing_objects(&mut handlers);
+        Self::register_sheet_controls(&mut handlers);
         Self::register_chart_layouts(&mut handlers);
         Self::register_chart_styles(&mut handlers);
         Self::register_object_sets(&mut handlers);
@@ -772,6 +790,7 @@ impl WorkbookAutomation {
             .coverage("workbook", &self.fallback.handlers().implemented())
     }
     fn worksheet_functions(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let dates = self.dates_of_active_book();
         self.with_access(|access| {
             // File add-ins can pass a range from another open workbook. Its
             // session supplies the worksheet function's reference services.
@@ -847,7 +866,7 @@ impl WorkbookAutomation {
                                 Ok(v.clone())
                             })
                             .collect::<Result<Vec<_>, _>>()?;
-                        function_on(session, *strict, target, name, &args, None)
+                        function_on(session, *strict, target, name, &args, None, dates)
                     }
                 }),
             );
@@ -856,6 +875,17 @@ impl WorkbookAutomation {
                 _ => reply,
             }
         })
+    }
+    /// How the active workbook counts dates, where that is another workbook: `WorksheetFunction` counts them so.
+    fn dates_of_active_book(&self) -> Option<calc_func::locale::DateSystem> {
+        let runtime = self.runtime();
+        let books = runtime.open_beside(None);
+        if books.len() < 2 {
+            return None;
+        }
+        let own = self.workbook_identity().ok()?;
+        let active = self.active_book_id(own).ok().filter(|active| *active != own)?;
+        books.iter().find(|book| book.id == active)?.look(|session| session.host().entry_environment().date_system)
     }
     /// Create a session observer that forwards workbook events to `events`.
     pub fn observer(self: &Rc<Self>, events: Rc<dyn EventSource>) -> Rc<dyn WorkbookEventObserver> {
@@ -1634,6 +1664,11 @@ impl WorkbookAutomation {
                 && !self.owns_range(second)
             {
                 return Err(AutoError::excel(1004, ""));
+            }
+        } else if let Some(book) = call.arg(0).as_text().and_then(|text| self.book_named_in(&text)) {
+            // `Range("[Other]Sheet1!A1")` is that workbook's, whichever is active.
+            if let Some(routed) = self.call_other_book(book, target, call) {
+                return routed;
             }
         } else if let Some(routed) = self.active_book_call(target, call) {
             return routed;
@@ -2633,6 +2668,8 @@ pub enum ApplicationEvent<'a> {
     WindowActivation { window: u32, active: bool },
     /// The originating workbook became the application's active one, or was it until now.
     WorkbookActivation { active: bool },
+    /// An event of an object of Office or of the VBA editor, for the variables that hold the object.
+    OfObject(&'a crate::DocumentEvent),
 }
 
 /// A workbook project that owns subscriptions to its application's events.
@@ -2678,7 +2715,7 @@ impl ApplicationEventSource {
         let recipients: Vec<_> = runtime.application_event_observers.borrow().keys().copied().collect();
         let mut failure = None;
         for workbook in recipients {
-            if !session.workbook_events_enabled() {
+            if !session.workbook_events_enabled() && !matches!(event, ApplicationEvent::OfObject(_)) {
                 break;
             }
             let observer = runtime.application_event_observers.borrow().get(&workbook)
@@ -2752,6 +2789,7 @@ impl WorkbookEventObserver for ApplicationEventSource {
             E::BeforeRightClick { ref areas } => ApplicationEvent::SheetBeforeRightClick { target: areas },
             // The application has no event of a chart or a query table.
             E::Chart { .. } | E::QueryTable { .. } => return Ok(()),
+            E::BarPressed { .. } | E::Reference { .. } => ApplicationEvent::OfObject(event),
             E::FollowHyperlink { at } => ApplicationEvent::SheetFollowHyperlink { at },
             E::NewSheet { sheet } => ApplicationEvent::WorkbookNewSheet { sheet },
             E::SheetActivate { sheet } => ApplicationEvent::SheetActivation { sheet, active: true },
@@ -3030,6 +3068,21 @@ impl WorkbookEventObserver for AutomationObserver {
                         None => self.events.raise_with_cancel(&query, "RefreshEvents", "BeforeRefresh", &[], cancel),
                         Some(success) => self.events.raise(&query, "RefreshEvents", "AfterRefresh", &[AutoValue::Bool(success)]),
                     }
+                }).map_err(|error: AutoError| error.description());
+            }
+            crate::DocumentEvent::BarPressed { .. } | crate::DocumentEvent::Reference { .. } => {
+                let told = self.model.object_events(event);
+                return self.model.with_event_session(session, false, || {
+                    for own in told {
+                        let mut args: Vec<_> = own.about.into_iter().map(AutoValue::Object).collect();
+                        // `handled` of the VBA editor's Click comes before CancelDefault.
+                        args.extend((1..own.flags).map(|_| AutoValue::Bool(false)));
+                        match own.flags {
+                            0 => self.events.raise(&own.source, own.interface, own.name, &args)?,
+                            _ => self.events.raise_with_cancel(&own.source, own.interface, own.name, &args, cancel)?,
+                        }
+                    }
+                    Ok(())
                 }).map_err(|error: AutoError| error.description());
             }
             crate::DocumentEvent::FollowHyperlink { at } => {
@@ -3326,7 +3379,8 @@ fn read_session(
     .ok_or_else(|| AutoError::not_modelled("Range.Value array shape", OWNER))
 }
 
-/// One worksheet function on the cells of `session`. `now` is the time it reads, or else that of the last calculation.
+/// One worksheet function on the cells of `session`. `now` is the time it reads, or else that of the last calculation,
+/// and `dates` how it counts dates, or else as the workbook does.
 fn function_on(
     session: &HostSession,
     strict: bool,
@@ -3334,8 +3388,10 @@ fn function_on(
     name: &str,
     args: &[CalcValue],
     now: Option<f64>,
+    dates: Option<calc_func::locale::DateSystem>,
 ) -> Result<CalcValue, AutoError> {
     let mut environment = session.host().entry_environment();
+    environment.date_system = dates.unwrap_or(environment.date_system);
     environment.now = now.or(environment.now);
     let numeric = session.host().recalc_context().numeric;
     let mut random = target

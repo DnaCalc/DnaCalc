@@ -534,7 +534,8 @@ fn bar_view(
             BarKind::Group => {
                 let filled = functions.then(|| recent.with(|recent| functions::with_functions(tree, recent)));
                 let themed = theme.with(|theme| with_theme(filled.as_deref().unwrap_or(tree), theme));
-                styles.with(|styles| styles.iter().fold(themed, |tree, (gallery, styles)| style_gallery::with_styles(&tree, *gallery, styles)))
+                let styled = styles.with(|styles| styles.iter().fold(themed, |tree, (gallery, styles)| style_gallery::with_styles(&tree, *gallery, styles)));
+                crate::charts::with_parts(session, styled)
             }
             BarKind::Menu | BarKind::ViewMenu | BarKind::Context => tree.clone(),
         })

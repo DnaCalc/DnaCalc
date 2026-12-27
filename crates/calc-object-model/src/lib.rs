@@ -34,6 +34,7 @@
 #![warn(missing_docs)]
 
 mod file_dialog;
+pub mod sheet_controls;
 pub use file_dialog::{FileDialog, FileType, file_types};
 pub mod addin_calls;
 pub mod addin_events;

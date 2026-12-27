@@ -13,9 +13,10 @@ use leptos::web_sys::Element;
 
 use super::objects::{PaneAxis, Viewport, pane_axes, pane_place, pixels};
 
-/// The chart's source while its corner is pulled: the whole range, with its new last cell.
+/// The chart's source while its corner is pulled: the whole range, with its new last cell. Without a pointer once it is
+/// let go, until the chart has it.
 #[derive(Clone, Copy, Default)]
-struct Pulled(RwSignal<Option<(i32, Area)>>);
+struct Pulled(RwSignal<Option<(Option<i32>, Area)>>);
 
 const NAMES: [&str; 3] = ["names", "categories", "values"];
 
@@ -52,7 +53,15 @@ fn stretched(areas: [Option<Area>; 3], source: Area, last: Key) -> [Option<Area>
 
 /// Gives up a pull of the corner.
 pub(super) fn cancel(session: Session) -> bool {
-    session.mounted::<Pulled>().0.try_update(Option::take).flatten().is_some()
+    session.mounted::<Pulled>().0.try_update(|pulled| pulled.take_if(|(pointer, _)| pointer.is_some())).flatten().is_some()
+}
+
+/// Forgets a pull that was let go.
+pub(super) fn settle(session: Session) {
+    let pulled = session.mounted::<Pulled>().0;
+    if pulled.with_untracked(|pulled| pulled.is_some_and(|(pointer, _)| pointer.is_none())) {
+        pulled.set(None);
+    }
 }
 
 pub(super) fn layer(session: Session, viewport: Viewport<'_>) -> Option<AnyView> {
@@ -123,11 +132,11 @@ fn handle(
         if event.button() == 0 && allowed && element.is_some_and(|element| element.set_pointer_capture(event.pointer_id()).is_ok()) {
             event.prevent_default();
             event.stop_propagation();
-            pulled.set(Some((event.pointer_id(), source)));
+            pulled.set(Some((Some(event.pointer_id()), source)));
         }
     };
     let follow = move |event: PointerEvent| {
-        let Some((pointer, now)) = pulled.get_untracked().filter(|(pointer, _)| *pointer == event.pointer_id()) else { return };
+        let Some((pointer, now)) = pulled.get_untracked().filter(|(pointer, _)| *pointer == Some(event.pointer_id())) else { return };
         let element = event.current_target().and_then(|element| element.dyn_into::<Element>().ok());
         let Some(pane) = element.and_then(|element| element.closest(".dna-chart-ranges").ok()?) else { return };
         let start = pane.get_bounding_client_rect();
@@ -141,10 +150,10 @@ fn handle(
         }
     };
     let release = move |event: PointerEvent| {
-        let Some((_, area)) = pulled.get_untracked().filter(|(pointer, _)| *pointer == event.pointer_id()) else { return };
-        pulled.set(None);
-        if area != source {
-            let _ = super::charts::design(session, "Select Data", |_| ChartEdit::Source(area));
+        let Some((_, area)) = pulled.get_untracked().filter(|(pointer, _)| *pointer == Some(event.pointer_id())) else { return };
+        pulled.set((area != source).then_some((None, area)));
+        if area != source && super::charts::design(session, "Select Data", |_| ChartEdit::Source(area)).is_err() {
+            settle(session);
         }
     };
     let across = corner.clone();

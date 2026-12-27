@@ -237,10 +237,41 @@ impl Module {
                 member_metadata.insert(fold_workbook_name(&module.module_name), metadata);
             }
         }
+        // A class of a project that this one refers to is an object here.
+        let own_types: std::collections::BTreeSet<_> = modules.iter().filter(|module| module.module_kind != sym::ModuleKind::Procedural)
+            .map(|module| module.module_name.to_ascii_lowercase()).collect();
+        // Its user-defined types are declared here again, because a record is made by the project that declares its type.
+        let mut records = String::new();
+        for project in &references.projects {
+            let sources: Vec<_> = modules.iter().map(|module| module.source.as_str()).collect();
+            let theirs = project.records(&sources);
+            for module in &mut modules {
+                module.source = project.with_objects(&module.source, &own_types, &theirs);
+            }
+            records.extend(theirs.into_iter().map(|(_, declared)| declared));
+        }
         // Record the authored extent before adding host members and private worksheet entries.
         let authored_ends: Vec<usize> = modules.iter().map(|module| module.source.len()).collect();
         for module in &mut modules {
             references.append_worksheet_controls(module);
+        }
+        if references.shared {
+            let standard: Vec<_> = modules.iter().filter(|module| module.module_kind == sym::ModuleKind::Procedural).collect();
+            let sources: Vec<_> = standard.iter().map(|module| module.source.as_str()).collect();
+            let entries: Vec<_> = sources.iter().map(|source| crate::shared_projects::with_entries(source, &sources)).collect();
+            let standard = modules.iter_mut().filter(|module| module.module_kind == sym::ModuleKind::Procedural);
+            for (module, entries) in standard.zip(entries).filter(|(module, _)| module.module_name != crate::stand_in::MODULE) {
+                module.source.push('\n');
+                module.source.push_str(&entries);
+            }
+        }
+        if !records.is_empty() {
+            modules.push(sym::ModuleUnit {
+                module_name: crate::shared_projects::RECORDS.into(),
+                module_kind: sym::ModuleKind::Procedural,
+                attributes: sym::ModuleAttributes::named(crate::shared_projects::RECORDS),
+                source: records,
+            });
         }
         let procedural: std::collections::HashSet<_> = modules
             .iter()
@@ -322,6 +353,12 @@ impl Module {
             conditional_compilation_target: Default::default(),
             codepage: None,
         };
+        let excel: Vec<_> = manifest.references.iter().filter(|own| is_descriptor_reference(own)).cloned().collect();
+        let shared: Vec<_> = references.projects.iter().map(|project| project.stand_in(excel.clone())).collect();
+        for (project, stand_in) in references.projects.iter().zip(&shared) {
+            manifest.references.push(project.reference());
+            manifest.reference_projects.push(calcforms_calcvba_adapter::office::library_as_reference(stand_in));
+        }
         let descriptor_resolver = crate::descriptor::DescriptorTypeLibResolver {
             has_workbook: events,
             events: document_events,
@@ -358,19 +395,23 @@ impl Module {
                     guarded,
                 };
                 let references = std::sync::Arc::new(references);
-                match &library {
-                    Some(library) => calcvba_host::Module::load_project_graph_for_debugging(
-                        &[library.clone(), manifest.clone()],
-                        references,
-                        mode,
-                    ),
-                    None => calcvba_host::Module::load_project_for_debugging(manifest, references, mode),
+                let closure: Vec<_> = library.iter().chain(&shared).chain([manifest]).cloned().collect();
+                match closure.len() {
+                    1 => calcvba_host::Module::load_project_for_debugging(manifest, references, mode),
+                    _ => calcvba_host::Module::load_project_graph_for_debugging(&closure, references, mode),
                 }
-            } else if calcforms {
+            } else if calcforms || !shared.is_empty() {
+                let mut images = Vec::new();
+                for project in &shared {
+                    let compiled = calcvba_host::Module::load_project_with_portability(project, resolver, mode).map_err(engine_error)?;
+                    images.push(compiled.to_image().map_err(engine_error)?);
+                }
+                let compiled: Vec<&[u8]> = calcforms.then(calcforms_calcvba_adapter::office::library_image).into_iter()
+                    .chain(images.iter().map(Vec::as_slice)).collect();
                 let load = || {
                     calcvba_host::Module::load_project_with_compiled_references(
                         manifest,
-                        &[calcforms_calcvba_adapter::office::library_image()],
+                        &compiled,
                         resolver,
                         mode,
                     )
