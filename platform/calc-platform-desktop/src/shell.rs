@@ -133,9 +133,15 @@ fn paint_start(hwnd: HWND, look: &StartLook) {
         if dc.is_null() {
             return;
         }
-        let ground = CreateSolidBrush(color(look.ground));
-        FillRect(dc, &RECT { left: 0, top: 0, right: width, bottom: height }, ground);
-        DeleteObject(ground);
+        let fill = |left, top, width, height, filled| {
+            let brush = CreateSolidBrush(color(filled));
+            FillRect(dc, &RECT { left, top, right: left + width, bottom: top + height }, brush);
+            DeleteObject(brush);
+        };
+        fill(0, 0, width, height, look.ground);
+        let (left, top) = ((width - px(place::BAR_WIDTH)) / 2, height / 2 + px(place::BAR_TOP));
+        fill(left, top, px(place::BAR_WIDTH), px(place::BAR_HEIGHT), look.track());
+        fill(left, top, px(place::BAR_FILLED), px(place::BAR_HEIGHT), look.accent);
         let size = px(place::MARK);
         // The program's own icon (icon resource 1). A program without one shows its name alone.
         let icon = LoadImageW(
@@ -702,13 +708,17 @@ mod tests {
             let (left, top) = (width / 2 - 100, height / 2 + place::NAME_TOP);
             let ink = (0..200 * place::NAME_LINE)
                 .any(|at| GetPixel(dc, left + at % 200, top + at / 200) & 0xFF > 200);
+            // The bar, near its two ends.
+            let bar = [10, place::BAR_WIDTH - 10]
+                .map(|at| GetPixel(dc, (width - place::BAR_WIDTH) / 2 + at, height / 2 + place::BAR_TOP + 1));
             ReleaseDC(window, dc);
-            (corner, ink)
+            (corner, ink, bar)
         };
-        assert_eq!(seen(), (0x3C_28_14, true));
+        let whole = (0x3C_28_14, true, [0x00_00_00, 0x55_46_36]);
+        assert_eq!(seen(), whole);
         shell.size(900, 700);
         shell.pump_for(Duration::from_millis(50));
-        assert_eq!(seen(), (0x3C_28_14, true));
+        assert_eq!(seen(), whole);
     }
 
     /// Native-only: a COM-started program sizes its window chain hidden, and shows it when a
