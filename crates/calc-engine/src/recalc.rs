@@ -11549,6 +11549,33 @@ mod kept_result_tests {
         // So is a formula that reads the edited cell itself, and a volatile one.
         assert_eq!(after_edit("5", "7", "=SIGN(A1)", "=B1+0*A1").1, 0);
         assert_eq!(after_edit("5", "7", "=SIGN(A1)", "=B1+0*RAND()").1, 0);
+        // And a D function, whose criteria are formulas.
+        assert_eq!(after_edit("5", "7", "=SIGN(A1)", "=DCOUNT(B1:B3,1,B1:B2)").1, 0);
+    }
+
+    /// After the workbook's date system changes, a formula that is due again gives the new system's date.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn no_result_from_before_another_date_system_is_kept() {
+        use calc_fml::{CalcEnvironment, DateSystem};
+        let mut book = RandomWorkbook::new(0, false, false);
+        for sheet in 0..3 {
+            book.clear(sheet);
+        }
+        book.state.set_environment(Some(CalcEnvironment::dates(DateSystem::System1900)));
+        book.enter(1, 1, "5");
+        book.enter(1, 2, "=SIGN(A1)");
+        book.enter(1, 3, "=DATE(2024,B1,1)");
+        let at = crate::random_workbook::cell(book.sheets[0], 1, 3);
+        for (entry, serial) in [("5", 45292.0), ("7", 43830.0)] {
+            book.enter(1, 1, entry);
+            book.calculate(WorkBudget::UNLIMITED, &mut |_, _, _| {});
+            let Some(FormulaResult::Calculated { value, .. }) = book.state.result(at) else {
+                panic!("the date was not calculated");
+            };
+            assert_eq!(value.as_number(), Some(serial));
+            book.state.set_environment_from_now_on(CalcEnvironment::dates(DateSystem::System1904));
+        }
     }
 
     /// dc-h25d7.9: over random workbooks and edits, with circles, spills, small steps, several threads

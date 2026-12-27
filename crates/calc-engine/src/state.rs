@@ -2195,7 +2195,12 @@ impl EngineState {
     /// Has formulas calculated from now on follow `environment`, and leaves the results there are as they stand: what
     /// Excel does when the workbook's date system changes.
     pub fn set_environment_from_now_on(&mut self, environment: CalcEnvironment) {
-        self.environment = Some(environment.into());
+        let environment = Some(environment.into());
+        if self.environment != environment {
+            self.environment = environment;
+            // A formula that is due again is calculated, also when what it reads is as it was.
+            self.contract.day = self.contract.advance();
+        }
     }
 
     /// Notes that the clock goes to another day, if it does.

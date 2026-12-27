@@ -894,7 +894,8 @@ pub(crate) struct ContractState {
     pub bindings: u64,
     pub coordinates: u64,
     pub facts: u64,
-    /// When the clock last went to another day: a date without its year takes the clock's.
+    /// When the clock last went to another day, as a date without its year takes the clock's, or the
+    /// environment last changed for the formulas calculated from then on. No result from before is kept.
     pub day: u64,
     pub external_inputs: u64,
     pub external_versions: BTreeMap<calc_fml::TopicKey, (calc_fml::RtdLease, u64)>,
