@@ -1,0 +1,64 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-span-rows-last",
+  "shape": [
+    "span"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/formulas/sum-across-multiple-worksheets",
+    "section": "Sum across worksheets",
+    "statement": "A three-dimensional reference aggregates the same coordinates on a span of sheets."
+  },
+  "description": "Insert a row on South only. Compare one 3-D cell, a two-row span and explicit per-sheet references after filling the gap.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=SUM(North:South!B2)",
+          "A2": "=SUM(North:South!B2:B3)",
+          "A3": "=North!B2+East!B2+South!B2",
+          "A4": "=FORMULATEXT(A1)",
+          "A5": "=FORMULATEXT(A2)"
+        }
+      },
+      {
+        "name": "North",
+        "cells": {
+          "B2": 1,
+          "B3": 10
+        }
+      },
+      {
+        "name": "East",
+        "cells": {
+          "B2": 2,
+          "B3": 20
+        }
+      },
+      {
+        "name": "South",
+        "cells": {
+          "B2": 4,
+          "B3": 40
+        }
+      },
+      {
+        "name": "West",
+        "cells": {
+          "B2": 8,
+          "B3": 80
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["insert-rows","South",2,1],
+    ["set","South!B2",32],
+    ["delete-rows","South",3,1],
+    ["set","South!B3",12],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
