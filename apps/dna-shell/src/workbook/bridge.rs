@@ -124,11 +124,29 @@ pub fn formula_bar(session: Session) -> impl IntoView {
     // What is written for the chosen part of a chart, until Enter gives it to the chart.
     let object = move || dna_kit::charts::shown_object(session).filter(|_| session.edit().is_none());
     let draft = RwSignal::new(None::<String>);
+    // Enter gave this to the chart, and the answer is not there yet.
+    let sent = RwSignal::new(None::<String>);
+    let writing = RwSignal::new(false);
     let part = Memo::new(move |_| object().map(|(name, _)| (name, dna_kit::charts::formula_part(session))));
     Effect::new(move |_| {
         part.track();
         draft.set(None);
+        sent.set(None);
     });
+    // A formula that the chart refuses stays to be corrected, as in Excel.
+    Effect::new(move |_| {
+        let idle = matches!(session.seam(), Seam::Idle);
+        let Some(text) = sent.get().filter(|_| idle) else { return };
+        sent.set(None);
+        if untrack(|| session.last_refusal()).is_some() {
+            draft.set(Some(text));
+            if let Some(field) = field.get_untracked() {
+                let _ = field.focus();
+            }
+        }
+    });
+    let takes = Memo::new(move |_| writing.get() && part.get().is_some_and(|(_, part)| part.is_some()));
+    let picks = dna_kit::range_pick::FormulaPicks::new(session, field, takes, move |text| draft.set(Some(text)));
     view! {
         <span class="dna-book-fx" aria-hidden="true">"ƒx"</span>
         <textarea class="dna-book-formula" aria-label="Formula bar" data-dnacalc="formula-bar" node_ref=field
@@ -163,6 +181,9 @@ pub fn formula_bar(session: Session) -> impl IntoView {
                 if untrack(object).is_some() {
                     event.stop_propagation();
                     let enter = event.key() == "Enter" && !event.is_composing();
+                    if picks.key(&dna_kit::session::key_input(&event)) {
+                        return event.prevent_default();
+                    }
                     if !enter && event.key() != "Escape" {
                         return;
                     }
@@ -170,7 +191,10 @@ pub fn formula_bar(session: Session) -> impl IntoView {
                     let written = draft.get_untracked().filter(|_| enter);
                     draft.set(None);
                     if let Some(text) = written {
-                        let _ = session.run(&dna_kit::Invocation { command: dna_kit::commands::CommandId::new("grid.chart-formula"), args: json!(text) });
+                        let command = dna_kit::commands::CommandId::new("grid.chart-formula");
+                        if session.run(&dna_kit::Invocation { command, args: json!(text) }).is_ok() {
+                            sent.set(Some(text));
+                        }
                     }
                     return to_cells(session);
                 }
@@ -189,8 +213,14 @@ pub fn formula_bar(session: Session) -> impl IntoView {
                 }
                 event.stop_propagation();
             }
-            on:focus=move |_| assist.set_focused(true)
-            on:blur=move |_| assist.set_focused(false)
+            on:focus=move |_| {
+                assist.set_focused(true);
+                writing.set(true);
+            }
+            on:blur=move |_| {
+                assist.set_focused(false);
+                writing.set(false);
+            }
             on:keyup=move |event| if !matches!(event.key().as_str(), "ArrowDown" | "ArrowUp" | "Enter" | "Tab" | "Escape") {
                 caret_moved();
             } else {
