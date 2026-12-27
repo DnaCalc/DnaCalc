@@ -1,5 +1,7 @@
 # Numerical fingerprint map
 
+A record of November 2026, no longer renewed. Today's differences from Excel are in `crates/calc-func/differences.tsv`; `docs/maintenance/RESULTS.md` describes them.
+
 Regenerate from DnaCalc-Research, using retained service replies (or asking Excel for missing replies):
 
 ```sh
