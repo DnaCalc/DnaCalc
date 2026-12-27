@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **389 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **401 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 The [48 cases on names and conditional counts](#names-and-conditional-counts)
 expose two differences. Excel includes a named subtotal in an outer total
@@ -23,9 +23,41 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 389 or select a group](#run-from-the-repository-root).
+[Run all 401 or select a group](#run-from-the-repository-root).
 
 ## Further experiments
+
+### Which sheet owns the pending calculation?
+
+All 12 workbooks agree, including 379 readings where DNA Calc kept a
+previous value. These are controls for local and cross-sheet calculation
+in manual mode. [Calculating the readers first](creator-hold-new-child/scenario.json)
+tests whether a not-yet-populated address becomes a dependency after a
+remote spill grows. A [branch switch](creator-hold-switch/scenario.json)
+compares INDEX, IF, INDIRECT and OFFSET against the same stale inputs.
+A [same-value edit](creator-hold-same-number/scenario.json) replaces a
+formula without changing its result, then changes only its new precedent.
+
+```powershell
+cargo xtask scenario --case creator-hold-new-child --case creator-hold-switch --case creator-hold-same-number --out target/sheet-holds
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `6232e37c4` were compared across 12 workbooks and 166 states. Of 1,063 formula readings, 1,063 matched and 0 differed. A fresh Excel session reproduced all 29 states in 2 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Different formula readings |
+|---|---|---|---:|
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-child-only](creator-hold-child-only/scenario.json) | Calculate only the reader of the future child, then only the producer. Edit the start value before a second pass. | 0 |
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-edit-text](creator-hold-edit-text/scenario.json) | Read a changed formula as both text and value after a precedent edit. Force the model formula and the remote reader in different orders. | 0 |
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-named-branch](creator-hold-named-branch/scenario.json) | Retarget a workbook name while the new precedent is dirty. Compare direct, named and name-as-text readers with a model-side calculation. | 0 |
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-new-child](creator-hold-new-child/scenario.json) | Calculate readers before the spill grows and again after it shrinks. Compare a future child, the spill operator and a fixed range. | 0 |
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-other-sheet-block](creator-hold-other-sheet-block/scenario.json) | Grow a spill into a constant, calculate its observers and then clear the obstacle. Check a second sheet calculation after recovery. | 0 |
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-partial-chain](creator-hold-partial-chain/scenario.json) | Refresh only the head of a backwards chain after its readers have calculated, then refresh the tail and compare readers. | 0 |
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-reader-name](creator-hold-reader-name/scenario.json) | Read a remote spill through a defined name and through the direct reference after both sheets have been calculated separately. | 0 |
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-reader-spill](creator-hold-reader-spill/scenario.json) | Pass the remote spill through a second spill that reverses its order. Compare a reader of the final child with a direct SUM. | 0 |
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-reverse](creator-hold-reverse/scenario.json) | Read a remote chain after a single backwards row-major pass. Compare two sheet calculations with an ordinary calculation. | 0 |
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-same-number](creator-hold-same-number/scenario.json) | Replace a formula with a different expression producing the same number. Change the second input and calculate only the new precedent. | 0 |
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-switch](creator-hold-switch/scenario.json) | Switch to a dirty branch on the remote sheet. Contrast INDEX, IF, INDIRECT and OFFSET when the readers are calculated first. | 0 |
+| [Charles Williams / Sheet calculation in manual mode](https://www.decisionmodels.com/calcsecretsg.htm) | [creator-hold-switch-range](creator-hold-switch-range/scenario.json) | Replace the target cell formula while only one reader is current. Compare the result of a single-cell calculation with the sheet result. | 0 |
 
 ### What-if tables and partial calculation
 
@@ -575,13 +607,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 389 cases against saved Excel readings.
+# Replay all 401 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 128 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 325 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 337 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.

@@ -1,0 +1,52 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-hold-same-number",
+  "shape": [
+    "hold"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://www.decisionmodels.com/calcsecretsg.htm",
+    "section": "Sheet calculation in manual mode",
+    "statement": "Calculating one sheet in manual mode can leave dependent formulas on another sheet holding earlier results."
+  },
+  "description": "Replace a formula with a different expression producing the same number. Change the second input and calculate only the new precedent.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 7,
+          "B1": "=A1*10",
+          "B2": "=A2*10",
+          "C1": 1,
+          "D1": "=B1+50"
+        }
+      },
+      {
+        "name": "Out",
+        "cells": {
+          "A1": "=Grid!D1",
+          "B1": "=FORMULATEXT(Grid!D1)",
+          "C1": "=A1+1"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["formula","Grid!D1","=B2"],
+    ["calculate-sheet","Out"],
+    ["set","Grid!A2",8],
+    ["calculate-sheet","Out"],
+    ["calculate-range","Grid!B2"],
+    ["calculate-sheet","Out"],
+    ["calculate-sheet","Grid"],
+    ["calculate-sheet","Out"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
