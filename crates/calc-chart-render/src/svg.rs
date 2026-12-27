@@ -3235,21 +3235,31 @@ fn category_marks(
         }
         _ => {}
     }
-    // A line plot's high-low lines from each category's lowest to its highest value, a line or area plot's drop
-    // lines from each point down to the category axis, and error bars (dc-zjsg.6). Error bars on columns stand at
+    // A line plot's high-low lines from each category's lowest to its highest point, a line or area plot's drop
+    // line from the highest point of each category to the axis, and error bars (dc-zjsg.6). Error bars on columns stand at
     // each column's middle. Those of a plot of shares are not drawn.
     if matches!(plot.kind, ChartKind::Line | ChartKind::Area) && !horizontal {
+        // Where the points stand: stacked ones on those below them.
+        let totals = calc_host::chart::stack_totals(plot);
+        let mut base = vec![0.; count];
+        let points: Vec<Vec<Option<f64>>> = active_series.iter().map(|series| (0..count).map(|j| {
+            let value = series.values.get(j).copied().flatten().filter(|v| scale.position(*v).is_some())?;
+            if plot.stacked {
+                base[j] += value / totals[j];
+            }
+            Some(if plot.stacked { base[j] } else { value })
+        }).collect()).collect();
         for j in 0..count {
-            let values: Vec<f64> = active_series.iter().filter_map(|s| s.values.get(j).copied().flatten()).filter(|v| scale.position(*v).is_some()).collect();
+            let values: Vec<f64> = points.iter().filter_map(|series| series[j]).collect();
             let x = middle_of(j);
             if plot.high_low_lines && plot.kind == ChartKind::Line && values.len() >= 2 {
                 let (low, high) = values.iter().fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(*v), b.max(*v)));
                 let _ = write!(svg, "<line data-dnacalc=\"chart-high-low\" data-point=\"{j}\" x1=\"{x:.1}\" y1=\"{:.1}\" x2=\"{x:.1}\" y2=\"{:.1}\" {}/>", value_at(low), value_at(high), plot_line(&plot.high_low_paint));
             }
             // Up/down bars stand between the first series and the last, filled white where the values go up.
-            let end = |series: Option<&calc_host::chart::SeriesView>| series.and_then(|s| s.values.get(j).copied().flatten()).filter(|v| scale.position(*v).is_some());
-            if plot.up_down_bars && plot.kind == ChartKind::Line && active_series.len() > 1
-                && let (Some(open), Some(close)) = (end(active_series.first()), end(active_series.last()))
+            let end = |series: Option<&Vec<Option<f64>>>| series.and_then(|series| series[j]);
+            if plot.up_down_bars && plot.kind == ChartKind::Line && points.len() > 1
+                && let (Some(open), Some(close)) = (end(points.first()), end(points.last()))
             {
                 let (top, foot, wide) = (value_at(open.max(close)), value_at(open.min(close)), band / 2.5);
                 let (paint, fill) = if close >= open { (&plot.up_paint, "FFFFFF") } else { (&plot.down_paint, "595959") };
@@ -3257,8 +3267,10 @@ fn category_marks(
                 let _ = write!(svg, "<rect data-dnacalc=\"chart-up-down-bar\" data-point=\"{j}\" x=\"{:.1}\" y=\"{top:.1}\" width=\"{wide:.1}\" height=\"{:.1}\" {}/>", x - wide / 2., (foot - top).max(0.75), filled(&edge, Some(&edge), fill));
             }
             if plot.drop_lines {
-                for v in &values {
-                    let _ = write!(svg, "<line data-dnacalc=\"chart-drop-line\" data-point=\"{j}\" x1=\"{x:.1}\" y1=\"{:.1}\" x2=\"{x:.1}\" y2=\"{zero:.1}\" {}/>", value_at(*v), plot_line(&plot.drop_paint));
+                // One line for all the points on a side of the axis. Its dashes begin at the axis (Excel 16.0.20729).
+                let ends = values.iter().map(|value| value_at(*value)).fold((zero, zero), |(top, foot), y| (top.min(y), foot.max(y)));
+                for end in [ends.0, ends.1].into_iter().filter(|end| *end != zero) {
+                    let _ = write!(svg, "<line data-dnacalc=\"chart-drop-line\" data-point=\"{j}\" x1=\"{x:.1}\" y1=\"{zero:.1}\" x2=\"{x:.1}\" y2=\"{end:.1}\" {}/>", plot_line(&plot.drop_paint));
                 }
             }
         }
@@ -4969,9 +4981,9 @@ mod tests {
         let scatter = svg("Scatter exp");
         assert_eq!(count(&scatter, "data-dnacalc=\"chart-trendline\""), 1);
         assert!(scatter.contains("stroke=\"#FF0000\" stroke-width=\"2\" stroke-dasharray"), "{scatter}");
-        // Drop lines (ten points), high-low lines (five days) and error bars (dc-zjsg.6).
+        // Drop lines (one for each day), high-low lines (five days) and error bars (dc-zjsg.6).
         let drops = svg("Line drops");
-        assert_eq!((count(&drops, "chart-drop-line"), count(&drops, "chart-high-low"), count(&drops, "chart-error-bar")), (10, 5, 10));
+        assert_eq!((count(&drops, "chart-drop-line"), count(&drops, "chart-high-low"), count(&drops, "chart-error-bar")), (5, 5, 10));
         let line = charts.iter().find(|c| c.name == "Line drops").unwrap();
         let fixed = error_extents(&line.plots[0].series[0].error_bars[0], &[Some(10.0), None]);
         assert_eq!(fixed, vec![Some((9.0, 11.0, 10.0)), None]);
@@ -6640,6 +6652,38 @@ mod ui29_chart_tests {
         let edits = book.prepare_new_chart(first_cells(&book, 7, width), kind, first_cells(&book, 30, 12)).unwrap();
         assert!(book.dispatch(SkinIntent::Edit { edits }).accepted(), "{kind}");
         if from_file { opened(written(&mut book).unwrap()) } else { book }
+    }
+
+    /// Excel 16.0.20729 draws one drop line in each category, from its highest point, and its dashes begin at the axis. In a
+    /// stacked chart the points stand on those below them, and the lines and bars between points follow.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_zjsg_6__drop_lines_reach_the_highest_point_as_it_is_drawn() {
+        let book = newer_chart("line", 3, false);
+        let sheet = book.host().sheets()[0].id();
+        let mut chart = book.host().charts(sheet).0.remove(0);
+        let plot = &mut chart.plots[0];
+        (plot.drop_lines, plot.high_low_lines, plot.up_down_bars) = (true, true, true);
+        plot.drop_paint.dash = Some("dash".into());
+        let tags = |svg: &str, what: &str| svg.split('<').filter(|tag| tag.contains(what)).map(str::to_owned).collect::<Vec<_>>();
+        for (stacked, percent) in [(false, false), (true, false), (true, true)] {
+            (chart.plots[0].stacked, chart.plots[0].percent) = (stacked, percent);
+            let svg = chart_svg(&chart, 480., 288.);
+            let heights: Vec<Vec<f64>> = tags(&svg, "stroke-linejoin").iter().map(|line| {
+                let way = line.split(" d=\"").nth(1).unwrap().split('"').next().unwrap();
+                way.split(['M', 'L']).skip(1).map(|at| at.split_whitespace().nth(1).unwrap().parse().unwrap()).collect()
+            }).collect();
+            assert_eq!(heights.len(), 2, "{svg}");
+            let (drops, spans) = (tags(&svg, "chart-drop-line"), tags(&svg, "chart-high-low"));
+            assert_eq!((drops.len(), spans.len()), (6, 6));
+            for at in 0..6 {
+                let (top, foot) = (heights[0][at].min(heights[1][at]), heights[0][at].max(heights[1][at]));
+                assert!((attribute(&drops[at], "y2") - top).abs() < 0.11 && attribute(&drops[at], "y1") > foot, "{stacked} {percent} {at}: {} {heights:?}", drops[at]);
+                assert!((attribute(&spans[at], "y2") - top).abs() < 0.11 && (attribute(&spans[at], "y1") - foot).abs() < 0.11, "{}", spans[at]);
+            }
+            let first = tags(&svg, "chart-up-down-bar")[0].to_owned();
+            assert!((attribute(&first, "y") - heights[0][0].min(heights[1][0])).abs() < 0.11, "{first}");
+        }
     }
 
     /// The first chart of the test workbook: columns of North and South over six months.

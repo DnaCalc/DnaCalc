@@ -275,6 +275,16 @@ fn picture(id: &str) -> &'static str {
     }
 }
 
+/// The forms of the File page, each with its name, as they are with these properties of the file. `list` is the room of
+/// the commands and `part` that beside them, in points. For tests that look at what is drawn without a page.
+pub fn forms(session: Session, list: (f64, f64), part: (f64, f64), properties: Answer<WorkbookProperties>) -> [(&'static str, Form); 3] {
+    leptos::prelude::untrack(|| [
+        ("commands", items(session, list)),
+        ("workbook", info(session, part, Live::Ready(properties))),
+        ("options", options_part(session, part)),
+    ])
+}
+
 fn items(session: Session, size: (f64, f64)) -> Form {
     let mut column = Column::new(size.0, EDGE);
     let button = |id: &str, caption: &str, y: f64| Control {
