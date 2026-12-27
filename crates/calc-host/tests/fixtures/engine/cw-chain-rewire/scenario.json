@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-chain-rewire",
+  "shape": [
+    "chain"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://www.decisionmodels.com/calcsecretsc.htm",
+    "section": "Forward References",
+    "statement": "A formula may need a precedent that lies later in the current calculation sequence."
+  },
+  "description": "Invert the direction of a chain without introducing a cycle. Compare partial calculation with a fresh dependency rebuild.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=A2+1",
+          "A2": "=A3*2",
+          "A3": 3,
+          "B1": "=SUM(A1:A3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set", "Grid!A3", 7],
+    ["calc-mode", "manual"],
+    ["set", "Grid!A1", 5],
+    ["formula", "Grid!A2", "=A1/3"],
+    ["formula", "Grid!A3", "=A2+1"],
+    ["calculate-range", "Grid!A1:A3"],
+    ["calculate"],
+    ["set", "Grid!A1", 11],
+    ["calc-mode", "automatic"],
+    ["calculate-rebuild"]
+  ]
+}

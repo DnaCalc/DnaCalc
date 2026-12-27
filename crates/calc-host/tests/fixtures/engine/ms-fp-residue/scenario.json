@@ -1,0 +1,58 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fp-residue",
+  "shape": [
+    "fp"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/troubleshoot/excel/floating-point-arithmetic-inaccurate-result",
+    "section": "Example when a value reaches zero",
+    "statement": "Excel can compensate for near cancellation in addition and subtraction."
+  },
+  "description": "Compare terminal subtraction, nested subtraction, a stored intermediate and SUM. Move the last operand by one binary64 step using exact input bits.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0.1,
+          "A2": 0.2,
+          "A3": 0.3,
+          "B1": "=A1+A2-A3",
+          "B2": "=(A1+A2-A3)*1",
+          "B3": "=A1+A2",
+          "B4": "=B3-A3",
+          "B5": "=SUM(A1,A2,-A3)",
+          "B6": "=A1+A2=A3",
+          "B7": "=SIGN(A1+A2-A3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    [
+      "set",
+      "Grid!A3",
+      {
+        "bits": "3fd3333333333334"
+      }
+    ],
+    [
+      "set",
+      "Grid!A3",
+      {
+        "bits": "3fd3333333333332"
+      }
+    ],
+    [
+      "set",
+      "Grid!A3",
+      {
+        "bits": "3fd3333333333333"
+      }
+    ],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

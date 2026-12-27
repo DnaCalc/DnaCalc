@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dirty-branch",
+  "shape": [
+    "dirty"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation",
+    "section": "Dependence, Dirty Cells, and Recalculated Cells",
+    "statement": "The dependency chain must accommodate newly required precedents."
+  },
+  "description": "Toggle a selector while both branches are dirty. Move an error between the active and inactive branches and recover through an upstream edit.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": true,
+          "A2": 5,
+          "A3": 0,
+          "B1": "=IF(A1,C1,C2)",
+          "C1": "=10/A2",
+          "C2": "=10/A3",
+          "D1": "=IFERROR(B1,-99)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode", "manual"],
+    ["set", "Grid!A2", 0],
+    ["set", "Grid!A3", 4],
+    ["set", "Grid!A1", false],
+    ["calculate"],
+    ["set", "Grid!A1", true],
+    ["calculate"],
+    ["set", "Grid!A2", 2],
+    ["calc-mode", "automatic"],
+    ["set", "Grid!A3", 0],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fp-ties",
+  "shape": [
+    "fp"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/troubleshoot/excel/floating-point-arithmetic-inaccurate-result",
+    "section": "Precision",
+    "statement": "A small addend can disappear when added to a much larger value."
+  },
+  "description": "Step below, at and above half the spacing at 1. Compare a stored intermediate with an inline expression, then repeat at a negative base.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 53,
+          "B1": "=2^-A2",
+          "B2": "=A1+B1",
+          "B3": "=B2-A1",
+          "B4": "=(A1+B1-A1)*2^A2",
+          "B5": "=SUM(A1,B1,-A1)",
+          "B6": "=A1-B1"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set", "Grid!A2", 54],
+    ["set", "Grid!A2", 52],
+    ["set", "Grid!A2", 51],
+    ["set", "Grid!A1", -1],
+    ["set", "Grid!A2", 53],
+    ["set", "Grid!A2", 54],
+    ["calculate-rebuild"]
+  ]
+}

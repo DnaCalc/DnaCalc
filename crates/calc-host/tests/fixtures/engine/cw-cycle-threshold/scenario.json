@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-cycle-threshold",
+  "shape": [
+    "cycle"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://fastexcel.wordpress.com/2015/09/14/excel-circular-references-calculation-detection-control-and-removal/",
+    "section": "Why circular references are slow to calculate",
+    "statement": "Iteration ends at a maximum pass count or when the largest update is less than the change threshold."
+  },
+  "description": "The first change is exactly 0.5. Compare strict and inclusive stopping, then change the cap and tolerance with the loop open.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "B1": "=IF(A1,(1+B1)/2,0)",
+          "C1": "=1-B1"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      12,
+      0.5
+    ]
+  },
+  "steps": [
+    ["set", "Grid!A1", 1],
+    ["calculate-full"],
+    ["set", "Grid!A1", 0],
+    ["max-change", 0.125],
+    ["set", "Grid!A1", 1],
+    ["set", "Grid!A1", 0],
+    ["max-iterations", 2],
+    ["set", "Grid!A1", 1],
+    ["calculate-full"]
+  ]
+}

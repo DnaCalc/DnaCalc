@@ -1,0 +1,55 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-fp-entry",
+  "shape": [
+    "fp"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/troubleshoot/excel/floating-point-arithmetic-inaccurate-result",
+    "section": "Precision",
+    "statement": "Excel limits significant digits for decimal input."
+  },
+  "description": "Compare text entered as a number with VALUE, a formula literal and an exact numeric assignment adjacent to 2^53. Read the constant and downstream bits.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "B1": "=A1+1",
+          "B2": "=A1-10^15",
+          "B3": "=VALUE(\"1000000000000001\")",
+          "B4": "=1000000000000001",
+          "B5": "=A1=2^53"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["type", "Grid!A1", "1000000000000001"],
+    [
+      "set",
+      "Grid!A1",
+      {
+        "bits": "430c6bf526340008"
+      }
+    ],
+    ["type", "Grid!A1", "9007199254740991"],
+    [
+      "set",
+      "Grid!A1",
+      {
+        "bits": "433fffffffffffff"
+      }
+    ],
+    [
+      "set",
+      "Grid!A1",
+      {
+        "bits": "4340000000000000"
+      }
+    ],
+    ["calculate-full"]
+  ]
+}

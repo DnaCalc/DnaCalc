@@ -37,6 +37,26 @@ public static class DnaSessionWindows {
  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc callback, IntPtr state);
  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr hwnd, EnumProc callback, IntPtr state);
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd,System.Text.StringBuilder name,int count);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd,System.Text.StringBuilder text,int count);
+ [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd,uint msg,IntPtr w,IntPtr l);
+ // Only the EXCatalog ribbon error on the freshly launched instance. No
+ // generic dialog handling, keystrokes, security prompts or add-in changes.
+ public static bool CloseCatalogError(int processId) {
+  bool closed=false;
+  EnumWindows((h,state)=>{
+   GetWindowThreadProcessId(h,out uint owner);
+   if(owner!=processId)return true;
+   var text=new System.Text.StringBuilder(256);
+   GetClassName(h,text,text.Capacity);
+   if(text.ToString()!="NUIDialog")return true;
+   GetWindowText(h,text,text.Capacity);
+   if(!System.Text.RegularExpressions.Regex.IsMatch(text.ToString(),
+     @"^Custom UI Runtime Error in [0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}_EXCatalog$"))return true;
+   closed=PostMessage(h,0x10,IntPtr.Zero,IntPtr.Zero); // WM_CLOSE
+   return false;
+  },IntPtr.Zero);
+  return closed;
+ }
  [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr hwnd,uint objectId,ref Guid iid,[MarshalAs(UnmanagedType.Interface)] out object result);
  public static object NativeWindow(int processId) {
   object result=null;
@@ -247,6 +267,15 @@ function Start-Owned([string]$Reason) {
         }
         $nativeWindow=[DnaSessionWindows]::NativeWindow($newPid)
         if($null -eq $nativeWindow){Start-Sleep -Milliseconds 100}
+    }
+    if ($env:DNACALC_EXCEL_DISMISS_CATALOG_ERROR -eq '1') {
+        # Excel may expose EXCEL7 just before the notice blocks COM calls.
+        for ($attempt=0; $attempt -lt 30 -and !$process.HasExited; $attempt++) {
+            if ([DnaSessionWindows]::CloseCatalogError($newPid)) {
+                Event 'closed-excatalog-ui-error' $script:owned
+            }
+            Start-Sleep -Milliseconds 100
+        }
     }
     $a=$nativeWindow.Application
     [uint32]$boundPid=0

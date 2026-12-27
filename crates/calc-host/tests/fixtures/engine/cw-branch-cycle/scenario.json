@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-branch-cycle",
+  "shape": [
+    "branch"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://fastexcel.wordpress.com/2023/01/03/short-circuiting-excel-formulas-if-choose-ifs-and-switch/",
+    "section": "Scalar IF, CHOOSE, IFS and SWITCH",
+    "statement": "IF and CHOOSE can skip unused expressions while IFS and SWITCH can evaluate them."
+  },
+  "description": "Put each self-reference behind an unselected branch. Compare the four visible results with iteration off, then enable a bounded loop and reset it.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "B1": "=IF(A1=0,11,B1+1)",
+          "B2": "=CHOOSE(A1+1,12,B2+1)",
+          "B3": "=IFS(A1=0,13,TRUE,B3+1)",
+          "B4": "=SWITCH(A1,0,14,B4+1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["max-iterations", 1],
+    ["iteration", true],
+    ["set", "Grid!A1", 1],
+    ["calculate"],
+    ["set", "Grid!A1", 0],
+    ["iteration", false],
+    ["calculate-full"]
+  ]
+}

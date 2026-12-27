@@ -12,15 +12,18 @@
 //! * the transcendental instructions `F2XM1`, `FYL2X`, `FPATAN`, `FPTAN`, `FSIN` and `FCOS`, as
 //!   the exact function of their extended operands rounded once to the precision field. The
 //!   value is formed in a 128-bit software float (series after argument reduction) whose error
-//!   is far below the 64-bit rounding step.
+//!   is far below the 64-bit rounding step;
+//! * the same instructions as an Intel and as an AMD processor answer them (`intel`, `amd`),
+//!   with each maker's reduction, tables, polynomials and roundings in between.
 //!
 //! The hardware transcendental instructions are microcode, not specified to round correctly; the
 //! module tests measure where the exact-then-rounded form and the hardware differ, operation by
 //! operation and chain by chain (see `tests`).
 //!
 //! # Range
-//! Results stay inside the extended exponent range in every chain Excel runs; an extended result
-//! below `2^-16382` is flushed to zero (the hardware would give an extended subnormal), and
+//! Results stay inside the normal extended exponent range in every chain Excel runs. The Intel
+//! transcendental value models also handle extended subnormal results. Other operations flush
+//! extended results below `2^-16382` to zero.
 //! `FPREM1` reduces in one exact step whatever the exponent difference (the hardware reports the
 //! quotient bits of its last partial step, which can differ when the difference is 64 or more).
 
@@ -1467,14 +1470,13 @@ pub fn exact_cos(x: &Ext80) -> Option<Exact128> {
 }
 
 // ---------------------------------------------------------------------------------------------
-// The vendor models of the four microcoded instructions (dc-gj1cr.9, docs/x87-atlas).
+// The vendor models (dc-gj1cr.9, docs/x87-atlas).
 // ---------------------------------------------------------------------------------------------
 //
-// `F2XM1`, `FYL2X`, `FPATAN` and `FPTAN` are the instructions Excel's chains reach whose last
-// bit the manuals do not fix and on which Intel and AMD differ. Each vendor module answers them
-// as that vendor's processors do, as far as the x87 atlas has measured; everything not yet
-// measured is the exact value rounded once, the first guess. Each function's comment gives its
-// measured state as rows equal of rows run per host class.
+// Excel's chains reach F2XM1, FYL2X, FPATAN and FPTAN. The manuals leave
+// their last bits open and Intel and AMD can differ. The Intel module also
+// models FSIN, FCOS, FSINCOS and FYL2XP1 for the atlas. The measurements
+// by instruction and host are in docs/x87-atlas/CLAIMS.md.
 
 /// The control word a vendor model rounds a transcendental result under. The hardware ignores
 /// the precision-control field for these instructions and rounds to 64 bits: measured on
@@ -1483,6 +1485,47 @@ pub fn exact_cos(x: &Ext80) -> Option<Exact128> {
 /// 6.2.3.2). Rounding control is honoured (measured on INTEL-6-60).
 fn transcendental_cw(cw: u16) -> u16 {
     cw | 0x0300
+}
+
+/// Check the raw encoding before unpacking normalizes the integer bit.
+/// On INTEL-6-60 an unsupported encoding wins over either NaN. Of two
+/// NaNs, a quiet one wins, then the greater payload, then the positive
+/// sign. Quiet the selected NaN only after comparing the significands.
+fn intel_nan<const N: usize>(inputs: [&Ext80; N]) -> Option<Ext80> {
+    let mut best = None;
+    for x in inputs {
+        let se = u16::from_le_bytes([x.0[8], x.0[9]]);
+        let e = se & 0x7fff;
+        if e != 0 && x.0[7] & 0x80 == 0 {
+            return Some(indefinite());
+        }
+        if e == 0x7fff {
+            let sig = u64::from_le_bytes(x.0[..8].try_into().unwrap());
+            if sig != 1 << 63 {
+                best = best.max(Some((sig, se >> 15 == 0)));
+            }
+        }
+    }
+    best.map(|(sig, positive)| pack_raw(!positive, 0x7fff, sig | (1 << 62)))
+}
+
+/// Round once to the extended format, including subnormal results, for
+/// Intel transcendentals. The precision control field does not apply.
+fn round_intel(neg: bool, e: i32, m: u128, sticky: bool, cw: u16) -> Ext80 {
+    let rc = rc_of(cw);
+    if e < 1 - BIAS {
+        // A carry out of the 63 fraction bits makes the least normal.
+        let shift = 64 + (1 - BIAS - e) as u32;
+        let sig = round_shift(m, shift, sticky, neg, rc) as u64;
+        return pack_raw(neg, (sig >> 63) as u16, sig);
+    }
+    if e > BIAS {
+        return match (rc, neg) {
+            (Rc::Zero, _) | (Rc::Down, false) | (Rc::Up, true) => pack_raw(neg, 0x7ffe, u64::MAX),
+            _ => inf(neg),
+        };
+    }
+    round_pack(neg, e, m, sticky, 64, rc)
 }
 
 /// `FYL2X` as `log2(x)` cut toward zero to its `bits` leading bits, multiplied by `y` exactly,
@@ -1502,21 +1545,24 @@ fn fyl2x_log2_chopped(y: &Ext80, x: &Ext80, cw: u16, bits: u32) -> Ext80 {
 const LOG2E_NEAR67: Big = Big { neg: false, e: 0, m: 0xB8AA_3B29_5C17_F0BB_C000_0000_0000_0000 };
 
 /// The Intel FYL2X polynomial from 7/8 to 9/8: with `s = 2 log2(e) z` and `w = s^2`, the terms of
-/// `2 log2(e) atanh(z) = s (1 + c0 w + c1 w^2 + ...)`, fitted on INTEL-6-207 (dc-gj1cr.5).
+/// `2 log2(e) atanh(z) = s (1 + c0 w + c1 w^2 + ...)`. The fit on INTEL-6-207
+/// is refined by the FYL2X and FYL2XP1 probes on INTEL-6-60 (dc-gj1cr.5 and .8).
 const FYL2X_INTEL_NEAR_ONE: [Big; 6] = [
     Big { neg: false, e: -5, m: 0xA3FE_9FFD_641D_A2E9_2000_0000_0000_0000 },
-    Big { neg: false, e: -9, m: 0xBD19_A0FD_6304_E869_8000_0000_0000_0000 },
-    Big { neg: false, e: -12, m: 0x81CA_80C3_64DB_ADA7_4000_0000_0000_0000 },
-    Big { neg: false, e: -16, m: 0xC201_14D2_C4F7_BBDF_0000_0000_0000_0000 },
-    Big { neg: false, e: -19, m: 0x9883_CD9D_A538_C0DF_C000_0000_0000_0000 },
-    Big { neg: false, e: -23, m: 0xFB5B_A9D6_1BDC_5862_A000_0000_0000_0000 },
+    Big { neg: false, e: -9, m: 0xBD19_A0FD_6304_E869_4000_0000_0000_0000 },
+    Big { neg: false, e: -12, m: 0x81CA_80C3_64DB_ADB8_4000_0000_0000_0000 },
+    Big { neg: false, e: -16, m: 0xC201_14D2_C4F9_25F7_2000_0000_0000_0000 },
+    Big { neg: false, e: -19, m: 0x9883_CD9D_A50F_448D_0000_0000_0000_0000 },
+    Big { neg: false, e: -23, m: 0xFB5B_A9D4_787F_DCC4_0000_0000_0000_0000 },
 ];
 
-/// The same polynomial for the Intel FYL2X table path, where `|z| <= 1/144`.
+/// Table correction divided by z cubed, in the unscaled quotient.
+/// A minimax fit gave starting values. Measurements near both Horner
+/// midpoints on INTEL-6-60 refined the two higher terms (dc-gj1cr.5, .8).
 const FYL2X_INTEL_TABLE: [Big; 3] = [
-    Big { neg: false, e: -5, m: 0xA3FE_9FFD_6421_0FF1_0000_0000_0000_0000 },
-    Big { neg: false, e: -9, m: 0xBD19_A0F4_CEF6_44FA_2000_0000_0000_0000 },
-    Big { neg: false, e: -12, m: 0x81CD_BC9C_C571_E1C5_2000_0000_0000_0000 },
+    Big { neg: false, e: -1, m: 0xF638_4EE1_D025_0F82_2000_0000_0000_0000 },
+    Big { neg: false, e: -1, m: 0x93BB_6280_C94B_A617_A000_0000_0000_0000 },
+    Big { neg: false, e: -2, m: 0xD310_F370_F269_E25C_0000_0000_0000_0000 },
 ];
 
 /// `log2((2j + 65) / 64)`: the Intel FYL2X table, one entry for each 1/32 of `[1, 2)`.
@@ -1579,58 +1625,62 @@ fn near64(b: Big) -> Big {
 }
 
 /// `s (c0 w + c1 w^2 + ...)`, `w = s^2`, in the steps the Intel processor takes: the even and
-/// the odd terms apart, each 64-bit operand times a 67-bit one, products cut to 67 bits, sums
-/// rounded to 64.
-fn fyl2x_intel_series(s: Big, c: &[Big]) -> Big {
-    let s64 = Big {
-        m: s.m >> 64 << 64,
-        ..s
-    };
+/// the odd terms apart, products cut to 67 bits (the fourth power keeps all 67), sums rounded
+/// to 64.
+fn fyl2x_intel_series(s: Big) -> Big {
+    let s64 = Big { m: s.m >> 64 << 64, ..s };
     let w = near64(s.mul(s64));
-    let w2 = near64(w.mul(w));
-    let horner = |first: usize| {
-        let mut terms = c[first..].iter().step_by(2).rev();
-        let last = *terms.next().expect("each half of the series has a term");
-        terms.fold(last, |sum, &c| near64(cut67(w2.mul(sum)).add(c)))
-    };
-    let (even, odd) = (horner(0), horner(1));
-    let q = near64(cut67(w.mul(even)).add(cut67(w.mul(cut67(w.mul(odd))))));
+    let w2 = cut67(w.mul(w));
+    let c = &FYL2X_INTEL_NEAR_ONE;
+    let even = intel_poly(w2, &[c[0], c[2], c[4]]);
+    let odd = intel_poly(w2, &[c[1], c[3], c[5]]);
+    let q = near64(cut67(w.mul(even)).add(cut67(w2.mul(odd))));
     s.mul(q)
 }
 
 /// `log2(x)` as the Intel FYL2X forms it before it multiplies by `y`: 67 bits, `x` positive,
 /// finite and not 1. Found on INTEL-6-207, where the choice of `y` makes every one of those 67
-/// bits visible: 22 of 64,000,000 random `x` differ (dc-gj1cr.5, docs/x87-atlas/CLAIMS.md).
+/// bits visible. INTEL-6-60 probes of the near-one path refine the fourth
+/// power and the coefficients (dc-gj1cr.5 and .8, docs/x87-atlas/CLAIMS.md).
+/// The table path uses the unscaled quotient for the correction.
 fn fyl2x_intel_log2(x: &Unpacked) -> Big {
     let one = Big::from_u64(1);
     let near_one = (x.exp == -1 && x.sig >= 0xE000_0000_0000_0000)
         || (x.exp == 0 && x.sig < 0x9000_0000_0000_0000);
+    let arg = Big::from_unpacked(x);
     if near_one {
-        // z = f / (2 + f), and s = 2 log2(e) z comes from f log2(e) (1 - z).
-        let f = Big::from_unpacked(x).sub(one);
-        let a = cut67(f.mul(LOG2E_NEAR67));
-        let z = f.div(f.add(Big::from_u64(2)));
-        let s = cut67(a.sub(a.mul(z)));
-        return cut67(s.add(fyl2x_intel_series(s, &FYL2X_INTEL_NEAR_ONE)));
+        fyl2x_intel_near_one(arg.sub(one), arg.add(one))
+    } else {
+        fyl2x_intel_table(arg)
     }
-    // x = 2^k m; m against the middle c of its 1/32 of [1, 2): z = (m - c) / (m + c) in 64-bit
-    // steps, log2(m) = log2(c) + 2 log2(e) atanh(z).
-    let m = Big {
-        neg: false,
-        e: 0,
-        m: (x.sig as u128) << 64,
-    };
-    let j = (x.sig >> 58) as usize & 31;
+}
+
+/// For log2(1 + f) take the full f in the first product. The reduction
+/// uses the difference between the supplied denominator and two.
+fn fyl2x_intel_near_one(f: Big, denominator: Big) -> Big {
+    let a = cut67(f.mul(LOG2E_NEAR67));
+    let z = denominator.sub(Big::from_u64(2)).div(denominator);
+    let s = cut67(a.sub(a.mul(z)));
+    cut67(s.add(fyl2x_intel_series(s)))
+}
+
+/// x = 2^k m. The middle c of m's 1/32 of [1, 2) gives z = (m - c) / (m + c)
+/// in 64-bit steps. log2(m) = log2(c) + 2 log2(e) atanh(z).
+fn fyl2x_intel_table(x: Big) -> Big {
+    let m = Big { e: 0, ..x };
+    let j = (m.m >> 122) as usize & 31;
     let c = Big::from_u64(2 * j as u64 + 65).scale2(-6);
     let z = near64(m.sub(c).div(near64(m.add(c))));
     let b = if z.is_zero() {
         z
     } else {
         let s = cut67(z.mul(LOG2E_NEAR67).scale2(1));
-        near64(s.add(cut67(fyl2x_intel_series(s, &FYL2X_INTEL_TABLE))))
+        let w = cut67(z.mul(z));
+        let q = cut67(w.mul(intel_poly(w, &FYL2X_INTEL_TABLE)));
+        near64(s.add(cut67(z.mul(q))))
     };
-    let k = Big::from_u64(x.exp.unsigned_abs() as u64);
-    let table = FYL2X_INTEL_LOG2[j].add(if x.exp < 0 { k.neg() } else { k });
+    let k = Big::from_u64(x.e.unsigned_abs() as u64);
+    let table = FYL2X_INTEL_LOG2[j].add(if x.e < 0 { k.neg() } else { k });
     // The table's part below its 67 bits joins the small term first.
     let high = cut67(table);
     cut67(high.add(cut67(table.sub(high).add(b))))
@@ -1638,16 +1688,61 @@ fn fyl2x_intel_log2(x: &Unpacked) -> Big {
 
 /// The Intel FYL2X: [`fyl2x_intel_log2`] times `y` exactly, rounded once.
 fn fyl2x_intel(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
+    if let Some(nan) = intel_nan([y, x]) {
+        return nan;
+    }
     let (yu, xu) = (unpack(y), unpack(x));
     let one = xu.exp == 0 && xu.sig == 1 << 63;
     if yu.class != Class::Finite || xu.class != Class::Finite || xu.neg || one {
         return ext_fyl2x(y, x, cw);
     }
-    fyl2x_times_cut(&yu, fyl2x_intel_log2(&xu), cw, 67)
+    fyl2x_times_intel(&yu, fyl2x_intel_log2(&xu), cw)
+}
+
+/// Intel FYL2XP1. Near zero, forming 2 + x at 67 bits can lose low bits
+/// of x before the division. From 1/8 in magnitude, 1 + x goes straight
+/// into the FYL2X table, with all 67 bits retained (dc-gj1cr.8).
+fn fyl2xp1_intel(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
+    if let Some(nan) = intel_nan([y, x]) {
+        return nan;
+    }
+    let (yu, xu) = (unpack(y), unpack(x));
+    if yu.class == Class::Inf || xu.class == Class::Inf {
+        if xu.class == Class::Inf && xu.neg || yu.class == Class::Zero || xu.class == Class::Zero {
+            return indefinite();
+        }
+        return inf(yu.neg != xu.neg);
+    }
+    if yu.class == Class::Zero || xu.class == Class::Zero {
+        return zero(yu.neg != xu.neg);
+    }
+    if xu.neg && xu.exp >= 0 {
+        // Beyond the documented range Intel returns x for x <= -1.
+        return *x;
+    }
+    let f = Big::from_unpacked(&xu);
+    let log2 = if xu.exp < -3 {
+        let denominator = cut67(big_add_exact(Big::from_u64(2), f).0);
+        fyl2x_intel_near_one(f, denominator)
+    } else {
+        fyl2x_intel_table(cut67(Big::from_u64(1).add(f)))
+    };
+    fyl2x_times_intel(&yu, log2, cw)
 }
 
 /// `log2` cut toward zero to its `bits` leading bits, times `y` exactly, rounded once.
 fn fyl2x_times_cut(yu: &Unpacked, log2: Big, cw: u16, bits: u32) -> Ext80 {
+    let (e, m, sticky) = fyl2x_product(yu, log2, bits);
+    round_pack(yu.neg != log2.neg, e, m, sticky, precision_of(cw), rc_of(cw))
+}
+
+fn fyl2x_times_intel(yu: &Unpacked, log2: Big, cw: u16) -> Ext80 {
+    let (e, m, sticky) = fyl2x_product(yu, log2, 67);
+    round_intel(yu.neg != log2.neg, e, m, sticky, cw)
+}
+
+/// Normalized exponent, significand and sticky bit before the final rounding.
+fn fyl2x_product(yu: &Unpacked, log2: Big, bits: u32) -> (i32, u128, bool) {
     // The cut logarithm is `l * 2^(log2.e + 1 - bits)`, `l` an integer of `bits` bits.
     let l = log2.m >> (128 - bits);
     // The exact product `yu.sig * l`, up to `64 + bits` bits, as two 128-bit halves.
@@ -1668,14 +1763,7 @@ fn fyl2x_times_cut(yu: &Unpacked, log2: Big, cw: u16, bits: u32) -> Ext80 {
     };
     // value = product * 2^(yu.exp - 63 + log2.e + 1 - bits), leading bit at `top`.
     let e = top + yu.exp + log2.e - 62 - bits as i32;
-    round_pack(
-        yu.neg != log2.neg,
-        e,
-        m,
-        sticky,
-        precision_of(cw),
-        rc_of(cw),
-    )
+    (e, m, sticky)
 }
 
 /// Round a Big intermediate to 68 significant bits, nearest-even.
@@ -1758,17 +1846,67 @@ fn fyl2x_amd(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
 /// ln 2 as the Intel F2XM1 shape multiplies by it: `0xB17217F7D1CF79ABC * 2^-68`.
 const LN2_F2XM1_INTEL: u128 = 0xB172_17F7_D1CF_79AB_C000_0000_0000_0000;
 
+/// The Intel F2XM1 series below 1/4, `e^t - 1 = t + t^2/2 + c3 t^3 + ... + c12 t^12`: the odd
+/// coefficients c3 to c11, 67 bits each. The INTEL-6-207 fit is refined by
+/// the rounding intervals on INTEL-6-60 (dc-gj1cr.4, docs/x87-atlas/CLAIMS.md).
+const F2XM1_INTEL_ODD: [Big; 5] = [
+    Big { neg: false, e: -3, m: 0xAAAA_AAAA_AAAA_AAB1_C000_0000_0000_0000 },
+    Big { neg: false, e: -7, m: 0x8888_8888_8887_B6C4_2000_0000_0000_0000 },
+    Big { neg: false, e: -13, m: 0xD00D_00D0_2C76_8832_8000_0000_0000_0000 },
+    Big { neg: false, e: -19, m: 0xB8EF_1B1C_0709_8E75_6000_0000_0000_0000 },
+    Big { neg: false, e: -26, m: 0xD751_6CB6_81F3_81E4_6000_0000_0000_0000 },
+];
+
+/// The even coefficients c4 to c12 of the same series.
+const F2XM1_INTEL_EVEN: [Big; 5] = [
+    Big { neg: false, e: -5, m: 0xAAAA_AAAA_AAAA_AAB1_6000_0000_0000_0000 },
+    Big { neg: false, e: -10, m: 0xB60B_60B6_0B5F_A85E_8000_0000_0000_0000 },
+    Big { neg: false, e: -16, m: 0xD00D_00D0_2BA3_6DB1_4000_0000_0000_0000 },
+    Big { neg: false, e: -22, m: 0x93F2_7C1D_E83A_C10B_E000_0000_0000_0000 },
+    Big { neg: false, e: -29, m: 0x8F8B_6D2B_A1A2_7590_A000_0000_0000_0000 },
+];
+
+/// Horner's rule in the Intel series. Only the leading coefficient enters a product
+/// at its full precision. Each subsequent sum is a 64-bit multiplier operand.
+fn intel_poly(z: Big, c: &[Big]) -> Big {
+    let (&last, rest) = c.split_last().expect("nonempty polynomial");
+    rest.iter().rev().fold(last, |sum, &c| near64(cut67(z.mul(sum)).add(c)))
+}
+
+/// A value rounded to 64 bits, to nearest, ties away from zero.
+fn away64(b: Big) -> Big {
+    match (b.m >> 64) + (b.m >> 63 & 1) {
+        k if k >> 64 == 1 => Big {
+            m: 1 << 127,
+            e: b.e + 1,
+            ..b
+        },
+        k => Big { m: k << 64, ..b },
+    }
+}
+
 /// `F2XM1` as `x * ln 2` cut toward zero to 67 bits, then `t + Q` with Q formed in 64 bits,
 /// rounded once; below 2^-68 in magnitude, `x * ln 2` rounded once; from 1/4 to 1/2 the 1/64
-/// table and from 1/2 to 1 the 1/32 table ([`f2xm1_table64`]); from 1 up, the exact value
-/// rounded once.
+/// table and from 1/2 to 1 the 1/32 table ([`f2xm1_table64`]). At the integer
+/// endpoints 2^x - 1 needs no rounding. Outside the documented range Intel
+/// leaves the finite operand unchanged.
 fn f2xm1_cut67(x: &Ext80, cw: u16) -> Ext80 {
-    let u = unpack(x);
-    if u.class == Class::Finite && (u.exp == -2 || u.exp == -1) {
-        return f2xm1_table64(&u, cw);
+    if let Some(nan) = intel_nan([x]) {
+        return nan;
     }
-    if u.class != Class::Finite || u.exp >= -2 {
+    let u = unpack(x);
+    if u.class != Class::Finite {
         return ext_f2xm1(x, cw);
+    }
+    if u.exp >= 0 {
+        if u.exp == 0 && u.sig == 1 << 63 {
+            let one = ext_one();
+            return ext_sub(&ext_scale(&one, x, cw), &one, cw);
+        }
+        return *x;
+    }
+    if u.exp >= -2 {
+        return f2xm1_table64(&u, cw);
     }
     let ln2 = Big {
         neg: false,
@@ -1779,49 +1917,21 @@ fn f2xm1_cut67(x: &Ext80, cw: u16) -> Ext80 {
     // the exact product cut to 67 bits.
     let t = Big::from_unpacked(&u).mul(ln2);
     if u.exp < -68 {
-        // Below 2^-68 the result is the product itself, rounded once (it has 130 significant
-        // bits, so the cut 128 never sits on a tie).
-        return t.to_ext(cw);
+        // Round the product once. Even a power of two leaves all 66
+        // significant bits of the constant, so a nonzero tail always
+        // follows the rounding bit at the extended precision or below.
+        return round_intel(t.neg, t.e, t.m, true, cw);
     }
-    let t = Big {
-        m: t.m & !((1u128 << 61) - 1),
-        ..t
-    };
-    // e^t - 1 = t + Q: Q is formed as t64 * R, t64 the cut t rounded to 64 bits with ties away
-    // from zero, R = (e^t - 1 - t) / t cut to 68 bits; the product cut to 68 bits, then rounded
-    // to nearest at 64 bits and added to t exactly, then the sum rounded once
-    // (`X87.F2XM1.INTEL-6-60.VALUE-q64-68`).
-    let cut68 = |b: Big| Big {
-        m: b.m & !((1u128 << 60) - 1),
-        ..b
-    };
-    let r = cut68(big_expm1(t).sub(t).div(t));
-    let t64 = {
-        let keep = t.m >> 64;
-        let up = (t.m as u64) >> 63 == 1;
-        match keep + up as u128 {
-            k if k >> 64 == 1 => Big {
-                m: 1 << 127,
-                e: t.e + 1,
-                ..t
-            },
-            k => Big { m: k << 64, ..t },
-        }
-    };
-    let p = cut68(t64.mul(r));
-    let q64 = {
-        let keep = p.m >> 64;
-        let low = p.m as u64;
-        let up = low > 1 << 63 || (low == 1 << 63 && keep & 1 == 1);
-        match keep + up as u128 {
-            k if k >> 64 == 1 => Big {
-                m: 1 << 127,
-                e: p.e + 1,
-                ..p
-            },
-            k => Big { m: k << 64, ..p },
-        }
-    };
+    let t = cut67(t);
+    // e^t - 1 = t + Q, Q = t^2/2 + (the odd terms) + (the even terms), in the processor's steps:
+    // z = t t64 cut to 67 bits (t64: t to 64 bits, ties away from zero), the two halves of the
+    // series apart, every operand of a product that is itself a sum or a product in 64 bits.
+    let t64 = away64(t);
+    let z = cut67(t.mul(t64));
+    let odd = near64(z.mul(intel_poly(z, &F2XM1_INTEL_ODD)));
+    let even = near64(z.mul(intel_poly(z, &F2XM1_INTEL_EVEN)));
+    let tail = near64(cut67(z.mul(even)).add(cut67(t.mul(odd))));
+    let q64 = near64(z.scale2(-1).add(tail));
     let v = t.add(q64);
     // The sum is exact when q64's last bit lies inside v's 128 bits.
     let exact = q64.e - 63 >= v.e - 127;
@@ -2108,23 +2218,33 @@ fn big_round_nearest(b: Big, bits: u32) -> Big {
     }
 }
 
-/// `F2XM1` from 1/4 to 1 in magnitude, the Intel table path: `x = s (c + r)` with
-/// `c = (2j + 1)/128`, `j = floor(64 |x|)` from 1/4 to 1/2 and `c = (2j + 1)/64`,
-/// `j = floor(32 |x|)` from 1/2 to 1, so `|r|` is at most half the spacing; `t = s r C` (C the
-/// 68-bit ln 2 of the small path); the result is `T + cut67(P * RN64(t64 + Q))` rounded once,
-/// with `T = 2^(s c) - 1` rounded to nearest at 67 bits, `P = 1 + T` rounded to nearest at 64
-/// bits, `t64 = t` rounded to 64 bits and `Q = e^t - 1 - t`. Measured on INTEL-6-60
-/// (docs/x87-atlas/CLAIMS.md, dc-gj1cr.4): from 1/4 to 1/2 99,044 of 100,000 random operands
-/// under RN, RD and RU together (exact rounding 93,345); from 1/2 to 1 98,966 of 100,000
-/// (exact rounding 93,453; `X87.F2XM1.INTEL-6-60.VALUE-table-half`).
+/// Table correction, powers 4 and 6. The two successive midpoints of
+/// a + zb and 1/2 + z RN64(a + zb) bound these on INTEL-6-60 (dc-gj1cr.4).
+const F2XM1_TABLE_EVEN: [Big; 2] = [
+    Big { neg: false, e: -5, m: 0xAAAA_AAAA_A72F_FFFA_8000_0000_0000_0000 },
+    Big { neg: false, e: -10, m: 0xB60B_87BA_7203_9D4A_0000_0000_0000_0000 },
+];
+
+/// Known misses remain near simultaneous midpoints of the odd terms.
+/// Powers 3, 5 and 7 fitted to rounding intervals on INTEL-6-60. See dc-gj1cr.4
+/// in docs/x87-atlas/CLAIMS.md for the two separate additions to t.
+const F2XM1_TABLE_ODD: [Big; 3] = [
+    Big { neg: false, e: -3, m: 0xAAAA_AAAA_AAAA_AB09_E000_0000_0000_0000 },
+    Big { neg: false, e: -7, m: 0x8888_8888_84A1_A0BC_2000_0000_0000_0000 },
+    Big { neg: false, e: -13, m: 0xD00D_3112_4FD1_4C63_0000_0000_0000_0000 },
+];
+
+/// `F2XM1` from 1/4 to 1 in magnitude. For `x = s (c + r)`, c is the midpoint of
+/// the interval of width 1/64 below 1/2 or 1/32 above it. Compute `T = 2^(s c) - 1`
+/// to nearest at 67 bits, then add the scaled correction for `s r`.
 fn f2xm1_table64(u: &Unpacked, cw: u16) -> Ext80 {
     // |x| = sig * 2^(exp - 63) with exp -2 or -1: j = sig >> 59 is floor(64 |x|) or
     // floor(32 |x|), in 16..=31, and c = (2j + 1) * 2^(exp - 5) = ((2j + 1) << 58) units.
     let j = u.sig >> 59;
     let c_units = (2 * j + 1) << 58;
-    let r = u.sig as i128 - c_units as i128; // |x| - c in units of 2^(exp - 63), |r| <= 2^57
+    let r = u.sig as i128 - c_units as i128; // |x| - c in units of 2^(exp - 63), |r| <= 2^58
     let sr = if u.neg { -r } else { r };
-    // t = s r C exactly: |r| < 2^58 and C < 2^68, so the product fits in 126 bits.
+    // t = s r C exactly: |r| <= 2^58 and C < 2^68, so the product fits in 126 bits.
     let t = if sr == 0 {
         BIG_ZERO
     } else {
@@ -2136,81 +2256,56 @@ fn f2xm1_table64(u: &Unpacked, cw: u16) -> Ext80 {
     let table = big_round_nearest(tm1, 67);
     // P is 1 + T (the 67-bit table value) rounded to nearest at 64 bits
     // (`X87.F2XM1.INTEL-6-60.VALUE-table-p`).
-    let p = big_round_nearest(Big::from_u64(1).add(table), 64);
-    // The body t64 + Q is a multiplier operand, rounded to nearest at 64 bits; the product is
-    // cut toward zero to 67 bits and added to T exactly (`VALUE-table-operand`).
-    let body = if t.is_zero() {
-        BIG_ZERO
-    } else {
-        let q = big_expm1(t).sub(t);
-        big_round_nearest(big_round_nearest(t, 64).add(q), 64)
-    };
-    let product = p.mul(body);
-    let product = Big {
-        m: product.m & !((1u128 << 61) - 1),
-        ..product
-    };
-    let (v, exact) = big_add_exact(table, product);
+    let p = near64(Big::from_u64(1).add(table));
+    // Here t is rounded before squaring. Add the even correction first. On a
+    // midpoint its rounding depends on the low bit of t, before the odd terms.
+    let t = near64(t);
+    let z = cut67(t.mul(t));
+    let h = intel_poly(z, &F2XM1_TABLE_EVEN);
+    let h = near64(Big::from_u64(1).scale2(-1).add(cut67(z.mul(h))));
+    let even = cut67(z.mul(h));
+    let odd = cut67(t.mul(cut67(z.mul(intel_poly(z, &F2XM1_TABLE_ODD)))));
+    let body = near64(near64(t.add(even)).add(odd));
+    let (v, exact) = big_add_exact(table, cut67(p.mul(body)));
     round_pack(v.neg, v.e, v.m, !exact, precision_of(cw), rc_of(cw))
 }
 
-/// `G1 .. G4` of the polynomial `r + r^3 (G1 + G2 r^2 + G3 r^4 + G4 r^6)` the Intel FPATAN takes
-/// the arctangent of its table remainder with (`|r| < 1/64`). Fitted on INTEL-6-60 to 48,042
-/// interval constraints from 6.5 million probe rows (lane x87c, 2026-12-06; the max-margin
-/// centre): known to about 60, 45, 32 and 21 bits; the error against atan r is up to about
-/// 2^-72 relative, oscillating with |r| (docs/x87-atlas/CLAIMS.md, `VALUE-table-polynomial`).
-const FPATAN_G: [Big; 4] = [
-    Big {
-        neg: true,
-        e: -2,
-        m: 0xaaaa_aaaa_aaaa_a6b4_47c1_210e_b516_3e77,
-    },
-    Big {
-        neg: false,
-        e: -3,
-        m: 0xcccc_cccc_c83a_09d0_7421_3a0c_6b48_4d77,
-    },
-    Big {
-        neg: true,
-        e: -3,
-        m: 0x9249_23c0_02ec_5db9_d0cc_cf32_5de3_c238,
-    },
-    Big {
-        neg: false,
-        e: -4,
-        m: 0xe370_7129_0aeb_bc93_f916_ef8f_3fbb_6064,
-    },
+/// Intel FPATAN uses t - t^3 G(t^2). Minimise the absolute error of atan(t)/t
+/// on |t| <= 0.047 for the direct path and 0.016 for the table residual. Fix the
+/// first coefficient at its nearest 67-bit value, then solve again for the rest
+/// (dc-gj1cr.6, docs/x87-atlas/CLAIMS.md).
+const FPATAN_SMALL: [Big; 6] = [
+    Big { neg: false, e: -2, m: 0xAAAA_AAAA_AAAA_AAA8_6000_0000_0000_0000 },
+    Big { neg: true, e: -3, m: 0xCCCC_CCCC_CCCC_2D6E_6000_0000_0000_0000 },
+    Big { neg: false, e: -3, m: 0x9249_2492_41F9_4892_6000_0000_0000_0000 },
+    Big { neg: true, e: -4, m: 0xE38E_3897_CDEC_C594_8000_0000_0000_0000 },
+    Big { neg: false, e: -4, m: 0xBA2D_C17B_C162_61E0_C000_0000_0000_0000 },
+    Big { neg: true, e: -4, m: 0x9C80_77C7_C790_BAF8_6000_0000_0000_0000 },
+];
+const FPATAN_TABLE: [Big; 4] = [
+    Big { neg: false, e: -2, m: 0xAAAA_AAAA_AAAA_A6BE_0000_0000_0000_0000 },
+    Big { neg: true, e: -3, m: 0xCCCC_CCCC_C841_1602_A000_0000_0000_0000 },
+    Big { neg: false, e: -3, m: 0x9249_23C0_CA75_87C0_A000_0000_0000_0000 },
+    Big { neg: true, e: -4, m: 0xE370_7E82_677A_BEDB_6000_0000_0000_0000 },
 ];
 
-/// `(q - atan q)/q^3 = sum_k (-1)^k z^k / (2k + 3)` as a function of `z = q^2` (`0 <= z < 1/256`).
-fn big_atan_series(z: Big) -> Big {
-    let one = Big::from_u64(1);
-    let mut sum = BIG_ZERO;
-    let mut power = one;
-    let mut k = 0u64;
-    loop {
-        let term = power.div_small(2 * k + 3);
-        if k > 0 && negligible(&term, &sum) {
-            break;
-        }
-        sum = if k % 2 == 0 { sum.add(term) } else { sum.sub(term) };
-        power = power.mul(z);
-        k += 1;
-    }
-    sum
-}
-
-/// The Intel FPATAN's arctangent of its table remainder `r`: `r + r^3 G(r^2)` (`FPATAN_G`).
-fn fpatan_poly9(r: Big) -> Big {
-    if r.is_zero() {
-        return r;
-    }
-    let s = r.mul(r);
-    let mut acc = FPATAN_G[3];
-    for g in FPATAN_G[..3].iter().rev() {
-        acc = acc.mul(s).add(*g);
-    }
-    r.add(r.mul(s).mul(acc))
+/// Form the cube separately. The square uses one 64-bit copy of the argument,
+/// truncated rather than rounded. The cube still uses all 67 bits of t.
+fn fpatan_correction(t: Big, c: &[Big]) -> Big {
+    let t64 = Big { m: t.m >> 64 << 64, ..t };
+    let z = near64(t.mul(t64));
+    let z2 = near64(z.mul(z));
+    // The even and odd parts each keep 67 bits up to the final addition.
+    let half = |i: usize| {
+        let tail = if c.len() == 6 {
+            near64(c[i + 2].add(cut67(z2.mul(c[i + 4]))))
+        } else {
+            c[i + 2]
+        };
+        cut67(c[i].add(cut67(z2.mul(tail))))
+    };
+    let g = near64(half(0).add(cut67(z.mul(half(1)))));
+    cut67(cut67(t.mul(z)).mul(g))
 }
 
 /// `a + b` and whether the sum is exact. When bits of the smaller operand fall below the 128-bit
@@ -2242,55 +2337,40 @@ fn big_add_exact(a: Big, b: Big) -> (Big, bool) {
 }
 
 /// The angle of `num / den` (`0 < num <= den`, both positive) as the Intel FPATAN forms it, and
-/// whether it is exact: for a ratio from 3/64 up, `j` the nearest integer to `32 num / den` (2 to
+/// whether it is exact: for a ratio above 3/64, `j` the nearest integer to `32 num / den` (2 to
 /// 32), `c = j/32`, the angle is `T + A` with `T = atan(c)` rounded to nearest at 67 bits, `r =
 /// (num - c den) / (den + c num)` with the denominator and the quotient each cut toward zero to
-/// 67 bits, and `A` the polynomial `fpatan_poly9(r)` cut toward zero to 67 bits; `T + A` is exact
-/// (the hardware returns it under RD and RU alike where it is a 64-bit value). Below 3/64 the
-/// arctangent of the quotient q cut toward zero to 67 bits, formed as `q - D` (`D` from `q^2`
-/// rounded to 64 bits and a 64-bit series, products cut to 67 bits; exact), and below 2^-40 that
-/// cut quotient itself (exact). Measured on INTEL-6-60 (docs/x87-atlas/CLAIMS.md, dc-gj1cr.6).
+/// 67 bits. A is r less its degree-nine correction, cut to 67 bits. Through 3/64
+/// take the quotient cut to 67 bits less its degree-thirteen correction, omitting
+/// the correction below 2^-40. Only the table path cuts the corrected angle
+/// before the final addition.
 fn fpatan_angle_intel(nu: &Unpacked, du: &Unpacked) -> (Big, bool) {
     let (a, b) = (
         Big::from_unpacked(&Unpacked { neg: false, ..*nu }),
         Big::from_unpacked(&Unpacked { neg: false, ..*du }),
     );
-    // 64 num / den = (ns << (en - ed + 6)) / ds; below a shift of 1 the ratio is under 1/32.
+    // 64 num / den = (ns << (en - ed + 6)) / ds. Below a shift of 1
+    // the ratio is under 1/32. At a midpoint use the lower centre, so
+    // j is the count of odd multiples of 1/64 strictly below the ratio.
     let shift = nu.exp - du.exp + 6;
     let j = if shift < 1 {
         0
     } else {
         let num = (nu.sig as u128) << shift;
-        ((num + du.sig as u128) / (2 * du.sig as u128)) as u64
+        ((num + du.sig as u128 - 1) / (2 * du.sig as u128)) as u64
     };
     if j < 2 {
-        let q = a.div(b);
-        let q = Big {
-            m: q.m & !((1u128 << 61) - 1),
-            ..q
-        };
+        let q = cut67(a.div(b));
         if q.e < -40 {
             return (q, true);
         }
-        // q - D, D = cut67(q * cut67(z * RN64(g(z)))), z = q^2 rounded to nearest at 64 bits,
-        // g = (q - atan q)/q^3 as a series in z; the difference exact.
-        let cut67 = |b: Big| Big {
-            m: b.m & !((1u128 << 61) - 1),
-            ..b
-        };
-        let z = big_round_nearest(q.mul(q), 64);
-        let g = big_round_nearest(big_atan_series(z), 64);
-        let d = cut67(q.mul(cut67(z.mul(g))));
-        return big_add_exact(q, d.neg());
+        return big_add_exact(q, fpatan_correction(q, &FPATAN_SMALL).neg());
     }
-    let cut67 = |b: Big| Big {
-        m: b.m & !((1u128 << 61) - 1),
-        ..b
-    };
     let c = Big::from_u64(j).scale2(-5);
     let table = big_round_nearest(big_atan_unit(c), 67);
     let r = cut67(a.sub(c.mul(b)).div(cut67(b.add(c.mul(a)))));
-    big_add_exact(table, cut67(fpatan_poly9(r)))
+    let (angle, _) = big_add_exact(r, fpatan_correction(r, &FPATAN_TABLE).neg());
+    big_add_exact(table, cut67(angle))
 }
 
 /// `FPATAN` of finite nonzero operands as the Intel hardware forms it: with `a` the angle of the
@@ -2298,41 +2378,30 @@ fn fpatan_angle_intel(nu: &Unpacked, du: &Unpacked) -> (Big, bool) {
 /// `x > 0`, `|y| <= x`; and pi/2 less `a`, pi less `a`, or pi/2 plus `a` (a cut toward zero to 67
 /// bits, pi and pi/2 rounded to nearest at 67 bits) for `|y| > x > 0`, `x < 0` with
 /// `|y| <= |x|`, and `x < 0` with `|y| > |x|`. The sign is y's; the result is rounded once.
-/// Zeros, infinities and NaNs return `None` (the exact rounding's handling).
+/// Return `None` for zeros and infinities. The caller has already checked for NaNs.
 fn fpatan_table32(yu: &Unpacked, xu: &Unpacked, cw: u16) -> Option<Ext80> {
     if yu.class != Class::Finite || xu.class != Class::Finite {
         return None;
     }
-    let cut67 = |b: Big| Big {
-        m: b.m & !((1u128 << 61) - 1),
-        ..b
-    };
     // pi or pi/2 rounded to nearest at 67 bits (66 and 68 bits give the same values).
     let pi67 = |k: i32| big_round_nearest(Big::pi().scale2(k), 67);
-    // `inexact`: an angle carries a transcendental part unless it is the cut quotient itself;
-    // pi or pi/2 plus or less a 67-bit angle is exact.
+    // A very small ratio can move the result just past a rounding
+    // boundary even when its last bits fall below the 128-bit sum.
     let below = (yu.exp, yu.sig) <= (xu.exp, xu.sig);
-    let (v, inexact) = match (xu.neg, below) {
-        (false, true) => {
-            let (angle, exact) = fpatan_angle_intel(yu, xu);
-            (angle, !exact)
-        }
-        (false, false) => (pi67(-1).sub(cut67(fpatan_angle_intel(xu, yu).0)), false),
-        (true, true) => (pi67(0).sub(cut67(fpatan_angle_intel(yu, xu).0)), false),
-        (true, false) => (pi67(-1).add(cut67(fpatan_angle_intel(xu, yu).0)), false),
+    let (v, exact) = match (xu.neg, below) {
+        (false, true) => fpatan_angle_intel(yu, xu),
+        (false, false) => big_add_exact(pi67(-1), cut67(fpatan_angle_intel(xu, yu).0).neg()),
+        (true, true) => big_add_exact(pi67(0), cut67(fpatan_angle_intel(yu, xu).0).neg()),
+        (true, false) => big_add_exact(pi67(-1), cut67(fpatan_angle_intel(xu, yu).0)),
     };
-    Some(round_pack(
-        yu.neg,
-        v.e,
-        v.m,
-        inexact,
-        precision_of(cw),
-        rc_of(cw),
-    ))
+    Some(round_intel(yu.neg, v.e, v.m, !exact, cw))
 }
 
-/// The Intel FPATAN: the table path where it is measured, else the exact rounding.
+/// Intel FPATAN uses the shared reference for zeros and infinities.
 fn fpatan_intel(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
+    if let Some(nan) = intel_nan([y, x]) {
+        return nan;
+    }
     fpatan_table32(&unpack(y), &unpack(x), cw).unwrap_or_else(|| ext_fpatan(y, x, cw))
 }
 
@@ -2414,169 +2483,91 @@ const PI66: u128 = 0x3_243F_6A88_85A3_08D3;
 
 /// Reduce a finite magnitude below 2^63 by the nearest multiple of pi66/2.
 fn reduce_half_pi_66(u: &Unpacked) -> (Big, bool) {
+    let (r, quadrant) = reduce_quadrant_66(u);
+    (r, quadrant & 1 != 0)
+}
+
+/// Return the remainder and the low two bits of the nearest multiple.
+fn reduce_quadrant_66(u: &Unpacked) -> (Big, u8) {
     if u.exp < -1 {
-        return (Big::from_unpacked(&Unpacked { neg: false, ..*u }), false);
+        return (Big::from_unpacked(&Unpacked { neg: false, ..*u }), 0);
     }
     // The unrounded integer quotient and remainder stay in range even in the top binade.
     let x = (u.sig as u128) << (u.exp + 2);
     let k = x / PI66;
     let rem = x % PI66;
     if rem > PI66 / 2 {
-        (Big::norm(true, 62, PI66 - rem), k & 1 == 0)
+        (Big::norm(true, 62, PI66 - rem), ((k + 1) & 3) as u8)
     } else {
-        (Big::norm(false, 62, rem), k & 1 == 1)
+        (Big::norm(false, 62, rem), (k & 3) as u8)
     }
 }
 
-/// The polynomials of the Intel FPTAN, minimax approximations (Remez, not fitted) whose error
-/// curves read from probes on INTEL-6-60 equioscillate as these do (lane x87d, dc-gj1cr.7,
-/// `X87.FPTAN.INTEL-6-60.VALUE-table-minimax`, `VALUE-small-minimax`), carried at 128 bits (the
-/// small path's sine loses rows when its coefficients are rounded to 67 or 70 bits). With
-/// `z = d^2`:
-/// in the table path (`|d|` up to 1/16) `1 - cos d = z P(z)` and `d - sin d = d z Q(z)`, P and Q
-/// cubics on `|d| <= 65/1024`, P of least absolute error in cos d, Q of least relative error in
-/// sin d; below 1/4 `(1 - cos x)/x^2` and `(x - sin x)/x^3` are H and G, quintics on `|x| <=
-/// 65/256` with the same criteria.
+/// Intel sine and cosine corrections in z = d^2. The cubics P and Q apply to a
+/// displacement d from a table centre. The quintics H and G apply directly below
+/// 1/4. The coefficients have 67 bits. Starting from the minimax polynomials
+/// (cos d and sin(d)/d), fix the first coefficient on that grid and recompute
+/// the others. See docs/x87-atlas/CLAIMS.md for the rounding intervals used
+/// to constrain P and G on INTEL-6-60 (dc-gj1cr.7).
 const FPTAN_TABLE_P: [Big; 4] = [
-    Big {
-        neg: false,
-        e: -2,
-        m: 0xffff_ffff_ffff_ff44_ff8c_c6bd_0f40_0000,
-    },
-    Big {
-        neg: true,
-        e: -5,
-        m: 0xaaaa_aaaa_aa73_9f4b_601b_e388_aaaa_aaab,
-    },
-    Big {
-        neg: false,
-        e: -10,
-        m: 0xb60b_60a1_e633_2ac8_d381_0b60_b60b_60b6,
-    },
-    Big {
-        neg: true,
-        e: -16,
-        m: 0xd007_311a_4f23_73a2_80d0_0d00_d00d_00d0,
-    },
+    Big { neg: false, e: -2, m: 0xFFFF_FFFF_FFFF_FF45_0000_0000_0000_0000 },
+    Big { neg: true, e: -5, m: 0xAAAA_AAAA_AA73_9F5C_C000_0000_0000_0000 },
+    Big { neg: false, e: -10, m: 0xB60B_60A1_E636_5CEB_2000_0000_0000_0000 },
+    Big { neg: true, e: -16, m: 0xD007_311A_ADCA_8B1A_8000_0000_0000_0000 },
 ];
 const FPTAN_TABLE_Q: [Big; 4] = [
-    Big {
-        neg: false,
-        e: -3,
-        m: 0xaaaa_aaaa_aaaa_aa88_aa78_f00c_8b54_aaab,
-    },
-    Big {
-        neg: true,
-        e: -7,
-        m: 0x8888_8888_8874_8456_4cad_d277_8888_8889,
-    },
-    Big {
-        neg: false,
-        e: -13,
-        m: 0xd00d_00c1_664a_0df1_a096_8d00_d00d_00d0,
-    },
-    Big {
-        neg: true,
-        e: -19,
-        m: 0xb8ea_e330_081d_8922_960e_4472_800b_8ef2,
-    },
+    Big { neg: false, e: -3, m: 0xAAAA_AAAA_AAAA_AA88_A000_0000_0000_0000 },
+    Big { neg: true, e: -7, m: 0x8888_8888_8874_7FB6_C000_0000_0000_0000 },
+    Big { neg: false, e: -13, m: 0xD00D_00C1_6408_9D35_C000_0000_0000_0000 },
+    Big { neg: true, e: -19, m: 0xB8EA_E2DC_C1E6_436B_2000_0000_0000_0000 },
 ];
 const FPTAN_SMALL_H: [Big; 6] = [
-    Big {
-        neg: false,
-        e: -2,
-        m: 0xffff_ffff_ffff_ffff_bfa2_5103_1650_9c00,
-    },
-    Big {
-        neg: true,
-        e: -5,
-        m: 0xaaaa_aaaa_aaaa_a84c_0791_ca74_640a_aaab,
-    },
-    Big {
-        neg: false,
-        e: -10,
-        m: 0xb60b_60b6_0b42_f753_f4aa_908e_b60b_60b6,
-    },
-    Big {
-        neg: true,
-        e: -16,
-        m: 0xd00d_00ce_b5b1_1345_04e1_3d00_d00d_00d0,
-    },
-    Big {
-        neg: false,
-        e: -22,
-        m: 0x93f2_75e8_7113_0fa2_c44b_69f5_333c_725b,
-    },
-    Big {
-        neg: true,
-        e: -29,
-        m: 0x8f49_d9a4_c89d_d100_26d4_c3d6_7f42_5f60,
-    },
+    Big { neg: false, e: -2, m: 0xFFFF_FFFF_FFFF_FFFF_C000_0000_0000_0000 },
+    Big { neg: true, e: -5, m: 0xAAAA_AAAA_AAAA_A84E_E000_0000_0000_0000 },
+    Big { neg: false, e: -10, m: 0xB60B_60B6_0B43_1437_4000_0000_0000_0000 },
+    Big { neg: true, e: -16, m: 0xD00D_00CE_B6AB_3E56_C000_0000_0000_0000 },
+    Big { neg: false, e: -22, m: 0x93F2_75EC_3EA6_84C7_8000_0000_0000_0000 },
+    Big { neg: true, e: -29, m: 0x8F49_E490_6A00_248A_4000_0000_0000_0000 },
 ];
 const FPTAN_SMALL_G: [Big; 6] = [
-    Big {
-        neg: false,
-        e: -3,
-        m: 0xaaaa_aaaa_aaaa_aaaa_a215_6082_b137_602b,
-    },
-    Big {
-        neg: true,
-        e: -7,
-        m: 0x8888_8888_8888_87e6_bea3_75cd_89b0_8889,
-    },
-    Big {
-        neg: false,
-        e: -13,
-        m: 0xd00d_00d0_0cf0_f26b_b981_fd54_d00d_00d0,
-    },
-    Big {
-        neg: true,
-        e: -19,
-        m: 0xb8ef_1d29_ff1b_5784_a745_4c72_800b_8ef2,
-    },
-    Big {
-        neg: false,
-        e: -26,
-        m: 0xd732_22e6_968a_24e8_133f_25c1_bee3_8f10,
-    },
-    Big {
-        neg: true,
-        e: -33,
-        m: 0xb062_4323_93c6_abf3_1c19_8e91_d7b4_269e,
-    },
+    Big { neg: false, e: -3, m: 0xAAAA_AAAA_AAAA_AAAA_A000_0000_0000_0000 },
+    Big { neg: true, e: -7, m: 0x8888_8888_8888_87C6_A000_0000_0000_0000 },
+    Big { neg: false, e: -13, m: 0xD00D_00D0_0CEE_78EE_A000_0000_0000_0000 },
+    Big { neg: true, e: -19, m: 0xB8EF_1D29_EA12_ADD6_8000_0000_0000_0000 },
+    Big { neg: false, e: -26, m: 0xD732_2245_DF3A_4E26_A000_0000_0000_0000 },
+    Big { neg: true, e: -33, m: 0xB060_7E04_842B_92F7_6000_0000_0000_0000 },
 ];
 
-/// `k[0] + k[1] z + k[2] z^2 + ...` by Horner's rule in the 128-bit software float.
-fn big_poly(k: &[Big], z: Big) -> Big {
-    k[..k.len() - 1].iter().rev().fold(k[k.len() - 1], |acc, &c| acc.mul(z).add(c))
-}
-
-/// Sine and cosine of `r` (`|r|` at most about pi/4) as the Intel FPTAN forms them, each cut
-/// toward zero to 67 bits. Below 1/4: `z = r^2` cut to 67 bits, the two polynomials
-/// (`FPTAN_SMALL_H`, `FPTAN_SMALL_G`) rounded to 64 bits as multiplier operands and the products
-/// cut to 67 bits (`X87.FPTAN.INTEL-6-60.VALUE-small-evaluation`). From 1/4 a table of
-/// quarter-binade intervals: `c` the interval's centre (`|r|` cut to 3 significant bits plus
-/// half its last place), sin c and cos c rounded to nearest at 67 bits, `d = r - c`, `z = d^2`
-/// cut to 67 bits (`X87.FPTAN.INTEL-6-60.VALUE-table-square`), sin d as `RN64(d - d z Q(z))`
-/// and `1 - cos d` as `RN64(z RN64(P(z)))` (`FPTAN_TABLE_P`, `FPTAN_TABLE_Q`), the four products
-/// cut to 67 bits and the corrections cut to 67 bits before they are added.
-fn fptan_sincos_intel(r: Big) -> (Big, Big) {
-    let cut67 = |b: Big| Big {
-        m: b.m & !((1u128 << 61) - 1),
-        ..b
-    };
+/// Sine and cosine of r after reduction by pi/2. For |r| >= 1/4 the centre c
+/// is |r| cut to three significant bits plus half the last place. The residual
+/// sine and the cosine correction enter the four products at 64 bits. The
+/// products and the combined corrections each keep 67 bits. Return each final
+/// sum and whether it is exact. FSIN and FCOS evaluate the small polynomials
+/// in two halves. FSINCOS and FPTAN use one Horner chain per polynomial.
+fn sincos_reduced_intel(r: Big, paired: bool) -> ((Big, bool), (Big, bool)) {
     let ar = Big { neg: false, ..r };
     let (s, c) = if ar.is_zero() {
-        (ar, Big::from_u64(1))
+        ((ar, true), (Big::from_u64(1), true))
     } else if ar.e < -2 {
-        // z = r^2 cut to 67 bits; 1 - cos r = cut67(z * RN64((1 - cos)/z)); r - sin r =
-        // cut67(r * RN64(z * RN64((r - sin r)/(r z)))); each difference with 1 or r is exact
-        // (big_add_exact) and cut to 67 bits below.
         let z = cut67(ar.mul(ar));
-        let w = cut67(z.mul(big_round_nearest(big_poly(&FPTAN_SMALL_H, z), 64)));
-        let p = big_round_nearest(big_poly(&FPTAN_SMALL_G, z), 64);
-        let d = cut67(ar.mul(big_round_nearest(z.mul(p), 64)));
-        (big_add_exact(ar, d.neg()).0, big_add_exact(Big::from_u64(1), w.neg()).0)
+        let (w, p) = if paired {
+            (
+                cut67(z.mul(intel_poly(z, &FPTAN_SMALL_H))),
+                near64(z.mul(intel_poly(z, &FPTAN_SMALL_G))),
+            )
+        } else {
+            // The fourth power uses one truncated 64-bit copy of z. Combine
+            // the two products before cutting 1 - cos r or rounding (r - sin r)/r.
+            let v = cut67(z.mul(Big { m: z.m >> 64 << 64, ..z }));
+            let series = |c: &[Big; 6]| {
+                let even = intel_poly(v, &[c[0], c[2], c[4]]);
+                let odd = intel_poly(v, &[c[1], c[3], c[5]]);
+                big_add_exact(cut67(z.mul(even)), cut67(v.mul(odd))).0
+            };
+            (cut67(series(&FPTAN_SMALL_H)), near64(series(&FPTAN_SMALL_G)))
+        };
+        let d = cut67(ar.mul(p));
+        (big_add_exact(ar, d.neg()), big_add_exact(Big::from_u64(1), w.neg()))
     } else {
         let centre = Big {
             m: (ar.m >> 125 << 125) | 1 << 124,
@@ -2588,37 +2579,83 @@ fn fptan_sincos_intel(r: Big) -> (Big, Big) {
         );
         let d = ar.sub(centre);
         let z = cut67(d.mul(d));
-        let sd = big_round_nearest(d.sub(d.mul(z.mul(big_poly(&FPTAN_TABLE_Q, z)))), 64);
+        // The two products in d - sin d are cut separately before subtraction.
+        let q = intel_poly(z, &FPTAN_TABLE_Q);
+        let sd = near64(d.sub(cut67(d.mul(cut67(z.mul(q))))));
         // 1 - cos d
-        let w = big_round_nearest(z.mul(big_round_nearest(big_poly(&FPTAN_TABLE_P, z), 64)), 64);
+        let w = near64(z.mul(intel_poly(z, &FPTAN_TABLE_P)));
         let ds = cut67(cut67(ck.mul(sd)).sub(cut67(sk.mul(w))));
         let dc = cut67(cut67(sk.mul(sd)).add(cut67(ck.mul(w))));
-        (sk.add(ds), ck.sub(dc))
+        (big_add_exact(sk, ds), big_add_exact(ck, dc.neg()))
     };
-    (cut67(if r.neg { s.neg() } else { s }), cut67(c))
+    ((if r.neg { s.0.neg() } else { s.0 }, s.1), c)
+}
+
+/// A subnormal stays as supplied. A pseudo-denormal becomes a normal.
+fn tiny_angle_intel(x: &Ext80, u: &Unpacked) -> Ext80 {
+    if u.exp < 1 - BIAS { *x } else { pack(u.neg, u.exp, u.sig) }
+}
+
+/// FSIN, FCOS and FSINCOS. The signs and the exchange of sine and cosine precede
+/// directed rounding.
+fn sincos_intel(x: &Ext80, cw: u16, paired: bool) -> (Ext80, Ext80) {
+    if let Some(nan) = intel_nan([x]) {
+        return (nan, nan);
+    }
+    let u = unpack(x);
+    match u.class {
+        Class::Zero => return (*x, ext_one()),
+        Class::Inf | Class::Nan => return (indefinite(), indefinite()),
+        Class::Finite => {}
+    }
+    if u.exp >= 63 {
+        // Both single instructions leave x in place. FSINCOS pushes nothing.
+        return (*x, *x);
+    }
+    if u.exp < -68 {
+        // All roundings give the operand (including a subnormal) and one.
+        return (tiny_angle_intel(x, &u), ext_one());
+    }
+    let (r, k) = reduce_quadrant_66(&u);
+    let (s, c) = sincos_reduced_intel(r, paired);
+    let (sin, cos) = if k & 1 == 0 { (s, c) } else { (c, s) };
+    let rounded = |(v, exact): (Big, bool), negate| {
+        round_pack(v.neg ^ negate, v.e, v.m, !exact, 64, rc_of(cw))
+    };
+    (rounded(sin, u.neg ^ (k >= 2)), rounded(cos, k == 1 || k == 2))
 }
 
 /// The Intel FPTAN (measured on INTEL-6-60, docs/x87-atlas/CLAIMS.md, dc-gj1cr.7): `|x|` reduced
 /// by pi/2 with the 66-bit pi, exactly (k the nearest integer to `|x| / (pi66/2)`, `r = |x| - k
-/// pi66/2`); sin r and cos r as `fptan_sincos_intel` forms them; `S / C` for an even k and
-/// `-C / S` for an odd one, x's sign, rounded once. Below 2^-32 this gives the hardware's one unit
-/// less than the operand toward zero. From 2^62 in magnitude (and for special operands) the exact
-/// rounding.
+/// pi66/2`); sin r and cos r from `sincos_reduced_intel` cut to 67 bits; `S / C` for an even k and
+/// `-C / S` for an odd one, x's sign, rounded once. The integer reduction covers
+/// the last binade below 2^63 as well. At and beyond 2^63 the instruction leaves
+/// the finite operand in ST(0) and reports C2.
 fn fptan_intel(x: &Ext80, cw: u16) -> Ext80 {
+    if let Some(nan) = intel_nan([x]) {
+        return nan;
+    }
     let u = unpack(x);
-    if u.class != Class::Finite || u.exp >= 62 {
+    if u.class != Class::Finite {
         return ext_tan(x, cw);
     }
+    if u.exp >= 63 {
+        return *x;
+    }
     if u.exp < -68 {
-        // Below 2^-68 the operand itself, exact (measured: every operand from 2^-16382 to just
-        // below 2^-68 under RD; from 2^-68 up one unit less, `RC-tiny`).
-        return round_pack(u.neg, u.exp, (u.sig as u128) << 64, false, precision_of(cw), rc_of(cw));
+        // Below 2^-68 the operand itself, with pseudo-denormals normalized.
+        return tiny_angle_intel(x, &u);
     }
     let (r, odd) = reduce_half_pi_66(&u);
-    let (s, c) = fptan_sincos_intel(r);
-    let v = if odd { c.div(s).neg() } else { s.div(c) };
-    let v = if u.neg { v.neg() } else { v };
-    round_pack(v.neg, v.e, v.m, true, precision_of(cw), rc_of(cw))
+    let ((s, _), (c, _)) = sincos_reduced_intel(r, true);
+    let (s, c) = (cut67(s), cut67(c));
+    let (num, den) = if odd { (c.neg(), s) } else { (s, c) };
+    let v = num.div(den);
+    // Both significands have at most 67 bits. If the denominator's odd part divides
+    // the numerator, the quotient terminates within those 67 bits. In particular
+    // the two cuts cancel for tiny power-of-two remainders near multiples of pi/2.
+    let sticky = !num.m.is_multiple_of(den.m >> den.m.trailing_zeros());
+    round_pack(v.neg != u.neg, v.e, v.m, sticky, precision_of(cw), rc_of(cw))
 }
 
 /// Common constant term inferred from AMD's tiny-angle rounding cycles.
@@ -2695,28 +2732,28 @@ fn fptan_amd(x: &Ext80, cw: u16) -> Ext80 {
 pub(crate) mod intel {
     use super::{Ext80, transcendental_cw};
 
-    /// `x * ln 2` cut toward zero to 67 bits, then `e^t - 1` of the cut `t` formed as below and
-    /// rounded once: the shape the x87 atlas's interval probe found on INTEL-6-60 (dc-gj1cr.4). `ln 2` is
-    /// `0xB17217F7D1CF79ABC * 2^-68` (ln 2 rounded to 66, 67 or 68 bits: the same value). Below
-    /// 2^-68 the hardware returns `x * ln 2` rounded once, without the cut. `e^t - 1` is
-    /// `t + Q`, Q formed as `t64 * R` rounded to 64 bits (t64: t rounded to 64 bits, ties away;
-    /// R = (e^t - 1 - t) / t cut to 67 bits) and added to t exactly. From 1/4 to 1/2 a table
-    /// centred at (2j + 1)/128 (`f2xm1_table64`); from 1/2 up the exact rounding stays the
-    /// guess. Deep walks: every row from 2^-11 down, 99.6% in each binade from 2^-3 to 1/2
-    /// (docs/x87-atlas/CLAIMS.md).
+    /// Intel F2XM1 (dc-gj1cr.4). Below 2^-68 in magnitude the result is the rounded product
+    /// with ln 2. Up to 1/4, `f2xm1_cut67` adds a 64-bit correction to the 67-bit product,
+    /// evaluating the odd and even powers separately. From 1/4 to 1, `f2xm1_table64` uses
+    /// centred intervals of width 1/64 below 1/2 and 1/32 above it.
     pub(crate) fn ext_f2xm1(x: &Ext80, cw: u16) -> Ext80 {
         super::f2xm1_cut67(x, transcendental_cw(cw))
     }
 
-    /// `log2(x)` cut to 67 bits, times `y` exactly, rounded once: the form lane fsp1 fitted to
-    /// probe results on INTEL-6-60 (dc-as2q1). Measured state there: see the test
-    /// `fyl2x_models_against_this_processor`.
+    /// `log2(x)` formed in the processor's steps and cut to 67 bits (`fyl2x_intel_log2`), times
+    /// `y` exactly, rounded once (dc-gj1cr.5).
     pub(crate) fn ext_fyl2x(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
         super::fyl2x_intel(y, x, transcendental_cw(cw))
     }
 
-    /// The angle of the smaller ratio (below 3/64 the arctangent of the quotient cut to 67 bits,
-    /// below 2^-40 that quotient itself; a table of atan(j/32) from 3/64 to 1), and outside the
+    /// Intel FYL2XP1 shares the logarithm series and the product with FYL2X.
+    #[allow(dead_code)] // read by tools/x87-atlas, outside Excel's chains
+    pub(crate) fn ext_fyl2xp1(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
+        super::fyl2xp1_intel(y, x, transcendental_cw(cw))
+    }
+
+    /// The angle of the smaller ratio (through 3/64 the arctangent of the quotient cut to 67 bits,
+    /// below 2^-40 that quotient itself, a table of atan(j/32) above 3/64), and outside the
     /// first octant pi/2 or pi with that angle cut to 67 bits (`fpatan_table32`, dc-gj1cr.6).
     pub(crate) fn ext_fpatan(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
         super::fpatan_intel(y, x, transcendental_cw(cw))
@@ -2726,6 +2763,23 @@ pub(crate) mod intel {
     /// 1/4 through a table), their quotient rounded once (`fptan_intel`, dc-gj1cr.7).
     pub(crate) fn ext_tan(x: &Ext80, cw: u16) -> Ext80 {
         super::fptan_intel(x, transcendental_cw(cw))
+    }
+
+    /// FSINCOS in (sine, cosine) order. When C2 is set the caller uses
+    /// just the unchanged operand in the first position.
+    #[allow(dead_code)] // read by tools/x87-atlas, outside Excel's chains
+    pub(crate) fn ext_sincos(x: &Ext80, cw: u16) -> (Ext80, Ext80) {
+        super::sincos_intel(x, cw, true)
+    }
+
+    #[allow(dead_code)] // read by tools/x87-atlas
+    pub(crate) fn ext_sin(x: &Ext80, cw: u16) -> Ext80 {
+        super::sincos_intel(x, cw, false).0
+    }
+
+    #[allow(dead_code)] // read by tools/x87-atlas
+    pub(crate) fn ext_cos(x: &Ext80, cw: u16) -> Ext80 {
+        super::sincos_intel(x, cw, false).1
     }
 }
 
@@ -2766,6 +2820,56 @@ mod tests {
         let mut b = [0u8; 16];
         b[..10].copy_from_slice(&x.0);
         u128::from_le_bytes(b)
+    }
+
+    /// INTEL-6-60, masked invalid operations. Check both operand orders.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn intel_preserves_the_selected_nan_payload() {
+        let cw = CW_PC64_RN;
+        let signal = ext_const(0x7fff, 0x8000_0000_0000_0006);
+        let quiet = ext_const(0x7fff, 0xc000_0000_0000_0006);
+        let smaller = ext_const(0x7fff, 0xc000_0000_0000_0003);
+        let unsupported = ext_const(0x7fff, 0);
+        assert_eq!(intel::ext_f2xm1(&signal, cw), quiet);
+        assert_eq!(intel::ext_sincos(&signal, cw), (quiet, quiet));
+        for (a, b, expected) in [
+            (smaller, signal, smaller),
+            (smaller, quiet, quiet),
+            (smaller, ext_chs(&smaller, cw), smaller),
+            (smaller, unsupported, indefinite()),
+        ] {
+            for (y, x) in [(a, b), (b, a)] {
+                assert_eq!(intel::ext_fpatan(&y, &x, cw), expected);
+                assert_eq!(intel::ext_fyl2x(&y, &x, cw), expected);
+                assert_eq!(intel::ext_fyl2xp1(&y, &x, cw), expected);
+            }
+        }
+        let tiny = ext_const(0, 1);
+        assert_eq!(intel::ext_fyl2xp1(&tiny, &inf(false), cw), inf(false));
+        assert_eq!(intel::ext_fyl2xp1(&inf(false), &ext_chs(&tiny, cw), cw), inf(true));
+        assert_eq!(intel::ext_fyl2xp1(&zero(false), &inf(false), cw), indefinite());
+    }
+
+    /// INTEL-6-60. At the smallest subnormal, a half-unit ratio, and overflow.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn intel_rounds_at_the_extended_exponent_limits() {
+        let least = ext_const(0, 1);
+        let negative = pack_raw(true, 0, 3);
+        let greatest = ext_const(0x7ffe, u64::MAX);
+        let two = ext_from_f64(2.0);
+        let four = ext_from_f64(4.0);
+        for cw in [0x133f, 0x173f, 0x1b3f] {
+            let up = cw == 0x1b3f;
+            let down = cw == 0x173f;
+            assert_eq!(intel::ext_tan(&negative, cw), negative);
+            assert_eq!(intel::ext_f2xm1(&least, cw), if down { zero(false) } else { least });
+            assert_eq!(intel::ext_fpatan(&least, &two, cw), if up { least } else { zero(false) });
+            assert_eq!(intel::ext_fyl2xp1(&ext_one(), &least, cw), ext_const(0, 1 + u64::from(up)));
+            assert_eq!(intel::ext_fyl2x(&least, &two, cw), least);
+            assert_eq!(intel::ext_fyl2x(&greatest, &four, cw), if down { greatest } else { inf(false) });
+        }
     }
 
     /// The hardware's transcendental instructions ignore precision control (SDM vol. 1 8.1.5.2,
@@ -2986,6 +3090,45 @@ mod tests {
             assert_eq!(intel::ext_fyl2x(&one, &x, 0x173f), image(rd), "{x:?}");
             assert_eq!(intel::ext_fyl2x(&one, &x, 0x1b3f), image(ru), "{x:?}");
         }
+        // INTEL-6-60, 2026-12-27. Varying y distinguishes adjacent 67-bit
+        // logarithms. These expose the fourth power and the two polynomial
+        // halves in the series shared with FYL2XP1.
+        let near: [[u128; 5]; 4] = [
+            [
+                0x3fff_b494_10d8_eb5f_6b36,
+                0x3fff_88b5_bfb1_26c5_e324,
+                0x3ffc_8933_e6ae_60af_6bf1,
+                0x3ffc_8933_e6ae_60af_6bf0,
+                0x3ffc_8933_e6ae_60af_6bf1,
+            ],
+            [
+                0x3fff_a5cc_eba3_aa34_3763,
+                0x3fff_8ed5_8e6c_88fa_4671,
+                0x3ffc_d1d5_81fb_2f34_eb1b,
+                0x3ffc_d1d5_81fb_2f34_eb1b,
+                0x3ffc_d1d5_81fb_2f34_eb1c,
+            ],
+            [
+                0x3fff_8e54_6324_4170_0f7e,
+                0x3ffe_e290_37bb_dede_94dd,
+                0xbffc_c8a9_460b_514b_f813,
+                0xbffc_c8a9_460b_514b_f814,
+                0xbffc_c8a9_460b_514b_f813,
+            ],
+            [
+                0x4004_85b6_6a1a_a59c_d991,
+                0x3ffe_ea3e_2f93_3bdc_4d6d,
+                0xc001_8911_d8ae_6db5_0f0c,
+                0xc001_8911_d8ae_6db5_0f0c,
+                0xc001_8911_d8ae_6db5_0f0b,
+            ],
+        ];
+        for [y, x, rn, rd, ru] in near {
+            let (y, x) = (image(y), image(x));
+            assert_eq!(intel::ext_fyl2x(&y, &x, CW_PC64_RN), image(rn), "{y:?} {x:?}");
+            assert_eq!(intel::ext_fyl2x(&y, &x, 0x173f), image(rd), "{y:?} {x:?}");
+            assert_eq!(intel::ext_fyl2x(&y, &x, 0x1b3f), image(ru), "{y:?} {x:?}");
+        }
         // Outside that band, y = 1, and a power of two below 1, whose logarithm the hardware
         // leaves one unit short: (x, RN, RD, RU) read on INTEL-6-207, 2026-12-25 (dc-gj1cr.5).
         let table: [[u128; 4]; 4] = [
@@ -3123,11 +3266,367 @@ mod tests {
         }
     }
 
+    /// Fourteen review rows from INTEL-6-207 and further probes on INTEL-6-60.
+    /// Checked on INTEL-6-60, 2026-12-27.
+    /// The multiplier makes a change of one bit in the logarithm visible.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn intel_logarithms_at_inner_midpoints() {
+        let value = |h: u128| pack_raw(h >> 79 == 1, (h >> 64) as u16 & 0x7fff, h as u64);
+        for (plus_one, y, x, cw, expected) in [
+            (false, 0xbfff_cfb2_8294_89da_f662, 0x3fff_8e26_9f9b_4545_f236, 0x173f, 0xbffc_fb5c_b736_eb97_166c),
+            (false, 0xbfff_8e92_cd61_6d9f_1bcd, 0x3ffe_c894_00dd_9f03_818f, CW_PC64_RN, 0x3ffd_c8bb_4fe0_e70f_4c74),
+            (false, 0xbfff_8bae_5e03_c784_890c, 0x3fff_9436_e8d4_d0f7_4cdc, CW_PC64_RN, 0xbffc_ec63_5e97_74ba_3cb4),
+            (false, 0xbfff_fe10_d27f_e816_ba6b, 0x3fff_9433_bf89_697d_03f7, 0x173f, 0xbffd_d6dc_5e5a_645d_ecf4),
+            (false, 0x3fff_82d9_70e3_9f6f_fdf4, 0x3ffe_cc7a_5ed0_1391_3ebc, 0x173f, 0xbffd_a9af_3a95_0c27_d625),
+            (true, 0x3fff_bf0e_68ee_390e_f6a4, 0xbffc_a132_c061_491b_9e14, CW_PC64_RN, 0xbffd_bcd9_ed06_655d_bf1f),
+            (true, 0x3fff_a904_ab09_9d92_d43b, 0xbffc_bfb3_2413_9e14_3f8f, 0x173f, 0xbffd_ca2c_35f5_9e67_0967),
+            (true, 0x3fff_ec6a_44d9_2ed0_e787, 0xbffc_bf93_27d5_0de9_045c, 0x173f, 0xbffe_8d4a_eb06_3539_d4a4),
+            (true, 0xbfff_bde6_88f2_f8aa_63eb, 0x3ffd_cd5f_bd8c_520d_9c2c, 0x173f, 0xbffe_b8cd_e0da_d5ef_a4c9),
+            (false, 0xbfff_dbe6_08fe_dffa_4335, 0x3ffe_e1ca_12cc_a70f_4fe7, 0x173f, 0x3ffd_9f5a_5860_9725_9087),
+            (true, 0xbfff_8872_c417_57d6_1efa, 0xbffb_f541_d661_a034_6bde, 0x173f, 0x3ffc_c8e0_44a3_32f3_e240),
+            // A change in the inner Horner sum survives the outer sum and y.
+            (false, 0x3ffd_ae71_b89a_1f8d_2716, 0x3fff_9048_5844_4747_8f2c, CW_PC64_RN, 0x3ffa_f116_3722_fa63_c2a2),
+            (false, 0x4001_d137_9ac3_9526_8910, 0x3fff_90f5_ae68_3703_add4, CW_PC64_RN, 0x3fff_9639_81fe_ad28_066f),
+            (true, 0x3ffd_fc20_65b3_0efe_ecbd, 0x3ffc_be91_a17c_7121_4570, CW_PC64_RN, 0x3ffb_f852_b3ae_155d_9b8c),
+            (true, 0x4001_8179_0caf_2c6c_a68a, 0x3ffc_a1d8_8547_e666_05f1, CW_PC64_RN, 0x3ffe_db46_a367_d054_3ba4),
+            (false, 0xc001_cba7_aa4a_1250_b8dd, 0x3fff_8eea_0a4f_875d_4798, CW_PC64_RN, 0xbfff_8187_76a4_099e_c343),
+            // INTEL-6-60. These distinguish a one-unit change in either direction
+            // for each 67-bit coefficient with the other coefficients held fixed.
+            (true, 0xbfff_e046_d905_46c6_1652, 0xbffb_ece5_0a1d_cf20_f21a, 0x173f, 0x3ffd_9f19_0202_0e7e_caa8),
+            (true, 0xbfff_c592_da2e_1261_6cab, 0xbffb_eda0_1320_e42d_feb4, 0x173f, 0x3ffd_8c9d_7368_0171_9f91),
+            (true, 0xbfff_bfe3_e6e3_0d8c_fc32, 0xbffb_fc5a_596a_a91f_ab15, CW_PC64_RN, 0x3ffd_919d_8dbe_f0c9_017a),
+            (true, 0x3fff_e54b_fdb5_fc9d_4336, 0xbffb_e835_e80d_88fe_859a, 0x173f, 0xbffd_9f3d_b0a3_a475_e644),
+            (true, 0x3fff_d071_4aff_e345_5100, 0xbffb_e1ca_debe_bcf6_bd2c, 0x173f, 0xbffd_8c83_9489_15e9_0afa),
+            (true, 0x3fff_b3ff_fcc2_ff0a_6aac, 0xbffb_edcb_344a_65bb_e223, 0x173f, 0xbffd_8034_503c_b2e7_d741),
+            (true, 0xbfff_8071_075f_b1b4_1ae0, 0xbffb_f41e_a068_ce70_1fdf, 0x173f, 0x3ffc_bc27_4d4a_acf6_ce8e),
+            (true, 0x3fff_dae9_d592_90bf_7afc, 0xbffb_f561_202a_8ae2_ee69, CW_PC64_RN, 0xbffd_a139_aca9_cb0f_c363),
+            (true, 0x3fff_df5a_b923_5b6a_b9b9, 0xbffb_f831_896c_5223_2c7f, CW_PC64_RN, 0xbffd_a682_7d1b_6267_04a0),
+            (true, 0x3fff_b4f0_0476_626b_b52b, 0x3ffc_c136_2a33_5ddc_fadd, 0x173f, 0x3ffd_b47a_39c9_344b_e30d),
+            (true, 0xbfff_a7c4_c040_c322_0152, 0x3ffc_bb11_3976_1177_dc42, CW_PC64_RN, 0xbffd_a271_4424_04e4_f3ff),
+            (true, 0x3fff_ab9b_06d2_0499_61e2, 0x3ffc_9ebd_b604_89c4_0ff8, CW_PC64_RN, 0x3ffd_8eb8_4cab_cbcf_d479),
+            (true, 0xbfff_f83d_9227_5b73_cf04, 0x3ffc_9d66_7e84_a918_148a, CW_PC64_RN, 0xbffd_ccd4_981c_c558_f474),
+            (true, 0x3fff_8976_68e3_c1d3_77f4, 0x3ffc_9d94_39d3_b952_4e4a, 0x173f, 0x3ffc_e316_aa41_b7d3_830a),
+            (false, 0xbfff_962e_8def_2129_41eb, 0x3fff_9463_83e9_3590_4fe6, CW_PC64_RN, 0xbffd_8019_061d_f848_e7c5),
+        ] {
+            let (y, x) = (value(y), value(x));
+            let actual = if plus_one {
+                intel::ext_fyl2xp1(&y, &x, cw)
+            } else {
+                intel::ext_fyl2x(&y, &x, cw)
+            };
+            assert_eq!(actual, value(expected), "{y:?} {x:?} {cw:x}");
+        }
+    }
+
+    /// INTEL-6-60, seed 808, both endpoints at 1/8 and tiny inputs.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn intel_fyl2xp1_keeps_the_input_for_the_first_product() {
+        let value = |h: u128| pack_raw(h >> 79 == 1, (h >> 64) as u16 & 0x7fff, h as u64);
+        let rows: [[u128; 5]; 8] = [
+            [
+                0xbffb_b985_55be_ff30_dbd6,
+                0x3ffd_bae1_3608_12f5_88a8,
+                0xbffa_a68f_8dbc_75f6_4150,
+                0xbffa_a68f_8dbc_75f6_4151,
+                0xbffa_a68f_8dbc_75f6_4150,
+            ],
+            [
+                0xc001_f386_9d39_3bd9_7f2a,
+                0x3ffc_bddb_c1e1_66ee_5afe,
+                0xbfff_ef07_a220_a6d0_d23a,
+                0xbfff_ef07_a220_a6d0_d23b,
+                0xbfff_ef07_a220_a6d0_d23a,
+            ],
+            [
+                0xbffb_af08_4305_1ff1_aa02,
+                0xbfed_9c97_b32f_4a36_d0b9,
+                0x3fea_9a76_911e_eeb1_a349,
+                0x3fea_9a76_911e_eeb1_a348,
+                0x3fea_9a76_911e_eeb1_a349,
+            ],
+            [
+                0x3ffa_f09b_c3cc_fc03_9f52,
+                0xbfc1_986b_5213_e657_f8ef,
+                0xbfbd_ceac_771c_428c_28e9,
+                0xbfbd_ceac_771c_428c_28e9,
+                0xbfbd_ceac_771c_428c_28e8,
+            ],
+            [
+                0x4000_c000_0000_0000_0000,
+                0x3ffc_8000_0000_0000_0000,
+                0x3ffe_8280_9d5b_e707_2dbe,
+                0x3ffe_8280_9d5b_e707_2dbd,
+                0x3ffe_8280_9d5b_e707_2dbe,
+            ],
+            [
+                0x4000_c000_0000_0000_0000,
+                0xbffc_8000_0000_0000_0000,
+                0xbffe_93f3_9040_7e6f_2e66,
+                0xbffe_93f3_9040_7e6f_2e67,
+                0xbffe_93f3_9040_7e6f_2e66,
+            ],
+            [
+                0x4000_c000_0000_0000_0000,
+                0x3fba_8000_0000_0000_0000,
+                0x3fbc_8a7f_ac5f_0511_f48d,
+                0x3fbc_8a7f_ac5f_0511_f48c,
+                0x3fbc_8a7f_ac5f_0511_f48d,
+            ],
+            [
+                0x4000_c000_0000_0000_0000,
+                0xbfba_8000_0000_0000_0000,
+                0xbfbc_8a7f_ac5f_0511_f48d,
+                0xbfbc_8a7f_ac5f_0511_f48d,
+                0xbfbc_8a7f_ac5f_0511_f48c,
+            ],
+        ];
+        for [y, x, rn, rd, ru] in rows {
+            let (y, x) = (value(y), value(x));
+            for (cw, result) in [(0x133f, rn), (0x123f, rn), (0x173f, rd), (0x1b3f, ru)] {
+                assert_eq!(intel::ext_fyl2xp1(&y, &x, cw), value(result), "{y:?} {x:?}");
+            }
+        }
+        let y = value(0xbffe_c000_0000_0000_0000);
+        assert_eq!(intel::ext_fyl2xp1(&y, &zero(false), CW_PC64_RN), zero(true));
+        let outside = value(0xc000_8000_0000_0000_0000);
+        assert_eq!(intel::ext_fyl2xp1(&y, &outside, CW_PC64_RN), outside);
+    }
+
+    /// INTEL-6-60, seed 805 and the largest operand below 2^63.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn intel_fsincos_rounds_both_results_after_reduction() {
+        let value = |h: u128| pack_raw(h >> 79 == 1, (h >> 64) as u16 & 0x7fff, h as u64);
+        let rows: [[u128; 7]; 7] = [
+            // Seeds 0x8a271 and 0x8a272. Compare the standalone test below.
+            [
+                0xbffc_e8f5_ea4e_fa37_7141,
+                0xbffc_e6f4_cd97_87f9_f105,
+                0xbffc_e6f4_cd97_87f9_f105,
+                0xbffc_e6f4_cd97_87f9_f104,
+                0x3ffe_f967_5831_2662_f628,
+                0x3ffe_f967_5831_2662_f628,
+                0x3ffe_f967_5831_2662_f629,
+            ],
+            [
+                0x3ffc_ef2b_562e_9622_a76d,
+                0x3ffc_ed00_2c81_d260_44b8,
+                0x3ffc_ed00_2c81_d260_44b8,
+                0x3ffc_ed00_2c81_d260_44b9,
+                0x3ffe_f90c_8cf8_c7c2_5405,
+                0x3ffe_f90c_8cf8_c7c2_5405,
+                0x3ffe_f90c_8cf8_c7c2_5405,
+            ],
+            [
+                0x3ffb_e1b6_0362_4bd5_7152,
+                0x3ffb_e141_1c63_413c_1e11,
+                0x3ffb_e141_1c63_413c_1e11,
+                0x3ffb_e141_1c63_413c_1e12,
+                0x3ffe_fe72_6430_c469_d9de,
+                0x3ffe_fe72_6430_c469_d9dd,
+                0x3ffe_fe72_6430_c469_d9de,
+            ],
+            [
+                0xbffd_e83b_a660_9f09_11f2,
+                0xbffd_e059_f88f_eeaf_dfc3,
+                0xbffd_e059_f88f_eeaf_dfc3,
+                0xbffd_e059_f88f_eeaf_dfc2,
+                0x3ffe_e61d_4502_937f_24ec,
+                0x3ffe_e61d_4502_937f_24ec,
+                0x3ffe_e61d_4502_937f_24ed,
+            ],
+            [
+                0xc01a_b1e6_1db4_f083_242c,
+                0x3ffe_e40f_32fe_e16f_7ad6,
+                0x3ffe_e40f_32fe_e16f_7ad6,
+                0x3ffe_e40f_32fe_e16f_7ad7,
+                0x3ffd_e897_e953_37a1_fc95,
+                0x3ffd_e897_e953_37a1_fc95,
+                0x3ffd_e897_e953_37a1_fc96,
+            ],
+            [
+                0x403b_faa9_84e4_f825_670f,
+                0xbffe_c8cb_0cc5_b55a_50aa,
+                0xbffe_c8cb_0cc5_b55a_50aa,
+                0xbffe_c8cb_0cc5_b55a_50a9,
+                0xbffe_9ecd_561c_30e0_541b,
+                0xbffe_9ecd_561c_30e0_541c,
+                0xbffe_9ecd_561c_30e0_541b,
+            ],
+            [
+                0x403d_ffff_ffff_ffff_ffff,
+                0x3ffe_e0ab_9300_da6d_2684,
+                0x3ffe_e0ab_9300_da6d_2684,
+                0x3ffe_e0ab_9300_da6d_2685,
+                0x3ffd_f56e_c1e0_a37c_4176,
+                0x3ffd_f56e_c1e0_a37c_4176,
+                0x3ffd_f56e_c1e0_a37c_4177,
+            ],
+        ];
+        for [x, sn, sd, su, cn, cd, cu] in rows {
+            let x = value(x);
+            for (cw, s, c) in [
+                (CW_PC64_RN, sn, cn),
+                (0x123f, sn, cn),
+                (0x173f, sd, cd),
+                (0x1b3f, su, cu),
+            ] {
+                assert_eq!(intel::ext_sincos(&x, cw), (value(s), value(c)), "{x:?}");
+            }
+        }
+        for x in [zero(true), value(0x3fba_ffff_ffff_ffff_ffff)] {
+            for cw in [0x133f, 0x173f, 0x1b3f, 0x1f3f] {
+                assert_eq!(intel::ext_sincos(&x, cw), (x, ext_one()));
+            }
+        }
+    }
+
+    /// INTEL-6-60. Separate instructions on inputs from seeds 0x8a271
+    /// and 0x8a272. Below 1/4 they can differ from FSINCOS on the same input.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn intel_fsin_and_fcos_round_the_two_polynomial_halves() {
+        let value = |h: u128| pack_raw(h >> 79 == 1, (h >> 64) as u16 & 0x7fff, h as u64);
+        let rows: [[u128; 7]; 4] = [
+            [
+                0xc004_f010_64cd_8f86_d514,
+                0x3ffd_a3d9_7a31_06a9_ee56,
+                0x3ffd_a3d9_7a31_06a9_ee55,
+                0x3ffd_a3d9_7a31_06a9_ee56,
+                0xbffe_f289_8b60_b31d_1ab4,
+                0xbffe_f289_8b60_b31d_1ab4,
+                0xbffe_f289_8b60_b31d_1ab3,
+            ],
+            [
+                0xbffc_e8f5_ea4e_fa37_7141,
+                0xbffc_e6f4_cd97_87f9_f105,
+                0xbffc_e6f4_cd97_87f9_f106,
+                0xbffc_e6f4_cd97_87f9_f105,
+                0x3ffe_f967_5831_2662_f628,
+                0x3ffe_f967_5831_2662_f628,
+                0x3ffe_f967_5831_2662_f629,
+            ],
+            [
+                0xc010_c583_4cf7_ec30_c083,
+                0x3ffe_927b_bbb1_c73c_fd9a,
+                0x3ffe_927b_bbb1_c73c_fd99,
+                0x3ffe_927b_bbb1_c73c_fd9a,
+                0xbffe_d1f2_f990_dd29_f504,
+                0xbffe_d1f2_f990_dd29_f505,
+                0xbffe_d1f2_f990_dd29_f504,
+            ],
+            [
+                0x3ffc_ef2b_562e_9622_a76d,
+                0x3ffc_ed00_2c81_d260_44b8,
+                0x3ffc_ed00_2c81_d260_44b8,
+                0x3ffc_ed00_2c81_d260_44b9,
+                0x3ffe_f90c_8cf8_c7c2_5405,
+                0x3ffe_f90c_8cf8_c7c2_5404,
+                0x3ffe_f90c_8cf8_c7c2_5405,
+            ],
+        ];
+        for [x, sn, sd, su, cn, cd, cu] in rows {
+            let x = value(x);
+            for (cw, s, c) in [
+                (CW_PC64_RN, sn, cn),
+                (0x103f, sn, cn),
+                (0x173f, sd, cd),
+                (0x1b3f, su, cu),
+            ] {
+                assert_eq!(intel::ext_sin(&x, cw), value(s), "{x:?}");
+                assert_eq!(intel::ext_cos(&x, cw), value(c), "{x:?}");
+            }
+        }
+        let limit = value(0x403e_8000_0000_0000_0000);
+        assert_eq!(intel::ext_sin(&limit, CW_PC64_RN), limit);
+        assert_eq!(intel::ext_cos(&limit, CW_PC64_RN), limit);
+    }
+
     /// `FPTAN` on four operands where the Intel hardware's results are not the exact rounding's.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn intel_fptan_returns_the_measured_intel_results() {
         let value = |h: u128| pack_raw(h >> 79 == 1, (h >> 64) as u16 & 0x7fff, h as u64);
+        // INTEL-6-60, 2026-12-27. Tiny powers of two, directly and after
+        // reduction by pi/2. All four control words return the same bits.
+        for (x, expected) in [
+            (0x3fbb_8000_0000_0000_0000, 0x3fbb_8000_0000_0000_0000),
+            (0x3fff_c90f_daa2_2168_c235, 0xc040_8000_0000_0000_0000),
+            (0x4000_c90f_daa2_2168_c235, 0x3fbf_8000_0000_0000_0000),
+            (0xc001_c90f_daa2_2168_c235, 0xbfc0_8000_0000_0000_0000),
+        ] {
+            for cw in [0x133f, 0x173f, 0x1b3f, 0x1f3f] {
+                assert_eq!(intel::ext_tan(&value(x), cw), value(expected), "{x:x}");
+            }
+        }
+        let last = value(0x403d_ffff_ffff_ffff_ffff);
+        for cw in [0x133f, 0x173f, 0x1f3f] {
+            assert_eq!(intel::ext_tan(&last, cw), value(0x3fff_ea57_f75b_8bfe_bb70));
+        }
+        assert_eq!(intel::ext_tan(&last, 0x1b3f), value(0x3fff_ea57_f75b_8bfe_bb71));
+        let limit = value(0x403e_8000_0000_0000_0000);
+        assert_eq!(intel::ext_tan(&limit, CW_PC64_RN), limit);
+        // First six rows from INTEL-6-60, seed 132. The 128-bit evaluation missed
+        // these rows below 1/4, in the table and after reduction by pi/2.
+        let stages: [[u128; 4]; 8] = [
+            [
+                0x3ffc_ba3b_a1e8_bda0_fb14,
+                0x3ffc_bc50_5234_8c6b_e87c,
+                0x3ffc_bc50_5234_8c6b_e87b,
+                0x3ffc_bc50_5234_8c6b_e87c,
+            ],
+            [
+                0x3ffc_eb2e_ee84_4d0b_324c,
+                0x3ffc_ef68_5f05_0bcf_396e,
+                0x3ffc_ef68_5f05_0bcf_396e,
+                0x3ffc_ef68_5f05_0bcf_396f,
+            ],
+            [
+                0x3ffe_8035_85a5_f0fe_904e,
+                0x3ffe_8c20_01ac_a356_51c8,
+                0x3ffe_8c20_01ac_a356_51c7,
+                0x3ffe_8c20_01ac_a356_51c8,
+            ],
+            [
+                0x3ffe_9f8a_5f74_a2c3_9c78,
+                0x3ffe_b800_9426_d857_b941,
+                0x3ffe_b800_9426_d857_b940,
+                0x3ffe_b800_9426_d857_b941,
+            ],
+            [
+                0x4012_cefb_44a8_e0e2_210a,
+                0xbffc_c01c_7ee1_4df1_d57c,
+                0xbffc_c01c_7ee1_4df1_d57d,
+                0xbffc_c01c_7ee1_4df1_d57c,
+            ],
+            [
+                0x4014_ce00_89e6_618b_431f,
+                0xbffc_b69c_7e06_9b61_1e60,
+                0xbffc_b69c_7e06_9b61_1e60,
+                0xbffc_b69c_7e06_9b61_1e5f,
+            ],
+            // Near midpoints in G and P, INTEL-6-60 (seeds 4353 and 3444).
+            [
+                0x3ffc_97a0_70c1_6f9e_7a8d,
+                0x3ffc_98be_a45f_0538_859a,
+                0x3ffc_98be_a45f_0538_859a,
+                0x3ffc_98be_a45f_0538_859b,
+            ],
+            [
+                0x3ffe_c059_0282_4c87_8ca5,
+                0x3ffe_ef23_9343_1c9b_3d90,
+                0x3ffe_ef23_9343_1c9b_3d8f,
+                0x3ffe_ef23_9343_1c9b_3d90,
+            ],
+        ];
+        for [x, rn, rd, ru] in stages {
+            let x = value(x);
+            assert_eq!(intel::ext_tan(&x, CW_PC64_RN), value(rn), "{x:?}");
+            assert_eq!(intel::ext_tan(&x, 0x173f), value(rd), "{x:?}");
+            assert_eq!(intel::ext_tan(&x, 0x1b3f), value(ru), "{x:?}");
+        }
         // (x, RN, RD, RU) read on INTEL-6-60 (`x87-atlas intervals` on random operands,
         // 2026-12-06, lane x87b): two near 0.024 where the exact rounding is one unit off under
         // RN, and two below 2^-32 where the hardware returns the operand under RN and one unit
@@ -3310,7 +3809,7 @@ mod tests {
                 0x3ffd_d4d5_0bdf_2339_fa00,
             ],
         ];
-        // P and the sine's Q are minimax polynomials on |d| <= 65/1024, W = 1 - cos d enters the
+        // P and Q started as minimax polynomials on |d| <= 65/1024. W = 1 - cos d enters the
         // products as RN64(z RN64(P(z))) and sin d as RN64(d - d z Q(z)): two operands the fitted
         // cubic misses, and one whose sin d lies 0.0002 of a unit above a rounding midpoint (lane
         // x87d, same host and day).
@@ -3334,7 +3833,7 @@ mod tests {
                 0xbffe_c42d_c98e_cb89_ec42,
             ],
         ];
-        // Below 1/4 the two series are degree-5 minimax polynomials in z on |x| <= 65/256: two
+        // Below 1/4 the two series started as minimax quintics on |x| <= 65/256. Two
         // operands the series miss (lane x87d, same host and day).
         let small_minimax: [[u128; 4]; 2] = [
             [
@@ -3373,8 +3872,8 @@ mod tests {
                 0x3ffe_efef_42a4_c3c0_4faf,
             ],
         ];
-        // Below 2^-68 the operand itself, exact, under RN, RD and RU (from 2^-68 up one unit less
-        // toward zero, `RC-tiny`); a pseudo-denormal comes back normalized (lane x87c).
+        // Below 2^-68 the operand itself under RN, RD and RU. A pseudo-denormal
+        // comes back normalized (lane x87c).
         let tiny: [[u128; 4]; 2] = [
             [
                 0x3fba_cbb1_6921_bad1_8806,
@@ -3587,8 +4086,8 @@ mod tests {
                 0x3ffb_dfce_fc0d_634b_a29c,
             ],
         ];
-        // Ratios from 1/64 to 3/64 (the direct path): q - D with z = q^2 rounded to nearest at 64 bits,
-        // D = cut67(q * cut67(z * RN64((q - atan q)/q^3))), the difference exact (lane x87c).
+        // Ratios from 1/64 to 3/64. The direct path subtracts the correction
+        // without first cutting the corrected angle to 67 bits (lane x87c).
         let direct_series: [[u128; 5]; 4] = [
             [
                 0xbffa_9b45_1fc3_16af_6000,
@@ -3619,6 +4118,82 @@ mod tests {
                 0x3ffa_897c_1f98_e478_5286,
             ],
         ];
+        // INTEL-6-60. Seed 652 on the direct path with unit and non-unit
+        // divisors, seed 653 on the table path. The earlier series missed these.
+        let stages: [[u128; 5]; 9] = [
+            [
+                0x3ffa_afcc_9163_a7c2_fe1b,
+                0x3fff_8000_0000_0000_0000,
+                0x3ffa_afb0_f6d0_3639_0c76,
+                0x3ffa_afb0_f6d0_3639_0c75,
+                0x3ffa_afb0_f6d0_3639_0c76,
+            ],
+            [
+                0x3ffa_8a9f_416f_4471_102e,
+                0x3fff_8000_0000_0000_0000,
+                0x3ffa_8a91_b75c_5bd9_6e50,
+                0x3ffa_8a91_b75c_5bd9_6e50,
+                0x3ffa_8a91_b75c_5bd9_6e50,
+            ],
+            [
+                0x3ffb_b205_ab4d_f9d5_4036,
+                0x3fff_f911_8101_b0f3_5ff5,
+                0x3ffa_b6da_df42_3993_8764,
+                0x3ffa_b6da_df42_3993_8764,
+                0x3ffa_b6da_df42_3993_8765,
+            ],
+            [
+                0x3ffb_8fb4_12f5_3789_b3ad,
+                0x3fff_d0b9_122d_b1b9_2555,
+                0x3ffa_b024_fcdb_860b_3c4e,
+                0x3ffa_b024_fcdb_860b_3c4e,
+                0x3ffa_b024_fcdb_860b_3c4f,
+            ],
+            [
+                0x3ffc_df07_fd75_bd10_c3b3,
+                0x3fff_fe84_ff76_e832_8db1,
+                0x3ffb_df70_1180_8112_3659,
+                0x3ffb_df70_1180_8112_3658,
+                0x3ffb_df70_1180_8112_3659,
+            ],
+            [
+                0x3ffb_f85b_df6f_ef25_8368,
+                0x3fff_c07f_2551_fec3_0b69,
+                0x3ffb_a4c9_f0f3_63e0_68c7,
+                0x3ffb_a4c9_f0f3_63e0_68c7,
+                0x3ffb_a4c9_f0f3_63e0_68c7,
+            ],
+            // INTEL-6-60, seed 0x8c05. At 19/64 choose the lower
+            // table centre. Test the direct and reciprocal angles.
+            [
+                0x3ffd_9800_0000_0000_0000,
+                ONE,
+                0x3ffd_93c1_b902_bf7a_2df1,
+                0x3ffd_93c1_b902_bf7a_2df0,
+                0x3ffd_93c1_b902_bf7a_2df1,
+            ],
+            [
+                ONE,
+                0x3ffd_9800_0000_0000_0000,
+                0x3fff_a41f_6c61_718a_36b9,
+                0x3fff_a41f_6c61_718a_36b8,
+                0x3fff_a41f_6c61_718a_36b9,
+            ],
+            // The final bit of the ratio lies beyond bit 128 of the sum.
+            [
+                ONE,
+                0xbfbe_8000_0000_0000_0001,
+                0x3fff_c90f_daa2_2168_c235,
+                0x3fff_c90f_daa2_2168_c235,
+                0x3fff_c90f_daa2_2168_c236,
+            ],
+        ];
+        for [y, x, rn, rd, ru] in stages {
+            let (y, x) = (value(y), value(x));
+            assert_eq!(intel::ext_fpatan(&y, &x, CW_PC64_RN), value(rn), "{y:?} {x:?}");
+            assert_eq!(intel::ext_fpatan(&y, &x, 0x173f), value(rd), "{y:?} {x:?}");
+            assert_eq!(intel::ext_fpatan(&y, &x, 0x1b3f), value(ru), "{y:?} {x:?}");
+        }
         for [y, x, rn, rd, ru] in rows
             .into_iter()
             .chain(above)
@@ -3640,6 +4215,23 @@ mod tests {
         }
     }
 
+    /// INTEL-6-60. Two close sums expose the coefficients of powers 4 and 6.
+    /// The last two measurements bound the sixth-power term from either side.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn intel_f2xm1_even_table_midpoints() {
+        let value = |h: u128| pack_raw(h >> 79 == 1, (h >> 64) as u16 & 0x7fff, h as u64);
+        for (x, cw, result) in [
+            (0x3ffe_f70f_c4f8_5ac6_5616, 0x133f, 0x3ffe_f3c1_eab5_dbff_4ce7),
+            (0xbffe_e7f1_fde0_1b4c_df08, 0x173f, 0xbffd_eec5_8631_f55f_4947),
+            (0xbffe_9161_2a7a_6813_1f19, 0x1f3f, 0xbffd_a69a_6809_2d68_6173),
+            (0x3ffe_9fd9_e91e_448a_0bb9, 0x173f, 0x3ffe_8aa5_9ebe_fbff_1464),
+            (0x3ffe_e79a_aaf7_75a0_5b27, 0x1b3f, 0x3ffe_df45_e1f2_92e7_fbec),
+        ] {
+            assert_eq!(intel::ext_f2xm1(&value(x), cw), value(result), "{x:020x} {cw:04x}");
+        }
+    }
+
     /// `F2XM1` on ten operands where the Intel hardware's result is not the exact rounding:
     /// results under RN, RD and RU read on INTEL-6-60 (dna-koderbot, CPUID 000306c1, 2026-12-06,
     /// `x87-atlas deep --only F2XM1 --rows`, walks 13, 20, 21, 26, 27). The Intel model (x ln 2
@@ -3648,6 +4240,18 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn intel_f2xm1_returns_the_measured_intel_results() {
         let value = |h: u128| pack_raw(h >> 79 == 1, (h >> 64) as u16 & 0x7fff, h as u64);
+        // Both endpoints are powers of two minus one. The two neighbours
+        // just outside the documented interval come back unchanged.
+        for (x, result) in [
+            (0x3fff_8000_0000_0000_0000, 0x3fff_8000_0000_0000_0000),
+            (0xbfff_8000_0000_0000_0000, 0xbffe_8000_0000_0000_0000),
+            (0x3fff_8000_0000_0000_0001, 0x3fff_8000_0000_0000_0001),
+            (0xbfff_8000_0000_0000_0001, 0xbfff_8000_0000_0000_0001),
+        ] {
+            for cw in [0x133f, 0x173f, 0x1b3f, 0x1f3f] {
+                assert_eq!(intel::ext_f2xm1(&value(x), cw), value(result));
+            }
+        }
         // (x, RN, RD, RU) as 20 hex digits.
         let rows: [[u128; 4]; 10] = [
             [
@@ -3718,6 +4322,102 @@ mod tests {
             assert_eq!(intel::ext_f2xm1(&x, 0x173f), value(rd), "{x:?}");
             assert_eq!(intel::ext_f2xm1(&x, 0x1b3f), value(ru), "{x:?}");
         }
+        // The old 68-bit factor missed RD, RN, RU and RN respectively. Recorded on
+        // INTEL-6-207 and repeated on INTEL-6-60, seed 20261227, one-based input rows
+        // 1242, 1806, 12730 and 10582. Row 12730 has no difference between RD and RU.
+        let series: [[u128; 4]; 7] = [
+            [
+                0x3ffa_bb95_26ce_c261_c47e,
+                0x3ffa_841b_aad8_9c72_b27b,
+                0x3ffa_841b_aad8_9c72_b27a,
+                0x3ffa_841b_aad8_9c72_b27b,
+            ],
+            [
+                0x3ff8_ba44_807a_79a5_13f6,
+                0x3ff8_819e_f3be_fe2f_024d,
+                0x3ff8_819e_f3be_fe2f_024c,
+                0x3ff8_819e_f3be_fe2f_024d,
+            ],
+            [
+                0x3ffb_b538_8533_0e6f_9ded,
+                0x3ffb_818b_7a7a_5db6_b5d4,
+                0x3ffb_818b_7a7a_5db6_b5d4,
+                0x3ffb_818b_7a7a_5db6_b5d4,
+            ],
+            [
+                0xbffa_bb26_d60d_bd5e_eb0b,
+                0xbff9_ff61_c606_a675_4c0d,
+                0xbff9_ff61_c606_a675_4c0d,
+                0xbff9_ff61_c606_a675_4c0c,
+            ],
+            // Near Horner rounding midpoints on INTEL-6-60. Seed 0x4a273,
+            // then 0x4a27b. The initial 67-bit coefficients missed these.
+            [
+                0xbffc_aa24_56d1_3b9f_542e,
+                0xbffb_deca_8ffd_5f05_0cc5,
+                0xbffb_deca_8ffd_5f05_0cc5,
+                0xbffb_deca_8ffd_5f05_0cc4,
+            ],
+            [
+                0xbffc_d989_91e3_602c_a1c8,
+                0xbffc_8c35_8c3c_fcbf_707d,
+                0xbffc_8c35_8c3c_fcbf_707d,
+                0xbffc_8c35_8c3c_fcbf_707c,
+            ],
+            [
+                0x3ffc_fa0b_1179_92a3_2e76,
+                0x3ffc_bcd9_0bd9_3ed7_ec50,
+                0x3ffc_bcd9_0bd9_3ed7_ec50,
+                0x3ffc_bcd9_0bd9_3ed7_ec50,
+            ],
+        ];
+        // The two centred tables. First four rows from the same recording (247,
+        // 895, 1068, 1316). Last two from INTEL-6-60, seed 343, near midpoints
+        // of the odd correction where a relative-error polynomial differs.
+        let corrections: [[u128; 4]; 6] = [
+            [
+                0x3ffd_b9a7_e9d3_d89c_f1ec,
+                0x3ffd_924d_b67f_c7c9_dada,
+                0x3ffd_924d_b67f_c7c9_dad9,
+                0x3ffd_924d_b67f_c7c9_dada,
+            ],
+            [
+                0xbffd_8f07_3c2c_e3fc_e9c3,
+                0xbffc_b443_928a_9846_2106,
+                0xbffc_b443_928a_9846_2107,
+                0xbffc_b443_928a_9846_2106,
+            ],
+            [
+                0xbffe_c804_a762_eec0_ec4d,
+                0xbffd_d619_e1aa_cf75_d3dc,
+                0xbffd_d619_e1aa_cf75_d3dd,
+                0xbffd_d619_e1aa_cf75_d3dc,
+            ],
+            [
+                0x3ffe_88d7_bbc2_7ad7_f85f,
+                0x3ffd_e59f_7147_0a4b_0d2a,
+                0x3ffd_e59f_7147_0a4b_0d29,
+                0x3ffd_e59f_7147_0a4b_0d2a,
+            ],
+            [
+                0xbffe_b001_5308_d4e6_594c,
+                0xbffd_c216_bf14_c2f2_26ad,
+                0xbffd_c216_bf14_c2f2_26ae,
+                0xbffd_c216_bf14_c2f2_26ad,
+            ],
+            [
+                0x3ffe_ba32_0ead_76f7_ce58,
+                0x3ffe_a7d3_4ed2_03d9_832d,
+                0x3ffe_a7d3_4ed2_03d9_832c,
+                0x3ffe_a7d3_4ed2_03d9_832d,
+            ],
+        ];
+        for [x, rn, rd, ru] in series.into_iter().chain(corrections) {
+            let x = value(x);
+            assert_eq!(intel::ext_f2xm1(&x, CW_PC64_RN), value(rn), "{x:?}");
+            assert_eq!(intel::ext_f2xm1(&x, 0x173f), value(rd), "{x:?}");
+            assert_eq!(intel::ext_f2xm1(&x, 0x1b3f), value(ru), "{x:?}");
+        }
         // Below 2^-68 the hardware returns x ln 2 rounded once, without the cut: two operands
         // near -2^-80 where the cut gives one unit less in magnitude (same host and day,
         // `x87-atlas intervals` on 400 random operands per binade from 2^-80 to 2^-16).
@@ -3741,8 +4441,8 @@ mod tests {
             assert_eq!(intel::ext_f2xm1(&x, 0x173f), value(rd), "{x:?}");
             assert_eq!(intel::ext_f2xm1(&x, 0x1b3f), value(ru), "{x:?}");
         }
-        // From 2^-12 up the higher-order part is t64 * R rounded to 64 bits, t64 the cut t rounded
-        // to 64 bits with ties away: four operands near 0.14 and -0.13 where e^t - 1 of the cut t
+        // The higher-order terms give one 64-bit correction to the cut product. Four
+        // operands near 0.14 and -0.13 where e^t - 1 of the cut t
         // is one unit off under at least one control word (deep walks 2 and 3, same host and day);
         // on three of them RD equals RU, so the internal value is that 64-bit result.
         let higher: [[u128; 4]; 4] = [
@@ -3777,8 +4477,7 @@ mod tests {
             assert_eq!(intel::ext_f2xm1(&x, 0x173f), value(rd), "{x:?}");
             assert_eq!(intel::ext_f2xm1(&x, 0x1b3f), value(ru), "{x:?}");
         }
-        // Below 1/4, R is carried at 68 bits and the product t64 * R is cut to 68 bits before
-        // it is rounded to 64: four operands where R and the product taken at 67 bits miss
+        // Four operands where the earlier approximation with a 67-bit factor missed
         // (holdout operands 0x87e1c001, same host, 2026-12-06, lane x87e).
         let small_operand: [[u128; 4]; 4] = [
             [
@@ -3872,7 +4571,7 @@ mod tests {
                 0xbffd_b135_811d_3773_9062,
             ],
         ];
-        // In both tables the body t64 + Q enters the product with P rounded to 64 bits (a
+        // In both tables the series result enters the product with P rounded to 64 bits (a
         // multiplier operand) and the product is cut to 67 bits: four operands the exact body
         // misses (holdout operands 0x87e1b001 and 0x87e1b002, same host, 2026-12-06, lane x87e).
         let operand: [[u128; 4]; 4] = [
@@ -4638,15 +5337,16 @@ mod hardware {
             equal[1][1]
         );
         if vendor == *b"GenuineIntel" {
-            // INTEL-6-60 (dna-koderbot): the model misses about one row in a thousand, from 2^-10
-            // up; the exact rounding misses about one row in ten.
-            assert!(
-                equal[0][0] >= n * 99 / 100,
-                "Intel model to nearest: {}",
-                equal[0][0]
-            );
-            assert!(equal[1][0] >= n * 99 / 100);
-            assert!(equal[0][0] > equal[0][1]);
+            // INTEL-6-207, 2026-12-27: 20,000 of 20,000 under both control words. The recorded
+            // operands above also pin the series and table roundings.
+            for k in 0..2 {
+                assert!(
+                    equal[k][0] >= n - 2,
+                    "Intel model, control word {k}: {}",
+                    equal[k][0]
+                );
+                assert!(equal[k][0] > equal[k][1]);
+            }
         } else if vendor == *b"AuthenticAMD" {
             // AMD-23-1 (dna-firehorse, 2026-12-06): the 68-bit rational model equals 19,993 to
             // nearest and 19,991 toward zero (exact rounding 19,470 and 19,494; Intel model

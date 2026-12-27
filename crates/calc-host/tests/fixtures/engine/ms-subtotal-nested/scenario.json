@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-subtotal-nested",
+  "shape": [
+    "subtotal"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/functions/subtotal-function",
+    "section": "Remarks",
+    "statement": "SUBTOTAL excludes nested subtotals from a reference."
+  },
+  "description": "Keep the intermediate value equal while switching between SUM and SUBTOTAL. Compare formulas referencing the range, a copy and an expression containing a subtotal.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 5,
+          "A3": "=SUBTOTAL(9,A1:A2)",
+          "A4": "=A3",
+          "A5": "=SUBTOTAL(9,A1:A2)+1",
+          "B1": "=SUM(A1:A5)",
+          "B2": "=SUBTOTAL(9,A1:A5)",
+          "B3": "=SUBTOTAL(109,A1:A5)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula", "Grid!A3", "=SUM(A1:A2)"],
+    ["formula", "Grid!A5", "=SUM(A1:A2)+1"],
+    ["calc-mode", "manual"],
+    ["formula", "Grid!A3", "=SUBTOTAL(9,A1:A2)"],
+    ["calculate"],
+    ["set", "Grid!A1", 9],
+    ["calc-mode", "automatic"],
+    ["calculate-full"]
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-operator-power",
+  "shape": [
+    "operator"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/calculation-operators-and-precedence-in-excel",
+    "section": "Operator precedence",
+    "statement": "Negation and percent bind before exponentiation, and operators at the same level associate left to right."
+  },
+  "description": "Contrast chains of powers, unary minus, percent and explicit grouping. Include zero and a negative input.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "B1": "=-A1^2",
+          "B2": "=-(A1^2)",
+          "B3": "=A1^3^2",
+          "B4": "=A1^(3^2)",
+          "B5": "=A1^2%",
+          "B6": "=(A1^2)%",
+          "B7": "=A1^-2"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set", "Grid!A1", 0],
+    ["set", "Grid!A1", -2],
+    ["set", "Grid!A1", 0.1],
+    ["set", "Grid!A1", 3],
+    ["calculate-full"]
+  ]
+}

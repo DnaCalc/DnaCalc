@@ -481,7 +481,9 @@ The exactly specified operations give the same bits in hardware and software, so
 and `soft-amd` are one class for results, and so are the two Intel ones. The software AMD model is
 today the exact value rounded once (the `Soft` reference, which is not selectable), because the
 atlas has not yet measured an AMD host; it improves in place as dc-as2q1 learns AMD's
-instructions. The Intel model's FYL2X is fitted (19,990 of 20,000 operands on INTEL-6-60).
+instructions. The Intel models follow the
+processor's steps; their counts and known misses are in
+[CLAIMS.md](../x87-atlas/CLAIMS.md).
 
 The only CPUID reads in `crates/calc-func/src` are in `#[cfg(test)]` code that decides whether a
 test compares against the processor (`soft87.rs`, module `hardware`; `x87_cpu.rs`). The rule is
