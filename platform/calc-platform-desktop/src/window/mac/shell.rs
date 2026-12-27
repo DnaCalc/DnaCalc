@@ -303,7 +303,9 @@ impl Shell {
 }
 
 /// Whether the window takes the mouse and the keyboard. A dialog holds all of the program's windows here by itself.
-pub fn enable_window(_hwnd: usize, _enabled: bool) {}
+pub fn enable_window(_hwnd: usize, _enabled: bool) -> bool {
+    true
+}
 
 /// Whether the person works in the window with this number: it has the keyboard.
 pub fn window_active(hwnd: usize) -> bool {
