@@ -336,10 +336,15 @@ impl Factory {
         let session = Rc::new(RefCell::new(session));
         let id = runtime.adopt(session.clone());
         let placement = crate::Placement::in_runtime(&runtime, id).with_context(self.options.context.clone());
+        let without = opening_file && runtime.opens_without_macros();
+        if without {
+            runtime.set_opened_without_macros(id);
+        }
+        let grant = grant.filter(|_| !without);
         // The opened workbook's macros may ask the person something, so they run here only where the call can wait. The
         // program starts them later otherwise, and also where the project does not load, which its page then says.
         let own = self.opened_macros.as_ref().zip(place)
-            .filter(|_| calc_vba::dialog::call_can_wait() && session.borrow().host().loaded().has_vba_project())
+            .filter(|_| !without && calc_vba::dialog::call_can_wait() && session.borrow().host().loaded().has_vba_project())
             .and_then(|(ask, place)| ask(place))
             .and_then(|(grant, context)| {
                 let session = session.borrow();

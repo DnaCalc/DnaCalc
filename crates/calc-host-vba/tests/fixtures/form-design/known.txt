@@ -1,0 +1,89 @@
+Changes	ColumnWidths=50;60	String 50 pt;60 pt
+Changes	ControlSource=nowhere	String nowhere
+Changes	FontSize=0	error 380 Invalid property value Currency 12
+Changes	Height	Single 18
+Changes	Height	Single 24
+Changes	LargeChange=-1	error 380 Invalid property value Long 1
+Changes	ListRows=0	error 380 Invalid property value Long 8
+Changes	Size	Currency 12
+Changes	Width	Single 108
+Changes	Width=-3	error 380 Invalid property value Single 72
+Changes	Width=0	error 380 Invalid property value Single 72
+CheckBox	MouseIcon	Nothing
+CheckBox	Object	CheckBox CheckBox1
+CheckBox	Picture	Nothing
+ComboBox	CanPaste	Boolean False
+ComboBox	MouseIcon	Nothing
+ComboBox	Object	ComboBox ComboBox1
+CommandButton	MouseIcon	Nothing
+CommandButton	Object	CommandButton CommandButton1
+CommandButton	Picture	Nothing
+Designer	Caption	String UserForm1
+Designer	MouseIcon	Nothing
+Designer	Name	String UserForm1
+Designer	Name	String UserForm1
+Errors	Remove(String Holder)	Empty 
+Errors	Remove(String OnPage)	Empty 
+Errors	Remove(String Outer)	Empty 
+Errors	Remove(String Unseen)	Empty 
+Errors	left over	7: Box Tick Bar Combo Push Many Strip
+Files	Name=Asked	String Asked
+Files	came back	Asked 3 2 1 A "quoted" one 200
+Files	frm	VERSION 5.00\nBegin {C62A69F0-16DC-11CE-9E98-00AA00574A4F} Asked \n   Caption         =   "A ""quoted"" one"\n   ClientHeight    =   1415\n   ClientLeft      =   120\n   ClientTop       =   465\n   ClientWidth     =   3760\n   StartUpPosition =   2  'CenterScreen\n   ShowModal       =   0   'False\n   Tag             =   "x"\n   OleObjectBlob   =   "Asked.frx":0000\nEnd\nAttribute VB_Name = "Asked"\nAttribute VB_GlobalNameSpace = False\nAttribute VB_Creatable = False\nAttribute VB_PredeclaredId = True\nAttribute VB_Exposed = False\nPrivate Sub Fine_Click()\nEnd Sub\n
+Files	twice	error 60061 Errors during load. Refer to 'C:\Users\Browser\Documents\Asked.log' for details
+Form	1 ActiveControl	0 Empty 
+Form	11 Font	0 Font Tahoma
+Form	16 MouseIcon	0 Empty 
+Form	19 Picture	0 Empty 
+Form	27 Selected	0 Empty 
+Form	8 Controls	0 Controls count 0
+Form	Designer	UserForm UserForm1
+Form	Font.Value	Font
+Frame	BoundValue	Empty 
+Frame	MouseIcon	Nothing
+Frame	Object	Frame Frame1
+Image	MouseIcon	Nothing
+Image	Object	Image Image1
+Label	MouseIcon	Nothing
+Label	Object	Label Label1
+Label	Picture	Nothing
+ListBox	MouseIcon	Nothing
+ListBox	Object	ListBox ListBox1
+MultiPage	BoundValue	Long 0
+MultiPage	Object	MultiPage MultiPage1
+OptionButton	MouseIcon	Nothing
+OptionButton	Object	OptionButton OptionButton1
+OptionButton	Picture	Nothing
+Pages	Add(String Extra)	error 380 Invalid property value
+Pages	pages less	3: Extra Page2 Page3
+Pages	pages more	4: Extra Page1 Page2 Page3
+ScrollBar	MouseIcon	Nothing
+ScrollBar	Object	ScrollBar ScrollBar1
+Set	Caption	String Hello
+Set	DrawBuffer=5	error 380 Invalid property value Long 40000
+Set	InsideHeight	Single 70.75
+Set	InsideWidth	Single 188
+Set	MousePointer=55	error 380 Invalid property value Long 2
+Set	Name=1x	error 50132 Application-defined or object-defined error String Asked
+Set	Zoom=5	error 380 Invalid property value Integer 50
+SpinButton	MouseIcon	Nothing
+SpinButton	Object	SpinButton SpinButton1
+TabStrip	BoundValue	Long 0
+TabStrip	MouseIcon	Nothing
+TabStrip	Object	TabStrip TabStrip1
+TextBox	CanPaste	Boolean False
+TextBox	MouseIcon	Nothing
+TextBox	Object	TextBox TextBox1
+ToggleButton	MouseIcon	Nothing
+ToggleButton	Object	ToggleButton ToggleButton1
+ToggleButton	Picture	Nothing
+Use	designer while loaded	UserForm UserForm1
+Use	unload	error 1004 Cannot run the macro 'CalcFormsWorkbookLifetime.CalcFormsHostUnload' with these arguments.
+Windows	Caption	String macros.xlsm - UserForm1 (UserForm)
+Windows	Caption	String Module2 (Code)
+Windows	CountOfVisibleLines	Long 30
+Windows	DesignerWindow	Nothing
+Windows	SelectedVBComponent	VBComponent Module2
+Windows	events	Events ReferencesEvents
+Windows	pane	Module2
+Use	change	no answer 1

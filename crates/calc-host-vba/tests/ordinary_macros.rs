@@ -288,8 +288,77 @@ fn numbers_and_dates_are_read_as_excel_reads_them_in_each_region() {
 /// Macros that write macros, in both engines.
 #[test]
 fn macros_write_macros() {
+    all_run_on_code(include_str!("fixtures/ordinary-macros/macro_code.txt"));
+}
+
+/// The person fills in a form that the running macro has just made: the macro waits at `Show`, the form's own code hears the
+/// click, and the macro goes on with what was typed.
+#[test]
+fn a_macro_asks_with_the_form_that_it_made() {
+    use super::userforms::{Presenter, Script};
+    let body = "
+    Dim f As Object, w As Object
+    Set f = ThisWorkbook.VBProject.VBComponents.Add(3)
+    f.Properties(\"Width\") = 200: f.Properties(\"Height\") = 120
+    With f.Designer.Controls.Add(\"Forms.TextBox.1\", \"Given\")
+        .Left = 10: .Top = 10: .Width = 100: .Height = 18
+    End With
+    With f.Designer.Controls.Add(\"Forms.CommandButton.1\", \"Fine\")
+        .Left = 10: .Top = 40: .Width = 72: .Height = 24
+    End With
+    f.CodeModule.AddFromString \"Private Sub Fine_Click()\" & vbCrLf & \"Me.Tag = \"\"clicked\"\"\" & vbCrLf & \"Me.Hide\" & vbCrLf & \"End Sub\"
+    Set w = VBA.UserForms.Add(f.Name)
+    w.Caption = \"Who?\"
+    w.Show
+    r = w.Controls(\"Given\").Text & \" \" & w.Tag & \" \" & w.Visible
+    Unload w
+    ThisWorkbook.VBProject.VBComponents.Remove f
+    r = r & \" \" & UserForms.Count";
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let script = Rc::new(Script::default());
+        script.inputs.borrow_mut().extend(
+            ["mouse\tmousedown\t30\t18\t1\t0", "mouse\tmouseup\t30\t18\t1\t0", "char\tAda", "mouse\tmousedown\t30\t50\t1\t0", "mouse\tmouseup\t30\t50\t1\t0"]
+                .map(str::to_owned),
+        );
+        calc_vba::forms::set_form_presenter(Some(Rc::new(Presenter(script.clone()))));
+        let answer = run_on_code("", body, backend);
+        calc_vba::forms::set_form_presenter(None);
+        assert_eq!(answer, "Ada clicked False 0", "{backend:?}");
+        assert!(script.inputs.borrow().is_empty() && !script.open.get());
+    }
+}
+
+/// What forms and the editor's windows answer to the macros that build them, compared with Excel.
+#[test]
+fn form_questions() {
+    let code = include_str!("fixtures/form-design/FormQuestions.bas");
+    let (excel, known) = (include_str!("fixtures/form-design/excel.tsv"), include_str!("fixtures/form-design/known.txt"));
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        // By their labels: a macro says nothing of an object that it could not get.
+        let ours = answers(code, "Call AskForms", "form-questions.tsv", backend);
+        let (ours, excel) = (labelled(&ours), labelled(excel));
+        let paths = ["Files\tExport", "Windows\tSaveAs", "Windows\tOpen", "Windows\tbuild file\t"];
+        let missing: String = excel.keys().map(|(label, number)| (label, number)).filter(|own| !ours.contains_key(&(own.0.clone(), *own.1)))
+            .map(|(label, number)| format!("{label}\tno answer {number}\n")).collect();
+        let mut wrong: Vec<String> = ours.iter().filter(|(own, line)| excel.get(own) != Some(line))
+            .map(|(own, line)| (line, excel.get(own)))
+            .filter(|(line, _)| !paths.iter().any(|path| line.starts_with(path)) && !known.lines().any(|own| own == **line))
+            .map(|(line, held)| format!("{line}, Excel: {}", held.unwrap_or(&"no answer")))
+            .collect();
+        wrong.extend(missing.lines().filter(|line| !known.lines().any(|own| own == *line)).map(str::to_owned));
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// Macros that build UserForms, in both engines.
+#[test]
+fn macros_build_forms() {
+    all_run_on_code(include_str!("fixtures/ordinary-macros/form_design.txt"));
+}
+
+fn all_run_on_code(cases: &str) {
     let mut wrong = Vec::new();
-    for case in include_str!("fixtures/ordinary-macros/macro_code.txt").trim_start_matches("# ").split("\n# ") {
+    for case in cases.trim_start_matches("# ").split("\n# ") {
         let (head, body) = case.split_once('\n').expect("a case has a body");
         let (name, expected) = head.split_once(" | ").expect("a case has a result");
         for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
@@ -428,16 +497,34 @@ fn sheets_between_books() {
     }
 }
 
-/// Runs a file of questions as it ran in Excel 16.0.20729 on 26 December 2026, and gives each answer that differs from
-/// Excel's, with what `known` lists of them taken out.
-fn questions(code: &str, body: &str, file: &str, excel: &str, known: &str, until: &str, backend: calc_vba::Backend) -> Vec<String> {
+/// The lines by what they answer, and which time that was asked.
+fn labelled(text: &str) -> std::collections::BTreeMap<(String, usize), &str> {
+    let mut asked = std::collections::BTreeMap::new();
+    text.lines().map(|line| {
+        let mut parts = line.splitn(3, '\t');
+        let label = format!("{}\t{}", parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
+        let number = asked.entry(label.clone()).or_insert(0);
+        *number += 1;
+        ((label, *number), line)
+    }).collect()
+}
+
+/// What a macro of questions writes into its file.
+fn answers(code: &str, body: &str, file: &str, backend: calc_vba::Backend) -> String {
     let code = code.split_once("Option Explicit").expect("the code follows its header").1.replace("\r\n", "\n");
     let read = format!("Open ThisWorkbook.Path & Application.PathSeparator & \"{file}\" For Input As #7: r = Input(LOF(7), #7): Close #7");
     let locale = calc_host::FormatProfile::for_culture("en-US");
-    let ours = run_book(locale, &["Sheet1"], &code, &format!("{body}: {read}"), backend).replace('\r', "");
+    let ours = run_level(locale, &["Sheet1"], &code, &format!("{body}: {read}"), backend, calc_macro_security::VbaPolicy::Full, true).replace('\r', "");
     if let Ok(folder) = std::env::var("DNACALC_ANSWERS") {
         std::fs::write(format!("{folder}/{file}"), &ours).unwrap();
     }
+    ours
+}
+
+/// Runs a file of questions as it ran in Excel 16.0.20729 on 26 December 2026, and gives each answer that differs from
+/// Excel's, with what `known` lists of them taken out.
+fn questions(code: &str, body: &str, file: &str, excel: &str, known: &str, until: &str, backend: calc_vba::Backend) -> Vec<String> {
+    let ours = answers(code, body, file, backend);
     let ours: Vec<_> = ours.lines().take_while(|line| until.is_empty() || !line.starts_with(until)).collect();
     different(&ours, &excel.lines().collect::<Vec<_>>(), known)
 }
@@ -1025,6 +1112,17 @@ fn connector_questions() {
     let (excel, known) = (include_str!("fixtures/connectors/excel.tsv"), include_str!("fixtures/connectors/known.txt"));
     for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
         let wrong = questions(code, "Call AskConnectors", "connector-questions.tsv", excel, known, "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// A shape made another shape, the standard width of columns, and files that a macro opens with their macros off.
+#[test]
+fn shape_kind_questions() {
+    let code = include_str!("fixtures/shape-kinds/KindQuestions.bas");
+    let (excel, known) = (include_str!("fixtures/shape-kinds/excel.tsv"), include_str!("fixtures/shape-kinds/known.txt"));
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(code, "Call AskKinds", "kind-questions.tsv", excel, known, "", backend);
         assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
     }
 }

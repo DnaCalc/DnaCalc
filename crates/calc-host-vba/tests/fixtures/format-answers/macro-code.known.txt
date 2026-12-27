@@ -35,7 +35,4 @@ References	left
 Editor	CodePanes
 Editor	Windows
 Editor	CommandBars
-Editor	SelectedVBComponent
-Editor	ActiveWindow
-Editor	ActiveCodePane
 Editor	Caption
