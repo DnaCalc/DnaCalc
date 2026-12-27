@@ -143,7 +143,10 @@ pub(super) fn plain(code: &str, decimal: char, group: Option<char>) -> Result<Co
                 date = own != ';' && (date || "dmyhs".contains(own.to_ascii_lowercase()));
                 out.push(own);
             }
-            None => out.push(c),
+            None => {
+                date |= super::thai_letters::field(c).is_some();
+                out.push(c);
+            }
         }
         at += taken;
     }

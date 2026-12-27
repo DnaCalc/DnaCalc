@@ -164,11 +164,11 @@ fn rewritable(stored: &Shape, now: &Shape) -> bool {
     // A connector unglued (its shape deleted) or glued anew.
     (same.begin, same.end) = (stored.begin, stored.end);
     // The points of a freeform.
-    if stored.custom_geometry.is_some() && now.custom_geometry.is_some() {
+    if stored.custom_geometry.is_some() {
         same.custom_geometry = stored.custom_geometry.clone();
     }
-    // An elbow rerouted to another class takes other adjust values with it.
-    if stored.kind == ShapeKind::Connector {
+    // An elbow rerouted to another class takes other adjust values with it, and a shape can become another one.
+    if matches!(stored.kind, ShapeKind::Connector | ShapeKind::Shape | ShapeKind::TextBox) {
         (same.geometry, same.adjust) = (stored.geometry.clone(), stored.adjust.clone());
     }
     let children = stored.children.len() == now.children.len()
@@ -478,8 +478,9 @@ fn object_patches(
         }
     }
     if (&now.geometry, &now.adjust) != (&stored.geometry, &stored.adjust) {
-        let (Some(name), Some(g)) = (&now.geometry, ix.child(props, "prstGeom")) else {
-            return Err(refuse("A connector's geometry is rewritten only where the file states a preset"));
+        let held = ix.child(props, "prstGeom").or_else(|| ix.child(props, "custGeom"));
+        let (Some(name), Some(g)) = (&now.geometry, held) else {
+            return Err(refuse("A shape's geometry is rewritten only where the file states a preset"));
         };
         let mut element = format!("<a:prstGeom prst=\"{name}\"><a:avLst>");
         for (guide, value) in &now.adjust {
@@ -488,7 +489,7 @@ fn object_patches(
         element.push_str("</a:avLst></a:prstGeom>");
         out.push(((ix.els[g].start, ix.els[g].end), element.into_bytes()));
     }
-    if now.custom_geometry != stored.custom_geometry {
+    if now.custom_geometry != stored.custom_geometry && now.geometry.is_none() {
         let (Some(own), Some(g)) = (&now.custom_geometry, ix.child(props, "custGeom")) else {
             return Err(refuse("The points of a shape are rewritten only where the file states them"));
         };

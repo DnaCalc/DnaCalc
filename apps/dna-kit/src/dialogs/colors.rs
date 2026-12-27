@@ -1,8 +1,9 @@
 //! The workbook's theme colors as dialogs and menus offer them, and More Colors for the cells' fill and font.
 
 use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
+use crate::charts::{ActiveChart, chosen_part};
 use crate::{Live, Session};
-use calc_skin::{CellFormatting, DrawingEdit, FormatColor, ModelChange, SparklineEdit, SparklinePoint, query};
+use calc_skin::{Batch, CellFormatting, ChartEdit, ChartLook, ChartPart, DrawingEdit, FormatColor, ModelChange, SparklineEdit, SparklinePoint, query};
 use dna_skin_runtime::client::Watch;
 pub use dna_skin_runtime::colors::{format_color, parse, value};
 use leptos::prelude::*;
@@ -10,6 +11,8 @@ use leptos::prelude::*;
 const COLOR: FieldId = "colors.color";
 /// The names of the selected objects as JSON. The dialog does not show them.
 const OBJECTS: FieldId = "colors.objects";
+/// The chart that is selected alone and the part chosen in it, in the same way.
+const PART: FieldId = "colors.chart-part";
 
 #[derive(Clone, Copy, Default)]
 struct Reading(RwSignal<Option<Watch<query::PaletteOf>>>);
@@ -146,32 +149,54 @@ pub(super) static OBJECT_COLORS: [Family; 2] = [
     },
 ];
 
-const fn object_family(id: &'static str, command: &'static str, label: &'static str) -> Family {
+/// The fields of [`note_objects`].
+pub(super) fn object_fields() -> [Field; 2] {
+    [Field::new(OBJECTS, "", Kind::Note), Field::new(PART, "", Kind::Note)]
+}
+
+/// Keeps what is selected as the dialog opens.
+pub(super) fn note_objects(session: Session, state: &mut State) {
+    let selection = session.selection();
+    let names = selection.as_ref().and_then(|selection| selection.target.object_names()).map(|(_, names)| names);
+    state.set_text(OBJECTS, serde_json::to_string(&names.unwrap_or_default()).unwrap_or_default());
+    let chart = session.local::<ActiveChart>().0.get().map(|chart| (chart.name.clone(), chosen_part(session)));
+    state.set_text(PART, serde_json::to_string(&chart).unwrap_or_default());
+}
+
+/// The change of the selected objects, or of the chosen part of the chart that is selected alone.
+pub(super) fn object_change(state: &State, target: &Target, label: &str, change: DrawingEdit) -> Result<Batch, String> {
+    const AGAIN: &str = "Select the objects again.";
+    let chart: Option<(String, Option<ChartPart>)> = serde_json::from_str(state.text(PART)).map_err(|_| AGAIN)?;
+    if let (Some((name, part)), Some(look)) = (chart, ChartLook::of(&change)) {
+        return Ok(target.batch(label, ModelChange::ChangeChart { sheet: target.sheet, name, change: ChartEdit::Look { part, look } }));
+    }
+    let names = serde_json::from_str(state.text(OBJECTS)).map_err(|_| AGAIN)?;
+    Ok(target.batch(label, ModelChange::ChangeDrawings { sheet: target.sheet, names, change }))
+}
+
+pub(super) const fn object_family(id: &'static str, command: &'static str, label: &'static str) -> Family {
     Family {
         when: "mode:object && writable",
         target: Target::sheet,
         poll: |session, target, state| {
-            let selection = session.selection();
-            let names = selection.as_ref().and_then(|selection| selection.target.object_names()).map(|(_, names)| names);
-            state.set_text(OBJECTS, serde_json::to_string(&names.unwrap_or_default()).unwrap_or_default());
+            note_objects(session, state);
             poll(session, target, state)
         },
-        shown: |_, field| field != OBJECTS,
+        shown: |_, field| field != OBJECTS && field != PART,
         ..family(id, command, label, false)
     }
 }
 
 fn object_spec(id: &'static str, title: &'static str, none: &'static str) -> Spec {
     let mut spec = spec(id, title, none);
-    spec.tabs[0].fields.push(Field::new(OBJECTS, "", Kind::Note));
+    spec.tabs[0].fields.extend(object_fields());
     spec
 }
 
 fn object(state: &State, target: &Target, label: &str, edit: fn(Option<FormatColor>) -> DrawingEdit) -> Result<Commit, String> {
     let Some(color) = picked(state)? else { return Ok(Commit::Nothing) };
-    let names = serde_json::from_str(state.text(OBJECTS)).map_err(|_| "Select the objects again.")?;
     let change = edit(Some(color).filter(|color| *color != FormatColor::Automatic));
-    Ok(Commit::Edit(target.batch(label, ModelChange::ChangeDrawings { sheet: target.sheet, names, change })))
+    object_change(state, target, label, change).map(Commit::Edit)
 }
 
 fn sparkline(state: &State, target: &Target, label: &'static str, point: Option<SparklinePoint>) -> Result<Commit, String> {

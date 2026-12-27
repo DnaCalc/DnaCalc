@@ -478,6 +478,58 @@ End Sub
     assert_eq!(read(4).as_number(), Some(5.));
 }
 
+/// `Application.AutomationSecurity` at 3: what a macro opens keeps its code and does not run it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_macro_opens_a_workbook_with_its_macros_off() {
+    use calc_doc::{SourceModule, SourceModuleKind};
+    use calc_host::automation::HostRuntime;
+    use std::{cell::RefCell, rc::Rc};
+
+    let package = |code: &str| calc_doc::source_vba_package(&[SourceModule {
+        name: "ThisWorkbook",
+        kind: SourceModuleKind::Workbook,
+        source: &format!("Private Sub Workbook_Open()\n{code}\nEnd Sub\n"),
+    }]).unwrap();
+    let opener = package(
+        " Dim Book As Workbook\n Set Book = Workbooks.Open(\"On.xlsm\")\n Range(\"B1\").Formula = \"=A1&1\"\n \
+         Application.AutomationSecurity = 3\n Set Book = Workbooks.Open(\"Off.xlsm\")\n Range(\"B1\").Formula = \"=A1&2\"\n \
+         Application.AutomationSecurity = 1",
+    );
+    let other = package(" ThisWorkbook.Worksheets(1).Range(\"A1\").Value = \"ran\"");
+    let opener = Rc::new(RefCell::new(HostSession::open(
+        Arc::new(MemorySource::new(opener).named("Opener.xlsm")), &OpenPolicy::default(), HostOptions::default(),
+    ).unwrap()));
+    let runtime = HostRuntime::new();
+    let id = runtime.adopt(opener.clone());
+    calc_host_vba::install_application_in(&runtime, calc_host_vba::ApplicationOptions {
+        max_steps: 100_000,
+        backend: None,
+        loader: Some(Rc::new(move |_: &str| Ok(other.clone()))),
+        saver: None,
+        grant: Some(grant()),
+        context: Default::default(),
+    });
+    let project = calc_host_vba::prepare_file_project(
+        &calc_host_vba::Placement::in_runtime(&runtime, id), &grant(), opener.borrow().host(), "Opener.xlsm", 100_000, None,
+    ).unwrap().unwrap();
+    project.clone().install(&mut opener.borrow_mut());
+    project.adopt_shared(opener.clone(), true);
+    opener.borrow_mut().notify_workbook_open();
+    let failed = opener.borrow().workbook_event_failures();
+    assert!(failed.failures.is_empty(), "{failed:?}");
+
+    let off = runtime.active_workbook().unwrap();
+    for (id, text, without) in [(off - 1, "ran1", false), (off, "2", true)] {
+        let session = runtime.session_of(id).expect("an open workbook");
+        full(&mut session.borrow_mut());
+        let session = session.borrow();
+        assert_eq!(value(&session, 1, 2).as_text().map(|text| text.to_string_lossy()), Some(text.to_owned()));
+        assert!(session.host().loaded().has_vba_project());
+        assert_eq!(runtime.was_opened_without_macros(id), without);
+    }
+}
+
 /// Excel has one set of regional settings for the application: a workbook a macro makes or opens,
 /// and an add-in's own sheet, format and read text as the workbook that opened them does.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

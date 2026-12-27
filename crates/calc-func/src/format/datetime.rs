@@ -35,8 +35,6 @@ enum DateTimeTokenKind {
     /// Two digits for b and bb, the full year for a longer run.
     BuddhistYear,
     InvalidCalendar,
-    /// A field of a Thai letter (region_codes.rs), in Thai digits and names.
-    Thai(u8),
     /// An uppercase E without an exponent sign is invalid in the measured host grammar.
     UpperExponent,
 }
@@ -317,6 +315,7 @@ pub(super) fn render_with_datetime_tokens(
     untagged_locale: bool,
     calendar: Option<Calendar>,
     numbering: Option<NumberingStyle>,
+    untagged: bool,
 ) -> super::Rendered {
     use super::Failure::{NotModelled, Value};
     use super::append_decimal_digits;
@@ -352,6 +351,9 @@ pub(super) fn render_with_datetime_tokens(
     let saka_b2 = packed_saka && preceded_by_b2;
     let base_year_offset = if preceded_by_b2 { year_offset } else { 0 };
     let decimal = profile.format_code_decimal_token.chars().next().unwrap_or('.');
+    let is_thai = |position: usize| section.chars().nth(position).is_some_and(|c| super::thai_letters::field(c).is_some());
+    // The elapsed fields have the digits of the letter in the bracket.
+    let bracket = section.contains("[\u{e0a}");
     let parts = clock_fields(
         tokenize_datetime_format(section, Some(profile), decimal, solar_tag.map(|tag| tag.position)).parts,
     );
@@ -376,7 +378,6 @@ pub(super) fn render_with_datetime_tokens(
                 kind: DateTimeTokenKind::Year
                     | DateTimeTokenKind::Month
                     | DateTimeTokenKind::MonthAlone
-                    | DateTimeTokenKind::Thai(_)
                     | DateTimeTokenKind::Day
                     | DateTimeTokenKind::Era
                     | DateTimeTokenKind::EraYear
@@ -597,6 +598,30 @@ pub(super) fn render_with_datetime_tokens(
                     split = false;
                 }
                 era_field_seen |= kind == DateTimeTokenKind::Era;
+                let thai = if elapsed_unit(kind).is_some() { bracket } else { is_thai(position) };
+                if thai && numbering.is_some_and(NumberingStyle::uses_positional_units) && !untagged {
+                    // Excel writes the digits of some of these fields twice.
+                    return Err(NotModelled);
+                }
+                let numbering = if thai && untagged { super::thai_letters::digits() } else { numbering };
+                let decimal_digits = numbering.map(|style| style.digits);
+                // A tag without a language has no short weekdays for them.
+                let no_language = thai && !untagged && calendar.is_none() && name_lcid.is_none_or(|lcid| lcid == 0);
+                let width = if no_language && kind == DateTimeTokenKind::Day && width == 3 { 4 } else { width };
+                if thai && kind == DateTimeTokenKind::Hour && twelve[part_at] {
+                    continue;
+                }
+                if thai && untagged && width >= 3 && matches!(kind, DateTimeTokenKind::Month | DateTimeTokenKind::Day) {
+                    let lcid = Some(super::thai_letters::THAI);
+                    let name = if kind == DateTimeTokenKind::Month {
+                        month_name(profile, date.ok_or(NotModelled)?.1, width == 3, lcid)
+                    } else {
+                        let weekday = crate::ported::date_kernels::weekday(serial_1900 as f64, None).map_err(|_| Value)?;
+                        weekday_name(profile, weekday as usize - 1, width == 3, lcid)
+                    };
+                    rendered.push_str(&name);
+                    continue;
+                }
                 if hijri && !packed_hijri && b2_name_selection == B2NameSelection::FirstField
                     && !(matches!(kind, DateTimeTokenKind::Month | DateTimeTokenKind::Day) && width >= 3)
                 {
@@ -857,31 +882,6 @@ pub(super) fn render_with_datetime_tokens(
                             ),
                         }
                     }
-                    // One letter writes the number, two digits of a year, and four the name or two digits
-                    // (dc-57tm1); other runs have not been asked.
-                    DateTimeTokenKind::Thai(field) => {
-                        if !matches!(width, 1 | 4) || calendar.is_some() || !untagged_locale {
-                            return Err(NotModelled);
-                        }
-                        let long = width == 4;
-                        let two = |number: i64| if long { format!("{number:02}") } else { number.to_string() };
-                        let date = || date.ok_or(NotModelled);
-                        let shown = match field {
-                            0 if long => weekday_name(&names_profile, weekday_index.ok_or(NotModelled)?, false, Some(0x041e)),
-                            0 => date()?.2.to_string(),
-                            1 if long => month_name(&names_profile, date()?.1, false, Some(0x041e)),
-                            1 => date()?.1.to_string(),
-                            2 | 3 => {
-                                let year = date()?.0 + if field == 2 { 543 } else { 0 };
-                                if long { year.to_string() } else { format!("{:02}", year.rem_euclid(100)) }
-                            }
-                            4 => two(time.hour),
-                            5 => two(time.minute),
-                            _ => two(time.second),
-                        };
-                        rendered.extend(shown.chars().map(|c| c.to_digit(10).and_then(|d| char::from_u32(0xe50 + d)).unwrap_or(c)));
-                        continue;
-                    }
                     DateTimeTokenKind::Hour => {
                         let hour = if twelve[part_at] {
                             let hour = time.hour % 12;
@@ -956,7 +956,7 @@ pub(super) fn render_with_datetime_tokens(
                                 continue;
                             }
                             if year_for_b >= 1000 { year_for_b } else { year }
-                        } else if untagged_locale {
+                        } else if untagged_locale && !(thai && !untagged) {
                             year + 543
                         } else {
                             let field_offset = if before_tag
@@ -1294,9 +1294,10 @@ fn tokenize_datetime_format(
         }
 
         let lower = ch.to_ascii_lowercase();
+        let thai = super::thai_letters::field(ch);
         has_placeholder |= matches!(ch, '0' | '#' | '?');
         has_literal_digit |= matches!(ch, '1'..='9');
-        let kind = match lower {
+        let kind = match thai.unwrap_or(lower) {
             'y' => Some(DateTimeTokenKind::Year),
             'm' => Some(DateTimeTokenKind::Month),
             super::region_codes::MONTH => Some(DateTimeTokenKind::MonthAlone),
@@ -1310,9 +1311,9 @@ fn tokenize_datetime_format(
             'e' if ch == 'E' && matches!(token_chars.get(index + 1), Some('+' | '-')) => None,
             'e' if ch == 'E' => Some(DateTimeTokenKind::UpperExponent),
             'e' => Some(DateTimeTokenKind::EraYear),
-            'b' if ch == 'b' => Some(DateTimeTokenKind::BuddhistYear),
+            'b' if ch != 'B' => Some(DateTimeTokenKind::BuddhistYear),
             'b' => Some(DateTimeTokenKind::InvalidCalendar),
-            _ => super::region_codes::thai_field(ch).map(DateTimeTokenKind::Thai),
+            _ => None,
         };
 
         if let Some(kind) = kind {
@@ -1331,7 +1332,8 @@ fn tokenize_datetime_format(
                 kind
             };
             push_literal(&mut parts, &mut literal);
-            parts.push(DateTimePart::Token { kind, width, position: index });
+            let shown = if thai.is_some() { width.min(4) } else { width };
+            parts.push(DateTimePart::Token { kind, width: shown, position: index });
             index += width;
         } else {
             let atom = ch.to_string();
@@ -1353,6 +1355,9 @@ fn elapsed_token_at(chars: &[char], index: usize) -> Option<(DateTimeTokenKind, 
     let close = chars[index + 1..].iter().position(|ch| *ch == ']')? + index + 1;
     let token: String = chars[index + 1..close].iter().collect();
     let lower = token.to_ascii_lowercase();
+    if super::thai_letters::is_elapsed(&token) {
+        return Some((DateTimeTokenKind::ElapsedHour, close - index - 1, close - index + 1));
+    }
     if lower.is_empty() || !lower.chars().all(|ch| matches!(ch, 'h' | 'm' | 's')) {
         return None;
     }
@@ -1402,6 +1407,8 @@ fn classify_minute_tokens(parts: &mut [DateTimePart]) {
                 }
                 waiting = false;
             }
+            // A letter that is the minute alone is the one the hour waits for: in "h:\u{e19}:m" the m is the month.
+            Minute => waiting = false,
             _ => {}
         }
         previous = Some(at);

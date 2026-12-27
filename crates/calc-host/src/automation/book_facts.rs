@@ -92,6 +92,19 @@ impl WorkbookAutomation {
             Ok(AutoValue::R8(super::report_draw::number(c.arg(0))? * 72.0 / 2.54))
         });
         handlers.on("Application", "Ready", Get, |_, _, c| no_args(c).map(|()| AutoValue::Bool(true)));
+        handlers.on("Application", "AutomationSecurity", Get, |m, _, c| {
+            no_args(c)?;
+            Ok(AutoValue::I4(m.runtime().app.automation_security.get()))
+        });
+        handlers.on("Application", "AutomationSecurity", Put, |m, _, c| {
+            let [level] = c.args.as_slice() else { return Err(geometry::bad_count()) };
+            let level = geometry::integer(level)?;
+            if !(1..=3).contains(&level) {
+                return Err(AutoError::excel(9, "Subscript out of range"));
+            }
+            m.runtime().app.automation_security.set(level as i32);
+            Ok(AutoValue::Empty)
+        });
         handlers.on("Application", "UserName", Get, |m, _, c| {
             no_args(c)?;
             Ok(AutoValue::text(&m.runtime().app.user_name.borrow()))
@@ -148,6 +161,23 @@ impl WorkbookAutomation {
                 let host = Self::session_of(access, c)?.host();
                 host.standard_column_characters(sheet).map(AutoValue::R8).ok_or_else(refused)
             })
+        });
+        handlers.on("Worksheet", "StandardWidth", Put, |m, t, c| {
+            let [width] = c.args.as_slice() else { return Err(geometry::bad_count()) };
+            let width = super::report_draw::number(width)?;
+            let ObjectKey::Worksheet { sheet, .. } = t.key else { return Err(geometry::type_mismatch()) };
+            if !(0.0..=255.0).contains(&width) {
+                return Err(AutoError::excel(1004, "Column width must be between 0 and 255 characters."));
+            }
+            m.mutate_with_owner(t, c, RANGES, |session, _| {
+                if session.host().protection_refuses(sheet, crate::ProtectedEdit::Columns).map_err(|reason| AutoError::not_modelled(reason, RANGES))? {
+                    return Err(AutoError::excel(1004, "Method 'StandardWidth' of object '_Worksheet' failed"));
+                }
+                let edits = crate::prepare_default_column_width(session.host(), sheet, width)
+                    .map_err(|_| AutoError::excel(1004, "Unable to set the StandardWidth property of the Worksheet class"))?;
+                Ok(crate::SessionCommand::Edit { edits })
+            })?;
+            Ok(AutoValue::Empty)
         });
         handlers.on("Worksheet", "Tab", Get, |m, t, c| m.sheet_part(t, c, "Tab", ReportItem::Tab));
         handlers.on("Tab", "Color", Get, |m, t, c| m.tab_color(t, c));

@@ -428,6 +428,19 @@ impl HostRuntime {
         self.app.enable_events.get()
     }
 
+    /// Whether what a macro opens now runs no macros of its own (`Application.AutomationSecurity`).
+    pub fn opens_without_macros(&self) -> bool {
+        self.app.automation_security.get() == 3
+    }
+    /// Keep in mind that the macros of workbook `id` do not start by themselves.
+    pub fn set_opened_without_macros(&self, id: u64) {
+        self.app.opened_without_macros.borrow_mut().insert(id);
+    }
+    /// Whether a macro opened workbook `id` with its macros off.
+    pub fn was_opened_without_macros(&self, id: u64) -> bool {
+        self.app.opened_without_macros.borrow().contains(&id)
+    }
+
     /// Whether a workbook is currently presented as a hidden add-in.
     pub fn is_addin(&self, workbook: u64) -> bool {
         self.book_state.borrow().get(&workbook)

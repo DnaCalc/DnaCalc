@@ -90,20 +90,9 @@ fn chosen(session: Session) -> Result<(Sheet, Vec<String>), String> {
     Ok((sheet, names.to_vec()))
 }
 
-/// What a chart takes of these edits.
-fn look(edit: &DrawingEdit) -> Option<ChartLook> {
-    Some(match edit {
-        DrawingEdit::Fill(color) => ChartLook::Fill(*color),
-        DrawingEdit::Outline(color) => ChartLook::Outline(*color),
-        DrawingEdit::OutlineWidth(quarters) => ChartLook::OutlineWidth(*quarters),
-        DrawingEdit::OutlineDash(dash) => ChartLook::OutlineDash(*dash),
-        _ => return None,
-    })
-}
-
 fn change(session: Session, label: &str, change: DrawingEdit) -> Result<(), String> {
     // The colors and lines of a chart are those of the part that is chosen in it.
-    if session.local::<ActiveChart>().0.with_untracked(Option::is_some) && let Some(look) = look(&change) {
+    if session.local::<ActiveChart>().0.with_untracked(Option::is_some) && let Some(look) = ChartLook::of(&change) {
         let part = untrack(|| chosen_part(session));
         return charts::design(session, label, |_| ChartEdit::Look { part, look });
     }

@@ -130,6 +130,27 @@ fn fill_color(color: FormatColor) -> FillColor {
     }
 }
 
+fn cell_blend(blend: &ColorBlend) -> Result<calc_doc_model::GradientFill, Refusal> {
+    let color = |color| match color {
+        FormatColor::Automatic => Err(invalid("Choose two colors")),
+        FormatColor::Rgb(rgb) => Ok(StyleColor { rgb: Some(format!("FF{}", hex(rgb).trim_start_matches('#').to_uppercase())), ..Default::default() }),
+        FormatColor::Theme { index, .. } => Ok(StyleColor {
+            theme: Some(index.to_string()),
+            tint: tint(Some(color)).map(|tint| tint.get()).filter(|tint| *tint != 0.).map(|tint| tint.to_string()),
+            ..Default::default()
+        }),
+    };
+    let (first, second) = (color(blend.first)?, color(blend.second)?);
+    calc_host::cell_blend(crate::drawing_edit::blend_style(blend.style), blend.variant, first, second).ok_or_else(|| invalid("Choose a variant from 1 to 4"))
+}
+
+fn read_blend(host: &HostState, fill: &calc_doc_model::Fill) -> Option<ColorBlend> {
+    let (style, variant, first, second) = calc_host::blend_of_cell(fill.gradient.as_ref()?)?;
+    let styles = [BlendStyle::Horizontal, BlendStyle::Vertical, BlendStyle::DiagonalUp, BlendStyle::DiagonalDown, BlendStyle::FromCorner, BlendStyle::FromCenter];
+    let style = styles.into_iter().find(|own| crate::drawing_edit::blend_style(*own) == style)?;
+    Some(ColorBlend { first: color(host, Some(&first))?, second: color(host, Some(&second))?, style, variant })
+}
+
 /// The tint of a theme color, from -1 to 1. Another color has none.
 fn tint(color: Option<FormatColor>) -> Option<FiniteNumber> {
     let Some(FormatColor::Theme { tint, .. }) = color else { return None };
@@ -295,6 +316,10 @@ pub(crate) fn prepare(
             pattern_tint: tint(format.pattern_color),
             gradient: None,
         });
+    let interior = match &format.blend {
+        None => interior,
+        Some(blend) => Some(InteriorPatch { gradient: Some(cell_blend(blend)?), ..Default::default() }),
+    };
     use calc_skin::NumberFormatShortcut;
     let regional = match format.number_shortcut {
         Some(NumberFormatShortcut::Date) => state.number_shortcuts.date.as_ref(),
@@ -831,6 +856,7 @@ fn properties(host: &HostState, at: CellKey) -> CellFormatting {
         fill_color: cell_color,
         pattern: FillPattern::named(pattern),
         pattern_color: marks,
+        blend: fill.and_then(|fill| read_blend(host, fill)),
         locked: Some(protection.and_then(|protection| protection.locked).unwrap_or(true)),
         hidden: Some(protection.and_then(|protection| protection.hidden).unwrap_or(false)),
     }
@@ -963,7 +989,7 @@ pub(crate) fn facts(
         intersect!(
             number_format, horizontal, vertical, indent, wrap, shrink, orientation, font_name, font_size, bold,
             italic, underline, font_color, strikethrough, superscript, subscript, fill_color, pattern,
-            pattern_color, locked, hidden
+            pattern_color, blend, locked, hidden
         );
     }
     common.borders = borders(host, &areas, &mut work)?;

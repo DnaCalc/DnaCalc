@@ -204,6 +204,8 @@ pub(crate) struct Section {
     /// month name ([`super::names::windows_long_month`]).
     pub(crate) sublanguage: Option<u16>,
     pub(crate) locale_declared: bool,
+    /// A `[$...]` tag, which can name a currency without a locale.
+    pub(crate) tagged: bool,
     pub(crate) packed_calendar: Option<u8>,
     pub(crate) locale_position: Option<usize>,
     pub(crate) numbering: Option<NumberingStyle>,
@@ -414,6 +416,7 @@ pub(crate) fn compile(code: &str, decimal: char, group: Option<char>) -> Result<
         section.name_lcid = first.name_lcid;
         section.sublanguage = first.sublanguage;
         section.locale_declared = first.locale_declared;
+        section.tagged = first.tagged;
         section.packed_calendar = first.packed_calendar;
         section.numbering = first.numbering;
     }
@@ -471,7 +474,8 @@ fn digit_style(token: &str) -> Option<u8> {
 
 fn is_elapsed(token: &str) -> bool {
     let lower = token.to_ascii_lowercase();
-    !lower.is_empty() && lower.chars().all(|c| matches!(c, 'h' | 'm' | 's')) && lower.chars().all(|c| Some(c) == lower.chars().next())
+    super::thai_letters::is_elapsed(token)
+        || !lower.is_empty() && lower.chars().all(|c| matches!(c, 'h' | 'm' | 's')) && lower.chars().all(|c| Some(c) == lower.chars().next())
 }
 
 /// A section with its bracket tokens read (see [`Section`]).
@@ -487,6 +491,7 @@ fn brackets(section: &str, decimal: char) -> Result<Section, Failure> {
         name_lcid: None,
         sublanguage: None,
         locale_declared: false,
+        tagged: false,
         packed_calendar: None,
         locale_position: None,
         numbering: None,
@@ -536,6 +541,7 @@ fn brackets(section: &str, decimal: char) -> Result<Section, Failure> {
                         return Err(Failure::Value);
                     }
                     locale_tag(&mut out, tag)?;
+                    out.tagged = true;
                 } else if let Some(condition) = Condition::read(&token, decimal) {
                     if out.condition.replace(condition?).is_some() {
                         return Err(Failure::Value);
@@ -856,12 +862,7 @@ fn section_kind(section: &[char], decimal: char, group: Option<char>) -> Result<
                     at += 1;
                 }
             }
-            _ if super::region_codes::thai_field(c).is_some() => {
-                date(&mut kind)?;
-                item(&mut items, &mut run, Run::None);
-                at += section[at..].iter().take_while(|&&x| x == c).count();
-            }
-            _ if matches!(lower(at), Some('y' | 'b' | 'e' | 'g' | 'd' | 'm' | 'h' | 's' | super::region_codes::MONTH | super::region_codes::MINUTE)) => {
+            _ if super::thai_letters::field(c).is_some() || matches!(lower(at), Some('y' | 'b' | 'e' | 'g' | 'd' | 'm' | 'h' | 's' | super::region_codes::MONTH | super::region_codes::MINUTE)) => {
                 date(&mut kind)?;
                 // A run of one letter is one field (`dddd`).
                 let letter = lower(at);

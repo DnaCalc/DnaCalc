@@ -117,6 +117,7 @@
 
 mod actions;
 mod between_books;
+mod blend;
 mod runtime;
 pub mod automation;
 pub mod c_api_commands;
@@ -139,6 +140,7 @@ pub use calc_doc_model::{PageBreak, PageSetup};
 pub use formula_policy::{FormulaAuditRecord, FormulaPolicy};
 pub use page_setup::{PageSetupChange, print_name, print_references};
 mod outline;
+pub use blend::{blend_of_cell, cell_blend, drawn_blend};
 mod templates;
 pub use outline::OutlineChange;
 mod filter;
@@ -267,7 +269,7 @@ pub mod trendline;
 pub use trial::{CalculationTrial, TrialError, TrialGraph, TrialUnavailable};
 pub mod validation;
 
-pub use chart::{ChartCorner, ChartKind, ChartPlace, ChartView, PlotView, SeriesView, series_texts};
+pub use chart::{ChartCorner, ChartKind, ChartPlace, ChartView, PlotView, SeriesView, series_texts, sizes_text};
 pub use command::{CellEdit, CommandError, CommandReceipt, HostCommand, dispatch, dispatch_slice};
 pub use conditional::{BarLook, CellLook, ConditionalFormats, IconLook, LookColor, LookUnderline};
 pub use copy::{COPY_LIMIT, CopyRefusal, CopySnapshot, PasteMode, check_destination, keep_locks, shows_date};

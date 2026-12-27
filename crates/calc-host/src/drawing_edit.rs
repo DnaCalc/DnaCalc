@@ -66,6 +66,8 @@ pub enum DrawingChange {
     AltText(String),
     /// The color inside, or none.
     Fill(Option<ShapeColour>),
+    /// Colors inside that run into each other.
+    Blend(calc_doc_model::ShapeGradient),
     /// The color of the outline, or none.
     Outline(Option<ShapeColour>),
     /// The width of the outline in points.
@@ -121,8 +123,9 @@ fn one(host: &HostState, sheet: SheetId, id: u32, chosen: &[u32], change: &Drawi
             ShapeChange::Description { id, text: Some(text.clone()).filter(|text| !text.is_empty()) }
         }
         _ if shape.kind == ShapeKind::Group => return Err("Ungroup the objects first (dc-sei2d).".into()),
-        DrawingChange::Fill(_) if !matches!(shape.kind, ShapeKind::Shape | ShapeKind::TextBox) => return Ok(Vec::new()),
+        DrawingChange::Fill(_) | DrawingChange::Blend(_) if !matches!(shape.kind, ShapeKind::Shape | ShapeKind::TextBox) => return Ok(Vec::new()),
         DrawingChange::Fill(color) => ShapeChange::Fill { id, fill: color.clone().map_or(ShapeFill::None, ShapeFill::Solid) },
+        DrawingChange::Blend(gradient) => ShapeChange::Fill { id, fill: ShapeFill::Gradient(gradient.clone()) },
         DrawingChange::Outline(color) => {
             let mut line = shape.line.clone();
             line.hidden = color.is_none();

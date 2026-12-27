@@ -3,6 +3,7 @@
 pub mod add_ins;
 pub mod advanced_filter;
 mod add_watch;
+mod blend;
 pub mod alt_text;
 mod apply_names;
 pub mod autocorrect;
@@ -168,6 +169,7 @@ pub const FAMILIES: &[&Family] = &[
     &colors::SPARKLINES[6],
     &colors::OBJECT_COLORS[0],
     &colors::OBJECT_COLORS[1],
+    &blend::FAMILY,
     &insert_function::FAMILY,
     &goal_seek::FAMILY,
     &data_table::FAMILY,

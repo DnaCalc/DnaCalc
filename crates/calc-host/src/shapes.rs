@@ -376,8 +376,8 @@ pub enum ShapeChange {
         /// The drawing object ID on this sheet.
         id: u32,
     },
-    /// Draw a connector as another preset, such as `straightConnector1`, `bentConnector3` or `curvedConnector3`.
-    ConnectorKind {
+    /// Draw a shape as another preset, such as `ellipse`, or a connector, such as `bentConnector3`.
+    Preset {
         /// The drawing object ID on this sheet.
         id: u32,
         /// The preset.
@@ -2383,10 +2383,22 @@ pub(crate) fn changed(
             (shapes[index].begin, shapes[index].end) = (Some(begin), Some(end));
             reroute(host, sheet, &mut shapes, index, originals);
         }
-        ShapeChange::ConnectorKind { id, geometry } => {
+        ShapeChange::Preset { id, geometry } => {
             let index = find_editable(&shapes, id)?;
-            if shapes[index].kind != ShapeKind::Connector {
-                return Err(refusal("Only a connector connects"));
+            if matches!(shapes[index].kind, ShapeKind::Shape | ShapeKind::TextBox) && !geometry.contains("Connector") {
+                let shape = &mut shapes[index];
+                // A name that Excel gave goes along with the kind, one that a person gave stays.
+                if shape.kind == ShapeKind::Shape
+                    && let Some(name) = crate::automation::name_of_kind(&shape.name, shape.geometry.as_deref(), &geometry)
+                {
+                    shape.name = name;
+                }
+                (shape.geometry, shape.custom_geometry) = (Some(geometry), None);
+                shape.adjust.clear();
+                return Ok(shapes);
+            }
+            if shapes[index].kind != ShapeKind::Connector || !geometry.contains("Connector") {
+                return Err(refusal("This object keeps its kind"));
             }
             shapes[index].adjust = if elbow_class(&geometry).is_some() { vec![("adj1".to_owned(), 50_000)] } else { Vec::new() };
             shapes[index].geometry = Some(geometry);

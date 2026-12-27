@@ -37085,3 +37085,96 @@ fn dc_p1ef1_7__totals_and_sorts_follow_their_columns() {
         assert_eq!(calc_host::search::entry_text(held.host().model().cell(at(s, "C1"))), "Qty2");
     }
 }
+
+/// Notes and comments go to another workbook, whichever program wrote them, and stand in its file.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_5mava__notes_and_comments_go_to_another_workbook() {
+    use calc_host::{CopySnapshot, NoteStylePatch, PasteMode, PasteSource, ReviewAction as R, ReviewSource, WorkbookCommand, prepare_paste};
+    let excel = include_bytes!("fixtures/d2/structural-base.xlsx");
+    let root = "{6FD4D730-1161-4BFA-AEEB-5774790722B8}";
+    let person = "{49BFAF50-3500-4664-B979-F67F3B203DA0}";
+    let replied = package_with_part_from(excel, "xl/threadedComments/threadedComment1.xml", |xml| {
+        let reply = format!("<threadedComment id=\"{{11111111-2222-4333-8444-555555555555}}\" personId=\"{person}\" parentId=\"{root}\"><text>A reply</text></threadedComment>");
+        xml.replacen("</ThreadedComments>", &format!("{reply}</ThreadedComments>"), 1)
+    });
+    let mut own = session(&calc_host::blank_package());
+    let sheet = own.host().sheets()[0].id();
+    let create = |threaded, author: &str, text: &str| R::Create { parent: None, threaded, author: author.into(), text: text.into(), timestamp: "2026-12-27T00:00:00Z".into() };
+    assert!(review_action(&mut own, at(sheet, "B2"), create(false, "Ann", "Bold word")).accepted());
+    let bold = R::Format { index: 0, text: "Bold word".into(), start: 0, end: 4, patch: NoteStylePatch { bold: Some(true), ..Default::default() } };
+    assert!(review_action(&mut own, at(sheet, "B2"), bold).accepted());
+    assert!(review_action(&mut own, at(sheet, "C3"), create(true, "Ann", "A comment")).accepted());
+
+    let sources = [
+        (session(excel), "S", "A2", false),
+        (session(excel), "S", "J1", false),
+        (session(&replied), "U", "A1", true),
+        (session(include_bytes!("fixtures/note-by-openpyxl.xlsx")), "Notes", "B1", false),
+        (own, "Sheet1", "B2", false),
+    ];
+    // What a person reads of the notes of one cell.
+    let read = |book: &HostSession, cell: CellKey| {
+        let notes = book.host().model().definitions().review_notes(cell.sheet());
+        notes.iter().filter(|note| note.at == cell && !note.compatibility).map(|note| {
+            let bold = note.spans.iter().map(|span| (span.start, span.end, span.style.bold)).collect::<Vec<_>>();
+            (note.author.clone(), note.text.clone(), note.source.as_ref().unwrap().threaded(), bold)
+        }).collect::<Vec<_>>()
+    };
+    let paste = |from: &HostSession, source: CellKey, to: &mut HostSession, target: CellKey, cut: bool| {
+        let snapshot = CopySnapshot::capture(from.host(), GridArea::cell(source)).unwrap();
+        let source = PasteSource::Snapshot { snapshot: &snapshot, cut };
+        let plan = prepare_paste(to.host(), source, GridArea::cell(target), PasteMode::All).unwrap();
+        let receipt = to.dispatch(SkinIntent::Command(WorkbookCommand::Paste(plan)));
+        assert!(receipt.accepted(), "{receipt:?}");
+    };
+    // An empty workbook, one that has a note and a comment, and the file that the notes come from.
+    let mut taken = session(&calc_host::blank_package());
+    let there = taken.host().sheets()[0].id();
+    assert!(review_action(&mut taken, at(there, "H1"), create(false, "Bea", "Was here")).accepted());
+    assert!(review_action(&mut taken, at(there, "H2"), create(true, "Bea", "Was here too")).accepted());
+    for mut target in [session(&calc_host::blank_package()), taken, session(&replied)] {
+        let to = target.host().sheets()[0].id();
+        let before = ["H1", "H2"].map(|cell| read(&target, at(to, cell)));
+        let mut expected = Vec::new();
+        for (index, (from, name, cell, threaded)) in sources.iter().enumerate() {
+            let source = at(self::sheet(from.host(), name), cell);
+            let copied = read(from, source);
+            assert!(!copied.is_empty() && copied.iter().all(|note| note.2 == *threaded), "{name}!{cell}");
+            let goal = at(to, &format!("L{}", index + 20));
+            paste(from, source, &mut target, goal, false);
+            assert_eq!(read(&target, goal), copied, "{name}!{cell}");
+            expected.push((goal, copied));
+        }
+        // A comment by somebody whose identity in DNA Calc's own file another person has here.
+        let (own, ..) = &sources[4];
+        let comment = at(own.host().sheets()[0].id(), "C3");
+        paste(own, comment, &mut target, at(to, "L30"), false);
+        expected.push((at(to, "L30"), read(own, comment)));
+        // The pasted note can be changed.
+        let index = target.host().model().definitions().review_notes(to).iter().position(|note| note.at == at(to, "L23")).unwrap();
+        let revision = target.host().revision().get();
+        let change = WorkbookCommand::Review { at: at(to, "L23"), revision, index: index as u32, text: "Changed".into() };
+        assert!(target.dispatch(SkinIntent::Command(change)).accepted());
+        expected[3].1[0].1 = "Changed".into();
+        for held in [&saved_and_reopened(&mut target), &target] {
+            let to = held.host().sheets()[0].id();
+            assert!(held.host().sheet_review(to).unsupported.is_empty());
+            for (cell, notes) in &expected {
+                assert_eq!(&read(held, CellKey::new(to, cell.row(), cell.column()).unwrap()), notes, "row {}", cell.row());
+            }
+            assert_eq!(["H1", "H2"].map(|cell| read(held, at(to, cell))), before);
+            let notes = held.host().model().definitions().review_notes(to);
+            let replies = notes.iter().filter(|note| note.at == at(to, "L22")).filter_map(|note| match &note.source {
+                Some(ReviewSource::Thread { id, parent, .. }) => Some((id.clone(), parent.clone())),
+                _ => None,
+            }).collect::<Vec<_>>();
+            assert_eq!(replies.len(), 2);
+            assert_eq!(replies[1].1.as_ref(), Some(&replies[0].0));
+        }
+        for _ in 0..7 {
+            assert!(target.dispatch(SkinIntent::Undo).accepted());
+        }
+        assert!(expected.iter().all(|(cell, _)| read(&target, *cell).is_empty()));
+    }
+}

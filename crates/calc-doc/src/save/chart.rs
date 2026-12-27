@@ -615,6 +615,8 @@ fn source_with_xml(
         _ => return Err(invalid("The part has no chartSpace root")),
     }
     // The chart area's fill is the chart space's own `c:spPr`, after the chart (dc-oxh8w.31).
+    let area_changed = fill_changed((&before.area_fill, &before.area_paint), (&after.area_fill, &after.area_paint));
+    let area_fill = colour::of_area(&after.area_fill, &after.area_paint);
     let (mut area_seen, mut area_at) = (false, None);
     loop {
         match reader.expect()? {
@@ -630,9 +632,9 @@ fn source_with_xml(
                     return Err(invalid("The chart area has duplicate shape records"));
                 }
                 area_seen = true;
-                if fill_changed((&before.area_fill, &before.area_paint), (&after.area_fill, &after.area_paint)) || before.area_border != after.area_border {
+                if area_changed || before.area_border != after.area_border {
                     let edit = colour::AreaEdit {
-                        fill: fill_changed((&before.area_fill, &before.area_paint), (&after.area_fill, &after.area_paint)).then_some(after.area_fill.as_deref()),
+                        fill: area_changed.then_some(area_fill.as_deref()),
                         border: (before.area_border != after.area_border).then_some((&before.area_border, &after.area_border)),
                     };
                     let (end, bytes) = colour::replace_area(&xml, &mut reader, span, edit)?;
@@ -658,11 +660,11 @@ fn source_with_xml(
         }
     }
     reader.end()?;
-    if (before.area_fill != after.area_fill || before.area_border != after.area_border)
+    if (area_changed || before.area_border != after.area_border)
         && !area_seen
         && let Some(at) = area_at
     {
-        patches.push(((at, at), colour::fresh_fill(after.area_fill.as_deref(), &after.area_border)));
+        patches.push(((at, at), colour::fresh_fill(area_fill.as_deref(), &after.area_border)));
     }
     if !found {
         return Err(invalid("The part holds no chart"));
@@ -1177,6 +1179,8 @@ fn plot_area(
     let mut a = 0;
     // Where a new data table stands: after the axes.
     let (mut table_seen, mut table_at) = (false, None);
+    let plot_changed = fill_changed((&before.plot_fill, &before.plot_paint), (&after.plot_fill, &after.plot_paint));
+    let plot_fill = colour::of_area(&after.plot_fill, &after.plot_paint);
     let (mut area_seen, mut area_at) = (false, None::<usize>);
     loop {
         match reader.expect()? {
@@ -1229,9 +1233,9 @@ fn plot_area(
                     return Err(reader.invalid("The plot area has duplicate shape records (dc-zjsg)"));
                 }
                 area_seen = true;
-                if fill_changed((&before.plot_fill, &before.plot_paint), (&after.plot_fill, &after.plot_paint)) || before.plot_border != after.plot_border {
+                if plot_changed || before.plot_border != after.plot_border {
                     let edit = colour::AreaEdit {
-                        fill: fill_changed((&before.plot_fill, &before.plot_paint), (&after.plot_fill, &after.plot_paint)).then_some(after.plot_fill.as_deref()),
+                        fill: plot_changed.then_some(plot_fill.as_deref()),
                         border: (before.plot_border != after.plot_border).then_some((&before.plot_border, &after.plot_border)),
                     };
                     let (end, bytes) = colour::replace_area(xml, reader, span, edit)?;
@@ -1255,9 +1259,9 @@ fn plot_area(
                     let at = table_at.unwrap_or(close);
                     patches.push(((at, at), create::data_table(table, &format!(" xmlns:c=\"{C}\""))));
                 }
-                if (before.plot_fill != after.plot_fill || before.plot_border != after.plot_border) && !area_seen {
+                if (plot_changed || before.plot_border != after.plot_border) && !area_seen {
                     let at = area_at.unwrap_or(close);
-                    patches.push(((at, at), colour::fresh_fill(after.plot_fill.as_deref(), &after.plot_border)));
+                    patches.push(((at, at), colour::fresh_fill(plot_fill.as_deref(), &after.plot_border)));
                 }
                 return Ok(end);
             }

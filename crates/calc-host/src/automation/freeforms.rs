@@ -324,7 +324,20 @@ impl WorkbookAutomation {
                 _ => return Err(out_of_range()),
             };
             let id = Self::shape_id_of(t)?;
-            m.shape_command(t, c, ShapeChange::ConnectorKind { id, geometry: preset.to_owned() })
+            m.shape_command(t, c, ShapeChange::Preset { id, geometry: preset.to_owned() })
+        });
+        handlers.on("Shape", "AutoShapeType", InvokeKind::Put, |m, t, c| {
+            let [kind] = c.args.as_slice() else { return Err(geometry::bad_count()) };
+            let kind = geometry::integer(kind)?;
+            let Some((_, preset, _)) = super::drawing_facts::AUTO_SHAPES.iter().find(|(number, ..)| *number == kind) else {
+                return Err(AutoError::excel(-2_147_024_809, "The specified value is out of range."));
+            };
+            let id = Self::shape_id_of(t)?;
+            // A line stays a line.
+            if m.read_host(t, |session, sheet, _| Ok(Self::shape_of(session, sheet, id)?.kind == calc_doc_model::ShapeKind::Connector))? {
+                return Err(AutoError::excel(-2_147_024_809, "The specified value is out of range."));
+            }
+            m.shape_command(t, c, ShapeChange::Preset { id, geometry: (*preset).to_owned() })
         });
         handlers.on("Shape", "RerouteConnections", Method, |m, t, c| {
             no_args(c)?;

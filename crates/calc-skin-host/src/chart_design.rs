@@ -2,7 +2,7 @@
 
 use calc_doc_model::{Chart, ChartAxis, ChartErrorBars, ChartPlot, ChartTrendline};
 use calc_host::value::SheetId;
-use calc_host::{ChartDesign, ChartPiece, HostState, PartLook, SeriesEntry, SeriesPlot, label_places, on_secondary, plot_lines, primary_axis, series_lines, series_texts};
+use calc_host::{ChartDesign, ChartPiece, HostState, PartLook, SeriesEntry, SeriesPlot, label_places, on_secondary, plot_lines, primary_axis, series_lines, series_texts, sizes_text};
 use calc_skin::grid::Area;
 use calc_skin::{ChartLabelsFormat, ChartMarkerFormat, ChartSeriesFormat, AxisLabels, AxisMarks, ChartAxisFormat, ChartAxisFacts, ChartAxisName, ChartPart, ChartChoice, ChartEdit, ChartFacts, ChartLines, ChartLook, ChartSide, ChartSeriesFacts, ChartSeriesTexts, DataTableFacts, ErrorBarFacts, ErrorBars, LabelPlace, LegendPlace, Refusal, SeriesKind, SeriesLook, TrendlineKind};
 
@@ -107,7 +107,8 @@ fn series(host: &HostState, sheet: SheetId, chart: &Chart, view: &calc_host::Cha
         let (formula, cells) = host.chart_series_source(sheet, held, at + 1);
         let [name_cells, category_cells, value_cells] = cells.map(|area| area.map(Area::of));
         let [name, categories, values] = series_texts(held);
-        let texts = ChartSeriesTexts { name, categories, values };
+        let sizes = sizes_text(held);
+        let texts = ChartSeriesTexts { name, categories, values, sizes };
         ChartSeriesFacts { formula, name_cells, category_cells, value_cells, texts, hidden: held.filtered, ..facts }
     }).collect()
 }
@@ -262,6 +263,16 @@ pub(crate) fn change(edit: &ChartEdit) -> Result<ChartDesign, Refusal> {
             let shown = |wanted: &Option<calc_skin::FormatColor>| wanted.map(|wanted| crate::drawing_edit::color(wanted).map(|color| token(&color))).transpose();
             ChartDesign::Look(part.map(piece), match look {
                 ChartLook::Fill(wanted) => PartLook::Fill(shown(wanted)?),
+                ChartLook::Blend(blend) => {
+                    let made = crate::drawing_edit::blend(blend)?;
+                    PartLook::Blend(calc_doc_model::ChartGradient {
+                        stops: made.stops.iter().map(|(at, color)| (*at as u32, Some(token(color)))).collect(),
+                        angle: made.angle.map(|angle| angle as i32),
+                        path: made.path.is_some(),
+                        focus: made.focus.map(|sides| sides.map(|side| side as u32)).filter(|sides| *sides != [50_000; 4]),
+                        pattern: None,
+                    })
+                }
                 ChartLook::Outline(wanted) => PartLook::Line(shown(wanted)?),
                 // A quarter of a point is 3175 EMU.
                 ChartLook::OutlineWidth(quarters) => PartLook::Width(u32::from(*quarters) * 3_175),
@@ -308,8 +319,8 @@ pub(crate) fn change(edit: &ChartEdit) -> Result<ChartDesign, Refusal> {
         ChartEdit::Style(style) => ChartDesign::Style(*style),
         ChartEdit::Colors(colors) => ChartDesign::Colors(*colors),
         ChartEdit::Data(entries) => ChartDesign::Data(entries.iter().map(|entry| {
-            let ChartSeriesTexts { name, categories, values } = entry.texts.clone();
-            SeriesEntry { was: entry.was.map(|was| was as usize), texts: [name, categories, values], shown: entry.shown }
+            let ChartSeriesTexts { name, categories, values, sizes } = entry.texts.clone();
+            SeriesEntry { was: entry.was.map(|was| was as usize), texts: [name, categories, values], sizes, shown: entry.shown }
         }).collect()),
         ChartEdit::ErrorBars(bars) => ChartDesign::ErrorBars(bars.and_then(|bars| {
             ERROR_BARS.iter().find(|(own, ..)| *own == bars).map(|(_, kind, amount)| (*kind, amount.map(str::to_owned)))
