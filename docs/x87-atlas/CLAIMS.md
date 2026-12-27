@@ -437,7 +437,14 @@ On the 100,000 rows below 1/4 of seed 20261227, 114 before and 0 after. The two 
 hosts agreed byte for byte on all 200,000 F2XM1 rows of that seed.
 
 From 1/4 to 1, `f2xm1_table64` uses centred intervals of width 1/64 below 1/2 and
-1/32 above it. At 1 in magnitude the reference rounding applies.
+1/32 above it. At the two integer endpoints, use a power of two minus one
+without any discarded bits. Above 1 in magnitude, a finite operand comes
+back unchanged (`RANGE-outside`). Both endpoints had differed under directed
+rounding. Testing both signs of the powers of two from 2^-68 through 1 under
+RN, RD and RU gave 2 differing rows before and 0 after out of 138. In a
+separate test of behaviour beyond the documented range on INTEL-6-60,
+65,536 of 65,536 fresh rows differed before and 0 after (SplitMix64 seed
+`0x4a28a`, both signs, 1 to 2^48 significand steps beyond 1).
 
 ### Table correction on INTEL-6-60 (2026-12-27)
 

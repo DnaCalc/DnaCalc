@@ -1836,15 +1836,23 @@ fn away64(b: Big) -> Big {
 
 /// `F2XM1` as `x * ln 2` cut toward zero to 67 bits, then `t + Q` with Q formed in 64 bits,
 /// rounded once; below 2^-68 in magnitude, `x * ln 2` rounded once; from 1/4 to 1/2 the 1/64
-/// table and from 1/2 to 1 the 1/32 table ([`f2xm1_table64`]); from 1 up, the exact value
-/// rounded once.
+/// table and from 1/2 to 1 the 1/32 table ([`f2xm1_table64`]). At the integer
+/// endpoints 2^x - 1 needs no rounding. Outside the documented range Intel
+/// leaves the finite operand unchanged.
 fn f2xm1_cut67(x: &Ext80, cw: u16) -> Ext80 {
     let u = unpack(x);
-    if u.class == Class::Finite && (u.exp == -2 || u.exp == -1) {
-        return f2xm1_table64(&u, cw);
-    }
-    if u.class != Class::Finite || u.exp >= -2 {
+    if u.class != Class::Finite {
         return ext_f2xm1(x, cw);
+    }
+    if u.exp >= 0 {
+        if u.exp == 0 && u.sig == 1 << 63 {
+            let one = ext_one();
+            return ext_sub(&ext_scale(&one, x, cw), &one, cw);
+        }
+        return *x;
+    }
+    if u.exp >= -2 {
+        return f2xm1_table64(&u, cw);
     }
     let ln2 = Big {
         neg: false,
@@ -4028,6 +4036,18 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn intel_f2xm1_returns_the_measured_intel_results() {
         let value = |h: u128| pack_raw(h >> 79 == 1, (h >> 64) as u16 & 0x7fff, h as u64);
+        // Both endpoints are powers of two minus one. The two neighbours
+        // just outside the documented interval come back unchanged.
+        for (x, result) in [
+            (0x3fff_8000_0000_0000_0000, 0x3fff_8000_0000_0000_0000),
+            (0xbfff_8000_0000_0000_0000, 0xbffe_8000_0000_0000_0000),
+            (0x3fff_8000_0000_0000_0001, 0x3fff_8000_0000_0000_0001),
+            (0xbfff_8000_0000_0000_0001, 0xbfff_8000_0000_0000_0001),
+        ] {
+            for cw in [0x133f, 0x173f, 0x1b3f, 0x1f3f] {
+                assert_eq!(intel::ext_f2xm1(&value(x), cw), value(result));
+            }
+        }
         // (x, RN, RD, RU) as 20 hex digits.
         let rows: [[u128; 4]; 10] = [
             [
