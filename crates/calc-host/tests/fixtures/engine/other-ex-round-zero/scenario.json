@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ex-round-zero",
+  "shape": [
+    "ex"
+  ],
+  "source": {
+    "author": "Excelize issue tracker",
+    "url": "https://github.com/qax-os/excelize/issues/2564",
+    "section": "Excelize #2564",
+    "statement": "FLOOR and CEILING can disagree about the sign or zero value of the significance."
+  },
+  "description": "Cross both signs of the input at zero significance and then change the sign of the significance.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 7,
+          "A2": 0,
+          "B1": "=FLOOR(A1,A2)",
+          "B2": "=CEILING(A1,A2)",
+          "B3": "=FLOOR.MATH(A1,A2)",
+          "B4": "=CEILING.MATH(A1,A2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",-7],
+    ["set","Grid!A2",-2],
+    ["set","Grid!A1",7],
+    ["set","Grid!A2",2],
+    ["set","Grid!A1",0],
+    ["set","Grid!A2",0],
+    ["calculate-full"]
+  ]
+}

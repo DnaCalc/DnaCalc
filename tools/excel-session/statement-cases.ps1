@@ -2,7 +2,7 @@
 # the same workbooks in a scratch directory. It never replaces the fixtures.
 [CmdletBinding()]
 param(
-    [ValidateSet('all', 'cw', 'ms')] [string]$Group = 'all',
+    [ValidateSet('all', 'cw', 'ms', 'deep', 'gc', 'lo', 'gist', 'creator', 'other')] [string]$Group = 'all',
     [switch]$FreshExcel,
     [switch]$DismissCatalogError,
     [switch]$Strict
@@ -16,7 +16,12 @@ try {
     $run = Join-Path $PWD ('target/statements/' + [guid]::NewGuid().ToString('N'))
     $root = Join-Path $run 'cases'
     $out = Join-Path $run 'comparison'
-    $groups = if ($Group -eq 'all') { 'cw', 'ms' } else { $Group }
+    $deep = @('gc', 'lo', 'gist', 'creator', 'other')
+    $groups = switch ($Group) {
+        'all' { @('cw', 'ms') + $deep }
+        'deep' { $deep }
+        default { $Group }
+    }
     $record = Get-Content "$fixtures/summary.json" -Raw | ConvertFrom-Json -AsHashtable
     $names = @($record.cases.Keys | Where-Object { ($_ -split '-', 2)[0] -in $groups })
     if (!$names.Count) { throw 'No statement cases in the engine summary.' }

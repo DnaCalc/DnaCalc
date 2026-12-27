@@ -2694,6 +2694,8 @@ impl ChartScale {
         } else {
             (0..=(((self.maximum - self.minimum) / self.step + 1e-9).floor() as usize).min(1000))
                 .map(|k| self.minimum + k as f64 * self.step)
+                // -0.6 and three steps of 0.2 miss zero by the last bit.
+                .map(|tick| if tick.abs() < self.step * 1e-9 { 0. } else { tick })
                 .collect()
         }
     }

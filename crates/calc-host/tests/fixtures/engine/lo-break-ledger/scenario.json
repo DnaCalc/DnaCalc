@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "lo-break-ledger",
+  "shape": [
+    "break"
+  ],
+  "source": {
+    "author": "LibreOffice Bugzilla",
+    "url": "https://bugs.documentfoundation.org/show_bug.cgi?id=102851",
+    "section": "Calc #102851",
+    "statement": "Replacing one running balance formula with a number affected downstream formulas."
+  },
+  "description": "Cut and reconnect a chain while changing its original seed.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 100,
+          "B2": 3,
+          "B3": 7,
+          "B4": 2,
+          "B5": 6,
+          "C2": 1,
+          "C3": 2,
+          "C4": 3,
+          "C5": 4,
+          "A2": "=A1+B2-C2",
+          "A3": "=A2+B3-C3",
+          "A4": "=A3+B4-C4",
+          "A5": "=A4+B5-C5",
+          "D1": "=A5"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A3",90],
+    ["set","Grid!A1",0],
+    ["calculate"],
+    ["formula","Grid!A3","=A2+B3-C3"],
+    ["set","Grid!A1",101],
+    ["calculate-rebuild"]
+  ]
+}

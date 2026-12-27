@@ -1072,6 +1072,7 @@ fn stock() -> BuildResult {
                 from: calc_doc::model::DrawingPoint { column: 3, column_offset: 0, row: 3, row_offset: 0 },
                 to: calc_doc::model::DrawingPoint { column: 4, column_offset: 0, row: 4, row_offset: 0 },
             },
+            edit_as: None,
             kind: "Scroll".into(),
             caption: None,
             hidden: false,

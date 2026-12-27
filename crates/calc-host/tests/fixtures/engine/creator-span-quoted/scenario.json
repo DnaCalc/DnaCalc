@@ -1,0 +1,64 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-span-quoted",
+  "shape": [
+    "span"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/formulas/sum-across-multiple-worksheets",
+    "section": "Sum across worksheets",
+    "statement": "A three-dimensional reference aggregates the same coordinates on a span of sheets."
+  },
+  "description": "Rename both endpoints with spaces or an apostrophe. Read the rewritten formula directly, then reverse the changes.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=SUM(North:South!B2)",
+          "A2": "=SUM(North:South!B2:B3)",
+          "A3": "=North!B2+East!B2+South!B2",
+          "A4": "=FORMULATEXT(A1)",
+          "A5": "=FORMULATEXT(A2)"
+        }
+      },
+      {
+        "name": "North",
+        "cells": {
+          "B2": 1,
+          "B3": 10
+        }
+      },
+      {
+        "name": "East",
+        "cells": {
+          "B2": 2,
+          "B3": 20
+        }
+      },
+      {
+        "name": "South",
+        "cells": {
+          "B2": 4,
+          "B3": 40
+        }
+      },
+      {
+        "name": "West",
+        "cells": {
+          "B2": 8,
+          "B3": 80
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["rename-sheet","North","O'Brien"],
+    ["rename-sheet","South","End Point"],
+    ["rename-sheet","O'Brien","WestEnd"],
+    ["rename-sheet","End Point","South"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

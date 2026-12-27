@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-nest-spill",
+  "shape": [
+    "nest"
+  ],
+  "source": {
+    "author": "Excel Off The Grid",
+    "url": "https://exceloffthegrid.com/slicers-with-pivotby/",
+    "section": "BYROW with SUBTOTAL",
+    "statement": "Passing each row to SUBTOTAL gives separate results for individual rows."
+  },
+  "description": "Spill a single BYROW formula that calls SUBTOTAL down three rows and measure the anchor and its children separately.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 4,
+          "A3": 8,
+          "B1": "=BYROW(A1:A3,LAMBDA(item,SUBTOTAL(9,item)))",
+          "D1": "=SUBTOTAL(9,B1:B3)",
+          "D2": "=SUBTOTAL(9,B1#)",
+          "D3": "=SUBTOTAL(9,B2:B3)",
+          "D4": "=SUM(B1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",11],
+    ["set","Grid!A2",-2],
+    ["formula","Grid!B1","=A1:A3"],
+    ["formula","Grid!B1","=BYROW(A1:A3,LAMBDA(item,SUBTOTAL(9,item)))"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

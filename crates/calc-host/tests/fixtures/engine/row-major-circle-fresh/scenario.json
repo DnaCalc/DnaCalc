@@ -1,0 +1,114 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "row-major-circle-fresh",
+ "shape": [
+  "order",
+  "cycle"
+ ],
+ "description": "One row-major pass over circles that reach outside the range, over two sheets, and with texts and errors in them.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Grid",
+    "cells": {
+     "A1": 0,
+     "B1": "=Side!A1+1",
+     "C1": "=B1&\"a\"",
+     "D1": "=IF(A1,D1&\"b\",\"\")",
+     "E1": "=IF(A1=2,1/0,IFERROR(E1,0)+1)",
+     "B2": "=SUM(B2:C2)+A1",
+     "C2": "=COUNT(B1:C2)",
+     "D2": "=SUM(B2:D3)+1",
+     "B3": "=B4+1",
+     "C3": "=B3",
+     "D3": "=A1",
+     "B4": "=C3*2",
+     "C4": "=B4+C4",
+     "D4": "=RAND()*0+A1"
+    }
+   },
+   {
+    "name": "Side",
+    "cells": {
+     "A1": "=IF(Grid!A1,Grid!B1*2,0)"
+    }
+   }
+  ],
+  "iteration": [
+   true,
+   2,
+   0.001
+  ]
+ },
+ "steps": [
+  [
+   "calc-mode",
+   "manual"
+  ],
+  [
+   "set",
+   "Grid!A1",
+   1
+  ],
+  [
+   "calculate-row-major",
+   "Grid!B1:E4"
+  ],
+  [
+   "calculate-row-major",
+   "Grid!B1:E4"
+  ],
+  [
+   "calculate-row-major",
+   "Side!A1"
+  ],
+  [
+   "calculate-row-major",
+   "Grid!B1:C3"
+  ],
+  [
+   "set",
+   "Grid!A1",
+   2
+  ],
+  [
+   "calculate-row-major",
+   "Grid!B1:E2"
+  ],
+  [
+   "set",
+   "Grid!A1",
+   3
+  ],
+  [
+   "calculate-row-major",
+   "Grid!B1:E4"
+  ],
+  [
+   "calculate-range",
+   "Grid!B1:E4"
+  ],
+  [
+   "iteration",
+   false
+  ],
+  [
+   "calculate-row-major",
+   "Grid!B1:E4"
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "iteration",
+   true
+  ],
+  [
+   "calculate-row-major",
+   "Grid!B3:C4"
+  ],
+  [
+   "calculate"
+  ]
+ ]
+}

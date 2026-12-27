@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-format-closest",
+  "shape": [
+    "format"
+  ],
+  "source": {
+    "author": "Excel Off The Grid",
+    "url": "https://exceloffthegrid.com/how-to-display-fractions-in-excel/",
+    "section": "Fraction display",
+    "statement": "A limited denominator can force a fraction to round or reduce."
+  },
+  "description": "Change the number of available denominator digits. Include an exact half and small positive and negative values.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0.333333333333333,
+          "B1": "# ?/?",
+          "C1": "=TEXT(A1,B1)",
+          "D1": "=LEN(C1)",
+          "B2": "# ??/??",
+          "C2": "=TEXT(A1,B2)",
+          "D2": "=LEN(C2)",
+          "B3": "# ???/???",
+          "C3": "=TEXT(A1,B3)",
+          "D3": "=LEN(C3)",
+          "B4": "???/???",
+          "C4": "=TEXT(A1,B4)",
+          "D4": "=LEN(C4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",0.125],
+    ["set","Grid!A1",0.05],
+    ["set","Grid!A1",0.005],
+    ["set","Grid!A1",0.0005],
+    ["set","Grid!A1",-0.05],
+    ["set","Grid!A1",3.14159265358979],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

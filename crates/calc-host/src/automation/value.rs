@@ -120,8 +120,21 @@ impl Formats {
         }
         // A non-default XF with no named-style record could be the lost Currency
         // lineage. The number-format string alone cannot distinguish it from accounting; one without a currency sign
-        // is neither.
-        let signed = code.contains('$') || symbol.is_some_and(|symbol| code.contains(symbol));
+        // is neither, and neither is one whose signs all stand after a backslash, which the style never writes.
+        let (mut plain, mut colour) = (String::new(), false);
+        let mut letters = code.chars().peekable();
+        while let Some(letter) = letters.next() {
+            match letter {
+                '\\' => {
+                    letters.next();
+                }
+                // A colour or a condition; `[$` names a currency.
+                '[' | ']' => colour = letter == '[' && letters.peek() != Some(&'$'),
+                _ if colour => {}
+                _ => plain.push(letter),
+            }
+        }
+        let signed = plain.contains('$') || symbol.is_some_and(|symbol| plain.contains(symbol));
         if signed && format
             .xf_id
             .is_some_and(|xf| xf != 0 && !styles.cell_styles.iter().any(|s| s.xf_id == xf))
@@ -236,10 +249,11 @@ fn class(code: &str, symbol: Option<&str>) -> Result<Class, AutoError> {
 
 /// One section's class, without regard to currency, and whether it holds the currency symbol.
 fn section(code: &str, symbol: Option<&str>) -> Result<(Class, bool), AutoError> {
-    let code = code.trim();
+    // The end stays: `_ ` leaves the width of a space.
+    let code = code.trim_start();
     // The same length as `code`, so one position serves both.
     let lower = code.to_ascii_lowercase();
-    if lower == "general" || lower == "@" || lower.is_empty() {
+    if matches!(lower.trim_end(), "general" | "@" | "") {
         return Ok((Class::Number, false));
     }
     let (mut date, mut month, mut time, mut currency) = (false, false, false, false);

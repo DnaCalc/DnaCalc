@@ -557,7 +557,7 @@ pub(super) fn element_span(xml: &XmlPart, target: &str) -> Result<Option<(usize,
                         .last_mut()
                         .filter(|f| f.2.as_deref() == Some("axis:"))
                     {
-                        frame.3 = e.attribute("val").and_then(|s| s.parse().ok());
+                        frame.3 = e.attribute("val").and_then(crate::load::chart::axis_number);
                     }
                 }
                 frames.push((

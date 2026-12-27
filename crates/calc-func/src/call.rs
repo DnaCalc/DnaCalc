@@ -32,6 +32,12 @@ pub trait PreparedArguments {
     /// [`CalcValue::missing`].
     fn argument(&mut self, index: usize) -> CalcValue;
 
+    /// All the arguments where they lie, when the caller has evaluated them already: a kernel that
+    /// takes them as they are reads them there, without a copy.
+    fn evaluated(&self) -> Option<&[CalcValue]> {
+        None
+    }
+
     /// Whether a lazy kernel that is entered again asked for argument `index` on an earlier entry,
     /// which has worked it out since. A kernel given all its arguments at once is entered once.
     fn selected_before(&self, index: usize) -> bool {
@@ -1054,6 +1060,9 @@ pub fn invoke(
             kernel(&mut selectable, services)
         }
         Kernel::Eager(kernel) => {
+            if let Some(values) = arguments.evaluated().filter(|values| taken_as_given(entry, values)) {
+                return crate::float_status::call(entry, services, values, |services| kernel(values, services));
+            }
             scratch.arguments.clear();
             let result = match prepare_eager(entry, arguments, services, &mut scratch.arguments) {
                 Err(fault) => Err(fault),
@@ -1141,6 +1150,14 @@ pub fn invoke_slice(
     ended.map(Some)
 }
 
+/// Whether the kernel of `entry` takes `values` as they are given: what [`prepare_eager`] decides
+/// is about references, LAMBDAs and arguments left out.
+fn taken_as_given(entry: &CatalogueEntry, values: &[CalcValue]) -> bool {
+    values.iter().enumerate().all(|(index, value)| {
+        value.is_plain() && entry.parameter_class(index) != ParameterClass::Reference
+    })
+}
+
 fn prepare_eager(
     entry: &CatalogueEntry,
     arguments: &mut dyn PreparedArguments,
@@ -1152,10 +1169,7 @@ fn prepare_eager(
     for index in 0..arguments.count() {
         evaluated.push(arguments.argument(index));
     }
-    // What follows is about references, LAMBDAs and arguments left out.
-    if evaluated[start..].iter().enumerate().all(|(index, value)| {
-        value.is_plain() && entry.parameter_class(index) != ParameterClass::Reference
-    }) {
+    if taken_as_given(entry, &evaluated[start..]) {
         return Ok(None);
     }
     if let Some(refused) = not_a_reference(entry, &evaluated[start..]) {
@@ -1319,6 +1333,22 @@ fn admit_argument(
 }
 
 impl FunctionCallTarget<'_> {
+    /// The answer [`Self::invoke`] gives where the entry is one of the four basic operators and
+    /// `arguments` are two ordinary numbers, which needs none of the call's preparation; `None`
+    /// where the call has to be made. A raised `status` is the call's to meet
+    /// ([`crate::float_status`]), and exact arithmetic is the kernel's to refuse.
+    pub fn of_ordinary_numbers(
+        self,
+        arguments: &[CalcValue],
+        mode: &NumericMode,
+        status: Option<&crate::FloatStatus>,
+    ) -> Option<CalcValue> {
+        if matches!(mode, NumericMode::Exact(_)) || status.is_some_and(crate::FloatStatus::is_raised) {
+            return None;
+        }
+        crate::catalogue::arithmetic::of_ordinary_numbers(self.entry.id, arguments)
+    }
+
     /// Runs this entry through [`invoke`].
     pub fn invoke(
         self,
@@ -1392,6 +1422,38 @@ mod tests {
             &mut EvalServices::new(&mode),
             &mut FunctionCallScratch::new(),
         )
+    }
+
+    /// [`FunctionCallTarget::of_ordinary_numbers`] gives the kernel's bits or leaves the call to it.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn ordinary_numbers_have_the_kernels_answer() {
+        let mut numbers = vec![
+            0.0, -0.0, 1.0, 3.0, 0.1, 0.2, 1e15 + 0.5, 1e-300, 1e300, f64::MAX, f64::MIN_POSITIVE,
+            f64::MIN_POSITIVE / 2.0, f64::EPSILON, 1.0 + f64::EPSILON, 9_007_199_254_740_993.0,
+        ];
+        numbers.extend(numbers.clone().iter().map(|n| -n));
+        let mode = NumericMode::Fast;
+        let mut direct = 0;
+        for id in calc_catalogue::operators::arithmetic::ENTRIES.iter().map(|entry| entry.id) {
+            let target = crate::catalogue::catalogue().resolve(id).expect("an operator");
+            if !target.accepts(2) {
+                continue;
+            }
+            for (a, b) in numbers.iter().flat_map(|a| numbers.iter().map(move |b| (*a, *b))) {
+                let given = vec![CalcValue::number(a), CalcValue::number(b)];
+                let Some(answer) = target.of_ordinary_numbers(&given, &mode, None) else { continue };
+                let called = target.invoke(
+                    &mut Given(given),
+                    &mut EvalServices::new(&mode),
+                    &mut FunctionCallScratch::new(),
+                );
+                let bits = |value: &CalcValue| value.as_number().map(f64::to_bits);
+                assert_eq!(bits(&answer), bits(&called.unwrap()), "{} of {a:e} and {b:e}", target.spelling());
+                direct += 1;
+            }
+        }
+        assert!(direct > 2_000, "only {direct} pairs took the direct route");
     }
 
     fn a_reference() -> CalcValue {

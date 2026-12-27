@@ -165,7 +165,7 @@ pub struct FormulaEvaluationContext<'s> {
     pub(super) invocation: Option<calc_func::UserInvocationFrame>,
     pub(super) external_inputs: Option<&'s dyn calc_func::RtdCut>,
     pub(super) rtd_connector: Option<&'s dyn calc_func::RtdConnector>,
-    pub(super) user_view: Option<calc_func::UserView>,
+    pub(super) user_view: Option<&'s calc_func::UserView>,
     pub(super) reference_handles: Option<&'s dyn calc_func::ReferenceHandles>,
     pub(super) observation_reader: Option<&'s mut dyn ReferenceReader>,
     pub(super) function_diagnostics: Option<&'s mut Vec<String>>,
@@ -215,6 +215,7 @@ impl<'s> FormulaEvaluationContext<'s> {
     }
 
     /// Requests the criteria verdicts produced by this evaluation's conditional aggregate.
+    #[inline(always)]
     pub fn with_conditional_observer(mut self, observer: &'s mut dyn calc_func::ConditionalObserver) -> Self {
         self.conditional = Some(observer);
         self
@@ -223,6 +224,7 @@ impl<'s> FormulaEvaluationContext<'s> {
     /// Explicit name inspection asks for the reference or value the expression produced,
     /// before cell-result intersection, dereferencing or blank-to-zero conversion. Reads
     /// inside the expression still use the same reader, services and evaluator.
+    #[inline(always)]
     pub fn with_reference_result(mut self) -> Self {
         self.reference_result = true;
         self
@@ -230,12 +232,14 @@ impl<'s> FormulaEvaluationContext<'s> {
 
     /// The result fills this many rows and columns and no more, so one that is a larger range is given
     /// as only the values that fill them. The whole range is still read.
+    #[inline(always)]
     pub fn filling(mut self, rows: u32, columns: u32) -> Self {
         self.fills = Some((rows, columns));
         self
     }
 
     /// The formula is a worksheet cell's, placed at its anchor and spilling from it.
+    #[inline(always)]
     pub fn placed_in_cell(mut self) -> Self {
         self.placed = true;
         self
@@ -244,6 +248,7 @@ impl<'s> FormulaEvaluationContext<'s> {
     /// Checks the destination of a final multi-cell reference before
     /// reading its source. A caller that reports a blockage must track
     /// the attempted spill area for invalidation, as for an array result.
+    #[inline(always)]
     pub fn with_reference_spill_check(mut self, blocked: &'s dyn Fn(calc_func::value::GridArea) -> bool) -> Self {
         self.reference_spill_blocked = Some(blocked);
         self
@@ -251,80 +256,95 @@ impl<'s> FormulaEvaluationContext<'s> {
 
     /// The formula's sheet has the Lotus evaluation option (`sheetPr transitionEvaluation`), which
     /// reads text as 0 in the operators that model it (dc-4oy5).
+    #[inline(always)]
     pub fn with_lotus_evaluation(mut self) -> Self {
         self.lotus_evaluation = true;
         self
     }
 
     /// Keeps the internal compilation anchor out of workbook references and host facts.
+    #[inline(always)]
     pub fn without_workbook(mut self) -> Self {
         self.workbookless = true;
         self
     }
 
     /// Supplies the external RTD values visible to this evaluation.
+    #[inline(always)]
     pub fn with_external_inputs(mut self, inputs: &'s dyn calc_func::RtdCut) -> Self {
         self.external_inputs = Some(inputs);
         self
     }
     /// The owner's capability to join or start an RTD topic during this evaluation.
+    #[inline(always)]
     pub fn with_rtd_connector(mut self, connector: &'s dyn calc_func::RtdConnector) -> Self {
         self.rtd_connector = Some(connector);
         self
     }
     /// The sheet and selection the person has active, which VBA's `ActiveSheet` and `Selection`
     /// answer (a host that models neither leaves them out, and the calls are typed refusals).
-    pub fn with_user_view(mut self, view: calc_func::UserView) -> Self {
+    #[inline(always)]
+    pub fn with_user_view(mut self, view: &'s calc_func::UserView) -> Self {
         self.user_view = Some(view);
         self
     }
     /// Supplies the service that retains and resolves references for callable adapters.
+    #[inline(always)]
     pub fn with_reference_handles(mut self, handles: &'s dyn calc_func::ReferenceHandles) -> Self {
         self.reference_handles = Some(handles);
         self
     }
     /// Carries the invocation identity of the calling user-function frame.
+    #[inline(always)]
     pub fn with_invocation(mut self, invocation: calc_func::UserInvocationFrame) -> Self {
         self.invocation = Some(invocation);
         self
     }
     /// Supplies the reader used for observation requests from worksheet callbacks.
+    #[inline(always)]
     pub fn with_observation_reader(mut self, reader: &'s mut dyn ReferenceReader) -> Self {
         self.observation_reader = Some(reader);
         self
     }
     /// Supplies the same callable registrations used to bind the compiled formula.
+    #[inline(always)]
     pub fn with_functions(mut self, functions: &'s crate::CallableTable) -> Self {
         self.functions = Some(functions);
         self
     }
     /// Collects diagnostics emitted by user-function providers during evaluation.
+    #[inline(always)]
     pub fn with_function_diagnostics(mut self, diagnostics: &'s mut Vec<String>) -> Self {
         self.function_diagnostics = Some(diagnostics);
         self
     }
     /// Collects out-of-band effects emitted by user-function providers.
+    #[inline(always)]
     pub fn with_user_function_effects(mut self, effects: &'s mut UserFunctionEffects) -> Self {
         self.user_function_effects = Some(effects);
         self
     }
     /// These services with the pass's WEEKNUM state ([`calc_func::WeekState`]).
+    #[inline(always)]
     pub fn with_week_state(mut self, week: &'s mut dyn calc_func::WeekState) -> Self {
         self.pass.week = Some(week);
         self
     }
 
     /// Supplies the random stream for RAND and related functions.
+    #[inline(always)]
     pub fn with_random(mut self, random: &'s mut dyn RandomSource) -> Self {
         self.pass.random = Some(random);
         self
     }
     /// Supplies the workbook namespace used by run-time reference text such as INDIRECT.
+    #[inline(always)]
     pub fn with_catalog(mut self, catalog: &'s dyn ReferenceCatalog) -> Self {
         self.catalog = Some(catalog);
         self
     }
     /// Receives evaluation events through the supplied observer.
+    #[inline(always)]
     pub fn observed_by(mut self, observer: &'s mut dyn EvaluationObserver) -> Self {
         self.observer = Some(observer);
         self

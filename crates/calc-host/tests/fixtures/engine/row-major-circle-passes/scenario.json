@@ -1,0 +1,93 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "row-major-circle-passes",
+ "shape": [
+  "order",
+  "cycle"
+ ],
+ "description": "The same circles with iteration on: one pass each, whatever the number of passes allowed.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Grid",
+    "cells": {
+     "A1": 0,
+     "B1": "=C1+1",
+     "C1": "=IF(A1,B1*2,0)",
+     "D1": "=D1+1",
+     "B2": "=SUM(C2:D2)",
+     "C2": "=B2+A1",
+     "D2": "=A1*3",
+     "E1": "=F1",
+     "F1": "=F2+1",
+     "E2": "=E1+F1",
+     "F2": "=IF(A1,F1,0)+1"
+    }
+   }
+  ],
+  "iteration": [
+   true,
+   5,
+   0.001
+  ]
+ },
+ "steps": [
+  [
+   "calc-mode",
+   "manual"
+  ],
+  [
+   "set",
+   "Grid!A1",
+   1
+  ],
+  [
+   "calculate-row-major",
+   "Grid!B1:F2"
+  ],
+  [
+   "max-iterations",
+   1
+  ],
+  [
+   "calculate-row-major",
+   "Grid!B1:F2"
+  ],
+  [
+   "calculate-row-major",
+   "Grid!E1:F2"
+  ],
+  [
+   "calculate-range",
+   "Grid!E1:F2"
+  ],
+  [
+   "max-iterations",
+   10
+  ],
+  [
+   "calculate-row-major",
+   "Grid!D1:F1"
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "set",
+   "Grid!A1",
+   0
+  ],
+  [
+   "calculate-row-major",
+   "Grid!B1:F2"
+  ],
+  [
+   "calc-mode",
+   "automatic"
+  ],
+  [
+   "calculate-row-major",
+   "Grid!B1:F2"
+  ]
+ ]
+}

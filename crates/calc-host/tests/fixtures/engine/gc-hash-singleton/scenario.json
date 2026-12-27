@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gc-hash-singleton",
+  "shape": [
+    "hash"
+  ],
+  "source": {
+    "author": "GridCraft issue tracker",
+    "url": "https://github.com/storytold/gridcraft/issues/1491",
+    "section": "GridCraft #1491",
+    "statement": "A dynamic result with one matching row can still be addressed with the hash operator."
+  },
+  "description": "Cross one, many and no results without replacing the producer. Keep the first value unchanged when the shape changes.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "A2": 8,
+          "A3": 7,
+          "B1": 3,
+          "C1": "=FILTER(A1:A3,A1:A3<=B1)",
+          "D1": "=ROWS(C1#)",
+          "E1": "=ISREF(C1#)",
+          "F1": "=SUM(C1#)",
+          "F2": "=ISBLANK(C2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",7],
+    ["set","Grid!B1",8],
+    ["set","Grid!B1",3],
+    ["set","Grid!B1",0],
+    ["set","Grid!B1",3],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

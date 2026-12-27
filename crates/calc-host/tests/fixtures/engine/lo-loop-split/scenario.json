@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "lo-loop-split",
+  "shape": [
+    "loop"
+  ],
+  "source": {
+    "author": "LibreOffice Bugzilla",
+    "url": "https://bugs.documentfoundation.org/show_bug.cgi?id=174111",
+    "section": "Calc #174111",
+    "statement": "A feedback loop with two paths can retain one stale contribution after an edit."
+  },
+  "description": "Start with a seed, then close the split loop. Compare the result with the positive root and inspect the residual after a round trip.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "A2": 1000,
+          "B2": "=A2/E2",
+          "C2": "=B2*0.01",
+          "D2": "=B2*0.02",
+          "E2": "=IF(A1,10+C2+D2,10)",
+          "F2": "=5+SQRT(25+0.03*A2)",
+          "G2": "=E2-F2"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      100,
+      0.0001
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",1],
+    ["set","Grid!A2",5000],
+    ["set","Grid!A2",1000],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,64 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-span-columns",
+  "shape": [
+    "span"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/formulas/sum-across-multiple-worksheets",
+    "section": "Sum across worksheets",
+    "statement": "A three-dimensional reference aggregates the same coordinates on a span of sheets."
+  },
+  "description": "Delete the referenced column on an interior sheet, then restore the column and reuse the same address.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=SUM(North:South!B2)",
+          "A2": "=SUM(North:South!B2:B3)",
+          "A3": "=North!B2+East!B2+South!B2",
+          "A4": "=FORMULATEXT(A1)",
+          "A5": "=FORMULATEXT(A2)"
+        }
+      },
+      {
+        "name": "North",
+        "cells": {
+          "B2": 1,
+          "B3": 10
+        }
+      },
+      {
+        "name": "East",
+        "cells": {
+          "B2": 2,
+          "B3": 20
+        }
+      },
+      {
+        "name": "South",
+        "cells": {
+          "B2": 4,
+          "B3": 40
+        }
+      },
+      {
+        "name": "West",
+        "cells": {
+          "B2": 8,
+          "B3": 80
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["delete-cols","East",2,1],
+    ["insert-cols","East",2,1],
+    ["set","East!B2",17],
+    ["set","East!B3",13],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

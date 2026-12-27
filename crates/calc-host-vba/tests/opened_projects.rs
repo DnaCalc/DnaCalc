@@ -228,6 +228,32 @@ End Function
     }
 }
 
+/// A workbook with a form has more procedures than its author wrote, `Load` among them. A button's macro of that name is
+/// still the author's.
+#[test]
+fn a_macro_may_have_the_name_of_a_procedure_that_forms_bring() {
+    use calc_host_vba::{ModuleSource, ModuleTarget};
+    let module = |name: &str, target, source: &str| ModuleSource { name: name.into(), target, source: source.into() };
+    let modules = [
+        module("ProbeForm", ModuleTarget::Form, "Attribute VB_PredeclaredId = True\n"),
+        module("Probe", ModuleTarget::Standard, "\
+Private Sub Load()\n Range(\"A1\").Value = 5\nEnd Sub\n"),
+    ];
+    let name = "OwnLoad.xlsm";
+    let mut session = opened(&calc_host::blank_package(), name);
+    let runtime = calc_host::automation::HostRuntime::new();
+    let placement = calc_host_vba::Placement::new_book_in(&runtime);
+    let project = calc_host_vba::prepare(&placement, session.host(), name, &modules, 100_000, None).unwrap();
+    project.clone().install(&mut session);
+    let sheet = session.host().sheets()[0].id();
+    for (request, row, held) in [("Load", 1, 5.), ("Probe.Load", 1, 5.)] {
+        let record = project.run_procedure(&mut session, request, &[]);
+        assert!(matches!(record.outcome, calc_host_vba::Outcome::Success(_)), "{request}: {:?}", record.outcome);
+        let at = calc_value::CellKey::new(sheet, row, 1).unwrap();
+        assert!(matches!(session.host().model().cell(at), Some(calc_host::CellInput::Number(value)) if value.get() == held), "{request}");
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_0ayrx_default_form_show_requires_an_answer_and_raises_events_in_order() {
@@ -3637,13 +3663,38 @@ fn file_project_sources_compile_with_their_exported_attributes() {
     }
 }
 
+/// A cell may call a Private function of a standard module, with any of the types that a public one takes.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn cells_call_private_functions_that_take_ranges_and_small_types() {
+    let source = "Private Function Total(ByRef r As Range, n As Integer) As Double\n Dim c\n For Each c In r: Total = Total + c.Value * n: Next\nEnd Function\n\
+        Private Function Cells_Of(ByVal r As Object) As Integer\n Cells_Of = r.Count\nEnd Function\n\
+        Private Function Lower_One(r As Range) As Range\n Set Lower_One = r.Cells(2)\nEnd Function\n\
+        Private Function Little(b As Byte, s As Single, d As Date, c As Currency) As Single\n Little = b + s + c + Day(d)\nEnd Function\n";
+    let bytes = vba_project::replace_sources(LOCAL, &[("Module1", source), ("PrivateModule", "Option Private Module\n"), ("Sheet1", ""), ("ThisWorkbook", "")]);
+    for backend in backends() {
+        let mut session = opened(&bytes, "private-ranges.xlsm");
+        assert!(session.dispatch(SkinIntent::SetCalcMode(calc_host::CalcMode::Manual)).accepted());
+        calc_host_vba::activate_file_project(&calc_host_vba::Placement::thread_default(), &grant(), &mut session, "private-ranges.xlsm", 100_000, Some(backend)).unwrap();
+        for (row, text) in [(1, "5"), (2, "7")] {
+            enter(&mut session, row, 6, text);
+        }
+        for (row, text) in [(1, "=Total(F1:F2,2)"), (2, "=Cells_Of(F1:F2)"), (3, "=Lower_One(F1:F2)"), (4, "=Little(1,2.5,3,4)"), (5, "=IFERROR(Total(3,2),99)")] {
+            enter(&mut session, row, 4, text);
+        }
+        full(&mut session);
+        let held: Vec<_> = (1..=5).map(|row| value(&session, row, 4).as_number()).collect();
+        assert_eq!(held, [Some(24.), Some(2.), Some(7.), Some(9.5), Some(99.)]);
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn unsupported_private_entries_refuse_only_their_calls_without_running_a_prefix() {
     for signature in [
         "ParamArray x() As Variant",
         "ByRef x() As Double",
-        "ByVal x As Object",
+        "ByVal x As Worksheet",
     ] {
         let source = format!(
             "Public Entries As Long\nPublic Function Good(ByVal x As Double) As Double\n Good = x + 7\nEnd Function\nPublic Function Probe() As Long\n Probe = Entries\nEnd Function\nPrivate Function Hidden({signature}) As Double\n Entries = Entries + 1\n Hidden = 23\nEnd Function\n"
@@ -6661,9 +6712,11 @@ Public Sub Change()
     TextBox1.Font.Size = 20
 End Sub
 Public Sub Again()
-    Label1.Visible = True
-    With CommandButton1
+    ' Through their shapes, as macros written for other objects do.
+    Me.Shapes("Label1").Visible = True
+    With Me.Shapes("CommandButton1")
         .Left = 10: .Width = 100
+        If TypeName(.Left) & .Left & TypeName(.Width) & .Width & .Visible <> "Single10Single100-1" Then Err.Raise 5, , TypeName(.Left) & .Left & " " & .Width & " " & .Visible
     End With
 End Sub
 Public Function Now() As String
@@ -6683,8 +6736,12 @@ End Function
     ]);
     let grant = calc_host_vba::ProjectGrant::trust_all("authored controls", calc_macro_security::VbaPolicy::Guarded);
     let name = "Controls.xlsm";
+    // The program that the workbooks are open in: it stays while they do.
+    let runtimes = std::cell::RefCell::new(Vec::new());
     let project_of = |session: &mut HostSession| {
-        let placement = calc_host_vba::Placement::new_book_in(&calc_host::automation::HostRuntime::new())
+        let runtime = calc_host::automation::HostRuntime::new();
+        runtimes.borrow_mut().push(runtime.clone());
+        let placement = calc_host_vba::Placement::new_book_in(&runtime)
             .with_context(calc_vba::LoadContext::default());
         calc_host_vba::open_file_project(&placement, &grant, session, name, 1_000_000, None).unwrap().unwrap()
     };

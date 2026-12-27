@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "lo-relative-end",
+  "shape": [
+    "relative"
+  ],
+  "source": {
+    "author": "LibreOffice Bugzilla",
+    "url": "https://bugs.documentfoundation.org/show_bug.cgi?id=104711",
+    "section": "Calc #104711",
+    "statement": "A relative name used as a range endpoint should follow a total row when a new row is inserted above it."
+  },
+  "description": "Define the cell one row up from A1 using row wraparound. Contrast a literal end and INDEX on the current row.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "A2": 4,
+          "A3": "=SUM(A1:CellAbove)",
+          "B3": "=SUM(A1:A2)",
+          "C3": "=SUM(A1:INDEX(A:A,ROW()-1))"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "CellAbove",
+        "refers_to": "=Grid!A1048576"
+      }
+    ]
+  },
+  "steps": [
+    ["insert-rows","Grid",3,1],
+    ["set","Grid!A3",9],
+    ["calculate"],
+    ["calculate-rebuild"],
+    ["delete-rows","Grid",3,1],
+    ["calculate-full"]
+  ]
+}

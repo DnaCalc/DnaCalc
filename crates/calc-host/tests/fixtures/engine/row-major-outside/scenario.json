@@ -1,0 +1,72 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "row-major-outside",
+ "shape": [
+  "order"
+ ],
+ "description": "Old precedents outside the range stay old; a partial range; and columns against rows.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Grid",
+    "cells": {
+     "A1": 1,
+     "A2": "=A1*2",
+     "A3": "=A2+1",
+     "B1": "=B2+A2",
+     "B2": "=B3+A3",
+     "B3": "=A1*100",
+     "C1": "=B1+B2+B3",
+     "C2": "=C1+B3",
+     "C3": "=C2+C1"
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "calc-mode",
+   "manual"
+  ],
+  [
+   "set",
+   "Grid!A1",
+   2
+  ],
+  [
+   "calculate-row-major",
+   "Grid!B1:B3"
+  ],
+  [
+   "calculate-row-major",
+   "Grid!B1:B3"
+  ],
+  [
+   "calculate-row-major",
+   "Grid!A1:C3"
+  ],
+  [
+   "calculate-row-major",
+   "Grid!A1:C3"
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "set",
+   "Grid!A1",
+   5
+  ],
+  [
+   "calculate-row-major",
+   "Grid!C1:C3"
+  ],
+  [
+   "calculate-row-major",
+   "Grid!A2:B3"
+  ],
+  [
+   "calculate"
+  ]
+ ]
+}

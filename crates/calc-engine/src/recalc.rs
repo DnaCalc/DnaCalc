@@ -863,7 +863,7 @@ pub(crate) struct EvalShared<'a> {
     pub(crate) environment: Option<calc_fml::CalcEnvironment>,
     pub(crate) random_seed: u64,
     external_inputs: Option<&'a dyn calc_fml::RtdCut>,
-    user_view: Option<calc_fml::UserView>,
+    user_view: Option<&'a calc_fml::UserView>,
     pub(crate) workbook_facts: Option<&'a Arc<dyn calc_fml::WorkbookFacts>>,
     pub(crate) progress: &'a Progress,
     pub(crate) spills: &'a SpillIndex,
@@ -973,7 +973,7 @@ macro_rules! shared_of {
             environment: $work.environment,
             random_seed: $work.random_seed,
             external_inputs: $work.external_inputs.as_deref(),
-            user_view: $work.user_view.clone(),
+            user_view: $work.user_view.as_ref(),
             workbook_facts: $work.workbook_facts.as_ref(),
             progress: &$work.progress,
             spills: &$work.spills,
@@ -1365,13 +1365,22 @@ impl RecalcWork {
         results: ReadViewId,
         after_publication: Option<PublicationUnitId>,
     ) -> CompletionReceipt {
+        self.completion_with(self.coverage(), outcome, results, after_publication)
+    }
+    fn completion_with(
+        &self,
+        coverage: ScopeCoverage,
+        outcome: CompletionOutcome,
+        results: ReadViewId,
+        after_publication: Option<PublicationUnitId>,
+    ) -> CompletionReceipt {
         CompletionReceipt {
             destination: self.admission.destination,
             command: self.admission.command,
             scope: self.admission.scope.clone(),
             admitted: self.admission.admitted,
             outcome,
-            coverage: self.coverage(),
+            coverage,
             results,
             after_publication: after_publication.or_else(|| {
                 (self.publication_sequence != 0).then_some(PublicationUnitId {
@@ -1432,7 +1441,7 @@ impl RecalcWork {
     fn iterative_range(&self) -> bool {
         self.iteration.enabled()
             && matches!(self.admission.scope, CalcScope::Range(_))
-            && self.admission.selection != EvalSelection::FormulaEntry
+            && !self.admission.selection.enters_cycles()
     }
 
     /// Makes `nodes` formulas on a cycle, each starting from its last calculated value in `state`
@@ -1572,6 +1581,9 @@ fn begin_with_scope(
     if requested_selection == EvalSelection::FormulaEntry
         && !matches!(&scope, CalcScope::Range(areas) if areas.len() == 1 && areas[0].cell_count() == 1)
     {
+        return Err(StartError::InvalidScope { sheet: None });
+    }
+    if requested_selection == EvalSelection::SinglePass && !matches!(&scope, CalcScope::Range(_)) {
         return Err(StartError::InvalidScope { sheet: None });
     }
     let sheets: Vec<_> = match &scope {
@@ -1748,8 +1760,8 @@ fn begin_with_scope(
         state.contract.invalidate(state.by_anchor.values().copied());
         state.pending.extend(state.by_anchor.values().copied());
     }
-    let selection = if requested_selection == EvalSelection::FormulaEntry {
-        // Entry cannot consume a pending workbook-wide rebuild demand.
+    let selection = if requested_selection.enters_cycles() {
+        // Entry, or one pass over a range, cannot consume a pending workbook-wide rebuild demand.
         requested_selection
     } else if std::mem::take(&mut state.contract.force_all) {
         EvalSelection::ForceAll
@@ -1779,7 +1791,10 @@ fn begin_with_scope(
         state.contract.invalidate(affected.iter().copied());
         state.pending.extend(affected);
     }
-    let iteration = inputs.definitions().iteration();
+    let iteration = match inputs.definitions().iteration() {
+        settings if selection == EvalSelection::SinglePass => IterationSettings::new(true, 1, settings.max_change()),
+        settings => settings,
+    };
     if iteration.enabled() && !selection.forces_all() && !matches!(scope, CalcScope::Workbook) {
         // The cycles here go on by themselves: what reads them elsewhere shows an earlier value then.
         let cycles: BTreeSet<_> = state
@@ -1880,7 +1895,7 @@ fn begin_with_scope(
         Some(state.closure_edge_limit),
         // A Manual range calculation refuses the cycles and evaluates their readers once.
         iteration.enabled()
-            && (!matches!(&scope, CalcScope::Range(_)) || selection == EvalSelection::FormulaEntry),
+            && (!matches!(&scope, CalcScope::Range(_)) || selection.enters_cycles()),
     );
     state.readers_cache = cache;
     let Scheduled {
@@ -1895,7 +1910,7 @@ fn begin_with_scope(
     if iteration.enabled()
         && !cyclic.is_empty()
         && matches!(&scope, CalcScope::Range(_))
-        && selection != EvalSelection::FormulaEntry
+        && !selection.enters_cycles()
     {
         if poststate != RangePostState::StillRequired {
             return Err(iterative_range_refusal());
@@ -3701,12 +3716,14 @@ pub fn finish(
     // results and their receipt, even when another destination advanced the sequence.
     state.advance_view();
     state.displayed_precision = work.uses_displayed_precision();
-    let completion = work.completion(
-        if coverage.refused == 0 && coverage.held == 0 && coverage.uncertified == 0 {
-            CompletionOutcome::Complete
-        } else {
-            CompletionOutcome::Incomplete
-        },
+    let outcome = if coverage.refused == 0 && coverage.held == 0 && coverage.uncertified == 0 {
+        CompletionOutcome::Complete
+    } else {
+        CompletionOutcome::Incomplete
+    };
+    let completion = work.completion_with(
+        coverage,
+        outcome,
         state.result_view(),
         Some(unit),
     );
@@ -3880,7 +3897,10 @@ pub fn finish(
         state.cycle_members.extend(work.cyclic);
     }
     update_circular_reported(state, &was_circular, &work.kept);
-    state.last_calculation_iterated = work.iteration.enabled();
+    // One pass over a range says nothing about how the workbook's cycles were calculated.
+    if work.admission.selection != EvalSelection::SinglePass {
+        state.last_calculation_iterated = work.iteration.enabled();
+    }
     state.published_mode = Some(work.calculation.mode().clone());
     spill_changes.sort_by_key(|change| change.anchor);
     if let Some(evidence) = &mut differences {
@@ -9346,7 +9366,7 @@ fn evaluate_unstamped(
             crate::random::evaluation_seed(
                 shared.random_seed,
                 shared.pass.ordinal,
-                root_invocation(state, shared, node).evaluation,
+                shared.evaluations.get(&node).map_or(0, |entry| entry.0),
             ),
             calculation.tick().get(),
             formula,
@@ -9511,7 +9531,7 @@ fn evaluate_unstamped(
             if let Some(connector) = rtd_connector.as_deref() {
                 services = services.with_rtd_connector(connector);
             }
-            if let Some(view) = shared.user_view.clone() {
+            if let Some(view) = shared.user_view {
                 services = services.with_user_view(view);
             }
             if let Some(invocation) = invocation {

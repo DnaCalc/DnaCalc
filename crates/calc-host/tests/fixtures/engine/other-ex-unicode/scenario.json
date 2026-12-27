@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ex-unicode",
+  "shape": [
+    "ex"
+  ],
+  "source": {
+    "author": "Excelize issue tracker",
+    "url": "https://github.com/qax-os/excelize/issues/2554",
+    "section": "Excelize #2554",
+    "statement": "UNICHAR can erroneously reject all code points above the start of the surrogate range."
+  },
+  "description": "Cross both ends of the surrogate block and the Unicode limit. Observe error codes, length and scalar round trip.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 55295,
+          "B1": "=UNICHAR(A1)",
+          "B2": "=UNICODE(B1)",
+          "B3": "=LEN(B1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",55296],
+    ["set","Grid!A1",57343],
+    ["set","Grid!A1",57344],
+    ["set","Grid!A1",128512],
+    ["set","Grid!A1",1114111],
+    ["set","Grid!A1",1114112],
+    ["calculate-full"]
+  ]
+}

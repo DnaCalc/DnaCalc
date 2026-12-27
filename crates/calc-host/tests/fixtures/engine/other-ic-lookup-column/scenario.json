@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ic-lookup-column",
+  "shape": [
+    "ic"
+  ],
+  "source": {
+    "author": "IronCalc issue tracker",
+    "url": "https://github.com/ironcalc/IronCalc/issues/1789",
+    "section": "IronCalc #1789",
+    "statement": "A scalar XLOOKUP can return a whole row or column from a two-dimensional return range."
+  },
+  "description": "Transpose the search direction. Edit only the returned second row, clear the chosen key and recover.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "k",
+          "B1": "m",
+          "C1": "k",
+          "A2": 1,
+          "B2": 2,
+          "C2": 3,
+          "A3": 10,
+          "B3": 20,
+          "C3": 30,
+          "E1": "k",
+          "G1": "=XLOOKUP(E1,A1:C1,A2:C3)",
+          "I1": "=SUM(G1#)",
+          "I2": "=G2"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A3",17],
+    ["clear","Grid!A1"],
+    ["set","Grid!C1","z"],
+    ["set","Grid!E1","m"],
+    ["set","Grid!B3",21],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

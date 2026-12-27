@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-nest-manual",
+  "shape": [
+    "nest"
+  ],
+  "source": {
+    "author": "Ablebits",
+    "url": "https://www.ablebits.com/office-addins-blog/excel-subtotal-function/",
+    "section": "Nested SUBTOTAL",
+    "statement": "An outer subtotal skips inner subtotals, including those using a different summary function."
+  },
+  "description": "Calculate a dependent first, then its named source and finally both in manual mode.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 4,
+          "A3": "=Part",
+          "B1": "=SUBTOTAL(9,A1:A3)",
+          "B2": "=SUM(A1:A3)",
+          "B3": "=SUBTOTAL(9,A3)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Part",
+        "refers_to": "=SUBTOTAL(9,Grid!$A$1:$A$2)"
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A2",6],
+    ["calculate-range","Grid!B1:B3"],
+    ["calculate-range","Grid!A3"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

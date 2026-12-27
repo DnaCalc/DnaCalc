@@ -10,8 +10,8 @@ use InvokeKind::{Get, Method, Put};
 use super::everyday::HEADINGS;
 
 /// The built-in properties that say who made a workbook and what it is about.
-const ABOUT: [&str; 11] = [
-    "Title", "Subject", "Author", "Keywords", "Comments", "Last author", "Category", "Manager", "Company", "Content type", "Content status",
+const ABOUT: [&str; 10] = [
+    "Title", "Subject", "Author", "Keywords", "Comments", "Last author", "Category", "Manager", "Company", "Content status",
 ];
 
 /// What Excel puts on the clipboard for copied cells.
@@ -149,7 +149,7 @@ impl WorkbookAutomation {
         handlers.on("Worksheet", "DisplayAutomaticPageBreaks", Get, |m, t, c| m.invoke_named(t, "DisplayPageBreaks", Get, &c.args));
         handlers.on("Worksheet", "DisplayAutomaticPageBreaks", Put, |m, t, c| m.invoke_named(t, "DisplayPageBreaks", Put, &c.args));
         handlers.on("Range", "CalculateRowMajorOrder", Method, |m, t, c| {
-            m.invoke_named(t, "Calculate", Method, &c.args)?;
+            m.calculate_row_major(t, c)?;
             Ok(AutoValue::Null)
         });
         // Range.Sort with its arguments in another order; the method of sorting comes first.

@@ -1,5 +1,5 @@
 //! The one rule for text at the C boundary: UTF-16 both ways, and an explicit conversion that never guesses or cuts.
-use dnacalc_functions::value::{Payload, TEXT, Table, Value};
+use dnacalc_functions::value::{ARRAY, Cells, ERROR, Payload, TEXT, Table, Value};
 use dnacalc_functions::{self as f, BAD_ARGUMENT, Engine, OK, REFUSED};
 use std::ptr::{null, null_mut};
 
@@ -56,6 +56,49 @@ fn every_text_goes_through_unchanged() {
         call(engine, "CONCATENATE", &[value(&given), value(&given[..1])]),
         [0x41, 0, 0xD83D, 0xDE00, 0xD83D, 0xE9, 0x41]
     );
+    unsafe { f::dna_engine_free(engine) };
+}
+
+/// The answers of Excel 16.0.20729 in the engine cases lifted-text-errors and lifted-text-fresh.
+#[test]
+fn an_element_of_an_array_takes_text_of_255_units() {
+    let engine = engine();
+    let (long, most, key) = ([0x78; 256], [0x78; 255], [0x6B]);
+    let column = |cells: &[Value]| Cells { rows: cells.len() as u32, columns: 1, cells: cells.as_ptr() };
+    let array = |cells: &Cells| Value { kind: ARRAY, state: 0, length: 0, payload: Payload { array: cells } };
+    // The length of each text of the answer, or the number of its error.
+    let ask = |function: &str, given: &[Value]| -> Vec<i64> {
+        let mut answer: *const Table = null();
+        unsafe {
+            let status = f::dna_call(engine, wide(function).as_ptr(), given.as_ptr(), given.len() as u32, &mut answer);
+            assert_eq!(status, OK, "{function}");
+            let at = &(*answer).at;
+            let mut cells = std::slice::from_raw_parts(at.cells, (at.rows * at.columns) as usize);
+            if let [one] = cells
+                && one.kind == ARRAY
+            {
+                let held = &*one.payload.array;
+                cells = std::slice::from_raw_parts(held.cells, (held.rows * held.columns) as usize);
+            }
+            let shown = cells.iter().map(|cell| match cell.kind {
+                TEXT => i64::from(cell.length),
+                ERROR => -cell.payload.integer,
+                kind => panic!("{function}: kind {kind}"),
+            });
+            let shown = shown.collect();
+            f::dna_free(answer);
+            shown
+        }
+    };
+    let texts = [value(&long), value(&most), value(&key)];
+    let texts = column(&texts);
+    assert_eq!(ask("IFERROR", &[array(&texts), value(&key)]), [1, 255, 1]);
+    assert_eq!(ask("IFNA", &[array(&texts), value(&key)]), [-2015, 255, 1]);
+    assert_eq!(ask("IFERROR", &[array(&texts), value(&long)]), [-2015, 255, 1]);
+    assert_eq!(ask("IFERROR", &[value(&long), array(&texts)]), [256]);
+    let names = [value(&key), value(&most)];
+    let names = column(&names);
+    assert_eq!(ask("HYPERLINK", &[array(&names), array(&names)]), [1, 1]);
     unsafe { f::dna_engine_free(engine) };
 }
 

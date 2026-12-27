@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gist-branch-logical",
+  "shape": [
+    "branch"
+  ],
+  "source": {
+    "author": "jravier",
+    "url": "https://gist.github.com/jravier/d4474baa11d4439f9962767ccee2933a",
+    "section": "AND and OR",
+    "statement": "A decisive first logical argument need not suppress an error in a later argument."
+  },
+  "description": "Contrast AND and OR with nested IF and swap the order of two different errors.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "B1": "=AND(FALSE,1/A1)",
+          "B2": "=OR(TRUE,1/A1)",
+          "B3": "=IF(FALSE,1/A1,FALSE)",
+          "B4": "=AND(NA(),1/A1)",
+          "B5": "=AND(1/A1,NA())"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",1],
+    ["set","Grid!A1",0],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -458,8 +458,9 @@ makes or opens.
   pages as printing does and is installed by `dnacalc` and the desktop app, which bring the fonts of the computer. In a
   browser the member is refused, as is XPS. The active sheet brings the sheets selected with it. Formulas that still show
   their file's saved values have to be calculated first, as for printing.
-- `PrintOut` and `PrintPreview` of a workbook, a window or selected sheets print when one of the sheets has something on it;
-  several sheets in one job are refused.
+- `PrintOut` and `PrintPreview` of a workbook, a window or selected sheets print the sheets that have something on them as one
+  job, in the order of their tabs, with page numbers that count on (`Service::PrintSheets`). From and To are places in the
+  whole job. Several copies, and some pages of a range, are refused (dc-eqdas).
 - Custom lists that a program adds belong to the application until it ends. `AutoFill` and sorting use them. The lists of the
   page's own dialog are another store, so neither shows the other's.
 - `AutoRecover`, `ErrorCheckingOptions` and `RTD.ThrottleInterval` keep what they are given and do nothing with it.
@@ -1521,6 +1522,38 @@ and ribbon-commands. What still differs is in each `known.txt`.
   the macro has made of it. `HideRibbon` and `SHOW.TOOLBAR` hide it for the macro only.
 - A series may take several ranges in brackets, `=(Data!R2C1:R3C1,Data!R5C1:R6C1)`.
 - Not done: `GetImageMso`.
+
+### 10zzo. Loops over ranges, repeated array formulas and controls through their shapes (dc-3zb90)
+
+Excel's answers of 27 December 2026 (16.0.20729) are the fixture `several-areas` of `calc-host-vba`; its `known.txt` has what
+still differs, which is `CallByName` with an empty name.
+
+- `For Each` over a range asks at each step how far the range reaches now: rows that the loop deletes shorten it, inserted ones
+  lengthen it, and it ends quietly when the whole range is gone.
+- An array of formulas given to a larger range repeats, and a formula that stands again is relative to the first cell it stood in.
+- A `Change` handler that writes its own cell without end stops in Excel after 45 calls with error 28, "Out of stack space".
+  DNA Calc stops after 48, the same count that `Application.Run` has. Excel's own number depends on its stack.
+- `Shape.Left`, `Top`, `Width`, `Height` and `Visible` of an ActiveX control are those of the running control, as through its
+  `OLEObject`. The shape gives Singles and `msoTrue`.
+- `Range.Find`, `Replace` and `AutoFilter` read the cell that is given to them as what to look for.
+- `NumberFormat = 0` sets the format "0".
+- `BuiltinDocumentProperties` also has "Content type", "Content status", "Language" and "Document version". Only the status can
+  be set. Excel hasn't been asked yet how it counts these four.
+- `dnacalc run --click` presses an ActiveX control in its middle, so all of its mouse events run, not only `Click`.
+- Excel keeps a validation or formatting rule that asks for another sheet in the worksheet's extension list. Such a rule
+  follows that sheet's new name and its removal in the saved file too, so it no longer stands in the way of `Name`,
+  `Delete` and `Copy`. A sparkline and a rule with parts that are only kept still do.
+- A bare macro name behind a button means the workbook's own procedure, also when it is called `Load` like one that the
+  forms bring along.
+- `Range.Value` reads formats such as `_ * #,##0_ ;_ * \-#,##0_ ;_ @_ `, which end in a space or have a currency sign after a
+  backslash. They give a number, no currency.
+- `Workbook.LinkSources` for DDE and OLE links gives Empty in a workbook that has none.
+- `CheckBoxes(Array("a", "b"))`, and the same for the other old collections and `DrawingObjects`, gives these objects as one, by
+  name or number. A name that isn't there fails the whole call. Excel hasn't been asked yet what class it gives.
+- A Forms control follows its cells as the file's `moveWithCells` and `sizeWithCells` say, on the screen, in print and for
+  `Top` and `Height`, when rows are inserted, deleted or sized. `Shape.Placement` reads and sets it. A new control moves with
+  its cells and keeps its size (`xlMove`), as the files of Excel say.
+- `horizontalDpi` and `verticalDpi` may be 0 in a page setup, as in one workbook of six.
 
 ## 11. Open items
 

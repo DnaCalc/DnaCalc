@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ep-large-integer",
+  "shape": [
+    "ep"
+  ],
+  "source": {
+    "author": "EPPlus issue tracker",
+    "url": "https://github.com/EPPlusSoftware/EPPlus/issues/2643",
+    "section": "EPPlus #2643",
+    "statement": "INT and array constants may encounter a signed 32-bit boundary."
+  },
+  "description": "Compare an entered number and a literal in an array with the same integer part. Test both signs and half steps.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2147483648.5,
+          "B1": "=INT(A1)",
+          "B2": "=TRUNC(A1)",
+          "B3": "=INT(-A1)",
+          "D1": "=INT({2147483647.5;2147483648.5;-2147483648.5})",
+          "F1": "=SUM(D1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",2147483647.5],
+    ["set","Grid!A1",-2147483648.5],
+    ["set","Grid!A1",3000000000.5],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

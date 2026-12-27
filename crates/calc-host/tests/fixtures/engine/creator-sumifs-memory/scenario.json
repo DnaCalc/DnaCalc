@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-sumifs-memory",
+  "shape": [
+    "sumifs"
+  ],
+  "source": {
+    "author": "Excel Off The Grid",
+    "url": "https://exceloffthegrid.com/sumifs-with-arrays/",
+    "section": "Excel Off The Grid / SUMIFS with arrays",
+    "statement": "INDEX applied to an in-memory stack may lose the range required by SUMIFS."
+  },
+  "description": "Compare a LET binding holding a spill reference to a LET binding holding the stack itself, with a FILTER control.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "oak",
+          "A2": "fir",
+          "A3": "oak",
+          "A4": "ash",
+          "B1": 1,
+          "B2": 4,
+          "B3": 2,
+          "B4": 8,
+          "D1": "=VSTACK(A1:B2,A3:B4)",
+          "G1": "oak",
+          "H1": "=LET(tbl,D1#,SUMIFS(INDEX(tbl,0,2),INDEX(tbl,0,1),G1))",
+          "I1": "=LET(tbl,VSTACK(A1:B2,A3:B4),SUMIFS(INDEX(tbl,0,2),INDEX(tbl,0,1),G1))",
+          "J1": "=SUM(FILTER(B1:B4,A1:A4=G1,0))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!G1","fir"],
+    ["set","Grid!B2",5],
+    ["set","Grid!G1","elm"],
+    ["calculate-full"]
+  ]
+}

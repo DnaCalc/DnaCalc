@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gc-cycle-name",
+  "shape": [
+    "cycle"
+  ],
+  "source": {
+    "author": "GridCraft issue tracker",
+    "url": "https://github.com/storytold/gridcraft/issues/5234",
+    "section": "GridCraft #5234",
+    "statement": "A spill can depend on a future child through name lookup. Recalculation may change the resulting values."
+  },
+  "description": "Introduce self-dependence after a valid spill. Compare repeated calculations, remove the reference and rebuild. This checks visible values only.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "B1": "=SEQUENCE(3)+IF(A1,TailCell,0)",
+          "C1": "=SUM(B1#)",
+          "C2": "=B2"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "TailCell",
+        "refers_to": "=Grid!$B$2"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",1],
+    ["calculate"],
+    ["calculate"],
+    ["set","Grid!F3",7],
+    ["calculate-full"],
+    ["calculate-rebuild"],
+    ["set","Grid!A1",0],
+    ["calculate"],
+    ["calculate-full"]
+  ]
+}

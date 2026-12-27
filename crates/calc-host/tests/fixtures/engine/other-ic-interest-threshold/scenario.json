@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ic-interest-threshold",
+  "shape": [
+    "ic"
+  ],
+  "source": {
+    "author": "IronCalc issue tracker",
+    "url": "https://github.com/ironcalc/IronCalc/issues/1465",
+    "section": "IronCalc #1465",
+    "statement": "Iteration count and maximum change control the calculation of interest on a balance that includes the interest itself."
+  },
+  "description": "Set the change threshold just at an exact first adjustment, then move to either side and reset the seed.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 64,
+          "A2": 0.25,
+          "A3": 0,
+          "B1": "=IF(A3,A1+B2,A1)",
+          "B2": "=A2*(A1+B1)/2",
+          "C1": "=A1*(1+A2/2)/(1-A2/2)",
+          "C2": "=B1-C1",
+          "C3": "=B1-A1-B2"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      10,
+      16
+    ]
+  },
+  "steps": [
+    ["set","Grid!A3",1],
+    ["set","Grid!A3",0],
+    ["max-change",15.99],
+    ["set","Grid!A3",1],
+    ["set","Grid!A3",0],
+    ["max-change",16.01],
+    ["set","Grid!A3",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gist-recur-named",
+  "shape": [
+    "recur"
+  ],
+  "source": {
+    "author": "snth",
+    "url": "https://gist.github.com/snth/03a3622f5eaab58fb120520cf3d0e91e",
+    "section": "Passing a function to itself",
+    "statement": "A recursive function can receive itself as an explicit argument."
+  },
+  "description": "Compare a triangular sum with its closed form, including a zero-depth call and a return from deeper recursion.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "B1": "=Triangle(A1)",
+          "C1": "=A1*(A1+1)/2"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Triangle",
+        "refers_to": "=LAMBDA(k,IF(k<1,0,k+Triangle(k-1)))"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",0],
+    ["set","Grid!A1",12],
+    ["set","Grid!A1",1],
+    ["set","Grid!A1",3],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

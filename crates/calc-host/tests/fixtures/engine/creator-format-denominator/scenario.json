@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-format-denominator",
+  "shape": [
+    "format"
+  ],
+  "source": {
+    "author": "Excel Off The Grid",
+    "url": "https://exceloffthegrid.com/how-to-display-fractions-in-excel/",
+    "section": "Fraction display",
+    "statement": "A limited denominator can force a fraction to round or reduce."
+  },
+  "description": "Compare reduced and fixed denominators. Cross a half unit in sixteenths and carry a rounded fraction into the whole part.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0.5,
+          "B1": "# ?/?",
+          "C1": "=TEXT(A1,B1)",
+          "D1": "=LEN(C1)",
+          "B2": "# ??/??",
+          "C2": "=TEXT(A1,B2)",
+          "D2": "=LEN(C2)",
+          "B3": "# ??/16",
+          "C3": "=TEXT(A1,B3)",
+          "D3": "=LEN(C3)",
+          "B4": "??/8",
+          "C4": "=TEXT(A1,B4)",
+          "D4": "=LEN(C4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",0.03125],
+    ["set","Grid!A1",0.09375],
+    ["set","Grid!A1",1.96875],
+    ["set","Grid!A1",1.999],
+    ["set","Grid!A1",-0.375],
+    ["set","Grid!A1",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

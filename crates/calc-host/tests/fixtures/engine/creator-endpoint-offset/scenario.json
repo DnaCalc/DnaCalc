@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-endpoint-offset",
+  "shape": [
+    "endpoint"
+  ],
+  "source": {
+    "author": "Mark Proctor",
+    "url": "https://www.icaew.com/technical/technology/excel-community/excel-community-articles/2025/using-range-functions-in-excel",
+    "section": "Mark Proctor / Using range functions in Excel",
+    "statement": "A function returning a reference can form one end of a range."
+  },
+  "description": "Use OFFSET to select the last cell. Edit outside the current range, extend into the edit, then insert a row.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 4,
+          "A4": 8,
+          "A5": 16,
+          "C1": 2,
+          "D1": "=SUM(A1:OFFSET(A1,C1-1,0))",
+          "E1": "=ISREF(OFFSET(A1,C1-1,0))",
+          "F1": "=ROWS(A1:OFFSET(A1,C1-1,0))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A5",32],
+    ["set","Grid!C1",5],
+    ["insert-rows","Grid",3,1],
+    ["set","Grid!A3",64],
+    ["set","Grid!C1",3],
+    ["calculate-rebuild"]
+  ]
+}

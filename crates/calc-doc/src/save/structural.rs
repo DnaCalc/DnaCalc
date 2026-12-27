@@ -50,7 +50,7 @@ use calc_doc_model::value::ExcelText;
 use calc_doc_model::value::{CellKey, MAX_COLUMNS, MAX_ROWS, SheetId};
 use calc_doc_model::{
     Axis, AxisChange, AxisEdit, FormulaRewriter, FormulaText, ModelRoot, NameScope, OpBatch,
-    SheetEdit, SheetName, StructuralChange, WorkbookOp, moved_position, moved_run,
+    SheetEdit, SheetName, StructuralChange, WorkbookOp, moved_anchor, moved_position, moved_run,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -2400,6 +2400,31 @@ pub(super) fn moved_sparklines(
     }
     let bytes = current.bytes();
     Ok(bytes[head.len()..bytes.len() - tail.len()].to_vec())
+}
+
+/// A sheet's form controls, which the model holds in the loaded workbook's positions, as the edits leave them: each where
+/// its cells went, with the cells that it is linked to and lists.
+pub(super) fn moved_controls(
+    controls: &[calc_doc_model::FormControl],
+    sheet: SheetId,
+    base: &ModelRoot,
+    structural: &StructuralEdits,
+) -> Vec<calc_doc_model::FormControl> {
+    let mut controls = controls.to_vec();
+    for &edit in structural.edits() {
+        let rewrite = Rewrite { root: base, rewriter: structural.rewriter.as_ref(), change: StructuralChange::Axis(edit) };
+        for control in &mut controls {
+            for formula in [&mut control.link, &mut control.range].into_iter().flatten() {
+                if let Some(moved) = rewrite.relative(formula, anchor_of(sheet, None)) {
+                    *formula = moved;
+                }
+            }
+            if edit.sheet() == sheet && let Some(anchor) = moved_anchor(edit, &control.anchor, control.edit_as.as_deref()) {
+                control.anchor = anchor;
+            }
+        }
+    }
+    controls
 }
 
 /// What the edits' passes made of the package, before the authored rewrite.

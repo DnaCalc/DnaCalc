@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ic-name-column",
+  "shape": [
+    "ic"
+  ],
+  "source": {
+    "author": "IronCalc issue tracker",
+    "url": "https://github.com/ironcalc/IronCalc/issues/1834",
+    "section": "IronCalc #1834",
+    "statement": "A column insertion can split a direct reference from an equivalent named reference."
+  },
+  "description": "Insert before and inside the named region. Put a sentinel in the new column, then delete the original left edge.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B2": 4,
+          "C2": 8,
+          "D2": 16,
+          "A1": "=SUM(Band)",
+          "A2": "=SUM(B2:D2)",
+          "A3": "=COLUMNS(Band)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Band",
+        "refers_to": "=Grid!$B$2:$D$2"
+      }
+    ]
+  },
+  "steps": [
+    ["insert-cols","Grid",2,1],
+    ["set","Grid!B2",1024],
+    ["insert-cols","Grid",4,1],
+    ["set","Grid!D2",2],
+    ["delete-cols","Grid",3,1],
+    ["calculate-rebuild"]
+  ]
+}

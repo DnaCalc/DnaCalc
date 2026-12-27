@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-hf-formula-text",
+  "shape": [
+    "hf"
+  ],
+  "source": {
+    "author": "HyperFormula issue tracker",
+    "url": "https://github.com/handsontable/hyperformula/issues/1744",
+    "section": "HyperFormula #1744",
+    "statement": "A FORMULATEXT reader can stay stale after its target formula changes."
+  },
+  "description": "Rewrite a formula without changing the value, change both, replace it with a constant, then restore a formula. Observe a second reader of the text.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 6,
+          "B1": "=A1*2",
+          "C1": "=FORMULATEXT(B1)",
+          "D1": "=LEN(C1)",
+          "E1": "=ISFORMULA(B1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!B1","=A1+A1"],
+    ["formula","Grid!B1","=A1+8"],
+    ["set","Grid!B1",14],
+    ["formula","Grid!B1","=14"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

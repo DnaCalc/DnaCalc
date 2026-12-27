@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gist-cancel-reseed",
+  "shape": [
+    "cancel"
+  ],
+  "source": {
+    "author": "mcerignoni",
+    "url": "https://gist.github.com/mcerignoni/ddc47b7dedb542c7e7fcb8906ac56ff5",
+    "section": "SCAN accumulation",
+    "statement": "An addition inside SCAN carries forward the preceding intermediate result."
+  },
+  "description": "Use the large opening balance as the seed. Supply the cancelling term as a formula in the range, then remove and re-enter it.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1000000000000000,
+          "A2": 0.125,
+          "A3": "=-A1",
+          "A4": 4,
+          "D1": "=SUM(A1:A4)",
+          "D2": "=A1+A2+A3",
+          "D3": "=D2+A4",
+          "B1": "=SCAN(A1,A2:A4,LAMBDA(u,v,u+v))",
+          "C1": "=REDUCE(A1,A2:A4,LAMBDA(u,v,u+v))",
+          "C2": "=B2",
+          "C3": "=B3"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",0.25],
+    ["clear","Grid!A3"],
+    ["formula","Grid!A3","=-A1"],
+    ["set","Grid!A4",-4],
+    ["set","Grid!A2",0.125],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

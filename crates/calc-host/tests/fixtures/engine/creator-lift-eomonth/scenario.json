@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-lift-eomonth",
+  "shape": [
+    "lift"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "url": "https://exceljet.net/articles/why-some-excel-functions-wont-spill",
+    "section": "Dave Bruns / Why some Excel functions won’t spill",
+    "statement": "A unary plus can make EOMONTH spill where a range alone returns an error."
+  },
+  "description": "Compare reference, unary plus and arithmetic coercion over leap day, month ends, a blank and an error.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=DATE(2024,2,29)",
+          "A2": "=DATE(2024,1,31)",
+          "A3": "=DATE(2023,3,31)",
+          "B1": 1,
+          "C1": "=EOMONTH(A1:A3,B1)",
+          "D1": "=EOMONTH(+A1:A3,B1)",
+          "E1": "=EOMONTH(A1:A3+0,B1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",-1],
+    ["clear","Grid!A2"],
+    ["formula","Grid!A2","=NA()"],
+    ["set","Grid!A2",60],
+    ["set","Grid!B1",0],
+    ["calculate-full"]
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-nest-variance",
+  "shape": [
+    "nest"
+  ],
+  "source": {
+    "author": "Ablebits",
+    "url": "https://www.ablebits.com/office-addins-blog/excel-subtotal-function/",
+    "section": "Nested SUBTOTAL",
+    "statement": "An outer subtotal skips inner subtotals, including those using a different summary function."
+  },
+  "description": "Compare sample and population moments with a named inner subtotal. Include a direct STDEV control.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 4,
+          "A3": "=Part",
+          "B1": "=SUBTOTAL(7,A1:A3)",
+          "B2": "=SUBTOTAL(8,A1:A3)",
+          "B3": "=SUBTOTAL(10,A1:A3)",
+          "B4": "=SUBTOTAL(11,A1:A3)",
+          "C1": "=STDEV.S(A1:A3)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Part",
+        "refers_to": "=SUBTOTAL(9,Grid!$A$1:$A$2)"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",7],
+    ["set","Grid!A2",-2],
+    ["calculate"],
+    ["set","Grid!A2",8],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

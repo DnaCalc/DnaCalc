@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gist-whitespace",
+  "shape": [
+    "whitespace"
+  ],
+  "source": {
+    "author": "lfrobert",
+    "url": "https://gist.github.com/lfrobert/d088f64a3748af421f0364016cd385f0",
+    "section": "Cleaning nonbreaking spaces",
+    "statement": "Substituting a normal space before trimming changes how nonbreaking spaces collapse."
+  },
+  "description": "Mix nonbreaking, narrow nonbreaking and ordinary spaces, then compare string lengths and first character codes.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 160,
+          "A2": "=UNICHAR(A1)&\" x  y \"&UNICHAR(A1)",
+          "B1": "=TRIM(A2)",
+          "C1": "=TRIM(SUBSTITUTE(A2,UNICHAR(160),\" \"))",
+          "B2": "=LEN(B1)",
+          "C2": "=LEN(C1)",
+          "D1": "=UNICODE(B1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",32],
+    ["set","Grid!A1",8239],
+    ["set","Grid!A1",9],
+    ["set","Grid!A1",160],
+    ["calculate-full"]
+  ]
+}

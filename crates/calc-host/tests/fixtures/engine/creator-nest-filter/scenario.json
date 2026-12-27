@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-nest-filter",
+  "shape": [
+    "nest"
+  ],
+  "source": {
+    "author": "Excel Off The Grid",
+    "url": "https://exceloffthegrid.com/slicers-with-pivotby/",
+    "section": "BYROW with SUBTOTAL",
+    "statement": "Passing each row to SUBTOTAL gives separate results for individual rows."
+  },
+  "description": "Use BYROW to generate a FILTER mask. Watch both the selected values and the resulting spill extent.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 4,
+          "A3": "=Part",
+          "A4": "=SUBTOTAL(9,A1:A2)",
+          "C1": "=FILTER(A1:A4,BYROW(A1:A4,LAMBDA(item,SUBTOTAL(3,item))),\"none\")",
+          "E1": "=ROWS(C1#)",
+          "E2": "=SUM(C1#)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Part",
+        "refers_to": "=SUBTOTAL(9,Grid!$A$1:$A$2)"
+      }
+    ]
+  },
+  "steps": [
+    ["clear","Grid!A2"],
+    ["set","Grid!A2",6],
+    ["formula","Grid!A4","=Part"],
+    ["set","Grid!A3",8],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-hf-logical-spill",
+  "shape": [
+    "hf"
+  ],
+  "source": {
+    "author": "hyperformula issue tracker",
+    "url": "https://github.com/handsontable/hyperformula/issues/1029",
+    "section": "hyperformula #1029",
+    "statement": "A logical criterion can select rows in SUMIF."
+  },
+  "description": "Compare array criteria evaluated directly, through a spill and by MAP. Change the type of just one key.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": true,
+          "A2": false,
+          "A3": 1,
+          "A4": "=\"TRUE\"",
+          "B1": 1,
+          "B2": 2,
+          "B3": 4,
+          "B4": 8,
+          "C1": true,
+          "D1": "=A1:A4",
+          "F1": "=SUMIF(A1:A4,D1#,B1:B4)",
+          "H1": "=SUMIF(A1:A4,A1:A4,B1:B4)",
+          "J1": "=MAP(D1#,LAMBDA(k,SUMIF(A1:A4,k,B1:B4)))",
+          "L1": "=SUM(F1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A3",true],
+    ["set","Grid!A1",1],
+    ["clear","Grid!A2"],
+    ["set","Grid!B4",16],
+    ["set","Grid!A2",false],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

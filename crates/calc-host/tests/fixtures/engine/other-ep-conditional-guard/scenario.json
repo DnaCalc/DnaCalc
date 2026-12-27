@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ep-conditional-guard",
+  "shape": [
+    "ep"
+  ],
+  "source": {
+    "author": "EPPlus issue tracker",
+    "url": "https://github.com/EPPlusSoftware/EPPlus/issues/1687",
+    "section": "EPPlus #1687",
+    "statement": "An apparent circular reference may depend on whether a condition actually selects the self-referencing cell."
+  },
+  "description": "Start with the self-reference excluded, include it, edit another input, then exclude it and rebuild. Iteration is off.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "in",
+          "A2": "in",
+          "A3": "out",
+          "B1": 2,
+          "B2": 4,
+          "B3": "=IF(A3=\"in\",B3+1,B1+B2)",
+          "C1": "=B3+10"
+        }
+      }
+    ],
+    "iteration": [
+      false,
+      100,
+      0.001
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",5],
+    ["set","Grid!A3","in"],
+    ["calculate"],
+    ["set","Grid!B2",8],
+    ["calculate-full"],
+    ["set","Grid!A3","out"],
+    ["calculate"],
+    ["calculate-rebuild"]
+  ]
+}

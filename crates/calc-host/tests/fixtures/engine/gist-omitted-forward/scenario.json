@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gist-omitted-forward",
+  "shape": [
+    "omitted"
+  ],
+  "source": {
+    "author": "teleksterling",
+    "url": "https://gist.github.com/teleksterling/b1e7e130d0cfa5d110fbf1f9c959eb5c",
+    "section": "IfOmitted",
+    "statement": "A helper LAMBDA can implement defaults for an omitted argument."
+  },
+  "description": "Test whether missingness survives being passed onward as a parameter or through LET.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 8,
+          "B1": "=LAMBDA(x,y,UseDefault(y,x))(A1,)",
+          "C1": "=LAMBDA(x,y,LET(arg,y,UseDefault(arg,x)))(A1,)",
+          "D1": "=UseDefault(A2,A1)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "UseDefault",
+        "refers_to": "=LAMBDA(arg,fallback,IF(ISOMITTED(arg),fallback,arg))"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",-1],
+    ["set","Grid!A2",7],
+    ["clear","Grid!A2"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

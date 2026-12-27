@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-subtotal-direct",
+  "shape": [
+    "subtotal"
+  ],
+  "source": {
+    "author": "Dave Bruns, Exceljet",
+    "url": "https://exceljet.net/functions/subtotal-function",
+    "section": "SUBTOTAL",
+    "statement": "A subtotal in a referenced range is skipped to avoid counting its inputs twice."
+  },
+  "description": "Use the identical inner expression directly in the cell. Keep inputs, readers and all operations identical to the named case.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "A3": "=SUBTOTAL(9,A1:A2)",
+          "B1": "=SUBTOTAL(9,A1:A3)",
+          "B2": "=SUM(A1:A3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",7],
+    ["calculate"],
+    ["calculate-rebuild"],
+    ["set","Grid!A2",-1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

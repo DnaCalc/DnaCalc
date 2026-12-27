@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gist-replace-chain",
+  "shape": [
+    "replace"
+  ],
+  "source": {
+    "author": "over40dev",
+    "url": "https://gist.github.com/over40dev/eaea8298d2491bf5f0bd438198bec117",
+    "section": "Recursive text cleaning",
+    "statement": "An empty entry can terminate repeated substitutions using a table."
+  },
+  "description": "Use a bounded recursion over three mappings. Clear the middle key and change a later replacement while it is hidden.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "ab",
+          "A2": "x",
+          "A3": "z",
+          "B1": "x",
+          "B2": "z",
+          "B3": "!",
+          "C1": "abab",
+          "D1": "=LET(go,LAMBDA(fn,txt,k,IF(k>3,txt,IF(ISBLANK(INDEX(A1:A3,k)),txt,fn(fn,SUBSTITUTE(txt,INDEX(A1:A3,k),INDEX(B1:B3,k)),k+1)))),go(go,C1,1))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["clear","Grid!A2"],
+    ["set","Grid!B3","?"],
+    ["set","Grid!A2","x"],
+    ["set","Grid!C1","axz"],
+    ["calculate-rebuild"]
+  ]
+}

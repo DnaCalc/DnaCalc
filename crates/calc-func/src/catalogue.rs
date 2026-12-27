@@ -25,7 +25,7 @@ mod kit;
 pub(crate) use kit::excel_hi16_zero;
 
 mod aggregate;
-mod arithmetic;
+pub(crate) mod arithmetic;
 mod arrays;
 mod bonds;
 mod comparison;

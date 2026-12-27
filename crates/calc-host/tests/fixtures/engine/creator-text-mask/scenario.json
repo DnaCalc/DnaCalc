@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-text-mask",
+  "shape": [
+    "text"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/functions/countif-function",
+    "section": "COUNTIF wildcards",
+    "statement": "A question mark matches a single character and an asterisk can match multiple characters."
+  },
+  "description": "Count question marks against a supplementary character, a variation selector, a combining accent and a skin tone modifier.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "a",
+          "A2": "=UNICHAR(128512)",
+          "A3": "=\"a\"&UNICHAR(769)",
+          "A4": "=UNICHAR(10084)&UNICHAR(65039)",
+          "A5": "=UNICHAR(128075)&UNICHAR(127997)",
+          "A6": "=\"\"",
+          "B1": "?",
+          "C1": "=COUNTIF(A1:A6,B1)",
+          "C2": "=XMATCH(B1,A1:A6,2,-1)",
+          "D1": "=MAP(A1:A6,LAMBDA(v,IFERROR(SEARCH(B1,v),0)))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1","??"],
+    ["set","Grid!B1","???"],
+    ["set","Grid!B1","????"],
+    ["set","Grid!B1","?*"],
+    ["set","Grid!B1","*"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

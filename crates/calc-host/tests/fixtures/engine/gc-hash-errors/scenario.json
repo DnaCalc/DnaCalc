@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gc-hash-errors",
+  "shape": [
+    "hash"
+  ],
+  "source": {
+    "author": "GridCraft issue tracker",
+    "url": "https://github.com/storytold/gridcraft/issues/3952",
+    "section": "GridCraft #3952",
+    "statement": "A spill reference may lose the original error at its anchor."
+  },
+  "description": "Switch between division by zero, NA, no matches, obstruction, a one-cell array, scalar formula and literal. Compare A1 and A1# consumers.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=1/0",
+          "C1": "=SUM(A1#)",
+          "C2": "=IFERROR(ERROR.TYPE(A1#),0)",
+          "D1": "=ISREF(A1#)",
+          "D2": "=ROWS(A1#)",
+          "E1": "=A1"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A1","=NA()"],
+    ["formula","Grid!A1","=FILTER({1;2},{0;0})"],
+    ["set","Grid!A2",8],
+    ["formula","Grid!A1","=SEQUENCE(2)"],
+    ["clear","Grid!A2"],
+    ["formula","Grid!A1","=SEQUENCE(1)"],
+    ["formula","Grid!A1","=1+0"],
+    ["set","Grid!A1",1],
+    ["calculate-rebuild"]
+  ]
+}

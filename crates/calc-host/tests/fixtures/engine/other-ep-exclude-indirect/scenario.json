@@ -1,0 +1,53 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ep-exclude-indirect",
+  "shape": [
+    "ep"
+  ],
+  "source": {
+    "author": "EPPlus issue tracker",
+    "url": "https://github.com/EPPlusSoftware/EPPlus/issues/635",
+    "section": "EPPlus #635",
+    "statement": "A conditional sum can cover its own cell when a criterion excludes its position."
+  },
+  "description": "Resolve the result range at calculation time. Switch from a separate zero to the formula row and back without selecting the row.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "A2": 1,
+          "A3": 1,
+          "A4": 1,
+          "B2": 5,
+          "B3": 8,
+          "B4": 2,
+          "C1": "=B1*2",
+          "B1": "=SUMIF(A1:A4,1,INDIRECT(F1))",
+          "D1": "=SUMIF(A2:A4,1,B2:B4)",
+          "F1": "G1:G4",
+          "G1": 0,
+          "G2": "=B2",
+          "G3": "=B3",
+          "G4": "=B4"
+        }
+      }
+    ],
+    "iteration": [
+      false,
+      100,
+      0.001
+    ]
+  },
+  "steps": [
+    ["set","Grid!F1","B1:B4"],
+    ["set","Grid!B2",10],
+    ["calculate"],
+    ["set","Grid!F1","G1:G4"],
+    ["set","Grid!B3",3],
+    ["set","Grid!F1","B1:B4"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

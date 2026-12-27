@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gist-interest-single",
+  "shape": [
+    "interest"
+  ],
+  "source": {
+    "author": "CHatmaker",
+    "url": "https://gist.github.com/CHatmaker/472f65269519a0937b03f741e9271334",
+    "section": "Average balance interest",
+    "statement": "An interest charge can depend on the average of the opening and closing balances."
+  },
+  "description": "Collapse interest and closing balance into one formula. Use a separate formula to observe the implied charge.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 100,
+          "A2": 0.25,
+          "A3": 0,
+          "B1": "=IF(A3,A1+A2*(A1+B1)/2,A1)",
+          "B2": "=A2*(A1+B1)/2",
+          "C1": "=A1*(1+A2/2)/(1-A2/2)",
+          "C2": "=B1-C1",
+          "C3": "=B1-A1-B2"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.000001
+    ]
+  },
+  "steps": [
+    ["set","Grid!A3",1],
+    ["calculate"],
+    ["set","Grid!A1",120],
+    ["calculate"],
+    ["set","Grid!A2",0.125],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

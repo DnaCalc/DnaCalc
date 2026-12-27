@@ -338,7 +338,7 @@ impl State {
             if service.inputs() > Service::MAX_INPUTS {
                 return Err(crate::invalid("The service job has too many inputs"));
             }
-            let printing = matches!(service, Service::Print { .. } | Service::Preview { .. } | Service::PrintSheet { .. });
+            let printing = matches!(service, Service::Print { .. } | Service::Preview { .. } | Service::PrintSheet { .. } | Service::PrintSheets { .. });
             if printing && !crate::query::capabilities(self).supported.contains(&Capability::Printing) {
                 return Err(Refusal::NotAvailableHere { capability: Capability::Printing, route: None });
             }

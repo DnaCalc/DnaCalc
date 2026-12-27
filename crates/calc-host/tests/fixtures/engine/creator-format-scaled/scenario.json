@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-format-scaled",
+  "shape": [
+    "format"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/articles/custom-number-formats",
+    "section": "Custom formats",
+    "statement": "A format can choose sections with conditions, change scale and control the position of digits."
+  },
+  "description": "Round across thousand and million boundaries with scaling commas, grouping and literal suffixes.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 999.5,
+          "B1": "0.0,\"k\"",
+          "C1": "=TEXT(A1,B1)",
+          "D1": "=LEN(C1)",
+          "B2": "0.00,,\"M\"",
+          "C2": "=TEXT(A1,B2)",
+          "D2": "=LEN(C2)",
+          "B3": "#,##0,",
+          "C3": "=TEXT(A1,B3)",
+          "D3": "=LEN(C3)",
+          "B4": "0.0%",
+          "C4": "=TEXT(A1,B4)",
+          "D4": "=LEN(C4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",999499],
+    ["set","Grid!A1",999500],
+    ["set","Grid!A1",1000000],
+    ["set","Grid!A1",1000500],
+    ["set","Grid!A1",-1250000],
+    ["set","Grid!A1",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

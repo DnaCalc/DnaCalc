@@ -1094,6 +1094,18 @@ impl HostState {
         (x, y)
     }
 
+    /// Where a form control of the sheet is now, in points.
+    pub fn control_rectangle(&self, sheet: SheetId, control: &calc_doc_model::FormControl) -> (f64, f64, f64, f64) {
+        let anchor = self.current_anchor(sheet, &control.anchor, control.edit_as.as_deref(), false);
+        self.anchor_rectangle(sheet, anchor.as_ref().unwrap_or(&control.anchor))
+    }
+
+    /// The anchor that this session's inserted and deleted rows and columns move to `anchor`; `None` where a corner lies in
+    /// inserted cells.
+    pub(crate) fn stored_anchor(&self, sheet: SheetId, anchor: &ChartAnchor, edit_as: Option<&str>) -> Option<ChartAnchor> {
+        Frame::new(self, sheet).map_anchor(anchor, edit_as, true)
+    }
+
     /// Return the anchor rectangle as left, top, width and height in points.
     ///
     /// Cell-based anchors use the sheet’s current column widths and row heights.
@@ -2996,6 +3008,20 @@ pub(crate) fn kept_sizes(host: &HostState, sheet: SheetId, edits: &[CellEdit]) -
         if charts_any && host.loaded().check_chart_set(sheet, &charts).is_ok() {
             out.push(CellEdit::Charts { sheet, charts });
         }
+    }
+    let mut controls = host.model().definitions().controls(sheet).to_vec();
+    let mut moved = false;
+    for control in &mut controls {
+        let edit_as = control.edit_as.clone();
+        if let Some(kept) = frame.map_anchor(&control.anchor, edit_as.as_deref(), false).and_then(|now| keep(&now, edit_as.as_deref()))
+            && let Some(stored) = frame.map_anchor(&kept, edit_as.as_deref(), true)
+        {
+            control.anchor = stored;
+            moved = true;
+        }
+    }
+    if moved {
+        out.push(CellEdit::Controls { sheet, controls });
     }
     out
 }

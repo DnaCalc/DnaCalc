@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-hf-named-init",
+  "shape": [
+    "hf"
+  ],
+  "source": {
+    "author": "HyperFormula issue tracker",
+    "url": "https://github.com/handsontable/hyperformula/issues/1501",
+    "section": "HyperFormula #1501",
+    "statement": "An initialized named expression can respond to a first write but miss a replacement."
+  },
+  "description": "Write a previously empty cell, overwrite it, then change a populated input. Observe a direct range and two levels of names.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 5,
+          "B1": "=SUM(Inputs)",
+          "B2": "=TotalInput",
+          "B3": "=SUM(A1:A2)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Inputs",
+        "refers_to": "=Grid!$A$1:$A$2"
+      },
+      {
+        "name": "TotalInput",
+        "refers_to": "=SUM(Inputs)"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",3],
+    ["set","Grid!A2",11],
+    ["set","Grid!A1",7],
+    ["clear","Grid!A2"],
+    ["set","Grid!A2",-1],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
