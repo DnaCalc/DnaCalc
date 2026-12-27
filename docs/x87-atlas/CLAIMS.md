@@ -185,8 +185,8 @@ Let z be the rounded 64-bit quotient (m − c) / RN64(m + c), c the
 centre of the interval, L the 67-bit log2(e), and s = cut67(2 L z).
 Use w = cut67(z²). Approximate 2 log2(e) (atanh(z) − z) by z³ P(z²)
 with P quadratic. Minimising maximum absolute error on |z| ≤ 1/128
-and rounding the three coefficients to 67 bits gives the values in
-`FYL2X_INTEL_TABLE`. Use Horner steps with products cut to 67 and
+and rounding to 67 bits gave the starting values. The [inner sums](#inner-logarithm-sums-on-intel-6-60-2026-12-27)
+exposed errors in both higher coefficients. Use Horner steps with products cut to 67 and
 sums rounded to 64 bits. Form RN64(s + cut67(z cut67(w P(w)))).
 
 To test this, move x by the local slope of the correction so its
@@ -222,8 +222,9 @@ the midpoint on the side with an even low bit. Take the next allowed
 and repeat through the previous sum. The result bounds a linear
 combination of two coefficients. With the first two coefficients held
 fixed the bounds change coefficients 3, 4 and 5 (counting from zero).
-The probes still allow a range for coefficient 5. The value used is
-inside that range. The arithmetic steps near one have not changed.
+These first probes allowed a range for coefficient 5. A later
+[review](#inner-logarithm-sums-on-intel-6-60-2026-12-27) found a
+counterexample inside the range. The arithmetic steps have not changed.
 
 A first trial left 1 difference among 80,904 new midpoint inputs.
 That case and further probes narrowed coefficient 4 to a single
@@ -243,6 +244,48 @@ All nine review operands now agree. As controls, increasing the
 constant coefficient of each polynomial by one 67-bit unit in a
 test copy produced 340 differences on the 32,000 table probes and
 41,851 on 80,000 probes of the near-one even half.
+
+### Inner logarithm sums on INTEL-6-60 (2026-12-27)
+
+Reviewing c8f57c960 on INTEL-6-207 exposed four further table cases
+and one near-one case. All five gave the same processor answers on
+INTEL-6-60. The earlier tests aimed at the correction's addition to
+the linear term. They left room for errors further inside the series.
+
+For the table, put H = b + wc and G = a + w RN64(H), with products
+cut to 67 bits. Aim first at G and the addition to the linear term
+together. Solve for H at a midpoint to constrain the highest term.
+Substituting w = (H − b)/c makes the continuous G quadratic in H.
+In units of their last bits dG/dH is close to 7/5. Every fifth
+midpoint of H therefore moves G by almost seven units. Invert this
+quadratic for each residue, then test the feasible reduced arguments,
+table centres and multipliers through the rounded model. Near one,
+solve for a midpoint of the outer sum of each half and step through
+successive crossings predicting the inner sum's phase.
+
+With a fixed, the joint bounds on b and c leave changes of +8 and
++7,956 units on their respective 67-bit grids. At b + 8 the interval
+for the change in c lies within (7955.824, 7956.073). For the odd
+half near one the last change lies within (−206.829, −205.995),
+leaving −206 units. On 124,431 selected inputs we tried moving
+each of the nine coefficients up and down one unit with all others
+fixed. All 18 changes were detected. The portable regression includes
+a witness for each direction. These are conditional bounds.
+
+Fresh SplitMix64 seeds 5612–5615 target the table sums and 5412–5416
+the near-one sums. Seed 5611 uses the mixed distribution above.
+A row counts once if any of RN, RD, RU or RZ differs. Before is
+c8f57c960. The original 605,331 questions also replayed with zero
+differences before and after.
+
+| Instruction | Selection | Inputs | Before | After |
+|---|---|---:|---:|---:|
+| FYL2X | Table | 1,845 | 281 | 0 |
+| FYL2XP1 | Table | 9,159 | 1,323 | 0 |
+| FYL2X | Near one | 15 | 2 | 0 |
+| FYL2XP1 | Near one | 145 | 18 | 0 |
+| FYL2X | Mixed | 2,097,152 | 0 | 0 |
+| FYL2XP1 | Mixed | 2,097,152 | 0 | 0 |
 
 ### The near-one fourth power on INTEL-6-60 (2026-12-27)
 

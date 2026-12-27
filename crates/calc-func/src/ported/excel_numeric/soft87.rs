@@ -1553,16 +1553,16 @@ const FYL2X_INTEL_NEAR_ONE: [Big; 6] = [
     Big { neg: false, e: -12, m: 0x81CA_80C3_64DB_ADB8_4000_0000_0000_0000 },
     Big { neg: false, e: -16, m: 0xC201_14D2_C4F9_25F7_2000_0000_0000_0000 },
     Big { neg: false, e: -19, m: 0x9883_CD9D_A50F_448D_0000_0000_0000_0000 },
-    Big { neg: false, e: -23, m: 0xFB5B_A9D4_787F_DCDD_C000_0000_0000_0000 },
+    Big { neg: false, e: -23, m: 0xFB5B_A9D4_787F_DCC4_0000_0000_0000_0000 },
 ];
 
-/// Table correction divided by z cubed. Minimise the absolute error of
-/// 2 log2(e) (atanh(z) - z) on |z| <= 1/128, then round to 67 bits.
-/// The argument here is the unscaled quotient, unlike the near-one path.
+/// Table correction divided by z cubed, in the unscaled quotient.
+/// A minimax fit gave starting values. Measurements near both Horner
+/// midpoints on INTEL-6-60 refined the two higher terms (dc-gj1cr.5, .8).
 const FYL2X_INTEL_TABLE: [Big; 3] = [
     Big { neg: false, e: -1, m: 0xF638_4EE1_D025_0F82_2000_0000_0000_0000 },
-    Big { neg: false, e: -1, m: 0x93BB_6280_C94B_A616_A000_0000_0000_0000 },
-    Big { neg: false, e: -2, m: 0xD310_F370_F269_DE79_8000_0000_0000_0000 },
+    Big { neg: false, e: -1, m: 0x93BB_6280_C94B_A617_A000_0000_0000_0000 },
+    Big { neg: false, e: -2, m: 0xD310_F370_F269_E25C_0000_0000_0000_0000 },
 ];
 
 /// `log2((2j + 65) / 64)`: the Intel FYL2X table, one entry for each 1/32 of `[1, 2)`.
@@ -2225,6 +2225,7 @@ const F2XM1_TABLE_EVEN: [Big; 2] = [
     Big { neg: false, e: -10, m: 0xB60B_87BA_7203_9D4A_0000_0000_0000_0000 },
 ];
 
+/// Known misses remain near simultaneous midpoints of the odd terms.
 /// Powers 3, 5 and 7 fitted to rounding intervals on INTEL-6-60. See dc-gj1cr.4
 /// in docs/x87-atlas/CLAIMS.md for the two separate additions to t.
 const F2XM1_TABLE_ODD: [Big; 3] = [
@@ -3265,7 +3266,7 @@ mod tests {
         }
     }
 
-    /// Nine review rows from INTEL-6-207 and two further rows from INTEL-6-60.
+    /// Fourteen review rows from INTEL-6-207 and further probes on INTEL-6-60.
     /// Checked on INTEL-6-60, 2026-12-27.
     /// The multiplier makes a change of one bit in the logarithm visible.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -3284,6 +3285,29 @@ mod tests {
             (true, 0xbfff_bde6_88f2_f8aa_63eb, 0x3ffd_cd5f_bd8c_520d_9c2c, 0x173f, 0xbffe_b8cd_e0da_d5ef_a4c9),
             (false, 0xbfff_dbe6_08fe_dffa_4335, 0x3ffe_e1ca_12cc_a70f_4fe7, 0x173f, 0x3ffd_9f5a_5860_9725_9087),
             (true, 0xbfff_8872_c417_57d6_1efa, 0xbffb_f541_d661_a034_6bde, 0x173f, 0x3ffc_c8e0_44a3_32f3_e240),
+            // A change in the inner Horner sum survives the outer sum and y.
+            (false, 0x3ffd_ae71_b89a_1f8d_2716, 0x3fff_9048_5844_4747_8f2c, CW_PC64_RN, 0x3ffa_f116_3722_fa63_c2a2),
+            (false, 0x4001_d137_9ac3_9526_8910, 0x3fff_90f5_ae68_3703_add4, CW_PC64_RN, 0x3fff_9639_81fe_ad28_066f),
+            (true, 0x3ffd_fc20_65b3_0efe_ecbd, 0x3ffc_be91_a17c_7121_4570, CW_PC64_RN, 0x3ffb_f852_b3ae_155d_9b8c),
+            (true, 0x4001_8179_0caf_2c6c_a68a, 0x3ffc_a1d8_8547_e666_05f1, CW_PC64_RN, 0x3ffe_db46_a367_d054_3ba4),
+            (false, 0xc001_cba7_aa4a_1250_b8dd, 0x3fff_8eea_0a4f_875d_4798, CW_PC64_RN, 0xbfff_8187_76a4_099e_c343),
+            // INTEL-6-60. These distinguish a one-unit change in either direction
+            // for each 67-bit coefficient with the other coefficients held fixed.
+            (true, 0xbfff_e046_d905_46c6_1652, 0xbffb_ece5_0a1d_cf20_f21a, 0x173f, 0x3ffd_9f19_0202_0e7e_caa8),
+            (true, 0xbfff_c592_da2e_1261_6cab, 0xbffb_eda0_1320_e42d_feb4, 0x173f, 0x3ffd_8c9d_7368_0171_9f91),
+            (true, 0xbfff_bfe3_e6e3_0d8c_fc32, 0xbffb_fc5a_596a_a91f_ab15, CW_PC64_RN, 0x3ffd_919d_8dbe_f0c9_017a),
+            (true, 0x3fff_e54b_fdb5_fc9d_4336, 0xbffb_e835_e80d_88fe_859a, 0x173f, 0xbffd_9f3d_b0a3_a475_e644),
+            (true, 0x3fff_d071_4aff_e345_5100, 0xbffb_e1ca_debe_bcf6_bd2c, 0x173f, 0xbffd_8c83_9489_15e9_0afa),
+            (true, 0x3fff_b3ff_fcc2_ff0a_6aac, 0xbffb_edcb_344a_65bb_e223, 0x173f, 0xbffd_8034_503c_b2e7_d741),
+            (true, 0xbfff_8071_075f_b1b4_1ae0, 0xbffb_f41e_a068_ce70_1fdf, 0x173f, 0x3ffc_bc27_4d4a_acf6_ce8e),
+            (true, 0x3fff_dae9_d592_90bf_7afc, 0xbffb_f561_202a_8ae2_ee69, CW_PC64_RN, 0xbffd_a139_aca9_cb0f_c363),
+            (true, 0x3fff_df5a_b923_5b6a_b9b9, 0xbffb_f831_896c_5223_2c7f, CW_PC64_RN, 0xbffd_a682_7d1b_6267_04a0),
+            (true, 0x3fff_b4f0_0476_626b_b52b, 0x3ffc_c136_2a33_5ddc_fadd, 0x173f, 0x3ffd_b47a_39c9_344b_e30d),
+            (true, 0xbfff_a7c4_c040_c322_0152, 0x3ffc_bb11_3976_1177_dc42, CW_PC64_RN, 0xbffd_a271_4424_04e4_f3ff),
+            (true, 0x3fff_ab9b_06d2_0499_61e2, 0x3ffc_9ebd_b604_89c4_0ff8, CW_PC64_RN, 0x3ffd_8eb8_4cab_cbcf_d479),
+            (true, 0xbfff_f83d_9227_5b73_cf04, 0x3ffc_9d66_7e84_a918_148a, CW_PC64_RN, 0xbffd_ccd4_981c_c558_f474),
+            (true, 0x3fff_8976_68e3_c1d3_77f4, 0x3ffc_9d94_39d3_b952_4e4a, 0x173f, 0x3ffc_e316_aa41_b7d3_830a),
+            (false, 0xbfff_962e_8def_2129_41eb, 0x3fff_9463_83e9_3590_4fe6, CW_PC64_RN, 0xbffd_8019_061d_f848_e7c5),
         ] {
             let (y, x) = (value(y), value(x));
             let actual = if plus_one {
