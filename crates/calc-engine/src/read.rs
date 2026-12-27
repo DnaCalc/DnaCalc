@@ -1637,7 +1637,15 @@ impl<'a> WorkbookReader<'a> {
         self
     }
 
-    /// Where the sums of whole ranges are kept, for a reader that reads them as every other does: not
+    /// Whether this evaluation's reads did nothing more than give values, without which none is kept.
+    fn only_gave_values(&self) -> bool {
+        let effects = self.swap_effects(ReadEffects::default());
+        let clean = effects == ReadEffects::default();
+        self.swap_effects(effects);
+        clean
+    }
+
+    /// Where the sums and the cells of whole ranges are kept, for a reader that reads them as every other does: not
     /// one that reads its own spill's cells its own way, nor in an iterating cycle, whose values change as it
     /// goes, nor over a link's cells, which are read with their own effects.
     fn sums(&self, area: GridArea) -> Option<&'a crate::lines::Lines> {
@@ -2838,14 +2846,27 @@ impl ReferenceReader for WorkbookReader<'_> {
         Some(kept)
     }
 
-    /// Kept unless this evaluation's reads did more than give values.
     fn keep_sum(&mut self, area: GridArea, sum: calc_fml::reference::AreaSum) {
-        let Some(lines) = self.sums(area) else { return };
-        let effects = self.swap_effects(ReadEffects::default());
-        let clean = effects == ReadEffects::default();
-        self.swap_effects(effects);
-        if clean {
+        if let Some(lines) = self.sums(area).filter(|_| self.only_gave_values()) {
             lines.keep_sum(area, sum);
+        }
+    }
+
+    fn shared_cells(&mut self, _: calc_fml::ReadRequest, area: GridArea) -> Option<calc_fml::reference::AreaCells> {
+        let kept = self.sums(area)?.cells(area)?;
+        #[cfg(feature = "growth-counts")]
+        crate::work_count::visit(1);
+        crate::work_count::add(|work| work.shared_cells += 1);
+        Some(kept)
+    }
+
+    fn wants_cells(&mut self, area: GridArea) -> bool {
+        self.sums(area).is_some_and(|lines| lines.wants_cells(area))
+    }
+
+    fn keep_cells(&mut self, area: GridArea, cells: calc_fml::reference::AreaCells) {
+        if let Some(lines) = self.sums(area).filter(|_| self.only_gave_values()) {
+            lines.keep_cells(area, cells);
         }
     }
 

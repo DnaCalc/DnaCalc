@@ -7989,6 +7989,33 @@ impl Observed<'_, '_> {
 }
 
 impl Observed<'_, '_> {
+    /// Whether what one formula read of `area` may stand for another's read. An observer that observes is
+    /// shown the runs of an ordinary read. A formula in the area reads it itself: it waits for its own value
+    /// there.
+    fn shares(&self, area: GridArea) -> bool {
+        self.silent && self.stopped.is_none() && !area.contains(self.formula)
+    }
+
+    /// Records the read of the whole of `area` that a kept one, which met `blanks`, stands for.
+    fn read_shared(&self, request: calc_fml::ReadRequest, area: GridArea, blanks: &[(u64, u64)]) {
+        self.footprint.borrow_mut().push(area);
+        self.blanks.borrow_mut().extend(blanks.iter().map(|&(offset, len)| (area, BlankRun { offset, len })));
+        self.read_values(request, area, area.cell_count());
+    }
+
+    /// The blank runs of `area` that the read just made put last, in order.
+    fn blanks_just_read(&self, area: GridArea) -> Vec<(u64, u64)> {
+        let mut blanks: Vec<(u64, u64)> = Vec::new();
+        for (of, run) in self.blanks.borrow().iter().rev() {
+            if *of != area || blanks.last().is_some_and(|later| run.offset >= later.0) {
+                break;
+            }
+            blanks.push((run.offset, run.len));
+        }
+        blanks.reverse();
+        blanks
+    }
+
     /// [`ReferenceReader::read_area`], or with `lazily` [`ReferenceReader::read_area_lazily`].
     fn read_area_by(
         &mut self,
@@ -8130,33 +8157,40 @@ impl ReferenceReader for Observed<'_, '_> {
         Some(found)
     }
 
-    /// An observer that observes is shown the runs of an ordinary read. A formula in the area reads it itself:
-    /// it waits for its own value there.
     fn shared_sum(&mut self, request: calc_fml::ReadRequest, area: GridArea) -> Option<calc_fml::reference::AreaSum> {
-        if !self.silent || self.stopped.is_some() || area.contains(self.formula) {
+        if !self.shares(area) {
             return None;
         }
         let kept = self.cells.shared_sum(request, area)?;
-        self.footprint.borrow_mut().push(area);
-        self.blanks.borrow_mut().extend(kept.blanks.iter().map(|&(offset, len)| (area, BlankRun { offset, len })));
-        self.read_values(request, area, area.cell_count());
+        self.read_shared(request, area, &kept.blanks);
         Some(kept)
     }
 
     fn keep_sum(&mut self, area: GridArea, sum: calc_fml::reference::AreaSum) {
-        if !self.silent || self.stopped.is_some() || area.contains(self.formula) {
-            return;
+        if self.shares(area) {
+            let blanks = self.blanks_just_read(area);
+            self.cells.keep_sum(area, calc_fml::reference::AreaSum { blanks, ..sum });
         }
-        // The read just made put its blank runs last, in order.
-        let mut blanks: Vec<(u64, u64)> = Vec::new();
-        for (of, run) in self.blanks.borrow().iter().rev() {
-            if *of != area || blanks.last().is_some_and(|later| run.offset >= later.0) {
-                break;
-            }
-            blanks.push((run.offset, run.len));
+    }
+
+    fn shared_cells(&mut self, request: calc_fml::ReadRequest, area: GridArea) -> Option<calc_fml::reference::AreaCells> {
+        if !self.shares(area) {
+            return None;
         }
-        blanks.reverse();
-        self.cells.keep_sum(area, calc_fml::reference::AreaSum { blanks, ..sum });
+        let kept = self.cells.shared_cells(request, area)?;
+        self.read_shared(request, area, &kept.blanks);
+        Some(kept)
+    }
+
+    fn wants_cells(&mut self, area: GridArea) -> bool {
+        self.shares(area) && self.cells.wants_cells(area)
+    }
+
+    fn keep_cells(&mut self, area: GridArea, cells: calc_fml::reference::AreaCells) {
+        if self.shares(area) {
+            let blanks = self.blanks_just_read(area);
+            self.cells.keep_cells(area, calc_fml::reference::AreaCells { blanks, ..cells });
+        }
     }
 
     fn can_reuse_reads(&self) -> bool {
