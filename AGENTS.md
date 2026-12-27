@@ -40,7 +40,8 @@ host level (skin 0). The Formula Explorer is also a tool inside DNA Calc.
   or `"native-only"`. Portable packages build for `wasm32-unknown-unknown` and touch no
   `std::fs`, `std::process`, `std::os` or `std::net`. Native-only packages refuse to compile for
   wasm32.
-- **Layering:** the layering rules in `tools/xtask/architecture.json` are checked mechanically.
+- **Layering:** the layering rules in `tools/xtask/architecture.json` are checked mechanically, each night. A place that
+  must break one is named there with its reason (`file_exceptions`, `package_exceptions`).
 - **Clean room (owner, 2026-12-01; `docs/plan/CLEAN_ROOM.md`):** we learn Excel only through its
   documented public interfaces (COM object model, XLL SDK C API, Office.js, VBA, the UI, published
   file formats) and by observing from our own side of them. Never a debugger, breakpoint, tracer,
