@@ -2394,6 +2394,9 @@ impl ObjectModel for WorkbookAutomation {
         }
         self.host.worksheet_control(sheet, name)
     }
+    fn runs_written_code(&self, workbook: &ObjectRef) -> bool {
+        self.runs_code_written_into(workbook)
+    }
     fn invoke(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let newest = if self.handlers.implements(call.interface, call.member) { None } else { call.newest() };
         let call = newest.as_ref().unwrap_or(call);

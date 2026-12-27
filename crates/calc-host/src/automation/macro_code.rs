@@ -434,6 +434,26 @@ impl WorkbookAutomation {
         }
     }
 
+    /// Whether code that the caller writes into `target`, a workbook, runs there Unguarded.
+    pub(super) fn runs_code_written_into(&self, target: &ObjectRef) -> bool {
+        let ObjectKey::Workbook(id) = target.key else { return false };
+        if self.may_reach_code().is_err() {
+            return false;
+        }
+        if self.workbook_identity().is_ok_and(|own| own != id) {
+            return self.runtime().automation_of(id).is_some_and(|other| other.runs_code_written_into(target));
+        }
+        let mut has_project = true;
+        let read = self.with_target(target, |access, _| {
+            if let Access::Session(session, _) = access {
+                has_project = session.host().has_vba_project();
+            }
+            Ok(AutoValue::Empty)
+        });
+        // The first code of a workbook without macros runs as the caller does (`Factory::changed_project`).
+        read.is_ok() && (!has_project || self.runtime().code_is_written(id) || self.factory().is_ok_and(|factory| factory.runs_unguarded(id)))
+    }
+
     /// The name of a sheet's or the workbook's module, once a macro looked at the project.
     pub(super) fn seen_code_name(&self, workbook: u64, sheet: Option<SheetId>) -> Option<String> {
         self.runtime().app.macro_code.borrow().get(&workbook)?.document(sheet).map(str::to_owned)
