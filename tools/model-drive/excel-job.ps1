@@ -8,13 +8,26 @@ $ErrorActionPreference = 'Stop'
 $setting = $OwnedExcel.MultiThreadedCalculation
 $before = @{ enabled = $setting.Enabled; mode = $setting.ThreadMode; count = $setting.ThreadCount }
 $load = (Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average
-$code = $null
+$code = 0
+$log = @()
+# The program finds this Excel through a workbook's window, so one stays open. The first workbook decides whether
+# Excel iterates and when it calculates, so each case's own settings are put here instead.
+$blank = $OwnedExcel.Workbooks.Add()
+$iterates = $OwnedExcel.Iteration
+$calculation = $OwnedExcel.Calculation
 try {
-    $arguments = @('run', $Cases, '--route', "excel:$($OwnedExcel.Hwnd)", '--out', $Out, '--rounds', $Rounds)
-    if ($Threads -gt 0) { $arguments += @('--threads', $Threads) }
-    $log = & $Exe @arguments 2>&1 | ForEach-Object { "$_" }
-    $code = $LASTEXITCODE
+    $OwnedExcel.Calculation = -4105
+    foreach ($case in Get-ChildItem -LiteralPath $Cases -Filter '*.drive.json' | Sort-Object Name) {
+        $OwnedExcel.Iteration = $case.Name.StartsWith('circular')
+        $arguments = @('run', $case.FullName, '--route', "excel:$($OwnedExcel.Hwnd)", '--out', $Out, '--rounds', $Rounds)
+        if ($Threads -gt 0) { $arguments += @('--threads', $Threads) }
+        $log += & $Exe @arguments 2>&1 | ForEach-Object { "$_" }
+        $code = [Math]::Max($code, $LASTEXITCODE)
+    }
 } finally {
+    $OwnedExcel.Iteration = $iterates
+    $OwnedExcel.Calculation = $calculation
+    $blank.Close($false)
     # A count that is put switches to the manual mode, and either put switches the calculation on.
     if ($before.enabled -and $before.mode -eq 1) { $setting.ThreadCount = $before.count }
     $setting.ThreadMode = $before.mode
