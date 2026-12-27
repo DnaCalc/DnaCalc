@@ -177,6 +177,43 @@ exponents. Before is ca15448818.
 | FYL2X | Mixed | 2,097,152 | 0 | 0 |
 | FYL2XP1 | Mixed | 2,097,152 | 0 | 0 |
 
+### Intel logarithm coefficients near one (2026-12-27)
+
+The first review row changes when the odd half of the series rounds
+the other way. Its unrounded value is about 0.00023 of a 64-bit unit
+above the old midpoint. Moving the operand toward a midpoint of each
+half separately gives many more such cases. Keep an operand when the
+two choices change the 67-bit logarithm, then choose y so the final
+multiplication distinguishes them.
+
+For each choice, invert the last multiply and add. At a tie include
+the midpoint on the side with an even low bit. Take the next allowed
+67-bit product if the inequality is strict. Divide by the fourth power
+and repeat through the previous sum. The result bounds a linear
+combination of two coefficients. With the first two coefficients held
+fixed the bounds change coefficients 3, 4 and 5 (counting from zero).
+The probes still allow a range for coefficient 5. The value used is
+inside that range. The arithmetic steps near one have not changed.
+
+A first trial left 1 difference among 80,904 new midpoint inputs.
+That case and further probes narrowed coefficient 4 to a single
+67-bit value with the others held fixed. The following independent
+INTEL-6-60 checks count a row if any of RN, RD, RU or RZ differs.
+The mixed set uses the table check's distribution (seed 272100).
+Seeds 272101 and 272102 aim for the even and odd halves respectively.
+
+| Instruction | Selection | Inputs | Before | After |
+|---|---|---:|---:|---:|
+| FYL2X | Near-one midpoints | 40,250 | 87 | 0 |
+| FYL2XP1 | Near-one midpoints | 40,054 | 75 | 0 |
+| FYL2X | Mixed | 2,097,152 | 0 | 0 |
+| FYL2XP1 | Mixed | 2,097,152 | 0 | 0 |
+
+All nine review operands now agree. As controls, increasing the
+constant coefficient of each polynomial by one 67-bit unit in a
+test copy produced 340 differences on the 32,000 table probes and
+41,851 on 80,000 probes of the near-one even half.
+
 ### The near-one fourth power on INTEL-6-60 (2026-12-27)
 
 Probing FYL2XP1 led to 69 FYL2X counterexamples near one. For example, with
