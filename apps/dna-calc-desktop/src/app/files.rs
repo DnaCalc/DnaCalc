@@ -101,6 +101,10 @@ impl App {
             }
             return;
         }
+        if let Some(tall) = command.strip_prefix("pane-room:") {
+            self.heard_pane_room(tall);
+            return;
+        }
         let done = match command {
             // The page has its files and prepares itself: time for the workbook it is going to ask for.
             "prepare" => {

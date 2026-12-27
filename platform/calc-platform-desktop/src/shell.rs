@@ -514,9 +514,10 @@ pub fn window_visible(hwnd: usize) -> bool {
     unsafe { IsWindowVisible(hwnd as HWND) != 0 }
 }
 
-/// Whether the window takes the mouse and the keyboard: not while a dialog of another window is open.
-pub fn enable_window(hwnd: usize, enabled: bool) {
-    unsafe { EnableWindow(hwnd as HWND, i32::from(enabled)) };
+/// Whether the window takes the mouse and the keyboard: not while a dialog of another window is open. Gives whether it
+/// did before.
+pub fn enable_window(hwnd: usize, enabled: bool) -> bool {
+    unsafe { EnableWindow(hwnd as HWND, i32::from(enabled)) == 0 }
 }
 
 /// Whether the person works in the window `hwnd`: it is the one in the foreground.

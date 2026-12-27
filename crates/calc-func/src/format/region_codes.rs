@@ -20,24 +20,11 @@ pub(super) const MINUTE: char = '\u{E001}';
 /// A slash that is no date separator.
 pub(super) const SLASH: char = '\u{E002}';
 
-/// The seven Thai letters that write a date's fields in every region, in Thai digits and names, and the marks
-/// that stand for them behind [`invariant`]: day, month, year of the Buddhist and of the common era, hour, minute and
-/// second. Excel 16.0.20729 under fourteen regions, asked for one and for four of each (dc-57tm1). A cell's number
-/// format has not been asked and keeps them as literals.
-const THAI: [char; 7] = ['ว', 'ด', 'ป', 'ค', 'ช', 'น', 'ท'];
-/// The first of the marks of the Thai fields, [`THAI`]'s order.
-const THAI_MARK: u32 = 0xE010;
-
 /// Whether the region decides what an unquoted character of `code` is: a Thai letter of a date's field, and a letter
 /// with a mark that some languages have as a letter of their own.
 pub(crate) fn reads_region(code: &str) -> bool {
     !code.contains(['"', '\\'])
-        && code.chars().any(|c| THAI.contains(&c) || c.to_lowercase().any(|c| "ñğşęńśšêđếềểễệ".contains(c)))
-}
-
-/// Which of the [`THAI`] fields `c` marks.
-pub(super) fn thai_field(c: char) -> Option<u8> {
-    u32::from(c).checked_sub(THAI_MARK).filter(|&at| at < 7).map(|at| at as u8)
+        && code.chars().any(|c| super::thai_letters::field(c).is_some() || c.to_lowercase().any(|c| "ñğşęńśšêđếềểễệ".contains(c)))
 }
 
 /// The letters with a mark that are letters of their own in the region's language, and so no token of a code
@@ -144,8 +131,8 @@ fn letters(id: LocaleId) -> Option<Letters> {
 /// Excel 16.0.20625, kept set functions-text-letter-n).
 pub(crate) fn invariant<'a>(profile: &FormatProfile, code: &'a str) -> Result<Cow<'a, str>, Failure> {
     let region = letters(profile.id);
-    let mark = |c: char| matches!(c, MONTH | MINUTE | SLASH) || thai_field(c).is_some();
-    if region.is_none() && !code.contains(|c| matches!(c, 'n' | 'N') || THAI.contains(&c) || mark(c)) {
+    let mark = |c: char| matches!(c, MONTH | MINUTE | SLASH);
+    if region.is_none() && !code.contains(|c| matches!(c, 'n' | 'N') || mark(c)) {
         return Ok(Cow::Borrowed(code));
     }
     let general = region.as_ref().map_or(&["General"][..], |region| region.general);
@@ -237,12 +224,6 @@ pub(crate) fn invariant<'a>(profile: &FormatProfile, code: &'a str) -> Result<Co
             continue;
         }
         let run = chars[at..].iter().take_while(|&&x| x == c).count();
-        if let Some(thai) = THAI.iter().position(|&letter| letter == c) {
-            in_date = true;
-            out.extend(std::iter::repeat_n(char::from_u32(THAI_MARK + thai as u32).expect("a private character"), run));
-            at += run;
-            continue;
-        }
         // Spain, whose `a` is the year, writes the weekday with `o`: "oooo" is miércoles. That three write the short
         // name, as three `a` do elsewhere, has not been asked.
         if profile.id == LocaleId::EsEs && run >= 3 && super::accents::marks(c, 'o') {
@@ -252,7 +233,7 @@ pub(crate) fn invariant<'a>(profile: &FormatProfile, code: &'a str) -> Result<Co
             continue;
         }
         after_point &= c != ';';
-        in_date = c != ';' && (in_date || field.is_some_and(|field| field(c).is_some()));
+        in_date = c != ';' && (in_date || super::thai_letters::field(c).is_some() || field.is_some_and(|field| field(c).is_some()));
         match field.and_then(|field| field(c)) {
             // A run of minutes shows two digits at most: "mmmm" is 00.
             Some(MINUTE) => out.extend(std::iter::repeat_n(MINUTE, run.min(2))),
