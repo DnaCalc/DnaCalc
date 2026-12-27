@@ -139,6 +139,7 @@ mod chart_parts;
 mod chart_places;
 mod chart_points;
 mod chart_settings;
+mod chart_shadows;
 mod drawing_facts;
 mod drawing_objects;
 mod sheet_controls;
@@ -709,6 +710,7 @@ impl WorkbookAutomation {
         Self::register_built_in_dialogs(&mut handlers);
         Self::register_chart_parts(&mut handlers);
         Self::register_chart_elements(&mut handlers);
+        Self::register_chart_shadows(&mut handlers);
         Self::register_axis_details(&mut handlers);
         Self::register_chart_more(&mut handlers);
         Self::register_chart_groups(&mut handlers);
@@ -936,7 +938,7 @@ impl WorkbookAutomation {
         if let Some(answer) = self.shape_link_member(target, call) {
             return answer;
         }
-        if let Some(answer) = self.chart_fill_member(target, call).or_else(|| self.chart_element_member(target, call)) {
+        if let Some(answer) = self.chart_shadow_member(target, call).or_else(|| self.chart_fill_member(target, call)).or_else(|| self.chart_element_member(target, call)) {
             return answer;
         }
         if let Some(handler) = self.handlers.get(call.interface, call.member) {

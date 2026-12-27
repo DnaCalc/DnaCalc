@@ -168,7 +168,7 @@ pub(super) fn view(
     question: Signal<Question>,
     handle: Handle,
     on_event: Callback<Event>,
-    on_key: impl Fn(&str) -> bool + Send + Sync + 'static,
+    on_key: impl Fn(&KeyInput) -> bool + Send + Sync + 'static,
 ) -> impl IntoView {
     let broken = RwSignal::new(None::<String>);
     super::canvas::warm_after(std::time::Duration::from_millis(20), move |reason| {
@@ -193,7 +193,7 @@ pub(super) fn view(
             return false;
         }
         if input.key != "Enter" {
-            return on_key(&input.key);
+            return on_key(&input);
         }
         // Enter on another button presses that one.
         let press = question.with_untracked(|question| {

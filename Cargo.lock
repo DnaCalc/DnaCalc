@@ -2864,6 +2864,7 @@ version = "0.3.0"
 dependencies = [
  "base64 0.22.1",
  "calc-catalogue",
+ "calc-formula-kernel",
  "calc-skin",
  "dna-ext-sdk",
  "dna-forms",

@@ -30,7 +30,7 @@ fn put(dialog: &leptos::web_sys::HtmlDialogElement, x: f64, y: f64) {
 }
 
 /// Keeps a dialog's corner where it is while its size changes.
-fn pin(element: NodeRef<leptos::html::Dialog>) {
+pub(crate) fn pin(element: NodeRef<leptos::html::Dialog>) {
     if let Some(dialog) = element.get_untracked() {
         let at = dialog.get_bounding_client_rect();
         put(&dialog, at.left(), at.top());
@@ -38,7 +38,7 @@ fn pin(element: NodeRef<leptos::html::Dialog>) {
 }
 
 /// The title of a dialog, which moves it.
-fn heading(id: &'static str, element: NodeRef<leptos::html::Dialog>, title: impl Fn() -> String + Send + Sync + 'static) -> impl IntoView {
+pub(crate) fn heading(id: &'static str, element: NodeRef<leptos::html::Dialog>, title: impl Fn() -> String + Send + Sync + 'static) -> impl IntoView {
     use leptos::{ev::PointerEvent, wasm_bindgen::JsCast, web_sys::Element};
     // Where the mouse took the dialog, from its corner.
     let held = StoredValue::new(None::<(f64, f64)>);
@@ -65,6 +65,11 @@ fn heading(id: &'static str, element: NodeRef<leptos::html::Dialog>, title: impl
         <h2 id=id class="dna-dialog-heading" on:mousedown=move |event| event.prevent_default() on:pointerdown=take on:pointermove=follow
             on:pointerup=move |_| held.set_value(None) on:pointercancel=move |_| held.set_value(None)>{title}</h2>
     }
+}
+
+/// The dialog, while it is open.
+pub(crate) fn while_open(element: NodeRef<leptos::html::Dialog>) -> Box<dyn Fn() -> Option<leptos::web_sys::Element>> {
+    Box::new(move || element.try_get_untracked().flatten().filter(|dialog| dialog.open()).map(Into::into))
 }
 
 /// Opens a mounted dialog beside the page's content, without taking the page from it.

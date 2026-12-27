@@ -5,7 +5,7 @@
 //! element, the tab strip, the access keys, Enter and Escape, the alert line and the probe.
 //! A session shows one dialog at a time, as Excel does.
 
-use super::model::{FieldId, Focus, KeyAction, Pointed, Spec, State, Value};
+use super::model::{FieldId, Focus, KeyAction, Spec, State, Value};
 use crate::session::DraftInsertion;
 use crate::{Live, Seam, Session, ViewCommand};
 use calc_skin::grid::{Area, Key, Sheet};
@@ -191,8 +191,6 @@ pub(super) struct Host {
     pub(super) element: NodeRef<leptos::html::Dialog>,
     /// The dialog is folded to the box that takes cells.
     pub(super) folded: RwSignal<bool>,
-    /// The pick that the box holds.
-    pub(super) pointed: RwSignal<Option<Pointed>>,
     /// The box that takes cells now.
     pub(super) pointing: RwSignal<Option<FieldId>>,
 }
@@ -613,7 +611,6 @@ pub fn close(session: Session) -> bool {
     host.failure.set(None);
     host.early.set(Vec::new());
     host.folded.set(false);
-    host.pointed.set(None);
     host.pointing.set(None);
     session.local::<DialogDraft>().0.set_value(None);
     session.dismiss_key_tips();
@@ -700,8 +697,6 @@ fn frame(session: Session, host: Host, family: &'static Family) -> AnyView {
         }
         folded
     });
-    // What the box says, while the dialog is folded to it.
-    let says = move || host.pointing.get().and_then(|field| read(session, |state| state.text(field).to_owned())).unwrap_or_default();
     let spec: Spec = host.state.with_untracked(|state| state.as_ref().map(|state| state.spec.clone())).unwrap_or(Spec {
         id: family.id,
         title: family.label,
@@ -727,7 +722,7 @@ fn frame(session: Session, host: Host, family: &'static Family) -> AnyView {
             }
         })
     };
-    let body = super::canvas::body(session, host, family, waiting.into_any(), message.into_any());
+    let body = super::canvas::body(session, host, family, folded, waiting.into_any(), message.into_any());
     view! {
         <dialog class="dna-workbook-dialog dna-dialog dna-dialog-drawn" class:dna-dialog-docked=!family.modal node_ref=host.element
             class:dna-dialog-picks=picks class:dna-dialog-folded=move || folded.get()
@@ -744,13 +739,6 @@ fn frame(session: Session, host: Host, family: &'static Family) -> AnyView {
             }
             on:keyup=move |event: leptos::ev::KeyboardEvent| event.stop_propagation()>
             {super::heading("dna-dialog-title", host.element, move || spec.title.to_owned())}
-            {picks.then(|| view! {
-                <div class="dna-dialog-bar" hidden=move || !folded.get()>
-                    <output data-dnacalc="dialog-cells">{says}</output>
-                    <button type="button" data-dnacalc="dialog-unfold" tabindex="-1" aria-label="Show the dialog again" title="Show the dialog again"
-                        on:mousedown=move |event| event.prevent_default() on:click=move |_| host.folded.set(false)>"\u{2193}"</button>
-                </div>
-            })}
             {body}
         </dialog>
     }.into_any()

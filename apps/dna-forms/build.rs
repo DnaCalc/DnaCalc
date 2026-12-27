@@ -1,7 +1,7 @@
 //! Compiles the project behind DNA Calc's own forms, with the libraries it uses, so that a page
 //! only has to read it.
 
-use calcforms_calcvba_adapter::{extra, office};
+use calcforms_calcvba_adapter::{extra, office, refedit};
 use calcvba_host::{Module, portability::Mode};
 use calcvba_symbol::manifest as m;
 use std::{env, fs, path::Path};
@@ -22,15 +22,15 @@ fn main() {
             unit("Watch", m::ModuleKind::Class, "Watch.cls"),
             unit("Host", m::ModuleKind::Procedural, "Host.bas"),
         ],
-        references: vec![office::library_reference(), extra::reference()],
-        reference_projects: vec![office::library_declarations(), extra::declarations()],
+        references: vec![office::library_reference(), extra::reference(), refedit::reference()],
+        reference_projects: vec![office::library_declarations(), extra::declarations(), refedit::declarations()],
         conditional_constants: Default::default(),
         conditional_compilation_target: Default::default(),
         codepage: None,
     };
     let image = Module::load_project_with_compiled_references(
         &project,
-        &[office::library_image(), extra::image()],
+        &[office::library_image(), extra::image(), refedit::image()],
         &calcvba_symbol::CatalogTypeLibResolver,
         Mode::WindowsFaithful,
     )

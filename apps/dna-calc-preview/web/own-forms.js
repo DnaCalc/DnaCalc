@@ -129,7 +129,7 @@
       return names;
     }
 
-    // The arrow of a split button is a button of its own, over the first one.
+    // The arrow of a split button, or the button at the end of a box for cells, is a button of its own, over the first one.
     function arrow(entry, control) {
       if (!control.split && entry.arrow) { entry.arrow.remove(); entry.arrow = null; }
       if (!control.split) { return; }
@@ -140,7 +140,9 @@
         entry.arrow.style.opacity = "0";
       }
       var below = control.split === "below", x = control.place[0], y = control.place[1], w = control.place[2], h = control.place[3];
-      if (below) { box(entry.arrow, x, y + 29, w, h - 29); } else { box(entry.arrow, x + w - 11.25, y, 11.25, h); }
+      var wide = control.split === "end" ? 14.5 : 11.25;
+      if (below) { box(entry.arrow, x, y + 29, w, h - 29); } else { box(entry.arrow, x + w - wide, y, wide, h); }
+      if (control.split === "end") { entry.arrow.disabled = !control.enabled; }
       entry.arrow.style.visibility = entry.node.style.visibility;
       entry.arrowMarks = attributes(entry.arrow, control.arrowMarks, entry.arrowMarks);
       if (entry.arrow.previousSibling !== entry.node && entry.node.parentNode) { entry.node.after(entry.arrow); }
@@ -160,6 +162,7 @@
       if (kind === "label") { words(node, control.caption); return; }
       if (kind === "button" || kind === "toggle" || kind === "ribbon") { words(node, control.caption); }
       else if (kind !== "spin" && kind !== "menu" && kind !== "gallery") { mark(node, "aria-label", control.label || null); }
+      if (kind === "text") { arrow(entry, control); }
       mark(node, "title", control.tip || null);
       if (kind === "check") {
         node.checked = control.value === true;
@@ -292,7 +295,7 @@
       controls.forEach(function (control) {
         names.add(control.name);
         var entry = shown.get(control.name);
-        if (entry && entry.control.kind !== control.kind) { entry.node.remove(); entry = null; order = ""; }
+        if (entry && entry.control.kind !== control.kind) { entry.node.remove(); if (entry.arrow) { entry.arrow.remove(); } entry = null; order = ""; }
         if (!entry) { entry = make(control); shown.set(control.name, entry); }
         tell(entry, control);
       });

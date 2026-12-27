@@ -14414,17 +14414,17 @@ fn dc_oxh8w_15__range_find_next_previous() {
     ));
     assert!(matches!(
         find("Find", vec![t("apple"), cell("E5")]),
-        Err(AutoError::Excel { number: 1004, .. })
+        Err(AutoError::Status(_))
     ));
     assert!(matches!(
         find("Find", vec![t("apple"), cell("A1:B2")]),
-        Err(AutoError::Excel { number: 1004, .. })
+        Err(AutoError::Status(_))
     ));
-    // Comments and formats are refused typed.
-    assert!(matches!(
-        find("Find", vec![t("a"), m(), AutoValue::I4(-4144)]),
-        Err(AutoError::NotModelled { .. })
-    ));
+    // No cell has a note.
+    assert_eq!(
+        found("Find", vec![t("a"), m(), AutoValue::I4(-4144)]),
+        format!("{:?}", AutoValue::Empty)
+    );
 }
 
 /// dc-oxh8w.15: Range.Copy / Cut without a Destination fill the application's clipboard; Range.PasteSpecial

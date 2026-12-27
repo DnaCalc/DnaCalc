@@ -473,8 +473,19 @@ fn push(root: &Path) -> Result<(), String> {
     Err(last)
 }
 
-/// Compares master with every kept Excel answer, pushes the lists of what differs, and says how many cases that is.
+/// The comparison with Excel. When it fails, the clone goes back to where it was: a half-made merge or commit would stop
+/// the next night.
 fn differences(root: &Path, dir: &Path, log: &Path) -> Result<String, String> {
+    let before = git(root, &["rev-parse", "HEAD"])?;
+    let result = compare(root, dir, log);
+    if result.is_err() {
+        git(root, &["reset", "--hard", "-q", &before])?;
+    }
+    result
+}
+
+/// Compares master with every kept Excel answer, pushes the lists of what differs, and says how many cases that is.
+fn compare(root: &Path, dir: &Path, log: &Path) -> Result<String, String> {
     let evidence = dir.join("CalcFunc-Evidence");
     if !evidence.join(".git").exists() {
         return Ok("-".into());

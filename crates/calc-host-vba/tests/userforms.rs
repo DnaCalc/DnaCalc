@@ -18,6 +18,8 @@ use std::{
 pub(crate) struct Script {
     pub(crate) inputs: RefCell<VecDeque<String>>,
     pub(crate) posts: RefCell<Vec<String>>,
+    /// What the form said of its RefEdit.
+    picks: RefCell<Vec<serde_json::Value>>,
     /// Each window's StartUpPosition, Left and Top as it opened.
     pub(crate) places: RefCell<Vec<(i16, Option<f32>, Option<f32>)>>,
     pub(crate) open: Cell<bool>,
@@ -146,6 +148,10 @@ impl FormView for View {
     }
     fn post(&self, state: &str) -> Result<(), String> {
         self.0.posts.borrow_mut().push(state.to_owned());
+        Ok(())
+    }
+    fn picks(&self, told: &serde_json::Value) -> Result<(), String> {
+        self.0.picks.borrow_mut().push(told.clone());
         Ok(())
     }
     fn corner(&self) -> Option<[f32; 2]> {
@@ -1634,4 +1640,58 @@ End Sub
         "{backend:?}"
     );
     assert_eq!(cell(&session, 26).as_deref(), Some("written"), "{backend:?}");
+}
+
+/// A form with Excel's RefEdit: the box tells its window when it has the focus, and takes what the person points at.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1__a_refedit_takes_the_cells_that_the_person_points_at() {
+    let modules = [
+        ModuleSource {
+            name: "PickForm".into(),
+            target: ModuleTarget::Form,
+            source: "Private Sub Source_Change()\n    ThisWorkbook.Worksheets(1).Range(\"A2\").Value2 = Source.Value\nEnd Sub\n\
+                Private Sub OkButton_Click()\n    ThisWorkbook.Worksheets(1).Range(\"A1\").Value2 = TypeName(Source) & \" \" & Range(Source.Text).Rows.Count\n    Unload Me\nEnd Sub\n".into(),
+        },
+        ModuleSource {
+            name: "Module1".into(),
+            target: ModuleTarget::Standard,
+            source: "Public Sub Pick()\n    PickForm.Show\nEnd Sub\n".into(),
+        },
+    ];
+    let form = FormDesign {
+        caption: "Pick".into(),
+        inside_width: 200.0,
+        inside_height: 90.0,
+        saved: SavedForm { controls: vec![
+            control("Source", ControlKind::RefEdit, 6.0, ""),
+            control("OkButton", ControlKind::CommandButton, 50.0, "OK"),
+        ], ..Default::default() },
+        ..Default::default()
+    };
+    let script = Rc::new(Script::default());
+    script.inputs.borrow_mut().extend([
+        "pick\t4\t$B$2".to_owned(), "fold\t1".into(), "pick\t9\t$B$2:$B$4".into(), "fold\t0".into(),
+        r#"{"event":"click","control":"OkButton"}"#.into(),
+    ]);
+    calc_vba::forms::set_form_presenter(Some(Rc::new(Presenter(script.clone()))));
+    let mut session = opened();
+    let runtime = calc_host::automation::HostRuntime::new();
+    let placement = calc_host_vba::Placement::new_book_in(&runtime);
+    let designs = BTreeMap::from([("PickForm".to_owned(), form)]);
+    let project = prepare_with_forms(
+        &placement, session.host(), "Pick.xlsm", &modules, &designs, 1_000_000, Some(calc_vba::Backend::Interpreter),
+    )
+    .unwrap();
+    project.clone().install(&mut session);
+    let record = project.run_procedure(&mut session, "Module1.Pick", &[]);
+    calc_vba::forms::set_form_presenter(None);
+    assert!(matches!(record.outcome, calc_host_vba::Outcome::Success(_)), "{:?}", record.outcome);
+    assert_eq!([1, 2].map(|row| cell(&session, row)), [Some("RefEdit 3".to_owned()), Some("$B$2:$B$4".to_owned())]);
+    let told: Vec<_> = script.picks.borrow().iter()
+        .map(|told| (told["text"].as_str().map(str::to_owned), told["folded"].as_bool())).collect();
+    for expected in [(Some("".to_owned()), Some(false)), (Some("$B$2".into()), Some(true)), (Some("$B$2:$B$4".into()), Some(false))] {
+        assert!(told.contains(&expected), "{expected:?} in {told:?}");
+    }
+    assert_eq!(told.last(), Some(&(None, None)), "the button has the focus");
 }
