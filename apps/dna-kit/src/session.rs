@@ -134,6 +134,7 @@ struct Inner {
     scroll_to: RefCell<Option<Rc<dyn Fn(Key, bool)>>>,
     /// What the last click does by itself, while its macro may wait at a question.
     waiting_click: RefCell<Option<Box<dyn FnOnce()>>>,
+    press: Cell<Press>,
     /// Keys that macros sent and the page has yet to press.
     sent_keys: RefCell<VecDeque<calc_skin::PressedKey>>,
     pressing: Cell<bool>,
@@ -169,6 +170,16 @@ fn focused_in(selector: &str) -> Option<leptos::web_sys::HtmlElement> {
     let element = document().active_element()?;
     element.closest(selector).ok()??;
     element.dyn_into().ok()
+}
+
+/// The mouse button on cells, headings or a sheet tab, as the workbook knows it.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Press {
+    #[default]
+    Up,
+    Down,
+    /// It is up, and the workbook is told once the entry and the selection of the press have gone to it.
+    Released,
 }
 
 #[derive(Default)]
@@ -320,6 +331,7 @@ impl Session {
                 macro_view: RefCell::new(None),
                 scroll_to: RefCell::new(None),
                 waiting_click: RefCell::new(None),
+                press: Cell::default(),
                 sent_keys: RefCell::default(),
                 pressing: Cell::new(false),
                 alt_tap: Cell::new(false),
@@ -441,6 +453,7 @@ impl Session {
             self.follow_macro(request);
         }
         self.replay_type_ahead(&inner);
+        self.tell_release(&inner);
         self.press_sent_keys();
         self.time_change(&inner, changes.committed);
     }
@@ -1731,6 +1744,37 @@ impl Session {
             client.tell_click(areas, right, complete);
             Changes::default()
         });
+    }
+
+    /// The mouse button went down on what it selects. The page selects at once, and macros and add-ins hear of the
+    /// outcome when [`Self::press_ended`] is called, as in Excel.
+    pub fn press_began(self) {
+        self.inner().press.set(Press::Down);
+        self.update(|client| {
+            client.press(true);
+            Changes::default()
+        });
+    }
+
+    /// The mouse button is up, wherever that happened.
+    pub fn press_ended(self) {
+        let inner = self.inner();
+        if inner.press.get() == Press::Down {
+            inner.press.set(Press::Released);
+            self.tell_release(&inner);
+        }
+    }
+
+    fn tell_release(self, inner: &Inner) {
+        if inner.press.get() == Press::Released && !self.awaiting_input() && inner.after_commit.borrow().is_none()
+            && inner.type_ahead.pending.borrow().is_empty()
+        {
+            inner.press.set(Press::Up);
+            self.update(|client| {
+                client.press(false);
+                Changes::default()
+            });
+        }
     }
 
     /// The link of the cell `at` was followed: a macro or an add-in that listens hears of it.

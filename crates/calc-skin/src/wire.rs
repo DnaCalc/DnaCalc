@@ -89,6 +89,9 @@ pub enum WorkbookRequest {
         areas: Vec<crate::grid::Area>,
         right: bool,
     },
+    /// The person's mouse button went down on cells, headings or a sheet tab (`down`), or is up again. The page selects as
+    /// the button goes down and as it drags. Macros and add-ins hear of the outcome once, at the release. New in 1.108.
+    Press { down: bool },
     /// The person followed the link of a cell, and the page has shown its place or handed over its address: the macros and
     /// add-ins hear of it. A page tells when [`crate::HeardClicks::links`] says that somebody listens. New in 1.97.
     TellLinkFollowed { workbook: crate::WorkbookId, at: crate::grid::Key },
