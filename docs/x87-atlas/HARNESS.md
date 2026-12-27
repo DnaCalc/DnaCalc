@@ -125,6 +125,13 @@ walk successive midpoints and predict the residue of the last addition.
 Below 1/4 the slopes of consecutive Horner sums are close to 7/4
 and 21/8 in their own units. Step through cycles of the difference
 from these ratios and check the phase of a third sum.
+
+For the Intel logarithms near one, walk the midpoints of each half
+and predict the position of its inner sum. On the table path also
+solve for a correction that lands on the linear term's 67-bit grid.
+The final y selection and four-mode comparison are the same in
+both paths.
+
 `--focus N` controls these extra attempts per path (default four
 times the draw budget). The
 `focus` line gives attempts and candidates passed to the usual

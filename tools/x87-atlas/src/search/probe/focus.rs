@@ -6,7 +6,7 @@ use super::*;
 // Pick a centre only after solving for the reduced argument. Its low
 // bits decide which changes in the correction survive the last addition.
 // The prefilter only selects inputs. Recheck through the traced model.
-struct ExpTable([(Big, Big); 32]);
+pub(crate) struct ExpTable([(Big, Big); 32]);
 
 fn phase(x: Big) -> f64 {
     ((x.m as u64) ^ (1 << 63)) as i64 as f64 / (1u128 << 64) as f64
@@ -107,28 +107,47 @@ impl ExpTable {
     }
 }
 
-pub(crate) struct Focus {
-    exp: Option<ExpTable>,
+mod log;
+
+pub(crate) enum Focus {
+    Exp(Box<ExpTable>),
+    SmallExp,
+    Log { plus: bool, near: bool },
 }
 impl Focus {
     pub fn new(op: Op, path: &str) -> Option<Self> {
-        if op.amd || op.name != "F2XM1" {
+        if op.amd {
             return None;
         }
-        Some(Self {
-            exp: (path == "table").then(ExpTable::new),
-        })
+        match (op.name, path) {
+            ("F2XM1", "table") => Some(Self::Exp(Box::new(ExpTable::new()))),
+            ("F2XM1", "small") => Some(Self::SmallExp),
+            _ if op.logarithm() => Some(Self::Log {
+                plus: op.name == "FYL2XP1",
+                near: path == "near",
+            }),
+            _ => None,
+        }
     }
 
     pub fn draw(&self, rng: &mut Rng) -> Option<Args> {
-        let x = if let Some(table) = &self.exp {
-            if rng.below(4) == 0 {
-                table.odd(rng)
-            } else {
-                table.even(rng)
+        let x = match self {
+            Self::Exp(t) => {
+                if rng.below(4) == 0 {
+                    t.odd(rng)
+                } else {
+                    t.even(rng)
+                }
             }
-        } else {
-            small_exp(rng)
+            Self::SmallExp => small_exp(rng),
+            Self::Log { plus, near } => {
+                let x = if *near {
+                    log::near(rng, *plus)
+                } else {
+                    log::table(rng, *plus)
+                }?;
+                return Some((rng.normal(0), x));
+            }
         }?;
         Some((crate::soft87::ext_one(), x))
     }
