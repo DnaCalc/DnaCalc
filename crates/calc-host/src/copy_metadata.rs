@@ -951,6 +951,8 @@ fn append_notes(
 ) -> Result<(), CopyRefusal> {
     let from = shape.bounds;
     let foreign = !source.same_lineage(host.model());
+    // A cut inside the workbook keeps the identities.
+    let own = cut && !foreign;
     let mut all: BTreeMap<_, _> = host
         .model()
         .sheets()
@@ -962,7 +964,7 @@ fn append_notes(
                     .definitions()
                     .review_notes(s.id())
                     .iter()
-                    .filter(|n| !to.contains(n.at) && !(cut && from.contains(n.at)))
+                    .filter(|n| !to.contains(n.at) && !(own && from.contains(n.at)))
                     .cloned()
                     .collect::<Vec<_>>(),
             )
@@ -1011,6 +1013,23 @@ fn append_notes(
         used.insert(id.clone());
         id
     };
+    // The people of another workbook who wrote comments: one keeps their identity unless it is somebody else's here.
+    let mut people: BTreeMap<String, String> = BTreeMap::new();
+    if foreign {
+        let known = host.model().definitions().all_review_notes().flat_map(|(_, notes)| notes).filter_map(|note| match &note.source {
+            Some(ReviewSource::Thread { person, .. }) => Some((person.to_ascii_lowercase(), note.author.clone())),
+            _ => None,
+        });
+        let known: BTreeMap<String, String> = host.loaded().review_people().iter()
+            .map(|(id, author)| (id.to_ascii_lowercase(), author.clone())).chain(known).collect();
+        for (note, _) in &source_notes {
+            if let Some(ReviewSource::Thread { person, .. }) = &note.source {
+                let key = person.to_ascii_lowercase();
+                let same = known.get(&key).is_none_or(|author| *author == note.author);
+                people.entry(key).or_insert_with(|| if same { person.clone() } else { fresh(&mut used) });
+            }
+        }
+    }
     let part = |threaded| {
         crate::review::part_for(
             host,
@@ -1030,7 +1049,7 @@ fn append_notes(
                 if let Some(ReviewSource::Thread { id, .. }) = &note.source {
                     ids.insert(
                         id.to_ascii_lowercase(),
-                        if cut { id.clone() } else { fresh(&mut used) },
+                        if own { id.clone() } else { fresh(&mut used) },
                     );
                 }
             }
@@ -1047,6 +1066,14 @@ fn append_notes(
                 }
                 let mut note = (*original).clone();
                 note.at = CellKey::new(to.sheet(), target_row, target_col).unwrap();
+                if foreign {
+                    // Its record is the other file's. The text, its fonts and its box come along.
+                    note.source_xml = None;
+                    note.spans.iter_mut().for_each(|span| span.style.source = None);
+                    if !note.compatibility && !matches!(original.source, Some(ReviewSource::Thread { .. })) {
+                        (note.editable, note.annotated) = (true, false);
+                    }
+                }
                 if !foreign && note.at == original.at && !cut {
                     all.entry(to.sheet()).or_default().push(note);
                     continue;
@@ -1060,12 +1087,7 @@ fn append_notes(
                         resolved,
                         ..
                     }) => {
-                        if foreign {
-                            return Err(refusal(
-                                "Copying threaded comments to another workbook is not modelled (dc-oxh8w.75)",
-                            ));
-                        }
-                        if !cut && !original.editable {
+                        if (foreign || !cut) && !original.editable {
                             return Err(refusal(
                                 "Copying annotated threaded text needs mention-ID transforms; use Cut to preserve its identities",
                             ));
@@ -1078,7 +1100,7 @@ fn append_notes(
                                     .cloned()
                                     .unwrap_or_else(|| p.clone())
                             }),
-                            person: person.clone(),
+                            person: people.get(&person.to_ascii_lowercase()).unwrap_or(person).clone(),
                             timestamp: timestamp.clone(),
                             resolved: *resolved,
                         });
@@ -1094,10 +1116,10 @@ fn append_notes(
                                 })?;
                             note.author = format!("tc={root}");
                         }
-                        if cut && to.sheet() == from.sheet() {
+                        if own && to.sheet() == from.sheet() {
                             note.source = Some(source.clone());
                         } else {
-                            let id = if cut {
+                            let id = if own {
                                 match source {
                                     ReviewSource::NewNote { id, .. } => id.clone(),
                                     ReviewSource::Note { uid: Some(id), .. } => id.clone(),

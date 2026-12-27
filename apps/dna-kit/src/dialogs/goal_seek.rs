@@ -1,7 +1,7 @@
 //! Goal Seek: the number for one cell with which the formula in another gives the value asked for.
 
 use crate::Session;
-use crate::dialog::{Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
+use crate::dialog::{Commit, Family, Field, FieldId, Kind, Picks, Spec, State, Tab, Target};
 use calc_skin::ModelChange;
 use calc_skin::grid::{Area, Key};
 
@@ -24,9 +24,9 @@ pub static FAMILY: Family = Family {
             id: "goal-seek",
             label: "Goal Seek",
             fields: vec![
-                Field::new(SET, "S&et cell:", Kind::Edit { max_length: 255 }),
+                Field::new(SET, "S&et cell:", Kind::Edit { max_length: 255 }).picks(Picks::Cells),
                 Field::new(GOAL, "To &value:", Kind::Edit { max_length: 255 }),
-                Field::new(CHANGING, "By &changing cell:", Kind::Edit { max_length: 255 }),
+                Field::new(CHANGING, "By &changing cell:", Kind::Edit { max_length: 255 }).picks(Picks::Cells),
             ],
         }],
     },

@@ -556,6 +556,18 @@ pub enum CodePlace {
     Properties(u32),
     /// One of them, by its name.
     Property(u32, String),
+    /// The `Designer` of a UserForm.
+    Design(u32),
+    /// A control or a page on it, by the number that the design gives it.
+    Control(u32, u32),
+    /// The `Controls` of the form (`None`), or of a frame or page on it.
+    Controls(u32, Option<u32>),
+    /// The font of the form or of a control.
+    DesignFont(u32, Option<u32>),
+    /// The `Pages` or `Tabs` of a control.
+    Tabs(u32, u32),
+    /// A tab of a TabStrip, counted from 0.
+    Tab(u32, u32, u32),
     /// `VBProject.References`.
     References,
     /// One of them, by its name.
@@ -570,6 +582,16 @@ pub enum CodePlace {
     Tools,
     /// The editor's window, or that of a module.
     Window(Option<u32>),
+    /// The window in which a UserForm is designed.
+    DesignWindow(u32),
+    /// The windows docked in the editor's window (`None`) or in a module's.
+    LinkedWindows(Option<u32>),
+    /// `VBE.Events`.
+    Events,
+    /// `Events.ReferencesEvents` of a project.
+    ReferencesEvents,
+    /// `Events.CommandBarEvents` of an entry in a menu.
+    BarEvents,
 }
 
 /// `SlicerCaches` and the objects in it. A cache goes by its name, and an item by its value: `None` is the empty cells'.

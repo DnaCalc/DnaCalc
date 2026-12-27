@@ -70,6 +70,8 @@ fn settings(profile: &FormatProfile) -> RegionalSettings {
         group_separator: profile.thousands_separator.into(),
         currency_symbol: profile.currency_symbol.into(),
         two_digit_year_max: profile.two_digit_year_pivot.map_or(2049, i64::from),
+        // Only Thailand has none, and calc-func has no profile of it.
+        points_in_times: true,
     }
 }
 

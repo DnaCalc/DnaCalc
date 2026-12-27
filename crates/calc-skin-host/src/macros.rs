@@ -295,7 +295,10 @@ impl State {
             self.macros.project = Some(project);
         } else if has_project {
             self.session_mut().set_macros_disabled(true);
-            self.run_as_opened();
+            // A macro may open a workbook with its macros off (`Application.AutomationSecurity`). A person can still run them.
+            if !self.runtime.was_opened_without_macros(self.workbook) {
+                self.run_as_opened();
+            }
         }
     }
 

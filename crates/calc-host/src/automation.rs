@@ -73,7 +73,9 @@ pub(crate) mod formula;
 pub(crate) mod custom_xml;
 pub(crate) mod sheets_between;
 mod workbook_queries;
+mod form_design;
 pub(crate) mod macro_code;
+pub(crate) mod macro_editor;
 mod module_text;
 mod link_values;
 mod mail_links;
@@ -140,7 +142,7 @@ mod object_sets;
 mod scenarios;
 pub(crate) mod slicer_objects;
 mod built_in_dialogs;
-pub(crate) use drawing_facts::auto_shape_name;
+pub(crate) use drawing_facts::{auto_shape_name, name_of_kind};
 pub(crate) mod small_objects;
 pub(crate) mod sort_object;
 mod table_facts;
@@ -2394,9 +2396,16 @@ impl ObjectModel for WorkbookAutomation {
         }
         self.host.worksheet_control(sheet, name)
     }
+    fn own_members(&self, target: &ObjectRef) -> &'static [calc_object_model::Member] {
+        form_design::extender_members(target)
+    }
+    fn runs_written_code(&self, workbook: &ObjectRef) -> bool {
+        self.runs_code_written_into(workbook)
+    }
     fn invoke(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let newest = if self.handlers.implements(call.interface, call.member) { None } else { call.newest() };
-        let call = newest.as_ref().unwrap_or(call);
+        let extended = form_design::as_extender(target, call);
+        let call = extended.as_ref().or(newest.as_ref()).unwrap_or(call);
         self.policy.check(call)?;
         // Also where another workbook, with a level of its own, answers.
         let code = matches!(target.key, ObjectKey::BookPart { part: calc_object_model::BookPart::Code(_), .. });

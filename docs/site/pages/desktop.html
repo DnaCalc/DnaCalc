@@ -7,16 +7,16 @@
   <h2>Macros and add-ins</h2>
   <p>DNA Calc does not run macros or load add-ins that are programs until you allow it. You decide how much each workbook and each add-in may do, with its <a href="/help/macros/">macro security</a>. The Windows app loads VBA, XLL and COM add-ins. <a href="/help/add-ins/">Add-ins in DNA Calc</a></p>
   <p>If you know Excel, <a href="/help/">this page</a> introduces what else is new.</p>
-  <h2>What works, and how it was tested</h2>
+  <h2>What works, and what to watch for</h2>
   <div class="site-table"><table>
-    <thead><tr><th scope="col">Workflow</th><th scope="col">Preview evidence and limits</th></tr></thead>
+    <thead><tr><th scope="col">In your workbook</th><th scope="col">In this preview</th></tr></thead>
     <tbody>
-      <tr><td>Open and calculate Excel workbooks</td><td>The recorded DNA Calc page suite matched 729 of 732 Excel cases.</td></tr>
-      <tr><td>VBA worksheet functions in .xlsm and .xlam</td><td>The tested examples gave Excel's results in both kinds of file. See <a href="/developers/vba/">VBA coverage</a> for the tested projects.</td></tr>
-      <tr><td>XLL add-ins (<code>.xll</code>)</td><td>64-bit add-ins run in the <a href="/developers/addins/">add-in tests</a>.</td></tr>
-      <tr><td>Workbooks with drawings</td><td>Drawing support is in progress (dc-zjsg).</td></tr>
-      <tr><td>Print</td><td>Page Setup and printing are in progress (dc-971p.57).</td></tr>
+      <tr><th scope="row">Formulas</th><td>The aim is Excel's result, to the last bit. When DNA Calc cannot calculate one yet, it says so and gives no guess. <a href="/status/">How many results match Excel's</a></td></tr>
+      <tr><th scope="row">Macros and VBA functions</th><td>They run without Excel, after you allow them. Not every part of Excel that a macro can use is there yet. <a href="/developers/vba/">The projects we tested</a></td></tr>
+      <tr><th scope="row">Excel add-ins (<code>.xll</code>)</th><td>64-bit add-ins load, though not every one works. <a href="/developers/addins/">The add-in tests</a></td></tr>
+      <tr><th scope="row">Shapes, pictures and charts</th><td>You can see, insert and change them. Some kinds and effects are missing.</td></tr>
+      <tr><th scope="row">Printing</th><td>There is a print preview. DNA Calc tells you when it cannot print something whole.</td></tr>
     </tbody>
   </table></div>
-  <p class="site-note">Evidence from the 2026-11-11/12 Windows cross-build and the desktop page cases at 887ebb5e. See the <a href="/status/">preview measurements</a> for workbook formula results.</p>
+  <p class="site-note">The <a href="https://github.com/DnaCalc/DnaCalc/releases">page of each version</a> says how it was tried and lists the faults that we know of.</p>
 </article>

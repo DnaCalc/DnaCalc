@@ -6,6 +6,7 @@
 
 use super::piece::Piece;
 use crate::Session;
+use calc_skin::grid::{Area, Sheet};
 use dna_forms::Event;
 use dna_skin_runtime::commands::KeyInput;
 use std::collections::BTreeMap;
@@ -130,6 +131,77 @@ pub struct Field {
     pub flow: Flow,
     /// The dialog opens with the focus here and not in its first field.
     pub begins: bool,
+    /// The box takes cells that the person points at on the sheet.
+    pub picks: Option<Picks>,
+}
+
+/// How a box writes the cells that the person points at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Picks {
+    /// `$B$2:$C$4`
+    Cells,
+    /// `=$B$2:$C$4`
+    Reference,
+    /// The same, but within a formula where the caret stands.
+    Formula,
+    /// Whole rows: `$1:$3`
+    Rows,
+    /// Whole columns: `$A:$B`
+    Columns,
+}
+
+impl Picks {
+    /// The cells that a pick of `spot`, its first and last row and column, stands for.
+    pub(crate) fn widened(self, (top, left, bottom, right): (u32, u32, u32, u32)) -> (u32, u32, u32, u32) {
+        match self {
+            Self::Rows => (top, 1, bottom, 16_384),
+            Self::Columns => (1, left, 1_048_576, right),
+            _ => (top, left, bottom, right),
+        }
+    }
+}
+
+/// Where the picks of one box go: the text around them, and what the last one made of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Pointed {
+    pub field: FieldId,
+    before: String,
+    after: String,
+    written: String,
+}
+
+impl Pointed {
+    /// A pick into `text`, whose selection is `caret` in UTF-16 units. A pick after another without typing between them
+    /// takes its place.
+    pub(super) fn begin(last: Option<Self>, field: FieldId, picks: Picks, text: &str, caret: Option<(u32, u32)>) -> Self {
+        if let Some(last) = last.filter(|last| last.field == field && last.written == text) {
+            return last;
+        }
+        let around = (picks == Picks::Formula && text.starts_with('=')).then_some(caret).flatten().and_then(|(from, to)| {
+            let units: Vec<u16> = text.encode_utf16().collect();
+            let part = |range: std::ops::Range<usize>| units.get(range).map(String::from_utf16_lossy);
+            Some((part(0..from as usize)?, part(to as usize..units.len())?))
+        });
+        // A formula that is a single reference gets another one, and one with more in it takes it at the caret.
+        let single = text.trim_start_matches('=').chars().all(|letter| letter.is_alphanumeric() || "$:!'. _,".contains(letter));
+        let open = |before: &str| before.trim_end().ends_with(['=', '+', '-', '*', '/', '^', '&', '<', '>', '(', ',', ';', ':', '{']);
+        let (before, after) = around.filter(|(before, _)| !before.is_empty() && before != "=" && (open(before) || !single)).unwrap_or_else(|| {
+            let sign = if matches!(picks, Picks::Reference | Picks::Formula) { "=" } else { "" };
+            (sign.into(), String::new())
+        });
+        Self { field, before, after, written: text.into() }
+    }
+
+    /// The text with `reference` in it.
+    pub(super) fn write(&mut self, reference: &str) -> String {
+        self.written = format!("{}{reference}{}", self.before, self.after);
+        self.written.clone()
+    }
+
+    /// Where `reference` ends in it, in UTF-16 units.
+    pub(super) fn end(&self, reference: &str) -> u32 {
+        (self.before.encode_utf16().count() + reference.encode_utf16().count()) as u32
+    }
 }
 
 /// Where a field stands after the one before it.
@@ -152,7 +224,14 @@ impl Field {
             group: "",
             flow: Flow::Under,
             begins: false,
+            picks: None,
         }
+    }
+
+    /// The box takes cells that the person points at.
+    pub fn picks(mut self, picks: Picks) -> Self {
+        self.picks = Some(picks);
+        self
     }
 
     pub fn begins(mut self) -> Self {
@@ -257,6 +336,8 @@ pub struct State {
     pub message: Option<String>,
     /// Whether OK can be chosen now. A family's `changed` clears it for values that OK is grey for.
     pub accepts: bool,
+    /// The worksheets of the workbook and their names, for the boxes that name cells of another sheet.
+    pub sheets: Vec<(Sheet, String)>,
 }
 
 impl State {
@@ -287,6 +368,17 @@ impl State {
             values: all,
             message: None,
             accepts: true,
+            sheets: Vec::new(),
+        }
+    }
+
+    /// The cells that a box names, on the sheet that stands before the `!` or on `own`.
+    pub fn area(&self, id: &str, own: Sheet) -> Option<Area> {
+        let text = self.text(id).trim();
+        match text.rsplit_once('!') {
+            None => crate::dialogs::parse_range(text, own),
+            Some((_, cells)) => crate::dialogs::parse_range(cells, own)
+                .and_then(|_| crate::range_pick::read(text, &self.sheets, own)).filter(|areas| areas.len() == 1).map(|areas| areas[0]),
         }
     }
 
@@ -589,6 +681,27 @@ mod tests {
 
     fn all(_: FieldId) -> bool {
         true
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_p1ef1_18__a_pick_takes_the_place_of_the_one_before_or_stands_in_the_formula() {
+        let begin = |last, picks, text: &str, caret| Pointed::begin(last, "box", picks, text, caret);
+        // A box for cells holds only the last pick.
+        let mut plain = begin(None, Picks::Cells, "$A$1", Some((4, 4)));
+        assert_eq!(plain.write("$B$2"), "$B$2");
+        let mut signed = begin(None, Picks::Reference, "=$A$1", None);
+        assert_eq!((signed.write("$B$2:$C$3"), signed.write("$B$2:$C$4")), ("=$B$2:$C$3".into(), "=$B$2:$C$4".into()));
+        // In a formula it stands at the caret, and the next one takes its place while nothing was typed.
+        let mut formula = begin(None, Picks::Formula, "=SUM(,2)", Some((5, 5)));
+        assert_eq!(formula.write("$B$2"), "=SUM($B$2,2)");
+        let mut next = begin(Some(formula), Picks::Formula, "=SUM($B$2,2)", Some((9, 9)));
+        assert_eq!(next.write("$C$3"), "=SUM($C$3,2)");
+        let mut typed = begin(Some(next), Picks::Formula, "=SUM($C$3,2)*", Some((13, 13)));
+        assert_eq!(typed.write("Data!$A$1"), "=SUM($C$3,2)*Data!$A$1");
+        for (text, caret) in [("", (0, 0)), ("5", (1, 1)), ("Red,Green", (0, 9)), ("='My data'!$A$1", (15, 15)), ("=A1>5", (0, 5))] {
+            assert_eq!(begin(None, Picks::Formula, text, Some(caret)).write("$B$2"), "=$B$2", "{text}");
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

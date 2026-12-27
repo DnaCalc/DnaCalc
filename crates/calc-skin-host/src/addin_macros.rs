@@ -43,6 +43,16 @@ impl AddinMacros {
         self.objects.shows_messages(show);
     }
 
+    /// The workbook whose VBA macro or function runs, for an add-in's library that it calls with a `Declare`. The add-in has
+    /// it as that VBA has, and its objects have the numbers that its commands know.
+    pub fn vba_workbook(&self, runtime: &Rc<HostRuntime>) -> Rc<dyn Fn() -> Option<Rc<dyn MacroWorkbook>>> {
+        let (objects, runtime) = (self.objects.clone(), Rc::downgrade(runtime));
+        Rc::new(move || {
+            let model = runtime.upgrade()?.lent_automation()?;
+            Some(Rc::new(AddinWorkbook::new(model, objects.clone(), None)))
+        })
+    }
+
     /// Run `command`, which `name` calls, on the workbook of `host`: `run` enters the add-in's code with it. All
     /// it changes is one step of the workbook's history, as a VBA macro's changes are. `addin` is the add-in's
     /// number in the program's list, whose panes the command may show.

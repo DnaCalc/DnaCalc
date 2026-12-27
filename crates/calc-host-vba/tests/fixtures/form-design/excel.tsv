@@ -1,0 +1,2008 @@
+Form	references before	 VBA Excel stdole Office
+Form	references after	 VBA Excel stdole Office MSForms
+Form	Name	String UserForm1
+Form	Type	Long 3
+Form	Saved	Boolean False
+Form	HasOpenDesigner	Boolean True
+Form	DesignerID	String Forms.Form
+Form	Designer	UserForm count 0
+Form	lines	0
+Form	Properties	51
+Form	1 ActiveControl	0 Properties count 0
+Form	2 BackColor	0 Long -2147483633
+Form	3 BorderColor	0 Long -2147483630
+Form	4 BorderStyle	0 Long 0
+Form	5 CanPaste	0 Boolean False
+Form	6 CanRedo	0 Boolean False
+Form	7 CanUndo	0 Boolean False
+Form	8 Controls	0 Properties count 2
+Form	9 Cycle	0 Long 0
+Form	10 _Font_Reserved	0 error 438 Object doesn't support this property or method
+Form	11 Font	0 Properties count 8
+Form	12 ForeColor	0 Long -2147483630
+Form	13 InsideHeight	0 Single 150.75
+Form	14 InsideWidth	0 Single 228
+Form	15 KeepScrollBarsVisible	0 Long 3
+Form	16 MouseIcon	0 Properties count 5
+Form	17 MousePointer	0 Long 0
+Form	18 PictureAlignment	0 Long 2
+Form	19 Picture	0 Properties count 0
+Form	20 PictureSizeMode	0 Long 0
+Form	21 PictureTiling	0 Boolean False
+Form	22 ScrollBars	0 Long 0
+Form	23 ScrollHeight	0 Single 0
+Form	24 ScrollLeft	0 Single 0
+Form	25 ScrollTop	0 Single 0
+Form	26 ScrollWidth	0 Single 0
+Form	27 Selected	0 Properties count 2
+Form	28 SpecialEffect	0 Long 0
+Form	29 VerticalScrollBarSide	0 Long 0
+Form	30 Zoom	0 Integer 100
+Form	31 DesignMode	0 Long -2
+Form	32 ShowToolbox	0 Long -2
+Form	33 ShowGridDots	0 Long -2
+Form	34 SnapToGrid	0 Long -2
+Form	35 GridX	0 Single 0
+Form	36 GridY	0 Single 0
+Form	37 DrawBuffer	0 Long 32000
+Form	38 Name	0 String UserForm1
+Form	39 Caption	0 String UserForm1
+Form	40 Left	0 Single 0
+Form	41 Top	0 Single 0
+Form	42 Width	0 Single 240
+Form	43 Height	0 Single 180
+Form	44 Enabled	0 Boolean True
+Form	45 Tag	0 String 
+Form	46 HelpContextID	0 Long 0
+Form	47 WhatsThisButton	0 Boolean False
+Form	48 WhatsThisHelp	0 Boolean False
+Form	49 RightToLeft	0 Boolean False
+Form	50 StartUpPosition	0 Integer 1
+Form	51 ShowModal	0 Boolean True
+Form	Font.Object	Font
+Form	Font.Value	Properties
+Form	Caption.Object	error 13 Type mismatch
+Form	Caption.IndexedValue	error 5 Invalid procedure call or argument
+Form	no such property	error 438 Object doesn't support this property or method
+Designer	Name	error 438 Object doesn't support this property or method
+Designer	Left	error 438 Object doesn't support this property or method
+Designer	Top	error 438 Object doesn't support this property or method
+Designer	Width	error 438 Object doesn't support this property or method
+Designer	Height	error 438 Object doesn't support this property or method
+Designer	Visible	error 438 Object doesn't support this property or method
+Designer	Tag	error 438 Object doesn't support this property or method
+Designer	ControlTipText	error 438 Object doesn't support this property or method
+Designer	TabIndex	error 438 Object doesn't support this property or method
+Designer	TabStop	error 438 Object doesn't support this property or method
+Designer	Cancel	error 438 Object doesn't support this property or method
+Designer	Default	error 438 Object doesn't support this property or method
+Designer	ControlSource	error 438 Object doesn't support this property or method
+Designer	RowSource	error 438 Object doesn't support this property or method
+Designer	HelpContextID	error 438 Object doesn't support this property or method
+Designer	LayoutEffect	error 438 Object doesn't support this property or method
+Designer	Accelerator	error 438 Object doesn't support this property or method
+Designer	Alignment	error 438 Object doesn't support this property or method
+Designer	AutoSize	error 438 Object doesn't support this property or method
+Designer	AutoTab	error 438 Object doesn't support this property or method
+Designer	AutoWordSelect	error 438 Object doesn't support this property or method
+Designer	BackColor	Long -2147483633
+Designer	BackStyle	error 438 Object doesn't support this property or method
+Designer	BorderColor	Long -2147483630
+Designer	BorderStyle	Long 0
+Designer	BoundColumn	error 438 Object doesn't support this property or method
+Designer	Caption	String 
+Designer	ColumnCount	error 438 Object doesn't support this property or method
+Designer	ColumnHeads	error 438 Object doesn't support this property or method
+Designer	ColumnWidths	error 438 Object doesn't support this property or method
+Designer	Cycle	Long 0
+Designer	Delay	error 438 Object doesn't support this property or method
+Designer	DragBehavior	error 438 Object doesn't support this property or method
+Designer	DropButtonStyle	error 438 Object doesn't support this property or method
+Designer	Enabled	Boolean True
+Designer	EnterFieldBehavior	error 438 Object doesn't support this property or method
+Designer	EnterKeyBehavior	error 438 Object doesn't support this property or method
+Designer	ForeColor	Long -2147483630
+Designer	GroupName	error 438 Object doesn't support this property or method
+Designer	HideSelection	error 438 Object doesn't support this property or method
+Designer	IMEMode	error 438 Object doesn't support this property or method
+Designer	IntegralHeight	error 438 Object doesn't support this property or method
+Designer	KeepScrollBarsVisible	Long 3
+Designer	LargeChange	error 438 Object doesn't support this property or method
+Designer	ListRows	error 438 Object doesn't support this property or method
+Designer	ListStyle	error 438 Object doesn't support this property or method
+Designer	ListWidth	error 438 Object doesn't support this property or method
+Designer	Locked	error 438 Object doesn't support this property or method
+Designer	MatchEntry	error 438 Object doesn't support this property or method
+Designer	MatchRequired	error 438 Object doesn't support this property or method
+Designer	Max	error 438 Object doesn't support this property or method
+Designer	MaxLength	error 438 Object doesn't support this property or method
+Designer	Min	error 438 Object doesn't support this property or method
+Designer	MousePointer	Long 0
+Designer	MultiLine	error 438 Object doesn't support this property or method
+Designer	MultiRow	error 438 Object doesn't support this property or method
+Designer	MultiSelect	error 438 Object doesn't support this property or method
+Designer	Orientation	error 438 Object doesn't support this property or method
+Designer	PasswordChar	error 438 Object doesn't support this property or method
+Designer	PictureAlignment	Long 2
+Designer	PicturePosition	error 438 Object doesn't support this property or method
+Designer	PictureSizeMode	Long 0
+Designer	PictureTiling	Boolean False
+Designer	ProportionalThumb	error 438 Object doesn't support this property or method
+Designer	ScrollBars	Long 0
+Designer	ScrollHeight	Single 0
+Designer	ScrollLeft	Single 0
+Designer	ScrollTop	Single 0
+Designer	ScrollWidth	Single 0
+Designer	SelectionMargin	error 438 Object doesn't support this property or method
+Designer	ShowDropButtonWhen	error 438 Object doesn't support this property or method
+Designer	SmallChange	error 438 Object doesn't support this property or method
+Designer	SpecialEffect	Long 0
+Designer	Style	error 438 Object doesn't support this property or method
+Designer	TabFixedHeight	error 438 Object doesn't support this property or method
+Designer	TabFixedWidth	error 438 Object doesn't support this property or method
+Designer	TabOrientation	error 438 Object doesn't support this property or method
+Designer	TakeFocusOnClick	error 438 Object doesn't support this property or method
+Designer	TextAlign	error 438 Object doesn't support this property or method
+Designer	TextColumn	error 438 Object doesn't support this property or method
+Designer	TripleState	error 438 Object doesn't support this property or method
+Designer	Value	error 438 Object doesn't support this property or method
+Designer	VerticalScrollBarSide	Long 0
+Designer	WordWrap	error 438 Object doesn't support this property or method
+Designer	Zoom	Integer 100
+Designer	BoundValue	error 438 Object doesn't support this property or method
+Designer	CanPaste	Boolean False
+Designer	CanRedo	Boolean False
+Designer	CanUndo	Boolean False
+Designer	Font	Font Tahoma
+Designer	FontBold	error 438 Object doesn't support this property or method
+Designer	FontItalic	error 438 Object doesn't support this property or method
+Designer	FontName	error 438 Object doesn't support this property or method
+Designer	FontSize	error 438 Object doesn't support this property or method
+Designer	FontStrikethru	error 438 Object doesn't support this property or method
+Designer	FontUnderline	error 438 Object doesn't support this property or method
+Designer	FontWeight	error 438 Object doesn't support this property or method
+Designer	InsideHeight	Single 150.75
+Designer	InsideWidth	Single 228
+Designer	ListCount	error 438 Object doesn't support this property or method
+Designer	ListIndex	error 438 Object doesn't support this property or method
+Designer	MouseIcon	error 438 Object doesn't support this property or method
+Designer	Picture	Nothing
+Designer	Text	error 438 Object doesn't support this property or method
+Designer	TextLength	error 438 Object doesn't support this property or method
+Designer	ActiveControl	Nothing
+Designer	DesignMode	Long -2
+Designer	Name	error 438 Object doesn't support this property or method
+Designer	Controls	Controls count 0
+Designer	Parent	error 438 Object doesn't support this property or method
+Designer	DrawBuffer	Long 32000
+Set	Caption=Hello	String Hello
+Set	Width=200	Single 200
+Set	Height=100	Single 100
+Set	BackColor=255	Long 255
+Set	StartUpPosition=2	Integer 2
+Set	StartUpPosition=9	error 380 Invalid property value Integer 2
+Set	ShowModal=False	Boolean False
+Set	Tag=x	String x
+Set	Width=-5	Single 200
+Set	Width=wide	error 13 Type mismatch Single 200
+Set	Zoom=50	Integer 50
+Set	Zoom=5	error 380 Could not set the Zoom property. Invalid property value.  Enter a value between 10 and 400. Integer 50
+Set	Enabled=False	Boolean False
+Set	MousePointer=2	Long 2
+Set	MousePointer=55	error 380 Could not set the MousePointer property. Invalid property value.  Enter a value between 0 and 15. Long 2
+Set	ScrollBars=3	Long 3
+Set	BorderStyle=1	Long 1
+Set	SpecialEffect=2	Long 2
+Set	Left=10	Single 10
+Set	Top=10	Single 10
+Set	HelpContextID=7	Long 7
+Set	RightToLeft=True	Boolean False
+Set	DrawBuffer=40000	Long 40000
+Set	DrawBuffer=5	error 380 Could not set the DrawBuffer property. Invalid property value.  Enter a value between 16000 and 1048576. Long 40000
+Set	Name=Asked	String Asked
+Set	Name=1x	error 50132 Not a legal object name: '1x' String Asked
+Set	Name=Asked	String Asked
+Set	InsideWidth	Single 345
+Set	InsideHeight	Single 109.45
+Set	Caption	String 
+Set	Width	error 438 Object doesn't support this property or method
+Set	Zoom	Integer 50
+Set	Name	String Asked
+Label	type	Label
+Label	Name	String Label1
+Label	Left	Single 0
+Label	Top	Single 0
+Label	Width	Single 72
+Label	Height	Single 18
+Label	Visible	Boolean True
+Label	Tag	String 
+Label	ControlTipText	String 
+Label	TabIndex	Integer 0
+Label	TabStop	Boolean False
+Label	Cancel	error 438 Object doesn't support this property or method
+Label	Default	error 438 Object doesn't support this property or method
+Label	ControlSource	error 438 Object doesn't support this property or method
+Label	RowSource	error 438 Object doesn't support this property or method
+Label	HelpContextID	Long 0
+Label	LayoutEffect	error 440 Automation error
+Label	Accelerator	String 
+Label	Alignment	error 438 Object doesn't support this property or method
+Label	AutoSize	Boolean False
+Label	AutoTab	error 438 Object doesn't support this property or method
+Label	AutoWordSelect	error 438 Object doesn't support this property or method
+Label	BackColor	Long -2147483633
+Label	BackStyle	Long 1
+Label	BorderColor	Long -2147483642
+Label	BorderStyle	Long 0
+Label	BoundColumn	error 438 Object doesn't support this property or method
+Label	Caption	String 
+Label	ColumnCount	error 438 Object doesn't support this property or method
+Label	ColumnHeads	error 438 Object doesn't support this property or method
+Label	ColumnWidths	error 438 Object doesn't support this property or method
+Label	Cycle	error 438 Object doesn't support this property or method
+Label	Delay	error 438 Object doesn't support this property or method
+Label	DragBehavior	error 438 Object doesn't support this property or method
+Label	DropButtonStyle	error 438 Object doesn't support this property or method
+Label	Enabled	Boolean True
+Label	EnterFieldBehavior	error 438 Object doesn't support this property or method
+Label	EnterKeyBehavior	error 438 Object doesn't support this property or method
+Label	ForeColor	Long -2147483630
+Label	GroupName	error 438 Object doesn't support this property or method
+Label	HideSelection	error 438 Object doesn't support this property or method
+Label	IMEMode	error 438 Object doesn't support this property or method
+Label	IntegralHeight	error 438 Object doesn't support this property or method
+Label	KeepScrollBarsVisible	error 438 Object doesn't support this property or method
+Label	LargeChange	error 438 Object doesn't support this property or method
+Label	ListRows	error 438 Object doesn't support this property or method
+Label	ListStyle	error 438 Object doesn't support this property or method
+Label	ListWidth	error 438 Object doesn't support this property or method
+Label	Locked	error 438 Object doesn't support this property or method
+Label	MatchEntry	error 438 Object doesn't support this property or method
+Label	MatchRequired	error 438 Object doesn't support this property or method
+Label	Max	error 438 Object doesn't support this property or method
+Label	MaxLength	error 438 Object doesn't support this property or method
+Label	Min	error 438 Object doesn't support this property or method
+Label	MousePointer	Long 0
+Label	MultiLine	error 438 Object doesn't support this property or method
+Label	MultiRow	error 438 Object doesn't support this property or method
+Label	MultiSelect	error 438 Object doesn't support this property or method
+Label	Orientation	error 438 Object doesn't support this property or method
+Label	PasswordChar	error 438 Object doesn't support this property or method
+Label	PictureAlignment	error 438 Object doesn't support this property or method
+Label	PicturePosition	Long 7
+Label	PictureSizeMode	error 438 Object doesn't support this property or method
+Label	PictureTiling	error 438 Object doesn't support this property or method
+Label	ProportionalThumb	error 438 Object doesn't support this property or method
+Label	ScrollBars	error 438 Object doesn't support this property or method
+Label	ScrollHeight	error 438 Object doesn't support this property or method
+Label	ScrollLeft	error 438 Object doesn't support this property or method
+Label	ScrollTop	error 438 Object doesn't support this property or method
+Label	ScrollWidth	error 438 Object doesn't support this property or method
+Label	SelectionMargin	error 438 Object doesn't support this property or method
+Label	ShowDropButtonWhen	error 438 Object doesn't support this property or method
+Label	SmallChange	error 438 Object doesn't support this property or method
+Label	SpecialEffect	Long 0
+Label	Style	error 438 Object doesn't support this property or method
+Label	TabFixedHeight	error 438 Object doesn't support this property or method
+Label	TabFixedWidth	error 438 Object doesn't support this property or method
+Label	TabOrientation	error 438 Object doesn't support this property or method
+Label	TakeFocusOnClick	error 438 Object doesn't support this property or method
+Label	TextAlign	Long 1
+Label	TextColumn	error 438 Object doesn't support this property or method
+Label	TripleState	error 438 Object doesn't support this property or method
+Label	Value	error 438 Object doesn't support this property or method
+Label	VerticalScrollBarSide	error 438 Object doesn't support this property or method
+Label	WordWrap	Boolean True
+Label	Zoom	error 438 Object doesn't support this property or method
+Label	BoundValue	String 
+Label	CanPaste	error 438 Object doesn't support this property or method
+Label	CanRedo	error 438 Object doesn't support this property or method
+Label	CanUndo	error 438 Object doesn't support this property or method
+Label	Font	IFont Tahoma
+Label	FontBold	Boolean False
+Label	FontItalic	Boolean False
+Label	FontName	String Tahoma
+Label	FontSize	Currency 8.25
+Label	FontStrikethru	Boolean False
+Label	FontUnderline	Boolean False
+Label	FontWeight	Integer 400
+Label	InsideHeight	error 438 Object doesn't support this property or method
+Label	InsideWidth	error 438 Object doesn't support this property or method
+Label	ListCount	error 438 Object doesn't support this property or method
+Label	ListIndex	error 438 Object doesn't support this property or method
+Label	MouseIcon	error 438 Object doesn't support this property or method
+Label	Picture	error 438 Object doesn't support this property or method
+Label	Text	error 438 Object doesn't support this property or method
+Label	TextLength	error 438 Object doesn't support this property or method
+Label	ActiveControl	error 438 Object doesn't support this property or method
+Label	DesignMode	error 438 Object doesn't support this property or method
+Label	Parent	UserForm UserForm1
+Label	Object	error 438 Object doesn't support this property or method
+TextBox	type	TextBox
+TextBox	Name	String TextBox1
+TextBox	Left	Single 0
+TextBox	Top	Single 0
+TextBox	Width	Single 72
+TextBox	Height	Single 18
+TextBox	Visible	Boolean True
+TextBox	Tag	String 
+TextBox	ControlTipText	String 
+TextBox	TabIndex	Integer 1
+TextBox	TabStop	Boolean True
+TextBox	Cancel	error 438 Object doesn't support this property or method
+TextBox	Default	error 438 Object doesn't support this property or method
+TextBox	ControlSource	String 
+TextBox	RowSource	error 438 Object doesn't support this property or method
+TextBox	HelpContextID	Long 0
+TextBox	LayoutEffect	error 440 Automation error
+TextBox	Accelerator	error 438 Object doesn't support this property or method
+TextBox	Alignment	error 438 Object doesn't support this property or method
+TextBox	AutoSize	Boolean False
+TextBox	AutoTab	Boolean False
+TextBox	AutoWordSelect	Boolean True
+TextBox	BackColor	Long -2147483643
+TextBox	BackStyle	Long 1
+TextBox	BorderColor	Long -2147483642
+TextBox	BorderStyle	Long 0
+TextBox	BoundColumn	error 438 Object doesn't support this property or method
+TextBox	Caption	error 438 Object doesn't support this property or method
+TextBox	ColumnCount	error 438 Object doesn't support this property or method
+TextBox	ColumnHeads	error 438 Object doesn't support this property or method
+TextBox	ColumnWidths	error 438 Object doesn't support this property or method
+TextBox	Cycle	error 438 Object doesn't support this property or method
+TextBox	Delay	error 438 Object doesn't support this property or method
+TextBox	DragBehavior	Long 0
+TextBox	DropButtonStyle	Long 1
+TextBox	Enabled	Boolean True
+TextBox	EnterFieldBehavior	Long 0
+TextBox	EnterKeyBehavior	Boolean False
+TextBox	ForeColor	Long -2147483640
+TextBox	GroupName	error 438 Object doesn't support this property or method
+TextBox	HideSelection	Boolean True
+TextBox	IMEMode	Long 0
+TextBox	IntegralHeight	Boolean True
+TextBox	KeepScrollBarsVisible	error 438 Object doesn't support this property or method
+TextBox	LargeChange	error 438 Object doesn't support this property or method
+TextBox	ListRows	error 438 Object doesn't support this property or method
+TextBox	ListStyle	error 438 Object doesn't support this property or method
+TextBox	ListWidth	error 438 Object doesn't support this property or method
+TextBox	Locked	Boolean False
+TextBox	MatchEntry	error 438 Object doesn't support this property or method
+TextBox	MatchRequired	error 438 Object doesn't support this property or method
+TextBox	Max	error 438 Object doesn't support this property or method
+TextBox	MaxLength	Long 0
+TextBox	Min	error 438 Object doesn't support this property or method
+TextBox	MousePointer	Long 0
+TextBox	MultiLine	Boolean False
+TextBox	MultiRow	error 438 Object doesn't support this property or method
+TextBox	MultiSelect	error 438 Object doesn't support this property or method
+TextBox	Orientation	error 438 Object doesn't support this property or method
+TextBox	PasswordChar	String 
+TextBox	PictureAlignment	error 438 Object doesn't support this property or method
+TextBox	PicturePosition	error 438 Object doesn't support this property or method
+TextBox	PictureSizeMode	error 438 Object doesn't support this property or method
+TextBox	PictureTiling	error 438 Object doesn't support this property or method
+TextBox	ProportionalThumb	error 438 Object doesn't support this property or method
+TextBox	ScrollBars	Long 0
+TextBox	ScrollHeight	error 438 Object doesn't support this property or method
+TextBox	ScrollLeft	error 438 Object doesn't support this property or method
+TextBox	ScrollTop	error 438 Object doesn't support this property or method
+TextBox	ScrollWidth	error 438 Object doesn't support this property or method
+TextBox	SelectionMargin	Boolean True
+TextBox	ShowDropButtonWhen	Long 0
+TextBox	SmallChange	error 438 Object doesn't support this property or method
+TextBox	SpecialEffect	Long 2
+TextBox	Style	error 438 Object doesn't support this property or method
+TextBox	TabFixedHeight	error 438 Object doesn't support this property or method
+TextBox	TabFixedWidth	error 438 Object doesn't support this property or method
+TextBox	TabOrientation	error 438 Object doesn't support this property or method
+TextBox	TakeFocusOnClick	error 438 Object doesn't support this property or method
+TextBox	TextAlign	Long 1
+TextBox	TextColumn	error 438 Object doesn't support this property or method
+TextBox	TripleState	error 438 Object doesn't support this property or method
+TextBox	Value	String 
+TextBox	VerticalScrollBarSide	error 438 Object doesn't support this property or method
+TextBox	WordWrap	Boolean True
+TextBox	Zoom	error 438 Object doesn't support this property or method
+TextBox	BoundValue	String 
+TextBox	CanPaste	Boolean True
+TextBox	CanRedo	error 438 Object doesn't support this property or method
+TextBox	CanUndo	error 438 Object doesn't support this property or method
+TextBox	Font	IFont Tahoma
+TextBox	FontBold	Boolean False
+TextBox	FontItalic	Boolean False
+TextBox	FontName	String Tahoma
+TextBox	FontSize	Currency 8.25
+TextBox	FontStrikethru	Boolean False
+TextBox	FontUnderline	Boolean False
+TextBox	FontWeight	Integer 400
+TextBox	InsideHeight	error 438 Object doesn't support this property or method
+TextBox	InsideWidth	error 438 Object doesn't support this property or method
+TextBox	ListCount	error 438 Object doesn't support this property or method
+TextBox	ListIndex	error 438 Object doesn't support this property or method
+TextBox	MouseIcon	error 438 Object doesn't support this property or method
+TextBox	Picture	error 438 Object doesn't support this property or method
+TextBox	Text	String 
+TextBox	TextLength	Long 0
+TextBox	ActiveControl	error 438 Object doesn't support this property or method
+TextBox	DesignMode	error 438 Object doesn't support this property or method
+TextBox	Parent	UserForm UserForm1
+TextBox	Object	error 438 Object doesn't support this property or method
+ComboBox	type	ComboBox
+ComboBox	Name	String ComboBox1
+ComboBox	Left	Single 0
+ComboBox	Top	Single 0
+ComboBox	Width	Single 72
+ComboBox	Height	Single 18
+ComboBox	Visible	Boolean True
+ComboBox	Tag	String 
+ComboBox	ControlTipText	String 
+ComboBox	TabIndex	Integer 2
+ComboBox	TabStop	Boolean True
+ComboBox	Cancel	error 438 Object doesn't support this property or method
+ComboBox	Default	error 438 Object doesn't support this property or method
+ComboBox	ControlSource	String 
+ComboBox	RowSource	String 
+ComboBox	HelpContextID	Long 0
+ComboBox	LayoutEffect	error 440 Automation error
+ComboBox	Accelerator	error 438 Object doesn't support this property or method
+ComboBox	Alignment	error 438 Object doesn't support this property or method
+ComboBox	AutoSize	Boolean False
+ComboBox	AutoTab	Boolean False
+ComboBox	AutoWordSelect	Boolean True
+ComboBox	BackColor	Long -2147483643
+ComboBox	BackStyle	Long 1
+ComboBox	BorderColor	Long -2147483642
+ComboBox	BorderStyle	Long 0
+ComboBox	BoundColumn	Long 1
+ComboBox	Caption	error 438 Object doesn't support this property or method
+ComboBox	ColumnCount	Long 1
+ComboBox	ColumnHeads	Boolean False
+ComboBox	ColumnWidths	String 
+ComboBox	Cycle	error 438 Object doesn't support this property or method
+ComboBox	Delay	error 438 Object doesn't support this property or method
+ComboBox	DragBehavior	Long 0
+ComboBox	DropButtonStyle	Long 1
+ComboBox	Enabled	Boolean True
+ComboBox	EnterFieldBehavior	Long 0
+ComboBox	EnterKeyBehavior	error 438 Object doesn't support this property or method
+ComboBox	ForeColor	Long -2147483640
+ComboBox	GroupName	error 438 Object doesn't support this property or method
+ComboBox	HideSelection	Boolean True
+ComboBox	IMEMode	Long 0
+ComboBox	IntegralHeight	error 438 Object doesn't support this property or method
+ComboBox	KeepScrollBarsVisible	error 438 Object doesn't support this property or method
+ComboBox	LargeChange	error 438 Object doesn't support this property or method
+ComboBox	ListRows	Long 8
+ComboBox	ListStyle	Long 0
+ComboBox	ListWidth	String 0 pt
+ComboBox	Locked	Boolean False
+ComboBox	MatchEntry	Long 1
+ComboBox	MatchRequired	Boolean False
+ComboBox	Max	error 438 Object doesn't support this property or method
+ComboBox	MaxLength	Long 0
+ComboBox	Min	error 438 Object doesn't support this property or method
+ComboBox	MousePointer	Long 0
+ComboBox	MultiLine	error 438 Object doesn't support this property or method
+ComboBox	MultiRow	error 438 Object doesn't support this property or method
+ComboBox	MultiSelect	error 438 Object doesn't support this property or method
+ComboBox	Orientation	error 438 Object doesn't support this property or method
+ComboBox	PasswordChar	error 438 Object doesn't support this property or method
+ComboBox	PictureAlignment	error 438 Object doesn't support this property or method
+ComboBox	PicturePosition	error 438 Object doesn't support this property or method
+ComboBox	PictureSizeMode	error 438 Object doesn't support this property or method
+ComboBox	PictureTiling	error 438 Object doesn't support this property or method
+ComboBox	ProportionalThumb	error 438 Object doesn't support this property or method
+ComboBox	ScrollBars	error 438 Object doesn't support this property or method
+ComboBox	ScrollHeight	error 438 Object doesn't support this property or method
+ComboBox	ScrollLeft	error 438 Object doesn't support this property or method
+ComboBox	ScrollTop	error 438 Object doesn't support this property or method
+ComboBox	ScrollWidth	error 438 Object doesn't support this property or method
+ComboBox	SelectionMargin	Boolean True
+ComboBox	ShowDropButtonWhen	Long 2
+ComboBox	SmallChange	error 438 Object doesn't support this property or method
+ComboBox	SpecialEffect	Long 2
+ComboBox	Style	Long 0
+ComboBox	TabFixedHeight	error 438 Object doesn't support this property or method
+ComboBox	TabFixedWidth	error 438 Object doesn't support this property or method
+ComboBox	TabOrientation	error 438 Object doesn't support this property or method
+ComboBox	TakeFocusOnClick	error 438 Object doesn't support this property or method
+ComboBox	TextAlign	Long 1
+ComboBox	TextColumn	Long -1
+ComboBox	TripleState	error 438 Object doesn't support this property or method
+ComboBox	Value	String 
+ComboBox	VerticalScrollBarSide	error 438 Object doesn't support this property or method
+ComboBox	WordWrap	error 438 Object doesn't support this property or method
+ComboBox	Zoom	error 438 Object doesn't support this property or method
+ComboBox	BoundValue	String 
+ComboBox	CanPaste	Boolean True
+ComboBox	CanRedo	error 438 Object doesn't support this property or method
+ComboBox	CanUndo	error 438 Object doesn't support this property or method
+ComboBox	Font	IFont Tahoma
+ComboBox	FontBold	Boolean False
+ComboBox	FontItalic	Boolean False
+ComboBox	FontName	String Tahoma
+ComboBox	FontSize	Currency 8.25
+ComboBox	FontStrikethru	Boolean False
+ComboBox	FontUnderline	Boolean False
+ComboBox	FontWeight	Integer 400
+ComboBox	InsideHeight	error 438 Object doesn't support this property or method
+ComboBox	InsideWidth	error 438 Object doesn't support this property or method
+ComboBox	ListCount	Long 0
+ComboBox	ListIndex	Long -1
+ComboBox	MouseIcon	error 438 Object doesn't support this property or method
+ComboBox	Picture	error 438 Object doesn't support this property or method
+ComboBox	Text	String 
+ComboBox	TextLength	Long 0
+ComboBox	ActiveControl	error 438 Object doesn't support this property or method
+ComboBox	DesignMode	error 438 Object doesn't support this property or method
+ComboBox	Parent	UserForm UserForm1
+ComboBox	Object	error 438 Object doesn't support this property or method
+ListBox	type	ListBox
+ListBox	Name	String ListBox1
+ListBox	Left	Single 0
+ListBox	Top	Single 0
+ListBox	Width	Single 72
+ListBox	Height	Single 72
+ListBox	Visible	Boolean True
+ListBox	Tag	String 
+ListBox	ControlTipText	String 
+ListBox	TabIndex	Integer 3
+ListBox	TabStop	Boolean True
+ListBox	Cancel	error 438 Object doesn't support this property or method
+ListBox	Default	error 438 Object doesn't support this property or method
+ListBox	ControlSource	String 
+ListBox	RowSource	String 
+ListBox	HelpContextID	Long 0
+ListBox	LayoutEffect	error 440 Automation error
+ListBox	Accelerator	error 438 Object doesn't support this property or method
+ListBox	Alignment	error 438 Object doesn't support this property or method
+ListBox	AutoSize	error 438 Object doesn't support this property or method
+ListBox	AutoTab	error 438 Object doesn't support this property or method
+ListBox	AutoWordSelect	error 438 Object doesn't support this property or method
+ListBox	BackColor	Long -2147483643
+ListBox	BackStyle	error 438 Object doesn't support this property or method
+ListBox	BorderColor	Long -2147483642
+ListBox	BorderStyle	Long 0
+ListBox	BoundColumn	Long 1
+ListBox	Caption	error 438 Object doesn't support this property or method
+ListBox	ColumnCount	Long 1
+ListBox	ColumnHeads	Boolean False
+ListBox	ColumnWidths	String 
+ListBox	Cycle	error 438 Object doesn't support this property or method
+ListBox	Delay	error 438 Object doesn't support this property or method
+ListBox	DragBehavior	error 438 Object doesn't support this property or method
+ListBox	DropButtonStyle	error 438 Object doesn't support this property or method
+ListBox	Enabled	Boolean True
+ListBox	EnterFieldBehavior	error 438 Object doesn't support this property or method
+ListBox	EnterKeyBehavior	error 438 Object doesn't support this property or method
+ListBox	ForeColor	Long -2147483640
+ListBox	GroupName	error 438 Object doesn't support this property or method
+ListBox	HideSelection	error 438 Object doesn't support this property or method
+ListBox	IMEMode	Long 0
+ListBox	IntegralHeight	Boolean True
+ListBox	KeepScrollBarsVisible	error 438 Object doesn't support this property or method
+ListBox	LargeChange	error 438 Object doesn't support this property or method
+ListBox	ListRows	error 438 Object doesn't support this property or method
+ListBox	ListStyle	Long 0
+ListBox	ListWidth	String 0 pt
+ListBox	Locked	Boolean False
+ListBox	MatchEntry	Long 0
+ListBox	MatchRequired	error 438 Object doesn't support this property or method
+ListBox	Max	error 438 Object doesn't support this property or method
+ListBox	MaxLength	error 438 Object doesn't support this property or method
+ListBox	Min	error 438 Object doesn't support this property or method
+ListBox	MousePointer	Long 0
+ListBox	MultiLine	error 438 Object doesn't support this property or method
+ListBox	MultiRow	error 438 Object doesn't support this property or method
+ListBox	MultiSelect	Long 0
+ListBox	Orientation	error 438 Object doesn't support this property or method
+ListBox	PasswordChar	error 438 Object doesn't support this property or method
+ListBox	PictureAlignment	error 438 Object doesn't support this property or method
+ListBox	PicturePosition	error 438 Object doesn't support this property or method
+ListBox	PictureSizeMode	error 438 Object doesn't support this property or method
+ListBox	PictureTiling	error 438 Object doesn't support this property or method
+ListBox	ProportionalThumb	error 438 Object doesn't support this property or method
+ListBox	ScrollBars	error 438 Object doesn't support this property or method
+ListBox	ScrollHeight	error 438 Object doesn't support this property or method
+ListBox	ScrollLeft	error 438 Object doesn't support this property or method
+ListBox	ScrollTop	error 438 Object doesn't support this property or method
+ListBox	ScrollWidth	error 438 Object doesn't support this property or method
+ListBox	SelectionMargin	error 438 Object doesn't support this property or method
+ListBox	ShowDropButtonWhen	error 438 Object doesn't support this property or method
+ListBox	SmallChange	error 438 Object doesn't support this property or method
+ListBox	SpecialEffect	Long 2
+ListBox	Style	error 438 Object doesn't support this property or method
+ListBox	TabFixedHeight	error 438 Object doesn't support this property or method
+ListBox	TabFixedWidth	error 438 Object doesn't support this property or method
+ListBox	TabOrientation	error 438 Object doesn't support this property or method
+ListBox	TakeFocusOnClick	error 438 Object doesn't support this property or method
+ListBox	TextAlign	Long 1
+ListBox	TextColumn	Long -1
+ListBox	TripleState	error 438 Object doesn't support this property or method
+ListBox	Value	error 94 Invalid use of Null
+ListBox	VerticalScrollBarSide	error 438 Object doesn't support this property or method
+ListBox	WordWrap	error 438 Object doesn't support this property or method
+ListBox	Zoom	error 438 Object doesn't support this property or method
+ListBox	BoundValue	error 94 Invalid use of Null
+ListBox	CanPaste	error 438 Object doesn't support this property or method
+ListBox	CanRedo	error 438 Object doesn't support this property or method
+ListBox	CanUndo	error 438 Object doesn't support this property or method
+ListBox	Font	IFont Tahoma
+ListBox	FontBold	Boolean False
+ListBox	FontItalic	Boolean False
+ListBox	FontName	String Tahoma
+ListBox	FontSize	Currency 8.25
+ListBox	FontStrikethru	Boolean False
+ListBox	FontUnderline	Boolean False
+ListBox	FontWeight	Integer 400
+ListBox	InsideHeight	error 438 Object doesn't support this property or method
+ListBox	InsideWidth	error 438 Object doesn't support this property or method
+ListBox	ListCount	Long 0
+ListBox	ListIndex	Long -1
+ListBox	MouseIcon	error 438 Object doesn't support this property or method
+ListBox	Picture	error 438 Object doesn't support this property or method
+ListBox	Text	String 
+ListBox	TextLength	error 438 Object doesn't support this property or method
+ListBox	ActiveControl	error 438 Object doesn't support this property or method
+ListBox	DesignMode	error 438 Object doesn't support this property or method
+ListBox	Parent	UserForm UserForm1
+ListBox	Object	error 438 Object doesn't support this property or method
+CheckBox	type	CheckBox
+CheckBox	Name	String CheckBox1
+CheckBox	Left	Single 0
+CheckBox	Top	Single 0
+CheckBox	Width	Single 108
+CheckBox	Height	Single 18
+CheckBox	Visible	Boolean True
+CheckBox	Tag	String 
+CheckBox	ControlTipText	String 
+CheckBox	TabIndex	Integer 4
+CheckBox	TabStop	Boolean True
+CheckBox	Cancel	error 438 Object doesn't support this property or method
+CheckBox	Default	error 438 Object doesn't support this property or method
+CheckBox	ControlSource	String 
+CheckBox	RowSource	error 438 Object doesn't support this property or method
+CheckBox	HelpContextID	Long 0
+CheckBox	LayoutEffect	error 440 Automation error
+CheckBox	Accelerator	String 
+CheckBox	Alignment	Long 1
+CheckBox	AutoSize	Boolean False
+CheckBox	AutoTab	error 438 Object doesn't support this property or method
+CheckBox	AutoWordSelect	error 438 Object doesn't support this property or method
+CheckBox	BackColor	Long -2147483633
+CheckBox	BackStyle	Long 1
+CheckBox	BorderColor	error 438 Object doesn't support this property or method
+CheckBox	BorderStyle	error 438 Object doesn't support this property or method
+CheckBox	BoundColumn	error 438 Object doesn't support this property or method
+CheckBox	Caption	String 
+CheckBox	ColumnCount	error 438 Object doesn't support this property or method
+CheckBox	ColumnHeads	error 438 Object doesn't support this property or method
+CheckBox	ColumnWidths	error 438 Object doesn't support this property or method
+CheckBox	Cycle	error 438 Object doesn't support this property or method
+CheckBox	Delay	error 438 Object doesn't support this property or method
+CheckBox	DragBehavior	error 438 Object doesn't support this property or method
+CheckBox	DropButtonStyle	error 438 Object doesn't support this property or method
+CheckBox	Enabled	Boolean True
+CheckBox	EnterFieldBehavior	error 438 Object doesn't support this property or method
+CheckBox	EnterKeyBehavior	error 438 Object doesn't support this property or method
+CheckBox	ForeColor	Long -2147483630
+CheckBox	GroupName	String 
+CheckBox	HideSelection	error 438 Object doesn't support this property or method
+CheckBox	IMEMode	error 438 Object doesn't support this property or method
+CheckBox	IntegralHeight	error 438 Object doesn't support this property or method
+CheckBox	KeepScrollBarsVisible	error 438 Object doesn't support this property or method
+CheckBox	LargeChange	error 438 Object doesn't support this property or method
+CheckBox	ListRows	error 438 Object doesn't support this property or method
+CheckBox	ListStyle	error 438 Object doesn't support this property or method
+CheckBox	ListWidth	error 438 Object doesn't support this property or method
+CheckBox	Locked	Boolean False
+CheckBox	MatchEntry	error 438 Object doesn't support this property or method
+CheckBox	MatchRequired	error 438 Object doesn't support this property or method
+CheckBox	Max	error 438 Object doesn't support this property or method
+CheckBox	MaxLength	error 438 Object doesn't support this property or method
+CheckBox	Min	error 438 Object doesn't support this property or method
+CheckBox	MousePointer	Long 0
+CheckBox	MultiLine	error 438 Object doesn't support this property or method
+CheckBox	MultiRow	error 438 Object doesn't support this property or method
+CheckBox	MultiSelect	Long 0
+CheckBox	Orientation	error 438 Object doesn't support this property or method
+CheckBox	PasswordChar	error 438 Object doesn't support this property or method
+CheckBox	PictureAlignment	error 438 Object doesn't support this property or method
+CheckBox	PicturePosition	Long 7
+CheckBox	PictureSizeMode	error 438 Object doesn't support this property or method
+CheckBox	PictureTiling	error 438 Object doesn't support this property or method
+CheckBox	ProportionalThumb	error 438 Object doesn't support this property or method
+CheckBox	ScrollBars	error 438 Object doesn't support this property or method
+CheckBox	ScrollHeight	error 438 Object doesn't support this property or method
+CheckBox	ScrollLeft	error 438 Object doesn't support this property or method
+CheckBox	ScrollTop	error 438 Object doesn't support this property or method
+CheckBox	ScrollWidth	error 438 Object doesn't support this property or method
+CheckBox	SelectionMargin	error 438 Object doesn't support this property or method
+CheckBox	ShowDropButtonWhen	error 438 Object doesn't support this property or method
+CheckBox	SmallChange	error 438 Object doesn't support this property or method
+CheckBox	SpecialEffect	Long 2
+CheckBox	Style	error 438 Object doesn't support this property or method
+CheckBox	TabFixedHeight	error 438 Object doesn't support this property or method
+CheckBox	TabFixedWidth	error 438 Object doesn't support this property or method
+CheckBox	TabOrientation	error 438 Object doesn't support this property or method
+CheckBox	TakeFocusOnClick	error 438 Object doesn't support this property or method
+CheckBox	TextAlign	Long 1
+CheckBox	TextColumn	error 438 Object doesn't support this property or method
+CheckBox	TripleState	Boolean False
+CheckBox	Value	Boolean False
+CheckBox	VerticalScrollBarSide	error 438 Object doesn't support this property or method
+CheckBox	WordWrap	Boolean True
+CheckBox	Zoom	error 438 Object doesn't support this property or method
+CheckBox	BoundValue	Boolean False
+CheckBox	CanPaste	error 438 Object doesn't support this property or method
+CheckBox	CanRedo	error 438 Object doesn't support this property or method
+CheckBox	CanUndo	error 438 Object doesn't support this property or method
+CheckBox	Font	IFont Tahoma
+CheckBox	FontBold	Boolean False
+CheckBox	FontItalic	Boolean False
+CheckBox	FontName	String Tahoma
+CheckBox	FontSize	Currency 8.25
+CheckBox	FontStrikethru	Boolean False
+CheckBox	FontUnderline	Boolean False
+CheckBox	FontWeight	Integer 400
+CheckBox	InsideHeight	error 438 Object doesn't support this property or method
+CheckBox	InsideWidth	error 438 Object doesn't support this property or method
+CheckBox	ListCount	error 438 Object doesn't support this property or method
+CheckBox	ListIndex	error 438 Object doesn't support this property or method
+CheckBox	MouseIcon	error 438 Object doesn't support this property or method
+CheckBox	Picture	error 438 Object doesn't support this property or method
+CheckBox	Text	error 438 Object doesn't support this property or method
+CheckBox	TextLength	error 438 Object doesn't support this property or method
+CheckBox	ActiveControl	error 438 Object doesn't support this property or method
+CheckBox	DesignMode	error 438 Object doesn't support this property or method
+CheckBox	Parent	UserForm UserForm1
+CheckBox	Object	error 438 Object doesn't support this property or method
+OptionButton	type	OptionButton
+OptionButton	Name	String OptionButton1
+OptionButton	Left	Single 0
+OptionButton	Top	Single 0
+OptionButton	Width	Single 108
+OptionButton	Height	Single 18
+OptionButton	Visible	Boolean True
+OptionButton	Tag	String 
+OptionButton	ControlTipText	String 
+OptionButton	TabIndex	Integer 5
+OptionButton	TabStop	Boolean True
+OptionButton	Cancel	error 438 Object doesn't support this property or method
+OptionButton	Default	error 438 Object doesn't support this property or method
+OptionButton	ControlSource	String 
+OptionButton	RowSource	error 438 Object doesn't support this property or method
+OptionButton	HelpContextID	Long 0
+OptionButton	LayoutEffect	error 440 Automation error
+OptionButton	Accelerator	String 
+OptionButton	Alignment	Long 1
+OptionButton	AutoSize	Boolean False
+OptionButton	AutoTab	error 438 Object doesn't support this property or method
+OptionButton	AutoWordSelect	error 438 Object doesn't support this property or method
+OptionButton	BackColor	Long -2147483633
+OptionButton	BackStyle	Long 1
+OptionButton	BorderColor	error 438 Object doesn't support this property or method
+OptionButton	BorderStyle	error 438 Object doesn't support this property or method
+OptionButton	BoundColumn	error 438 Object doesn't support this property or method
+OptionButton	Caption	String 
+OptionButton	ColumnCount	error 438 Object doesn't support this property or method
+OptionButton	ColumnHeads	error 438 Object doesn't support this property or method
+OptionButton	ColumnWidths	error 438 Object doesn't support this property or method
+OptionButton	Cycle	error 438 Object doesn't support this property or method
+OptionButton	Delay	error 438 Object doesn't support this property or method
+OptionButton	DragBehavior	error 438 Object doesn't support this property or method
+OptionButton	DropButtonStyle	error 438 Object doesn't support this property or method
+OptionButton	Enabled	Boolean True
+OptionButton	EnterFieldBehavior	error 438 Object doesn't support this property or method
+OptionButton	EnterKeyBehavior	error 438 Object doesn't support this property or method
+OptionButton	ForeColor	Long -2147483630
+OptionButton	GroupName	String 
+OptionButton	HideSelection	error 438 Object doesn't support this property or method
+OptionButton	IMEMode	error 438 Object doesn't support this property or method
+OptionButton	IntegralHeight	error 438 Object doesn't support this property or method
+OptionButton	KeepScrollBarsVisible	error 438 Object doesn't support this property or method
+OptionButton	LargeChange	error 438 Object doesn't support this property or method
+OptionButton	ListRows	error 438 Object doesn't support this property or method
+OptionButton	ListStyle	error 438 Object doesn't support this property or method
+OptionButton	ListWidth	error 438 Object doesn't support this property or method
+OptionButton	Locked	Boolean False
+OptionButton	MatchEntry	error 438 Object doesn't support this property or method
+OptionButton	MatchRequired	error 438 Object doesn't support this property or method
+OptionButton	Max	error 438 Object doesn't support this property or method
+OptionButton	MaxLength	error 438 Object doesn't support this property or method
+OptionButton	Min	error 438 Object doesn't support this property or method
+OptionButton	MousePointer	Long 0
+OptionButton	MultiLine	error 438 Object doesn't support this property or method
+OptionButton	MultiRow	error 438 Object doesn't support this property or method
+OptionButton	MultiSelect	Long 0
+OptionButton	Orientation	error 438 Object doesn't support this property or method
+OptionButton	PasswordChar	error 438 Object doesn't support this property or method
+OptionButton	PictureAlignment	error 438 Object doesn't support this property or method
+OptionButton	PicturePosition	Long 7
+OptionButton	PictureSizeMode	error 438 Object doesn't support this property or method
+OptionButton	PictureTiling	error 438 Object doesn't support this property or method
+OptionButton	ProportionalThumb	error 438 Object doesn't support this property or method
+OptionButton	ScrollBars	error 438 Object doesn't support this property or method
+OptionButton	ScrollHeight	error 438 Object doesn't support this property or method
+OptionButton	ScrollLeft	error 438 Object doesn't support this property or method
+OptionButton	ScrollTop	error 438 Object doesn't support this property or method
+OptionButton	ScrollWidth	error 438 Object doesn't support this property or method
+OptionButton	SelectionMargin	error 438 Object doesn't support this property or method
+OptionButton	ShowDropButtonWhen	error 438 Object doesn't support this property or method
+OptionButton	SmallChange	error 438 Object doesn't support this property or method
+OptionButton	SpecialEffect	Long 2
+OptionButton	Style	error 438 Object doesn't support this property or method
+OptionButton	TabFixedHeight	error 438 Object doesn't support this property or method
+OptionButton	TabFixedWidth	error 438 Object doesn't support this property or method
+OptionButton	TabOrientation	error 438 Object doesn't support this property or method
+OptionButton	TakeFocusOnClick	error 438 Object doesn't support this property or method
+OptionButton	TextAlign	Long 1
+OptionButton	TextColumn	error 438 Object doesn't support this property or method
+OptionButton	TripleState	Boolean False
+OptionButton	Value	Boolean False
+OptionButton	VerticalScrollBarSide	error 438 Object doesn't support this property or method
+OptionButton	WordWrap	Boolean True
+OptionButton	Zoom	error 438 Object doesn't support this property or method
+OptionButton	BoundValue	Boolean False
+OptionButton	CanPaste	error 438 Object doesn't support this property or method
+OptionButton	CanRedo	error 438 Object doesn't support this property or method
+OptionButton	CanUndo	error 438 Object doesn't support this property or method
+OptionButton	Font	IFont Tahoma
+OptionButton	FontBold	Boolean False
+OptionButton	FontItalic	Boolean False
+OptionButton	FontName	String Tahoma
+OptionButton	FontSize	Currency 8.25
+OptionButton	FontStrikethru	Boolean False
+OptionButton	FontUnderline	Boolean False
+OptionButton	FontWeight	Integer 400
+OptionButton	InsideHeight	error 438 Object doesn't support this property or method
+OptionButton	InsideWidth	error 438 Object doesn't support this property or method
+OptionButton	ListCount	error 438 Object doesn't support this property or method
+OptionButton	ListIndex	error 438 Object doesn't support this property or method
+OptionButton	MouseIcon	error 438 Object doesn't support this property or method
+OptionButton	Picture	error 438 Object doesn't support this property or method
+OptionButton	Text	error 438 Object doesn't support this property or method
+OptionButton	TextLength	error 438 Object doesn't support this property or method
+OptionButton	ActiveControl	error 438 Object doesn't support this property or method
+OptionButton	DesignMode	error 438 Object doesn't support this property or method
+OptionButton	Parent	UserForm UserForm1
+OptionButton	Object	error 438 Object doesn't support this property or method
+ToggleButton	type	ToggleButton
+ToggleButton	Name	String ToggleButton1
+ToggleButton	Left	Single 0
+ToggleButton	Top	Single 0
+ToggleButton	Width	Single 36
+ToggleButton	Height	Single 40
+ToggleButton	Visible	Boolean True
+ToggleButton	Tag	String 
+ToggleButton	ControlTipText	String 
+ToggleButton	TabIndex	Integer 6
+ToggleButton	TabStop	Boolean True
+ToggleButton	Cancel	error 438 Object doesn't support this property or method
+ToggleButton	Default	error 438 Object doesn't support this property or method
+ToggleButton	ControlSource	String 
+ToggleButton	RowSource	error 438 Object doesn't support this property or method
+ToggleButton	HelpContextID	Long 0
+ToggleButton	LayoutEffect	error 440 Automation error
+ToggleButton	Accelerator	String 
+ToggleButton	Alignment	error 394 Get not supported (write-only property)
+ToggleButton	AutoSize	Boolean False
+ToggleButton	AutoTab	error 438 Object doesn't support this property or method
+ToggleButton	AutoWordSelect	error 438 Object doesn't support this property or method
+ToggleButton	BackColor	Long -2147483633
+ToggleButton	BackStyle	Long 1
+ToggleButton	BorderColor	error 438 Object doesn't support this property or method
+ToggleButton	BorderStyle	error 438 Object doesn't support this property or method
+ToggleButton	BoundColumn	error 438 Object doesn't support this property or method
+ToggleButton	Caption	String 
+ToggleButton	ColumnCount	error 438 Object doesn't support this property or method
+ToggleButton	ColumnHeads	error 438 Object doesn't support this property or method
+ToggleButton	ColumnWidths	error 438 Object doesn't support this property or method
+ToggleButton	Cycle	error 438 Object doesn't support this property or method
+ToggleButton	Delay	error 438 Object doesn't support this property or method
+ToggleButton	DragBehavior	error 438 Object doesn't support this property or method
+ToggleButton	DropButtonStyle	error 438 Object doesn't support this property or method
+ToggleButton	Enabled	Boolean True
+ToggleButton	EnterFieldBehavior	error 438 Object doesn't support this property or method
+ToggleButton	EnterKeyBehavior	error 438 Object doesn't support this property or method
+ToggleButton	ForeColor	Long -2147483630
+ToggleButton	GroupName	error 394 Get not supported (write-only property)
+ToggleButton	HideSelection	error 438 Object doesn't support this property or method
+ToggleButton	IMEMode	error 438 Object doesn't support this property or method
+ToggleButton	IntegralHeight	error 438 Object doesn't support this property or method
+ToggleButton	KeepScrollBarsVisible	error 438 Object doesn't support this property or method
+ToggleButton	LargeChange	error 438 Object doesn't support this property or method
+ToggleButton	ListRows	error 438 Object doesn't support this property or method
+ToggleButton	ListStyle	error 438 Object doesn't support this property or method
+ToggleButton	ListWidth	error 438 Object doesn't support this property or method
+ToggleButton	Locked	Boolean False
+ToggleButton	MatchEntry	error 438 Object doesn't support this property or method
+ToggleButton	MatchRequired	error 438 Object doesn't support this property or method
+ToggleButton	Max	error 438 Object doesn't support this property or method
+ToggleButton	MaxLength	error 438 Object doesn't support this property or method
+ToggleButton	Min	error 438 Object doesn't support this property or method
+ToggleButton	MousePointer	Long 0
+ToggleButton	MultiLine	error 438 Object doesn't support this property or method
+ToggleButton	MultiRow	error 438 Object doesn't support this property or method
+ToggleButton	MultiSelect	Long 0
+ToggleButton	Orientation	error 438 Object doesn't support this property or method
+ToggleButton	PasswordChar	error 438 Object doesn't support this property or method
+ToggleButton	PictureAlignment	error 438 Object doesn't support this property or method
+ToggleButton	PicturePosition	Long 7
+ToggleButton	PictureSizeMode	error 438 Object doesn't support this property or method
+ToggleButton	PictureTiling	error 438 Object doesn't support this property or method
+ToggleButton	ProportionalThumb	error 438 Object doesn't support this property or method
+ToggleButton	ScrollBars	error 438 Object doesn't support this property or method
+ToggleButton	ScrollHeight	error 438 Object doesn't support this property or method
+ToggleButton	ScrollLeft	error 438 Object doesn't support this property or method
+ToggleButton	ScrollTop	error 438 Object doesn't support this property or method
+ToggleButton	ScrollWidth	error 438 Object doesn't support this property or method
+ToggleButton	SelectionMargin	error 438 Object doesn't support this property or method
+ToggleButton	ShowDropButtonWhen	error 438 Object doesn't support this property or method
+ToggleButton	SmallChange	error 438 Object doesn't support this property or method
+ToggleButton	SpecialEffect	error 394 Get not supported (write-only property)
+ToggleButton	Style	error 438 Object doesn't support this property or method
+ToggleButton	TabFixedHeight	error 438 Object doesn't support this property or method
+ToggleButton	TabFixedWidth	error 438 Object doesn't support this property or method
+ToggleButton	TabOrientation	error 438 Object doesn't support this property or method
+ToggleButton	TakeFocusOnClick	error 438 Object doesn't support this property or method
+ToggleButton	TextAlign	Long 2
+ToggleButton	TextColumn	error 438 Object doesn't support this property or method
+ToggleButton	TripleState	Boolean False
+ToggleButton	Value	Boolean False
+ToggleButton	VerticalScrollBarSide	error 438 Object doesn't support this property or method
+ToggleButton	WordWrap	Boolean True
+ToggleButton	Zoom	error 438 Object doesn't support this property or method
+ToggleButton	BoundValue	Boolean False
+ToggleButton	CanPaste	error 438 Object doesn't support this property or method
+ToggleButton	CanRedo	error 438 Object doesn't support this property or method
+ToggleButton	CanUndo	error 438 Object doesn't support this property or method
+ToggleButton	Font	IFont Tahoma
+ToggleButton	FontBold	Boolean False
+ToggleButton	FontItalic	Boolean False
+ToggleButton	FontName	String Tahoma
+ToggleButton	FontSize	Currency 8.25
+ToggleButton	FontStrikethru	Boolean False
+ToggleButton	FontUnderline	Boolean False
+ToggleButton	FontWeight	Integer 400
+ToggleButton	InsideHeight	error 438 Object doesn't support this property or method
+ToggleButton	InsideWidth	error 438 Object doesn't support this property or method
+ToggleButton	ListCount	error 438 Object doesn't support this property or method
+ToggleButton	ListIndex	error 438 Object doesn't support this property or method
+ToggleButton	MouseIcon	error 438 Object doesn't support this property or method
+ToggleButton	Picture	error 438 Object doesn't support this property or method
+ToggleButton	Text	error 438 Object doesn't support this property or method
+ToggleButton	TextLength	error 438 Object doesn't support this property or method
+ToggleButton	ActiveControl	error 438 Object doesn't support this property or method
+ToggleButton	DesignMode	error 438 Object doesn't support this property or method
+ToggleButton	Parent	UserForm UserForm1
+ToggleButton	Object	error 438 Object doesn't support this property or method
+Frame	type	Frame
+Frame	Name	String Frame1
+Frame	Left	Single 0
+Frame	Top	Single 0
+Frame	Width	Single 216
+Frame	Height	Single 144
+Frame	Visible	Boolean True
+Frame	Tag	String 
+Frame	ControlTipText	String 
+Frame	TabIndex	Integer 7
+Frame	TabStop	Boolean True
+Frame	Cancel	error 438 Object doesn't support this property or method
+Frame	Default	error 438 Object doesn't support this property or method
+Frame	ControlSource	error 438 Object doesn't support this property or method
+Frame	RowSource	error 438 Object doesn't support this property or method
+Frame	HelpContextID	Long 0
+Frame	LayoutEffect	error 440 Automation error
+Frame	Accelerator	error 438 Object doesn't support this property or method
+Frame	Alignment	error 438 Object doesn't support this property or method
+Frame	AutoSize	error 438 Object doesn't support this property or method
+Frame	AutoTab	error 438 Object doesn't support this property or method
+Frame	AutoWordSelect	error 438 Object doesn't support this property or method
+Frame	BackColor	Long -2147483633
+Frame	BackStyle	error 438 Object doesn't support this property or method
+Frame	BorderColor	Long -2147483630
+Frame	BorderStyle	Long 0
+Frame	BoundColumn	error 438 Object doesn't support this property or method
+Frame	Caption	String 
+Frame	ColumnCount	error 438 Object doesn't support this property or method
+Frame	ColumnHeads	error 438 Object doesn't support this property or method
+Frame	ColumnWidths	error 438 Object doesn't support this property or method
+Frame	Cycle	Long 0
+Frame	Delay	error 438 Object doesn't support this property or method
+Frame	DragBehavior	error 438 Object doesn't support this property or method
+Frame	DropButtonStyle	error 438 Object doesn't support this property or method
+Frame	Enabled	Boolean True
+Frame	EnterFieldBehavior	error 438 Object doesn't support this property or method
+Frame	EnterKeyBehavior	error 438 Object doesn't support this property or method
+Frame	ForeColor	Long -2147483630
+Frame	GroupName	error 438 Object doesn't support this property or method
+Frame	HideSelection	error 438 Object doesn't support this property or method
+Frame	IMEMode	error 438 Object doesn't support this property or method
+Frame	IntegralHeight	error 438 Object doesn't support this property or method
+Frame	KeepScrollBarsVisible	Long 3
+Frame	LargeChange	error 438 Object doesn't support this property or method
+Frame	ListRows	error 438 Object doesn't support this property or method
+Frame	ListStyle	error 438 Object doesn't support this property or method
+Frame	ListWidth	error 438 Object doesn't support this property or method
+Frame	Locked	error 438 Object doesn't support this property or method
+Frame	MatchEntry	error 438 Object doesn't support this property or method
+Frame	MatchRequired	error 438 Object doesn't support this property or method
+Frame	Max	error 438 Object doesn't support this property or method
+Frame	MaxLength	error 438 Object doesn't support this property or method
+Frame	Min	error 438 Object doesn't support this property or method
+Frame	MousePointer	Long 0
+Frame	MultiLine	error 438 Object doesn't support this property or method
+Frame	MultiRow	error 438 Object doesn't support this property or method
+Frame	MultiSelect	error 438 Object doesn't support this property or method
+Frame	Orientation	error 438 Object doesn't support this property or method
+Frame	PasswordChar	error 438 Object doesn't support this property or method
+Frame	PictureAlignment	Long 2
+Frame	PicturePosition	error 438 Object doesn't support this property or method
+Frame	PictureSizeMode	Long 0
+Frame	PictureTiling	Boolean False
+Frame	ProportionalThumb	error 438 Object doesn't support this property or method
+Frame	ScrollBars	Long 0
+Frame	ScrollHeight	Single 0
+Frame	ScrollLeft	Single 0
+Frame	ScrollTop	Single 0
+Frame	ScrollWidth	Single 0
+Frame	SelectionMargin	error 438 Object doesn't support this property or method
+Frame	ShowDropButtonWhen	error 438 Object doesn't support this property or method
+Frame	SmallChange	error 438 Object doesn't support this property or method
+Frame	SpecialEffect	Long 3
+Frame	Style	error 438 Object doesn't support this property or method
+Frame	TabFixedHeight	error 438 Object doesn't support this property or method
+Frame	TabFixedWidth	error 438 Object doesn't support this property or method
+Frame	TabOrientation	error 438 Object doesn't support this property or method
+Frame	TakeFocusOnClick	error 438 Object doesn't support this property or method
+Frame	TextAlign	error 438 Object doesn't support this property or method
+Frame	TextColumn	error 438 Object doesn't support this property or method
+Frame	TripleState	error 438 Object doesn't support this property or method
+Frame	Value	error 438 Object doesn't support this property or method
+Frame	VerticalScrollBarSide	Long 0
+Frame	WordWrap	error 438 Object doesn't support this property or method
+Frame	Zoom	Integer 100
+Frame	BoundValue	Controls count 0
+Frame	CanPaste	Boolean False
+Frame	CanRedo	Boolean False
+Frame	CanUndo	Boolean False
+Frame	Font	Font Tahoma
+Frame	FontBold	error 438 Object doesn't support this property or method
+Frame	FontItalic	error 438 Object doesn't support this property or method
+Frame	FontName	error 438 Object doesn't support this property or method
+Frame	FontSize	error 438 Object doesn't support this property or method
+Frame	FontStrikethru	error 438 Object doesn't support this property or method
+Frame	FontUnderline	error 438 Object doesn't support this property or method
+Frame	FontWeight	error 438 Object doesn't support this property or method
+Frame	InsideHeight	Single 141
+Frame	InsideWidth	Single 213
+Frame	ListCount	error 438 Object doesn't support this property or method
+Frame	ListIndex	error 438 Object doesn't support this property or method
+Frame	MouseIcon	error 438 Object doesn't support this property or method
+Frame	Picture	Nothing
+Frame	Text	error 438 Object doesn't support this property or method
+Frame	TextLength	error 438 Object doesn't support this property or method
+Frame	ActiveControl	Nothing
+Frame	DesignMode	Long -2
+Frame	Parent	UserForm UserForm1
+Frame	Object	UserForm count 0
+CommandButton	type	CommandButton
+CommandButton	Name	String CommandButton1
+CommandButton	Left	Single 0
+CommandButton	Top	Single 0
+CommandButton	Width	Single 72
+CommandButton	Height	Single 24
+CommandButton	Visible	Boolean True
+CommandButton	Tag	String 
+CommandButton	ControlTipText	String 
+CommandButton	TabIndex	Integer 8
+CommandButton	TabStop	Boolean True
+CommandButton	Cancel	Boolean False
+CommandButton	Default	Boolean False
+CommandButton	ControlSource	error 438 Object doesn't support this property or method
+CommandButton	RowSource	error 438 Object doesn't support this property or method
+CommandButton	HelpContextID	Long 0
+CommandButton	LayoutEffect	error 440 Automation error
+CommandButton	Accelerator	String 
+CommandButton	Alignment	error 438 Object doesn't support this property or method
+CommandButton	AutoSize	Boolean False
+CommandButton	AutoTab	error 438 Object doesn't support this property or method
+CommandButton	AutoWordSelect	error 438 Object doesn't support this property or method
+CommandButton	BackColor	Long -2147483633
+CommandButton	BackStyle	Long 1
+CommandButton	BorderColor	error 438 Object doesn't support this property or method
+CommandButton	BorderStyle	error 438 Object doesn't support this property or method
+CommandButton	BoundColumn	error 438 Object doesn't support this property or method
+CommandButton	Caption	String 
+CommandButton	ColumnCount	error 438 Object doesn't support this property or method
+CommandButton	ColumnHeads	error 438 Object doesn't support this property or method
+CommandButton	ColumnWidths	error 438 Object doesn't support this property or method
+CommandButton	Cycle	error 438 Object doesn't support this property or method
+CommandButton	Delay	error 438 Object doesn't support this property or method
+CommandButton	DragBehavior	error 438 Object doesn't support this property or method
+CommandButton	DropButtonStyle	error 438 Object doesn't support this property or method
+CommandButton	Enabled	Boolean True
+CommandButton	EnterFieldBehavior	error 438 Object doesn't support this property or method
+CommandButton	EnterKeyBehavior	error 438 Object doesn't support this property or method
+CommandButton	ForeColor	Long -2147483630
+CommandButton	GroupName	error 438 Object doesn't support this property or method
+CommandButton	HideSelection	error 438 Object doesn't support this property or method
+CommandButton	IMEMode	error 438 Object doesn't support this property or method
+CommandButton	IntegralHeight	error 438 Object doesn't support this property or method
+CommandButton	KeepScrollBarsVisible	error 438 Object doesn't support this property or method
+CommandButton	LargeChange	error 438 Object doesn't support this property or method
+CommandButton	ListRows	error 438 Object doesn't support this property or method
+CommandButton	ListStyle	error 438 Object doesn't support this property or method
+CommandButton	ListWidth	error 438 Object doesn't support this property or method
+CommandButton	Locked	Boolean False
+CommandButton	MatchEntry	error 438 Object doesn't support this property or method
+CommandButton	MatchRequired	error 438 Object doesn't support this property or method
+CommandButton	Max	error 438 Object doesn't support this property or method
+CommandButton	MaxLength	error 438 Object doesn't support this property or method
+CommandButton	Min	error 438 Object doesn't support this property or method
+CommandButton	MousePointer	Long 0
+CommandButton	MultiLine	error 438 Object doesn't support this property or method
+CommandButton	MultiRow	error 438 Object doesn't support this property or method
+CommandButton	MultiSelect	error 438 Object doesn't support this property or method
+CommandButton	Orientation	error 438 Object doesn't support this property or method
+CommandButton	PasswordChar	error 438 Object doesn't support this property or method
+CommandButton	PictureAlignment	error 438 Object doesn't support this property or method
+CommandButton	PicturePosition	Long 7
+CommandButton	PictureSizeMode	error 438 Object doesn't support this property or method
+CommandButton	PictureTiling	error 438 Object doesn't support this property or method
+CommandButton	ProportionalThumb	error 438 Object doesn't support this property or method
+CommandButton	ScrollBars	error 438 Object doesn't support this property or method
+CommandButton	ScrollHeight	error 438 Object doesn't support this property or method
+CommandButton	ScrollLeft	error 438 Object doesn't support this property or method
+CommandButton	ScrollTop	error 438 Object doesn't support this property or method
+CommandButton	ScrollWidth	error 438 Object doesn't support this property or method
+CommandButton	SelectionMargin	error 438 Object doesn't support this property or method
+CommandButton	ShowDropButtonWhen	error 438 Object doesn't support this property or method
+CommandButton	SmallChange	error 438 Object doesn't support this property or method
+CommandButton	SpecialEffect	error 438 Object doesn't support this property or method
+CommandButton	Style	error 438 Object doesn't support this property or method
+CommandButton	TabFixedHeight	error 438 Object doesn't support this property or method
+CommandButton	TabFixedWidth	error 438 Object doesn't support this property or method
+CommandButton	TabOrientation	error 438 Object doesn't support this property or method
+CommandButton	TakeFocusOnClick	Boolean True
+CommandButton	TextAlign	error 438 Object doesn't support this property or method
+CommandButton	TextColumn	error 438 Object doesn't support this property or method
+CommandButton	TripleState	error 438 Object doesn't support this property or method
+CommandButton	Value	Boolean False
+CommandButton	VerticalScrollBarSide	error 438 Object doesn't support this property or method
+CommandButton	WordWrap	Boolean False
+CommandButton	Zoom	error 438 Object doesn't support this property or method
+CommandButton	BoundValue	Boolean False
+CommandButton	CanPaste	error 438 Object doesn't support this property or method
+CommandButton	CanRedo	error 438 Object doesn't support this property or method
+CommandButton	CanUndo	error 438 Object doesn't support this property or method
+CommandButton	Font	IFont Tahoma
+CommandButton	FontBold	Boolean False
+CommandButton	FontItalic	Boolean False
+CommandButton	FontName	String Tahoma
+CommandButton	FontSize	Currency 8.25
+CommandButton	FontStrikethru	Boolean False
+CommandButton	FontUnderline	Boolean False
+CommandButton	FontWeight	Integer 400
+CommandButton	InsideHeight	error 438 Object doesn't support this property or method
+CommandButton	InsideWidth	error 438 Object doesn't support this property or method
+CommandButton	ListCount	error 438 Object doesn't support this property or method
+CommandButton	ListIndex	error 438 Object doesn't support this property or method
+CommandButton	MouseIcon	error 438 Object doesn't support this property or method
+CommandButton	Picture	error 438 Object doesn't support this property or method
+CommandButton	Text	error 438 Object doesn't support this property or method
+CommandButton	TextLength	error 438 Object doesn't support this property or method
+CommandButton	ActiveControl	error 438 Object doesn't support this property or method
+CommandButton	DesignMode	error 438 Object doesn't support this property or method
+CommandButton	Parent	UserForm UserForm1
+CommandButton	Object	error 438 Object doesn't support this property or method
+TabStrip	type	TabStrip
+TabStrip	Name	String TabStrip1
+TabStrip	Left	Single 0
+TabStrip	Top	Single 0
+TabStrip	Width	Single 144
+TabStrip	Height	Single 108
+TabStrip	Visible	Boolean True
+TabStrip	Tag	String 
+TabStrip	ControlTipText	String 
+TabStrip	TabIndex	Integer 9
+TabStrip	TabStop	Boolean True
+TabStrip	Cancel	error 438 Object doesn't support this property or method
+TabStrip	Default	error 438 Object doesn't support this property or method
+TabStrip	ControlSource	error 438 Object doesn't support this property or method
+TabStrip	RowSource	error 438 Object doesn't support this property or method
+TabStrip	HelpContextID	Long 0
+TabStrip	LayoutEffect	error 440 Automation error
+TabStrip	Accelerator	error 438 Object doesn't support this property or method
+TabStrip	Alignment	error 438 Object doesn't support this property or method
+TabStrip	AutoSize	error 438 Object doesn't support this property or method
+TabStrip	AutoTab	error 438 Object doesn't support this property or method
+TabStrip	AutoWordSelect	error 438 Object doesn't support this property or method
+TabStrip	BackColor	Long -2147483633
+TabStrip	BackStyle	error 438 Object doesn't support this property or method
+TabStrip	BorderColor	error 438 Object doesn't support this property or method
+TabStrip	BorderStyle	error 438 Object doesn't support this property or method
+TabStrip	BoundColumn	error 438 Object doesn't support this property or method
+TabStrip	Caption	error 438 Object doesn't support this property or method
+TabStrip	ColumnCount	error 438 Object doesn't support this property or method
+TabStrip	ColumnHeads	error 438 Object doesn't support this property or method
+TabStrip	ColumnWidths	error 438 Object doesn't support this property or method
+TabStrip	Cycle	error 438 Object doesn't support this property or method
+TabStrip	Delay	error 438 Object doesn't support this property or method
+TabStrip	DragBehavior	error 438 Object doesn't support this property or method
+TabStrip	DropButtonStyle	error 438 Object doesn't support this property or method
+TabStrip	Enabled	Boolean True
+TabStrip	EnterFieldBehavior	error 438 Object doesn't support this property or method
+TabStrip	EnterKeyBehavior	error 438 Object doesn't support this property or method
+TabStrip	ForeColor	Long -2147483630
+TabStrip	GroupName	error 438 Object doesn't support this property or method
+TabStrip	HideSelection	error 438 Object doesn't support this property or method
+TabStrip	IMEMode	error 438 Object doesn't support this property or method
+TabStrip	IntegralHeight	error 438 Object doesn't support this property or method
+TabStrip	KeepScrollBarsVisible	error 438 Object doesn't support this property or method
+TabStrip	LargeChange	error 438 Object doesn't support this property or method
+TabStrip	ListRows	error 438 Object doesn't support this property or method
+TabStrip	ListStyle	error 438 Object doesn't support this property or method
+TabStrip	ListWidth	error 438 Object doesn't support this property or method
+TabStrip	Locked	error 438 Object doesn't support this property or method
+TabStrip	MatchEntry	error 438 Object doesn't support this property or method
+TabStrip	MatchRequired	error 438 Object doesn't support this property or method
+TabStrip	Max	error 438 Object doesn't support this property or method
+TabStrip	MaxLength	error 438 Object doesn't support this property or method
+TabStrip	Min	error 438 Object doesn't support this property or method
+TabStrip	MousePointer	Long 0
+TabStrip	MultiLine	error 438 Object doesn't support this property or method
+TabStrip	MultiRow	Boolean False
+TabStrip	MultiSelect	error 438 Object doesn't support this property or method
+TabStrip	Orientation	error 438 Object doesn't support this property or method
+TabStrip	PasswordChar	error 438 Object doesn't support this property or method
+TabStrip	PictureAlignment	error 438 Object doesn't support this property or method
+TabStrip	PicturePosition	error 438 Object doesn't support this property or method
+TabStrip	PictureSizeMode	error 438 Object doesn't support this property or method
+TabStrip	PictureTiling	error 438 Object doesn't support this property or method
+TabStrip	ProportionalThumb	error 438 Object doesn't support this property or method
+TabStrip	ScrollBars	error 438 Object doesn't support this property or method
+TabStrip	ScrollHeight	error 438 Object doesn't support this property or method
+TabStrip	ScrollLeft	error 438 Object doesn't support this property or method
+TabStrip	ScrollTop	error 438 Object doesn't support this property or method
+TabStrip	ScrollWidth	error 438 Object doesn't support this property or method
+TabStrip	SelectionMargin	error 438 Object doesn't support this property or method
+TabStrip	ShowDropButtonWhen	error 438 Object doesn't support this property or method
+TabStrip	SmallChange	error 438 Object doesn't support this property or method
+TabStrip	SpecialEffect	error 438 Object doesn't support this property or method
+TabStrip	Style	Long 0
+TabStrip	TabFixedHeight	Single 0
+TabStrip	TabFixedWidth	Single 0
+TabStrip	TabOrientation	Long 0
+TabStrip	TakeFocusOnClick	error 438 Object doesn't support this property or method
+TabStrip	TextAlign	error 438 Object doesn't support this property or method
+TabStrip	TextColumn	error 438 Object doesn't support this property or method
+TabStrip	TripleState	error 438 Object doesn't support this property or method
+TabStrip	Value	Long 0
+TabStrip	VerticalScrollBarSide	error 438 Object doesn't support this property or method
+TabStrip	WordWrap	error 438 Object doesn't support this property or method
+TabStrip	Zoom	error 438 Object doesn't support this property or method
+TabStrip	BoundValue	Tabs count 2
+TabStrip	CanPaste	error 438 Object doesn't support this property or method
+TabStrip	CanRedo	error 438 Object doesn't support this property or method
+TabStrip	CanUndo	error 438 Object doesn't support this property or method
+TabStrip	Font	IFont Tahoma
+TabStrip	FontBold	Boolean False
+TabStrip	FontItalic	Boolean False
+TabStrip	FontName	String Tahoma
+TabStrip	FontSize	Currency 8.25
+TabStrip	FontStrikethru	Boolean False
+TabStrip	FontUnderline	Boolean False
+TabStrip	FontWeight	Integer 400
+TabStrip	InsideHeight	error 438 Object doesn't support this property or method
+TabStrip	InsideWidth	error 438 Object doesn't support this property or method
+TabStrip	ListCount	error 438 Object doesn't support this property or method
+TabStrip	ListIndex	error 438 Object doesn't support this property or method
+TabStrip	MouseIcon	error 438 Object doesn't support this property or method
+TabStrip	Picture	error 438 Object doesn't support this property or method
+TabStrip	Text	error 438 Object doesn't support this property or method
+TabStrip	TextLength	error 438 Object doesn't support this property or method
+TabStrip	ActiveControl	error 438 Object doesn't support this property or method
+TabStrip	DesignMode	error 438 Object doesn't support this property or method
+TabStrip	Parent	UserForm UserForm1
+TabStrip	Object	ITabStrip count 2
+MultiPage	type	MultiPage
+MultiPage	Name	String MultiPage1
+MultiPage	Left	Single 0
+MultiPage	Top	Single 0
+MultiPage	Width	Single 144
+MultiPage	Height	Single 108
+MultiPage	Visible	Boolean True
+MultiPage	Tag	String 
+MultiPage	ControlTipText	String 
+MultiPage	TabIndex	Integer 10
+MultiPage	TabStop	Boolean True
+MultiPage	Cancel	error 438 Object doesn't support this property or method
+MultiPage	Default	error 438 Object doesn't support this property or method
+MultiPage	ControlSource	error 438 Object doesn't support this property or method
+MultiPage	RowSource	error 438 Object doesn't support this property or method
+MultiPage	HelpContextID	Long 0
+MultiPage	LayoutEffect	error 440 Automation error
+MultiPage	Accelerator	error 438 Object doesn't support this property or method
+MultiPage	Alignment	error 438 Object doesn't support this property or method
+MultiPage	AutoSize	error 438 Object doesn't support this property or method
+MultiPage	AutoTab	error 438 Object doesn't support this property or method
+MultiPage	AutoWordSelect	error 438 Object doesn't support this property or method
+MultiPage	BackColor	Long -2147483633
+MultiPage	BackStyle	error 438 Object doesn't support this property or method
+MultiPage	BorderColor	error 438 Object doesn't support this property or method
+MultiPage	BorderStyle	error 438 Object doesn't support this property or method
+MultiPage	BoundColumn	error 438 Object doesn't support this property or method
+MultiPage	Caption	error 438 Object doesn't support this property or method
+MultiPage	ColumnCount	error 438 Object doesn't support this property or method
+MultiPage	ColumnHeads	error 438 Object doesn't support this property or method
+MultiPage	ColumnWidths	error 438 Object doesn't support this property or method
+MultiPage	Cycle	error 438 Object doesn't support this property or method
+MultiPage	Delay	error 438 Object doesn't support this property or method
+MultiPage	DragBehavior	error 438 Object doesn't support this property or method
+MultiPage	DropButtonStyle	error 438 Object doesn't support this property or method
+MultiPage	Enabled	Boolean True
+MultiPage	EnterFieldBehavior	error 438 Object doesn't support this property or method
+MultiPage	EnterKeyBehavior	error 438 Object doesn't support this property or method
+MultiPage	ForeColor	Long -2147483630
+MultiPage	GroupName	error 438 Object doesn't support this property or method
+MultiPage	HideSelection	error 438 Object doesn't support this property or method
+MultiPage	IMEMode	error 438 Object doesn't support this property or method
+MultiPage	IntegralHeight	error 438 Object doesn't support this property or method
+MultiPage	KeepScrollBarsVisible	error 438 Object doesn't support this property or method
+MultiPage	LargeChange	error 438 Object doesn't support this property or method
+MultiPage	ListRows	error 438 Object doesn't support this property or method
+MultiPage	ListStyle	error 438 Object doesn't support this property or method
+MultiPage	ListWidth	error 438 Object doesn't support this property or method
+MultiPage	Locked	error 438 Object doesn't support this property or method
+MultiPage	MatchEntry	error 438 Object doesn't support this property or method
+MultiPage	MatchRequired	error 438 Object doesn't support this property or method
+MultiPage	Max	error 438 Object doesn't support this property or method
+MultiPage	MaxLength	error 438 Object doesn't support this property or method
+MultiPage	Min	error 438 Object doesn't support this property or method
+MultiPage	MousePointer	error 438 Object doesn't support this property or method
+MultiPage	MultiLine	error 438 Object doesn't support this property or method
+MultiPage	MultiRow	Boolean False
+MultiPage	MultiSelect	error 438 Object doesn't support this property or method
+MultiPage	Orientation	error 438 Object doesn't support this property or method
+MultiPage	PasswordChar	error 438 Object doesn't support this property or method
+MultiPage	PictureAlignment	error 438 Object doesn't support this property or method
+MultiPage	PicturePosition	error 438 Object doesn't support this property or method
+MultiPage	PictureSizeMode	error 438 Object doesn't support this property or method
+MultiPage	PictureTiling	error 438 Object doesn't support this property or method
+MultiPage	ProportionalThumb	error 438 Object doesn't support this property or method
+MultiPage	ScrollBars	error 438 Object doesn't support this property or method
+MultiPage	ScrollHeight	error 438 Object doesn't support this property or method
+MultiPage	ScrollLeft	error 438 Object doesn't support this property or method
+MultiPage	ScrollTop	error 438 Object doesn't support this property or method
+MultiPage	ScrollWidth	error 438 Object doesn't support this property or method
+MultiPage	SelectionMargin	error 438 Object doesn't support this property or method
+MultiPage	ShowDropButtonWhen	error 438 Object doesn't support this property or method
+MultiPage	SmallChange	error 438 Object doesn't support this property or method
+MultiPage	SpecialEffect	error 438 Object doesn't support this property or method
+MultiPage	Style	Long 0
+MultiPage	TabFixedHeight	Single 0
+MultiPage	TabFixedWidth	Single 0
+MultiPage	TabOrientation	Long 0
+MultiPage	TakeFocusOnClick	error 438 Object doesn't support this property or method
+MultiPage	TextAlign	error 438 Object doesn't support this property or method
+MultiPage	TextColumn	error 438 Object doesn't support this property or method
+MultiPage	TripleState	error 438 Object doesn't support this property or method
+MultiPage	Value	Long 0
+MultiPage	VerticalScrollBarSide	error 438 Object doesn't support this property or method
+MultiPage	WordWrap	error 438 Object doesn't support this property or method
+MultiPage	Zoom	error 438 Object doesn't support this property or method
+MultiPage	BoundValue	Pages count 2
+MultiPage	CanPaste	error 438 Object doesn't support this property or method
+MultiPage	CanRedo	error 438 Object doesn't support this property or method
+MultiPage	CanUndo	error 438 Object doesn't support this property or method
+MultiPage	Font	IFont Tahoma
+MultiPage	FontBold	Boolean False
+MultiPage	FontItalic	Boolean False
+MultiPage	FontName	String Tahoma
+MultiPage	FontSize	Currency 8.25
+MultiPage	FontStrikethru	Boolean False
+MultiPage	FontUnderline	Boolean False
+MultiPage	FontWeight	Integer 400
+MultiPage	InsideHeight	error 438 Object doesn't support this property or method
+MultiPage	InsideWidth	error 438 Object doesn't support this property or method
+MultiPage	ListCount	error 438 Object doesn't support this property or method
+MultiPage	ListIndex	error 438 Object doesn't support this property or method
+MultiPage	MouseIcon	error 438 Object doesn't support this property or method
+MultiPage	Picture	error 438 Object doesn't support this property or method
+MultiPage	Text	error 438 Object doesn't support this property or method
+MultiPage	TextLength	error 438 Object doesn't support this property or method
+MultiPage	ActiveControl	error 438 Object doesn't support this property or method
+MultiPage	DesignMode	error 438 Object doesn't support this property or method
+MultiPage	Parent	UserForm UserForm1
+MultiPage	Object	IMultiPage count 2
+ScrollBar	type	ScrollBar
+ScrollBar	Name	String ScrollBar1
+ScrollBar	Left	Single 0
+ScrollBar	Top	Single 0
+ScrollBar	Width	Single 12.75
+ScrollBar	Height	Single 63.8
+ScrollBar	Visible	Boolean True
+ScrollBar	Tag	String 
+ScrollBar	ControlTipText	String 
+ScrollBar	TabIndex	Integer 11
+ScrollBar	TabStop	Boolean True
+ScrollBar	Cancel	error 438 Object doesn't support this property or method
+ScrollBar	Default	error 438 Object doesn't support this property or method
+ScrollBar	ControlSource	String 
+ScrollBar	RowSource	error 438 Object doesn't support this property or method
+ScrollBar	HelpContextID	Long 0
+ScrollBar	LayoutEffect	error 440 Automation error
+ScrollBar	Accelerator	error 438 Object doesn't support this property or method
+ScrollBar	Alignment	error 438 Object doesn't support this property or method
+ScrollBar	AutoSize	error 438 Object doesn't support this property or method
+ScrollBar	AutoTab	error 438 Object doesn't support this property or method
+ScrollBar	AutoWordSelect	error 438 Object doesn't support this property or method
+ScrollBar	BackColor	Long -2147483633
+ScrollBar	BackStyle	error 438 Object doesn't support this property or method
+ScrollBar	BorderColor	error 438 Object doesn't support this property or method
+ScrollBar	BorderStyle	error 438 Object doesn't support this property or method
+ScrollBar	BoundColumn	error 438 Object doesn't support this property or method
+ScrollBar	Caption	error 438 Object doesn't support this property or method
+ScrollBar	ColumnCount	error 438 Object doesn't support this property or method
+ScrollBar	ColumnHeads	error 438 Object doesn't support this property or method
+ScrollBar	ColumnWidths	error 438 Object doesn't support this property or method
+ScrollBar	Cycle	error 438 Object doesn't support this property or method
+ScrollBar	Delay	Long 50
+ScrollBar	DragBehavior	error 438 Object doesn't support this property or method
+ScrollBar	DropButtonStyle	error 438 Object doesn't support this property or method
+ScrollBar	Enabled	Boolean True
+ScrollBar	EnterFieldBehavior	error 438 Object doesn't support this property or method
+ScrollBar	EnterKeyBehavior	error 438 Object doesn't support this property or method
+ScrollBar	ForeColor	Long -2147483630
+ScrollBar	GroupName	error 438 Object doesn't support this property or method
+ScrollBar	HideSelection	error 438 Object doesn't support this property or method
+ScrollBar	IMEMode	error 438 Object doesn't support this property or method
+ScrollBar	IntegralHeight	error 438 Object doesn't support this property or method
+ScrollBar	KeepScrollBarsVisible	error 438 Object doesn't support this property or method
+ScrollBar	LargeChange	Long 1
+ScrollBar	ListRows	error 438 Object doesn't support this property or method
+ScrollBar	ListStyle	error 438 Object doesn't support this property or method
+ScrollBar	ListWidth	error 438 Object doesn't support this property or method
+ScrollBar	Locked	error 438 Object doesn't support this property or method
+ScrollBar	MatchEntry	error 438 Object doesn't support this property or method
+ScrollBar	MatchRequired	error 438 Object doesn't support this property or method
+ScrollBar	Max	Long 32767
+ScrollBar	MaxLength	error 438 Object doesn't support this property or method
+ScrollBar	Min	Long 0
+ScrollBar	MousePointer	Long 0
+ScrollBar	MultiLine	error 438 Object doesn't support this property or method
+ScrollBar	MultiRow	error 438 Object doesn't support this property or method
+ScrollBar	MultiSelect	error 438 Object doesn't support this property or method
+ScrollBar	Orientation	Long -1
+ScrollBar	PasswordChar	error 438 Object doesn't support this property or method
+ScrollBar	PictureAlignment	error 438 Object doesn't support this property or method
+ScrollBar	PicturePosition	error 438 Object doesn't support this property or method
+ScrollBar	PictureSizeMode	error 438 Object doesn't support this property or method
+ScrollBar	PictureTiling	error 438 Object doesn't support this property or method
+ScrollBar	ProportionalThumb	Boolean True
+ScrollBar	ScrollBars	error 438 Object doesn't support this property or method
+ScrollBar	ScrollHeight	error 438 Object doesn't support this property or method
+ScrollBar	ScrollLeft	error 438 Object doesn't support this property or method
+ScrollBar	ScrollTop	error 438 Object doesn't support this property or method
+ScrollBar	ScrollWidth	error 438 Object doesn't support this property or method
+ScrollBar	SelectionMargin	error 438 Object doesn't support this property or method
+ScrollBar	ShowDropButtonWhen	error 438 Object doesn't support this property or method
+ScrollBar	SmallChange	Long 1
+ScrollBar	SpecialEffect	error 438 Object doesn't support this property or method
+ScrollBar	Style	error 438 Object doesn't support this property or method
+ScrollBar	TabFixedHeight	error 438 Object doesn't support this property or method
+ScrollBar	TabFixedWidth	error 438 Object doesn't support this property or method
+ScrollBar	TabOrientation	error 438 Object doesn't support this property or method
+ScrollBar	TakeFocusOnClick	error 438 Object doesn't support this property or method
+ScrollBar	TextAlign	error 438 Object doesn't support this property or method
+ScrollBar	TextColumn	error 438 Object doesn't support this property or method
+ScrollBar	TripleState	error 438 Object doesn't support this property or method
+ScrollBar	Value	Long 0
+ScrollBar	VerticalScrollBarSide	error 438 Object doesn't support this property or method
+ScrollBar	WordWrap	error 438 Object doesn't support this property or method
+ScrollBar	Zoom	error 438 Object doesn't support this property or method
+ScrollBar	BoundValue	Long 0
+ScrollBar	CanPaste	error 438 Object doesn't support this property or method
+ScrollBar	CanRedo	error 438 Object doesn't support this property or method
+ScrollBar	CanUndo	error 438 Object doesn't support this property or method
+ScrollBar	Font	error 438 Object doesn't support this property or method
+ScrollBar	FontBold	error 438 Object doesn't support this property or method
+ScrollBar	FontItalic	error 438 Object doesn't support this property or method
+ScrollBar	FontName	error 438 Object doesn't support this property or method
+ScrollBar	FontSize	error 438 Object doesn't support this property or method
+ScrollBar	FontStrikethru	error 438 Object doesn't support this property or method
+ScrollBar	FontUnderline	error 438 Object doesn't support this property or method
+ScrollBar	FontWeight	error 438 Object doesn't support this property or method
+ScrollBar	InsideHeight	error 438 Object doesn't support this property or method
+ScrollBar	InsideWidth	error 438 Object doesn't support this property or method
+ScrollBar	ListCount	error 438 Object doesn't support this property or method
+ScrollBar	ListIndex	error 438 Object doesn't support this property or method
+ScrollBar	MouseIcon	error 438 Object doesn't support this property or method
+ScrollBar	Picture	error 438 Object doesn't support this property or method
+ScrollBar	Text	error 438 Object doesn't support this property or method
+ScrollBar	TextLength	error 438 Object doesn't support this property or method
+ScrollBar	ActiveControl	error 438 Object doesn't support this property or method
+ScrollBar	DesignMode	error 438 Object doesn't support this property or method
+ScrollBar	Parent	UserForm UserForm1
+ScrollBar	Object	error 438 Object doesn't support this property or method
+SpinButton	type	SpinButton
+SpinButton	Name	String SpinButton1
+SpinButton	Left	Single 0
+SpinButton	Top	Single 0
+SpinButton	Width	Single 12.75
+SpinButton	Height	Single 25.5
+SpinButton	Visible	Boolean True
+SpinButton	Tag	String 
+SpinButton	ControlTipText	String 
+SpinButton	TabIndex	Integer 12
+SpinButton	TabStop	Boolean True
+SpinButton	Cancel	error 438 Object doesn't support this property or method
+SpinButton	Default	error 438 Object doesn't support this property or method
+SpinButton	ControlSource	String 
+SpinButton	RowSource	error 438 Object doesn't support this property or method
+SpinButton	HelpContextID	Long 0
+SpinButton	LayoutEffect	error 440 Automation error
+SpinButton	Accelerator	error 438 Object doesn't support this property or method
+SpinButton	Alignment	error 438 Object doesn't support this property or method
+SpinButton	AutoSize	error 438 Object doesn't support this property or method
+SpinButton	AutoTab	error 438 Object doesn't support this property or method
+SpinButton	AutoWordSelect	error 438 Object doesn't support this property or method
+SpinButton	BackColor	Long -2147483633
+SpinButton	BackStyle	error 438 Object doesn't support this property or method
+SpinButton	BorderColor	error 438 Object doesn't support this property or method
+SpinButton	BorderStyle	error 438 Object doesn't support this property or method
+SpinButton	BoundColumn	error 438 Object doesn't support this property or method
+SpinButton	Caption	error 438 Object doesn't support this property or method
+SpinButton	ColumnCount	error 438 Object doesn't support this property or method
+SpinButton	ColumnHeads	error 438 Object doesn't support this property or method
+SpinButton	ColumnWidths	error 438 Object doesn't support this property or method
+SpinButton	Cycle	error 438 Object doesn't support this property or method
+SpinButton	Delay	Long 50
+SpinButton	DragBehavior	error 438 Object doesn't support this property or method
+SpinButton	DropButtonStyle	error 438 Object doesn't support this property or method
+SpinButton	Enabled	Boolean True
+SpinButton	EnterFieldBehavior	error 438 Object doesn't support this property or method
+SpinButton	EnterKeyBehavior	error 438 Object doesn't support this property or method
+SpinButton	ForeColor	Long -2147483630
+SpinButton	GroupName	error 438 Object doesn't support this property or method
+SpinButton	HideSelection	error 438 Object doesn't support this property or method
+SpinButton	IMEMode	error 438 Object doesn't support this property or method
+SpinButton	IntegralHeight	error 438 Object doesn't support this property or method
+SpinButton	KeepScrollBarsVisible	error 438 Object doesn't support this property or method
+SpinButton	LargeChange	error 438 Object doesn't support this property or method
+SpinButton	ListRows	error 438 Object doesn't support this property or method
+SpinButton	ListStyle	error 438 Object doesn't support this property or method
+SpinButton	ListWidth	error 438 Object doesn't support this property or method
+SpinButton	Locked	error 438 Object doesn't support this property or method
+SpinButton	MatchEntry	error 438 Object doesn't support this property or method
+SpinButton	MatchRequired	error 438 Object doesn't support this property or method
+SpinButton	Max	Long 100
+SpinButton	MaxLength	error 438 Object doesn't support this property or method
+SpinButton	Min	Long 0
+SpinButton	MousePointer	Long 0
+SpinButton	MultiLine	error 438 Object doesn't support this property or method
+SpinButton	MultiRow	error 438 Object doesn't support this property or method
+SpinButton	MultiSelect	error 438 Object doesn't support this property or method
+SpinButton	Orientation	Long -1
+SpinButton	PasswordChar	error 438 Object doesn't support this property or method
+SpinButton	PictureAlignment	error 438 Object doesn't support this property or method
+SpinButton	PicturePosition	error 438 Object doesn't support this property or method
+SpinButton	PictureSizeMode	error 438 Object doesn't support this property or method
+SpinButton	PictureTiling	error 438 Object doesn't support this property or method
+SpinButton	ProportionalThumb	error 438 Object doesn't support this property or method
+SpinButton	ScrollBars	error 438 Object doesn't support this property or method
+SpinButton	ScrollHeight	error 438 Object doesn't support this property or method
+SpinButton	ScrollLeft	error 438 Object doesn't support this property or method
+SpinButton	ScrollTop	error 438 Object doesn't support this property or method
+SpinButton	ScrollWidth	error 438 Object doesn't support this property or method
+SpinButton	SelectionMargin	error 438 Object doesn't support this property or method
+SpinButton	ShowDropButtonWhen	error 438 Object doesn't support this property or method
+SpinButton	SmallChange	Long 1
+SpinButton	SpecialEffect	error 438 Object doesn't support this property or method
+SpinButton	Style	error 438 Object doesn't support this property or method
+SpinButton	TabFixedHeight	error 438 Object doesn't support this property or method
+SpinButton	TabFixedWidth	error 438 Object doesn't support this property or method
+SpinButton	TabOrientation	error 438 Object doesn't support this property or method
+SpinButton	TakeFocusOnClick	error 438 Object doesn't support this property or method
+SpinButton	TextAlign	error 438 Object doesn't support this property or method
+SpinButton	TextColumn	error 438 Object doesn't support this property or method
+SpinButton	TripleState	error 438 Object doesn't support this property or method
+SpinButton	Value	Long 0
+SpinButton	VerticalScrollBarSide	error 438 Object doesn't support this property or method
+SpinButton	WordWrap	error 438 Object doesn't support this property or method
+SpinButton	Zoom	error 438 Object doesn't support this property or method
+SpinButton	BoundValue	Long 0
+SpinButton	CanPaste	error 438 Object doesn't support this property or method
+SpinButton	CanRedo	error 438 Object doesn't support this property or method
+SpinButton	CanUndo	error 438 Object doesn't support this property or method
+SpinButton	Font	error 438 Object doesn't support this property or method
+SpinButton	FontBold	error 438 Object doesn't support this property or method
+SpinButton	FontItalic	error 438 Object doesn't support this property or method
+SpinButton	FontName	error 438 Object doesn't support this property or method
+SpinButton	FontSize	error 438 Object doesn't support this property or method
+SpinButton	FontStrikethru	error 438 Object doesn't support this property or method
+SpinButton	FontUnderline	error 438 Object doesn't support this property or method
+SpinButton	FontWeight	error 438 Object doesn't support this property or method
+SpinButton	InsideHeight	error 438 Object doesn't support this property or method
+SpinButton	InsideWidth	error 438 Object doesn't support this property or method
+SpinButton	ListCount	error 438 Object doesn't support this property or method
+SpinButton	ListIndex	error 438 Object doesn't support this property or method
+SpinButton	MouseIcon	error 438 Object doesn't support this property or method
+SpinButton	Picture	error 438 Object doesn't support this property or method
+SpinButton	Text	error 438 Object doesn't support this property or method
+SpinButton	TextLength	error 438 Object doesn't support this property or method
+SpinButton	ActiveControl	error 438 Object doesn't support this property or method
+SpinButton	DesignMode	error 438 Object doesn't support this property or method
+SpinButton	Parent	UserForm UserForm1
+SpinButton	Object	error 438 Object doesn't support this property or method
+Image	type	Image
+Image	Name	String Image1
+Image	Left	Single 0
+Image	Top	Single 0
+Image	Width	Single 72
+Image	Height	Single 72
+Image	Visible	Boolean True
+Image	Tag	String 
+Image	ControlTipText	String 
+Image	TabIndex	error 438 Object doesn't support this property or method
+Image	TabStop	error 438 Object doesn't support this property or method
+Image	Cancel	error 438 Object doesn't support this property or method
+Image	Default	error 438 Object doesn't support this property or method
+Image	ControlSource	error 438 Object doesn't support this property or method
+Image	RowSource	error 438 Object doesn't support this property or method
+Image	HelpContextID	error 438 Object doesn't support this property or method
+Image	LayoutEffect	error 440 Automation error
+Image	Accelerator	error 438 Object doesn't support this property or method
+Image	Alignment	error 438 Object doesn't support this property or method
+Image	AutoSize	Boolean False
+Image	AutoTab	error 438 Object doesn't support this property or method
+Image	AutoWordSelect	error 438 Object doesn't support this property or method
+Image	BackColor	Long -2147483633
+Image	BackStyle	Long 1
+Image	BorderColor	Long -2147483642
+Image	BorderStyle	Long 1
+Image	BoundColumn	error 438 Object doesn't support this property or method
+Image	Caption	error 438 Object doesn't support this property or method
+Image	ColumnCount	error 438 Object doesn't support this property or method
+Image	ColumnHeads	error 438 Object doesn't support this property or method
+Image	ColumnWidths	error 438 Object doesn't support this property or method
+Image	Cycle	error 438 Object doesn't support this property or method
+Image	Delay	error 438 Object doesn't support this property or method
+Image	DragBehavior	error 438 Object doesn't support this property or method
+Image	DropButtonStyle	error 438 Object doesn't support this property or method
+Image	Enabled	Boolean True
+Image	EnterFieldBehavior	error 438 Object doesn't support this property or method
+Image	EnterKeyBehavior	error 438 Object doesn't support this property or method
+Image	ForeColor	error 438 Object doesn't support this property or method
+Image	GroupName	error 438 Object doesn't support this property or method
+Image	HideSelection	error 438 Object doesn't support this property or method
+Image	IMEMode	error 438 Object doesn't support this property or method
+Image	IntegralHeight	error 438 Object doesn't support this property or method
+Image	KeepScrollBarsVisible	error 438 Object doesn't support this property or method
+Image	LargeChange	error 438 Object doesn't support this property or method
+Image	ListRows	error 438 Object doesn't support this property or method
+Image	ListStyle	error 438 Object doesn't support this property or method
+Image	ListWidth	error 438 Object doesn't support this property or method
+Image	Locked	error 438 Object doesn't support this property or method
+Image	MatchEntry	error 438 Object doesn't support this property or method
+Image	MatchRequired	error 438 Object doesn't support this property or method
+Image	Max	error 438 Object doesn't support this property or method
+Image	MaxLength	error 438 Object doesn't support this property or method
+Image	Min	error 438 Object doesn't support this property or method
+Image	MousePointer	Long 0
+Image	MultiLine	error 438 Object doesn't support this property or method
+Image	MultiRow	error 438 Object doesn't support this property or method
+Image	MultiSelect	error 438 Object doesn't support this property or method
+Image	Orientation	error 438 Object doesn't support this property or method
+Image	PasswordChar	error 438 Object doesn't support this property or method
+Image	PictureAlignment	Long 2
+Image	PicturePosition	error 438 Object doesn't support this property or method
+Image	PictureSizeMode	Long 0
+Image	PictureTiling	Boolean False
+Image	ProportionalThumb	error 438 Object doesn't support this property or method
+Image	ScrollBars	error 438 Object doesn't support this property or method
+Image	ScrollHeight	error 438 Object doesn't support this property or method
+Image	ScrollLeft	error 438 Object doesn't support this property or method
+Image	ScrollTop	error 438 Object doesn't support this property or method
+Image	ScrollWidth	error 438 Object doesn't support this property or method
+Image	SelectionMargin	error 438 Object doesn't support this property or method
+Image	ShowDropButtonWhen	error 438 Object doesn't support this property or method
+Image	SmallChange	error 438 Object doesn't support this property or method
+Image	SpecialEffect	Long 0
+Image	Style	error 438 Object doesn't support this property or method
+Image	TabFixedHeight	error 438 Object doesn't support this property or method
+Image	TabFixedWidth	error 438 Object doesn't support this property or method
+Image	TabOrientation	error 438 Object doesn't support this property or method
+Image	TakeFocusOnClick	error 438 Object doesn't support this property or method
+Image	TextAlign	error 438 Object doesn't support this property or method
+Image	TextColumn	error 438 Object doesn't support this property or method
+Image	TripleState	error 438 Object doesn't support this property or method
+Image	Value	error 438 Object doesn't support this property or method
+Image	VerticalScrollBarSide	error 438 Object doesn't support this property or method
+Image	WordWrap	error 438 Object doesn't support this property or method
+Image	Zoom	error 438 Object doesn't support this property or method
+Image	BoundValue	error 438 Object doesn't support this property or method
+Image	CanPaste	error 438 Object doesn't support this property or method
+Image	CanRedo	error 438 Object doesn't support this property or method
+Image	CanUndo	error 438 Object doesn't support this property or method
+Image	Font	error 438 Object doesn't support this property or method
+Image	FontBold	error 438 Object doesn't support this property or method
+Image	FontItalic	error 438 Object doesn't support this property or method
+Image	FontName	error 438 Object doesn't support this property or method
+Image	FontSize	error 438 Object doesn't support this property or method
+Image	FontStrikethru	error 438 Object doesn't support this property or method
+Image	FontUnderline	error 438 Object doesn't support this property or method
+Image	FontWeight	error 438 Object doesn't support this property or method
+Image	InsideHeight	error 438 Object doesn't support this property or method
+Image	InsideWidth	error 438 Object doesn't support this property or method
+Image	ListCount	error 438 Object doesn't support this property or method
+Image	ListIndex	error 438 Object doesn't support this property or method
+Image	MouseIcon	error 438 Object doesn't support this property or method
+Image	Picture	Nothing
+Image	Text	error 438 Object doesn't support this property or method
+Image	TextLength	error 438 Object doesn't support this property or method
+Image	ActiveControl	error 438 Object doesn't support this property or method
+Image	DesignMode	error 438 Object doesn't support this property or method
+Image	Parent	UserForm UserForm1
+Image	Object	error 438 Object doesn't support this property or method
+Added	controls	14: Label1 TextBox1 ComboBox1 ListBox1 CheckBox1 OptionButton1 ToggleButton1 Frame1 CommandButton1 TabStrip1 MultiPage1 ScrollBar1 SpinButton1 Image1
+Changes	Left=5	Single 5
+Changes	Left=5.3	Single 5
+Changes	Left=-20	Single -20
+Changes	Left=x	error 13 Type mismatch Single -20
+Changes	Width=0	Single 0
+Changes	Width=-3	error 380 Invalid property value Single 0
+Changes	Width=100	Single 100
+Changes	Height=20	Single 20
+Changes	Text=abc	String abc
+Changes	MaxLength=2	Long 2
+Changes	MaxLength=-1	error 380 Invalid property value Long 2
+Changes	Text=abcdef	String abcdef
+Changes	MousePointer=55	error 380 Invalid property value Long 0
+Changes	BackColor=65535	Long 65535
+Changes	BackColor=x	error 13 Type mismatch Long 65535
+Changes	TabIndex=9	Integer 0
+Changes	TabIndex=0	Integer 0
+Changes	Visible=False	Boolean False
+Changes	Enabled=False	Boolean False
+Changes	MultiLine=True	Boolean True
+Changes	ScrollBars=2	Long 2
+Changes	ScrollBars=8	error 380 Invalid property value Long 2
+Changes	PasswordChar=*	String *
+Changes	TextAlign=2	Long 2
+Changes	TextAlign=9	error 380 Invalid property value Long 2
+Changes	SpecialEffect=0	Long 0
+Changes	SpecialEffect=4	error 380 Invalid property value Long 0
+Changes	BorderStyle=1	Long 1
+Changes	Name=Box2	String Box2
+Changes	Name=1x	error 40044 Application-defined or object-defined error String Box2
+Changes	Name=	error 40044 Application-defined or object-defined error String Box2
+Changes	Name=Box	String Box
+Changes	Tag=t	String t
+Changes	ControlTipText=tip	String tip
+Changes	ControlSource=Sheet1!A1	String Sheet1!A1
+Changes	ControlSource=nowhere	error 380 Invalid property value String Sheet1!A1
+Changes	HelpContextID=3	Long 3
+Changes	Value=True	Boolean True
+Changes	Value=0	Boolean False
+Changes	Value=5	error 94
+Changes	Value=x	error 94
+Changes	TripleState=True	Boolean True
+Changes	Caption=On	String On
+Changes	Accelerator=O	String O
+Changes	Accelerator=On	String O
+Changes	Alignment=0	Long 0
+Changes	Alignment=3	error 380 Invalid property value Long 0
+Changes	AutoSize=True	Boolean True
+Changes	Width	Single 30.75
+Changes	Height	Single 17.25
+Changes	Value	error 94 Invalid use of Null
+Changes	Min=10	Long 10
+Changes	Max=5	Long 5
+Changes	Value=7	Long 7
+Changes	Value=100	error 380 Invalid property value Long 7
+Changes	SmallChange=0	Long 0
+Changes	LargeChange=-1	Long -1
+Changes	Orientation=1	Long 1
+Changes	Orientation=5	error 380 Invalid property value Long 1
+Changes	Delay=0	Long 0
+Changes	Style=2	Long 2
+Changes	Style=1	error 380 Invalid property value Long 2
+Changes	Style=0	Long 0
+Changes	ColumnCount=3	Long 3
+Changes	ColumnCount=-2	error 380 Invalid property value Long 3
+Changes	ColumnWidths=50;60	String 49.95 pt;60 pt
+Changes	ColumnWidths=1 in;2 cm	String 72 pt;56.7 pt
+Changes	ColumnWidths=x	error 13 Type mismatch String 72 pt;56.7 pt
+Changes	ListRows=0	Long 0
+Changes	RowSource=Sheet1!A1:B3	String Sheet1!A1:B3
+Changes	Value=q	String q
+Changes	ListWidth=100	String 100 pt
+Changes	BoundColumn=2	Long 2
+Changes	TextColumn=7	Long 7
+Changes	Default=True	Boolean True
+Changes	Cancel=True	Boolean True
+Changes	Caption=Go & come	String Go & come
+Changes	FontBold=True	Boolean True
+Changes	FontName=Arial	String Arial
+Changes	FontSize=12	Currency 12
+Changes	FontSize=0	Currency 0
+Changes	FontName=No Such Font	String No Such Font
+Changes	WordWrap=True	Boolean True
+Changes	AutoSize=True	Boolean True
+Changes	PicturePosition=3	Long 3
+Changes	PicturePosition=99	error 380 Invalid property value Long 3
+Changes	Name	String No Such Font
+Changes	Size	Currency 0
+Changes	Bold	Boolean True
+Changes	Italic	Boolean False
+Changes	Underline	Boolean False
+Changes	Strikethrough	Boolean False
+Changes	Weight	Integer 700
+Changes	Charset	Integer 1
+Changes	font type	IFont
+Changes	Move(Integer 1, Integer 2, Integer 30)	Empty 
+Changes	Left	Single 1
+Changes	Top	Single 2
+Changes	Width	Single 30
+Changes	Height	Single 13.5
+Changes	ZOrder(Integer 1)	Empty 
+Changes	back	5: Box Tick Bar Combo Push
+Changes	ZOrder(Integer 0)	Empty 
+Changes	front	5: Box Tick Bar Combo Push
+Changes	SetFocus()	Empty 
+Inside	all	9: Box Tick Bar Combo Push Holder Inner Outer OptionButton1
+Inside	frame	2: Inner OptionButton1
+Inside	parents	Frame Holder UserForm UserForm1
+Inside	InsideWidth	Single 213
+Inside	InsideHeight	Single 141
+Pages	pages	2: Page1 Page2
+Pages	Add()	Page Page3
+Pages	Add(String Extra, String Third, Integer 0)	Page Extra
+Pages	Add(String Extra)	Page Extra
+Pages	pages more	5: Extra Page1 Page2 Page3 Extra
+Pages	Value	Long 1
+Pages	SelectedItem	Page Page1
+Pages	Name	String Extra
+Pages	Caption	String Third
+Pages	Index	Long 0
+Pages	Accelerator	String 
+Pages	ControlTipText	String 
+Pages	Visible	Boolean True
+Pages	Enabled	Boolean True
+Pages	Tag	String 
+Pages	Parent	MultiPage Many
+Pages	InsideWidth	Single 141
+Pages	InsideHeight	Single 90.75
+Pages	Controls	Controls count 0
+Pages	Caption=First	String First
+Pages	Visible=False	Boolean False
+Pages	Enabled=False	Boolean False
+Pages	Accelerator=F	String F
+Pages	Index=1	Long 1
+Pages	all with pages	11: Box Tick Bar Combo Push Holder Inner Outer OptionButton1 Many OnPage
+Pages	Remove(Integer 0)	Empty 
+Pages	Remove(String Nothing)	error 13 Type mismatch
+Pages	pages less	4: Extra Page2 Page3 Extra
+Pages	Value=1	Long 1
+Pages	Value=9	error 380 Invalid property value Long 1
+Pages	Style=1	Long 1
+Pages	MultiRow=True	Boolean True
+Pages	TabOrientation=2	Long 2
+Tabs	tabs	2: Tab1 Tab2
+Tabs	Add()	Tab Tab3
+Tabs	Add(String Own, String Last)	Tab Own
+Tabs	tabs more	4: Tab1 Tab2 Tab3 Own
+Tabs	Name	String Tab1
+Tabs	Caption	String Tab1
+Tabs	Index	Long 0
+Tabs	Accelerator	String 
+Tabs	ControlTipText	String 
+Tabs	Visible	Boolean True
+Tabs	Enabled	Boolean True
+Tabs	Tag	String 
+Tabs	Caption=One	String One
+Tabs	Visible=False	Boolean False
+Tabs	Name=Uno	String Uno
+Tabs	Item(Integer 9)	error 5 Invalid procedure call or argument
+Tabs	Remove(Integer 1)	Empty 
+Tabs	tabs less	3: Uno Tab3 Own
+Errors	Item(Integer 99)	error 5 Invalid procedure call or argument
+Errors	Item(Integer -1)	error 5 Invalid procedure call or argument
+Errors	Item(String Nothing)	error 5 Invalid procedure call or argument
+Errors	Remove(String Nothing)	error 13 Type mismatch
+Errors	Add(String Forms.Nothing.1)	error 429 ActiveX component can't create object
+Errors	Add(String Forms.Label.1, String Outer)	error 440 Automation error
+Errors	Add(String Forms.Label.1, String 1x)	error 40044 Application-defined or object-defined error
+Errors	Add(String Forms.Label.1, String Unseen, Boolean False)	Label Unseen
+Errors	Remove(String Unseen)	error 13 Type mismatch
+Errors	Remove(String Outer)	error 13 Type mismatch
+Errors	Remove(String Holder)	error 13 Type mismatch
+Errors	Remove(String OnPage)	error 13 Type mismatch
+Errors	left over	13: Box Tick Bar Combo Push Holder Inner Outer OptionButton1 Many OnPage Strip Unseen
+Errors	Clear()	Empty 
+Errors	cleared	0:
+Files	Name=Asked	error 75 Path/File access error String UserForm1
+Files	Caption=A "quoted" one	String A "quoted" one
+Files	Width=200	Single 200
+Files	Height=100	Single 100
+Files	StartUpPosition=2	Integer 2
+Files	ShowModal=False	Boolean False
+Files	Tag=x	String x
+Files	frm	VERSION 5.00\nBegin {C62A69F0-16DC-11CE-9E98-00AA00574A4F} UserForm1 \n   Caption         =   "A ""quoted"" one"\n   ClientHeight    =   1410\n   ClientLeft      =   120\n   ClientTop       =   465\n   ClientWidth     =   3765\n   OleObjectBlob   =   "Asked.frx":0000\n   ShowModal       =   0   'False\n   StartUpPosition =   2  'CenterScreen\n   Tag             =   "x"\nEnd\nAttribute VB_Name = "UserForm1"\nAttribute VB_GlobalNameSpace = False\nAttribute VB_Creatable = False\nAttribute VB_PredeclaredId = True\nAttribute VB_Exposed = False\nPrivate Sub Fine_Click()\nEnd Sub\n
+Files	came back	UserForm1 3 3 1 A "quoted" one 200.25
+Use	before	0
+Use	type	UserForm1
+Use	Name	String UserForm1
+Use	Caption	String Temporary
+Use	Seen	Long 7
+Use	Visible	Boolean False
+Use	controls	1: Start
+Use	loaded	1
+Use	change	error -2147467259 Method 'Properties' of object '_VBComponent' failed
+Use	designer while loaded	Nothing
+Use	unloaded	0
+Use	no such form	error 424 Object required
+Windows	ActiveCodePane	error 438 Object doesn't support this property or method
+Windows	SelectedVBComponent	VBComponent UserForm1
+Windows	ActiveWindow	error 438 Object doesn't support this property or method
+Windows	Version	String 7.01
+Windows	HasOpenDesigner	Boolean False
+Windows	Designer	Nothing
+Windows	DesignerWindow	error 438 Object doesn't support this property or method
+Windows	DesignerWindow()	Nothing
+Windows	HasOpenDesigner	Boolean True
+Windows	Caption	String forms1.xlsm - UserForm1 (UserForm)
+Windows	Type	Long 1
+Windows	Visible	Boolean False
+Windows	WindowState	Long 0
+Windows	HasOpenDesigner	Boolean True
+Windows	Activate()	Empty 
+Windows	HasOpenDesigner	Boolean True
+Windows	ActiveCodePane	error 438 Object doesn't support this property or method
+Windows	SelectedVBComponent	VBComponent UserForm1
+Windows	ActiveWindow	error 438 Object doesn't support this property or method
+Windows	Close()	Empty 
+Windows	HasOpenDesigner	Boolean False
+Windows	Show()	Empty 
+Windows	ActiveCodePane	error 438 Object doesn't support this property or method
+Windows	SelectedVBComponent	VBComponent Sheet1
+Windows	ActiveWindow	error 438 Object doesn't support this property or method
+Windows	pane	Module1
+Windows	TopLine	Long 1
+Windows	CountOfVisibleLines	Long 42
+Windows	CodePaneView	Long 1
+Windows	TopLine=3	Long 1
+Windows	TopLine=0	error 5 Invalid procedure call or argument Long 1
+Windows	TopLine=500	Long 1
+Windows	Caption	String Module1 (Code)
+Windows	Type	Long 0
+Windows	Visible	Boolean False
+Windows	WindowState	Long 2
+Windows	LinkedWindowFrame	Nothing
+Windows	WindowState=0	Long 0
+Windows	Left=5	Long 5
+Windows	Top=6	Long 6
+Windows	Width=300	Long 300
+Windows	Height=200	Long 200
+Windows	WindowState=2	Long 2
+Windows	WindowState=7	error 440 Automation error Long 2
+Windows	Visible=False	Boolean False
+Windows	Count	error 5 Invalid procedure call or argument
+Windows	Parent	error 5 Invalid procedure call or argument
+Windows	Close()	Empty 
+Windows	ActiveCodePane	Nothing
+Windows	Caption	String Microsoft Visual Basic for Applications
+Windows	Type	Long 12
+Windows	LinkedWindowFrame	Nothing
+Windows	ReferencesEvents	error 450 Wrong number of arguments or invalid property assignment
+Windows	CommandBarEvents	error 450 Wrong number of arguments or invalid property assignment
+Windows	events	Events Unknown
+Windows	active project	set
+Windows	build file put	Other.dll
+Windows	MakeCompiledFile()	error 748 Application-defined or object-defined error
+Windows	Add(Integer 101)	error 440 Automation error
+Windows	Remove(VBProject VBAProject)	error 440 Automation error

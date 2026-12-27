@@ -1,0 +1,160 @@
+# A form with a button, as macros build one | UserForm1 3 Temporary 200 3|CommandButton1 Click Me 60 40 72 24 True|1
+    Dim TempForm As Object, NewButton As Object
+    Set TempForm = ThisWorkbook.VBProject.VBComponents.Add(3)
+    With TempForm
+        .Properties("Caption") = "Temporary"
+        .Properties("Width") = 200
+        .Properties("Height") = 100
+    End With
+    Set NewButton = TempForm.Designer.Controls.Add("forms.CommandButton.1")
+    With NewButton
+        .Caption = "Click Me"
+        .Left = 60
+        .Top = 40
+    End With
+    With TempForm.CodeModule
+        .InsertLines .CountOfLines + 1, "Sub CommandButton1_Click()" & vbCrLf & "Unload Me" & vbCrLf & "End Sub"
+    End With
+    r = TempForm.Name & " " & TempForm.Type & " " & TempForm.Properties("Caption") & " " & TempForm.Properties("Width")
+    r = r & " " & TempForm.CodeModule.CountOfLines & "|"
+    r = r & NewButton.Name & " " & NewButton.Caption & " " & NewButton.Left & " " & NewButton.Top & " " & NewButton.Width & " " & NewButton.Height & " " & NewButton.Visible & "|"
+    r = r & TempForm.Designer.Controls.Count
+# Controls in typed variables | TextBox:TextBox1:5 Frame:Holder:0 OptionButton:OptionButton1:7 |3 1 Holder UserForm
+    Dim f As VBIDE.VBComponent, t As MSForms.TextBox, c As MSForms.Control, h As MSForms.Frame, o As MSForms.OptionButton
+    Set f = ThisWorkbook.VBProject.VBComponents.Add(3)
+    Set t = f.Designer.Controls.Add("Forms.TextBox.1")
+    t.Left = 5: t.Text = "Start"
+    Set h = f.Designer.Controls.Add("Forms.Frame.1", "Holder", True)
+    Set o = h.Controls.Add("Forms.OptionButton.1")
+    o.Left = 7: o.Value = True
+    For Each c In f.Designer.Controls
+        r = r & TypeName(c) & ":" & c.Name & ":" & c.Left & " "
+    Next c
+    r = r & "|" & f.Designer.Controls.Count & " " & h.Controls.Count & " " & o.Parent.Name & " " & TypeName(h.Parent)
+# Fonts, lists, tabs and pages | Arial 12 True|50 pt;60 pt 2|2 Page1 Page2 3 Extra Third 2|3 Tab3 Last|Extra
+    Dim f As Object, l As Object, m As Object, s As Object, p As Object
+    Set f = ThisWorkbook.VBProject.VBComponents.Add(3).Designer
+    Set l = f.Controls.Add("Forms.ListBox.1")
+    l.Font.Name = "Arial": l.Font.Size = 12: l.Font.Bold = True
+    r = l.Font.Name & " " & l.Font.Size & " " & l.Font.Bold & "|"
+    l.ColumnCount = 2: l.ColumnWidths = "50;60"
+    r = r & l.ColumnWidths & " " & l.ColumnCount & "|"
+    Set m = f.Controls.Add("Forms.MultiPage.1")
+    r = r & m.Pages.Count & " " & m.Pages(0).Name & " " & m.Pages(1).Caption
+    Set p = m.Pages.Add("Extra", "Third")
+    r = r & " " & m.Pages.Count & " " & p.Name & " " & p.Caption & " " & p.Index & "|"
+    Set s = f.Controls.Add("Forms.TabStrip.1")
+    s.Tabs.Add , "Last"
+    r = r & s.Tabs.Count & " " & s.Tabs(2).Name & " " & s.Tabs(2).Caption & "|"
+    p.Controls.Add "Forms.Label.1", "Inside"
+    r = r & f.Controls("Inside").Parent.Name
+# A form goes to files and comes back | Dialog1 2 Hello OK|ThisWorkbook:Dialog1:
+    Dim f As Object, c As Object, n As Long
+    Set f = ThisWorkbook.VBProject.VBComponents.Add(3)
+    f.Name = "Dialog1"
+    f.Properties("Caption") = "Hello"
+    f.Designer.Controls.Add("Forms.CommandButton.1", "Fine").Caption = "OK"
+    f.Designer.Controls.Add "Forms.TextBox.1"
+    f.Export "C:\Users\Browser\Documents\Dialog1.frm"
+    ThisWorkbook.VBProject.VBComponents.Remove f
+    Set f = ThisWorkbook.VBProject.VBComponents.Import("C:\Users\Browser\Documents\Dialog1.frm")
+    r = f.Name & " " & f.Designer.Controls.Count & " " & f.Designer.Caption & " " & f.Designer.Controls("Fine").Caption & "|"
+    For Each c In ThisWorkbook.VBProject.VBComponents
+        If c.Type = 3 Or c.Name = "ThisWorkbook" Then r = r & c.Name & ":"
+    Next c
+# Controls go away and change their names | 440|Second 1|5|0
+    Dim f As Object
+    Set f = ThisWorkbook.VBProject.VBComponents.Add(3).Designer
+    f.Controls.Add "Forms.Label.1", "First"
+    f.Controls.Add "Forms.Label.1", "Other"
+    On Error Resume Next
+    f.Controls("Other").Name = "First"
+    r = Err.Number & "|": Err.Clear
+    f.Controls("Other").Name = "Second"
+    f.Controls.Remove "First"
+    r = r & f.Controls(0).Name & " " & f.Controls.Count & "|"
+    Debug.Print f.Controls("First").Name
+    r = r & Err.Number & "|"
+    f.Controls.Clear
+    r = r & f.Controls.Count
+# A macro uses the form that it just made | Temporary 1 Go 7 1|2|0
+    Dim f As Object, w As Object
+    Set f = ThisWorkbook.VBProject.VBComponents.Add(3)
+    f.Properties("Caption") = "Temporary"
+    f.Designer.Controls.Add("Forms.CommandButton.1", "Start").Caption = "Go"
+    f.CodeModule.AddFromString "Public Seen As Long" & vbCrLf & "Private Sub UserForm_Initialize()" & vbCrLf & "Seen = 7" & vbCrLf & "End Sub" & vbCrLf & _
+        "Public Function Twice(ByVal n As Long) As Long" & vbCrLf & "Twice = 2 * n" & vbCrLf & "End Function"
+    Set w = VBA.UserForms.Add(f.Name)
+    r = w.Caption & " " & w.Controls.Count & " " & w.Controls("Start").Caption & " " & w.Seen & " " & UserForms.Count & "|" & w.Twice(1) & "|"
+    Unload w
+    Set w = Nothing
+    ThisWorkbook.VBProject.VBComponents.Remove f
+    r = r & UserForms.Count
+# The windows and panes of the editor | Module2 (Code) 0 False|5 True|Module2 Module2|1 1|2|Nothing 0 0|True True|(UserForm)
+    Dim v As Object, m As Object, w As Object, f As Object, b As Boolean
+    Set v = Application.VBE
+    Set m = ThisWorkbook.VBProject.VBComponents.Add(1)
+    m.Name = "Module2"
+    m.CodeModule.AddFromString "Sub A()" & vbCrLf & vbCrLf & vbCrLf & "End Sub"
+    Set w = m.CodeModule.CodePane.Window
+    r = w.Caption & " " & w.Type & " " & v.MainWindow.Visible & "|"
+    w.Left = 5: b = w.VBE Is Nothing
+    r = r & w.Left & " " & (Not b) & "|"
+    m.CodeModule.CodePane.Show
+    r = r & v.ActiveCodePane.CodeModule.Name & " " & v.SelectedVBComponent.Name & "|"
+    m.CodeModule.CodePane.TopLine = 3
+    r = r & m.CodeModule.CodePane.TopLine & " " & m.CodeModule.CodePane.CodePaneView & "|"
+    w.WindowState = 2
+    r = r & w.WindowState & "|" & TypeName(w.LinkedWindowFrame) & " " & v.MainWindow.LinkedWindows.Count & " " & v.AddIns.Count & "|"
+    Set f = ThisWorkbook.VBProject.VBComponents.Add(3)
+    b = f.HasOpenDesigner
+    f.Activate
+    r = r & f.HasOpenDesigner & " " & b & "|"
+    Set v.ActiveVBProject = ThisWorkbook.VBProject
+    r = r & Mid(f.DesignerWindow.Caption, InStr(f.DesignerWindow.Caption, "("))
+# Typed controls where the project has forms of its own | TextBox 3 Label1
+    Dim f As Object, m As Object
+    Set f = ThisWorkbook.VBProject.VBComponents.Add(3)
+    Set m = ThisWorkbook.VBProject.VBComponents.Add(1)
+    m.CodeModule.AddFromString "Function Typed() As String" & vbCrLf & "Dim t As MSForms.TextBox, c As MSForms.Control, l As MSForms.Label, d As MSForms.UserForm" & vbCrLf & _
+        "Set d = ThisWorkbook.VBProject.VBComponents(""" & f.Name & """).Designer" & vbCrLf & _
+        "Set l = d.Controls.Add(""Forms.Label.1"")" & vbCrLf & _
+        "Set t = d.Controls.Add(""Forms.TextBox.1"")" & vbCrLf & "t.Left = 3" & vbCrLf & "Set c = l" & vbCrLf & _
+        "Typed = TypeName(t) & "" "" & t.Left & "" "" & c.Name" & vbCrLf & "End Function"
+    r = Application.Run("Typed")
+# The controls of a form that the macro made, one by one | 3
+    Dim f As Object, w As Object, x As Variant, n As Long
+    Set f = ThisWorkbook.VBProject.VBComponents.Add(3)
+    f.Designer.Controls.Add "Forms.TextBox.1"
+    f.Designer.Controls.Add "Forms.Label.1"
+    Set w = UserForms.Add(f.Name)
+    For Each x In w.Controls
+        n = n + 1
+    Next x
+    If w.Controls(0) Is w.Controls(0) Then n = n + 1
+    r = n
+    Unload w
+# A form of the project that a macro draws again | First 0|Second 1 UserForm1 1|0
+    Dim f As Object, m As Object
+    Set f = ThisWorkbook.VBProject.VBComponents.Add(3)
+    f.Properties("Caption") = "First"
+    Set m = ThisWorkbook.VBProject.VBComponents.Add(1)
+    m.CodeModule.AddFromString "Function Redraws() As String" & vbCrLf & "Dim w As Object, own As UserForm1" & vbCrLf & _
+        "Set own = UserForms.Add(""UserForm1""): Redraws = own.Caption & "" "" & own.Controls.Count: Unload own" & vbCrLf & _
+        "With ThisWorkbook.VBProject.VBComponents(""UserForm1"")" & vbCrLf & ".Properties(""Caption"") = ""Second""" & vbCrLf & _
+        ".Designer.Controls.Add ""Forms.Label.1""" & vbCrLf & "End With" & vbCrLf & _
+        "Set w = UserForms.Add(""UserForm1"")" & vbCrLf & "Redraws = Redraws & ""|"" & w.Caption & "" "" & w.Controls.Count & "" "" & TypeName(w) & "" "" & UserForms.Count" & vbCrLf & _
+        "Unload w: Redraws = Redraws & ""|"" & UserForms.Count" & vbCrLf & "End Function"
+    r = Application.Run("Redraws")
+# A page and a tab get another place | Page2 Page1 1|Tab2 Tab1|380
+    Dim p As Object, t As Object
+    With ThisWorkbook.VBProject.VBComponents.Add(3).Designer.Controls
+        Set p = .Add("Forms.MultiPage.1"): Set t = .Add("Forms.TabStrip.1")
+    End With
+    p.Pages(0).Index = 1
+    r = p.Pages(0).Name & " " & p.Pages(1).Name & " " & p.Pages("Page1").Index
+    t.Tabs(0).Index = 1
+    r = r & "|" & t.Tabs(0).Name & " " & t.Tabs(1).Name
+    On Error Resume Next
+    p.Pages(0).Index = 7
+    r = r & "|" & Err.Number

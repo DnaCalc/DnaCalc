@@ -485,7 +485,7 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, first: WPARAM, s
     if message == WM_NCCREATE {
         let made = unsafe { &*(second.0 as *const CREATESTRUCTW) };
         let pane = made.lpCreateParams.cast::<Pane>();
-        unsafe { SetWindowLongPtrW(window, GWLP_USERDATA, pane as isize) };
+        unsafe { SetWindowLongPtrW(window, GWLP_USERDATA, pane as _) };
         unsafe { &*pane }.window.set(window);
     }
     let own = unsafe { GetWindowLongPtrW(window, GWLP_USERDATA) } as *const Pane;

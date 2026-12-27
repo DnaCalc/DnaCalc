@@ -2349,6 +2349,75 @@ End Sub
     assert_eq!(book.shown(2), 22.0);
 }
 
+/// A link follows an open workbook after the copy for a recovery too, which keeps only what the formulas read.
+#[test]
+fn a_link_follows_on_after_the_workbook_was_kept_for_a_recovery() {
+    use calc_doc_model::{Axis, AxisChange, AxisEdit};
+    let runtime = HostRuntime::new();
+    let open = |name: &str| {
+        let bytes = Arc::new(MemorySource::new(calc_host::blank_package()));
+        let session = HostSession::open_named(bytes, &OpenPolicy::default(), HostOptions::default(), name).unwrap();
+        let session = Rc::new(RefCell::new(session));
+        let issued = runtime.adopt(session.clone());
+        let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
+        let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        page.welcome().unwrap();
+        (session, host, page)
+    };
+    let (source, _source_host, _source_page) = open("source.xlsx");
+    let sheet = source.borrow().host().sheets()[0].id();
+    let enter = |session: &Rc<RefCell<HostSession>>, row, column, text: &str| {
+        let sheet = session.borrow().host().sheets()[0].id();
+        let at = calc_host::value::CellKey::new(sheet, row, column).unwrap();
+        assert!(session.borrow_mut().dispatch(calc_host::SkinIntent::EnterCell { at, text: text.into() }).accepted());
+    };
+    let name = |name: &str| {
+        let name = calc_doc_model::SheetName::new(calc_host::value::ExcelText::from_interop_assignment(name)).unwrap();
+        let edit = calc_host::CellEdit::Sheet(calc_doc_model::SheetEdit::Rename { sheet, name });
+        assert!(source.borrow_mut().dispatch(calc_host::SkinIntent::Edit { edits: vec![edit] }).accepted());
+    };
+    let row = |change| {
+        let edit = calc_host::CellEdit::Axis(AxisEdit::new(sheet, Axis::Rows, change, 1, 1).unwrap());
+        assert!(source.borrow_mut().dispatch(calc_host::SkinIntent::Edit { edits: vec![edit] }).accepted());
+    };
+    enter(&source, 3, 1, "3");
+    name("Data");
+
+    // The first change of the source is a structural one, in a workbook of its own each time.
+    for first in ["row", "name"] {
+        let (link, host, page) = open(&format!("{first}.xlsx"));
+        let data = source.borrow().host().sheets()[0].name().text().to_string_lossy();
+        enter(&link, 1, 1, &format!("=[source.xlsx]{data}!A3"));
+        let shown = |formula: &str, value: &str| {
+            told(&page);
+            let sheet = link.borrow().host().sheets()[0].id();
+            let at = calc_host::value::CellKey::new(sheet, 1, 1).unwrap();
+            assert_eq!(calc_host::shown_formula(link.borrow().host().model(), at).as_deref(), Some(formula), "{first}");
+            let key = Key(calc_skin::grid::Sheet::of(sheet).0, calc_skin::grid::Sheet::of(sheet).1, 1, 1);
+            let interest = calc_skin::Interest::Area(calc_skin::grid::Area(key, key));
+            let answer = page.ask(WorkbookQuery::Cells { interest }, BUDGET).unwrap();
+            assert_eq!(answer.body["cells"][0]["text"], *value, "{first}: {formula}");
+            host.copy_for_recovery().expect("a copy");
+        };
+        shown("=[source.xlsx]Data!A3", "3");
+        if first == "row" {
+            row(AxisChange::Insert);
+            shown("=[source.xlsx]Data!A4", "3");
+            enter(&source, 4, 1, "40");
+            shown("=[source.xlsx]Data!A4", "40");
+            for _ in 0..2 {
+                assert!(source.borrow_mut().dispatch(calc_host::SkinIntent::Undo).accepted());
+            }
+            shown("=[source.xlsx]Data!A3", "3");
+        } else {
+            name("Other");
+            shown("=[source.xlsx]Other!A3", "3");
+            enter(&source, 3, 1, "30");
+            shown("=[source.xlsx]Other!A3", "30");
+        }
+    }
+}
+
 /// dc-mlgfi: what one window copies, another workbook's window pastes with its formulas, links, formats and Undo; what it
 /// cuts moves, and both workbooks read it where it went. Each workbook takes back its own part.
 #[test]
@@ -2499,4 +2568,42 @@ fn dc_mlgfi__a_window_pastes_what_the_window_of_another_workbook_copied_or_cut()
         let again = HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
         assert_eq!(tables(&again), expected, "saved and opened again");
     }
+
+    // A note and a comment with its reply move too, though the other workbook has a comment of its own (dc-5mava).
+    let review = |session: &Rc<RefCell<HostSession>>, row, threaded, parent, author: &str, text: &str| {
+        let sheet = session.borrow().host().sheets()[0].id();
+        let at = calc_host::value::CellKey::new(sheet, row, 1).unwrap();
+        let action = calc_host::ReviewAction::Create { parent, threaded, author: author.into(), text: text.into(), timestamp: "2026-12-27T00:00:00Z".into() };
+        let revision = session.borrow().host().revision().get();
+        let made = session.borrow_mut().dispatch(calc_host::SkinIntent::Command(calc_host::WorkbookCommand::ReviewAction { at, revision, action }));
+        assert!(made.accepted(), "{:?}", made.error);
+    };
+    review(&first, 31, true, None, "Ann", "Is this right?");
+    review(&first, 31, true, Some(0), "Cas", "It is");
+    review(&first, 32, false, None, "Ann", "A note");
+    review(&second, 31, true, None, "Bea", "Stays");
+    mark(&one);
+    mark(&two);
+    let notes = |session: &HostSession| {
+        let sheet = session.host().sheets()[0].id();
+        let notes = session.host().model().definitions().review_notes(sheet).iter().filter(|note| !note.compatibility)
+            .map(|note| (note.at.row(), note.at.column(), note.author.clone(), note.text.clone())).collect::<std::collections::BTreeSet<_>>();
+        notes
+    };
+    let (home, before) = (notes(&first.borrow()), notes(&second.borrow()));
+    assert_eq!((home.len(), before.len()), (3, 1));
+    one.run(Operation::CutCells { workbook: stamp(&one).workbook, copy: 10, from: area(from, 31, 1, 32, 1) }).unwrap();
+    mark(&two);
+    two.run(Operation::PasteCut { workbook: there, to: area(to, 31, 4, 31, 4) }).unwrap();
+    let moved = home.iter().map(|(row, _, author, text)| (*row, 4, author.clone(), text.clone())).chain(before.clone()).collect();
+    for (session, expected) in [(&first, Default::default()), (&second, moved)] {
+        assert_eq!(notes(&session.borrow()), expected);
+        let mut bytes = Vec::new();
+        session.borrow_mut().save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        let again = HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        assert_eq!(notes(&again), expected, "saved and opened again");
+    }
+    two.run(Operation::Undo).unwrap();
+    one.run(Operation::Undo).unwrap();
+    assert_eq!((notes(&first.borrow()), notes(&second.borrow())), (home, before));
 }

@@ -1,7 +1,7 @@
 //! Define Name (Formulas > Define Name, and the cell menu): Excel's New Name dialog over the
 //! selection, defining one name in one edit.
 
-use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
+use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Picks, Spec, State, Tab, Target};
 use crate::{Live, Session};
 use calc_skin::address::quoted_sheet;
 use calc_skin::grid::{Area, Key};
@@ -32,7 +32,7 @@ pub static FAMILY: Family = Family {
                 Field::new(NAME, "&Name:", Kind::Edit { max_length: 255 }),
                 Field::new(SCOPE, "&Scope:", Kind::DropDown(Vec::new())),
                 Field::new(COMMENT, "&Comment:", Kind::Multiline { max_length: 255 }),
-                Field::new(REFERS_TO, "&Refers to:", Kind::Edit { max_length: 8_192 }),
+                Field::new(REFERS_TO, "&Refers to:", Kind::Edit { max_length: 8_192 }).picks(Picks::Formula),
             ],
         }],
     },

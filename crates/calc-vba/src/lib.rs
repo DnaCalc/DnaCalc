@@ -34,6 +34,7 @@ mod projection;
 mod recordset;
 pub mod run_values;
 mod runtime;
+mod stand_in;
 pub mod typelib_table;
 mod virtual_fs;
 pub use dialog::{

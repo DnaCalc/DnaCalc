@@ -27,6 +27,16 @@ if (program) {
   const colors = ["--dna-paper", "--dna-ink", "--dna-accent"].map(name => style.getPropertyValue(name).trim());
   const system = document.documentElement.hasAttribute("data-dna-theme") ? [] : [matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"];
   program.postMessage(`desktop:look-at-start:${[...colors, ...system].join(" ")}`);
+  // How high a task pane beside the sheet is. An add-in can ask before the first one is drawn.
+  const measure = () => {
+    const stage = document.querySelector(".dna-book-stage");
+    if (!stage) return void setTimeout(measure, 500);
+    new ResizeObserver(() => {
+      const { height } = stage.getBoundingClientRect();
+      if (height > 0) program.postMessage(`desktop:pane-room:${Math.round(height)}`);
+    }).observe(stage);
+  };
+  measure();
 }
 // A slow first start says what it waits for. A program has its files with it.
 if (!window.__dnacalcNative) {

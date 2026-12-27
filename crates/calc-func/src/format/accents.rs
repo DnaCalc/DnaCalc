@@ -38,6 +38,12 @@ pub(super) fn letter(c: char) -> Option<char> {
     if c.is_ascii() { None } else { token(c).filter(|c| "dmynhs".contains(c.to_ascii_lowercase())) }
 }
 
+/// Whether `c` is `letter` with a mark or in the other case.
+pub(super) fn marks(c: char, letter: char) -> bool {
+    let weights = |c: char| (c <= '\u{ffff}').then(|| text_bucket(c.encode_utf16(&mut [0; 2])))?;
+    weights(c).is_some_and(|weight| weights(letter) == Some(weight))
+}
+
 /// `shown` with the exponent's letter and the percent sign as `code` writes them: "0.00\u{c9}+00" writes 1.50\u{c9}+00.
 pub(super) fn as_written(shown: String, code: &str) -> String {
     if code.is_ascii() {
@@ -137,7 +143,10 @@ pub(super) fn plain(code: &str, decimal: char, group: Option<char>) -> Result<Co
                 date = own != ';' && (date || "dmyhs".contains(own.to_ascii_lowercase()));
                 out.push(own);
             }
-            None => out.push(c),
+            None => {
+                date |= super::thai_letters::field(c).is_some();
+                out.push(c);
+            }
         }
         at += taken;
     }

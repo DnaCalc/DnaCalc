@@ -1,6 +1,6 @@
 //! Advanced Filter: the rows of a list that meet a range of criteria, shown in place or copied elsewhere.
 
-use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
+use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Picks, Spec, State, Tab, Target};
 use crate::{Live, Watch};
 use calc_skin::grid::{Area, Sheet};
 use calc_skin::{Change, ModelChange, WorkbookId, query};
@@ -52,9 +52,9 @@ pub(super) static FAMILY: Family = Family {
                     Choice::new("in-place", "&Filter the list, in-place"),
                     Choice::new(COPY, "C&opy to another location"),
                 ])),
-                Field::new(LIST, "&List range:", Kind::Edit { max_length: 255 }),
-                Field::new(CRITERIA, "&Criteria range:", Kind::Edit { max_length: 255 }),
-                Field::new(TO, "Copy &to:", Kind::Edit { max_length: 255 }),
+                Field::new(LIST, "&List range:", Kind::Edit { max_length: 255 }).picks(Picks::Cells),
+                Field::new(CRITERIA, "&Criteria range:", Kind::Edit { max_length: 255 }).picks(Picks::Cells),
+                Field::new(TO, "Copy &to:", Kind::Edit { max_length: 255 }).picks(Picks::Cells),
                 Field::new(UNIQUE, "Unique &records only", Kind::Check),
             ],
         }],
@@ -88,7 +88,7 @@ pub(super) static FAMILY: Family = Family {
     press: Family::unlinked,
     act: |_, _, _| {},
     commit: |state, target| {
-        let range = |field| super::parse_range(state.text(field), target.sheet).ok_or_else(|| "Reference isn't valid.".to_owned());
+        let range = |field| state.area(field, target.sheet).ok_or_else(|| "Reference isn't valid.".to_owned());
         let list = range(LIST)?;
         let criteria = if state.text(CRITERIA).trim().is_empty() { None } else { Some(range(CRITERIA)?) };
         let to = if state.choice(ACTION) == Some(COPY) { Some(range(TO)?) } else { None };
