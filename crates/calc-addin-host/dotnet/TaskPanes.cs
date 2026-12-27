@@ -18,6 +18,8 @@ using System.Runtime.Loader;
 using System.Text.Json;
 using ExcelDna.Integration;
 using Microsoft.Office.Interop.Excel;
+// Excel has a type of this name too, for smart tags.
+using Action = System.Action;
 
 namespace DnaCalc.ComAddIns
 {
