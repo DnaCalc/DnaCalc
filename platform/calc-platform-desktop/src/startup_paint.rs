@@ -5,7 +5,7 @@
 //! browser, a display adapter or its driver is another ([`remembered`]).
 
 use crate::shell::{client_size, pump_pending};
-use crate::start_look::{StartLook, place};
+use crate::start_look::{Rgb, StartLook, place};
 use std::{
     cell::{Cell, RefCell},
     path::Path,
@@ -55,7 +55,8 @@ pub(super) fn check(
     view: &ICoreWebView2,
     parent: HWND,
     look: &StartLook,
-    sync_parent: impl Fn(),
+    // Whether the browser shows yet.
+    sync_parent: impl Fn() -> bool,
 ) -> Result<Paint, String> {
     let ready = Rc::new(Cell::new(None));
     let gpu = Rc::new(RefCell::new(None));
@@ -91,7 +92,7 @@ pub(super) fn check(
     result
 }
 
-fn observe(parent: HWND, look: &StartLook, ready: &Cell<Option<f64>>, sync_parent: &impl Fn()) -> Paint {
+fn observe(parent: HWND, look: &StartLook, ready: &Cell<Option<f64>>, sync_parent: &impl Fn() -> bool) -> Paint {
     let deadline = Instant::now() + PROBE_LIMIT;
     let mut missing_since = None;
     loop {
@@ -99,8 +100,7 @@ fn observe(parent: HWND, look: &StartLook, ready: &Cell<Option<f64>>, sync_paren
         if unsafe { IsWindow(parent) } == 0 {
             return Paint::WindowClosed;
         }
-        sync_parent();
-        if let Some(scale) = ready.get() {
+        if let (true, Some(scale)) = (sync_parent(), ready.get()) {
             // A hidden window (a COM-started program, dc-4ov5z) shows no pixels to compare.
             if !on_input_desktop() || unsafe { IsWindowVisible(parent) } == 0 {
                 return Paint::Unobservable;
@@ -173,15 +173,22 @@ fn screen_paint(parent: HWND, look: &StartLook, scale: f64) -> Option<bool> {
         if pixels.contains(&CLR_INVALID) {
             return None;
         }
-        Some(matches_rgb(pixels[0], look.accent) && matches_rgb(pixels[1], look.track()))
+        Some(shows_bar(pixels, look))
     }
 }
 
-fn matches_rgb(color: u32, expected: [u8; 3]) -> bool {
-    expected
-        .into_iter()
-        .enumerate()
-        .all(|(index, channel)| ((color >> (index * 8)) as u8).abs_diff(channel) <= 15)
+/// Whether two pixels of the screen are the filled part of the bar and its other part. Each has to be nearer to its own
+/// color than to the picture's others. The colors themselves come out different where the display has a color profile of
+/// its own: on the PC of dc-yzv7z the browser's (49, 137, 149) is (67, 138, 148) on the screen.
+fn shows_bar(pixels: [u32; 2], look: &StartLook) -> bool {
+    let (filled, track) = (look.accent, look.track());
+    let is = |pixel: u32, wanted: Rgb| {
+        let distance = |color: Rgb| -> i32 {
+            (0..3).map(|at| (i32::from((pixel >> (at * 8)) as u8) - i32::from(color[at])).pow(2)).sum()
+        };
+        [filled, track, look.ground].into_iter().filter(|color| *color != wanted).all(|other| distance(wanted) < distance(other))
+    };
+    is(pixels[0], filled) && is(pixels[1], track)
 }
 
 /// How the browser of a profile gets its picture onto the screen.
@@ -192,7 +199,9 @@ pub(super) enum Works {
     InSoftware,
 }
 
-const FILE: &str = "dna-start-paint";
+/// Its name was `dna-start-paint` until 27 December 2026. Those answers don't count: some say "in software" only because
+/// the display had a color profile.
+const FILE: &str = "dna-start-screen";
 
 /// What an earlier check found out about this browser on this machine's display adapters.
 pub(super) fn remembered(profile: &Path) -> Option<Works> {
@@ -267,6 +276,23 @@ fn machine() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Native-only: pixels as Windows gives them.
+    #[test]
+    fn the_bar_is_known_by_colors_that_a_display_changed() {
+        let pixel = |[r, g, b]: Rgb| u32::from_le_bytes([r, g, b, 0]);
+        for dark in [false, true] {
+            let look = StartLook::first("DNA Calc", dark);
+            let shows = |left, right| shows_bar([pixel(left), pixel(right)], &look);
+            assert!(shows(look.accent, look.track()));
+            // Nothing drawn: the window's own picture, black or white; and one color over all.
+            for nothing in [look.ground, [0; 3], [255; 3], look.accent, look.track()] {
+                assert!(!shows(nothing, nothing), "{nothing:?}");
+            }
+        }
+        let light = StartLook::first("DNA Calc", false);
+        assert!(shows_bar([pixel([67, 138, 148]), pixel([220, 222, 223])], &light));
+    }
 
     /// Native-only: the answer is kept in a file, and holds for the browser and the display adapters it was found with.
     #[test]

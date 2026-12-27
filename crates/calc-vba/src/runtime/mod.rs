@@ -221,6 +221,9 @@ impl Module {
         let calcforms = forms_backend.is_some();
         // CalcForms' library comes compiled; only the debugger needs it with its source.
         let library = (calcforms && debug).then(calcforms_calcvba_adapter::office::library_project);
+        // Excel's RefEdit is a library of its own beside it.
+        let refedit = calcforms && modules.iter().any(|module| module.source.to_ascii_lowercase().contains("refedit"));
+        let refedit_library = (refedit && debug).then(calcforms_calcvba_adapter::refedit::project);
         let automatic_events = document_events == crate::events::DocumentEvents::All;
         let _policy = crate::policy::compilation_scope(context, &references.compiler);
         let mut member_metadata = BTreeMap::new();
@@ -311,6 +314,9 @@ impl Module {
                 if calcforms {
                     refs.push(calcforms_calcvba_adapter::office::library_reference());
                 }
+                if refedit {
+                    refs.push(calcforms_calcvba_adapter::refedit::reference());
+                }
                 // After it, for the DataObject, which is no control.
                 if references.msforms || calcforms {
                     refs.push(sym::ProjectReference::TypeLibrary {
@@ -337,7 +343,7 @@ impl Module {
                         references
                             .compiler
                             .iter()
-                            .filter(|r| !is_descriptor_reference(r))
+                            .filter(|r| !is_descriptor_reference(r) && !(refedit && is_refedit(r)))
                             .cloned(),
                     )
                     .collect()
@@ -345,8 +351,10 @@ impl Module {
                 references.compiler.clone()
             },
             reference_projects: match &library {
-                Some(library) => vec![calcforms_calcvba_adapter::office::library_as_reference(library)],
-                None if calcforms => vec![calcforms_calcvba_adapter::office::library_declarations()],
+                Some(library) => std::iter::once(library).chain(&refedit_library)
+                    .map(calcforms_calcvba_adapter::office::library_as_reference).collect(),
+                None if calcforms => std::iter::once(calcforms_calcvba_adapter::office::library_declarations())
+                    .chain(refedit.then(calcforms_calcvba_adapter::refedit::declarations)).collect(),
                 None => vec![],
             },
             conditional_constants: Default::default(),
@@ -395,7 +403,7 @@ impl Module {
                     guarded,
                 };
                 let references = std::sync::Arc::new(references);
-                let closure: Vec<_> = library.iter().chain(&shared).chain([manifest]).cloned().collect();
+                let closure: Vec<_> = library.iter().chain(&refedit_library).chain(&shared).chain([manifest]).cloned().collect();
                 match closure.len() {
                     1 => calcvba_host::Module::load_project_for_debugging(manifest, references, mode),
                     _ => calcvba_host::Module::load_project_graph_for_debugging(&closure, references, mode),
@@ -407,6 +415,7 @@ impl Module {
                     images.push(compiled.to_image().map_err(engine_error)?);
                 }
                 let compiled: Vec<&[u8]> = calcforms.then(calcforms_calcvba_adapter::office::library_image).into_iter()
+                    .chain(refedit.then(calcforms_calcvba_adapter::refedit::image))
                     .chain(images.iter().map(Vec::as_slice)).collect();
                 let load = || {
                     calcvba_host::Module::load_project_with_compiled_references(
@@ -570,6 +579,12 @@ fn is_descriptor_reference(reference: &sym::ProjectReference) -> bool {
         }
         _ => false,
     }
+}
+
+/// The library of Excel's RefEdit control.
+fn is_refedit(reference: &sym::ProjectReference) -> bool {
+    matches!(reference, sym::ProjectReference::TypeLibrary { name, guid, .. } if name.eq_ignore_ascii_case("RefEdit")
+        || guid.as_deref().is_some_and(|guid| guid.to_ascii_uppercase().contains("00024517-0000-0000-C000-000000000046")))
 }
 
 fn validate_project_modules(

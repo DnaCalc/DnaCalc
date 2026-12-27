@@ -55,6 +55,11 @@ pub trait FormView {
     fn repeat(&self, _delay: i32) -> Result<(), String> {
         Ok(())
     }
+    /// A RefEdit got or lost the focus, or has another text (JSON as [`crate::calcforms`] writes it, or `null` when none
+    /// has it): the window lets the person point at cells and sends the turns `pick` and `fold`.
+    fn picks(&self, _told: &serde_json::Value) -> Result<(), String> {
+        Ok(())
+    }
     /// Wait for the person's next input on the form, as [`crate::calcforms::FormInput::turn`] writes
     /// it; `None` when the window closed.
     fn next_input(&self) -> Result<Option<String>, String> {

@@ -47,6 +47,9 @@ pub use stage::{ArgumentCrossing, CallOutcome, CallTrace, CallbackCrossing, Resu
 pub trait StatusSink {
     fn set_status_bar(&self, text: Option<String>);
 }
+/// Answers `xlAbort` for a worksheet function: whether the person pressed Esc. The argument says that a later call hears of
+/// it too.
+pub type EscapeWatch = dyn Fn(bool) -> bool;
 /// The owning workbook profile for a registered macro's xlSet callback.
 pub type XlSetHandler =
     dyn Fn(&calc_value::ReferenceLike, Option<&calc_value::CalcValue>) -> Result<(), String>;

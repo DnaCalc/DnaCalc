@@ -84,6 +84,7 @@ pub(crate) struct State {
     pub thread: u32,
     pub closed: bool,
     pub status: Option<Rc<dyn crate::StatusSink>>,
+    pub escape: Option<Rc<crate::EscapeWatch>>,
     pub xl_set: Option<Rc<crate::XlSetHandler>>,
     pub xlc: Option<Rc<crate::XlcHandler>>,
     pub worksheet: Option<Rc<crate::WorksheetHandler>>,
@@ -179,6 +180,7 @@ impl XllHost {
                 thread: crate::sys::current_thread_id(),
                 closed: false,
                 status: None,
+                escape: None,
                 xl_set: None,
                 xlc: None,
                 worksheet: None,
@@ -614,6 +616,10 @@ impl XllHost {
         }
         state.status = Some(sink);
         Ok(())
+    }
+    /// Sets what answers `xlAbort` for a worksheet function. Without it the answer is FALSE.
+    pub fn set_escape_watch(&self, watch: Rc<crate::EscapeWatch>) {
+        self.state.borrow_mut().escape = Some(watch);
     }
     /// Connect registered macro xlSet calls to their owning workbook profile. A later call
     /// replaces the handler: the workbook bound last owns the callbacks, as when DNA Calc moves

@@ -121,11 +121,64 @@ pub(super) fn with_brightness(colour: &ShapeColour, by: f64) -> ShapeColour {
 }
 
 /// The shadow Excel gives a shape that had none: 2.08 points to the right and down.
-fn new_shadow() -> ShapeShadow {
+pub(super) fn new_shadow() -> ShapeShadow {
     ShapeShadow {
         blur: 63_500, distance: 37_357, direction: 2_700_000, scale: (100_000, 100_000), align: Some("ctr".into()), rotate_with_shape: false,
         colour: ShapeColour::Rgb(0),
     }
+}
+
+/// What a member of `ShadowFormat` answers. The measures are there without a shadow too.
+pub(super) fn shadow_fact(member: &str, shadow: Option<&ShapeShadow>) -> AutoValue {
+    let usual = new_shadow();
+    let held = shadow.unwrap_or(&usual);
+    let angle = (held.direction as f64 / 60_000.0).to_radians();
+    let distance = held.distance as f64 / EMU;
+    match member {
+        "Visible" => tri(shadow.is_some()),
+        // msoShadowMixed: none of the old numbered ones.
+        "Type" => AutoValue::I4(-2),
+        "OffsetX" => AutoValue::R4((distance * angle.cos()) as f32),
+        "OffsetY" => AutoValue::R4((distance * angle.sin()) as f32),
+        "Blur" => AutoValue::R4((held.blur as f64 / EMU) as f32),
+        "Size" => AutoValue::R4((held.scale.0 as f64 / 1000.0) as f32),
+        "Transparency" => AutoValue::R4(shadow.map_or(super::shape_styles::UNSET, |shadow| transparency(&shadow.colour) as f32)),
+        "RotateWithShape" => tri(held.rotate_with_shape),
+        "Obscured" => tri(false),
+        // msoShadowStyleOuterShadow, or mixed without one.
+        _ => AutoValue::I4(if shadow.is_some() { 2 } else { -2 }),
+    }
+}
+
+/// The shadow after a member of `ShadowFormat` is set; `None` where that changes nothing.
+pub(super) fn changed_shadow(call: &Call<'_>, held: Option<ShapeShadow>) -> Result<Option<Option<ShapeShadow>>, AutoError> {
+    let name = call.member.name.as_str();
+    let value = number(&match one(call)? { AutoValue::Bool(on) => AutoValue::I4(if *on { -1 } else { 0 }), other => other.clone() })?;
+    match (name, value != 0.0) {
+        ("Visible", true) if held.is_some() => return Ok(None),
+        ("Visible", false) => return Ok(Some(None)),
+        ("Obscured", false) => return Ok(None),
+        ("Style", _) if value == 2.0 => return Ok(None),
+        ("Obscured" | "Style", _) => return Err(AutoError::not_modelled(format!("{} other than the usual", call.label()), LOOKS)),
+        _ => {}
+    }
+    let mut shadow = held.unwrap_or_else(new_shadow);
+    match name {
+        "OffsetX" | "OffsetY" => {
+            let angle = (shadow.direction as f64 / 60_000.0).to_radians();
+            let (mut x, mut y) = (shadow.distance as f64 * angle.cos(), shadow.distance as f64 * angle.sin());
+            *(if name == "OffsetX" { &mut x } else { &mut y }) = value * EMU;
+            shadow.distance = x.hypot(y).round() as i64;
+            shadow.direction = (y.atan2(x).to_degrees() * 60_000.0).round().rem_euclid(21_600_000.0) as i64;
+        }
+        "Blur" if (0.0..=100.0).contains(&value) => shadow.blur = (value * EMU).round() as i64,
+        "Size" if (0.0..=200.0).contains(&value) => shadow.scale = ((value * 1000.0).round() as i64, (value * 1000.0).round() as i64),
+        "Transparency" if (0.0..=1.0).contains(&value) => shadow.colour = with_transparency(shadow.colour, value),
+        "RotateWithShape" => shadow.rotate_with_shape = value != 0.0,
+        "Visible" => {}
+        _ => return Err(out_of_range()),
+    }
+    Ok(Some(Some(shadow)))
 }
 
 /// `MsoPresetGradientType` from 1 on: the places in 100,000ths and the colours, read from Excel 16.0.20729.
@@ -605,60 +658,15 @@ impl WorkbookAutomation {
         for member in ["Visible", "OffsetX", "OffsetY", "Blur", "Size", "Transparency", "RotateWithShape", "Obscured", "Style", "Type"] {
             on("ShadowFormat", member, Get, |m, t, c| {
                 no_args(c)?;
-                m.look_read(t, |shape| {
-                    // Its measures are there without a shadow too.
-                    let (shown, usual) = (shape.shadow.is_some(), new_shadow());
-                    let held = Some(shape.shadow.as_ref().unwrap_or(&usual));
-                    let offset = |across: bool| held.map_or(0.0, |shadow| {
-                        let angle = (shadow.direction as f64 / 60_000.0).to_radians();
-                        shadow.distance as f64 / EMU * if across { angle.cos() } else { angle.sin() }
-                    });
-                    Ok(match c.member.name.as_str() {
-                        "Visible" => tri(shown),
-                        // msoShadowMixed: none of the old numbered ones.
-                        "Type" => AutoValue::I4(-2),
-                        "OffsetX" => AutoValue::R4(offset(true) as f32),
-                        "OffsetY" => AutoValue::R4(offset(false) as f32),
-                        "Blur" => AutoValue::R4(held.map_or(0.0, |shadow| shadow.blur as f64 / EMU) as f32),
-                        "Size" => AutoValue::R4(held.map_or(100.0, |shadow| shadow.scale.0 as f64 / 1000.0) as f32),
-                        "Transparency" => AutoValue::R4(shape.shadow.as_ref().map_or(super::shape_styles::UNSET, |shadow| transparency(&shadow.colour) as f32)),
-                        "RotateWithShape" => tri(held.is_some_and(|shadow| shadow.rotate_with_shape)),
-                        "Obscured" => tri(false),
-                        // msoShadowStyleOuterShadow, or mixed without one.
-                        _ => AutoValue::I4(if shown { 2 } else { -2 }),
-                    })
-                })
+                m.look_read(t, |shape| Ok(shadow_fact(&c.member.name, shape.shadow.as_ref())))
             });
             on("ShadowFormat", member, Put, |m, t, c| {
-                let name = c.member.name.as_str();
-                let value = number(&match one(c)? { AutoValue::Bool(on) => AutoValue::I4(if *on { -1 } else { 0 }), other => other.clone() })?;
                 let id = Self::look_id(t)?;
                 let held = m.look_read(t, |shape| Ok(shape.shadow.clone()))?;
-                match (name, value != 0.0) {
-                    ("Visible", true) if held.is_some() => return Ok(AutoValue::Empty),
-                    ("Visible", false) => return m.shape_command(t, c, ShapeChange::Shadow { id, shadow: None }),
-                    ("Obscured", false) => return Ok(AutoValue::Empty),
-                    ("Style", _) if value == 2.0 => return Ok(AutoValue::Empty),
-                    ("Obscured" | "Style", _) => return Err(AutoError::not_modelled(format!("{} other than the usual", c.label()), LOOKS)),
-                    _ => {}
+                match changed_shadow(c, held)? {
+                    Some(shadow) => m.shape_command(t, c, ShapeChange::Shadow { id, shadow }),
+                    None => Ok(AutoValue::Empty),
                 }
-                let mut shadow = held.unwrap_or_else(new_shadow);
-                match name {
-                    "OffsetX" | "OffsetY" => {
-                        let angle = (shadow.direction as f64 / 60_000.0).to_radians();
-                        let (mut x, mut y) = (shadow.distance as f64 * angle.cos(), shadow.distance as f64 * angle.sin());
-                        *(if name == "OffsetX" { &mut x } else { &mut y }) = value * EMU;
-                        shadow.distance = x.hypot(y).round() as i64;
-                        shadow.direction = (y.atan2(x).to_degrees() * 60_000.0).round().rem_euclid(21_600_000.0) as i64;
-                    }
-                    "Blur" if (0.0..=100.0).contains(&value) => shadow.blur = (value * EMU).round() as i64,
-                    "Size" if (0.0..=200.0).contains(&value) => shadow.scale = ((value * 1000.0).round() as i64, (value * 1000.0).round() as i64),
-                    "Transparency" if (0.0..=1.0).contains(&value) => shadow.colour = with_transparency(shadow.colour, value),
-                    "RotateWithShape" => shadow.rotate_with_shape = value != 0.0,
-                    "Visible" => {}
-                    _ => return Err(out_of_range()),
-                }
-                m.shape_command(t, c, ShapeChange::Shadow { id, shadow: Some(shadow) })
             });
         }
         for member in ["IncrementOffsetX", "IncrementOffsetY"] {

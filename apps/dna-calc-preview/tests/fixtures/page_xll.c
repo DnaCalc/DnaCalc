@@ -1,5 +1,5 @@
 /*
- * An add-in for the page's own tests. page_xll.wasm is this file, built with Emscripten (LLVM 23):
+ * An add-in for the page's own tests. page_xll.wasm is this file, built with Emscripten (LLVM 24):
  *   emcc -O2 -fshort-wchar --no-entry -sSTANDALONE_WASM -sALLOW_MEMORY_GROWTH -I<abi>/include
  *        page_xll.c <abi>/include/xlcall.c -o page_xll.wasm
  * Nothing in it is particular to a page: the same source builds as an .xll and as a Linux library.
@@ -145,13 +145,23 @@ EXPORT int __stdcall FillSquares(void) {
 }
 
 static int presses;
+/* What stands in the pane's box, as the form's JSON writes it. */
+static wchar_t cells[100];
 
-/* Shows a form in the task pane "Orders" (xlDnaPane): what was pressed how often, a field and a button. */
+static size_t append(wchar_t *all, size_t at, const wchar_t *more) {
+    size_t length = xlcall_wcslen(more);
+    memcpy(all + at, more, (length + 1) * sizeof(wchar_t));
+    return at + length;
+}
+
+/* Shows a form in the task pane "Orders" (xlDnaPane): what was pressed how often, a box that takes cells and a button. */
 EXPORT int __stdcall ShowOrders(void) {
-    static wchar_t form[600] = L"{\"title\":\"Orders\",\"width\":200,\"height\":120,\"controls\":["
+    static wchar_t form[600];
+    size_t end = append(form, 0, L"{\"title\":\"Orders\",\"width\":200,\"height\":120,\"controls\":["
         L"{\"id\":\"said\",\"kind\":\"label\",\"place\":[8,8,180,12],\"caption\":\"Saved 0\"},"
-        L"{\"id\":\"customer\",\"kind\":\"text\",\"place\":[8,26,180,17],\"value\":\"Contoso\"},"
-        L"{\"id\":\"save\",\"kind\":\"button\",\"place\":[8,50,60,20],\"caption\":\"Save\"}]}";
+        L"{\"id\":\"customer\",\"kind\":\"text\",\"place\":[8,26,180,17],\"picks\":\"formula\",\"value\":\"");
+    end = append(form, end, cells);
+    append(form, end, L"\"},{\"id\":\"save\",\"kind\":\"button\",\"place\":[8,50,60,20],\"caption\":\"Save\"}]}");
     XCHAR buffers[3][32], json[600];
     XLOPER12 parts[4], answer;
     size_t at;
@@ -195,6 +205,13 @@ EXPORT int __stdcall OrdersEvent(void) {
         /* {"event":"pressed","id":"save"} */
         for (at = 1; at + 7 <= event.val.str[0]; at++) {
             if (!memcmp(event.val.str + at, L"pressed", 7 * sizeof(wchar_t))) presses++;
+            /* {"event":"changed","id":"customer","value":"=$A$1"} */
+            if (!memcmp(event.val.str + at, L"\"value\":\"", 9 * sizeof(wchar_t))) {
+                XCHAR from = at + 9, length = 0;
+                while (from + length < event.val.str[0] && length < 99 && event.val.str[from + length] != L'"') length++;
+                memcpy(cells, event.val.str + from, length * sizeof(wchar_t));
+                cells[length] = 0;
+            }
             /* {"event":"placed","visible":true,"dock":"left",...} */
             if (memcmp(event.val.str + at, L"\"placed", 7 * sizeof(wchar_t))) continue;
             target.val.mref.lpmref = &placed;

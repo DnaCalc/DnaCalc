@@ -22,6 +22,9 @@ const LARGE_PICTURE: f64 = 24.;
 const ARROW: f64 = 11.25;
 const SECOND_LINE_ARROW: f64 = 9.;
 
+/// Puts the name before a box on the line of the box's own text.
+const NAME_TOP: f64 = 2.25;
+
 /// How a node is drawn.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Shape {
@@ -186,14 +189,15 @@ impl Pen<'_> {
             let mut x = x;
             if named {
                 let width = (self.size)(&node.label).max(32.);
-                self.put(&node.id, Shape::Name { text: node.label.clone() }, x + PAD, y + 3.5, width + 1., LINE - 3.5);
+                self.put(&node.id, Shape::Name { text: node.label.clone() }, x + PAD, y + NAME_TOP, width + 1., LINE - 3.5);
                 x += width + 3. * PAD;
             }
             let width = match (is_wide(node), self.form.slim) {
                 (true, false) => 114.,
                 (true, true) => 75.,
-                (false, false) => 50.,
-                (false, true) => 41.,
+                // Room for "100%".
+                (false, false) => 54.,
+                (false, true) => 46.,
             };
             self.put(&node.id, Shape::Field, x + 1., y, width - 2., LINE - 1.5);
             return x + width;

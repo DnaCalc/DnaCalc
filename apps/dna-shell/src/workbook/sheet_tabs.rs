@@ -163,17 +163,31 @@ pub fn sheet_tabs(session: Session, options: SheetTabs) -> impl IntoView {
         sheets.into_iter().map(|entry| entry.sheet).find(|sheet| sheet_rename.showing(session, *sheet))
     });
     let ready = dna_kit::pane_form::ready();
+    // The sheet a press has shown, so that the click after it does nothing more.
+    let pressed = StoredValue::new(None::<Sheet>);
     view! {
     <nav class="dna-book-sheets" aria-label="Worksheets" node_ref=nav
         on:pointerdown=move |event: leptos::ev::PointerEvent| {
             if event.button() == 0 && formula_bar.can_point_on_sheet() && element_at(&event, "[data-sheet-tab]").is_some() {
                 event.prevent_default();
             }
+            pressed.set_value(None);
+            // As in Excel, a sheet is shown as the button goes down on its tab. A modifier and a group of sheets wait for
+            // the click, because a drag moves or copies what is selected.
+            let plain = !event.ctrl_key() && !event.meta_key() && !event.shift_key() && !event.alt_key();
+            if event.button() == 0 && event.pointer_type() == "mouse" && plain
+                && session.selection().is_none_or(|selection| selection.grouped.is_empty())
+                && let Some(entry) = entry_at(session, &event)
+            {
+                pressed.set_value(Some(entry.sheet));
+                click_tab(session, &entry, false, false);
+            }
         }
         on:click=move |event: leptos::ev::MouseEvent| {
+            let pressed = pressed.try_update_value(Option::take).flatten();
             if element_at(&event, "[data-dnacalc=new-sheet]").is_some() {
                 let _ = session.command("grid.new-worksheet");
-            } else if let Some(entry) = entry_at(session, &event) {
+            } else if let Some(entry) = entry_at(session, &event).filter(|entry| pressed != Some(entry.sheet)) {
                 click_tab(session, &entry, dna_kit::mac::control_held(&event), event.shift_key());
             }
         }

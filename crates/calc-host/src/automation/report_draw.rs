@@ -6,7 +6,7 @@ use super::report::{report, text_arg};
 use super::*;
 use crate::chart_source;
 use crate::{ChartSeriesSource, Points, ShapeChange, WorkbookCommand};
-use calc_doc_model::{ChartAnchor, FormControl, Shape, ShapeColour, ShapeFill, ShapeKind, ShapeLine};
+use calc_doc_model::{ChartAnchor, ChartData, FormControl, Shape, ShapeColour, ShapeFill, ShapeKind, ShapeLine};
 use calc_fml::CalcEnvironment;
 use calc_object_model::ReportItem;
 
@@ -79,7 +79,7 @@ fn colour_to_rgb(hex: u32) -> i64 {
     ((v >> 16) & 0xFF) | (v & 0xFF00) | ((v & 0xFF) << 16)
 }
 
-fn literal_series_source(
+pub(super) fn literal_series_source(
     array: &AutoArray,
     values: bool,
     environment: &CalcEnvironment,
@@ -90,10 +90,12 @@ fn literal_series_source(
             CHARTS,
         )
     };
-    if !matches!(
-        array.shape,
-        calc_object_model::AutoArrayShape::Vector { .. }
-    ) || array.values.is_empty()
+    // The values of a range one row or one column wide are a list too.
+    let list = match array.shape {
+        calc_object_model::AutoArrayShape::Vector { .. } => true,
+        calc_object_model::AutoArrayShape::Matrix { rows, columns, .. } => rows == 1 || columns == 1,
+    };
+    if !list || array.values.is_empty()
     {
         return Err(unsupported());
     }
@@ -603,6 +605,8 @@ impl WorkbookAutomation {
                 Some((true, _)) => 1,
                 Some((false, _)) => 2,
                 None if chart.unique_next > 0 => 0,
+                // The series the file has were taken away since it was opened (Excel 16.0.20729).
+                None if s.host().loaded().model().definitions().charts(sheet).iter().any(|held| held.part == part && held.plots.iter().any(|plot| !plot.series.is_empty())) => 2,
                 None => 1,
             })
         })
@@ -925,6 +929,9 @@ impl WorkbookAutomation {
         };
         self.command(call, |s| {
             let kept = Self::chart_orientation(s, sheet, &part);
+            // A chart from a file keeps the side its series run along (Excel 16.0.20729).
+            let from_file = Self::charts_of(s, sheet).iter().any(|chart| chart.part == part && crate::chart::from_file(s.host(), chart));
+            let explicit = explicit.or(kept.filter(|_| from_file));
             let layout = chart_source::source_layout(s.host(), area, explicit, kept);
             Ok(WorkbookCommand::ChartSource {
                 sheet,
@@ -1175,13 +1182,22 @@ impl WorkbookAutomation {
             let place = Self::series_place(chart, key)?;
             let (plot, index) = Self::series_location(chart, place)?;
             let series = &chart.plots[plot].series[index];
-            let data = if values { &series.values } else { &series.categories };
-            let Some(data) = data else {
-                return Ok(None);
-            };
             let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
             let layouts = host.chart_source_layouts(chart.plot_visible_only);
-            Ok(Some(host.chart_data_values(data, origin, layouts.as_ref()).0))
+            let read = |data: &Option<ChartData>| data.as_ref().map(|data| host.chart_data_values(data, origin, layouts.as_ref()).0);
+            if values {
+                return Ok(read(&series.values));
+            }
+            // A series without names has those of the first one, or its points are counted: in text along X values
+            // (Excel 16.0.20729).
+            let along = matches!(chart.plots[plot].kind.as_str(), "scatterChart" | "bubbleChart");
+            let count = read(&series.values).map_or(0, |points| points.len());
+            let counted = || (1..=count).map(|at| Some(if along { CalcValue::text(calc_value::ExcelText::from_interop_assignment(&at.to_string())) } else { CalcValue::number(at as f64) })).collect();
+            let shared = || chart.plots[plot].series.first().filter(|_| !along).and_then(|first| read(&first.categories)).map(|mut names| {
+                names.resize(count, None);
+                names
+            });
+            Ok(Some(read(&series.categories).or_else(shared).unwrap_or_else(counted)))
         })??;
         let Some(points) = result else {
             return Ok(AutoValue::Empty);

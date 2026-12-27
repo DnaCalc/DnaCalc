@@ -126,7 +126,8 @@ impl WorkbookAutomation {
         let held = labels.filter(shows);
         if call.member.invoke == InvokeKind::Get {
             no_args(call)?;
-            return Ok(AutoValue::Bool(held.is_some_and(|labels| labels.leaders)));
+            // Without labels Excel answers True.
+            return Ok(AutoValue::Bool(held.is_none_or(|labels| labels.leaders)));
         }
         let on = geometry::boolean(one_value(call)?)?;
         match held {

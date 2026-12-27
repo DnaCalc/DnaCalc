@@ -92,6 +92,21 @@ struct Kept {
     windows: bool,
 }
 
+/// What tells a worksheet function that the person pressed Esc (`xlAbort`). `key` says whether the key is down and whether
+/// it was pressed since the last question. A press from before the function began to ask doesn't count.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+pub(crate) fn escape_watch(key: impl Fn() -> (bool, bool) + 'static, pause: Duration) -> Rc<calc_xll_host::EscapeWatch> {
+    let (kept, asked) = (Cell::new(false), Cell::new(None::<Instant>));
+    Rc::new(move |keep| {
+        let now = Instant::now();
+        let goes_on = asked.replace(Some(now)).is_some_and(|before| now.duration_since(before) < pause);
+        let (down, pressed) = key();
+        let escaped = down || goes_on && (pressed || kept.get());
+        kept.set(escaped && keep);
+        escaped
+    })
+}
+
 /// The per-user list of add-ins, `addins.json` in the settings folder.
 struct KeptList {
     file: PathBuf,

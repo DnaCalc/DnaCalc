@@ -50,14 +50,14 @@ A case without a cause is *new*. Everything else follows from these two files; t
 
 | When | What | Where |
 |---|---|---|
-| Every night, last step of `cargo xtask nightly` | The comparison, and the push of `witness-status.tsv`, `differences.tsv` and the workbook count in `RELEASES.md` | dna-koderbot |
+| Every night, last step of `cargo xtask nightly` | The comparison, and the push of `witness-status.tsv`, `class-status.tsv`, `witness-differences.tsv`, `differences.tsv` and the workbook count in `RELEASES.md` | dna-koderbot |
 | 05:17 | The Handbook takes the night's figures (`tools/efh-calcfunc/refresh.sh` there) and is published | dna-koderbot |
 | Every morning | The loose-ends run lists new differences, causes whose bead is closed, causes nothing shows any more, and figures that are too old | `tools/housekeeping/housekeeping.py` |
 | Every morning, after that | A Claude thread takes what is new through steps 2 to 4 and passes repairs and questions on. It writes to the owner only when a choice is the owner's | the project thread "Keep function results clean long-term" |
 | When Excel is updated | The fixed questions are asked again; an answer that changed becomes `version` | the Excel PC |
 
-The same can be run by hand: `cargo xtask differences measure FOLDER`, with CalcFunc-Evidence beside this clone, on an AMD machine
-(on an Intel one some last bits differ; build with `--features calc-func/x87-amd`).
+The same can be run by hand: `cargo xtask differences measure FOLDER`, with CalcFunc-Evidence beside this clone, on any machine
+(Excel's answers come from an AMD one; on an Intel one, such as dna-koderbot, it is built with `calc-func/x87-amd` by itself).
 
 ## Where results are shown
 
