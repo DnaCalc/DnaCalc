@@ -7420,8 +7420,8 @@ fn dc_zjsg_6__select_data_changes_all_the_series_of_a_chart_at_once() {
         while host.advance() {}
         done
     };
-    let text = |name: &str, categories: &str, values: &str| Texts { name: name.into(), categories: categories.into(), values: values.into() };
-    for kind in [ChartChoice::Line, ChartChoice::Column, ChartChoice::BarStacked, ChartChoice::Area, ChartChoice::Doughnut, ChartChoice::Scatter, ChartChoice::Radar, ChartChoice::Combo] {
+    let text = |name: &str, categories: &str, values: &str| Texts { name: name.into(), categories: categories.into(), values: values.into(), sizes: String::new() };
+    for kind in [ChartChoice::Line, ChartChoice::Column, ChartChoice::BarStacked, ChartChoice::Area, ChartChoice::Doughnut, ChartChoice::Scatter, ChartChoice::Bubble, ChartChoice::Radar, ChartChoice::Combo] {
         run(ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: ChartChoice::Line, shown: Area(at(6, 1), at(30, 12)) }).unwrap();
         let chart = || read_objects(&connection, sheet).charts.pop().unwrap();
         let facts = || *chart().design.unwrap();
@@ -7437,10 +7437,22 @@ fn dc_zjsg_6__select_data_changes_all_the_series_of_a_chart_at_once() {
         if kind != ChartChoice::Line {
             edit(ChartEdit::Kind(kind)).unwrap_or_else(|refused| panic!("{kind:?}: {refused:?}"));
         }
+        // The second line of values became the sizes of the first. Both are series again, with sizes from cells, as numbers and without.
+        if kind == ChartChoice::Bubble {
+            assert_eq!(facts().series.iter().map(|series| series.texts.sizes.as_str()).collect::<Vec<_>>(), ["Sheet1!$C$2:$C$4"]);
+            for (sizes, shown) in [("$D$2:$D$4", "Sheet1!$D$2:$D$4"), ("{1,2,3}", "{1,2,3}"), ("", "{1,1,1}")] {
+                let second = (facts().series.len() > 1).then_some(1);
+                let list = [(Some(0), &north), (second, &south)].map(|(was, texts)| entry(was, Texts { sizes: sizes.into(), ..texts.clone() }));
+                edit(ChartEdit::Data(list.into())).unwrap_or_else(|refused| panic!("{sizes}: {refused:?}"));
+                assert!(facts().series.iter().all(|series| series.texts.sizes == shown), "{:?}", facts());
+            }
+        }
+        // Without sizes all bubbles are one size.
+        let sized = |texts: &Texts| Texts { sizes: if kind == ChartChoice::Bubble { "{1,1,1}" } else { "" }.into(), ..texts.clone() };
         let held = facts();
         let names = |facts: &calc_skin::ChartFacts| facts.series.iter().map(|series| series.name.clone()).collect::<Vec<_>>();
         assert_eq!(names(&held), ["North", "South"], "{kind:?}");
-        assert_eq!((&held.series[0].texts, &held.series[1].texts), (&north, &south), "{kind:?}");
+        assert_eq!((&held.series[0].texts, &held.series[1].texts), (&sized(&north), &sized(&south)), "{kind:?}");
 
         // The same list changes nothing.
         let same: Vec<_> = held.series.iter().enumerate().map(|(at, series)| entry(Some(at as u32), series.texts.clone())).collect();
@@ -7468,7 +7480,7 @@ fn dc_zjsg_6__select_data_changes_all_the_series_of_a_chart_at_once() {
         }
         assert_eq!(after.series.iter().map(|series| series.hidden).collect::<Vec<_>>(), [false, false, hides, false], "{kind:?}");
         assert_eq!(after.series[1].texts.values, "Sheet1!$D$2:$D$4", "{kind:?}");
-        assert_eq!(after.series[3].texts, mine, "{kind:?}");
+        assert_eq!(after.series[3].texts, sized(&mine), "{kind:?}");
 
         // One step takes it all back.
         connection.run(Operation::Undo).unwrap();

@@ -601,6 +601,8 @@ pub struct SeriesEntry {
     pub texts: [String; 3],
     /// Whether the chart draws it.
     pub shown: bool,
+    /// The sizes of a bubble series. With an empty text all bubbles are one size.
+    pub sizes: String,
 }
 
 /// Select Data: the chart with these series, in this order.
@@ -640,6 +642,13 @@ fn with_series(host: &HostState, sheet: SheetId, held: &Chart, entries: &[Series
         } else {
             index.ok_or(GONE)?
         };
+        // Only a bubble chart draws sizes.
+        let series = changed.plots.iter_mut().filter(|plot| plot.kind == "bubbleChart").flat_map(|plot| &mut plot.series).find(|series| series.index == index);
+        if let Some(series) = series
+            && entry.sizes != chart::sizes_text(series)
+        {
+            series.bubble_sizes = chart::sizes_of_text(host, sheet, &entry.sizes, series.values.as_ref())?;
+        }
         list.push((index, entry.shown));
     }
     for index in order.iter().filter(|index| !kept.contains(index)) {
