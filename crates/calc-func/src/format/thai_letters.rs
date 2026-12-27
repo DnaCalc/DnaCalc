@@ -1,6 +1,8 @@
 //! The Thai letters of a date. Excel 16.0.20729 en-ZA reads seven Thai letters that are neither quoted nor escaped as the
 //! fields of a date and a time, among the letters of the invariant code or alone: `วว/ดด/ปปปป` writes ๐๙/๐๕/๒๕๖๖ for
-//! 9 May 2023. Asked for 309 codes with seven numbers and a text each on 2026-12-27 (`thai_excel.tsv`); dc-57tm1.
+//! 9 May 2023. Asked for 309 codes with seven numbers and a text each on 2026-12-27 (`thai_excel.tsv`), and for one and four
+//! of each letter under 13 regions, which all write the same (the kept sets functions-text-letters-*); dc-57tm1. A cell's number
+//! format follows the same rules.
 //!
 //! - `ว` day, `ด` month (the minute where an `m` would be), `ป` year of the Buddhist era, `ค` year of the common era, `ช`
 //!   hour, `น` minute and never a month, `ท` second. `[ช]` is the elapsed hour; `[น]` and `[ท]` are refused.

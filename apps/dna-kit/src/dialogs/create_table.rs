@@ -1,7 +1,7 @@
 //! Create Table (`Ctrl+T`, `Ctrl+L`): Excel asks whether the table has headers, then makes the table
 //! over the selected range, or over the current region of a single cell.
 
-use crate::dialog::{Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
+use crate::dialog::{Commit, Family, Field, FieldId, Kind, Picks, Spec, State, Tab, Target};
 use crate::{Live, Session, Watch};
 use calc_skin::grid::Area;
 use calc_skin::{ModelChange, SpecialCells, query};
@@ -41,7 +41,7 @@ pub static FAMILY: Family = Family {
             id: "create-table",
             label: "Create Table",
             fields: vec![
-                Field::new(RANGE, "Where is the &data for your table?", Kind::Edit { max_length: 255 }),
+                Field::new(RANGE, "Where is the &data for your table?", Kind::Edit { max_length: 255 }).picks(Picks::Reference),
                 Field::new(HEADERS, "My table has &headers", Kind::Check),
                 Field::new(STYLE, "", Kind::Edit { max_length: 0 }),
             ],

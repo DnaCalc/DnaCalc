@@ -377,6 +377,7 @@ pub(super) fn render_with_datetime_tokens(
             DateTimePart::Token {
                 kind: DateTimeTokenKind::Year
                     | DateTimeTokenKind::Month
+                    | DateTimeTokenKind::MonthAlone
                     | DateTimeTokenKind::Day
                     | DateTimeTokenKind::Era
                     | DateTimeTokenKind::EraYear

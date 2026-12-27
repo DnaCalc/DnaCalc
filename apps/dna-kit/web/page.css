@@ -214,6 +214,14 @@
 .dna-dialog-message { color: var(--dna-danger, #b3261e); margin: 0; }
 .dna-dialog footer { display: flex; justify-content: end; gap: var(--dna-gap-2); }
 /* Over the worksheet, whose cells it lets the person pick. */
+/* A dialog with a box that takes cells leaves the worksheet in reach: it stands at the side and folds to that box. */
+.dna-dialog-picks[open] { position: fixed; inset: 0 2rem 0 auto; margin: auto 0; z-index: 40; max-block-size: calc(100dvh - 1rem); overflow: auto; box-shadow: 0 8px 28px rgb(0 0 0 / 32%); }
+.dna-dialog-drawn:not(.dna-dialog-docked) > .dna-dialog-heading { cursor: default; user-select: none; touch-action: none; }
+.dna-dialog-bar:not([hidden]) { display: flex; gap: var(--dna-gap-1); inline-size: 16rem; padding: 0 0.6rem 0.5rem; }
+.dna-dialog-bar output { flex: 1 1 auto; min-inline-size: 0; min-block-size: 1.5rem; padding: 0.1rem 0.35rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; border: 1px solid var(--dna-line); background: var(--dna-paper); }
+.dna-dialog.dna-dialog .dna-dialog-bar button { min-inline-size: 1.6rem; padding: 0; }
+/* The box keeps the focus, and with it the keys. */
+.dna-dialog-folded > .dna-dialog-form { block-size: 0 !important; inline-size: 0 !important; min-block-size: 0; min-inline-size: 0; overflow: hidden; opacity: 0; pointer-events: none; }
 .dna-prompt-picks[open] { position: fixed; inset: 5rem 2rem auto auto; margin: 0; z-index: 40; box-shadow: 0 8px 28px rgb(0 0 0 / 32%); }
 
 /* The recovery bar (dna_kit::recovery): not modal, and over no cell. */

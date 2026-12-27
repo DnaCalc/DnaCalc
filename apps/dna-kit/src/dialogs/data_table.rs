@@ -1,6 +1,6 @@
 //! Data Table: the cells into which the values beside and above a what-if data table go.
 
-use crate::dialog::{Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
+use crate::dialog::{Commit, Family, Field, FieldId, Kind, Picks, Spec, State, Tab, Target};
 use calc_skin::ModelChange;
 use calc_skin::grid::{Area, Key};
 
@@ -22,8 +22,8 @@ pub(super) static FAMILY: Family = Family {
             id: "data-table",
             label: "Data Table",
             fields: vec![
-                Field::new(ROW, "&Row input cell:", Kind::Edit { max_length: 255 }),
-                Field::new(COLUMN, "&Column input cell:", Kind::Edit { max_length: 255 }),
+                Field::new(ROW, "&Row input cell:", Kind::Edit { max_length: 255 }).picks(Picks::Cells),
+                Field::new(COLUMN, "&Column input cell:", Kind::Edit { max_length: 255 }).picks(Picks::Cells),
             ],
         }],
     },
