@@ -269,7 +269,7 @@ pub mod trendline;
 pub use trial::{CalculationTrial, TrialError, TrialGraph, TrialUnavailable};
 pub mod validation;
 
-pub use chart::{ChartCorner, ChartKind, ChartPlace, ChartView, PlotView, SeriesView, series_texts, sizes_text};
+pub use chart::{ChartCorner, ChartKind, ChartPlace, ChartView, PlotView, SeriesView, amounts_text, series_texts, sizes_text};
 pub use command::{CellEdit, CommandError, CommandReceipt, HostCommand, dispatch, dispatch_slice};
 pub use conditional::{BarLook, CellLook, ConditionalFormats, IconLook, LookColor, LookUnderline};
 pub use copy::{COPY_LIMIT, CopyRefusal, CopySnapshot, PasteMode, check_destination, keep_locks, shows_date};

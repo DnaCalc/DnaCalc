@@ -4,7 +4,7 @@ use calc_doc_model::{Chart, ChartAxis, ChartErrorBars, ChartPlot, ChartTrendline
 use calc_host::value::SheetId;
 use calc_host::{ChartDesign, ChartPiece, HostState, PartLook, SeriesEntry, SeriesPlot, label_places, on_secondary, plot_lines, primary_axis, series_lines, series_texts, sizes_text};
 use calc_skin::grid::Area;
-use calc_skin::{ChartLabelsFormat, ChartMarkerFormat, ChartSeriesFormat, AxisLabels, AxisMarks, ChartAxisFormat, ChartAxisFacts, ChartAxisName, ChartPart, ChartChoice, ChartEdit, ChartFacts, ChartLines, ChartLook, ChartSide, ChartSeriesFacts, ChartSeriesTexts, DataTableFacts, ErrorBarFacts, ErrorBars, LabelPlace, LegendPlace, Refusal, SeriesKind, SeriesLook, TrendlineKind};
+use calc_skin::{ChartErrorBarsFormat, ChartTrendlineFormat, ErrorBarAmount, ErrorBarSides, ChartLabelsFormat, ChartMarkerFormat, ChartSeriesFormat, AxisLabels, AxisMarks, ChartAxisFormat, ChartAxisFacts, ChartAxisName, ChartPart, ChartChoice, ChartEdit, ChartFacts, ChartLines, ChartLook, ChartSide, ChartSeriesFacts, ChartSeriesTexts, DataTableFacts, ErrorBarFacts, ErrorBars, LabelPlace, LegendPlace, Refusal, SeriesKind, SeriesLook, TrendlineKind};
 
 const LEGENDS: [(LegendPlace, &str); 5] = [
     (LegendPlace::Right, "r"),
@@ -99,7 +99,9 @@ fn series(host: &HostState, sheet: SheetId, chart: &Chart, view: &calc_host::Cha
             let name = place.map_or_else(saved, |place| drawn[place].name.clone());
             let trendlines = series_lines(plot)[1].then_some(series.trendlines.len() as u32);
             let (format, labels) = (series_format(plot, series).map(Box::new), labels_format(plot, series).map(Box::new));
-            (series, ChartSeriesFacts { name, look, trendlines, format, labels, drawn: place.map(|place| place as u32), ..Default::default() })
+            let lines = if trendlines.is_some() { series.trendlines.iter().map(trendline_format).collect() } else { Vec::new() };
+            let (bars, across) = (error_bars_format(series, false), error_bars_format(series, true));
+            (series, ChartSeriesFacts { name, look, trendlines, format, labels, trendline_formats: lines, error_bars: bars, horizontal_error_bars: across, drawn: place.map(|place| place as u32), ..Default::default() })
         })
     }).collect();
     found.sort_by_key(|(series, _)| series.order.unwrap_or(series.index));
@@ -177,6 +179,50 @@ fn series_format(plot: &calc_doc_model::ChartPlot, series: &calc_doc_model::Char
         marker: matches!(kind, "lineChart" | "scatterChart").then(|| ChartMarkerFormat { shape, size: series.marker.as_ref().and_then(|marker| marker.size) }),
     };
     (format != ChartSeriesFormat::default()).then_some(format)
+}
+
+/// How a file names the kind, with the order or the period.
+fn trendline_kind(kind: TrendlineKind) -> (&'static str, Option<u32>, Option<u32>) {
+    match kind {
+        TrendlineKind::Exponential => ("exp", None, None),
+        TrendlineKind::Linear => ("linear", None, None),
+        TrendlineKind::Logarithmic => ("log", None, None),
+        TrendlineKind::Polynomial(order) => ("poly", Some(order), None),
+        TrendlineKind::Power => ("power", None, None),
+        TrendlineKind::MovingAverage(period) => ("movingAvg", None, Some(period)),
+    }
+}
+
+fn trendline_format(line: &ChartTrendline) -> ChartTrendlineFormat {
+    let kind = match line.kind.as_str() {
+        "exp" => TrendlineKind::Exponential,
+        "log" => TrendlineKind::Logarithmic,
+        "poly" => TrendlineKind::Polynomial(line.order.unwrap_or(2)),
+        "power" => TrendlineKind::Power,
+        "movingAvg" => TrendlineKind::MovingAverage(line.period.unwrap_or(2)),
+        _ => TrendlineKind::Linear,
+    };
+    ChartTrendlineFormat {
+        kind, forward: line.forward.clone(), backward: line.backward.clone(), intercept: line.intercept.clone(),
+        equation: line.shows_equation, r_squared: line.shows_r_squared, name: line.name.clone(),
+    }
+}
+
+/// The error bars of a series along its values, or its horizontal ones.
+fn error_bars_format(series: &calc_doc_model::ChartSeries, horizontal: bool) -> Option<Box<ChartErrorBarsFormat>> {
+    let bars = series.error_bars.iter().find(|bars| (bars.direction.as_deref() == Some("x")) == horizontal)?;
+    let value = || bars.value.clone().unwrap_or_default();
+    Some(Box::new(ChartErrorBarsFormat {
+        sides: match bars.kind.as_deref() { Some("plus") => ErrorBarSides::Plus, Some("minus") => ErrorBarSides::Minus, _ => ErrorBarSides::Both },
+        caps: bars.end_cap,
+        amount: match bars.value_type.as_deref() {
+            Some("percentage") => ErrorBarAmount::Percentage(value()),
+            Some("stdDev") => ErrorBarAmount::StandardDeviation(value()),
+            Some("stdErr") => ErrorBarAmount::StandardError,
+            Some("cust") => ErrorBarAmount::Custom { plus: calc_host::amounts_text(bars.plus.as_ref()), minus: calc_host::amounts_text(bars.minus.as_ref()) },
+            _ => ErrorBarAmount::Fixed(value()),
+        },
+    }))
 }
 
 fn labels_format(plot: &calc_doc_model::ChartPlot, series: &calc_doc_model::ChartSeries) -> Option<ChartLabelsFormat> {
@@ -337,15 +383,33 @@ pub(crate) fn change(edit: &ChartEdit) -> Result<ChartDesign, Refusal> {
             ERROR_BARS.iter().find(|(own, ..)| *own == bars).map(|(_, kind, amount)| (*kind, amount.map(str::to_owned)))
         })),
         ChartEdit::Trendline(None) => ChartDesign::NoTrendlines,
-        ChartEdit::Trendline(Some(line)) => {
-            let (kind, order, period) = match line.kind {
-                TrendlineKind::Exponential => ("exp", None, None),
-                TrendlineKind::Linear => ("linear", None, None),
-                TrendlineKind::Logarithmic => ("log", None, None),
-                TrendlineKind::Polynomial(order) => ("poly", Some(order), None),
-                TrendlineKind::Power => ("power", None, None),
-                TrendlineKind::MovingAverage(period) => ("movingAvg", None, Some(period)),
+        ChartEdit::TrendlineFormat { series, line, format } => {
+            let ChartTrendlineFormat { kind, forward, backward, intercept, equation, r_squared, name } = (**format).clone();
+            let (kind, order, period) = trendline_kind(kind);
+            ChartDesign::TrendlineSettings {
+                series: *series as usize,
+                place: *line as usize,
+                line: ChartTrendline {
+                    kind: kind.into(), order, period, forward, backward, intercept, shows_equation: equation, shows_r_squared: r_squared,
+                    name: name.filter(|name| !name.is_empty()), ..Default::default()
+                },
+            }
+        }
+        ChartEdit::ErrorBarsFormat { series, horizontal, format } => {
+            let ChartErrorBarsFormat { sides, caps, amount } = (**format).clone();
+            let (value_type, value, amounts) = match amount {
+                ErrorBarAmount::Fixed(value) => ("fixedVal", Some(value), None),
+                ErrorBarAmount::Percentage(value) => ("percentage", Some(value), None),
+                ErrorBarAmount::StandardDeviation(value) => ("stdDev", Some(value), None),
+                ErrorBarAmount::StandardError => ("stdErr", None, None),
+                ErrorBarAmount::Custom { plus, minus } => ("cust", None, Some([plus, minus])),
             };
+            let kind = match sides { ErrorBarSides::Both => "both", ErrorBarSides::Plus => "plus", ErrorBarSides::Minus => "minus" };
+            let bars = ChartErrorBars { kind: Some(kind.into()), value_type: Some(value_type.into()), value, end_cap: caps, ..Default::default() };
+            ChartDesign::ErrorBarSettings { series: *series as usize, horizontal: *horizontal, bars, amounts }
+        }
+        ChartEdit::Trendline(Some(line)) => {
+            let (kind, order, period) = trendline_kind(line.kind);
             ChartDesign::Trendline {
                 series: line.series as usize,
                 line: ChartTrendline {

@@ -2679,6 +2679,11 @@ pub enum ChartEdit {
     ErrorBars(Option<ErrorBars>),
     /// One more trendline, or with none all of them go. New in 1.58.
     Trendline(Option<Trendline>),
+    /// Format Trendline, of one of the lines of the series at this place, by its number among them. New in 1.104.
+    TrendlineFormat { series: u32, line: u32, format: Box<crate::ChartTrendlineFormat> },
+    /// Format Error Bars, of the series at this place: those along the values, or the horizontal ones of points. New in
+    /// 1.104.
+    ErrorBarsFormat { series: u32, horizontal: bool, format: Box<crate::ChartErrorBarsFormat> },
     /// The table of the numbers under the chart, with or without the legend's keys, or none. New in 1.58.
     DataTable(Option<bool>),
     /// A part that was chosen goes. New in 1.98.

@@ -28212,6 +28212,49 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    // A trendline and error bars are changed after they are made, each in its own window.
+    Case {
+        name: "Classic changes a trendline and the error bars of a chart",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Week\u{e004}Sales\u{e004}\u{e004}Off\u{e007}One\u{e004}4\u{e004}\u{e004}1\u{e007}Two\u{e004}9\u{e004}\u{e004}2\u{e007}Three\u{e004}7\u{e004}\u{e004}3\u{e007}Four\u{e004}12\u{e004}\u{e004}2\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=D5]", "2")),
+            Action::Click("[data-cell=A1]"),
+            Action::Drag("[data-cell=A1]", "[data-cell=B5]"),
+            Action::Keys("grid", "\u{e00a}\u{e031}\u{e000}"),
+            Action::Wait(Check::Js("the chart is there", "(() => { \
+                window.dnaChart = () => { const url = document.querySelector('[data-worksheet-chart] img')?.src ?? ''; return url.includes('base64,') ? atob(url.split('base64,')[1]) : ''; }; \
+                return window.dnaChart().includes('chart-mark') && document.querySelector('[data-dnacalc=chart-parts] [data-series]'); })()")),
+            Action::Ribbon("chart", &["TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu", "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTrendline", "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTrendline.linear"]),
+            Action::Wait(Check::Js("the trendline is there to click", "document.querySelector('[data-dnacalc=chart-parts] [data-dnacalc=chart-trendline]')")),
+            Action::Click("[data-dnacalc=chart-parts] [data-dnacalc=chart-trendline]"),
+            Action::Ribbon("chart-format", &["TabSetChartTools.TabChartToolsFormatNew.GroupChartCurrentSelection.ChartFormatSelection"]),
+            Action::Wait(Check::Rendered("[data-field='format-trendline.equation']", true)),
+            Action::Choose("[data-field='chart-trendline.kind']", "polynomial"),
+            Action::Into("[data-field='format-trendline.name']", "Outlook"),
+            Action::Click("[data-field='format-trendline.equation']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='format-trendline']")),
+            Action::Wait(Check::Js("its equation stands on the chart", "window.dnaChart().includes('chart-trendline-label')")),
+            Action::Ribbon("chart", &["TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu", "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartErrorBars", "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartErrorBars.percentage"]),
+            Action::Wait(Check::Js("four bars are drawn", "(window.dnaBars = window.dnaChart()).split('chart-error-bar').length === 5")),
+            Action::Ribbon("chart", &["TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu", "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartErrorBars", "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartErrorBars.options"]),
+            Action::Wait(Check::Value("[data-field='format-error-bars.value']", "5")),
+            Action::Choose("[data-field='format-error-bars.amount']", "custom"),
+            Action::Choose("[data-field='format-error-bars.direction']", "plus"),
+            Action::Into("[data-field='format-error-bars.plus']", "=Sheet1!D2:D5"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='format-error-bars']")),
+            Action::Wait(Check::Js("the bars are other ones", "window.dnaChart().split('chart-error-bar').length === 5 && window.dnaChart() !== window.dnaBars")),
+            // The window shows what the chart has now.
+            Action::Click("[data-dnacalc=chart-parts] [data-dnacalc=chart-error-bar][data-point='3']"),
+            Action::Ribbon("chart-format", &["TabSetChartTools.TabChartToolsFormatNew.GroupChartCurrentSelection.ChartFormatSelection"]),
+            Action::Wait(Check::Value("[data-field='format-error-bars.plus']", "=Sheet1!$D$2:$D$5")),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("[data-dialog='format-error-bars']")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -28224,7 +28267,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 725;
+const DIALOG_CASES: usize = 726;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -32889,4 +32932,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("dialog-picks", 722),
     dialog_single_case("fill-effects", 723),
     dialog_single_case("chart-formula", 724),
+    dialog_single_case("chart-analysis", 725),
 ];

@@ -2155,6 +2155,15 @@ pub(crate) fn sizes_of_text(host: &HostState, sheet: SheetId, text: &str, values
     })
 }
 
+/// The amounts of error bars that are written as a reference or as `{1,2}`, or none.
+pub(crate) fn amounts_of_text(host: &HostState, sheet: SheetId, text: &str) -> Result<Option<ChartData>, String> {
+    Ok(match source_of_text(text.strip_prefix('=').unwrap_or(text), true)? {
+        None => None,
+        Some(crate::ChartSeriesSource::Reference(text)) => Some(range_data(host, CellKey::new(sheet, 1, 1).unwrap(), &text, true, false)?),
+        Some(crate::ChartSeriesSource::Literal(data)) => Some(data),
+    })
+}
+
 /// A size of 1 for each value, as Excel writes for Y values without sizes beside them (dc-zjsg.6).
 fn one_size(host: &HostState, sheet: SheetId, values: Option<&ChartData>) -> Option<ChartData> {
     let values = values?;
@@ -3469,6 +3478,11 @@ pub fn series_texts(series: &calc_doc_model::ChartSeries) -> [String; 3] {
 /// The same for the sizes of a bubble series.
 pub fn sizes_text(series: &calc_doc_model::ChartSeries) -> String {
     source_text(series.bubble_sizes.as_ref(), false)
+}
+
+/// The same for custom amounts of error bars.
+pub fn amounts_text(amounts: Option<&calc_doc_model::ChartData>) -> String {
+    source_text(amounts, false)
 }
 
 fn source_text(source: Option<&calc_doc_model::ChartData>, named: bool) -> String {

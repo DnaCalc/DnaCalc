@@ -81,6 +81,11 @@ pub enum ChartDesign {
     },
     /// No trendlines at all.
     NoTrendlines,
+    /// Format Trendline: one of the lines of the series at this place, by its number. Its look stays.
+    TrendlineSettings { series: usize, place: usize, line: ChartTrendline },
+    /// Format Error Bars, of the series at this place: those along the values, or the horizontal ones of points. Their
+    /// look stays. Custom amounts come as they are written, plus and minus.
+    ErrorBarSettings { series: usize, horizontal: bool, bars: ChartErrorBars, amounts: Option<[String; 2]> },
     /// One part goes.
     Remove(ChartPiece),
     /// The text of the chart's title or of an axis' title.
@@ -613,6 +618,35 @@ pub struct SeriesEntry {
     pub shown: bool,
     /// The sizes of a bubble series. With an empty text all bubbles are one size.
     pub sizes: String,
+}
+
+/// How many values these are.
+fn count(host: &HostState, sheet: SheetId, data: Option<&calc_doc_model::ChartData>) -> usize {
+    data.map_or(0, |data| host.chart_data_values(data, calc_value::CellKey::new(sheet, 1, 1).expect("A1 is a cell"), None).0.len())
+}
+
+/// Whether a series of so many points can have this trendline.
+fn check_trendline(line: &ChartTrendline, points: usize) -> Result<(), String> {
+    let number = |text: &Option<String>| text.as_ref().is_none_or(|text| text.parse::<f64>().is_ok_and(f64::is_finite));
+    let distance = |text: &Option<String>| number(text) && text.as_ref().is_none_or(|text| !text.starts_with('-'));
+    match line.kind.as_str() {
+        "poly" if !line.order.is_some_and(|order| (2..=6).contains(&order)) => return Err("The order must be a whole number between 2 and 6.".into()),
+        "movingAvg" if !line.period.is_some_and(|period| period >= 2 && period as usize <= points.max(2)) => {
+            return Err(format!("The period must be a whole number between 2 and {}.", points.max(2)));
+        }
+        "linear" | "exp" | "log" | "power" | "poly" | "movingAvg" => {}
+        _ => return Err("Choose one of the kinds of trendline.".into()),
+    }
+    if !distance(&line.forward) || !distance(&line.backward) {
+        return Err("The forecast must be a number that is not negative.".into());
+    }
+    if !number(&line.intercept) {
+        return Err("The intercept must be a number.".into());
+    }
+    if line.name.as_ref().is_some_and(|name| name.chars().count() > 255) {
+        return Err("The name of a trendline has at most 255 characters.".into());
+    }
+    Ok(())
 }
 
 /// The rows of Select Data after the series at `place` got this `SERIES` formula.
@@ -1594,25 +1628,8 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
             if !series_lines(&held.plots[at])[1] {
                 return Err("A trendline cannot be added to this kind of series.".into());
             }
-            let points = held.plots[at].series.iter().find(|series| series.index == index)
-                .and_then(|series| series.values.as_ref())
-                .map_or(0, |values| host.chart_data_values(values, calc_value::CellKey::new(sheet, 1, 1).expect("A1 is a cell"), None).0.len());
-            let number = |text: &Option<String>| text.as_ref().is_none_or(|text| text.parse::<f64>().is_ok_and(f64::is_finite));
-            let distance = |text: &Option<String>| number(text) && text.as_ref().is_none_or(|text| !text.starts_with('-'));
-            match line.kind.as_str() {
-                "poly" if !line.order.is_some_and(|order| (2..=6).contains(&order)) => return Err("The order must be a whole number between 2 and 6.".into()),
-                "movingAvg" if !line.period.is_some_and(|period| period >= 2 && period as usize <= points.max(2)) => {
-                    return Err(format!("The period must be a whole number between 2 and {}.", points.max(2)));
-                }
-                "linear" | "exp" | "log" | "power" | "poly" | "movingAvg" => {}
-                _ => return Err("Choose one of the kinds of trendline.".into()),
-            }
-            if !distance(&line.forward) || !distance(&line.backward) {
-                return Err("The forecast must be a number that is not negative.".into());
-            }
-            if !number(&line.intercept) {
-                return Err("The intercept must be a number.".into());
-            }
+            let points = count(host, sheet, held.plots[at].series[own].values.as_ref());
+            check_trendline(line, points)?;
             let mut changed = held.clone();
             for series in changed.plots[at].series.iter_mut().filter(|series| series.index == index) {
                 // It has the series' own color, which a file states.
@@ -1621,6 +1638,58 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
                 let paint = calc_doc_model::ChartPaint { line: color, width: Some(19_050), dash: Some("sysDot".into()), ..Default::default() };
                 series.trendlines.push(ChartTrendline { paint, ..line.clone() });
             }
+            replaced(host, sheet, part, changed)
+        }
+        ChartDesign::TrendlineSettings { series: place, place: number, line } => {
+            let (at, own) = series_at(held, *place).ok_or("The series no longer exists.")?;
+            check_trendline(line, count(host, sheet, held.plots[at].series[own].values.as_ref()))?;
+            let mut changed = held.clone();
+            let was = changed.plots[at].series[own].trendlines.get_mut(*number).ok_or("The trendline no longer exists.")?;
+            // The equation of a moving average is none, and only some kinds can be held to an intercept.
+            let equation = line.kind != "movingAvg";
+            *was = ChartTrendline {
+                shows_equation: line.shows_equation && equation,
+                shows_r_squared: line.shows_r_squared && equation,
+                intercept: line.intercept.clone().filter(|_| matches!(line.kind.as_str(), "linear" | "exp" | "poly")),
+                paint: was.paint.clone(),
+                label_format: was.label_format.clone(),
+                ..line.clone()
+            };
+            replaced(host, sheet, part, changed)
+        }
+        ChartDesign::ErrorBarSettings { series: place, horizontal, bars, amounts } => {
+            let (at, own) = series_at(held, *place).ok_or("The series no longer exists.")?;
+            let mut changed = held.clone();
+            let points = count(host, sheet, held.plots[at].series[own].values.as_ref());
+            let was = changed.plots[at].series[own].error_bars.iter_mut().find(|bars| (bars.direction.as_deref() == Some("x")) == *horizontal)
+                .ok_or("The error bars no longer exist.")?;
+            let mut now = ChartErrorBars { direction: was.direction.clone(), paint: was.paint.clone(), plus: None, minus: None, ..bars.clone() };
+            if let Some(amounts) = amounts {
+                now.value_type = Some("cust".into());
+                now.value = None;
+                for (at, (text, side)) in amounts.iter().zip(["plus", "minus"]).enumerate() {
+                    let own = [&was.plus, &was.minus][at];
+                    let needed = matches!(now.kind.as_deref(), Some(kind) if kind == "both" || kind == side);
+                    let data = if text.trim() == chart::amounts_text(own.as_ref()) {
+                        own.clone()
+                    } else {
+                        let data = chart::amounts_of_text(host, sheet, text.trim())?;
+                        if data.is_some() && count(host, sheet, data.as_ref()) != points {
+                            return Err(format!("Give one amount for each of the {points} values."));
+                        }
+                        data
+                    };
+                    if needed && data.is_none() {
+                        return Err(format!("Give the amounts of the {side} side."));
+                    }
+                    *[&mut now.plus, &mut now.minus][at] = data;
+                }
+            } else if now.value_type.as_deref() == Some("stdErr") {
+                now.value = None;
+            } else if !now.value.as_ref().is_some_and(|value| value.parse::<f64>().is_ok_and(|value| value.is_finite() && value >= 0.)) {
+                return Err("The amount must be a number that is not negative.".into());
+            }
+            *was = now;
             replaced(host, sheet, part, changed)
         }
         ChartDesign::Remove(ChartPiece::Title) => design(host, sheet, held, &ChartDesign::Title(None)),
