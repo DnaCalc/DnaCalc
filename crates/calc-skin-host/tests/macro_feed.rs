@@ -2349,6 +2349,75 @@ End Sub
     assert_eq!(book.shown(2), 22.0);
 }
 
+/// A link follows an open workbook after the copy for a recovery too, which keeps only what the formulas read.
+#[test]
+fn a_link_follows_on_after_the_workbook_was_kept_for_a_recovery() {
+    use calc_doc_model::{Axis, AxisChange, AxisEdit};
+    let runtime = HostRuntime::new();
+    let open = |name: &str| {
+        let bytes = Arc::new(MemorySource::new(calc_host::blank_package()));
+        let session = HostSession::open_named(bytes, &OpenPolicy::default(), HostOptions::default(), name).unwrap();
+        let session = Rc::new(RefCell::new(session));
+        let issued = runtime.adopt(session.clone());
+        let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
+        let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        page.welcome().unwrap();
+        (session, host, page)
+    };
+    let (source, _source_host, _source_page) = open("source.xlsx");
+    let sheet = source.borrow().host().sheets()[0].id();
+    let enter = |session: &Rc<RefCell<HostSession>>, row, column, text: &str| {
+        let sheet = session.borrow().host().sheets()[0].id();
+        let at = calc_host::value::CellKey::new(sheet, row, column).unwrap();
+        assert!(session.borrow_mut().dispatch(calc_host::SkinIntent::EnterCell { at, text: text.into() }).accepted());
+    };
+    let name = |name: &str| {
+        let name = calc_doc_model::SheetName::new(calc_host::value::ExcelText::from_interop_assignment(name)).unwrap();
+        let edit = calc_host::CellEdit::Sheet(calc_doc_model::SheetEdit::Rename { sheet, name });
+        assert!(source.borrow_mut().dispatch(calc_host::SkinIntent::Edit { edits: vec![edit] }).accepted());
+    };
+    let row = |change| {
+        let edit = calc_host::CellEdit::Axis(AxisEdit::new(sheet, Axis::Rows, change, 1, 1).unwrap());
+        assert!(source.borrow_mut().dispatch(calc_host::SkinIntent::Edit { edits: vec![edit] }).accepted());
+    };
+    enter(&source, 3, 1, "3");
+    name("Data");
+
+    // The first change of the source is a structural one, in a workbook of its own each time.
+    for first in ["row", "name"] {
+        let (link, host, page) = open(&format!("{first}.xlsx"));
+        let data = source.borrow().host().sheets()[0].name().text().to_string_lossy();
+        enter(&link, 1, 1, &format!("=[source.xlsx]{data}!A3"));
+        let shown = |formula: &str, value: &str| {
+            told(&page);
+            let sheet = link.borrow().host().sheets()[0].id();
+            let at = calc_host::value::CellKey::new(sheet, 1, 1).unwrap();
+            assert_eq!(calc_host::shown_formula(link.borrow().host().model(), at).as_deref(), Some(formula), "{first}");
+            let key = Key(calc_skin::grid::Sheet::of(sheet).0, calc_skin::grid::Sheet::of(sheet).1, 1, 1);
+            let interest = calc_skin::Interest::Area(calc_skin::grid::Area(key, key));
+            let answer = page.ask(WorkbookQuery::Cells { interest }, BUDGET).unwrap();
+            assert_eq!(answer.body["cells"][0]["text"], *value, "{first}: {formula}");
+            host.copy_for_recovery().expect("a copy");
+        };
+        shown("=[source.xlsx]Data!A3", "3");
+        if first == "row" {
+            row(AxisChange::Insert);
+            shown("=[source.xlsx]Data!A4", "3");
+            enter(&source, 4, 1, "40");
+            shown("=[source.xlsx]Data!A4", "40");
+            for _ in 0..2 {
+                assert!(source.borrow_mut().dispatch(calc_host::SkinIntent::Undo).accepted());
+            }
+            shown("=[source.xlsx]Data!A3", "3");
+        } else {
+            name("Other");
+            shown("=[source.xlsx]Other!A3", "3");
+            enter(&source, 3, 1, "30");
+            shown("=[source.xlsx]Other!A3", "30");
+        }
+    }
+}
+
 /// dc-mlgfi: what one window copies, another workbook's window pastes with its formulas, links, formats and Undo; what it
 /// cuts moves, and both workbooks read it where it went. Each workbook takes back its own part.
 #[test]
