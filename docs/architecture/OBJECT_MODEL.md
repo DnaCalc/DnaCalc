@@ -1024,8 +1024,16 @@ with `Handlers::on_in`.
   millimetre; lengths are read rounded to a twentieth of a point.
 - **A form that the running macro made.** It is part of the changed project, and the macro runs in the one before the change. A
   project whose code names both `VBComponents` and `UserForms` asks the changed project for a form it does not know
-  (`with_written_forms` in calc-vba `calcforms.rs`), and gets a stand-in (`stand_in.rs`): each call of it is an `Application.Run`
-  in the changed project, so `Show` waits for the person as any macro does. It passes at most four arguments, by value.
+  (`with_written_forms` in calc-vba `calcforms.rs`), and gets the form itself, an object of another project (below). `Show` waits for
+  the person as any macro does.
+- **Objects of another project.** `Set t = Application.Run("Addin.xlam!NewThing")` gives the instance itself, so `Is`, collections and
+  arrays need nothing special. An instance runs only in the session that made it. When a macro calls one of another session, CalcVBA
+  asks for a stand-in (`calcvba_runtime::stand_in`), and calc-vba `stand_in.rs` makes each call an `Application.Run` of a helper in
+  the project that made it (`CalcVbaObjects`, hidden from the editor and from lists of functions). So the call has that project's rights, lends its workbook
+  and may wait for the person. ByRef arguments come back. `Workbooks("Addin.xlam").Greets` and `Worksheets("Data").Total` reach the public
+  procedures of the workbook's or sheet's own module the same way. An object of the Excel library that another project gives answers
+  through the object model of the project that uses it (`ModelObject::here`). Not there: more than 10 arguments, named arguments,
+  `WithEvents` of a class of another project. After its workbook closed, a call gives error 424 (not measured in Excel).
 - **`As MSForms.TextBox`.** In a project with forms these names are the classes of CalcForms, which run a form, and an object of a
   design is none of them. In a module that names `.Designer` such variables hold any object (`design_variables`).
 - **What Excel does and one would not guess** (16.0.20729, 27 Dec 2026, 2,013 answers in `fixtures/form-design`; `known.txt` has
