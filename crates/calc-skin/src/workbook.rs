@@ -2638,6 +2638,23 @@ pub enum DrawingEdit {
     Blend(crate::ColorBlend),
     /// How the text in the objects looks and where it stands. New in 1.105.
     Font(TextLook),
+    /// One of Excel's outer shadows, or none. New in 1.106.
+    Shadow(Option<ShadowPlace>),
+}
+
+/// Where a shadow falls: the outer shadows of Shape Effects. New in 1.106.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ShadowPlace {
+    BottomRight,
+    Bottom,
+    BottomLeft,
+    Right,
+    Center,
+    Left,
+    TopRight,
+    Top,
+    TopLeft,
 }
 
 /// How the text of an object looks, and where it stands in it. In a change, what is not there stays as it is; in what
@@ -2759,6 +2776,8 @@ pub enum ChartLook {
     Blend(crate::ColorBlend),
     /// How the part's text looks. The chart itself gives it to all its texts. New in 1.105.
     Font(TextLook),
+    /// A shadow under it, or none. New in 1.106.
+    Shadow(Option<ShadowPlace>),
 }
 
 impl ChartLook {
@@ -2771,6 +2790,7 @@ impl ChartLook {
             DrawingEdit::OutlineWidth(quarters) => Self::OutlineWidth(*quarters),
             DrawingEdit::OutlineDash(dash) => Self::OutlineDash(*dash),
             DrawingEdit::Font(font) => Self::Font(font.clone()),
+            DrawingEdit::Shadow(place) => Self::Shadow(*place),
             _ => return None,
         })
     }

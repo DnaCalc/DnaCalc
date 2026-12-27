@@ -67,6 +67,18 @@ pub(crate) fn worksheet_objects(
             let layer = layer(&|(id, name)| *name == chart.name && !shape_ids.contains(id));
             let design = print.is_none().then(|| definitions.charts(id).iter().find(|held| held.part == chart.part)).flatten()
                 .map(|held| Box::new(crate::chart_design::facts(host, id, &host.current_chart(id, held), &chart)));
+            let shadow = chart.area_paint.shadow.as_ref().map(|shadow| {
+                let [_, red, green, blue] = u32::from_str_radix(&shadow.color, 16).unwrap_or(0).to_be_bytes();
+                calc_skin::ShapeShadow {
+                    dx: shadow.offset.0,
+                    dy: shadow.offset.1,
+                    blur: shadow.blur,
+                    scale: [1.0, 1.0],
+                    align: "ctr".into(),
+                    rotate: false,
+                    colour: format!("rgba({red},{green},{blue},{})", shadow.opacity),
+                }
+            });
             let plots = chart
                 .plots
                 .into_iter()
@@ -101,6 +113,7 @@ pub(crate) fn worksheet_objects(
                 layer,
                 data: ChartData { plots },
                 design,
+                shadow,
             })
         })
         .collect::<Result<_, Refusal>>()?;

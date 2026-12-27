@@ -7617,6 +7617,100 @@ fn dc_zjsg_6__the_formula_bar_changes_a_series_and_lets_a_title_show_a_cell() {
     assert_eq!(facts().series[0].texts.sizes, "Sheet1!$D$2:$D$4");
 }
 
+/// Shape Effects, Shadow: for shapes, a chart and its parts, saved as new parts and changed where the file has them.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_zjsg_6__shapes_charts_and_their_parts_get_a_shadow() {
+    use calc_skin::{ChartLook as Look, ChartPart as Part, DrawingEdit, LabelPlace, NewDrawing, ObjectFrame, ShadowPlace};
+    let open = |bytes: Vec<u8>| {
+        let session = HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        let session = std::rc::Rc::new(std::cell::RefCell::new(session));
+        let runtime = calc_host::automation::HostRuntime::new();
+        let issued = runtime.adopt(session.clone());
+        let host = SkinHost::attach(runtime.clone(), issued, false, calc_host::portability::HostProfile::new(calc_host::portability::HostKind::local())).unwrap();
+        let sheet = Sheet::of(session.borrow().host().sheets()[0].id());
+        (runtime, session, host, sheet)
+    };
+    let number = std::cell::Cell::new(0);
+    let run = |host: &_, sheet, change: ModelChange| {
+        number.set(number.get() + 1);
+        let connection = port(host);
+        let stamp = connection.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+        let done = connection.commit(revised(number.get(), stamp, change));
+        while host.advance() {}
+        done
+    };
+    let (_runtime, session, host, sheet) = open(blank_package());
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    for (row, texts) in [["Month", "North", "South"], ["Jan", "10", "20"], ["Feb", "30", "40"], ["Mar", "5", "6"]].iter().enumerate() {
+        for (column, text) in texts.iter().enumerate() {
+            run(&host, sheet, ModelChange::Enter { at: at(row as u32 + 1, column as u32 + 1), text: (*text).into(), over: false }).unwrap();
+        }
+    }
+    for (kind, top) in [(ChartChoice::Column, 7), (ChartChoice::Line, 40)] {
+        run(&host, sheet, ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: kind, shown: Area(at(top, 1), at(top + 23, 12)) }).unwrap();
+    }
+    let names: Vec<String> = read_objects(&port(&host), sheet).charts.iter().map(|chart| {
+        let SourceRef::Object { name, .. } = chart.source.clone() else { panic!("a chart is an object") };
+        name
+    }).collect();
+    let charts = |host: &_, sheet| read_objects(&port(host), sheet).charts.into_iter().map(|chart| (chart.image.data_url, chart.shadow)).collect::<Vec<_>>();
+    let set = |host: &_, sheet, name: &str, part, place| run(host, sheet, ModelChange::ChangeChart { sheet, name: name.into(), change: ChartEdit::Look { part, look: Look::Shadow(place) } });
+    let parts = [None, Some(Part::Title), Some(Part::Legend), Some(Part::PlotArea), Some(Part::Series(0)), Some(Part::Labels(0)), Some(Part::Point { series: 1, point: 2 })];
+    for (which, name) in names.iter().enumerate() {
+        for change in [ChartEdit::Titles { title: Some("Sales".into()), horizontal: None, vertical: None }, ChartEdit::Labels(Some(if which == 0 { LabelPlace::OutsideEnd } else { LabelPlace::Above }))] {
+            run(&host, sheet, ModelChange::ChangeChart { sheet, name: name.clone(), change }).unwrap();
+        }
+        for part in &parts[..if which == 0 { 7 } else { 6 }] {
+            let plain = charts(&host, sheet);
+            set(&host, sheet, name, *part, Some(ShadowPlace::BottomRight)).unwrap_or_else(|refused| panic!("{part:?}: {refused:?}"));
+            let first = charts(&host, sheet);
+            assert_ne!(first[which], plain[which], "{part:?}");
+            set(&host, sheet, name, *part, None).unwrap();
+            assert_eq!(charts(&host, sheet), plain, "{part:?}");
+            set(&host, sheet, name, *part, Some(ShadowPlace::TopLeft)).unwrap();
+            let second = charts(&host, sheet);
+            assert!(second[which] != first[which] && second[which] != plain[which], "{part:?}");
+        }
+        let axis = read_objects(&port(&host), sheet).charts[which].design.as_ref().unwrap().axes[0].id;
+        assert!(set(&host, sheet, name, Some(Part::Axis(axis)), Some(ShadowPlace::Top)).is_err());
+    }
+    let around = charts(&host, sheet)[0].1.clone().expect("the chart as a whole has one");
+    assert!(around.dx < -2.0 && (around.dx - around.dy).abs() < 1e-9 && around.colour == "rgba(0,0,0,0.4)", "{around:?}");
+
+    let frame = ObjectFrame::Absolute { x: 10.0, y: 1_400.0, width: 150.0, height: 60.0 };
+    run(&host, sheet, ModelChange::InsertDrawing { sheet, drawing: NewDrawing::Shape { geometry: "rect".into(), caption: "One".into() }, frame }).unwrap();
+    let shape = read_objects(&port(&host), sheet).drawings[0].name.clone();
+    let shape_shadow = |host: &_, sheet| read_objects(&port(host), sheet).drawings[0].appearance.clone().unwrap().shadow;
+    assert_eq!(shape_shadow(&host, sheet), None);
+    let shade = |place| run(&host, sheet, ModelChange::ChangeDrawings { sheet, names: vec![shape.clone()], change: DrawingEdit::Shadow(place) });
+    shade(Some(ShadowPlace::Center)).unwrap();
+    let center = shape_shadow(&host, sheet).unwrap();
+    assert!(center.dx == 0.0 && center.dy == 0.0 && center.scale == [1.02, 1.02] && center.align == "ctr", "{center:?}");
+    shade(None).unwrap();
+    assert_eq!(shape_shadow(&host, sheet), None);
+    shade(Some(ShadowPlace::Bottom)).unwrap();
+
+    let save = |session: &std::rc::Rc<std::cell::RefCell<HostSession>>| {
+        let mut bytes = Vec::new();
+        session.borrow_mut().save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    };
+    let drawn = charts(&host, sheet);
+    let (_second, file, again, there) = open(save(&session));
+    assert_eq!(charts(&again, there), drawn, "a new chart");
+    assert_eq!(shape_shadow(&again, there), shape_shadow(&host, sheet));
+    // The file has the parts now, and they are changed where they stand.
+    for (which, name) in names.iter().enumerate() {
+        for (n, part) in parts[..if which == 0 { 7 } else { 6 }].iter().enumerate() {
+            set(&again, there, name, *part, (n % 2 == 0).then_some(ShadowPlace::Bottom)).unwrap();
+        }
+    }
+    let drawn = charts(&again, there);
+    let (_third, _, last, third) = open(save(&file));
+    assert_eq!(charts(&last, third), drawn, "a chart of a file");
+}
+
 /// The Home tab gives the texts of a chart and of shapes another font, size, weight and color, and the file has it.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

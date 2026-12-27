@@ -170,6 +170,7 @@ fn data_labels(node: &Node) -> ChartLabels {
             source: None,
             moved: None,
             leaders: false,
+            leader_paint: Default::default(),
             turn: None,
         };
         labels.points.push((idx, resolved));

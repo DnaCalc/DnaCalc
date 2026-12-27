@@ -1184,15 +1184,15 @@ mod tests {
             own.into_iter().partition(|path| path.starts_with("TabChartToolsDesignNew/GroupChartLayouts/AddChartElementMenu/"));
         assert_eq!(elements.len(), 2 + 3 + 3 + 11 + 3 + 4 + 4 + 5 + 3 + 5 + 2);
         // The chart styles and the palettes stand in the places of the first. On the Format tab of a chart the fill and the
-        // outline have the choices of a picture's outline.
+        // outline have the choices of a picture's outline, and Shadow has none and nine places.
         let (looks, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|path| path.starts_with("TabChartToolsDesignNew/GroupChartStyles/") || path.contains("/ChartLayoutGallery/"));
         assert_eq!(looks.len(), 3, "{looks:?}");
         let (parts, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|path| path.starts_with("TabChartToolsFormatNew/"));
-        assert_eq!(parts.len(), 11 + 11 + 9 + 8);
+        assert_eq!(parts.len(), 11 + 11 + 9 + 8 + 10);
         // Shape Format: the menu of shapes, ten colors and none for the fill and for the outline, nine weights, eight
-        // dashes, four kinds of arrows and four turns. Picture Format has the outline without arrows, and the turns.
+        // dashes, four kinds of arrows, ten shadows and four turns. Picture Format has the outline without arrows, and the turns.
         let (shapes, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|path| path.starts_with("TabDrawingToolsFormat/"));
-        assert_eq!(shapes.len(), 1 + 11 + 11 + 9 + 8 + 4 + 4);
+        assert_eq!(shapes.len(), 1 + 11 + 11 + 9 + 8 + 4 + 10 + 4);
         let (pictures, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|path| path.starts_with("TabPictureToolsFormat/"));
         assert_eq!(pictures.len(), 11 + 9 + 8 + 4);
         // The PivotTable styles stand in the place of the first.
