@@ -130,7 +130,24 @@ For the Intel logarithms near one, walk the midpoints of each half
 and predict the position of its inner sum. On the table path also
 solve for a correction that lands on the linear term's 67-bit grid.
 The final y selection and four-mode comparison are the same in
-both paths.
+both paths. As a fault check, compile this atlas against the
+`soft87.rs` of c8f57c960 in a separate scratch directory. The following
+options exposed both table and near-one errors on INTEL-6-60. Each
+line selects an independent seed stream.
+
+```text
+search --only FYL2X --seed 5620 --draws 5000 --path table --focus 1000000
+search --only FYL2X --seed 5620 --draws 5000 --path near --focus 3000000
+search --only FYL2XP1 --seed 5620 --draws 5000 --path table --focus 100000
+search --only FYL2XP1 --seed 5620 --draws 5000 --path near --focus 2400000
+```
+
+For FPTAN and FSINCOS use the drift from 15/4 or 21/8 in the two
+successive sums. For FSIN and FCOS on the small path walk the two
+halves in the fourth power separately. On the table path check
+whether the choice can survive into the sine or cosine correction
+before selecting a centre. For example, try
+`search --only FPTAN --path table --seed 7175 --draws 5000 --focus 20000`.
 
 `--focus N` controls these extra attempts per path (default four
 times the draw budget). The
