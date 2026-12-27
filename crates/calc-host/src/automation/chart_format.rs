@@ -532,7 +532,8 @@ impl WorkbookAutomation {
                 if series && border == calc_doc_model::ChartBorder::default() {
                     return Ok(AutoValue::I4(-4105));
                 }
-                let code = border.dash.as_deref().map_or(Some(1), |d| {
+                // Excel writes the dashes of leader lines long.
+                let code = border.dash.as_deref().map(|dash| if dash == "lgDash" { "dash" } else { dash }).map_or(Some(1), |d| {
                     LINE_STYLES
                         .iter()
                         .find(|(_, p)| *p == Some(d))

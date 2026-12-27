@@ -31,7 +31,7 @@ pub(super) fn colour_of(token: &str) -> ShapeColour {
     if changes.is_empty() { plain } else { ShapeColour::Modified(Box::new(plain), changes) }
 }
 
-fn token_of(colour: &ShapeColour) -> String {
+pub(super) fn token_of(colour: &ShapeColour) -> String {
     match colour {
         ShapeColour::Rgb(rgb) => format!("{rgb:06X}"),
         ShapeColour::Scheme(name) => name.clone(),
@@ -196,18 +196,11 @@ impl WorkbookAutomation {
         }
         let ReportItem::ChartPaint(_, paint, level) = item else { return None };
         match (class, member, kind) {
-            ("ChartFormat", "Shadow", Get) => return Some(self.paint_side(target, call, *paint, PaintLevel::Shadow, "ShadowFormat")),
             ("FillFormat", "GradientStops", Get) => {
                 return Some(self.gradient_places(target, *paint).and_then(|_| self.paint_side(target, call, *paint, PaintLevel::Stops, "GradientStops")));
             }
             ("GradientStops", "Count", Get) => return Some(no_args(call).and_then(|()| self.gradient_places(target, *paint)).map(|count| AutoValue::I4(count as i32))),
-            // A shadow is not drawn, and answers what one that is off does (Excel 16.0.20729).
-            ("ShadowFormat", "Visible", Get) => return Some(no_args(call).map(|()| AutoValue::I4(0))),
-            ("ShadowFormat", "Visible", Put) if matches!(one(call).and_then(geometry::integer), Ok(0)) => return Some(Ok(AutoValue::Empty)),
-            ("ShadowFormat", "Blur", Get) => return Some(no_args(call).map(|()| AutoValue::R4(5.))),
-            ("ShadowFormat", "OffsetX" | "OffsetY", Get) => return Some(no_args(call).map(|()| AutoValue::R4(2.08))),
-            ("ShadowFormat", "Transparency", Get) => return Some(no_args(call).map(|()| AutoValue::R4(UNSTATED))),
-            ("ShadowFormat" | "GradientStops", _, _) if !matches!(member, "Application" | "Parent" | "Creator") => {
+            ("GradientStops", _, _) if !matches!(member, "Application" | "Parent" | "Creator") => {
                 return Some(Err(AutoError::not_modelled(format!("{} of a chart", call.label()), OWNER)));
             }
             _ => {}

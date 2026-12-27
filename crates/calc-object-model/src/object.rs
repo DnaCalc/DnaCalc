@@ -353,6 +353,8 @@ pub enum PaintLevel {
     LineColor,
     /// `Format.Shadow` (`ShadowFormat`). (dc-3zb90)
     Shadow,
+    /// `Format.Shadow.ForeColor` (`ColorFormat`). (dc-3zb90)
+    ShadowColor,
     /// `Format.Fill.GradientStops`. (dc-3zb90)
     Stops,
 }
@@ -384,6 +386,8 @@ pub enum ChartElement {
     Trendline(u32, u32),
     /// The error bars of a series, by its key.
     ErrorBars(u32),
+    /// The lines from the labels of a series to its points, by its key.
+    LeaderLines(u32),
     /// The data table under the plot.
     Table,
     /// The floor or the walls of a chart in space.
@@ -414,6 +418,10 @@ pub enum ElementFace {
     Line,
     /// `Font2.Fill` and its `ForeColor`.
     Text,
+    /// `Format.Shadow`.
+    Shadow,
+    /// `Format.Shadow.ForeColor`.
+    ShadowColor,
     /// `Characters(Start, Length)` of a part of the text, from a character on, counted from 0, and its `Font`.
     /// `Characters` without either has `u32::MAX` characters.
     Part(u32, u32),

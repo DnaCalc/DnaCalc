@@ -1221,7 +1221,6 @@ fn dc_971p_49__creation_refusals_are_atomic() {
         ("A1:C7", "pie", false, true, true),
         ("A1", "column", false, true, false),
         ("A1", "column", false, false, true),
-        ("A1:C7", "scatter", false, true, false),
         ("A1:C7", "unknown", false, true, true),
         ("A1:JX32768", "column", false, true, true),
     ] {

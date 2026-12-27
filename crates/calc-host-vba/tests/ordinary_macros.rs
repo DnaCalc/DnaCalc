@@ -1238,3 +1238,29 @@ fn custom_view_questions() {
         assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
     }
 }
+
+/// `Range.Find` in notes and threaded comments and over several areas, error bars with amounts of their own, and
+/// `Chart.SetSourceData`. Excel's lines with "error 13" had their Range handed on in a Variant.
+#[test]
+fn find_and_error_bar_questions() {
+    let code = include_str!("fixtures/find-error-bars/FindErrorBarQuestions.bas");
+    let excel = include_str!("fixtures/find-error-bars/excel.tsv");
+    let known = include_str!("fixtures/find-error-bars/known.txt");
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(code, "Call AskFindAndErrorBars", "find-error-bar-questions.tsv", excel, known, "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// The shadows of a chart's parts and the leader lines of its labels.
+#[test]
+fn chart_shadow_questions() {
+    let code = include_str!("fixtures/chart-shadows/ChartShadowQuestions.bas");
+    let excel = include_str!("fixtures/chart-shadows/excel.tsv");
+    // Two lines: `Err` after a function whose handler ran to its end is empty in Excel here, and kept by us.
+    let known = include_str!("fixtures/chart-shadows/known.txt");
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(code, "Call AskChartShadows", "chart-shadow-questions.tsv", excel, known, "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
