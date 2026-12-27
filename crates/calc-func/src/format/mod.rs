@@ -30,7 +30,7 @@ mod names;
 mod accents;
 mod region_codes;
 pub(crate) use names::{month_name, region_months, tagged_designator, weekday_name};
-pub(crate) use region_codes::invariant as invariant_code;
+pub(crate) use region_codes::{invariant as invariant_code, reads_region};
 mod numerals;
 mod tagged_calendar_names;
 mod tagged_hijri_names;
@@ -59,10 +59,17 @@ type Rendered = Result<String, Failure>;
 pub(crate) const TEXT_OUTPUT_LIMIT: usize = 255;
 
 /// The locales whose default calendar is measured: an untagged Buddhist year (`bbbb`) and era
-/// year (`e`) read the Gregorian calendar there (Excel 16.0.20625 en-ZA). Other locales may default
-/// to another calendar, so those fields are refused under them.
+/// year (`e`) read the Gregorian calendar there (Excel 16.0.20625 en-ZA, 16.0.20729 under the others).
+/// Other locales may default to another calendar, so those fields are refused under them. Japan's own
+/// era fields are apart (datetime.rs): an Excel in another language writes 2023 for `e` there too, and
+/// workbooks that Japanese users saved have the era.
 fn measured_calendar_locale(profile: &FormatProfile) -> bool {
-    matches!(profile.id, LocaleId::EnZa | LocaleId::CurrentExcelHost | LocaleId::TrTr)
+    matches!(
+        profile.id,
+        LocaleId::EnZa | LocaleId::CurrentExcelHost | LocaleId::TrTr | LocaleId::EnUs | LocaleId::EnIn | LocaleId::JaJp
+            | LocaleId::DeDe | LocaleId::EsEs | LocaleId::DaDk | LocaleId::SvSe | LocaleId::HuHu | LocaleId::PlPl
+            | LocaleId::CsCz
+    )
 }
 
 /// A literal that names the locale's currency symbol, in any ASCII case, is the symbol (Excel

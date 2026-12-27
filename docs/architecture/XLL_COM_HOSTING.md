@@ -332,7 +332,7 @@ honesty check; small first target); its host services refuse `xlSet`, commands a
 |---|---|---|
 | A1 | Native Windows desktop process with a Win32/STA main thread as the XLL and COM host (no native shell exists today) | Yes; WebView2 shell over the existing worker first |
 | A2 | Excel IIDs, DISPIDs and vtable order in the Windows COM projection (revises decision 9) | Yes for the add-in surface; own LIBID only for DNA-only extensions; layout taken from observing Excel's type library, licence position to confirm |
-| A3 | Process identity: executable name and version resource | Version 16.x now; set `EXCELDNA_ASSUME_EXCEL_PROCESS` in the process environment; naming the exe EXCEL.EXE only after measuring what older Excel-DNA builds lose without it |
+| A3 | Process identity: executable name and version resource | Version 16.x now; set `EXCELDNA_ASSUME_EXCEL_PROCESS` in the process environment; the program keeps its own name. Released Excel-DNA loaders (to 1.9.0) ignore the switch and lose their own application domain without the name EXCEL.EXE, so Govert chose on 27 Dec 2026 to answer that name to them alone, through the import table of the loaded .xll (dc-2ds8u, `calc-xll-host/src/sys/process_name.rs`) |
 | A4 | 32-bit build | Later (X7), only for 32-bit-only XLLs |
 | A5 | Legacy XLOPER/Excel4 | Later (X7); refuse with `xlretFailed` and count |
 | A6 | Read Excel's own add-in list (`OPENn`) and COM add-in keys | Read COM keys written for the current load; do not share Excel's `OPENn` list; DNA Calc keeps its own |

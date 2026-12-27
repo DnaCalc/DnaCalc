@@ -2544,7 +2544,7 @@ fn xloils_own_test_workbooks_calculate_as_in_excel() {
     let xloil = build.join("kit/xlOil.xll");
     let python = compared("AutoSheets/PythonTest.xlsx", &xloil);
     let expected = [
-        ("B3", "all the checks"), ("B51", "Office's product code"), ("D51", "Office's product code"),
+        ("B3", "all the checks"), 
         ("D19", "a file's name"), ("G42", "a file's name"), ("D43", "a file's name"), ("C53", "a file's name"),
         ("D53", "a file's name"), ("J60", "a file's name"), ("K63", "a file's name"), ("C129", "a file's name"),
         ("D129", "a file's name"),
@@ -2557,7 +2557,7 @@ fn xloils_own_test_workbooks_calculate_as_in_excel() {
     ];
     let unexpected: Vec<_> = different(&python).into_iter().filter(|cell| expected.iter().all(|(own, _)| own != cell)).collect();
     assert_eq!(unexpected, Vec::<String>::new());
-    assert_eq!(python["matched"].as_u64(), Some(157));
+    assert_eq!(python["matched"].as_u64(), Some(159));
     // A cell loads another file, and the functions of that file calculate at once.
     let book = at.join("PythonTest.xlsx");
     let import = "=xloImport(pyWbPath()&\"/TestModule.py\",\"*\")";
@@ -2569,6 +2569,53 @@ fn xloils_own_test_workbooks_calculate_as_in_excel() {
     let report = run(&xloil, &["run", book.to_str().unwrap(), "--macro", "pyPressRunTests", "Test 1!G1", "Test 1!H1"]);
     let told: Vec<_> = (0..2).map(|cell| report["cells"][cell]["value"]["value"].clone()).collect();
     assert_eq!(json!(told), json!(["OK", "Pythian"]), "{report}");
+}
+
+/// Native-only: xlOil writes a VBA module into a workbook whose Python file has functions, so that only this workbook has them. Its
+/// VBA calls xlOil's library back.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs xlOil built for Linux: XLOIL_LINUX_BUILD"]
+fn xloils_functions_of_one_workbook() {
+    let addin = PathBuf::from(std::env::var("XLOIL_LINUX_BUILD").expect("XLOIL_LINUX_BUILD")).join("kit/xlOil.xll");
+    let at = PathBuf::from(temp("xloil-one-workbook"));
+    std::fs::create_dir_all(&at).unwrap();
+    std::fs::write(at.join("xlOil.ini"), "[Addin]\nPlugins=[\"xlOil_Python\"]\n[xlOil_Python]\nWorkbookModule=\"*.py\"\n").unwrap();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../migration/xloil-linux/tests/one_workbook.py");
+    let book = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dna-calc-preview/tests/fixtures/diff.xlsx");
+    for name in ["own", "saved"] {
+        std::fs::copy(&source, at.join(name).with_extension("py")).unwrap();
+    }
+    std::fs::copy(book, at.join("own.xlsx")).unwrap();
+    let run = |book: &str, more: &[&str]| -> Value {
+        let ran = std::process::Command::new(env!("CARGO_BIN_EXE_dnacalc"))
+            .env_remove("PYTHONPATH")
+            .env("XLOIL_SETTINGS_DIR", &at)
+            .args(["run", at.join(book).to_str().unwrap(), "--macro", "fillCells"])
+            .args(["Z1", "Z2", "Z3", "Z4", "Z5", "Z6", "Z7", "Z8"])
+            .args(["--json", "--macro-level", "unguarded", "--addin", addin.to_str().unwrap()])
+            .args(more)
+            .output()
+            .unwrap();
+        serde_json::from_slice(&ran.stdout).unwrap_or_else(|_| panic!("{ran:?}"))
+    };
+    let shown = |report: &Value| -> (Vec<Value>, String) {
+        let cells = report["cells"].as_array().unwrap_or_else(|| panic!("{report}"));
+        (cells.iter().map(|cell| cell["value"]["value"].clone()).collect(), cells[0]["formula"].as_str().unwrap().to_owned())
+    };
+    let expected = |module: &str| json!([13.0, 47.0, "Hello Zo\u{eb}", 15.0, "$AB$1:$AC$2", "7.0", "no good", module]);
+    let saved = at.join("saved.xlsm");
+    let access = ["--macro-code-access", "--out", saved.to_str().unwrap()];
+    // A saved workbook brings the module of its last session, which xlOil writes again.
+    for book in ["own.xlsx", "saved.xlsm"] {
+        let report = run(book, if book == "own.xlsx" { &access } else { &access[..1] });
+        assert_eq!(report["invocation"]["entry"], "xlOil__linked__.fillCells", "{report}");
+        let (values, formula) = shown(&report);
+        assert_eq!((json!(values), formula.as_str()), (expected("xlOil__linked__"), "addUp(AB1:AC2)"), "{book}");
+    }
+    // Without the person's leave to write macro code they are the add-in's own.
+    let (values, formula) = shown(&run("own.xlsx", &[]));
+    assert_eq!((json!(values), formula.as_str()), (expected("no access"), "_xll.addUp(AB1:AC2)"));
 }
 
 /// Native-only: an add-in with xlOil that uses Excel's classes through `thisApp().com()` as on Windows, built by `xloil-c++` with clang.
@@ -3039,4 +3086,114 @@ fn cli_runs_windows_excel_dna_addins_with_windows_compatibility() {
     }
     let (report, said) = run("embed-true/bin/Release/net472/publish/WindowsAddIn-AddIn64-packed.xll", &[]);
     assert!(format!("{report}{said}").contains("Windows compatibility can try it as it is"), "{report}{said}");
+}
+
+/// A house style for tables, a range that people may change and the texts about a table are in the saved file
+/// (dc-3zb90).
+#[test]
+fn a_macro_s_table_style_is_saved() {
+    let folder = PathBuf::from(temp("macro-table-style"));
+    std::fs::create_dir_all(&folder).unwrap();
+    let book = dialog_workbook(
+        "macro-table-style.xlsm",
+        r#"Public Function MakeAndRead(ByVal folder As String) As String
+ Dim made As Workbook, again As Workbook, style As TableStyle, list As ListObject
+ Set made = Workbooks.Add(1)
+ Set style = made.TableStyles.Add("House")
+ style.ShowAsAvailablePivotTableStyle = True
+ With style.TableStyleElements(xlHeaderRow)
+  .Interior.Color = RGB(31, 78, 121)
+  .Font.Color = vbWhite
+  .Font.Bold = True
+  .Borders(xlEdgeBottom).LineStyle = xlContinuous
+ End With
+ With style.TableStyleElements(xlRowStripe1)
+  .Interior.ThemeColor = xlThemeColorAccent1
+  .Interior.TintAndShade = 0.8
+  .StripeSize = 2
+ End With
+ With made.Sheets(1)
+  .Range("A1:B5").Value = 3
+  .Range("A1:B1").Value = Array("Item", "Price")
+  Set list = .ListObjects.Add(xlSrcRange, .Range("A1:B5"), , xlYes)
+  list.TableStyle = "House"
+  list.Comment = "Prices"
+  list.AlternativeText = "Fruit & <more>"
+  list.Summary = "Two" & vbLf & "lines"
+  .Protection.AllowEditRanges.Add "Prices", .Range("B2:B5,D1"), "key"
+  .Protect "sheet"
+ End With
+ made.DefaultTableStyle = "House"
+ made.SaveAs folder & "house.xlsx", xlOpenXMLWorkbook
+ made.Close False
+ Set again = Workbooks.Open(folder & "house.xlsx")
+ Set style = again.TableStyles("House")
+ Set list = again.Sheets(1).ListObjects(1)
+ MakeAndRead = style.ShowAsAvailablePivotTableStyle & " " & again.DefaultTableStyle & " " & list.TableStyle & " " & list.Comment _
+  & " " & list.AlternativeText & " " & Replace(list.Summary, vbLf, "|") & " " & Hex(style.TableStyleElements(xlHeaderRow).Interior.Color) _
+  & " " & style.TableStyleElements(xlHeaderRow).Font.Bold & " " & style.TableStyleElements(xlRowStripe1).StripeSize _
+  & " " & style.TableStyleElements(xlTotalRow).HasFormat & " " & Hex(again.Sheets(1).Range("A1").DisplayFormat.Interior.Color)
+ With again.Sheets(1).Protection.AllowEditRanges(1)
+  MakeAndRead = MakeAndRead & " " & .Title & " " & .Range.Address & " " & .Range.AllowEdit
+  .Unprotect "key"
+  MakeAndRead = MakeAndRead & " " & .Range.AllowEdit
+ End With
+ again.Close False
+End Function"#,
+    );
+    let (report, code, _) = dnacalc(&[
+        "run", &book, "--macro", "MakeAndRead", "--arg", &format!("{}/", folder.display()), "--macro-level", "unguarded", "--json",
+    ]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(
+        report["result"]["value"].as_str().unwrap_or_default(),
+        "True House House Prices Fruit & <more> Two|lines 794E1F True 2 False 794E1F Prices $B$2:$B$5,$D$1 False True",
+    );
+}
+
+/// The points of a freeform shape changed by a macro are in the saved file, whether the shape is new or was read from a file.
+#[test]
+fn a_macro_s_points_of_a_shape_are_saved() {
+    let folder = PathBuf::from(temp("macro-shape-points"));
+    std::fs::create_dir_all(&folder).unwrap();
+    let book = dialog_workbook(
+        "macro-shape-points.xlsm",
+        r#"Public Function MakeAndRead(ByVal folder As String) As String
+ Dim made As Workbook, again As Workbook
+ Set made = Workbooks.Add(1)
+ With made.Sheets(1).Shapes.BuildFreeform(msoEditingAuto, 20, 30)
+  .AddNodes msoSegmentLine, msoEditingAuto, 100, 30
+  .AddNodes msoSegmentLine, msoEditingAuto, 100, 80
+  .AddNodes msoSegmentLine, msoEditingAuto, 20, 30
+  .ConvertToShape
+ End With
+ With made.Sheets(1).Shapes.AddConnector(msoConnectorStraight, 10, 10, 50, 60)
+  .ConnectorFormat.Type = msoConnectorElbow
+ End With
+ made.Sheets(1).Shapes.AddShape msoShapeRectangle, 200, 100, 40, 20
+ made.SaveAs folder & "one.xlsx", xlOpenXMLWorkbook
+ made.Close False
+ Set again = Workbooks.Open(folder & "one.xlsx")
+ again.Sheets(1).Shapes(1).Nodes.SetPosition 2, 150, 20
+ again.Sheets(1).Shapes(2).ConnectorFormat.Type = msoConnectorCurve
+ again.Sheets(1).Shapes(2).ConnectorFormat.EndConnect again.Sheets(1).Shapes(3), 2
+ again.SaveAs folder & "two.xlsx", xlOpenXMLWorkbook
+ again.Close False
+ Set again = Workbooks.Open(folder & "two.xlsx")
+ Dim i As Long, at As Variant
+ For i = 1 To again.Sheets(1).Shapes(1).Nodes.Count
+  at = again.Sheets(1).Shapes(1).Nodes(i).Points
+  MakeAndRead = MakeAndRead & Round(at(1, 1)) & "," & Round(at(1, 2)) & " "
+ Next i
+ With again.Sheets(1).Shapes(2)
+  MakeAndRead = MakeAndRead & .ConnectorFormat.Type & " " & .ConnectorFormat.EndConnectionSite & " " & .Left & " " & .Width
+ End With
+ again.Close False
+End Function"#,
+    );
+    let (report, code, _) = dnacalc(&[
+        "run", &book, "--macro", "MakeAndRead", "--arg", &format!("{}/", folder.display()), "--macro-level", "unguarded", "--json",
+    ]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(report["result"]["value"].as_str().unwrap_or_default(), "20,30 150,20 100,80 3 2 10 190");
 }

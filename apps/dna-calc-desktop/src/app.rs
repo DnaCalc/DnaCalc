@@ -274,6 +274,8 @@ struct App {
     /// What the pages and the workbooks' forms tell each other, and the window that shows each open form.
     forms: RefCell<Option<Rc<calc_vba::calcforms::MessageLink>>>,
     form_homes: RefCell<std::collections::BTreeMap<u64, std::rc::Weak<Window>>>,
+    /// The other windows wait while one of these forms is open, which a macro waits for.
+    modal_forms: RefCell<std::collections::BTreeMap<u64, windows::Asking>>,
     /// What Finder and the menu bar asked for and the page has not been told yet.
     #[cfg(target_os = "macos")]
     asked: RefCell<VecDeque<calc_platform_desktop::Asked>>,
@@ -444,7 +446,7 @@ impl App {
         session.set_import_route(Rc::new(LocalFiles));
         session.set_rtd_connector(crate::office::beside(&self.addin_list.office.borrow(), self.rtd.clone()));
         if let Ok(addins) = self.addins.try_borrow() {
-            session.set_async_source(crate::automation::async_source(Rc::downgrade(&addins.native_handle())));
+            session.set_async_source(crate::addins::async_source(Rc::downgrade(&addins.native_handle())));
         }
         session.set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(level));
         // The workbook joins the program's runtime, which COM clients and add-ins reach (dc-7e5b6).
@@ -1165,7 +1167,7 @@ Open the download page now?"
         set.enable_async_continuations()?;
         let rtd: Rc<dyn calc_host::RtdConnector> = set.enable_rtd()?;
         session.borrow_mut().set_rtd_connector(rtd.clone());
-        session.borrow_mut().set_async_source(crate::automation::async_source(Rc::downgrade(&set.native_handle())));
+        session.borrow_mut().set_async_source(crate::addins::async_source(Rc::downgrade(&set.native_handle())));
         if !o.xlls.is_empty() {
             let table = vba_addins.functions(&set.callables()?)?;
             session.borrow_mut().set_user_functions(table.clone());
@@ -1227,6 +1229,7 @@ Open the download page now?"
         updates: Rc::new(updates),
         forms: RefCell::default(),
         form_homes: RefCell::default(),
+        modal_forms: RefCell::default(),
         #[cfg(target_os = "macos")]
         asked: RefCell::default(),
     });

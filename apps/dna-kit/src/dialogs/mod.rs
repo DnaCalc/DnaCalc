@@ -45,7 +45,10 @@ mod insert_slicer;
 pub mod merge;
 pub mod create_table;
 pub mod table_design;
-pub mod chart_design;
+pub mod chart_axis;
+pub mod chart_data;
+pub mod chart_series;
+mod chart_design;
 pub mod outline_group;
 pub mod pivot_detail;
 pub mod pivot_filter;
@@ -89,6 +92,9 @@ pub const FAMILIES: &[&Family] = &[
     &chart_design::FAMILIES[2],
     &chart_design::FAMILIES[3],
     &chart_design::FAMILIES[4],
+    &chart_design::FAMILIES[5],
+    &chart_design::FAMILIES[6],
+    &chart_design::FAMILIES[7],
     &outline_group::GROUP_FAMILY,
     &outline_group::UNGROUP_FAMILY,
     &outline_group::SHOW_DETAIL_FAMILY,

@@ -23,6 +23,7 @@ pub struct Handle {
 enum Move {
     To(String),
     Text(String),
+    Caret(String, u32),
     Beside(Option<String>, bool),
 }
 
@@ -41,6 +42,11 @@ impl Handle {
     /// Give a text field the focus with all of its text chosen, also when it has the focus already.
     pub fn choose_text(self, id: &str) {
         self.wanted.set(Some(Move::Text(id.into())));
+    }
+
+    /// Give a text field the focus with the insertion point after this many UTF-16 units of its text.
+    pub fn put_caret(self, id: &str, after: u32) {
+        self.wanted.set(Some(Move::Caret(id.into(), after)));
     }
 
     /// Give the focus to the next control after `id`, or the one before it, as the Tab key does.
@@ -384,6 +390,7 @@ pub fn FormView(
             Ok(mut live) => match &wanted {
                 Move::To(id) => live.board.focus(id),
                 Move::Text(id) => live.board.choose_text(id),
+                Move::Caret(id, after) => live.board.put_caret(id, *after),
                 Move::Beside(id, forwards) => live.board.focus_beside(id.as_deref(), *forwards),
             }
             .and_then(|events| live.show().map(|()| (events, live.board.focused().ok().flatten()))),

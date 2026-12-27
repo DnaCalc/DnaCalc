@@ -252,6 +252,39 @@ fn all_run_with(seed: &str, cases: &str) {
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// Numbers and dates as text under eleven regional settings, compared with Excel 16.0.20729 (vi-VN and th-TH were asked too, and
+/// have no profile here).
+#[test]
+fn numbers_and_dates_are_read_as_excel_reads_them_in_each_region() {
+    let answers = include_str!("fixtures/ordinary-macros/number_text_regions.tsv");
+    let mut rows = answers.lines().map(|line| line.split('\t').collect::<Vec<_>>());
+    let regions = rows.next().expect("the regions come first");
+    let rows: Vec<_> = rows.collect();
+    let ask = |row: &Vec<&str>| {
+        let question = row[0].replace("Maerz", "M\" & ChrW(228) & \"rz").replace(" EUR", " \" & ChrW(8364) & \"");
+        format!(
+            "Err.Clear: v = Empty: v = {question}\nIf Err.Number <> 0 Then s = \"error \" & Err.Number Else s = TypeName(v) & \" [\" & CStr(v) & \"]\"\nr = r & s & vbLf\n"
+        )
+    };
+    let body = format!("Dim v As Variant, s As String\nOn Error Resume Next\n{}r = r & Year(Now)", rows.iter().map(ask).collect::<String>());
+    let mut wrong = Vec::new();
+    for (column, region) in regions.iter().enumerate().skip(1) {
+        for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+            let given = run_in(region, "", &body, backend);
+            let given: Vec<_> = given.split('\n').collect();
+            assert_eq!(given.len(), rows.len() + 1, "{region} in {backend:?}: {given:?}");
+            let year = given[rows.len()];
+            for (row, given) in rows.iter().zip(&given) {
+                let expected = row[column].replace("{year}", year);
+                if *given != expected {
+                    wrong.push(format!("{} in {region}, {backend:?}: {given}, expected {expected}", row[0]));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// Macros that write macros, in both engines.
 #[test]
 fn macros_write_macros() {
@@ -968,6 +1001,30 @@ fn small_member_questions() {
     let (excel, known) = (include_str!("fixtures/filter-sort/small.tsv"), include_str!("fixtures/filter-sort/small-known.txt"));
     for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
         let wrong = questions(code, "Call AskSmallMembers", "small-member-questions.tsv", excel, known, "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// Table styles made by a macro, ranges that people may change on a protected sheet, the texts about a table, workbooks
+/// from a number, and formats pasted from merged cells.
+#[test]
+fn table_style_questions() {
+    let code = include_str!("fixtures/table-styles/StyleQuestions.bas");
+    let (excel, known) = (include_str!("fixtures/table-styles/excel.tsv"), include_str!("fixtures/table-styles/known.txt"));
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(code, "Call AskStyles", "style-questions.tsv", excel, known, "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// Ends and kinds of connectors, points of freeform shapes, checkboxes in cells, more of DisplayFormat, and the names of
+/// the built-in styles.
+#[test]
+fn connector_questions() {
+    let code = include_str!("fixtures/connectors/ConnectorQuestions.bas");
+    let (excel, known) = (include_str!("fixtures/connectors/excel.tsv"), include_str!("fixtures/connectors/known.txt"));
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(code, "Call AskConnectors", "connector-questions.tsv", excel, known, "", backend);
         assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
     }
 }

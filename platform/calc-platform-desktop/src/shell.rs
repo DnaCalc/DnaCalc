@@ -331,8 +331,9 @@ impl Shell {
         size_chain_child(root);
         let slot = Box::<Slot>::default();
         unsafe {
-            SetWindowLongPtrW(parent, GWLP_USERDATA, (&*slot as *const Slot) as isize);
-            SetWindowLongPtrW(root, GWLP_USERDATA, (&*slot as *const Slot) as isize);
+            // On 32-bit Windows this value is an `i32`, elsewhere an `isize`.
+            SetWindowLongPtrW(parent, GWLP_USERDATA, (&*slot as *const Slot) as _);
+            SetWindowLongPtrW(root, GWLP_USERDATA, (&*slot as *const Slot) as _);
         }
         Ok(Self {
             root,
@@ -513,9 +514,10 @@ pub fn window_visible(hwnd: usize) -> bool {
     unsafe { IsWindowVisible(hwnd as HWND) != 0 }
 }
 
-/// Whether the window takes the mouse and the keyboard: not while a dialog of another window is open.
-pub fn enable_window(hwnd: usize, enabled: bool) {
-    unsafe { EnableWindow(hwnd as HWND, i32::from(enabled)) };
+/// Whether the window takes the mouse and the keyboard: not while a dialog of another window is open. Gives whether it
+/// did before.
+pub fn enable_window(hwnd: usize, enabled: bool) -> bool {
+    unsafe { EnableWindow(hwnd as HWND, i32::from(enabled)) == 0 }
 }
 
 /// Whether the person works in the window `hwnd`: it is the one in the foreground.

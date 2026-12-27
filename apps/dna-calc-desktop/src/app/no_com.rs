@@ -20,15 +20,20 @@ pub(super) struct Com {
 
 impl Com {
     pub(super) fn bind(
-        _: &AddinHost,
+        addins: &AddinHost,
         _: &Rc<RefCell<calc_host::HostSession>>,
-        _: &Rc<HostRuntime>,
+        runtime: &Rc<HostRuntime>,
         book: u64,
         _: bool,
         _: usize,
     ) -> Result<Self, String> {
         crate::page_files::install();
-        Ok(Self { provisional: Cell::new(Some(book)), macros: Default::default(), sheets: RefCell::default() })
+        let macros = calc_skin_host::AddinMacros::default();
+        addins.native().set_running_vba(calc_addin_host::RunningVba {
+                formula: std::rc::Rc::new(|call| calc_host_vba::lend_formula(call)),
+                workbook: macros.vba_workbook(runtime),
+            });
+        Ok(Self { provisional: Cell::new(Some(book)), macros, sheets: RefCell::default() })
     }
 
 
@@ -54,6 +59,9 @@ pub(super) fn admit(_: &AddinHost, _: &ComAdmission) -> Result<(), String> {
 pub(super) fn refuse_calls(_: crate::vba_debug::Stopped, _: &mut bool) {}
 
 impl App {
+    /// Only Windows has the panes that ask.
+    pub(super) fn heard_pane_room(&self, _: &str) {}
+
     /// Classic's workbook has opened: the one the program held until then goes.
     pub(super) fn bind_classic_automation(&self) {
         drop(self.provisional.replace(None));

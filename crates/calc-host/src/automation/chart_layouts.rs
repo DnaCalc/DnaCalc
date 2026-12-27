@@ -11,6 +11,15 @@ const OWNER: &str = "dc-3zb90";
 /// `labels` have their place (XlDataLabelPosition) and what they show: value, category, percentage.
 const LAYOUTS: &str = include_str!("chart_layouts.txt");
 
+/// The parts of a layout of a family of charts.
+pub(crate) fn parts_of(family: &str, number: i64) -> Option<Vec<&'static str>> {
+    LAYOUTS.lines().find_map(|line| {
+        let (name, rest) = line.split_once(' ')?;
+        let (at, parts) = rest.split_once(' ').unwrap_or((rest, ""));
+        (name == family && at.parse() == Ok(number)).then(|| parts.split_whitespace().collect())
+    })
+}
+
 /// The family of an XlChartType.
 fn family(kind: i64) -> Option<&'static str> {
     Some(match kind {
@@ -42,11 +51,7 @@ impl WorkbookAutomation {
         let own = geometry::integer(&self.invoke_named(target, "ChartType", Get, &[])?)?;
         let kind = if call.arg(1).is_missing() { own } else { geometry::integer(call.arg(1))? };
         let family = family(kind).ok_or_else(|| AutoError::not_modelled("Chart.ApplyLayout for this type of chart", OWNER))?;
-        let parts: Vec<&str> = LAYOUTS.lines().find_map(|line| {
-            let (name, rest) = line.split_once(' ')?;
-            let (at, parts) = rest.split_once(' ').unwrap_or((rest, ""));
-            (name == family && at.parse() == Ok(number)).then(|| parts.split_whitespace().collect())
-        }).ok_or_else(|| AutoError::excel(5, "Invalid procedure call or argument"))?;
+        let parts = parts_of(family, number.into()).ok_or_else(|| AutoError::excel(5, "Invalid procedure call or argument"))?;
         let has = |part: &str| parts.contains(&part);
         let of = |name: &str| parts.iter().find_map(|part| part.strip_prefix(name)?.strip_prefix(':'));
         let on = AutoValue::Bool;

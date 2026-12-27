@@ -3097,6 +3097,17 @@ impl HostSession {
         crate::actions::prepare(&self.host, &mut keys, command).map_err(IntentError::Workbook)
     }
 
+    /// The first step of a new table over `area` that gets a row for its header: the edits that take the worksheet's
+    /// filter off these cells, and the workbook as it is then. `None` where no filter is in the way.
+    pub fn without_filter_under(&self, area: calc_value::GridArea) -> Result<Option<(Vec<CellEdit>, Self)>, String> {
+        if crate::tables::sheet_filter(&self.host, area, true)? == crate::tables::SheetFilter::Stays {
+            return Ok(None);
+        }
+        let edits = vec![CellEdit::AutoFilter { sheet: area.sheet(), filter: None }];
+        let model = self.for_staged_edits(self.host.model().clone()).preview_edits(&edits).map_err(|error| error.to_string())?;
+        Ok(Some((edits, self.for_staged_edits(model))))
+    }
+
     /// Plan a chart over the selected cells in the middle of the cells the window shows, as Insert > Charts makes one.
     pub fn prepare_new_chart(
         &self,

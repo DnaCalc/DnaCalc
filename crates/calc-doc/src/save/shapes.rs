@@ -513,7 +513,7 @@ pub(crate) fn in_chart(shape: &Shape, names: &Names, media: &MediaRels) -> Resul
 
 /// One object's element (`xdr:sp`, `xdr:cxnSp` or `xdr:grpSp`), a group's children inside it.
 /// `a:custGeom`: a shape's own paths, with its guides and the places where connectors hold on.
-fn own_geometry(geometry: &CustomGeometry) -> String {
+pub(super) fn own_geometry(geometry: &CustomGeometry) -> String {
     let quoted = |text: &str| {
         let mut out = Vec::new();
         attribute_value(text, &mut out);

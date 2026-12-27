@@ -11,6 +11,9 @@ use std::{
     sync::{Mutex, OnceLock, atomic::Ordering},
 };
 
+#[path = "process_name.rs"]
+mod process_name;
+
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn LoadLibraryExW(path: *const u16, file: *mut c_void, flags: u32) -> *mut c_void;
@@ -555,6 +558,10 @@ impl Module {
         }
         Ok(())
     }
+    /// Whether it has Excel-DNA's loader in it.
+    fn is_excel_dna(&self) -> bool {
+        ["ASSEMBLY_LZMA", "ASSEMBLY"].iter().any(|kind| self.resource("EXCELDNA.LOADER", kind).is_some())
+    }
     pub(crate) fn load(path: &Path) -> Result<Rc<Self>, String> {
         log_faults();
         LOADED.store(true, Ordering::Relaxed);
@@ -619,7 +626,7 @@ impl Module {
                 std::io::Error::last_os_error()
             ));
         }
-        Ok(Rc::new(Self {
+        let module = Rc::new(Self {
             handle,
             path,
             measured_xloil,
@@ -631,7 +638,12 @@ impl Module {
             async_issued: Cell::new(false),
             auto_free12: std::cell::OnceCell::new(),
             address_lookups: Cell::new(0),
-        }))
+        });
+        if module.is_excel_dna() && !bytes.is_ok_and(|bytes| process_name::knows_the_switch(&bytes)) {
+            // SAFETY: the module has just been loaded, and only this thread knows of it.
+            unsafe { process_name::answer_excel(module.handle) };
+        }
+        Ok(module)
     }
     pub(crate) fn loaded(name: &str) -> Result<Rc<Self>, String> {
         let mut handle = std::ptr::null_mut();

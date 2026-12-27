@@ -1,0 +1,5 @@
+The other shape moves	80,40 140x100
+EndDisconnect	0 -1 0 -1 80,40 140x100
+Nodes of a rectangle	 error 1004 This member can only be accessed for a freeform object.
+DisplayFormat	2 45 True True False -5002 False 0.00
+Characters	1.5 False

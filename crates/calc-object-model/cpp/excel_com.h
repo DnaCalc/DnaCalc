@@ -31,6 +31,12 @@ static_assert(sizeof(wchar_t) == 2, "Excel's characters have 16 bits: compile wi
 #define DNACALC_HRESULT
 typedef int HRESULT;
 #endif
+#ifndef S_OK
+#define S_OK ((HRESULT)0)
+#define E_FAIL ((HRESULT)0x80004005)
+#define SUCCEEDED(status) ((HRESULT)(status) >= 0)
+#define FAILED(status) ((HRESULT)(status) < 0)
+#endif
 typedef wchar_t OLECHAR;
 typedef wchar_t* BSTR;
 typedef const wchar_t* LPCOLESTR;
@@ -53,23 +59,69 @@ constexpr SCODE DISP_E_PARAMNOTFOUND = (SCODE)0x80020004, DISP_E_TYPEMISMATCH = 
 /// An amount in ten-thousandths.
 union CY { int64_t int64; };
 
+/// The name of an interface.
+#ifndef DNACALC_GUID
+#define DNACALC_GUID
+struct GUID { uint32_t Data1; uint16_t Data2, Data3; unsigned char Data4[8]; };
+#endif
+constexpr GUID IID_IUnknown{ 0, 0, 0, { 0xC0, 0, 0, 0, 0, 0, 0, 0x46 } }, IID_IDispatch{ 0x20400, 0, 0, { 0xC0, 0, 0, 0, 0, 0, 0, 0x46 } };
+
 struct IUnknown;
 /// The Application that runs the add-in, with a reference of the caller's: DnaCalcApplication() in excel_classes.h gives its pointer.
 IUnknown* DnaCalcApplicationObject();
 
-/// An object of the host: the number by which it knows the object, and its class.
+// Objects have the order of functions that they have in Windows. An object that a macro passes to a function of a library
+// (VBA's Declare) is called through these. The add-in's own are a dnacalc::HostObject.
 struct IUnknown
 {
-  std::atomic<int> refs{ 1 };
-  double number = 0;                        // 0 is the Application
-  std::u16string kind;
-  virtual ~IUnknown() = default;
-  unsigned AddRef() { return ++refs; }
-  unsigned Release();                       // on any thread; the host hears of it with the next call
+  virtual HRESULT QueryInterface(const GUID& interface, void** object) = 0;
+  virtual unsigned AddRef() = 0;
+  virtual unsigned Release() = 0;           // on any thread; the host hears of it with the next call
 };
-struct IDispatch : IUnknown {};
+struct tagVARIANT;
+struct DISPPARAMS { tagVARIANT* rgvarg; int32_t* rgdispidNamedArgs; uint32_t cArgs, cNamedArgs; };
+struct EXCEPINFO
+{
+  unsigned short wCode, wReserved;
+  BSTR bstrSource, bstrDescription, bstrHelpFile;
+  uint32_t dwHelpContext;
+  void* pvReserved;
+  HRESULT (*pfnDeferredFillIn)(EXCEPINFO*);
+  SCODE scode;
+};
+struct IDispatch : IUnknown
+{
+  virtual HRESULT GetTypeInfoCount(uint32_t* count) = 0;
+  virtual HRESULT GetTypeInfo(uint32_t index, uint32_t language, void** info) = 0;
+  virtual HRESULT GetIDsOfNames(const GUID& zero, wchar_t** names, uint32_t count, uint32_t language, int32_t* ids) = 0;
+  virtual HRESULT Invoke(int32_t id, const GUID& zero, uint32_t language, unsigned short how, DISPPARAMS* arguments, tagVARIANT* answer,
+    EXCEPINFO* error, uint32_t* wrongArgument) = 0;
+};
 
-// BSTR: its length in bytes in front of its characters, and a zero behind them, as in Windows.
+namespace dnacalc
+{
+  /// An object of the host: the number by which it knows the object, and its class. Calls go by excel_classes.h, not by Invoke.
+  struct HostObject : IDispatch
+  {
+    std::atomic<int> refs{ 1 };
+    double number = 0;                      // 0 is the Application
+    std::u16string kind;
+    virtual ~HostObject() = default;
+    HRESULT QueryInterface(const GUID& interface, void** object) override;
+    unsigned AddRef() override { return ++refs; }
+    unsigned Release() override;
+    HRESULT GetTypeInfoCount(uint32_t* count) override { *count = 0; return 0; }
+    HRESULT GetTypeInfo(uint32_t, uint32_t, void** info) override { *info = nullptr; return (HRESULT)0x80004001; }
+    HRESULT GetIDsOfNames(const GUID&, wchar_t**, uint32_t, uint32_t, int32_t*) override { return (HRESULT)0x80004001; }
+    HRESULT Invoke(int32_t, const GUID&, uint32_t, unsigned short, DISPPARAMS*, tagVARIANT*, EXCEPINFO*, uint32_t*) override { return (HRESULT)0x80004001; }
+  };
+  /// The same object, or null when it is one of a macro's.
+  HostObject* own(const IUnknown* object);
+}
+
+// BSTR: its length in bytes in front of its characters, and a zero behind them, as in Windows. Texts and arrays lie in malloc's
+// memory as CalcVBA has them (calcvba-automation, bstr.rs and safe_array.rs), so a function that VBA calls through Declare
+// may keep or free what it gets in a VARIANT, and VBA what it answers.
 BSTR SysAllocStringLen(const wchar_t* text, unsigned length);
 BSTR SysAllocString(const wchar_t* text);
 unsigned SysStringLen(BSTR text);
@@ -82,9 +134,9 @@ typedef struct tagSAFEARRAY
   unsigned short cDims, fFeatures;
   uint32_t cbElements, cLocks;
   void* pvData;
-  VARTYPE type;                             // Windows keeps it in front of the structure
-  SAFEARRAYBOUND rgsabound[2];              // no more than two dimensions: Excel's arrays have no more
-} SAFEARRAY;
+  SAFEARRAYBOUND rgsabound[1];              // as many as there are dimensions
+} SAFEARRAY;                                // the type of its elements stands in front of it
+HRESULT SafeArrayGetVartype(SAFEARRAY* array, VARTYPE* type);
 /// A null for more than two dimensions, or for a type that no array of Excel has.
 SAFEARRAY* SafeArrayCreate(VARTYPE type, unsigned dimensions, SAFEARRAYBOUND* bounds);
 SAFEARRAY* SafeArrayCreateVector(VARTYPE type, int32_t lower, uint32_t count);
@@ -129,9 +181,17 @@ typedef struct tagVARIANT
   {
     int64_t llVal; uint64_t ullVal; int32_t lVal; uint32_t ulVal; int intVal; unsigned uintVal; short iVal; unsigned short uiVal; signed char cVal;
     unsigned char bVal; float fltVal; double dblVal; VARIANT_BOOL boolVal; SCODE scode; CY cyVal; DATE date; BSTR bstrVal; IUnknown* punkVal;
-    IDispatch* pdispVal; SAFEARRAY* parray;
+    IDispatch* pdispVal; SAFEARRAY* parray; void* byref; tagVARIANT* pvarVal;
+    struct { void* pvRecord; void* pRecInfo; } record;  // the size that a VARIANT has in Windows
   };
 } VARIANT;
+static_assert(sizeof(VARIANT) == 24 || sizeof(void*) != 8);
+#ifndef V_VT
+#define V_VT(value) ((value)->vt)
+#define V_BSTR(value) ((value)->bstrVal)
+#define V_ARRAY(value) ((value)->parray)
+#define V_DISPATCH(value) ((value)->pdispVal)
+#endif
 inline void VariantInit(VARIANT* value) { *value = VARIANT(); }
 HRESULT VariantClear(VARIANT* value);
 HRESULT VariantCopy(VARIANT* to, const VARIANT* from);
@@ -244,6 +304,7 @@ public:
   }
   /// `_variant_t(DISP_E_PARAMNOTFOUND, VT_ERROR)`, and VARIANT_BOOLs with VT_BOOL.
   _variant_t(int value, VARTYPE type) : tagVARIANT() { vt = type; if (type == VT_BOOL) boolVal = (VARIANT_BOOL)value; else if (type == VT_I2) iVal = (short)value; else lVal = value; }
+  _variant_t(long value, VARTYPE type) : _variant_t((int)value, type) {}
   _variant_t(const wchar_t* text) : _variant_t(_bstr_t(text)) {}
   _variant_t(const char* text) : _variant_t(_bstr_t(text)) {}
   _variant_t(const _bstr_t& text) : tagVARIANT() { vt = VT_BSTR; bstrVal = text.copy(); }
@@ -293,6 +354,12 @@ namespace dnacalc
   template<class I> const wchar_t* name() { return I::DnaCalcName(); }
   template<> inline const wchar_t* name<IDispatch>() { return L""; }
   template<> inline const wchar_t* name<IUnknown>() { return L""; }
+  /// What a `raw_` function does with the call it stands for: the status in the place of an exception.
+  template<class Call> HRESULT status(Call&& call)
+  {
+    try { call(); return 0; }
+    catch (const _com_error& error) { return error.Error(); }
+  }
 }
 
 /// A pointer that counts, `Excel::RangePtr`. Made from another class's pointer it is null when the object isn't of its class.

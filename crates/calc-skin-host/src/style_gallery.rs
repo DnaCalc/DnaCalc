@@ -5,9 +5,11 @@ use calc_doc::look::{Appearance, CellLook, LookColor, appearance};
 use calc_doc::pivot_style::{built_in_pivot_styles, style_sample};
 use calc_doc::table_style::{TableDress, TableRow, TableShape, built_in_table_styles};
 use calc_doc_model::{Border, BorderEdge, CellStyle, DifferentialFormat, StyleColor, StyleTable, TableStyle};
-use calc_host::HostState;
-use calc_host::value::CellKey;
-use calc_skin::{StyleChoice, StyleChoices, StyleSample};
+use calc_host::value::{CellKey, SheetId};
+use calc_host::{HostState, chart_laid_out, chart_layouts_of, chart_style_of, chart_styles_of, restyle_chart, shown_chart_colors};
+use calc_skin::{Refusal, StyleChoice, StyleChoices, StyleSample};
+
+use crate::query::QueryWork;
 
 const CUSTOM: &str = "Custom";
 
@@ -41,7 +43,7 @@ pub(crate) fn tables(host: &HostState, at: CellKey) -> StyleChoices {
             let shape = TableShape { header: true, data_rows: 4, totals: false, columns: 3 };
             let rows = std::iter::once(TableRow::Header).chain((0..4).map(TableRow::Data));
             let samples = rows.map(|row| dress.as_ref().map_or_else(StyleSample::default, |dress| sample(host, &dress.look(shape, row, 1)))).collect();
-            StyleChoice { name, label, heading, samples }
+            StyleChoice { name, label, heading, samples, picture: None }
         }).collect(),
     }
 }
@@ -78,7 +80,7 @@ pub(crate) fn pivots(host: &HostState, at: CellKey) -> StyleChoices {
                     beside: line(host, beside.as_ref()),
                 }
             }).collect();
-            StyleChoice { name, label, heading, samples }
+            StyleChoice { name, label, heading, samples, picture: None }
         }).collect(),
     }
 }
@@ -95,6 +97,70 @@ pub(crate) fn sparklines(host: &HostState, at: CellKey) -> StyleChoices {
             samples: style.colors.iter().map(|color| StyleSample {
                 ink: host.sparkline_colour(color).and_then(|color| rgb(host, &color)), ..StyleSample::default()
             }).collect(),
+            picture: None,
+        }).collect(),
+    }
+}
+
+fn chart<'a>(host: &'a HostState, sheet: SheetId, name: &str) -> Option<&'a calc_doc_model::Chart> {
+    host.model().definitions().charts(sheet).iter().find(|chart| chart.name == name)
+}
+
+/// How many points of a series a style's picture shows.
+const SHOWN_POINTS: usize = 100;
+
+/// The chart as a small picture shows it.
+fn drawn(host: &HostState, sheet: SheetId, chart: &calc_doc_model::Chart, meter: &mut QueryWork) -> Result<Option<String>, Refusal> {
+    let Some(mut view) = host.chart_drawn_as(sheet, chart) else { return Ok(None) };
+    for series in view.plots.iter_mut().flat_map(|plot| &mut plot.series) {
+        meter.work(series.values.len() as u64, 1, 0)?;
+        series.values.truncate(SHOWN_POINTS);
+        series.categories.truncate(SHOWN_POINTS);
+        series.sizes.truncate(SHOWN_POINTS);
+    }
+    let (width, height) = view.size.map_or((480., 288.), |(width, height)| (width * 96. / 72., height * 96. / 72.));
+    let picture = calc_chart_render::chart_svg(&view, width, height);
+    meter.charge_payload(picture.len() as u64)?;
+    Ok(Some(picture))
+}
+
+/// What Quick Layout offers: the chart itself in each layout of its kind.
+pub(crate) fn chart_layouts(host: &HostState, sheet: SheetId, name: &str, meter: &mut QueryWork) -> Result<StyleChoices, Refusal> {
+    let Some(held) = chart(host, sheet, name) else { return Ok(StyleChoices::default()) };
+    let titled = host.shown_chart_title(sheet, held).is_some();
+    let mut styles = Vec::new();
+    for number in chart_layouts_of(held) {
+        let Ok(laid) = chart_laid_out(held, titled, number) else { continue };
+        let Some(picture) = drawn(host, sheet, &laid, meter)? else { continue };
+        styles.push(StyleChoice { name: number.to_string(), label: format!("Layout {number}"), picture: Some(picture), ..Default::default() });
+    }
+    Ok(StyleChoices { chosen: None, styles })
+}
+
+/// The styles that a chart can have, each as the chart looks in it.
+pub(crate) fn chart_styles(host: &HostState, sheet: SheetId, name: &str, meter: &mut QueryWork) -> Result<StyleChoices, Refusal> {
+    let Some(held) = chart(host, sheet, name) else { return Ok(StyleChoices::default()) };
+    let mut styles = Vec::new();
+    for (at, style) in chart_styles_of(held).into_iter().enumerate() {
+        let mut dressed = held.clone();
+        restyle_chart(&mut dressed, Some(style), None);
+        let Some(picture) = drawn(host, sheet, &dressed, meter)? else { continue };
+        styles.push(StyleChoice { name: style.to_string(), label: format!("Style {}", at + 1), picture: Some(picture), ..Default::default() });
+    }
+    Ok(StyleChoices { chosen: Some(chart_style_of(held).0.to_string()), styles })
+}
+
+/// The palettes of Change Colors, by the names Excel gives them.
+pub(crate) fn chart_colors(host: &HostState, sheet: SheetId, name: &str) -> StyleChoices {
+    let palettes = (10..=13_u8).map(|colors| (colors, "Colorful", colors - 9)).chain((14..=26).map(|colors| (colors, "Monochromatic", colors - 13)));
+    StyleChoices {
+        chosen: chart(host, sheet, name).map(|held| chart_style_of(held).1.to_string()),
+        styles: palettes.map(|(colors, heading, number)| StyleChoice {
+            name: colors.to_string(),
+            label: format!("{heading} Palette {number}"),
+            heading: heading.into(),
+            samples: shown_chart_colors(host, colors).into_iter().map(|ink| StyleSample { ink, ..Default::default() }).collect(),
+            ..Default::default()
         }).collect(),
     }
 }
@@ -128,6 +194,7 @@ pub(crate) fn cells(host: &HostState, at: CellKey) -> StyleChoices {
         .map(|style| StyleChoice {
             name: style.name.clone(), label: style.name.clone(), heading: CUSTOM.into(),
             samples: vec![shown(&held_format(styles, style))],
+            picture: None,
         });
     let built_in = built_in_cell_styles().iter()
         .filter(|style| !style.heading.is_empty() || held(style.builtin_id).is_some())
@@ -138,6 +205,7 @@ pub(crate) fn cells(host: &HostState, at: CellKey) -> StyleChoices {
                 label: style.name.into(),
                 heading: if style.heading.is_empty() { "Data and Model".into() } else { style.heading.into() },
                 samples: vec![shown(&own.map_or_else(|| style.format.clone(), |own| held_format(styles, own)))],
+                picture: None,
             }
         });
     let mut choices: Vec<StyleChoice> = own.collect();

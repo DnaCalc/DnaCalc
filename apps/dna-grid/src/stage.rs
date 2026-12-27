@@ -156,6 +156,15 @@ pub fn chart_stage(session: Session, chart: Signal<Option<Sheet>>) -> impl IntoV
         session.set_selection_targets(Vec::new());
         active.set(None);
     });
+    // The parts of the sheet's own chart can be chosen while it is the active sheet.
+    let own = Memo::new(move |_| chart.get().is_some() && session.summary().and_then(|summary| summary.chart_sheet) == chart.get());
+    let parts = move |object: &calc_skin::ChartObject| {
+        let (source, url) = (object.source.clone(), object.image.data_url.clone());
+        let named = source.clone();
+        let held = Memo::new(move |_| own.get() && active.with(|held| held.as_ref()
+            .is_some_and(|held| matches!(&named, calc_skin::SourceRef::Object { name, .. } if *name == held.name))));
+        move || held.get().then(|| crate::chart_parts::sheet_layer(session, source.clone(), &url))
+    };
     view! {
         <section class="dna-classic-chart-sheet" data-dnacalc="chart-sheet" aria-label="Chart sheet">
             {move || match objects.at(chart.get().map(|sheet| Objects { sheet })) {
@@ -171,6 +180,7 @@ pub fn chart_stage(session: Session, chart: Signal<Option<Sheet>>) -> impl IntoV
                             (Some(zoom), ObjectFrame::Absolute { width, height, .. }) => view! {
                                 <div class="dna-chart-page" data-dnacalc="chart-page"
                                     style:inline-size=format!("{}px", width * zoom) style:block-size=format!("{}px", height * zoom)>
+                                    {parts(&object)}
                                     {dna_kit::page::render_chart(object.image)}
                                 </div>
                             }.into_any(),
@@ -178,6 +188,7 @@ pub fn chart_stage(session: Session, chart: Signal<Option<Sheet>>) -> impl IntoV
                                 <div class="dna-chart-window">
                                     <div class="dna-chart-fit" data-dnacalc="chart-fit"
                                         style:--dna-chart-width=width.to_string() style:--dna-chart-height=height.to_string()>
+                                        {parts(&object)}
                                         {dna_kit::page::render_chart(object.image)}
                                     </div>
                                 </div>

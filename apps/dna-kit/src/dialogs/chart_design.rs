@@ -1,4 +1,4 @@
-//! The dialogs of the Chart Design tab: Change Chart Type, Select Data Source, the titles and Move Chart.
+//! The dialogs of the Chart Design tab: Change Chart Type, the titles, Move Chart and Add Trendline. Select Data Source is in [`super::chart_data`].
 
 use crate::charts::{ActiveChart, AskedTrendline};
 use crate::commands::{ChartState, StateBinding};
@@ -8,7 +8,7 @@ use calc_skin::{ChartChoice, ChartDestination, ChartEdit, ChartFacts, ModelChang
 use leptos::prelude::{GetUntracked, Set};
 
 /// The chart the dialog opened on. The dialog does not show it.
-const NAME: FieldId = "chart.name";
+pub(super) const NAME: FieldId = "chart.name";
 const KIND: FieldId = "chart.kind";
 const SERIES: FieldId = "chart.series";
 const SERIES_KIND: FieldId = "chart.series-kind";
@@ -66,11 +66,11 @@ pub fn kind_choices() -> Vec<Choice> {
     KINDS.iter().map(|(_, label)| Choice::new(*label, *label)).collect()
 }
 
-fn facts(session: Session) -> Result<ChartFacts, String> {
+pub(super) fn facts(session: Session) -> Result<ChartFacts, String> {
     Ok(session.local::<ActiveChart>().0.get_untracked().ok_or("Select one chart.")?.facts.clone())
 }
 
-const fn family(id: &'static str, command: &'static str, label: &'static str, spec: fn(&Target) -> Spec) -> Family {
+pub(super) const fn family(id: &'static str, command: &'static str, label: &'static str, spec: fn(&Target) -> Spec) -> Family {
     Family {
         id,
         command,
@@ -109,12 +109,12 @@ const fn family(id: &'static str, command: &'static str, label: &'static str, sp
     }
 }
 
-fn edit(state: &State, target: &Target, label: &str, change: ChartEdit) -> Commit {
+pub(super) fn edit(state: &State, target: &Target, label: &str, change: ChartEdit) -> Commit {
     let name = state.text(NAME).to_owned();
     Commit::Edit(target.batch(label, ModelChange::ChangeChart { sheet: target.sheet, name, change }))
 }
 
-fn one_tab(id: &'static str, title: &'static str, mut fields: Vec<Field>) -> Spec {
+pub(super) fn one_tab(id: &'static str, title: &'static str, mut fields: Vec<Field>) -> Spec {
     fields.push(Field::new(NAME, "", Kind::Note));
     Spec { id, title, accept: "OK", tabs: vec![Tab { id, label: title, fields }] }
 }
@@ -192,7 +192,7 @@ fn show_series(state: &mut State, looks: &[(String, SeriesLook)], at: usize) {
     }
 }
 
-pub static FAMILIES: [Family; 5] = [
+pub static FAMILIES: [Family; 8] = [
     Family {
         commit: |state, target| {
             let kind = KINDS.iter().find(|(_, label)| state.choice(KIND) == Some(*label)).map(|(kind, _)| *kind).ok_or("Choose a chart type.");
@@ -239,15 +239,10 @@ pub static FAMILIES: [Family; 5] = [
         },
         ..family("chart-kind", "classic.chart-kind", "Change Chart Type", kind_spec)
     },
-    Family {
-        commit: |state, target| {
-            let area = super::parse_range(state.text(RANGE), target.sheet).ok_or("The reference is not valid.")?;
-            Ok(edit(state, target, "Select Data", ChartEdit::Source(area)))
-        },
-        ..family("chart-data", "classic.chart-data", "Select Data", |_| one_tab("chart-data", "Select Data Source", vec![
-            Field::new(RANGE, "Chart &data range:", Kind::Edit { max_length: 255 }),
-        ]))
-    },
+    super::chart_data::FAMILY,
+    super::chart_axis::FAMILY,
+    super::chart_series::SERIES_FAMILY,
+    super::chart_series::LABELS_FAMILY,
     Family {
         commit: |state, target| {
             let text = |field| Some(state.text(field).trim().to_owned()).filter(|text: &String| !text.is_empty());

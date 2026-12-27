@@ -231,6 +231,19 @@ impl ApplicationAddins {
         let _ = runtime;
     }
 
+    /// Let the VBA of `runtime`'s workbooks call the add-ins' libraries with a `Declare`: they get Excel's objects from it.
+    pub(crate) fn serve_macros(&self, macros: &calc_skin_host::AddinMacros, runtime: &std::rc::Rc<calc_host::automation::HostRuntime>) {
+        #[cfg(target_os = "linux")]
+        if let Some(host) = &self.native {
+            host.native().set_running_vba(calc_addin_host::RunningVba {
+                formula: std::rc::Rc::new(|call| calc_host_vba::lend_formula(call)),
+                workbook: macros.vba_workbook(runtime),
+            });
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = (macros, runtime);
+    }
+
     /// What in the add-ins will not work, by file.
     pub(crate) fn notes(&self) -> &[(String, String)] {
         &self.notes

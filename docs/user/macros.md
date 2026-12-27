@@ -178,7 +178,7 @@ part of Windows. A computer with Linux has neither. **Windows compatibility** is
 | `Application.PathSeparator` | `/` | `\` |
 | Files outside your home folder | Their own path, such as `/data/prices.csv` | On drive Z: `Z:\data\prices.csv` |
 | `Declare` of a function of Windows, such as `GetTickCount` in `kernel32` | An error that says so | About 60 common functions have a stand-in in DNA Calc. The others give an error |
-| `Declare` of a library made for Linux | Works at Unguarded | Works at Unguarded |
+| `Declare` of a library made for Linux, beside the workbook or loaded by an add-in | Works at Unguarded | Works at Unguarded |
 | `CreateObject("Scripting.FileSystemObject")`, `"Scripting.Dictionary"`, `"VBScript.RegExp"` | Works at Unguarded | Works at Unguarded |
 | `CreateObject("WScript.Shell")` | An error | Reads variables and folders, but starts no programs |
 

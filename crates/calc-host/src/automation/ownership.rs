@@ -12,7 +12,7 @@
 use super::formatting::condition_rule_class;
 use super::report::report;
 use super::*;
-use calc_object_model::{BookPart, ElementFace, Handler, NotePart, ThreadPart, Paint, PaintLevel, PivotFieldKey, ReportItem, ShapeLook, SortPlace, SparkPart, SparkPlace, VisualPart, XmlPlace};
+use calc_object_model::{BookPart, ElementFace, Handler, NotePart, ThreadPart, Paint, PaintLevel, PivotFieldKey, ReportItem, ShapeLook, SortPlace, SparkPart, SparkPlace, StylePart, VisualPart, XmlPlace};
 
 const OWNERSHIP: &str = "dc-3zb90";
 
@@ -69,6 +69,10 @@ impl WorkbookAutomation {
                     BookPart::Xml(_) => return self.xml_parent(target),
                     BookPart::Connection(_) if matches!(class_name(target), "TextConnection" | "OLEDBConnection" | "ODBCConnection" | "Ranges") => ("WorkbookConnection", part.clone()),
                     BookPart::TableStyle(_) => ("TableStyles", BookPart::TableStyles),
+                    BookPart::StyleElements(name) => ("TableStyle", BookPart::TableStyle(name.clone())),
+                    BookPart::StyleElement(name, _, StylePart::Itself) => ("TableStyleElements", BookPart::StyleElements(name.clone())),
+                    BookPart::StyleElement(name, kind, StylePart::Border(_)) => ("Borders", BookPart::StyleElement(name.clone(), *kind, StylePart::Borders)),
+                    BookPart::StyleElement(name, kind, _) => ("TableStyleElement", BookPart::StyleElement(name.clone(), *kind, StylePart::Itself)),
                     BookPart::Slicers(place) => match super::slicer_objects::parent_of(place) {
                         Some((class, place)) => (class, BookPart::Slicers(place)),
                         None => return self.slicer_parent(target, call),

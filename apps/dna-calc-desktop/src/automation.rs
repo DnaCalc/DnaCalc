@@ -291,16 +291,6 @@ fn object_model(
     Ok(model)
 }
 
-/// The asynchronous returns of the add-ins of `native`, for a call that waits for them.
-pub(crate) fn async_source(native: std::rc::Weak<calc_xll_host::XllHost>) -> calc_host::AsyncSource {
-    Rc::new(move |requests| {
-        let Some(native) = native.upgrade() else { return Vec::new() };
-        let returned = native.take_async_returns_of(|request| requests.contains(&request)).into_iter();
-        let failed = |_| calc_value::CalcValue::error(calc_value::WorksheetErrorCode::Value);
-        returned.map(|one| (one.request, one.value.unwrap_or_else(failed))).collect()
-    })
-}
-
 /// COM clients and the add-ins' C API reach the workbook of `model` from now on.
 pub(crate) fn attach_automation(
     addins: &AddinHost,

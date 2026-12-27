@@ -364,6 +364,34 @@ pub enum ShapeChange {
         /// The one-based connection site on the target shape.
         site: u32,
     },
+    /// Let go of the shape at one end of a connector, which stays where it is.
+    Disconnect {
+        /// The drawing object ID on this sheet.
+        id: u32,
+        /// Whether to let go at the start of the connector.
+        begin: bool,
+    },
+    /// Glue the ends of a connector to those sites of the shapes it joins that are nearest to each other.
+    Reroute {
+        /// The drawing object ID on this sheet.
+        id: u32,
+    },
+    /// Draw a connector as another preset, such as `straightConnector1`, `bentConnector3` or `curvedConnector3`.
+    ConnectorKind {
+        /// The drawing object ID on this sheet.
+        id: u32,
+        /// The preset.
+        geometry: String,
+    },
+    /// Give a freeform other paths and the rectangle that they fill, in points.
+    Reshape {
+        /// The drawing object ID on this sheet.
+        id: u32,
+        /// The paths.
+        geometry: Box<calc_doc_model::CustomGeometry>,
+        /// Left, top, width and height.
+        place: [Points; 4],
+    },
 }
 
 /// A step in the drawing order: Excel's Bring Forward, Send Backward, Bring to Front, Send to Back.
@@ -2298,7 +2326,7 @@ pub(crate) fn changed(
             shape: target,
             site,
         } => {
-            let index = find(&shapes, id)?;
+            let index = find_editable(&shapes, id)?;
             if shapes[index].kind != ShapeKind::Connector {
                 return Err(refusal("Only a connector connects"));
             }
@@ -2326,6 +2354,68 @@ pub(crate) fn changed(
                 shapes[index].end = Some(connection);
             }
             reroute(host, sheet, &mut shapes, index, originals);
+        }
+        ShapeChange::Disconnect { id, begin } => {
+            let index = find_editable(&shapes, id)?;
+            if shapes[index].kind != ShapeKind::Connector {
+                return Err(refusal("Only a connector connects"));
+            }
+            *(if begin { &mut shapes[index].begin } else { &mut shapes[index].end }) = None;
+        }
+        ShapeChange::Reroute { id } => {
+            let index = find_editable(&shapes, id)?;
+            let sites = |end: Option<ShapeConnection>| -> Vec<(ShapeConnection, (f64, f64))> {
+                let Some(at) = end.and_then(|end| shapes.iter().position(|shape| shape.id == end.shape)) else { return Vec::new() };
+                let place = rectangle(host, sheet, &shapes, at, originals);
+                (0..).map_while(|site| Some((ShapeConnection { shape: shapes[at].id, site }, site_point(&shapes[at], place, site)?))).collect()
+            };
+            let (from, to) = (sites(shapes[index].begin), sites(shapes[index].end));
+            let mut best: Option<(f64, ShapeConnection, ShapeConnection)> = None;
+            for (one, start) in &from {
+                for (other, end) in &to {
+                    let far = (start.0 - end.0).hypot(start.1 - end.1);
+                    if best.as_ref().is_none_or(|(least, ..)| far < least - 1e-6) {
+                        best = Some((far, *one, *other));
+                    }
+                }
+            }
+            let (_, begin, end) = best.ok_or_else(|| refusal("Both ends of the connector must be connected"))?;
+            (shapes[index].begin, shapes[index].end) = (Some(begin), Some(end));
+            reroute(host, sheet, &mut shapes, index, originals);
+        }
+        ShapeChange::ConnectorKind { id, geometry } => {
+            let index = find_editable(&shapes, id)?;
+            if shapes[index].kind != ShapeKind::Connector {
+                return Err(refusal("Only a connector connects"));
+            }
+            shapes[index].adjust = if elbow_class(&geometry).is_some() { vec![("adj1".to_owned(), 50_000)] } else { Vec::new() };
+            shapes[index].geometry = Some(geometry);
+            reroute(host, sheet, &mut shapes, index, originals);
+        }
+        ShapeChange::Reshape { id, geometry, place } => {
+            let index = find_editable(&shapes, id)?;
+            if shapes[index].custom_geometry.is_none() {
+                return Err(refusal("Only a freeform has points to edit"));
+            }
+            let place = place.map(|side| side.get());
+            if !place.into_iter().all(finite) || place[0] < 0.0 || place[1] < 0.0 {
+                return Err(refusal("Use a position and size on the worksheet"));
+            }
+            let stored = originals.holds(&shapes[index]);
+            // A turned shape turns about the middle of its box, which has moved; the points that stay do so on the page.
+            let middle = |r: (f64, f64, f64, f64)| (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
+            let was = middle(rectangle(host, sheet, &shapes, index, originals));
+            let mut r = (place[0], place[1], place[2], place[3]);
+            let to = middle(r);
+            let far = turned((to.0 - was.0, to.1 - was.1), shapes[index].rotation);
+            r.0 += was.0 + far.0 - to.0;
+            r.1 += was.1 + far.1 - to.1;
+            let on_page = if quarter(shapes[index].rotation) { swapped(r) } else { r };
+            if on_page.0 < 0.0 || on_page.1 < 0.0 {
+                return Err(refusal("Use a position and size on the worksheet"));
+            }
+            shapes[index].custom_geometry = Some(*geometry);
+            set_place(host, sheet, &mut shapes[index], stored, on_page);
         }
         ShapeChange::InChart { .. } => return Err(refusal("The chart no longer exists")),
     }

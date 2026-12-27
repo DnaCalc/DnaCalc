@@ -102,3 +102,33 @@ Application.AutoCorrect.AutoFillFormulasInLists = True
 lo.ListColumns("Total").DataBodyRange.Formula = "=6+6"
 lo.ListRows.Add
 r = r & "/" & Range("D8").Value
+# table_takes_the_filter_over | $A$1:$E$6 =North/False/1 2 3 5
+Dim i, lo: Call Seed: Range("A1:E6").AutoFilter Field:=5, Criteria1:="North"
+Set lo = ActiveSheet.ListObjects.Add(1, Range("A1:E6"), , 1): r = lo.Range.Address & " " & lo.AutoFilter.Filters(5).Criteria1
+r = r & "/" & ActiveSheet.AutoFilterMode & "/" & ActiveSheet.ListObjects.Count
+For i = 1 To 8: If Rows(i).Hidden Then r = r & " " & i
+Next
+# table_of_a_part_of_a_filtered_list | 1004/True/0 2 3 5
+Dim i: Call Seed: Range("A1:E6").AutoFilter Field:=5, Criteria1:="North"
+On Error Resume Next: ActiveSheet.ListObjects.Add 1, Range("A1:C6"), , 1: r = Err.Number: On Error GoTo 0
+r = r & "/" & ActiveSheet.AutoFilterMode & "/" & ActiveSheet.ListObjects.Count
+For i = 1 To 8: If Rows(i).Hidden Then r = r & " " & i
+Next
+# table_over_more_than_the_filter | $A$1:$E$6 False/False/1
+Dim i, lo: Call Seed: Range("A1:E4").AutoFilter Field:=5, Criteria1:="North"
+Set lo = ActiveSheet.ListObjects.Add(1, Range("A1:E6"), , 1): r = lo.Range.Address & " " & lo.AutoFilter.Filters(5).On
+r = r & "/" & ActiveSheet.AutoFilterMode & "/" & ActiveSheet.ListObjects.Count
+For i = 1 To 8: If Rows(i).Hidden Then r = r & " " & i
+Next
+# table_without_headers_over_a_filter | $A$1:$E$7 False Column1 Part/False/1
+Dim i, lo: Call Seed: Range("A1:E6").AutoFilter Field:=5, Criteria1:="North"
+Set lo = ActiveSheet.ListObjects.Add(1, Range("A1:E6"), , 2): r = lo.Range.Address & " " & lo.AutoFilter.Filters(5).On & " " & Range("A1").Value & " " & Range("A2").Value
+r = r & "/" & ActiveSheet.AutoFilterMode & "/" & ActiveSheet.ListObjects.Count
+For i = 1 To 8: If Rows(i).Hidden Then r = r & " " & i
+Next
+# table_beside_a_filter | $A$1:$E$6 False/True/1 3
+Dim i, lo: Call Seed: Range("H1").Value = "Other": Range("H2").Value = "x": Range("H3").Value = "y": Range("H1:H3").AutoFilter Field:=1, Criteria1:="x"
+Set lo = ActiveSheet.ListObjects.Add(1, Range("A1:E6"), , 1): r = lo.Range.Address & " " & lo.AutoFilter.Filters(5).On
+r = r & "/" & ActiveSheet.AutoFilterMode & "/" & ActiveSheet.ListObjects.Count
+For i = 1 To 8: If Rows(i).Hidden Then r = r & " " & i
+Next

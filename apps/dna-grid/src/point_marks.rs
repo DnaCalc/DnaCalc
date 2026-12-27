@@ -373,6 +373,8 @@ pub(super) fn sheet_badges(marks: &[Mark]) -> Vec<ReferenceBadge> {
 pub(super) fn cell_marks(cell: Key, marks: &[Mark]) -> AnyView {
     marks.iter().copied().filter_map(|Mark { area: Area(first, last), slot, current, span, spelling }| {
         let movable = spelling.is_some();
+        // Cells for a box have no number: there is one reference only.
+        let picked = span == (0, 0);
         if (cell.0, cell.1) != (first.0, first.1)
             || !(first.2..=last.2).contains(&cell.2)
             || !(first.3..=last.3).contains(&cell.3)
@@ -386,7 +388,7 @@ pub(super) fn cell_marks(cell: Key, marks: &[Mark]) -> AnyView {
         }
         Some(view! {
             <span class="dna-formula-reference" data-dnacalc="formula-reference"
-                data-slot=slot data-active=current.to_string() data-label=(top && start).then_some(CORNERS[slot])
+                data-slot=slot data-active=current.to_string() data-label=(top && start && !picked).then_some(CORNERS[slot])
                 class:dna-formula-reference-top=top class:dna-formula-reference-bottom=bottom
                 class:dna-formula-reference-start=start class:dna-formula-reference-end=end
                 aria-hidden="true">

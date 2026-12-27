@@ -16,8 +16,7 @@ pub(crate) struct Sample {
 pub(crate) fn of(node: &CommandNode) -> Option<Sample> {
     let icon = node.icon.as_deref()?;
     if let Some((word, svg)) = style_gallery::picture(node) {
-        let size = if word == "cell-style" { style_gallery::CELL } else { style_gallery::TABLE };
-        return Some(Sample { word, size, svg });
+        return Some(Sample { word, size: style_gallery::size(word), svg });
     }
     if is_color(icon) {
         return Some(Sample { word: "color", size: (12., 12.), svg: swatch(&format!(r#"fill="{icon}""#), "") });

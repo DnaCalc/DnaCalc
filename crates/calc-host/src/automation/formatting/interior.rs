@@ -329,9 +329,9 @@ pub(in crate::automation) fn color_index(host: &HostState, color: Option<&StyleC
         }
     }
     // Outside the palette Excel reads the nearest of the colors that its Fill Color button offers, so none of the chart
-    // colors 17 to 32. Nearest goes by hue, saturation and brightness: weighted 2, 2 and 3 all twelve answers fit (0x123456 is
-    // 52, theme colors 14, 40, 42 and 49, the colors of new bars and scales 36, 38, 42, 46 and 50; Excel 16.0.20625 and
-    // 16.0.20729), which no distance between red, green and blue does. What it answers is the first index with that color,
+    // colors 17 to 32. Nearest goes by hue, saturation and brightness: weighted 4, 1 and 4 all answers fit (0x123456 is 52,
+    // RGB(200, 30, 40) is 53, theme colors 14, 40, 42 and 49, the colors of new bars and scales 36, 38, 42, 46 and 50;
+    // Excel 16.0.20625 and 16.0.20729), which no distance between red, green and blue does. What it answers is the first index with that color,
     // so 20 where 34 is nearest.
     let rgb = host
         .resolved_style_color(color)
@@ -350,7 +350,7 @@ pub(in crate::automation) fn color_index(host: &HostState, color: Option<&StyleC
             let have = hue_saturation_brightness(u32::from_str_radix(text.strip_prefix('#')?, 16).ok()?);
             let hue = (want[0] - have[0]).abs();
             let hue = hue.min(1.0 - hue);
-            Some((2.0 * hue * hue + 2.0 * (want[1] - have[1]).powi(2) + 3.0 * (want[2] - have[2]).powi(2), index))
+            Some((4.0 * hue * hue + (want[1] - have[1]).powi(2) + 4.0 * (want[2] - have[2]).powi(2), index))
         })
         .min_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(_, nearest)| {

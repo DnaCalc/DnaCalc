@@ -2,9 +2,9 @@
 //! says what the person did. A family can place the controls of a part itself.
 
 use super::controls::{self, Asked};
-use super::frame::{Family, Host, cancel, read};
+use super::frame::{Family, Host, cancel, picks, read};
 use super::layout::{Layout, Part, Sizes, layout};
-use super::model::{FieldId, KeyAction, Kind};
+use super::model::{FieldId, KeyAction, Kind, Picks, Pointed};
 use super::controls::Pieces;
 use crate::Session;
 use super::model::{Own, Spec, State};
@@ -61,6 +61,66 @@ pub(crate) fn warm_after(wait: std::time::Duration, failed: impl FnOnce(String) 
     }, wait);
 }
 
+/// The selection of the page's box that has the focus, in UTF-16 units.
+fn caret() -> Option<(u32, u32)> {
+    let element = document().active_element()?;
+    let (from, to) = match element.dyn_ref::<web_sys::HtmlInputElement>() {
+        Some(input) => (input.selection_start(), input.selection_end()),
+        None => {
+            let area = element.dyn_ref::<web_sys::HtmlTextAreaElement>()?;
+            (area.selection_start(), area.selection_end())
+        }
+    };
+    Some((from.ok()??, to.ok()??))
+}
+
+/// Lets the person point at cells for the dialog's boxes that ask for them.
+fn take_cells(session: Session, host: Host, handle: Handle) {
+    // The box with the focus, when it takes cells.
+    let at = Memo::new(move |_| {
+        let control = handle.focused().get();
+        read(session, |state| {
+            let super::Focus::Field(id) = controls::focus(state, control.as_deref()) else { return None };
+            let field = state.field(id)?;
+            Some((field.id, field.picks?))
+        }).flatten()
+    });
+    let takes = move || at.try_get_untracked().flatten().filter(|_| host.ready.get_untracked());
+    let write = move |reference: String, begins: bool| {
+        let Some((id, picks)) = takes() else { return };
+        let Some(text) = super::state(session).map(|state| state.text(id).to_owned()) else { return };
+        let last = host.pointed.get_untracked();
+        let mut pointed = match last {
+            Some(last) if !begins && last.field == id => last,
+            last => Pointed::begin(last, id, picks, &text, caret()),
+        };
+        let text = pointed.write(&reference);
+        let end = pointed.end(&reference);
+        host.pointed.set(Some(pointed));
+        host.pointing.set(Some(id));
+        host.change(id, super::model::Value::Text(text));
+        handle.put_caret(id, end);
+    };
+    crate::range_pick::start(session, host.element, crate::range_pick::Taker {
+        takes: Box::new(move || takes().map(|(_, picks): (FieldId, Picks)| picks)),
+        write: Box::new(write),
+        focus: Box::new(move || {
+            if let Some(id) = handle.focused().get_untracked() {
+                handle.focus(&id);
+            }
+        }),
+    });
+    // The cells that the box names are outlined, typed or picked.
+    let pick = session.local::<crate::range_pick::RangePick>();
+    Effect::new(move |_| {
+        let own = session.active_sheet();
+        let areas = at.get().zip(own).and_then(|((id, _), own)| {
+            read(session, |state| crate::range_pick::read(state.text(id), &state.sheets, own)).flatten()
+        });
+        pick.outline(areas.unwrap_or_default());
+    });
+}
+
 /// The dialog's tabs, fields, messages and buttons.
 pub(super) fn body(session: Session, host: Host, family: &'static Family, waiting: AnyView, message: AnyView) -> AnyView {
     // The dialog shows its title before the library holds the page, where it is not compiled yet.
@@ -69,6 +129,9 @@ pub(super) fn body(session: Session, host: Host, family: &'static Family, waitin
         let _ = broken.try_set(Some(reason));
     });
     let handle = Handle::default();
+    if host.state.with_untracked(|state| state.as_ref().is_some_and(|state| picks(&state.spec))) {
+        take_cells(session, host, handle);
+    }
     // The layout is worked out again only when a field, a caption or the size of a part changes.
     let seen = Memo::new(move |_| read(session, |state| {
         let ids: Vec<FieldId> = state.spec.tabs.iter().flat_map(|tab| &tab.fields).map(|field| field.id)
@@ -142,6 +205,11 @@ pub(super) fn body(session: Session, host: Host, family: &'static Family, waitin
                 more.click();
             }
         }
+        Asked::Fold(id) => {
+            host.pointing.set(Some(id));
+            host.folded.set(true);
+            handle.focus(id);
+        }
         Asked::Show(tab) => host.state.update(|state| {
             if let Some(state) = state {
                 state.show(tab);
@@ -177,6 +245,11 @@ pub(super) fn body(session: Session, host: Host, family: &'static Family, waitin
             return true;
         }
         if super::opening_takes(session, &input) {
+            return true;
+        }
+        // While it is folded, Enter and Escape bring the dialog back.
+        if matches!(input.key.as_str(), "Enter" | "Escape") && host.folded.get_untracked() {
+            host.folded.set(false);
             return true;
         }
         // Enter on Cancel is Cancel's own.

@@ -710,7 +710,8 @@ pub(crate) fn invalidated(
         WorkbookQuery::PageSetup { .. } => authored,
         // The theme is the file's.
         WorkbookQuery::ColorPalette => false,
-        WorkbookQuery::TableStyles { .. } | WorkbookQuery::PivotStyles { .. } | WorkbookQuery::CellStyles { .. } => authored,
+        WorkbookQuery::TableStyles { .. } | WorkbookQuery::PivotStyles { .. } | WorkbookQuery::CellStyles { .. } | WorkbookQuery::ChartColors { .. } => authored,
+        WorkbookQuery::ChartStyles { .. } | WorkbookQuery::ChartLayouts { .. } => authored || recalculated,
         WorkbookQuery::ReviewedCells | WorkbookQuery::Comments { .. } | WorkbookQuery::SparklineSources { .. } | WorkbookQuery::SparklineStyles { .. } => authored,
         WorkbookQuery::DuplicateRows { .. } | WorkbookQuery::InvalidCells { .. } => authored || recalculated,
         WorkbookQuery::Statistics { .. } => authored,
@@ -1984,6 +1985,16 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         WorkbookQuery::TableStyles { at } => {
             meter.work(1, 0, 0)?;
             query::TableStylesAt::encode(&crate::style_gallery::tables(host, cell(*at)?))?
+        }
+        WorkbookQuery::ChartStyles { sheet, name } => {
+            query::ChartStylesOf::encode(&crate::style_gallery::chart_styles(host, checked_sheet(host, *sheet)?, name, &mut meter)?)?
+        }
+        WorkbookQuery::ChartLayouts { sheet, name } => {
+            query::ChartLayoutsOf::encode(&crate::style_gallery::chart_layouts(host, checked_sheet(host, *sheet)?, name, &mut meter)?)?
+        }
+        WorkbookQuery::ChartColors { sheet, name } => {
+            meter.work(1, 0, 0)?;
+            query::ChartColorsOf::encode(&crate::style_gallery::chart_colors(host, checked_sheet(host, *sheet)?, name))?
         }
         WorkbookQuery::PivotStyles { at } => {
             meter.work(1, 0, 0)?;

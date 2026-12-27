@@ -24,7 +24,10 @@ pub(crate) const MAX_VBA_STEPS: u64 = 50_000_000;
 pub(crate) struct Book {
     pub(crate) session: Rc<RefCell<HostSession>>,
     pub(crate) macros: Value,
-    pub(crate) project: Option<Rc<calc_host_vba::WorkbookEvents>>,
+    /// The project that the file brought, see [`Book::project`].
+    file_project: Option<Rc<calc_host_vba::WorkbookEvents>>,
+    /// The workbook's number in `macro_runtime`.
+    workbook: u64,
     pub(crate) vba_addins: VbaAddins,
     /// Application state shared by Workbook_Open and later calls on this book.
     pub(crate) macro_runtime: Rc<HostRuntime>,
@@ -143,9 +146,15 @@ impl Book {
         Ok(())
     }
 
+    /// The workbook's VBA project as it is now: an add-in may have written code into it, also where the file has none.
+    pub(crate) fn project(&self) -> Option<Rc<calc_host_vba::WorkbookEvents>> {
+        let running = self.macro_runtime.running_project_of(self.workbook);
+        running.and_then(|project| project.downcast().ok()).or_else(|| self.file_project.clone())
+    }
+
     /// The functions of the project and of every add-in, as they are now.
     fn all_functions(&self) -> Result<CallableTable, Failure> {
-        let functions = beside_the_project(self.project.as_ref(), &self.addins)?;
+        let functions = beside_the_project(self.project().as_ref(), &self.addins)?;
         self.vba_addins.functions(&functions).map_err(fail)
     }
 
@@ -533,10 +542,12 @@ fn finish_open(
         drop(held);
         (macros, project, vba_addins)
     };
+    let workbook = session.borrow().host().skin_stamp().workbook.0;
     let book = Book {
         session,
         macros,
-        project,
+        file_project: project,
+        workbook,
         vba_addins,
         macro_runtime: runtime,
         addins,
@@ -546,6 +557,7 @@ fn finish_open(
         asked,
         level: cli.level,
     };
+    book.addins.serve_macros(&book.addin_macros, &book.macro_runtime);
     book.start_addins(cli.level)?;
     Ok(book)
 }

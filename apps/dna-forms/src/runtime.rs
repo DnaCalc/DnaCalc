@@ -699,6 +699,11 @@ impl Board {
         self.focus_at(id, (0, length.unwrap_or(-1)))
     }
 
+    /// A text field has the focus, and its insertion point stands after this many UTF-16 units.
+    pub fn put_caret(&mut self, id: &str, after: u32) -> Result<Vec<Event>> {
+        self.focus_at(id, (after as i32, 0))
+    }
+
     /// Where the insertion point of the text field with the focus is, and how much of the text is chosen.
     fn selection(&self) -> Result<Option<(i32, i32)>> {
         let listed = calc_form_drawing::controls(&self.runtime.ask("Described")?)?;
@@ -1554,6 +1559,8 @@ mod tests {
         assert_eq!(board.selection().unwrap(), Some((4, 0)), "it had the focus, so the insertion point stays");
         board.choose_text("text").unwrap();
         assert_eq!(board.selection().unwrap(), Some((0, 4)));
+        board.put_caret("text", 2).unwrap();
+        assert_eq!(board.selection().unwrap(), Some((2, 0)));
         // The spin arrows take no focus; after the list comes the drop-down.
         board.focus("list").unwrap();
         assert_eq!(board.key("keydown", 40, 0).unwrap(), [Event::Changed { id: "list".into(), value: Value::Rows(vec![2]) }]);

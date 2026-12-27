@@ -21,6 +21,10 @@ pub(super) enum CloseAnswer {
 impl App {
     /// Whether the window may close (its `WM_CLOSE`): `false` keeps it open.
     pub(super) fn may_close(&self) -> bool {
+        if let Some(home) = self.waits_for_form_of(&self.window()) {
+            calc_platform_desktop::show_window(home.shell.hwnd(), true);
+            return false;
+        }
         self.request_close(true)
     }
 
