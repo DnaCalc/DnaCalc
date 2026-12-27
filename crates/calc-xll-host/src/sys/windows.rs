@@ -562,6 +562,24 @@ impl Module {
     fn is_excel_dna(&self) -> bool {
         ["ASSEMBLY_LZMA", "ASSEMBLY"].iter().any(|kind| self.resource("EXCELDNA.LOADER", kind).is_some())
     }
+    /// The .NET it asks for. None unless it is Excel-DNA's and made for .NET 6 or later.
+    fn dotnet_need(&self, bytes: &[u8]) -> Option<crate::dotnet::Need> {
+        // Every such .xll has Microsoft's nethost in it, which looks for this library.
+        let host: Vec<u8> = "hostfxr.dll".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        if !bytes.windows(host.len()).any(|at| at == host) {
+            return None;
+        }
+        // Packed, the .dna is in the .xll. Else it lies beside it.
+        let dna = match self.resource("__MAIN__", "DNA") {
+            Some(packed) => packed.to_vec(),
+            None => std::fs::read(self.path.with_extension("dna")).ok()?,
+        };
+        let settings = |name: &str| {
+            let beside = std::fs::read(self.path.with_file_name(name)).ok();
+            beside.or_else(|| self.resource("__CUSTOM_RUNTIMECONFIG__", "SOURCE").map(<[u8]>::to_vec))
+        };
+        crate::dotnet::Need::of_dna(&String::from_utf8_lossy(&dna), settings, crate::dotnet::everywhere().as_deref())
+    }
     pub(crate) fn load(path: &Path) -> Result<Rc<Self>, String> {
         log_faults();
         LOADED.store(true, Ordering::Relaxed);
@@ -639,6 +657,9 @@ impl Module {
             auto_free12: std::cell::OnceCell::new(),
             address_lookups: Cell::new(0),
         });
+        if let Some(need) = bytes.as_ref().ok().and_then(|bytes| module.dotnet_need(bytes)) {
+            crate::dotnet::prepare(&need);
+        }
         if module.is_excel_dna() && !bytes.is_ok_and(|bytes| process_name::knows_the_switch(&bytes)) {
             // SAFETY: the module has just been loaded, and only this thread knows of it.
             unsafe { process_name::answer_excel(module.handle) };

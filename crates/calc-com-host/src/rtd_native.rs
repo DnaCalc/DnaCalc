@@ -152,6 +152,10 @@ impl RtdServerSource for ComServers {
         // Read exact mappings. CLSIDFromProgID may create OLE1 mappings for unknown names.
         let clsid = registry_string(HKEY_CLASSES_ROOT, &format!("{progid}\\CLSID"), None)
             .ok_or(REGDB_E_CLASSNOTREG.0)?;
+        #[cfg(feature = "xll")]
+        if let Some(library) = registry_string(HKEY_CLASSES_ROOT, &format!("CLSID\\{clsid}\\InprocServer32"), None) {
+            calc_xll_host::prepare_com_library(std::path::Path::new(&library));
+        }
         let wide: Vec<_> = clsid.encode_utf16().chain(Some(0)).collect();
         let clsid = unsafe { CLSIDFromString(PCWSTR(wide.as_ptr())) }.map_err(|e| e.code().0)?;
         let _screen = AddinScreen::addin();
