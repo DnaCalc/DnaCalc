@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ep-step-neighbor",
+  "shape": [
+    "ep"
+  ],
+  "source": {
+    "author": "EPPlus issue tracker",
+    "url": "https://github.com/EPPlusSoftware/EPPlus/issues/2643",
+    "section": "EPPlus #2643",
+    "statement": "Binary rounding around decimal multiples can affect CEILING and FLOOR."
+  },
+  "description": "Perturb a decimal multiple by powers of two. Test both signs of the offset and compare the MATH variants.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1.5,
+          "A2": 0.1,
+          "A3": 0,
+          "B1": "=A1+A3*2^-50",
+          "C1": "=CEILING(B1,A2)",
+          "C2": "=FLOOR(B1,A2)",
+          "C3": "=CEILING.MATH(B1,A2)",
+          "C4": "=FLOOR.MATH(B1,A2)",
+          "D1": "=C1-C2"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A3",1],
+    ["set","Grid!A3",-1],
+    ["set","Grid!A1",4.3],
+    ["set","Grid!A3",0],
+    ["set","Grid!A3",1],
+    ["set","Grid!A3",8],
+    ["set","Grid!A3",-8],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

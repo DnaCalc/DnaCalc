@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-fc-shift-variance",
+  "shape": [
+    "fc"
+  ],
+  "source": {
+    "author": "Frostbyrne",
+    "url": "https://github.com/Frostbyrne/formula-conformance/blob/c98bd3914b787c09f5343bc0058c68c483cf8973/findings/bugs.json",
+    "section": "formula-conformance IC-1",
+    "statement": "A common offset can affect variance and standard deviation through cancellation."
+  },
+  "description": "Shift an asymmetric sample by an exact power of two and compare with the unshifted calculation at each scale.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "B1": 1,
+          "B2": 2,
+          "B3": 3,
+          "B4": 7,
+          "C1": "=B1:B4+A1",
+          "E1": "=VAR.S(C1#)",
+          "E2": "=VAR.S(B1:B4)",
+          "E3": "=STDEV.P(C1#)",
+          "E4": "=STDEV.P(B1:B4)",
+          "E5": "=VAR.P(C1#)-VAR.P(B1:B4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",268435456],
+    ["set","Grid!A1",4398046511104],
+    ["set","Grid!A1",1125899906842624],
+    ["set","Grid!A1",-1125899906842624],
+    ["set","Grid!A1",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

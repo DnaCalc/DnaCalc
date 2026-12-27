@@ -863,7 +863,7 @@ pub(crate) struct EvalShared<'a> {
     pub(crate) environment: Option<calc_fml::CalcEnvironment>,
     pub(crate) random_seed: u64,
     external_inputs: Option<&'a dyn calc_fml::RtdCut>,
-    user_view: Option<calc_fml::UserView>,
+    user_view: Option<&'a calc_fml::UserView>,
     pub(crate) workbook_facts: Option<&'a Arc<dyn calc_fml::WorkbookFacts>>,
     pub(crate) progress: &'a Progress,
     pub(crate) spills: &'a SpillIndex,
@@ -973,7 +973,7 @@ macro_rules! shared_of {
             environment: $work.environment,
             random_seed: $work.random_seed,
             external_inputs: $work.external_inputs.as_deref(),
-            user_view: $work.user_view.clone(),
+            user_view: $work.user_view.as_ref(),
             workbook_facts: $work.workbook_facts.as_ref(),
             progress: &$work.progress,
             spills: &$work.spills,
@@ -1365,13 +1365,22 @@ impl RecalcWork {
         results: ReadViewId,
         after_publication: Option<PublicationUnitId>,
     ) -> CompletionReceipt {
+        self.completion_with(self.coverage(), outcome, results, after_publication)
+    }
+    fn completion_with(
+        &self,
+        coverage: ScopeCoverage,
+        outcome: CompletionOutcome,
+        results: ReadViewId,
+        after_publication: Option<PublicationUnitId>,
+    ) -> CompletionReceipt {
         CompletionReceipt {
             destination: self.admission.destination,
             command: self.admission.command,
             scope: self.admission.scope.clone(),
             admitted: self.admission.admitted,
             outcome,
-            coverage: self.coverage(),
+            coverage,
             results,
             after_publication: after_publication.or_else(|| {
                 (self.publication_sequence != 0).then_some(PublicationUnitId {
@@ -3707,12 +3716,14 @@ pub fn finish(
     // results and their receipt, even when another destination advanced the sequence.
     state.advance_view();
     state.displayed_precision = work.uses_displayed_precision();
-    let completion = work.completion(
-        if coverage.refused == 0 && coverage.held == 0 && coverage.uncertified == 0 {
-            CompletionOutcome::Complete
-        } else {
-            CompletionOutcome::Incomplete
-        },
+    let outcome = if coverage.refused == 0 && coverage.held == 0 && coverage.uncertified == 0 {
+        CompletionOutcome::Complete
+    } else {
+        CompletionOutcome::Incomplete
+    };
+    let completion = work.completion_with(
+        coverage,
+        outcome,
         state.result_view(),
         Some(unit),
     );
@@ -9355,7 +9366,7 @@ fn evaluate_unstamped(
             crate::random::evaluation_seed(
                 shared.random_seed,
                 shared.pass.ordinal,
-                root_invocation(state, shared, node).evaluation,
+                shared.evaluations.get(&node).map_or(0, |entry| entry.0),
             ),
             calculation.tick().get(),
             formula,
@@ -9520,7 +9531,7 @@ fn evaluate_unstamped(
             if let Some(connector) = rtd_connector.as_deref() {
                 services = services.with_rtd_connector(connector);
             }
-            if let Some(view) = shared.user_view.clone() {
+            if let Some(view) = shared.user_view {
                 services = services.with_user_view(view);
             }
             if let Some(invocation) = invocation {

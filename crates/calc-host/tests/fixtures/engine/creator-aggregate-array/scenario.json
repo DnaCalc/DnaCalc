@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-aggregate-array",
+  "shape": [
+    "aggregate"
+  ],
+  "source": {
+    "author": "Dave Bruns, Exceljet",
+    "url": "https://exceljet.net/functions/aggregate-function",
+    "section": "AGGREGATE options",
+    "statement": "Options distinguish skipping nested subtotals and aggregates from skipping errors."
+  },
+  "description": "Contrast an intact reference with a calculated array and a spill containing the same values. Change which item is largest.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "A3": "=SUBTOTAL(9,A1:A2)",
+          "B1": "=AGGREGATE(14,2,A1:A3,1)",
+          "B2": "=AGGREGATE(14,2,A1:A3*1,1)",
+          "B3": "=AGGREGATE(14,2,D1#,1)",
+          "D1": "=A1:A3"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",8],
+    ["set","Grid!A1",-1],
+    ["formula","Grid!A2","=NA()"],
+    ["set","Grid!A2",2],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

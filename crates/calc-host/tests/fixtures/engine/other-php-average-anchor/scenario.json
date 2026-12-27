@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-php-average-anchor",
+  "shape": [
+    "php"
+  ],
+  "source": {
+    "author": "PhpSpreadsheet issue tracker",
+    "url": "https://github.com/PHPOffice/PhpSpreadsheet/issues/707",
+    "section": "PhpSpreadsheet #707",
+    "statement": "AVERAGEIF tests one range but takes numbers from the corresponding positions of its average range."
+  },
+  "description": "Use a single-cell average range beside a full-size control. Change a selected cell outside the explicit address, then an excluded cell.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 0,
+          "A3": 1,
+          "A4": 1,
+          "B1": 10,
+          "B2": 200,
+          "B3": 30,
+          "B4": 40,
+          "D1": "=AVERAGEIF(A1:A4,1,B1)",
+          "D2": "=AVERAGEIF(A1:A4,1,B1:B4)",
+          "D3": "=SUMIF(A1:A4,1,B1)",
+          "D4": "=D1-D2"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B4",70],
+    ["calculate"],
+    ["set","Grid!B2",-20],
+    ["set","Grid!A2",1],
+    ["clear","Grid!B3"],
+    ["formula","Grid!B3","=\"\""],
+    ["set","Grid!B3",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

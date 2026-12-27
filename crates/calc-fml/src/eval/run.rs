@@ -765,7 +765,7 @@ fn evaluate_slice(
         invocation: services.invocation.clone(),
         external_inputs: services.external_inputs,
         rtd_connector: services.rtd_connector,
-        user_view: services.user_view.clone(),
+        user_view: services.user_view,
         reference_handles: services.reference_handles,
         observation_reader: observation_reader.as_ref(),
         reader: &reader,
@@ -893,7 +893,7 @@ struct Run<'a, 'r> {
     name_blocks: Vec<usize>,
     external_inputs: Option<&'a dyn calc_func::RtdCut>,
     rtd_connector: Option<&'a dyn calc_func::RtdConnector>,
-    user_view: Option<calc_func::UserView>,
+    user_view: Option<&'a calc_func::UserView>,
     read_policy: crate::ReadPolicy,
     invocation: Option<calc_func::UserInvocationFrame>,
     reference_handles: Option<&'a dyn calc_func::ReferenceHandles>,
@@ -1851,7 +1851,7 @@ impl Run<'_, '_> {
                 CalcValue::error(WorksheetErrorCode::Value)
             });
         }
-        if matches!(value.core_ref(), CoreRef::Text(_) | CoreRef::Array(_))
+        if (long_text(&value) || matches!(value.core_ref(), CoreRef::Array(_)))
             && calc_catalogue::arguments::bounds_computed_text(target.0.spelling())
         {
             return self.admit_value(bounded_text(value), admission);
@@ -2211,6 +2211,15 @@ impl Run<'_, '_> {
         pending: &mut Option<Box<PendingCall>>,
         quantum: usize,
     ) -> Result<bool, EvalFault> {
+        if !lifted
+            && let Some(value) = target.0.of_ordinary_numbers(&arguments, self.numeric, self.float_status)
+        {
+            self.show_call(target, synthetic);
+            self.complete_call(start, retain, &arguments, value);
+            arguments.clear();
+            *self.arguments = arguments;
+            return Ok(true);
+        }
         // A scalar IFS/SWITCH selection returns the chosen result whole. Unused result
         // arrays must not enlarge it (the recorded w090 successor cases).
         let whole_result = (lifted || !computed_blank_results.is_empty())
@@ -2388,6 +2397,10 @@ impl Run<'_, '_> {
         child: &mut Callback,
         quantum: usize,
     ) -> Result<Option<CalcValue>, EvalFault> {
+        // What follows is about references and arrays with elements not read yet.
+        if arguments.iter().all(CalcValue::is_plain) {
+            return self.eager_given(target, arguments, synthetic, scratch, child, quantum);
+        }
         let mut arguments: std::borrow::Cow<'_, [CalcValue]> =
             match self.lazy_reference(target, arguments)? {
                 Some(converted) => std::borrow::Cow::Owned(converted),
@@ -3904,7 +3917,7 @@ impl Run<'_, '_> {
             invocation: self.invocation.clone(),
             external_inputs: self.external_inputs,
             rtd_connector: self.rtd_connector,
-            user_view: self.user_view.clone(),
+            user_view: self.user_view,
             reference_handles: self.reference_handles,
             observation_reader: self.observation_reader,
             reader,
@@ -5301,6 +5314,10 @@ impl PreparedArguments for Evaluated<'_> {
 
     fn argument(&mut self, index: usize) -> CalcValue {
         self.0[index].clone()
+    }
+
+    fn evaluated(&self) -> Option<&[CalcValue]> {
+        Some(self.0)
     }
 }
 
@@ -7973,7 +7990,7 @@ impl UserCallContext<'_, '_, '_> {
 
 impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
     fn user_view(&self) -> Option<calc_func::UserView> {
-        self.run.user_view.clone()
+        self.run.user_view.cloned()
     }
     fn information(&mut self, function: i32, operands: &[CalcValue], home: Option<calc_func::value::SheetId>) -> Result<CalcValue, (i32, String)> {
         use calc_func::HostFacts;
@@ -7984,7 +8001,7 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
         // Not a fact that the formula rests on: Excel does not calculate it again when the answer changes, and a function
         // that draws a plot beside its cell would otherwise run again after each step of drawing it.
         let facts = self.run.reader.unrecorded_workbook_facts().ok_or_else(without)?;
-        let view = self.run.user_view.clone();
+        let view = self.run.user_view.cloned();
         let mut waits = false;
         let answer = facts.information(function, operands, home, view, &mut |cell| {
             match calc_func::UserFunctionContext::read_reference(self, &ReferenceLike::cell(cell))? {
@@ -8413,7 +8430,7 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
             invocation: self.frame.clone(),
             external_inputs: self.run.external_inputs,
             rtd_connector: self.run.rtd_connector,
-            user_view: self.run.user_view.clone(),
+            user_view: self.run.user_view,
             reference_handles: self.run.reference_handles,
             observation_reader: self.run.observation_reader,
             function_diagnostics: self.run.function_diagnostics.as_deref_mut(),

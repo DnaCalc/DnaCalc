@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ep-relative-address",
+  "shape": [
+    "ep"
+  ],
+  "source": {
+    "author": "EPPlus issue tracker",
+    "url": "https://github.com/EPPlusSoftware/EPPlus/issues/2686",
+    "section": "EPPlus #2686",
+    "statement": "INDIRECT can return a reference to empty cells, and FALSE selects R1C1 addressing."
+  },
+  "description": "Move a relative R1C1 formula by copying it and check both the current target and a second calculation in manual mode.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B2": 7,
+          "B3": 8,
+          "C2": 10,
+          "C3": 20,
+          "D2": "=INDIRECT(\"RC[-2]\",FALSE)",
+          "E2": "=INDIRECT(\"R2C2\",FALSE)",
+          "F2": "=SUM(D2:E3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["copy","Grid!D2:E2","Grid!D3:E3"],
+    ["set","Grid!B3",42],
+    ["calc-mode","manual"],
+    ["set","Grid!B2",-2],
+    ["calculate-range","Grid!D2:D3"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

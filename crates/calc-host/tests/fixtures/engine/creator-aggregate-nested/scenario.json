@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-aggregate-nested",
+  "shape": [
+    "aggregate"
+  ],
+  "source": {
+    "author": "Dave Bruns, Exceljet",
+    "url": "https://exceljet.net/functions/aggregate-function",
+    "section": "AGGREGATE options",
+    "statement": "Options distinguish skipping nested subtotals and aggregates from skipping errors."
+  },
+  "description": "Toggle an inner aggregate between option sets and introduce an error. Check both the nested result and each outer option.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "A3": "=AGGREGATE(9,4,A1:A2)",
+          "B1": "=SUBTOTAL(9,A1:A3)",
+          "B2": "=SUM(A1:A3)",
+          "B3": "=B1+10",
+          "C1": "=AGGREGATE(9,0,A1:A3)",
+          "C2": "=AGGREGATE(9,4,A1:A3)",
+          "C3": "=AGGREGATE(9,2,A1:A3)",
+          "C4": "=AGGREGATE(9,6,A1:A3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A3","=AGGREGATE(9,0,A1:A2)"],
+    ["formula","Grid!A2","=NA()"],
+    ["formula","Grid!A3","=AGGREGATE(9,6,A1:A2)"],
+    ["set","Grid!A2",4],
+    ["formula","Grid!A3","=SUM(A1:A2)"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

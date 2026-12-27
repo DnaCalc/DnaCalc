@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-cx-count-header",
+  "shape": [
+    "cx"
+  ],
+  "source": {
+    "author": "ClosedXML issue tracker",
+    "url": "https://github.com/ClosedXML/ClosedXML/issues/1741",
+    "section": "ClosedXML #1741",
+    "statement": "A greater-than-zero COUNTIF should distinguish text headers from positive numbers."
+  },
+  "description": "Replace the header with text digits, a logical value and a number. Compare a whole column with a bounded range.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Heading",
+          "A2": 2,
+          "A3": 0,
+          "A4": -1,
+          "B1": "=COUNTIF(A:A,\">0\")",
+          "B2": "=COUNTIF(A1:A4,\">0\")",
+          "B3": "=COUNT(A1:A4)",
+          "B4": "=COUNTIF(A1:A4,\"<>0\")"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A1","=\"3\""],
+    ["set","Grid!A1",true],
+    ["set","Grid!A1",3],
+    ["set","Grid!A8",2],
+    ["clear","Grid!A8"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

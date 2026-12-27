@@ -45,6 +45,34 @@ fn plus(
     binary(PLUS, arguments, services, Site::add)
 }
 
+/// The answer of `+`, `-`, `*` or `/` (the entry `id`) over two ordinary numbers, by the sites its
+/// kernel uses and without a call's preparation: most of a workbook's operations are these.
+/// `None` for any other entry, and wherever the kernel has a rule beyond that one site: a value
+/// that is no plain number, a number below the normal range, a divisor of 0, an answer that is
+/// below the normal range or not finite. The kernel then answers, as it does in every call.
+pub(crate) fn of_ordinary_numbers(id: FunctionId, arguments: &[CalcValue]) -> Option<CalcValue> {
+    use crate::ported::excel_numeric as x87;
+    let operation = match id {
+        PLUS => x87::excel_x87_add,
+        MINUS => x87::excel_x87_sub,
+        TIMES => x87::excel_x87_mul,
+        DIVIDE => x87::excel_x87_div,
+        _ => return None,
+    };
+    let [a, b] = arguments else { return None };
+    let ordinary = |value: &CalcValue| {
+        let number = value.as_number().filter(|_| value.is_plain())?;
+        (number == 0.0 || number.is_normal()).then_some(number)
+    };
+    let (a, b) = (ordinary(a)?, ordinary(b)?);
+    if id == DIVIDE && b == 0.0 {
+        return None;
+    }
+    let answer = operation(a, b);
+    // A zero is +0, and so is the sum of it and +0.
+    (answer == 0.0 || answer.is_normal()).then(|| CalcValue::number(answer + 0.0))
+}
+
 fn is_text(value: &CalcValue) -> bool {
     matches!(value.core_ref(), CoreRef::Text(_))
 }

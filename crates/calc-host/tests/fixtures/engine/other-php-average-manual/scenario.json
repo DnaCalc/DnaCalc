@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-php-average-manual",
+  "shape": [
+    "php"
+  ],
+  "source": {
+    "author": "PhpSpreadsheet issue tracker",
+    "url": "https://github.com/PHPOffice/PhpSpreadsheet/issues/707",
+    "section": "PhpSpreadsheet #707",
+    "statement": "AVERAGEIF tests one range but takes numbers from the corresponding positions of its average range."
+  },
+  "description": "After an out-of-range edit compare ordinary calculation with a targeted recalculation of the two averages.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 0,
+          "A3": 1,
+          "A4": 1,
+          "B1": 10,
+          "B2": 200,
+          "B3": 30,
+          "B4": 40,
+          "D1": "=AVERAGEIF(A1:A4,1,B1)",
+          "D2": "=AVERAGEIF(A1:A4,1,B1:B4)",
+          "D3": "=SUMIF(A1:A4,1,B1)",
+          "D4": "=D1-D2"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!B4",70],
+    ["calculate"],
+    ["calculate-range","Grid!D1:D2"],
+    ["calculate"],
+    ["set","Grid!B3",-2],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

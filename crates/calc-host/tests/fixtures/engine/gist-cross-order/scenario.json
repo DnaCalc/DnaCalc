@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gist-cross-order",
+  "shape": [
+    "cross"
+  ],
+  "source": {
+    "author": "squeuei",
+    "url": "https://gist.github.com/squeuei/6fa8ef4ce2783ea7ada4c0a21f0fd394",
+    "section": "Cartesian product",
+    "statement": "Broadcasting a column against a row and flattening the combinations produces a Cartesian product."
+  },
+  "description": "Compare row and column order with blanks and an error in one vector.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "p",
+          "A2": "q",
+          "B1": 1,
+          "C1": 2,
+          "D1": 3,
+          "F1": "=TOCOL(A1:A2&B1:D1)",
+          "H1": "=TOCOL(A1:A2&B1:D1,0,TRUE)",
+          "J1": "=TEXTJOIN(\"/\",TRUE,F1#)",
+          "J2": "=TEXTJOIN(\"/\",TRUE,H1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["clear","Grid!C1"],
+    ["formula","Grid!A2","=NA()"],
+    ["set","Grid!C1",6],
+    ["set","Grid!A2","r"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

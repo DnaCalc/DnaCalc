@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-aggregate-name",
+  "shape": [
+    "aggregate"
+  ],
+  "source": {
+    "author": "Dave Bruns, Exceljet",
+    "url": "https://exceljet.net/functions/aggregate-function",
+    "section": "AGGREGATE options",
+    "statement": "Options distinguish skipping nested subtotals and aggregates from skipping errors."
+  },
+  "description": "Compare outer AGGREGATE options with a named inner SUBTOTAL. Change only the inner expression to an AGGREGATE.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "A3": "=InnerTotal",
+          "B1": "=SUBTOTAL(9,A1:A3)",
+          "B2": "=SUM(A1:A3)",
+          "C1": "=AGGREGATE(9,0,A1:A3)",
+          "C2": "=AGGREGATE(9,4,A1:A3)",
+          "C3": "=AGGREGATE(9,2,A1:A3)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "InnerTotal",
+        "refers_to": "=SUBTOTAL(9,Grid!$A$1:$A$2)"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",7],
+    ["name","InnerTotal","=AGGREGATE(9,4,Grid!$A$1:$A$2)"],
+    ["calculate"],
+    ["set","Grid!A2",-1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
