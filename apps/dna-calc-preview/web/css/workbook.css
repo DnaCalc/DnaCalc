@@ -994,12 +994,13 @@
     color: var(--dna-paper);
 }
 /* The entries' border lies outside to the right too, which must not make it scroll sideways. */
-.dna-filter-menu { padding: 0; max-block-size: calc(100vh - 1px); max-inline-size: min(22rem, 100vw - 1px); overflow: hidden auto; }
+.dna-filter-menu { padding: 0; max-block-size: calc(100vh - 1px); max-inline-size: calc(100vw - 1px); overflow: hidden auto; }
 .dna-filter-menu:focus { outline: none; }
 /* The entries bring a border of their own, which lies outside. */
 .dna-filter-menu > .dna-form { margin: -1px; }
 /* The list below them has the ground of the entries. */
-.dna-filter-menu > div > .dna-form { --dna-bg: var(--dna-paper); }
+.dna-filter-list { position: relative; }
+.dna-filter-menu .dna-filter-list > .dna-form { --dna-bg: var(--dna-paper); }
 
 /* The draft's one in-cell editor waits here while its cell is not drawn; its cell's slot adopts it. */
 .dna-editor-park { position: absolute; inset: 0 auto auto 0; inline-size: 0; block-size: 0; overflow: hidden; }

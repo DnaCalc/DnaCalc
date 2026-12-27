@@ -84,7 +84,9 @@ impl App {
 
 #[cfg(target_os = "linux")]
 const PATTERNS: &str = "*.xll;*.so;*.dll;*.xlam;*.xla;*.zip;manifest*.xml;manifest*.json";
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+const PATTERNS: &str = "*.xll;*.xlam;*.xla;*.zip;manifest*.xml;manifest*.json";
+#[cfg(not(any(windows, target_os = "linux")))]
 const PATTERNS: &str = "*.xll;*.so;*.xlam;*.xla;*.zip;manifest*.xml;manifest*.json";
 
 impl AddinProgram for App {

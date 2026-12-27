@@ -245,7 +245,7 @@ static CUT: Own = Own {
             choice.marks.push(("aria-label".into(), format!("Format of column {}", column + 1)));
         }
         let kind = Drawn::List { columns: vec![WIDTH; SHOWN], choose: Choose::One, marks: false };
-        let list = piece.put("rows", kind, 0., BOX + 3., SHOWN as f64 * WIDTH + dna_forms::SCROLL_BAR + 6., 96.);
+        let list = piece.put("rows", kind, 0., BOX + 3., SHOWN as f64 * WIDTH + dna_forms::SCROLL_BAR + 6., dna_forms::list_height(9));
         list.items = rows.iter().map(|row| (from..from + SHOWN).map(|at| row.get(at).cloned().unwrap_or_default()).collect()).collect();
         list.tab_stop = false;
         list.marks = known("split-preview");

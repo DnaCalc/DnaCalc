@@ -124,6 +124,9 @@ pub struct AddinSecurity {
     pub own: Option<MacroSecurity>,
     /// What they can choose.
     pub levels: Vec<MacroSecurity>,
+    /// The person's default for workbooks and add-ins, which holds while they chose nothing here (new in 1.109).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<MacroSecurity>,
 }
 
 /// How a kind of add-in is added to the list.
