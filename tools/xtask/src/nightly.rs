@@ -68,8 +68,13 @@ const ADDINS_FREE_GB: u64 = 25;
 /// Two builds of the harness, and the reports of three comparisons.
 const DIFFERENCES_FREE_GB: u64 = 25;
 /// What a comparison writes in the repository.
-const MEASURED: [&str; 3] =
-    ["crates/calc-func/witness-status.tsv", "crates/calc-func/differences.tsv", "docs/plan/RELEASES.md"];
+const MEASURED: [&str; 5] = [
+    "crates/calc-func/witness-status.tsv",
+    "crates/calc-func/class-status.tsv",
+    "crates/calc-func/witness-differences.tsv",
+    "crates/calc-func/differences.tsv",
+    "docs/plan/RELEASES.md",
+];
 /// The tests that cannot pass as WebAssembly in Node, one name a line, in CalcVBA's repository.
 const CALCVBA_KNOWN: &str = "scripts/run-wasm-known-failures.txt";
 /// More failures than this is not small breakage.

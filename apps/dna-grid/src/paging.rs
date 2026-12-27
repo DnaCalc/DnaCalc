@@ -64,6 +64,8 @@ struct Paging {
     held: RwSignal<bool>,
     /// The cells Zoom to Selection shows once the sheet is drawn at the zoom it chose.
     fitting: RwSignal<Option<(Area, u32)>>,
+    /// The first cell that code scrolled the window to, until the sheet is drawn, and whether to go on to the active cell.
+    placing: RwSignal<Option<(Key, bool)>>,
     /// When the window that follows a scroll was asked for (ms).
     followed: RwSignal<f64>,
     /// When the body last jumped to rows or columns that were not drawn (ms).
@@ -1139,6 +1141,40 @@ pub(super) fn room_for(session: Session, area: Area) -> Option<f64> {
 pub(super) fn show_at_zoom(session: Session, area: Area, percent: u16) {
     session.mounted::<Paging>().fitting.set(Some((area, u32::from(percent))));
     show_fitted(session);
+}
+
+/// Code scrolled the window: `first` becomes its first scrolling cell. A sheet still to be drawn is scrolled then.
+pub(super) fn place(session: Session, first: Key, show_active: bool) {
+    session.mounted::<Paging>().placing.set(Some((first, show_active)));
+    place_window(session);
+}
+
+/// The sheet was drawn: scrolls to the cell where code put its window meanwhile.
+pub(super) fn place_window(session: Session) {
+    let model = session.mounted::<Paging>();
+    if model.placing.get_untracked().is_none() {
+        return;
+    }
+    // After the effects that follow the selection.
+    request_animation_frame(move || {
+        let Some(Some((first, show_active))) = model.placing.try_get_untracked() else { return };
+        // Another sheet has become active: it is asked where it stands when it is drawn.
+        if session.active().is_some_and(|at| (at.0, at.1) != (first.0, first.1)) {
+            model.placing.set(None);
+            return;
+        }
+        let Some(position) = Position::read(session) else { return };
+        model.placing.set(None);
+        wheel::stop(session);
+        let target = position.edges(Area(first, first)).0;
+        session.mounted::<super::ViewportScroll>().reveal_active.set(None);
+        position.measure(session);
+        model.offset.set(target);
+        position.jump(session, target);
+        if show_active {
+            super::reveal(session, position.at);
+        }
+    });
 }
 
 /// The sheet was drawn: scrolls to the cells that waited for this zoom.
