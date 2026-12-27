@@ -1,0 +1,50 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-text-count",
+  "shape": [
+    "text"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/formulas/count-cells-equal-to-case-sensitive",
+    "section": "Case-sensitive counts",
+    "statement": "An array of EXACT results permits a case-sensitive count unlike ordinary COUNTIF."
+  },
+  "description": "Identify the matched rows by summing powers of two. Compare ordinary equality, COUNTIF and EXACT.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "A",
+          "A2": "a",
+          "A3": "=UNICHAR(65345)",
+          "A4": "=UNICHAR(65313)",
+          "A5": "=UNICHAR(197)",
+          "A6": "=\"A\"&UNICHAR(778)",
+          "B1": 1,
+          "B2": 2,
+          "B3": 4,
+          "B4": 8,
+          "B5": 16,
+          "B6": 32,
+          "C1": "a",
+          "D1": "=COUNTIF(A1:A6,C1)",
+          "D2": "=SUMIF(A1:A6,C1,B1:B6)",
+          "D3": "=SUMPRODUCT(--EXACT(A1:A6,C1),B1:B6)",
+          "D4": "=SUMPRODUCT(--(A1:A6=C1),B1:B6)",
+          "D5": "=ROWS(UNIQUE(A1:A6))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!C1","=UNICHAR(65345)"],
+    ["formula","Grid!C1","=UNICHAR(197)"],
+    ["set","Grid!C1","test"],
+    ["formula","Grid!C1","=\"A\"&UNICHAR(778)"],
+    ["set","Grid!C1","A"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

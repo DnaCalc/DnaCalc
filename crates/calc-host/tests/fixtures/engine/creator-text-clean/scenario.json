@@ -1,0 +1,50 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-text-clean",
+  "shape": [
+    "text"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/functions/clean-function",
+    "section": "CLEAN",
+    "statement": "CLEAN removes ASCII control characters. Other invisible characters may remain."
+  },
+  "description": "Insert one control or space character between two words. Compare CLEAN, TRIM, EXACT and the lengths.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 9,
+          "B1": "=\"a\"&UNICHAR(A1)&\"b\"",
+          "C1": "=LEN(CLEAN(B1))",
+          "C2": "=LEN(TRIM(B1))",
+          "C3": "=EXACT(B1,\"ab\")",
+          "C4": "=B1=\"ab\"",
+          "C5": "=SEARCH(\"ab\",B1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",88],
+    ["set","Grid!A1",10],
+    ["set","Grid!A1",88],
+    ["set","Grid!A1",13],
+    ["set","Grid!A1",88],
+    ["set","Grid!A1",31],
+    ["set","Grid!A1",88],
+    ["set","Grid!A1",127],
+    ["set","Grid!A1",88],
+    ["set","Grid!A1",160],
+    ["set","Grid!A1",88],
+    ["set","Grid!A1",173],
+    ["set","Grid!A1",88],
+    ["set","Grid!A1",8203],
+    ["set","Grid!A1",88],
+    ["set","Grid!A1",65279],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

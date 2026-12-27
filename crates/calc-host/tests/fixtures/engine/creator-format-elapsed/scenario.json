@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-format-elapsed",
+  "shape": [
+    "format"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/functions/text-function",
+    "section": "TEXT",
+    "statement": "TEXT converts a number or date to a string using a supplied format code."
+  },
+  "description": "Compare elapsed and clock time around midnight. Include a negative duration and fractions of a second.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "B1": "[h]:mm:ss",
+          "C1": "=TEXT(A1,B1)",
+          "D1": "=LEN(C1)",
+          "B2": "[mm]:ss.00",
+          "C2": "=TEXT(A1,B2)",
+          "D2": "=LEN(C2)",
+          "B3": "[ss].000",
+          "C3": "=TEXT(A1,B3)",
+          "D3": "=LEN(C3)",
+          "B4": "hh:mm:ss.000",
+          "C4": "=TEXT(A1,B4)",
+          "D4": "=LEN(C4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",0.99999999],
+    ["set","Grid!A1",1],
+    ["set","Grid!A1",1.00000001],
+    ["set","Grid!A1",1.5],
+    ["set","Grid!A1",2.999999999],
+    ["set","Grid!A1",-0.125],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
