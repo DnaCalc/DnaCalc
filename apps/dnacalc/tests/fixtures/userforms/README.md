@@ -30,3 +30,7 @@ Words (A2), Pick (a drop-down list of F1:F3, linked to E1), Steps (a spin button
 with the code of `a_click_runs_the_macro_of_an_object` (calc-skin-host `tests/macro_pause.rs`). Forms controls: Go (a button
 whose macro asks and writes A1:A2), Tick (a check box, A3), Pick (a combo box of G1:G3, linked to B1), Steps (a spinner, B2),
 Slide (a scroll bar, B3) and Names (a list, B4); the rounded rectangle Badge has a macro too (A3).
+
+`refedit.xlsm` is own work and was never in Excel: `workbook_with_refedit` (calc-host-vba `tests/opened_projects.rs`) writes it
+from `all-controls.xlsm`, with `RefEdit.bas` as the form's code and `PagesWorkbook.bas` as ThisWorkbook's. The form holds one
+RefEdit; its first value goes to A1, and what the person points at to A2.

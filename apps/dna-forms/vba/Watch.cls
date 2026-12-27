@@ -16,6 +16,7 @@ Private WithEvents Y As CalcFormsExtra.Gallery
 Private WithEvents R As CalcFormsExtra.TreeList
 Private WithEvents H As CalcFormsExtra.SheetTabs
 Private WithEvents N As CalcFormsExtra.Slider
+Private WithEvents E As RefEdit.RefEdit
 
 ' The form is closed for good.
 Public Sub LetGo()
@@ -35,10 +36,14 @@ Public Sub LetGo()
     Set R = Nothing
     Set H = Nothing
     Set N = Nothing
+    Set E = Nothing
 End Sub
 
 Public Sub OnText(ByVal X As MSForms.TextBox)
     Set T = X
+End Sub
+Public Sub OnReference(ByVal X As RefEdit.RefEdit)
+    Set E = X
 End Sub
 Public Sub OnCheck(ByVal X As MSForms.CheckBox)
     Set C = X
@@ -88,6 +93,12 @@ End Sub
 
 Private Sub T_Change()
     Note T.Name, "text", T.Text
+End Sub
+Private Sub E_Change()
+    Note E.Name, "text", E.Text
+End Sub
+Private Sub E_DropButtonClick()
+    Note E.Name, "unfold", ""
 End Sub
 Private Sub C_Change()
     If IsNull(C.Value) Then Note C.Name, "flag", "" Else Note C.Name, "flag", IIf(C.Value, "1", "0")

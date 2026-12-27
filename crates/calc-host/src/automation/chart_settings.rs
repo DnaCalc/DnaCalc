@@ -116,7 +116,7 @@ fn constant(class: &str, member: &str) -> Option<AutoValue> {
         ("Series" | "Point" | "LegendKey", "PictureType") => AutoValue::I4(1),
         ("Series" | "Point" | "LegendKey", "PictureUnit" | "PictureUnit2") => AutoValue::R8(0.),
         ("Series", "BarShape") => AutoValue::I4(0),
-        ("Point" | "LegendKey" | "ChartObject", "Shadow") => AutoValue::Bool(false),
+        ("ChartObject", "Shadow") => AutoValue::Bool(false),
         _ => return None,
     })
 }
@@ -222,7 +222,7 @@ impl WorkbookAutomation {
             ("Chart", "HasHiddenContent"), ("Chart", "HasPivotFields"), ("Chart", "ShowAllFieldButtons"), ("Chart", "ShowWindow"), ("Chart", "SizeWithWindow"),
             ("Chart", "ProtectGoalSeek"), ("Chart", "PrintedCommentPages"), ("Chart", "SeriesNameLevel"), ("ChartGroup", "Has3DShading"),
             ("Series", "Has3DEffect"), ("Series", "PictureType"), ("Series", "PictureUnit"), ("Series", "PictureUnit2"), ("Series", "BarShape"),
-            ("Point", "Has3DEffect"), ("Point", "PictureType"), ("Point", "PictureUnit"), ("Point", "PictureUnit2"), ("Point", "Shadow"), ("ChartObject", "Shadow"),
+            ("Point", "Has3DEffect"), ("Point", "PictureType"), ("Point", "PictureUnit"), ("Point", "PictureUnit2"), ("ChartObject", "Shadow"),
         ] {
             if !(class == "Point" && member == "PictureUnit") {
                 add(class, member, Get, |m, t, c| {

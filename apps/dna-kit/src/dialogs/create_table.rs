@@ -41,7 +41,7 @@ pub static FAMILY: Family = Family {
             id: "create-table",
             label: "Create Table",
             fields: vec![
-                Field::new(RANGE, "Where is the &data for your table?", Kind::Edit { max_length: 255 }).picks(Picks::Reference),
+                Field::new(RANGE, "Where is the &data for your table?", Kind::Edit { max_length: 255 }).picks(Picks::Cells),
                 Field::new(HEADERS, "My table has &headers", Kind::Check),
                 Field::new(STYLE, "", Kind::Edit { max_length: 0 }),
             ],
@@ -108,9 +108,9 @@ fn one_area(session: Session) -> Result<Target, String> {
     Ok(target)
 }
 
-/// The range as Excel shows it in the dialog: `=$A$1:$B$3`.
+/// The range as Excel shows it in the dialog: `$A$1:$B$3`.
 fn absolute(area: Area) -> String {
-    format!("={}", super::absolute_area(area))
+    super::absolute_area(area)
 }
 
 fn commit(state: &State, target: &Target) -> Result<Commit, String> {
@@ -143,7 +143,7 @@ mod tests {
         state.set_text(RANGE, absolute(target().areas[0]));
         state.set_flag(HEADERS, true);
         state.settle();
-        assert_eq!(state.text(RANGE), "=$B$2:$C$4");
+        assert_eq!(state.text(RANGE), "$B$2:$C$4");
         let Ok(Commit::Edit(batch)) = commit(&state, &target()) else { panic!("an edit") };
         assert_eq!(
             batch.changes,

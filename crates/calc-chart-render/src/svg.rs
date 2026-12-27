@@ -6894,9 +6894,9 @@ mod ui29_chart_tests {
                 // Every other pair from a file.
                 let from_file = (i + j) % 2 == 0;
                 let result = changed_chart(&mut newer_chart(from, 4, from_file), &calc_host::ChartDesign::Kind(to.into()));
-                // One series is no combination and no stock chart, and counted numbers have no X values.
+                // One series is no combination and no stock chart. Without X values a scatter chart counts its points, as in Excel.
                 let single = matches!(from, "waterfall" | "treemap" | "histogram") && matches!(to, "combo" | "stock");
-                let expected = if single || (from, to) == ("histogram", "scatter") { "refused" } else { "changed" };
+                let expected = if single { "refused" } else { "changed" };
                 if result != expected {
                     failed.push(format!("{from} {} {to}: {result}", if from_file { "file" } else { "new" }));
                 }

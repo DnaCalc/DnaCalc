@@ -818,7 +818,7 @@ fn returns_object(member: &Member) -> bool {
 /// format takes the set.
 fn takes_object(interface: InterfaceId, member: &Member) -> bool {
     match Descriptor::get().ty(interface).name.as_str() {
-        "Series" => matches!(member.name.as_str(), "Values" | "XValues"),
+        "Series" => matches!(member.name.as_str(), "Values" | "XValues" | "ErrorBar"),
         "IconSetCondition" => member.name == "IconSet",
         "Watches" => matches!(member.name.as_str(), "Add" | "Item" | "_Default"),
         _ => false,

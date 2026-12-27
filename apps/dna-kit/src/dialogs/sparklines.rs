@@ -197,7 +197,7 @@ pub static EDITS: [Family; 7] = [
     },
     Family {
         spec: |_| Spec {
-            tabs: one_tab(vec![Field::new(DATA, "&Select the range that contains the date values for the Sparkline data", REFERENCE)]),
+            tabs: one_tab(vec![Field::new(DATA, "&Select the range that contains the date values for the Sparkline data", REFERENCE).picks(Picks::Cells)]),
             ..spec("sparkline-dates", "Sparkline Date Range")
         },
         poll: |session, _, state| with_sources(session, |sources| state.set_text(DATA, sources.dates.unwrap_or_default())),
