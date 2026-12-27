@@ -159,7 +159,7 @@ pub(crate) fn worksheet_objects(
         if shape.kind != ShapeKind::Picture
             && let Some(mut appearance) = calc_chart_render::drawn::drawn(shape, host.theme_colours(), host.theme_line_widths())
         {
-            calc_chart_render::drawn::name_typeface(&mut appearance, &host.theme_typeface(None));
+            calc_chart_render::drawn::name_typeface(&mut appearance, &|named| host.theme_typeface(named));
             meter.charge_payload(serde_json::to_vec(&appearance).map_or(0, |json| json.len() as u64))?;
             object.appearance = Some(Box::new(appearance));
         }

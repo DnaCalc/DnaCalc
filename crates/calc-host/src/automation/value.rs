@@ -119,8 +119,10 @@ impl Formats {
             }
         }
         // A non-default XF with no named-style record could be the lost Currency
-        // lineage. The number-format string alone cannot distinguish it from accounting.
-        if format
+        // lineage. The number-format string alone cannot distinguish it from accounting; one without a currency sign
+        // is neither.
+        let signed = code.contains('$') || symbol.is_some_and(|symbol| code.contains(symbol));
+        if signed && format
             .xf_id
             .is_some_and(|xf| xf != 0 && !styles.cell_styles.iter().any(|s| s.xf_id == xf))
         {

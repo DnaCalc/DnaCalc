@@ -23,6 +23,7 @@ const SPREADSHEET_DRAWING: &str =
     "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
 
 /// One element with its attributes (local names), text and children.
+#[derive(Default)]
 pub(super) struct Node {
     pub(super) local: String,
     attributes: Vec<(String, String)>,
@@ -1228,7 +1229,8 @@ fn object_shape(node: &Node, anchor: ChartAnchor) -> Option<Shape> {
     }
     if let Some(body) = node.child("txBody") {
         shape.body = text_body(body);
-        shape.body.runs = rich_text_runs(body).unwrap_or_default();
+        let runs = rich_text_runs(body);
+        (shape.body.other_parts, shape.body.runs) = (runs.is_none(), runs.unwrap_or_default());
         shape.text = Some(
             body.children
                 .iter()
@@ -1251,53 +1253,103 @@ fn object_shape(node: &Node, anchor: ChartAnchor) -> Option<Shape> {
     Some(shape)
 }
 
-/// Narrow, explicitly specified run properties; other run forms stay in the package.
+/// The runs of a text, none where one font serves for all. `None` for a text with something in it that the model doesn't
+/// keep: a field, a line break, an effect.
 fn rich_text_runs(body: &Node) -> Option<Vec<Vec<ShapeTextRun>>> {
     let mut out = Vec::new();
     for paragraph in body.children.iter().filter(|p| p.local == "p") {
-      let mut runs = Vec::new();
-      for child in &paragraph.children {
-        match child.local.as_str() {
-            "pPr" if child.children.is_empty() && child.attributes.iter().all(|(k, _)| k == "algn") => continue,
-            "endParaRPr" => continue,
-            "r" => {}
-            _ => return None,
-        }
-        if child.children.iter().any(|n| !matches!(n.local.as_str(), "rPr" | "t"))
-            || child.children.iter().filter(|n| n.local == "rPr").count() != 1
-            || child.children.iter().filter(|n| n.local == "t").count() != 1 { return None; }
-        let properties = child.child("rPr")?;
-        if properties.attributes.iter().any(|(k, _)| !matches!(k.as_str(), "sz" | "b" | "i" | "u" | "lang"))
-            || properties.children.iter().any(|n| !matches!(n.local.as_str(), "solidFill" | "latin"))
-            || properties.children.iter().filter(|n| n.local == "solidFill").count() > 1
-            || properties.children.iter().filter(|n| n.local == "latin").count() > 1 { return None; }
-        let size = properties.number("sz")?;
-        if !(100..=400_000).contains(&size) { return None; }
-        let boolean = |name| match properties.attribute(name)? {
-            "1" | "true" => Some(true), "0" | "false" => Some(false), _ => None,
-        };
-        let colour = match properties.child("solidFill") {
-            Some(fill) => Some(colour(fill)?),
-            None => None,
-        };
-        let face = match properties.child("latin") {
-            Some(latin) if latin.children.is_empty() && latin.attributes.iter().all(|(k, _)| k == "typeface") => {
-                let face = latin.attribute("typeface")?;
-                if face.is_empty() || face.starts_with('+') || face.chars().any(|c| c.is_control() || matches!(c, '\u{fffe}' | '\u{ffff}')) { return None; }
-                Some(face.to_owned())
+        let mut runs = Vec::new();
+        for child in &paragraph.children {
+            match child.local.as_str() {
+                "pPr" | "endParaRPr" => continue,
+                "r" => {}
+                _ => return None,
             }
-            Some(_) => return None,
-            None => None,
-        };
-        let underline = match properties.attribute("u") { None | Some("none") => false, Some("sng") => true, _ => return None };
-        runs.push(ShapeTextRun { text: child.child("t")?.text.clone(), face, size,
-            bold: boolean("b")?, italic: boolean("i")?, underline, colour });
-      }
-      out.push(runs);
+            if child.children.iter().any(|n| !matches!(n.local.as_str(), "rPr" | "t"))
+                || child.children.iter().filter(|n| n.local == "t").count() != 1 { return None; }
+            let plain = Node::default();
+            let properties = child.child("rPr").unwrap_or(&plain);
+            const KEPT: [&str; 17] = [
+                "sz", "b", "i", "u", "strike", "cap", "baseline", "spc", "kern", "lang", "altLang", "dirty", "err", "smtClean", "noProof",
+                "normalizeH", "kumimoji",
+            ];
+            if properties.attributes.iter().any(|(k, _)| !KEPT.contains(&k.as_str()))
+                || properties.children.iter().any(|n| !matches!(n.local.as_str(), "solidFill" | "latin" | "ea" | "cs" | "sym") && !(n.local == "effectLst" && n.children.is_empty()))
+                || ["solidFill", "latin"].iter().any(|one| properties.children.iter().filter(|n| n.local == *one).count() > 1) { return None; }
+            let size = properties.number("sz").unwrap_or(calc_doc_model::DEFAULT_TEXT_SIZE);
+            if !(100..=400_000).contains(&size) { return None; }
+            let colour = match properties.child("solidFill") {
+                Some(fill) => Some(colour(fill)?),
+                None => None,
+            };
+            runs.push(ShapeTextRun {
+                text: child.child("t")?.text.clone(), face: typeface(properties, "latin"), size, bold: properties.flag("b"),
+                italic: properties.flag("i"), underline: properties.attribute("u") == Some("sng"), colour, look: run_look(properties),
+            });
+        }
+        out.push(runs);
     }
     let mut runs = out.iter().flatten();
-    let first = runs.next()?;
-    runs.any(|run| !run.same_style_as(first)).then_some(out)
+    let first = runs.next();
+    if first.is_none_or(|first| runs.all(|run| run.same_style_as(first))) {
+        out.clear();
+    }
+    Some(out)
+}
+
+/// The typeface that `properties` (`a:rPr`) names for `script`: `latin`, `ea`, `cs` or `sym`.
+fn typeface(properties: &Node, script: &str) -> Option<String> {
+    let face = properties.child(script)?.attribute("typeface")?;
+    let kept = !face.is_empty() && !face.chars().any(|c| c.is_control() || matches!(c, '\u{fffe}' | '\u{ffff}'));
+    kept.then(|| face.to_owned())
+}
+
+fn run_look(properties: &Node) -> calc_doc_model::RunLook {
+    let text = |name: &str| properties.attribute(name).map(str::to_owned);
+    calc_doc_model::RunLook {
+        east_asian: typeface(properties, "ea"),
+        complex: typeface(properties, "cs"),
+        symbol: typeface(properties, "sym"),
+        underline: text("u").filter(|line| !matches!(line.as_str(), "none" | "sng")),
+        strike: text("strike"),
+        caps: text("cap"),
+        baseline: percent(properties, "baseline"),
+        spacing: properties.number("spc"),
+        kerning: properties.number("kern"),
+    }
+}
+
+/// A share in thousandths of a percent, which newer files write as `30%`.
+fn percent(node: &Node, name: &str) -> Option<i64> {
+    match node.attribute(name)?.strip_suffix('%') {
+        Some(percent) => percent.parse::<f64>().ok().map(|percent| (percent * 1000.0).round() as i64),
+        None => node.number(name),
+    }
+}
+
+fn paragraph_look(properties: Option<&Node>) -> calc_doc_model::ParagraphLook {
+    let Some(own) = properties else { return Default::default() };
+    let space = |name: &str| {
+        let space = own.child(name)?;
+        match (space.child("spcPct"), space.child("spcPts")) {
+            (Some(lines), _) => percent(lines, "val").map(calc_doc_model::TextSpace::Lines),
+            (_, Some(points)) => points.number("val").map(calc_doc_model::TextSpace::Points),
+            _ => None,
+        }
+    };
+    let flag = |name: &str| own.attribute(name).map(|_| own.flag(name));
+    calc_doc_model::ParagraphLook {
+        left: own.number("marL"),
+        right: own.number("marR"),
+        first: own.number("indent"),
+        level: own.number("lvl"),
+        within: space("lnSpc"),
+        before: space("spcBef"),
+        after: space("spcAft"),
+        on_line: own.attribute("fontAlgn").map(str::to_owned),
+        right_to_left: flag("rtl"),
+        hanging: flag("hangingPunct"),
+    }
 }
 
 /// The properties of a text body: `a:bodyPr`, each paragraph's alignment and the first run's font.
@@ -1326,16 +1378,18 @@ fn text_body(body: &Node) -> ShapeBody {
                 .map(str::to_owned)
         })
         .collect();
+    read.paragraphs = paragraphs().map(|p| paragraph_look(p.child("pPr"))).collect();
+    if read.paragraphs.iter().all(|own| *own == Default::default()) {
+        read.paragraphs.clear();
+    }
     let run = paragraphs()
         .flat_map(|p| p.children.iter())
         .find(|r| matches!(r.local.as_str(), "r" | "fld"))
         .and_then(|r| r.child("rPr"));
     if let Some(run) = run {
         read.size = run.number("sz");
-        read.face = run.child("latin").filter(|n| n.children.is_empty() && n.attributes.iter().all(|(k, _)| k == "typeface"))
-            .and_then(|n| n.attribute("typeface"))
-            .filter(|face| !face.is_empty() && !face.starts_with('+') && !face.chars().any(|c| c.is_control() || matches!(c, '\u{fffe}' | '\u{ffff}')))
-            .map(str::to_owned);
+        read.face = typeface(run, "latin");
+        read.look = run_look(run);
         read.bold = run.flag("b");
         read.italic = run.flag("i");
         read.underline = run.attribute("u") == Some("sng");

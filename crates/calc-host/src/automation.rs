@@ -146,6 +146,7 @@ mod active_x;
 mod sheet_controls;
 pub use sheet_controls::PlacedControl;
 pub(crate) mod freeforms;
+mod shape_text;
 pub(crate) mod chart_layouts;
 mod chart_styles;
 mod collections;
@@ -754,6 +755,7 @@ impl WorkbookAutomation {
         Self::register_scenarios(&mut handlers);
         Self::register_slicer_objects(&mut handlers);
         Self::register_freeforms(&mut handlers);
+        Self::register_shape_text(&mut handlers);
         Self::register_shape_links(&mut handlers);
         Self::register_sought_formats(&mut handlers);
         Self::register_object_clipboard(&mut handlers);
@@ -1112,6 +1114,7 @@ impl WorkbookAutomation {
         let identity = session.events_identity();
         // The session's ScreenUpdating is the runtime's cell: one value, whoever sets it.
         session.share_screen_updating(self.runtime().app.screen_updating.clone());
+        session.share_multithreaded(self.runtime().app.multithreaded.clone());
         session.share_table_typing(self.runtime().app.table_typing.clone());
         session.share_default_file_path(self.runtime().app.default_file_path.clone());
         let previous = self.scope.borrow().clone();

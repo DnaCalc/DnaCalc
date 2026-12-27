@@ -1695,3 +1695,87 @@ fn dc_p1ef1__a_refedit_takes_the_cells_that_the_person_points_at() {
     }
     assert_eq!(told.last(), Some(&(None, None)), "the button has the focus");
 }
+
+/// A form whose own code calls it by its name while it is made: that is the form itself when it was called by its name
+/// from outside, and another one, which is made then, for a form made with `New` (dc-3zb90).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_3zb90_a_form_calls_itself_by_its_name_while_it_is_made() {
+    const CODE: &str = r#"Attribute VB_PredeclaredId = True
+Private Sub UserForm_Initialize()
+    Dim Colours() As Variant
+    Made = Made + 1
+    If Halts Then End
+    ReDim Colours(1)
+    Colours(0) = "Red": Colours(1) = "Green"
+    With OrderForm
+        .Left = 25
+        .NameLabel.Caption = "named"
+    End With
+    OrderForm.ColourList.List() = Colours
+End Sub
+"#;
+    let modules = [
+        ModuleSource { name: "OrderForm".into(), target: ModuleTarget::Form, source: CODE.into() },
+        ModuleSource {
+            name: "Module1".into(),
+            target: ModuleTarget::Standard,
+            source: r#"Public Made As Long
+Public Halts As Boolean
+Public Sub Halted()
+    Halts = True
+    OrderForm.Show
+    ThisWorkbook.Worksheets(1).Range("A1").Value = "went on"
+End Sub
+Public Function ByName() As String
+    ByName = OrderForm.ColourList.ListCount & OrderForm.NameLabel.Caption & Made
+End Function
+Public Function WithNew() As String
+    Dim Mine As New OrderForm
+    WithNew = Mine.ColourList.ListCount & Mine.NameLabel.Caption
+    WithNew = WithNew & Made & "|" & OrderForm.ColourList.ListCount & OrderForm.NameLabel.Caption & Made
+End Function
+Public Function Shown() As String
+    Dim Mine As New OrderForm
+    Mine.Show
+    Shown = Mine.ColourList.ListCount & Mine.NameLabel.Caption & Made
+End Function
+"#.into(),
+        },
+    ];
+    for backend in [calc_vba::Backend::Interpreter, #[cfg(not(target_arch = "wasm32"))] calc_vba::Backend::Jit] {
+        for (entry, answer) in [("ByName", "2named1"), ("WithNew", "0Name2|2named2"), ("Shown", "0Name2")] {
+            let mut session = opened();
+            let runtime = calc_host::automation::HostRuntime::new();
+            let placement = calc_host_vba::Placement::new_book_in(&runtime);
+            let designs = BTreeMap::from([("OrderForm".to_owned(), order_form())]);
+            let project = prepare_with_forms(
+                &placement, session.host(), "Named.xlsm", &modules, &designs, 1_000_000, Some(backend),
+            )
+            .unwrap();
+            project.clone().install(&mut session);
+            let script = Rc::new(Script::default());
+            script.inputs.borrow_mut().push_back(r#"{"event":"close"}"#.into());
+            calc_vba::forms::set_form_presenter(Some(Rc::new(Presenter(script))));
+            let record = project.run_procedure(&mut session, &format!("Module1.{entry}"), &[]);
+            calc_vba::forms::set_form_presenter(None);
+            let calc_host_vba::Outcome::Success(calc_host_vba::ProcedureResult::Text(text)) = &record.outcome else {
+                panic!("{backend:?} {entry}: {:?}", record.outcome)
+            };
+            assert_eq!(text, answer, "{backend:?} {entry}");
+        }
+        // End while the form is made stops the macro, and nothing says so.
+        let mut session = opened();
+        let runtime = calc_host::automation::HostRuntime::new();
+        let placement = calc_host_vba::Placement::new_book_in(&runtime);
+        let designs = BTreeMap::from([("OrderForm".to_owned(), order_form())]);
+        let project = prepare_with_forms(
+            &placement, session.host(), "Named.xlsm", &modules, &designs, 1_000_000, Some(backend),
+        )
+        .unwrap();
+        project.clone().install(&mut session);
+        let record = project.run_procedure(&mut session, "Module1.Halted", &[]);
+        assert!(matches!(record.outcome, calc_host_vba::Outcome::Success(_)), "{backend:?}: {:?}", record.outcome);
+        assert_eq!(cell(&session, 1), None, "{backend:?}");
+    }
+}

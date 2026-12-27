@@ -97,6 +97,11 @@ mod independent_workbooks;
 pub(crate) mod growth;
 pub use growth::USAGE as GROWTH_USAGE;
 
+// The workbooks that tools/model-drive drives (`cargo xtask bench --models`).
+#[path = "bench_models.rs"]
+mod models;
+pub use models::USAGE as MODELS_USAGE;
+
 #[derive(Debug, PartialEq)]
 struct Args {
     dir: PathBuf,
@@ -1309,6 +1314,16 @@ pub fn run(raw: &[String]) -> ExitCode {
         .map(|(first, rest)| (first.as_str(), rest))
     {
         return ExitCode::from(growth::one(rest));
+    }
+    if raw.iter().any(|arg| arg == "--models") {
+        let rest: Vec<String> = raw.iter().filter(|arg| *arg != "--models").cloned().collect();
+        return match models::main(&rest) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(why) => {
+                eprintln!("{why}");
+                ExitCode::from(EXIT_USAGE)
+            }
+        };
     }
     if raw.iter().any(|arg| arg == "--growth") {
         return match growth::parse_args(raw) {

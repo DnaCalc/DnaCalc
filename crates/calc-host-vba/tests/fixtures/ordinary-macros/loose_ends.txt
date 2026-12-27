@@ -38,3 +38,9 @@
  b.Names.Add "Away", "=1", False: r = b.Names("Away").Visible & "/" & b.Names.Count: b.Names("Away").Visible = True: r = r & "/" & b.Names("Away").Visible: b.Names.Add Name:="Near", RefersToLocal:="=Data!$A$1": r = r & "/" & b.Names("Near").RefersTo
 # list_text | 2
  Set o = w.DropDowns.Add(10, 10, 100, 20): o.List = Array("a", "b"): o.ListIndex = 2: On Error Resume Next: r = o.Value: r = r & "/" & o.Text & "/" & Err.Number: Err.Clear: r = r & "/" & o.Caption & "/" & Err.Number: Err.Clear: Set o = w.ListBoxes.Add(10, 60, 100, 60): o.List = Array("a", "b"): o.ListIndex = 2: r = r & "/" & o.Text & "/" & Err.Number
+# a_name_takes_r1c1 | =Sheet1!$C$2:$C$4 =Sheet1!R2C3:R4C3|=Sheet1!$B$7|=OFFSET(Sheet1!$A$1,0,0,3,1)
+Dim n As Name
+Set n = ActiveWorkbook.Names.Add("Spot", "=Sheet1!$A$1")
+n.RefersToR1C1 = "=Sheet1!R2C3:R4C3": r = n.RefersTo & " " & n.RefersToR1C1
+n.RefersToR1C1 = "=Sheet1!R7C2": r = r & "|" & n.RefersTo
+n.RefersToR1C1 = "=OFFSET(Sheet1!R1C1,0,0,3,1)": r = r & "|" & n.RefersTo

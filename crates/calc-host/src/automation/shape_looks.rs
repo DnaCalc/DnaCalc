@@ -824,7 +824,7 @@ impl WorkbookAutomation {
     /// The shape whose look `target` is; what a chart draws has other handlers.
     pub(super) fn look_id(target: &ObjectRef) -> Result<u32, AutoError> {
         match &target.key {
-            ObjectKey::Report { item: ReportItem::ShapeTextColour(id), .. } => Ok(*id),
+            ObjectKey::Report { item: ReportItem::ShapeTextColour(id, _), .. } => Ok(*id),
             _ => Self::shape_id_of(target).map_err(|_| AutoError::not_modelled("This member of the look of a chart", LOOKS)),
         }
     }
@@ -842,7 +842,7 @@ impl WorkbookAutomation {
     pub(super) fn look_part(&self, target: &ObjectRef, call: &Call<'_>, class: &str, part: ShapeLook) -> Reply {
         no_args(call)?;
         let id = Self::look_id(target)?;
-        if matches!(target.key, ObjectKey::Report { item: ReportItem::ShapeTextColour(_), .. }) {
+        if matches!(target.key, ObjectKey::Report { item: ReportItem::ShapeTextColour(..), .. }) {
             return Err(AutoError::not_modelled(format!("{} of a text", call.label()), LOOKS));
         }
         self.look_read(target, |_| Ok(()))?;
@@ -912,7 +912,14 @@ impl WorkbookAutomation {
                 self.look_read(target, |shape| Ok(shape.effects.glow.as_ref().map_or(ShapeColour::Rgb(0), |glow| glow.colour.clone())))
             }
             ReportItem::ShapeLook(_, ShapeLook::StopColour(at)) => self.look_read(target, |shape| Ok(stop(shape, *at)?.1.clone())),
-            ReportItem::ShapeTextColour(_) => self.look_read(target, |shape| Ok(text_colour(shape))),
+            ReportItem::ShapeTextColour(..) => {
+                let fonts = self.text_fonts(target)?;
+                self.look_read(target, |shape| {
+                    let mut shape = shape.clone();
+                    shape.body.colour = fonts[0].colour.clone();
+                    Ok(text_colour(&shape))
+                })
+            }
             _ => Err(AutoError::not_modelled("This member of the colour of a chart", LOOKS)),
         }
     }
@@ -963,11 +970,11 @@ impl WorkbookAutomation {
                 held.stops.get_mut(*at as usize - 1).ok_or_else(out_of_range)?.1 = colour;
                 fill(ShapeFill::Gradient(held))
             }
-            ReportItem::ShapeTextColour(_) => {
-                let mut body = shape.body;
-                body.colour = Some(colour);
-                body.runs.clear();
-                ShapeChange::Body { id, body: Box::new(body) }
+            ReportItem::ShapeTextColour(..) => {
+                return self.change_fonts(target, call, |font| {
+                    font.colour = Some(colour.clone());
+                    Ok(())
+                });
             }
             _ => return Err(AutoError::not_modelled("This member of the colour of a chart", LOOKS)),
         };

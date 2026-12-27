@@ -8,7 +8,7 @@
 //! black text. Scheme colours come from the workbook's theme, or the Office theme's where it gives none.
 
 use calc_host::shape_colour::{self, Resolved, resolve, scheme, style_line_weight};
-use calc_host::{LineEnd, Shape, ShapeColour, ShapeFill, ShapeKind, ShapeShadow as FileShadow};
+use calc_host::{LineEnd, ParagraphLook, Shape, ShapeColour, ShapeFill, ShapeKind, TextSpace, ShapeShadow as FileShadow};
 use calc_skin::{
     DrawnChild, DrawnEffects, DrawnMath, DrawnPicture, DrawnReflection, DrawnShape, ShapeArrow, ShapeGradient, ShapeParagraph, ShapeParagraphRun,
     ShapePattern, ShapeShadow, ShapeStroke, ShapeText, drawn_geometry,
@@ -102,13 +102,79 @@ fn arrow(end: &Option<LineEnd>) -> Option<ShapeArrow> {
     })
 }
 
-/// Give text without a typeface of its own the theme's, `face`.
-pub fn name_typeface(shape: &mut DrawnShape, face: &str) {
+/// Give text the typeface that `face` says for its own: none, one of the theme's (`+mj-lt`) or a name.
+pub fn name_typeface(shape: &mut DrawnShape, face: &dyn Fn(Option<&str>) -> String) {
     if let Some(text) = &mut shape.text {
-        text.face.get_or_insert_with(|| face.to_owned());
+        text.face = Some(face(text.face.as_deref()));
+        for run in text.paragraphs.iter_mut().flat_map(|paragraph| &mut paragraph.runs) {
+            run.face = Some(face(run.face.as_deref()));
+        }
     }
     for child in &mut shape.children {
         name_typeface(&mut child.shape, face);
+    }
+}
+
+/// Hundredths of a point in pixels.
+fn pixels_of(hundredths: i64) -> f64 {
+    hundredths as f64 / 100.0 * 96.0 / 72.0
+}
+
+/// A paragraph as drawn. `size` is that of its letters where `runs` name none.
+fn paragraph(text: &str, align: String, runs: Vec<ShapeParagraphRun>, look: Option<&ParagraphLook>, size: f64) -> ShapeParagraph {
+    let look = look.cloned().unwrap_or_default();
+    let largest = runs.iter().map(|run| run.size).fold(0.0, f64::max);
+    let size = if largest > 0.0 { largest } else { size };
+    let room = |space: Option<TextSpace>| match space {
+        Some(TextSpace::Lines(share)) => share as f64 / 100_000.0 * 1.2 * size,
+        Some(TextSpace::Points(points)) => pixels_of(points),
+        None => 0.0,
+    };
+    ShapeParagraph {
+        // Capitals are other letters than the text's own.
+        text: if runs.is_empty() { text.to_owned() } else { runs.iter().map(|run| run.text.as_str()).collect() },
+        align,
+        runs,
+        indents: [look.left, look.right, look.first].map(|length| length.unwrap_or(0) as f64 / EMU_PER_PIXEL),
+        room: [room(look.before), room(look.after)],
+        line_share: match look.within {
+            Some(TextSpace::Lines(share)) if share != 100_000 => Some(share as f64 / 100_000.0),
+            _ => None,
+        },
+        line_pixels: match look.within {
+            Some(TextSpace::Points(points)) => Some(pixels_of(points)),
+            _ => None,
+        },
+    }
+}
+
+/// The size of small capitals, as a share of the others'.
+const SMALL_CAPITALS: f64 = 0.8;
+
+/// The parts of a run as drawn: small capitals are smaller letters than the capitals beside them.
+fn lettered(run: &calc_host::ShapeTextRun, colour: &str) -> Vec<ShapeParagraphRun> {
+    let size = pixels_of(run.size);
+    let part = |text: String, size: f64| ShapeParagraphRun {
+        text, face: run.face.clone(), size, bold: run.bold, italic: run.italic,
+        underline: run.underline || run.look.underline.is_some(), colour: colour.to_owned(),
+        strike: run.look.strike.as_deref().is_some_and(|strike| strike != "noStrike"),
+        raise: run.look.baseline.filter(|share| *share != 0).map(|share| share as f64 / 100_000.0),
+        spacing: run.look.spacing.filter(|spacing| *spacing != 0).map(pixels_of),
+    };
+    match run.look.caps.as_deref() {
+        Some("all") => vec![part(run.text.to_uppercase(), size)],
+        Some("small") => {
+            let mut parts: Vec<(bool, String)> = Vec::new();
+            for letter in run.text.chars() {
+                let small = letter.is_lowercase();
+                if parts.last().is_none_or(|(last, _)| *last != small) {
+                    parts.push((small, String::new()));
+                }
+                parts.last_mut().expect("one was just added").1.extend(letter.to_uppercase());
+            }
+            parts.into_iter().map(|(small, text)| part(text, if small { size * SMALL_CAPITALS } else { size })).collect()
+        }
+        _ => vec![part(run.text.clone(), size)],
     }
 }
 
@@ -258,7 +324,8 @@ pub fn drawn(shape: &Shape, theme: &[String], lines: &[i64]) -> Option<DrawnShap
     // Text whose runs are unfilled is not drawn (an equation's fallback carries it in its picture).
     let text = shape.text.as_ref().filter(|p| !body.text_hidden && p.iter().any(|t| !t.is_empty())).map(|paragraphs| {
         let inset = |value: Option<i64>, default: i64| value.unwrap_or(default) as f64 / EMU_PER_PIXEL;
-        let rich_runs = body.rich_runs_for(paragraphs);
+        let looks = body.rich_runs_for(paragraphs).is_some() || body.look != Default::default();
+        let rich_runs = looks.then(|| body.all_runs(paragraphs));
         let default_colour = || {
             if let Some(colour) = style.and_then(|s| s.font.as_ref()).and_then(|c| css(c, theme)) {
                 return colour;
@@ -271,21 +338,12 @@ pub fn drawn(shape: &Shape, theme: &[String], lines: &[i64]) -> Option<DrawnShap
             paragraphs: paragraphs
                 .iter()
                 .enumerate()
-                .map(|(i, text)| ShapeParagraph {
-                    text: text.clone(),
-                    align: body
-                        .alignment
-                        .get(i)
-                        .cloned()
-                        .flatten()
-                        .unwrap_or_else(|| "l".into()),
-                    runs: rich_runs.and_then(|runs| runs.get(i)).map_or_else(Vec::new, |runs| {
-                        runs.iter().map(|run| ShapeParagraphRun {
-                            text: run.text.clone(), face: run.face.clone(), size: run.size as f64 / 100.0 * 96.0 / 72.0,
-                            bold: run.bold, italic: run.italic, underline: run.underline,
-                            colour: run.colour.as_ref().and_then(|c| css(c, theme)).unwrap_or_else(default_colour),
-                        }).collect()
-                    }),
+                .map(|(i, text)| {
+                    let runs = rich_runs.as_ref().and_then(|runs| runs.get(i)).map_or_else(Vec::new, |runs| {
+                        runs.iter().flat_map(|run| lettered(run, &run.colour.as_ref().and_then(|c| css(c, theme)).unwrap_or_else(default_colour))).collect()
+                    });
+                    let align = body.alignment.get(i).cloned().flatten().unwrap_or_else(|| "l".into());
+                    paragraph(text, align, runs, body.paragraphs.get(i), pixels_of(body.size.unwrap_or(calc_host::DEFAULT_TEXT_SIZE)))
                 })
                 .collect(),
             inset: [
@@ -464,8 +522,8 @@ mod tests {
         s.body.colour = Some(ShapeColour::Rgb(0xff0000));
         s.body.underline = true;
         s.body.runs = vec![vec![
-            ShapeTextRun { text: "A".into(), face: None, size: 1200, bold: true, italic: false, underline: true, colour: Some(ShapeColour::Rgb(0xff0000)) },
-            ShapeTextRun { text: "B".into(), face: Some("Courier".into()), size: 900, bold: false, italic: true, underline: false, colour: None },
+            ShapeTextRun { text: "A".into(), face: None, size: 1200, bold: true, italic: false, underline: true, colour: Some(ShapeColour::Rgb(0xff0000)), look: Default::default() },
+            ShapeTextRun { text: "B".into(), face: Some("Courier".into()), size: 900, bold: false, italic: true, underline: false, colour: None, look: Default::default() },
         ]];
         let d = drawn(&s, &[], &[]).unwrap();
         let text = d.text.as_ref().unwrap();

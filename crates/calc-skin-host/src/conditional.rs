@@ -29,9 +29,9 @@ pub(crate) fn facts(state: &State, sheet: Sheet) -> Result<Vec<ConditionalRuleSu
             areas: source.areas.iter().copied().map(Area::of).collect(),
             formulas: source.formulas.clone(),
             stop_if_true: source.stop,
-            format: conditional_rule(source).ok().and_then(|rule| rule.dxf)
-                .and_then(|id| host.styles().differential_formats.get(id as usize))
-                .map(|format| shown_format(host, format)).unwrap_or_default(),
+            format: conditional_rule(source).ok()
+                .and_then(|rule| rule.differential(host.styles()).map(|format| shown_format(host, format)))
+                .unwrap_or_default(),
         })
         .collect();
     rules.sort_by_key(|rule| rule.priority);
@@ -339,8 +339,8 @@ pub(crate) fn edit(
         formulas: edit.formulas.clone(),
         stop: edit.stop_if_true,
         format: edit.format.as_deref().map(|wanted| {
-            let stored = conditional_rule(source).ok().and_then(|rule| rule.dxf)
-                .and_then(|id| host.styles().differential_formats.get(id as usize)).cloned().unwrap_or_default();
+            let stored = conditional_rule(source).ok()
+                .and_then(|rule| rule.differential(host.styles()).cloned()).unwrap_or_default();
             edited_format(host, &stored, wanted).map(Box::new)
         }).transpose()?,
     };

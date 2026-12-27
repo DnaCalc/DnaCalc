@@ -226,11 +226,7 @@ fn step_inner(
             // count (5, 8, 11, 12, 13, 16). A workbook with no formula has no calculation to run.
             let current_demanded = requested
                 || resumes
-                || (host.published != Some(current)
-                    && host
-                        .sheets()
-                        .iter()
-                        .any(|sheet| !host.formula_cells(sheet.id()).is_empty()));
+                || (host.published != Some(current) && host.engine.node_count() > 0);
             // L3 (dc-m3u): automatic except tables leaves data tables until a recalculation is
             // asked for.
             let deferred = host.calc_mode() == CalcMode::AutomaticExceptTables && !requested;

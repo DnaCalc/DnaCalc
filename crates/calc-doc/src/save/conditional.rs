@@ -6,7 +6,7 @@ use super::{
     text::{RawTag, Splice, xstring, xstring_attribute},
 };
 use crate::{
-    load::{self, BarExtension, Events, MAIN_NAMESPACE, conditional::EXTENSION_ICON_SETS},
+    load::{self, BarExtension, Events, MAIN_NAMESPACE, conditional::{EXTENSION_ICON_SETS, X14_NAMESPACE}},
     xml::{XmlEvent, XmlLimits, XmlPart},
 };
 use std::collections::BTreeSet;
@@ -89,9 +89,14 @@ pub(crate) fn sources(
             reader.element_end()?;
         }
     }
-    let icons = parse_sheet(xml)
+    let only_there = parse_sheet(xml)
         .map_err(|detail| SaveRefusal::InvalidPart { part: xml.name().into(), detail })?
         .1;
+    let written = if only_there.is_empty() {
+        Vec::new()
+    } else {
+        super::reader::element_sources(xml, |element| element.name.is(X14_NAMESPACE, "cfRule"))?
+    };
     held.into_iter()
         .map(|mut fragment| {
             fragment.extend_from_slice(&extensions);
@@ -135,30 +140,43 @@ pub(crate) fn sources(
                 authored: false,
             })
         })
-        .chain(icons.iter().map(|rule| icon_source(rule, sheet)))
+        .chain(only_there.iter().map(|rule| extension_source(rule, written.get(rule.ordinal), sheet)))
         .collect()
 }
 
-/// An icon rule of the extension list, written as a rule of the worksheet.
-fn icon_source(rule: &load::conditional::ExtensionIcons, sheet: SheetId) -> Result<ConditionalRuleSource, SaveRefusal> {
-    let attribute = |text: &str| {
-        let mut out = Vec::new();
-        xstring_attribute(&text.encode_utf16().collect::<Vec<_>>(), &mut out);
-        String::from_utf8(out).expect("an escaped attribute is UTF-8")
-    };
-    let areas: Vec<GridArea> = rule.areas.iter()
+/// A rule of the extension list, written as a rule of the worksheet. A condition keeps its own format (`x14:dxf`), by
+/// which saving knows where it belongs. `written` is the element of the file.
+fn extension_source(
+    extension: &load::conditional::ExtensionRule, written: Option<&Vec<u8>>, sheet: SheetId,
+) -> Result<ConditionalRuleSource, SaveRefusal> {
+    let areas: Vec<GridArea> = extension.areas.iter()
         .filter_map(|&(t, l, b, r)| GridArea::new(CellKey::new(sheet, t, l).ok()?, CellKey::new(sheet, b, r).ok()?).ok())
         .collect();
-    let icons = &rule.icons;
-    let thresholds: String = icons.thresholds.iter().map(|at| {
-        let value = at.value.as_deref().map(|value| format!(" val={}", attribute(value))).unwrap_or_default();
-        format!("<cfvo type=\"{}\"{value}{}/>", at.kind, if at.gte { "" } else { " gte=\"0\"" })
-    }).collect();
-    let source = format!(
-        "<worksheet xmlns=\"{MAIN_NAMESPACE}\"><conditionalFormatting sqref=\"{}\"><cfRule type=\"iconSet\" priority=\"{}\">\
-         <iconSet iconSet=\"{}\" reverse=\"{}\" showValue=\"{}\">{thresholds}</iconSet></cfRule></conditionalFormatting></worksheet>",
-        sqref(&areas), rule.priority, icons.name, u8::from(icons.reverse), u8::from(icons.show_value),
-    ).into_bytes();
+    let rule = &extension.rule;
+    let mut source = format!("<worksheet xmlns=\"{MAIN_NAMESPACE}\"><conditionalFormatting sqref=\"{}\"><cfRule{}>", sqref(&areas), attributes(rule)).into_bytes();
+    if let Some(icons) = &rule.icon_set {
+        let thresholds: String = icons.thresholds.iter().map(|at| {
+            let value = at.value.as_deref().map(|value| format!(" val={}", quoted(value))).unwrap_or_default();
+            format!("<cfvo type=\"{}\"{value}{}/>", at.kind, if at.gte { "" } else { " gte=\"0\"" })
+        }).collect();
+        source.extend(format!(
+            "<iconSet iconSet=\"{}\" reverse=\"{}\" showValue=\"{}\">{thresholds}</iconSet>",
+            icons.name, u8::from(icons.reverse), u8::from(icons.show_value),
+        ).as_bytes());
+    } else {
+        for formula in &rule.formulas {
+            write_formula(b"", formula, &mut source);
+        }
+        let own = match written {
+            Some(written) => {
+                let part = XmlPart::new("conditional-extension.xml".into(), written.clone(), XmlLimits::default());
+                own_format(&part)?
+            }
+            None => None,
+        };
+        source.extend(own.unwrap_or_else(|| format!("<x14:dxf xmlns:x14=\"{X14_NAMESPACE}\"/>").into_bytes()));
+    }
+    source.extend(b"</cfRule></conditionalFormatting></worksheet>");
     Ok(ConditionalRuleSource {
         threshold_formulas: threshold_formulas(&XmlPart::new(
             "conditional-threshold-source.xml".into(), source.clone(), XmlLimits::default(),
@@ -166,10 +184,45 @@ fn icon_source(rule: &load::conditional::ExtensionIcons, sheet: SheetId) -> Resu
         source: source.into(),
         areas,
         priority: rule.priority,
-        stop: rule.stop,
-        formulas: Vec::new(),
+        stop: rule.stop_if_true,
+        formulas: rule.formulas.clone(),
         authored: false,
     })
+}
+
+/// The format that a rule of the extension list holds, with the namespaces it needs.
+fn own_format(part: &XmlPart) -> Result<Option<Vec<u8>>, SaveRefusal> {
+    Ok(super::reader::element_sources(part, |element| element.name.is(X14_NAMESPACE, "dxf"))?.into_iter().next())
+}
+
+fn quoted(text: &str) -> String {
+    let mut out = Vec::new();
+    xstring_attribute(&text.encode_utf16().collect::<Vec<_>>(), &mut out);
+    String::from_utf8(out).expect("an escaped attribute is UTF-8")
+}
+
+/// What the start tag of a rule says, without the number of its format.
+pub(super) fn attributes(rule: &load::ConditionalRule) -> String {
+    let mut out = format!(" type={} priority=\"{}\"", quoted(&rule.kind), rule.priority);
+    for (on, text) in [
+        (rule.stop_if_true, " stopIfTrue=\"1\""), (rule.percent, " percent=\"1\""), (rule.bottom, " bottom=\"1\""),
+        (!rule.above_average, " aboveAverage=\"0\""), (rule.equal_average, " equalAverage=\"1\""),
+    ] {
+        if on {
+            out.push_str(text);
+        }
+    }
+    for (name, value) in [("operator", &rule.operator), ("text", &rule.text), ("timePeriod", &rule.time_period)] {
+        if let Some(value) = value {
+            out.push_str(&format!(" {name}={}", quoted(value)));
+        }
+    }
+    for (name, value) in [("rank", rule.rank), ("stdDev", rule.std_dev)] {
+        if let Some(value) = value {
+            out.push_str(&format!(" {name}=\"{value}\""));
+        }
+    }
+    out
 }
 
 /// Materialize the editable fields while retaining the source rule's other fields and extensions.
@@ -285,8 +338,8 @@ fn parse(xml: &XmlPart) -> Result<Vec<load::ConditionalFormat>, String> {
     Ok(parse_sheet(xml)?.0)
 }
 
-/// The worksheet's rules, and the icon rules that only its extension list holds.
-fn parse_sheet(xml: &XmlPart) -> Result<(Vec<load::ConditionalFormat>, Vec<load::conditional::ExtensionIcons>), String> {
+/// The worksheet's rules, and the rules that only its extension list holds.
+fn parse_sheet(xml: &XmlPart) -> Result<(Vec<load::ConditionalFormat>, Vec<load::conditional::ExtensionRule>), String> {
     let mut events = Events::new(xml);
     let mut blocks = Vec::new();
     let mut extensions = std::collections::BTreeMap::new();
@@ -676,6 +729,12 @@ fn rewrite_rules(
             bars.add_icons(rule, icons, &sqref(&source.areas));
             continue;
         }
+        if let Some(rule) = blocks.iter().flat_map(|block| &block.rules).find(|rule| rule.format.is_some())
+            && let Some(format) = own_format(&part)?
+        {
+            bars.add_condition(rule, &format, &sqref(&source.areas));
+            continue;
+        }
         let extension = blocks.iter().flat_map(|block| &block.rules).find_map(|rule| rule.extension_id.as_deref());
         let renamed = match extension {
             // The bar's ends by formula stand in the extension too, and there as they were when the rule was read.
@@ -838,14 +897,20 @@ pub fn conditional_with_dxf(
     let mut splice = Splice::new(xml.bytes());
     let value = id.to_string();
     while let Some((event, span)) = reader.next().map_err(|e| e.to_string())? {
-        if let XmlEvent::Start(e) = event
-            && e.name.is(MAIN_NAMESPACE, "cfRule")
-        {
+        let XmlEvent::Start(e) = event else { continue };
+        if e.name.is(MAIN_NAMESPACE, "cfRule") {
             let tag = RawTag::parse(&xml.bytes()[span.0..span.1]);
             splice.replace(
                 span,
                 &tag.rebuilt(&[("dxfId", Some(&value))], tag.is_empty()),
             );
+        } else if e.name.is(X14_NAMESPACE, "dxf") {
+            // The rule moves from the extension list to the worksheet, whose text rules have one formula.
+            let end = reader.element_end().map_err(|e| e.to_string())?;
+            splice.replace((span.0, end), &[]);
+            if conditional_rule(&rule)?.kind != "cellIs" {
+                rule.formulas.truncate(1);
+            }
         }
     }
     rule.source = splice.finish().into();

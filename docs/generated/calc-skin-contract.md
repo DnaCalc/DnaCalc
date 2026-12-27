@@ -3902,8 +3902,8 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 | `ServiceJob` | `id: u64`, `stamp: Stamp` | `crates/calc-skin/src/surface.rs` |
 | `ShapeArrow` | `kind: String`, `width: String`, `length: String` | `crates/calc-skin/src/drawn_shape.rs` |
 | `ShapeGradient` | `stops: Vec<(f64, String)>`, `angle: f64`, `scaled: bool`, `path?: Option<String>`, `focus: [f64; _]` | `crates/calc-skin/src/drawn_shape.rs` |
-| `ShapeParagraph` | `text: String`, `align: String`, `runs?: Vec<ShapeParagraphRun>` | `crates/calc-skin/src/drawn_shape.rs` |
-| `ShapeParagraphRun` | `text: String`, `face?: Option<String>`, `size: f64`, `bold: bool`, `italic: bool`, `underline?: bool`, `colour: String` | `crates/calc-skin/src/drawn_shape.rs` |
+| `ShapeParagraph` | `text: String`, `align: String`, `runs?: Vec<ShapeParagraphRun>`, `indents?: [f64; _]`, `room?: [f64; _]`, `line_share?: Option<f64>`, `line_pixels?: Option<f64>` | `crates/calc-skin/src/drawn_shape.rs` |
+| `ShapeParagraphRun` | `text: String`, `face?: Option<String>`, `size: f64`, `bold: bool`, `italic: bool`, `underline?: bool`, `colour: String`, `strike?: bool`, `raise?: Option<f64>`, `spacing?: Option<f64>` | `crates/calc-skin/src/drawn_shape.rs` |
 | `ShapePattern` | `preset: String`, `foreground: String`, `background: String` | `crates/calc-skin/src/drawn_shape.rs` |
 | `ShapeShadow` | `dx: f64`, `dy: f64`, `blur: f64`, `scale: [f64; _]`, `align: String`, `rotate: bool`, `colour: String` | `crates/calc-skin/src/drawn_shape.rs` |
 | `ShapeStroke` | `width: f64`, `colour: String`, `dash: String`, `head?: Option<ShapeArrow>`, `tail?: Option<ShapeArrow>` | `crates/calc-skin/src/drawn_shape.rs` |

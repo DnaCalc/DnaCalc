@@ -73,6 +73,7 @@ members = [
     "platform/calc-update",
     "tools/calc-verdict",
     "tools/com-descriptor",
+    "tools/model-drive",
     "tools/small-copy",
     "tools/smart-fuzz",
     "tools/touchstone-client",

@@ -5,7 +5,7 @@
 
 use super::super::{SaveRefusal, reader::Reader, shapes};
 use crate::xml::{XmlEvent, XmlPart};
-use calc_doc_model::{ChartAnchor, DrawingPoint, Shape, ShapeKind, ShapeLine};
+use calc_doc_model::{ChartAnchor, DrawingPoint, ParagraphLook, Shape, ShapeKind, ShapeLine, ShapeTextRun};
 use std::collections::{BTreeMap, BTreeSet};
 
 const A: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
@@ -930,59 +930,45 @@ fn text_patches(ix: &Index<'_>, at: usize, obj: &El, stored: &Shape, now: &Shape
     if !matches!(obj.local.as_str(), "sp") {
         return Err(refuse("Only a shape or text box holds text"));
     }
-    let paragraphs = now.text.clone().unwrap_or_default();
+    let paragraphs = match now.text.clone() {
+        Some(text) if !text.is_empty() => text,
+        _ => vec![String::new()],
+    };
     let body = ix.child(at, "txBody");
-    let mut run_properties = Vec::new();
-    let mut paragraph_properties = Vec::new();
-    if let Some(body) = body {
-        let ps: Vec<usize> = ix.children(body).filter(|&c| ix.els[c].local == "p").collect();
-        if let Some(&first) = ps.first() {
-            if let Some(pp) = ix.child(first, "pPr") {
-                paragraph_properties = ix.bytes(pp).to_vec();
-            }
-            let align = |shape: &Shape| shape.body.alignment.first().cloned().flatten();
-            if align(now) != align(stored) {
-                let tag = match ix.child(first, "pPr") {
-                    Some(pp) => String::from_utf8_lossy(&ix.source[ix.els[pp].start..ix.els[pp].tag_end]).into_owned(),
-                    None => "<a:pPr/>".to_owned(),
-                };
-                let rest = paragraph_properties.split_off(tag.len().min(paragraph_properties.len()));
-                paragraph_properties = with_attributes(&tag, &[("algn", align(now))]).into_bytes();
-                paragraph_properties.extend(rest);
-            }
-        }
-        if let Some(rp) = ps
-            .iter()
-            .flat_map(|&p| ix.children(p).filter(|&c| ix.els[c].local == "r").collect::<Vec<_>>())
-            .find_map(|r| ix.child(r, "rPr"))
-        {
-            let mut patches = Vec::new();
-            run_patches(ix, rp, stored, now, &mut patches)?;
-            run_properties = apply(ix.source, (ix.els[rp].start, ix.els[rp].end), patches);
-        }
-    }
-    if run_properties.is_empty() && now.body != stored.body {
-        run_properties = new_run_properties(stored, now)?;
-    }
+    let ps: Vec<usize> = body.map_or_else(Vec::new, |body| ix.children(body).filter(|&c| ix.els[c].local == "p").collect());
+    let held = ps
+        .iter()
+        .flat_map(|&p| ix.children(p).filter(|&c| ix.els[c].local == "r").collect::<Vec<_>>())
+        .find_map(|r| ix.child(r, "rPr"));
+    let whole = whole_font(stored, now)?;
+    let plain = run_properties(ix, held, &whole);
+    let rich = now.body.rich_runs_for(&paragraphs);
+    let first = stored.body.run_of("");
+    let own = ps.first().and_then(|&first| ix.child(first, "pPr"));
     let mut written = Vec::new();
-    for paragraph in if paragraphs.is_empty() { vec![String::new()] } else { paragraphs } {
-        if !shapes::valid_text(&paragraph) {
+    for (index, paragraph) in paragraphs.iter().enumerate() {
+        if !shapes::valid_text(paragraph) {
             return Err(refuse("The text holds a character a drawing cannot store"));
         }
         written.extend(b"<a:p>");
-        written.extend(&paragraph_properties);
-        if !paragraph.is_empty() {
-            written.extend(b"<a:r>");
-            written.extend(&run_properties);
-            written.extend(b"<a:t>");
-            shapes::element_text(&paragraph, &mut written);
-            written.extend(b"</a:t></a:r>");
+        written.extend(match paragraph_properties(ix, own, paragraph_of(stored, 0), paragraph_of(now, index)) {
+            Some(changed) => changed,
+            None => own.map_or_else(Vec::new, |own| ix.bytes(own).to_vec()),
+        });
+        match rich.map(|runs| &runs[index]) {
+            Some(runs) => {
+                for run in runs {
+                    let font = font_changes(&first, run, (stored.body.size, size_beside(stored.body.size, run)), false)?;
+                    write_run(&run_properties(ix, held, &font), &run.text, &mut written);
+                }
+            }
+            None if !paragraph.is_empty() => write_run(&plain, paragraph, &mut written),
+            None => {}
         }
         written.extend(b"</a:p>");
     }
     match body {
         Some(body) => {
-            let ps: Vec<usize> = ix.children(body).filter(|&c| ix.els[c].local == "p").collect();
             let b = &ix.els[body];
             match (ps.first(), ps.last()) {
                 (Some(&f), Some(&l)) => out.push(((ix.els[f].start, ix.els[l].end), written)),
@@ -1017,79 +1003,122 @@ fn text_patches(ix: &Index<'_>, at: usize, obj: &El, stored: &Shape, now: &Shape
     Ok(())
 }
 
-/// What differs in the font of the text: the attributes of `a:rPr`, and its fill and typeface where those differ (`None`
-/// for none). Where the runs differed among themselves and now are one, all of it.
-type Font = (Vec<(&'static str, Option<String>)>, Option<Option<Vec<u8>>>, Option<Option<Vec<u8>>>);
+/// What differs between two fonts: the attributes of `a:rPr`, its fill and its typefaces (`latin`, `ea`, `cs`), where those
+/// differ (`None` for none).
+struct Font {
+    attributes: Vec<(&'static str, Option<String>)>,
+    fill: Option<Option<Vec<u8>>>,
+    faces: Vec<(&'static str, Option<Vec<u8>>)>,
+}
 
-fn font_changes(stored: &Shape, now: &Shape) -> Result<Font, SaveRefusal> {
+impl Font {
+    fn is_empty(&self) -> bool {
+        self.attributes.is_empty() && self.fill.is_none() && self.faces.is_empty()
+    }
+}
+
+/// The font of the whole text. Where the runs differed among themselves and now are one, all of it.
+fn whole_font(stored: &Shape, now: &Shape) -> Result<Font, SaveRefusal> {
     let (was, is) = (&stored.body, &now.body);
-    let all = !was.runs.is_empty() && is.runs.is_empty();
-    let flag = |on: bool| Some(u8::from(on).to_string());
-    let mut attributes = Vec::new();
-    if all || was.size != is.size {
-        attributes.push(("sz", is.size.map(|size| size.to_string())));
+    font_changes(&was.run_of(""), &is.run_of(""), (was.size, is.size), !was.runs.is_empty() && is.runs.is_empty())
+}
+
+/// The size `run` is to state where the file has `stored`: none where neither says more than the usual size.
+fn size_beside(stored: Option<i64>, run: &ShapeTextRun) -> Option<i64> {
+    if stored.is_none() && run.size == calc_doc_model::DEFAULT_TEXT_SIZE { None } else { Some(run.size) }
+}
+
+/// What `is` has otherwise than `was`, or `all` of it. The sizes are those the two state.
+fn font_changes(was: &ShapeTextRun, is: &ShapeTextRun, sizes: (Option<i64>, Option<i64>), all: bool) -> Result<Font, SaveRefusal> {
+    fn stated(run: &ShapeTextRun, size: Option<i64>) -> [(&'static str, Option<String>); 9] {
+        let look = shapes::look_attributes(&run.look);
+        let own = |name: &str| look.iter().find(|(held, _)| *held == name).map(|(_, value)| value.clone());
+        let flag = |on: bool| Some(u8::from(on).to_string());
+        [
+            ("sz", size.map(|size| size.to_string())),
+            ("b", flag(run.bold)),
+            ("i", flag(run.italic)),
+            ("u", own("u").or_else(|| Some(if run.underline { "sng" } else { "none" }.to_owned()))),
+            ("strike", own("strike")),
+            ("kern", own("kern")),
+            ("cap", own("cap")),
+            ("spc", own("spc")),
+            ("baseline", own("baseline")),
+        ]
     }
-    if all || was.bold != is.bold {
-        attributes.push(("b", flag(is.bold)));
-    }
-    if all || was.italic != is.italic {
-        attributes.push(("i", flag(is.italic)));
-    }
-    if all || was.underline != is.underline {
-        attributes.push(("u", Some(if is.underline { "sng" } else { "none" }.to_owned())));
-    }
+    let attributes = stated(was, sizes.0).into_iter().zip(stated(is, sizes.1)).filter(|(was, is)| all || was != is).map(|(_, is)| is).collect();
     let fill = (all || was.colour != is.colour).then(|| is.colour.as_ref().map(|colour| {
         let mut bytes = b"<a:solidFill>".to_vec();
         shapes::colour(colour, &mut bytes).map_err(refuse)?;
         bytes.extend(b"</a:solidFill>");
         Ok::<_, SaveRefusal>(bytes)
     }).transpose()).transpose()?;
-    let face = (all || was.face != is.face).then(|| is.face.as_ref().map(|face| {
-        let mut bytes = b"<a:latin typeface=".to_vec();
-        super::super::text::attribute_value(face, &mut bytes);
-        bytes.extend(b"/>");
-        bytes
-    }));
-    Ok((attributes, fill, face))
-}
-
-fn new_run_properties(stored: &Shape, now: &Shape) -> Result<Vec<u8>, SaveRefusal> {
-    let (attributes, fill, face) = font_changes(stored, now)?;
-    let attributes: Vec<_> = attributes.into_iter().filter(|(_, value)| value.is_some()).collect();
-    let (fill, face) = (fill.flatten().unwrap_or_default(), face.flatten().unwrap_or_default());
-    if attributes.is_empty() && fill.is_empty() && face.is_empty() {
-        return Ok(Vec::new());
+    let mut faces = Vec::new();
+    for (element, was, is) in [
+        ("latin", &was.face, &is.face), ("ea", &was.look.east_asian, &is.look.east_asian), ("cs", &was.look.complex, &is.look.complex),
+        ("sym", &was.look.symbol, &is.look.symbol),
+    ] {
+        if all || was != is {
+            faces.push((element, is.as_ref().map(|face| shapes::typeface(element, face)).transpose().map_err(refuse)?));
+        }
     }
-    let mut out = with_attributes("<a:rPr>", &attributes).into_bytes();
-    out.extend(fill);
-    out.extend(face);
-    out.extend(b"</a:rPr>");
-    Ok(out)
+    Ok(Font { attributes, fill, faces })
 }
 
-/// The run properties at `at` (`a:rPr`, `a:endParaRPr`) with the font `now` has.
-fn run_patches(ix: &Index<'_>, at: usize, stored: &Shape, now: &Shape, out: &mut Vec<Patch>) -> Result<(), SaveRefusal> {
-    let (attributes, fill, face) = font_changes(stored, now)?;
+/// The run properties at `held` with `font`, or new ones; none where they would say nothing.
+fn run_properties(ix: &Index<'_>, held: Option<usize>, font: &Font) -> Vec<u8> {
+    if let Some(held) = held {
+        let mut patches = Vec::new();
+        run_patches(ix, held, font, &mut patches);
+        return apply(ix.source, (ix.els[held].start, ix.els[held].end), patches);
+    }
+    let attributes: Vec<_> = font.attributes.iter().filter(|(_, value)| value.is_some()).cloned().collect();
+    let inside = inside_of(font);
+    if attributes.is_empty() && inside.is_empty() {
+        return Vec::new();
+    }
+    [with_attributes("<a:rPr>", &attributes).as_bytes(), &inside, b"</a:rPr>"].concat()
+}
+
+/// The elements in the run properties that `font` sets, in the schema's order.
+fn inside_of(font: &Font) -> Vec<u8> {
+    font.fill.iter().chain(font.faces.iter().map(|(_, face)| face)).flatten().flatten().copied().collect()
+}
+
+fn write_run(properties: &[u8], text: &str, out: &mut Vec<u8>) {
+    out.extend(b"<a:r>");
+    out.extend(properties);
+    out.extend(b"<a:t>");
+    shapes::element_text(text, out);
+    out.extend(b"</a:t></a:r>");
+}
+
+/// The run properties at `at` (`a:rPr`, `a:endParaRPr`) with `font`.
+fn run_patches(ix: &Index<'_>, at: usize, font: &Font, out: &mut Vec<Patch>) {
     let e = &ix.els[at];
     let tag = String::from_utf8_lossy(&ix.source[e.start..e.tag_end]);
-    let tag = with_attributes(&tag, &attributes);
+    let tag = with_attributes(&tag, &font.attributes);
     if e.empty() {
-        let inside = [fill.flatten().unwrap_or_default(), face.flatten().unwrap_or_default()].concat();
+        let inside = inside_of(font);
         let whole = match inside.is_empty() {
             true => tag.into_bytes(),
             false => [tag.trim_end_matches("/>").as_bytes(), b">", &inside, format!("</{}>", e.name).as_bytes()].concat(),
         };
         out.push(((e.start, e.end), whole));
-        return Ok(());
+        return;
     }
-    if !attributes.is_empty() {
+    if !font.attributes.is_empty() {
         out.push(((e.start, e.tag_end), tag.into_bytes()));
     }
-    for (wanted, held, before) in [
-        (fill, FILLS, &["effectLst", "effectDag", "highlight", "uLnTx", "uLn", "uFillTx", "uFill", "latin", "ea", "cs", "sym", "hlinkClick", "hlinkMouseOver", "rtl", "extLst"][..]),
-        (face, &["latin"][..], &["ea", "cs", "sym", "hlinkClick", "hlinkMouseOver", "rtl", "extLst"][..]),
-    ] {
-        let Some(wanted) = wanted else { continue };
+    const AFTER_THE_FILL: [&str; 15] = [
+        "effectLst", "effectDag", "highlight", "uLnTx", "uLn", "uFillTx", "uFill", "latin", "ea", "cs", "sym", "hlinkClick", "hlinkMouseOver", "rtl", "extLst",
+    ];
+    let fill = font.fill.iter().map(|fill| (FILLS, &AFTER_THE_FILL[..], fill));
+    let faces = font.faces.iter().map(|(element, face)| {
+        let own = AFTER_THE_FILL.iter().position(|name| name == element).expect("a typeface's element is in the list");
+        (std::slice::from_ref(&AFTER_THE_FILL[own]), &AFTER_THE_FILL[own + 1..], face)
+    });
+    for (held, before, wanted) in fill.chain(faces) {
         let find = |names: &[&str]| ix.children(at).find(|&c| names.contains(&ix.els[c].local.as_str()));
         let place = match find(held) {
             Some(held) => (ix.els[held].start, ix.els[held].end),
@@ -1098,44 +1127,92 @@ fn run_patches(ix: &Index<'_>, at: usize, stored: &Shape, now: &Shape, out: &mut
                 (next, next)
             }
         };
-        out.push((place, wanted.unwrap_or_default()));
+        out.push((place, wanted.clone().unwrap_or_default()));
     }
-    Ok(())
 }
 
-/// The font and alignment of a text that itself is as the file has it: in every run and paragraph.
+/// The alignment of a shape's paragraph and what else it states. Past the last one that says something, it is the first's.
+fn paragraph_of(shape: &Shape, index: usize) -> (Option<&str>, ParagraphLook) {
+    let body = &shape.body;
+    (
+        body.alignment.get(index).or(body.alignment.first()).and_then(|align| align.as_deref()),
+        body.paragraphs.get(index).or(body.paragraphs.first()).cloned().unwrap_or_default(),
+    )
+}
+
+/// The paragraph properties at `held`, or new ones, that state `is`; `None` where nothing changes.
+fn paragraph_properties(ix: &Index<'_>, held: Option<usize>, was: (Option<&str>, ParagraphLook), is: (Option<&str>, ParagraphLook)) -> Option<Vec<u8>> {
+    if was == is {
+        return None;
+    }
+    let mut wanted: Vec<_> = shapes::paragraph_attributes(&was.1).into_iter().zip(shapes::paragraph_attributes(&is.1))
+        .filter(|(was, is)| was != is).map(|(_, is)| is).collect();
+    if was.0 != is.0 {
+        wanted.push(("algn", is.0.map(str::to_owned)));
+    }
+    let spaces: Vec<_> = shapes::paragraph_spaces(&was.1).into_iter().zip(shapes::paragraph_spaces(&is.1)).collect();
+    let tag = held.map_or_else(|| "<a:pPr/>".into(), |held| String::from_utf8_lossy(&ix.source[ix.els[held].start..ix.els[held].tag_end]));
+    let name = held.map_or("a:pPr", |held| &ix.els[held].name);
+    let mut out = with_attributes(&tag, &wanted);
+    // The distances stand before all else in the element.
+    let mut inside = Vec::new();
+    for ((element, was), (_, is)) in &spaces {
+        let stored = held.and_then(|held| ix.child(held, element));
+        match (was == is, stored) {
+            (true, Some(stored)) => inside.extend(ix.bytes(stored)),
+            _ => inside.extend(is.as_deref().unwrap_or_default().as_bytes()),
+        }
+    }
+    for child in held.iter().flat_map(|&held| ix.children(held)) {
+        if !spaces.iter().any(|((element, _), _)| *element == ix.els[child].local) {
+            inside.extend(ix.bytes(child));
+        }
+    }
+    if out.ends_with("/>") {
+        out.truncate(out.len() - 2);
+        out.push('>');
+    }
+    if inside.is_empty() {
+        out.truncate(out.len() - 1);
+        out.push_str("/>");
+        return Some(out.into_bytes());
+    }
+    Some([out.as_bytes(), &inside, format!("</{name}>").as_bytes()].concat())
+}
+
+/// The font, alignment and distances of a text that itself is as the file has it.
 fn font_patches(ix: &Index<'_>, at: usize, stored: &Shape, now: &Shape, out: &mut Vec<Patch>) -> Result<(), SaveRefusal> {
     let Some(body) = ix.child(at, "txBody") else { return text_patches(ix, at, &ix.els[at], stored, now, out) };
-    let fresh = new_run_properties(stored, now)?;
-    let (attributes, fill, face) = font_changes(stored, now)?;
-    let changed = !attributes.is_empty() || fill.is_some() || face.is_some();
+    let text = now.text.as_deref().unwrap_or_default();
+    let parts = now.body.rich_runs_for(text).filter(|_| now.body.runs != stored.body.runs);
+    let font = whole_font(stored, now)?;
+    let fresh = run_properties(ix, None, &font);
     let paragraphs: Vec<usize> = ix.children(body).filter(|&c| ix.els[c].local == "p").collect();
     for (index, &paragraph) in paragraphs.iter().enumerate() {
-        let align = |shape: &Shape| shape.body.alignment.get(index).cloned().flatten();
         let p = &ix.els[paragraph];
-        if align(now) != align(stored) {
-            let wanted = [("algn", align(now))];
-            match ix.child(paragraph, "pPr") {
-                Some(held) => {
-                    let e = &ix.els[held];
-                    let tag = String::from_utf8_lossy(&ix.source[e.start..e.tag_end]);
-                    out.push(((e.start, e.tag_end), with_attributes(&tag, &wanted).into_bytes()));
-                }
+        let held = ix.child(paragraph, "pPr");
+        if let Some(changed) = paragraph_properties(ix, held, paragraph_of(stored, index), paragraph_of(now, index)) {
+            match held {
+                Some(held) => out.push(((ix.els[held].start, ix.els[held].end), changed)),
                 None if p.empty() => {
-                    out.push(((p.start, p.end), format!("<{0}>{1}</{0}>", p.name, with_attributes("<a:pPr/>", &wanted)).into_bytes()));
+                    out.push(((p.start, p.end), [format!("<{}>", p.name).as_bytes(), &changed, format!("</{}>", p.name).as_bytes()].concat()));
                 }
-                None => out.push(((p.tag_end, p.tag_end), with_attributes("<a:pPr/>", &wanted).into_bytes())),
+                None => out.push(((p.tag_end, p.tag_end), changed)),
             }
         }
-        if !changed {
+        if let Some(parts) = parts {
+            parts_patch(ix, paragraph, stored, index, &parts[index], out)?;
+            continue;
+        }
+        if font.is_empty() {
             continue;
         }
         for run in ix.children(paragraph).collect::<Vec<_>>() {
             let e = &ix.els[run];
             match e.local.as_str() {
-                "endParaRPr" => run_patches(ix, run, stored, now, out)?,
+                "endParaRPr" => run_patches(ix, run, &font, out),
                 "r" | "fld" | "br" => match ix.child(run, "rPr") {
-                    Some(held) => run_patches(ix, held, stored, now, out)?,
+                    Some(held) => run_patches(ix, held, &font, out),
                     None if e.empty() => {}
                     None => out.push(((e.tag_end, e.tag_end), fresh.clone())),
                 },
@@ -1143,6 +1220,34 @@ fn font_patches(ix: &Index<'_>, at: usize, stored: &Shape, now: &Shape, out: &mu
             }
         }
     }
+    Ok(())
+}
+
+/// The runs of the stored `paragraph` written as `runs`: each from the properties of the stored run that its text begins in.
+fn parts_patch(ix: &Index<'_>, paragraph: usize, stored: &Shape, index: usize, runs: &[ShapeTextRun], out: &mut Vec<Patch>) -> Result<(), SaveRefusal> {
+    let held: Vec<usize> = ix.children(paragraph).filter(|&c| ix.els[c].local == "r").collect();
+    let (Some(&first), Some(&last)) = (held.first(), held.last()) else { return Ok(()) };
+    let plain = stored.body.run_of("");
+    // Where the stored fonts don't differ, the model has no list of the runs, and all have the one font.
+    let was = |at: usize| stored.body.runs.get(index).and_then(|runs| runs.get(at));
+    let lengths: Vec<usize> = match stored.body.runs.get(index) {
+        Some(runs) => runs.iter().map(|run| run.text.len()).collect(),
+        None => Vec::new(),
+    };
+    let (mut written, mut at) = (Vec::new(), 0);
+    for run in runs {
+        let mut end = 0;
+        let own = lengths.iter().position(|length| {
+            end += length;
+            at < end
+        }).unwrap_or(0);
+        let base = was(own).unwrap_or(&plain);
+        let size = if was(own).is_some() { Some(base.size) } else { stored.body.size };
+        let font = font_changes(base, run, (size, size_beside(size, run)), false)?;
+        write_run(&run_properties(ix, held.get(own).and_then(|&run| ix.child(run, "rPr")), &font), &run.text, &mut written);
+        at += run.text.len();
+    }
+    out.push(((ix.els[first].start, ix.els[last].end), written));
     Ok(())
 }
 

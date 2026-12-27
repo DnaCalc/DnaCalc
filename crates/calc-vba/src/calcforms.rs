@@ -783,8 +783,7 @@ pub(crate) fn ole_member(space: usize, object: &ObjectKey, member: &Member, valu
     let ObjectKey::Report { workbook, sheet, item: ReportItem::OleObject(name) } = object else { return None };
     let own = match member.name.as_str() {
         "Object" | "progID" | "OLEType" | "Left" | "Top" | "Width" | "Height" | "Visible" | "Enabled" => member.name.as_str(),
-        "LinkedCell" => "ControlSource",
-        "ListFillRange" => "RowSource",
+        // The workbook keeps the cells of a control ([`put_ole_cells`]).
         _ => return None,
     };
     let sheet = ObjectKey::Worksheet { workbook: *workbook, sheet: *sheet };
@@ -807,6 +806,16 @@ pub(crate) fn ole_member(space: usize, object: &ObjectKey, member: &Member, valu
         (_, false) => call(own, false, Variant::empty())?,
     };
     Some(answer.map_err(|_| (1004, format!("Unable to {} the {} property of the OLEObject class", if puts { "set" } else { "get" }, member.name))))
+}
+
+/// Give the running control of an `OLEObject` the cells that the workbook keeps for it now.
+pub(crate) fn put_ole_cells(space: usize, object: &ObjectKey, member: &str, cells: Variant) {
+    let ObjectKey::Report { workbook, sheet, item: ReportItem::OleObject(name) } = object else { return };
+    let sheet = ObjectKey::Worksheet { workbook: *workbook, sheet: *sheet };
+    if let Some((session, module)) = control_sheet(space, &sheet) {
+        let own = if member == "LinkedCell" { "ControlSource" } else { "RowSource" };
+        let _ = call_ole_member(&session, &module, name, own, true, cells);
+    }
 }
 
 fn call_ole_member(

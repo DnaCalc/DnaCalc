@@ -836,11 +836,7 @@ impl ModelObject {
     ) -> Result<Variant, api::TypedFault> {
         check_lease(self.lease)?;
         if let Some(answer) = crate::calcforms::ole_member(self.model.identity_space(), &self.object.key, member, values) {
-            // The file keeps the cells of a control too.
-            let kept = matches!(member.name.as_str(), "LinkedCell" | "ListFillRange") && member.invoke == InvokeKind::Put;
-            if !kept || answer.is_err() {
-                return answer.map_err(|(number, description)| fault(number, description));
-            }
+            return answer.map_err(|(number, description)| fault(number, description));
         }
         let with_records;
         let values = if crate::recordset::is_copy(member) {
@@ -898,6 +894,13 @@ impl ModelObject {
         };
         if let Some(tag) = observation {
             value.set_observation_tag(tag);
+        }
+        if member.invoke == InvokeKind::Put && matches!(member.name.as_str(), "LinkedCell" | "ListFillRange") {
+            // The control works with the cells as the workbook keeps them from now on.
+            let kept = self.named(Some(member.name.as_str()), InvokeKind::Get).map(|read| self.invoke_member(read, &[], &[]));
+            if let Some(Ok(kept)) = kept {
+                crate::calcforms::put_ole_cells(self.model.identity_space(), &self.object.key, &member.name, kept);
+            }
         }
         Ok(value)
     }

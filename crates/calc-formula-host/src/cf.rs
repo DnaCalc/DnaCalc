@@ -568,6 +568,7 @@ impl CfRuleSpec {
             // Excel's dialog offers Stop If True for none of the three graphic kinds.
             stop_if_true: self.stop && !matches!(self.kind.as_str(), "colorScale" | "dataBar" | "iconSet"),
             dxf: None,
+            format: None,
             operator: None,
             formulas: Vec::new(),
             text: None,

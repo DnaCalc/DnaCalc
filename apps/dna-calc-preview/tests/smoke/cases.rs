@@ -24989,6 +24989,13 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                     && Math.abs(at.width * devicePixelRatio - canvas.width) < 0.05
                     && Math.abs(at.height * devicePixelRatio - canvas.height) < 0.05;
             })()")),
+            // The window stands in the middle, so it moves by half of what it grows after its form was drawn.
+            Action::Wait(Check::Js("the form is on whole pixels again once its window has another size", "(() => {
+                const dialog = document.querySelector('[data-dialog=add-ins]'), canvas = dialog.querySelector('canvas');
+                dialog.style.paddingBottom = '20.7px';
+                const at = canvas.getBoundingClientRect(), whole = place => Math.abs(place * devicePixelRatio - Math.round(place * devicePixelRatio)) < 0.05;
+                return dialog.dataset.larger === 'yes' ? whole(at.left) && whole(at.top) : (dialog.dataset.larger = 'yes', false);
+            })()")),
             Action::KeyChord("", "\u{e00c}"),
             Action::Wait(Check::Absent("dialog")),
             Action::Ribbon("w", &["TabView.GroupMacros.MenuMacros"]),

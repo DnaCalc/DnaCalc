@@ -1337,3 +1337,21 @@ fn chart_text_questions() {
         assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
     }
 }
+
+/// Fonts and paragraphs of a part of a shape's text, and text put in and taken out (dc-3zb90).
+#[test]
+fn shape_text() {
+    all_run(include_str!("fixtures/ordinary-macros/shape_text.txt"));
+}
+
+/// The same members, asked one by one as Excel answered them on 27 December 2026.
+#[test]
+fn shape_text_questions() {
+    let code = include_str!("fixtures/shape-text/ShapeTextQuestions.bas");
+    let excel = include_str!("fixtures/shape-text/excel.tsv");
+    let known = include_str!("fixtures/shape-text/known.txt");
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(code, "Call AskShapeText", "shape-text-questions.tsv", excel, known, "end\t", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}

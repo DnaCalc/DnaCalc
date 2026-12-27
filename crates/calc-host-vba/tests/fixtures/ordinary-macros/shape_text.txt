@@ -1,0 +1,46 @@
+# recorded_fonts_of_parts | -1 0 -2/True False False/red FF|again -1 0 -2/True False False/red FF
+Dim s As Shape, w As Workbook, p
+Set s = ActiveSheet.Shapes.AddTextbox(msoTextOrientationHorizontal, 20, 20, 200, 60)
+s.TextFrame2.TextRange.Characters.Text = "Alpha beta"
+With s.TextFrame2.TextRange.Characters(1, 5).Font
+.NameComplexScript = "+mn-cs": .NameFarEast = "+mn-ea": .Bold = msoTrue: .Size = 12: .Fill.ForeColor.RGB = RGB(255, 0, 0): .Fill.Transparency = 0
+End With
+With s.TextFrame2.TextRange.Characters(1, 10).ParagraphFormat
+.FirstLineIndent = 0: .Alignment = msoAlignCenter
+End With
+r = Looks(s): p = Environ("TEMP") & "\shape_text.xlsx": ActiveSheet.Copy: Set w = ActiveWorkbook: Application.DisplayAlerts = False
+w.SaveAs p, 51: w.Close False: Set w = Workbooks.Open(p): r = r & "|again " & Looks(w.Sheets(1).Shapes(1)): w.Close False: Kill p
+Body = r
+End Function
+Private Function Looks(ByVal s As Shape) As String
+With s.TextFrame2.TextRange
+Looks = .Characters(1, 5).Font.Bold & " " & .Characters(6, 5).Font.Bold & " " & .Font.Bold & "/"
+End With
+Looks = Looks & s.TextFrame.Characters(2, 2).Font.Bold & " " & s.TextFrame.Characters(7).Font.Bold & " " & s.TextFrame.Characters.Font.Bold & "/red "
+Looks = Looks & Hex(s.TextFrame2.TextRange.Characters(1, 1).Font.Fill.ForeColor.RGB)
+End Function
+Private Function Unused()
+Dim r
+# paragraphs_and_runs | 3:one |two|three/2: one/1.5 20 6/3 2 1
+Dim s As Shape, t, i
+Set s = ActiveSheet.Shapes.AddTextbox(1, 20, 20, 200, 60): Set t = s.TextFrame2.TextRange: t.Text = "one " & vbCr & "two" & vbCr & "three"
+r = t.Paragraphs.Count & ":"
+For i = 1 To 3: r = r & IIf(i > 1, "|", "") & Replace(t.Paragraphs(i).Text, vbLf, ""): Next
+t.Characters(2, 2).Font.Italic = msoTrue: r = r & "/" & t.Paragraphs(1).Runs.Count - 1 & ": " & Left(t.Text, 3)
+With t.Paragraphs(2).ParagraphFormat
+.SpaceWithin = 1.5: r = r & "/" & .SpaceWithin: .LineRuleWithin = msoFalse: .SpaceWithin = 20: .SpaceBefore = 6: r = r & " " & .SpaceWithin & " " & .SpaceBefore: .Alignment = 3: .IndentLevel = 2
+r = r & "/" & .Alignment & " " & .IndentLevel & " " & t.Paragraphs(1).ParagraphFormat.IndentLevel
+End With
+# text_put_in_and_out | redX very green blue/reX very green blue/tomato green/-1 0
+Dim s As Shape, t
+Set s = ActiveSheet.Shapes.AddTextbox(1, 20, 20, 200, 60): Set t = s.TextFrame2.TextRange: t.Text = "red green blue"
+t.Characters(1, 3).Font.Bold = msoTrue
+t.Characters(1, 3).InsertAfter "X": t.Characters(6, 5).InsertBefore "very ": r = t.Text
+t.Characters(3, 1).Delete: r = r & "/" & t.Text: t.Characters(1, 8).Text = "tomato": s.TextFrame.Characters(13).Delete
+r = r & "/" & t.Text & "/" & t.Characters(1, 1).Font.Bold & " " & t.Characters(8, 5).Font.Bold
+# letters | 1 0.3 -1 0 2 dbl 3 2 -1/True True
+Dim s As Shape, f
+Set s = ActiveSheet.Shapes.AddShape(1, 20, 20, 200, 60): s.TextFrame2.TextRange.Text = "H2O": Set f = s.TextFrame2.TextRange.Characters(2, 1).Font
+f.Superscript = msoTrue: f.StrikeThrough = msoTrue: r = f.Strike & " " & Format(f.BaselineOffset, "0.0") & " " & f.Superscript & " " & f.Subscript
+f.Spacing = 2: f.UnderlineStyle = msoUnderlineDoubleLine: f.Caps = msoAllCaps: r = r & " " & f.Spacing & " dbl " & f.UnderlineStyle & " " & f.Caps & " " & f.Allcaps
+r = r & "/" & s.TextFrame.Characters(2, 1).Font.Superscript & " " & s.TextFrame.Characters(2, 1).Font.Strikethrough
