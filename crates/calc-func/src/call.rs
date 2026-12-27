@@ -68,6 +68,17 @@ pub trait CellReader {
         visit: &mut dyn FnMut(CellKey, &CalcValue) -> ControlFlow<()>,
     ) -> Result<(), Unreadable>;
 
+    /// [`CellReader::read_area`] for a caller that can do without cells the reader can't give yet: refused,
+    /// it leaves no mark that the formula waits for them. The caller then reads the cells it needs by
+    /// themselves. The default is the ordinary read.
+    fn read_ready_area(
+        &mut self,
+        area: GridArea,
+        visit: &mut dyn FnMut(CellKey, &CalcValue) -> ControlFlow<()>,
+    ) -> Result<(), Unreadable> {
+        self.read_area(area, visit)
+    }
+
     /// Where the exact search for `key` ends in `area`, one row or one column (its position from 0,
     /// or `Some(None)` when no cell is equal), from an index of the cells earlier searches of the
     /// same area read ([`crate::LineIndex`]). `None`: the reader keeps none or cannot answer from

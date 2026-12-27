@@ -7217,6 +7217,9 @@ mod tests {
         assert_eq!(evaluated("=0.1+0.2-0.3", blank.clone()), n(0.0));
         assert_eq!(evaluated("=1+1E-15-1", blank.clone()), n(0.0));
         assert_eq!(evaluated("=1E15+1-1E15", blank.clone()), n(1.0));
+        // The body a LAMBDA gives REDUCE or SCAN has a final sum of its own (engine case gist-scan-plus).
+        assert_eq!(evaluated("=REDUCE(0,{1E15,0.125,-1E15},LAMBDA(t,v,t+v))", blank.clone()), n(0.0));
+        assert_eq!(evaluated("=REDUCE(0,{1E15,1,-1E15},LAMBDA(t,v,t+v))", blank.clone()), n(1.0));
         // Below the root operation the result stands.
         assert_eq!(
             evaluated("=1*(0.5-0.4-0.1)", blank.clone()),

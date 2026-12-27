@@ -2157,9 +2157,13 @@ impl<'c> Lowering<'c> {
             captured,
         });
         tasks.push(Task::Unbind(names.len()));
+        // The final `+` or `-` of the body is adjusted near zero as a formula's is
+        // ([`final_sum_check`]): Excel 16.0.20729 gives 0 for the third total of
+        // `=SCAN(0,A1:A3,LAMBDA(t,v,t+v))` over 1E15, 0.125 and -1E15, and for REDUCE's (engine
+        // cases gist-scan-plus, gist-scan-minus, gist-scan-direction).
         tasks.push(Task::Lower {
             node: body,
-            tail: false,
+            tail: true,
             block: body_block,
             place: Place::Lambda,
         });

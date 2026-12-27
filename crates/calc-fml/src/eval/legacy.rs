@@ -448,7 +448,9 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
     }
 
     fn call(&mut self, node: &SyntaxNode, place: Place, depth: usize) -> Option<Shape> {
-        use calc_catalogue::{FileShapeRule, LegacyPlace, file_shape_rule};
+        use calc_catalogue::{
+            FileShapeRule, LegacyPlace, Lifting, LiftingMode, LiftingOrigin, file_shape_rule, parameter_lifting,
+        };
         let [SyntaxChild::Token(name), SyntaxChild::Node(args)] = node.children() else {
             return None;
         };
@@ -482,7 +484,21 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
             } else {
                 Admission::Lift
             };
-            shapes.push(self.visit(argument, under, admission, depth + 1)?);
+            // An Analysis ToolPak function answers #VALUE! for a range where it takes one value and
+            // intersects nothing, so Excel shows no `@` there: `=EDATE(A1:A3,B1)`,
+            // `=EOMONTH(A1:A3,B1)` (16.0.20729, engine cases creator-lift-edate and -eomonth).
+            let refused = class == Some(ParameterClass::Value)
+                && parameter_lifting(entry, position, LiftingMode::Dynamic, LiftingOrigin::Range)
+                    == Some(Lifting::Rejected);
+            let shape = self.visit(argument, under, if refused { Admission::Lift } else { admission }, depth + 1)?;
+            shapes.push(match shape {
+                Shape::Range if refused => Shape::Scalar,
+                Shape::Array if refused && shape.intersects(admission)? => {
+                    self.intersections.push(argument.span().start);
+                    Shape::Scalar
+                }
+                shape => shape,
+            });
         }
         if self.indirect && name == "OFFSET" {
             // A cell with literal unit dimensions stays scalar. A computed
@@ -695,6 +711,18 @@ pub(super) fn apply_readback_edits(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// See [`Readback::call`]: a range where a ToolPak function takes one value is not intersected.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_range_a_toolpak_function_refuses_shows_no_at() {
+        let shown = |text: &str| explicit_legacy_intersections(text, |_| None);
+        for text in ["EDATE(A1:A3,B1)", "EOMONTH(A1:A3,B1)", "EDATE(A1,B1:B3)"] {
+            assert_eq!(shown(text).as_deref(), Some(text));
+        }
+        assert_eq!(shown("ABS(A1:A3)").as_deref(), Some("ABS(@A1:A3)"));
+        assert_eq!(shown("EDATE(ABS(A1:A3),B1)").as_deref(), Some("EDATE(ABS(@A1:A3),B1)"));
+    }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

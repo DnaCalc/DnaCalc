@@ -10260,6 +10260,12 @@ fn collision(
         let Some(owner) = view.state.node_at(other) else {
             continue;
         };
+        // The area a file gives a dynamic array counts until the array is first calculated. After that
+        // the engine's own spills say where it is: waiting for it here made two spills that each want a
+        // cell of the other wait for each other, as if circular (engine case gc-unblock-shrink).
+        if !legacy && view.state.result(other).is_some_and(|result| result.calculated().is_some()) {
+            continue;
+        }
         match view.shape_standing(owner, other) {
             NodeStanding::Pending if legacy => return Collision::Blocked,
             NodeStanding::Pending => {
