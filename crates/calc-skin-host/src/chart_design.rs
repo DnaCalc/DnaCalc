@@ -263,6 +263,16 @@ pub(crate) fn change(edit: &ChartEdit) -> Result<ChartDesign, Refusal> {
             let shown = |wanted: &Option<calc_skin::FormatColor>| wanted.map(|wanted| crate::drawing_edit::color(wanted).map(|color| token(&color))).transpose();
             ChartDesign::Look(part.map(piece), match look {
                 ChartLook::Fill(wanted) => PartLook::Fill(shown(wanted)?),
+                ChartLook::Blend(blend) => {
+                    let made = crate::drawing_edit::blend(blend)?;
+                    PartLook::Blend(calc_doc_model::ChartGradient {
+                        stops: made.stops.iter().map(|(at, color)| (*at as u32, Some(token(color)))).collect(),
+                        angle: made.angle.map(|angle| angle as i32),
+                        path: made.path.is_some(),
+                        focus: made.focus.map(|sides| sides.map(|side| side as u32)).filter(|sides| *sides != [50_000; 4]),
+                        pattern: None,
+                    })
+                }
                 ChartLook::Outline(wanted) => PartLook::Line(shown(wanted)?),
                 // A quarter of a point is 3175 EMU.
                 ChartLook::OutlineWidth(quarters) => PartLook::Width(u32::from(*quarters) * 3_175),

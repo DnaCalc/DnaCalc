@@ -3,7 +3,7 @@
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use calc_doc_model::ShapeColour;
 use calc_host::{DrawingChange, NewObject, ShapeOrder};
-use calc_skin::{DrawingEdit, FormatColor, LineDash, NewDrawing, Refusal};
+use calc_skin::{BlendStyle, ColorBlend, DrawingEdit, FormatColor, LineDash, NewDrawing, Refusal};
 
 /// The largest picture file taken, in bytes.
 const LARGEST: usize = 32 << 20;
@@ -52,6 +52,23 @@ pub(crate) fn color(color: FormatColor) -> Result<ShapeColour, Refusal> {
     })
 }
 
+/// The number Excel gives a style of [`calc_skin::ColorBlend`].
+pub(crate) fn blend_style(style: BlendStyle) -> u8 {
+    match style {
+        BlendStyle::Horizontal => 1,
+        BlendStyle::Vertical => 2,
+        BlendStyle::DiagonalUp => 3,
+        BlendStyle::DiagonalDown => 4,
+        BlendStyle::FromCorner => 5,
+        BlendStyle::FromCenter => 7,
+    }
+}
+
+pub(crate) fn blend(blend: &ColorBlend) -> Result<calc_doc_model::ShapeGradient, Refusal> {
+    calc_host::drawn_blend(blend_style(blend.style), blend.variant, color(blend.first)?, color(blend.second)?)
+        .ok_or_else(|| excel("Choose a variant from 1 to 4."))
+}
+
 /// The name DrawingML gives a preset dash.
 pub(crate) fn dash_name(dash: LineDash) -> &'static str {
     match dash {
@@ -81,6 +98,7 @@ pub(crate) fn change(edit: &DrawingEdit) -> Result<DrawingChange, Refusal> {
         DrawingEdit::Text(text) => DrawingChange::Text(text.clone()),
         DrawingEdit::AltText(text) => DrawingChange::AltText(text.clone()),
         DrawingEdit::Fill(wanted) => DrawingChange::Fill(shown(wanted)?),
+        DrawingEdit::Blend(wanted) => DrawingChange::Blend(blend(wanted)?),
         DrawingEdit::Outline(wanted) => DrawingChange::Outline(shown(wanted)?),
         DrawingEdit::OutlineWidth(quarters) => DrawingChange::OutlineWidth(f64::from(*quarters) / 4.0),
         DrawingEdit::OutlineDash(dash) => DrawingChange::OutlineDash(dash_name(*dash)),

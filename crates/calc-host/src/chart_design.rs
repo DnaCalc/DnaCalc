@@ -380,6 +380,8 @@ pub enum PartLook {
     Width(u32),
     /// How it is broken into dashes: a preset of DrawingML.
     Dash(String),
+    /// Colors inside that run into each other.
+    Blend(calc_doc_model::ChartGradient),
 }
 
 impl PartLook {
@@ -391,6 +393,10 @@ impl PartLook {
             Self::Line(color) => (paint.line, paint.no_line) = (color.clone(), color.is_none()),
             Self::Width(width) => paint.width = Some(*width),
             Self::Dash(dash) => paint.dash = Some(dash.clone()),
+            Self::Blend(gradient) => {
+                let first = gradient.stops.first().and_then(|(_, color)| color.clone());
+                (paint.fill, paint.no_fill, paint.gradient, paint.alpha) = (first, false, Some(gradient.clone()), None);
+            }
         }
     }
 
@@ -406,6 +412,8 @@ impl PartLook {
             }
             Self::Width(width) => border.width = Some(*width),
             Self::Dash(dash) => border.dash = Some(dash.clone()),
+            // That field has one color.
+            Self::Blend(_) => *fill = None,
         }
     }
 }
@@ -414,7 +422,7 @@ impl PartLook {
 fn painted(chart: &mut Chart, piece: Option<ChartPiece>, look: &PartLook) -> Result<(), String> {
     const GONE: &str = "This part of the chart no longer exists.";
     const NO_INSIDE: &str = "This part of a chart is only a line and has no fill.";
-    let lined = matches!(look, PartLook::Fill(_));
+    let lined = matches!(look, PartLook::Fill(_) | PartLook::Blend(_));
     let element = |chart: &mut Chart, key: String| look.paint(chart.element_paint.entry(key).or_default());
     let plots = |chart: &mut Chart, of: fn(&mut ChartPlot) -> Vec<&mut ChartPaint>| chart.plots.iter_mut().flat_map(of).for_each(|paint| look.paint(paint));
     match piece {

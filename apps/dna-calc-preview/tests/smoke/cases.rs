@@ -28119,6 +28119,44 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[],
     },
+    // Fill Effects runs two colors into each other in cells, and More Gradients does it in the chosen part of a chart.
+    Case {
+        name: "Classic fills cells and a part of a chart with two colors",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Area\u{e004}Q1\u{e007}East\u{e004}4\u{e007}West\u{e004}9\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B3]", "9")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e009}1\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+            Action::Click("[role=tab][value='fill']"),
+            Action::Wait(Check::Absent("[data-field='fill.blend-first']")),
+            Action::Click("[data-field='fill.effects']"),
+            Action::Choose("[data-field='fill.blend-first']", "FFFF00"),
+            Action::Choose("[data-field='fill.blend-second']", "FF0000"),
+            Action::Choose("[data-field='fill.blend-style']", "vertical"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='format-cells']")),
+            Action::Wait(Check::Js("yellow runs into red from the left", "getComputedStyle(document.querySelector('[data-cell=A1]')).backgroundImage.startsWith('linear-gradient(90deg, rgb(255, 255, 0) 0%, rgb(255, 0, 0) 100%')")),
+            Action::Keys("grid", "\u{e009}1\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js("the dialog has them", "window.__dnaProbe().dialog.fields['fill.blend-second'] === 'FF0000' && window.__dnaProbe().dialog.fields['fill.blend-style'] === 'vertical'")),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("[data-dialog='format-cells']")),
+            Action::Click("[data-cell=A2]"),
+            Action::Ribbon("n", &["TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery", "TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery.column"]),
+            Action::Wait(Check::Rendered("[data-dnacalc=chart-parts] [data-series='0'][data-point='1']", true)),
+            Action::Click("[data-dnacalc=chart-parts] [data-series='0'][data-point='1']"),
+            Action::Ribbon("chart-format", &["TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeFillColorPicker", "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeFillColorPicker.GradientGallery", "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeFillColorPicker.GradientGallery.ShapeFillMoreGradientsDialog"]),
+            Action::Wait(Check::Rendered("[data-dialog='shape-gradient'][data-dialog-ready='true']", true)),
+            Action::Choose("[data-field='blend.style']", "from-corner"),
+            Action::Choose("[data-field='blend.variant']", "4"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='shape-gradient']")),
+            Action::Wait(Check::Js("the columns have it", "(() => { const url = document.querySelector('[data-worksheet-chart] img')?.src ?? ''; return url.includes('base64,') && atob(url.split('base64,')[1]).includes('<radialGradient id=\"gradient-0\" cx=\"1\" cy=\"1\"'); })()")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -28131,7 +28169,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 723;
+const DIALOG_CASES: usize = 724;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -32794,4 +32832,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("chart-elements", 720),
     dialog_single_case("chart-sheet-parts", 721),
     dialog_single_case("dialog-picks", 722),
+    dialog_single_case("fill-effects", 723),
 ];

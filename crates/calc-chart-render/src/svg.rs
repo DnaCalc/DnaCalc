@@ -339,7 +339,7 @@ fn minor_ticks(chart: &ChartView, id: u32, scale: &calc_host::chart::ChartScale)
 /// `fill` and `stroke` of a bar, slice or area in `color` unless its paint says otherwise.
 /// What stands for a gradient until [`with_gradients`] defines it.
 const GRADIENT: &str = "gradient:";
-/// A gradient as the text [`with_gradients`] reads: its angle or `middle`, then each stop's place and color.
+/// A gradient as the text [`with_gradients`] reads: its angle or `from` and where it begins, then each stop's place and color.
 fn gradient_fill(gradient: &calc_host::chart::GradientView) -> String {
     let mut text = GRADIENT.to_owned();
     match gradient.angle {
@@ -347,7 +347,7 @@ fn gradient_fill(gradient: &calc_host::chart::GradientView) -> String {
             let _ = write!(text, "={}", gradient.pattern.as_deref().unwrap_or_default());
         }
         Some(angle) => { let _ = write!(text, "{angle}"); }
-        None => text.push_str("middle"),
+        None => { let _ = write!(text, "from {} {}", gradient.focus.0, gradient.focus.1); }
     }
     for (at, color) in &gradient.stops {
         let _ = write!(text, ";{at},{color}");
@@ -395,7 +395,11 @@ fn with_gradients(svg: String) -> String {
                 "linearGradient"
             }
             Err(_) => {
-                let _ = write!(defs, "<radialGradient id=\"gradient-{at}\" r=\"0.7071\">");
+                let mut focus = first.split(' ').skip(1).map(|place| place.parse::<f64>().unwrap_or(0.5));
+                let (x, y) = (focus.next().unwrap_or(0.5), focus.next().unwrap_or(0.5));
+                // It reaches the corner that is farthest away.
+                let reach = x.max(1. - x).hypot(y.max(1. - y));
+                let _ = write!(defs, "<radialGradient id=\"gradient-{at}\" cx=\"{x}\" cy=\"{y}\" r=\"{reach:.4}\">");
                 "radialGradient"
             }
         };

@@ -117,6 +117,7 @@
 
 mod actions;
 mod between_books;
+mod blend;
 mod runtime;
 pub mod automation;
 pub mod c_api_commands;
@@ -139,6 +140,7 @@ pub use calc_doc_model::{PageBreak, PageSetup};
 pub use formula_policy::{FormulaAuditRecord, FormulaPolicy};
 pub use page_setup::{PageSetupChange, print_name, print_references};
 mod outline;
+pub use blend::{blend_of_cell, cell_blend, drawn_blend};
 mod templates;
 pub use outline::OutlineChange;
 mod filter;

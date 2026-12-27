@@ -2634,6 +2634,8 @@ pub enum DrawingEdit {
     OutlineDash(LineDash),
     /// Whether lines and connectors have an arrowhead at their start and at their end. New in 1.51.
     Arrows { start: bool, end: bool },
+    /// Two colors inside that run into each other. New in 1.102.
+    Blend(crate::ColorBlend),
 }
 
 /// The preset dashes of a drawn line, by the names DrawingML gives them. New in 1.51.
@@ -2723,6 +2725,22 @@ pub enum ChartLook {
     /// How wide that is, in quarters of a point.
     OutlineWidth(u16),
     OutlineDash(LineDash),
+    /// Two colors inside that run into each other. New in 1.102.
+    Blend(crate::ColorBlend),
+}
+
+impl ChartLook {
+    /// What a chart or a part of it takes of a change of drawings.
+    pub fn of(edit: &DrawingEdit) -> Option<Self> {
+        Some(match edit {
+            DrawingEdit::Fill(color) => Self::Fill(*color),
+            DrawingEdit::Blend(blend) => Self::Blend(*blend),
+            DrawingEdit::Outline(color) => Self::Outline(*color),
+            DrawingEdit::OutlineWidth(quarters) => Self::OutlineWidth(*quarters),
+            DrawingEdit::OutlineDash(dash) => Self::OutlineDash(*dash),
+            _ => return None,
+        })
+    }
 }
 
 /// A series in Select Data. New in 1.99.

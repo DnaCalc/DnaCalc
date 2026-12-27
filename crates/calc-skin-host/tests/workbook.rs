@@ -13516,3 +13516,103 @@ fn dc_p1ef1_11__slicers_of_excel_s_files_show_what_excel_shows() {
     expected.push("4F81BD 4F81BD | A6BDE0 999999 000000 | D3E1F5 CCCCCC 828282 | E9ECEF CCCCCC 000000".into());
     assert_eq!(drawn, expected);
 }
+
+/// Fill Effects: two colors run into each other in cells, in a shape and in every part of a chart that has an inside, all
+/// ways it offers, and the saved file has them.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_zjsg_6__two_colors_run_into_each_other_in_cells_shapes_and_charts() {
+    use base64::Engine as _;
+    use calc_skin::{BlendStyle as Style, CellFormatting, ChartLook as Look, ChartPart as Part, ColorBlend, DrawingEdit, FormatColor, NewDrawing};
+    let runtime = calc_host::automation::HostRuntime::new();
+    let open = |bytes: Vec<u8>| {
+        let session = HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        let session = std::rc::Rc::new(std::cell::RefCell::new(session));
+        let issued = runtime.adopt(session.clone());
+        let host = SkinHost::attach(runtime.clone(), issued, false, calc_host::portability::HostProfile::new(calc_host::portability::HostKind::local())).unwrap();
+        let sheet = Sheet::of(session.borrow().host().sheets()[0].id());
+        (session, host, sheet)
+    };
+    let (session, host, sheet) = open(blank_package());
+    let connection = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let number = std::cell::Cell::new(0);
+    let run = |change: ModelChange| {
+        number.set(number.get() + 1);
+        let stamp = connection.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+        let done = connection.commit(revised(number.get(), stamp, change));
+        while host.advance() {}
+        done
+    };
+    for (row, column, text) in [(1, 1, "North"), (1, 2, "South"), (2, 1, "3"), (2, 2, "4"), (3, 1, "5"), (3, 2, "2")] {
+        run(ModelChange::Enter { at: at(row, column), text: text.into(), over: false }).unwrap();
+    }
+    run(ModelChange::InsertChart { selected: Area(at(1, 1), at(3, 2)), chart: ChartChoice::Column, shown: Area(at(6, 1), at(30, 12)) }).unwrap();
+    let frame = ObjectFrame::Absolute { x: 700., y: 40., width: 96., height: 48. };
+    run(ModelChange::InsertDrawing { sheet, drawing: NewDrawing::Shape { geometry: "rect".into(), caption: "Box".into() }, frame }).unwrap();
+    let shape = read_objects(&connection, sheet).drawings[0].name.clone();
+    let SourceRef::Object { name, .. } = read_objects(&connection, sheet).charts[0].source.clone() else { panic!("a chart is an object") };
+    let edit = |change| run(ModelChange::ChangeChart { sheet, name: name.clone(), change });
+    edit(ChartEdit::Title(Some("Sales".into()))).unwrap();
+    edit(ChartEdit::Labels(Some(LabelPlace::OutsideEnd))).unwrap();
+
+    // Each part, the shape and a cell have a blend of their own.
+    let (red, blue) = (FormatColor::Rgb([0xC1, 0x02, 0x03]), FormatColor::Rgb([0x01, 0x02, 0xC3]));
+    let styles = [Style::Horizontal, Style::Vertical, Style::DiagonalUp, Style::DiagonalDown, Style::FromCorner, Style::FromCenter];
+    let blends: Vec<_> = styles.into_iter().flat_map(|style| (1..=4).map(move |variant| ColorBlend { first: red, second: blue, style, variant })).collect();
+    let picture = |of: &_, sheet| {
+        let chart = read_objects(of, sheet).charts.pop().unwrap();
+        let url = chart.image.data_url;
+        String::from_utf8(base64::engine::general_purpose::STANDARD.decode(url.split_once("base64,").unwrap().1).unwrap()).unwrap()
+    };
+    let parts = [None, Some(Part::Title), Some(Part::Legend), Some(Part::PlotArea), Some(Part::Series(0)), Some(Part::Point { series: 1, point: 1 }), Some(Part::Labels(0))];
+    let plain = picture(&connection, sheet);
+    for (index, blend) in blends.iter().enumerate() {
+        let part = parts[index % parts.len()];
+        edit(ChartEdit::Look { part, look: Look::Blend(*blend) }).unwrap_or_else(|refused| panic!("{part:?} {blend:?}: {refused:?}"));
+        let drawn = picture(&connection, sheet);
+        assert!(drawn != plain && drawn.contains("Gradient id=\"gradient-") && drawn.contains("#C10203") && drawn.contains("#0102C3"), "{part:?} {blend:?}: {drawn}");
+        run(ModelChange::ChangeDrawings { sheet, names: vec![shape.clone()], change: DrawingEdit::Blend(*blend) }).unwrap();
+        let cell = at(index as u32 + 1, 9);
+        run(ModelChange::FormatCells { areas: vec![Area(cell, cell)], format: Box::new(CellFormatting { blend: Some(*blend), ..Default::default() }) }).unwrap();
+    }
+    // One from a corner begins there.
+    edit(ChartEdit::Look { part: None, look: Look::Blend(ColorBlend { first: red, second: blue, style: Style::FromCorner, variant: 4 }) }).unwrap();
+    assert!(picture(&connection, sheet).contains("cx=\"1\" cy=\"1\" r=\"1.4142\""));
+    let theme = ColorBlend { first: FormatColor::Theme { index: 0, tint: 0 }, second: FormatColor::Theme { index: 4, tint: -16_384 }, style: Style::Vertical, variant: 1 };
+    edit(ChartEdit::Look { part: Some(Part::PlotArea), look: Look::Blend(theme) }).unwrap();
+    assert!(edit(ChartEdit::Look { part: Some(Part::Title), look: Look::Blend(ColorBlend { variant: 5, ..theme }) }).is_err());
+    assert!(edit(ChartEdit::Look { part: Some(Part::Title), look: Look::Blend(ColorBlend { first: FormatColor::Automatic, ..theme }) }).is_err());
+    let axis = read_objects(&connection, sheet).charts[0].design.as_ref().unwrap().axes[0].id;
+    assert!(edit(ChartEdit::Look { part: Some(Part::Axis(axis)), look: Look::Blend(theme) }).is_err(), "a line has no inside");
+
+    let read = |of: &_, sheet: Sheet, row: u32| {
+        let cell = Key(sheet.0, sheet.1, row, 9);
+        ask(of, query::CellFormatFor { areas: vec![Area(cell, cell)], active: cell }).common
+    };
+    let mut bytes = Vec::new();
+    session.borrow_mut().save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+    let (_, second, there) = open(bytes);
+    let again = port(&second);
+    assert_eq!(picture(&again, there), picture(&connection, sheet), "saved and opened again");
+    let look = |of: &_, sheet| read_objects(of, sheet).drawings[0].appearance.clone().unwrap().gradient;
+    assert!(look(&connection, sheet).is_some());
+    assert_eq!(look(&again, there), look(&connection, sheet));
+    for (index, blend) in blends.iter().enumerate() {
+        for (of, sheet) in [(&connection, sheet), (&again, there)] {
+            // What a file can't tell apart is said the first way: from the second color and back is from the first with the colors changed over.
+            let there = blend.variant == 4 && blend.style != Style::FromCorner || blend.variant == 2 && blend.style == Style::FromCenter;
+            let expected = if there { ColorBlend { first: blend.second, second: blend.first, variant: blend.variant - 1, ..*blend } } else { *blend };
+            assert_eq!(read(of, sheet, index as u32 + 1).blend, Some(expected));
+        }
+    }
+    // A plain color takes its place, and No Color takes it away.
+    let fill = |fill_color| run(ModelChange::FormatCells { areas: vec![Area(at(1, 9), at(1, 9))], format: Box::new(CellFormatting { fill_color: Some(fill_color), ..Default::default() }) }).unwrap();
+    fill(blue);
+    let held = read(&connection, sheet, 1);
+    assert_eq!((held.blend, held.fill_color), (None, Some(blue)));
+    connection.run(Operation::Undo).unwrap();
+    assert_eq!(read(&connection, sheet, 1).blend, Some(blends[0]));
+    fill(FormatColor::Automatic);
+    assert_eq!(read(&connection, sheet, 1).blend, None);
+}

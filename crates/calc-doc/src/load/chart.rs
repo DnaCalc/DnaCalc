@@ -2236,6 +2236,10 @@ fn paint_part(paint: &mut calc_doc_model::ChartPaint, rest: &[&str], element: &X
                 }
                 ([], "lin") => gradient.angle = Some(number("ang").unwrap_or(0)),
                 ([], "path") => gradient.path = true,
+                (["path"], "fillToRect") => {
+                    let sides = ["l", "t", "r", "b"].map(|side| number(side).map_or(0, i32::unsigned_abs));
+                    gradient.focus = Some(sides).filter(|sides| *sides != [50_000; 4]);
+                }
                 _ => {}
             }
         }

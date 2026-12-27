@@ -183,8 +183,10 @@ pub struct PaintView {
 pub struct GradientView {
     /// Where each color stands, from 0 to 1.
     pub stops: Vec<(f64, String)>,
-    /// Its direction in degrees, clockwise from the right; `None` runs from the middle outward.
+    /// Its direction in degrees, clockwise from the right; `None` runs from `focus` outward.
     pub angle: Option<f64>,
+    /// Where one without a direction begins, in parts of the width and the height.
+    pub focus: (f64, f64),
     /// No gradient but a pattern of this preset (`a:pattFill prst`), in the first color on the second.
     pub pattern: Option<String>,
 }
@@ -630,7 +632,10 @@ impl HostState {
                     }).collect();
                 stops.sort_by(|a, b| a.0.total_cmp(&b.0));
                 let angle = (!gradient.path).then(|| f64::from(gradient.angle.unwrap_or(0)) / 60_000.);
-                (stops.len() > 1).then_some(GradientView { stops, angle, pattern: gradient.pattern.clone() })
+                // The middle of the rectangle that the colors begin at.
+                let [left, top, right, bottom] = gradient.focus.unwrap_or([50_000; 4]).map(|side| f64::from(side) / 100_000.);
+                let focus = ((left + 1. - right) / 2., (top + 1. - bottom) / 2.);
+                (stops.len() > 1).then_some(GradientView { stops, angle, focus, pattern: gradient.pattern.clone() })
             }),
             opacity: paint.alpha.map(|alpha| f64::from(alpha.min(100_000)) / 100_000.),
             no_fill: paint.no_fill,

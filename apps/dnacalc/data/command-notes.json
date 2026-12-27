@@ -211,6 +211,7 @@
   "classic.select-paste-special-values": "With Paste Special open, picks its Values choice. Refused when the dialog is not open.",
   "classic.set-print-area": "Makes the selection the print area of the active sheet.",
   "classic.set-tab-color": "Gives the sheet's tab the colour in the argument: #RRGGBB, or automatic for none.",
+  "classic.shape-gradient": "Fills the selected shapes, or the chosen part of a chart, with two colors that run into each other.",
   "classic.shape-fill-colors": "Gives the selected shapes a fill in any color, or none.",
   "classic.shape-outline-colors": "Gives the outline of the selected objects any color, or none.",
   "classic.sheet-options": "Opens Page Setup on its Sheet tab.",

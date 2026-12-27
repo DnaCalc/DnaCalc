@@ -91,6 +91,7 @@ mod shape_links;
 mod note_shapes;
 mod sought_formats;
 mod shape_looks;
+pub(crate) use shape_looks::two_colours;
 mod shape_styles;
 mod sparkline_groups;
 pub(crate) mod object_clipboard;

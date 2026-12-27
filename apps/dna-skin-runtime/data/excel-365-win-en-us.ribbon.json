@@ -4777,6 +4777,13 @@
   "ArrowStyleGallery": {
    "kind": "menu"
   },
+  "GradientGallery": {
+   "kind": "menu"
+  },
+  "ShapeFillMoreGradientsDialog": {
+   "kind": "button",
+   "command": "classic.shape-gradient"
+  },
   "ObjectFillMoreColorsDialog": {
    "kind": "button",
    "command": "classic.shape-fill-colors"
@@ -7545,7 +7552,13 @@
           },
           {
            "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeFillColorPicker.GradientGallery",
-           "ref": "GradientGallery"
+           "ref": "GradientGallery",
+           "children": [
+            {
+             "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeFillColorPicker.GradientGallery.ShapeFillMoreGradientsDialog",
+             "ref": "ShapeFillMoreGradientsDialog"
+            }
+           ]
           },
           {
            "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeFillColorPicker.ShapeFillTextureGallery",
@@ -7869,7 +7882,13 @@
           },
           {
            "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeFillColorPicker.GradientGallery",
-           "ref": "GradientGallery"
+           "ref": "GradientGallery",
+           "children": [
+            {
+             "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeFillColorPicker.GradientGallery.ShapeFillMoreGradientsDialog",
+             "ref": "ShapeFillMoreGradientsDialog"
+            }
+           ]
           },
           {
            "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeFillColorPicker.ShapeFillTextureGallery",
