@@ -727,6 +727,10 @@ impl Descriptor {
     pub fn ty(&self, id: InterfaceId) -> &TypeInfo {
         &self.types[id.0 as usize]
     }
+    /// The number of the first item of a collection: zero for `Watches` (Excel 16.0.20729), and one for the others.
+    pub fn first_item(&self, id: InterfaceId) -> i32 {
+        i32::from(self.ty(id).name != "Watches")
+    }
     /// Iterate over type IDs and declarations in descriptor order.
     pub fn types(&self) -> impl Iterator<Item = (InterfaceId, &TypeInfo)> {
         self.types.iter().enumerate().map(|(i, ty)| (InterfaceId(i as u32), ty))

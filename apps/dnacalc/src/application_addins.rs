@@ -396,7 +396,6 @@ impl ApplicationAddins {
 
     /// Whether the native add-ins' threads queued macros (Excel-DNA's QueueAsMacro).
     pub(crate) fn has_queued_macros(&self) -> bool {
-        self.take_messages();
         #[cfg(any(target_os = "linux", windows))]
         if let Some(host) = &self.native {
             return host.native().has_queued_macros();
@@ -477,17 +476,27 @@ impl ApplicationAddins {
     }
 
     /// The add-ins' other threads reach this one through window messages on Windows.
-    fn take_messages(&self) {
+    pub(crate) fn take_messages(&self) {
         #[cfg(windows)]
         if self.shell.is_some() {
             calc_platform_desktop::pump_pending();
         }
     }
 
+    /// [`Self::take_messages`] with `session` lent to the add-ins: PyXLL formats the cells of a function when such a
+    /// message arrives.
+    pub(crate) fn take_messages_on(&self, session: &mut calc_host::HostSession) {
+        #[cfg(windows)]
+        if let Some(bound) = self.objects_of(session.host().skin_stamp().workbook.0) {
+            return bound.model.with_event_session(session, false, || self.take_messages());
+        }
+        let _ = session;
+        self.take_messages();
+    }
+
     /// What the native add-ins sent back since the last turn: asynchronous returns, and the RTD
     /// updates (only those an evaluation in progress may see while `evaluating`).
     pub(crate) fn poll(&self, evaluating: bool) -> Polled {
-        self.take_messages();
         #[cfg(any(target_os = "linux", windows))]
         if let Some(host) = &self.native {
             return Polled {

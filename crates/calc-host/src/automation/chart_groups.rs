@@ -282,13 +282,20 @@ impl WorkbookAutomation {
         for member in ["FormulaR1C1", "FormulaLocal", "FormulaR1C1Local"] {
             on("Series", member, Get, |m, t, c| {
                 no_args(c)?;
-                m.series_formula_in(t, c)?;
-                let formula = m.invoke_named(t, "Formula", Get, &[])?;
-                if !c.member.name.contains("R1C1") { Ok(formula) } else { m.series_notation(&text_arg(&formula)?, c, false).map(|text| AutoValue::text(&text)) }
+                m.series_at(t)?;
+                let mut formula = text_arg(&m.invoke_named(t, "Formula", Get, &[])?)?;
+                if c.member.name.contains("R1C1") {
+                    formula = m.series_notation(&formula, c, false)?;
+                }
+                let region = m.metadata()?.formats.profile.filter(|_| c.member.name.ends_with("Local"));
+                Ok(AutoValue::text(&super::local_text::shown(region, formula)))
             });
             on("Series", member, Put, |m, t, c| {
-                m.series_formula_in(t, c)?;
+                m.series_at(t)?;
                 let mut formula = text_arg(one(c)?)?;
+                if c.member.name.ends_with("Local") {
+                    formula = m.formula_of_region(&formula)?;
+                }
                 if c.member.name.contains("R1C1") {
                     formula = m.series_notation(&formula, c, true)?;
                 }
@@ -303,16 +310,6 @@ impl WorkbookAutomation {
             m.add_series(t, c, None, None, ChartSeriesSource::Literal(one))
         });
         on("SeriesCollection", "Add", Method, Self::series_add);
-    }
-
-    /// A series formula in the language of the region: refused where that has other names or separators.
-    fn series_formula_in(&self, target: &ObjectRef, call: &Call<'_>) -> Result<(), AutoError> {
-        self.series_at(target)?;
-        let profile = self.read_host(target, |session, _, _| Ok(session.host().entry_environment().profile))?;
-        if call.member.name.ends_with("Local") && !super::formula::local_formula_syntax_is_invariant(profile) {
-            return Err(AutoError::not_modelled(format!("{} for this language or separators", call.label()), OWNER));
-        }
-        Ok(())
     }
 
     /// `=SERIES(...)` with its references in the other notation; texts and array constants stay.

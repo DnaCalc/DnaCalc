@@ -28,6 +28,10 @@ pub fn print_references(
     sheet: SheetId,
     text: &str,
 ) -> Result<Vec<GridArea>, String> {
+    references(host, sheet, text, 128)
+}
+/// The same for a union of at most `most` references.
+pub(crate) fn references(host: &HostState, sheet: SheetId, text: &str, most: usize) -> Result<Vec<GridArea>, String> {
     let mut quoted = false;
     let mut start = 0;
     let mut tokens = Vec::new();
@@ -40,7 +44,7 @@ pub fn print_references(
         }
     }
     tokens.push(&text[start..]);
-    if quoted || tokens.len() > 128 {
+    if quoted || tokens.len() > most {
         return Err("Print ranges need at most 128 references on this worksheet (dc-971p)".into());
     }
     let origin = CellKey::new(sheet, 1, 1).map_err(|e| e.to_string())?;

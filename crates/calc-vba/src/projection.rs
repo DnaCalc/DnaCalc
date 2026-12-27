@@ -820,6 +820,7 @@ fn takes_object(interface: InterfaceId, member: &Member) -> bool {
     match Descriptor::get().ty(interface).name.as_str() {
         "Series" => matches!(member.name.as_str(), "Values" | "XValues"),
         "IconSetCondition" => member.name == "IconSet",
+        "Watches" => matches!(member.name.as_str(), "Add" | "Item" | "_Default"),
         _ => false,
     }
 }
@@ -1216,8 +1217,8 @@ impl ModelObject {
             }
             return Ok(items);
         }
-        // The controls, pages and tabs of a form count from 0.
-        let first = i32::from(!of_forms(self.object.interface));
+        // The controls, pages and tabs of a form count from 0, and so do the watches.
+        let first = if of_forms(self.object.interface) { 0 } else { d.first_item(self.object.interface) };
         for i in first..first + count {
             items.push(self.collection_item(i)?);
         }

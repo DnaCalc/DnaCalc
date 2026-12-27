@@ -3473,7 +3473,7 @@ fn name_r1c1_formula_uses_the_stored_definition_origin() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn name_refers_to_local_requires_supported_formula_syntax() {
+fn name_refers_to_local_has_the_regions_separators() {
     let (_, model) = setup_session(
         HostSession::open(
             Arc::new(MemorySource::new(blank_package())),
@@ -3495,11 +3495,9 @@ fn name_refers_to_local_requires_supported_formula_syntax() {
         vec![AutoValue::text("LocalTotal"), AutoValue::text("=SUM(1.5,2)")],
     ).unwrap());
     assert_eq!(text(&model, &name, "RefersTo"), "=SUM(1.5,2)");
+    // The region's separators, with English function names (Excel 16.0.20729, 27 December 2026).
     for property in ["RefersToLocal", "RefersToR1C1Local"] {
-        assert!(matches!(
-            invoke(&model, &name, property, vec![]),
-            Err(AutoError::NotModelled { what, .. }) if what.contains("language or separators")
-        ));
+        assert_eq!(text(&model, &name, property), "=SUM(1,5;2)");
     }
 }
 
@@ -3719,8 +3717,14 @@ fn dc_xepkm__range_value_is_a_currency_where_the_format_holds_the_regions_symbol
             .unwrap(),
         )
     };
-    let put = |model: &WorkbookAutomation, cell: &ObjectRef, member, value| {
-        invoke_kind(model, cell, member, InvokeKind::Put, vec![value])
+    // The program that asked Excel said South Africa's locale with each call, so `$` is no currency of the region for it.
+    let call = |model: &WorkbookAutomation, cell: &ObjectRef, member, kind, args| {
+        let member = Descriptor::get().member(cell.interface, member, kind).unwrap();
+        model.invoke(cell, &Call { interface: cell.interface, member, args, lcid: 0x1C09 })
+    };
+    let put = |model: &WorkbookAutomation, cell: &ObjectRef, member, value| call(model, cell, member, InvokeKind::Put, vec![value]);
+    let format_of = |model: &WorkbookAutomation, cell: &ObjectRef| {
+        call(model, cell, "NumberFormat", InvokeKind::Get, vec![]).unwrap().as_text().unwrap()
     };
     let (_host, model) = open(LocaleId::EnZa);
     let cell = range(&model, "A1");
@@ -3768,7 +3772,7 @@ fn dc_xepkm__range_value_is_a_currency_where_the_format_holds_the_regions_symbol
     put(&model, &written, "Value", AutoValue::Currency(1_234_567)).unwrap();
     assert_e6(invoke(&model, &written, "Value2", vec![]), &Ok(AutoValue::R8(123.46)));
     assert_e6(invoke(&model, &written, "Value", vec![]), &Ok(AutoValue::Currency(1_234_600)));
-    assert_eq!(text(&model, &written, "NumberFormat"), plain);
+    assert_eq!(format_of(&model, &written), plain);
     let dollars = range(&model, "D1");
     put(&model, &dollars, "NumberFormat", AutoValue::text("$#,##0.00")).unwrap();
     put(&model, &dollars, "Value", AutoValue::Currency(1_234_567)).unwrap();
@@ -3796,9 +3800,16 @@ fn dc_xepkm__range_value_is_a_currency_where_the_format_holds_the_regions_symbol
             put(model, &cell, "NumberFormat", AutoValue::text("@")).unwrap();
             put(model, &cell, "Value", AutoValue::Currency(units)).unwrap();
             assert_eq!(text(model, &cell, "Value2"), shown);
-            assert_eq!(text(model, &cell, "NumberFormat"), format);
+            assert_eq!(format_of(model, &cell), format);
         }
     }
+
+    // A macro's `$` is the region's currency.
+    let macros = range(&model, "G1");
+    invoke_kind(&model, &macros, "NumberFormat", InvokeKind::Put, vec![AutoValue::text("$#,##0.00")]).unwrap();
+    put(&model, &macros, "Value2", AutoValue::R8(1.5)).unwrap();
+    assert_e6(invoke(&model, &macros, "Value", vec![]), &Ok(AutoValue::Currency(15_000)));
+    assert_eq!((text(&model, &macros, "NumberFormat").as_str(), format_of(&model, &macros).as_str()), ("$#,##0.00", "R#,##0.00"));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

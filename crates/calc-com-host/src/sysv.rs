@@ -1132,7 +1132,8 @@ impl SysvProjection {
             }
         }
         let there = f64::from(wanted) <= self.count(collection)?;
-        there.then(|| self.ask(collection, "Item", Some(wanted))).transpose()
+        let place = wanted - 1 + Descriptor::get().first_item(collection.interface);
+        there.then(|| self.ask(collection, "Item", Some(place))).transpose()
     }
 }
 

@@ -239,6 +239,11 @@ impl WorkbookAutomation {
             Self::put_max_change,
         );
         handlers.on("Workbook", "Date1904", InvokeKind::Get, Self::get_date1904);
+        handlers.on("Workbook", "Date1904", InvokeKind::Put, |m, _, c| {
+            let [value] = c.args.as_slice() else { return Err(geometry::bad_count()) };
+            m.settle_setting("Workbook.Date1904", crate::SessionCommand::SetDate1904(geometry::boolean(value)?))?;
+            Ok(AutoValue::Empty)
+        });
         handlers.on(
             "Application",
             "InchesToPoints",
@@ -663,7 +668,7 @@ impl WorkbookAutomation {
         })
     }
 
-    /// `Workbook.Date1904`: the date system the loaded file declares.
+    /// `Workbook.Date1904`: whether the workbook counts its dates from 1904.
     fn get_date1904(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
         excel_no_args(call)?;
         let value = self.session_read(

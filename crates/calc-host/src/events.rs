@@ -1038,8 +1038,9 @@ impl HostSession {
 
     pub(crate) fn take_worksheet_change_undo(&mut self) -> UndoChange {
         let enabled = self.workbook_events_enabled();
+        let nothing = self.history.undo_depth() == 0;
         let Some(change) = &mut self.workbook_events.active_change else {
-            return UndoChange::Unsupported;
+            return if nothing { UndoChange::Unavailable } else { UndoChange::Unsupported };
         };
         if change.ingress == CommandIngress::Automation || change.discard_history {
             change.discard_history = true;
