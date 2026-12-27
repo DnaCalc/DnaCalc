@@ -688,11 +688,11 @@ mod tests {
         assert_eq!(after("#6;;;;;;|#16;;;;;LIST;", &[&row])[..2], [number(3.), text("Broil")]);
     }
 
-    /// The dialog box of the Generic sample in Excel's SDK has texts in every cell, and no places inside its groups.
+    /// A box may have texts in every cell, and no places inside its groups.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn items_without_a_place_stand_below_each_other_in_their_group() {
-        let rows = ";;;494;210;Sample;|1;330;174;88;;OK;|14;305;15;154;73;&College;|11;;;;;;1|12;;;;;&One;1|12;;;;;R&&D;|6;19;29;251;;;|13;19;60;;;&Tick;0";
+        let rows = ";;;420;240;Sample;|1;300;200;80;;OK;|14;250;20;150;80;&Kind;|11;;;;;;1|12;;;;;&One;1|12;;;;;R&&D;|6;20;30;200;;;|13;20;70;;;&Tick;0";
         let dialog = Dialog::new(&table(rows), list, &Fixed, false).unwrap();
         let form: Json = serde_json::from_str(&dialog.form()).unwrap();
         let controls = form["form"]["controls"].as_array().unwrap();
