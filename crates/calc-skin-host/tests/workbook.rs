@@ -7943,7 +7943,7 @@ fn dc_zjsg_6__trendlines_and_error_bars_are_changed_after_they_are_made() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_zjsg_6__a_chart_and_its_parts_take_colors_lines_and_styles() {
     use base64::Engine as _;
-    use calc_skin::{ChartLook as Look, ChartPart as Part, FormatColor, LineDash};
+    use calc_skin::{ChartLook as Look, ChartPart as Part, FormatColor, LegendPlace, LineDash, PartColor};
     let (host, sheet) = workbook();
     let at = |row, column| Key(sheet.0, sheet.1, row, column);
     let connection = port(&host);
@@ -8018,6 +8018,61 @@ fn dc_zjsg_6__a_chart_and_its_parts_take_colors_lines_and_styles() {
         assert_eq!(picture(), whole, "{part:?}");
     }
     assert!(edit(ChartEdit::Look { part: Some(Part::Axis(flat)), look: Look::Fill(red) }).is_err(), "a line has no inside");
+    // Format Chart Element: what each part looks like is known, changes in one step, and each piece of it can be
+    // automatic again.
+    edit(ChartEdit::Lines(calc_skin::ChartLines::Drop)).unwrap();
+    edit(ChartEdit::DataTable(Some(true))).unwrap();
+    edit(ChartEdit::Gridlines { axis: calc_skin::ChartSide::Vertical, minor: true, shown: true }).unwrap();
+    let (more, looks) = (picture(), || chart().design.unwrap().looks);
+    let made = looks();
+    let gridlines = |minor| Some(Part::Gridlines { axis: upright, minor });
+    let known: Vec<_> = made.iter().map(|look| (look.part, look.fill.is_some())).collect();
+    assert_eq!(known, [
+        (None, true), (Some(Part::PlotArea), true), (Some(Part::Title), true), (Some(Part::Legend), true), (Some(Part::AxisTitle(upright)), true),
+        (Some(Part::DataTable), false), (gridlines(false), false), (gridlines(true), false), (Some(Part::DropLines), false), (Some(Part::UpDownBars), true),
+    ]);
+    for was in &made {
+        let (part, inside) = (was.part, was.fill.is_some());
+        assert_eq!((was.fill.is_none_or(|fill| fill == PartColor::Automatic), was.line), (true, PartColor::Automatic), "{part:?}");
+        let blue = Some(FormatColor::Rgb([1, 2, 0xC4]));
+        let mut wanted = vec![Look::Outline(blue), Look::OutlineWidth(9), Look::OutlineDash(LineDash::LgDash)];
+        wanted.extend(inside.then_some(Look::Fill(red)));
+        edit(ChartEdit::PartFormat { part, looks: wanted, legend: None }).unwrap_or_else(|refused| panic!("{part:?}: {refused:?}"));
+        let now = looks().into_iter().find(|look| look.part == part).unwrap();
+        assert_eq!(now, calc_skin::ChartPartLook {
+            part,
+            fill: inside.then_some(PartColor::Solid([0xC1, 2, 3])),
+            line: PartColor::Solid([1, 2, 0xC4]),
+            width: Some("2.25".into()),
+            dash: Some(LineDash::LgDash),
+        });
+        let mut back = vec![Look::OutlineAutomatic, Look::OutlineWidthAutomatic, Look::OutlineDash(LineDash::Solid)];
+        back.extend(inside.then_some(Look::FillAutomatic));
+        edit(ChartEdit::PartFormat { part, looks: back, legend: None }).unwrap();
+        assert_eq!(picture(), more, "{part:?} looks as it did at first");
+        assert_eq!(looks().iter().find(|look| look.part == part), Some(was));
+        edit(ChartEdit::PartFormat { part, looks: vec![Look::Outline(None)], legend: None }).unwrap();
+        assert_eq!(looks().iter().find(|look| look.part == part).unwrap().line, PartColor::None);
+        for _ in 0..3 {
+            undo();
+        }
+        assert_eq!(picture(), more, "each was one step: {part:?}");
+    }
+    let format = |place, over| edit(ChartEdit::PartFormat { part: Some(Part::Legend), looks: vec![Look::Fill(red)], legend: Some((place, over)) });
+    format(LegendPlace::Left, true).unwrap();
+    let design = chart().design.unwrap();
+    assert_eq!((design.legend, design.legend_over), (Some(LegendPlace::Left), true));
+    let over = picture();
+    undo();
+    format(LegendPlace::Left, false).unwrap();
+    assert_ne!(picture(), over, "a legend beside the plot takes room");
+    undo();
+    assert_eq!(picture(), more);
+    edit(ChartEdit::PartFormat { part: gridlines(false), looks: vec![Look::Fill(red)], legend: None }).unwrap_err();
+    for _ in 0..3 {
+        undo();
+    }
+    assert_eq!(picture(), whole);
     // A color of the theme stays one: darker by half.
     edit(ChartEdit::Look { part: None, look: Look::Fill(Some(FormatColor::Theme { index: 4, tint: -16_384 })) }).unwrap();
     assert_ne!(picture(), whole);

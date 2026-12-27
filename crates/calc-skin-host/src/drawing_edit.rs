@@ -69,6 +69,10 @@ pub(crate) fn blend(blend: &ColorBlend) -> Result<calc_doc_model::ShapeGradient,
         .ok_or_else(|| excel("Choose a variant from 1 to 4."))
 }
 
+pub(crate) const DASHES: [LineDash; 8] = [
+    LineDash::Solid, LineDash::SysDot, LineDash::SysDash, LineDash::Dash, LineDash::DashDot, LineDash::LgDash, LineDash::LgDashDot, LineDash::LgDashDotDot,
+];
+
 /// The name DrawingML gives a preset dash.
 pub(crate) fn dash_name(dash: LineDash) -> &'static str {
     match dash {
