@@ -6,6 +6,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 const FILE: &str = "macro-editor";
+/// The folder beside this program in which its installer puts DNA Kode.
+pub const DNA_KODE: &str = "DnaKode";
+/// CalcVBA's programs beside this one, and how editors are told where they are. An editor has to use the same ones: they
+/// share the text as it is typed, and a debugger of another version may not find a running macro.
+const TOOLS: [(&str, &str); 2] = [("CALCVBA_SERVICE", "calcvba-service.exe"), ("CALCVBA_CLI", "calcvba-cli.exe")];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Editor(PathBuf);
@@ -25,7 +30,7 @@ pub fn choose(settings: &Path, program: PathBuf) -> Result<Editor, String> {
     Ok(Editor(program))
 }
 
-/// DNA Kode beside this program or on the PATH.
+/// DNA Kode as it was installed with this program, beside it, or on the PATH.
 pub fn dna_kode() -> Option<Editor> {
     if !cfg!(windows) {
         return None;
@@ -34,6 +39,7 @@ pub fn dna_kode() -> Option<Editor> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     beside
         .into_iter()
+        .flat_map(|folder| [folder.join(DNA_KODE), folder])
         .chain(std::env::split_paths(&path))
         .map(|folder| folder.join("DnaKode.IDE.exe"))
         .find(|program| program.is_file())
@@ -62,6 +68,9 @@ impl Editor {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
+        if let Some(own) = std::env::current_exe().ok().as_deref().and_then(Path::parent) {
+            start.envs(tools(own, |name| std::env::var_os(name).is_some()));
+        }
         #[cfg(windows)]
         {
             // No console window for an editor's .cmd file.
@@ -75,9 +84,28 @@ impl Editor {
     }
 }
 
+/// What an editor is told of CalcVBA's programs in `folder`, where the person has not said it already.
+fn tools(folder: &Path, said: impl Fn(&str) -> bool) -> Vec<(&'static str, PathBuf)> {
+    let there = TOOLS.map(|(variable, program)| (variable, folder.join(program)));
+    there.into_iter().filter(|(variable, program)| !said(variable) && program.is_file()).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_editor_is_told_of_calcvbas_programs_unless_the_person_named_others() {
+        let folder = std::env::temp_dir().join(format!("dnacalc-tools-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        assert_eq!(tools(&folder, |_| false), []);
+        for (_, program) in TOOLS {
+            std::fs::write(folder.join(program), "").unwrap();
+        }
+        assert_eq!(tools(&folder, |_| false).len(), 2);
+        assert_eq!(tools(&folder, |name| name == "CALCVBA_SERVICE"), [("CALCVBA_CLI", folder.join("calcvba-cli.exe"))]);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 
     #[test]
     fn the_chosen_editor_is_kept_while_it_is_installed_and_dna_kode_gets_the_project_file() {
