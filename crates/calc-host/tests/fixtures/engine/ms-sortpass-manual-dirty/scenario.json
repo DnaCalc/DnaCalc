@@ -1,0 +1,51 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-sortpass-manual-dirty",
+  "shape": [
+    "sortpass"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.range.sort",
+    "section": "Range.Sort",
+    "statement": "The sort key identifies the field that determines row order. Order and header handling are separate parameters."
+  },
+  "description": "Edit the last key in manual mode and sort before recalculating a positional reader. Repeat the sort and calculate just the reader.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Key",
+          "B1": "Label",
+          "A2": 1,
+          "A3": 2,
+          "A4": 3,
+          "A5": 4,
+          "B2": "a",
+          "B3": "b",
+          "B4": "c",
+          "B5": "d",
+          "H1": "=H1+1",
+          "E1": "=A2*10+A5"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.000001
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A5",0],
+    ["sort","Grid!A1:B5",1,"asc",true],
+    ["sort","Grid!A1:B5",1,"asc",true],
+    ["calculate-range","Grid!E1"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

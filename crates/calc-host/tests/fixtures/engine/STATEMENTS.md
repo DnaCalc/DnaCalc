@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **627 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **638 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 627 or select a group](#run-from-the-repository-root).
+[Run all 638 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -54,6 +54,32 @@ This snapshot covers the first 429 workbooks on 28 December 2026. Only the cases
 | An old array formula that reads its own cells | Its elements are worked out one after the other, so a running total over itself is no circle. | `creator-cse-sequence*`, `creator-cse-lag-two` |
 
 ## Further experiments
+
+### Which sorts advance the counter?
+
+[Four tied keys](ms-sortpass-ties/scenario.json) leave the distinct row labels in place. The Excel counter still runs from 5 to 9 across four sorts. DNA Calc stays at 5. Sorting [another sheet](ms-sortpass-other/scenario.json) also exposes a difference even though the sheet containing the counter has no reference to the sorted sheet.
+
+Three controls narrow the result. With [a header and one data row](ms-sortpass-single/scenario.json), neither counter advances during sorting. Both [manual mode](ms-sortpass-manual/scenario.json) and [editing a key before sorting in manual mode](ms-sortpass-manual-dirty/scenario.json) agree. Across the batch all 41 differing readings are the counter H1. The ordinary position readers, subtotals and lookup results agree.
+
+```text
+cargo xtask scenario --case ms-sortpass-ties --case ms-sortpass-single --case ms-sortpass-other --out target/tied-sort
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 11 workbooks and 87 states. Of 207 formula readings, 166 matched and 41 differed. A fresh Excel session reproduced all 77 states in 10 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / Range.Sort](https://learn.microsoft.com/en-us/office/vba/api/excel.range.sort) | [ms-sortpass-blank](ms-sortpass-blank/scenario.json) | Clear one sort key, repeat each direction, then restore a number at the final position. | 7 | 0 |
+| [Microsoft / Range.Sort](https://learn.microsoft.com/en-us/office/vba/api/excel.range.sort) | [ms-sortpass-filtered](ms-sortpass-filtered/scenario.json) | Sort after filtering out small keys. Compare positions, subtotal and pass count when removing the filter. | 5 | 0 |
+| [Microsoft / Range.Sort](https://learn.microsoft.com/en-us/office/vba/api/excel.range.sort) | [ms-sortpass-fixed](ms-sortpass-fixed/scenario.json) | Replace the iterative counter with ordinary formulas. Use the sorted order as the only input to a joined string and a lookup. | 0 | 0 |
+| [Microsoft / Range.Sort](https://learn.microsoft.com/en-us/office/vba/api/excel.range.sort) | [ms-sortpass-hidden](ms-sortpass-hidden/scenario.json) | Hide a row by hand before reversing the order. Read the first label and both subtotal codes before revealing the row. | 5 | 0 |
+| [Microsoft / Range.Sort](https://learn.microsoft.com/en-us/office/vba/api/excel.range.sort) | [ms-sortpass-manual](ms-sortpass-manual/scenario.json) | Repeat an unchanged sort in manual mode, calculate, then reverse twice before returning to automatic mode. | 0 | 0 |
+| [Microsoft / Range.Sort](https://learn.microsoft.com/en-us/office/vba/api/excel.range.sort) | [ms-sortpass-manual-dirty](ms-sortpass-manual-dirty/scenario.json) | Edit the last key in manual mode and sort before recalculating a positional reader. Repeat the sort and calculate just the reader. | 0 | 0 |
+| [Microsoft / Range.Sort](https://learn.microsoft.com/en-us/office/vba/api/excel.range.sort) | [ms-sortpass-other](ms-sortpass-other/scenario.json) | Sort an unrelated worksheet of constants. Observe a counter on a separate sheet. | 6 | 0 |
+| [Microsoft / Range.Sort](https://learn.microsoft.com/en-us/office/vba/api/excel.range.sort) | [ms-sortpass-repeat-key](ms-sortpass-repeat-key/scenario.json) | Sort by different columns that produce the same row order. Then reverse the second key and repeat. | 6 | 0 |
+| [Microsoft / Range.Sort](https://learn.microsoft.com/en-us/office/vba/api/excel.range.sort) | [ms-sortpass-single](ms-sortpass-single/scenario.json) | Use a header and a single data row. Neither direction can move any data. | 0 | 0 |
+| [Microsoft / Range.Sort](https://learn.microsoft.com/en-us/office/vba/api/excel.range.sort) | [ms-sortpass-ties](ms-sortpass-ties/scenario.json) | Sort four equal numeric keys. Reverse the sort twice with distinct labels making any row movement visible. | 6 | 0 |
+| [Microsoft / Range.Sort](https://learn.microsoft.com/en-us/office/vba/api/excel.range.sort) | [ms-sortpass-value-key](ms-sortpass-value-key/scenario.json) | A formula reads the first sorted key. Compare it with a position-independent total and the counter. | 6 | 0 |
 
 ### Extending a calculated column over existing data
 
@@ -1251,7 +1277,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 627 cases against saved Excel readings.
+# Replay all 638 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 129 cases from other implementations and conformance reports.
