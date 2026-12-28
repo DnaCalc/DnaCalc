@@ -750,7 +750,9 @@ pub(crate) fn invalidated(
         WorkbookQuery::PivotFreshness { .. } => authored || recalculated,
         WorkbookQuery::CalcState => true,
         WorkbookQuery::CalcChanges | WorkbookQuery::CalcIteration | WorkbookQuery::CalcExecution => recalculated,
-        WorkbookQuery::Responses { .. } => authored || recalculated || rtd_changed,
+        WorkbookQuery::Responses { .. } | WorkbookQuery::Trials { .. } => authored || recalculated || rtd_changed,
+        WorkbookQuery::Drivers { .. } => authored || recalculated,
+        WorkbookQuery::ScenarioCases { .. } => authored,
         WorkbookQuery::Rules { .. } => authored || recalculated,
     }
 }
@@ -2339,6 +2341,15 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                 })
             }).collect::<Result<Vec<_>, Refusal>>()?;
             query::ResponsesOf::encode(&answers)?
+        }
+        WorkbookQuery::Drivers { scope } => {
+            query::DriversOf::encode(&crate::what_if::drivers(state, scope, &mut meter)?)?
+        }
+        WorkbookQuery::Trials { states, results } => {
+            query::TrialsOf::encode(&crate::what_if::trials(host, states, results, &mut meter)?)?
+        }
+        WorkbookQuery::ScenarioCases { sheet } => {
+            query::ScenarioCasesOf::encode(&crate::what_if::cases(state, *sheet, &mut meter)?)?
         }
         WorkbookQuery::ViewPart => {
             let part = host.model().view_part();

@@ -5754,6 +5754,17 @@ fn schedule(
     })
 }
 
+/// The formulas of circular references among `roots` and what they reach, by what their formulas name.
+pub(crate) fn cyclic(
+    state: &EngineState,
+    inputs: &ModelRoot,
+    roots: BTreeSet<NodeId>,
+    areas: &dyn Fn(NodeId) -> Vec<GridArea>,
+) -> BTreeSet<NodeId> {
+    // Without a limit a closure is never too large.
+    schedule(state, inputs, roots, None, areas, None, None, false).map(|scheduled| scheduled.cyclic).unwrap_or_default()
+}
+
 /// Whether one of the placed references of `reader` reads the cell `anchor` or a cell of `areas`.
 fn placed_reads(
     state: &EngineState,

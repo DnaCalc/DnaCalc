@@ -1430,6 +1430,11 @@ fn prepare_one(
                     let change = save_scenario(state, scenario, ScenarioCells::Areas(areas), &mut edits)?;
                     scenario_changes.push(change);
                 }
+                ModelChange::SaveScenarioValues { scenario, values } => {
+                    require_current_model(request, base.model)?;
+                    let change = save_scenario(state, scenario, ScenarioCells::Values(values), &mut edits)?;
+                    scenario_changes.push(change);
+                }
                 ModelChange::EditScenario { scenario, change } => {
                     require_current_model(request, base.model)?;
                     scenario_changes.extend(edit_scenario(state, scenario, change, &mut edits)?);
@@ -3616,6 +3621,7 @@ fn literal_target(session: &HostSession, at: CellKey) -> Result<(), Refusal> {
 enum ScenarioCells<'a> {
     Bindings(&'a [Bound]),
     Areas(&'a [Area]),
+    Values(&'a [(Key, RawValue)]),
 }
 
 fn scenario_records(state: &State, sheet: Sheet, edits: &[CellEdit]) -> Result<(SheetId, WorksheetScenarios), Refusal> {
@@ -3662,6 +3668,9 @@ fn edit_scenario(state: &State, scenario: &ScenarioRef, change: &ScenarioChange,
         ScenarioChange::Remove => {
             records.entries.remove(i);
         }
+        ScenarioChange::Values { values } => {
+            records.entries[i].inputs = scenario_inputs(state, id, given_values(values)?)?.0;
+        }
     }
     let records = (!records.entries.is_empty()).then_some(records);
     edits.push(CellEdit::Scenarios { sheet: id, records });
@@ -3684,6 +3693,7 @@ fn save_scenario(
         return Err(invalid("A scenario with that name already exists on the worksheet"));
     }
     let mut cells = BTreeSet::new();
+    let mut given = None;
     let invalid_count = || invalid("Choose 1–32 changing cells on the worksheet");
     match source {
         ScenarioCells::Bindings(inputs) => {
@@ -3711,16 +3721,41 @@ fn save_scenario(
                 }
             }
         }
+        ScenarioCells::Values(values) => given = Some(given_values(values)?),
     }
-    if !(1..=32).contains(&cells.len()) {
-        return Err(invalid_count());
+    let current = || cells.into_iter().map(|at| (at, host.model().cell(at).cloned())).collect();
+    let (changing, values) = scenario_inputs(state, id, given.unwrap_or_else(current))?;
+    records.entries.push(WorksheetScenario {
+        source_index: None,
+        name: scenario.name.clone(),
+        user: None,
+        comment: None,
+        hidden: false,
+        // Prevent changes is on for a new scenario (Scenarios.Add: Locked is True when omitted).
+        locked: true,
+        inputs: changing,
+    });
+    edits.push(CellEdit::Scenarios { sheet: id, records: Some(records) });
+    Ok(ModelPropertyDiff::AddedScenario { scenario: scenario.clone(), values })
+}
+
+/// The changing cells of a scenario with these values, and each cell with its value as a person enters it. Each must
+/// give the exact value back when the scenario is shown.
+fn scenario_inputs(
+    state: &State,
+    sheet: SheetId,
+    cells: BTreeMap<CellKey, Option<CellInput>>,
+) -> Result<(Vec<ScenarioInput>, Vec<(Key, String)>), Refusal> {
+    if !(1..=32).contains(&cells.len()) || cells.keys().any(|at| at.sheet() != sheet) {
+        return Err(invalid("Choose 1–32 changing cells on the worksheet"));
     }
+    let held = state.session(); let host = held.host();
     let mut changing = Vec::with_capacity(cells.len());
     let mut values = Vec::with_capacity(cells.len());
-    for at in cells {
-        let current = host.model().cell(at);
-        let display = entry_text(current);
-        let text = match current {
+    for (at, wanted) in cells {
+        let wanted = wanted.as_ref();
+        let display = entry_text(wanted);
+        let text = match wanted {
             Some(CellInput::Text(text)) => {
                 let text = String::from_utf16(text.text().utf16_code_units())
                     .map_err(|_| unavailable("dc-zh096", "This scenario’s input text"))?;
@@ -3730,8 +3765,8 @@ fn save_scenario(
         };
         let replay = prepare_literal(&state.session(), at, &text)?;
         let same = match replay.edits.as_slice() {
-            [CellEdit::Set { input, .. }] => Some(input) == current,
-            [CellEdit::Clear { .. }] => current.is_none(),
+            [CellEdit::Set { input, .. }] => Some(input) == wanted,
+            [CellEdit::Clear { .. }] => wanted.is_none(),
             _ => false,
         };
         let value: Vec<u16> = text.encode_utf16().collect();
@@ -3746,18 +3781,30 @@ fn save_scenario(
         });
         values.push((Key::of(at), display));
     }
-    records.entries.push(WorksheetScenario {
-        source_index: None,
-        name: scenario.name.clone(),
-        user: None,
-        comment: None,
-        hidden: false,
-        // Prevent changes is on for a new scenario (Scenarios.Add: Locked is True when omitted).
-        locked: true,
-        inputs: changing,
-    });
-    edits.push(CellEdit::Scenarios { sheet: id, records: Some(records) });
-    Ok(ModelPropertyDiff::AddedScenario { scenario: scenario.clone(), values })
+    Ok((changing, values))
+}
+
+/// The values a view gives for a scenario's changing cells.
+fn given_values(values: &[(Key, RawValue)]) -> Result<BTreeMap<CellKey, Option<CellInput>>, Refusal> {
+    values.iter().map(|(at, value)| {
+        let input = if *value == RawValue::Blank { None } else { Some(literal_input(value)?) };
+        Ok((cell(*at)?, input))
+    }).collect()
+}
+
+/// The value that a scenario's text gives its changing cell.
+pub(crate) fn scenario_value(session: &HostSession, at: CellKey, text: &str) -> Option<RawValue> {
+    match prepare_typed(session, at, text).ok()?.edits.as_slice() {
+        [CellEdit::Set { input, .. }] => Some(match input {
+            CellInput::Number(number) => RawValue::Number { bits: number.get().to_bits() },
+            CellInput::Text(text) => RawValue::Text(text.text().utf16_code_units().to_vec()),
+            CellInput::Logical(value) => RawValue::Logical(*value),
+            CellInput::Error(code) => RawValue::Error(code.excel_spelling().into()),
+            CellInput::Formula(_) => return None,
+        }),
+        [CellEdit::Clear { .. }] => Some(RawValue::Blank),
+        _ => None,
+    }
 }
 
 /// Whether a view document belongs to what the workbook suggests of its window: the arrangement, or a view of

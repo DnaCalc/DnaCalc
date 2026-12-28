@@ -150,6 +150,7 @@ fn model_property_text(session: Session, diff: ModelPropertyDiff) -> String {
         ModelPropertyDiff::EditedScenario { scenario, change } => match change {
             calc_skin::ScenarioChange::Rename { to } => format!("Rename scenario {} to {to}", scenario.name),
             calc_skin::ScenarioChange::Remove => format!("Delete scenario {}", scenario.name),
+            calc_skin::ScenarioChange::Values { .. } => format!("Change the values of scenario {}", scenario.name),
         },
         ModelPropertyDiff::WorksheetInserted { name, .. } => format!("Add worksheet {name}"),
         ModelPropertyDiff::WorksheetRenamed { before, after, .. } => format!("Rename worksheet {before} to {after}"),
