@@ -394,7 +394,8 @@ fn only_whole(definitions: &calc_doc_model::Definitions, model: &ModelRoot, edit
             CellEdit::SetArray { array, .. } => {
                 let area = array.area();
                 // Part of an older dynamic array: the model gives that one its own cell alone.
-                definitions.arrays_meeting(area).any(|old| !area.contains(old.anchor()))
+                hides_rows(area.sheet())
+                    || definitions.arrays_meeting(area).any(|old| !area.contains(old.anchor()))
                     || array.kind() == calc_doc_model::ArrayKind::Legacy
                         && area.cell_count() > 1
                         && (model.cells(area).into_iter().flatten().next().is_some() || written_in(&edits[..place], area))

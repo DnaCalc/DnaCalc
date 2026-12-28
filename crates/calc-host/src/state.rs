@@ -1720,6 +1720,22 @@ impl HostState {
         self.engine.anchors_in(area).chain(spills.map(|spill| spill.anchor())).chain(arrays)
     }
 
+    /// The cells of `area` that show a result without an input of their own: those that a spill, a what-if table
+    /// or a PivotTable fills. One can be named twice.
+    pub(crate) fn filled_cells(&self, area: GridArea) -> Vec<CellKey> {
+        let spills = self.engine.spills().chain(self.engine.cached_arrays()).map(|spill| spill.area());
+        let tables = self.model.definitions().data_tables().iter().map(|table| table.area());
+        let mut cells = Vec::new();
+        for part in spills.chain(tables).filter_map(|filled| filled.intersection(area)) {
+            for row in part.first().row()..=part.last().row() {
+                let columns = part.first().column()..=part.last().column();
+                cells.extend(columns.filter_map(|column| CellKey::new(part.sheet(), row, column).ok()));
+            }
+        }
+        cells.extend(self.engine.pivot_results().cells.keys().copied().filter(|at| area.contains(*at)));
+        cells
+    }
+
     /// Formula anchors with reverse edges touching an area. Multiple edges can name one reader.
     pub fn dependency_readers(&self, area: GridArea) -> impl Iterator<Item = CellKey> + '_ {
         self.engine.readers_of_area(&self.model, area)

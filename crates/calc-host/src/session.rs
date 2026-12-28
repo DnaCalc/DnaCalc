@@ -4011,6 +4011,17 @@ impl HostSession {
             left = entered.len();
             self.collapse_spills(entered.clone(), receipt);
         }
+        // Formulas entered together that wait for one another read 0 in those not calculated yet, as one entered on
+        // a circle does.
+        if self.host.work.is_none() {
+            entered.retain(|at| {
+                let held = self.host.engine.result(*at);
+                self.host.engine.permitted_cache(*at).is_none()
+                    && held.is_none_or(calc_engine::FormulaResult::awaits_another_cell)
+            });
+            self.show_zeros(entered.clone(), receipt);
+            self.collapse_spills(entered, receipt);
+        }
         self.unshown.clear();
     }
 

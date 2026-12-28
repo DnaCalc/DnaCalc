@@ -1428,6 +1428,8 @@ pub(crate) fn shown_values_of_sources(
                 continue;
             };
             if let Some(spill) = host.engine.spill_covering(source).or(host.engine.cached_array_covering(source)) {
+                let part = spill.area().intersection(from).filter(|part| spill.is_fixed() && part.first() == source);
+                spills.extend(part.filter(|part| part.cell_count() > 1).and_then(|part| spill.part_at(part, at)));
                 if spill.anchor() != source {
                     // A part of an old array formula is copied as an array of its own, with the values it shows.
                     let value = spill.value_at(source);
@@ -1442,7 +1444,7 @@ pub(crate) fn shown_values_of_sources(
                     held.extend(shown.filter(|_| spill.is_fixed()).map(|shown| (at, shown)));
                     continue;
                 }
-                if from.contains(spill.area().last()) {
+                if !spill.is_fixed() && from.contains(spill.area().last()) {
                     spills.extend(spill.moved_to(at));
                 }
             }

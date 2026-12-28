@@ -467,22 +467,8 @@ impl HostState {
                     .map(|(at, _)| at),
             );
         }
-        // Live spill members need not have authored cell inputs. Read their published values
-        // through the same projection as occupied cells, and count overlaps only once.
-        for spill in self.engine.spills() {
-            for area in areas
-                .iter()
-                .filter_map(|area| area.intersection(spill.area()))
-            {
-                for row in area.first().row()..=area.last().row() {
-                    for column in area.first().column()..=area.last().column() {
-                        cells.push(
-                            CellKey::new(area.sheet(), row, column).expect("valid spill area"),
-                        );
-                    }
-                }
-            }
-        }
+        // What a spill, a what-if table or a PivotTable fills has no input of its own. Overlaps count once.
+        cells.extend(areas.iter().flat_map(|area| self.filled_cells(*area)));
         cells.sort();
         cells.dedup();
         let mut stats = Stats::default();

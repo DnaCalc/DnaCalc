@@ -64,6 +64,7 @@ mod coerce;
 mod cube;
 mod decimal;
 mod declared;
+pub use declared::Running;
 mod excel_version;
 pub use excel_version::ExcelVersion;
 mod fetch;

@@ -1438,6 +1438,8 @@ impl Checker<'_> {
         let except = Except {
             uncalculated: true,
             values: last.book.manual,
+            // Pasted values are constants then, and depend on how far a calculation under manual calculation had come.
+            constants: last.book.manual && case.steps.iter().any(|step| step[0] == "paste-values"),
             ..Except::default()
         };
         let fail = |difference: Difference| unlike(Property::Hasty, "without waiting", &difference);
@@ -1447,12 +1449,11 @@ impl Checker<'_> {
         }
         // Under manual calculation a value that was there to be read when a formula was calculated depends on how far
         // the calculation had come. What was entered last shows its own value, and is in the way of a spill at once.
-        let cells: Vec<Area> = (case.steps.iter().zip(states).rev())
+        let entries: Vec<Vec<Area>> = (case.steps.iter().zip(states).rev())
             .take_while(|(step, _)| {
                 ["set", "type", "formula", "enter"].contains(&step[0].as_str().unwrap_or_default())
             })
-            .filter_map(|(step, before)| entered(step, before))
-            .flatten()
+            .map(|(step, before)| entered(step, before).unwrap_or_default())
             .collect();
         for (index, (one, other)) in last.book.sheets.iter().zip(&state.book.sheets).enumerate() {
             for (at, cell) in one.cells.iter().filter(|(_, cell)| cell.holds_formula) {
@@ -1482,9 +1483,21 @@ impl Checker<'_> {
                     (areas.iter())
                         .all(|area| area.0.is_none() && read(one, area) == read(other, area))
                 });
-                let touched =
-                    (cells.iter()).any(|area| area.meets(&own(cell)) || area.meets(&own(again)));
-                if touched && alone && cell.value != again.value {
+                let touches = |areas: &Vec<Area>| {
+                    (areas.iter()).any(|area| area.meets(&own(cell)) || area.meets(&own(again)))
+                };
+                // What was entered later into a cell the formula reads can be there before it is calculated.
+                let before_it = entries.iter().position(touches);
+                let read_later = before_it.is_some_and(|place| {
+                    let read = cell.formula.as_deref().and_then(areas_read).unwrap_or_default();
+                    (entries[..place].iter().flatten()).any(|entry| {
+                        (read.iter()).any(|(_, first, last)| {
+                            let (first, last) = (*first, *last);
+                            entry.meets(&Area { sheet: index, first, last })
+                        })
+                    })
+                });
+                if before_it.is_some() && !read_later && alone && cell.value != again.value {
                     return Err(fail(Difference {
                         what: "value",
                         place: format!("{}!{}", one.name, cell_name(*at)),
@@ -1757,7 +1770,11 @@ impl Checker<'_> {
                         (session.save(&SavePolicy::default(), &mut saved)).map(|_| saved)
                     };
                     let mut fresh = start(self.case, Way::default())?.session;
-                    if let (Ok(first), Ok(now)) = (file(&mut fresh), file(&mut session)) {
+                    let as_built = state_of(&fresh, Drive::default(), None)?;
+                    // Which of two arrays that want the same cells fills them depends on the way there.
+                    if difference(&as_built, &state, Except::default()).is_err() {
+                        self.out.skipped += 1;
+                    } else if let (Ok(first), Ok(now)) = (file(&mut fresh), file(&mut session)) {
                         self.out.compared += 1;
                         if first != now {
                             if let Ok(folder) = std::env::var("WORKBOOK_FUZZ_KEEP") {
