@@ -185,7 +185,15 @@ impl CellPage {
         }
         let place = (row - self.first_row()) * PAGE_COLUMNS + (column - self.first_column());
         let place = u16::try_from(place).ok()?;
-        let index = self.places.binary_search(&place).ok()?;
+        // In a table every row holds the same columns, which says where the cell is.
+        let columns_before = |column: u16| (self.columns & ((1 << column) - 1)).count_ones() as usize;
+        let (above, column) = (usize::from(place / PAGE_COLUMNS as u16), place % PAGE_COLUMNS as u16);
+        let expected = above * self.columns.count_ones() as usize + columns_before(column);
+        let index = if self.places.get(expected) == Some(&place) {
+            expected
+        } else {
+            self.places.binary_search(&place).ok()?
+        };
         Some(&self.inputs[index])
     }
 
@@ -271,6 +279,10 @@ impl<T> Node<T> {
     }
 
     fn slot(&self, index: u32) -> usize {
+        // Most nodes hold every index from 0 up to their last, so each child lies at its index.
+        if self.occupied & self.occupied.wrapping_add(1) == 0 && self.holds(index) {
+            return index as usize;
+        }
         (self.occupied & bits_below(index)).count_ones() as usize
     }
 

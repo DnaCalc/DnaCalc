@@ -850,8 +850,6 @@ for (const type of ["keydown", "input", "change", "focusin", "paste"]) addEventL
   const at = event.target;
   __dcEvents.push([type, at.dataset?.dnacalc || at.dataset?.cell || at.tagName || "", event.key || at.files?.length || "", String(at.value ?? "").slice(0, 20)].join(" "));
   __dcEvents.splice(0, __dcEvents.length - 24);
-  if (type === "change") for (const file of at.files || []) for (const wait of [0, 500]) setTimeout(() => file.arrayBuffer().then(
-    bytes => __dcEvents.push(`read ${file.name} ${bytes.byteLength} of ${file.size}`), why => __dcEvents.push(`not read ${file.name} ${file.size} ${why}`)), wait);
 }, true);"#.to_vec())
     } else if (worker_latency || plain_canvas) && name.as_deref() == Some("index.html") {
         let script = if plain_canvas { "smoke-canvas.js" } else { "smoke-latency.js" };
@@ -1425,12 +1423,11 @@ impl Session {
             return flush(&mut buffer);
         }
         if self.safari {
-            // Safari's driver loses text that comes in one piece, and takes a file's path as one.
+            // Safari's driver loses text that comes in one piece.
             let css = serde_json::to_string(css).expect("a serializable selector");
-            if self.script(&format!("const at = document.querySelector({css}); if (at.type === 'file') return true; at.focus(); return false;"))? != json!(true) {
-                self.post("/actions", json!({"actions":[{"type":"key","id":"keys","actions":key_presses(text)}]}))?;
-                return Ok(());
-            }
+            self.script(&format!("document.querySelector({css}).focus();"))?;
+            self.post("/actions", json!({"actions":[{"type":"key","id":"keys","actions":key_presses(text)}]}))?;
+            return Ok(());
         }
         if self.bidi.is_some() && text.chars().count() > 1 && text.contains(|key| ('\u{E000}'..='\u{F8FF}').contains(&key)) {
             // Firefox's driver gives all keys of one Element Send Keys in a single turn of the page, which no keyboard
@@ -2624,9 +2621,7 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
                 session.fetch_download(&missing.file_name().unwrap_or_default().to_string_lossy());
                 thread::sleep(Duration::from_millis(50));
             }
-            // WebDriver takes several files as one text with a line for each.
-            let lines = paths.iter().map(|path| uploadable(path)).collect::<Result<Vec<_>, _>>()?;
-            session.keys(&select(app, role), &lines.join("\n"))
+            choose_files(session, &select(app, role), &paths)
         }
         Action::DiscardReplacement => {
             let (dialog, confirm, pending) = if app.key == "classic-preview" {
@@ -3338,7 +3333,27 @@ fn downloaded_bytes(path: &Path) -> Result<Vec<u8>, String> {
 
 /// Chooses the file `path` in the file input `name`.
 fn upload(app: &App, session: &Session, name: &str, path: &Path) -> Result<(), String> {
-    session.keys(&select(app, name), &uploadable(path)?)
+    choose_files(session, &select(app, name), &[path.to_owned()])
+}
+
+/// Chooses `paths` in the file input `css` selects.
+fn choose_files(session: &Session, css: &str, paths: &[PathBuf]) -> Result<(), String> {
+    if session.safari {
+        // Safari doesn't let the page read a file that its driver chose (NotReadableError), so the page gets the contents.
+        let mut files = Vec::new();
+        for path in paths {
+            let bytes = fs::read(path).map_err(|e| format!("no file {}: {e}", path.display()))?;
+            files.push(json!([path.file_name().unwrap_or_default().to_string_lossy(), bytes]));
+        }
+        let css = serde_json::to_string(css).map_err(|e| e.to_string())?;
+        return session.script(&format!(
+            "const given = new DataTransfer(), at = document.querySelector({css}); for (const [name, bytes] of {}) given.items.add(new File([new Uint8Array(bytes)], name)); at.files = given.files; for (const type of ['input', 'change']) at.dispatchEvent(new Event(type, {{ bubbles: true }}));",
+            Value::from(files)
+        )).map(|_| ());
+    }
+    // WebDriver takes several files as one text with a line for each.
+    let lines = paths.iter().map(|path| uploadable(path)).collect::<Result<Vec<_>, _>>()?;
+    session.keys(css, &lines.join("\n"))
 }
 
 /// A file's full path as a browser's file input takes it.
@@ -4061,7 +4076,7 @@ fn run_browser(
                             println!("{} OPEN DIALOGS AT FAILURE: {dialogs}",app.label);
                         }
                     }
-                    if session.safari && let Ok(state) = session.script("return JSON.stringify({events: window.__dcEvents, unread: document.body.innerText.match(/Could not read.*/)?.[0], status: document.querySelector('[data-dnacalc=status]')?.textContent, seam: window.__dnaProbe?.().seam, stamp: window.__dnaProbe?.().stamp, isolated: window.crossOriginIsolated, bar: document.querySelector('[data-dnacalc=formula-bar]')?.value, title: document.querySelector('.dna-book-title')?.textContent});") {
+                    if session.safari && let Ok(state) = session.script("return JSON.stringify({events: window.__dcEvents, status: document.querySelector('[data-dnacalc=status]')?.textContent, seam: window.__dnaProbe?.().seam, stamp: window.__dnaProbe?.().stamp, isolated: window.crossOriginIsolated, bar: document.querySelector('[data-dnacalc=formula-bar]')?.value, title: document.querySelector('.dna-book-title')?.textContent});") {
                         println!("{} STATE AT FAILURE: {}", app.label, state.as_str().unwrap_or_default());
                     }
                     if case

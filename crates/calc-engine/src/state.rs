@@ -4,7 +4,7 @@
 use crate::graph::{BlockHasher, Prerequisite, ReverseIndex};
 use crate::recalc::{ReadersCache, dirty_closure, live_anchor};
 use crate::result::{CacheWithoutFormula, FormulaResult, NotModeled};
-use crate::results::{ResultGroup, Results};
+use crate::results::{GroupKey, Results};
 use crate::spill::{Spill, SpillIndex};
 use calc_doc_model::{AuthoredRevision, CellInput, FileCached, ModelRoot};
 use calc_fml::{CalcEnvironment, CompiledPlan, FormulaInstance, PlanCache};
@@ -748,6 +748,19 @@ impl CertificatesInDoubt<'_> {
     }
 }
 
+/// Where `node`'s result at `at` is stored: with those of the same formula on the same sheet.
+fn result_group(bindings: &Bindings, node: NodeId, at: CellKey) -> Option<GroupKey<'_>> {
+    let Binding::Placed(instance, role) = bindings.get(&node)? else {
+        return None;
+    };
+    let role = match role {
+        ArrayRole::Cell => 0,
+        ArrayRole::Spill => 1,
+        ArrayRole::LegacyCell | ArrayRole::LegacyFill(_) => return None,
+    };
+    Some(GroupKey { sheet: at.sheet(), plan: instance.plan(), role })
+}
+
 impl EngineState {
     /// Retain bounded result differences with new live publications.
     pub fn observe_result_differences(&mut self) {
@@ -768,21 +781,6 @@ impl EngineState {
             linked: self.linked_input_version,
         }
     }
-    fn result_group(&self, node: NodeId, at: CellKey) -> Option<ResultGroup> {
-        let Binding::Placed(instance, role) = self.bindings.get(&node)? else {
-            return None;
-        };
-        let role = match role {
-            ArrayRole::Cell => 0,
-            ArrayRole::Spill => 1,
-            ArrayRole::LegacyCell | ArrayRole::LegacyFill(_) => return None,
-        };
-        Some(ResultGroup {
-            sheet: at.sheet(),
-            plan: Arc::downgrade(instance.plan()),
-            role,
-        })
-    }
     pub(crate) fn publish_result(&mut self, node: NodeId, at: CellKey, result: FormulaResult) {
         // A reader kept because the value is the same still read how it came about, which may be otherwise now.
         let origin = |result: &FormulaResult| {
@@ -796,7 +794,6 @@ impl EngineState {
             self.origin_changed.insert(node);
         }
         let array = self.cached_arrays.remove(at);
-        let group = self.result_group(node, at);
         let watch = result.stamp().is_some_and(|stamp| {
             !stamp.reads.absences.is_empty()
                 || !stamp.reads.facts.is_empty()
@@ -836,7 +833,7 @@ impl EngineState {
                 self.refused_file_caches.remove(&node);
             }
         }
-        self.results.publish(node, at, result, group);
+        self.results.publish(node, at, result, result_group(&self.bindings, node, at));
     }
     /// Physical result rows, distinct from calculation coverage or freshness.
     pub fn result_storage_stats(&self) -> crate::ResultStorageStats {
@@ -855,7 +852,7 @@ impl EngineState {
         let assignments = self
             .by_anchor
             .iter()
-            .map(|(at, node)| (*node, (*at, self.result_group(*node, *at))))
+            .map(|(at, node)| (*node, (*at, result_group(&self.bindings, *node, *at))))
             .collect();
         self.results.compact(&assignments);
         Some(self.results.stats())
