@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **522 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **534 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 522 or select a group](#run-from-the-repository-root).
+[Run all 534 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -54,6 +54,35 @@ This snapshot covers the first 429 workbooks on 28 December 2026. Only the cases
 | An old array formula that reads its own cells | Its elements are worked out one after the other, so a running total over itself is no circle. | `creator-cse-sequence*`, `creator-cse-lag-two` |
 
 ## Further experiments
+
+### Repeating a filter or a hide operation
+
+Charles Williams describes recalculation after repeated filter selections and changes to row visibility. These tests use one iteration per calculation and four circular formulas that each halve their distance from 100. They expose an extra pass even if the visible rows do not change.
+
+- At step 2 of [applying the same filter twice](cw-rowcalc-same/scenario.json), C2, C3 and C4 inside the list and C7 outside it are all 99.21875 in Excel and 98.4375 in DNA Calc. [Hiding an already hidden row](cw-rowcalc-hide/scenario.json) gives the same split. The [ordinary calculation control](cw-rowcalc-control/scenario.json) matches throughout.
+- [Filtering for blanks](cw-rowcalc-empty/scenario.json) includes both an empty string from a formula and an empty cell in Excel. DNA Calc counts only the latter toward the subtotal, giving 4 instead of 6. After editing that cell and reapplying, the totals are 2 versus 0.
+- [Showing a filtered row by hand](cw-rowcalc-unhide/scenario.json) makes both subtotal codes return 46 in Excel while DNA Calc still reports 42. Reapplying the filter restores agreement.
+
+```text
+cargo xtask scenario --case cw-rowcalc-control --case cw-rowcalc-same --case cw-rowcalc-hide --out target/repeated-filter
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 12 workbooks and 103 states. Of 741 formula readings, 653 matched and 88 differed. A fresh Excel session reproduced all 62 states in 7 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-bounds](cw-rowcalc-bounds/scenario.json) | Combine criteria on two fields, replace one criterion, then edit a key and reapply. | 0 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-control](cw-rowcalc-control/scenario.json) | Perform only ordinary calculation passes on the same single-step iterative formulas used by the filter and hide tests. | 0 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-empty](cw-rowcalc-empty/scenario.json) | Filter for empty then nonempty fields. Compare a missing key, empty text, zero and a Boolean. | 12 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-formula-key](cw-rowcalc-formula-key/scenario.json) | Filter a computed column, edit a precedent to reverse two decisions and compare ordinary calculation with explicitly reapplying the filter. | 0 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-hide](cw-rowcalc-hide/scenario.json) | Repeat hide and show on the same row. Observe the selected iterative cell, its neighbours and an outside control. | 35 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-manual](cw-rowcalc-manual/scenario.json) | Filter in manual mode. Calculate an ordinary SUM and then only the visibility-sensitive subtotal before clearing the filter. | 0 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-none](cw-rowcalc-none/scenario.json) | Exclude all data. Compare counts, errors and a dependent IFERROR on restoring a single matching row. | 0 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-outside](cw-rowcalc-outside/scenario.json) | Place the subtotal inputs outside the AutoFilter columns but on the same rows. Keep one input beneath the filter range. | 0 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-same](cw-rowcalc-same/scenario.json) | Repeat the identical filter, reapply it, then clear it. Use single-step iterative formulas inside and outside the range to expose recalculation. | 30 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-swap](cw-rowcalc-swap/scenario.json) | Switch from one group to another with an extra manually hidden row. Check the effect of removing the filter. | 8 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-unhide](cw-rowcalc-unhide/scenario.json) | Manually show a filtered-out row, reapply, show all rows and then remove the filter. Compare 9 and 109 throughout. | 3 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-wildcard](cw-rowcalc-wildcard/scenario.json) | Filter with a wildcard, escape it for a literal match and invert the condition. Compare the subtotal and a separate COUNTIF. | 0 | 0 |
 
 ### Hidden rows and filtered rows
 
@@ -953,7 +982,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 522 cases against saved Excel readings.
+# Replay all 534 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 129 cases from other implementations and conformance reports.
