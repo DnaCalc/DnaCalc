@@ -4148,6 +4148,15 @@ impl HostSession {
         made.flatten().collect()
     }
 
+    /// The result cells of the data tables that undo or redo brought back while tables wait for Calculate.
+    fn data_tables_without_values(&self) -> Vec<CellKey> {
+        if self.host.calc_mode() != CalcMode::AutomaticExceptTables {
+            return Vec::new();
+        }
+        let tables = self.host.model.definitions().data_tables().iter();
+        tables.flat_map(calc_doc_model::DataTable::cells).filter(|at| self.host.engine.result(*at).is_none()).collect()
+    }
+
     /// A new data table that is not calculated at once shows 0 in its results until Calculate (Excel 16.0.20625,
     /// dc-v3ikr.48).
     fn show_zeros(&mut self, cells: Vec<CellKey>, receipt: &mut IntentReceipt) {
@@ -4483,8 +4492,8 @@ impl HostSession {
             }
             if !renames {
                 self.unshown.extend(self.formulas_entered(&edits));
+                self.replacing.extend(over_a_result);
             }
-            self.replacing.extend(over_a_result);
         }
         // Keep the inverse with this entry's Change even when recalculation defers delivery.
         let undo_entry = self
@@ -4857,6 +4866,7 @@ impl HostSession {
         }
         self.show_quietly(shown, receipt);
         self.after_commit(receipt, None);
+        self.show_zeros(self.data_tables_without_values(), receipt);
         Ok(())
     }
 
@@ -4993,6 +5003,7 @@ impl HostSession {
         self.history.redone(step);
         self.show_quietly(shown, receipt);
         self.after_commit(receipt, None);
+        self.show_zeros(self.data_tables_without_values(), receipt);
         Ok(())
     }
 
