@@ -216,9 +216,6 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
             {
                 return Err(fail("Use distinct series indices and RGB colours"));
             }
-            if s.values.is_none() {
-                return Err(fail("Each series needs a values range"));
-            }
             for d in [&s.name, &s.categories, &s.values, &s.bubble_sizes].into_iter().flatten() {
                 if d.formula
                     .as_deref()

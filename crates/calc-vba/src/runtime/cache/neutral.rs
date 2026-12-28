@@ -94,7 +94,7 @@ impl api::Session for OwnedSession {
             api::ProcedureKind::Sub => calcvba_host::ProcedureKind::Sub,
             _ => calcvba_host::ProcedureKind::Function,
         };
-        let mut found = self.inner.procedures().filter(|procedure| {
+        let mut found = self.inner.procedures().chain(self.inner.document_procedures()).filter(|procedure| {
             procedure.visibility == calcvba_host::Visibility::Private
                 && procedure.kind == kind
                 && procedure.module.eq_ignore_ascii_case(module)

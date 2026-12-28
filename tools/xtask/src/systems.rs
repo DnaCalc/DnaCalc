@@ -589,8 +589,9 @@ fn table(path: &Path) -> Result<BTreeMap<String, String>, String> {
 
 fn read(dir: &Path) -> Result<BTreeMap<String, Left>, String> {
     let mut systems = BTreeMap::<String, Left>::new();
-    for entry in fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten() {
-        let folder = entry.path();
+    let folders = fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten().map(|entry| entry.path());
+    // GitHub puts the files of a single job beside each other and not in a folder of their own.
+    for folder in folders.chain([dir.to_owned()]) {
         let Ok(about) = fs::read_to_string(folder.join("system.json")) else { continue };
         let about: Value = serde_json::from_str(&about).map_err(|e| format!("{}: {e}", folder.display()))?;
         let left = systems.entry(about["system"].as_str().unwrap_or("unknown").to_owned()).or_default();

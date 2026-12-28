@@ -40,6 +40,9 @@ fn icon_number(name: &str, reverse: bool, chosen: &[(String, u8)], at: usize) ->
     own.get(if reverse { own.len().checked_sub(at + 1)? } else { at }).copied()
 }
 
+/// Stands for the set of a rule whose icons were chosen one by one.
+const CHOSEN_ICONS: u8 = 0;
+
 /// The class of a rule of that kind.
 pub(super) fn class_of(kind: &str) -> &'static str {
     match kind {
@@ -590,7 +593,13 @@ impl WorkbookAutomation {
             handlers.on("IconSet", member, Get, |_, t, c| {
                 format_arity(c, 0)?;
                 let ObjectKey::BookPart { part: BookPart::IconSet(id), .. } = t.key else { return Err(geometry::type_mismatch()) };
-                Ok(AutoValue::I4(if c.member.name == "ID" { i32::from(id) } else { icons_of(id) as i32 }))
+                Ok(AutoValue::I4(match (c.member.name.as_str(), id) {
+                    // The icons of a rule that were chosen one by one: `xlCustomSet`.
+                    ("ID", CHOSEN_ICONS) => -1,
+                    ("ID", _) => i32::from(id),
+                    (_, CHOSEN_ICONS) => return Err(refused()),
+                    _ => icons_of(id) as i32,
+                }))
             });
         }
         for member in ["Item", "_Default"] {
@@ -598,6 +607,9 @@ impl WorkbookAutomation {
                 format_arity(c, 1)?;
                 let ObjectKey::BookPart { workbook, part: BookPart::IconSet(set) } = t.key else { return Err(geometry::type_mismatch()) };
                 let index = geometry::integer(c.arg(0))?;
+                if set == CHOSEN_ICONS {
+                    return Err(refused());
+                }
                 if !(1..=icons_of(set) as i64).contains(&index) {
                     return Err(AutoError::excel(9, "Subscript out of range"));
                 }
@@ -720,8 +732,11 @@ impl WorkbookAutomation {
             "ShowIconOnly" => icons(&|icons| AutoValue::Bool(!icons.show_value))?,
             "IconSet" => {
                 let (workbook, _, _) = Self::report_key(target)?;
-                let name = &rule.icon_set.as_ref().ok_or_else(refused)?.name;
-                let id = ICON_SETS.iter().position(|held| held == name).ok_or_else(refused)? as u8 + 1;
+                let set = rule.icon_set.as_ref().ok_or_else(refused)?;
+                let id = match set.icons.is_empty() {
+                    true => ICON_SETS.iter().position(|held| *held == set.name).ok_or_else(refused)? as u8 + 1,
+                    false => CHOSEN_ICONS,
+                };
                 AutoValue::Object(object("IconSet", ObjectKey::BookPart { workbook, part: BookPart::IconSet(id) }))
             }
             "Text" => rule.text.as_deref().map(AutoValue::text).ok_or_else(refused)?,
@@ -762,7 +777,9 @@ impl WorkbookAutomation {
         if matches!(member, "Text" | "TextOperator" | "DateOperator") {
             return self.put_rule_words(target, call);
         }
-        if let AutoValue::Object(ObjectRef { key: ObjectKey::BookPart { part: BookPart::IconSet(id), .. }, .. }) = value {
+        if let AutoValue::Object(ObjectRef { key: ObjectKey::BookPart { part: BookPart::IconSet(id), .. }, .. }) = value
+            && *id != CHOSEN_ICONS
+        {
             let count = icons_of(*id);
             return self.change_visual(target, |visual| {
                 let Visual::Icons { name, thresholds, icons, .. } = visual else { return Err(refused()) };
@@ -778,6 +795,8 @@ impl WorkbookAutomation {
             return self.change_visual(target, |visual| {
                 match visual {
                     Visual::Bar(look) => look.show_value = on,
+                    // Icons chosen one by one have no order to turn round (Excel 16.0.20729).
+                    Visual::Icons { icons, .. } if member == "ReverseOrder" && !icons.is_empty() => return Err(no_choice()),
                     Visual::Icons { reverse, .. } if member == "ReverseOrder" => *reverse = on,
                     Visual::Icons { show_value, .. } => *show_value = !on,
                     Visual::Scale(_) => return Err(refused()),
@@ -907,6 +926,7 @@ impl WorkbookAutomation {
             return if super::conditions::is_kind(kind) { Ok(AutoValue::Empty) } else { Err(no_choice()) };
         }
         let (kind, operator, formulas) = super::conditions::condition_of(kind, &at, call)?.ok_or_else(refused)?;
+        let formulas = self.formulas_from_r1c1(formulas, &at)?;
         self.replace_rule(target, |applies| new_condition(kind, applies, formulas.clone(), operator.clone()))?;
         // The rule now stands after the others and stops at the first that holds.
         let last = object("FormatCondition", target.key.clone());
@@ -956,18 +976,15 @@ impl WorkbookAutomation {
         self.change_visual(target, |visual| {
             let Visual::Icons { name, reverse, thresholds, icons, .. } = visual else { return Err(refused()) };
             let at = usize::from(at);
-            if icon_number(name, *reverse, icons, at).is_some_and(|now| i64::from(now) == number) {
-                return Ok(());
-            }
             // An icon stands in several sets: the rule's own comes first.
             let chosen = if number == NO_CELL_ICON { (calc_doc::NO_ICON.to_owned(), 0) } else {
                 std::iter::once(name.as_str()).chain(ICON_SETS)
                     .find_map(|set| Some((set.to_owned(), icons_named(set)?.iter().position(|icon| i64::from(*icon) == number)? as u8)))
                     .ok_or_else(refused)?
             };
+            // From here on the rule has icons of its own, those of the set in their usual order (Excel 16.0.20729).
             if icons.is_empty() {
-                let count = thresholds.len();
-                *icons = (0..count).map(|own| (name.clone(), if *reverse { count - 1 - own } else { own } as u8)).collect();
+                *icons = (0..thresholds.len()).map(|own| (name.clone(), own as u8)).collect();
                 *reverse = false;
             }
             *icons.get_mut(at).ok_or_else(refused)? = chosen;

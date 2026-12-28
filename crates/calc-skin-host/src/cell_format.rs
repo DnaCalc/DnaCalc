@@ -172,6 +172,7 @@ fn edge(stroke: Option<EdgeStroke>) -> Result<Option<EdgeChange>, Refusal> {
         weight,
         color: Some(fill_color(stroke.color)),
         tint: tint(Some(stroke.color)),
+        drawn_only: false,
     }))
 }
 

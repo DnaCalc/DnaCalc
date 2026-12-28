@@ -580,14 +580,27 @@ fn real_macro_questions() {
             include_str!("fixtures/real-macros-2/known.txt")),
         ("Call AskReal3", "real-macros-3.tsv", include_str!("fixtures/real-macros-3/RealQuestions3.bas"), include_str!("fixtures/real-macros-3/excel.tsv"),
             include_str!("fixtures/real-macros-3/known.txt")),
+        ("Call AskReal5", "real-macros-5.tsv", include_str!("fixtures/real-macros-5/RealQuestions5.bas"), include_str!("fixtures/real-macros-5/excel.tsv"),
+            include_str!("fixtures/real-macros-5/known.txt")),
+        ("Call AskReal6", "real-macros-6.tsv", include_str!("fixtures/real-macros-6/RealQuestions6.bas"), include_str!("fixtures/real-macros-6/excel.tsv"),
+            include_str!("fixtures/real-macros-6/known.txt")),
+        ("Call AskReal7", "real-macros-7.tsv", include_str!("fixtures/real-macros-7/RealQuestions7.bas"), include_str!("fixtures/real-macros-7/excel.tsv"),
+            include_str!("fixtures/real-macros-7/known.txt")),
+        ("Call AskReal8", "real-macros-8.tsv", include_str!("fixtures/real-macros-8/RealQuestions8.bas"), include_str!("fixtures/real-macros-8/excel.tsv"),
+            include_str!("fixtures/real-macros-8/known.txt")),
+        ("Call AskReal9", "real-macros-9.tsv", include_str!("fixtures/real-macros-9/RealQuestions9.bas"), include_str!("fixtures/real-macros-9/excel.tsv"),
+            include_str!("fixtures/real-macros-9/known.txt")),
+        ("Call AskReal10", "real-macros-10.tsv", include_str!("fixtures/real-macros-10/RealQuestions10.bas"), include_str!("fixtures/real-macros-10/excel.tsv"),
+            include_str!("fixtures/real-macros-10/known.txt")),
     ];
-    // Toolbars and the Office Assistant aren't modelled, and stop the macro here.
-    let without = |text: &str| text.lines().filter(|line| !line.contains("Toolbars") && !line.contains("Assistant") && !line.contains("old."))
+    // What isn't modelled stops the macro here.
+    const NOT_THERE: [&str; 5] = ["Toolbars", "Assistant", "old.", "OutlineFont", "Shadow"];
+    let without = |text: &str| text.lines().filter(|line| !NOT_THERE.iter().any(|word| line.contains(word)))
         .fold(String::new(), |all, line| all + line + "\n");
+    let mut failures = Vec::new();
     for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
         for (body, file, code, excel, known) in sets {
             let (code, excel) = (&without(code), &without(excel));
-            // The first line names the version and the region.
             let ours = answers(code, body, file, backend);
             // By their labels: where a macro of Excel's stopped with an error of its own, a line is missing.
             let labelled = |text: &str| {
@@ -598,14 +611,15 @@ fn real_macro_questions() {
                     ((label, *count), line.to_owned())
                 }).collect::<std::collections::BTreeMap<_, _>>()
             };
-            let own = labelled(&ours.lines().skip(1).collect::<Vec<_>>().join("\n"));
+            let own = labelled(&ours);
             let wrong: Vec<_> = labelled(excel).into_iter().filter_map(|(label, held)| {
                 let own = own.get(&label).map_or("no answer", String::as_str);
                 (own != held && !known.lines().any(|line| line == own)).then(|| format!("{own}, Excel: {held}"))
             }).collect();
-            assert!(wrong.is_empty(), "{file} in {backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+            failures.extend(wrong.into_iter().map(|line| format!("{file} in {backend:?}: {line}")));
         }
     }
+    assert!(failures.is_empty(), "{} wrong:\n{}", failures.len(), failures.join("\n"));
 }
 
 /// Chart sheets: their page setup, protection and copies, and what protection leaves a macro to change of the shapes and

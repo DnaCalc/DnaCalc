@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **670 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **678 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 670 or select a group](#run-from-the-repository-root).
+[Run all 678 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -61,6 +61,31 @@ This snapshot covers the first 765 workbooks on 28 December 2026. Only the cases
 | An old array formula that reads its own cells | Its elements are worked out one after the other, so a running total over itself is no circle. | `creator-cse-sequence*`, `creator-cse-lag-two` |
 
 ## Further experiments
+
+### A spill chain can finish while its last reader is refused
+
+[GridCraft #2320](https://github.com/storytold/gridcraft/issues/2320) reports stale results when arrays depend on spill children across multiple recalculation passes. The [DNA Calc rescheduling limit](https://github.com/DnaCalc/DnaCalc/blob/e89dc1312741762d44027f30595eea9a8cfc6cd6/crates/calc-engine/src/recalc.rs#L7292-L7369) suggested a separate question. How far does a single edit propagate when each array grows deterministically from one row to two? The tests count arrays, without assuming one internal pass per array.
+
+Clear the zero under the rightmost `SEQUENCE(2)` at step 1. Each formula to its left reads only the second cell of its neighbour, ending with `=SEQUENCE(IF(B2=2,2,1))` in A1. With 32 arrays both engines return 2 in A4. With [33 arrays](gc-wave-backward-33/scenario.json), both produce 2 in A2, but DNA Calc refuses A4 (`=A2`) where Excel returns 2 (`n:4000000000000000`). Removing A4 gives complete agreement at 33. With [34 arrays and no outside reader](gc-wave-backward-34-bare/scenario.json), DNA Calc refuses A1 and leaves A2 empty. Excel spills 1 and 2 into A1:A2. Across the batch, seven observations of a missing spill cell are counted separately from formula refusals.
+
+Ordinary calculation leaves the refusals in place. Full calculation restores agreement and the subsequent rebuild agrees. Changing a height input from 1 to 2 reproduces the failure without a blocker. Shrinking clears it and growing repeats it. All 34 arrays work left to right, or right to left when each neighbour uses `ROWS` on the preceding spill reference.
+
+```text
+cargo xtask scenario --case gc-wave-backward-32 --case gc-wave-backward-33 --case gc-wave-backward-34-bare --out target/spill-waves
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `e89dc1312741` were compared across 8 workbooks and 42 states. Of 1,440 formula readings, 1,426 matched and 0 differed. DNA Calc refused 14 readings. A fresh Excel session reproduced all 42 states in 8 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [gridcraft #2320](https://github.com/storytold/gridcraft/issues/2320) | [gc-wave-backward-32](gc-wave-backward-32/scenario.json) | Clear a zero blocking the first spill. 32 arrays run right to left using only the preceding second cell. Read the final child directly in A4. | 0 | 0 |
+| [gridcraft #2320](https://github.com/storytold/gridcraft/issues/2320) | [gc-wave-backward-33](gc-wave-backward-33/scenario.json) | Clear a zero blocking the first spill. 33 arrays run right to left using only the preceding second cell. Read the final child directly in A4. | 0 | 2 |
+| [gridcraft #2320](https://github.com/storytold/gridcraft/issues/2320) | [gc-wave-backward-33-bare](gc-wave-backward-33-bare/scenario.json) | Clear a zero blocking the first spill. 33 arrays run right to left using only the preceding second cell. No outside readers. | 0 | 0 |
+| [gridcraft #2320](https://github.com/storytold/gridcraft/issues/2320) | [gc-wave-backward-34](gc-wave-backward-34/scenario.json) | Clear a zero blocking the first spill. 34 arrays run right to left using only the preceding second cell. Read the final child directly in A4. | 0 | 4 |
+| [gridcraft #2320](https://github.com/storytold/gridcraft/issues/2320) | [gc-wave-backward-34-bare](gc-wave-backward-34-bare/scenario.json) | Clear a zero blocking the first spill. 34 arrays run right to left using only the preceding second cell. No outside readers. | 0 | 2 |
+| [gridcraft #2320](https://github.com/storytold/gridcraft/issues/2320) | [gc-wave-backward-34-input](gc-wave-backward-34-input/scenario.json) | Change the first height from 1 to 2, shrink and expand again. Each of the next 33 formulas reads the child to its right. A4 reads A2. | 0 | 6 |
+| [gridcraft #2320](https://github.com/storytold/gridcraft/issues/2320) | [gc-wave-forward-34](gc-wave-forward-34/scenario.json) | Clear a zero blocking the first spill. 34 arrays run left to right using only the preceding second cell. Read the final child directly in A4. | 0 | 0 |
+| [gridcraft #2320](https://github.com/storytold/gridcraft/issues/2320) | [gc-wave-hash-34](gc-wave-hash-34/scenario.json) | Clear a zero blocking the first spill. 34 arrays run right to left using a spill reference. Read the final child directly in A4. | 0 | 0 |
 
 ### Showing a mix of visible and filtered rows
 
@@ -1387,13 +1412,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 670 cases against saved Excel readings.
+# Replay all 678 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 129 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 489 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 497 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.
