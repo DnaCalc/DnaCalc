@@ -374,7 +374,7 @@ pub fn special_cells<S>(
         }
         SpecialKind::Visible => {
             let definitions = host.model().definitions();
-            let layout = definitions.visible_axis_layouts();
+            let layout = definitions.visible_axis_layouts_for(sheet);
             let hidden_columns: Vec<_> = layout.bands(sheet, Axis::Columns)
                 .filter_map(|(column, format)| format.hidden().then_some(column))
                 .collect();

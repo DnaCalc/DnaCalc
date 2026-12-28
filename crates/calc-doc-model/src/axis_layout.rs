@@ -76,8 +76,8 @@ impl AxisFormat {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AxisLayouts {
-    rows: BTreeMap<(SheetId, u32), AxisFormat>,
-    columns: BTreeMap<(SheetId, u32), AxisFormat>,
+    rows: crate::shared::Shared<BTreeMap<(SheetId, u32), AxisFormat>>,
+    columns: crate::shared::Shared<BTreeMap<(SheetId, u32), AxisFormat>>,
     default_row_heights: BTreeMap<SheetId, FiniteNumber>,
     default_column_widths: BTreeMap<SheetId, FiniteNumber>,
     summary_before: std::collections::BTreeSet<(SheetId, bool)>,
@@ -334,8 +334,12 @@ impl AxisLayouts {
     }
     /// Add outline hiding to a disposable physical projection, retaining authored manual flags.
     pub fn outlined(&self) -> Self {
+        self.outlined_in(self.sheets().collect())
+    }
+
+    /// [`AxisLayouts::outlined`] for some sheets; the others stay as they are.
+    pub fn outlined_in(&self, sheets: std::collections::BTreeSet<SheetId>) -> Self {
         let mut visible = self.clone();
-        let sheets: std::collections::BTreeSet<_> = self.sheets().collect();
         for sheet in sheets {
             self.hide_collapsed_groups(sheet, &mut visible);
         }

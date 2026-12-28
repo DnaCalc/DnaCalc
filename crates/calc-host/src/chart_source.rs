@@ -16,34 +16,30 @@ pub(crate) fn source_layout(
     kept: Option<bool>,
 ) -> SourceLayout {
     let model = host.model();
-    let kind_at = |row: u32, column: u32| {
-        let Ok(at) = CellKey::new(
-            area.sheet(),
-            area.first().row() + row,
-            area.first().column() + column,
-        ) else {
-            return SourceCell::Blank;
-        };
-        match model.cell(at) {
-            None => SourceCell::Blank,
-            Some(crate::CellInput::Text(_)) => SourceCell::Text,
-            Some(crate::CellInput::Number(_))
-                if host.number_format(at).is_some_and(crate::copy::date_format) =>
-            {
-                SourceCell::Date
-            }
-            Some(_) => SourceCell::Other,
-        }
-    };
+    // A source may be whole columns: only the cells that hold something are looked at.
+    let first = area.first();
+    let cells: SourceCells = model
+        .cells(area)
+        .into_iter()
+        .flatten()
+        .map(|(at, input)| {
+            let kind = match input {
+                crate::CellInput::Text(_) => SourceCell::Text,
+                crate::CellInput::Number(_) if host.number_format(at).is_some_and(crate::copy::date_format) => SourceCell::Date,
+                _ => SourceCell::Other,
+            };
+            ((at.row() - first.row(), at.column() - first.column()), kind)
+        })
+        .collect();
     let (rows, columns) = (area.row_count(), area.column_count());
-    let (label_rows, label_columns) = source_blocks(&kind_at, rows, columns);
+    let (label_rows, label_columns) = source_blocks(&cells, rows, columns);
     let is_table = model
         .definitions()
         .tables()
         .iter()
         .any(|t| t.sheet == area.sheet() && t.area == area);
     let by_rows = explicit.unwrap_or_else(|| {
-        !is_table && source_by_rows(&kind_at, rows, columns, label_rows, label_columns, kept)
+        !is_table && source_by_rows(&cells, rows, columns, label_rows, label_columns, kept)
     });
     // Series in rows: names in the label columns, categories in the label rows.
     let (headers, categories) = if by_rows {
@@ -127,10 +123,12 @@ pub(crate) struct SourceLayout {
     pub(crate) categories: u32,
 }
 
+/// The cells of a source that hold something, by row and column from its first cell.
+type SourceCells = std::collections::BTreeMap<(u32, u32), SourceCell>;
+
 /// What a source cell holds, for reading a range as labels and data.
 #[derive(Clone, Copy, PartialEq)]
 enum SourceCell {
-    Blank,
     Text,
     /// A number with a date format.
     Date,
@@ -146,41 +144,66 @@ enum SourceCell {
 /// label columns (text-only data reads as one data cell under multi-line labels). A range with
 /// nothing in it takes one label row and one label column. Reading the range as a block of labels
 /// and data is the rule that fits the recorded cases; it is not Excel's documented text.
-fn source_blocks(kind: &dyn Fn(u32, u32) -> SourceCell, rows: u32, columns: u32) -> (u32, u32) {
-    if (0..rows).all(|r| (0..columns).all(|c| kind(r, c) == SourceCell::Blank)) {
+fn source_blocks(cells: &SourceCells, rows: u32, columns: u32) -> (u32, u32) {
+    if cells.is_empty() {
         return (1.min(rows - 1), 1.min(columns - 1));
     }
-    let label_line = |cells: &mut dyn Iterator<Item = SourceCell>, first: bool| {
-        let (mut text, mut ok) = (false, true);
-        for cell in cells {
-            match cell {
-                SourceCell::Text => text = true,
-                SourceCell::Date if first => text = true,
-                SourceCell::Blank => {}
-                _ => ok = false,
+    let width = columns as usize;
+    // Of each column, from the row that the walk has reached: its text cells; and its last rows with a label and with
+    // anything that no label holds, both counted from 1.
+    let (mut texts, mut last_label, mut last_other) = (vec![0_u32; width], vec![0_u32; width], vec![0_u32; width]);
+    for (&(row, column), &kind) in cells {
+        let at = column as usize;
+        texts[at] += u32::from(kind == SourceCell::Text);
+        if kind == SourceCell::Text || (kind == SourceCell::Date && column == 0) {
+            last_label[at] = row + 1;
+        } else {
+            last_other[at] = row + 1;
+        }
+    }
+    let mut best: Option<((u32, u32, u32), (u32, u32))> = None;
+    // By the number of label columns: whether every row above the walk is a label row.
+    let mut rows_ok = vec![true; width];
+    for hr in 0..rows {
+        let mut text_in_data: u32 = texts.iter().sum();
+        for hc in 0..width {
+            if rows_ok[hc] {
+                // Smaller is better in the first slot: negate the others by reading them as largest wins.
+                let score = (u32::MAX - text_in_data, hr + hc as u32, hc as u32);
+                if best.is_none_or(|(b, _)| score > b) {
+                    best = Some((score, (hr, hc as u32)));
+                }
+            }
+            // The next number of label columns takes this one, which has to be a label column.
+            if last_other[hc] > hr || last_label[hc] <= hr {
+                break;
+            }
+            text_in_data -= texts[hc];
+        }
+        // The walk goes on below this row, where it is a label row for some number of label columns.
+        let (mut text, mut plain, mut end) = (false, true, width);
+        let mut some = false;
+        let mut judge = |from: usize, to: usize, label: bool| {
+            for ok in &mut rows_ok[from..to] {
+                *ok &= label;
+                some |= *ok;
+            }
+        };
+        for (&(_, column), &kind) in cells.range((hr, 0)..=(hr, u32::MAX)).rev() {
+            judge(column as usize + 1, end, text && plain);
+            end = column as usize + 1;
+            if kind == SourceCell::Text {
+                texts[column as usize] -= 1;
+            }
+            if kind == SourceCell::Text || (kind == SourceCell::Date && hr == 0) {
+                text = true;
+            } else {
+                plain = false;
             }
         }
-        ok && text
-    };
-    let mut best: Option<((u32, u32, u32), (u32, u32))> = None;
-    for hr in 0..rows {
-        for hc in 0..columns {
-            let rows_ok =
-                (0..hr).all(|r| label_line(&mut (hc..columns).map(|c| kind(r, c)), r == 0));
-            let columns_ok =
-                (0..hc).all(|c| label_line(&mut (hr..rows).map(|r| kind(r, c)), c == 0));
-            if !rows_ok || !columns_ok {
-                continue;
-            }
-            let text_in_data = (hr..rows)
-                .flat_map(|r| (hc..columns).map(move |c| (r, c)))
-                .filter(|(r, c)| kind(*r, *c) == SourceCell::Text)
-                .count() as u32;
-            // Smaller is better in the first slot: negate the others by reading them as largest wins.
-            let score = (u32::MAX - text_in_data, hr + hc, hc);
-            if best.is_none_or(|(b, _)| score > b) {
-                best = Some((score, (hr, hc)));
-            }
+        judge(0, end, text && plain);
+        if !some {
+            break;
         }
     }
     best.map_or((0, 0), |(_, blocks)| blocks)
@@ -193,7 +216,7 @@ fn source_blocks(kind: &dyn Fn(u32, u32) -> SourceCell, rows: u32, columns: u32)
 /// orientation they have (Q22: after xlRows an omitted PlotBy stays in rows, after xlColumns in columns, whatever the
 /// cells hold); a source with more rows than columns, or fewer, is plotted by the rule whatever the chart had (m1).
 fn source_by_rows(
-    kind: &dyn Fn(u32, u32) -> SourceCell,
+    cells: &SourceCells,
     rows: u32,
     columns: u32,
     label_rows: u32,
@@ -214,8 +237,64 @@ fn source_by_rows(
         std::cmp::Ordering::Greater => false,
         std::cmp::Ordering::Less => true,
         std::cmp::Ordering::Equal => {
-            !(label_columns > 0 && (label_rows..rows).any(|r| kind(r, 0) == SourceCell::Date))
+            !(label_columns > 0 && cells.iter().any(|(&(row, column), &kind)| column == 0 && row >= label_rows && kind == SourceCell::Date))
         }
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The rule as it reads: every number of label rows and columns, each looked at in full.
+    fn by_the_rule(cells: &SourceCells, rows: u32, columns: u32) -> (u32, u32) {
+        if cells.is_empty() {
+            return (1.min(rows - 1), 1.min(columns - 1));
+        }
+        let label = |line: Vec<Option<&SourceCell>>, first: bool| {
+            line.iter().flatten().all(|kind| **kind == SourceCell::Text || (first && **kind == SourceCell::Date)) && line.iter().any(Option::is_some)
+        };
+        let mut best = None;
+        for hr in 0..rows {
+            for hc in 0..columns {
+                if (0..hr).all(|r| label((hc..columns).map(|c| cells.get(&(r, c))).collect(), r == 0))
+                    && (0..hc).all(|c| label((hr..rows).map(|r| cells.get(&(r, c))).collect(), c == 0))
+                {
+                    let text = cells.iter().filter(|((r, c), kind)| *r >= hr && *c >= hc && **kind == SourceCell::Text).count() as u32;
+                    let score = (u32::MAX - text, hr + hc, hc);
+                    if best.is_none_or(|(held, _)| score > held) {
+                        best = Some((score, (hr, hc)));
+                    }
+                }
+            }
+        }
+        best.map_or((0, 0), |(_, blocks)| blocks)
+    }
+
+    #[test]
+    fn labels_are_found_in_one_walk_as_by_the_rule() {
+        let mut state = 7_u32;
+        let mut next = |below: u32| {
+            state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (state >> 16) % below
+        };
+        for _ in 0..20_000 {
+            let (rows, columns, texts) = (1 + next(4), 1 + next(4), next(5));
+            let mut cells = SourceCells::new();
+            for row in 0..rows {
+                for column in 0..columns {
+                    match next(5 + texts) {
+                        0 => {}
+                        1 => drop(cells.insert((row, column), SourceCell::Date)),
+                        2 => drop(cells.insert((row, column), SourceCell::Other)),
+                        _ => drop(cells.insert((row, column), SourceCell::Text)),
+                    }
+                }
+            }
+            assert_eq!(source_blocks(&cells, rows, columns), by_the_rule(&cells, rows, columns), "{rows} by {columns}: {:?}", cells.keys());
+        }
+        let tall: SourceCells = (0..200_000).map(|row| ((row, 0), SourceCell::Text)).collect();
+        assert_eq!(source_blocks(&tall, 1_048_576, 2), (200_000, 0), "the most label lines");
+    }
+}

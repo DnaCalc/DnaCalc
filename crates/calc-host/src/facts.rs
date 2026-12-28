@@ -965,7 +965,7 @@ mod tests {
             cell_style_formats: vec![CellFormat {
                 alignment: Some(inherited.clone()),
                 ..Default::default()
-            }],
+            }].into(),
             cell_formats: vec![
                 CellFormat {
                     xf_id: Some(0),
@@ -976,7 +976,7 @@ mod tests {
                     alignment: Some(direct.clone()),
                     ..Default::default()
                 },
-            ],
+            ].into(),
             ..Default::default()
         };
         assert_eq!(super::alignment(&table, 0), Some(&inherited));

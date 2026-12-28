@@ -8,6 +8,8 @@
 //! [`StyleTable::unmodelled`], so its absence from the table is visible; its bytes stay in the
 //! styles part.
 
+use crate::shared::Shared;
+
 /// A number format a styles part declares (`numFmt`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct NumberFormat {
@@ -233,16 +235,16 @@ pub struct ThemeLooks {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct StyleTable {
     /// Worksheet style assignments, co-committed with the records they name.
-    pub runs: StyleRuns,
-    pub sources: StyleSources,
-    pub number_formats: Vec<NumberFormat>,
-    pub fonts: Vec<Font>,
-    pub fills: Vec<Fill>,
-    pub borders: Vec<Border>,
-    pub cell_style_formats: Vec<CellFormat>,
-    pub cell_formats: Vec<CellFormat>,
-    pub cell_styles: Vec<CellStyle>,
-    pub differential_formats: Vec<DifferentialFormat>,
+    pub runs: Shared<StyleRuns>,
+    pub sources: Shared<StyleSources>,
+    pub number_formats: Shared<Vec<NumberFormat>>,
+    pub fonts: Shared<Vec<Font>>,
+    pub fills: Shared<Vec<Fill>>,
+    pub borders: Shared<Vec<Border>>,
+    pub cell_style_formats: Shared<Vec<CellFormat>>,
+    pub cell_formats: Shared<Vec<CellFormat>>,
+    pub cell_styles: Shared<Vec<CellStyle>>,
+    pub differential_formats: Shared<Vec<DifferentialFormat>>,
     pub table_styles: Option<TableStyles>,
     pub colors: WorkbookColors,
     /// The colors and typefaces of the workbook's theme, where a change took the place of the file's.
@@ -251,7 +253,7 @@ pub struct StyleTable {
     pub removed_styles: Vec<u32>,
     /// Elements of the styles part without a place in this table, each as a path of local names
     /// (`styleSheet/extLst`); their bytes stay in the part.
-    pub unmodelled: Vec<String>,
+    pub unmodelled: Shared<Vec<String>>,
 }
 
 impl StyleTable {
