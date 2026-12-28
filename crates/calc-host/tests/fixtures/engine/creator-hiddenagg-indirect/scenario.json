@@ -1,0 +1,55 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-hiddenagg-indirect",
+  "shape": [
+    "hiddenagg"
+  ],
+  "source": {
+    "author": "Excel Off The Grid",
+    "url": "https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/",
+    "section": "AGGREGATE options",
+    "statement": "Options 0 to 7 combine three choices about hidden rows, errors and nested totals."
+  },
+  "description": "Compare name, INDIRECT and OFFSET references with a direct reference to the hidden row.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Group",
+          "B1": "Value",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "A5": "y",
+          "A6": "x",
+          "B2": 2,
+          "B3": 4,
+          "B4": 8,
+          "B5": 16,
+          "B6": 32,
+          "D1": "=AGGREGATE(9,5,NumbersHere)",
+          "E1": "=AGGREGATE(9,5,INDIRECT(\"B2:B6\"))",
+          "F1": "=AGGREGATE(9,5,OFFSET(B2,0,0,5))",
+          "G1": "=AGGREGATE(9,5,B2:B6)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "NumbersHere",
+        "refers_to": "=Grid!$B$2:$B$6"
+      }
+    ]
+  },
+  "steps": [
+    ["hide-rows","Grid",3,1],
+    ["hide-rows","Grid",4,2],
+    ["show-rows","Grid",3,2],
+    ["set","Grid!B5",17],
+    ["show-rows","Grid",5,1],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

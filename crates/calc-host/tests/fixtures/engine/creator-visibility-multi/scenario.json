@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-visibility-multi",
+  "shape": [
+    "visibility"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/functions/subtotal-function",
+    "section": "SUBTOTAL function",
+    "statement": "All subtotal modes skip filtered rows. Codes 101 to 111 also exclude manually hidden rows."
+  },
+  "description": "Compare separate and overlapping range arguments, an intersection and a union while rows disappear.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Group",
+          "B1": "Value",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "A5": "y",
+          "A6": "x",
+          "B2": 2,
+          "B3": 4,
+          "B4": 8,
+          "B5": 16,
+          "B6": 32,
+          "D1": "=SUBTOTAL(109,B2:B4,B4:B6)",
+          "E1": "=SUBTOTAL(109,(B2:B4,B4:B6))",
+          "F1": "=SUBTOTAL(109,B2:B5 B4:B6)",
+          "G1": "=SUBTOTAL(109,B2,B4,B6)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["hide-rows","Grid",3,1],
+    ["hide-rows","Grid",4,2],
+    ["show-rows","Grid",3,2],
+    ["set","Grid!B5",17],
+    ["show-rows","Grid",5,1],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

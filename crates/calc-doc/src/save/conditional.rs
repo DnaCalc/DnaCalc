@@ -6,7 +6,7 @@ use super::{
     text::{RawTag, Splice, xstring, xstring_attribute},
 };
 use crate::{
-    load::{self, BarExtension, Events, MAIN_NAMESPACE, conditional::{EXTENSION_ICON_SETS, X14_NAMESPACE}},
+    load::{self, BarExtension, Events, MAIN_NAMESPACE, conditional::X14_NAMESPACE},
     xml::{XmlEvent, XmlLimits, XmlPart},
 };
 use std::collections::BTreeSet;
@@ -160,8 +160,8 @@ fn extension_source(
             format!("<cfvo type=\"{}\"{value}{}/>", at.kind, if at.gte { "" } else { " gte=\"0\"" })
         }).collect();
         source.extend(format!(
-            "<iconSet iconSet=\"{}\" reverse=\"{}\" showValue=\"{}\">{thresholds}</iconSet>",
-            icons.name, u8::from(icons.reverse), u8::from(icons.show_value),
+            "<iconSet iconSet=\"{}\" reverse=\"{}\" showValue=\"{}\">{thresholds}{}</iconSet>",
+            icons.name, u8::from(icons.reverse), u8::from(icons.show_value), chosen_icons(&icons.icons),
         ).as_bytes());
     } else {
         for formula in &rule.formulas {
@@ -405,7 +405,8 @@ pub enum VisualRule {
     /// One of Excel's sets, whose icons split the range in equal shares.
     IconSet { name: String, reverse: bool, show_value: bool },
     /// The same with a threshold for each icon, and whether the icon starts at the threshold (`true`) or above it.
-    IconSetAt { name: String, reverse: bool, show_value: bool, thresholds: Vec<(VisualThreshold, bool)> },
+    /// `icons` are the icons chosen one by one, as in [`IconSet::icons`](load::IconSet::icons), or nothing.
+    IconSetAt { name: String, reverse: bool, show_value: bool, thresholds: Vec<(VisualThreshold, bool)>, icons: Vec<(String, u8)> },
 }
 
 /// The formula Excel stores with a `timePeriod` rule whose first cell is `at`. An unknown period reads as today.
@@ -437,6 +438,11 @@ pub struct BarRule {
     pub gradient: bool,
     /// `None` for a bar of Excel 2007. The thresholds say whether an end is automatic.
     pub extension: Option<BarExtension>,
+}
+
+/// Icons chosen one by one, as a rule's own part holds them (`x14:cfIcon`).
+fn chosen_icons(icons: &[(String, u8)]) -> String {
+    icons.iter().map(|(set, at)| format!("<x14:cfIcon xmlns:x14=\"{X14_NAMESPACE}\" iconSet=\"{set}\" iconId=\"{at}\"/>")).collect()
 }
 
 /// How many icons a set of that name has.
@@ -540,15 +546,15 @@ pub fn new_visual_rule(areas: Vec<GridArea>, rule: &VisualRule) -> Result<Condit
             ("iconSet", format!("<iconSet iconSet=\"{name}\" reverse=\"{}\" showValue=\"{}\">{thresholds}</iconSet>",
                 u8::from(*reverse), u8::from(*show_value)))
         }
-        VisualRule::IconSetAt { name, reverse, show_value, thresholds } => {
-            if icon_count(name) != Some(thresholds.len()) {
+        VisualRule::IconSetAt { name, reverse, show_value, thresholds, icons } => {
+            if icon_count(name) != Some(thresholds.len()) || !icons.is_empty() && icons.len() != thresholds.len() {
                 return Err("An icon set has a threshold for each icon".into());
             }
             let thresholds = thresholds.iter()
                 .map(|(at, includes)| Ok(threshold(at)?.replace("/>", if *includes { "/>" } else { " gte=\"0\"/>" })))
                 .collect::<Result<String, String>>()?;
-            ("iconSet", format!("<iconSet iconSet=\"{name}\" reverse=\"{}\" showValue=\"{}\">{thresholds}</iconSet>",
-                u8::from(*reverse), u8::from(*show_value)))
+            ("iconSet", format!("<iconSet iconSet=\"{name}\" reverse=\"{}\" showValue=\"{}\">{thresholds}{}</iconSet>",
+                u8::from(*reverse), u8::from(*show_value), chosen_icons(icons)))
         }
     };
     visual_source(areas, kind, &body, "")
@@ -724,7 +730,7 @@ fn rewrite_rules(
                 detail,
             })?;
         if let Some((rule, icons)) = blocks.iter().flat_map(|block| &block.rules)
-            .find_map(|rule| rule.icon_set.as_ref().filter(|icons| EXTENSION_ICON_SETS.contains(&icons.name.as_str())).map(|icons| (rule, icons)))
+            .find_map(|rule| rule.icon_set.as_ref().filter(|icons| icons.is_extension()).map(|icons| (rule, icons)))
         {
             bars.add_icons(rule, icons, &sqref(&source.areas));
             continue;

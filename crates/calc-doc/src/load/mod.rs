@@ -70,7 +70,7 @@ pub(crate) mod validation;
 pub use chart::{Chart, ChartAnchor, ChartData, ChartPlot, ChartSeries, DrawingPoint, SheetCharts};
 pub use calc_doc_model::SheetShapes;
 pub use conditional::{
-    BarAxis, BarExtension, ColorScale, ConditionalFormat, ConditionalRule, DataBar, IconSet,
+    BarAxis, BarExtension, ColorScale, ConditionalFormat, ConditionalRule, DataBar, IconSet, NO_ICON,
     Threshold,
 };
 pub use error::{CellError, LoadError};

@@ -7084,6 +7084,66 @@ End Function
     }
 }
 
+/// The macro recorder's lines for icons chosen one by one: each is kept, shown and filtered by, and a sheet with them is
+/// copied. Activating a hidden sheet does nothing (dc-3zb90).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn dc_3zb90_icons_chosen_one_by_one() {
+    use calc_host_vba::{Outcome, ProcedureResult};
+    const CODE: &str = r#"
+Option Explicit
+Public Function Answers() As String
+    Dim I As Long, Rule As IconSetCondition
+    Range("A1:A4").Value = Application.Transpose(Array(1, 5, 9, 9))
+    Range("A1:A4").Select
+    Selection.FormatConditions.AddIconSetCondition
+    Selection.FormatConditions(Selection.FormatConditions.Count).SetFirstPriority
+    With Selection.FormatConditions(1)
+        .ReverseOrder = True
+        .ShowIconOnly = False
+        .IconSet = ActiveWorkbook.IconSets(xl3Symbols)
+    End With
+    Selection.FormatConditions(1).IconCriteria(1).Icon = xlIconNoCellIcon
+    With Selection.FormatConditions(1).IconCriteria(2)
+        .Type = xlConditionValueNumber
+        .Value = 5
+        .Operator = 7
+        .Icon = xlIconYellowExclamationSymbol
+    End With
+    With Selection.FormatConditions(1).IconCriteria(3)
+        .Type = xlConditionValueNumber
+        .Value = 9
+        .Operator = 7
+        .Icon = xlIconGoldStar
+    End With
+    ActiveSheet.Copy After:=ActiveSheet
+    Set Rule = ActiveSheet.Range("A1").FormatConditions(1)
+    For I = 1 To 3
+        Answers = Answers & Rule.IconCriteria(I).Icon & "," & Rule.IconCriteria(I).Value & ";"
+    Next
+    Rule.IconSet = ActiveWorkbook.IconSets(xl3Flags)
+    Answers = Answers & Rule.IconCriteria(1).Icon
+    Sheets("First").Visible = xlSheetHidden
+    Sheets("First").Activate
+    Answers = Answers & ";" & (ActiveSheet.Name = "First")
+End Function
+"#;
+    let grant = calc_host_vba::ProjectGrant::trust_all("icons", calc_macro_security::VbaPolicy::Guarded);
+    let file = calc_doc::source_vba_package_for_sheets(
+        &["First"],
+        &[calc_doc::SourceModule { name: "Sheet1", kind: calc_doc::SourceModuleKind::Worksheet, source: CODE }],
+    )
+    .unwrap();
+    let mut session = opened(&file, "Icons.xlsm");
+    let runtime = calc_host::automation::HostRuntime::new();
+    let placement = calc_host_vba::Placement::new_book_in(&runtime).with_context(calc_vba::LoadContext::default());
+    let project = calc_host_vba::open_file_project(&placement, &grant, &mut session, "Icons.xlsm", 5_000_000, None).unwrap().unwrap();
+    match project.run_procedure(&mut session, "Sheet1.Answers", &[]).outcome {
+        Outcome::Success(ProcedureResult::Text(text)) => assert_eq!(text, "-1,0;20,5;42,9;9;False"),
+        other => panic!("{other:?}"),
+    }
+}
+
 /// Built-in cell styles go by their English names in a file of another Excel, and by the file's own. Page breaks are added
 /// as the macro recorder writes it (dc-3zb90).
 #[cfg(not(target_arch = "wasm32"))]

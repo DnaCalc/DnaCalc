@@ -191,7 +191,9 @@ pub(crate) fn check_copyable(
             return refuse("drawing objects");
         }
         if !loaded.review().unsupported.is_empty() {
-            return refuse("notes or comments that could not be read");
+            // Rules of the extension list stand in the same list as notes and comments.
+            let rules = loaded.review().unsupported.iter().all(|what| what.contains("conditional rules"));
+            return refuse(if rules { "conditional formats the host does not model" } else { "notes or comments that could not be read" });
         }
         if loaded.conditional_formats().iter().any(|format| format.unread_container) {
             return refuse("conditional formats the host does not model");

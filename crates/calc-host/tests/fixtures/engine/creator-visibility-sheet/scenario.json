@@ -1,0 +1,57 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-visibility-sheet",
+  "shape": [
+    "visibility"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/functions/subtotal-function",
+    "section": "SUBTOTAL function",
+    "statement": "All subtotal modes skip filtered rows. Codes 101 to 111 also exclude manually hidden rows."
+  },
+  "description": "Hide equal row numbers on the reader and source sheets separately. Compare the same total evaluated on both sheets.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Group",
+          "B1": "Value",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "A5": "y",
+          "A6": "x",
+          "B2": 2,
+          "B3": 4,
+          "B4": 8,
+          "B5": 16,
+          "B6": 32,
+          "D1": "=SUBTOTAL(9,B2:B6)",
+          "E1": "=SUBTOTAL(109,B2:B6)",
+          "F1": "=SUM(B2:B6)",
+          "G1": "=D1-E1",
+          "H1": "=SUBTOTAL(103,A2:A6)"
+        }
+      },
+      {
+        "name": "Out",
+        "cells": {
+          "A1": "=SUBTOTAL(109,Grid!B2:B6)",
+          "B1": "=Grid!E1",
+          "C1": "=SUBTOTAL(9,Grid!B2:B6)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["hide-rows","Out",3,2],
+    ["hide-rows","Grid",4,1],
+    ["set","Grid!B4",12],
+    ["show-rows","Out",3,2],
+    ["show-rows","Grid",4,1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
