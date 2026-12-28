@@ -1,0 +1,108 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "own-cell-iterated",
+ "shape": [
+  "own"
+ ],
+ "description": "The same with iteration on, the row then included.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Sumif",
+    "cells": {
+     "A1": "in",
+     "A2": "in",
+     "A3": "out",
+     "B1": 2,
+     "B2": 4,
+     "B3": "=SUMIF(A1:A3,\"in\",B1:B3)",
+     "C1": "=B3+10",
+     "D1": 1,
+     "D2": 1,
+     "D3": 0
+    }
+   },
+   {
+    "name": "Max",
+    "cells": {
+     "A1": "in",
+     "A2": "in",
+     "A3": "out",
+     "B1": 2,
+     "B2": 4,
+     "B3": "=MAXIFS(B1:B3,A1:A3,\"in\")",
+     "C1": "=B3+10",
+     "D1": 1,
+     "D2": 1,
+     "D3": 0
+    }
+   },
+   {
+    "name": "Tested",
+    "cells": {
+     "A1": "in",
+     "A2": "in",
+     "A3": "out",
+     "B1": 2,
+     "B2": 4,
+     "B3": "=SUMIF(B1:B3,\">1\",D1:D3)",
+     "C1": "=B3+10",
+     "D1": 1,
+     "D2": 1,
+     "D3": 0
+    }
+   }
+  ],
+  "iteration": [
+   true,
+   5,
+   0.001
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "Sumif!B1",
+   5
+  ],
+  [
+   "set",
+   "Max!B1",
+   5
+  ],
+  [
+   "set",
+   "Tested!B1",
+   5
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "set",
+   "Sumif!A3",
+   "in"
+  ],
+  [
+   "set",
+   "Max!A3",
+   "in"
+  ],
+  [
+   "set",
+   "Tested!A3",
+   "in"
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "set",
+   "Sumif!A3",
+   "out"
+  ],
+  [
+   "calculate-full"
+  ]
+ ]
+}

@@ -693,12 +693,14 @@ pub(super) fn cell_count(arguments: &[CalcValue], index: usize) -> Step<u64> {
 /// [`grid`] of an argument whose blank rows below the last held cell count for no more than
 /// `blank` of them (UNIQUE, the database functions): a reference is read down to there only, so
 /// whole columns cost what they hold. Also the number of rows down to the last held cell (1 when
-/// there is none), or every row for a value which is no reference of one area.
+/// there is none), or every row for a value which is no reference of one area. With `ready` the caller can do
+/// without the cells that can't be given yet.
 pub(super) fn used_grid(
     site: &Site<'_>,
     arguments: &[CalcValue],
     index: usize,
     blank: usize,
+    ready: bool,
     services: &mut EvalServices<'_>,
 ) -> Step<(Grid, usize)> {
     let CoreRef::Reference(reference) = arguments[index].core_ref() else {
@@ -713,7 +715,7 @@ pub(super) fn used_grid(
     let cols = area.column_count() as usize;
     let mut held = Vec::new();
     let reader = aggregate::reader(site, services, index)?;
-    aggregate::read_reference(site, reader, reference, index, &mut |_, key, value| {
+    aggregate::read_reference_by(site, reader, reference, index, ready, &mut |_, key, value| {
         // A reader may show the blank cells too.
         if !matches!(value.core_ref(), CoreRef::Empty | CoreRef::Missing) {
             held.push((

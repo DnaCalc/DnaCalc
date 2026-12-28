@@ -134,6 +134,11 @@ impl AutoFilter {
             unsupported: false,
         }
     }
+
+    /// Whether it only shows its arrows: no column has a criterion and it hides no row.
+    pub fn arrows_alone(&self) -> bool {
+        self.columns.is_empty() && self.filtered_rows.is_empty() && !self.unsupported
+    }
     /// Whether the header of `column` has an arrow.
     pub fn has_button(&self, column: u32) -> bool {
         (self.area.first().column()..=self.area.last().column()).contains(&column)

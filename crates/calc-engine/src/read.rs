@@ -306,6 +306,7 @@ mod provider_tests {
                 spills: &spills,
                 iterates: None,
                 kept: None,
+                own_cells: None,
             },
             &uncomputed,
         );
@@ -1278,6 +1279,8 @@ pub(crate) struct RecalcView<'a> {
     /// value this recalculation calculated, so a read of it gives no value and marks the reading
     /// formula as reading a circular reference.
     pub(crate) kept: Option<(&'a BTreeSet<NodeId>, &'a Cell<bool>)>,
+    /// What the cells of the caller's own old array formula read as while it is worked out cell by cell.
+    pub(crate) own_cells: Option<&'a Spill>,
 }
 
 /// Where each node stands in one recalculation, by its ID's slot, which no node of the state
@@ -1673,6 +1676,14 @@ impl<'a> RecalcView<'a> {
                 }
             }
         }
+        // An iterating circle starts from what the file stores, of the cells of a spill too.
+        if let Some(spill) = self.state.cached_arrays.covering(at)
+            && let Some(node) = self.state.node_at(spill.anchor())
+            && self.iterates.is_some_and(|sweep| sweep.contains(node))
+            && matches!(self.shape_standing(node, spill.anchor()), NodeStanding::Published(Some(FormulaResult::FileCached(_))))
+        {
+            return Ok(Some(spill));
+        }
         Ok(None)
     }
 }
@@ -1787,7 +1798,7 @@ impl<'a> WorkbookReader<'a> {
     /// goes, nor over a link's cells, which are read with their own effects.
     fn sums(&self, area: GridArea) -> Option<&'a crate::lines::Lines> {
         let (lines, own) = self.lines?;
-        (!own && self.view.iterates.is_none() && self.external_sheet(area.sheet()).is_none())
+        (!own && self.view.own_cells.is_none() && self.view.iterates.is_none() && self.external_sheet(area.sheet()).is_none())
             .then_some(lines)
     }
 
@@ -2151,6 +2162,11 @@ impl<'a> WorkbookReader<'a> {
 
     /// [`WorkbookReader::formula_lookup`] of the formula cell `at`, whose node is `node`.
     fn node_lookup(&self, node: NodeId, at: CellKey) -> Result<Option<&'a CalcValue>, Unread> {
+        if let Some(own) = self.view.own_cells
+            && own.anchor() == at
+        {
+            return Ok(Some(own.value_at(at)));
+        }
         if self.view.cached_observation {
             let Some(pin) = self.view.boundary_caches else {
                 return Ok(None);
@@ -2275,6 +2291,11 @@ impl<'a> WorkbookReader<'a> {
     /// What the cell `at`, which holds no input, reads as.
     fn overlay(&mut self, at: CellKey) -> Overlay<'a> {
         let view = self.view;
+        if let Some(own) = view.own_cells
+            && own.area().contains(at)
+        {
+            return Overlay::Value(own.value_at(at));
+        }
         let definitions = view.inputs.definitions();
         if let Some((value, _)) = view.state.pivot_results.cells.get(&at) {
             return Overlay::Value(value);
@@ -2314,6 +2335,7 @@ impl<'a> WorkbookReader<'a> {
                     && kept.contains(&node)
                     && !view.state.entered.contains(&node)
                     && view.state.spills.covering(at).is_none()
+                    && view.state.cached_arrays.covering(at).is_none()
                 {
                     read.set(true);
                     crate::work_count::add(|work| work.prior_blank_reads += 1);
@@ -2950,6 +2972,7 @@ impl ReferenceReader for WorkbookReader<'_> {
         // A pass of an iterating cycle changes values as it goes, and among the cells of a link whose
         // workbook is open some are read there and some from the link's cache, which marks a result.
         if self.view.iterates.is_some()
+            || self.view.own_cells.is_some()
             || !self.view.linked_workbooks.is_empty() && self.external_sheet(area.sheet()).is_some()
         {
             return None;
@@ -3265,7 +3288,7 @@ impl HostFacts for WorkbookReader<'_> {
         let array = legacy_array(definitions, cell);
         let Some(CellInput::Formula(text)) = self.view.inputs.cell(array.unwrap_or(cell)) else {
             let table = definitions.data_table_containing(cell);
-            return Some(table.map(|table| format!("{{{}}}", crate::data_table::shown_call(table.inputs()))));
+            return Some(table.map(|table| format!("{{{}}}", crate::data_table::shown_call(table))));
         };
         let legacy = array.is_none() && text.form() == calc_doc_model::FormulaForm::Legacy;
         let text = String::from_utf16(text.text().utf16_code_units()).ok()?;
@@ -3739,6 +3762,7 @@ impl CachedReadLease {
             spills: &self.0.spills,
             iterates: None,
             kept: None,
+            own_cells: None,
         }
     }
     pub(crate) fn observation(

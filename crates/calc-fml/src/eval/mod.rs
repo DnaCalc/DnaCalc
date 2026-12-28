@@ -56,7 +56,7 @@ pub(crate) use compile::{binding_call, file_unprefixed, without_prefix};
 pub(crate) use reading::{Names, names};
 pub(crate) use entry::MAX_ENTRY_NUMBER_DISPLAY_LEN;
 pub use entry::{
-    EntryRejection, GrammarRule, Rejection, canonicalize_entry_numbers, check_entry, check_entry_in, entry_notation,
+    EntryRejection, GrammarRule, Rejection, canonicalize_entry_numbers, check_entry, check_entry_in, entry_notation, without_signed_zeros,
     literal_forced_calls, saved_forced_calls,
 };
 pub use legacy::{
@@ -591,6 +591,11 @@ impl CompiledPlan {
                 }
                 _ => None,
             })
+    }
+
+    /// Whether a `:` joins references as the formula runs, as in `B2:INDEX(C1:C9,3)`.
+    pub fn joins_references(&self) -> bool {
+        self.blocks.iter().flatten().any(|instruction| matches!(instruction, Instruction::Range))
     }
 
     /// The calls of [`Self::calls`] that the formula's own text writes, in a LET or LAMBDA too, and not

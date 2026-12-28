@@ -11,7 +11,7 @@ use calc_host::{ScheduleRecord, ScheduleStep};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-/// `MAX_WAVES` of the engine.
+/// The engine's limit for a workbook with up to 30 spills (`wave_limit`), as the fuzzer's are.
 const MAX_WAVES: u32 = 32;
 
 pub(crate) struct Judged {
