@@ -690,7 +690,7 @@ pub(crate) fn serve_on(
 #[derive(Clone, Copy)]
 enum WorkerTest {
     Latency,
-    /// Every 2D canvas in memory. GitHub's Macs have no graphics chip, and Safari waits 15 seconds there for each drawing in its
+    /// Every 2D canvas in memory and none for WebGL, so that the sheet is the table. GitHub's Macs have no graphics chip, and Safari waits 15 seconds there for each drawing in its
     /// graphics process, which then fails.
     PlainCanvas,
     FormsCode { missing: bool },
@@ -843,7 +843,7 @@ fn answer(
     } else if worker_latency && name.as_deref() == Some("smoke-latency.js") {
         Some(br#"window.__dcHeldReplies=[];const NativeWorker=window.Worker;window.Worker=class extends NativeWorker {set onmessage(fn){this.handler=fn;super.onmessage=fn?event=>setTimeout(()=>{const deliver=()=>fn.call(this,event);if(window.__dcHoldReplies)window.__dcHeldReplies.push(deliver);else deliver();},300):null;}get onmessage(){return this.handler;}};"#.to_vec())
     } else if plain_canvas && name.as_deref() == Some("smoke-canvas.js") {
-        Some(br#"for (const kind of [HTMLCanvasElement, OffscreenCanvas]) { const own = kind.prototype.getContext; kind.prototype.getContext = function (name, options) { return own.call(this, name, name === "2d" ? { ...options, willReadFrequently: true } : options); }; }"#.to_vec())
+        Some(br#"for (const kind of [HTMLCanvasElement, OffscreenCanvas]) { const own = kind.prototype.getContext; kind.prototype.getContext = function (name, options) { return name === "webgl2" ? null : own.call(this, name, name === "2d" ? { ...options, willReadFrequently: true } : options); }; }"#.to_vec())
     } else if (worker_latency || plain_canvas) && name.as_deref() == Some("index.html") {
         let script = if plain_canvas { "smoke-canvas.js" } else { "smoke-latency.js" };
         fs::read_to_string(dir.join("index.html")).ok().map(|html| {
@@ -3287,8 +3287,6 @@ return JSON.stringify({
   pixels: took(() => { const c = context("2d"); c.fillRect(0, 0, 9, 9); return c.getImageData(1, 1, 1, 1).data[3]; }),
   element: took(() => { const e = document.createElement("canvas"); e.width = e.height = 64; const c = e.getContext("2d"); c.fillRect(0, 0, 9, 9); return c.getImageData(1, 1, 1, 1).data[3]; }),
   webgl2: took(() => !!context("webgl2", { failIfMajorPerformanceCaveat: true })),
-  read: took(() => { const g = context("webgl2"); g.clearColor(1, 0, 0, 1); g.clear(g.COLOR_BUFFER_BIT); const p = new Uint8Array(4); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, p); return p[0]; }),
-  bitmap: took(() => { const c = context("webgl2"); c.clear(c.COLOR_BUFFER_BIT); return c.canvas.transferToImageBitmap().width; }),
 });"#;
 
 /// Runs one case: its actions, then each check until it holds or [`settle()`] passes, then the fault

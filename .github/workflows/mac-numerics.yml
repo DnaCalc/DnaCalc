@@ -7,7 +7,7 @@ on:
       part:
         description: What to run
         type: choice
-        options: [probe, tests, vba, answers, bank, hunt]
+        options: [probe, tests, vba, answers, bank, hunt, excel-for-mac]
         default: probe
       argument:
         description: "probe: answers a function; answers: seeds; hunt: minutes; emulated: that job alone"
@@ -66,6 +66,30 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: ${{ inputs.part }}-rosetta
+          path: target/mac-numerics
+          retention-days: 30
+  # What a setting "like Excel for Mac" would give; Linux shows what another library than Apple's does.
+  excel-for-mac:
+    if: inputs.part == 'excel-for-mac'
+    name: like Excel for Mac, ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        system: ${{ fromJSON(inputs.argument != '' && format('["{0}"]', inputs.argument)
+          || '["ubuntu-24.04", "macos-26", "macos-26-intel", "macos-15", "macos-15-intel", "xcode-27"]') }}
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: tools/mac-numerics/run.sh excel-for-mac
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: excel-for-mac-${{ matrix.system }}
           path: target/mac-numerics
           retention-days: 30
   # The Intel build on a Windows ARM machine, as someone with such a laptop runs the ordinary download.
