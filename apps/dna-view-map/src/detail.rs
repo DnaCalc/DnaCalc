@@ -58,8 +58,8 @@ pub(super) fn selection(
                         })
                     }}
                     <div class="dna-map-tools">
-                        {button(session, "map.edit", "Change box")}
-                        {button(session, "map.remove", "Remove box")}
+                        {button(session, "map.edit", "Change block")}
+                        {button(session, "map.remove", "Remove block")}
                         {move || has_formula.get().then(|| button(session, "map.rewire", "Rewire reference"))}
                         {button(session, "view.classic", "Show in Classic")}
                     </div>

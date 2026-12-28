@@ -1,5 +1,6 @@
 use super::*;
 
+use crate::studio::{NewMemory, Turn};
 use calc_skin::{Batch, Change, ModelChange, OperandSpan, Stamp};
 use dna_kit::{Invocation, Seam};
 use serde::de::DeserializeOwned;
@@ -15,6 +16,11 @@ pub(super) struct Rewire {
 
 fn args<T: DeserializeOwned>(invocation: &Invocation) -> Result<T, String> {
     serde_json::from_value(invocation.args.clone()).map_err(|_| "Choose a map item first.".into())
+}
+
+/// The block that a command is for: the one it names, else the chosen one.
+fn chosen(session: Session, invocation: &Invocation) -> Result<Key, String> {
+    if invocation.args.is_null() { session.active().ok_or_else(|| "Select a block first.".into()) } else { args(invocation) }
 }
 
 fn depth(session: Session, state: MapState) -> Result<Scope, String> {
@@ -66,19 +72,20 @@ pub(super) fn back(session: Session, state: MapState) -> bool {
 }
 
 pub(super) fn install(id: &dna_kit::view::Scope, session: Session, state: MapState) -> Vec<ViewCommand> {
+    let studio = state.studio;
     vec![
-        ViewCommand::new(id, "map.new", "Add a box", &["N"], move |_| {
+        ViewCommand::new(id, "map.new", "Add a block", &["N"], move |_| {
             add::focus(state);
             Ok(())
         })
         .when("mode:ready")
         .when("writable"),
-        ViewCommand::new(id, "map.add", "Add the typed box", &[], move |invocation| {
+        ViewCommand::new(id, "map.add", "Add the typed block", &[], move |invocation| {
             add::add(session, state, &args::<String>(invocation)?)
         })
         .args(dna_kit::commands::Args::Any)
         .when("writable"),
-        ViewCommand::new(id, "map.define", "Add a box for a name", &[], move |invocation| {
+        ViewCommand::new(id, "map.define", "Add a block for a name", &[], move |invocation| {
             let name: String = args(invocation)?;
             state.editing.set(None);
             state.line.set(format!("{name} = "));
@@ -87,10 +94,10 @@ pub(super) fn install(id: &dna_kit::view::Scope, session: Session, state: MapSta
         })
         .args(dna_kit::commands::Args::Any)
         .when("writable"),
-        ViewCommand::new(id, "map.edit", "Change box", &["F2"], move |_| add::edit(session, state))
+        ViewCommand::new(id, "map.edit", "Change block", &["F2"], move |_| add::edit(session, state))
             .when("mode:ready")
             .when("writable"),
-        ViewCommand::new(id, "map.remove", "Remove box", &["Delete"], move |_| add::remove(session, state))
+        ViewCommand::new(id, "map.remove", "Remove block", &["Delete"], move |_| add::remove(session, state))
             .when("mode:ready")
             .when("writable"),
         ViewCommand::new(id, "map.open", "Open map scope", &[], move |invocation| {
@@ -217,9 +224,69 @@ pub(super) fn install(id: &dna_kit::view::Scope, session: Session, state: MapSta
             },
         )
             .args(dna_kit::commands::Args::Any),
-        ViewCommand::new(
-            id,
-            "map.rewire",
+        ViewCommand::new(id, "map.time", "Add time", &[], move |_| studio::add_time(session, studio, || {})).when("writable"),
+        ViewCommand::new(id, "map.run", "Run or pause the clock", &["R"], move |_| studio::turn(session, studio, Turn::Run))
+            .when("mode:ready")
+            .when("writable"),
+        ViewCommand::new(id, "map.step", "Step the clock", &["S"], move |_| studio::turn(session, studio, Turn::Step))
+            .when("mode:ready")
+            .when("writable"),
+        ViewCommand::new(id, "map.restart", "Clock back to the start", &["0"], move |_| studio::turn(session, studio, Turn::Start))
+            .when("mode:ready")
+            .when("writable"),
+        ViewCommand::new(id, "map.turn", "Set the clock", &[], move |invocation| studio::turn(session, studio, args(invocation)?))
+            .args(dna_kit::commands::Args::Any)
+            .when("writable"),
+        ViewCommand::new(id, "map.add-memory", "Add a stock or a memory", &[], move |invocation| {
+            studio::add_memory(session, state, args::<NewMemory>(invocation)?)
+        })
+        .args(dna_kit::commands::Args::Any)
+        .when("writable"),
+        ViewCommand::new(id, "map.remember", "Make the block remember", &["M"], move |invocation| {
+            studio::remember(session, studio, chosen(session, invocation)?)
+        })
+        .args(dna_kit::commands::Args::Any)
+        .when("mode:ready")
+        .when("writable"),
+        ViewCommand::new(id, "map.forget", "Make the block forget", &[], move |invocation| {
+            studio::forget(session, studio, chosen(session, invocation)?)
+        })
+        .args(dna_kit::commands::Args::Any)
+        .when("writable"),
+        ViewCommand::new(id, "map.iterate", "Repeat circles until they settle", &[], move |_| studio::iterate(session)).when("writable"),
+        ViewCommand::new(id, "map.connect", "Draw a wire", &[], move |invocation| {
+            let (from, to) = args(invocation)?;
+            studio::connect(state, from, to)
+        })
+        .args(dna_kit::commands::Args::Any)
+        .when("writable"),
+        ViewCommand::new(id, "map.example", "Start from a model", &[], move |invocation| {
+            studio::example(session, state, &args::<String>(invocation)?)
+        })
+        .args(dna_kit::commands::Args::Any)
+        .when("writable"),
+        ViewCommand::new(id, "map.probe", "Put the block on the scope", &["O"], move |invocation| {
+            studio::probe(studio, chosen(session, invocation)?)
+        })
+        .args(dna_kit::commands::Args::Any)
+        .when("mode:ready"),
+        ViewCommand::new(id, "map.scope", "Show or hide the scope", &[], move |_| {
+            studio.scope.update(|shown| *shown = !*shown);
+            Ok(())
+        }),
+        ViewCommand::new(id, "map.keep-recording", "Keep the recording on a worksheet", &[], move |_| studio::keep(session, studio)).when("writable"),
+        ViewCommand::new(id, "map.zoom", "Size of the model on the canvas", &[], move |invocation| {
+            canvas::zoom(state, &args::<String>(invocation)?);
+            Ok(())
+        })
+        .args(dna_kit::commands::Args::Any),
+        ViewCommand::new(id, "map.keep-places", "Keep where the blocks are", &[], move |_| places::keep(session, studio)).when("writable"),
+        ViewCommand::new(id, "map.tidy", "Tidy up the blocks", &[], move |_| {
+            studio.moved.set(Default::default());
+            places::keep(session, studio)
+        })
+        .when("writable"),
+        ViewCommand::new(id, "map.rewire",
             "Choose formula operand",
             &["W"],
             move |_| {

@@ -1,7 +1,8 @@
-use crate::{State, batch::refusal, invalid, query::checked_sheet};
+use crate::{Area, State, batch::refusal, invalid, query::checked_sheet};
+use calc_host::value::CellKey;
 use calc_doc_model::{DefinedName, ModelRoot, NameScope as ModelScope};
 use calc_host::{CellEdit, NameEdit};
-use calc_skin::{DefinedNameText, ModelPropertyDiff, NameChange, NameScope, Refusal, SourceRef};
+use calc_skin::{DefinedNameText, ModelChange, ModelPropertyDiff, NameChange, NameScope, Refusal, SourceRef};
 
 pub(crate) struct NamePlan {
     scope: NameScope,
@@ -183,6 +184,20 @@ pub(crate) fn moved(
     }).collect()
 }
 
+/// Whether `batch` itself empties the cell `at`, or enters a text there that does not say `name`.
+fn rewritten(batch: &[calc_skin::Change], at: CellKey, name: &str) -> bool {
+    batch.iter().any(|change| match change {
+        calc_skin::Change::Model(ModelChange::ClearContents { areas }) => {
+            areas.iter().any(|area| crate::grid_area(*area).is_ok_and(|area| area.contains(at)))
+        }
+        calc_skin::Change::Model(ModelChange::Enter { at: to, text, .. }) => {
+            crate::grid_area(Area(*to, *to)).is_ok_and(|area| area.contains(at))
+                && !text.to_lowercase().contains(&name.to_lowercase())
+        }
+        _ => false,
+    })
+}
+
 pub(crate) fn prepare(
     state: &State,
     scope: NameScope,
@@ -219,10 +234,10 @@ pub(crate) fn prepare(
         NameChange::Remove { name } => (Some(require(name.as_str())?), name, None),
     };
     let used = matches!(change, NameChange::Remove { .. })
-        && prior.is_some_and(|node| host.dependency_name_readers(node.id()).next().is_some());
+        && prior.is_some_and(|node| host.dependency_name_readers(node.id()).any(|at| !rewritten(batch, at, name)));
     // The other names this batch defines: a formula can use them before the workbook holds them.
     let together = batch.iter().filter_map(|other| match other {
-        calc_skin::Change::Model(calc_skin::ModelChange::Name {
+        calc_skin::Change::Model(ModelChange::Name {
             scope,
             change: NameChange::Define { name, formula, .. } | NameChange::DefineFunction { name, formula },
         }) => Some(self::model_scope(host, scope).map(|scope| calc_host::NameTogether { scope, name, formula })),
