@@ -15,10 +15,10 @@
 
 #[path = "detached_work.rs"]
 mod calculation;
-#[path = "detached_name.rs"]
-mod name_inspection;
 #[path = "detached_inspection.rs"]
 mod inspection;
+#[path = "detached_name.rs"]
+mod name_inspection;
 pub use calculation::{NameCalculationProgress, NameCalculationResult, NameCalculationWork};
 pub use inspection::{FormulaInspection, InspectionRefusal};
 pub use name_inspection::DependencySpelling;
@@ -34,8 +34,8 @@ use calc_fml::{
     PlanCache, compile_loaded_with, evaluate, instantiate, parse_formula,
 };
 use calc_value::{CalcValue, CellKey, NumericMode};
-use std::{cell::Cell, collections::BTreeSet};
 use std::sync::Arc;
+use std::{cell::Cell, collections::BTreeSet};
 
 /// Which stored values a detached consumer is allowed to consume. No policy
 /// admits calculation, effects, graph edges or publication.
@@ -285,7 +285,10 @@ impl TablesUsed {
                 compiled.definitions().tables(),
                 inputs.definitions().tables(),
             ))
-            && self.own.as_ref().is_none_or(|own| *own == crate::recalc::own_table_key(inputs, at))
+            && self
+                .own
+                .as_ref()
+                .is_none_or(|own| *own == crate::recalc::own_table_key(inputs, at))
     }
 }
 
@@ -518,7 +521,9 @@ impl DetachedFormula {
             at,
             Services {
                 conditional: Some(observer),
-                lotus: inputs.sheet_by_id(at.sheet()).is_some_and(|sheet| sheet.lotus_evaluation()),
+                lotus: inputs
+                    .sheet_by_id(at.sheet())
+                    .is_some_and(|sheet| sheet.lotus_evaluation()),
                 ..Services::default()
             },
         )

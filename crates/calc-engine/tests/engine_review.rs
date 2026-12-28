@@ -251,7 +251,11 @@ fn f1__a_late_cell_of_any_kind_is_worked_on() {
         for producer in ["2", "1/0", "\"\"", "\"3\"", "TRUE", "Z9"] {
             let ready = run(formula, producer, false, WorkBudget::UNLIMITED);
             for budget in [WorkBudget::UNLIMITED, budget_of_one()] {
-                assert_eq!(run(formula, producer, true, budget), ready, "{formula} over {producer}");
+                assert_eq!(
+                    run(formula, producer, true, budget),
+                    ready,
+                    "{formula} over {producer}"
+                );
             }
         }
     }
@@ -398,13 +402,24 @@ fn a_range_of_this_row_reads_only_this_row() {
     ];
     for row in 2..5 {
         cells.push((at(f, row, 2), number(f64::from(row))));
-        cells.push((at(f, row, 3), formula("SUM(Book[[#This Row],[Opening]:[In]])")));
+        cells.push((
+            at(f, row, 3),
+            formula("SUM(Book[[#This Row],[Opening]:[In]])"),
+        ));
     }
-    let tables = vec![table(1, "Book", area(f, 1, 1, 4, 3), &["Opening", "In", "Total"])];
+    let tables = vec![table(
+        1,
+        "Book",
+        area(f, 1, 1, 4, 3),
+        &["Opening", "In", "Total"],
+    )];
     let root = root(entries, cells, Definitions::new(vec![], vec![], tables, []));
     let mut state = EngineState::new(&root);
     recalc(&mut state, &root);
-    assert_eq!([2, 3, 4].map(|row| value(&state, at(f, row, 3))), [n(102.0), n(105.0), n(109.0)]);
+    assert_eq!(
+        [2, 3, 4].map(|row| value(&state, at(f, row, 3))),
+        [n(102.0), n(105.0), n(109.0)]
+    );
 }
 
 /// B2: this-row selectors down two tables, and an edit in the second one.
@@ -484,8 +499,14 @@ fn r1__a_copy_keeps_the_span_and_the_trim_markers() {
         ("ROWS(A.:.A)", "ROWS(A.:.A)"),
         ("ROWS(1.:.3)", "ROWS(2.:.4)"),
         // In R1C1 notation the parameters r and c would be a row and a column.
-        ("SUM(MAKEARRAY(2,3,LAMBDA(r,c,r*c+A1)))", "SUM(MAKEARRAY(2,3,LAMBDA(r,c,r*c+A2)))"),
-        ("BYROW(A1:B3,LAMBDA(r,SUM(r)))", "BYROW(A2:B4,LAMBDA(r,SUM(r)))"),
+        (
+            "SUM(MAKEARRAY(2,3,LAMBDA(r,c,r*c+A1)))",
+            "SUM(MAKEARRAY(2,3,LAMBDA(r,c,r*c+A2)))",
+        ),
+        (
+            "BYROW(A1:B3,LAMBDA(r,SUM(r)))",
+            "BYROW(A2:B4,LAMBDA(r,SUM(r)))",
+        ),
         ("LET(c,A1,c+C1)", "LET(c,A2,c+C2)"),
     ] {
         let source_text = formula_text(source);
@@ -508,7 +529,10 @@ fn r1__a_copy_keeps_the_span_and_the_trim_markers() {
     // text does not survive the lossless route.
     let source = formula_text("ROWS(A4.:.B1)");
     let (from, to) = (at(f, 5, 3), at(f, 6, 3));
-    assert_eq!(relocate_formula(&root, &source, from, to), Some(formula_text("ROWS(A2.:.B5)")));
+    assert_eq!(
+        relocate_formula(&root, &source, from, to),
+        Some(formula_text("ROWS(A2.:.B5)"))
+    );
     assert_eq!(relocate_formula_losslessly(&root, &source, from, to), None);
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
@@ -556,7 +580,8 @@ fn r1__an_inserted_row_keeps_the_trim_markers() {
     let (ids, entries) = sheets(&["S"]);
     let s = ids[0];
     let root = root(entries, vec![], none());
-    let insert = StructuralChange::Axis(AxisEdit::new(s, Axis::Rows, AxisChange::Insert, 1, 1).unwrap());
+    let insert =
+        StructuralChange::Axis(AxisEdit::new(s, Axis::Rows, AxisChange::Insert, 1, 1).unwrap());
     for (source, moved) in [
         ("ROWS(A1.:.A4)", "ROWS(A2.:.A5)"),
         ("ROWS(A1:.A4)", "ROWS(A2:.A5)"),
@@ -619,9 +644,17 @@ fn r2__a_qualified_column_reads_as_a1() {
 /// Data, through `Range.Formula2`.
 #[test]
 fn dc_qm205__a_second_column_with_a_sheet_is_read_alone() {
-    for source in ["=SUM(Data!C:Data!C)", "=SUM(C:Data!C)", "=SUM(Data!C:Data!R)"] {
+    for source in [
+        "=SUM(Data!C:Data!C)",
+        "=SUM(C:Data!C)",
+        "=SUM(Data!C:Data!R)",
+    ] {
         let tree = calc_fml::parse_formula(source);
-        assert_eq!(calc_fml::entry_notation(&tree), Ok(ReferenceNotation::R1C1), "{source}");
+        assert_eq!(
+            calc_fml::entry_notation(&tree),
+            Ok(ReferenceNotation::R1C1),
+            "{source}"
+        );
     }
     for source in [
         "=SUM(Data!C:.Data!C)",
@@ -631,7 +664,10 @@ fn dc_qm205__a_second_column_with_a_sheet_is_read_alone() {
         "=SUM(Data!$A:Data!B)",
     ] {
         let tree = calc_fml::parse_formula(source);
-        assert!(calc_fml::entry_notation(&tree).is_err(), "{source} is refused");
+        assert!(
+            calc_fml::entry_notation(&tree).is_err(),
+            "{source} is refused"
+        );
     }
 }
 
@@ -646,10 +682,13 @@ fn r3__text_before_a_forced_call_does_not_move_its_prefix() {
         assert_eq!(saved(&two).as_deref(), Some(one.as_str()), "save");
         // Two calls, the first inside the second's arguments, with text between and after them.
         let one = format!("=\"{before}\"&_XLUDF.F(\"{before}\",_xludf.G(1))&\"{before}\"");
-        let two = format!(
-            "=\"{before}\"&_xludf._XLUDF.F(\"{before}\",_xludf._xludf.G(1))&\"{before}\""
+        let two =
+            format!("=\"{before}\"&_xludf._XLUDF.F(\"{before}\",_xludf._xludf.G(1))&\"{before}\"");
+        assert_eq!(
+            entered(&one).as_deref(),
+            Some(two.as_str()),
+            "entry, two calls"
         );
-        assert_eq!(entered(&one).as_deref(), Some(two.as_str()), "entry, two calls");
         let back = two.replace("_xludf._XLUDF.", "_XLUDF.");
         assert_eq!(
             saved(&two).as_deref(),
@@ -760,7 +799,13 @@ fn g2__work_left_outside_the_scope_is_reported_until_it_is_done() {
             EvalSelection::DirtyAndVolatile,
         )
         .unwrap();
-        let done = step(&state, &root, &mut work, WorkBudget::UNLIMITED, &mut Unobserved);
+        let done = step(
+            &state,
+            &root,
+            &mut work,
+            WorkBudget::UNLIMITED,
+            &mut Unobserved,
+        );
         assert_eq!(done, RecalcProgress::Complete);
         finish(&mut state, &root, work).unwrap();
         assert_eq!(value(&state, at(f, 1, 2)), n(input + 1.0), "in the scope");
@@ -824,7 +869,11 @@ fn dc_p1ef1_9__a_running_total_in_a_table_reads_every_cell_of_its_range() {
         let readers = [2u32, 3, 6, 9].map(|row| (at(s, row, 3), row));
         for between in ["", "B9*0+D5", "D4+0"] {
             for budget in [WorkBudget::UNLIMITED, budget_of_one()] {
-                let mut cells = vec![(at(s, 1, 2), text("Qty")), (at(s, 5, 4), number(5.0)), (at(s, 4, 4), formula("D5+0"))];
+                let mut cells = vec![
+                    (at(s, 1, 2), text("Qty")),
+                    (at(s, 5, 4), number(5.0)),
+                    (at(s, 4, 4), formula("D5+0")),
+                ];
                 let mut held = [0.0; 10];
                 for row in 2..=9u32 {
                     held[row as usize] = f64::from(row);
@@ -836,22 +885,49 @@ fn dc_p1ef1_9__a_running_total_in_a_table_reads_every_cell_of_its_range() {
                 }
                 cells.extend(readers.map(|(cell, _)| (cell, formula(expression))));
                 cells.push((at(s, 1, 5), formula("C9*2")));
-                let mut root = root(entries.clone(), cells, Definitions::new(vec![], vec![], vec![sales()], []));
+                let mut root = root(
+                    entries.clone(),
+                    cells,
+                    Definitions::new(vec![], vec![], vec![sales()], []),
+                );
                 let mut state = EngineState::new(&root);
                 let check = |state: &EngineState, held: &[f64; 10], when: &str| {
                     for (cell, row) in readers {
                         let expected = match end {
                             0 => held[row as usize] - held[9] + held.iter().sum::<f64>(),
-                            end => held[end.min(row) as usize..=end.max(row) as usize].iter().sum(),
+                            end => held[end.min(row) as usize..=end.max(row) as usize]
+                                .iter()
+                                .sum(),
                         };
-                        assert_eq!(value(state, cell), n(expected), "{expression} in row {row}, {between:?}, {when}");
+                        assert_eq!(
+                            value(state, cell),
+                            n(expected),
+                            "{expression} in row {row}, {between:?}, {when}"
+                        );
                     }
-                    assert_eq!(Some(value(state, at(s, 1, 5))), value(state, at(s, 9, 3)).as_number().map(|total| n(total * 2.0)));
+                    assert_eq!(
+                        Some(value(state, at(s, 1, 5))),
+                        value(state, at(s, 9, 3))
+                            .as_number()
+                            .map(|total| n(total * 2.0))
+                    );
                 };
                 calculate(&mut state, &root, budget);
                 check(&state, &held, "first");
-                for (row, column, changed) in [(3u32, 2, 30.0), (5, if between.is_empty() { 2 } else { 4 }, 50.0), (9, 2, 90.0), (4, 2, 40.0)] {
-                    root = edit(&mut state, &root, vec![WorkbookOp::SetCell { at: at(s, row, column), input: number(changed) }]);
+                for (row, column, changed) in [
+                    (3u32, 2, 30.0),
+                    (5, if between.is_empty() { 2 } else { 4 }, 50.0),
+                    (9, 2, 90.0),
+                    (4, 2, 40.0),
+                ] {
+                    root = edit(
+                        &mut state,
+                        &root,
+                        vec![WorkbookOp::SetCell {
+                            at: at(s, row, column),
+                            input: number(changed),
+                        }],
+                    );
                     held[row as usize] = changed;
                     calculate(&mut state, &root, budget);
                     check(&state, &held, &format!("after a change in row {row}"));
@@ -881,7 +957,14 @@ fn g3__every_table_change_reaches_its_readers() {
         (rows, formula("ROWS(Sales)")),
         (sum, formula("SUM(Sales[Qty])")),
     ];
-    let sales = |last| table(1, "Sales", area(s, 1, 1, last, 3), &["Qty", "Twice", "Other"]);
+    let sales = |last| {
+        table(
+            1,
+            "Sales",
+            area(s, 1, 1, last, 3),
+            &["Qty", "Twice", "Other"],
+        )
+    };
     let mut root = root(
         entries,
         cells,
@@ -898,21 +981,40 @@ fn g3__every_table_change_reaches_its_readers() {
     renamed.display_name = "Orders".to_owned();
     let mut columns = sales(4);
     columns.columns = ["Other", "Twice", "Qty"].map(str::to_owned).to_vec();
-    for tables in [vec![sales(4)], vec![sales(2)], vec![renamed], vec![columns], vec![], vec![sales(3)]] {
-        root = edit(&mut state, &root, vec![WorkbookOp::SetTables(tables.clone())]);
+    for tables in [
+        vec![sales(4)],
+        vec![sales(2)],
+        vec![renamed],
+        vec![columns],
+        vec![],
+        vec![sales(3)],
+    ] {
+        root = edit(
+            &mut state,
+            &root,
+            vec![WorkbookOp::SetTables(tables.clone())],
+        );
         recalc(&mut state, &root);
         let mut fresh = EngineState::new(&root);
         recalc(&mut fresh, &root);
         for at in [rows, sum, own] {
-            let shown = |state: &EngineState| format!("{:?}", state.result(at).map(|r| match r {
-                FormulaResult::Calculated { value, .. } => Ok(value.clone()),
-                FormulaResult::NotModeled { refusal, .. } => Err(refusal.clone()),
-                other => panic!("{other:?}"),
-            }));
+            let shown = |state: &EngineState| {
+                format!(
+                    "{:?}",
+                    state.result(at).map(|r| match r {
+                        FormulaResult::Calculated { value, .. } => Ok(value.clone()),
+                        FormulaResult::NotModeled { refusal, .. } => Err(refusal.clone()),
+                        other => panic!("{other:?}"),
+                    })
+                )
+            };
             assert_eq!(shown(&state), shown(&fresh), "{at:?} with {tables:?}");
         }
     }
-    assert_eq!((value(&state, rows), value(&state, sum), value(&state, own)), (n(2.0), n(11.0), n(11.0)));
+    assert_eq!(
+        (value(&state, rows), value(&state, sum), value(&state, own)),
+        (n(2.0), n(11.0), n(11.0))
+    );
 }
 
 /// G4: a merged region blocks a spill even when its cells are blank.
@@ -969,7 +1071,11 @@ fn g4__an_edit_of_the_merges_places_the_spill_again() {
         assert_eq!(value(&state, d1), sum, "{merges:?}");
         let mut fresh = EngineState::new(&root);
         recalc(&mut fresh, &root);
-        assert_eq!(value(&fresh, a1), value(&state, a1), "opened with {merges:?}");
+        assert_eq!(
+            value(&fresh, a1),
+            value(&state, a1),
+            "opened with {merges:?}"
+        );
     }
 }
 
@@ -991,7 +1097,11 @@ fn g4__a_merge_over_the_anchor_blocks_what_would_spill() {
         recalc(&mut state, &root);
         assert_eq!(value(&state, a1), n(1.0), "{text}");
         let areas = vec![area(s, 1, 1, merge.0, merge.1)];
-        root = edit(&mut state, &root, vec![WorkbookOp::SetMerges { sheet: s, areas }]);
+        root = edit(
+            &mut state,
+            &root,
+            vec![WorkbookOp::SetMerges { sheet: s, areas }],
+        );
         recalc(&mut state, &root);
         assert_eq!(value(&state, a1), expected, "{text} merged last");
         let mut fresh = EngineState::new(&root);
@@ -1188,7 +1298,11 @@ fn n2__a_format_change_calculates_only_what_it_rounds() {
     state.mark_all_pending();
     recalc_as_displayed(&mut state, &root, s);
     let root = edit(&mut state, &root, format(c1, Some(2)));
-    assert_eq!(state.stale(&root), Some(vec![c1]), "only C1's format changed");
+    assert_eq!(
+        state.stale(&root),
+        Some(vec![c1]),
+        "only C1's format changed"
+    );
     recalc_as_displayed(&mut state, &root, s);
     let root = edit(&mut state, &root, format(c1, Some(2)));
     assert!(!state.needs_recalc(&root), "the same format again");
@@ -1230,7 +1344,11 @@ fn formulas(names: &[&str], cells: &[(usize, &str, &str, bool)]) -> (Vec<SheetId
         .iter()
         .map(|&(sheet, cell, entered, _)| (named_cell(ids[sheet], cell), formula(entered)))
         .collect();
-    let root = root(entries, inputs, Definitions::new(arrays, vec![], vec![], []));
+    let root = root(
+        entries,
+        inputs,
+        Definitions::new(arrays, vec![], vec![], []),
+    );
     (ids, root)
 }
 
@@ -1372,12 +1490,22 @@ fn dc_ccur7__a_blocked_spill_beside_a_volatile_formula_is_settled() {
         let (ids, entries) = sheets(&["S", "Other"]);
         let (s, other) = (ids[0], ids[1]);
         let (spill, beside) = (at(s, 2, 1), at(s, 1, 2));
-        let mut cells = vec![(spill, formula("_xlfn.SEQUENCE(2,2)")), (beside, formula(volatile))];
+        let mut cells = vec![
+            (spill, formula("_xlfn.SEQUENCE(2,2)")),
+            (beside, formula(volatile)),
+        ];
         cells.extend(blocks.iter().map(|&row| (at(s, row, 2), number(1.0))));
         let arrays = [spill, beside].map(|cell| {
-            ArrayFormula::new(GridArea::cell(cell), ArrayKind::Dynamic { collapsed: false })
+            ArrayFormula::new(
+                GridArea::cell(cell),
+                ArrayKind::Dynamic { collapsed: false },
+            )
         });
-        let root = root(entries, cells, Definitions::new(arrays.to_vec(), vec![], vec![], []));
+        let root = root(
+            entries,
+            cells,
+            Definitions::new(arrays.to_vec(), vec![], vec![], []),
+        );
         let mut state = EngineState::new(&root);
         recalc(&mut state, &root);
         let blocked = value(&state, spill);
@@ -1387,10 +1515,19 @@ fn dc_ccur7__a_blocked_spill_beside_a_volatile_formula_is_settled() {
         for _ in 0..2 {
             recalc(&mut state, &root);
             assert_eq!(value(&state, spill), blocked, "{label}");
-            assert_eq!(state.stale(&root), Some(vec![]), "{label}: after an entry elsewhere");
+            assert_eq!(
+                state.stale(&root),
+                Some(vec![]),
+                "{label}: after an entry elsewhere"
+            );
         }
         if volatile.ends_with("D1\")") {
-            let clear = blocks.iter().map(|&row| WorkbookOp::Clear { area: area(s, row, 2, row, 2) }).collect();
+            let clear = blocks
+                .iter()
+                .map(|&row| WorkbookOp::Clear {
+                    area: area(s, row, 2, row, 2),
+                })
+                .collect();
             root = edit(&mut state, &root, clear);
             recalc(&mut state, &root);
             assert_eq!(value(&state, spill), n(1.0), "{label}: unblocked");

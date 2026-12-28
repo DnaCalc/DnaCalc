@@ -24,9 +24,10 @@ fn matches_item(item: &PivotItem, shown: Option<&str>, value: &CalcValue) -> Opt
         (PivotItem::Number(a), CoreRef::Text(b)) => {
             Some(*a == String::from_utf16(b.utf16_code_units()).ok()?)
         }
-        (PivotItem::Date(a), CoreRef::Text(b)) => {
-            equal(shown.map_or_else(|| a.split('T').next(), Some)?, &String::from_utf16(b.utf16_code_units()).ok()?)
-        }
+        (PivotItem::Date(a), CoreRef::Text(b)) => equal(
+            shown.map_or_else(|| a.split('T').next(), Some)?,
+            &String::from_utf16(b.utf16_code_units()).ok()?,
+        ),
         (PivotItem::Number(a), CoreRef::Number(b)) => Some(a.parse::<f64>().ok()? == b),
         (PivotItem::Date(_), CoreRef::Number(b)) => Some(item.date_serial()? == b),
         (PivotItem::Boolean(a), CoreRef::Logical(b)) => Some(*a == b),
@@ -38,7 +39,10 @@ fn matches_item(item: &PivotItem, shown: Option<&str>, value: &CalcValue) -> Opt
 /// The label of the date item at `index` of a field's items, as the host wrote it for the last layout.
 fn date_text(table: &PivotTable, field: usize, index: u32) -> Option<&str> {
     let field = table.fields.get(field)?;
-    field.date_texts.get(&field.items.get(index as usize)?.index?).map(String::as_str)
+    field
+        .date_texts
+        .get(&field.items.get(index as usize)?.index?)
+        .map(String::as_str)
 }
 
 fn visible_item<'a>(
@@ -75,10 +79,17 @@ fn axis_position(
         return Ok(Some(0));
     }
     // Where a field has the number 5 and the text 5, "5" is the text (Excel 16.0.20625, pivot-edges.tsv).
-    let texts: std::collections::BTreeSet<usize> = wanted.iter()
-        .filter(|(field, value)| matches!(value.core_ref(), CoreRef::Text(_)) && cache.fields.get(**field).is_some_and(|field| {
-            field.items.iter().any(|item| matches!(item, PivotItem::Text(_)) && matches_item(item, None, value) == Some(true))
-        }))
+    let texts: std::collections::BTreeSet<usize> = wanted
+        .iter()
+        .filter(|(field, value)| {
+            matches!(value.core_ref(), CoreRef::Text(_))
+                && cache.fields.get(**field).is_some_and(|field| {
+                    field.items.iter().any(|item| {
+                        matches!(item, PivotItem::Text(_))
+                            && matches_item(item, None, value) == Some(true)
+                    })
+                })
+        })
         .map(|(field, _)| *field)
         .collect();
     let mut prefix = Vec::<u32>::new();
@@ -138,7 +149,9 @@ fn axis_position(
                             break;
                         };
                         if matches!(key, PivotItem::Number(_)) && texts.contains(&field)
-                            || !matches_item(key, date_text(table, field, *index), value).ok_or(())? {
+                            || !matches_item(key, date_text(table, field, *index), value)
+                                .ok_or(())?
+                        {
                             matched = false;
                             break;
                         }
@@ -179,7 +192,14 @@ fn path_at(items: &[PivotAxisItem], position: usize) -> Option<Vec<u32>> {
         }
         let repeat = previous.repeat as usize;
         if repeat <= needed {
-            path.extend(previous.indexes.get(..needed - repeat)?.iter().rev().copied());
+            path.extend(
+                previous
+                    .indexes
+                    .get(..needed - repeat)?
+                    .iter()
+                    .rev()
+                    .copied(),
+            );
             needed = repeat;
         }
     }
@@ -228,9 +248,10 @@ fn pointed_axis(
             .unwrap_or(&cache.fields.get(field)?.name);
         let value = match key {
             PivotItem::Missing => CalcValue::text(ExcelText::from_interop_assignment("(blank)")),
-            PivotItem::Number(_) | PivotItem::Text(_) | PivotItem::Date(_) | PivotItem::Boolean(_) => {
-                item_value(key).ok()?
-            }
+            PivotItem::Number(_)
+            | PivotItem::Text(_)
+            | PivotItem::Date(_)
+            | PivotItem::Boolean(_) => item_value(key).ok()?,
             _ => return None,
         };
         filters.push((name.clone(), value));
@@ -248,7 +269,11 @@ fn data_offset(table: &PivotTable, dimension: &str) -> Option<u32> {
 
 /// Resolve a clicked worksheet PivotTable data cell into GETPIVOTDATA arguments.
 pub fn data_reference(state: &PivotState, at: CellKey) -> Option<DataReference> {
-    let mut tables = state.sheet(at.sheet())?.tables.iter().filter(|table| table.area.contains(at));
+    let mut tables = state
+        .sheet(at.sheet())?
+        .tables
+        .iter()
+        .filter(|table| table.area.contains(at));
     let table = tables.next()?;
     if table.collapsed
         || !table.unsupported.is_empty()
@@ -265,11 +290,33 @@ pub fn data_reference(state: &PivotState, at: CellKey) -> Option<DataReference> 
         return None;
     }
     let anchor = table.area.first();
-    let row = at.row().checked_sub(anchor.row().checked_add(data_offset(table, "firstDataRow")?)?)?;
-    let column = at.column().checked_sub(anchor.column().checked_add(data_offset(table, "firstDataCol")?)?)?;
+    let row = at.row().checked_sub(
+        anchor
+            .row()
+            .checked_add(data_offset(table, "firstDataRow")?)?,
+    )?;
+    let column = at.column().checked_sub(
+        anchor
+            .column()
+            .checked_add(data_offset(table, "firstDataCol")?)?,
+    )?;
     let mut items = Vec::new();
-    let row = pointed_axis(table, cache, &table.row_fields, &table.row_items, row as usize, &mut items)?;
-    let column = pointed_axis(table, cache, &table.column_fields, &table.col_items, column as usize, &mut items)?;
+    let row = pointed_axis(
+        table,
+        cache,
+        &table.row_fields,
+        &table.row_items,
+        row as usize,
+        &mut items,
+    )?;
+    let column = pointed_axis(
+        table,
+        cache,
+        &table.column_fields,
+        &table.col_items,
+        column as usize,
+        &mut items,
+    )?;
     let measure = match (row, column) {
         (Some(_), Some(_)) => return None,
         (Some(index), None) | (None, Some(index)) => index,
@@ -277,8 +324,15 @@ pub fn data_reference(state: &PivotState, at: CellKey) -> Option<DataReference> 
         (None, None) => return None,
     };
     let data = table.data_fields.get(measure)?;
-    let name = data.name.as_deref().unwrap_or(&cache.fields.get(data.field as usize)?.name);
-    (items.len() <= 126).then(|| DataReference { anchor, measure: name.into(), items })
+    let name = data
+        .name
+        .as_deref()
+        .unwrap_or(&cache.fields.get(data.field as usize)?.name);
+    (items.len() <= 126).then(|| DataReference {
+        anchor,
+        measure: name.into(),
+        items,
+    })
 }
 
 /// The source rows behind one value of a PivotTable.
@@ -295,7 +349,11 @@ pub struct ValueDetail {
 
 /// The field and item pairs that lead to one position of an axis, and the value field it names.
 #[allow(clippy::type_complexity)]
-fn axis_path(fields: &[i32], items: &[PivotAxisItem], position: usize) -> Option<(Vec<(usize, u32)>, Option<usize>)> {
+fn axis_path(
+    fields: &[i32],
+    items: &[PivotAxisItem],
+    position: usize,
+) -> Option<(Vec<(usize, u32)>, Option<usize>)> {
     if fields.is_empty() {
         return (position == 0).then_some((Vec::new(), None));
     }
@@ -312,7 +370,9 @@ fn axis_path(fields: &[i32], items: &[PivotAxisItem], position: usize) -> Option
         Some(level) => Some(*path.get(level)? as usize),
         None => None,
     };
-    let steps: Vec<_> = fields.iter().zip(path)
+    let steps: Vec<_> = fields
+        .iter()
+        .zip(path)
         .filter_map(|(&field, index)| Some((usize::try_from(field).ok()?, index)))
         .collect();
     // The heading of an axis with ordinary fields holds no value.
@@ -322,13 +382,20 @@ fn axis_path(fields: &[i32], items: &[PivotAxisItem], position: usize) -> Option
 /// The rows of `cache` behind the value at `at` (Excel 16.0.20625, dc-b4k8c); `None` for a cell of the table that is
 /// no value. The cache must hold its records. Rows of an item that is hidden on an axis or left out by a report
 /// filter are no part of any value.
-pub fn value_detail(table: &PivotTable, cache: &PivotCache, at: CellKey) -> Result<Option<ValueDetail>, PivotIssue> {
+pub fn value_detail(
+    table: &PivotTable,
+    cache: &PivotCache,
+    at: CellKey,
+) -> Result<Option<ValueDetail>, PivotIssue> {
     let bad = |why: &str| refusal(&table.part, why);
     let first = table.area.first();
-    let offset = |from: u32, to: u32, name| data_offset(table, name).and_then(|skip| to.checked_sub(from.checked_add(skip)?));
-    let (Some(row), Some(column)) =
-        (offset(first.row(), at.row(), "firstDataRow"), offset(first.column(), at.column(), "firstDataCol"))
-    else {
+    let offset = |from: u32, to: u32, name| {
+        data_offset(table, name).and_then(|skip| to.checked_sub(from.checked_add(skip)?))
+    };
+    let (Some(row), Some(column)) = (
+        offset(first.row(), at.row(), "firstDataRow"),
+        offset(first.column(), at.column(), "firstDataCol"),
+    ) else {
         return Ok(None);
     };
     if table.collapsed || !table.area.contains(at) {
@@ -346,36 +413,67 @@ pub fn value_detail(table: &PivotTable, cache: &PivotCache, at: CellKey) -> Resu
         _ => return Ok(None),
     };
     let named = |field: usize| {
-        table.fields.get(field).and_then(|field| field.attributes.get("name"))
+        table
+            .fields
+            .get(field)
+            .and_then(|field| field.attributes.get("name"))
             .or_else(|| cache.fields.get(field).map(|field| &field.name))
             .cloned()
             .ok_or_else(|| bad("Invalid pivot field"))
     };
-    let data = table.data_fields.get(measure).ok_or_else(|| bad("Invalid value field"))?;
-    let measure = data.name.clone().map_or_else(|| named(data.field as usize), Ok)?;
+    let data = table
+        .data_fields
+        .get(measure)
+        .ok_or_else(|| bad("Invalid value field"))?;
+    let measure = data
+        .name
+        .clone()
+        .map_or_else(|| named(data.field as usize), Ok)?;
     let mut items = Vec::new();
     for &(field, index) in rows.iter().chain(&columns) {
-        items.push((named(field)?, super::item_label(table, cache, field, index as usize)?));
+        items.push((
+            named(field)?,
+            super::item_label(table, cache, field, index as usize)?,
+        ));
     }
     for page in &table.page_fields {
         let field = page.field as usize;
-        let listed = &table.fields.get(field).ok_or_else(|| bad("Invalid page field"))?.items;
-        let mut shown = listed.iter().enumerate().filter(|(_, item)| item.kind == "data" && !item.hidden);
+        let listed = &table
+            .fields
+            .get(field)
+            .ok_or_else(|| bad("Invalid page field"))?
+            .items;
+        let mut shown = listed
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| item.kind == "data" && !item.hidden);
         if let Some(only) = page.selected_item {
-            items.push((named(field)?, super::item_label(table, cache, field, only as usize)?));
+            items.push((
+                named(field)?,
+                super::item_label(table, cache, field, only as usize)?,
+            ));
         } else if listed.iter().any(|item| item.hidden)
             && let Some((position, _)) = shown.next()
         {
             let more = if shown.next().is_some() { " (+)" } else { "" };
-            items.push((named(field)?, super::item_label(table, cache, field, position)? + more));
+            items.push((
+                named(field)?,
+                super::item_label(table, cache, field, position)? + more,
+            ));
         }
     }
-    let axes: Vec<usize> = table.row_fields.iter().chain(&table.column_fields)
+    let axes: Vec<usize> = table
+        .row_fields
+        .iter()
+        .chain(&table.column_fields)
         .filter_map(|&field| usize::try_from(field).ok())
         .collect();
     let folded = super::filter::one_spelling(table, cache);
     let cache = folded.as_ref().unwrap_or(cache);
-    let snapshot = cache.snapshot.as_ref().ok_or_else(|| bad("The source rows are not available"))?;
+    let snapshot = cache
+        .snapshot
+        .as_ref()
+        .ok_or_else(|| bad("The source rows are not available"))?;
     let mut found = Vec::new();
     let passing = super::filter::passing(table, cache, snapshot)?;
     'records: for (index, record) in snapshot.records.iter().enumerate() {
@@ -385,11 +483,19 @@ pub fn value_detail(table: &PivotTable, cache: &PivotCache, at: CellKey) -> Resu
         let mut place = Vec::with_capacity(axes.len());
         for &field in &axes {
             let (_, shared) = super::records::axis_value(cache, record, field)?;
-            let position = table.fields.get(field).ok_or_else(|| bad("Invalid axis field"))?.items.iter()
+            let position = table
+                .fields
+                .get(field)
+                .ok_or_else(|| bad("Invalid axis field"))?
+                .items
+                .iter()
                 .position(|item| item.kind == "data" && item.index == Some(shared))
                 .ok_or_else(|| bad("A source row has an item that the PivotTable does not list"))?;
             if table.fields[field].items[position].hidden
-                || rows.iter().chain(&columns).any(|&(on, wanted)| on == field && wanted as usize != position)
+                || rows
+                    .iter()
+                    .chain(&columns)
+                    .any(|&(on, wanted)| on == field && wanted as usize != position)
             {
                 continue 'records;
             }
@@ -399,7 +505,11 @@ pub fn value_detail(table: &PivotTable, cache: &PivotCache, at: CellKey) -> Resu
     }
     found.sort_by(|a, b| a.0.cmp(&b.0));
     let records = found.into_iter().map(|(_, index)| index).collect();
-    Ok(Some(ValueDetail { measure, items, records }))
+    Ok(Some(ValueDetail {
+        measure,
+        items,
+        records,
+    }))
 }
 
 /// Resolve measured errors for model pivots. Successful requests
@@ -673,7 +783,15 @@ pub fn data_cell(
             else {
                 return Lookup::NotModelled;
             };
-            match matches_item(key, date_text(table, page.field as usize, page.selected_item.unwrap_or_default()), &value) {
+            match matches_item(
+                key,
+                date_text(
+                    table,
+                    page.field as usize,
+                    page.selected_item.unwrap_or_default(),
+                ),
+                &value,
+            ) {
                 Some(true) => {}
                 Some(false) => return missing,
                 None => return Lookup::NotModelled,
@@ -773,7 +891,12 @@ pub fn legacy_cell(state: &PivotState, name: &str, reference: &[GridArea]) -> Lo
     };
     let mut names: Vec<String> = cache.fields.iter().map(|f| f.name.clone()).collect();
     names.extend(table.data_fields.iter().filter_map(|d| d.name.clone()));
-    names.extend(table.fields.iter().filter_map(|f| f.attributes.get("name").cloned()));
+    names.extend(
+        table
+            .fields
+            .iter()
+            .filter_map(|f| f.attributes.get("name").cloned()),
+    );
     let placed = table
         .row_fields
         .iter()

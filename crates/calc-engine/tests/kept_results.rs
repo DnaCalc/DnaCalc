@@ -6,20 +6,19 @@ use calc_doc_model::value::{
 };
 use calc_doc_model::{
     ArrayFormula, ArrayKind, AuthoredRevision, CellInput, CellText, Definitions, FiniteNumber,
-    FormulaText, ModelRoot, OpBatch, SheetEntry, SheetKey, SheetName,
-    SheetVisibility, SkinLayout, Table, WorkbookOp,
+    FormulaText, ModelRoot, OpBatch, SheetEntry, SheetKey, SheetName, SheetVisibility, SkinLayout,
+    Table, WorkbookOp,
 };
 
 use calc_engine::{
-    EngineState, FormulaResult, RecalcProgress,
-    Unobserved, WorkBudget, begin_recalc, commit_edit, finish, prepare_edit,
-    step,
+    EngineState, FormulaResult, RecalcProgress, Unobserved, WorkBudget, begin_recalc, commit_edit,
+    finish, prepare_edit, step,
 };
 use calc_fml::reference::ReferenceTracker;
 
 use calc_fml::{
-    ApplicationFacts, CalcEnvironment, CalculationMode, CellFormatFacts,
-    ColumnWidth, DateSystem, HorizontalAlignment, UserView, WorkbookFacts, WorkbookFile,
+    ApplicationFacts, CalcEnvironment, CalculationMode, CellFormatFacts, ColumnWidth, DateSystem,
+    HorizontalAlignment, UserView, WorkbookFacts, WorkbookFile,
 };
 
 use std::sync::Arc;
@@ -302,8 +301,21 @@ fn a_format_edit_drops_what_an_interrupted_calculation_rounded() {
         let mut work = begin_recalc(&mut st, &r, NumericMode::Fast)
             .unwrap()
             .with_user_view(Some(as_displayed(s)));
-        step(&st, &r, &mut work, WorkBudget::evaluations(evaluated), &mut Unobserved);
-        let r = edit(&mut st, &r, vec![WorkbookOp::SetFormat { at: b1, format: Some(2) }]);
+        step(
+            &st,
+            &r,
+            &mut work,
+            WorkBudget::evaluations(evaluated),
+            &mut Unobserved,
+        );
+        let r = edit(
+            &mut st,
+            &r,
+            vec![WorkbookOp::SetFormat {
+                at: b1,
+                format: Some(2),
+            }],
+        );
         st.set_workbook_facts(Some(Arc::new(Formats { b1, code: "0.00" })));
         let mut work = calc_engine::supersede_recalc(&mut st, &r, work, NumericMode::Fast)
             .unwrap()
@@ -380,17 +392,26 @@ fn a_pivot_without_room_shows_its_error_everywhere() {
     );
     let mut st = EngineState::new(&no);
     recalc(&mut st, &no);
-    assert_eq!(value(&st, b), CalcValue::error(calc_value::WorksheetErrorCode::Spill));
+    assert_eq!(
+        value(&st, b),
+        CalcValue::error(calc_value::WorksheetErrorCode::Spill)
+    );
     let changed = edit(
         &mut st,
         &no,
         vec![WorkbookOp::SetPivots(no.definitions().pivots().clone())],
     );
     recalc(&mut st, &changed);
-    assert_eq!(value(&st, b), CalcValue::error(calc_value::WorksheetErrorCode::Spill));
+    assert_eq!(
+        value(&st, b),
+        CalcValue::error(calc_value::WorksheetErrorCode::Spill)
+    );
     let mut rebuilt = st.rebuilt(&changed);
     recalc(&mut rebuilt, &changed);
-    assert_eq!(value(&rebuilt, b), CalcValue::error(calc_value::WorksheetErrorCode::Spill));
+    assert_eq!(
+        value(&rebuilt, b),
+        CalcValue::error(calc_value::WorksheetErrorCode::Spill)
+    );
     let r = root(
         entries,
         vec![(b, formula("A1+1"))],
@@ -398,8 +419,17 @@ fn a_pivot_without_room_shows_its_error_everywhere() {
     );
     let mut st = EngineState::new(&r);
     recalc(&mut st, &r);
-    assert_eq!(value(&st, b), CalcValue::error(calc_value::WorksheetErrorCode::Spill));
-    assert_eq!(linked(&st, &r, "[1]Data!A1+1"), (CalcValue::error(calc_value::WorksheetErrorCode::Spill), false));
+    assert_eq!(
+        value(&st, b),
+        CalcValue::error(calc_value::WorksheetErrorCode::Spill)
+    );
+    assert_eq!(
+        linked(&st, &r, "[1]Data!A1+1"),
+        (
+            CalcValue::error(calc_value::WorksheetErrorCode::Spill),
+            false
+        )
+    );
 }
 
 #[test]
@@ -477,14 +507,21 @@ fn a_data_table_says_that_it_read_a_cached_link() {
                 (k(3, 3), formula(from)),
                 (k(4, 3), number(3.)),
             ],
-            none().with_external_books(vec![Some(book(ids[1]))]).with_data_tables(vec![
-                DataTable::new(area(ids[0], 3, 4, 4, 4), DataTableInputs::Column(k(1, 1))).unwrap(),
-            ]),
+            none()
+                .with_external_books(vec![Some(book(ids[1]))])
+                .with_data_tables(vec![
+                    DataTable::new(area(ids[0], 3, 4, 4, 4), DataTableInputs::Column(k(1, 1)))
+                        .unwrap(),
+                ]),
         );
         let mut st = EngineState::new(&r);
         recalc(&mut st, &r);
         let (value, calculation) = st.result(k(3, 4)).unwrap().calculated().unwrap();
-        assert_eq!((value, calculation.reads_external_links()), (&n(78.), true), "{header} {helper} {from}");
+        assert_eq!(
+            (value, calculation.reads_external_links()),
+            (&n(78.), true),
+            "{header} {helper} {from}"
+        );
         let context = Context::new(&st, &r, Policy::CurrentValues).unwrap();
         let read = DetachedFormula::compile(&r, "D3", k(1, 5)).unwrap();
         assert!(read.evaluate_in(&context, k(1, 5)).is_err());
@@ -597,7 +634,11 @@ fn a_cell_and_the_area_of_that_cell_are_two_handles() {
     assert_eq!([&x, &y].map(|h| cell(&t.pin(), h)), [true, false]);
     let view = t.pin();
     assert_eq!(view.retain(&ReferenceLike::cell(k)).unwrap(), x);
-    assert_eq!(view.retain(&ReferenceLike::area(GridArea::cell(k))).unwrap(), y);
+    assert_eq!(
+        view.retain(&ReferenceLike::area(GridArea::cell(k)))
+            .unwrap(),
+        y
+    );
 }
 
 #[test]
@@ -749,7 +790,12 @@ fn conditional_inspection_counts_as_a_lotus_sheet_does() {
     recalc(&mut st, &r);
     struct Seen;
     impl calc_fml::ConditionalObserver for Seen {
-        fn begin(&mut self, _: calc_catalogue::FunctionId, _: &[GridArea], _: Option<GridArea>) -> bool {
+        fn begin(
+            &mut self,
+            _: calc_catalogue::FunctionId,
+            _: &[GridArea],
+            _: Option<GridArea>,
+        ) -> bool {
             true
         }
         fn observe(&mut self, _: u64, _: &[calc_fml::CriterionVerdict]) -> bool {
@@ -828,7 +874,10 @@ fn a_spill_into_rows_hidden_by_default_is_hidden() {
         &mut st,
         &r,
         vec![
-            WorkbookOp::SetRowsHiddenByDefault { sheet: ids[0], hidden: true },
+            WorkbookOp::SetRowsHiddenByDefault {
+                sheet: ids[0],
+                hidden: true,
+            },
             WorkbookOp::SetAxisFormat(
                 calc_doc_model::AxisFormatEdit::new(
                     ids[0],
@@ -842,7 +891,10 @@ fn a_spill_into_rows_hidden_by_default_is_hidden() {
     );
     recalc(&mut st, &r);
     assert_eq!([1, 2].map(|i| value(&st, c(i))), [n(6.), n(1.)]);
-    assert_eq!(st.rows_hidden_by_default(&r, area(ids[0], 1, 1, 9, 1)), [2, 3]);
+    assert_eq!(
+        st.rows_hidden_by_default(&r, area(ids[0], 1, 1, 9, 1)),
+        [2, 3]
+    );
 }
 
 use calc_fml::{
@@ -875,7 +927,11 @@ impl UserFunction for Slow {
     }
 }
 impl UserFunctionInvocation for Waiting {
-    fn resume(&mut self, context: &mut dyn UserFunctionContext, _: u64) -> Result<UserFunctionStep, String> {
+    fn resume(
+        &mut self,
+        context: &mut dyn UserFunctionContext,
+        _: u64,
+    ) -> Result<UserFunctionStep, String> {
         Ok(match context.take_async_result(self.0) {
             Some(value) => UserFunctionStep::Complete(value),
             None => UserFunctionStep::Awaiting { request: self.0 },
@@ -906,11 +962,22 @@ fn with_calls(
     mode: NumericMode,
     calls: &CallableTable,
     seen: &RefCell<Vec<CalcValue>>,
-    mut replace: Option<&mut dyn FnMut(&mut EngineState, calc_engine::RecalcWork) -> calc_engine::RecalcWork>,
+    mut replace: Option<
+        &mut dyn FnMut(&mut EngineState, calc_engine::RecalcWork) -> calc_engine::RecalcWork,
+    >,
 ) {
-    let mut work = begin_recalc(state, root, mode).unwrap().with_functions(calls);
+    let mut work = begin_recalc(state, root, mode)
+        .unwrap()
+        .with_functions(calls);
     for _ in 0..9 {
-        if step(state, root, &mut work, WorkBudget::UNLIMITED, &mut Unobserved) == RecalcProgress::Complete {
+        if step(
+            state,
+            root,
+            &mut work,
+            WorkBudget::UNLIMITED,
+            &mut Unobserved,
+        ) == RecalcProgress::Complete
+        {
             finish(state, root, work).unwrap();
             return;
         }
@@ -956,9 +1023,20 @@ fn a_waiting_call_does_not_keep_an_earlier_time() {
         st.set_clock(Some(45002.));
         calc_engine::supersede_recalc(st, &r, work, NumericMode::Fast).unwrap()
     };
-    with_calls(&mut st, &r, NumericMode::Fast, &calls, &seen, Some(&mut later));
+    with_calls(
+        &mut st,
+        &r,
+        NumericMode::Fast,
+        &calls,
+        &seen,
+        Some(&mut later),
+    );
     assert_eq!([b, c].map(|k| value(&st, k)), [n(45003.), n(1.)]);
-    let mut asked: Vec<_> = seen.borrow().iter().map(|value| value.as_number().unwrap()).collect();
+    let mut asked: Vec<_> = seen
+        .borrow()
+        .iter()
+        .map(|value| value.as_number().unwrap())
+        .collect();
     asked.sort_by(f64::total_cmp);
     assert_eq!(asked, [1., 45002., 45003.]);
 }
@@ -985,8 +1063,19 @@ fn a_waiting_formula_does_not_keep_another_processors_bits() {
         let mut amd = |st: &mut EngineState, work| {
             calc_engine::supersede_recalc(st, &r, work, NumericMode::Model(Amd)).unwrap()
         };
-        with_calls(&mut st, &r, NumericMode::Model(Intel), &calls, &seen, Some(&mut amd));
+        with_calls(
+            &mut st,
+            &r,
+            NumericMode::Model(Intel),
+            &calls,
+            &seen,
+            Some(&mut amd),
+        );
         // The processor's own answer (crates/calc-host/tests/processor.rs).
-        assert_eq!(value(&st, b).as_number().unwrap().to_bits(), 0x40376deebfb7f46e, "{expression}");
+        assert_eq!(
+            value(&st, b).as_number().unwrap().to_bits(),
+            0x40376deebfb7f46e,
+            "{expression}"
+        );
     }
 }

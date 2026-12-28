@@ -37,7 +37,10 @@ pub(super) fn put_label(
     group: &Group,
 ) -> Result<(), PivotIssue> {
     let value = group_label(group)?;
-    if let Some(format) = group.format.filter(|_| matches!(value.core_ref(), calc_value::CoreRef::Number(_))) {
+    if let Some(format) = group
+        .format
+        .filter(|_| matches!(value.core_ref(), calc_value::CoreRef::Number(_)))
+    {
         formats.insert(at, format);
     }
     cells.insert(at, value);
@@ -138,17 +141,25 @@ impl AxisVisitor for Walk<'_> {
         found.dedup();
         if let Some(descending) = self.inner_sorts.get(level).copied().flatten() {
             let mut path = prefix.to_vec();
-            let mut scored: Vec<(usize, f64)> = found.into_iter().map(|child| {
-                path.push(child);
-                let total = match self.totals[level][&path].result(self.kind).core_ref() {
-                    calc_value::CoreRef::Number(number) => number,
-                    _ => unreachable!("validated inner sort total"),
-                };
-                path.pop();
-                (child, total)
-            }).collect();
+            let mut scored: Vec<(usize, f64)> = found
+                .into_iter()
+                .map(|child| {
+                    path.push(child);
+                    let total = match self.totals[level][&path].result(self.kind).core_ref() {
+                        calc_value::CoreRef::Number(number) => number,
+                        _ => unreachable!("validated inner sort total"),
+                    };
+                    path.pop();
+                    (child, total)
+                })
+                .collect();
             // Every sort by value starts from the order by hand.
-            scored.sort_by_key(|&(child, _)| (self.levels[level][child].old, self.levels[level][child].first));
+            scored.sort_by_key(|&(child, _)| {
+                (
+                    self.levels[level][child].old,
+                    self.levels[level][child].first,
+                )
+            });
             super::records::by_value(&mut scored, |&(_, total)| total, descending);
             found = scored.into_iter().map(|(child, _)| child).collect();
         }
@@ -170,7 +181,12 @@ impl AxisVisitor for Walk<'_> {
         if level + 1 == depth {
             match self.form {
                 Form::Compact | Form::Outline => {
-                    put_label(&mut self.cells, &mut self.label_formats, (self.r, label_column), group)?;
+                    put_label(
+                        &mut self.cells,
+                        &mut self.label_formats,
+                        (self.r, label_column),
+                        group,
+                    )?;
                     self.cells.insert((self.r, self.value_column), total);
                     let mut item = axis_item("data", level as u32, vec![x]);
                     item.data_index = data_index;
@@ -186,7 +202,12 @@ impl AxisVisitor for Walk<'_> {
                             indexes.push(self.position[l][gl].expect("visible group"));
                         }
                         if l >= from || self.fill_down {
-                            put_label(&mut self.cells, &mut self.label_formats, (self.r, l as u32), &self.levels[l][gl])?;
+                            put_label(
+                                &mut self.cells,
+                                &mut self.label_formats,
+                                (self.r, l as u32),
+                                &self.levels[l][gl],
+                            )?;
                         }
                     }
                     self.cells.insert((self.r, self.value_column), total);
@@ -204,7 +225,12 @@ impl AxisVisitor for Walk<'_> {
         }
         match self.form {
             Form::Compact | Form::Outline => {
-                put_label(&mut self.cells, &mut self.label_formats, (self.r, label_column), group)?;
+                put_label(
+                    &mut self.cells,
+                    &mut self.label_formats,
+                    (self.r, label_column),
+                    group,
+                )?;
                 if self.subtotal_top
                     && self.subtotal_on[level]
                     && (self.custom_subtotals.is_empty() || level != self.custom_level)
@@ -356,7 +382,11 @@ impl ColumnWalk<'_> {
     /// plain label (Excel 16.0.20625, dc-b4k8c).
     fn is_collapsed(&self, path: &[usize]) -> bool {
         let depth = path.len() - 1;
-        self.levels[depth].collapsed.get(path[depth]).copied().unwrap_or(false)
+        self.levels[depth]
+            .collapsed
+            .get(path[depth])
+            .copied()
+            .unwrap_or(false)
     }
 }
 impl AxisVisitor for ColumnWalk<'_> {
@@ -448,7 +478,10 @@ pub(super) fn positions(groups: &[Group], preserve_items: bool) -> Vec<Option<u3
 
 /// Whether the fields inside this item are not shown.
 pub(super) fn item_collapsed(field: &PivotField, shared: u32) -> bool {
-    field.items.iter().any(|item| item.collapsed && item.kind == "data" && item.index == Some(shared))
+    field
+        .items
+        .iter()
+        .any(|item| item.collapsed && item.kind == "data" && item.index == Some(shared))
 }
 
 /// The item list of an axis field after a layout: shown items in their positions, a hidden item in its own slot; hidden
@@ -466,7 +499,10 @@ pub(super) fn field_items(
 ) -> Vec<PivotFieldItem> {
     let saved = &table.fields[field];
     let saved_hidden = |shared: u32| {
-        saved.items.iter().find(|item| item.hidden && item.kind == "data" && item.index == Some(shared))
+        saved
+            .items
+            .iter()
+            .find(|item| item.hidden && item.kind == "data" && item.index == Some(shared))
     };
     let mut order: Vec<_> = (0..groups.len())
         .filter(|&i| positions[i].is_some() || groups[i].hidden)
@@ -487,7 +523,9 @@ pub(super) fn field_items(
                 kind: "data".into(),
                 hidden: false,
                 missing: false,
-                calculated: cache.fields[field].formula_items.contains(&groups[i].shared),
+                calculated: cache.fields[field]
+                    .formula_items
+                    .contains(&groups[i].shared),
                 collapsed: item_collapsed(saved, groups[i].shared),
                 caption: groups[i].caption.clone(),
             },
@@ -501,18 +539,23 @@ pub(super) fn field_items(
                 item.hidden
                     && !(item.kind == "data"
                         && item.index.is_some_and(|shared| {
-                            order.iter().any(|&i| groups[i].hidden && groups[i].shared == shared)
+                            order
+                                .iter()
+                                .any(|&i| groups[i].hidden && groups[i].shared == shared)
                         }))
             })
             .cloned(),
     );
     if retains_missing {
-        let present: std::collections::BTreeSet<_> = groups.iter().map(|group| group.shared).collect();
+        let present: std::collections::BTreeSet<_> =
+            groups.iter().map(|group| group.shared).collect();
         out.extend(
             saved
                 .items
                 .iter()
-                .filter(|item| item.kind == "data" && item.index.is_some_and(|index| !present.contains(&index)))
+                .filter(|item| {
+                    item.kind == "data" && item.index.is_some_and(|index| !present.contains(&index))
+                })
                 .cloned()
                 .map(|mut item| {
                     item.missing = true;
@@ -521,7 +564,13 @@ pub(super) fn field_items(
         );
     }
     if keeps_subtotals {
-        out.extend(saved.items.iter().filter(|item| item.kind != "data").cloned());
+        out.extend(
+            saved
+                .items
+                .iter()
+                .filter(|item| item.kind != "data")
+                .cloned(),
+        );
     } else if add_default {
         out.push(PivotFieldItem {
             index: None,
@@ -530,7 +579,10 @@ pub(super) fn field_items(
             missing: false,
             calculated: false,
             // Excel closes this item with the others when it closes a whole field, and leaves it so.
-            collapsed: saved.items.iter().any(|item| item.kind == "default" && item.collapsed),
+            collapsed: saved
+                .items
+                .iter()
+                .any(|item| item.kind == "default" && item.collapsed),
             caption: None,
         });
     }
@@ -682,10 +734,17 @@ pub(super) fn render_axes(
             == Some(row);
     // Several value fields that are shown in other ways are laid out field by field.
     let calculated = |data: &PivotDataField| {
-        data.extended_show.is_some() || data.attributes.get("showDataAs").is_some_and(|show| show != "normal")
+        data.extended_show.is_some()
+            || data
+                .attributes
+                .get("showDataAs")
+                .is_some_and(|show| show != "normal")
     };
-    if !multiple_displays && table.data_fields.len() > 1 && table.data_fields.iter().any(calculated) {
-        return Err(bad("Value calculations over several value fields are not modelled"));
+    if !multiple_displays && table.data_fields.len() > 1 && table.data_fields.iter().any(calculated)
+    {
+        return Err(bad(
+            "Value calculations over several value fields are not modelled",
+        ));
     }
     let show = if multiple_displays {
         "normal"
@@ -910,7 +969,11 @@ pub(super) fn render_axes(
         .enumerate()
         .filter_map(|(field, value)| value.sort_measure.map(|measure| (field, measure as usize)))
         .collect();
-    let source_columns = table.column_fields.iter().filter(|&&field| field != -2).count();
+    let source_columns = table
+        .column_fields
+        .iter()
+        .filter(|&&field| field != -2)
+        .count();
     if !value_sorts.is_empty()
         && (row_values.is_some()
             || !table.filters.is_empty()
@@ -1148,25 +1211,39 @@ pub(super) fn render_axes(
         .map(|(level, groups)| {
             let field = row_fields[level];
             let inner = level + 1 < row_fields.len() && field < table.fields.len();
-            groups.iter().map(|group| inner && is_collapsed(field, group.shared)).collect()
+            groups
+                .iter()
+                .map(|group| inner && is_collapsed(field, group.shared))
+                .collect()
         })
         .collect();
-    if collapsed.iter().zip(&subtotal_on).zip(&blank_after).any(|((groups, &subtotal), &blank)| {
-        groups.contains(&true) && (!subtotal || blank)
-    }) || (collapsed.iter().flatten().any(|&collapsed| collapsed)
-        && (form != Form::Compact || !subtotal_top || custom || row_values.is_some()))
+    if collapsed
+        .iter()
+        .zip(&subtotal_on)
+        .zip(&blank_after)
+        .any(|((groups, &subtotal), &blank)| groups.contains(&true) && (!subtotal || blank))
+        || (collapsed.iter().flatten().any(|&collapsed| collapsed)
+            && (form != Form::Compact || !subtotal_top || custom || row_values.is_some()))
     {
-        return Err(bad("Collapsed items are only modelled in compact rows with their subtotals on top"));
+        return Err(bad(
+            "Collapsed items are only modelled in compact rows with their subtotals on top",
+        ));
     }
     let collapsed_columns = table.column_fields.iter().rev().skip(1).any(|&field| {
         usize::try_from(field).is_ok_and(|field| {
             table.fields.get(field).is_some_and(|field| {
-                field.items.iter().any(|item| item.collapsed && item.kind == "data")
+                field
+                    .items
+                    .iter()
+                    .any(|item| item.collapsed && item.kind == "data")
             })
         })
     });
-    if collapsed_columns && (value_level > 0 || row_values.is_some() || show != "normal" || custom) {
-        return Err(bad("Collapsed column items are only modelled with one plain value"));
+    if collapsed_columns && (value_level > 0 || row_values.is_some() || show != "normal" || custom)
+    {
+        return Err(bad(
+            "Collapsed column items are only modelled with one plain value",
+        ));
     }
     let mut levels = Vec::new();
     let mut fields = row_fields.clone();
@@ -1195,7 +1272,10 @@ pub(super) fn render_axes(
             let positions = positions(&groups, table.fields[field].sort_measure.is_some());
             // The innermost field has nothing under it to hide.
             let inner = levels.len() + 1 < table.column_fields.len();
-            let collapsed = groups.iter().map(|group| inner && is_collapsed(field, group.shared)).collect();
+            let collapsed = groups
+                .iter()
+                .map(|group| inner && is_collapsed(field, group.shared))
+                .collect();
             levels.push(ColumnLevel {
                 field: Some(field),
                 groups,
@@ -1497,11 +1577,27 @@ pub(super) fn render_axes(
         ));
     }
     // The direction of each inner row field that is sorted by value, inside the items of the fields before it.
-    let inner_sorts: Vec<Option<bool>> = row_fields.iter().enumerate().map(|(level, &field)| {
-        let saved = table.fields.get(field).filter(|saved| level > 0 && saved.sort_measure.is_some())?;
-        Some(saved.attributes.get("sortType").is_some_and(|sort| sort == "descending"))
-    }).collect();
-    for (level, _) in inner_sorts.iter().enumerate().filter(|(_, sort)| sort.is_some()) {
+    let inner_sorts: Vec<Option<bool>> = row_fields
+        .iter()
+        .enumerate()
+        .map(|(level, &field)| {
+            let saved = table
+                .fields
+                .get(field)
+                .filter(|saved| level > 0 && saved.sort_measure.is_some())?;
+            Some(
+                saved
+                    .attributes
+                    .get("sortType")
+                    .is_some_and(|sort| sort == "descending"),
+            )
+        })
+        .collect();
+    for (level, _) in inner_sorts
+        .iter()
+        .enumerate()
+        .filter(|(_, sort)| sort.is_some())
+    {
         // Its totals are those of the only value field.
         let shown = table.data_fields[0].subtotal.as_str();
         let finite = |total: &Total| matches!(total.result(shown).core_ref(), calc_value::CoreRef::Number(n) if n.is_finite());
@@ -1670,9 +1766,7 @@ pub(super) fn render_axes(
     if totals.iter().any(|((row, column, measure), total)| {
         let data = &table.data_fields[*measure];
         let kind = data.subtotal.as_str();
-        if variance_column.is_some()
-            && matches!(kind, "var" | "varp" | "stdDev" | "stdDevp")
-        {
+        if variance_column.is_some() && matches!(kind, "var" | "varp" | "stdDev" | "stdDevp") {
             !variance_overflow(*row, column, data.field)
                 && !total.supports_variance(kind, variance_overflow_fields.contains(&data.field))
         } else if ordered_measure(*measure) {
@@ -1815,7 +1909,10 @@ pub(super) fn render_axes(
         if root_only { /* The axis root has no row label. */
         } else if custom && form != Form::Compact {
             for (level, &field) in row_fields.iter().enumerate() {
-                cells.insert((0, level as u32), plain_text(super::render::field_name(table, cache, field)));
+                cells.insert(
+                    (0, level as u32),
+                    plain_text(super::render::field_name(table, cache, field)),
+                );
             }
         } else {
             cells.insert((0, 0), plain_text(row_caption));
@@ -1913,7 +2010,12 @@ pub(super) fn render_axes(
                 let level = &levels[depth];
                 let at = (1 + depth as u32, column);
                 match level.field {
-                    Some(_) => put_label(&mut cells, &mut label_formats, at, &level.groups[entry.path[depth]])?,
+                    Some(_) => put_label(
+                        &mut cells,
+                        &mut label_formats,
+                        at,
+                        &level.groups[entry.path[depth]],
+                    )?,
                     None => {
                         cells.insert(at, plain_text(&caption(entry.path[depth])));
                     }
@@ -2538,10 +2640,7 @@ pub(super) fn render_axes(
         r = walk.r;
     } else {
         for (i, group) in rows.iter().enumerate().filter(|(_, g)| !g.hidden) {
-            if !totals.contains_key(&(i, Vec::new(), 0))
-                && !show_all
-                && !label_rows.contains(&i)
-            {
+            if !totals.contains_key(&(i, Vec::new(), 0)) && !show_all && !label_rows.contains(&i) {
                 continue;
             }
             if !root_only {
@@ -2700,14 +2799,23 @@ pub(super) fn render_axes(
     for level in &levels {
         if let Some(field) = level.field {
             next.fields[field].items = field_items(
-                table, cache, field, &level.groups, &level.positions, retains_missing, custom && field == row, true,
+                table,
+                cache,
+                field,
+                &level.groups,
+                &level.positions,
+                retains_missing,
+                custom && field == row,
+                true,
             );
         }
     }
     // Excel states the format of every date field, also of one that is not in the table.
     for (field, changed) in next.fields.iter_mut().enumerate() {
         if let Some(format) = super::records::label_format(table, cache, field) {
-            changed.attributes.insert("numFmtId".into(), format.to_string());
+            changed
+                .attributes
+                .insert("numFmtId".into(), format.to_string());
         }
     }
     next.row_items = axis;
@@ -2745,7 +2853,11 @@ pub(super) fn render_axes(
     let mut number_formats: BTreeMap<_, _> = label_formats
         .into_iter()
         .map(|((row, col), format)| {
-            (CellKey::new(first.sheet(), first.row() + row, first.column() + col).expect("validated bounds"), format)
+            (
+                CellKey::new(first.sheet(), first.row() + row, first.column() + col)
+                    .expect("validated bounds"),
+                format,
+            )
         })
         .filter(|&(at, _)| next.area.contains(at))
         .collect();

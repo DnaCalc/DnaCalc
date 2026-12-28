@@ -4,9 +4,10 @@
 //! and returns no error.
 
 use crate::graph::Prerequisite;
-use crate::state::{EngineState, issue_node_id};
-use calc_doc_model::{DataTable, 
-    AuthoredRevision, Axis, CellInput, ModelRoot, OpBatch, SheetEdit, WorkbookOp, moved_area, moved_cell,
+use crate::state::{Binding, EngineState, issue_node_id};
+use calc_doc_model::{
+    AuthoredRevision, Axis, CellInput, DataTable, ModelRoot, OpBatch, SheetEdit, WorkbookOp,
+    moved_area, moved_cell,
 };
 use calc_value::{CellKey, GridArea, NameKey, NodeId, SheetId};
 use std::collections::{BTreeMap, BTreeSet};
@@ -307,8 +308,13 @@ pub fn prepare_edit<'s, 'r>(
         for area in change.operations.iter().filter_map(deleted_area) {
             state.index.dependents_of_area(inputs, area, &mut readers);
         }
-        let reached = crate::recalc::edit_closure(state, inputs, readers).members().to_vec();
-        let deletes = change.operations.iter().any(|op| deleted_area(op).is_some());
+        let reached = crate::recalc::edit_closure(state, inputs, readers)
+            .members()
+            .to_vec();
+        let deletes = change
+            .operations
+            .iter()
+            .any(|op| deleted_area(op).is_some());
         let areas = (!deletes).then(|| {
             let axis_edits = change.operations.iter().filter_map(|op| match op {
                 WorkbookOp::EditAxis(edit) => Some(*edit),
@@ -316,7 +322,10 @@ pub fn prepare_edit<'s, 'r>(
             });
             let mut areas = state.early_edits.clone();
             for edit in axis_edits {
-                areas = areas.into_iter().filter_map(|area| moved_area(edit, area)).collect();
+                areas = areas
+                    .into_iter()
+                    .filter_map(|area| moved_area(edit, area))
+                    .collect();
             }
             areas
         });
@@ -640,11 +649,19 @@ pub fn prepare_edit<'s, 'r>(
             .chain(areas.iter().filter(|area| !before.contains(area)))
             .copied()
             .collect();
-        let spills = state.spills.iter().map(|spill| (spill.anchor(), spill.area()));
-        let blocked = state.blocked_spills.iter().map(|(at, extent)| (*at, *extent));
+        let spills = state
+            .spills
+            .iter()
+            .map(|spill| (spill.anchor(), spill.area()));
+        let blocked = state
+            .blocked_spills
+            .iter()
+            .map(|(at, extent)| (*at, *extent));
         for (anchor, area) in spills.chain(blocked) {
             if area.sheet() == *sheet
-                && changed.iter().any(|merge| crate::spill::merge_blocks(area, *merge))
+                && changed
+                    .iter()
+                    .any(|merge| crate::spill::merge_blocks(area, *merge))
                 && let Some(node) = state.node_at(anchor).filter(|node| !leaving.contains(node))
             {
                 seeds.push(InputSeed::Spill {
@@ -704,14 +721,18 @@ pub fn prepare_edit<'s, 'r>(
             ) || matches!(op, WorkbookOp::SetAxisFormat(edit) if edit.axis() == Axis::Columns)
         })
         .then(|| state.nodes().map(|node| node.id()).collect());
-    let relinked_books: Vec<_> = change.operations.iter().filter_map(|op| match op {
-        WorkbookOp::RetargetExternalBook { number, target } => {
-            let mut book = inputs.definitions().external_book(*number)?.clone();
-            book.retarget(target.clone());
-            Some((*number, crate::state::link_target(&book)))
-        }
-        _ => None,
-    }).collect();
+    let relinked_books: Vec<_> = change
+        .operations
+        .iter()
+        .filter_map(|op| match op {
+            WorkbookOp::RetargetExternalBook { number, target } => {
+                let mut book = inputs.definitions().external_book(*number)?.clone();
+                book.retarget(target.clone());
+                Some((*number, crate::state::link_target(&book)))
+            }
+            _ => None,
+        })
+        .collect();
     // What a table's name, `[...]` or a formula inside the table reads is bound to the table's
     // place and columns, so new ones bind every formula again (dc-gxxk3).
     let tables_changed = change
@@ -726,12 +747,16 @@ pub fn prepare_edit<'s, 'r>(
             let tables = inputs.definitions().tables();
             !crate::read::same_table_bindings(tables, next)
         });
-    let schema_changed = tables_changed || !relinked_books.is_empty() || change.operations.iter().any(|op| {
-        matches!(
-            op,
-            WorkbookOp::SetIteration(_) | WorkbookOp::SetPivots(_) | WorkbookOp::SetDataModel(_)
-        )
-    });
+    let schema_changed = tables_changed
+        || !relinked_books.is_empty()
+        || change.operations.iter().any(|op| {
+            matches!(
+                op,
+                WorkbookOp::SetIteration(_)
+                    | WorkbookOp::SetPivots(_)
+                    | WorkbookOp::SetDataModel(_)
+            )
+        });
     // Preview text only. Allocation of a name identity/version belongs to ModelRoot::apply.
     let mut name_after = BTreeMap::<NameKey, Option<&str>>::new();
     let mut name_keys = BTreeSet::new();
@@ -868,14 +893,18 @@ pub fn prepare_edit<'s, 'r>(
     let reached = if !relinked_books.is_empty() {
         state.nodes().map(|n| n.id()).collect()
     } else if everything && !roots.is_empty() {
-        crate::recalc::edit_closure(state, inputs, roots.clone()).members().to_vec()
+        crate::recalc::edit_closure(state, inputs, roots.clone())
+            .members()
+            .to_vec()
     } else {
         Vec::new()
     };
     if everything {
         roots.extend(state.nodes().map(|n| n.id()));
     }
-    let members = crate::recalc::edit_closure(state, inputs, roots.clone()).members().to_vec();
+    let members = crate::recalc::edit_closure(state, inputs, roots.clone())
+        .members()
+        .to_vec();
     let reached = if everything { reached } else { members.clone() };
     let (mut invalidated, downstream): (Vec<_>, Vec<_>) =
         members.into_iter().partition(|node| roots.contains(node));
@@ -932,10 +961,16 @@ fn deleted_area(op: &WorkbookOp) -> Option<GridArea> {
     };
     let (rows, columns) = ((1, calc_value::MAX_ROWS), (1, calc_value::MAX_COLUMNS));
     match op {
-        WorkbookOp::EditAxis(edit) if edit.change() == calc_doc_model::AxisChange::Delete => match edit.axis() {
-            calc_doc_model::Axis::Rows => whole(edit.sheet(), (edit.first(), edit.last()), columns),
-            calc_doc_model::Axis::Columns => whole(edit.sheet(), rows, (edit.first(), edit.last())),
-        },
+        WorkbookOp::EditAxis(edit) if edit.change() == calc_doc_model::AxisChange::Delete => {
+            match edit.axis() {
+                calc_doc_model::Axis::Rows => {
+                    whole(edit.sheet(), (edit.first(), edit.last()), columns)
+                }
+                calc_doc_model::Axis::Columns => {
+                    whole(edit.sheet(), rows, (edit.first(), edit.last()))
+                }
+            }
+        }
         WorkbookOp::EditSheet(SheetEdit::Remove { sheet }) => whole(*sheet, rows, columns),
         _ => None,
     }
@@ -944,22 +979,39 @@ fn deleted_area(op: &WorkbookOp) -> Option<GridArea> {
 /// Whether all that `node` reads in `rows` is the rest of spills whose anchors are not there, as `B2#` does when
 /// only a row below B2 is meant, or the cells that its own result fills.
 fn reads_only_spills_from_above(state: &EngineState, node: NodeId, rows: GridArea) -> bool {
-    let Some(record) = state.node(node) else { return false };
-    let (placed, dynamic) = (record.prerequisites().unwrap_or_default(), record.dynamic_prerequisites());
-    let anchors = || placed.iter().chain(dynamic).filter_map(|read| match read {
-        Prerequisite::Cell(at) if !rows.contains(*at) => Some(*at),
-        _ => None,
-    });
-    !placed.iter().any(|read| read.meets_area(rows))
-        && dynamic.iter().filter(|read| read.meets_area(rows)).all(|read| {
-            let area = match read {
-                Prerequisite::Area(area) => *area,
-                Prerequisite::Cell(at) => GridArea::cell(*at),
-                _ => return false,
-            };
-            let own = state.spill(record.anchor()).is_some_and(|spill| spill.area().intersection(area) == Some(area));
-            own || anchors().any(|at| state.spill(at).is_some_and(|spill| spill.area() == area))
+    let Some(record) = state.node(node) else {
+        return false;
+    };
+    // `B2:INDEX(B2#,5)` reads the same cells as `B2#`, and Excel calculates it.
+    if matches!(state.bindings.get(&node), Some(Binding::Placed(instance, _)) if instance.plan().joins_references())
+    {
+        return false;
+    }
+    let (placed, dynamic) = (
+        record.prerequisites().unwrap_or_default(),
+        record.dynamic_prerequisites(),
+    );
+    let anchors = || {
+        placed.iter().chain(dynamic).filter_map(|read| match read {
+            Prerequisite::Cell(at) if !rows.contains(*at) => Some(*at),
+            _ => None,
         })
+    };
+    !placed.iter().any(|read| read.meets_area(rows))
+        && dynamic
+            .iter()
+            .filter(|read| read.meets_area(rows))
+            .all(|read| {
+                let area = match read {
+                    Prerequisite::Area(area) => *area,
+                    Prerequisite::Cell(at) => GridArea::cell(*at),
+                    _ => return false,
+                };
+                let own = state
+                    .spill(record.anchor())
+                    .is_some_and(|spill| spill.area().intersection(area) == Some(area));
+                own || anchors().any(|at| state.spill(at).is_some_and(|spill| spill.area() == area))
+            })
 }
 
 /// The whole rows that a batch hides, shows or gives another height, and all rows of a list whose filter it
@@ -970,14 +1022,20 @@ fn rows_shown_otherwise(inputs: &ModelRoot, change: &OpBatch) -> Vec<GridArea> {
     let definitions = inputs.definitions();
     let mut rows = BTreeMap::<SheetId, Vec<(u32, u32)>>::new();
     let mut add = |area: GridArea| {
-        rows.entry(area.sheet()).or_default().push((area.first().row(), area.last().row()));
+        rows.entry(area.sheet())
+            .or_default()
+            .push((area.first().row(), area.last().row()));
     };
     for op in &change.operations {
         match op {
             WorkbookOp::SetAxisFormat(edit) if edit.axis() == Axis::Rows => {
                 let at = |row| CellKey::new(edit.sheet(), row, 1).expect("a row of the sheet");
-                let now = definitions.axis_layouts().get(edit.sheet(), Axis::Rows, edit.index());
-                let grouped = [now, edit.format()].iter().any(|row| row.outline_level() > 0 || row.collapsed() > 0);
+                let now = definitions
+                    .axis_layouts()
+                    .get(edit.sheet(), Axis::Rows, edit.index());
+                let grouped = [now, edit.format()]
+                    .iter()
+                    .any(|row| row.outline_level() > 0 || row.collapsed() > 0);
                 // A group that opens or closes hides other rows than those the batch names.
                 add(if grouped || edit.summary_after().is_some() {
                     GridArea::new(at(1), at(Axis::Rows.size())).expect("one sheet")
@@ -986,20 +1044,34 @@ fn rows_shown_otherwise(inputs: &ModelRoot, change: &OpBatch) -> Vec<GridArea> {
                 });
             }
             WorkbookOp::SetAutoFilter { sheet, filter } => {
-                definitions.auto_filter(*sheet).into_iter().chain(filter).for_each(|filter| add(filter.area));
+                definitions
+                    .auto_filter(*sheet)
+                    .into_iter()
+                    .chain(filter)
+                    .for_each(|filter| add(filter.area));
             }
             WorkbookOp::SetTables(next) => {
                 let now = definitions.tables();
                 let filtered = |table: &calc_doc_model::Table| {
-                    table.filter.as_ref().map(|filter| filter.filtered_rows.clone()).unwrap_or_default()
+                    table
+                        .filter
+                        .as_ref()
+                        .map(|filter| filter.filtered_rows.clone())
+                        .unwrap_or_default()
                 };
                 let same = |table: &calc_doc_model::Table, others: &[calc_doc_model::Table]| {
                     let rows = filtered(table);
                     rows.is_empty()
-                        || others.iter().any(|other| other.sheet == table.sheet && filtered(other) == rows)
+                        || others
+                            .iter()
+                            .any(|other| other.sheet == table.sheet && filtered(other) == rows)
                 };
-                now.iter().filter(|table| !same(table, next)).for_each(|table| add(table.area));
-                next.iter().filter(|table| !same(table, now)).for_each(|table| add(table.area));
+                now.iter()
+                    .filter(|table| !same(table, next))
+                    .for_each(|table| add(table.area));
+                next.iter()
+                    .filter(|table| !same(table, now))
+                    .for_each(|table| add(table.area));
             }
             _ => {}
         }
@@ -1018,7 +1090,8 @@ fn rows_shown_otherwise(inputs: &ModelRoot, change: &OpBatch) -> Vec<GridArea> {
             joined = vec![(joined[0].0, joined[joined.len() - 1].1)];
         }
         areas.extend(joined.into_iter().map(|(first, last)| {
-            let corner = |row, column| CellKey::new(sheet, row, column).expect("a row of the sheet");
+            let corner =
+                |row, column| CellKey::new(sheet, row, column).expect("a row of the sheet");
             GridArea::new(corner(first, 1), corner(last, Axis::Columns.size())).expect("one sheet")
         }));
     }
@@ -1056,26 +1129,29 @@ fn rounded_again(
         && (0..old.cell_formats.len() as u32)
             .any(|style| old.number_format_code(style) != new.number_format_code(style));
     let shows_another = |at: CellKey| {
-            let given = definitions.cell_format(at);
-            let before = given.or_else(|| old.runs.get(at));
-            let after = formats_after
-                .get(&at)
-                .copied()
-                .unwrap_or(given)
-                .or_else(|| new.runs.get(at));
-            match (before, after) {
-                (None, None) => redefined,
-                (Some(before), Some(after)) => {
-                    old.number_format_code(before) != new.number_format_code(after)
-                        || (before != after && old.number_format_code(before).is_none())
-                }
-                _ => true,
+        let given = definitions.cell_format(at);
+        let before = given.or_else(|| old.runs.get(at));
+        let after = formats_after
+            .get(&at)
+            .copied()
+            .unwrap_or(given)
+            .or_else(|| new.runs.get(at));
+        match (before, after) {
+            (None, None) => redefined,
+            (Some(before), Some(after)) => {
+                old.number_format_code(before) != new.number_format_code(after)
+                    || (before != after && old.number_format_code(before).is_none())
             }
-        };
+            _ => true,
+        }
+    };
     state
         .nodes()
         .filter(|node| !leaving.contains(&node.id()))
-        .filter(|node| (styles_after.is_some() || formats_after.contains_key(&node.anchor())) && shows_another(node.anchor()))
+        .filter(|node| {
+            (styles_after.is_some() || formats_after.contains_key(&node.anchor()))
+                && shows_another(node.anchor())
+        })
         .map(|node| node.id())
         .collect()
 }
@@ -1202,7 +1278,8 @@ fn structural_moves(
                 require_sheet(inputs, operation, edit.sheet())?;
                 // A data table that loses an input cell goes, and its cells are left without one (dc-v3ikr.52).
                 tables.retain_mut(|table| {
-                    let moved = table.moved(|area| moved_area(*edit, area), |at| moved_cell(*edit, at));
+                    let moved =
+                        table.moved(|area| moved_area(*edit, area), |at| moved_cell(*edit, at));
                     match moved {
                         Some(moved) => *table = moved,
                         None => {
@@ -1242,20 +1319,33 @@ fn structural_moves(
 
 /// The cells of the PivotTables where the structural edits of `change` put them; those of deleted rows, columns and sheets
 /// go. An edit never comes inside a PivotTable (`ModelRoot::pivots_after_axis_edit`). `None` when there are none.
-fn moved_pivot_results(results: &crate::pivot::PivotResults, change: &OpBatch) -> Option<crate::pivot::PivotResults> {
+fn moved_pivot_results(
+    results: &crate::pivot::PivotResults,
+    change: &OpBatch,
+) -> Option<crate::pivot::PivotResults> {
     if results.cells.is_empty() && results.number_formats.is_empty() {
         return None;
     }
     let moved = |at: CellKey| {
         change.operations.iter().try_fold(at, |at, op| match op {
             WorkbookOp::EditAxis(edit) => moved_cell(*edit, at),
-            WorkbookOp::EditSheet(SheetEdit::Remove { sheet }) => (at.sheet() != *sheet).then_some(at),
+            WorkbookOp::EditSheet(SheetEdit::Remove { sheet }) => {
+                (at.sheet() != *sheet).then_some(at)
+            }
             _ => Some(at),
         })
     };
     Some(crate::pivot::PivotResults {
-        cells: results.cells.iter().filter_map(|(at, held)| Some((moved(*at)?, held.clone()))).collect(),
-        number_formats: results.number_formats.iter().filter_map(|(at, format)| Some((moved(*at)?, *format))).collect(),
+        cells: results
+            .cells
+            .iter()
+            .filter_map(|(at, held)| Some((moved(*at)?, held.clone())))
+            .collect(),
+        number_formats: results
+            .number_formats
+            .iter()
+            .filter_map(|(at, format)| Some((moved(*at)?, *format)))
+            .collect(),
         issues: results.issues.clone(),
     })
 }
@@ -1342,8 +1432,12 @@ pub fn commit_edit(mut change: PreparedEngineChange<'_, '_>) -> CommitReceipt {
         state.contract.invalidate(pending.iter().copied());
         state.pending = pending;
     }
-    state.contract.invalidate(std::mem::take(&mut change.rows_pending));
-    state.pending.extend(std::mem::take(&mut change.rounded_again));
+    state
+        .contract
+        .invalidate(std::mem::take(&mut change.rows_pending));
+    state
+        .pending
+        .extend(std::mem::take(&mut change.rounded_again));
     state.format_edits += u64::from(change.formats_changed);
     for node in std::mem::take(&mut change.names_rebind) {
         state.rebind_names(node);

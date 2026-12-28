@@ -42,7 +42,10 @@ pub(super) struct Total {
 }
 impl Total {
     pub(super) fn calculated(value: CalcValue) -> Self {
-        Self { calculated: Some(value), ..Self::default() }
+        Self {
+            calculated: Some(value),
+            ..Self::default()
+        }
     }
 
     pub(super) fn push(&mut self, value: &PivotItem) -> Result<(), PivotIssue> {

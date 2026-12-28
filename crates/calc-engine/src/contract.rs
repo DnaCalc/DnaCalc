@@ -378,7 +378,12 @@ impl SpanVersions {
         certified(self)
             && certified(earlier)
             && (self.authored, self.value, self.formulas, self.refused)
-                == (earlier.authored, earlier.value, earlier.formulas, earlier.refused)
+                == (
+                    earlier.authored,
+                    earlier.value,
+                    earlier.formulas,
+                    earlier.refused,
+                )
     }
 }
 /// Dependency read over a sheet-qualified region.
@@ -549,7 +554,10 @@ impl ReadCertificate {
     pub(crate) fn stands_while_settled(&self) -> bool {
         self.details.0.is_none()
             && self.volatile_inputs.is_none()
-            && self.dependencies.iter().all(|read| read.versions.pending == 0)
+            && self
+                .dependencies
+                .iter()
+                .all(|read| read.versions.pending == 0)
     }
 }
 impl std::ops::Deref for ReadCertificate {
@@ -609,7 +617,10 @@ pub(crate) struct PassFacts {
 /// [`ComputationOrigin`] without what [`PassFacts`] and the stamp hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum StampOrigin {
-    Evaluated { evaluation: u64, reason: ReevaluationReason },
+    Evaluated {
+        evaluation: u64,
+        reason: ReevaluationReason,
+    },
     EngineRefusal,
 }
 /// Provenance and freshness evidence for one formula result.
@@ -1254,10 +1265,13 @@ fn grown_span(
         let before = area(Some(first), cell(last.row(), last.column() - 1));
         (before, area(cell(first.row(), last.column()), Some(last)))
     });
-    let (held, end) = [by_row, by_column].into_iter().flatten().find_map(|(before, end)| {
-        let before = before.filter(|before| before.cell_count() >= SHARED_CELLS)?;
-        Some((progress.spans.get(view, before)?, end?))
-    })?;
+    let (held, end) = [by_row, by_column]
+        .into_iter()
+        .flatten()
+        .find_map(|(before, end)| {
+            let before = before.filter(|before| before.cell_count() >= SHARED_CELLS)?;
+            Some((progress.spans.get(view, before)?, end?))
+        })?;
     if !state.spills.meeting(end).is_empty()
         || !state.cached_arrays.meeting(end).is_empty()
         || progress.footprints().meeting(end).next().is_some()
@@ -1338,12 +1352,7 @@ fn pieced_span(
 
 /// Whether `reader` may be among the formulas [`span_nodes_at`] gives for `region`: its anchor
 /// lies there, or an area its result fills reaches it.
-fn may_produce(
-    state: &EngineState,
-    progress: &Progress,
-    region: GridArea,
-    reader: NodeId,
-) -> bool {
+fn may_produce(state: &EngineState, progress: &Progress, region: GridArea, reader: NodeId) -> bool {
     let Some(at) = state.node(reader).map(|node| node.anchor()) else {
         return true;
     };
@@ -1440,8 +1449,9 @@ pub(crate) fn pending_in(
     region: GridArea,
     except: NodeId,
 ) -> Option<NodeId> {
-    span_nodes_at(state, progress, region)
-        .find(|node| *node != except && progress.is_scheduled(*node) && !progress.is_evaluated(*node))
+    span_nodes_at(state, progress, region).find(|node| {
+        *node != except && progress.is_scheduled(*node) && !progress.is_evaluated(*node)
+    })
 }
 
 /// The formulas that can produce a value in `region`, each once.
@@ -1458,8 +1468,13 @@ fn span_nodes_at(
     // or a few, which are looked up without a temporary allocation.
     let plain = spills.is_empty() && cached.is_empty() && staged.peek().is_none();
     let few = plain && region.cell_count() <= FEW_CELLS;
-    let looked_up = few.then(|| crate::data_table::cells_of(region).filter_map(|at| state.node_at(at)));
-    let anchored = if few { Vec::new() } else { state.nodes_anchored_in(region) };
+    let looked_up =
+        few.then(|| crate::data_table::cells_of(region).filter_map(|at| state.node_at(at)));
+    let anchored = if few {
+        Vec::new()
+    } else {
+        state.nodes_anchored_in(region)
+    };
     let (anchored, merged) = if plain {
         (anchored, BTreeSet::new())
     } else {
@@ -1482,7 +1497,11 @@ fn span_nodes_at(
         nodes.extend(staged.map(|(node, _)| node));
         (Vec::new(), nodes)
     };
-    looked_up.into_iter().flatten().chain(anchored).chain(merged)
+    looked_up
+        .into_iter()
+        .flatten()
+        .chain(anchored)
+        .chain(merged)
 }
 
 /// At most this many cells are looked up one by one rather than found by ranging over the anchors.
@@ -1544,7 +1563,10 @@ pub(crate) fn producer_version_at(
     except: NodeId,
     cut: Option<&RequirementCut>,
 ) -> u64 {
-    let spills = state.bindings.spill_iter().map(|(node, binding)| (*node, binding));
+    let spills = state
+        .bindings
+        .spill_iter()
+        .map(|(node, binding)| (*node, binding));
     producer_version_in(state, region, except, cut, &|_| true, spills)
 }
 
@@ -1575,7 +1597,10 @@ pub(crate) fn blank_producer_version_at(
             except,
             cut,
             &reaches,
-            state.bindings.spill_iter().map(|(node, binding)| (*node, binding)),
+            state
+                .bindings
+                .spill_iter()
+                .map(|(node, binding)| (*node, binding)),
         ),
         "a formula above another in its column reached a blank"
     );
@@ -1630,7 +1655,12 @@ pub(crate) fn reservation_producer_version_at(
     let own = state.node(anchor).map(|node| node.anchor());
     match producer_version_at(state, region, anchor, cut) {
         0 => 0,
-        _ if inputs.cells(region).is_some_and(|mut cells| cells.any(|(at, _)| Some(at) != own)) => 0,
+        _ if inputs
+            .cells(region)
+            .is_some_and(|mut cells| cells.any(|(at, _)| Some(at) != own)) =>
+        {
+            0
+        }
         version => version,
     }
 }
@@ -1780,7 +1810,18 @@ pub(crate) fn reads_unchanged_at(
     cut: &RequirementCut,
     volatile_inputs: u64,
 ) -> bool {
-    reads_stand_at(state, inputs, progress, stamp, facts, Some(cut), volatile_inputs, &|_| false, &|_| false, true)
+    reads_stand_at(
+        state,
+        inputs,
+        progress,
+        stamp,
+        facts,
+        Some(cut),
+        volatile_inputs,
+        &|_| false,
+        &|_| false,
+        true,
+    )
 }
 
 pub(crate) fn certificate_valid_at(
@@ -1796,7 +1837,18 @@ pub(crate) fn certificate_valid_at(
     // An unfinished formula that may still fill an empty cell read here, when that is no fault yet.
     awaited: &dyn Fn(CellKey) -> bool,
 ) -> bool {
-    reads_stand_at(state, inputs, progress, stamp, facts, cut, volatile_inputs, provisional, awaited, false)
+    reads_stand_at(
+        state,
+        inputs,
+        progress,
+        stamp,
+        facts,
+        cut,
+        volatile_inputs,
+        provisional,
+        awaited,
+        false,
+    )
 }
 
 /// [`certificate_valid_at`]; with `values`, only what was read has to stand, not that nothing has
@@ -1839,10 +1891,11 @@ fn reads_stand_at(
             .as_ref()
             .is_some_and(|pin| pin.version != state.linked_input_version)
         || stamp.reads.bindings != state.contract.bindings
-        || stamp.reads.external_inputs.iter().any(|read| {
-            !state.contract.external_read_stands(read)
-                && !provisional(read)
-        })
+        || stamp
+            .reads
+            .external_inputs
+            .iter()
+            .any(|read| !state.contract.external_read_stands(read) && !provisional(read))
         || !name_bindings_valid(inputs, &stamp.reads.names)
         || stamp
             .reads
@@ -1869,7 +1922,11 @@ fn reads_stand_at(
             return true;
         }
         let now = shared_span_versions_at(state, progress, read.region, cut, stamp.node);
-        if values { now.same_values(&read.versions) } else { now == read.versions }
+        if values {
+            now.same_values(&read.versions)
+        } else {
+            now == read.versions
+        }
     }) && stamp
         .reads
         .facts

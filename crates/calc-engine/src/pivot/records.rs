@@ -98,12 +98,19 @@ pub(super) fn axis_value<'a>(
         .filter(|group| group.numeric_items.is_some())
     {
         let labels = group.numeric_items.as_deref().unwrap_or_default();
-        let own = record.get(field).ok_or_else(|| bad("Invalid axis record"))?;
+        let own = record
+            .get(field)
+            .ok_or_else(|| bad("Invalid axis record"))?;
         let index = match own {
             PivotItem::Index(item) => group.places.get(*item as usize).copied(),
-            own => group.range().and_then(|range| range.places(std::slice::from_ref(own), labels.len(), 0.)).map(|places| places[0]),
+            own => group
+                .range()
+                .and_then(|range| range.places(std::slice::from_ref(own), labels.len(), 0.))
+                .map(|places| places[0]),
         };
-        let index = index.filter(|&index| (index as usize) < labels.len()).ok_or_else(|| bad("A value has no group"))?;
+        let index = index
+            .filter(|&index| (index as usize) < labels.len())
+            .ok_or_else(|| bad("A value has no group"))?;
         return Ok((&labels[index as usize], index));
     }
     let PivotItem::Index(index) = record
@@ -214,7 +221,11 @@ pub(super) fn by_value<T>(items: &mut [T], total: impl Fn(&T) -> f64, descending
         let mut last = from;
         for at in from + 1..end {
             let item = total(&items[at]);
-            if if descending { item >= pivot } else { item < pivot } {
+            if if descending {
+                item >= pivot
+            } else {
+                item < pivot
+            } {
                 last += 1;
                 items.swap(last, at);
             }
@@ -229,10 +240,18 @@ pub(super) fn by_value<T>(items: &mut [T], total: impl Fn(&T) -> f64, descending
 pub fn label_format(table: &PivotTable, cache: &PivotCache, field: usize) -> Option<u32> {
     let source = cache.fields.get(field)?;
     let stated = |attributes: &std::collections::BTreeMap<String, String>| {
-        attributes.get("numFmtId")?.parse::<u32>().ok().filter(|&id| id != 0)
+        attributes
+            .get("numFmtId")?
+            .parse::<u32>()
+            .ok()
+            .filter(|&id| id != 0)
     };
     stated(&table.fields.get(field)?.attributes).or_else(|| {
-        let dated = !source.is_grouped() && source.items.iter().any(|item| matches!(item, PivotItem::Date(_)));
+        let dated = !source.is_grouped()
+            && source
+                .items
+                .iter()
+                .any(|item| matches!(item, PivotItem::Date(_)));
         stated(&source.attributes).filter(|_| dated)
     })
 }
@@ -240,11 +259,23 @@ pub fn label_format(table: &PivotTable, cache: &PivotCache, field: usize) -> Opt
 /// The number format of one item's label: the field's, or for a date whose field states none, because the source shows its
 /// dates in several, the system's short date, with the time where the date has one (Excel 16.0.20625, 23 December 2026,
 /// dc-2y7n7).
-pub fn item_format(table: &PivotTable, cache: &PivotCache, field: usize, shared: u32) -> Option<u32> {
+pub fn item_format(
+    table: &PivotTable,
+    cache: &PivotCache,
+    field: usize,
+    shared: u32,
+) -> Option<u32> {
     label_format(table, cache, field).or_else(|| {
-        let source = cache.fields.get(field).filter(|source| !source.is_grouped())?;
+        let source = cache
+            .fields
+            .get(field)
+            .filter(|source| !source.is_grouped())?;
         let serial = source.items.get(shared as usize)?.date_serial()?;
-        Some(if serial.fract() == 0. { SHORT_DATE } else { SHORT_DATE_AND_TIME })
+        Some(if serial.fract() == 0. {
+            SHORT_DATE
+        } else {
+            SHORT_DATE_AND_TIME
+        })
     })
 }
 
@@ -286,15 +317,25 @@ pub(super) fn field_groups(
     }
     // A sort by value counts the shown records alone, and an item without one takes no part in it.
     let hidden: std::collections::BTreeSet<(usize, u32)> = if field.sort_measure.is_some() {
-        table.row_fields.iter().chain(&table.column_fields)
+        table
+            .row_fields
+            .iter()
+            .chain(&table.column_fields)
             .filter_map(|&axis| usize::try_from(axis).ok())
             .filter_map(|axis| Some((axis, table.fields.get(axis)?)))
-            .flat_map(|(axis, saved)| saved.items.iter().filter(|item| item.hidden).filter_map(move |item| Some((axis, item.index?))))
+            .flat_map(|(axis, saved)| {
+                saved
+                    .items
+                    .iter()
+                    .filter(|item| item.hidden)
+                    .filter_map(move |item| Some((axis, item.index?)))
+            })
             .collect()
     } else {
         Default::default()
     };
-    let hidden_fields: std::collections::BTreeSet<usize> = hidden.iter().map(|&(axis, _)| axis).collect();
+    let hidden_fields: std::collections::BTreeSet<usize> =
+        hidden.iter().map(|&(axis, _)| axis).collect();
     let mut present = std::collections::BTreeSet::new();
     let mut order: Vec<_> = (0..snapshot.records.len()).collect();
     let mut undecided = false;
@@ -323,7 +364,10 @@ pub(super) fn field_groups(
     if undecided {
         return Err(bad("The shared comparator cannot order these pivot labels"));
     }
-    let mut calculated = measure.map(|measure| super::formula::Sums::of(table, cache, measure)).transpose()?.flatten();
+    let mut calculated = measure
+        .map(|measure| super::formula::Sums::of(table, cache, measure))
+        .transpose()?
+        .flatten();
     let mut groups = Vec::<Group>::new();
     for source in order {
         let record = &snapshot.records[source];
@@ -371,7 +415,10 @@ pub(super) fn field_groups(
         .as_ref()
         .is_some_and(|group| group.range.is_some());
     // A group whose items have no records any more stays too.
-    let grouped_by_hand = cache.fields[row].group.as_ref().is_some_and(|group| group.discrete.is_some());
+    let grouped_by_hand = cache.fields[row]
+        .group
+        .as_ref()
+        .is_some_and(|group| group.discrete.is_some());
     if grouped || grouped_by_hand || !cache.fields[row].formula_items.is_empty() {
         let mut extras = Vec::new();
         let mut indexes = std::collections::BTreeSet::new();
@@ -397,7 +444,9 @@ pub(super) fn field_groups(
             if unknown || compare(key, key).is_none() {
                 return Err(bad("Grouped items cannot be compared"));
             }
-            if !found && (grouped || grouped_by_hand || cache.fields[row].formula_items.contains(&shared)) {
+            if !found
+                && (grouped || grouped_by_hand || cache.fields[row].formula_items.contains(&shared))
+            {
                 extras.push(Group {
                     key: key.clone(),
                     shared,
@@ -474,20 +523,26 @@ pub(super) fn field_groups(
             _ => return Err(bad("Invalid value-sort direction")),
         };
         // What is not shown is left out before the sort, so equal totals can fall otherwise (Excel, dc-2y7n7).
-        let (shown, mut rest): (Vec<_>, Vec<_>) =
-            groups.into_iter().partition(|group| !group.hidden && present.contains(&group.shared));
+        let (shown, mut rest): (Vec<_>, Vec<_>) = groups
+            .into_iter()
+            .partition(|group| !group.hidden && present.contains(&group.shared));
         rest.sort_by_key(|group| (group.old, group.first));
         let mut scored = shown
             .into_iter()
             .map(|group| {
-                let score = score(&group.total.result(kind), ascending).ok_or_else(|| bad("A nonnumeric value-sort total is not modelled"))?;
+                let score = score(&group.total.result(kind), ascending)
+                    .ok_or_else(|| bad("A nonnumeric value-sort total is not modelled"))?;
                 Ok((group, score))
             })
             .collect::<Result<Vec<_>, PivotIssue>>()?;
         // The saved item list keeps the order of a field sorted by hand, and every sort by value starts from it.
         scored.sort_by_key(|(group, _)| (group.old, group.first));
         by_value(&mut scored, |(_, score)| *score, !ascending);
-        return Ok(scored.into_iter().map(|(group, _)| group).chain(rest).collect());
+        return Ok(scored
+            .into_iter()
+            .map(|(group, _)| group)
+            .chain(rest)
+            .collect());
     }
     let sort = field
         .attributes
@@ -539,8 +594,13 @@ pub(super) fn field_groups(
             });
         }
         // Texts and logical values stand before dates, not after them as with numbers (Excel 16.0.20729, date-with-text).
-        if groups.iter().any(|group| matches!(group.key, PivotItem::Date(_))) {
-            groups.sort_by_key(|group| !matches!(group.key, PivotItem::Text(_) | PivotItem::Boolean(_)));
+        if groups
+            .iter()
+            .any(|group| matches!(group.key, PivotItem::Date(_)))
+        {
+            groups.sort_by_key(|group| {
+                !matches!(group.key, PivotItem::Text(_) | PivotItem::Boolean(_))
+            });
         }
         return Ok(groups);
     }
@@ -651,9 +711,19 @@ pub(super) fn page_field_items(
 }
 
 /// What a report filter compares: the value of a record in the filter's field, or the group it belongs to.
-fn page_value<'a>(cache: &'a PivotCache, record: &'a [PivotItem], field: usize) -> Result<&'a PivotItem, PivotIssue> {
-    match cache.fields.get(field).and_then(|field| field.group.as_ref()) {
-        Some(group) if group.numeric_items.is_some() => axis_value(cache, record, field).map(|(item, _)| item),
+fn page_value<'a>(
+    cache: &'a PivotCache,
+    record: &'a [PivotItem],
+    field: usize,
+) -> Result<&'a PivotItem, PivotIssue> {
+    match cache
+        .fields
+        .get(field)
+        .and_then(|field| field.group.as_ref())
+    {
+        Some(group) if group.numeric_items.is_some() => {
+            axis_value(cache, record, field).map(|(item, _)| item)
+        }
         _ => resolve(cache, record, field),
     }
 }
@@ -734,14 +804,26 @@ mod tests {
             ("abcde", "35559", "acdbe", "edbca"),
             ("edcba", "95553", "acbde", "ebdca"),
             ("caebd", "53955", "acdbe", "ebdca"),
-            ("abcdefghijkl", "555555555555", "fgbhdiajekcl", "hljbgcidkeaf"),
+            (
+                "abcdefghijkl",
+                "555555555555",
+                "fgbhdiajekcl",
+                "hljbgcidkeaf",
+            ),
             ("abcdefghij", "4241241241", "djgebhcifa", "faichbedjg"),
         ] {
-            let items: Vec<(char, f64)> = hand.chars().zip(totals.chars().map(|digit| f64::from(digit as u32))).collect();
+            let items: Vec<(char, f64)> = hand
+                .chars()
+                .zip(totals.chars().map(|digit| f64::from(digit as u32)))
+                .collect();
             for (descending, expected) in [(false, up), (true, down)] {
                 let mut sorted = items.clone();
                 by_value(&mut sorted, |item| item.1, descending);
-                assert_eq!(sorted.iter().map(|item| item.0).collect::<String>(), expected, "{hand} {descending}");
+                assert_eq!(
+                    sorted.iter().map(|item| item.0).collect::<String>(),
+                    expected,
+                    "{hand} {descending}"
+                );
             }
         }
     }

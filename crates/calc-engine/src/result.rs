@@ -222,8 +222,12 @@ impl FormulaResult {
     /// Whether the formula was refused only because a cell it reads has no value yet.
     pub fn awaits_another_cell(&self) -> bool {
         match self {
-            Self::NotModeled { refusal: NotModeled::Evaluation(fault), .. } => {
-                matches!(fault, EvalFault::MissingInput { .. }) || *fault == crate::read::not_calculated_yet()
+            Self::NotModeled {
+                refusal: NotModeled::Evaluation(fault),
+                ..
+            } => {
+                matches!(fault, EvalFault::MissingInput { .. })
+                    || *fault == crate::read::not_calculated_yet()
             }
             _ => false,
         }
