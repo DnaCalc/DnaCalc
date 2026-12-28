@@ -366,6 +366,12 @@ impl WorkbookAutomation {
     }
 
     pub(super) fn with_write(&self, mut call: impl FnMut(&mut HostSession) -> Reply) -> Reply {
+        self.write_with(&mut call)
+    }
+
+    /// One function for all callers of [`Self::with_write`]: a copy for each of them made the browser's worker program
+    /// 2 MB larger.
+    fn write_with(&self, call: &mut dyn FnMut(&mut HostSession) -> Reply) -> Reply {
         // Every edit inside is a program's: protection's UserInterfaceOnly lets it through (dc-l74t0).
         let runtime = self.runtime();
         let mut call = move |session: &mut HostSession| {
@@ -1428,6 +1434,16 @@ impl WorkbookAutomation {
         owner: &'static str,
         mut pre: impl FnMut(&mut HostSession, Option<&ReferenceLike>) -> Result<PreWrite, AutoError>,
         mut intent: impl FnMut(&HostSession, Option<ReferenceLike>) -> Result<SessionCommand, AutoError>,
+    ) -> Reply {
+        self.mutate_with(target, call, owner, &mut pre, &mut intent)
+    }
+    fn mutate_with(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+        owner: &'static str,
+        pre: &mut dyn FnMut(&mut HostSession, Option<&ReferenceLike>) -> Result<PreWrite, AutoError>,
+        intent: &mut dyn FnMut(&HostSession, Option<ReferenceLike>) -> Result<SessionCommand, AutoError>,
     ) -> Reply {
         self.with_write(|session| {
             let meta = self.metadata()?;

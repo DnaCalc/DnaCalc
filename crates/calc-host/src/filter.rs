@@ -730,6 +730,12 @@ pub(crate) fn prepare_for(
     }
     // Removal also reaches this check without validating an area.
     validate_editable_sheet(host, sheet, edit)?;
+    // A filter with criteria decides about all rows of its range: those hidden by hand show again, and a row hidden while
+    // it is on counts as filtered (Excel 16.0.20729, engine cases creator-visibility-mixed and cw-rowcalc-swap).
+    let shown_again = match &next {
+        Some(filter) if !filter.columns.is_empty() => shown_rows(host, filter),
+        _ => Vec::new(),
+    };
     let mut edits = if next.as_ref() == old {
         Vec::new()
     } else {
@@ -747,7 +753,59 @@ pub(crate) fn prepare_for(
     if let Some(styles) = staged_styles.filter(|s| s != host.styles().as_ref()) {
         edits.insert(0, CellEdit::Styles(std::sync::Arc::new(styles)));
     }
+    edits.extend(shown_again);
     Ok(edits)
+}
+
+/// The rows below the header of `filter` that are hidden by hand, shown.
+fn shown_rows(host: &HostState, filter: &AutoFilter) -> Vec<CellEdit> {
+    use calc_doc_model::{Axis, AxisFormatEdit};
+    let (sheet, first, last) = (filter.area.sheet(), filter.area.first().row() + 1, filter.area.last().row());
+    let layouts = host.model().definitions().axis_layouts();
+    let bands = layouts.bands(sheet, Axis::Rows).filter(|(row, format)| (first..=last).contains(row) && format.hidden());
+    bands
+        .filter_map(|(row, format)| AxisFormatEdit::new(sheet, Axis::Rows, row, format.with_hidden(false)))
+        .map(CellEdit::AxisFormat)
+        .collect()
+}
+
+/// `bands` of rows of `sheet` hidden or shown under the filters that are on: which rows a filter now hides, as edits,
+/// where that changes. The rows it has are not hidden by hand.
+pub(crate) fn hidden_under_filters(host: &HostState, sheet: SheetId, bands: &[(u32, u32)], hidden: bool) -> (Vec<CellEdit>, BTreeSet<u32>) {
+    let definitions = host.model().definitions();
+    let mut taken = BTreeSet::new();
+    let mut changed = |filter: &AutoFilter| {
+        if filter.columns.is_empty() || filter.unsupported || filter.area.sheet() != sheet {
+            return None;
+        }
+        let (top, bottom) = (filter.area.first().row() + 1, filter.area.last().row());
+        let mut next = filter.clone();
+        for row in bands.iter().flat_map(|&(first, last)| first.max(top)..=last.min(bottom)) {
+            taken.insert(row);
+            if hidden {
+                next.filtered_rows.insert(row);
+            } else {
+                next.filtered_rows.remove(&row);
+            }
+        }
+        (next.filtered_rows != filter.filtered_rows).then_some(next)
+    };
+    let mut edits = Vec::new();
+    if let Some(filter) = definitions.auto_filter(sheet).and_then(&mut changed) {
+        edits.push(CellEdit::AutoFilter { sheet, filter: Some(filter) });
+    }
+    let mut tables = definitions.tables().to_vec();
+    let mut any = false;
+    for table in &mut tables {
+        if let Some(filter) = table.filter.as_ref().and_then(&mut changed) {
+            table.filter = Some(filter);
+            any = true;
+        }
+    }
+    if any {
+        edits.push(CellEdit::Tables(tables));
+    }
+    (edits, taken)
 }
 
 /// The filters that lose a condition with the columns that `edits` delete from a sheet: the sheet, the part of the
@@ -773,6 +831,85 @@ pub(crate) fn without_deleted_columns(host: &HostState, edits: &[CellEdit]) -> R
             Ok((edit.sheet(), part, apply(host, &left, host.styles(), DetachedReadPolicy::DisplayedValues)?))
         })
         .collect()
+}
+
+/// One comparison of a custom filter, with COUNTIF's plan for it. Equality differs from COUNTIF's for texts (Excel
+/// 16.0.20729, engine cases creator-filterkey-*).
+struct CustomTerm<P> {
+    /// Whether it is `=` or `<>`, and then whether it asks for equality.
+    equality: Option<bool>,
+    /// What it compares with, without the spaces at its end and in small letters.
+    value: Vec<char>,
+    /// Whether that is a number, a logical value or an error rather than a text.
+    typed: bool,
+    /// Whether spaces stood at its end.
+    spaces: bool,
+    plan: P,
+}
+
+impl<P> CustomTerm<P> {
+    fn new(predicate: &FilterPredicate, number: bool, plan: P) -> Self {
+        let own = predicate.value.trim_end_matches(' ');
+        let folded = own.to_uppercase();
+        let error = || {
+            let tree = calc_fml::parse_formula(&folded);
+            tree.diagnostics().is_empty()
+                && tree.expression().is_some_and(|node| node.kind() == calc_fml::syntax::SyntaxKind::ErrorLiteralExpr)
+        };
+        Self {
+            equality: match predicate.operator {
+                FilterOperator::Equal => Some(true),
+                FilterOperator::NotEqual => Some(false),
+                _ => None,
+            },
+            value: own.to_lowercase().chars().collect(),
+            typed: number || matches!(folded.as_str(), "TRUE" | "FALSE") || error(),
+            spaces: own != predicate.value,
+            plan,
+        }
+    }
+
+    /// What it says of `value`, where that is not what COUNTIF says: the spaces around a text do not count, a text of
+    /// spaces is blank, and a text equals a number, logical value or error that is spelled like it, `2` but not `02`.
+    fn of_text(&self, value: &crate::value::CalcValue) -> Option<bool> {
+        let equal = self.equality?;
+        let CoreRef::Text(text) = value.core_ref() else { return None };
+        if self.typed && !equal {
+            return None;
+        }
+        let text = text.to_string_lossy();
+        let own = text.trim_matches(' ');
+        if !self.typed && !self.spaces && own == text && !(own.is_empty() && self.value.is_empty()) {
+            return None;
+        }
+        let own: Vec<char> = own.to_lowercase().chars().collect();
+        Some(if self.typed { own == self.value } else { matches_pattern(&self.value, &own) } == equal)
+    }
+}
+
+/// Whether `text` is as `pattern` says, in which `*` is any characters, `?` is one, and `~` takes the next as it is.
+fn matches_pattern(pattern: &[char], text: &[char]) -> bool {
+    // The places in the pattern that the text read so far may lead to.
+    let after_stars = |mut places: BTreeSet<usize>| {
+        let mut from: Vec<usize> = places.iter().copied().collect();
+        while let Some(place) = from.pop() {
+            if pattern.get(place) == Some(&'*') && places.insert(place + 1) {
+                from.push(place + 1);
+            }
+        }
+        places
+    };
+    let mut places = after_stars(BTreeSet::from([0]));
+    for unit in text {
+        let next = places.iter().filter_map(|&place| match pattern.get(place)? {
+            '*' => Some(place),
+            '?' => Some(place + 1),
+            '~' if place + 1 < pattern.len() => (pattern[place + 1] == *unit).then_some(place + 2),
+            own => (own == unit).then_some(place + 1),
+        });
+        places = after_stars(next.collect());
+    }
+    places.contains(&pattern.len())
 }
 
 pub(crate) fn apply(
@@ -839,6 +976,7 @@ pub(crate) fn apply(
         return Err(refusal(detail));
     }
     let mut plans = Vec::new();
+    let mut customs = Vec::new();
     let mut listed = Vec::new();
     let mut colors = Vec::new();
     let mut unlike_icon = BTreeSet::new();
@@ -1062,11 +1200,20 @@ pub(crate) fn apply(
                 unreachable!()
             }
             FilterCriteria::Custom { and, predicates } => {
-                let terms = predicates
-                    .iter()
-                    .map(|p| format!("{}>0", count(format!("{}{}", p.operator.symbol(), p.value))))
-                    .collect::<Vec<_>>();
-                format!("{}({})", if *and { "AND" } else { "OR" }, terms.join(","))
+                let compiled = |formula: &str| {
+                    context
+                        .compile(formula, origin, calc_fml::FormulaForm::Legacy)
+                        .map_err(|e| refusal(format!("could not compile its criteria: {e}")))
+                };
+                let mut terms = Vec::new();
+                for predicate in predicates {
+                    let plan = compiled(&format!("{}>0", count(format!("{}{}", predicate.operator.symbol(), predicate.value))))?;
+                    let number = compiled(&format!("ISNUMBER(VALUE({}))", quote(&predicate.value)))?;
+                    let number = number.evaluate_in(&context, origin).map_err(refusal)?.as_logical() == Some(true);
+                    terms.push(CustomTerm::new(predicate, number, plan));
+                }
+                customs.push((*col, *and, terms));
+                continue;
             }
         };
         let plan = context
@@ -1113,6 +1260,31 @@ pub(crate) fn apply(
                     break;
                 }
                 None => return Err(refusal("criteria did not return a logical result")),
+            }
+        }
+        for (col, and, terms) in &customs {
+            if hidden.contains(&row) {
+                break;
+            }
+            let at = CellKey::new(filter.area.sheet(), row, *col).unwrap();
+            if unreadable(host, at) {
+                return Err(refusal("cannot read unloaded data"));
+            }
+            let value = context.read_cell(at).map_err(refusal)?;
+            let mut shows = *and;
+            for term in terms {
+                let met = match term.of_text(&value) {
+                    Some(met) => met,
+                    None => {
+                        let result = term.plan.evaluate_in(&context, at);
+                        let result = result.map_err(|e| refusal(format!("requires calculated formula values: {e}")))?;
+                        result.as_logical().ok_or_else(|| refusal("criteria did not return a logical result"))?
+                    }
+                };
+                shows = if *and { shows && met } else { shows || met };
+            }
+            if !shows {
+                hidden.insert(row);
             }
         }
         if !hidden.contains(&row) {

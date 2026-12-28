@@ -1074,6 +1074,15 @@ pub struct ProcedureEntry {
     pub parameters: Vec<ProcedureParameter>,
 }
 
+impl ProcedureEntry {
+    /// Whether the procedure can be called with that many arguments, leaving out the optional ones at the end.
+    pub fn takes(&self, arguments: usize) -> bool {
+        let variadic = self.parameters.last().is_some_and(|parameter| parameter.param_array);
+        (variadic || arguments <= self.parameters.len())
+            && self.parameters.iter().skip(arguments).all(|parameter| parameter.optional || parameter.param_array)
+    }
+}
+
 impl super::LoadedProject {
     /// Subs and Functions in the project's procedural modules.
     pub fn procedures(&self) -> Vec<ProcedureEntry> {
