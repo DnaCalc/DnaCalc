@@ -1078,6 +1078,7 @@ fn stock() -> BuildResult {
             hidden: false,
             locked: true,
             disabled: false,
+            lock_aspect: false,
             look: Default::default(),
             list: Default::default(),
             checked: None,

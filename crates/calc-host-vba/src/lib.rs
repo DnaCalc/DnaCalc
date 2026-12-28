@@ -807,7 +807,6 @@ fn prepare_file_project_selected(
     references.set_shared(shared.is_some());
     referenced::find(placement, grant, &project, name).into_iter().for_each(|other| references.add_project(other));
     let mut form_designs = BTreeMap::new();
-    let mut sheet_designs = Vec::new();
     let mut documents = BTreeMap::new();
     for (name, sheet) in host
         
@@ -865,19 +864,6 @@ fn prepare_file_project_selected(
             };
             if target == ModuleTarget::Form {
                 form_designs.insert(module.name.clone(), forms::design_of(&part.bytes, &module.name, project.code_page()));
-            } else if let ModuleTarget::Worksheet(sheet) = target {
-                let mut controls = host.active_x_controls(sheet);
-                for control in &mut controls {
-                    let kept = control.data_part.as_deref().and_then(|part| host.active_x_state(part));
-                    control.data = kept.map(<[u8]>::to_vec).or(control.data.take());
-                    if let Some(place) = host.active_x_place(sheet, control.id) {
-                        control.anchor = place.anchor.clone().or(control.anchor.take());
-                        control.hidden = place.hidden.unwrap_or(control.hidden);
-                    }
-                }
-                if !controls.is_empty() {
-                    sheet_designs.push(SheetDesign { module: module.name.clone(), sheet, controls });
-                }
             }
             Ok(ModuleSource {
                 name: module.name.clone(),
@@ -886,9 +872,21 @@ fn prepare_file_project_selected(
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
-    if detached_worksheet {
-        add_replacement_worksheet_modules(host, &documents, &mut modules);
-    }
+    // A sheet that a macro made has no module in the file, but its controls need one, as in Excel, where every sheet has one.
+    let adds_controls = modules.iter().any(|module| adds_controls(&module.source));
+    add_missing_worksheet_modules(host, &documents, &mut modules, |sheet| {
+        detached_worksheet || adds_controls || !host.active_x_controls(sheet).is_empty()
+    });
+    let sheet_designs: Vec<_> = modules
+        .iter()
+        .filter_map(|module| match module.target {
+            ModuleTarget::Worksheet(sheet) => {
+                Some(SheetDesign { module: module.name.clone(), sheet, controls: controls_now(host, sheet) })
+            }
+            _ => None,
+        })
+        .filter(|design| !design.controls.is_empty())
+        .collect();
     if detached_workbook && !modules.iter().any(|module| module.target == ModuleTarget::Workbook) {
         let used: BTreeSet<_> = documents
             .iter()
@@ -924,11 +922,27 @@ fn prepare_file_project_selected(
     .map_err(FileProjectError::Preparation)
 }
 
-/// Excel keeps an orphaned worksheet module's source and binds an empty document to the sheet.
-fn add_replacement_worksheet_modules(
+/// The ActiveX controls of a sheet with the state and the place they have now.
+fn controls_now(host: &HostState, sheet: SheetId) -> Vec<calc_doc::SheetActiveXControl> {
+    let mut controls = host.active_x_controls(sheet);
+    for control in &mut controls {
+        let kept = control.data_part.as_deref().and_then(|part| host.active_x_state(part));
+        control.data = kept.map(<[u8]>::to_vec).or(control.data.take());
+        if let Some(place) = host.active_x_place(sheet, control.id) {
+            control.anchor = place.anchor.clone().or(control.anchor.take());
+            control.hidden = place.hidden.unwrap_or(control.hidden);
+        }
+    }
+    controls
+}
+
+/// Gives each worksheet that `needs` a module and has none an empty one. Excel does so too where it keeps the source of a
+/// worksheet module that lost its sheet.
+fn add_missing_worksheet_modules(
     host: &HostState,
     documents: &BTreeMap<String, (String, Option<SheetId>)>,
     modules: &mut Vec<ModuleSource>,
+    needs: impl Fn(SheetId) -> bool,
 ) {
     let held = modules
         .iter()
@@ -951,6 +965,7 @@ fn add_replacement_worksheet_modules(
         let id = sheet.id();
         if sheet.kind() != calc_doc::model::SheetKind::Worksheet
             || held.contains(&id)
+            || !needs(id)
             || host.loaded().sheet(id).is_some_and(|loaded| {
                 loaded.is_macro_sheet() || loaded.preserved_kind().is_some()
             })
@@ -1422,7 +1437,10 @@ fn prepare_project_compiled(
     let (control_sheets, sheet_controls): (Vec<_>, Vec<_>) = sheet_controls.into_iter().unzip();
     let mut modules = modules;
     if !sheet_controls.is_empty() {
-        modules.push(calcforms::sheet_controls_module(&sheet_controls));
+        modules.push(calcforms::sheet_controls_module(&sheet_controls, adds_controls));
+        if adds_controls {
+            modules.push(calcforms::new_sheets_module()?);
+        }
     }
     modules.extend(calc_vba::stand_in::helper_module(&modules));
     // One WorkbookAutomation instance owns every Excel/Office member call for this project.
@@ -1995,7 +2013,8 @@ impl WorkbookEventHandler for WorkbookEvents {
     }
     fn keep_controls(&self, session: &mut calc_host::HostSession) {
         self.cells_moved(session);
-        for (sheet, module, _) in &self.sheet_controls {
+        let new_sheets = self.project.new_control_sheets();
+        for (sheet, module) in self.sheet_controls.iter().map(|(sheet, module, _)| (sheet, module)).chain(new_sheets.iter().map(|(sheet, module)| (sheet, module))) {
             let states = self
                 .automation
                 .with_event_session(session, self.file_project, || self.project.sheet_control_states(module));

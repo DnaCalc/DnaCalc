@@ -643,13 +643,23 @@ impl WorkbookAutomation {
         on("Shape", "LockAspectRatio", Get, |m, t, c| {
             no_args(c)?;
             m.read_host(t, |session, sheet, item| {
-                Ok(tri(matches!(item, ReportItem::Shape(id) if Self::shape_of(session, sheet, *id)?.lock_aspect)))
+                Ok(tri(match item {
+                    ReportItem::Shape(id) => Self::shape_of(session, sheet, *id)?.lock_aspect,
+                    ReportItem::FormControl(id) => Self::control_of(session, sheet, *id)?.lock_aspect,
+                    _ => false,
+                }))
             })
         });
         on("Shape", "LockAspectRatio", Put, |m, t, c| {
             let on = truth(one(c)?)?;
             if truth(&m.invoke_named(t, "LockAspectRatio", Get, &[])?)? == on {
                 return Ok(AutoValue::Empty);
+            }
+            if let Drawn::Control(id) = Self::drawn(t)? {
+                return m.change_control(t, c, id, |control| {
+                    control.lock_aspect = on;
+                    Ok(())
+                });
             }
             let id = Self::shape_only(t)?;
             m.shape_command(t, c, ShapeChange::LockAspect { id, on })
@@ -2193,6 +2203,11 @@ impl WorkbookAutomation {
             let control = controls.iter_mut().find(|control| control.id == id).ok_or_else(gone)?;
             let (left, top, width, height) = session.host().control_rectangle(sheet, control);
             let mut place = [left, top, width, height];
+            // One that keeps its proportions takes its other side along.
+            let (own, other) = (place[side as usize], side as usize ^ 1);
+            if control.lock_aspect && matches!(side, Side::Width | Side::Height) && own > 0.0 {
+                place[other] *= value / own;
+            }
             place[side as usize] = value;
             control.anchor = control_anchor(session, sheet, place, control.edit_as.as_deref())?;
             Ok(vec![CellEdit::Controls { sheet, controls }])
@@ -2244,6 +2259,7 @@ impl WorkbookAutomation {
                 macro_name: None,
                 prints: kind != "Button",
                 locked: true,
+                lock_aspect: false,
                 look: if kind == "Button" {
                     ControlLook {
                         font: Some(plain_font(session.host().default_font_name())),

@@ -134,6 +134,11 @@ impl LoadedProject {
     ) -> Option<(crate::calcforms::SheetDrawing, Option<String>)> {
         crate::calcforms::draw_sheet(self.session.form_session(), module, known)
     }
+    /// The sheets that macros of the project made and put controls on since it started, with the names that
+    /// [`Self::sheet_control_states`] knows them by.
+    pub fn new_control_sheets(&self) -> Vec<(calc_func::value::SheetId, String)> {
+        crate::calcforms::new_control_sheets(self.session.form_session())
+    }
     /// What the controls on the sheet of `module` have for the file, or `None` where they were never made. Their
     /// cells are read, so the workbook's session must be lent.
     pub fn sheet_control_states(&self, module: &str) -> Option<Vec<crate::calcforms::SheetState>> {
