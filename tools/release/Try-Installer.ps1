@@ -35,11 +35,25 @@ function Invoke-Installer([string]$switch, [string]$file) {
     if ($run.ExitCode -ne 0) { throw "msiexec $switch ended with $($run.ExitCode)`n$((Get-Content $log -Tail 40) -join "`n")" }
 }
 
-# As Windows Installer itself lists them for this user.
+Add-Type -Namespace Msi -Name Native -UsingNamespace System.Text -MemberDefinition @'
+[DllImport("msi.dll", CharSet = CharSet.Unicode)] static extern uint MsiEnumProductsW(uint index, StringBuilder product);
+[DllImport("msi.dll", CharSet = CharSet.Unicode)] static extern uint MsiGetProductInfoW(string product, string property, StringBuilder value, ref uint size);
+public static string Product(uint index) {
+    var product = new StringBuilder(39);
+    return MsiEnumProductsW(index, product) == 0 ? product.ToString() : "";
+}
+public static string Info(string product, string property) {
+    var value = new StringBuilder(1024);
+    uint size = 1024;
+    return MsiGetProductInfoW(product, property, value, ref size) == 0 ? value.ToString() : "";
+}
+'@
+
+# The versions that Windows Installer lists for this user.
 function Get-Installed {
-    $installer = New-Object -ComObject WindowsInstaller.Installer
-    @($installer.Products | Where-Object { $installer.ProductInfo($_, 'InstalledProductName') -eq 'DNA Calc' } |
-        ForEach-Object { $installer.ProductInfo($_, 'VersionString') })
+    for ($at = 0; $product = [Msi.Native]::Product($at); $at++) {
+        if ([Msi.Native]::Info($product, 'InstalledProductName') -eq 'DNA Calc') { [Msi.Native]::Info($product, 'VersionString') }
+    }
 }
 
 # What a script answers in the page at this DevTools address.

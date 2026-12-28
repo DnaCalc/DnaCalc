@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       parts:
-        description: "What to run: browsers, window, mac, installer; several with commas"
+        description: "What to run: browsers (or safari alone), window, mac, installer; several with commas"
         type: string
         default: "browsers,window,mac,installer"
       suite:
@@ -22,7 +22,7 @@ env:
 jobs:
   # Built once: compiling the page needs most of a machine's memory.
   page:
-    if: contains(inputs.parts, 'browsers') || contains(inputs.parts, 'window') || contains(inputs.parts, 'mac')
+    if: contains(inputs.parts, 'browsers') || contains(inputs.parts, 'safari') || contains(inputs.parts, 'window') || contains(inputs.parts, 'mac')
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -47,16 +47,15 @@ jobs:
   browsers:
     name: ${{ matrix.browser }}, ${{ matrix.machine }}
     needs: page
-    if: contains(inputs.parts, 'browsers')
+    if: contains(inputs.parts, 'browsers') || contains(inputs.parts, 'safari')
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { machine: ubuntu-24.04, browser: chromium }
-          - { machine: ubuntu-24.04, browser: firefox }
-          - { machine: windows-2025, browser: chromium }
-          - { machine: windows-2025, browser: firefox }
-          - { machine: macos-26, browser: safari }
+        include: >-
+          ${{ fromJSON(contains(inputs.parts, 'browsers') && '[
+          {"machine": "ubuntu-24.04", "browser": "chromium"}, {"machine": "ubuntu-24.04", "browser": "firefox"},
+          {"machine": "windows-2025", "browser": "chromium"}, {"machine": "windows-2025", "browser": "firefox"},
+          {"machine": "macos-26", "browser": "safari"}]' || '[{"machine": "macos-26", "browser": "safari"}]') }}
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 300
     steps:
@@ -80,7 +79,10 @@ jobs:
       - if: runner.os == 'Linux'
         run: echo DNACALC_CHROME_NO_SANDBOX=1 >> "$GITHUB_ENV"
       - if: matrix.browser == 'safari'
-        run: sudo safaridriver --enable
+        run: |
+          sudo safaridriver --enable
+          mkdir -p target/result
+          (for at in 1 2 3 4 5 6; do sleep 40; screencapture -x "target/result/screen-$at.png"; done) > /dev/null 2>&1 &
       - name: The page in the browser
         shell: bash
         run: |
