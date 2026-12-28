@@ -100,6 +100,19 @@ fn prepare_shift(
     // Whole tables under a table go down or up with its rows; its command moves their tables.
     let follows = |other: GridArea| table.is_some() && down && tail.contains(other.first()) && tail.contains(other.last());
     let objects = shifted_objects(host, area, tail, down, insert, pivots_checked)?;
+    let edit = calc_fml::reference::StructuralEdit::ShiftCells { area, down, insert };
+    // An array formula goes with its cells when they all move or all go (Excel 16.0.20729, engine case
+    // creator-shift-anchor): `None` when only part of them does, and an area of its own when they stay together.
+    let moved_whole = |array: GridArea| -> Option<Option<GridArea>> {
+        if !tail.contains(array.first()) || !tail.contains(array.last()) {
+            return None;
+        }
+        match (edit.cell(array.first()), edit.cell(array.last())) {
+            (Some(first), Some(last)) => GridArea::new(first, last).ok().map(Some),
+            (None, None) => Some(None),
+            _ => None,
+        }
+    };
     if model
             .layout()
             .blocks()
@@ -110,8 +123,8 @@ fn prepare_shift(
             .tables()
             .iter()
             .any(|t| table.is_none_or(|selected| selected.part != t.part) && intersects(t.area, tail) && !follows(t.area))
-        || model.definitions().arrays_meeting(tail).next().is_some()
-        || host.engine.spills().any(|s| intersects(s.area(), tail))
+        || model.definitions().arrays_meeting(tail).any(|array| moved_whole(array.area()).is_none())
+        || host.engine.spills().any(|s| intersects(s.area(), tail) && !tail.contains(s.anchor()))
         || model.definitions().unloaded_in(tail).next().is_some()
         // The table command maintains its own filtered rows through a horizontal shift.
         || model
@@ -126,7 +139,6 @@ fn prepare_shift(
     {
         return Err(NOT_MODELLED.into());
     }
-    let edit = calc_fml::reference::StructuralEdit::ShiftCells { area, down, insert };
     let mut positions: BTreeSet<CellKey> = model
         .cells(tail)
         .into_iter()
@@ -288,11 +300,16 @@ fn prepare_shift(
                 .map_err(|_| "The formula cannot be rewritten")?;
             let rewritten = calc_engine::shift_formula(model, &text, at, area, down, insert, false)
                 .map_err(str::to_owned)?;
-            // An array formula keeps its cells; it stands outside the ones that move.
-            if let (Some(text), Some(array)) = (&rewritten, model.definitions().array(at)) {
+            if let Some(array) = model.definitions().array(at) {
+                let moved = moved_whole(array.area()).flatten();
+                if moved.is_none() && rewritten.is_none() {
+                    continue;
+                }
+                let text = rewritten.unwrap_or(text);
                 let formula = FormulaText::with_form(ExcelText::from_utf16_code_units(text.encode_utf16().collect()), formula.form())
                     .map_err(|e| e.to_string())?;
-                edits.push(CellEdit::SetArray { array: array.clone(), formula });
+                let array = moved.map_or_else(|| array.clone(), |area| calc_doc_model::ArrayFormula::new(area, array.kind()));
+                edits.push(CellEdit::SetArray { array, formula });
                 continue;
             }
             if tail.contains(at) || rewritten.is_some() {
