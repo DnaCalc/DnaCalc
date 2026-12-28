@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-shift-anchor",
+  "shape": [
+    "shift"
+  ],
+  "source": {
+    "author": "Allen Wyatt",
+    "url": "https://excelribbon.tips.net/T013926_Adding_Rows_without_Changing_a_Cell_Reference.html",
+    "section": "Adding Rows without Changing a Cell Reference",
+    "statement": "Inserting at the start of a sum can move even an absolute reference. A string passed to INDIRECT stays unchanged."
+  },
+  "description": "Insert above a spill anchor, then contract the spill and delete the gap. Contrast the anchor, an old child and an address string.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "B2": "=SEQUENCE(A1)",
+          "H1": "=SUM(B2#)",
+          "H2": "=B3",
+          "H3": "=INDIRECT(\"B3\")",
+          "H4": "=FORMULATEXT(H1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["insert-cells","Grid!B1","rows"],
+    ["set","Grid!A1",2],
+    ["delete-cells","Grid!B1","rows"],
+    ["set","Grid!A1",4],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

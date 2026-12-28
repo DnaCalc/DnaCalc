@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-transpose-chain",
+  "shape": [
+    "transpose"
+  ],
+  "source": {
+    "author": "Journal of Accountancy",
+    "url": "https://www.journalofaccountancy.com/issues/2012/apr/transpositionerrors/",
+    "section": "Transposition errors in Excel",
+    "statement": "Transposing a row of formulas can change its references. Locking both coordinates keeps references fixed."
+  },
+  "description": "Rotate a block with two dependent columns into a stack of dependent rows. Edit the original and the copy independently.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 5,
+          "B1": "=A1*2",
+          "B2": "=A2*2",
+          "C1": "=B1+1",
+          "C2": "=B2+1",
+          "H1": "=SUM(E3:F3)",
+          "H2": "=FORMULATEXT(F3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["paste-transposed","Grid!A1:C2","Grid!E1"],
+    ["set","Grid!A1",8],
+    ["set","Grid!F1",13],
+    ["set","Grid!E1",10],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-relocate-interior",
+  "shape": [
+    "relocate"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/articles/29-ways-to-save-time-with-excel-formulas",
+    "section": "Move a formula and keep references from changing",
+    "statement": "Cutting a formula to a different position preserves its references."
+  },
+  "description": "Move the middle of a range with its formula. Compare a fixed rectangle, a single reference and a union.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "A3": 5,
+          "B2": "=A2+1",
+          "H1": "=SUM(A1:A3)",
+          "H2": "=A2+B2",
+          "H3": "=SUM((A1,A2,A3))",
+          "H4": "=FORMULATEXT(H2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["cut","Grid!A2:B2","Grid!D4"],
+    ["set","Grid!A2",9],
+    ["set","Grid!D4",12],
+    ["cut","Grid!D4:E4","Grid!A2"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

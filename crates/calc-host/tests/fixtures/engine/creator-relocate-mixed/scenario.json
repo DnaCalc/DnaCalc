@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-relocate-mixed",
+  "shape": [
+    "relocate"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/articles/29-ways-to-save-time-with-excel-formulas",
+    "section": "Move a formula and keep references from changing",
+    "statement": "Cutting a formula to a different position preserves its references."
+  },
+  "description": "Move a formula together with only one of its mixed, absolute and relative inputs.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "B1": 3,
+          "C1": "=$A$1+$B1+B$1+B1",
+          "H1": "=C1",
+          "H2": "=FORMULATEXT(C1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["cut","Grid!B1:C1","Grid!D4"],
+    ["set","Grid!A1",7],
+    ["set","Grid!B1",5],
+    ["set","Grid!D4",9],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

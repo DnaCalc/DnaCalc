@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **429 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **474 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,11 +26,11 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 429 or select a group](#run-from-the-repository-root).
+[Run all 474 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
-On 28 December 2026 DNA Calc matches Excel in every one of the 429 workbooks but those under "Open" here.
+This snapshot covers the first 429 workbooks on 28 December 2026. Only the cases under "Open" differed in that run. See [further experiments](#further-experiments) for subsequent batches.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -54,6 +54,83 @@ On 28 December 2026 DNA Calc matches Excel in every one of the 429 workbooks but
 | An old array formula that reads its own cells | Its elements are worked out one after the other, so a running total over itself is no circle. | `creator-cse-sequence*`, `creator-cse-lag-two` |
 
 ## Further experiments
+
+### Moving formulas before recalculation
+
+Three batches cover 11 cuts, 12 special pastes and 10 shifts of individual cells or strips. Four workbooks differ.
+
+- [Transposing a dirty chain](creator-transpose-manual/scenario.json) in manual mode leaves F2 and F3 at 4 and 8 in Excel. DNA Calc already has 8 and 16. Calculating F3 alone preserves the difference. Calculating both cells removes it. In the [partial Paste Values control](creator-freeze-partial/excel.json), both engines freeze 18 from a recalculated cell and 11 from its stale dependent.
+- Moving one member of an iterative pair changes the low bits. Immediately after [cutting B1 to E2](creator-relocate-cycle/scenario.json), Excel gives C1 as 2.666666030883789 and DNA Calc gives 2.66650390625. [Inserting a cell above B1](creator-shift-cycle/scenario.json) also separates the results. In both cases the difference survives another input edit and disappears when the loop is broken.
+- [Inserting above a spill](creator-shift-anchor/scenario.json) succeeds in Excel. DNA Calc refuses the first shift and leaves 30 readings unavailable. All 30 follow from this one operation.
+
+```text
+cargo xtask scenario --case creator-transpose-manual --case creator-relocate-cycle --case creator-shift-cycle --case creator-shift-anchor --out target/moved-formulas
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 33 workbooks and 261 states. Of 1,546 formula readings, 1,500 matched and 16 differed. DNA Calc refused 30 readings. A fresh Excel session reproduced all 54 states in 6 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Exceljet / How to convert formulas to values](https://exceljet.net/videos/how-to-convert-formulas-to-values) | [creator-freeze-binary](creator-freeze-binary/scenario.json) | Freeze an intermediate between representable decimals. Subtract the live result and magnify the residual before editing the input. | 0 | 0 |
+| [Exceljet / How to convert formulas to values](https://exceljet.net/videos/how-to-convert-formulas-to-values) | [creator-freeze-child](creator-freeze-child/scenario.json) | Freeze only spill children and then shrink the source until all copied children disappear. | 0 | 0 |
+| [Exceljet / How to convert formulas to values](https://exceljet.net/videos/how-to-convert-formulas-to-values) | [creator-freeze-dirty](creator-freeze-dirty/scenario.json) | Paste a dirty two-stage chain as values before calculation and repeat after calculation. | 0 | 0 |
+| [Exceljet / How to convert formulas to values](https://exceljet.net/videos/how-to-convert-formulas-to-values) | [creator-freeze-in-place](creator-freeze-in-place/scenario.json) | Replace both dirty formulas with their own values in place. Check that later input edits leave them frozen. | 0 | 0 |
+| [Exceljet / How to convert formulas to values](https://exceljet.net/videos/how-to-convert-formulas-to-values) | [creator-freeze-overwrite](creator-freeze-overwrite/scenario.json) | Freeze a result over a formula with a different precedent and check both dependency paths. | 0 | 0 |
+| [Exceljet / How to convert formulas to values](https://exceljet.net/videos/how-to-convert-formulas-to-values) | [creator-freeze-partial](creator-freeze-partial/scenario.json) | Calculate just the first link before freezing both links. Compare the pasted pair with the live chain. | 0 | 0 |
+| [Exceljet / How to convert formulas to values](https://exceljet.net/videos/how-to-convert-formulas-to-values) | [creator-freeze-types](creator-freeze-types/scenario.json) | Freeze empty text, an actual blank, an error and a Boolean over existing numbers. Test their types after clearing the source. | 0 | 0 |
+| [Exceljet / Move a formula and keep references from changing](https://exceljet.net/articles/29-ways-to-save-time-with-excel-formulas) | [creator-relocate-cycle](creator-relocate-cycle/scenario.json) | Move one member of a converging circular pair. Read the consumer before breaking and restoring the loop. | 6 | 0 |
+| [Exceljet / Move a formula and keep references from changing](https://exceljet.net/articles/29-ways-to-save-time-with-excel-formulas) | [creator-relocate-dirty](creator-relocate-dirty/scenario.json) | Move a dirty intermediate in manual mode. Calculate its consumer first, then the moved cell. | 0 | 0 |
+| [Exceljet / Move a formula and keep references from changing](https://exceljet.net/articles/29-ways-to-save-time-with-excel-formulas) | [creator-relocate-indirect](creator-relocate-indirect/scenario.json) | Separate a direct reader from a string address and an OFFSET reader after a move. | 0 | 0 |
+| [Exceljet / Move a formula and keep references from changing](https://exceljet.net/articles/29-ways-to-save-time-with-excel-formulas) | [creator-relocate-interior](creator-relocate-interior/scenario.json) | Move the middle of a range with its formula. Compare a fixed rectangle, a single reference and a union. | 0 | 0 |
+| [Exceljet / Move a formula and keep references from changing](https://exceljet.net/articles/29-ways-to-save-time-with-excel-formulas) | [creator-relocate-mixed](creator-relocate-mixed/scenario.json) | Move a formula together with only one of its mixed, absolute and relative inputs. | 0 | 0 |
+| [Exceljet / Move a formula and keep references from changing](https://exceljet.net/articles/29-ways-to-save-time-with-excel-formulas) | [creator-relocate-name](creator-relocate-name/scenario.json) | Cut the whole area behind a name, then cut just one member back. | 0 | 0 |
+| [Exceljet / Move a formula and keep references from changing](https://exceljet.net/articles/29-ways-to-save-time-with-excel-formulas) | [creator-relocate-overlap](creator-relocate-overlap/scenario.json) | Slide a chain right by one cell. Compare a reader of the entire block with readers of subsets. | 0 | 0 |
+| [Exceljet / Move a formula and keep references from changing](https://exceljet.net/articles/29-ways-to-save-time-with-excel-formulas) | [creator-relocate-overwrite](creator-relocate-overwrite/scenario.json) | Overwrite another formula with a live intermediate and edit the two upstream branches separately. | 0 | 0 |
+| [Exceljet / Move a formula and keep references from changing](https://exceljet.net/articles/29-ways-to-save-time-with-excel-formulas) | [creator-relocate-sheet-block](creator-relocate-sheet-block/scenario.json) | Move the input and its formula to a different sheet while leaving a downstream reader behind. | 0 | 0 |
+| [Exceljet / Move a formula and keep references from changing](https://exceljet.net/articles/29-ways-to-save-time-with-excel-formulas) | [creator-relocate-sheet-link](creator-relocate-sheet-link/scenario.json) | Move just the formula to another sheet with a conflicting input, then calculate the source sheet first. | 0 | 0 |
+| [Exceljet / Move a formula and keep references from changing](https://exceljet.net/articles/29-ways-to-save-time-with-excel-formulas) | [creator-relocate-spill](creator-relocate-spill/scenario.json) | Relocate a spill anchor alone. Compare a spill reference with two individual child addresses through growth and shrinkage. | 0 | 0 |
+| [Allen Wyatt / Adding Rows without Changing a Cell Reference](https://excelribbon.tips.net/T013926_Adding_Rows_without_Changing_a_Cell_Reference.html) | [creator-shift-anchor](creator-shift-anchor/scenario.json) | Insert above a spill anchor, then contract the spill and delete the gap. Contrast the anchor, an old child and an address string. | 0 | 30 |
+| [Allen Wyatt / Adding Rows without Changing a Cell Reference](https://excelribbon.tips.net/T013926_Adding_Rows_without_Changing_a_Cell_Reference.html) | [creator-shift-cycle](creator-shift-cycle/scenario.json) | Insert into one column of a two-cell circular pair, break the loop, then shift back and restore it. | 6 | 0 |
+| [Allen Wyatt / Adding Rows without Changing a Cell Reference](https://excelribbon.tips.net/T013926_Adding_Rows_without_Changing_a_Cell_Reference.html) | [creator-shift-dirty](creator-shift-dirty/scenario.json) | Shift a stale formula away from its input in manual mode. Calculate the downstream reader before the relocated intermediate. | 0 | 0 |
+| [Allen Wyatt / Adding Rows without Changing a Cell Reference](https://excelribbon.tips.net/T013926_Adding_Rows_without_Changing_a_Cell_Reference.html) | [creator-shift-hole](creator-shift-hole/scenario.json) | Delete a single interior cell upward and reinsert it. Compare a rectangle with a reference to the lost cell. | 0 | 0 |
+| [Allen Wyatt / Adding Rows without Changing a Cell Reference](https://excelribbon.tips.net/T013926_Adding_Rows_without_Changing_a_Cell_Reference.html) | [creator-shift-intersection](creator-shift-intersection/scenario.json) | Compare the intersection of two areas with an explicit reference to their common cell after a narrow insertion. | 0 | 0 |
+| [Allen Wyatt / Adding Rows without Changing a Cell Reference](https://excelribbon.tips.net/T013926_Adding_Rows_without_Changing_a_Cell_Reference.html) | [creator-shift-leading](creator-shift-leading/scenario.json) | Insert at a locked endpoint in just one column. Compare the full rectangle, the column and an indirect endpoint. | 0 | 0 |
+| [Allen Wyatt / Adding Rows without Changing a Cell Reference](https://excelribbon.tips.net/T013926_Adding_Rows_without_Changing_a_Cell_Reference.html) | [creator-shift-name](creator-shift-name/scenario.json) | Insert inside a named column and delete the original first member. Compare a range name and a fixed-size OFFSET. | 0 | 0 |
+| [Allen Wyatt / Adding Rows without Changing a Cell Reference](https://excelribbon.tips.net/T013926_Adding_Rows_without_Changing_a_Cell_Reference.html) | [creator-shift-sideways](creator-shift-sideways/scenario.json) | Shift part of a row to the right and then left. Check a horizontal range and a column crossing the shift. | 0 | 0 |
+| [Allen Wyatt / Adding Rows without Changing a Cell Reference](https://excelribbon.tips.net/T013926_Adding_Rows_without_Changing_a_Cell_Reference.html) | [creator-shift-strip](creator-shift-strip/scenario.json) | Insert a strip across two of three columns. Compare a fully covered subrange with the larger sum. | 0 | 0 |
+| [Allen Wyatt / Adding Rows without Changing a Cell Reference](https://excelribbon.tips.net/T013926_Adding_Rows_without_Changing_a_Cell_Reference.html) | [creator-shift-unblock](creator-shift-unblock/scenario.json) | Remove a spill obstruction by shifting it down, then shrink and grow the source across the moved obstruction. | 0 | 0 |
+| [Journal of Accountancy / Transposition errors in Excel](https://www.journalofaccountancy.com/issues/2012/apr/transpositionerrors/) | [creator-transpose-chain](creator-transpose-chain/scenario.json) | Rotate a block with two dependent columns into a stack of dependent rows. Edit the original and the copy independently. | 0 | 0 |
+| [Journal of Accountancy / Transposition errors in Excel](https://www.journalofaccountancy.com/issues/2012/apr/transpositionerrors/) | [creator-transpose-locks](creator-transpose-locks/scenario.json) | Compare the four combinations of row and column locks after transposing a formula row. Read each rewritten formula. | 0 | 0 |
+| [Journal of Accountancy / Transposition errors in Excel](https://www.journalofaccountancy.com/issues/2012/apr/transpositionerrors/) | [creator-transpose-manual](creator-transpose-manual/scenario.json) | Transpose a dirty chain in manual mode. Calculate the last copied cell before the first. | 4 | 0 |
+| [Journal of Accountancy / Transposition errors in Excel](https://www.journalofaccountancy.com/issues/2012/apr/transpositionerrors/) | [creator-transpose-outside](creator-transpose-outside/scenario.json) | Rotate a reference above the worksheet boundary while preserving an absolute control. | 0 | 0 |
+| [Journal of Accountancy / Transposition errors in Excel](https://www.journalofaccountancy.com/issues/2012/apr/transpositionerrors/) | [creator-transpose-sheet](creator-transpose-sheet/scenario.json) | Transpose a local and an explicitly qualified reference to a sheet with different inputs. | 0 | 0 |
+
+### Which name does an edit change?
+
+[Two prices](creator-bind-shadow/scenario.json) gives the workbook and Out sheet separate definitions of `UnitPrice`. Both engines agree until step 3, when an unqualified name edit assigns `=Grid!$A$1*3`. Excel's Grid and Out readers return 8 and 24. DNA Calc returns 24 and 11. After a further input edit and rebuild, the pairs are 6 and 18 versus 18 and 11. See the [Excel recording](creator-bind-shadow/excel.json). The difference is in which readers change, even though the formula text stays the same. This observation is specific to the runner's name edit in this workbook.
+
+All eleven controls match, including [a caller-relative running total](creator-bind-prefix/scenario.json) and [a sheet rename with the same competing definitions](creator-bind-rename-sheet/scenario.json).
+
+```text
+cargo xtask scenario --case creator-bind-shadow --out target/price-scope
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 12 workbooks and 92 states. Of 537 formula readings, 513 matched and 20 differed. DNA Calc refused 4 readings. A fresh Excel session reproduced all 92 states in 12 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [My Online Training Hub / Relative names](https://www.myonlinetraininghub.com/relative-named-ranges) | [creator-bind-chained](creator-bind-chained/scenario.json) | Use a relative name inside a second named calculation. Retarget the first name without rewriting its readers. | 0 | 0 |
+| [My Online Training Hub / Relative names](https://www.myonlinetraininghub.com/relative-named-ranges) | [creator-bind-column](creator-bind-column/scenario.json) | Use fixed row and relative column in a name. Copy across, fill again, then change the middle source. | 0 | 0 |
+| [My Online Training Hub / Relative names](https://www.myonlinetraininghub.com/relative-named-ranges) | [creator-bind-diagonal](creator-bind-diagonal/scenario.json) | Both coordinates are relative. Copy the reader independently down and right. Only the diagonal target changes. | 0 | 0 |
+| [My Online Training Hub / Relative names](https://www.myonlinetraininghub.com/relative-named-ranges) | [creator-bind-insert](creator-bind-insert/scenario.json) | Insert a row through the readers, copy a reader into the gap, then delete the row above it. | 0 | 0 |
+| [My Online Training Hub / Relative names](https://www.myonlinetraininghub.com/relative-named-ranges) | [creator-bind-lambda](creator-bind-lambda/scenario.json) | Pass the relative reference through a named function. Compare a direct reference to the name and one resolved inside the function. | 0 | 0 |
+| [My Online Training Hub / Relative names](https://www.myonlinetraininghub.com/relative-named-ranges) | [creator-bind-manual](creator-bind-manual/scenario.json) | Replace a relative name by an absolute one and restore it in manual mode. Calculate one reader before its neighbours. | 0 | 0 |
+| [My Online Training Hub / Relative names](https://www.myonlinetraininghub.com/relative-named-ranges) | [creator-bind-offset](creator-bind-offset/scenario.json) | The named reference is one row below the caller. Compare copied readers with their explicit addresses. | 0 | 0 |
+| [My Online Training Hub / Relative names](https://www.myonlinetraininghub.com/relative-named-ranges) | [creator-bind-prefix](creator-bind-prefix/scenario.json) | Keep the first endpoint fixed and vary the last row with the caller. Compare a running total and the size of the named range. | 0 | 0 |
+| [Ablebits / Scope of a name](https://www.ablebits.com/office-addins-blog/excel-named-range/) | [creator-bind-rename-sheet](creator-bind-rename-sheet/scenario.json) | Rename a sheet whose local price hides the global name. Check the formula text in the referring sheet. | 0 | 0 |
+| [My Online Training Hub / Relative names](https://www.myonlinetraininghub.com/relative-named-ranges) | [creator-bind-row](creator-bind-row/scenario.json) | Give three readers the same formula. Edit each source row separately and observe which readers move. | 0 | 0 |
+| [Ablebits / Scope of a name](https://www.ablebits.com/office-addins-blog/excel-named-range/) | [creator-bind-shadow](creator-bind-shadow/scenario.json) | Define both a global price and a sheet-local price. Compare explicit, unqualified and indirect lookups on two sheets. | 20 | 4 |
+| [My Online Training Hub / Relative names](https://www.myonlinetraininghub.com/relative-named-ranges) | [creator-bind-spill](creator-bind-spill/scenario.json) | Compare one dynamic array using a relative name to individual formulas in three rows. Change only the anchor input. | 0 | 0 |
 
 ### Calculation model findings from 54 workbooks
 
@@ -786,13 +863,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 429 cases against saved Excel readings.
+# Replay all 474 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 129 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 365 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 410 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.

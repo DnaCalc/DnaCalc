@@ -1,0 +1,55 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-bind-rename-sheet",
+  "shape": [
+    "bind"
+  ],
+  "source": {
+    "author": "Ablebits",
+    "url": "https://www.ablebits.com/office-addins-blog/excel-named-range/",
+    "section": "Scope of a name",
+    "statement": "A name may be local to one sheet or visible throughout the workbook."
+  },
+  "description": "Rename a sheet whose local price hides the global name. Check the formula text in the referring sheet.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "B1": "=UnitPrice",
+          "C1": "=Out!UnitPrice",
+          "D1": "=INDIRECT(\"UnitPrice\")",
+          "E1": "=FORMULATEXT(C1)"
+        }
+      },
+      {
+        "name": "Out",
+        "cells": {
+          "A1": 7,
+          "B1": "=UnitPrice",
+          "C1": "=Grid!A1+UnitPrice",
+          "D1": "=INDIRECT(\"UnitPrice\")"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "UnitPrice",
+        "refers_to": "=Grid!$A$1"
+      },
+      {
+        "name": "Out!UnitPrice",
+        "refers_to": "=Out!$A$1"
+      }
+    ]
+  },
+  "steps": [
+    ["rename-sheet","Out","Orders"],
+    ["set","Orders!A1",10],
+    ["set","Grid!A1",5],
+    ["rename-sheet","Orders","Out"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

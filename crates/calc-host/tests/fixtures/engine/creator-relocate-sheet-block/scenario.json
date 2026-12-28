@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-relocate-sheet-block",
+  "shape": [
+    "relocate"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/articles/29-ways-to-save-time-with-excel-formulas",
+    "section": "Move a formula and keep references from changing",
+    "statement": "Cutting a formula to a different position preserves its references."
+  },
+  "description": "Move the input and its formula to a different sheet while leaving a downstream reader behind.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "B1": "=A1*2",
+          "C1": "=B1+1",
+          "H1": "=FORMULATEXT(C1)",
+          "H2": "=SUM(A1:C1)"
+        }
+      },
+      {
+        "name": "Out",
+        "cells": {
+          "A1": 20,
+          "H1": "=B1+1",
+          "H2": "=IFERROR(FORMULATEXT(B1),\"empty\")"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A1",7],
+    ["cut","Grid!A1:B1","Out!A1"],
+    ["calculate-sheet","Grid"],
+    ["calculate-sheet","Out"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["set","Grid!A1",5],
+    ["set","Out!A1",11],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
