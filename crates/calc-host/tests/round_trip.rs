@@ -17121,7 +17121,7 @@ fn dc_971p_37__custom_filters_use_shared_wildcards_comparisons_and_atomic_refusa
         book.host().model().definitions().auto_filter(s),
         before.as_ref()
     );
-    // Showing a filtered row changes only its manual flag, not the filter result.
+    // A row that the filter hides can be shown (Excel 16.0.20729, engine case cw-rowcalc-unhide).
     assert!(
         book.dispatch(SkinIntent::Command(W::AxisFormat {
             sheet: s,
@@ -17133,7 +17133,7 @@ fn dc_971p_37__custom_filters_use_shared_wildcards_comparisons_and_atomic_refusa
         }))
         .accepted()
     );
-    assert!(book.host().sheet_geometry(s).unwrap().rows[&2].hidden);
+    assert!(book.host().sheet_geometry(s).unwrap().rows.get(&2).is_none_or(|row| !row.hidden));
     assert!(command(&mut book, F::Clear).accepted());
     assert!(
         !book
@@ -20419,7 +20419,7 @@ fn dc_971p_37__fill_font_colors_share_palette_resolution_history_and_xlsx() {
         session_calculated(&reopened, at(r, "D1"))
             .unwrap()
             .as_number(),
-        Some(8.)
+        Some(10.)
     );
 }
 
@@ -25798,7 +25798,7 @@ fn dc_971p_37__conditional_fill_and_font_filters_read_the_existing_excel_looks()
     );
     assert_eq!(
         session_calculated(&book, at(s, "P4")).unwrap().as_number(),
-        Some(54.)
+        Some(68.)
     );
     assert!(command(&mut book, F::Clear).accepted());
     assert_eq!(
@@ -34255,11 +34255,12 @@ fn dc_971p_37__default_button_columns_and_unread_metadata_keep_one_filter_route(
             Some(16.)
         );
         assert!(reopened.dispatch(SkinIntent::Undo).accepted());
+        // The changes of the arrow applied the filter again, which showed the row hidden while it was on.
         assert_eq!(
             session_calculated(&reopened, at(t, "D1"))
                 .unwrap()
                 .as_number(),
-            Some(0.)
+            Some(if body == remembered { 9. } else { 0. })
         );
         assert!(reopened.dispatch(SkinIntent::Redo).accepted());
     }
