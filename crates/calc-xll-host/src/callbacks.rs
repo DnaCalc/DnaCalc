@@ -2301,7 +2301,7 @@ mod tests {
             // The first is unloaded by its path, and a Mac's own libraries are not files on the disk.
             (program.to_str().unwrap(), "libSystem.B.dylib")
         } else {
-            ("libc.so.6", "libm.so.6")
+            ("libc.so.6", "libgcc_s.so.1")
         };
         let module = crate::native::Module::loaded(first).unwrap();
         let origin = crate::native::Module::loaded(second).unwrap();

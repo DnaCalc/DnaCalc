@@ -295,6 +295,9 @@ fn form(session: Session, preview: Preview, doc: &WorksheetPrint, scope: Scope, 
     let summary = match sheets.len() {
         1 => format!("{} · {count} {pages} · Print scale {:.0}%", doc.sheet, doc.plan.scale * 100.),
         several => format!("{several} sheets · {count} {pages}"),
+    } + &match preview.job.get().map_or(1, |job| job.copies) {
+        1 => String::new(),
+        copies => format!(" · {copies} copies"),
     };
     pen.words("print-summary", &summary, false, Vec::new());
     pen.fields(&[("print-from", "Pages"), ("print-to", "to")], &format!("From 1 to {count}. Empty for all."), true);

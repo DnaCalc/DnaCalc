@@ -217,7 +217,7 @@ No Mac work now. What keeps the door open:
    and the engine are portable ([MACOS_POLICY.md](../design/MACOS_POLICY.md)).
 6. **Cheapest first presence:** the `dnacalc` runner for `aarch64-apple-darwin`, with `serve`, as a
    tarball. It needs a Mac or a macOS build machine (the Apple SDK), which the project does not
-   have; GitHub CI is disabled. A Homebrew formula is to macOS what winget is to Windows.
+   have; GitHub's Macs test and don't release (`docs/maintenance/EVERY_SYSTEM.md`). A Homebrew formula is to macOS what winget is to Windows.
 
 ## 7. Signing: what the owner runs
 

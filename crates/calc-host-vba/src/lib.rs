@@ -106,6 +106,8 @@ struct VbaAutomationHost {
     /// Whether the project's macros run at the level Guarded.
     guarded: bool,
     worksheet_controls: BTreeMap<SheetId, Vec<String>>,
+    /// What a macro last gave `Application.Visible`.
+    visible: Cell<bool>,
 }
 
 impl VbaAutomationHost {
@@ -119,6 +121,7 @@ impl VbaAutomationHost {
             alerts_were_on: Cell::new(false),
             guarded,
             worksheet_controls,
+            visible: Cell::new(true),
         }
     }
 }
@@ -138,6 +141,17 @@ impl ApplicationHost for VbaAutomationHost {
     }
     fn set_events_enabled(&self, enabled: bool) {
         self.events_enabled.set(enabled);
+    }
+    fn visible(&self) -> Result<bool, AutoError> {
+        Ok(self.visible.get())
+    }
+    /// The value is kept, and the window stays: a macro that ends early would leave the person without one.
+    fn set_visible(&self, visible: bool) -> Result<(), AutoError> {
+        self.visible.set(visible);
+        Ok(())
+    }
+    fn user_control(&self) -> Result<bool, AutoError> {
+        Ok(true)
     }
     /// The changes to open workbooks are discarded unasked only where the macros have full rights.
     fn quit(&self) -> Result<(), AutoError> {
@@ -308,8 +322,16 @@ impl AutomationHost for VbaAutomationHost {
     }
 
     fn confirm(&self, text: &str, accept: &str, reason: &'static str) -> Option<Result<bool, AutoError>> {
-        Some(match calc_vba::dialog::confirm(text, accept, reason)? {
+        Some(match calc_vba::dialog::confirm(text, accept, reason, None)? {
             Ok(reply) => Ok(matches!(reply, DialogReply::Confirmed)),
+            Err(why) => Err(AutoError::excel(1004, why)),
+        })
+    }
+
+    fn open_address(&self, address: &str) -> Option<Result<(), AutoError>> {
+        let text = format!("A macro in this workbook wants to open this address:\n\n{address}");
+        Some(match calc_vba::dialog::confirm(&text, "Open", "open-address", Some(address))? {
+            Ok(_) => Ok(()),
             Err(why) => Err(AutoError::excel(1004, why)),
         })
     }
@@ -326,8 +348,8 @@ impl AutomationHost for VbaAutomationHost {
 
     fn print_sheets(&self, job: &PrintJob, begin: &mut dyn FnMut() -> bool) -> Option<Result<(), AutoError>> {
         let served = calc_vba::dialog::serve(|| {
-            let PrintJob { sheets, areas, pages, preview } = job.clone();
-            begin().then_some(DialogQuestion::Print { sheets, areas, pages, preview })
+            let PrintJob { sheets, areas, pages, copies, preview } = job.clone();
+            begin().then_some(DialogQuestion::Print { sheets, areas, pages, copies, preview })
         })?;
         Some(match served {
             Served::Withdrawn | Served::Reply(DialogReply::Printed | DialogReply::Cancelled) => Ok(()),

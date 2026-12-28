@@ -51,6 +51,7 @@
 //! Other set expressions, and DAX beyond one aggregate of one column, are refused as not
 //! modelled, as is a table column holding a formula.
 
+use calc_value::SameBits as _;
 use crate::value::{CalcValue, CubeValue, ExcelText, WorksheetErrorCode};
 use std::cmp::Ordering;
 
@@ -857,8 +858,8 @@ impl CubeModel {
         Ok(CalcValue::number(match function.as_str() {
             "SUM" => sum(),
             "AVERAGE" => sum() / numbers.len() as f64,
-            "MIN" => numbers.iter().copied().fold(f64::INFINITY, f64::min),
-            "MAX" => numbers.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+            "MIN" => numbers.iter().copied().fold(f64::INFINITY, f64::smaller),
+            "MAX" => numbers.iter().copied().fold(f64::NEG_INFINITY, f64::larger),
             _ => return Err(CubeFailure::NotModelled),
         }))
     }

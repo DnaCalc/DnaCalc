@@ -11,6 +11,10 @@ pub const FORMAT: &str = "dna.update/1";
 pub const MOST_LIST: u64 = 1 << 20;
 pub const MOST_SENT: u64 = 256 << 20;
 const MOST_FILE: u64 = 2 << 30;
+/// The most files that a DNA Calc of before 28 December 2026 takes. A release with more names the others under `more`, which
+/// such a program passes over: it becomes the new DNA Calc without them, and fetches them itself (`Place::wants`).
+pub const FIRST_FILES: usize = 100;
+const MOST_FILES: usize = 4000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Release {
@@ -65,7 +69,8 @@ pub(crate) fn read(list: &[u8], product: &str) -> Result<Release, String> {
     if text(&list, "product")? != product {
         return Err("the update is for another program".into());
     }
-    let files = items(&list, "files")?.iter().map(new_file).collect::<Result<Vec<_>, String>>()?;
+    let more = if list["more"].is_null() { &[] } else { items(&list, "more", MOST_FILES)? };
+    let files = items(&list, "files", MOST_FILES)?.iter().chain(more).map(new_file).collect::<Result<Vec<_>, String>>()?;
     let mut names: Vec<_> = files.iter().map(|file| file.name.to_ascii_lowercase()).collect();
     names.sort();
     names.dedup();
@@ -82,7 +87,7 @@ pub(crate) fn read(list: &[u8], product: &str) -> Result<Release, String> {
 }
 
 fn new_file(file: &Value) -> Result<NewFile, String> {
-    let patches = items(file, "patches")?;
+    let patches = items(file, "patches", 100)?;
     Ok(NewFile {
         name: inner_name(text(file, "name")?)?,
         size: size(file, MOST_FILE)?,
@@ -100,9 +105,9 @@ fn text<'a>(value: &'a Value, name: &str) -> Result<&'a str, String> {
     value[name].as_str().ok_or_else(|| format!("the list of the update has no {name:?}"))
 }
 
-fn items<'a>(value: &'a Value, name: &str) -> Result<&'a [Value], String> {
+fn items<'a>(value: &'a Value, name: &str, most: usize) -> Result<&'a [Value], String> {
     let items = value[name].as_array().ok_or_else(|| format!("the list of the update has no {name:?}"))?;
-    if items.len() > 100 { Err(format!("the list of the update has too many {name:?}")) } else { Ok(items) }
+    if items.len() > most { Err(format!("the list of the update has too many {name:?}")) } else { Ok(items) }
 }
 
 fn size(value: &Value, most: u64) -> Result<u64, String> {
@@ -121,6 +126,11 @@ fn inner_name(name: &str) -> Result<String, String> {
         return Err(format!("the update names a file that cannot be one of the program: {name:?}"));
     }
     name.split('/').map(plain_name).collect::<Result<Vec<_>, _>>().map(|parts| parts.join("/"))
+}
+
+/// Whether an update can carry a file of this name.
+pub fn can_be_a_file(name: &str) -> bool {
+    inner_name(name).is_ok()
 }
 
 /// The name of one file: no path, and nothing that Windows takes for a device or another name.

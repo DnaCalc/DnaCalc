@@ -4168,7 +4168,10 @@ fn bind<'a>(
             if plan.reads_volatile_inputs() {
                 state.volatile.insert(node);
             }
-            if plan.calls().any(|target| target.traits().is_subtotal) {
+            // A subtotal that a name computes is no nested one: with InnerTotal `=SUBTOTAL(9,Grid!$A$1:$A$2)`
+            // in A3, `=SUBTOTAL(9,A1:A3)` counts A3, a named LAMBDA alike, where a LAMBDA in the cell is left
+            // out (Excel 16.0.20729, engine cases creator-subtotal-* and creator-aggregate-name).
+            if plan.own_calls().any(|target| target.traits().is_subtotal) {
                 state.subtotal_cells.insert(at);
             }
             let mut placed = prerequisites(instance, |area| is_table_data(inputs, area));
@@ -7066,7 +7069,7 @@ fn next_pass(state: &EngineState, work: &mut RecalcWork) -> bool {
                 change_between(before, after)
             }
         })
-        .reduce(f64::max);
+        .reduce(calc_value::SameBits::larger);
     if work.passes >= work.iteration.max_iterations()
         || change.is_none_or(|change| change < work.iteration.max_change())
     {
@@ -9246,7 +9249,7 @@ fn evaluate_unstamped(
                 return Ok(Attempt::Kept);
             }
             return Ok(match outcome {
-                crate::data_table::TableOutcome::Value { value, external } => {
+                crate::data_table::TableOutcome::Value { value, external, earlier } => {
                     let calculation =
                         if external { calculation.with_external_links() } else { calculation };
                     match NotModeled::publishable(value)
@@ -9256,7 +9259,7 @@ fn evaluate_unstamped(
                             result: FormulaResult::Calculated { value, calculation },
                             spill: None,
                             blocked: None,
-                            dynamic: Vec::new(),
+                            dynamic: earlier,
                         }),
                         Err(refusal) => Attempt::Done(refused_by(&calculation, refusal)),
                     }
@@ -9993,20 +9996,35 @@ fn place_value(
 /// evaluation that waits and runs a kernel again all read the same areas many times over. The
 /// footprint keeps one entry per distinct area, so its size is bounded by the areas read rather
 /// than the number of reads, and turning it into prerequisites takes time linear in that size.
+///
+/// A part of the range asked for just before is no area of its own: a conditional function that meets a
+/// cell not worked out yet goes on with parts of the range, and what a formula depends on must not tell in
+/// which order its cells were worked out.
 #[derive(Debug, Default)]
-pub(crate) struct Footprint(Distinct<GridArea>);
+pub(crate) struct Footprint {
+    areas: Distinct<GridArea>,
+    /// The last range of several cells that was asked for.
+    range: Option<GridArea>,
+}
 
 impl Footprint {
     pub(crate) fn push(&mut self, area: GridArea) {
-        self.0.push(area);
+        if self.range.is_some_and(|range| range.contains(area.first()) && range.contains(area.last())) {
+            return;
+        }
+        if area.cell_count() > 1 {
+            self.range = Some(area);
+        }
+        self.areas.push(area);
     }
 
     pub(crate) fn areas(&self) -> &[GridArea] {
-        &self.0.items
+        &self.areas.items
     }
 
     pub(crate) fn clear(&mut self) {
-        self.0.clear();
+        self.areas.clear();
+        self.range = None;
     }
 }
 
@@ -10271,6 +10289,12 @@ fn collision(
         let Some(owner) = view.state.node_at(other) else {
             continue;
         };
+        // The area a file gives a dynamic array counts until the array is first calculated. After that
+        // the engine's own spills say where it is: waiting for it here made two spills that each want a
+        // cell of the other wait for each other, as if circular (engine case gc-unblock-shrink).
+        if !legacy && view.state.result(other).is_some_and(|result| result.calculated().is_some()) {
+            continue;
+        }
         match view.shape_standing(owner, other) {
             NodeStanding::Pending if legacy => return Collision::Blocked,
             NodeStanding::Pending => {
@@ -10434,6 +10458,13 @@ mod footprint_tests {
             [cell(2)],
             "a cleared footprint files an area again"
         );
+        // Parts of the range asked for just before, also when it was asked for earlier too.
+        footprint.push(column);
+        footprint.push(GridArea::new(cell(5).first(), cell(9).first()).unwrap());
+        for area in [column, cell(1), cell(3), cell(6)] {
+            footprint.push(area);
+        }
+        assert_eq!(footprint.areas(), [cell(2), column, GridArea::new(cell(5).first(), cell(9).first()).unwrap(), cell(6)]);
     }
 }
 

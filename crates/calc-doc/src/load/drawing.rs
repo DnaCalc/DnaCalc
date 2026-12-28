@@ -245,6 +245,65 @@ struct VmlControl {
     hidden: bool,
     /// The whole control, when it is a Forms control.
     form: Option<FormControl>,
+    /// Another object, such as an ActiveX control: where it stands and what else only this drawing says of it in a file
+    /// that Excel 2007 wrote.
+    place: Option<VmlPlace>,
+}
+
+struct VmlPlace {
+    anchor: ChartAnchor,
+    edit_as: Option<String>,
+    /// The relationship of the legacy drawing to the object's picture.
+    picture: Option<String>,
+    linked_cell: Option<String>,
+    list_fill_range: Option<String>,
+    prints: bool,
+}
+
+/// What the client data `data` of a legacy drawing's shape says under `name`.
+fn vml_text(data: &Node, name: &str) -> Option<String> {
+    data.child(name).map(|own| own.text.trim()).filter(|text| !text.is_empty()).map(str::to_owned)
+}
+
+/// Whether `data` holds the setting `name`: an empty element is true.
+fn vml_flag(data: &Node, name: &str) -> bool {
+    data.child(name).is_some_and(|own| !matches!(own.text.trim().to_ascii_lowercase().as_str(), "false" | "f" | "0"))
+}
+
+/// The cells between which the client data `data` puts its shape, and how the shape follows them.
+fn vml_place(data: &Node) -> Option<(ChartAnchor, Option<String>)> {
+    // Left column, offset, top row, offset, right column, offset, bottom row, offset; the offsets in pixels.
+    let anchor = vml_text(data, "Anchor")?.split(',').map(|part| part.trim().parse::<u32>().ok()).collect::<Option<Vec<_>>>()?;
+    let [left, left_offset, top, top_offset, right, right_offset, bottom, bottom_offset] = anchor[..] else { return None };
+    let point = |column, x, row, y| DrawingPoint { column, column_offset: i64::from(x) * 9525, row, row_offset: i64::from(y) * 9525 };
+    let anchor = ChartAnchor::TwoCell { from: point(left, left_offset, top, top_offset), to: point(right, right_offset, bottom, bottom_offset) };
+    // Here the elements say that it does not.
+    Some((anchor, with_cells(!vml_flag(data, "MoveWithCells"), !vml_flag(data, "SizeWithCells"))))
+}
+
+impl VmlControl {
+    /// The object as a picture of the image that the file holds for it; `None` when the drawing doesn't say where it is.
+    fn picture(
+        &self,
+        package: &Package,
+        relationships: Option<&crate::opc::Relationships>,
+        name: String,
+        media: &mut std::collections::BTreeMap<String, PictureMedia>,
+    ) -> Option<Shape> {
+        let place = self.place.as_ref()?;
+        let mut shape = Shape::new(self.id, name, ShapeKind::Picture, place.anchor);
+        shape.edit_as = place.edit_as.clone();
+        shape.hidden = self.hidden;
+        shape.picture = place.picture.clone();
+        shape.media = Some(ShapePicture::default());
+        resolve_media(package, relationships, &mut shape, media);
+        Some(shape)
+    }
+}
+
+/// The relationships of the sheet's legacy drawing.
+fn vml_relationships<'a>(package: &'a Package, sheet_part: &str) -> Option<&'a crate::opc::Relationships> {
+    package.relationships_of(Some(&super::header_pictures::sheet_drawing(package, sheet_part)?.1))
 }
 
 /// The controls in the sheet's legacy drawing, in its order.
@@ -275,7 +334,15 @@ fn vml_controls(package: &Package, sheet_part: &str) -> Vec<VmlControl> {
             });
             let form = vml_form_control(node, data, id, caption.as_deref(), hidden);
             let font = node.child("textbox").and_then(|textbox| vml_font(textbox));
-            shapes.push(VmlControl { id, caption, font, hidden, form });
+            let place = vml_place(data).filter(|_| form.is_none()).map(|(anchor, edit_as)| VmlPlace {
+                anchor,
+                edit_as,
+                picture: node.child("imagedata").and_then(|image| image.attribute("o:relid")).map(str::to_owned),
+                linked_cell: vml_text(data, "FmlaLink"),
+                list_fill_range: vml_text(data, "FmlaRange"),
+                prints: data.child("PrintObject").is_none() || vml_flag(data, "PrintObject"),
+            });
+            shapes.push(VmlControl { id, caption, font, hidden, form, place });
         }
         for child in &node.children {
             walk(child, shapes);
@@ -367,14 +434,10 @@ fn vml_form_control(shape: &Node, data: &Node, id: u32, caption: Option<&str>, h
         kind @ ("Button" | "Radio" | "List" | "Drop" | "Scroll" | "Spin" | "GBox" | "Label") => kind,
         _ => return None,
     };
-    let text = |name: &str| data.child(name).map(|n| n.text.trim()).filter(|text| !text.is_empty()).map(str::to_owned);
+    let text = |name: &str| vml_text(data, name);
     let number = |name: &str| text(name).and_then(|text| text.parse::<i64>().ok());
-    // An empty element is true.
-    let flag = |name: &str| data.child(name).is_some_and(|n| !matches!(n.text.trim().to_ascii_lowercase().as_str(), "false" | "f" | "0"));
-    // Left column, offset, top row, offset, right column, offset, bottom row, offset; the offsets in pixels.
-    let anchor = text("Anchor")?.split(',').map(|part| part.trim().parse::<u32>().ok()).collect::<Option<Vec<_>>>()?;
-    let [left, left_offset, top, top_offset, right, right_offset, bottom, bottom_offset] = anchor[..] else { return None };
-    let point = |column, x, row, y| DrawingPoint { column, column_offset: i64::from(x) * 9525, row, row_offset: i64::from(y) * 9525 };
+    let flag = |name: &str| vml_flag(data, name);
+    let (anchor, edit_as) = vml_place(data)?;
     // Excel names the shape in `id` when `o:spid` holds the identifier, and otherwise calls it by its kind and number.
     let name = shape
         .attribute("o:spid")
@@ -398,9 +461,8 @@ fn vml_form_control(shape: &Node, data: &Node, id: u32, caption: Option<&str>, h
     Some(FormControl {
         id,
         name,
-        anchor: ChartAnchor::TwoCell { from: point(left, left_offset, top, top_offset), to: point(right, right_offset, bottom, bottom_offset) },
-        // Here the elements say that it does not.
-        edit_as: with_cells(!flag("MoveWithCells"), !flag("SizeWithCells")),
+        anchor,
+        edit_as,
         kind: kind.to_owned(),
         caption: caption.filter(|_| matches!(kind, "Button" | "CheckBox" | "Radio" | "GBox" | "Label")),
         hidden,
@@ -490,14 +552,31 @@ fn sheet_objects(package: &Package, sheet_part: &str) -> (Vec<Shape>, Vec<FormCo
         return none();
     }
     let (objects, controls) = sheet_object_nodes(package, sheet_part);
-    let (form, mut active_x) = controls.map_or((Vec::new(), Vec::new()), |c| form_controls(package, relationships, &c));
-    if !active_x.is_empty() {
-        let shapes = vml_controls(package, sheet_part);
-        for shape in &mut active_x {
-            shape.hidden = shapes.iter().any(|own| own.id == shape.id && own.hidden);
-        }
+    let legacy = Legacy { shapes: vml_controls(package, sheet_part), relationships: vml_relationships(package, sheet_part) };
+    let (form, mut active_x) = controls.map_or((Vec::new(), Vec::new()), |c| form_controls(package, relationships, &c, &legacy));
+    for shape in &mut active_x {
+        shape.hidden = legacy.shapes.iter().any(|own| own.id == shape.id && own.hidden);
     }
-    (objects.map_or_else(Vec::new, |o| ole_objects(package, relationships, &o)), form, active_x)
+    (objects.map_or_else(Vec::new, |o| ole_objects(package, relationships, &o, &legacy)), form, active_x)
+}
+
+/// What a sheet's legacy drawing holds. Files that Excel 2007 wrote say only there where an embedded object or an ActiveX
+/// control stands and what it looks like.
+struct Legacy<'a> {
+    shapes: Vec<VmlControl>,
+    relationships: Option<&'a crate::opc::Relationships>,
+}
+
+impl Legacy<'_> {
+    fn picture(
+        &self,
+        package: &Package,
+        id: u32,
+        name: String,
+        media: &mut std::collections::BTreeMap<String, PictureMedia>,
+    ) -> Option<Shape> {
+        self.shapes.iter().find(|own| own.id == id)?.picture(package, self.relationships, name, media)
+    }
 }
 
 fn sheet_object_nodes(package: &Package, sheet_part: &str) -> (Option<Node>, Option<Node>) {
@@ -576,53 +655,70 @@ pub(super) fn active_x_controls(package: &Package, sheet_part: &str) -> Vec<supe
         let (data, data_part) = data.unzip();
         let properties = control.child("controlPr");
         let text = |name: &str| properties.and_then(|own| own.attribute(name)).unwrap_or_default().to_owned();
+        let legacy = shapes.iter().find(|own| own.id == id);
+        let place = legacy.and_then(|own| own.place.as_ref()).filter(|_| properties.is_none());
+        let text = |name: &str, legacy: fn(&VmlPlace) -> &Option<String>| match place {
+            Some(place) => legacy(place).clone().unwrap_or_default(),
+            None => text(name),
+        };
         let anchor = properties.and_then(|own| own.child("anchor")).map(|anchor| ChartAnchor::TwoCell {
             from: anchor.child("from").map(point).unwrap_or_default(),
             to: anchor.child("to").map(point).unwrap_or_default(),
         });
         Some(super::SheetActiveXControl {
             id,
-            hidden: shapes.iter().any(|own| own.id == id && own.hidden),
+            hidden: legacy.is_some_and(|own| own.hidden),
             name: name.to_owned(),
             class_id,
             data,
             data_part,
-            linked_cell: text("linkedCell"),
-            list_fill_range: text("listFillRange"),
-            prints: properties.is_none_or(|own| own.attribute("print").is_none() || own.flag("print")),
+            linked_cell: text("linkedCell", |own| &own.linked_cell),
+            list_fill_range: text("listFillRange", |own| &own.list_fill_range),
+            prints: match place {
+                Some(place) => place.prints,
+                None => properties.is_none_or(|own| own.attribute("print").is_none() || own.flag("print")),
+            },
             auto_load: properties.is_some_and(|own| own.flag("autoLoad")),
-            anchor,
+            anchor: anchor.or(place.map(|own| own.anchor)),
         })
     }).collect()
 }
 
+/// The element `local` in the alternatives of `item`, one with `properties` before one without.
+fn alternative<'a>(item: &'a Node, local: &str, properties: &str) -> Option<&'a Node> {
+    let branches = item.children.iter().filter(|branch| branch.local == "Choice" || branch.local == "Fallback");
+    branches.flat_map(|branch| branch.children.iter()).filter(|own| own.local == local).max_by_key(|own| own.child(properties).is_some())
+}
+
 /// The anchored `control`s of a worksheet's `controls`: a form control from its ctrlProp part, an ActiveX control
-/// (its relationship names an ActiveX part) as a kept picture of its `controlPr` image.
-fn form_controls(package: &Package, relationships: Option<&crate::opc::Relationships>, controls: &Node) -> (Vec<FormControl>, Vec<Shape>) {
-    let mut kept = std::collections::BTreeMap::new();
+/// (its relationship names an ActiveX part) as a kept picture of its `controlPr` image, else of the legacy drawing's.
+fn form_controls(package: &Package, relationships: Option<&crate::opc::Relationships>, controls: &Node, legacy: &Legacy<'_>) -> (Vec<FormControl>, Vec<Shape>) {
+    let (mut kept, mut kept_there) = (std::collections::BTreeMap::new(), std::collections::BTreeMap::new());
     let (mut form, mut active_x) = (Vec::new(), Vec::new());
     for item in &controls.children {
         let control = match item.local.as_str() {
-            "AlternateContent" => item
-                .children
-                .iter()
-                .filter(|b| b.local == "Choice" || b.local == "Fallback")
-                .flat_map(|b| b.children.iter())
-                .find(|o| o.local == "control" && o.child("controlPr").is_some()),
+            "AlternateContent" => alternative(item, "control", "controlPr"),
             "control" => Some(item),
             _ => None,
         };
         let Some(control) = control else { continue };
-        let Some(properties) = control.child("controlPr") else { continue };
-        let Some(anchor) = properties.child("anchor") else { continue };
         let Some(id) = control.number("shapeId").and_then(|v| u32::try_from(v).ok()) else { continue };
+        let name = control.attribute("name").unwrap_or_default().to_owned();
+        let relationship = relationships.and_then(|r| r.items().iter().find(|i| Some(i.id.as_str()) == control.attribute("r:id")));
+        let is_active_x = relationship.is_some_and(|r| r.kind.ends_with("/control"));
+        let Some(properties) = control.child("controlPr") else {
+            if is_active_x && let Some(mut shape) = legacy.picture(package, id, name, &mut kept_there) {
+                shape.kept = Some("ActiveX control".into());
+                active_x.push(shape);
+            }
+            continue;
+        };
+        let Some(anchor) = properties.child("anchor") else { continue };
         let position = ChartAnchor::TwoCell {
             from: anchor.child("from").map(point).unwrap_or_default(),
             to: anchor.child("to").map(point).unwrap_or_default(),
         };
-        let name = control.attribute("name").unwrap_or_default().to_owned();
-        let relationship = relationships.and_then(|r| r.items().iter().find(|i| Some(i.id.as_str()) == control.attribute("r:id")));
-        if relationship.is_some_and(|r| r.kind.ends_with("/control")) {
+        if is_active_x {
             let mut shape = Shape::new(id, name, ShapeKind::Picture, position);
             shape.kept = Some("ActiveX control".into());
             shape.edit_as = with_cells(anchor.flag("moveWithCells"), anchor.flag("sizeWithCells"));
@@ -676,31 +772,35 @@ fn form_controls(package: &Package, relationships: Option<&crate::opc::Relations
 }
 
 /// The anchored `oleObject`s of a worksheet's `oleObjects` (dc-zjsg.9), each as a picture of the image Excel stores
-/// for it (its `objectPr r:id`, a relationship of the sheet), kept as stored.
-fn ole_objects(package: &Package, relationships: Option<&crate::opc::Relationships>, objects: &Node) -> Vec<Shape> {
-    let mut kept = std::collections::BTreeMap::new();
+/// for it (its `objectPr r:id`, a relationship of the sheet, else the legacy drawing's), kept as stored.
+fn ole_objects(package: &Package, relationships: Option<&crate::opc::Relationships>, objects: &Node, legacy: &Legacy<'_>) -> Vec<Shape> {
+    let (mut kept, mut kept_there) = (std::collections::BTreeMap::new(), std::collections::BTreeMap::new());
     let mut out = Vec::new();
     for item in &objects.children {
         let object = match item.local.as_str() {
-            "AlternateContent" => item
-                .children
-                .iter()
-                .filter(|b| b.local == "Choice" || b.local == "Fallback")
-                .flat_map(|b| b.children.iter())
-                .find(|o| o.local == "oleObject" && o.child("objectPr").is_some()),
+            "AlternateContent" => alternative(item, "oleObject", "objectPr"),
             "oleObject" => Some(item),
             _ => None,
         };
         let Some(object) = object else { continue };
-        let Some(properties) = object.child("objectPr") else { continue };
-        let Some(anchor) = properties.child("anchor") else { continue };
         let Some(id) = object.number("shapeId").and_then(|v| u32::try_from(v).ok()) else { continue };
+        let name = format!("Object {}", id.saturating_sub(1024));
+        let Some(properties) = object.child("objectPr") else {
+            if let Some(mut shape) = legacy.picture(package, id, name, &mut kept_there) {
+                shape.kept = Some("OLE object".into());
+                shape.description = object.attribute("progId").map(str::to_owned);
+                out.push(shape);
+            }
+            continue;
+        };
+        let Some(anchor) = properties.child("anchor") else { continue };
         let position = ChartAnchor::TwoCell {
             from: anchor.child("from").map(point).unwrap_or_default(),
             to: anchor.child("to").map(point).unwrap_or_default(),
         };
-        let mut shape = Shape::new(id, format!("Object {}", id.saturating_sub(1024)), ShapeKind::Picture, position);
+        let mut shape = Shape::new(id, name, ShapeKind::Picture, position);
         shape.kept = Some("OLE object".into());
+        shape.edit_as = with_cells(anchor.flag("moveWithCells"), anchor.flag("sizeWithCells"));
         shape.picture = properties.attribute("r:id").map(str::to_owned);
         shape.media = Some(ShapePicture::default());
         shape.description = object.attribute("progId").map(str::to_owned);

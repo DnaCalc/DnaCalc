@@ -460,7 +460,11 @@ makes or opens.
   their file's saved values have to be calculated first, as for printing.
 - `PrintOut` and `PrintPreview` of a workbook, a window or selected sheets print the sheets that have something on them as one
   job, in the order of their tabs, with page numbers that count on (`Service::PrintSheets`). From and To are places in the
-  whole job. Several copies, and some pages of a range, are refused (dc-eqdas).
+  whole job, and several copies follow one after another, whatever Collate says. Of a range, several
+  copies or only some pages are refused (dc-eqdas).
+- `FollowHyperlink` and `Hyperlink.Follow` with a web or mail address show the person the whole address, and the page opens
+  it when they agree (`Alert.opens`). The macro goes on either way. Other files than workbooks are refused.
+- `Application.Visible` keeps its value and the window stays. `COMAddIns` is empty where the program hosts no COM add-ins.
 - Custom lists that a program adds belong to the application until it ends. `AutoFill` and sorting use them. The lists of the
   page's own dialog are another store, so neither shows the other's.
 - `AutoRecover`, `ErrorCheckingOptions` and `RTD.ThrottleInterval` keep what they are given and do nothing with it.
@@ -1554,6 +1558,15 @@ still differs, which is `CallByName` with an empty name.
   `Top` and `Height`, when rows are inserted, deleted or sized. `Shape.Placement` reads and sets it. A new control moves with
   its cells and keeps its size (`xlMove`), as the files of Excel say.
 - `horizontalDpi` and `verticalDpi` may be 0 in a page setup, as in one workbook of six.
+- Excel 2007 says only in the sheet's legacy drawing where an ActiveX control or an embedded object stands, what it looks
+  like, whether it prints and which cells go with it. Such controls work and are saved there. `AutoLoad` has no place in
+  that file, and a save that would need it is refused.
+- A copy down to the last row of the sheet takes the cells that are used. Rows that are only hidden or of another height
+  don't count for it.
+- `Top`, `Left`, `Height` and `TopLeftCell` of a shape, picture or control of the file go by its cells once rows or columns
+  were inserted, deleted or sized, and also where the file's own transform names another place than its cells. Still open:
+  the `Top` of a running ActiveX control after rows went in above it, and the place that is saved of one that code moved
+  before they did.
 
 ## 11. Open items
 

@@ -42,6 +42,8 @@ calc-object-model = { path = "../calc-object-model" }
 calc-formula-kernel = { path = "../calc-formula-kernel" }
 calc-session-types = { path = "../calc-session-types" }
 scoped-tls-hkt = "0.1.5"
+# Sines and logarithms with the same bits on every system: a system's own differ in the last ones.
+libm = "0.2"
 # The form of an add-in's dialog box, and what the person does in it (dc-yovfx).
 serde_json = "=1.0.154"
 # The SHA-512 password hash a sheetProtection element holds (dc-9b7zd).

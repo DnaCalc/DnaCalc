@@ -14,7 +14,8 @@
 //!   header has, whatever the columns around it are called; two cleared headers take 1 and 2 in
 //!   the order of the columns.
 //! - A header that repeats a name is that name with the smallest number from 2 that is free
-//!   (`Region2`, then `Region3`).
+//!   (`Region2`, then `Region3`). Of the two columns the one on the right gets the number, also when
+//!   the name was typed over the one on the left (Excel 16.0.20729, engine cases creator-header-*).
 //!
 //! Names are compared without regard to case, as Excel compares headers.
 
@@ -63,6 +64,24 @@ pub fn numbered_duplicate(name: &str, names: &[String]) -> String {
         .map(|n| format!("{name}{n}"))
         .find(|candidate| !taken(names, candidate))
         .expect("a free header")
+}
+
+/// What typing `name` over the header of the column `at` of `columns` calls the columns: the name `at` gets,
+/// and the column on its right that had the name and its new one ([`numbered_duplicate`]).
+pub fn typed_header(columns: &[String], at: usize, name: &str) -> (String, Option<(usize, String)>) {
+    let all_but = |left_out: usize| -> Vec<String> {
+        columns.iter().enumerate().filter(|(index, _)| *index != left_out).map(|(_, held)| held.clone()).collect()
+    };
+    let holds = |index: &usize| *index != at && crate::value::workbook_names_equal(&columns[*index], name);
+    match (0..columns.len()).find(holds) {
+        None => (name.to_owned(), None),
+        Some(right) if right > at => {
+            let mut others = all_but(right);
+            others[at] = name.to_owned();
+            (name.to_owned(), Some((right, numbered_duplicate(&columns[right], &others))))
+        }
+        Some(_) => (numbered_duplicate(name, &all_but(at)), None),
+    }
 }
 
 /// A1-style cell reference (`A1`, `xfd1048576`): one to three letters up to column XFD, then a row.
@@ -252,6 +271,30 @@ mod tests {
             numbered_duplicate("Region", &names(&["Region", "Product", "Region2"])),
             "Region3"
         );
+    }
+
+    /// creator-header-earlier, -later, -casefold, -suffix and -occupied: the columns, what was typed where,
+    /// and the columns then.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn of_two_columns_with_one_name_the_right_one_gets_the_number() {
+        for (before, at, typed, after) in [
+            (&["Item", "Cost", "Tax"][..], 1, "Tax", &["Item", "Tax", "Tax2"][..]),
+            (&["Item", "Cost", "Tax"], 2, "Cost", &["Item", "Cost", "Cost2"]),
+            (&["Item", "Cost", "Tax"], 1, "TAX", &["Item", "TAX", "Tax2"]),
+            (&["Item", "Cost", "Tax", "Tax2"], 1, "Tax", &["Item", "Tax", "Tax3", "Tax2"]),
+            (&["Item", "Tax", "Tax2"], 0, "Tax", &["Tax", "Tax3", "Tax2"]),
+            (&["Tax", "Cost", "Tax2"], 2, "Tax", &["Tax", "Cost", "Tax2"]),
+            (&["Item", "Cost", "Tax"], 1, "Price", &["Item", "Price", "Tax"]),
+        ] {
+            let mut columns = names(before);
+            let (name, right) = typed_header(&columns, at, typed);
+            columns[at] = name;
+            if let Some((right, name)) = right {
+                columns[right] = name;
+            }
+            assert_eq!(columns, after, "{typed} at {at} of {before:?}");
+        }
     }
 
     /// dc-piw0.10 Q11: every row is a line of the recorded `set [Name] ... now Name DisplayName`.

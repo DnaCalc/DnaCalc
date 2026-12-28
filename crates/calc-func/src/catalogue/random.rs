@@ -4,6 +4,7 @@
 //! RANDBETWEEN with one possible integer and a RANDARRAY with equal bounds can return a number. A source that gives a number
 //! outside [0, 1) is refused. Recalculating these volatile functions is the engine's business (L2).
 
+use calc_value::SameBits as _;
 use super::kit::{fail, given, num_as_stored, opt_flag, out_with_subnormal, read_opt, reject_logical};
 use crate::call::EvalServices;
 use crate::kernel::{Site, Step};
@@ -53,7 +54,7 @@ ported_shared_family! {
         // rounds up to 0 (sweep280, Excel 16.0.20625: RANDBETWEEN(b,b) is 0 for b = 2^-1074, 2^-1027
         // and 2^-1026 - 2^-1074, and 1 for 2^-1026, 2^-1026 + 2^-1074 and 2^-1023).
         let lo = if super::kit::excel_hi16_zero(bottom) { 0.0 } else { bottom.ceil() };
-        let hi = top.floor().max(lo);
+        let hi = top.floor().larger(lo);
         // A collapsed range has the same result for every unit draw.
         // If a stream is present, still consume and validate its next draw
         // so later calls see the same sequence (fb1 rand14a through c).
@@ -67,7 +68,7 @@ ported_shared_family! {
             return fail(WorksheetErrorCode::Num);
         }
         let unit = draw(s, sv)?;
-        s.number((lo + (unit * range).floor()).min(hi))
+        s.number((lo + (unit * range).floor()).smaller(hi))
     }
     3 randarray |s, a, sv| {
         let floor = crate::ported::text_kernels::date_integer_floor;
@@ -122,10 +123,10 @@ ported_shared_family! {
             for _ in 0..cols as usize {
                 let unit = draw(s, sv)?;
                 let drawn = if span.is_infinite() {
-                    (2.0 * (min * 0.5 + unit * half_span)).clamp(min, max)
+                    (2.0 * (min * 0.5 + unit * half_span)).larger(min).smaller(max)
                 } else if whole {
                     let count = span + 1.0;
-                    min + (unit * count).floor().min(count - 1.0)
+                    min + (unit * count).floor().smaller(count - 1.0)
                 } else {
                     min + unit * span
                 };

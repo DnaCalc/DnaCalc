@@ -669,8 +669,8 @@ mod tests {
     /// exponents, the whole binary64 range, results near overflow and in the subnormal range,
     /// subnormal bases, negative bases with integer exponents, tiny exponents, and SQRTPI's
     /// `(n*pi)^0.5` (`SOFT87_N` cases per region, 1,000,000 by default in a release build).
-    #[cfg(target_env = "msvc")]
-    /// Native-only: the reference is the MSVC runtime's `pow`, which only Windows has.
+    #[cfg(all(target_env = "msvc", target_arch = "x86_64"))]
+    /// Native-only: the reference is the MSVC runtime's `pow`, which only Windows has. Its ARM half has other last bits (dc-mnq7u).
     #[test]
     fn crt_pow_equals_the_windows_runtime() {
         let n: usize = std::env::var("SOFT87_N")

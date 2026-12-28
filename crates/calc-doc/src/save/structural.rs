@@ -28,7 +28,7 @@
 //!   text links (its ctrlProp part's `fmla*` attributes and its VML shape's `x:Fmla*`) and an
 //!   ActiveX control's (`controlPr`'s `linkedCell`, `listFillRange`) are rewritten as the
 //!   sheet's formulas.
-//! - Every chart's series formulas (`c:f`) are rewritten.
+//! - Every chart's series formulas (`c:f`) are rewritten, those on chart sheets too.
 //!
 //! What names the edited sheet's cells and is not moved here is refused
 //! ([`SaveRefusal::StructuralNotMoved`]): a relationship of
@@ -54,6 +54,12 @@ use calc_doc_model::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+
+/// Whether the parts of a chart sheet or dialog sheet follow the rows and columns of the other sheets: they name cells in
+/// their charts and controls only, which move with those of every sheet.
+pub(crate) fn follows_other_sheets(sheet: &LoadedSheet) -> bool {
+    matches!(sheet.preserved_kind(), Some("chart sheet" | crate::load::DIALOG_SHEET_KIND)) && sheet.charts().unread == 0
+}
 
 /// The row and column insertions and deletions that lead from the loaded workbook to the revision
 /// a save writes, in order, and the rewriter that rewrites formulas the model does not hold for
@@ -472,7 +478,7 @@ impl<'a, 'r> Pass<'a, 'r> {
     }
 
     fn run(&mut self) -> Result<(), SaveRefusal> {
-        self.reader.root("worksheet")?;
+        self.reader.root_of(&["worksheet", "chartsheet", "dialogsheet"])?;
         loop {
             match self.reader.expect()? {
                 (XmlEvent::Start(element), span) => {

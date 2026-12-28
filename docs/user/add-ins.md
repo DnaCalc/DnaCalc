@@ -30,7 +30,8 @@ Windows PC. Those for .NET 6 or later need the [.NET Desktop Runtime](https://do
 were made for. If it is missing, the add-in shows a message that names the version, and does not load.
 
 We recommend Microsoft's installer for the whole PC. Windows Update can then keep .NET up to date, and Excel finds it too. If you may
-not install for the whole PC, a .NET in your own folder (`%LOCALAPPDATA%\Microsoft\dotnet`) also works in DNA Calc. DNA Calc looks for the
+not install for the whole PC, a .NET in your own folder (`%LOCALAPPDATA%\Microsoft\dotnet`) also works in DNA Calc. With Microsoft's `dotnet-install`
+script, install both parts: `-Runtime dotnet` and `-Runtime windowsdesktop`. DNA Calc looks for the
 version that the add-in needs on the whole PC first, then in your folder. Excel looks only on the whole PC, so the same add-in may not load
 there.
 

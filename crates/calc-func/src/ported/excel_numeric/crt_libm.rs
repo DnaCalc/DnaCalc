@@ -1476,7 +1476,7 @@ mod tests {
     }
 
     /// Counts the cases of `f` where the port and the runtime differ, region by region.
-    #[cfg(target_env = "msvc")]
+    #[cfg(all(target_env = "msvc", target_arch = "x86_64"))]
     fn against_the_runtime(
         name: &str,
         port: fn(f64) -> f64,
@@ -1514,8 +1514,8 @@ mod tests {
     /// dc-twc: the ports against the Windows runtime's own `log`, `log10` and `exp` (what
     /// `f64::ln`, `f64::log10` and `f64::exp` call under MSVC), 1,000,000 random arguments per
     /// region (`SOFT87_N` to change it), every region of each algorithm.
-    #[cfg(target_env = "msvc")]
-    /// Native-only: the reference is the MSVC runtime's libm, which only Windows has.
+    #[cfg(all(target_env = "msvc", target_arch = "x86_64"))]
+    /// Native-only: the reference is the MSVC runtime's libm, which only Windows has. Its ARM half has other last bits (dc-mnq7u).
     #[test]
     fn log_log10_and_exp_equal_the_windows_runtime() {
         let log_regions: [(&str, &dyn Fn(&mut Rng) -> f64); 5] = [
@@ -1564,8 +1564,8 @@ mod tests {
     /// dc-twc: the ports against the runtime's own `sin` and `cos`, 1,000,000 random arguments
     /// per region: the polynomial range, the Cody-Waite range, the Payne-Hanek range up to the
     /// largest binary64, the small-argument shortcuts and the special values.
-    #[cfg(target_env = "msvc")]
-    /// Native-only: the reference is the MSVC runtime's libm, which only Windows has.
+    #[cfg(all(target_env = "msvc", target_arch = "x86_64"))]
+    /// Native-only: the reference is the MSVC runtime's libm, which only Windows has. Its ARM half has other last bits (dc-mnq7u).
     #[test]
     fn sin_and_cos_equal_the_windows_runtime() {
         let sign = |r: &mut Rng| if r.next() & 1 == 0 { 1.0 } else { -1.0 };
@@ -1600,8 +1600,8 @@ mod tests {
     /// dc-twc: the ports against the runtime's own `sinh` and `cosh`, 1,000,000 random arguments
     /// per region: the table range (each integer part), the `splitexp` range up to overflow, the
     /// small-argument shortcuts and the special values.
-    #[cfg(target_env = "msvc")]
-    /// Native-only: the reference is the MSVC runtime's libm, which only Windows has.
+    #[cfg(all(target_env = "msvc", target_arch = "x86_64"))]
+    /// Native-only: the reference is the MSVC runtime's libm, which only Windows has. Its ARM half has other last bits (dc-mnq7u).
     #[test]
     fn sinh_and_cosh_equal_the_windows_runtime() {
         let sign = |r: &mut Rng| if r.next() & 1 == 0 { 1.0 } else { -1.0 };
@@ -1631,8 +1631,8 @@ mod tests {
     /// per region: every quadrant at mixed magnitudes, ratios around the table and series
     /// thresholds (1/16, 1e-8), exponent gaps past 28, 56 and 1022, subnormals, and the special
     /// values (zeros, infinities, NaNs).
-    #[cfg(target_env = "msvc")]
-    /// Native-only: the reference is the MSVC runtime's libm, which only Windows has.
+    #[cfg(all(target_env = "msvc", target_arch = "x86_64"))]
+    /// Native-only: the reference is the MSVC runtime's libm, which only Windows has. Its ARM half has other last bits (dc-mnq7u).
     #[test]
     fn atan2_and_hypot_equal_the_windows_runtime() {
         let n: usize = std::env::var("SOFT87_N")

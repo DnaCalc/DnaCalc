@@ -1,3 +1,4 @@
+use calc_value::SameBits as _;
 use crate::value::WorksheetErrorCode;
 
 /// ROUND(x, 3) as the worksheet function computes it: the catalogue's one ROUND path, with its
@@ -286,7 +287,7 @@ fn period_walk_passes_budget(book: f64, salvage: f64, rate: f64, remaining_life:
     if !(remaining > n + 1.0 && remaining_life > n + 1.0 && rate > 0.0 && rate < 1.0) {
         return false;
     }
-    let least_book = book * (n * (-rate).ln_1p()).exp() * (1.0 - MARGIN);
+    let least_book = book * libm::exp(n * libm::log1p(-rate)) * (1.0 - MARGIN);
     let least_charge = least_book * rate * (1.0 - MARGIN);
     let straight = (book - salvage) / (remaining_life - n) * (1.0 + MARGIN);
     least_charge > book * 2.0 * f64::EPSILON
@@ -495,7 +496,7 @@ fn declining_interval_depreciation(
             // cancellation, including tiny negative intervals. The final year uses the same
             // annual amount, without rescaling it by the remaining year length.
             let unused = crate::ported::excel_numeric::excel_x87_sub(year + 1.0, end_period);
-            let final_fraction = 1.0 - unused.max(0.0);
+            let final_fraction = 1.0 - unused.larger(0.0);
             // Both products pass through an extended-precision store. Their
             // separate rounding is visible when adjacent endpoints cancel.
             let final_part = publish_depreciation(crate::ported::excel_numeric::excel_x87_mul(
@@ -504,7 +505,7 @@ fn declining_interval_depreciation(
             ))?;
             let initial_part = publish_depreciation(crate::ported::excel_numeric::excel_x87_mul(
                 dep,
-                (start_period - year).max(0.0),
+                (start_period - year).larger(0.0),
             ))?;
             let part = crate::ported::excel_numeric::excel_x87_sub(final_part, initial_part);
             total = crate::ported::excel_numeric::excel_x87_add(total, part);
@@ -575,11 +576,11 @@ fn switched_interval_depreciation(
     // over a huge life when the subtrahend is near half a binary64 unit.
     let initial_available = sub(cost, salvage);
     let initial_straight = publish_depreciation(div(initial_available, life))?;
-    if cost >= salvage && switch_exceeds(initial_straight, initial_declining.min(initial_available)) {
+    if cost >= salvage && switch_exceeds(initial_straight, initial_declining.smaller(initial_available)) {
         return Ok(publish_depreciation(mul(initial_straight, sub(end_period, start_period)))?);
     }
     let fraction = start_period - start_period.floor();
-    let initial_amount = initial_declining.min(initial_available).max(0.0);
+    let initial_amount = initial_declining.smaller(initial_available).larger(0.0);
     let initial_part = publish_depreciation(mul(initial_amount, fraction))?;
     let mut book = sub(cost, initial_part);
     let mut remaining_life = sub(life, fraction);
@@ -607,17 +608,17 @@ fn switched_interval_depreciation(
             let straight = straight_line.unwrap_or(quotient);
             let amount = if straight_line.is_none() && declining > available {
                 available
-            } else if switch_exceeds(straight, declining.min(available)) {
+            } else if switch_exceeds(straight, declining.smaller(available)) {
                 straight_line = Some(straight);
                 straight
             } else {
-                declining.min(available)
+                declining.smaller(available)
             };
             let remaining = sub(limit, position);
             let take = if straight_line.is_some() {
                 remaining
             } else {
-                remaining.min(1.0)
+                remaining.smaller(1.0)
             };
             // A whole clipped year preserves a subnormal amount. Fractional
             // products publish separately, so a blanket final flush is wrong.
@@ -651,7 +652,7 @@ fn switched_interval_depreciation(
                 let switches = |remaining_life: f64| {
                     declining <= available
                         && match publish_depreciation(div(available, remaining_life)) {
-                            Ok(straight) => switch_exceeds(straight, declining.min(available)),
+                            Ok(straight) => switch_exceeds(straight, declining.smaller(available)),
                             Err(_) => true,
                         }
                 };
@@ -733,7 +734,7 @@ fn ddb_rate_and_base(factor: f64, life: f64) -> (f64, f64) {
     } else {
         rate
     };
-    (rate, crate::ported::excel_numeric::excel_x87_sub(1.0, rate).max(0.0))
+    (rate, crate::ported::excel_numeric::excel_x87_sub(1.0, rate).larger(0.0))
 }
 
 fn ddb_period_depreciation(
@@ -760,7 +761,7 @@ fn ddb_period_depreciation(
     if crate::catalogue::excel_hi16_zero(available) {
         return Ok(available);
     }
-    Ok(declining.min(available).max(0.0))
+    Ok(declining.smaller(available).larger(0.0))
 }
 
 pub fn vdb_kernel(

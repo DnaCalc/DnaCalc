@@ -2594,6 +2594,7 @@ pub(crate) fn follow_moved(host: &HostState, edits: &mut Vec<CellEdit>, moved: O
         for (index, _) in &headers {
             names[*index] = None;
         }
+        let mut numbered = Vec::new();
         for (index, at) in &headers {
             let others: Vec<String> = names.iter().flatten().cloned().collect();
             let name = match put(edits, *at) {
@@ -2607,9 +2608,21 @@ pub(crate) fn follow_moved(host: &HostState, edits: &mut Vec<CellEdit>, moved: O
             if name != old.columns[*index] && !column_name_allowed(&name) {
                 return Err(refusal("Use a nonempty, unique column name of at most 255 UTF-16 units"));
             }
+            // Of two columns with one name the one on the right gets a number, and what is moved gives way to nothing.
+            let holds = |other: &usize| names[*other].as_ref().is_some_and(|held| calc_value::workbook_names_equal(held, &name));
+            let right = (0..names.len()).find(holds).filter(|other| other > index && !headers.iter().any(|(header, _)| header == other));
+            if let Some(right) = right {
+                let held = names[right].replace(name.clone()).expect("a column with a name");
+                let others: Vec<String> = names.iter().flatten().cloned().collect();
+                names[right] = Some(calc_doc_model::numbered_duplicate(&held, &others));
+                names[*index] = Some(name);
+                numbered.push(right);
+                continue;
+            }
             let taken = others.iter().any(|other| calc_value::workbook_names_equal(other, &name));
             names[*index] = Some(if taken { calc_doc_model::numbered_duplicate(&name, &others) } else { name });
         }
+        headers.extend(cells(old.area.first().row()).filter(|(index, _)| numbered.contains(index)));
         let names: Vec<String> = names.into_iter().flatten().collect();
         let changed: Vec<usize> = (0..names.len()).filter(|index| names[*index] != old.columns[*index]).collect();
         if !changed.is_empty() {

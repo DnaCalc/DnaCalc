@@ -316,7 +316,7 @@ fn two_runs_that_tick_neighbouring_rows_both_keep_theirs() {
     git(&base, &["init", "-q", "--bare", "-b", "master", "origin.git"]).unwrap();
     for name in ["one", "two"] {
         git(&base, &["clone", "-q", "origin.git", name]).unwrap();
-        for (key, value) in [("user.name", "t"), ("user.email", "t@example.invalid"), ("commit.gpgsign", "false")] {
+        for (key, value) in [("user.name", "t"), ("user.email", "t@example.invalid"), ("commit.gpgsign", "false"), ("core.autocrlf", "false")] {
             git(&base.join(name), &["config", key, value]).unwrap();
         }
         if name == "one" {

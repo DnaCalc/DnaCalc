@@ -27,6 +27,7 @@ mod root_collation;
 mod sort_key;
 mod windows_collation;
 
+use calc_value::SameBits as _;
 use super::FunctionId;
 use crate::call::{EvalServices, FunctionFault};
 use crate::coerce;
@@ -373,7 +374,7 @@ pub(super) fn numbers(site: &Site<'_>, a: f64, b: f64) -> Step<Ordering> {
         return Ok(Ordering::Equal);
     }
     let difference = site.subtract(a, b)?.abs();
-    let apart = site.multiply(a.abs().max(b.abs()), APART)?;
+    let apart = site.multiply(a.abs().larger(b.abs()), APART)?;
     if difference > apart || a.is_sign_negative() != b.is_sign_negative() {
         return Ok(a.total_cmp(&b));
     }

@@ -89,3 +89,6 @@ webkit2gtk = { version = "=3.1.0", optional = true }
 name = "mac_loop"
 harness = false
 required-features = ["window"]
+
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "=0.61.3", features = ["Win32_Storage_FileSystem"] } # reads a Start menu entry back
