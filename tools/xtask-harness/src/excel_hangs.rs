@@ -270,7 +270,8 @@ mod tests {
             let (id, started) = (text(case, "id"), std::time::Instant::now());
             let Some(answer) = ours(case) else { continue };
             assert_eq!(answer, case["ours"], "{id}");
-            assert!(started.elapsed().as_secs() < 20, "{id}: {:?}", started.elapsed());
+            // A machine that imitates an Intel processor took 33 seconds for the slowest with these unoptimised tests.
+            assert!(started.elapsed().as_secs() < 90, "{id}: {:?}", started.elapsed());
         }
     }
 

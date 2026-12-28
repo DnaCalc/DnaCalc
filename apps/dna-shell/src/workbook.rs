@@ -835,8 +835,12 @@ impl EditorField {
         Some((start.ok()?? as usize, end.ok()?? as usize))
     }
 
-    fn set_selection(self, (start, end): (usize, usize)) {
+    fn set_selection(self, session: Session, (start, end): (usize, usize)) {
         let (start, end) = (start as u32, end as u32);
+        match &self {
+            Self::Input(field) => if let Some(text) = session.draft_ahead_of(&field.value()) { field.set_value(&text) },
+            Self::TextArea(field) => if let Some(text) = session.draft_ahead_of(&field.value()) { field.set_value(&text) },
+        }
         let _ = match self {
             Self::Input(field) => field.set_selection_range(start, end),
             Self::TextArea(field) => field.set_selection_range(start, end),
@@ -1238,8 +1242,7 @@ pub fn workbook(
             Some((field, selection))
         }) {
             session.key_from_editor(&input, component.as_deref(), selection, move |replacement| {
-                let field = field.clone();
-                request_animation_frame(move || field.set_selection(replacement));
+                field.clone().set_selection(session, replacement);
             })
         } else {
             session.key_in_component(&input, focus, component.as_deref())
