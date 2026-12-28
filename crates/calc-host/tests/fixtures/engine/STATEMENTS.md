@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **408 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **420 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 The [48 cases on names and conditional counts](#names-and-conditional-counts)
 expose two differences. Excel includes a named subtotal in an outer total
@@ -23,9 +23,66 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 408 or select a group](#run-from-the-repository-root).
+[Run all 420 or select a group](#run-from-the-repository-root).
 
 ## Further experiments
+
+### Trial inputs that depend on the substituted cell
+
+Eleven of twelve workbooks differ. In the [smallest comparison](creator-substitute-step/scenario.json),
+A1 starts at 10. Each trial cell C2:C4 contains `=A1+1`. D1 echoes A1,
+and E1 multiplies it by ten. Although the three trial cells all display
+11 after calculation, the [recorded results](creator-substitute-step/excel.json)
+show a different progression down column D.
+
+| Trial list | Excel D2:D4 | DNA Calc D2:D4 |
+|---|---|---|
+| [Three increments](creator-substitute-step/scenario.json) | 11, 12, 13 | 11, 11, 11 |
+| [Constant in the middle](creator-substitute-reset/scenario.json) | 11, 50, 51 | 11, 50, 11 |
+| [Division by zero in the middle](creator-substitute-errors/scenario.json) | 11, #DIV/0!, #DIV/0! | 11, #DIV/0!, 11 |
+| [Separate starting cell](creator-substitute-snapshot/scenario.json) | 11, 11, 11 | 11, 11, 11 |
+
+The results are consistent with Excel evaluating the next trial while
+the previous substitution is still in effect. In the matching control
+all three trial formulas instead read a separate cell holding 10.
+
+The [two-input test](creator-substitute-grid/excel.json) makes the order
+visible. The top row repeatedly adds one to A1, initially 10. The left
+column repeatedly adds one to A2, initially 2. The model returns
+`100*A1+A2`. At open, DNA Calc returns 1103 in all nine positions.
+Excel returns the following grid.
+
+| Row | D | E | F |
+|---|---:|---:|---:|
+| 2 | 1103 | 1203 | 1303 |
+| 3 | 1404 | 1504 | 1604 |
+| 4 | 1705 | 1805 | 1905 |
+
+The hundreds increase at every position, including the start of the next
+row. The units increase once per row. The [row-only](creator-substitute-row-axis/scenario.json)
+and [column-only](creator-substitute-column-axis/scenario.json) cases
+separate those effects.
+
+```powershell
+cargo xtask scenario --case creator-substitute-step --case creator-substitute-reset --case creator-substitute-snapshot --case creator-substitute-grid --out target/trial-order
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `6232e37c4` were compared across 12 workbooks and 78 states. Of 1,136 formula readings, 733 matched and 403 differed. A fresh Excel session reproduced all 78 states in 12 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-column-axis](creator-substitute-column-axis/scenario.json) | Only the left trial column depends on its input. Check whether its progression restarts between columns. | 42 | 0 |
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-cross-axis](creator-substitute-cross-axis/scenario.json) | Read the opposite input for both trial axes. Identify whether changes to one input affect the next combination. | 54 | 0 |
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-errors](creator-substitute-errors/scenario.json) | Introduce a division error in the middle trial and test recovery in the following row. Replace the error with a constant. | 18 | 0 |
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-grid](creator-substitute-grid/scenario.json) | Encode both substituted inputs in one number. Make both axes read their own input and follow all nine results. | 54 | 0 |
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-horizontal](creator-substitute-horizontal/scenario.json) | Transpose the repeated increment trials. Check whether a later column sees the preceding trial or the original input. | 30 | 0 |
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-indirect](creator-substitute-indirect/scenario.json) | Make each trial depend on the input through an intermediate cell. Compare the restored intermediate with all three echoes. | 30 | 0 |
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-offset](creator-substitute-offset/scenario.json) | Resolve each trial input with OFFSET. Vary a separate increment without touching the original input. | 35 | 0 |
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-reset](creator-substitute-reset/scenario.json) | Separate two computed trial rows with a constant. This distinguishes the original input from the immediately preceding substitution. | 23 | 0 |
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-reverse](creator-substitute-reverse/scenario.json) | Give each row a different transformation. Swap the outer transformations and keep the middle row fixed. | 33 | 0 |
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-row-axis](creator-substitute-row-axis/scenario.json) | Only the top trial row depends on the input. Compare the first and last columns across three fixed row keys. | 54 | 0 |
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-snapshot](creator-substitute-snapshot/scenario.json) | Use a separate cell equal to the starting input. Compare identical trial formulas that never read the substituted cell. | 0 | 0 |
+| [Charles Williams / Substituting input combinations](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [creator-substitute-step](creator-substitute-step/scenario.json) | Repeat the same input-plus-one expression in all three trial cells. Echo the substituted input and its multiple. | 30 | 0 |
 
 ### When one array result feeds the next
 
@@ -645,13 +702,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 408 cases against saved Excel readings.
+# Replay all 420 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 129 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 344 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 356 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.

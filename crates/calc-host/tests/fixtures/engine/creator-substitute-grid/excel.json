@@ -1,0 +1,23 @@
+{"format":"dnacalc-engine-scenario-excel/1","case":"creator-substitute-grid",
+ "scenario_sha256":"45390634cde117d079ba8e77b942187056977c502571a8c252f70352b0c54592","book_sha256":"7a7a54a27ac5c2dc3993ceff3101c5cde534c1a9c14287798f172fb27576b6e7",
+ "environment":{"excel_version":"16.0","excel_build":"20729","excel_file_version":"16.0.20729.20116","calculation_version":191029,"channel":"current","mtc_enabled":true,"mtc_threads":16,"cpu":"AMD Ryzen 7 4800H with Radeon Graphics","os":"Microsoft Windows NT 10.0.26300.0","user_culture":"en-ZA","decimal_separator":".","thousands_separator":" ","list_separator":",","assigned_at_open":[],"lane":"statements","time":"2026-12-27T23:58:01Z"},
+ "states":[
+  {"step":0,"op":["open"],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"A1":"n:4024000000000000","C1":"n:408f500000000000","D1":"n:4026000000000000","E1":"n:4026000000000000","F1":"n:4026000000000000","H1":"n:40ca700000000000","A2":"n:4000000000000000","C2":"n:4008000000000000","D2":"n:40913c0000000000","E2":"n:4092cc0000000000","F2":"n:40945c0000000000","H2":"n:408f500000000000","C3":"n:4008000000000000","D3":"n:4095f00000000000","E3":"n:4097800000000000","F3":"n:4099100000000000","C4":"n:4008000000000000","D4":"n:409aa40000000000","E4":"n:409c340000000000","F4":"n:409dc40000000000"},"formulas":{"C1":"=A1*100+A2","D1":"=A1+1","E1":"=A1+1","F1":"=A1+1","H1":"=SUM(D2:F4)","C2":"=A2+1","D2":"=TABLE(A1,A2)","E2":"=TABLE(A1,A2)","F2":"=TABLE(A1,A2)","H2":"=A1*100+A2","C3":"=A2+1","D3":"=TABLE(A1,A2)","E3":"=TABLE(A1,A2)","F3":"=TABLE(A1,A2)","C4":"=A2+1","D4":"=TABLE(A1,A2)","E4":"=TABLE(A1,A2)","F4":"=TABLE(A1,A2)"},"spills":{}}],
+   "counts":{"cells":20,"formulas":18,"spills":0},"digest":"67b7608b97bc59f5f01aaccfe1fabb16a48162c077211a2da77b992d094904cf"},
+  {"step":1,"op":["set","Grid!A1",12],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"A1":"n:4028000000000000","C1":"n:4092c80000000000","D1":"n:402a000000000000","E1":"n:402a000000000000","F1":"n:402a000000000000","H1":"n:40cdf40000000000","D2":"n:40945c0000000000","E2":"n:4095ec0000000000","F2":"n:40977c0000000000","H2":"n:4092c80000000000","D3":"n:4099100000000000","E3":"n:409aa00000000000","F3":"n:409c300000000000","D4":"n:409dc40000000000","E4":"n:409f540000000000","F4":"n:40a0720000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":20,"formulas":18,"spills":0},"digest":"62fd9746ee8775a6b9f7e58657c9f59aa93421a160a17cb2ad3006e550e5d766"},
+  {"step":2,"op":["set","Grid!A2",4],"calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{"C1":"n:4092d00000000000","H1":"n:40cdfd0000000000","A2":"n:4010000000000000","C2":"n:4014000000000000","D2":"n:4094640000000000","E2":"n:4095f40000000000","F2":"n:4097840000000000","H2":"n:4092d00000000000","C3":"n:4014000000000000","D3":"n:4099180000000000","E3":"n:409aa80000000000","F3":"n:409c380000000000","C4":"n:4014000000000000","D4":"n:409dcc0000000000","E4":"n:409f5c0000000000","F4":"n:40a0760000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":20,"formulas":18,"spills":0},"digest":"842d7b173f0e5299f8c20596c5700f16fe069912e0b78223d508254f63cf0e85"},
+  {"step":3,"op":"calculate","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":20,"formulas":18,"spills":0},"digest":"842d7b173f0e5299f8c20596c5700f16fe069912e0b78223d508254f63cf0e85"},
+  {"step":4,"op":"calculate-full","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":20,"formulas":18,"spills":0},"digest":"842d7b173f0e5299f8c20596c5700f16fe069912e0b78223d508254f63cf0e85"},
+  {"step":5,"op":"calculate-rebuild","calculation_state":0,"sheets":[
+   {"name":"Grid","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":20,"formulas":18,"spills":0},"digest":"842d7b173f0e5299f8c20596c5700f16fe069912e0b78223d508254f63cf0e85"}
+ ]}
