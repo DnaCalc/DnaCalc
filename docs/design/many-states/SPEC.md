@@ -1,14 +1,14 @@
 # Many states of one workbook: implementation spec
 
-Status: draft for independent review, 28 December 2026. Nothing in sections 4 to 9 is built, except where a row says so.
+Status: second version, 29 December 2026, after an independent review of the first. Nothing of the prepared model is built.
 
-Code references are to DnaCalc master at `a89afdb12`, as `file` and symbol. Appendix A has the measurements behind this spec.
+Code references are to DnaCalc master at `a89afdb12`, as `file` and symbol. Appendix A has the measurements behind this spec. Appendix B says what the review found and what changed.
 
 ## 1. What is to be built
 
 The engine gets a **prepared model**: given some input cells and some result cells, it answers "what would the results be if the inputs held these values", many times, without changing the workbook. On it stand slopes, remembered partial results, and later the Solver.
 
-Words used throughout:
+It starts small. The first release takes models whose formulas have fixed, written references and give one value each. Every other model is refused with a reason and goes the ordinary way. Later stages take in more.
 
 | Word | Meaning |
 |---|---|
@@ -17,627 +17,513 @@ Words used throughout:
 | State | One value for every input |
 | Trial | Working out the results for one state |
 | Step | One formula of the prepared model |
-| Affected | A formula that reads an input, directly or through others |
-| Needed | A formula that a result reads, directly or through others |
-| Base | The values the workbook holds when the model is prepared |
+| Affected | A formula whose value may change with an input, by any road |
+| Needed | A formula that a result may read, directly or through others |
+| Closed | A formula whose reads are all known beforehand, and that asks nothing else about the sheet |
+| Snapshot | The settled workbook the model is prepared from. It doesn't change while the model lives |
 
 Out of scope here: the Solver's own methods, its dialog and its VBA functions, and the view. They use the calls of section 8 and nothing beneath them.
 
 ## 2. What must hold
 
-These rules decide every question below. A design that breaks one is wrong, however fast.
+A design that breaks one of these rules is wrong, however fast.
 
-1. **Same bits.** A trial gives for each result the bits, type and error that an ordinary recalculation gives after the same values are entered. A cell the trial can't answer gives a reason, never a guess. Random numbers and the clock stand still, by the rules of section 5.8.
-2. **Every calc value.** An input, a result and everything between may be a number, a text, a logical, an error, an empty cell or an array. Numbers have a shorter route. They have no other privilege.
-3. **Nothing is touched.** No published result, stamp, pending mark, tick, event, macro or view changes.
-4. **One evaluator.** Formulas run through CalcFml's compiled plans and CalcFunc's kernels. The prepared model adds no arithmetic.
-5. **One version of the workbook.** A prepared model belongs to one model edition and one published generation. After either changes it answers "prepare again".
-6. **The same on any number of threads.** The thread count, the order of the states and what is remembered never change an answer.
-7. **Every slope says what it is.** Exact, by steps with an error estimate, or not available with a reason.
-8. **The ordinary route stays.** Whatever the prepared model refuses can still be done by entering values and recalculating.
+1. **Same bits.** A trial gives the bits, type and error that DNA Calc gives when the same values are entered in a copy of the snapshot and it recalculates as after any entry, with the same clock and the same random numbers.
+2. **Refuse, don't guess.** A result the trial can't vouch for gives a typed reason that names a cell.
+3. **Every calc value.** An input may be a number, a text, a logical, an error or a blank. Values between and results may also be arrays, once stage 3 takes them in. Numbers have a shorter route and no other privilege.
+4. **Nothing is touched.** No published result, stamp, pending mark, tick, event or view changes. No macro, add-in function, subscription or asynchronous call runs.
+5. **One evaluator, one placement.** Formulas run through CalcFml's compiled plans and CalcFunc's kernels. Arrays are placed by the same code as in a recalculation. The prepared model has no arithmetic and no spill rules of its own.
+6. **Only fresh values.** Every fixed value a trial reads was calculated from the present cells. What is out of date, or comes from the file without a calculation, is withheld when a formula really reads it.
+7. **The same on any number of threads.** The thread count, the order of the states and what is remembered never change an answer.
+8. **Every slope says what it is.** Analytic, measured with an error estimate, or not available with a reason.
 
 ## 3. What exists today
 
 | Piece | Where | What it does | What happens to it |
 |---|---|---|---|
-| Trials | `calc-engine/src/data_table.rs`, `Trials::values` | Answers states for the What-if view through `WhatIf`. All value types, arrays and `INDIRECT` work | Keeps its meaning. Becomes a thin caller of the prepared model |
-| Substitution | same file, `WhatIf`, `WhatIfReader` | Evaluates affected formulas on demand, each once per state, with a map from node to value | Stays as the reference that tests compare with, and for data tables until stage 3 |
-| Affected formulas | same file, `Affected`, `AffectedSets` | The formulas after a set of inputs, found once per set | Used as it is |
-| Order of calculation | `recalc.rs`, `schedule`, `ReadersCache`, `Route` | Dependency order, kept for the last 16 sets of changed cells | Used. The engine speed work extends it with places for inputs |
-| Number formulas | `calc-fml/src/eval/numbers.rs`, `FormulaInstance::over_ordinary_numbers` | Runs a formula over single cells that hold numbers | Used, with a variant that takes places instead of addresses |
-| Plain value formulas | `calc-fml/src/eval/plain.rs`, `FormulaInstance::over_plain_values` | The same for texts, logicals, errors and dates | Used, with the same variant |
-| General evaluator | `calc-fml/src/eval/run.rs`, `evaluate`, with `ReferenceReader` | Everything else | Used as it is, with a new reader |
-| Reuse rule | `calc-fml/src/eval/mod.rs`, `CompiledPlan::follows_from_reads` | Whether a result follows only from what the formula reads and the settings | Used for remembering. Extended in section 6 |
-| Unchanged results | `recalc.rs`, `unchanged`, `same_value_since` | An ordinary recalculation keeps a result whose inputs came out the same | The idea is reused inside a trial |
-| Goal Seek | `calc-host/src/session.rs`, `goal_seek`; `goal_seek.rs`, `search` | Writes each trial value and recalculates everything | `search` stays. Its trials go through the prepared model |
-| Responses | `calc-host/src/response.rs` | Rise or fall of one formula for one cell, by a step of 1/10,000 | Becomes a question to the slopes |
+| Trials | `calc-engine/src/data_table.rs`, `Trials::values` | Answers states for the What-if view through `WhatIf` | Asks the prepared model first, and `WhatIf` where that refuses |
+| Substitution | same file, `WhatIf`, `WhatIfReader` | Evaluates affected formulas on demand, with a map from node to value | Stays for data tables and for looking into a formula. In tests a second witness, never the judge |
+| Affected formulas | same file, `Affected`, `AffectedSets` | The formulas after a set of inputs | Used, with the additions of section 5.3 |
+| Order | `recalc.rs`, `schedule`, `ReadersCache`, `Route` | Dependency order. Can fall back to written references only | Used for closed formulas |
+| Number formulas | `calc-fml/src/eval/numbers.rs`, `over_ordinary_numbers` | Runs a formula over single cells with numbers | Used as it is |
+| Plain formulas | `calc-fml/src/eval/plain.rs`, `over_plain_values` | The same for texts, logicals and errors. An empty cell isn't allowed there | Used as it is, with the same conditions |
+| General evaluator | `calc-fml/src/eval/run.rs`, `evaluate`, with `ReferenceReader` | Everything else | Used, with a new reader |
+| Placement | `recalc.rs`, `array_outcome`, `spill_placement`, `collision`, `place_value` | What a cell shows and fills, who gets a cell that two arrays want | Stage 3 makes it callable for a trial |
+| Reuse rule | `calc-fml/src/eval/mod.rs`, `CompiledPlan::follows_from_reads` | Whether a result follows only from what the formula reads and the settings | One part of the test in section 6 |
+| Goal Seek | `calc-host/src/session.rs`, `goal_seek`; `goal_seek.rs`, `search` | Calculates in full for each trial. The first trial writes nothing | Section 8.3 |
+| Responses | `calc-host/src/response.rs` | Rise or fall of one formula when one of its references moves and all other cells stand still | Unchanged. A slope of the whole workbook is another question |
 
-Three facts about the present code matter most:
+Facts that shape the design:
 
-- **`WhatIf` already gets the hard cases right.** It pulls values: a formula asks for a cell, and the cell's formula runs then. So an `INDIRECT` that points somewhere else in this state still finds the right value. The prepared model must keep that property while running in a fixed order.
-- **`WhatIf` pays for it per formula and state.** It allocates a map and a scratch space, searches the affected cells for each read, and starts with nothing for each state. On a chain of 1,000 it was slower than an ordinary recalculation.
-- **Lookups and sums over fixed ranges are not shared between states.** `WhatIfReader` doesn't pass on `search_line`, `shared_sum` or `shared_cells`, so each trial reads such a range again.
+- **`WhatIf` pulls values**, so a moving `INDIRECT` finds its new target. It pays for that with a map, a scratch space and a search for each formula and state. On a chain of 1,000 it was slower than a recalculation.
+- **`WhatIf` is wrong in some workbooks**, as the review showed by running them: arrays that compete for a cell, a cleared cell that was in an array's way, boxed arrays, nested `SUBTOTAL` over a changing spill, a computed read of a data table, and values left out of date in manual calculation. Agreement with it proves nothing by itself.
+- **The dependency graph doesn't hold everything a formula can notice.** `COUNTBLANK` and the database functions ask whether rows are in use elsewhere on the sheet. Such a count changes only when the formula is calculated for another reason. Excel does the same: in our trials of 28 December it kept the old count until a full calculation. After a cell in the range was cleared, Excel's count even depended on what the cell had held before.
 
-## 4. Values and slots
+## 4. Values and inputs
 
-### 4.1 Where each type can stand
-
-| Value | As an input | Between | As a result | For slopes |
-|---|---|---|---|---|
-| Number, also dates | yes | yes | yes | yes |
-| Text, logical | yes | yes | yes | no slope, with a reason |
-| Error | yes | yes | yes, as a value | no slope, with a reason |
-| Empty | yes, the cell reads as blank | yes | a formula never gives it; an input asked for as a result does | no slope |
-| Array that spills | no: the caller gives one value per cell | yes | each filled cell can be a result | by steps, per cell |
-| Function value (`LAMBDA`) | no | inside a formula only; a cell shows `#CALC!` | as `#CALC!` | no slope |
-| Image, cube value | no | carried as it is | as it is | no slope |
-
-An error is an answer, not a failure. `#N/A` in a result is what the workbook would show. A failure is a reason (`Withheld`, section 8) and has no worksheet value.
-
-### 4.2 Representation
-
-A `CalcValue` takes 48 bytes, and a text in it is counted by reference. Reading and writing a number as a `CalcValue` took 3 to 5 ns in a small test here, against 1 ns as an `f64`. So slots keep numbers bare and everything else beside them:
+### 4.1 Slots
 
 ```rust
-/// What a slot holds. One byte per slot.
-#[repr(u8)]
-enum Kind { Number, Blank, False, True, Error, Aside, Withheld }
-
-/// The values of one state. One per thread and per open branch of a search.
+/// The values of one state.
 struct Slots {
-    kind: Vec<Kind>,
-    /// The number; an error's code; or a place in `aside` or `reasons`.
-    word: Vec<u64>,
-    /// Texts, qualified numbers, images and cube values.
-    aside: Vec<CalcValue>,
-    reasons: Vec<Withheld>,
-    /// The cells an array step fills, by the step's fill number.
-    fills: Vec<Option<Spill>>,
+    value: Vec<CalcValue>,
+    state: Vec<SlotState>,      // Ready, Invalid, Withheld(reason number)
 }
 ```
 
-- `Number` means an ordinary number with no metadata (`CalcValue::is_plain`). A number qualified as Excel's overflow (`CalcValue::is_excel_overflow`) goes to `aside`, so it is never taken for a plain one.
-- The bits of a number are kept exactly, with negative zero and subnormal numbers.
-- A slot that once held a text keeps its place in `aside` for the next text. Memory then stops growing after the first few states.
-- `Withheld` is a value of the slot, not an abort. Only a step that really reads it becomes withheld too. `=IF(A1,B1,C1)` with a withheld `C1` still answers when `A1` is TRUE.
+The slots hold ordinary `CalcValue`s. The first version kept bare numbers apart from other values. That saves 2 to 4 ns per read, against about 200 ns for a step of the test chain, and it costs a second form of every value. The slots stay private to the module, so a compact form can come later if a profile of whole trials asks for it.
 
-### 4.3 When two values are the same
+- `Withheld` is a state of the slot and not a worksheet error. `IFERROR` doesn't catch it. Only a step that really reads it becomes withheld too: `=IF(A1,B1,C1)` with a withheld `C1` still answers when `A1` is TRUE.
+- `#N/A` is an ordinary value.
+- `Invalid` slots can't be read. This matters from section 5.6 on.
 
-Three places compare values: the cut-off inside a trial, the key of a remembered result, and the tests. All use one function, `identical(a, b)`:
+### 4.2 When two values are the same
 
-- the same type, and for numbers the same bits, so 0 and -0 differ
-- texts equal by their UTF-16 units, so "North" and "north" differ, although Excel's `=` calls them equal
-- the same metadata: an overflow number is not a plain number with the same bits
-- a blank is identical only to a blank, never to 0 or an empty text
+`CalcValue::representation_eq` is the test everywhere: number bits, UTF-16 units of texts, overflow marks, and arrays cell by cell. `==` won't do, because it calls 0 and -0 equal. `representation_eq` ignores the mark `Written`, so that mark is compared beside it, as `same_value_since` does.
 
-`PartialEq` of `CalcValue` is not enough. It compares two ordinary numbers as `f64`, so it calls 0 and -0 equal (tried).
+### 4.3 Giving a value to an input
 
-### 4.4 What the types mean for a model
+All callers go through one function, which does what entering that value does:
 
-- **Conversion is the function's business.** A text "5" in arithmetic becomes 5 inside the kernel, by the region's rules. No slot is converted beforehand.
-- **A blank input is blank.** `=A1=""` is TRUE and `COUNT` leaves it out. A caller that means 0 gives 0.
-- **An entered text and a text value are different things.** The caller gives values. Turning "12%" as typed into a number is entry (`interpret_entry`), done by the host before it asks.
-- **Precision as displayed.** With that setting, each number is rounded to its cell's format after its step, as `Trials::rounded` does now. An input is not rounded: the ordinary route rounds it at entry, and the host does that before it asks.
+| Case | What happens |
+|---|---|
+| Number | Any finite `f64`, bits kept. With precision as displayed, rounded to the cell's format as `calc-host/src/command.rs`, `as_displayed`, does |
+| Text, logical, error | Stored as it is. A text "5" stays a text; each function converts it by its own rules |
+| Blank | The cell is empty: `ISBLANK` is TRUE, `COUNT` leaves it out, and it stands in no array's way |
+| The input holds a formula | The value replaces the formula. `ISFORMULA` then gives FALSE and `FORMULATEXT` gives `#N/A`, even if the value is the same |
+| An array, a function, an image, a number with an overflow mark | Refused. An array is given as one value per cell |
+| A cell inside an array, a data table or a pivot table | Refused |
+
+The answer includes the **effective** inputs, since two requested numbers can become the same number. Typed text such as "12%" is entry, and the host turns it into a value beforehand (`interpret_entry`).
+
+"Leave this input as it is" isn't the same as blank, and not the same as giving its present value when it holds a formula. States therefore carry it as a choice of its own.
 
 ## 5. The prepared model
 
-### 5.1 Data structures
+### 5.1 What a model may contain
+
+The compiled plan of each formula says what it can do. A list in the module says which of these abilities the prepared model can answer. An ability not on the list means refusal, so a new function or instruction is refused until someone has thought about it.
+
+| A formula in the model that | From stage |
+|---|---|
+| reads single cells and ranges by written references, names and tables included, and gives one value | 1 |
+| uses only the numeric mode, the settings, the clock and its own place | 1 |
+| asks for a formula's text or whether a cell holds one, where no input can change the answer | 1 |
+| reads what is computed: `INDIRECT`, `OFFSET`, `A1:INDEX(...)`, and `SUMIF` with a short third range | 3 |
+| gives an array, or reads a cell that an array in the model might fill | 3 |
+| counts blanks or rows in use: `COUNTBLANK`, `DCOUNT` and the like | not planned where an input reaches it; its present value otherwise |
+| uses `SUBTOTAL` or `AGGREGATE` | 1 if no input holds a formula and no array changes; else 3 |
+| draws random numbers | 3 |
+| reads `WEEKNUM`'s week start left by another formula | not planned |
+| lies on or behind a circular reference or a data table | not planned |
+| calls VBA, an add-in, `RTD`, a cube or an asynchronous function | not planned |
+
+Refusal is **per result and on demand** where it can be. A step with a forbidden ability becomes a withheld slot. A result that never reads it is answered. Only faults of the question itself refuse the whole model.
+
+`COUNTBLANK` over a range that no input reaches keeps its value, as it does after an ordinary entry. One that an input reaches is withheld, because its count depends on the history of the sheet.
+
+### 5.2 Data structures
 
 ```rust
-/// Borrowed from one engine state and one model. Can be shared by threads.
 pub struct Prepared<'a> {
-    state: &'a EngineState,
-    inputs_root: &'a ModelRoot,
-    stamp: PreparedStamp,          // edition, generation, clock, run
-    inputs: Box<[Place]>,          // in the caller's order
-    results: Box<[ResultPlace]>,   // a slot, or a cell of a step's fill
-    steps: Box<[Step<'a>]>,        // in calculation order
-    places: Box<[Place]>,          // the places of all steps' references, end to end
+    snapshot: &'a Snapshot,        // model, engine state, clock, settings, view facts
+    id: PreparedId,                // a workspace of another model is refused
+    inputs: Box<[Slot]>,
+    results: Box<[Slot]>,
+    steps: Box<[Step<'a>]>,        // calculation order; each kept formula exactly once
+    places: Box<[Place]>,          // places of all steps' references, end to end
     ranges: Box<[RangePlan]>,      // each distinct range once
-    readers: Csr<StepId>,          // slot to the steps that read it
-    base: Slots,                   // the values at preparation
-    fixed_lines: FixedLines,       // section 5.6
-    reuse: ReusePlan,              // section 6
+    readers: Csr<StepId>,          // slot to the steps that may read it
+    fixed: FixedRanges,            // section 5.5
 }
 
 struct Step<'a> {
     instance: &'a FormulaInstance, // plan and placed areas, as bound today
-    role: ArrayRole,
-    route: RouteKind,              // Numbers, Plain, General
+    numbers: bool,                 // plan().over_numbers(): two flags, both can be false
+    plain: bool,                   // plan().over_plain()
     out: Slot,
-    fill: Option<FillId>,          // an array formula that fills cells
     places: Range<u32>,            // one per entry of instance.areas()
-    /// Its reads aren't known before it runs: INDIRECT, OFFSET, a joined reference, A1#.
-    reads_as_it_runs: bool,
-    /// Affected but not needed. Runs only when a step reads it.
-    spare: bool,
-    reach: InputSet,               // which inputs it depends on
-    cost: u32,                     // nanoseconds, measured in the first run
+    reach: InputSet,               // every input it may depend on; `All` when unknown
 }
 
-enum Place { Slot(Slot), Range(RangeId), None /* #REF! */ }
+enum Place { Slot(Slot), Range(RangeId), Refused(PlacementError) }
 
-/// A range that a formula reads and that holds at least one affected cell.
 struct RangePlan {
     area: GridArea,
-    /// Inputs and affected cells in it, by their position row by row.
-    changed: Box<[(u64, Slot)]>,
-    /// Array steps that may fill blank cells of it.
-    may_fill: Box<[StepId]>,
+    changed: Box<[(u64, Slot)]>,   // inputs and steps in it, row by row
+    stale: Box<[CellKey]>,         // fixed formulas in it without a fresh value
+}
+
+pub struct Workspace {
+    model: PreparedId,
+    state: Vec<Given>,             // the last complete state
+    slots: Slots,
+    due: BitSet,
+    complete: bool,
+    frames: FramePool,             // an EvalScratch and evaluation state per nesting level
 }
 ```
 
-A workspace holds what one thread writes: a `Slots`, a mark per step for "done in this trial", a set of due steps, and an `EvalScratch` that is reused.
+A single fixed cell gets a slot. A fixed range gets none. For 100,000 steps the slots take about 5 MB for each open state. A copy of a workspace costs time and memory in proportion to that, so a search with thousands of open branches keeps lists of inputs and not workspaces.
 
-Memory for a model with S slots and R references is about 9 S bytes for each state held, and about 60 bytes per step plus 8 R once. A model of 100,000 formulas takes under 1 MB per state.
-
-### 5.2 Preparing
+### 5.3 Preparing
 
 ```
-prepare(inputs, results, settings):
-  refuse if the state and the model aren't of the same revision
-  refuse an input that is given twice, or that lies in an array or a data table
-  affected = Affected::of(inputs)                       // exists
-  (order, cycles) = schedule(readers of the inputs)     // exists, no sweeps
-  needed = walk back from the results over what each affected formula reads,
-           and over the array formulas that may fill a cell it reads
-  if a needed formula has reads that aren't known before it runs:
-      keep every affected formula; mark those outside `needed` as spare
-  for each kept formula, in `order`:
-      give it a slot, choose its route, resolve each reference to a place
-  mark what lies on or behind a cycle or a data table as withheld
-  build readers and reach
-  run once with the present values; keep the slots as `base`, note each step's cost
-  compare each step's value with the published one
+prepare(snapshot, inputs, results):
+  check the question: cells exist, no input twice, no input that 4.3 refuses
+  affected = Affected::of(inputs)
+  needed   = walk back from the results over all possible reads
+  kept     = affected and needed; edges into an input that holds a formula are cut
+  for each kept formula: test its abilities; forbidden ones become withheld slots
+  order    = dependency order of the kept closed formulas
+  check that every kept formula appears in `order` exactly once, after all it reads
+  resolve every reference to a place; note fixed formulas without a fresh value
+  run the snapshot as it is, with no input replaced, and compare
 ```
 
-An input may hold a formula. Its value then takes the formula's place, and the formula isn't a step.
+- **Affected and order are different questions.** Affected is generous: every cell an array might fill counts. An order made from such generous edges can show circles that aren't there. So the order uses written references among closed formulas only, and `prepare` checks that it is complete. `schedule` alone doesn't promise that, since it can drop edges.
+- **Fresh** means calculated by DNA Calc from the present cells, with nothing pending before it. `FormulaResult::Calculated` isn't enough: in manual calculation a result can be calculated and out of date. The host can calculate a private copy first; otherwise such a cell is withheld when read.
+- **The comparison is an alarm and not a proof.** It runs the workbook unchanged, inputs included, and compares every step that ran with its fresh published value. A difference means a fault in our code or a missing ability. The model is refused and the cell reported. It can't see branches that weren't taken.
 
-The last line of the listing is a check worth its price of one trial. For every step whose published result is `FormulaResult::Calculated` and current, `identical` must hold. A difference means that something outside the model takes part. Preparation then refuses and names the cell. Results that come from the file (`FileCached`) are not compared, because another version of Excel may have made them.
-
-A single cell that is fixed gets a slot with its value. A fixed range gets no slots, so a sum over a column of 100,000 constants costs no memory. A fixed cell without a value becomes a withheld slot with that reason.
-
-The route is the narrowest the plan allows: `Numbers` if `CompiledPlan::over_numbers`, else `Plain` if `CompiledPlan::over_plain`, else `General`. The engine conditions that `over_single_cells` in `recalc.rs` tests for all formulas (no pivot results, no Lotus evaluation, no iteration) are tested once here.
-
-### 5.3 Running a full trial
+### 5.4 A full trial
 
 ```
 run(workspace, state):
-  trial += 1
-  write the inputs into their slots
-  for step in steps, except spare ones:
-      if done[step] != trial: run_step(step)
-
-run_step(step):
-  mark step as running
-  if route is Numbers and every slot it reads is Number: value = numbers route
-  if no value and route isn't General and every slot read is plain: value = plain route
-  if no value: value = evaluate(plan, PreparedReader)
-  value = as a cell holds it (publishable, rounded, spilled or blocked)
-  write value; done[step] = trial
+  complete = false
+  write the effective inputs; all other slots become Invalid
+  for step in steps:
+      if step.numbers and all it asks for are ordinary numbers: number route
+      if no value and step.plain and none it asks for is blank or qualified: plain route
+      if no value: evaluate(plan, PreparedReader), with fresh evaluation state
+      value = as the cell holds it (publishable, rounded to its format where set)
+      write the slot, Ready or Withheld
+  workspace.state = state; complete = true
 ```
 
-- **The three routes are chosen at each run, by the values.** A price that turns into "n/a" in one state takes the plain route in that state and the number route again in the next. The model isn't prepared again.
-- **Each route may give up.** Both short routes already answer `None` when something out of the ordinary comes up, and the evaluator then does the whole formula. So a wrong guess costs time and no correctness.
-- **What a cell holds** is decided by the functions that decide it now: `NotModeled::publishable`, the rounding hook and `WhatIf::placed`, which moves into a shared helper.
+- The route is chosen again in each trial, by the values. A price that becomes "n/a" in one state takes another route there and the number route again in the next.
+- The short routes ask for values through a callback, and only for those they need. A withheld value is noticed there and not before. A route that gives up leaves nothing behind.
+- `PreparedReader` looks up an address in this order: inputs, forbidden cells, steps, fixed values. A read of a forbidden cell is withheld and never falls through to the snapshot's value.
+- Floating-point status belongs to one formula's evaluation. Each evaluation therefore has its own frame.
 
-The order is right for every reference that is written in a formula. It can be wrong for one that is computed. That is what the next rule is for.
+In a closed model this order is sound: when a step runs, everything it can read is ready.
 
-### 5.4 References that are computed
-
-`PreparedReader` implements `ReferenceReader`. When a formula reads a cell or a range:
-
-1. If the area is one of the step's own ranges, its `RangePlan` says which cells changed. No search is needed.
-2. Otherwise the reference was computed. The affected cells in it are found by binary search, as `WhatIf::changed_in` does.
-3. For each affected cell: if its step is done in this trial, its slot is read. If not, **the step runs now**, and its value is read. If it is running already, the read is circular and the reader is withheld with that reason.
-4. Every other cell is read from the base, through `WorkbookReader`.
-
-Rule 3 is today's pull rule, used only when the order didn't already do the work. It needs today's guard against deep recursion too (`DEPTH` in `data_table.rs`): beyond 16 levels the evaluation stops, the deepest step runs on its own, and the reader runs again. That is allowed because a step has no effect but its value.
-
-Is the affected set complete when a target moves? Yes. A formula with a computed reference depends on the cells that compute it, by written references, and on what it read last, by `FormulaNode::dynamic_prerequisites`. If neither is affected, the formula computes the same address and reads the same values. If one is, the formula is a step, and rule 3 finds its new target.
-
-### 5.5 Arrays that spill
-
-An array step writes its anchor to a slot and the filled cells to `fills`. The cells it could fill are known only as "blank cells below and to the right", so a range that meets that reach lists the step in `may_fill`.
-
-- A reader of such a range first makes sure that the step has run, then takes values from the fill where the cell is blank and no input.
-- A single blank cell that an affected array may fill is treated as a range of one cell, not as a fixed slot. The same holds for a result cell.
-- A cell that the base fill covered and this state's fill doesn't is blank, as `WhatIf::filled_in` does now.
-- Whether something stands in the way is worked out for each state (`WhatIf::blocks`). `#SPILL!` can come and go between states.
-- An array that reads what it fills keeps today's treatment.
-
-### 5.6 Ranges
-
-Most real models end in sums, so ranges decide the speed after single cells do.
+### 5.5 Ranges
 
 | Range | What happens |
 |---|---|
-| No affected cell in it | Its sum, its cells or its lookup index is made once and shared by all states and threads (`FixedLines`, with the types of `lines.rs`: `AreaSum`, `AreaCells`, `LineIndex`) |
-| Some affected cells | The reader gives fixed runs from the base and changed cells from slots, in row order |
-| Only affected cells, all numbers | `SUM` and `SUMPRODUCT` read the slots directly, with the kernel's own addition |
+| Nothing in it can change, and all of it is fresh | Its sum, its cells or its lookup index is made once and shared (`AreaSum`, `AreaCells`, `LineIndex`). The memory counts against the model's limit |
+| Some cells can change | Fixed runs come from the snapshot and changed cells from slots, in row order |
 
-**A sum is never updated by subtracting the old value and adding the new one.** The order of the additions decides the last bits. What may be kept is the running total up to the first changed cell, in the kernel's own extended precision. That is an option for later, after measuring.
+A lookup index that covers only part of a column says so, and a key it doesn't find is then searched in the rest.
 
-`FixedLines` differs from `Lines` in one way: `Lines` belongs to one recalculation and is behind locks. The fixed one is filled during preparation and the first run and then only read.
+**A sum is never updated by subtracting and adding, and no running total is kept.** The first version allowed a running total in extended precision. The review showed that this gives 1 where `SUM` gives 0, because the kernel stores its total as an `f64` after each addition. It can return only when the kernel itself can say where to continue.
 
-### 5.7 Changing a few inputs
+### 5.6 Changing a few inputs (stage 2)
 
-A search changes few inputs between trials. Then most steps keep their values:
+Only for models in which every step is closed.
 
 ```
-change(workspace, changed inputs):
-  for each input whose new value isn't identical: write it; mark its readers due
-  mark every step whose reads aren't known before it runs as due
-  while a step is due: take the first in order
-      if its value isn't identical to the one it had: mark its readers due
+change(workspace, some inputs):
+  if not complete: refuse; a full state is needed first
+  complete = false
+  write each input that isn't the same as before; mark its readers due
+  while a step is due: take the first in order, and produce(step)
+  update workspace.state; complete = true
+
+produce(step):            // the only way a step gets a value
+  before = slot
+  clear its due mark; evaluate; write the slot
+  if the slot isn't the same as `before`: mark its readers due
 ```
 
-- Due steps are bits in 64-bit words, so finding the next one is a scan and needs no queue.
-- The stop at an identical value is what makes `MAX`, `IF` and lookups cheap when they absorb a change.
-- A spare step that is due doesn't run, so it can't stop the change. It marks its own readers due at once, and runs only when a step reads it.
-- An array step whose fill changes shape marks all steps that list it in `may_fill`.
-- The workspace must hold a complete state. After a stop halfway it is marked broken, and the next run is a full one.
+- Everything due before a step in the order has been dealt with when that step runs. So a step compares a settled value with a settled value, and stopping at an equal one is safe.
+- "The same" compares the state of the slot, too. A slot that goes from withheld to a number has changed.
+- After a stop in the middle the workspace refuses changes until it gets a full state. The last complete state stays known.
+- A branch of a search copies the whole workspace, marks included.
 
-A branch of a search keeps its own `Slots`. Going back is swapping the slots, not undoing.
+### 5.7 Computed references (stage 3)
 
-### 5.8 Random numbers, time and outside data
+A model with a computed reference runs in full for each state, with pulling: when a step reads a cell whose step hasn't run in this trial, that step runs first. A read that comes back to a running step is circular and withheld.
+
+- Affected formulas that aren't needed at first are kept, because a reference may move to them. They run only when read.
+- Each level of pulling has its own frame and scratch space. Beyond 16 levels the work moves to an explicit stack, as `DEPTH` in `data_table.rs` does. That's allowed because nothing in a model has an effect outside it.
+- Every actual read goes through the lookup order of section 5.4, so a computed read of a data table is noticed.
+
+The argument that this finds everything: if no input, selector or observed fact differs from the snapshot, the formula takes the same path and reads the same cells. Otherwise the first difference it meets is among the affected formulas, and pulling finds the new target. That needs an affected set that covers everything a formula can observe. This is why abilities come first in this design.
+
+### 5.8 Arrays (stage 3)
+
+The first version placed arrays with the helpers of `WhatIf`. Five of the review's examples of wrong values come from there. Instead:
+
+- `array_outcome`, `spill_placement` and `collision` are changed to take a view of occupied cells, which either a recalculation or a trial supplies. Boxed arrays, old array formulas and function values then follow the ordinary rules by themselves.
+- A trial first builds the occupied cells of its state: a cleared input is free, a filled one is in the way.
+- Where two arrays of the model could want the same cell, or an array could read what it fills, the arrays and their readers are withheld. A trial never decides such a contest, because in a recalculation the order of work decides it.
+- An array's outcome is the whole of it: the shape, every cell, and blocked or not. A change in any of them counts. The first cell alone says nothing.
+- Reading a cell that an array may fill waits until that array has run, also for single cells and for results.
+- `SUBTOTAL` and `AGGREGATE` ask which cells hold subtotals in this state, and not in the snapshot.
+
+### 5.9 Random numbers, time and outside data
 
 | Source | In a trial |
 |---|---|
-| `RAND`, `RANDBETWEEN`, `RANDARRAY` | By default the numbers the cell drew last (`random::drawn_for`), so the base state gives what the sheet shows. With a run number, fresh ones from `RandomStream`, with the run mixed into the seed. The same run gives the same draws in every state |
-| `NOW`, `TODAY` | The clock of the last calculation, for the whole life of the model |
-| Links to other workbooks | The values the workbook holds |
-| `RTD`, cube functions, asynchronous functions | The value they last gave if their arguments don't change. Otherwise withheld |
-| VBA and add-in functions | Withheld unless the caller allows them. Then they run on the owner's thread, once per evaluation, in the order of the steps |
-| `CELL`, `INFO`, `GET.CELL` | Facts of the base. A cell's contents through them are ordinary reads |
-| `WEEKNUM`'s week start, which one formula can leave for another | As `WhatIf` treats it today. To be settled with a test before stage 1 ends |
+| Random functions, "as shown" | The numbers the cell drew last. This is the default from stage 3 |
+| Random functions, "run k" | A stream made from the snapshot, the cell, the run and the number of the draw. **All** formulas that draw are then affected, also those no input reaches, and the comparison in `prepare` uses the numbers as shown |
+| `NOW`, `TODAY` | The snapshot's clock |
+| Links to other workbooks | The snapshot's values. The answer says that it rests on them, as Goal Seek needs to know |
+| `CELL`, `INFO`, `GET.CELL` | Withheld in stage 1. Later one fact at a time |
+| VBA, add-ins, `RTD`, cubes, asynchronous functions | Withheld when a formula really calls them |
 
-Excel's Solver recalculates the sheet, so a user's functions run in it. To match that, calls to them must be allowed in the Solver. They then set the pace, and only one thread runs.
+The same run gives a cell the same first draw in every state. A formula that takes another branch may use the second draw where another state used the first.
 
-### 5.9 Threads, stopping and the browser
+**User functions never run in a trial.** The first version allowed them if the caller wished. But a function with a counter of its own gives answers that depend on the order of the states, which breaks rule 7. The Solver and Goal Seek take the ordinary road for such workbooks: enter, calculate, read. That's also what an author of such a function expects to see.
 
-`Prepared` is only read, so threads share it. Each has its own workspace. States are handed out in blocks of neighbours, so that each thread gains from section 5.7. An answer goes to the place of its state and never depends on who made it.
+### 5.10 Threads and owners
 
-The caller's `enough` function is asked between states. What is done stays valid. In the browser there is one thread, and the host calls with small blocks.
+The host owns the snapshot and the job. The snapshot is a copy of the engine state, made once per question, as a save makes it (`EngineState::snapshot_for_save`, `PinnedCalculation`). `EngineState` is `Send` and `Sync`; the table of user functions isn't and stays behind. `Prepared` borrows from the snapshot inside one scope and is shared by the workers. Each has its own workspace, frames and memory for remembered values.
 
-For work that goes on while the person edits, the host holds a copy of the engine state, as a save does (`EngineState::snapshot_for_save`, `PinnedCalculation`). That copies the graph and the results index, once per question and not per trial. `EngineState` is `Send` and `Sync`, so the copy can go to another thread. A user function can't go with it.
-## 6. Remembering more than the last value
+The snapshot carries the model revision, the result generation, the input version and the settings. When a job delivers, the host compares them with the live workbook. An answer from an older edition is marked as such, or dropped.
 
-### 6.1 The idea
+Workers take blocks of neighbouring states. When the caller says "enough", each worker finishes its state. The answer lists which states are done, by number, because with several workers a mere count doesn't say which.
 
-The dependency graph remembers one value per formula: the last. Function declarations say more. If a group of formulas follows only from some values, then its outcome can be kept for several sets of those values and given back at once.
+## 6. Remembering more than the last value (stage 2)
 
-### 6.2 Which formulas may be remembered
+The dependency graph remembers one value per formula: the last. If a group of formulas follows only from some inputs, its outcome can be kept for several values of those inputs.
 
-`CompiledPlan::follows_from_reads` answers this today for ordinary recalculation. It is stricter than a trial needs, because it refuses everything volatile. Volatility is Excel's rule for when to recalculate, not a statement about what the result depends on. Within one prepared model the clock, the settings, the base and the random run stand still. So the rule here goes by the declared services (`ContextFacility`):
+### 6.1 Which steps
 
-| The plan uses | Remember? |
-|---|---|
-| Only `NumericMode`, `Environment` (its clock stands still here), `NumberSeparators`, `LotusEvaluation`, `ExcelVersion`, `WeekReset` | Yes |
-| `Cells` | Yes, if every cell it reads is in the key or fixed |
-| `Host`, for the formula's own place (`ROW`, `MATCH` and the others listed in `follows_from_reads`) | Yes: the step is in the key's group |
-| `Random` | Yes within one run number |
-| `ReferenceText`, or any computed reference | Not in the first version. The cells it reads can differ between states |
-| `Callables`: a `LAMBDA`, or a function handed to `MAP` and the like | Not in the first version, though nothing in principle forbids it |
-| `WeekState` | No |
-| User functions | Only where the author says that the function is repeatable |
+A step may be remembered when its model is closed and its plan's services are among the numeric mode, the settings, the clock and its own place, and **the same holds for every step before it**. A clean formula after an unclean one isn't clean: its known set of inputs may be too small.
 
-The declarations are upper bounds, checked in debug builds for what a kernel asks (`calc-func/src/declared.rs`). So a function that uses a service it didn't declare is found by tests and doesn't become a wrong answer silently.
+Volatility isn't the test. `NOW` within one snapshot is a constant.
 
-User functions need a new statement, `UserFunction::repeatable()`, false by default. Skipped calls are visible to their author through counters and logs, so silence must mean no.
+### 6.2 Groups by input
 
-### 6.3 What is kept together
-
-A key with 50 numbers for a formula that costs 1.5 µs would lose time. Two groupings pay:
-
-1. **By inputs.** Every step has its set of inputs, `reach`. All steps with the same set form a group. Their values follow from those inputs alone, because whatever they read is fixed or depends on a part of the same set. The key is the values of those inputs, and what is kept is the slots of the group that others read. In a table over a row and a column input there are three groups: row only, column only, and both.
-2. **By reads, for one heavy step.** The key is the values of the slots it reads. This hits even when different inputs lead to the same values in between, as after a `MAX` or a lookup.
-
-Both keys hold whole values, compared with `identical`. A hash only finds the candidate.
-
-A later grouping would look for narrow places in the chain: many formulas that reach the rest through one or two cells. I leave it out until measurements ask for it.
-
-### 6.4 When it is worth it
+All steps with the same `reach` form a group. The key is the values of those inputs. In a table over a row and a column input there are three groups: row only, column only, and both.
 
 ```rust
 struct Group {
     steps: Box<[StepId]>,
-    key: Box<[Slot]>,        // at most 8
-    exits: Box<[Slot]>,      // the slots kept
-    cost: u32,               // sum of the steps' measured costs
+    key: Box<[Slot]>,        // the inputs, at most 8
+    exits: Box<[Slot]>,      // slots read outside the group, and results
 }
 ```
 
-- A group is considered when it has at most 8 key values and its cost is at least 8 times that of a lookup. A lookup by two numbers took 18 to 30 ns in a small test, so a group from about 0.5 µs can qualify after copying is counted.
-- After 64 lookups, a group whose savings don't cover its lookups is switched off for the rest of the question.
-- Each thread has its own store, limited to 64 MB in all by default. The oldest entries go first.
-- Withheld values are not kept.
-- A step inside a group must also be up to date in the workspace after a hit. The kept slots are the exits only, so the inner steps are marked "skipped". A computed reference that reads a skipped step runs it. If a later change makes a step of the group due while others in it are skipped, the whole group runs or is looked up again.
+- **A hit** writes the exits through the same door as `produce`, so readers hear of changes. All other steps of the group become `Invalid`.
+- **A miss** evaluates the whole group. No step in it may stop early against an invalid slot.
+- Invalid slots stay so in copies of the workspace, after the memory is full and after remembering is switched off.
+- Keys are compared in full. A hash only finds the candidate.
+- Only complete groups without withheld values are kept.
 
-A 40 by 40 table over a chain of 300 formulas that follows the row input runs that chain 1,600 times today, in 509 ms. One row of 40 takes 17 ms. By grouping it runs the chain 40 times.
+Whether it pays is measured: groups that cost less than a few lookups are left out, and a group that rarely hits is switched off. One limit for the question, 64 MB at first, is shared by its workers. These are settings and not part of correctness, and tests force hits and evictions.
 
-### 6.5 Data tables
+### 6.3 What is left out for now
 
-A data table is a question with a state per cell. Today each cell starts anew (`data_table::evaluate_cell`), sharing only the list of affected formulas. In stage 3 the first cell of a table prepares a model for the table's inputs and its formula cells. The other cells run as states of it.
+- **Keys by what a single formula reads.** They need proof that the read cells are the same ones. First count how often it would help in real searches.
+- **Remembering in ordinary recalculation.** The examples I gave, `XIRR` and `YIELD`, don't even use the short routes. It needs its own evidence and leaves this spec.
+- **Data tables** follow as stage 4, with conditions. A table is calculated in the middle of a recalculation, while other work is pending. A model prepared for it belongs to that moment and is dropped when a new dependency appears. A row or column value that itself reads an input cell is worked out while the table cell before still stands (`before` in `data_table.rs`). Such tables, and all others with an ability we don't cover, keep `evaluate_cell`.
 
-Excel's order matters here and stays: a row or column value that itself reads an input cell is worked out while the values of the table cell before still stand (`before` in `data_table.rs`). Such tables keep today's route, and so do tables that are calculated while a cell they read is still due.
+## 7. Slopes (stage 5)
 
-### 6.6 Ordinary recalculation
+### 7.1 What a slope is of
 
-The same idea can help an ordinary edit, for example when a person switches a case back and forth. The gain is smaller, since inputs must be fetched and their versions recorded in any case. Only the function's own work is saved.
-
-- Candidates are formulas on the number or plain route whose kernels took more than about 2 µs, such as `XIRR` or `YIELD`.
-- The key is the values just read. A hit replaces the call of the kernel and nothing else. The certificate (`ReadCertificate`) is made from this calculation's reads, so what the result is recorded to rest on stays true.
-- It is off while an observer watches evaluations, and for user functions.
-
-First count how often inputs repeat in real use. Without that count this part isn't built. It lies in files that the engine speed work has now.
-
-## 7. Slopes
-
-### 7.1 What kind of model it is
-
-Before numbers, the plan itself tells much. Each step gets a kind for how it depends on the inputs, and each slot carries the worst on its way:
-
-`Fixed`, `Linear`, `Smooth`, `Bent`, `Jumps`, `Unknown`, in this order.
-
-The kind is found by running the plan's instructions over kinds instead of values:
-
-| Operation | Kind of the answer |
-|---|---|
-| `+`, `-`, `SUM`, a reference | The worst of its operands |
-| `*` | `Linear` if only one operand varies and is linear; else at least `Smooth` |
-| `/` | `Linear` if only the numerator varies; else at least `Smooth` |
-| `^`, `EXP`, `NORM.S.DIST` and other smooth functions | At least `Smooth` |
-| `ABS`, `MAX`, `MIN`, `IF` whose branches meet | At least `Bent` |
-| `IF` with a fixed condition | The branch taken |
-| `IF` with a varying condition, comparisons, `ROUND`, `INT`, anything through a text or a logical | `Jumps` |
-| `INDEX` or a lookup with a fixed key | The worst of the cells it can return |
-| A lookup with a varying key | `Jumps` |
-| User functions, computed references that vary | `Unknown` |
-
-This is a proof only in one direction. `Linear` is certain, up to rounding. `Jumps` means "may jump". `IF` whose branches meet at the border is reported as `Jumps`, since proving that they meet is a problem of its own.
-
-Linear must hold for all inputs together, so the kind belongs to the slot and not to a pair of input and result. The table that says which input can reach which result comes from `reach`.
-
-### 7.2 Exact slopes
-
-A rule gives the slopes of one call, given its arguments and its value:
-
-```rust
-/// calc-func/src/slopes.rs, a table beside the kernels, by FunctionId.
-pub struct SlopeRule {
-    /// Writes the slope for each argument. `None`: no slope at this point.
-    pub of: fn(args: &[f64], value: f64, out: &mut [f64]) -> Option<At>,
-}
-pub enum At { Smooth, Bent, Jump }
-```
-
-- The rule gets the value the exact kernel gave. `EXP`'s slope is that value. No kernel is changed, and no rule is held to Excel's last bit. It must be right to about 13 digits.
-- CalcFml runs a plan over pairs of value and slopes (`eval/slopes.rs`), in the same order of operations as the number route, and with the same check of the final sum (`NearZeroGuard`). The value it finds must have the same bits as the ordinary one. Debug builds compare.
-- Functions over ranges get a second form of rule, which is given the cells as a run of numbers. `SUM`, `SUMPRODUCT`, `AVERAGE`, `NPV` and `MMULT` come first.
-- `IRR`, `XIRR`, `RATE` and `YIELD` are solutions of an equation f(x, a) = 0. Their slope is -f_a / f_x at the solution.
-- Where several inputs are equal in `MAX`, or an `IF` stands exactly on its border, there are two slopes. The rule gives the one of the branch taken and says `Bent`.
-
-A step without a rule is stepped on its own: each number it reads is moved a little and the formula runs again with its other values unchanged. The rest of the chain stays exact. If it reads more than 16 varying numbers, the slopes of the results behind it are found by whole trials instead.
-
-### 7.3 Along the chain
-
-Forward: each slot carries its slope for one direction. One pass gives one column of the table, for all results.
-
-Backward: the forward run notes each step's local slopes on a tape. Then:
-
-```
-credit[result] = 1
-for step in steps, last to first:
-    if credit[step.out] != 0:
-        for (slot, slope) in tape[step]: credit[slot] += credit[step.out] * slope
-```
-
-One backward pass gives a whole row: the slopes of one result for all inputs. The choice is by count: backward if there are fewer results than inputs, forward otherwise. With several results or inputs that share no step, one pass serves several of them.
-
-Cells on the way that aren't numbers end the path. A text or a logical has no slope, so what passes through one contributes a jump and no number.
-
-### 7.4 Slopes by steps
-
-Where the chain can't give exact slopes, whole trials do:
-
-- **The number of trials grows with the inputs**: one per input and direction, less where inputs never meet in a step (`reach` tells).
-- **The first step** is the cube root of the noise times the input's size for two-sided slopes, about 6 × 10⁻⁶ of the input for ordinary formulas, and the square root for one-sided ones. Noise is 2⁻⁵² unless the function table says more.
-- **A second step, ten times larger, checks the first.** If both agree within the expected error, the smaller error estimate stands. If not, the noise is measured with Moré and Wild's method and the step is chosen again. If they still disagree, the entry is `Jump`.
-- **The step is the distance actually made**: (x + h) - x as calculated.
-- At a limit the caller gives, the step goes inward.
-
-### 7.5 What an entry says
+A worksheet function has two behaviours: the smooth function it stands for, and the numbers it really gives, with their rounding, guards and early stops. A slope from a rule describes the first, and a slope by steps the second. For most formulas they agree. For `XIRR` they don't: raising 110 by 0.00000001 moved its result as if the slope were 1.19, where the true one is 0.01.
 
 ```rust
 pub enum Slope {
-    /// No path from the input to the result.
+    /// No road from the input to the result, in any allowed state.
     None,
-    Exact { slope: f64, bent: bool },
-    Steps { slope: f64, error: f64 },
-    /// It jumps here, or may.
-    Jump,
-    No(WhyNot),   // the input or result is a text, a blank, an error; withheld; too rough
+    /// The slope of the smooth function, at this point.
+    Analytic(f64),
+    /// From trials: what the cells really do over this distance.
+    Measured { slope: f64, error: f64, step: f64 },
+    No(WhyNot),   // jump, kink with two slopes, not a number, at the edge, withheld, too rough
 }
 ```
 
-`None` is a certain zero from the graph. A slope of 0 found at a point is `Exact` or `Steps` with 0. A solver treats the two differently.
+A road through one measured step makes the whole slope measured.
+
+### 7.2 What kind of model it is
+
+Each slot gets a kind, never better than the kinds it's made from: `Fixed`, `Affine`, `Smooth`, `Bent`, `Jumps`, `Unknown`.
+
+| Operation | At least |
+|---|---|
+| `+`, `-`, `SUM` over numbers | the worst operand |
+| `*` with one fixed operand; `/` by a fixed number that isn't 0 | the worst operand |
+| `*` or `/` otherwise; `EXP` and other smooth functions, where the inputs stay inside their domain | `Smooth` |
+| `ABS`, `MAX`, `MIN` | `Bent` |
+| `IF` with a condition that is the same in every allowed state | the branch taken |
+| `IF` otherwise, comparisons, `ROUND`, `INT`, anything through a text or a logical | `Jumps` |
+| `INDEX`, lookups | the returned cells only if the key, **the searched column** and the shape are all fixed; else `Jumps` |
+| Everything else | `Unknown` |
+
+`=ABS(A1)/2` is `Bent`: a fixed divisor doesn't mend what comes before it. With precision as displayed every number format is a `ROUND`.
+
+Which input reaches which result comes from `reach`, the generous set. `None` is said only if there's no road at all.
+
+### 7.3 Rules and the way back
+
+- **A rule belongs to a call as it really happened**: its arguments with their origin, which were left out, the shape of ranges, and the value the exact kernel gave. It answers for each argument with a slope or a reason. In `=A1^B1` at -2 and 2, the slope for A1 is -4, and there's none for B1.
+- **The values come from the ordinary evaluation**, which notes each call on a tape. There's no second interpreter that could drift from the first.
+- **At a border there's no slope.** Where `MAX` ties or an `IF` stands on its edge, the answer is a kink or a jump. Adding up the branches that happen to be taken gave 0 in an example where neither side has slope 0.
+- **Functions that solve an equation** (`IRR`, `RATE`, `YIELD`) use the slope of the equation at the solution, if the residual is small and the root is a simple one. `XIRR` stops early and is labelled.
+- **The first rules** are the operators, `SUM`, `SUMPRODUCT`, `EXP`, `LN`, `SQRT` and `NORM.S.DIST`. More follow by need, not by number.
+
+Backward, one pass gives the slopes of one result for all inputs. It goes through the tape of this trial, each reader before what it read. A formula that reads a cell twice gives credit twice. A remembered group has no tape, so it's calculated again for slopes. A value that didn't change can still have another slope: `=A1*A1` at -1 and at 1.
+
+One pass serves several inputs only if no result depends on two of them. For several results the same holds the other way round.
+
+### 7.4 By steps
+
+Whole trials, one input at a time, on both sides:
+
+- The caller gives a scale for each input, so that there's a sensible step at 0. The first step is the cube root of 2⁻⁵² times the larger of the scale and the input's size.
+- The distance is taken from the effective inputs. If rounding swallows the step, a larger one is tried. At a limit, both points lie on the inner side.
+- **The left and the right slope are compared**, and two step sizes. `ABS` at 0 looks flat to a two-sided step of any size; only its sides disagree. If they disagree beyond the expected error, the answer is `No`.
+- `ROUND` can look flat between two jumps. So the kind from section 7.2 is always given beside a measured slope.
+
+### 7.5 Linear models
+
+`Affine` describes the formulas and not the bits. The review gives an example with 1E16 in which the sheet allows x = 2, while its ideal linear form allows only 0. A check of the final answer can't notice a better answer that was never tried.
+
+So the Solver may use the simplex method on an `Affine` model, and Excel's does the same kind of thing. It then checks the constraints in the sheet itself and reports the objective the sheet gives. It says "optimal for the linear form of the model" and doesn't claim more.
 
 ## 8. The calls
 
 ### 8.1 Rust
 
 ```rust
-impl<'a> DetachedEvaluationContext<'a> {
-    pub fn prepare(&self, ask: &Ask) -> Result<Prepared<'a>, PrepareRefusal>;
-}
-
 pub struct Ask<'q> {
     pub inputs: &'q [CellKey],
     pub results: &'q [CellKey],
-    pub draws: Draws,              // AsShown, or Run(u64)
-    pub user_functions: UserCalls, // Withhold, or OnThisThread(&CallableTable)
-    pub remember: usize,           // bytes; 0 switches it off
-    pub precision_as_displayed: bool,
+    pub draws: Draws,              // AsShown or Run(u64); stage 3
+    pub memory: usize,             // for shared ranges and remembering, all workers together
 }
 
+/// One input of a state.
+pub enum Given { AsIs, Value(CalcValue) }      // Value(blank) clears the cell
+
+/// One result: a worksheet value, or why there is none.
 pub type Answer = Result<CalcValue, Withheld>;
 
-impl Prepared<'_> {
-    pub fn structure(&self) -> &Structure;
+impl<'a> Prepared<'a> {
+    pub fn new(snapshot: &'a Snapshot, ask: &Ask) -> Result<Self, PrepareRefusal>;
+    pub fn coverage(&self) -> &[Coverage];     // per result: answered, or which ability is missing
     pub fn workspace(&self) -> Workspace;
 
-    /// One state, all inputs in the order asked.
-    pub fn values(&self, at: &mut Workspace, state: &[CalcValue], out: &mut [Answer]);
-    /// The state the workspace holds, with a few inputs changed.
-    pub fn change(&self, at: &mut Workspace, to: &[(usize, CalcValue)], out: &mut [Answer]);
-    /// The same as `values`, when all inputs are numbers. NaN never stands for a reason:
-    /// the first result that is no number is named in the error.
-    pub fn numbers(&self, at: &mut Workspace, state: &[f64], out: &mut [f64]) -> Result<(), NoNumber>;
-    /// Many states on several threads. Returns how many were done.
-    pub fn many(&self, states: States<'_>, threads: usize, enough: &(dyn Fn() -> bool + Sync), out: &mut Answers) -> usize;
+    pub fn values(&self, at: &mut Workspace, state: &[Given], out: &mut [Answer]) -> Result<(), Fault>;
+    pub fn change(&self, at: &mut Workspace, to: &[(usize, Given)], out: &mut [Answer]) -> Result<(), Fault>;
+    pub fn effective(&self, at: &Workspace) -> &[Given];
 
-    pub fn slopes(&self, at: &mut Workspace, state: &[CalcValue], out: &mut SlopeTable);
-    pub fn gradient(&self, at: &mut Workspace, state: &[CalcValue], weights: &[f64], out: &mut [Slope]) -> Answer;
-    pub fn along(&self, at: &mut Workspace, state: &[CalcValue], direction: &[f64], out: &mut [Slope]);
+    /// Many states on several threads. States are given as differences from a common one.
+    pub fn many(&self, states: &States, threads: usize, enough: &(dyn Fn() -> bool + Sync)) -> Answers;
+
+    pub fn structure(&self) -> &Structure;
+    pub fn slopes(&self, at: &mut Workspace, scales: &[f64], out: &mut SlopeTable) -> Result<(), Fault>;
+    pub fn gradient(&self, at: &mut Workspace, weights: &[f64], scales: &[f64], out: &mut [Slope]) -> Result<(), Fault>;
 }
 
 pub enum Withheld {
-    Uncalculated(CellKey),   // a cell it reads has no value yet
-    Circular(CellKey),
-    DataTable(CellKey),
-    UserFunction(CellKey),   // not allowed by the caller, or waiting
-    OutsideData(CellKey),    // RTD, cube, with other arguments
-    NotModeled(CellKey, NotModeled),
+    OutOfDate(CellKey), Circular(CellKey), DataTable(CellKey), OutsideCode(CellKey),
+    OutsideData(CellKey), Contested(CellKey), Unsupported(CellKey, Ability), NotModeled(CellKey, NotModeled),
 }
+/// Faults of the call and not of the model.
+pub enum Fault { WrongModel, WrongLength, BadIndex, NotComplete, BadInput(usize, WhyNot), Stopped }
 ```
 
-`PrepareRefusal` covers what makes the whole question impossible: another revision, a doubled input, an input inside an array or a table, or a base that doesn't agree with the published values. Everything else is said per result.
+A convenience for solvers takes and gives `f64`. If a result isn't an ordinary number, it says which and why. It never uses NaN as a sign.
+
+`slopes` and `gradient` work at the state the workspace holds and leave it unchanged. `gradient` gives the slopes of the weighted sum of the results.
 
 ### 8.2 Use cases
-
-**Goal Seek.** One input, one result, the search that imitates Excel's.
-
-```rust
-let model = context.prepare(&Ask::numbers(&[changing], &[target]))?;
-let mut at = model.workspace();
-let found = goal_seek::search(start, goal, tolerance, limit, |x| {
-    let mut y = [0.0];
-    model.numbers(&mut at, &[x], &mut y).map(|()| Some(y[0]))
-})?;
-```
-
-If the answer is withheld, today's route runs. The final value is entered once, as an ordinary edit. Workbooks with user functions keep today's route, because the number of calls is visible.
 
 **A choice between texts.** The input is a scenario name, and the results are a price and a verdict.
 
 ```rust
 for name in ["Low", "Base", "High"] {
-    model.values(&mut at, &[CalcValue::text(name.into())], &mut out);
+    model.values(&mut at, &[Given::Value(CalcValue::text(name.into()))], &mut out)?;
     // out[0] = 118.4, out[1] = "OK"; for a name the lookup doesn't know, both are #N/A
 }
 ```
 
-**A sensitivity picture** of 40 inputs and 3 results: `many` with 40 × 9 states that each differ from the base in one input. By section 5.7 each costs only what follows that input.
+**A sensitivity picture** of 40 inputs and 3 results: `many`, with each state given as one difference from the present one. From stage 2 each costs only what follows that input.
 
-**A linear model.** `structure()` says `Linear` for the objective and all constraints. One call of `slopes` at any point is the matrix. The simplex method runs without the workbook, and `values` gives the final answer's own bits. If the recalculated constraints miss by more than the tolerance, the coefficients are taken again at the answer.
+**A linear model.** `structure()` says `Affine` for the objective and all constraints. `slopes` at one point gives the matrix, and `values` there gives the constants. The simplex method runs without the workbook. Section 7.5 says what may be claimed.
 
-**GRG.** At each point `slopes` for the constraints in use, or `gradient` with their multipliers as weights; then `numbers` along the search line. An error value or a withheld answer is a wall: the step is halved.
+**GRG.** At each point `slopes`, or `gradient` with multipliers as weights; then trials along the search line. An error or a withheld answer is a wall: the step is halved. At a kink the measured slopes of either side can serve, if the caller asks.
 
-**Whole numbers.** Each branch owns a `Workspace`. Fixing one variable is a `change`. A branch that is given up drops its workspace.
+**Whole numbers.** A branch is a list of `(input, value)`. A worker applies the difference between its last branch and the next with `change`.
 
-**Evolutionary search.** `many` over a population. Children that differ in few genes from a parent are placed next to it.
+**Evolutionary search.** `many` over a population, children placed next to a parent they resemble.
 
-**Simulation.** `Draws::Run(k)` with k = 1, 2, 3, for each case with the same k. The cases then differ by their inputs and not by luck.
+**Simulation** (stage 3). Runs 1, 2, 3 for each case with the same numbers, so that cases differ by their inputs and not by luck.
 
-### 8.3 C library and contract
+**Any workbook at all.** `coverage()` says beforehand which results have answers. For the others the caller uses the ordinary road.
 
-The C library gets the same calls in `calc-hosting-ffi/include/dnacalc.h`, with `dna_value`, which has all types already:
+### 8.3 Goal Seek
 
-```c
-typedef struct dna_model dna_model;
-int32_t dna_model_prepare(dna_workbook *book, const dna_char *inputs, const dna_char *results,
-                          const dna_model_settings *settings, dna_model **model);
-int32_t dna_model_values(dna_model *model, const dna_value *states, uint32_t count, const dna_table **answer);
-int32_t dna_model_slopes(dna_model *model, const dna_value *state, const dna_slope **slopes, uint32_t *count);
-void    dna_model_free(dna_model *model);
-```
+Goal Seek moves onto the prepared model only when these points are kept, each with a test:
 
-A withheld answer is an empty cell with `DNA_UNSUPPORTED` as its state. An edit of the workbook makes the model answer `DNA_REFUSED` until it is prepared again. A C program can't be held to Rust's borrowing, so this model holds its own copy of what it needs.
+- The first evaluation is the workbook as it stands. An empty changing cell stays empty then: `Given::AsIs`, not 0. With `=IF(ISBLANK(A1),1,A1)` and goal 1, nothing is ever written.
+- The last value tried stays in the cell, also after failure, as one undo step with today's events.
+- A result that isn't a number ends the search as today. A withheld one restarts today's search from the untouched workbook.
+- Targets that depend on random functions, user functions or links keep today's road.
+- The final value is entered and calculated in the ordinary way, and that result decides success.
 
-`WorkbookQuery::Trials` in the skin contract stays as it is (1.118). `Slopes` becomes a second query when the view needs it.
+### 8.4 C library and view
+
+The C calls come after stage 2, in `calc-hosting-ffi/include/dnacalc.h`: prepare, values, change, coverage, free. Their details are settled then, with the review's list in hand: lengths, order of states, ownership of buffers, addresses, versions of the settings. `dna_value` has no place for overflow marks or images, so those come back as a reason. The model keeps a mark of its workbook and answers "out of date" after an edit.
+
+`WorkbookQuery::Trials` (contract 1.118) stays. Its states name only the inputs they change, which is `Given::AsIs` for the rest.
 
 ## 9. Changes to the present code
 
 | File | Change | Stage |
 |---|---|---|
-| `calc-engine/src/prepared/` (new) | `build`, `slots`, `run`, `reader`, `remember`, `structure`, `slopes` | 1 to 4 |
-| `calc-engine/src/data_table.rs` | `Trials::values` calls the prepared model; `placed`, `blocks` and `filled_in` move to a shared place; `WhatIf` stays for tables, then only for tests | 1, 3 |
-| `calc-engine/src/recalc.rs` | `schedule` and the kept orders become readable by the new module. No change of behaviour | 1 |
-| `calc-engine/src/detached.rs` | `prepare` beside `trials` | 1 |
-| `calc-engine/src/random.rs` | A run number in the seed | 1 |
-| `calc-fml/src/eval/numbers.rs`, `plain.rs` | A variant of each route that takes places instead of addresses | 1, by the engine speed work |
-| `calc-fml/src/eval/mod.rs` | `CompiledPlan::repeats(settings)` beside `follows_from_reads`; a test for computed references | 2 |
-| `calc-fml/src/eval/slopes.rs` (new) | Plans over values with slopes; plans over kinds | 4 |
-| `calc-func/src/slopes.rs` (new) | The rules | 4 |
-| `calc-func/src/udf.rs` | `UserFunction::repeatable` | 2 |
-| `calc-host/src/trials.rs`, `response.rs`, `session.rs` | Use the calls of section 8 | 1, 4 |
-| `calc-hosting-ffi` | The C calls | after 4 |
+| `calc-engine/src/prepared/` (new) | `ability`, `build`, `run`, `reader`, `input`; then `change`, `remember`; then `slopes` | 1, 2, 5 |
+| `calc-fml/src/eval/mod.rs` | `CompiledPlan::abilities()`: everything a plan may observe or do, from its instructions and the declared services | 1 |
+| `calc-catalogue/src/declarations.rs` | A declaration for functions that observe occupied rows, formula text or format, and for those that read beyond their written ranges | 1 |
+| `calc-fml/src/eval/numbers.rs`, `plain.rs` | Used as they are. Their callback asks by address; a variant that takes places only if a profile asks for it | 1 |
+| `calc-engine/src/recalc.rs` | Order over a given set of formulas, with a report of dropped edges | 1 |
+| `calc-host/src/command.rs`, `trials.rs` | One function for the effective value of an input | 1 |
+| `calc-engine/src/recalc.rs`, `spill.rs` | Placement over a supplied view of occupied cells | 3 |
+| `calc-engine/src/data_table.rs` | Tables ask the prepared model where they can | 4 |
+| `calc-func/src/slopes.rs` (new) | The rules | 5 |
 
-**The engine speed work goes on beside this.** It gives the ordinary recalculation a kept block: the order with a place for each input. The prepared model needs the same block. It must be readable without publishing, hold any value, and be usable by several threads. If the block comes first, `build` takes order and places from it. If not, `build` makes its own and changes over later. Both must not stay.
+The prepared model builds its own block: the order with a place for each input. The engine speed work measured that such places would save an ordinary recalculation only 2 to 5%, so it doesn't make one. If ordinary recalculation later lets a run of formulas share one proof, it's to use this block and not a second one.
 
-## 10. How Excel's features fare
+The faults the review found in the present engine are repaired separately. The prepared model's tests take the repaired engine as judge.
 
-| Feature | First version |
-|---|---|
-| Defined names, tables, structured references, 3-D references | As written references. The plan has placed them already |
-| `INDIRECT`, `OFFSET`, `A1:INDEX(...)`, `A1#` | Work, by section 5.4 |
-| Dynamic and old array formulas | Work, on the general route |
-| Lookups, `SUMIFS` and the like | Work. Fixed tables share their index |
-| `SUBTOTAL`, `AGGREGATE` | Work. Hidden rows are those of the base |
-| Precision as displayed | Works. Every step is then `Jumps` |
-| Lotus evaluation of a sheet | Works, on the general route |
-| Circular references | Withheld, with or without iteration |
-| Results behind a data table | Withheld, as in `Trials` today |
-| Pivot tables, `GETPIVOTDATA` | The base's pivot values. An input inside a pivot's source doesn't refresh it, as in Excel |
-| Conditional formats, charts, validation | Not part of a trial |
-| Filters and hidden rows that depend on values | Stay as they are |
+## 10. Tests and stages
 
-A solver that must work with circular models or tables uses the ordinary route through rule 8 of section 2.
+**The judge** is a copy of the workbook: enter the values, let it recalculate, read. For each admitted model the test compares bits, types, errors and array shapes. `WhatIf` and a full calculation run beside it. Every difference among the three is explained: only counts of rows in use may differ between the recalculation and the full calculation.
 
-## 11. Tests and stages
+**Each test reports four numbers**: cells asked, matched, different, refused, with refusals by ability. A refusal never counts as a match.
 
-**The main test** is a comparison of three routes over the same states: the prepared model, `WhatIf`, and entering the values followed by a recalculation. It asks for `identical`, on all engine fixtures and the real Solver workbooks. `calc-host/tests/trials.rs` does this for two of the three today.
-
-Beside it:
-
-- **Types.** For each input, states with a number, -0, a subnormal, a text, a text that looks like a number, an empty text, TRUE, an error and a blank, in every order. The order matters, because a slot changes its kind.
-- **Incremental against full.** Random series of `change` calls, each compared with a fresh `values`.
-- **Moving references.** `INDIRECT` that points forward in the order, at an unneeded formula, at itself, and at a spill that shrinks.
-- **Threads.** 1, 2 and 8 threads, with remembering on and off, give the same bits.
-- **Remembering.** A test build answers from memory and also calculates, and compares.
-- **Slopes.** Each rule against two-sided steps in 100-digit arithmetic, not against our own kernels alone.
-- **Fuzzing.** The workbook fuzzer (`docs/design/workbook-fuzzer.md`) gets a "trial against edit" check.
+- **The review's examples.** All 25 become fixtures, each with the states in the order given, and back again.
+- **Types.** One input goes through blank, empty text, FALSE, 0, -0, a subnormal, "5", "North", "north", `#N/A` and a number, in every order of two.
+- **Change against full** after each step of a random series, with a stop in the middle.
+- **Remembering** with forced hits, forced evictions, colliding hashes and no memory at all.
+- **Threads** 1, 2 and 8, with states in shuffled order.
+- **Nothing touched.** The workbook's results, pending work, tick and events are the same afterwards, and no user function was called.
+- **Slopes** against 100-digit arithmetic for the smooth function, and against trials for the cells, separately. Kinks, ties and double roots included.
+- **The workbook fuzzer** gets the comparison with the judge.
 
 | Stage | Contents | Done when |
 |---|---|---|
-| 1 | Prepare, full trials, `change`, any value, threads. `Trials` and Goal Seek on it | Same bits everywhere. No model slower than `WhatIf`. At least 20 times faster than edit and recalculate for the median real set-up |
-| 2 | Fixed ranges shared, remembering by inputs and by reads | A table of 40 by 40 over the chain of 300 at least 10 times faster. No model more than 3% slower with it on |
-| 3 | Data tables on the prepared model | All data table tests, same bits, `growth` benchmark no worse |
-| 4 | Structure, slopes by steps, rules for some 30 functions | Each rule within 10⁻¹² of the reference where the function is smooth. All slopes of one result in at most 2 trials for the three large test models |
-| 5 | C calls, then the Solver | Its own spec |
+| 1 | Closed models, full trials, one thread. `Trials` asks it first | No difference on all fixtures and the real Solver workbooks. Coverage is published. Target: 20 times faster than edit and recalculate in the median real set-up, copying and preparing reported apart |
+| 2 | `change`, threads, shared fixed ranges, groups by input. Then Goal Seek | Same, plus the 40 by 40 table model with 40 runs of its long chain instead of 1,600 |
+| 3 | Computed references, then arrays, then random numbers. One at a time, in the order the refusals of stage 1 suggest | Same, each on its own |
+| 4 | Data tables | All data table tests. No table slower beyond the noise of a named set |
+| 5 | Kinds, slopes by steps, then the first rules and the backward pass | Section 7's tests. All slopes of one result in the time of about 2 trials, where every step has a rule |
+| 6 | C calls, then the Solver | Its own spec |
 
-If stage 1 misses its number of 20, the reason is profiled before stage 2 begins. The trial version reached about 50 times on 51 real set-ups, with numbers only.
+If stage 1 answers too few of the real set-ups, stage 3 comes before stage 2.
 
-## 12. Open questions for the reviewer
+## 11. Still open
 
-1. **Is pulling inside a fixed order sound in all cases?** Section 5.4 argues that the affected set is complete and that running a step early changes nothing. The doubtful cases are arrays whose extent changes, and computed references into areas such arrays may fill.
-2. **Should slots keep numbers apart from other values, or hold `CalcValue` throughout?** The first is faster and has two forms of one value. The second is simpler.
-3. **Is comparing the base with the published values the right gate?** It could refuse models that are fine, for instance where a published value is out of date in a way we can explain.
-4. **Is grouping by inputs enough, or does the narrow place in the chain matter in practice?** An answer needs an argument about real models, not a more general algorithm.
-5. **Which owner should a long search have?** A copy of the engine state per question is simple and costs time and memory with the size of the workbook. The alternative is a prepared model that owns its steps, its fixed cells and its fixed ranges. It then can't answer a computed reference to a cell it doesn't hold.
-6. **Is it right to allow user functions in trials at all**, given that their number of calls and their order differ from a recalculation?
-7. **Is `Linear` as defined safe for the simplex method**, when the coefficients come from a calculation with rounding, and a formula's final `+` or `-` that comes out very near zero is set to zero (`NearZeroGuard`)?
+1. **How many real models does stage 1 answer?** By the functions they call, nearly all: in 99 of 102 real Solver set-ups in 54 files, the formulas behind the objective use only what stage 1 allows. The other three have a computed reference and a function we don't know. Constraints, arrays and out of date values aren't in that count. So `abilities()` over these files is the first thing to build, before the evaluator.
+2. **What does copying the snapshot cost** for a large workbook, and is it worth keeping one between questions?
+3. **What does Excel do** in some of these cases? The list of trials is in the project files.
 
 ## Appendix A. What was measured
 
@@ -649,8 +535,36 @@ On 28 December 2026, with an unpublished trial version on an Intel server at 2.1
 | Chain of 1,000 formulas | 1.5 ms | 2.8 ms | 0.2 ms |
 | Option book, 3,001 formulas | 6.9 ms | 5.1 ms | 2.7 ms |
 
+- 50 times is the quotient of the two medians. The 51 set-ups aren't independent, since many share a file.
 - In the chain's ordinary edit 9% of the time is arithmetic. The rest is accepting the edit (16%), publishing (15%), recording reads (14%), stamps (19%), fetching values (12%), choosing what to run (9%) and setting up (6%). The dependency graph isn't rebuilt.
 - All 3,002 slopes of one result, by one backward pass, cost about 1.1 trials.
-- A data table of 40 by 40 over a chain of 300 takes 509 ms, 318 µs for each cell. A row of 40 takes 17.2 ms.
-- `XIRR` stops its iteration early. Slopes by very small steps were wrong by 10% there. `ROUND` and `DB` jump.
-- The micro-measurements of sections 4.2 and 6.4 vary between runs: 0.9 to 1.1 ns for an `f64` slot, 2.8 to 4.6 ns for a number as `CalcValue`, 18 to 30 ns for a lookup by two numbers.
+- A data table of 40 by 40 over a chain of 300 takes 509 ms. A row of 40 takes 17.2 ms.
+- A read and a write of a number took 3 to 5 ns as `CalcValue` and 1 ns as `f64`.
+
+## Appendix B. What the review changed
+
+The review was done by GPT-6.3 Astra on 28 December 2026, on the first version. Its verdict was not to build stage 1 as specified. I ran its examples again and agree with that verdict.
+
+| Finding | Subject | What was done |
+|---|---|---|
+| F1 | `COUNTBLANK` and `DCOUNT` notice rows outside their ranges | Abilities, 5.1. Not a fault: Excel also keeps the old count until a full calculation. The judge is therefore the ordinary recalculation, where the review proposed the full one |
+| F2 to F6 | Arrays: contests, cleared cells, boxed arrays, subtotals, inner cells that change | 5.8: ordinary placement or refusal. Not in stage 1. Faults in `WhatIf` passed on |
+| F7 | Out of date values behind a branch | Rule 6, 5.3 |
+| F8 | Random runs reach formulas no input reaches | 5.9 |
+| F9 | User functions and the order of states | Never called, 5.9 |
+| F10 | Goal Seek's first trial | 8.3 |
+| F11 | Lookups with a fixed key and a changing column | 7.2 |
+| F12, F13 | Order of the backward pass, borders | 7.3 |
+| F14 | A response isn't a slope of the workbook | Section 3: stays as it is |
+| F15 | Running totals | Removed, 5.5 |
+| F16 | Computed reads of a data table | Lookup order, 5.4 |
+| F17 | Affected and order are two questions | 5.3 |
+| F18, F19 | Who marks readers, skipped steps | One `produce`, `Invalid` slots, 5.6 and 6.2 |
+| F20 | A clean formula after an unclean one | 6.1 |
+| F21 | The comparison at the start | Workbook unchanged, an alarm only, 5.3 |
+| F22 | Precision as displayed on inputs | One function, effective inputs, 4.3 |
+| F23 | Blank values on the plain route | 5.4 |
+| F24 | A stop in the middle; which states are done | 5.6, 5.10 |
+| F25 | Memory, and two forms of a value | `CalcValue` slots, 4.1 |
+
+**Where I didn't follow it.** It would ask for each result by pulling and use a fixed order only where that's proved. For closed models both are the same calculation, and the order is what made the trial version fast, so the order stays there. It would also leave out the target of 20 times as a condition. It's kept as a target, and correctness is the condition.

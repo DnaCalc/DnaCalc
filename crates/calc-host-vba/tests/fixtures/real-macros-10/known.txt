@@ -1,18 +1,6 @@
 Array	Range done
 CallByName Range	 error 13 Type mismatch
-Collection.Add	Range done
 Collection.Add by name	Range done
-Goto	done
-Kind by name	Range done
-Kind range variable	Range done
 Tab.Color -4105	done 16773111 2
-TypeName Range	Range done
-TypeName application	Application done
-TypeName object variable	Range done
-TypeName range variable	Range done
-TypeName sheet	Worksheet done
-TypeName two cells	Range done
 TypeName variant variable	Range done
-Union	$A$1,$C$1 done
-Worksheets	 error 13 Type mismatch
-Worksheets by name	 error 13 Type mismatch
+Union	 error 13 Type mismatch

@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **715 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **721 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,11 +26,11 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 715 or select a group](#run-from-the-repository-root).
+[Run all 721 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
-This snapshot covers all 843 workbooks on 28 December 2026. Only the cases under "Open", two `fuzz-*` cases, two cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
+This snapshot covers all 856 workbooks on 28 December 2026. Only the cases under "Open", two `fuzz-*` cases, two cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -61,6 +61,8 @@ This snapshot covers all 843 workbooks on 28 December 2026. Only the cases under
 | Sums near zero in a name | The last addition of a name's formula is adjusted near zero, also in an array of one element. | `near-zero-lambda` |
 | The input cell of a what-if table during a trial | It holds the trial value and no formula: ISFORMULA is FALSE, FORMULATEXT #N/A, and SUBTOTAL counts it although a subtotal stands there. Hidden and filtered rows still count as such. | `ms-trialinput-*`, `cw-trialinput-*` |
 | A what-if table whose input cell belongs to an array | All its cells show `#REF!` for as long as the input cell holds an array formula (dynamic or Ctrl+Shift+Enter, also of one cell or blocked) or lies in what one fills. | `gc-trialspill-*`, `trialarray-*` |
+| When a what-if table calculates again | The input cell is no precedent of the table, and a change does not travel through cells that a volatile input cell makes calculate every time. The table keeps its values until its formulas or its row or column values are entered, a change reaches them another way, or everything is calculated. Then the whole table is calculated. | `other-trialform-*`, `trialstale-*`, `trialdue-*` |
+| A what-if table over RAND | It was refused. Each cell draws its own numbers now, also through cells that do not read the input cell. | tests/acceptance.rs of calc-engine |
 | Part of a spill copied under manual calculation | Until it is calculated the copy shows the values of all copied cells, as a spill of that size. | `other-spillpaste-*` |
 | Names that follow a formula cut to another sheet | The other sheet gets the name only when the formula uses it as a name without its sheet, and neither that sheet nor the workbook has one. A text, INDIRECT, `Grid!UnitPrice` and a variable of LET take nothing along. | `other-cutname-*` |
 | Long chains of spills that read each other's second cell | They all settle, however long the chain is. DNA Calc stopped after 32 rounds and refused the rest. | `gc-wave-*` |
@@ -71,6 +73,29 @@ This snapshot covers all 843 workbooks on 28 December 2026. Only the cases under
 | All data rows of a table deleted with their sheet rows | Excel deletes all rows but one, calculates, and empties the last without calculating. So a reader shows the last row's value until the next calculation. DNA Calc shows 0 at once. Automatic calculation only. | `list-rows-all-deleted` |
 
 ## Further experiments
+
+### Sorting a formula can shorten its range at the edge of a sheet
+
+[Peter Lo, section 2.5](https://www.peter-lo.com/Teaching/CIHE-Excel/Chapter2.pdf#page=9) warns about relative references to cells outside the sorted area. We tested what happens when sorting moves only part of a referenced range past the first or last row.
+
+- In [clip](creator-sortrefs-clip/scenario.json), the first sort moves B3 up to B2. Excel changes `=SUM(F1:F3)` to `=SUM(F1:F2)` and returns 33 (`n:4040800000000000`). DNA Calc writes `=SUM(#REF!)` and returns `e:2023`. In Excel, editing F3 has no effect and editing F2 changes the sum to 36. Sorting back gives `=SUM(F2:F3)` and 61. The difference survives full calculation and rebuild.
+- Excel keeps even a single surviving cell as `F1:F1`. If both cells leave the sheet, both engines return `#REF!`. Fixing the first row with `F$1` also gives agreement. At the bottom edge Excel shortens the range to `F1048575:F1048576` and counts two rows. DNA Calc returns `#REF!`.
+- In [manual mode](creator-sortrefs-manual/scenario.json), both engines move the saved 66 with the formula at step 2. The formula texts already differ. Calculating B2 alone reveals 33 versus `#REF!` at step 3. The dependent C1 still shows 1 until ordinary calculation gives 34 versus `#REF!`. Across the six books, 20 formula texts differ in addition to the value comparisons below.
+
+```powershell
+cargo xtask scenario --case creator-sortrefs-bottom --case creator-sortrefs-clip --case creator-sortrefs-fixed --case creator-sortrefs-gone --case creator-sortrefs-manual --case creator-sortrefs-one --out target/sort-refs
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `3231776f0e1b` were compared across 6 workbooks and 37 states. Of 45 formula readings, 22 matched and 23 differed. A fresh Excel session reproduced all 37 states in 6 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Peter Lo / Sorting cells that contain formulas, §2.5](https://www.peter-lo.com/Teaching/CIHE-Excel/Chapter2.pdf#page=9) | [creator-sortrefs-bottom](creator-sortrefs-bottom/scenario.json) | Move a formula down one row across the lower sheet boundary. Count the surviving rows and sort back. | 4 | 0 |
+| [Peter Lo / Sorting cells that contain formulas, §2.5](https://www.peter-lo.com/Teaching/CIHE-Excel/Chapter2.pdf#page=9) | [creator-sortrefs-clip](creator-sortrefs-clip/scenario.json) | Move a sum up one row. Edit a cell that left the range and a cell still in it, then reverse the sort. | 6 | 0 |
+| [Peter Lo / Sorting cells that contain formulas, §2.5](https://www.peter-lo.com/Teaching/CIHE-Excel/Chapter2.pdf#page=9) | [creator-sortrefs-fixed](creator-sortrefs-fixed/scenario.json) | Fix only the first row of the same range and repeat the edits and reverse sort. | 0 | 0 |
+| [Peter Lo / Sorting cells that contain formulas, §2.5](https://www.peter-lo.com/Teaching/CIHE-Excel/Chapter2.pdf#page=9) | [creator-sortrefs-gone](creator-sortrefs-gone/scenario.json) | Move the same sum up two rows so neither cell of the reference remains on the sheet. | 0 | 0 |
+| [Peter Lo / Sorting cells that contain formulas, §2.5](https://www.peter-lo.com/Teaching/CIHE-Excel/Chapter2.pdf#page=9) | [creator-sortrefs-manual](creator-sortrefs-manual/scenario.json) | Sort in manual mode, calculate just the moved formula, then calculate its dependent. | 9 | 0 |
+| [Peter Lo / Sorting cells that contain formulas, §2.5](https://www.peter-lo.com/Teaching/CIHE-Excel/Chapter2.pdf#page=9) | [creator-sortrefs-one](creator-sortrefs-one/scenario.json) | Leave just one cell of the range on the sheet and sort back. | 4 | 0 |
 
 ### What-if tables can keep the previous results after an input formula changes
 
@@ -1552,13 +1577,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 715 cases against saved Excel readings.
+# Replay all 721 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 151 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 527 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 533 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.
@@ -1730,6 +1755,20 @@ Six more followed on what-if tables, after the cases gc-trialspill-*:
 | [trialarray-legacy-anchor](trialarray-legacy-anchor/scenario.json), [trialarray-legacy-child](trialarray-legacy-child/scenario.json), [trialarray-legacy-single](trialarray-legacy-single/scenario.json) | An input cell of a Ctrl+Shift+Enter array gives `#REF!` too, the only cell of one included. |
 | [trialarray-blocked](trialarray-blocked/scenario.json) | A blocked anchor as input gives `#REF!`; the blocking cell as input gives values until the way is free. |
 | [trialarray-two-inputs](trialarray-two-inputs/scenario.json), [trialarray-manual](trialarray-manual/scenario.json) | One of two input cells in a spill is enough. Under manual calculation the change shows at the next calculation. |
+
+Eight more asked when such a table calculates again, after the cases other-trialform-*. One rule fits all answers:
+a change stops at cells that are calculated every time anyway, and a table is no such cell when its input cell alone
+is volatile.
+
+| Cases | What Excel answered |
+|---|---|
+| [trialstale-from](trialstale-from/scenario.json), [trialstale-to](trialstale-to/scenario.json) | A volatile formula in the input cell (OFFSET, RAND, NOW, an IF with RAND in the branch not taken), or in a cell it reads, keeps its replacement from the table. An ordinary one does not. |
+| [trialstale-refresh](trialstale-refresh/scenario.json), [trialdue-rows](trialdue-rows/scenario.json) | Entering a formula or a row or column value of the table calculates the whole table. The input cell, its precedents, Range.Calculate, Worksheet.Calculate and F9 do not. |
+| [trialstale-header](trialstale-header/scenario.json), [trialdue-changes](trialdue-changes/scenario.json) | A volatile cell that reaches the table past its input cell makes it calculate every time. |
+| [trialdue-unread](trialdue-unread/scenario.json) | A table whose formulas do not read the input cell does not notice its change, not even to an array. |
+| [trialstale-manual](trialstale-manual/scenario.json) | Under manual calculation the same holds at the next calculation. |
+
+`trialstale-draws` of the same set is not here, because its RAND cells never compare.
 
 What no workbook here can show: how often a function is called, which needs a
 function that counts, and what conditional formats do during a range calculation.

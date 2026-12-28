@@ -1,0 +1,162 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "trialstale-header",
+  "shape": [
+    "trialstale"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "questions that followed other-trialform-*",
+    "statement": "A what-if table keeps its results when a volatile formula in its input cell is replaced. When does it calculate again?"
+  },
+  "description": "A volatile formula that the table's own formula, its row value or a cell they read holds is replaced by an ordinary one or by a value.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Formula",
+        "cells": {
+          "A1": 1,
+          "B1": "=A1",
+          "D4": 7,
+          "E3": "=B1*OFFSET(A1,0,0)",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "Through",
+        "cells": {
+          "A1": 1,
+          "B1": "=A1",
+          "D4": 7,
+          "E3": "=B1*G1",
+          "F3": "=40+2",
+          "G1": "=OFFSET(A1,0,0)"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "Constant",
+        "cells": {
+          "A1": 1,
+          "B1": "=A1",
+          "D4": 7,
+          "E3": "=B1*G1",
+          "F3": "=40+2",
+          "G1": "=OFFSET(A1,0,0)"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "Trial",
+        "cells": {
+          "A1": 1,
+          "B1": "=A1",
+          "D4": "=OFFSET(A1,0,0)",
+          "E3": "=B1",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "Precedent",
+        "cells": {
+          "A1": 1,
+          "B1": "=A1",
+          "D4": 7,
+          "E3": "=B1*G1",
+          "F3": "=40+2",
+          "G1": "=OFFSET(A1,0,0)"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "Ordinary",
+        "cells": {
+          "A1": 1,
+          "B1": "=A1",
+          "D4": 7,
+          "E3": "=B1*G1",
+          "F3": "=40+2",
+          "G1": "=A1"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    [
+      "formula",
+      "Formula!E3",
+      "=B1*5"
+    ],
+    [
+      "formula",
+      "Through!G1",
+      "=9"
+    ],
+    [
+      "set",
+      "Constant!G1",
+      9
+    ],
+    [
+      "formula",
+      "Trial!D4",
+      "=9"
+    ],
+    [
+      "set",
+      "Precedent!A1",
+      3
+    ],
+    [
+      "formula",
+      "Ordinary!G1",
+      "=9"
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}

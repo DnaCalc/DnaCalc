@@ -185,6 +185,13 @@ impl App {
         if let Some(path) = (!save_as).then(|| file.saved_in_place()).flatten() {
             return Ok(Some(path));
         }
+        if let Some(folder) = &self.options.save_dir {
+            // The browsers' name for a copy, which the test cases open again.
+            // An offered name can have the workbook's folder.
+            let offered = PathBuf::from(file.offered_name());
+            let stem = offered.file_stem().unwrap_or_default().to_string_lossy();
+            return Ok(Some(folder.join(format!("{stem} (copy).{}", file.format.extension()))));
+        }
         // The workbook's own format first; either workbook format may be chosen.
         let mut filters = vec![save_filter(file.format)];
         for other in [SpreadsheetFormat::Xlsx, SpreadsheetFormat::Xlsm] {
@@ -229,6 +236,9 @@ impl App {
     /// Open: the program's dialog, then the page opens the chosen workbook beside the others, and the program records
     /// where its file is.
     fn open_command(&self) -> Result<(), String> {
+        if self.options.save_dir.is_some() {
+            return Err("Open asks nobody in a run of the test cases".into());
+        }
         let _others = self.asking();
         let Some(path) = dialogs::open_file(
             self.window().frame,
@@ -264,7 +274,9 @@ impl App {
         for window in self.open_windows() {
             let _for = self.serving(&window);
             let Some(wanted) = self.with_shown_host(|host| host.wanted_files()).flatten() else { continue };
-            let chosen = {
+            let chosen = if self.options.save_dir.is_some() {
+                Ok(Vec::new())
+            } else {
                 let _others = self.asking();
                 ask_for_macro(window.frame, &wanted)
             };
@@ -331,6 +343,10 @@ impl App {
 
     /// Tells the person something went wrong.
     pub(super) fn tell(&self, why: &str) {
+        if self.options.save_dir.is_some() {
+            eprintln!("dna-calc-desktop: {why}");
+            return;
+        }
         let _others = self.asking();
         dialogs::message(self.window().frame, TITLE, why, Buttons::Ok, true);
     }
