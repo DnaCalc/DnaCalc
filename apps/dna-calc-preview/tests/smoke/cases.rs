@@ -4965,7 +4965,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-command='map.connections']"),
             Action::Wait(Check::TextContains("[aria-label='Workbook connections']", "Demand Plan → Stock (ticked)")),
             Action::DoubleClick("[data-map-node='sheet'][data-map-name='Demand Plan']"),
-            Action::WaitWorkbook(Check::Count("[data-map-loop='calculation']", 1)),
+            // Its circle goes through Forecast, which is closed here: the list says what it leaves out.
+            Action::WaitWorkbook(Check::TextContains("[data-map-loops='0']", "through another worksheet is not listed")),
             Action::Wait(Check::Absent("[data-map-loop='row']")),
             Action::Click("[data-map-name='B5']"),
             Action::Wait(Check::TextContains("[data-map-joined='Reads']", "B4")),
@@ -5041,7 +5042,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "M05 The Model map shares its selection with the grid beside it",
         actions: &[
-            Action::Click("[data-command='map.companion']"),
+            Action::Keys("[data-dnacalc=model-map]", "\u{e009}\u{e00a}0\u{e000}"),
             Action::Wait(Check::Attr("[aria-label='Grid companion'] [data-cell='A1']", "aria-selected", "true")),
             Action::Click("[data-map-node='run'][data-map-name='C1:C790']"),
             Action::Wait(Check::Attr("[aria-label='Grid companion'] [data-cell='C1']", "aria-selected", "true")),
@@ -15894,8 +15895,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-skin0=calc-options]"),
             Action::Click("[data-skin0=calc-format-stale]"),
             Action::Wait(Check::Computed("[data-cell=H1]", "text-decoration-line:line-through")),
-            Action::Click("[data-cell=H1]"),
-            Action::Keys("grid", "\u{e039}"),
+            // The word in the status bar calculates too, as in Excel.
+            Action::Wait(Check::Text("calculation", "Calculate")),
+            Action::Click("[data-dnacalc=strip] [data-command='calc.calculate']"),
+            Action::Wait(Check::Text("[data-cell=H1]", "24")),
+            Action::Wait(Check::Absent("[data-dnacalc=strip] [data-command='calc.calculate']")),
         ],
         checks: &[
             Check::Attr("[data-skin0=calc-format-stale]", "aria-checked", "true"),
@@ -26798,12 +26802,12 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-node='views.customize']"),
             Action::Wait(Check::Js("there is nothing to undo", "document.querySelector(\"[data-node='views.undo']\").disabled")),
             Action::Click("[data-node='views.edit']"),
-            Action::Wait(Check::Js("two of its four tools are taken out by hand", r#"(() => {
+            Action::Wait(Check::Js("a toolbar with two tools is written by hand", r#"(() => {
                 const field = document.querySelector('[data-dnacalc=skin-source]');
                 const view = JSON.parse(field.value);
-                const tools = view.chrome.toolbars[0].items;
-                if (view.id !== 'map' || view.stage.block !== 'model-map' || tools.length !== 4) return false;
-                view.chrome.toolbars[0].items = tools.slice(0, 2);
+                if (view.id !== 'map' || view.stage.block !== 'model-map' || (view.chrome.toolbars ?? []).length) return false;
+                const tool = (id, label, command) => ({ id, kind: 'button', label, command });
+                view.chrome.toolbars = [{ id: 'tools', label: 'Model map', items: [tool('in', 'One level in', 'map.drill'), tool('out', 'One level out', 'map.back')] }];
                 field.value = JSON.stringify(view);
                 field.dispatchEvent(new Event('input', { bubbles: true }));
                 return true;
@@ -26828,9 +26832,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-node='views.copy']"),
             Action::Click("[data-command='studio.try-on']"),
             Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
-            Action::Wait(Check::Js("the copy is a view of its own with the map's work area and four tools",
-                "window.__dnaProbe().view === 'custom.model-map-copy' && !!document.querySelector('[data-dnacalc=custom-view] [data-dnacalc=model-map]') \
-                 && document.querySelectorAll('[data-dnacalc=toolbar] button').length === 4")),
+            Action::Wait(Check::Js("the copy is a view of its own with the map's work area",
+                "window.__dnaProbe().view === 'custom.model-map-copy' && !!document.querySelector('[data-dnacalc=custom-view] [data-dnacalc=model-map]')")),
         ],
         checks: &[
             Check::Absent("[data-dnacalc=refusal]"),
@@ -29231,6 +29234,12 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-command='view.board']"),
             Action::Wait(Check::Rendered("[data-board=start]", true)),
             Action::Wait(Check::Count("[data-board-ready]", 3)),
+            // What belongs to the workbook is in the title bar, and a view without tools there has no row below it.
+            Action::Wait(Check::Js("File is in the title bar, once, and the row below it takes no room",
+                "document.querySelectorAll(\"[data-command='file.page']\").length === 1 \
+                 && !!document.querySelector(\".dna-book-mast [data-command='file.page']\") \
+                 && document.querySelector('.dna-book-deck').offsetHeight === 0")),
+            Action::Wait(Check::Absent("[data-command='calc.calculate']")),
             Action::Wait(Check::Absent("formula-bar")),
             Action::Wait(Check::Absent("name-box")),
             Action::Wait(Check::Absent("[aria-label='Worksheets']")),

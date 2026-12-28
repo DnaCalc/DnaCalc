@@ -40,6 +40,11 @@ in; choose another there. Every view shows the same workbook, and what you chang
 | **Notebook** | Formulas one below the other, each with its result under it, and room for text. It works with the keys of Jupyter. |
 | **Model map** | A model as blocks and wires: named cells, and which formula uses which. It can run through time and draw what happens. |
 
+**Where the buttons are.** What belongs to the workbook is in the title bar in every view: **File**, Save, Undo, Redo and the view menu. The grid
+is the exception: there **File** is the first tab of the ribbon, as in Excel. In the other views the row below has only buttons for what that view
+shows. There is no Calculate button, because DNA Calc calculates after each entry. If a workbook is set to calculate manually, the status bar at the bottom says
+**Calculate** when formulas are waiting: press the word, or F9. To find any other command, press Alt+Q and type its name.
+
 **The grid without a ribbon.** If you prefer the menus and toolbars that Excel had before the ribbon, open the same menu in the grid and tick
 **Retro**. It is off at first. DNA Calc remembers your choice for the next time; click it again to have the
 ribbon back.
