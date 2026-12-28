@@ -519,7 +519,7 @@ fn check_captured_book(
 fn shown(session: &HostSession, at: CellKey) -> String {
     let projection =
         project(session.host(), &ProjectionRequest { cells: vec![at] }).expect("projected");
-    let text = |value: &CalcValue| match value.core_ref() {
+    let text = |value: &calc_value::CalcValue| match value.core_ref() {
         CoreRef::Number(n) => format!("{n}"),
         CoreRef::Text(t) => format!("{:?}", String::from_utf16_lossy(t.utf16_code_units())),
         CoreRef::Logical(b) => format!("{b}"),
@@ -529,8 +529,8 @@ fn shown(session: &HostSession, at: CellKey) -> String {
     match projection.cells()[0].value() {
         ProjectedValue::Calculated { value, .. } => text(value),
         // What a Manual workbook shows of an entry until the next calculation.
-        ProjectedValue::Stale(stale) if stale.last_value().is_some_and(|_| session.host().calc_mode() == CalcMode::Manual) => {
-            text(stale.last_value().unwrap())
+        ProjectedValue::Stale(stale) if session.host().calc_mode() == CalcMode::Manual => {
+            stale.last_value().map_or_else(|| "nothing".to_owned(), text)
         }
         ProjectedValue::NotModeled { .. } => "not modelled".to_owned(),
         other => format!("{other:?}"),
