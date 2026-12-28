@@ -177,7 +177,9 @@ selected pairs on `small-quadrant`, and 3,558,814 attempts and 100
 selected pairs on `table-quadrant`. Each fault was planted separately
 and compared with the unchanged Intel model. Replaying those pairs
 with the literals changed in a separate copy also exposed the eight-step
-increase in the second table coefficient. No Intel processor was queried.
+increase in the second table coefficient. On seed 28128 all 20 changes
+were visible again, after 11,191,959 and 1,326,588 attempts respectively.
+No Intel processor was queried.
 
 ### Intel small sine and cosine crossings (2026-12-27)
 
@@ -1855,3 +1857,52 @@ The separate `x87_cpu` fixture includes COS input `4062a6de023b2c9c`.
 The software Intel build gives `bf86a175abef3a93` through FPTAN, the
 recorded Intel result. The test selector now uses that measurement.
 The reference and AMD values remain `bf86a175abef3a94`.
+
+## AMD coefficient bounds on 2026-12-28
+
+On dna-firehorse (AMD-23-1, stepping 2), choose an operand only when
+moving a coefficient to an adjacent magnitude changes a final result.
+The [search](HARNESS.md#directed-search) compares all four rounding
+modes. Count the question once if any mode differs. These are the
+`directed` lines with `--model amd --seed 28121 --draws 0`, selecting
+each instruction and path separately. F2XM1 includes the [P change](#amd-f2xm1-inner-sums-2026-12-28).
+Indices are zero-based in the stored arrays.
+
+| Instruction | Path | Coefficients | Focus attempts | Differing / selected |
+|---|---|---|---:|---:|
+| F2XM1 | rational | P[0–3], Q[0–3] | 300,000 | 0 / 31,846 |
+| FYL2X | near | linear, P[0–3], Q[0–4] | 3,000,000 | 0 / 41,917 |
+| FYL2X | exponent | linear, P[0–3], Q[0–4] | 3,000,000 | 0 / 21,734 |
+| FPTAN | direct | shared constant, P[0–3], Q[0–3] | 300,000 | 0 / 29,154 |
+| FPTAN | reciprocal | shared constant, P[0–3], Q[0–3] | 300,000 | 0 / 21,374 |
+| FPATAN | direct | P[0–7], Q[0–7] | 200,000 | 0 / 5,169 |
+| FPATAN | quadrant | P[0–7], Q[0–7] | 200,000 | 0 / 2,938 |
+
+For every coefficient in every row both one-step faults were found
+in software with `--phase controls` (28121, limit 3,000,000 and
+28128, limit 8,000,000). The FYL2X linear factor uses the 68-bit
+grid of the multiplication. Its witnesses also distinguish the
+neighbours at the source constant's 67 bits.
+On hardware the remaining offsets in magnitude were [0, 0] for
+each coefficient, holding the other coefficients and rounding rules
+fixed. The `witness` lines give the two operands and modes, which
+can coincide. A separate copy with changed literals reproduced the
+156 exclusions.
+
+The search tests only neighbours of the shared FPTAN constant C.
+Moving C can increase **both** magnitudes in the division. To check
+the wider interval of ±2⁵⁰ steps separately, split it in two until
+a whole interval can be rejected or one value remains. For [a,b],
+use a in P and b in Q, then b in P and a in Q. These two rounded
+answers enclose all joint moves in [a,b] since each polynomial is
+positive and grows with its own constant. Discard an interval if
+the hardware answer lies outside. Test surviving points on the
+next operands. Each path independently leaves the current C.
+
+| Path | x | Mode | Hardware | Remaining values |
+|---|---|---|---|---:|
+| direct | `3ffec7d4e33f3b58cb8e` | RN | `3ffefd8d135200ddb398` | 41 |
+| direct | `3ffec3ad886b020af470` | RD | `3ffef573bff90cdae39a` | 1 |
+| reciprocal | `3ffec99c47a20dc6ef36` | RD | `3fff808cba3fcfe35f04` | 79 |
+| reciprocal | `3ffed0b7cd8d65d02c9a` | RD | `3fff87e4fdfdde645e61` | 5 |
+| reciprocal | `3ffecf298e310541569e` | RD | `3fff8640228e44d1b057` | 1 |

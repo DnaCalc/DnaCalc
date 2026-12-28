@@ -171,9 +171,10 @@ search --only FPATAN --path small --seed 7800 --draws 5000 --focus 400000
 ```
 
 `--focus N` controls these extra attempts per path (default four
-times the draw budget). The
-`focus` line gives attempts and candidates passed to the usual
-stage checks. Their questions are already in the stage counts.
+times the draw budget). The `focus` line gives attempts and candidates
+passed to the stage checks. On every AMD path and both Intel FPATAN
+quadrant paths each candidate also gets its own coefficient question,
+counted under `directed`.
 
 A zero from a short run is weak evidence. With planted changes,
 the independent INTEL-6-207 review missed direct FPATAN c3 +40
