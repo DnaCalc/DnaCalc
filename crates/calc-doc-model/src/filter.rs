@@ -122,11 +122,6 @@ pub struct AutoFilter {
 /// A column has no more different values than rows.
 const MOST_CHOICES: usize = 1_048_576;
 
-    /// Whether it only shows its arrows: no column has a criterion and it hides no row.
-    pub fn arrows_alone(&self) -> bool {
-        self.columns.is_empty() && self.filtered_rows.is_empty() && !self.unsupported
-    }
-
 impl AutoFilter {
     pub fn new(area: GridArea) -> Self {
         Self {
@@ -138,6 +133,11 @@ impl AutoFilter {
             merged_buttons: BTreeSet::new(),
             unsupported: false,
         }
+    }
+
+    /// Whether it only shows its arrows: no column has a criterion and it hides no row.
+    pub fn arrows_alone(&self) -> bool {
+        self.columns.is_empty() && self.filtered_rows.is_empty() && !self.unsupported
     }
     /// Whether the header of `column` has an arrow.
     pub fn has_button(&self, column: u32) -> bool {
