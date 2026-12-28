@@ -1,5 +1,6 @@
 use crate::catalogue::excel_hi16_zero;
-use crate::ported::excel_numeric::{excel_x87_add, excel_x87_sub};
+use crate::ported::excel_numeric::excel_x87_sub;
+use crate::ported::x87_rows::{add_multiple_of, subtract_multiple};
 // Products and quotients are x87 operations stored to binary64, with a result below the normal
 // range stored as +0 (dc-tfjbx, Excel 16.0.20625.20174 through Touchstone, lane
 // fxo3, 2026-12-12: MMULT({1.2e-154,1.2e-154},{1e-154;1e-154}) is 0, not 2.4e-308, and
@@ -57,27 +58,26 @@ fn factor<T>(
         if let Some(done) = on_pivot(k, a[k][k]) {
             return done.map(Some);
         }
-        let pivot = a[k][k];
-        for row in (k + 1)..n {
+        let (above, below) = a.split_at_mut(k + 1);
+        let pivot_row = &above[k];
+        let pivot = pivot_row[k];
+        for row in below {
             // Test the signed entry before division. Even the least negative
             // subnormal has a nonzero high word and can give a normal multiplier. An entry whose
             // high word is zero is eliminated as 0 (stats r4 neon-matrices: the 8 by 8 unit lower
             // matrix with -1 below the diagonal and 2^-1027 at row 8, column 7 has a 0 at row 8,
             // column 1 of its inverse, where keeping 2^-1027 would give -2^-1022).
-            if excel_hi16_zero(a[row][k]) {
-                a[row][k] = 0.0;
+            if excel_hi16_zero(row[k]) {
+                row[k] = 0.0;
                 continue;
             }
             // MDETERM can multiply by a subnormal pivot but cannot divide by it.
             if pivot.is_subnormal() {
                 return Err(WorksheetErrorCode::Num);
             }
-            let multiplier = finite(div(a[row][k], pivot))?;
-            a[row][k] = multiplier;
-            for col in (k + 1)..n {
-                let product = finite(mul(multiplier, a[k][col]))?;
-                a[row][col] = finite(excel_x87_sub(a[row][col], product))?;
-            }
+            let multiplier = finite(div(row[k], pivot))?;
+            row[k] = multiplier;
+            subtract_multiple(&mut row[k + 1..], multiplier, &pivot_row[k + 1..]).ok_or(WorksheetErrorCode::Num)?;
         }
     }
     Ok(None)
@@ -167,32 +167,27 @@ pub(crate) fn inverse_kernel(matrix: &[Vec<f64>]) -> Result<Vec<Vec<f64>>, Works
     })?;
 
     // Solve A·x = e_j for each column j of the inverse, using the stored LU and the row
-    // permutation. Forward: L·y = P·e_j (unit lower). Back: U·x = y (plain division).
+    // permutation. Forward: L·y = P·e_j (unit lower). Back: U·x = y (plain division). No column reads
+    // another, so a step is made for all of them at once, a row of the inverse at a time.
     let mut inverse = vec![vec![0.0_f64; n]; n];
-    for j in 0..n {
-        let mut y = vec![0.0_f64; n];
-        for i in 0..n {
-            let mut s = if piv[i] == j { 1.0 } else { 0.0 };
-            for kk in 0..i {
-                let product = finite(mul(a[i][kk], y[kk]))?;
-                s = finite(excel_x87_sub(s, product))?;
-            }
-            y[i] = s;
+    for i in 0..n {
+        let (solved, rest) = inverse.split_at_mut(i);
+        rest[0][piv[i]] = 1.0;
+        for (factor, row) in a[i].iter().zip(solved) {
+            subtract_multiple(&mut rest[0], *factor, row).ok_or(WorksheetErrorCode::Num)?;
         }
-
-        let mut x = vec![0.0_f64; n];
-        for i in (0..n).rev() {
-            let mut s = y[i];
-            for kk in (i + 1)..n {
-                let product = finite(mul(a[i][kk], x[kk]))?;
-                s = finite(excel_x87_sub(s, product))?;
-            }
-            x[i] = finite(div(s, a[i][i]))?;
+    }
+    for i in (0..n).rev() {
+        let (rest, solved) = inverse.split_at_mut(i + 1);
+        for (factor, row) in a[i][i + 1..].iter().zip(solved) {
+            subtract_multiple(&mut rest[i], *factor, row).ok_or(WorksheetErrorCode::Num)?;
         }
-
-        for (i, value) in x.into_iter().enumerate() {
-            inverse[i][j] = if value == 0.0 { 0.0 } else { value };
+        for value in &mut rest[i] {
+            *value = finite(div(*value, a[i][i]))?;
         }
+    }
+    for value in inverse.iter_mut().flatten().filter(|value| **value == 0.0) {
+        *value = 0.0;
     }
     Ok(inverse)
 }
@@ -215,19 +210,15 @@ pub(crate) fn mmult_kernel(
         return Err(WorksheetErrorCode::Value);
     }
 
+    // Each product is the x87 double-rounded RN53(RN64(a*b)) and each running sum is stored
+    // the same way: 1700 of 1700 random Excel 16.0.20625 readings (inner 1 to 8) match
+    // this; binary64 accumulation misses one inner-4 row (dc-j9k.806, dc-e771p). The sums of a row
+    // grow together. A sum begins at -0, to which any number is added as it is.
     let mut result = Vec::with_capacity(left.len());
     for left_row in left {
-        let mut row = Vec::with_capacity(right_cols);
-        for col_idx in 0..right_cols {
-            // Each product is the x87 double-rounded RN53(RN64(a*b)) and each running sum is stored
-            // the same way: 1700 of 1700 random Excel 16.0.20625 readings (inner 1 to 8) match
-            // this; binary64 accumulation misses one inner-4 row (dc-j9k.806, dc-e771p).
-            let mut acc = 0.0;
-            for inner_idx in 0..left_cols {
-                let term = finite(mul(left_row[inner_idx], right[inner_idx][col_idx]))?;
-                acc = if inner_idx == 0 { term } else { finite(excel_x87_add(acc, term))? };
-            }
-            row.push(acc);
+        let mut row = vec![-0.0; right_cols];
+        for (factor, numbers) in left_row.iter().zip(right) {
+            add_multiple_of(&mut row, *factor, numbers).ok_or(WorksheetErrorCode::Num)?;
         }
         result.push(row);
     }
