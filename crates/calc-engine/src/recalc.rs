@@ -9034,10 +9034,39 @@ fn same_value_since(
     Some(stamp.value_since)
 }
 
+/// The formula not calculated yet that an evaluation of `node` would come to first, when all that `stamp` read
+/// before it is as it was. Apart from the code that every formula runs, which it made slower.
+#[cold]
+#[inline(never)]
+fn pending_read(
+    state: &EngineState,
+    shared: &EvalShared<'_>,
+    node: NodeId,
+    stamp: &ResultStamp,
+) -> Option<NodeId> {
+    let reads = &stamp.reads.dependencies;
+    // To begin again costs a formula that reads single cells less than to look at its reads once more.
+    if !stamp.reads.absences.is_empty() || !reads.iter().any(|read| read.region.first() != read.region.last()) {
+        return None;
+    }
+    // The reads are in the order they were made.
+    for read in reads {
+        let now = shared_span_versions_at(state, shared.progress, read.region, Some(shared.requirements), node);
+        if now.pending != 0 {
+            return crate::contract::pending_in(state, shared.progress, read.region, node);
+        }
+        if !now.same_values(&read.versions) {
+            return None;
+        }
+    }
+    None
+}
+
 /// The result `node` keeps without an evaluation (dc-h25d7.9): it is required only because formulas it
 /// reads were, everything it read is as it was, and its value follows from what it reads. The
 /// result stays the one its evaluation gave, certified for this recalculation. Where a formula it read
 /// is not calculated yet and all it read before is as it was, it waits for that one.
+#[inline(never)]
 fn unchanged(
     state: &EngineState,
     inputs: &ModelRoot,
@@ -9099,20 +9128,7 @@ fn unchanged(
         shared.requirements,
         shared.volatile_inputs,
     ) {
-        // The reads are in the order they were made, so an evaluation would come to this one too.
-        let (region, pending) = (stamp.reads.dependencies.iter())
-            .map(|read| {
-                let versions = &read.versions;
-                let now = shared_span_versions_at(state, shared.progress, read.region, Some(shared.requirements), node);
-                (read.region, now.pending != 0, now.same_values(versions))
-            })
-            .find(|(_, pending, same)| *pending || !same)
-            .map(|(region, pending, _)| (region, pending))?;
-        if !pending || !stamp.reads.absences.is_empty() {
-            return None;
-        }
-        let on = crate::contract::pending_in(state, shared.progress, region, node)?;
-        return Some(Attempt::Waits { on, cell: live_anchor(state, on) });
+        return pending_read(state, shared, node, stamp).map(|on| Attempt::Waits { on, cell: live_anchor(state, on) });
     }
     let mut stamp = stamp.clone();
     for read in &mut stamp.reads.dependencies {
