@@ -66,3 +66,4 @@ reentry | value n for e:2023 | rename-sheet | =R*	dc-v3ikr.68
 refusal | for no reason Excel has: Can't move cells in a filtered range or table.*	dc-v3ikr.68
 save | formula | copy delete-sheet | =R:N*	dc-v3ikr.68
 grouped | no value under manual calculation | calc-mode delete-cols filter set | =R =R*N =SUM(R)*	dc-v3ikr.68
+iterated | value e:2045 for refused |  | =R =R[[R]:[R]]*	dc-v3ikr.68
