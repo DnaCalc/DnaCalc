@@ -8678,9 +8678,9 @@ fn evaluate_with(
     if local.activation.is_none()
         && local.placement.is_none()
         && observer.is_silent()
-        && let Some(done) = unchanged(state, inputs, shared, node)
+        && let Some(attempt) = unchanged(state, inputs, shared, node)
     {
-        return Ok(Attempt::Done(done));
+        return Ok(attempt);
     }
     let attempt = evaluate_unstamped(state, inputs, shared, local, node, functions, observer)?;
     // Stamp at the slice that actually performed the read. A later slice must never certify
@@ -9107,15 +9107,45 @@ fn same_value_since(
     Some(stamp.value_since)
 }
 
+/// The formula not calculated yet that an evaluation of `node` would come to first, when all that `stamp` read
+/// before it is as it was. Apart from the code that every formula runs, which it made slower.
+#[cold]
+#[inline(never)]
+fn pending_read(
+    state: &EngineState,
+    shared: &EvalShared<'_>,
+    node: NodeId,
+    stamp: &ResultStamp,
+) -> Option<NodeId> {
+    let reads = &stamp.reads.dependencies;
+    // To begin again costs a formula that reads single cells less than to look at its reads once more.
+    if !stamp.reads.absences.is_empty() || !reads.iter().any(|read| read.region.first() != read.region.last()) {
+        return None;
+    }
+    // The reads are in the order they were made.
+    for read in reads {
+        let now = shared_span_versions_at(state, shared.progress, read.region, Some(shared.requirements), node);
+        if now.pending != 0 {
+            return crate::contract::pending_in(state, shared.progress, read.region, node);
+        }
+        if !now.same_values(&read.versions) {
+            return None;
+        }
+    }
+    None
+}
+
 /// The result `node` keeps without an evaluation (dc-h25d7.9): it is required only because formulas it
 /// reads were, everything it read is as it was, and its value follows from what it reads. The
-/// result stays the one its evaluation gave, certified for this recalculation.
+/// result stays the one its evaluation gave, certified for this recalculation. Where a formula it read
+/// is not calculated yet and all it read before is as it was, it waits for that one.
+#[inline(never)]
 fn unchanged(
     state: &EngineState,
     inputs: &ModelRoot,
     shared: &EvalShared<'_>,
     node: NodeId,
-) -> Option<Done> {
+) -> Option<Attempt> {
     #[cfg(test)]
     if !KEEPING.get() {
         return None;
@@ -9135,7 +9165,10 @@ fn unchanged(
     {
         return None;
     }
-    let Some(Binding::Placed(instance, ArrayRole::Cell)) = state.bindings.get(&node) else {
+    // Of an array formula too, when its last result was one value ([`earlier_result`]).
+    let Some(Binding::Placed(instance, ArrayRole::Cell | ArrayRole::LegacyCell | ArrayRole::Spill)) =
+        state.bindings.get(&node)
+    else {
         return None;
     };
     let (_, _, stamp) = earlier_result(state, shared, node)?;
@@ -9156,17 +9189,19 @@ fn unchanged(
         || !stamp.reads.external_inputs.is_empty()
         || !stamp.reads.invocations.is_empty()
         || !instance.plan().follows_from_reads()
-        || !crate::contract::reads_unchanged_at(
-            state,
-            inputs,
-            shared.progress,
-            stamp,
-            shared.facts_version,
-            shared.requirements,
-            shared.volatile_inputs,
-        )
     {
         return None;
+    }
+    if !crate::contract::reads_unchanged_at(
+        state,
+        inputs,
+        shared.progress,
+        stamp,
+        shared.facts_version,
+        shared.requirements,
+        shared.volatile_inputs,
+    ) {
+        return pending_read(state, shared, node, stamp).map(|on| Attempt::Waits { on, cell: live_anchor(state, on) });
     }
     let mut stamp = stamp.clone();
     for read in &mut stamp.reads.dependencies {
@@ -9191,12 +9226,12 @@ fn unchanged(
     result.set_stamp(stamp);
     #[cfg(test)]
     KEPT.set(KEPT.get() + 1);
-    Some(Done {
+    Some(Attempt::Done(Done {
         result,
         spill: None,
         blocked: None,
         dynamic: state.node(node)?.dynamic_prerequisites().to_vec(),
-    })
+    }))
 }
 
 #[cfg(test)]
@@ -9919,10 +9954,14 @@ fn place_value(
             && shared.manual_workbook()
             && !state.volatile.contains(&node)
             && matches!(state.result_of(node, formula), Some(FormulaResult::Calculated { .. }));
-        if local.spill_anchor_read.get() || (manual_entry || was_held || expanding) && reads_child() {
-            if manual_entry || expanding {
+        let anchor_read = local.spill_anchor_read.get();
+        if anchor_read || (entered || was_held || expanding) && reads_child() {
+            // Under Automatic calculation too, a formula entered beside a source that its result then covers
+            // finishes once and holds from there on. One entered within its source is on a circle at once (Excel
+            // 16.0.20729, engine cases gc-fringe-* and gc-footprint-*).
+            if manual_entry || expanding || entered && !anchor_read {
                 evaluated_hold = true;
-            } else if was_held || matches!(outcome, SpillOutcome::Scalar(_)) {
+            } else {
                 return Ok(Attempt::Waits {
                     on: node,
                     cell: formula,
@@ -11686,6 +11725,7 @@ mod kept_result_tests {
             ("=MATCH(1,B1:B3,0)", 1.0),
             ("=SUMIF(B1:B3,1,B1:B3)", 1.0),
             ("=IF(B1>0,ROW(),5)", 1.0),
+            ("{=SUM(COUNTIF(B1:B3,B1:B2))}", 3.0),
         ] {
             assert_eq!(after_edit("5", "7", "=SIGN(A1)", formula), (bits(value), 1), "{formula}");
         }

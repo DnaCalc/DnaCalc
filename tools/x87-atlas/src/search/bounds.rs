@@ -1,8 +1,7 @@
 //! Conditional bounds. Change one stored coefficient at a time, keeping
-//! the other coefficients and all rounding rules fixed. Along that axis
-//! Horner evaluation and the subsequent operations are monotone (possibly
-//! decreasing) in each of the paths we sample.
-use super::{Args, Change, Count, MODES, Op, Rng, ask, probe, separate};
+//! the other coefficients and all rounding rules fixed. Bisect only
+//! where the result is monotone (possibly decreasing) along that axis.
+use super::{Args, Change, Count, MODES, Op, Rng, ask, display, hex, probe, separate};
 
 const LIMIT: i64 = 1 << 50;
 
@@ -10,6 +9,7 @@ struct Axis {
     group: &'static str,
     index: usize,
     remaining: [i64; 2],
+    witness: [Option<String>; 2],
 }
 
 impl Axis {
@@ -27,9 +27,21 @@ pub(super) struct Bounds {
     axes: Vec<Axis>,
     cursor: usize,
     pub count: Count,
+    controls: bool,
 }
 
 impl Bounds {
+    pub fn controls() -> Self {
+        Self {
+            controls: true,
+            ..Self::default()
+        }
+    }
+
+    pub fn finished(&self) -> bool {
+        !self.axes.is_empty() && self.axes.iter().all(|a| a.remaining == [0, 0])
+    }
+
     pub fn init(&mut self, groups: &[(&'static str, usize)]) {
         for &(group, len) in groups {
             if !self.axes.iter().any(|a| a.group == group) {
@@ -37,7 +49,15 @@ impl Bounds {
                     self.axes.push(Axis {
                         group,
                         index,
-                        remaining: [LIMIT; 2],
+                        // The same constant occurs in *both* polynomials.
+                        // There is no monotonicity argument for that joint
+                        // move. Only test its two immediate neighbours.
+                        remaining: [if self.controls || group == "FPTAN_AMD_CONSTANT" {
+                            1
+                        } else {
+                            LIMIT
+                        }; 2],
+                        witness: [None, None],
                     });
                 }
             }
@@ -49,6 +69,12 @@ impl Bounds {
     // provides no new constraint.
     pub fn learn(&mut self, op: Op, args: Args, base: &probe::Outcome) {
         for a in &mut self.axes {
+            // F2XM1 forms 2u / RN(Q - u). When u is negative the
+            // magnitudes of numerator and denominator can both grow.
+            // Keep those probes for faults, use positive x for P bounds.
+            if !self.controls && a.group == "F2XM1_AMD_P" && super::parts(&args.1).0 >= 0x8000 {
+                continue;
+            }
             for side in 0..2 {
                 let mut high = a.remaining[side];
                 if high == 0 {
@@ -71,13 +97,26 @@ impl Bounds {
                     }
                 }
                 // Validate the exclusion with full images in all modes.
-                if MODES.iter().any(|&cw| {
-                    probe::evaluate(op, args, cw, a.change(side, high), None)
+                for cw in MODES {
+                    let before = op.original(args, cw);
+                    let after = probe::evaluate(op, args, cw, a.change(side, high), None)
                         .bits
-                        .value
-                        != op.original(args, cw)
-                }) {
-                    a.remaining[side] = low;
+                        .value;
+                    if before != after {
+                        if low == 0 {
+                            let check = probe::evaluate(op, args, cw, Change::None, None);
+                            assert_eq!(before, check.bits.value, "instrumentation drift");
+                            a.witness[side] = Some(format!(
+                                "{cw:04x}\t{}\t{}\t{}\t{}",
+                                hex(&args.0),
+                                hex(&args.1),
+                                display(before),
+                                display(after)
+                            ));
+                        }
+                        a.remaining[side] = low;
+                        break;
+                    }
                 }
             }
         }
@@ -109,9 +148,23 @@ impl Bounds {
 
     pub fn report(&self, op: Op, path: &str) {
         for a in &self.axes {
+            for (side, witness) in a.witness.iter().enumerate() {
+                let kind = if self.controls { "fault" } else { "witness" };
+                let delta = if side == 0 { -1 } else { 1 };
+                println!(
+                    "{kind}\t{}\t{path}\t{}\t{}\t{delta:+}\t{}",
+                    op.name,
+                    a.group,
+                    a.index,
+                    witness.as_deref().unwrap_or("missed")
+                );
+            }
+            if self.controls {
+                continue;
+            }
             let [lo, hi] = a.remaining;
             let text = |n: i64| {
-                if n == LIMIT {
+                if n == LIMIT || (n != 0 && a.group == "FPTAN_AMD_CONSTANT") {
                     "open".to_string()
                 } else {
                     n.to_string()
@@ -125,6 +178,9 @@ impl Bounds {
                 text(lo),
                 text(hi)
             );
+        }
+        if self.controls {
+            return;
         }
         println!(
             "target\t{}\t{path}\t{}\t{}",
