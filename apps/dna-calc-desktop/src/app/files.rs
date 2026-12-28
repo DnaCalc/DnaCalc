@@ -112,6 +112,7 @@ impl App {
                 Ok(())
             }
             command if command.starts_with("update.") => self.update_command(&command[7..]),
+            command if command.starts_with("workshop.") => self.workshop_command(&command[9..]),
             "file.open" => self.open_command(),
             "file.save" => self.save_shown(false).map(drop),
             "file.save-as" => self.save_shown(true).map(drop),
@@ -136,7 +137,6 @@ impl App {
                 Ok(())
             }
             "macros.edit" => self.edit_macros_command(),
-            "macros.choose-editor" => self.choose_editor_command(),
             "macros.debug" => self.debug_macros_command(),
             other => Err(format!("DNA Calc has no command {other:?}")),
         };

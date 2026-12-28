@@ -13,6 +13,10 @@ can, as in Excel. [Macros in DNA Calc](macros.md)
 **Add-ins.** Add-ins written in VBA load everywhere. Other kinds depend on where you run DNA Calc, because many Excel add-ins are Windows
 programs. [Add-ins in DNA Calc](add-ins.md)
 
+**The Workshop.** Excel has a Visual Basic window of its own. DNA Calc opens macros in a code editor on your computer instead, and the Workshop is
+the page where you choose it. **Alt+F11** opens it the first time, unless DNA Kode came with your DNA Calc: then macros open there and you need
+no choice. Projects of your own add-ins open from the Workshop too. [The Workshop](workshop.md)
+
 **A formula that DNA Calc cannot calculate.** Some parts of Excel are still missing. Where a formula needs one, DNA Calc does not guess: it
 refuses the formula and says what is missing. We call that a refusal. It never appears as an ordinary number.
 

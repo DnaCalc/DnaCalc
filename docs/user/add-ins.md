@@ -94,6 +94,8 @@ not exist yet.
 
 In the browser, first set [macro security](macros.md) to **Guarded** under **View**, **Macros**. Every add-in there needs it.
 
+**Make your own…** opens the [Workshop](workshop.md), where you choose the editor you write add-ins in.
+
 The same window lists the add-ins you have, turns them off, and says why one did not load. For a kind that does not load where you are, it
 gives the reason.
 
