@@ -539,7 +539,31 @@ fn excel_for_mac(file: &str) {
     fn root_of_parts(x: f64) -> f64 {
         ((1.0 - x) * (1.0 + x)).sqrt()
     }
-    let asin: [(&str, One); 7] = [
+    // Excel for Windows' own formulas (`ported::asin`, `ported::acoth`), but with each step rounded once.
+    fn excels_asin(x: f64) -> f64 {
+        let first = 1.0 - x;
+        (x / (first * (2.0 - first)).sqrt()).atan()
+    }
+    fn excels_acoth(x: f64) -> f64 {
+        let a = x.abs();
+        let size = if a < 3.69662725 {
+            0.5 * ((a + 1.0) / (a - 1.0)).ln()
+        } else {
+            let (mut sum, mut power) = (1.0 / a, a);
+            for k in 1..32 {
+                power *= a * a;
+                let next = sum + 1.0 / (f64::from(2 * k + 1) * power);
+                if next == sum {
+                    break;
+                }
+                sum = next;
+            }
+            sum
+        };
+        size.copysign(x)
+    }
+    let asin: [(&str, One); 8] = [
+        ("Excel's own formula", excels_asin),
         ("asin(x)", f64::asin),
         ("atan(x/sqrt(1-x*x))", |x| (x / root(x)).atan()),
         ("atan(x/sqrt((1-x)*(1+x)))", |x| (x / root_of_parts(x)).atan()),
@@ -557,7 +581,8 @@ fn excel_for_mac(file: &str) {
         ("pi/2-atan(x/sqrt(1-x*x)) in one", |x| -(x / root(x)).atan() + FRAC_PI_2),
         ("2*asin(sqrt((1-x)/2))", |x| 2.0 * ((1.0 - x) / 2.0).sqrt().asin()),
     ];
-    let acoth: [(&str, One); 10] = [
+    let acoth: [(&str, One); 11] = [
+        ("Excel's own formula", excels_acoth),
         ("atanh(1/x)", |x| unsafe { c_atanh(1.0 / x) }),
         ("log((x+1)/(x-1))/2", |x| ((x + 1.0) / (x - 1.0)).ln() / 2.0),
         ("(log(x+1)-log(x-1))/2", |x| ((x + 1.0).ln() - (x - 1.0).ln()) / 2.0),

@@ -28,8 +28,11 @@ jobs:
       fail-fast: false
       matrix:
         # Two versions of macOS on M processors: their mathematics libraries may differ, and GitHub gives a job up when no
-        # machine of its kind is free within 15 minutes.
-        system: [macos-26, macos-15, macos-26-intel, ubuntu-24.04, ubuntu-24.04-arm, windows-2025, windows-11-arm]
+        # machine of its kind is free within 15 minutes. The JIT of CalcVBA, and so the whole engine, is not built for Windows
+        # on ARM: corosensei does not know it.
+        system: ${{ fromJSON(contains('probe tests', inputs.part)
+          && '["macos-26", "macos-15", "macos-26-intel", "ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025", "windows-11-arm"]'
+          || '["macos-26", "macos-15", "macos-26-intel", "ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025"]') }}
     runs-on: ${{ matrix.system }}
     timeout-minutes: 180
     steps:
@@ -88,9 +91,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Two versions of macOS on M processors: their mathematics libraries may differ, and GitHub gives a job up when no
-        # machine of its kind is free within 15 minutes.
-        system: [macos-26, macos-15, macos-26-intel, ubuntu-24.04, ubuntu-24.04-arm, windows-2025, windows-11-arm]
+        system: [macos-26, macos-15, macos-26-intel, ubuntu-24.04, ubuntu-24.04-arm, windows-2025]
     runs-on: ${{ matrix.system }}
     timeout-minutes: 240
     steps:

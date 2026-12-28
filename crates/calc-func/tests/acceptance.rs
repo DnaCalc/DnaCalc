@@ -387,7 +387,7 @@ send_sync_types![
 /// calc-value's source files by module name, read at compile time so the same checks run in the
 /// browsers: the crate root and one file for each module it declares. The case checks that this
 /// set equals the modules the root declares and that no other file declares a module.
-const CALC_VALUE_SOURCES: [(&str, &str); 8] = [
+const CALC_VALUE_SOURCES: [(&str, &str); 9] = [
     ("lib", include_str!("../../calc-value/src/lib.rs")),
     (
         "case_folding",
@@ -404,6 +404,7 @@ const CALC_VALUE_SOURCES: [(&str, &str); 8] = [
         include_str!("../../calc-value/src/name_case.rs"),
     ),
     ("numeric", include_str!("../../calc-value/src/numeric.rs")),
+    ("same_bits", include_str!("../../calc-value/src/same_bits.rs")),
     ("value", include_str!("../../calc-value/src/value.rs")),
 ];
 /// calc-value's crate root. Its modules are private, so the root's `pub use` items and its own
@@ -587,7 +588,7 @@ fn cfunc_m0_1__send_sync() {
     const CASE: &str = "cfunc_m0_1__send_sync";
 
     // Every type calc-value exports, other than its constants, is among the types asserted
-    // Send + Sync at compile time above.
+    // Send + Sync at compile time above. `SameBits` only adds methods to `f64`.
     assert!(
         !CALC_VALUE_LIB.contains("pub mod "),
         "calc-value has a public module, whose items this check does not read"
@@ -596,9 +597,10 @@ fn cfunc_m0_1__send_sync() {
     let types: Vec<&String> = exported
         .iter()
         .filter(|name| {
-            !name
-                .chars()
-                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+            *name != "SameBits"
+                && !name
+                    .chars()
+                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
         })
         .collect();
     assert!(
