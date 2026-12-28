@@ -1464,7 +1464,6 @@ pub(crate) fn shown_values_of_sources(
     from: GridArea,
     to: GridArea,
 ) -> (Vec<(CellKey, calc_engine::FormulaResult)>, Vec<calc_engine::Spill>) {
-    use calc_engine::FormulaResult::{Calculated, FileCached};
     let (rows, columns) = (from.row_count(), from.column_count());
     // A single target cell takes the source's shape.
     let (to_rows, to_columns) = if to.row_count() == 1 && to.column_count() == 1 {
@@ -1491,35 +1490,91 @@ pub(crate) fn shown_values_of_sources(
             let (Ok(source), Ok(at)) = (source, at) else {
                 continue;
             };
-            if let Some(spill) = host.engine.spill_covering(source).or(host.engine.cached_array_covering(source)) {
-                let part = spill.area().intersection(from).filter(|part| spill.is_fixed() && part.first() == source);
-                spills.extend(part.filter(|part| part.cell_count() > 1).and_then(|part| spill.part_at(part, at)));
-                if spill.anchor() != source {
-                    // A part of an old array formula is copied as an array of its own, with the values it shows.
-                    let value = spill.value_at(source);
-                    let shown = match host.engine.result(spill.anchor()) {
-                        Some(Calculated { calculation, .. }) => {
-                            Some(Calculated { value: value.clone(), calculation: calculation.clone() })
-                        }
-                        Some(FileCached(cache)) => crate::save::cached(value)
-                            .map(|value| FileCached(calc_doc_model::FileCached::new(value, cache.source().clone()))),
-                        _ => None,
-                    };
-                    held.extend(shown.filter(|_| spill.is_fixed()).map(|shown| (at, shown)));
-                    continue;
-                }
-                if !spill.is_fixed() && from.contains(spill.area().last()) {
-                    spills.extend(spill.moved_to(at));
-                }
-            }
-            if let Some(result @ (Calculated { .. } | FileCached(_))) =
-                host.engine.result(source)
-            {
-                held.push((at, result.clone()));
-            }
+            show_value_of_source(host, from, source, at, false, &mut held, &mut spills);
         }
     }
     (held, spills)
+}
+
+/// Adds to `held` and `spills` what the formula copied from `source`, one of the cells `from`, shows in `at`.
+fn show_value_of_source(
+    host: &HostState,
+    from: GridArea,
+    source: CellKey,
+    at: CellKey,
+    transposed: bool,
+    held: &mut Vec<(CellKey, calc_engine::FormulaResult)>,
+    spills: &mut Vec<calc_engine::Spill>,
+) {
+    use calc_engine::FormulaResult::{Calculated, FileCached};
+    if let Some(spill) = host.engine.spill_covering(source).or(host.engine.cached_array_covering(source)) {
+        let part = spill.area().intersection(from).filter(|part| spill.is_fixed() && part.first() == source);
+        spills.extend(part.filter(|part| part.cell_count() > 1 && !transposed).and_then(|part| spill.part_at(part, at)));
+        if spill.anchor() != source {
+            // A part of an old array formula is copied as an array of its own, with the values it shows.
+            let value = spill.value_at(source);
+            let shown = match host.engine.result(spill.anchor()) {
+                Some(Calculated { calculation, .. }) => {
+                    Some(Calculated { value: value.clone(), calculation: calculation.clone() })
+                }
+                Some(FileCached(cache)) => crate::save::cached(value)
+                    .map(|value| FileCached(calc_doc_model::FileCached::new(value, cache.source().clone()))),
+                _ => None,
+            };
+            held.extend(shown.filter(|_| spill.is_fixed()).map(|shown| (at, shown)));
+            return;
+        }
+        if !spill.is_fixed() && !transposed && from.contains(spill.area().last()) {
+            spills.extend(spill.moved_to(at));
+        }
+    }
+    if let Some(result @ (Calculated { .. } | FileCached(_))) =
+        host.engine.result(source)
+    {
+        held.push((at, result.clone()));
+    }
+}
+
+/// Which cells a paste or a fill copies formulas from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Copied {
+    pub(crate) from: GridArea,
+    /// The cell that the first one of `from` is copied to, or that a fill repeats it from.
+    pub(crate) start: CellKey,
+    pub(crate) transposed: bool,
+}
+
+impl Copied {
+    /// See [`shown_values_of_sources`], for the formulas in `edits`. A transposed one comes with its value too (Excel
+    /// 16.0.20729, engine case creator-transpose-manual).
+    pub(crate) fn shown(
+        self,
+        host: &HostState,
+        edits: &[CellEdit],
+    ) -> (Vec<(CellKey, calc_engine::FormulaResult)>, Vec<calc_engine::Spill>) {
+        let (mut held, mut spills) = (Vec::new(), Vec::new());
+        let first = self.from.first();
+        for edit in edits {
+            let at = match edit {
+                CellEdit::Set { at, input: CellInput::Formula(_) } => *at,
+                CellEdit::SetArray { array, .. } => array.anchor(),
+                _ => continue,
+            };
+            let steps = |to: u32, start: u32, count: u32| (i64::from(to) - i64::from(start)).rem_euclid(i64::from(count)) as u32;
+            let (row, column) = if self.transposed {
+                let row = steps(at.column(), self.start.column(), self.from.row_count());
+                (row, steps(at.row(), self.start.row(), self.from.column_count()))
+            } else {
+                let row = steps(at.row(), self.start.row(), self.from.row_count());
+                (row, steps(at.column(), self.start.column(), self.from.column_count()))
+            };
+            let source = CellKey::new(first.sheet(), first.row() + row, first.column() + column);
+            if at.sheet() == self.start.sheet() && let Ok(source) = source {
+                show_value_of_source(host, self.from, source, at, self.transposed, &mut held, &mut spills);
+            }
+        }
+        (held, spills)
+    }
 }
 
 /// The shown values a sort moves with its formulas: the published result of each formula cell of the

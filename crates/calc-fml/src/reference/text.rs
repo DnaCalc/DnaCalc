@@ -283,8 +283,9 @@ fn operand_area(operand: ReferenceOperand, anchor: FormulaAnchor) -> TextReferen
 /// A1 and read from the calling cell, wrapping around the grid's edge (L3, dc-m3u; Excel 16.0,
 /// 2026-10-23: `=INDIRECT("LeftCell")` in E3, LeftCell being `RC[-1]` stored as `Nm!XFD1`, reads
 /// D3). A name whose formula is a constant names none (`=INDIRECT("Konst")`, Konst being 5, is
-/// #REF!, the same measurement). A name whose formula is anything else (a computed reference) is
-/// not modelled.
+/// #REF!, the same measurement), and so does one whose formula calculates a value (`=Grid!$A$1*3`, Excel
+/// 16.0.20729, engine case creator-bind-shadow). A name whose formula is anything else (a computed
+/// reference) is not modelled.
 fn bind_name(
     name: &str,
     scope: NameScope,
@@ -308,7 +309,7 @@ fn bind_name(
         NameDefinition::Formula(_) if depth >= MAX_NAME_DEPTH => TextReference::NotModelled,
         NameDefinition::Formula(formula) => {
             let text = formula.strip_prefix('=').unwrap_or(&formula);
-            if is_constant(text) {
+            if is_value(text) {
                 return TextReference::Invalid;
             }
             let sheet = binding
@@ -345,9 +346,9 @@ fn bind_name(
     }
 }
 
-/// Whether a name's formula text is one constant: a number (signed or not), a text, TRUE or
-/// FALSE, an error or an array constant.
-fn is_constant(text: &str) -> bool {
+/// Whether a name's formula text is one constant, a number (signed or not), a text, TRUE or
+/// FALSE, an error or an array constant, or the result of an operator that gives a value.
+fn is_value(text: &str) -> bool {
     use crate::syntax::SyntaxKind;
     let tree = crate::parse_formula(&format!("={text}"));
     if !tree.diagnostics().is_empty() {
@@ -360,7 +361,8 @@ fn is_constant(text: &str) -> bool {
         SyntaxKind::NumberLiteralExpr
         | SyntaxKind::StringLiteralExpr
         | SyntaxKind::ErrorLiteralExpr
-        | SyntaxKind::ArrayLiteralExpr => true,
+        | SyntaxKind::ArrayLiteralExpr
+        | SyntaxKind::BinaryExpr => true,
         SyntaxKind::IdentifierExpr => {
             let word = text.trim();
             word.eq_ignore_ascii_case("TRUE") || word.eq_ignore_ascii_case("FALSE")

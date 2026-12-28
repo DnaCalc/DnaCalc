@@ -447,9 +447,9 @@ pub fn refers_to(root: &ModelRoot, formula: &str, at: CellKey, area: GridArea) -
         .any(|found| found.intersection(area).is_some())
 }
 
-/// `formula` with every reference to all rows of `data`, in some of its columns, reaching `count` rows further; `None`
+/// `formula` with every reference to all rows of `data`, in some of its columns, reaching `count` rows further, or less far when it is negative; `None`
 /// when it has none. With `header` a reference that begins in the row above `data` is one of them.
-pub fn reach_new_rows(root: &ModelRoot, formula: &str, at: CellKey, data: GridArea, header: bool, count: u32) -> Option<String> {
+pub fn reach_new_rows(root: &ModelRoot, formula: &str, at: CellKey, data: GridArea, header: bool, count: i64) -> Option<String> {
     if !formula.contains(':') {
         return None;
     }
@@ -469,7 +469,7 @@ pub fn reach_new_rows(root: &ModelRoot, formula: &str, at: CellKey, data: GridAr
     found.sort_unstable();
     let mut units: Vec<u16> = whole.encode_utf16().collect();
     let digits = |unit: &u16| (u16::from(b'0')..=u16::from(b'9')).contains(unit);
-    let last = (data.last().row() + count).to_string();
+    let last = (i64::from(data.last().row()) + count).to_string();
     for (start, end) in found.into_iter().rev() {
         let from = end - units[start..end].iter().rev().take_while(|unit| digits(unit)).count();
         if from < end {
