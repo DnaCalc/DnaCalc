@@ -2,6 +2,7 @@
 //!
 //!   x87-atlas cpu [--microcode <hex>]         the host fingerprint
 //!   x87-atlas search [--model intel|amd] [--only INST] [--seed N] [--draws N]
+//!                    [--path PATH] [--phase all|controls|samples] [--focus N]
 //!                                             directed rounding, coefficient and boundary probes
 //!   x87-atlas settle [--microcode <hex>]      the light probes behind docs/x87-atlas/PLAN.md
 //!   x87-atlas canary [--rows <dir>] [--listed <dir>] [--only <INST>] [--microcode <hex>]
@@ -659,7 +660,7 @@ fn main() {
         Some("map") => map::run(&args[1..]),
         Some("scan") => deep::scan(&args[1..]),
         _ => eprintln!(
-            "usage: x87-atlas cpu [--microcode <hex>] | search [--model intel|amd] [--only INST] [--seed N] [--draws N] | settle [--microcode <hex>] | canary [--rows <dir>] [--listed <dir>] [--only <INST>] [--microcode <hex>] | diff <a> <b> | selftest | bench | deep [--only <INST>] [--walks <n>] [--rows <dir>] [--microcode <hex>] | intervals <rows.tsv> | exact < lines | map [--only <set>] [--rows <n>] [--listed <dir>] [--seed <n>] [--microcode <hex>] | scan <INST> <a|-> <from> <to> <walks> <steps>"
+            "usage: x87-atlas cpu [--microcode <hex>] | search [--model intel|amd] [--only INST] [--seed N] [--draws N] [--path PATH] [--phase all|controls|samples] [--focus N] | settle [--microcode <hex>] | canary [--rows <dir>] [--listed <dir>] [--only <INST>] [--microcode <hex>] | diff <a> <b> | selftest | bench | deep [--only <INST>] [--walks <n>] [--rows <dir>] [--microcode <hex>] | intervals <rows.tsv> | exact < lines | map [--only <set>] [--rows <n>] [--listed <dir>] [--seed <n>] [--microcode <hex>] | scan <INST> <a|-> <from> <to> <walks> <steps>"
         ),
     }
 }
