@@ -1,0 +1,15 @@
+address A1{FF1A}B2	 error 1004 Application-defined or object-defined error
+address A1{FF0C}B2	 error 1004 Application-defined or object-defined error
+Range.RowHeight = Double 20.13	done now Double 20.13
+FormulaR1C1 =A1*2	done =A1*2 6
+Value of two cells	done =B5*2 =B6*2
+Validation.Add	done =RC[-1]>1
+FormatConditions.Add	done =RC[-1]>1
+CheckBoxes(cb2) Count	1 cb2 done
+CheckBoxes(cb1,cb1) Count	2 cb1 done
+CheckBoxes(cb1,cb1) Value	done 1 -4146 -4146
+CheckBoxes(CB3,cb1) Count	2 cb3 done
+new workbook UserInterfaceOnly	False False original True
+Placement 1 while rows change	75 20|90 20|90 35|90 50|90 35|90 50|90 35|1 30 20
+Placement 2 while rows change	75 20|90 20|90 20|90 20|90 20|90 20|90 35|1 135 20
+Placement 3 while rows change	30 20|30 20|30 20|30 20|30 20|30 20|30 20|1 30 20

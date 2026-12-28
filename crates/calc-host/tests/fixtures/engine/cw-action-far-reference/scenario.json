@@ -1,0 +1,50 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-action-far-reference",
+  "shape": [
+    "action"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://decisionmodels.com/calcsecretsi.htm",
+    "section": "Inserting or deleting cells",
+    "statement": "Williams describes edits outside the used range marking cells with names or cross-sheet references for calculation."
+  },
+  "description": "Repeat the same distant axis edits with an incoming cross-sheet reference to the unchanged A1.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "H1": "=H1+1",
+          "A1": "=Out!A1"
+        }
+      },
+      {
+        "name": "Out",
+        "cells": {
+          "A1": 4
+        }
+      },
+      {
+        "name": "EndTab",
+        "cells": {
+          "A1": 17
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.000001
+    ]
+  },
+  "steps": [
+    ["insert-rows","Out",60,2],
+    ["delete-rows","Out",60,2],
+    ["insert-cols","Out",25,1],
+    ["delete-cols","Out",25,1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -23,11 +23,11 @@ const FOLDER_PICKER: i32 = 4;
 
 /// The built-in document properties, in the order of their numbers.
 const BUILT_IN: [&str; 34] = [
-    "Title", "Subject", "Author", "Keywords", "Comments", "Template", "Last Author", "Revision Number", "Application Name",
-    "Last Print Date", "Creation Date", "Last Save Time", "Total Editing Time", "Number of Pages", "Number of Words",
-    "Number of Characters", "Security", "Category", "Format", "Manager", "Company", "Number of Bytes", "Number of Lines",
-    "Number of Paragraphs", "Number of Slides", "Number of Notes", "Number of Hidden Slides", "Number of Multimedia Clips",
-    "Hyperlink Base", "Number of Characters (with spaces)", "Content type", "Content status", "Language", "Document version",
+    "Title", "Subject", "Author", "Keywords", "Comments", "Template", "Last author", "Revision number", "Application name",
+    "Last print date", "Creation date", "Last save time", "Total editing time", "Number of pages", "Number of words",
+    "Number of characters", "Security", "Category", "Format", "Manager", "Company", "Number of bytes", "Number of lines",
+    "Number of paragraphs", "Number of slides", "Number of notes", "Number of hidden Slides", "Number of multimedia clips",
+    "Hyperlink base", "Number of characters (with spaces)", "Content type", "Content status", "Language", "Document version",
 ];
 
 impl HostRuntime {
@@ -365,11 +365,26 @@ impl WorkbookAutomation {
                     "Author" => &mut properties.author,
                     "Keywords" => &mut properties.keywords,
                     "Comments" => &mut properties.description,
-                    "Last Author" => &mut properties.last_modified_by,
+                    "Last author" => &mut properties.last_modified_by,
                     "Category" => &mut properties.category,
                     "Manager" => &mut properties.manager,
                     "Company" => &mut properties.company,
                     "Content status" => &mut properties.status,
+                    "Content type" => &mut properties.content_type,
+                    "Language" => &mut properties.language,
+                    "Document version" => &mut properties.version,
+                    "Format" => &mut properties.presentation_format,
+                    "Template" => &mut properties.template,
+                    "Hyperlink base" => &mut properties.hyperlink_base,
+                    // A number, or nothing (Excel 16.0.20729).
+                    "Revision number" => {
+                        let text = text_of(value).or_else(|_| super::report_draw::number(value).map(|number| number.to_string()))?;
+                        if !text.is_empty() && text.trim().parse::<u32>().is_err() {
+                            return Err(AutoError::excel(-2_147_467_259, "Method 'Value' of object 'DocumentProperty' failed"));
+                        }
+                        properties.revision = Some(text).filter(|text| !text.is_empty());
+                        return Ok(AutoValue::Empty);
+                    }
                     _ => return Err(AutoError::not_modelled(format!("Setting the document property {name}"), RANGES)),
                 };
                 *place = Some(text_of(value)?).filter(|text| !text.is_empty());
@@ -647,9 +662,9 @@ impl WorkbookAutomation {
             if Self::of_drawing(t) { return m.drawing_characters_member(t, c); }
             no_args(c)?;
             let (before, _, after) = m.characters(t)?;
-            let ObjectKey::Characters { reference, .. } = &t.key else { return Err(geometry::type_mismatch()) };
+            let ObjectKey::Characters { reference, start, length } = &t.key else { return Err(geometry::type_mismatch()) };
             if !before.is_empty() || !after.is_empty() {
-                return Ok(AutoValue::Object(object("Font", t.key.clone())));
+                return m.about_same_cells(t, "Font", |reference| ObjectKey::Characters { reference, start: *start, length: *length });
             }
             m.invoke_named(&object("Range", ObjectKey::Range(reference.clone())), "Font", Get, &[])
         });
@@ -748,7 +763,8 @@ fn document_property(properties: &calc_doc::DocumentProperties, custom: bool, at
         (held.name.clone(), Some(value), kind)
     } else {
         let name = *BUILT_IN.get(at).ok_or_else(|| AutoError::excel(424, "Object required"))?;
-        let text = |value: &Option<String>| (Some(AutoValue::text(value.as_deref().unwrap_or_default())), 4);
+        // A property that was never set is Empty, without an error (Excel 16.0.20729).
+        let text = |value: &Option<String>| (Some(value.as_deref().map_or(AutoValue::Empty, AutoValue::text)), 4);
         let date = |value: &Option<String>| (value.as_deref().and_then(date_of).map(AutoValue::Date), 3);
         let (value, kind) = match name {
             "Title" => text(&properties.title),
@@ -756,16 +772,22 @@ fn document_property(properties: &calc_doc::DocumentProperties, custom: bool, at
             "Author" => text(&properties.author),
             "Keywords" => text(&properties.keywords),
             "Comments" => text(&properties.description),
-            "Last Author" => text(&properties.last_modified_by),
-            "Application Name" => (Some(AutoValue::text("Microsoft Excel")), 4),
+            "Last author" => text(&properties.last_modified_by),
+            "Application name" => (Some(AutoValue::text("Microsoft Excel")), 4),
             "Category" => text(&properties.category),
             "Manager" => text(&properties.manager),
             "Company" => text(&properties.company),
             "Content status" => text(&properties.status),
-            "Last Print Date" => date(&properties.last_printed),
-            "Creation Date" => date(&properties.created),
-            "Last Save Time" => date(&properties.modified),
-            "Template" | "Revision Number" | "Format" | "Hyperlink Base" | "Content type" | "Language" | "Document version" => (Some(AutoValue::text("")), 4),
+            "Last print date" => date(&properties.last_printed),
+            "Creation date" => date(&properties.created),
+            "Last save time" => date(&properties.modified),
+            "Template" => text(&properties.template),
+            "Revision number" => text(&properties.revision),
+            "Format" => text(&properties.presentation_format),
+            "Hyperlink base" => text(&properties.hyperlink_base),
+            "Content type" => text(&properties.content_type),
+            "Language" => text(&properties.language),
+            "Document version" => text(&properties.version),
             "Security" => (Some(AutoValue::I4(0)), 1),
             _ => (None, 1),
         };

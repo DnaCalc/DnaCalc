@@ -234,6 +234,16 @@ pub fn cases(at: &Path) -> Result<Vec<PathBuf>, String> {
     if found.is_empty() { Err(format!("{} has no case", at.display())) } else { Ok(found) }
 }
 
+/// Where two rounds' answers differ: each line up to its value.
+fn differing(first: &str, second: &str) -> Vec<String> {
+    let place = |line: &str| line.rsplit_once('\t').map_or(line, |(place, _)| place).trim_end().replace('\t', " ");
+    first.lines().zip(second.lines()).filter(|(a, b)| a != b).map(|(a, _)| place(a)).collect()
+}
+
+fn first_few(places: &[String]) -> String {
+    places.iter().take(5).map(String::as_str).collect::<Vec<_>>().join(", ")
+}
+
 /// Rounds go over all cases in turn, so that a slow spell of the machine meets only some runs of each.
 pub fn main(args: &[String]) -> Result<bool, String> {
     let options = options(args)?;
@@ -253,8 +263,17 @@ pub fn main(args: &[String]) -> Result<bool, String> {
     for _ in 0..options.rounds {
         for case in &cases {
             let run = one(&options, case).and_then(|(run, text)| match answers.get(case.name.as_str()) {
-                Some(earlier) if *earlier != text => Err("its answers differ from those of the round before".to_owned()),
-                Some(_) => Ok(run),
+                Some(earlier) if *earlier == text => Ok(run),
+                // On several threads Excel calls an add-in function registered with # sometimes before and sometimes
+                // after the cell it reads is calculated (dc-f4ueu.13), so its times count and the difference is noted.
+                Some(earlier) if !case.addins.is_empty() && options.threads != Some(1) => {
+                    let differing = differing(earlier, &text);
+                    eprintln!("{}: {} answers differ from the first round's: {}", case.name, differing.len(), first_few(&differing));
+                    let mut run = run;
+                    run["differs_from_first"] = json!(differing);
+                    Ok(run)
+                }
+                Some(_) => Err("its answers differ from those of the first round".to_owned()),
                 None => {
                     answers.insert(&case.name, text);
                     Ok(run)

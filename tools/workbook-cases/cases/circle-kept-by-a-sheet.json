@@ -1,0 +1,25 @@
+{
+ "case": "circle-kept-by-a-sheet",
+ "description": "A formula that reads a circular cell, after its sheet was calculated alone.",
+ "format": "dnacalc-engine-scenario/1",
+ "shape": [
+  "fuzz"
+ ],
+ "steps": [
+  [
+   "calculate-due",
+   "Q1"
+  ]
+ ],
+ "workbook": {
+  "sheets": [
+   {
+    "cells": {
+     "A2": "=A2",
+     "C1": "=A2>2"
+    },
+    "name": "Q1"
+   }
+  ]
+ }
+}

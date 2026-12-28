@@ -5566,7 +5566,7 @@ fn contract_successor_rejects_conflicts_and_reuses_independent_spill() {
     );
     assert_ne!(
         book.state.requirement_at(b).unwrap().required,
-        prior_c.reads.dependencies[0].versions.required
+        prior_c.reads.cells.required
     );
     let old = book.hold_candidates(calc_engine::EvalSelection::DirtyAndVolatile);
     let old_id = old.admission().command;
@@ -5587,10 +5587,10 @@ fn contract_successor_rejects_conflicts_and_reuses_independent_spill() {
     assert_eq!(l1_value(&book.state, c), CalcValue::number(42.0));
     assert_eq!(l1_value(&book.state, g), CalcValue::number(1.0));
     let new_e = book.state.result(e).unwrap().stamp().unwrap();
-    assert_eq!(new_e.computed_by, old_e.computed_by);
-    assert_eq!(new_e.certification.command, new_id);
+    assert_eq!(new_e.computed_by(), old_e.computed_by());
+    assert_eq!(new_e.certification().command, new_id);
     assert!(
-        matches!(&new_e.computed_by, ComputationOrigin::Evaluated { root } if root.pass.command == old_id)
+        matches!(&new_e.computed_by(), ComputationOrigin::Evaluated { root } if root.pass.command == old_id)
     );
     assert!(book.state.validated_result(&book.root, e).is_some());
     let events = delta.events();
@@ -5673,7 +5673,7 @@ fn incremental_independent_chains_keep_unaffected_invocations_at_both_slot_extre
             .unwrap()
             .stamp()
             .unwrap()
-            .computed_by
+            .computed_by()
             .clone();
         root = edit(&mut state, &root, vec![set(c(row, 1), number(input))]);
         let mut work = begin_recalc(&mut state, &root, NumericMode::Fast).unwrap();
@@ -5697,7 +5697,7 @@ fn incremental_independent_chains_keep_unaffected_invocations_at_both_slot_extre
                 .unwrap()
                 .stamp()
                 .unwrap()
-                .computed_by,
+                .computed_by(),
             before
         );
         assert!(state.validated_result(&root, c(untouched, 4)).is_some());
@@ -5723,7 +5723,7 @@ fn contract_force_successors_evaluate_pure_targets_again() {
             .unwrap()
             .stamp()
             .unwrap()
-            .computed_by
+            .computed_by()
             .clone();
         let next = if explicit_request {
             calc_engine::supersede_recalc_scoped(
@@ -5747,7 +5747,7 @@ fn contract_force_successors_evaluate_pure_targets_again() {
         );
         book.complete(next);
         assert_ne!(
-            book.state.result(e).unwrap().stamp().unwrap().computed_by,
+            book.state.result(e).unwrap().stamp().unwrap().computed_by(),
             origin
         );
         assert_eq!(book.state.spill(e).unwrap().area().cell_count(), 2);
@@ -6292,7 +6292,7 @@ fn contract_imported_boundary_cache_lineage_propagates_without_calculating_the_s
         assert_eq!(l1_value(&state, at), CalcValue::number(expected));
         let stamp = state.result(at).unwrap().stamp().unwrap();
         assert!(matches!(
-            stamp.computed_by,
+            stamp.computed_by(),
             calc_engine::contract::ComputationOrigin::Evaluated { .. }
         ));
         assert!(stamp.reads.uses_boundary_cache && stamp.reads.uses_imported_cache);
@@ -6596,7 +6596,7 @@ fn contract_interest_promotes_a_pure_volatile_scalar_with_the_same_pass() {
     let result = work.candidate(state.node_at(b).unwrap()).unwrap();
     assert!(result.calculated().unwrap().0.as_number().is_some());
     assert_eq!(
-        result.stamp().unwrap().certification.pass,
+        result.stamp().unwrap().certification().pass,
         work.admission().pass
     );
     assert!(state.result(b).is_none());

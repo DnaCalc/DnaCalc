@@ -13,6 +13,7 @@ use leptos::prelude::*;
 use crate::{Registry, Session};
 
 pub mod editor;
+pub mod grid;
 pub mod qat;
 pub mod ribbon;
 pub mod suggest;

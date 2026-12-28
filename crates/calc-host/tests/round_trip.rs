@@ -1298,7 +1298,7 @@ fn recorded_overflow_round_trip(
             );
             let stamp = calculation.stamp().unwrap();
             assert!(matches!(
-                stamp.computed_by,
+                stamp.computed_by(),
                 calc_engine::contract::ComputationOrigin::Evaluated { .. }
             ));
             assert!(!stamp.reads.uses_imported_cache && !stamp.reads.uses_boundary_cache);
@@ -4725,11 +4725,11 @@ fn dc_hsa5_17__rebuild_keeps_targets_and_restores_all_dependency_kinds() {
             let stamp = calculation.stamp().unwrap();
             assert_eq!(&value, old_value, "{address}");
             assert_eq!(
-                stamp.target, old_stamp.target,
+                stamp.target(), old_stamp.target(),
                 "Rebuild keeps the live formula target"
             );
             assert_ne!(
-                stamp.computed_by, old_stamp.computed_by,
+                stamp.computed_by(), old_stamp.computed_by(),
                 "Rebuild actually calculates {address}"
             );
         }
@@ -5538,7 +5538,7 @@ fn contract_manual_range_keeps_only_its_targets_required_for_the_next_f9() {
         else {
             panic!("expected a calculated {address}")
         };
-        match &calculation.stamp().unwrap().computed_by {
+        match &calculation.stamp().unwrap().computed_by() {
             ComputationOrigin::Evaluated { root } => root.pass.command,
             _ => panic!("expected an evaluated origin"),
         }
@@ -6010,16 +6010,16 @@ fn contract_worker_sized_first_spill_reuse_retains_its_scope_origin_and_stale_qu
         assert_eq!(held.last_value(), Some(&CalcValue::number(expected)));
         let stamp = held.last_calculation().unwrap().stamp().unwrap();
         assert!(matches!(
-            stamp.computed_by,
+            stamp.computed_by(),
             calc_engine::contract::ComputationOrigin::Evaluated { .. }
         ));
         if address.starts_with('E') {
-            let calc_engine::contract::ComputationOrigin::Evaluated { root } = &stamp.computed_by
+            let calc_engine::contract::ComputationOrigin::Evaluated { root } = stamp.computed_by()
             else {
                 unreachable!()
             };
             assert_ne!(
-                root.pass.command, stamp.certification.command,
+                root.pass.command, stamp.certification().command,
                 "the installed spill retains its original evaluated identity after reuse"
             );
         }
@@ -6257,6 +6257,32 @@ fn contract_p06_semiautomatic_save_calculates_and_writes_table_caches_even_when_
             }
             assert!(part_text(&saved, "xl/worksheets/sheet1.xml").contains("t=\"dataTable\""));
         }
+    }
+}
+
+/// The table stays without its input cell and shows #REF!, and the file says that the cell is gone (Excel
+/// 16.0.20729, engine case table-input-deleted).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_data_table_keeps_a_deleted_input_cell_in_the_file() {
+    let bytes = package_with_part("xl/worksheets/sheet1.xml", |_| {
+        r#"<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1"><v>1</v></c><c r="H1"><f>SUM(5)</f><v>5</v></c></row><row r="2"><c r="G2"><v>2</v></c><c r="H2"><f t="dataTable" ref="H2:H3" r1="A1"/><v>5</v></c></row><row r="3"><c r="G3"><v>3</v></c><c r="H3"><v>5</v></c></row></sheetData></worksheet>"#.into()
+    });
+    let reference = Some(CalcValue::error(calc_value::WorksheetErrorCode::Ref));
+    let mut book = session(&bytes);
+    let s = book.host().sheets()[0].id();
+    let gone = AxisEdit::new(s, Axis::Columns, AxisChange::Delete, 1, 1).unwrap();
+    assert!(book.dispatch(SkinIntent::EditAxis(gone)).accepted());
+    assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+    assert_eq!(session_calculated(&book, at(s, "G3")), reference);
+    for _ in 0..2 {
+        let saved = saved_bytes(&mut book);
+        let part = part_text(&saved, "xl/worksheets/sheet1.xml");
+        assert!(part.contains("ref=\"G2:G3\"") && part.contains("del1=\"1\""), "{part}");
+        book = session(&saved);
+        let s = book.host().sheets()[0].id();
+        assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+        assert_eq!(session_calculated(&book, at(s, "G2")), reference);
     }
 }
 
@@ -7225,9 +7251,8 @@ fn contract_vba_cached_reads_keep_their_view_and_create_no_hidden_dependency() {
         assert!(
             stamp
                 .reads
-                .dependencies
-                .iter()
-                .all(|read| !read.region.contains(at(s, "B1")))
+                .regions()
+                .all(|region| !region.contains(at(s, "B1")))
         );
         assert_eq!(stamp.reads.observations.len(), 1);
         assert_eq!(
@@ -7266,7 +7291,7 @@ fn contract_vba_cached_reads_keep_their_view_and_create_no_hidden_dependency() {
         );
         force(&mut book, "D1");
         assert_eq!(last(&book, "D1"), Some(CalcValue::number(11.0)));
-        assert_eq!(old_view.frontier().model, stamp.observed.model);
+        assert_eq!(old_view.frontier().model, stamp.observed().model);
     }
 }
 
@@ -7332,13 +7357,13 @@ fn contract_vba_vm_slices_resume_the_same_counted_cached_read_in_vm_and_jit() {
         );
         assert_eq!(
             stamp.reads.invocations[0].identity.pass,
-            stamp.certification.pass
+            stamp.certification().pass
         );
         assert_ne!(
             Some(stamp.reads.invocations[0].runtime),
             stamp.reads.invocations[0].parent
         );
-        assert!(stamp.reads.dependencies.is_empty());
+        assert_eq!(stamp.reads.regions().count(), 0);
         assert_eq!(stamp.reads.observations.len(), 1);
         assert!(
             book.take_calculation_events()
@@ -9393,9 +9418,9 @@ mod async_contract {
             b.stamp().unwrap().reads.invocations[0].runtime,
             first.runtime
         );
-        assert_eq!(b.stamp().unwrap().certification.pass, first.invocation.pass);
+        assert_eq!(b.stamp().unwrap().certification().pass, first.invocation.pass);
         assert_eq!(
-            c.stamp().unwrap().certification.pass.reason,
+            c.stamp().unwrap().certification().pass.reason,
             calc_engine::contract::PassReason::AsyncDependents
         );
         assert_eq!(
@@ -9984,11 +10009,11 @@ mod async_contract {
                 else {
                     panic!("calculated")
                 };
-                let root = match &calculation.stamp().unwrap().computed_by {
+                let root = match calculation.stamp().unwrap().computed_by() {
                     calc_engine::contract::ComputationOrigin::Evaluated { root } => root,
                     _ => panic!("evaluated"),
                 };
-                assert_eq!(root, next);
+                assert_eq!(&root, next);
             }
         }
     }
@@ -12702,6 +12727,8 @@ fn dc_971p__whole_axes_and_large_ranges_are_sparse_and_round_trip() {
         },
     );
     let final_styles = book.host().styles().clone();
+    // Excel's help for CELL: after another format is applied, the sheet has to be calculated.
+    book.dispatch(SkinIntent::Recalculate);
     assert_eq!(session_calculated(&book, at(s, "E1")), fact("F2"));
     let samples = [
         "A5", "B5", "B1048576", "C99", "C100", "D20100", "D20101", "XFD5", "XFD6",
@@ -12726,10 +12753,12 @@ fn dc_971p__whole_axes_and_large_ranges_are_sparse_and_round_trip() {
     for _ in 0..3 {
         assert!(book.dispatch(SkinIntent::Undo).accepted());
     }
+    book.dispatch(SkinIntent::Recalculate);
     assert_eq!(session_calculated(&book, at(s, "E1")), fact("G"));
     for _ in 0..3 {
         assert!(book.dispatch(SkinIntent::Redo).accepted());
     }
+    book.dispatch(SkinIntent::Recalculate);
     assert_eq!(session_calculated(&book, at(s, "E1")), fact("F2"));
     let mut saved = Vec::new();
     book.save(&SavePolicy::default(), &mut saved).unwrap();
@@ -13826,8 +13855,12 @@ fn dc_971p_73__clipboard_merges_follow_the_captured_cells_across_gaps_and_transp
     let start = GridArea::cell(at(sheet, "F2"));
     for mode in [PasteMode::All, PasteMode::AllExceptBorders, PasteMode::AllMergingConditionalFormats] {
         let before = book.host().revision();
-        assert!(book.host().prepare_range_transfer(&split, start, false, false, mode).is_err());
+        // The part of a merged area that is copied is one merged area again (Excel 16.0.20729).
+        let part = book.host().prepare_range_transfer(&split, start, false, false, mode).unwrap();
         assert_eq!(book.host().revision(), before);
+        assert!(book.dispatch(SkinIntent::Command(W::Paste(part))).accepted());
+        assert_eq!(book.host().merged_areas(sheet), [area("F2", "G2")]);
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
         let plan = book.host().prepare_range_transfer(&snapshot, start, false, true, mode).unwrap();
         assert_eq!(plan.target(), area("F2", "G4"));
         assert!(book.dispatch(SkinIntent::Command(W::Paste(plan))).accepted());
@@ -15935,7 +15968,7 @@ fn check_sort_fixed_scalar(rate: &str, expression_at: impl Fn(u32) -> String) {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_64__sort_checks_qualified_references_only_in_rows_that_move() {
+fn dc_971p_64__sort_keeps_references_that_name_a_sheet_in_merges_and_arrays() {
     use calc_host::{ArrayFormula, ArrayKind, SortKey, WorkbookCommand as W};
     for kind in ["merge", "legacy", "dynamic"] {
         let mut book = session(&calc_host::blank_package());
@@ -15978,9 +16011,12 @@ fn dc_971p_64__sort_checks_qualified_references_only_in_rows_that_move() {
                 assert_eq!(calculated(host, at(sheet, "D2")), Some(CalcValue::number(first * 20.)));
             }
         };
-        let before = book.host().revision();
-        assert!(!sort(&mut book, "D2").accepted(), "{kind} would move the formula");
-        assert_eq!(book.host().revision(), before);
+        let moved = sort(&mut book, "D2");
+        assert!(moved.accepted(), "{kind} {moved:?}");
+        let Some(CellInput::Formula(formula)) = book.host().model().cell(at(sheet, "C1")) else { panic!("{kind}") };
+        assert!(formula.text().to_string_lossy().starts_with("Sheet1!A1*"), "{kind} {formula:?}");
+        assert_eq!(calculated(book.host(), at(sheet, "C1")), Some(CalcValue::number(20.)));
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
         check(book.host(), sheet, 3.);
         let sorted = sort(&mut book, "D3");
         assert!(sorted.accepted(), "{kind} {sorted:?}");
@@ -16444,7 +16480,9 @@ fn dc_971p__numeric_sort_refusals_preserve_inputs_styles_and_revision() {
     let s = book.host().sheets()[0].id();
     assert!(enter(&mut book, at(s, "A1"), "3").accepted());
     assert!(enter(&mut book, at(s, "A2"), "1").accepted());
-    assert!(enter(&mut book, at(s, "B1"), "=Sheet1!A1+1").accepted());
+    let second = SheetChange::Add { name: "Second".into() };
+    assert!(book.dispatch(SkinIntent::Command(WorkbookCommand::Sheet { sheet: None, change: second })).accepted());
+    assert!(enter(&mut book, at(s, "B1"), "=SUM(Sheet1:Second!A1)").accepted());
     let area = GridArea::new(at(s, "A1"), at(s, "B2")).unwrap();
     let refuse = |book: &mut HostSession, column, revision| {
         let before = book.host().revision();
@@ -16469,12 +16507,7 @@ fn dc_971p__numeric_sort_refusals_preserve_inputs_styles_and_revision() {
     };
     let rev = book.host().revision().get();
     let r = refuse(&mut book, 1, rev);
-    assert!(
-        r.error
-            .unwrap()
-            .to_string()
-            .contains("qualified or unsupported formula references")
-    );
+    assert!(r.error.unwrap().to_string().contains("a formula that names a span of sheets"));
     assert!(enter(&mut book, at(s, "B1"), "literal").accepted());
     let rev = book.host().revision().get();
     refuse(&mut book, 3, rev);
@@ -16658,12 +16691,12 @@ fn dc_971p__numeric_sort_moves_decorated_text_and_refuses_unread_source() {
                     .contains_key(&at(s, "B2"))
             );
         } else {
-            assert!(!r.accepted(), "{r:?}");
-            assert_eq!(book.host().revision().get(), revision);
-            assert_eq!(book.host().model().cell(at(s, "A1")), Some(&number(3.)));
+            // The message stays at its cell (Excel 16.0.20729).
+            assert!(r.accepted(), "{r:?}");
+            assert_eq!(book.host().model().cell(at(s, "A1")), Some(&number(1.)));
             let mut saved = Vec::new();
             book.save(&SavePolicy::default(), &mut saved).unwrap();
-            assert_eq!(part_text(&saved, "xl/worksheets/sheet1.xml"), xml);
+            assert!(part_text(&saved, "xl/worksheets/sheet1.xml").contains(tail));
         }
     }
     for cell in [
@@ -16779,7 +16812,7 @@ fn dc_971p__numeric_sort_moves_decorated_text_and_refuses_unread_source() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_37__filter_visibility_history_subtotals_and_xlsx_keep_manual_hiding() {
+fn dc_971p_37__filter_visibility_history_subtotals_and_xlsx_show_rows_hidden_by_hand() {
     use calc_host::{FilterChange as F, FilterCriteria, FrozenPanes, WorkbookCommand as W};
     let mut book = session(&calc_host::blank_package());
     let s = book.host().sheets()[0].id();
@@ -16866,9 +16899,10 @@ fn dc_971p_37__filter_visibility_history_subtotals_and_xlsx_keep_manual_hiding()
     );
     assert_eq!(
         session_calculated(&book, at(s, "D2")).unwrap().as_number(),
-        Some(10.)
+        Some(40.)
     );
-    assert!(book.host().sheet_geometry(s).unwrap().rows[&4].hidden);
+    // A row hidden by hand shows again when a filter is applied over it (Excel 16.0.20729, engine case creator-visibility-mixed).
+    assert!(book.host().sheet_geometry(s).unwrap().rows.get(&4).is_none_or(|row| !row.hidden));
     assert!(book.host().sheet_geometry(s).unwrap().rows[&3].hidden);
     // A pane change must not erase filtering (the interrupted implementation did so).
     assert!(
@@ -16923,7 +16957,7 @@ fn dc_971p_37__filter_visibility_history_subtotals_and_xlsx_keep_manual_hiding()
     assert!(cleared.accepted(), "{cleared:?}");
     let g = reopened.host().sheet_geometry(r).unwrap();
     assert!(!g.rows.get(&3).is_some_and(|r| r.hidden));
-    assert!(g.rows[&4].hidden);
+    assert!(!g.rows.get(&4).is_some_and(|r| r.hidden));
     assert_eq!(
         session_calculated(&reopened, at(r, "D1"))
             .unwrap()
@@ -16934,7 +16968,7 @@ fn dc_971p_37__filter_visibility_history_subtotals_and_xlsx_keep_manual_hiding()
         session_calculated(&reopened, at(r, "D2"))
             .unwrap()
             .as_number(),
-        Some(120.)
+        Some(150.)
     );
     assert!(reopened.dispatch(SkinIntent::Undo).accepted());
     assert!(reopened.host().sheet_geometry(r).unwrap().rows[&3].hidden);
@@ -16950,7 +16984,7 @@ fn dc_971p_37__filter_visibility_history_subtotals_and_xlsx_keep_manual_hiding()
     );
     assert!(command(&mut book, F::Remove).accepted());
     assert!(book.host().model().definitions().auto_filter(s).is_none());
-    assert!(book.host().sheet_geometry(s).unwrap().rows[&4].hidden);
+    assert!(book.host().sheet_geometry(s).unwrap().rows.get(&4).is_none_or(|row| !row.hidden));
     assert!(book.dispatch(SkinIntent::Undo).accepted());
     assert_eq!(rows(&book), vec![3, 5, 6]);
     let mut twin = session(&calc_host::blank_package());
@@ -17120,7 +17154,7 @@ fn dc_971p_37__custom_filters_use_shared_wildcards_comparisons_and_atomic_refusa
         book.host().model().definitions().auto_filter(s),
         before.as_ref()
     );
-    // Showing a filtered row changes only its manual flag, not the filter result.
+    // A row that the filter hides can be shown (Excel 16.0.20729, engine case cw-rowcalc-unhide).
     assert!(
         book.dispatch(SkinIntent::Command(W::AxisFormat {
             sheet: s,
@@ -17132,7 +17166,7 @@ fn dc_971p_37__custom_filters_use_shared_wildcards_comparisons_and_atomic_refusa
         }))
         .accepted()
     );
-    assert!(book.host().sheet_geometry(s).unwrap().rows[&2].hidden);
+    assert!(book.host().sheet_geometry(s).unwrap().rows.get(&2).is_none_or(|row| !row.hidden));
     assert!(command(&mut book, F::Clear).accepted());
     assert!(
         !book
@@ -17541,7 +17575,7 @@ fn dc_971p_37__filter_takes_waiting_values_and_reopens_overlapping_hidden_causes
             .accepted()
     );
     assert!(command(&mut book, criterion()).accepted());
-    // Row 3 is both manually hidden and excluded by the filter.
+    // Row 3 is excluded by the filter, and hidden by hand after that.
     assert!(
         book.dispatch(SkinIntent::Command(W::AxisFormat {
             sheet: s,
@@ -17567,7 +17601,8 @@ fn dc_971p_37__filter_takes_waiting_values_and_reopens_overlapping_hidden_causes
             }))
             .accepted()
     );
-    assert!(reopened.host().sheet_geometry(r).unwrap().rows[&3].hidden);
+    // A row hidden while a filter is on is the filter's (Excel 16.0.20729, engine case creator-hiddenagg-filtered).
+    assert!(reopened.host().sheet_geometry(r).unwrap().rows.get(&3).is_none_or(|row| !row.hidden));
     assert_eq!(
         reopened
             .host()
@@ -17575,7 +17610,7 @@ fn dc_971p_37__filter_takes_waiting_values_and_reopens_overlapping_hidden_causes
             .definitions()
             .hidden_rows(r, 3, 3)
             .collect::<Vec<_>>(),
-        vec![(3, calc_host::RowHidden::Manual)]
+        vec![]
     );
     assert_eq!(
         session_calculated(&reopened, at(r, "A2"))
@@ -17749,7 +17784,8 @@ fn dc_971p_37__axis_edits_move_filter_criteria_visibility_and_manual_flags_toget
             }))
             .accepted()
     );
-    assert!(reopened.host().sheet_geometry(r).unwrap().rows[&4].hidden);
+    // A row hidden by hand shows again when a filter is applied over it (Excel 16.0.20729, engine case creator-visibility-mixed).
+    assert!(reopened.host().sheet_geometry(r).unwrap().rows.get(&4).is_none_or(|row| !row.hidden));
     assert!(book.dispatch(SkinIntent::Undo).accepted());
     assert!(book.dispatch(SkinIntent::Undo).accepted());
     let f = book.host().model().definitions().auto_filter(s).unwrap();
@@ -17779,17 +17815,6 @@ fn dc_971p_37__opaque_filter_row_edits_refuse_without_losing_independent_manual_
     ] {
         enter(&mut book, at(s, a), v);
     }
-    assert!(
-        book.dispatch(SkinIntent::Command(W::AxisFormat {
-            sheet: s,
-            rows: true,
-            first: 3,
-            count: 1,
-            size_bits: None,
-            hidden: Some(true)
-        }))
-        .accepted()
-    );
     let revision = book.host().revision().get();
     assert!(
         book.dispatch(SkinIntent::Command(W::AutoFilter {
@@ -17816,6 +17841,10 @@ fn dc_971p_37__opaque_filter_row_edits_refuse_without_losing_independent_manual_
         }))
         .accepted()
     );
+    // Only a file or a program's own edit has a row hidden by hand under a filter with criteria.
+    let hidden = calc_doc_model::AxisFormat::new(None, true, false).unwrap();
+    let edit = calc_doc_model::AxisFormatEdit::new(s, Axis::Rows, 3, hidden).unwrap();
+    assert!(book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::AxisFormat(edit)] }).accepted());
     let mut saved = Vec::new();
     book.save(&SavePolicy::default(), &mut saved).unwrap();
     let opaque = package_with_part_from(&saved, "xl/worksheets/sheet1.xml", |s| {
@@ -19453,10 +19482,10 @@ fn dc_3zb90__an_empty_consolidation_goes_with_a_copied_sheet() {
     }
 }
 
-/// A list from another sheet stands in the file's extension list. It follows shifted and sorted cells as any other does.
+/// A list from another sheet stands in the file's extension list. It follows shifted cells and stays in a sort, as any other does.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_3zb90__validation_rules_of_the_extension_list_follow_shifted_and_sorted_cells() {
+fn dc_3zb90__validation_rules_of_the_extension_list_follow_shifted_cells_and_stay_in_a_sort() {
     let bytes = package_with_part_from(
         &calc_host::blank_package(),
         "xl/worksheets/sheet1.xml",
@@ -19495,7 +19524,7 @@ fn dc_3zb90__validation_rules_of_the_extension_list_follow_shifted_and_sorted_ce
     };
     let done = book.dispatch(SkinIntent::Command(sort));
     assert!(done.accepted(), "{done:?}");
-    assert!(saved(&mut book).contains("<xm:sqref>E8:F8</xm:sqref>"));
+    assert!(saved(&mut book).contains("<xm:sqref>E9:F9</xm:sqref>"));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -19645,8 +19674,8 @@ fn dc_971p_39__imported_table_filter_facts_survive_outline_visibility_refresh() 
         session_calculated(&book, at(s, "H1")).unwrap().as_number(),
         Some(130.)
     );
-    let revision = book.host().revision();
-    let refused = book.dispatch(SkinIntent::Command(W::AxisFormat {
+    // Excel shows a row that a table's filter hides (16.0.20729, engine case ms-columncalc-filter).
+    let shown = book.dispatch(SkinIntent::Command(W::AxisFormat {
         sheet: s,
         rows: true,
         first: 3,
@@ -19654,8 +19683,8 @@ fn dc_971p_39__imported_table_filter_facts_survive_outline_visibility_refresh() 
         size_bits: None,
         hidden: Some(false),
     }));
-    assert!(!refused.accepted());
-    assert_eq!(book.host().revision(), revision);
+    assert!(shown.accepted(), "{shown:?}");
+    assert_eq!(book.host().model().definitions().hidden_rows(s, 3, 3).next(), None);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -20348,7 +20377,7 @@ fn dc_971p_37__fill_font_colors_share_palette_resolution_history_and_xlsx() {
         .accepted()
     );
     for (cell_color, color, rows, total) in [
-        (true, "#ff0000", vec![4, 6], 1.),
+        (true, "#ff0000", vec![4, 6], 3.),
         (false, "#ff0000", vec![2, 3, 5, 6], 3.),
         (true, "", vec![2, 3, 5], 7.),
     ] {
@@ -20423,7 +20452,7 @@ fn dc_971p_37__fill_font_colors_share_palette_resolution_history_and_xlsx() {
         session_calculated(&reopened, at(r, "D1"))
             .unwrap()
             .as_number(),
-        Some(8.)
+        Some(10.)
     );
 }
 
@@ -21021,7 +21050,7 @@ fn dc_971p_38__fixed_other_sheet_cells_sort_with_local_formulas_and_physical_dep
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_38__other_qualified_classes_and_invalid_fixed_cells_refuse_atomically() {
+fn dc_971p_38__references_that_name_a_sheet_stay_in_a_sort() {
     use calc_host::{SheetChange, SortKey, WorkbookCommand as W};
     let mut book = session(&calc_host::blank_package());
     let s = book.host().sheets()[0].id();
@@ -21043,7 +21072,6 @@ fn dc_971p_38__other_qualified_classes_and_invalid_fixed_cells_refuse_atomically
         "Sheet1!$A$1",
         "Missing!$A$1",
         "'[Other.xlsx]Rates'!$A$1",
-        "Sheet1:Rates!$A$1",
         "#REF!$A$1",
         "Rates!Rate",
         "Rates!$A",
@@ -21090,10 +21118,8 @@ fn dc_971p_38__other_qualified_classes_and_invalid_fixed_cells_refuse_atomically
         "Rates!$A$1#",
     ] {
         assert!(enter(&mut book, at(s, "B1"), &format!("={formula}")).accepted());
-        let revision = book.host().revision();
-        let log = book.intent_log().len();
-        let old = book.host().model().cell(at(s, "B1")).cloned();
-        let styles = book.host().styles().clone();
+        let Some(CellInput::Formula(held)) = book.host().model().cell(at(s, "B1")) else { panic!("{formula}") };
+        let held = held.text().to_string_lossy();
         let done = book.dispatch(SkinIntent::Command(W::SortRows {
             area: GridArea::new(at(s, "A1"), at(s, "B2")).unwrap(),
             keys: vec![SortKey {
@@ -21101,17 +21127,18 @@ fn dc_971p_38__other_qualified_classes_and_invalid_fixed_cells_refuse_atomically
                 descending: false,
             }],
             header: false,
-            revision: revision.get(),
+            revision: book.host().revision().get(),
         }));
-        assert!(!done.accepted(), "{formula}: {done:?}");
-        assert_eq!(book.host().revision(), revision, "{formula}");
-        assert_eq!(book.host().styles(), &styles);
-        assert_eq!(book.host().model().cell(at(s, "B1")), old.as_ref());
-        assert_eq!(
-            book.host().model().cell(at(s, "A1")),
-            Some(&calc_host::interpret_entry("2").unwrap().unwrap())
-        );
-        assert_eq!(book.intent_log().len(), log + 1);
+        assert!(done.accepted(), "{formula}: {done:?}");
+        // Excel 16.0.20729 (real-macros-13): only what names no sheet follows the formula to its new row.
+        let named = |text: &str| -> Vec<String> {
+            text.split([',', '(', ')', ' ', '*']).filter(|part| part.contains('!')).map(str::to_owned).collect()
+        };
+        let Some(CellInput::Formula(moved)) = book.host().model().cell(at(s, "B2")) else { panic!("{formula}") };
+        let moved = moved.text().to_string_lossy();
+        assert_eq!(named(&moved), named(&held), "{moved}");
+        assert_eq!(moved.starts_with("SUM(A2:"), formula.starts_with("SUM(A1:"), "{moved}");
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
     }
 }
 
@@ -21232,7 +21259,7 @@ fn dc_971p_38__expanded_outline_details_and_summaries_refuse_without_stranding_g
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_38__opaque_and_extension_conditional_rules_stay_attached_on_refused_sort() {
+fn dc_971p_38__opaque_and_extension_conditional_rules_stay_attached_in_a_sort() {
     use calc_host::{SortKey, WorkbookCommand as W};
     for raw in [
         "<conditionalFormatting sqref=\"A1:A2\"><v:unknownRule xmlns:v=\"urn:sort-rule-test\"/></conditionalFormatting>",
@@ -21262,8 +21289,11 @@ fn dc_971p_38__opaque_and_extension_conditional_rules_stay_attached_on_refused_s
             header: false,
             revision: revision.get(),
         }));
-        assert!(!done.accepted(), "{done:?}");
-        assert_eq!(book.host().revision(), revision);
+        // The rules stay where they are, whatever they are (Excel 16.0.20729).
+        // What of the sheet's review can't be read at all is still a reason to refuse.
+        let read = book.host().sheet_review(s).unsupported.is_empty();
+        assert_eq!(done.accepted(), read, "{done:?}");
+        assert_eq!(book.host().model().cell(at(s, "A1")), Some(&number(if read { 1. } else { 2. })));
         let mut saved = Vec::new();
         book.save(&SavePolicy::default(), &mut saved).unwrap();
         assert!(part_text(&saved, "xl/worksheets/sheet1.xml").contains(raw));
@@ -24553,6 +24583,15 @@ fn dc_971p_41__calculated_columns_author_copy_resize_history_and_reopen() {
     use calc_host::TableChange as T;
     let mut book = session(&calc_host::blank_package());
     let (s, part) = create_test_table(&mut book);
+    // A cell that holds something keeps it when the table grows over it (Excel 16.0.20729, engine case ms-expand-text).
+    let grown = T::Resize { part: part.clone(), area: GridArea::new(at(s, "A1"), at(s, "B4")).unwrap() };
+    let formula = T::CalculatedColumn { part: part.clone(), column: 1, formula: Some("=[@Amount]*2".into()) };
+    assert!(table_action(&mut book, formula).accepted());
+    assert!(table_action(&mut book, grown).accepted());
+    assert_eq!(calc_host::search::entry_text(book.host().model().cell(at(s, "A4"))), "Third");
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    enter(&mut book, at(s, "A4"), "");
     let fill = |formula: Option<&str>| T::CalculatedColumn {
         part: part.clone(),
         column: 1,
@@ -24624,6 +24663,7 @@ fn dc_971p_41__calculated_columns_author_copy_resize_history_and_reopen() {
 fn dc_v3ikr_25__a_longer_table_calculates_its_new_formulas_under_manual_calculation() {
     let mut book = session(&calc_host::blank_package());
     let (s, _) = create_test_table(&mut book);
+    enter(&mut book, at(s, "A4"), "");
     let formula = calc_host::TableChange::CalculatedColumn {
         part: book.host().model().definitions().tables()[0].part.clone(),
         column: 1,
@@ -25304,12 +25344,13 @@ fn dc_971p_41__all_six_medium_presets_round_trip_with_their_flags() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_41__calculated_row_insert_fills_and_filtered_fill_refuses_atomically() {
+fn dc_971p_41__calculated_row_insert_fills_and_a_filtered_fill_takes_the_shown_rows() {
     use calc_host::{
         FilterChange as F, FilterCriteria as C, TableChange as T, WorkbookCommand as W,
     };
     let mut book = session(&calc_host::blank_package());
     let (s, part) = create_test_table(&mut book);
+    enter(&mut book, at(s, "A4"), "");
     assert!(
         table_action(
             &mut book,
@@ -25352,19 +25393,14 @@ fn dc_971p_41__calculated_row_insert_fills_and_filtered_fill_refuses_atomically(
     let grown = T::Resize { part: part.clone(), area: GridArea::new(at(s, "A1"), at(s, "B4")).unwrap() };
     assert!(table_action(&mut book, grown).accepted());
     assert!(book.dispatch(SkinIntent::Undo).accepted());
-    let before = book.host().revision();
-    assert!(
-        !table_action(
-            &mut book,
-            T::CalculatedColumn {
-                part: part.clone(),
-                column: 1,
-                formula: Some("=B2*3".into())
-            }
-        )
-        .accepted()
-    );
-    assert_eq!(book.host().revision(), before);
+    // The formula goes into the rows that show (Excel 16.0.20729, engine case ms-columncalc-filter).
+    let formula = T::CalculatedColumn { part: part.clone(), column: 1, formula: Some("=B2*3".into()) };
+    assert!(table_action(&mut book, formula).accepted());
+    for (cell, value) in [("A2", 10.), ("A3", 27.)] {
+        assert_eq!(calculated(book.host(), at(s, cell)), Some(CalcValue::number(value)), "{cell}");
+    }
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    assert_eq!(calculated(book.host(), at(s, "A3")), Some(CalcValue::number(18.)));
     let revision = book.host().revision().get();
     assert!(
         book.dispatch(SkinIntent::Command(W::TableFilter {
@@ -25711,7 +25747,8 @@ fn dc_971p_37__conditional_fill_and_font_filters_read_the_existing_excel_looks()
         filtered.filtered_rows.iter().copied().collect::<Vec<_>>(),
         vec![3, 5, 8, 10]
     );
-    for (address, expected) in [("P1", 80.), ("P2", 66.), ("P3", 102.), ("P4", 66.)] {
+    // A row hidden by hand shows again when a filter is applied over it (Excel 16.0.20729, engine case creator-visibility-mixed).
+    for (address, expected) in [("P1", 80.), ("P2", 80.), ("P3", 102.), ("P4", 80.)] {
         assert_eq!(
             session_calculated(&book, at(s, address))
                 .unwrap()
@@ -25763,7 +25800,7 @@ fn dc_971p_37__conditional_fill_and_font_filters_read_the_existing_excel_looks()
         session_calculated(&reopened, at(r, "P4"))
             .unwrap()
             .as_number(),
-        Some(66.)
+        Some(80.)
     );
     assert!(command(&mut book, F::Clear).accepted());
     assert!(
@@ -25795,7 +25832,7 @@ fn dc_971p_37__conditional_fill_and_font_filters_read_the_existing_excel_looks()
     );
     assert_eq!(
         session_calculated(&book, at(s, "P4")).unwrap().as_number(),
-        Some(54.)
+        Some(68.)
     );
     assert!(command(&mut book, F::Clear).accepted());
     assert_eq!(
@@ -25804,10 +25841,10 @@ fn dc_971p_37__conditional_fill_and_font_filters_read_the_existing_excel_looks()
     );
     assert_eq!(
         session_calculated(&book, at(s, "P4")).unwrap().as_number(),
-        Some(88.)
+        Some(102.)
     );
     assert!(
-        book.host()
+        !book.host()
             .model()
             .definitions()
             .axis_layouts()
@@ -26113,7 +26150,8 @@ fn dc_q4i5y__a_filter_by_color_does_not_see_the_colors_of_a_table_style() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_38__validation_ranges_and_relative_rules_travel_with_rows() {
+/// Excel 16.0.20729 sorts the cells and leaves every validation rule where it is.
+fn dc_971p_38__validation_rules_stay_where_they_are_in_a_sort() {
     use calc_host::{SortKey, WorkbookCommand as W};
     let bytes = package_with_part("xl/worksheets/sheet1.xml", |xml| {
         xml.replace("</worksheet>", r#"<dataValidations count="2"><dataValidation xmlns:xr="http://schemas.microsoft.com/office/spreadsheetml/2014/revision" xr:uid="{11111111-2222-3333-4444-555555555555}" type="custom" allowBlank="1" sqref="B2 B6"><formula1>AND($A2=3,LEN(B2)&gt;0)</formula1></dataValidation><dataValidation type="whole" allowBlank="1" sqref="C2:C5"><formula1>0</formula1><formula2>100</formula2></dataValidation></dataValidations></worksheet>"#)
@@ -26153,11 +26191,7 @@ fn dc_971p_38__validation_ranges_and_relative_rules_travel_with_rows() {
     }));
     assert!(sorted.accepted(), "{sorted:?}");
     let rules = book.host().model().definitions().validations(s);
-    assert_eq!(rules[0].areas, vec![(5, 2, 6, 2)]);
-    assert_eq!(rules[0].formula1.as_deref(), Some("AND($A5=3,LEN(B5)>0)"));
-    assert_eq!(rules[0].source, before[0].source);
-    assert!(!rules[0].authored_copy);
-    assert_eq!(rules[1], before[1]);
+    assert_eq!(rules, before);
     for (row, label, key) in [
         (2, "one", 1.),
         (3, "one second", 1.),
@@ -26179,8 +26213,8 @@ fn dc_971p_38__validation_ranges_and_relative_rules_travel_with_rows() {
             Some(key * 2.)
         );
     }
-    assert!(book.host().validation(at(s, "B2")).is_none());
-    assert!(book.host().validation(at(s, "B5")).is_some());
+    assert!(book.host().validation(at(s, "B2")).is_some());
+    assert!(book.host().validation(at(s, "B5")).is_none());
     assert!(book.dispatch(SkinIntent::Undo).accepted());
     assert_eq!(book.host().model().definitions().validations(s), before);
     assert!(book.dispatch(SkinIntent::Redo).accepted());
@@ -26192,13 +26226,13 @@ fn dc_971p_38__validation_ranges_and_relative_rules_travel_with_rows() {
     let r = reopened.host().sheets()[0].id();
     assert_eq!(
         reopened.host().model().definitions().validations(r)[0].areas,
-        vec![(5, 2, 6, 2)]
+        before[0].areas
     );
     assert_eq!(
         reopened.host().model().definitions().validations(r)[0]
             .formula1
             .as_deref(),
-        Some("AND($A5=3,LEN(B5)>0)")
+        Some("AND($A2=3,LEN(B2)>0)")
     );
     let mut twin = session(&bytes);
     let result = replay(book.intent_log(), &mut twin);
@@ -26209,7 +26243,7 @@ fn dc_971p_38__validation_ranges_and_relative_rules_travel_with_rows() {
         book.host().model().definitions().validations(s)
     );
     for (from, to) in [
-        ("sqref=\"B5:B6\"", "sqref=\"B5:B6 INVALID\""),
+        ("sqref=\"B2 B6\"", "sqref=\"B2 B6 INVALID\""),
         (
             "<formula1>",
             "<formula1 xmlns:v=\"urn:unread-validation\" v:mode=\"unknown\">",
@@ -26223,13 +26257,12 @@ fn dc_971p_38__validation_ranges_and_relative_rules_travel_with_rows() {
             assert!(xml.contains(from));
             xml.replacen(from, to, 1)
         });
-        let mut refused = session(&bytes);
-        let s = refused.host().sheets()[0].id();
-        let held = (refused.host().revision(), refused.history_depth());
-        let rules = refused.host().model().definitions().validations(s).to_vec();
+        let mut opened = session(&bytes);
+        let s = opened.host().sheets()[0].id();
+        let rules = opened.host().model().definitions().validations(s).to_vec();
         let area = GridArea::new(at(s, "A1"), at(s, "C5")).unwrap();
-        let revision = refused.host().revision().get();
-        let result = refused.dispatch(SkinIntent::Command(W::SortRows {
+        let revision = opened.host().revision().get();
+        let result = opened.dispatch(SkinIntent::Command(W::SortRows {
             area,
             keys: vec![SortKey {
                 column: 1,
@@ -26238,22 +26271,15 @@ fn dc_971p_38__validation_ranges_and_relative_rules_travel_with_rows() {
             header: true,
             revision,
         }));
-        assert!(!result.accepted(), "{result:?}");
-        assert!(
-            result
-                .error
-                .unwrap()
-                .to_string()
-                .contains("unread validation")
-        );
-        assert_eq!(held, (refused.host().revision(), refused.history_depth()));
-        assert_eq!(refused.host().model().definitions().validations(s), rules);
+        // What is unread of a rule that stays in place is no reason to refuse.
+        assert!(result.accepted(), "{result:?}");
+        assert_eq!(opened.host().model().definitions().validations(s), rules);
         assert_eq!(
-            refused.host().model().cell(at(s, "B5")),
+            opened.host().model().cell(at(s, "B2")),
             Some(&calc_host::interpret_entry("three").unwrap().unwrap())
         );
         let mut retained = Vec::new();
-        refused.save(&SavePolicy::default(), &mut retained).unwrap();
+        opened.save(&SavePolicy::default(), &mut retained).unwrap();
         assert!(part_text(&retained, "xl/worksheets/sheet1.xml").contains(to));
     }
 }
@@ -27512,7 +27538,7 @@ fn dc_971p_38__case_sort_keeps_digits_prefixes_z_and_value_kinds_in_order() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_38__pointwise_conditional_formats_follow_rows_priorities_and_history() {
+fn dc_971p_38__conditional_formats_stay_in_a_sort_with_their_priorities_and_history() {
     use calc_host::{ConditionalChange as C, LookColor, WorkbookCommand as W};
     let blank = calc_host::blank_package();
     let mut book = session(&blank);
@@ -27578,24 +27604,16 @@ fn dc_971p_38__pointwise_conditional_formats_follow_rows_priorities_and_history(
         let s = host.sheets()[0].id();
         let cf = host.conditional_formats(s);
         let fill = |address| cf.look(host, at(s, address)).and_then(|l| l.fill);
-        assert_eq!(fill("B2"), None);
+        assert_eq!(fill("B2"), Some(LookColor::Rgb("#ff0000".into())));
         assert_eq!(fill("B3"), Some(LookColor::Rgb("#0000ff".into())));
-        assert_eq!(fill("B4"), Some(LookColor::Rgb("#ff0000".into())));
+        assert_eq!(fill("B4"), Some(LookColor::Rgb("#0000ff".into())));
         assert_eq!(fill("B5"), Some(LookColor::Rgb("#0000ff".into())));
         assert_eq!(calculated(host, at(s, "C2")), Some(CalcValue::number(10.)));
         assert_eq!(cf.refused(), 0);
     };
     check(book.host());
     let rules = book.host().model().definitions().conditional_rules(s);
-    // The rule on one row goes with it, the one on every sorted row stays as it is.
-    assert_eq!(rules.len(), 2);
-    assert_eq!(rules[0].formulas, ["$B4>0"]);
-    assert_eq!(rules[1], before[1]);
-    assert!(rules[0].stop);
-    assert_eq!(
-        rules.iter().map(|r| r.priority).collect::<Vec<_>>(),
-        vec![1, 2]
-    );
+    assert_eq!(rules, before);
     assert!(book.dispatch(SkinIntent::Undo).accepted());
     assert_eq!(
         book.host().model().definitions().conditional_rules(s),
@@ -27647,7 +27665,7 @@ fn dc_971p_38__pointwise_conditional_formats_follow_rows_priorities_and_history(
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_38__conditional_sort_refuses_lossy_rebasing_and_partial_ranking_and_keeps_rules_on_every_row() {
+fn dc_971p_38__a_sort_keeps_every_conditional_rule_where_it_is() {
     for source in [
         r#"<conditionalFormatting sqref="C3 A1 C5"><cfRule type="expression" priority="1"><formula>A1</formula></cfRule></conditionalFormatting>"#,
         r#"<conditionalFormatting sqref="C3:C4"><cfRule type="cellIs" operator="sideways" priority="1"><formula>1</formula></cfRule></conditionalFormatting>"#,
@@ -27673,7 +27691,6 @@ fn dc_971p_38__conditional_sort_refuses_lossy_rebasing_and_partial_ranking_and_k
             enter(&mut book, at(s, address), text);
         }
         let revision = book.host().revision();
-        let depth = book.history_depth();
         let rules = book
             .host()
             .model()
@@ -27689,17 +27706,14 @@ fn dc_971p_38__conditional_sort_refuses_lossy_rebasing_and_partial_ranking_and_k
             header: false,
             revision: revision.get(),
         }));
-        let every_row = source.contains("\"C3:C4\"");
-        assert_eq!(receipt.accepted(), every_row, "{source}: {receipt:?}");
-        assert_eq!(book.host().revision() == revision, !every_row);
-        assert_eq!(book.history_depth() == depth, !every_row);
+        assert!(receipt.accepted(), "{source}: {receipt:?}");
         assert_eq!(
             book.host().model().definitions().conditional_rules(s),
             rules
         );
         assert_eq!(
             book.host().model().cell(at(s, "C3")),
-            Some(&calc_host::interpret_entry(if every_row { "10" } else { "30" }).unwrap().unwrap())
+            Some(&calc_host::interpret_entry("10").unwrap().unwrap())
         );
     }
 }
@@ -27986,7 +28000,7 @@ fn dc_971p_38__text_blank_and_error_conditions_sort_through_stored_formulas() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_38__invalid_pointwise_condition_fields_refuse_atomically() {
+fn dc_971p_38__invalid_pointwise_condition_fields_stay_as_they_are_in_a_sort() {
     for attributes in [
         "type=\"containsText\" text=\"red\"", // missing operator
         "type=\"containsText\" operator=\"endsWith\" text=\"red\"",
@@ -28009,7 +28023,6 @@ fn dc_971p_38__invalid_pointwise_condition_fields_refuse_atomically() {
             assert!(enter(&mut book, at(s, a), t).accepted());
         }
         let revision = book.host().revision();
-        let depth = book.history_depth();
         let old = book
             .host()
             .model()
@@ -28017,7 +28030,6 @@ fn dc_971p_38__invalid_pointwise_condition_fields_refuse_atomically() {
             .conditional_rules(s)
             .to_vec();
         let receipt = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::SortRows {
-            // One row more than the rule has: it would have to follow its rows.
             area: GridArea::new(at(s, "A2"), at(s, "B4")).unwrap(),
             keys: vec![calc_host::SortKey {
                 column: 1,
@@ -28026,11 +28038,9 @@ fn dc_971p_38__invalid_pointwise_condition_fields_refuse_atomically() {
             header: false,
             revision: revision.get(),
         }));
-        assert!(!receipt.accepted(), "{attributes}: {receipt:?}");
-        assert_eq!(book.host().revision(), revision);
-        assert_eq!(book.history_depth(), depth);
+        assert!(receipt.accepted(), "{attributes}: {receipt:?}");
         assert_eq!(book.host().model().definitions().conditional_rules(s), old);
-        assert_eq!(book.host().model().cell(at(s, "A2")), Some(&number(2.)));
+        assert_eq!(book.host().model().cell(at(s, "A2")), Some(&number(1.)));
     }
 }
 
@@ -28356,7 +28366,7 @@ fn dc_971p_38__independent_local_ranges_and_row_fixed_qualified_scalars_sort_tog
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_38__qualified_trim_ranges_refuse_before_rows_or_history_change() {
+fn dc_971p_38__trim_ranges_that_name_a_sheet_stay_in_a_sort() {
     use calc_host::{SheetChange, SortKey, WorkbookCommand as W};
     let mut book = session(&calc_host::blank_package());
     let s = book.host().sheets()[0].id();
@@ -28378,8 +28388,6 @@ fn dc_971p_38__qualified_trim_ranges_refuse_before_rows_or_history_change() {
         "=SUM('Tax rates'!$A$1.:.B2)",
     ] {
         assert!(enter(&mut book, at(s, "B1"), formula).accepted());
-        let revision = book.host().revision();
-        let depth = book.history_depth();
         let before = book.host().model().cell(at(s, "B1")).cloned();
         let done = book.dispatch(SkinIntent::Command(W::SortRows {
             area: GridArea::new(at(s, "A1"), at(s, "B2")).unwrap(),
@@ -28388,17 +28396,11 @@ fn dc_971p_38__qualified_trim_ranges_refuse_before_rows_or_history_change() {
                 descending: false,
             }],
             header: false,
-            revision: revision.get(),
+            revision: book.host().revision().get(),
         }));
-        assert!(!done.accepted(), "{formula}: {done:?}");
-        assert!(
-            done.error
-                .unwrap()
-                .to_string()
-                .contains("qualified or unsupported formula references")
-        );
-        assert_eq!(book.host().revision(), revision);
-        assert_eq!(book.history_depth(), depth);
+        assert!(done.accepted(), "{formula}: {done:?}");
+        assert_eq!(book.host().model().cell(at(s, "B2")), before.as_ref());
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
         assert_eq!(book.host().model().cell(at(s, "B1")), before.as_ref());
         assert_eq!(book.host().model().cell(at(s, "A1")), Some(&number(2.)));
     }
@@ -28904,7 +28906,7 @@ fn dc_971p_38__calendar_condition_formulas_keep_periods_clock_provenance_and_row
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_38__invalid_calendar_condition_fields_refuse_without_changing_rows() {
+fn dc_971p_38__invalid_calendar_condition_fields_stay_as_they_are_in_a_sort() {
     for (attrs, formulas) in [
         ("", "<formula>B2&gt;0</formula>"),
         ("timePeriod=\"Today\"", "<formula>B2&gt;0</formula>"),
@@ -28935,39 +28937,20 @@ fn dc_971p_38__invalid_calendar_condition_fields_refuse_without_changing_rows() 
         for (a, t) in [("A2", "2"), ("A3", "1"), ("B2", "20"), ("B3", "10")] {
             assert!(enter(&mut book, at(s, a), t).accepted());
         }
-        let before = (
-            book.host().revision(),
-            book.history_depth(),
-            book.host()
-                .model()
-                .definitions()
-                .conditional_rules(s)
-                .to_vec(),
-        );
+        let revision = book.host().revision().get();
+        let before = book.host().model().definitions().conditional_rules(s).to_vec();
         let receipt = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::SortRows {
-            // One row more than the rule has: it would have to follow its rows.
             area: GridArea::new(at(s, "A2"), at(s, "B4")).unwrap(),
             keys: vec![calc_host::SortKey {
                 column: 1,
                 descending: false,
             }],
             header: false,
-            revision: before.0.get(),
+            revision: revision,
         }));
-        assert!(!receipt.accepted(), "{attrs} {formulas}: {receipt:?}");
-        assert_eq!(
-            (
-                book.host().revision(),
-                book.history_depth(),
-                book.host()
-                    .model()
-                    .definitions()
-                    .conditional_rules(s)
-                    .to_vec()
-            ),
-            before
-        );
-        assert_eq!(book.host().model().cell(at(s, "A2")), Some(&number(2.)));
+        assert!(receipt.accepted(), "{attrs} {formulas}: {receipt:?}");
+        assert_eq!(book.host().model().definitions().conditional_rules(s), before);
+        assert_eq!(book.host().model().cell(at(s, "A2")), Some(&number(1.)));
     }
 }
 
@@ -33849,6 +33832,9 @@ fn dc_971p_37__service_measured_custom_criteria_keep_types_visibility_and_histor
     // Excel 16.0.20527 env 29bedb2b6722, 2026-11-13: COUNTIF over real single-cell
     // ranges, with literal criteria and exact input read-backs. Raw requests/answers:
     // ~/codex-runs/sol2/excel-criteria-scalar.json. 26 classes x 26 criteria = 676.
+    // A filter differs from COUNTIF where the engine cases creator-filterkey-* say so (Excel 16.0.20729): the spaces
+    // around a text do not count for `=` and `<>`, a key with a leading space finds nothing, an empty text is blank,
+    // and `=2` finds the text 2 but not 02.
     let values = [
         Some("'a"),
         Some("'A"),
@@ -33878,14 +33864,13 @@ fn dc_971p_37__service_measured_custom_criteria_keep_types_visibility_and_histor
         Some("=#DIV/0!"),
     ];
     let cases = [
-        ("=a", O::Equal, "a", &[1, 2][..]),
+        ("=a", O::Equal, "a", &[1, 2, 18, 19][..]),
         (
             "<>a",
             O::NotEqual,
             "a",
             &[
-                3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
-                25, 26,
+                3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 20, 21, 22, 23, 24, 25, 26,
             ][..],
         ),
         ("<a", O::Less, "a", &[12, 13, 14, 18][..]),
@@ -33912,17 +33897,17 @@ fn dc_971p_37__service_measured_custom_criteria_keep_types_visibility_and_histor
         ),
         ("=ab", O::Equal, "ab", &[6][..]),
         ("=a-b", O::Equal, "a-b", &[5][..]),
-        ("=2", O::Equal, "2", &[12, 13, 20][..]),
+        ("=2", O::Equal, "2", &[12, 20][..]),
         (">1", O::Greater, "1", &[20][..]),
         ("<3", O::Less, "3", &[20, 21][..]),
-        ("=", O::Equal, "", &[24][..]),
+        ("=", O::Equal, "", &[14, 24][..]),
         (
             "<>",
             O::NotEqual,
             "",
             &[
-                1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-                25, 26,
+                1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25,
+                26,
             ][..],
         ),
         (
@@ -33937,14 +33922,14 @@ fn dc_971p_37__service_measured_custom_criteria_keep_types_visibility_and_histor
             "=a*",
             O::Equal,
             "a*",
-            &[1, 2, 5, 6, 7, 8, 9, 10, 11, 15, 16, 17, 19][..],
+            &[1, 2, 5, 6, 7, 8, 9, 10, 11, 15, 16, 17, 18, 19][..],
         ),
-        ("=a?", O::Equal, "a?", &[6, 10, 15, 16, 17, 19][..]),
+        ("=a?", O::Equal, "a?", &[6, 10, 15, 16, 17][..]),
         ("=a~*", O::Equal, "a~*", &[15][..]),
         ("=a~?", O::Equal, "a~?", &[16][..]),
         ("=a~~", O::Equal, "a~~", &[][..]),
-        ("= a", O::Equal, " a", &[18][..]),
-        ("=a ", O::Equal, "a ", &[19][..]),
+        ("= a", O::Equal, " a", &[][..]),
+        ("=a ", O::Equal, "a ", &[1, 2, 18, 19][..]),
         ("=#N/A", O::Equal, "#N/A", &[25][..]),
         (
             "<>#N/A",
@@ -34241,19 +34226,21 @@ fn dc_971p_37__default_button_columns_and_unread_metadata_keep_one_filter_route(
                 }))
                 .accepted()
         );
-        assert!(reopened.host().sheet_geometry(t).unwrap().rows[&3].hidden);
+        // A row hidden while a filter is on is the filter's (Excel 16.0.20729, engine case creator-hiddenagg-filtered).
+        assert!(reopened.host().sheet_geometry(t).unwrap().rows.get(&3).is_none_or(|row| !row.hidden));
         assert_eq!(
             session_calculated(&reopened, at(t, "D1"))
                 .unwrap()
                 .as_number(),
-            Some(7.)
+            Some(16.)
         );
         assert!(reopened.dispatch(SkinIntent::Undo).accepted());
+        // The changes of the arrow applied the filter again, which showed the row hidden while it was on.
         assert_eq!(
             session_calculated(&reopened, at(t, "D1"))
                 .unwrap()
                 .as_number(),
-            Some(0.)
+            Some(if body == remembered { 9. } else { 0. })
         );
         assert!(reopened.dispatch(SkinIntent::Redo).accepted());
     }
@@ -34320,12 +34307,13 @@ fn dc_971p_37__table_default_button_columns_reapply_clear_and_reopen() {
             }))
             .accepted()
     );
-    assert!(reopened.host().sheet_geometry(t).unwrap().rows[&3].hidden);
+    // A row hidden while a filter is on is the filter's (Excel 16.0.20729, engine case creator-hiddenagg-filtered).
+    assert!(reopened.host().sheet_geometry(t).unwrap().rows.get(&3).is_none_or(|row| !row.hidden));
     assert_eq!(
         session_calculated(&reopened, at(t, "D1"))
             .unwrap()
             .as_number(),
-        Some(5.)
+        Some(14.)
     );
     assert!(reopened.dispatch(SkinIntent::Undo).accepted());
     assert_eq!(
@@ -36446,9 +36434,10 @@ fn dc_d260j__a_constant_is_rounded_as_its_format_changes() {
     let edits = calc_host::prepare_cell_style(book.host(), &[GridArea::cell(at(s, "A1"))], "Percent").unwrap();
     assert!(book.dispatch(SkinIntent::Edit { edits }).accepted());
     assert_eq!(held(&book, at(s, "A1")), 1.23);
-    // Excel rounds to the two decimals of the style Comma, too; accounting formats are dc-oxh8w.64's.
-    let comma = calc_host::prepare_cell_style(book.host(), &[GridArea::cell(at(s, "A2"))], "Comma");
-    assert!(comma.unwrap_err().contains("dc-oxh8w.64"));
+    // Excel rounds to the two decimals of the style Comma, too.
+    let edits = calc_host::prepare_cell_style(book.host(), &[GridArea::cell(at(s, "A2"))], "Comma").unwrap();
+    assert!(book.dispatch(SkinIntent::Edit { edits }).accepted());
+    assert_eq!(held(&book, at(s, "A2")), 2.35);
     // Formats alone, pasted.
     let (mut book, s) = start(false);
     format(&mut book, at(s, "C1"), at(s, "C1"), "0.0");

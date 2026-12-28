@@ -69,17 +69,7 @@ const ERF_D: [u64; 6] = [
 
 /// One Horner evaluation with every product and sum stored to binary64, as `erf_approx` needs.
 fn stored_horner(coefficients: &[u64], t: f64) -> f64 {
-    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_mul};
-    let mut value = 0.0;
-    for (i, &bits) in coefficients.iter().enumerate().rev() {
-        let c = f64::from_bits(bits);
-        value = if i + 1 == coefficients.len() {
-            c
-        } else {
-            excel_x87_add(excel_x87_mul(value, t), c)
-        };
-    }
-    value
+    crate::ported::excel_numeric::excel_stored_horner(t, coefficients.iter().copied().map(f64::from_bits))
 }
 
 /// The shared ERF body (ERF, ERF.PRECISE, the below-half ERFC complement and GAUSS's tiny

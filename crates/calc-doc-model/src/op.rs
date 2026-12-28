@@ -65,6 +65,11 @@ pub enum WorkbookOp {
         sheet: SheetId,
         controls: Vec<crate::FormControl>,
     },
+    /// The order of the sheet's drawing objects from the bottom to the top.
+    SetStacking {
+        sheet: SheetId,
+        order: Vec<crate::DrawnObject>,
+    },
     /// The sheet's sparkline groups (dc-zjsg.7).
     SetSparklines {
         sheet: SheetId,

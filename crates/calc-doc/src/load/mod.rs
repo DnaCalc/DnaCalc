@@ -76,6 +76,7 @@ pub use conditional::{
 pub use error::{CellError, LoadError};
 pub use geometry::{ColumnSpan, RowFormat, SheetGeometry, SheetView, SheetViewMode, SheetZooms};
 pub use manifest::LayoutWarning;
+pub use places::SheetPlaces;
 pub use validation::Validation;
 
 use crate::OpenedDocument;
@@ -232,6 +233,8 @@ pub struct SheetActiveXControl {
     /// Whether its class is loaded when the workbook opens.
     pub auto_load: bool,
     pub anchor: Option<ChartAnchor>,
+    /// How it follows its cells, as a drawing's `editAs` says it.
+    pub edit_as: Option<String>,
 }
 
 impl LoadedSheet {
@@ -458,6 +461,11 @@ impl LoadedSheet {
         self.styles
             .iter()
             .map(|(&(row, column), &style)| (row, column, style))
+    }
+
+    /// [`Self::explicit_styles`] of the rows from `first` to `last`.
+    pub fn explicit_styles_in_rows(&self, first: u32, last: u32) -> impl Iterator<Item = (u32, u32, u32)> + '_ {
+        self.styles.range((first, 0)..=(last, u32::MAX)).map(|(&(row, column), &style)| (row, column, style))
     }
 
     /// The cells whose explicit style index is not zero, in row-major order. A styled
@@ -3336,7 +3344,7 @@ impl LoadedWorkbook {
         let before = self.model().definitions().review_notes(sheet);
         if let Some((_, drawing)) = drawing {
             let xml = self.package.read_xml(drawing).map_err(|_| invalid())?;
-            crate::save::review::check_note_shapes(&xml, before, notes)
+            crate::save::review::check_note_shapes(&xml, before, notes).map(|_| ())
         } else if before.iter().any(|n| {
             !n.source
                 .as_ref()

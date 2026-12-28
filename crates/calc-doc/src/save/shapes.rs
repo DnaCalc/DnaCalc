@@ -732,7 +732,8 @@ fn object(shape: &Shape, remap: &Names, media: &MediaRels, stored: &StoredElemen
     } else {
         out.extend(
             format!(
-                "<xdr:sp macro={macro_name} textlink={link}><xdr:nvSpPr><xdr:cNvPr id=\"{id}\" name={name}{stated}{}</xdr:nvSpPr>",
+                "<xdr:sp macro={macro_name} textlink={link}{}><xdr:nvSpPr><xdr:cNvPr id=\"{id}\" name={name}{stated}{}</xdr:nvSpPr>",
+                if shape.locks_text { "" } else { " fLocksText=\"0\"" },
                 locks("cNvSpPr", if text_box { " txBox=\"1\"" } else { "" }, "spLocks", shape),
             )
             .as_bytes(),

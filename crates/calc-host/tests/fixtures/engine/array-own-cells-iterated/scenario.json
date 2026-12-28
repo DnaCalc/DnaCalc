@@ -1,0 +1,140 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "array-own-cells-iterated",
+ "shape": [
+  "array"
+ ],
+ "description": "The same with iteration on, five times.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Plain",
+    "cells": {
+     "A2": 1,
+     "A3": 2,
+     "A4": 4,
+     "A5": 8,
+     "B1": 10,
+     "D1": "=SUM(B2:B5)",
+     "D2": "=B4"
+    },
+    "arrays": [
+     [
+      "B2:B5",
+      "=B1:B4+A2:A5"
+     ]
+    ]
+   },
+   {
+    "name": "Self",
+    "cells": {
+     "A2": 1,
+     "A3": 2,
+     "A4": 4,
+     "A5": 8,
+     "B1": 10,
+     "D1": "=SUM(B2:B5)",
+     "D2": "=B4"
+    },
+    "arrays": [
+     [
+      "B2:B5",
+      "=B2:B5+A2:A5"
+     ]
+    ]
+   },
+   {
+    "name": "Total",
+    "cells": {
+     "A2": 1,
+     "A3": 2,
+     "A4": 4,
+     "A5": 8,
+     "B1": 10,
+     "D1": "=SUM(B2:B5)",
+     "D2": "=B4"
+    },
+    "arrays": [
+     [
+      "B2:B5",
+      "=SUM(B1:B4)+A2:A5"
+     ]
+    ]
+   },
+   {
+    "name": "Guard",
+    "cells": {
+     "A2": 1,
+     "A3": 2,
+     "A4": 4,
+     "A5": 8,
+     "B1": 10,
+     "D1": "=SUM(B2:B5)",
+     "D2": "=B4"
+    },
+    "arrays": [
+     [
+      "B2:B5",
+      "=IF(A2:A5>2,B1:B4,A2:A5)"
+     ]
+    ]
+   },
+   {
+    "name": "Offset",
+    "cells": {
+     "A2": 1,
+     "A3": 2,
+     "A4": 4,
+     "A5": 8,
+     "B1": 10,
+     "D1": "=SUM(B2:B5)",
+     "D2": "=B4"
+    },
+    "arrays": [
+     [
+      "B2:B5",
+      "=OFFSET(B2:B5,-1,0)+A2:A5"
+     ]
+    ]
+   }
+  ],
+  "iteration": [
+   true,
+   5,
+   0.001
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "Plain!A3",
+   6
+  ],
+  [
+   "set",
+   "Self!A3",
+   6
+  ],
+  [
+   "set",
+   "Total!A3",
+   6
+  ],
+  [
+   "set",
+   "Guard!A3",
+   6
+  ],
+  [
+   "set",
+   "Offset!A3",
+   6
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "calculate-full"
+  ]
+ ]
+}

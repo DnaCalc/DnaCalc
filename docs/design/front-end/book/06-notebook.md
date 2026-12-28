@@ -4,20 +4,76 @@ Clusters: `CL-06-01`–`CL-06-12` · Governing decisions: `D-06`, `D-12`, `D-23`
 
 ---
 
-## 6.1 Exact Jupyter Computation Chain with Pluto/Excel Live Reactivity (`CL-06-01`, `D-06`)
+## 6.1 A Notebook that Works Like Jupyter, on a Live Engine (`CL-06-01`, `D-06`)
 
-See [Pro 21 NC01 — Formula, result, next formula](http://127.0.0.1:8720/p21/notebook-compute.html#NC01) and [Pro 21 NC03 — Change one input; follow every result](http://127.0.0.1:8720/p21/notebook-compute.html#NC03).
+Rebuilt on 2026-12-28, after Govert's request for the look, feel and keys of Jupyter in VS Code. What this section says is
+what is built; the mockups [Pro 21 NC01](http://127.0.0.1:8720/p21/notebook-compute.html#NC01) and
+[Pro 21 NC03](http://127.0.0.1:8720/p21/notebook-compute.html#NC03) show the older drawing.
 
-Owner Ruling #6 (`D-06`) settles the Notebook's identity cleanly: **Notebook (`dna-view-notebook`, `Ctrl+Alt+3` / `Alt+Shift+3`) works strictly like Jupyter—an explicit computation chain where each written Excel formula sits visibly above its evaluated output, the next formula builds on that output by name or reference, and Markdown prose and cell-bound controls sit between the links of the chain** `[FRAMING-0009, FRAMING-0054, FRAMING-0056, FRAMING-0145, FRAMING-0171, P21-0014]`.
+### 6.1.1 A view of a spreadsheet, or a calculation app of its own
 
-1. **No separate Read Mode (`D-06`):** There is no Author-vs-Read mode toggle and no formula-hiding `"Reading density"` inside Notebook; `Read-only` is solely a file-open capability (`Capabilities.read_only`) when a file cannot be edited `[FRAMING-0171]`. When an author wants a polished executive write-up or dashboard that hides formulas (`NC07` use case), that presentation is a `dna.page/1` page built in **Forms maker** and viewed in **App** ([Part VIII](08-app.md)) `[FRAMING-0056, FRAMING-0171, D-06]`.
-2. **Pluto/Excel live dependency recalculation (no `[n]` run-order traps):** Unlike stateful Python kernels that drift out of order, every Notebook formula cell is a real Excel cell in `calc-host`'s dependency graph: editing any upstream formula or bound control (`Notebook!B2:B5`) immediately recalculates every downstream DataFrame, chart, and inline prose value in topological order with a brief green fresh underline—zero `"Run"` button required to clear stale cells (`R-18`) `[FRAMING-0148, P19-CARBON-0189, P21-0022]`. Reordering Notebook cells or switching to **Pipeline** layout changes reading presentation only and never alters calculation (`R-26`) `[P19-GPT-0256]`.
-3. **Jupyter Command Mode & Edit Mode (`SKIN_ARCHITECTURE.md §7.3`):**
-   - **`Enter`** on a focused cell enters **Edit Mode** (`dna-formula-ui` with `Ctrl+Space` completion, `FILTER(array, include, [if_empty])` signature help, `F4` anchoring, `F9` sub-eval, and range pointing) `[P21-0022]`.
-   - **`Esc` in Edit Mode transitions to Command Mode while holding any unrun formula edit as a session-local held draft** (`"Edited · not run"`, keeping the prior committed value visibly labelled beneath and withholding downstream claims if incomplete; `Revert cell` discards the held draft, while `Esc` inside Classic/Bridge/prose editors restores the committed text) `[P21-0023]`.
-   - **Text and new formulas (built 2026-12-23):** an open Markdown cell has the keyboard at once. `Shift+Enter` keeps the text and goes on, `Ctrl+Enter` and `Esc` keep it and stay, `Alt+Enter` opens a cell below, and only `Cancel` drops what was typed. A new formula opens where its cell will be, and `Name = formula` names its result.
-   - **`Shift+Enter`** commits & advances/appends, **`Ctrl+Enter`** commits in place, **`Alt+Enter`** commits & inserts below (or inserts newline inside multi-line `LET` when editing text), and **`Run All Drafts`** commits all held drafts as per-unit history steps.
-   - **Command Mode keys (`jupyter` layer):** `J`/`K` or `Up`/`Down` navigate cells; `A`/`B` insert above/below; `M`/`Y` switch Markdown prose vs formula cell; `D D` deletes; `C`/`X`/`V` copy/cut/paste cells; `O` folds output; `L` toggles line numbers; `/` opens the block inserter; `Alt+Up`/`Down` reorder (`Alt+P` toggles `Vertical` <-> `Pipeline`) `[P19-NEON-0052]`.
+It is both, and the two halves are kept apart by what a cell of the Notebook *is*:
+
+| | The Notebook's own cell | A linked worksheet cell |
+|---|---|---|
+| Made by | typing in the Notebook | **Start with selected cells**, or a draft from the workbook |
+| Known by | its name (`Flights`), or nothing | its address (`Budget!B4`), and the label to its left |
+| Where it is kept | on a worksheet of the Notebook, hidden until the person ticks it | where it always was |
+| Edited as | a cell of a notebook: name, `=` and formula in one text | the worksheet cell, with arrow keys that point at cells |
+| Deleting it | clears the cell | only takes it off the page |
+
+Somebody who starts in an empty Notebook never meets an address, a sheet or a grid, and still gets a workbook that Excel opens. Somebody
+who comes from a model sees that model's cells. Addresses, **Show in the grid** and the tick for the hidden worksheet are in the side
+panel, so the worksheet is one press away and never in the way.
+
+**The Name Box and the formula bar are not shown over the Notebook.** They follow the worksheet's selection, so what was typed in the
+bar went to a cell that nobody could see. A view says this with `ViewLayout.own_entry`; the bar stays over views in which the selection
+of the worksheet is what the person works on.
+
+### 6.1.2 What was taken from Jupyter, and what was not
+
+Taken, from Jupyter as VS Code shows it:
+
+- One column of cells. A chosen cell has a blue bar at the left; an open one has a border round its text as well. Nothing moves when a
+  cell is chosen: its buttons lie over the top edge and hold no space of their own.
+- **+ Formula** and **+ Text** between two cells, and always after the last. There is room to scroll the last cell up.
+- Two modes with Jupyter's keys. `Enter` opens a cell and `Esc` leaves it. `Shift+Enter` runs and goes on (after the last cell it opens a
+  new one), `Ctrl+Enter` runs, `Alt+Enter` runs and opens a cell below. In an open cell `Enter` starts a new line.
+- Between cells: `A` and `B` add above and below, `M` and `Y` make text or a formula, `J`, `K` and the arrows choose, `D` `D` deletes, `C`,
+  `X`, `V` and `Shift+V` copy, cut and paste, `Z` and `Shift+Z` undo and redo, `O` folds the result, `L` shows line numbers, `H` shows the
+  help panel. Keys pressed while a change is on its way wait for it, so quick typing loses nothing.
+
+Not taken:
+
+- **Run numbers (`[3]`), stale results, Restart and Run all.** People's strongest complaint about notebooks is state that no longer
+  matches the page. Every formula cell here is a real workbook cell, so a change reaches everything that reads it at once, in any order on
+  the page. The run button shows only on a cell with text that has not been run (`R-18`, `R-26`).
+- **Code that runs only when asked, as the first sight of an answer.** A line under the open cell shows the result while the formula is
+  typed. This is why a plain `Enter` can be a new line and still leave nothing unanswered.
+
+### 6.1.3 What only this engine can show
+
+- **Live result while typing**, calculated by the engine without entering anything (`EvaluateDraftPart`).
+- **Names for results.** `Flights = 4 * 850` names its result; the name before a cell can be typed over, and formulas that read it follow.
+- **Reads and read by.** The cells that the chosen one reads, and those that read it, are marked in the gutter and listed in the panel.
+- **A press on another result** writes its name into the open formula where a reference can stand.
+- **A short glow** on each result that a change reached.
+- **Parts** shows each part of a formula with its value, and `F9` works out the marked part.
+- Arrays with rows and sorting, sliders, dropdowns and charts of the workbook, and text with live values (`{=Total}`).
+
+### 6.1.4 Unrun text
+
+`Esc` in a cell with changed text keeps the text as "not run yet": for a formula beside its earlier result, for a new cell as a cell without
+a result. The text is saved with a new cell. **Revert cell** throws a change away. A formula that the workbook refuses comes back into its open
+cell with the reason in the status bar `[P21-0023]`.
+
+There is no separate Read mode (`D-06`). A page that hides its formulas is an App ([Part VIII](08-app.md)).
+
+### 6.1.5 The help panel
+
+**Keys and help** (`H`, and a button in the toolbar) opens a panel that a person can move or close. It is open the first time in a wide
+window. It has buttons that insert each kind of cell, what the chosen cell reads and is read by, and the keys. The keys between cells are
+commands, so a press on a line does what the key does, and a key that was changed in the settings shows as changed.
 
 ---
 
@@ -25,21 +81,21 @@ Owner Ruling #6 (`D-06`) settles the Notebook's identity cleanly: **Notebook (`d
 
 See [Pro 21 NC02 — Write the formula; name its result](http://127.0.0.1:8720/p21/notebook-compute.html#NC02), [Pro 21 NC05 — A function is a workbook name](http://127.0.0.1:8720/p21/notebook-compute.html#NC05), and [Pro 21 NC06 — A spill conflict, made concrete](http://127.0.0.1:8720/p21/notebook-compute.html#NC06).
 
-### 6.2.1 Non-Mutating First-Run Card (`CL-06-02`, `D-55`, `R-20`, `R-43`)
+### 6.2.1 The Empty Notebook (`CL-06-02`, `D-55`, `R-20`, `R-43`)
 
-Carrying forward legacy Flow keyboard ergonomics without legacy host coupling `[FRAMING-0074]`, opening Notebook on a workbook with no saved `notebook` declaration in `urn:dnacalc:views:v1` never silently dumps 40 sheets onto the stage; instead it shows a lightweight, non-mutating **First-Run Card** (`<=400 ms` on small cast workbooks, leaving `Stamp.model` unchanged and Mast state `saved`) offering three direct choices `[P19-FABLE-0053, P19-FABLE-0455, P19-GPT-0015, P19-NEON-0028, P19-NEON-0210, P21-0036, D-55]`:
+A workbook without a Notebook shows one open cell, ready to be typed in. Looking at it changes nothing in the workbook: the hidden
+worksheet is made when the first formula runs. Below the cell are two other ways to begin `[P19-FABLE-0053, P21-0036, D-55]`:
 
-1. **`Start with selected cells`** (e.g., `Add selected result Summary!B7` or `Insert linked table Monthly!B8:M11`) `[P19-GPT-0015, P21-0036]`.
-2. **`Draft from workbook structure`** (`By sheet` or `Conclusions first`, with a `Why these?` evidence link and explicit sheet/output subset picker on large workbooks like `Inherited`) `[P19-FABLE-0053, P19-NEON-0052]`.
-3. **`Blank notebook`** (allocating the hidden worksheet `Notebook` on the first authored formula commit) `[P19-FABLE-0053, P19-NEON-0028]`.
+1. **Start with selected cells**, for example a result such as `Summary!B7`, with what it reads.
+2. **Draft from workbook structure**, a proposal that is kept or left.
 
 ### 6.2.2 Owned vs. Referenced Cells and Column-Lane Backing Sheet (`CL-06-03`, `CL-06-04`, `D-56`, `R-22`)
 
 Every computing cell in Notebook is a real Excel cell (`R-22`—zero floating non-Excel math) `[P19-NEON-0212]`:
 
 - **Single-anchor dynamic arrays by default (`D-56`):** Newly authored Notebook computation steps (`NC01`–`NC05`: `FILTER` -> `GROUPBY` -> `PIVOTBY` -> `SORTBY` -> chart -> `LET`) are single-anchor dynamic-array or scalar cells (`FRAMING-0146`, `P21-0035`), while existing multi-cell relative runs linked from sheets like `Budget!Monthly!B8:M8` render as unified **Run Cards** whose edits pass through the Preview Seam as one atomic step (`D-56`). Missing `if_empty` on `FILTER` produces real Excel `#CALC!`, propagated cleanly via explicit `IF(ISERROR($A$10),$A$10,...)` guards so zero stale prior tables or charts remain visible `[P21-0025]`.
-- **Scalar zone + vertical array column lanes (`Placement`, `NC06`):** On the backing sheet (hidden, and shown with a tick in the Notebook; `Sales!Notebook`), `Placement` allocates bound inputs in `B2:B6`, scalar formulas above row 10 (`J2`, `J5`), notes in column `Y`, and dynamic-array spills in **separate vertical column lanes** starting at row 10 separated by spacer columns (`A:G` `scopeOrders`, `J:K` `byRegion`, `M:N` `byMonth`, `Q:R` `rankedOrders`, `U:V` `chartData`) so downward spill growth across 25,000 rows never collides `[P21-0017]`. Opening Classic side-by-side (`Ctrl+Alt+0`, `NC06`) outlines each worksheet anchor mapped 1:1 to its Notebook cell `[P21-0033]`.
-- **Output naming & jump-to-producer (`NC01`, `NC02`):** Each output chip binds to a workbook Defined Name (`scopeOrders =Notebook!$A$10#`); clicking the chip renames it with Excel syntax/conflict validation and atomic downstream reference updates (`ModelChange::RenameName`) while keeping the cell anchor fixed, and clicking any Defined Name in a later formula or prose jumps straight to its producing cell `[FRAMING-0147, P21-0018, P21-0019]`.
+- **Scalar zone + vertical array column lanes (`Placement`, `NC06`):** The result's shape decides where a new formula goes, so nobody is asked. When a changed formula no longer fits its place, it moves and keeps its name. On the backing sheet (hidden, and shown with a tick in the Notebook; `Sales!Notebook`), `Placement` allocates bound inputs in `B2:B6`, scalar formulas above row 10 (`J2`, `J5`), notes in column `Y`, and dynamic-array spills in **separate vertical column lanes** starting at row 10 separated by spacer columns (`A:G` `scopeOrders`, `J:K` `byRegion`, `M:N` `byMonth`, `Q:R` `rankedOrders`, `U:V` `chartData`) so downward spill growth across 25,000 rows never collides `[P21-0017]`. Opening Classic side-by-side (`Ctrl+Alt+0`, `NC06`) outlines each worksheet anchor mapped 1:1 to its Notebook cell `[P21-0033]`.
+- **Output naming & jump-to-producer (`NC01`, `NC02`):** Each output name binds to a workbook Defined Name (`scopeOrders =Notebook!$A$10#`); typing over the name before a cell renames it with Excel syntax/conflict validation and atomic downstream reference updates (`ModelChange::RenameName`) while keeping the cell anchor fixed, and clicking any Defined Name in a later formula or prose jumps straight to its producing cell `[FRAMING-0147, P21-0018, P21-0019]`.
 - **Reusable `=LAMBDA(...)` function cells (`CL-06-05`, `NC05`):** Defining `MarginPct =LAMBDA(revenue,cost,IF(revenue=0,0,(revenue-cost)/revenue))` creates a workbook-scoped Defined Name rendered as a distinct **Function Cell** displaying its callable signature (`MarginPct(revenue, cost)`) rather than a fake scalar from an uncalled sheet cell, callable from any sheet `[FRAMING-0149, P21-0030]`.
 
 ---
@@ -51,7 +107,7 @@ See [Pro 21 N01 — Complete-scope data frame](http://127.0.0.1:8720/p21/noteboo
 1. **Windowed `DataFrame` & `View only` vs. `Changes the Table…` (`CL-06-06`, `D-57`, `R-20`, `R-44`):** Tables and dynamic arrays render with column types, sticky headers/totals, and a compact virtualised row window (`20` rows default, expandable to `200`/page) explicitly badged `"Showing 1–20 of 4,147 rows"`, while `FILTER`, `GROUPBY`, `PIVOTBY` (retaining its real month-header spill row without inventing extra months), `SORTBY`, `Find`, and aggregates evaluate across **all 25,000 source rows** `[FRAMING-0139, P19-CARBON-0191, P19-FABLE-0456, P21-0016, P21-0020]`. Column sort/filter clicks default to explicitly badged **`View only`** (`Rows` query—leaving Excel Table row order and positional references untouched), with a segregated **`Changes the Table…`** menu action that previews affected row shifts and commits with full Undo (`D-57`) `[P21-0039, P21-0040, D-57]`.
 2. **Markdown `RichProse`, live `{=Name}` chips, controls, & shared RTD (`CL-06-07`, `R-21`, `R-27`, `R-45`):** Prose cells (`Source Serif 4`, 68 ch) embed live cell quotations inserted via `=` or `Insert value` (`{=Inputs!B3}`, formatted with the source cell's number format and showing a source link on focus; typing arithmetic inside prose offers to allocate a backing cell instead) `[FRAMING-0150, P19-FABLE-0055, P19-FABLE-0457, P19-GPT-0016, P19-GPT-0257, P19-NEON-0029, P19-NEON-0211]`. Inline controls (dropdowns, date-range sliders `Notebook!B2:B5`) write directly to ordinary cells, and live RTD cells (`Report!E2` `LARK` feeding `Notebook!J5`) share one subscription stream with Inspector (`I02`), clean up observers on navigation, and mark valuations `stale`/unavailable during feed outages without touching historical order totals `[P21-0024, P21-0027, P21-0029, P21-0041]`.
 3. **Honest `#SPILL!` obstruction & 1-step relocation (`CL-06-08`, `R-29`, `NC06`, `S05`):** Calculation never triggers hidden sheet edits: if a growing `FILTER` hits an obstructing cell (`A16` in `NC06`, or `Summary!A21` blocking `A20` in `S05`), `#SPILL!` appears honestly and the Notebook offers previewed, undoable 1-step repairs—relocating only the obstructing cell/name (`reviewNote` `A16 -> Y10`, disabled if `Y10` is occupied) or relocating the array lane via Excel cut-and-paste `[P19-GPT-0018, P19-GPT-0259, P21-0031, P21-0032]`.
-4. **Read-only Formula Lens & inline Live Tree extension (`CL-06-09`, `NC04`, `R-5`–`R-7`, `C-9`):** Formula Lens (`Alt+Shift+L`) displays readable terms alongside exact syntax without rewriting formulas or collapsing `RAND()+RAND()` (`Push-back #3`), while any `LET` or nested formula cell expands an inline **Live Tree** (`dnakode.live-tree` extension, `NC04`) showing each binding's current value, explicitly labelled `Formula parts` (first `Expression structure`) rather than execution order `[FRAMING-0152, P19-GPT-0090, P19-GPT-0235, P19-GPT-0236, P19-GPT-0237, P19-GPT-0308, P21-0026, P21-0038]`.
+4. **Read-only Formula Lens & inline Live Tree extension (`CL-06-09`, `NC04`, `R-5`–`R-7`, `C-9`):** Formula Lens (`Alt+Shift+L`) displays readable terms alongside exact syntax without rewriting formulas or collapsing `RAND()+RAND()` (`Push-back #3`), while any `LET` or nested formula cell expands an inline **Live Tree** (`dnakode.live-tree` extension, `NC04`) showing each binding's current value, explicitly labelled `Formula parts` (the button says `Parts`) rather than execution order `[FRAMING-0152, P19-GPT-0090, P19-GPT-0235, P19-GPT-0236, P19-GPT-0237, P19-GPT-0308, P21-0026, P21-0038]`.
 
 ---
 

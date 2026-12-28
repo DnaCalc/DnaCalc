@@ -429,7 +429,8 @@ pub(crate) fn view(parts: Parts) -> AnyView {
     view! {
         <div class="fx-wrap">
             <div class="dna-fe-workbench fx-bench" data-skin0="bench" data-tab=move || tab.get().key()
-                class:fx-docked=docked node_ref=workbench on:focusout=leave_workbench on:keydown=f9_on_bench>
+                class:fx-docked=docked node_ref=workbench on:focusout=leave_workbench on:keydown=f9_on_bench
+                on:mousedown=dna_kit::mac::pressed_button_takes_focus>
                 <div class="fx-main">
                     {crate::rail::context_bar(bench, open)}
                     {caption}

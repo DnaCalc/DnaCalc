@@ -1,0 +1,52 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-sortpass-hidden",
+  "shape": [
+    "sortpass"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.range.sort",
+    "section": "Range.Sort",
+    "statement": "The sort key identifies the field that determines row order. Order and header handling are separate parameters."
+  },
+  "description": "Hide a row by hand before reversing the order. Read the first label and both subtotal codes before revealing the row.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Key",
+          "B1": "Label",
+          "A2": 1,
+          "A3": 2,
+          "A4": 3,
+          "A5": 4,
+          "B2": "a",
+          "B3": "b",
+          "B4": "c",
+          "B5": "d",
+          "H1": "=H1+1",
+          "E1": "=B2",
+          "E2": "=SUBTOTAL(9,A2:A5)",
+          "E3": "=SUBTOTAL(109,A2:A5)",
+          "E4": "=B3"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.000001
+    ]
+  },
+  "steps": [
+    ["hide-rows","Grid",3,1],
+    ["sort","Grid!A1:B5",1,"desc",true],
+    ["sort","Grid!A1:B5",1,"desc",true],
+    ["sort","Grid!A1:B5",1,"asc",true],
+    ["show-rows","Grid",3,1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

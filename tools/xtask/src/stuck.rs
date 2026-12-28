@@ -65,10 +65,13 @@ fn running() -> Vec<Running> {
 }
 
 /// What every thread of the program is doing, where the machine has a tool that tells.
-fn stacks(id: u32) -> String {
-    let id = id.to_string();
+fn stacks(test: &Running) -> String {
+    let id = test.id.to_string();
     if cfg!(windows) {
-        said(Command::new(r"C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe").args(["-pv", "-p", &id, "-lines", "-c", "~*kc 60; q"]))
+        // The names of our functions are in the file beside the program.
+        let program = test.command.trim_start_matches('"').split(".exe").next().unwrap_or("");
+        let symbols = Path::new(program).parent().unwrap_or(Path::new("."));
+        said(Command::new(r"C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe").arg("-y").arg(symbols).args(["-pv", "-p", &id, "-lines", "-c", "~*kc 60; q"]))
     } else if cfg!(target_os = "macos") {
         said(Command::new("sample").args([&id, "2"]))
     } else {
@@ -102,7 +105,7 @@ pub fn wait(child: &mut Child, log: &Path, file: &mut File, quiet: Duration) -> 
             let started = below(&running(), child.id());
             for test in started.iter().filter(|one| is_test(one)) {
                 writeln!(file, "STUCK {} wrote nothing for {} minutes. It started {:?}", test.command, quiet.as_secs() / 60, below(&started, test.id))?;
-                writeln!(file, "{}", stacks(test.id))?;
+                writeln!(file, "{}", stacks(test))?;
                 stop(test.id);
             }
             since = Instant::now();

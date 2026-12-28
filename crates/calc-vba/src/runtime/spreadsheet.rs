@@ -272,6 +272,8 @@ pub(crate) fn worksheet_function_call_active() -> bool {
 /// `Send + Sync`) and forwards non-DNA COM references to Windows COM when enabled.
 pub(crate) struct SpreadsheetHost {
     base: Arc<dyn HostServices>,
+    /// What `SaveSetting` writes in a project that has no way to the person's settings: Guarded, or on a page.
+    own_settings: Option<Arc<dyn HostServices>>,
     #[cfg(not(target_arch = "wasm32"))]
     native_local: Option<Arc<dyn HostServices>>,
     /// Whether `base` came from a mounted [`crate::files::FileSession`].
@@ -436,6 +438,10 @@ impl SpreadsheetHost {
                 .then(crate::files::native_local_host),
             detached_workbooks,
             base,
+            own_settings: (cfg!(target_arch = "wasm32") || context.policy() == Some(crate::policy::PolicyMode::Safe)).then(|| {
+                let policy = HostPolicy { deterministic_mode: true, ..HostPolicy::default() };
+                HostBuilder::new().profile(HalProfileId::Linux).policy(policy).build()
+            }),
             has_mounted_files,
             model_id,
             external_model,
@@ -457,6 +463,9 @@ impl SpreadsheetHost {
     }
 
     fn settings(&self) -> &dyn ProcessEnvHal {
+        if let Some(own) = &self.own_settings {
+            return own.process();
+        }
         // The Linux settings store already serves mounted VBA sessions. Use it for hosted
         // workbooks too. The enclosing PolicyHost still mediates each settings operation.
         #[cfg(target_os = "linux")]

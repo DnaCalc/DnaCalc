@@ -663,6 +663,37 @@ End Sub
     std::fs::remove_dir_all(&directory).unwrap();
 }
 
+/// A Guarded project keeps settings of its own: it reads what it saved, and nothing reaches the person's settings.
+#[test]
+fn a_guarded_macro_has_settings_of_its_own() {
+    let directory = PathBuf::from(temp("guarded-settings"));
+    std::fs::create_dir_all(&directory).unwrap();
+    let book = dialog_workbook(
+        "guarded-settings.xlsm",
+        r#"
+Public Function KeepSettings() As String
+    Dim All As Variant
+    KeepSettings = GetSetting("DnaCalc Guarded", "Form", "Port", "1")
+    SaveSetting "DnaCalc Guarded", "Form", "Port", "7"
+    SaveSetting "DnaCalc Guarded", "Form", "Baud", "9600"
+    All = GetAllSettings("DnaCalc Guarded", "Form")
+    KeepSettings = KeepSettings & "," & GetSetting("DnaCalc Guarded", "Form", "Port", "1") & "," & UBound(All) & "," & All(1, 1)
+    DeleteSetting "DnaCalc Guarded", "Form"
+    KeepSettings = KeepSettings & "," & GetSetting("DnaCalc Guarded", "Form", "Port", "gone")
+End Function
+"#,
+    );
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_dnacalc"))
+        .env("HOME", &directory).env("XDG_CONFIG_HOME", directory.join("config"))
+        .args(["run", &book, "--macro", "KeepSettings", "--macro-level", "guarded", "--json"])
+        .output()
+        .unwrap();
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["result"]["value"], "1,7,1,9600,gone", "{report}");
+    assert!(!directory.join("config").exists());
+    std::fs::remove_dir_all(&directory).unwrap();
+}
+
 #[test]
 fn office_custom_functions_run_recalculate_and_diff() {
     let book = dialog_workbook(
@@ -2116,12 +2147,12 @@ End Function
     std::fs::remove_file(&planted).unwrap();
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "support/native_addin.rs"]
 mod native_addin;
 
 /// Native-only: compiles a C add-in and verifies a recalculated file cache.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn recalc_save_replaces_an_old_native_addin_cache() {
     use calc_doc::model::value::{CellKey, ExcelText, WorksheetErrorCode};
@@ -2169,7 +2200,7 @@ fn recalc_save_replaces_an_old_native_addin_cache() {
 }
 
 /// Native-only: compiles a C add-in and invokes it from an authored workbook.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn cli_loads_a_native_addin_only_unguarded() {
     let path = native_addin::build();
@@ -2218,7 +2249,7 @@ End Sub"#,
         report["error"]
             .as_str()
             .unwrap()
-            .contains("built again for Linux")
+            .contains(if cfg!(target_os = "macos") { "built again for the Mac" } else { "built again for Linux" })
     );
 
     let (_, code, text) = dnacalc(&[
@@ -3025,7 +3056,7 @@ fn print_goes_past_the_limits_of_the_preview() {
 }
 
 /// Native-only: compiles a C API add-in for Linux and runs its command by the program's own route.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn a_native_add_ins_command_writes_the_workbook_and_its_file() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

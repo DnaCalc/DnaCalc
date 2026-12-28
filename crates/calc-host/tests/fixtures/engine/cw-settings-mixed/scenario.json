@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-settings-mixed",
+  "shape": [
+    "settings"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://decisionmodels.com/calcsecretse.htm",
+    "section": "Controlling Excel calculation",
+    "statement": "Calculation mode, iteration, maximum iterations and maximum change are Excel calculation settings. Manual mode permits explicit calculation requests."
+  },
+  "description": "Combine different calculation settings with a second, converging loop. Compare the fixed-size increment and the halved residual.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "H1": "=H1+1",
+          "A1": "=(A1+8)/2",
+          "B1": "=8-A1"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.000001
+    ]
+  },
+  "steps": [
+    ["max-change",0.25],
+    ["max-iterations",4],
+    ["max-iterations",4],
+    ["max-change",0.25],
+    ["max-iterations",1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

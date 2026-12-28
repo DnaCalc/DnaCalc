@@ -1,0 +1,49 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "transposed-whole-lines",
+ "shape": [
+  "transposed"
+ ],
+ "description": "Copies pasted transposed whose formulas read whole columns or rows.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Grid",
+    "cells": {
+     "A1": 1,
+     "A2": 2,
+     "B1": 3,
+     "B2": 4,
+     "H3": "=SUM(A:B)",
+     "H4": "=SUM(A:$B)",
+     "H5": "=SUM($A:$B)",
+     "I3": "=SUM(1:2)",
+     "I4": "=SUM($1:$2)",
+     "I5": "=SUM(1:$2)",
+     "J3": "=SUM(A1:B2)",
+     "J4": "=SUM(Other!A:A)",
+     "J5": "=SUM(A1,B:B)"
+    }
+   },
+   {
+    "name": "Other",
+    "cells": {
+     "A1": 9,
+     "B1": 11
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "paste-transposed",
+   "Grid!H3:J5",
+   "Grid!M10"
+  ],
+  [
+   "paste-transposed",
+   "Grid!H3:J5",
+   "Other!M10"
+  ]
+ ]
+}

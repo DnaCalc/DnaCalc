@@ -236,7 +236,8 @@ impl WorkbookAutomation {
             let named = call.member.name == "Item" && call.arg(0).as_text().is_some_and(|name| name.eq_ignore_ascii_case("Ribbon"));
             return named.then(|| Ok(AutoValue::Object(bars.ribbon())));
         }
-        if *target != bars.ribbon() || call.member.invoke != InvokeKind::Get {
+        let control = CommandBars::is_ribbon_control(target);
+        if !control && *target != bars.ribbon() || call.member.invoke != InvokeKind::Get {
             return None;
         }
         let ribbon = &self.runtime().app.ribbon;
@@ -245,6 +246,7 @@ impl WorkbookAutomation {
             // In pixels, as the window of the machine that Excel was asked on had them.
             "Width" => AutoValue::I4(1424),
             "Height" => AutoValue::I4(if ribbon.line.get() { 21 } else if ribbon.folded.get() { 78 } else { 178 }),
+            _ if control => return None,
             "Protection" => AutoValue::I4(63),
             "RowIndex" => AutoValue::I4(1),
             "Left" | "Top" => AutoValue::I4(0),

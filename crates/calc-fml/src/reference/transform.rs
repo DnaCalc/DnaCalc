@@ -190,6 +190,15 @@ impl StructuralEdit {
         }
     }
 
+    /// Whether a cut puts something else in the cell `at`.
+    pub fn overwrites(&self, at: CellKey) -> bool {
+        let Self::MoveCells { area, to, .. } = self else { return false };
+        !area.contains(at)
+            && at.sheet() == to.sheet()
+            && at.row().checked_sub(to.row()).is_some_and(|row| row < area.row_count())
+            && at.column().checked_sub(to.column()).is_some_and(|column| column < area.column_count())
+    }
+
     /// The cell `at` moves to; `None` when the edit deletes it (its row, its column or its sheet)
     /// or pushes it off the grid.
     pub fn cell(&self, at: CellKey) -> Option<CellKey> {
@@ -535,6 +544,34 @@ pub fn transform_name_for_workbook(
 ) -> Option<String> {
     let a1 = CellKey::new(sheet, 1, 1).expect("A1 lies on the grid");
     transform(text, a1, moving, catalog, true, Some(qualify))
+}
+
+/// The formula `text` (without `=`) with the worksheet of the cell `at`, named `sheet`, in front of each reference that
+/// names none: what a name refers to when it is given `=$A$1`. `None` when nothing changes.
+pub fn with_own_sheet(text: &str, at: CellKey, sheet: &str, catalog: &dyn ReferenceCatalog) -> Option<String> {
+    let source = format!("={text}");
+    let tree = crate::parse_formula(&source);
+    if !tree.diagnostics().is_empty() {
+        return None;
+    }
+    let mut units: Vec<u16> = source.encode_utf16().collect();
+    let mut places: Vec<usize> = bind_references(&tree, ReferenceNotation::A1, FormulaAnchor::new(at), catalog)
+        .into_iter()
+        .filter(|site| !site.structured && !site.this_row)
+        .filter(|site| site.binding.as_ref().is_ok_and(|operand| matches!(operand.sheet, SheetTarget::Anchor)))
+        .filter(|site| !units[site.span.start..site.span.end()].contains(&u16::from(b'!')))
+        .map(|site| site.span.start)
+        .collect();
+    places.sort_unstable();
+    places.dedup();
+    if places.is_empty() {
+        return None;
+    }
+    let qualifier: Vec<u16> = sheet_qualifier(sheet).encode_utf16().collect();
+    for place in places.into_iter().rev() {
+        units.splice(place..place, qualifier.iter().copied());
+    }
+    String::from_utf16(&units[1..]).ok()
 }
 
 /// `Sheet!` as a qualifier needs it; the name of a sheet of another workbook has it in front: `[1]Sheet`, `[Book2.xlsx]Sheet`.
@@ -1342,6 +1379,13 @@ pub fn relocated(text: &str, from: CellKey, to: CellKey, catalog: &dyn Reference
     convert_notation_impl(text, (from, to), a1, a1, None, catalog, Placing::Formula)
 }
 
+/// [`relocated`] for a formula that a sort moves: a reference that names a sheet, its own too, stays as it is
+/// (Excel 16.0.20729: `=Other!A1` sorted from row 1 to row 3 is still `=Other!A1`).
+pub fn relocated_sorted(text: &str, from: CellKey, to: CellKey, catalog: &dyn ReferenceCatalog) -> Option<String> {
+    let a1 = ReferenceNotation::A1;
+    convert_notation_impl(text, (from, to), a1, a1, None, catalog, Placing::Sorted)
+}
+
 /// [`relocated`] for a copy of the cells `source` that is pasted transposed: a relative reference keeps its distance
 /// from the formula with rows and columns exchanged, `=F1*2` in F2 pasted at C3 is `=B3*2`. One with a `$` stays as it
 /// is unless it reads some of the copied cells, which it then follows: `=SUM($G$9:$I$10)` in J10 of H9:J12 is
@@ -1446,6 +1490,8 @@ enum Placing {
     /// A formula's: an offset that leaves the grid is `#REF!`, and a reference that does not
     /// bind is left as written.
     Formula,
+    /// The same, except that a reference that names a sheet stays ([`relocated_sorted`]).
+    Sorted,
     /// The same with rows and columns exchanged ([`relocated_transposed`]), for a copy of these cells.
     Transposed(GridArea),
     /// A defined name's: offsets wrap round the grid's edge, and a reference that does not bind
@@ -1503,6 +1549,9 @@ fn convert_notation_impl(
             continue;
         }
         let (qualifier, selector) = if site.structured { split_table_qualifier(&written) } else { split_qualifier(&written) };
+        if placing == Placing::Sorted && !site.structured && !qualifier.is_empty() {
+            continue;
+        }
         // A table selector keeps its authored membership and current-row semantics
         // through a copy. Converting its bound area would freeze it to old cells.
         if super::structured::is_selector(selector)

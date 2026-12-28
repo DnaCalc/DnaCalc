@@ -54,6 +54,13 @@ const INPUT_METHODS: [&str; 11] = [
     "noControl", "on", "off", "disabled", "hiragana", "fullKatakana", "halfKatakana", "fullAlpha", "halfAlpha", "fullHangul", "halfHangul",
 ];
 
+/// A rule is neither made nor changed on a sheet with protected contents, also in open cells and with UserInterfaceOnly;
+/// deleting it is free (Excel 16.0.20729).
+fn validation_open(session: &HostSession, range: &ReferenceLike) -> Result<(), AutoError> {
+    let held = session.host().held_protection(range.sheet()).is_some_and(|held| held.contents);
+    if held { Err(refused()) } else { Ok(()) }
+}
+
 impl WorkbookAutomation {
     pub(super) fn register_range_rules(handlers: &mut Handlers<Self>) {
         use InvokeKind::{Get, Method, Put};
@@ -68,8 +75,7 @@ impl WorkbookAutomation {
         handlers.on("Validation", "Modify", Method, Self::validation_modify);
         handlers.on("Validation", "Delete", Method, |m, t, c| {
             no_args(c)?;
-            m.edit_range(t, c, |model, session, range| {
-                model.guard_locked(session, range)?;
+            m.edit_range(t, c, |_, session, range| {
                 crate::copy_metadata::prepare_clear_validations(session.host(), range)
                     .map_err(|why| AutoError::not_modelled(format!("Validation.Delete: {why}"), RANGES))
             })
@@ -101,7 +107,11 @@ impl WorkbookAutomation {
         flags!("IgnoreBlank", allow_blank; "InCellDropdown", in_cell_dropdown; "ShowError", show_error; "ShowInput", show_input);
         macro_rules! texts { ($($member:literal, $field:ident, $most:literal);*) => {$(
             handlers.on("Validation", $member, Get, |m, t, c| {
-                m.validation(t, c, |rule| AutoValue::text(rule.$field.as_deref().unwrap_or_default()))
+                // Empty where no rule stands (Excel 16.0.20729).
+                match m.validation(t, c, |rule| AutoValue::text(rule.$field.as_deref().unwrap_or_default())) {
+                    Err(error) if error == refused() => Ok(AutoValue::text("")),
+                    answer => answer,
+                }
             });
             handlers.on("Validation", $member, Put, |m, t, c| {
                 let text = text_arg(c.arg(0))?;
@@ -215,6 +225,10 @@ impl WorkbookAutomation {
             m.with_range(t, |access, _, range, _| {
                 let at = range.areas()[0].first();
                 let host = Self::session_of(access, c)?.host();
+                // Only a text has one: a number and the text of a formula give an empty text (Excel 16.0.20729).
+                if !matches!(host.model().cell(at), Some(calc_doc_model::CellInput::Text(_))) {
+                    return Ok(AutoValue::text(""));
+                }
                 let page = crate::project(host, &ProjectionRequest { cells: vec![at] })
                     .map_err(|why| AutoError::not_modelled(format!("Hyperlink.TextToDisplay: {why}"), RANGES))?;
                 Ok(AutoValue::text(&Self::text_in_width(host, &page.cells()[0], at, None)?))
@@ -222,8 +236,11 @@ impl WorkbookAutomation {
         });
         handlers.on("Hyperlink", "TextToDisplay", Put, |m, t, c| {
             let text = text_arg(c.arg(0))?;
-            m.edit_range(t, c, |model, session, range| {
-                model.guard_locked(session, range)?;
+            m.edit_range(t, c, |_, session, range| {
+                // A locked cell keeps its content without an error, with UserInterfaceOnly too (Excel 16.0.20729).
+                if locked_in_place(session, range)? {
+                    return Ok(Vec::new());
+                }
                 cell_text(session, range.areas()[0].first(), &text)
             })
         });
@@ -261,7 +278,7 @@ impl WorkbookAutomation {
         })
     }
 
-    /// The validation of the range: the one that covers it all. Without one every member is 1004.
+    /// The validation of the range: the one that covers it all. Without one every member but the texts is 1004.
     fn validation(&self, target: &ObjectRef, call: &Call<'_>, read: impl Fn(&Validation) -> AutoValue) -> Reply {
         no_args(call)?;
         self.with_range(target, |access, _, range, _| {
@@ -288,8 +305,8 @@ impl WorkbookAutomation {
         call: &Call<'_>,
         change: impl Fn(&HostSession, &mut Validation) -> Result<(), AutoError>,
     ) -> Reply {
-        self.edit_range(target, call, |model, session, range| {
-            model.guard_locked(session, range)?;
+        self.edit_range(target, call, |_, session, range| {
+            validation_open(session, range)?;
             let sheet = range.sheet();
             let rules = session.host().model().definitions().validations(sheet);
             let index = rules.iter()
@@ -358,6 +375,10 @@ impl WorkbookAutomation {
         if (rule.kind != "none" && rule.formula1.is_none()) || (two && rule.formula2.is_none()) {
             return Err(refused());
         }
+        // Unlike a conditional rule, a validation takes no formula in R1C1 notation (Excel 16.0.20729).
+        if [&rule.formula1, &rule.formula2].into_iter().flatten().any(|formula| crate::entry::reads_in_r1c1_only(&format!("={}", formula.trim_start_matches('=')))) {
+            return Err(refused());
+        }
         let bounds = !matches!(rule.kind.as_str(), "none" | "list" | "custom");
         if bounds && [&rule.formula1, &rule.formula2].into_iter().flatten().any(|formula| session.host().names_several_cells(formula)) {
             return Err(refused());
@@ -372,8 +393,8 @@ impl WorkbookAutomation {
         if call.args.is_empty() || call.args.len() > 5 {
             return Err(geometry::bad_count());
         }
-        self.edit_range(target, call, |model, session, range| {
-            model.guard_locked(session, range)?;
+        self.edit_range(target, call, |_, session, range| {
+            validation_open(session, range)?;
             let held = session.host().model().definitions().validations(range.sheet());
             if held.iter().any(|rule| range.areas().iter().any(|area| !stands_on(rule, area).is_empty())) {
                 return Err(refused());
@@ -462,7 +483,10 @@ impl WorkbookAutomation {
         let author = self.runtime().app.user_name.borrow().clone();
         self.edit_range(target, call, |model, session, range| {
             let at = range.areas()[0].first();
-            model.guard_edit_as(session, at.sheet(), crate::ProtectedEdit::Objects, refused)?;
+            model.guard_edit_as(session, at.sheet(), crate::ProtectedEdit::Objects, || match call.member.name.as_str() {
+                "NoteText" => AutoError::excel(1004, "NoteText method of Range class failed"),
+                _ => super::protection::protected_sheet(),
+            })?;
             crate::review::new_note(session.host(), at, &author, text)
                 .map_err(|why| AutoError::not_modelled(format!("{}: {why}", call.label()), RANGES))
         })
@@ -502,6 +526,14 @@ impl WorkbookAutomation {
                 value => Some(usize::try_from(geometry::integer(value)?.max(1) - 1).unwrap_or(0)),
             };
             let overwrite = optional_bool(call.arg(2), true)?;
+            let mut held = false;
+            self.with_range(target, |access, _, range, _| {
+                held = notes_held(Self::session_of(access, call)?, range.sheet());
+                Ok(AutoValue::Empty)
+            })?;
+            if held {
+                return self.comment(target, &call.with(Vec::new()), |note| AutoValue::text(&note.text));
+            }
             self.change_comment(target, call, |_, note| {
                 let next = match start {
                     None => text.clone(),
@@ -542,6 +574,9 @@ impl WorkbookAutomation {
         let kept: String = characters.iter().take(start).collect();
         let rest: String = characters.iter().skip(start.saturating_add(length)).collect();
         let text = format!("{kept}{text}{rest}");
+        self.with_range(target, |access, _, range, _| {
+            if notes_held(Self::session_of(access, call)?, range.sheet()) { Err(AutoError::excel(1004, "NoteText method of Range class failed")) } else { Ok(AutoValue::Empty) }
+        })?;
         if held.is_some() {
             self.change_comment(target, call, |_, note| {
                 note.replace_text(text.clone());
@@ -592,10 +627,10 @@ impl WorkbookAutomation {
         })
     }
 
+    /// Address, SubAddress and ScreenTip change on a protected sheet too (Excel 16.0.20729).
     fn change_hyperlink(&self, target: &ObjectRef, call: &Call<'_>, change: impl Fn(&mut ReviewLink, Option<String>)) -> Reply {
         let text = Some(text_arg(call.arg(0))?).filter(|text| !text.is_empty());
-        self.edit_range(target, call, |model, session, range| {
-            guard_links(model, session, range)?;
+        self.edit_range(target, call, |_, session, range| {
             let sheet = range.sheet();
             let mut links = session.host().model().definitions().review_links(sheet).to_vec();
             let link = links.iter_mut().find(|link| link.area.contains(range.areas()[0].first())).ok_or_else(refused)?;
@@ -630,6 +665,10 @@ impl WorkbookAutomation {
         self.with_target(target, |_, _| Ok(AutoValue::Empty))?;
         self.edit_range(&anchor, call, |model, session, range| {
             guard_links(model, session, range)?;
+            // With AllowInsertingHyperlinks open cells take links (Excel 16.0.20729).
+            if Self::protects_from_macros(session, range.sheet()) && locked_in_place(session, range)? {
+                return Err(refused());
+            }
             let host = session.host();
             let sheet = range.sheet();
             let mut links = crate::copy_metadata::prepare_clear_links(host, range)
@@ -646,7 +685,9 @@ impl WorkbookAutomation {
                     (one, other) => one.clone().or_else(|| other.clone()).unwrap_or_default(),
                 })
             });
-            if let Some(text) = &shown {
+            if let Some(text) = &shown
+                && takes_link_text(session, first)?
+            {
                 edits.extend(cell_text(session, first, text)?);
             }
             links.extend(range.areas().iter().map(|area| ReviewLink {
@@ -687,12 +728,35 @@ impl WorkbookAutomation {
         let Ok(range) = ReferenceLike::from_areas(areas) else { return Ok(AutoValue::Empty) };
         let cells = self.with_access(|mut access| self.acquire(&mut access, &range, RangeAxis::Cells))?;
         let AutoValue::Object(cells) = cells else { return Err(geometry::type_mismatch()) };
-        self.edit_range(&cells, call, |model, session, range| {
-            guard_links(model, session, range)?;
+        self.edit_range(&cells, call, |_, session, range| {
+            // Open cells give theirs away; locked ones keep them, with UserInterfaceOnly too (Excel 16.0.20729).
+            if locked_in_place(session, range)? {
+                return Err(super::protection::protected_sheet());
+            }
             crate::prepare_clear(session.host(), range, crate::ClearWhat::LinksAndFormats)
                 .map_err(|why| AutoError::not_modelled(format!("{}: {why}", call.label()), RANGES))
         })
     }
+}
+
+/// Whether the text of a new link comes into the cell: it does into an empty cell and over a text, but numbers, formulas,
+/// logical values, errors and locked cells of a protected sheet stay (Excel 16.0.20729).
+fn takes_link_text(session: &HostSession, at: CellKey) -> Result<bool, AutoError> {
+    use calc_doc_model::CellInput;
+    let free = session.host().model().cell(at).is_none_or(|cell| matches!(cell, CellInput::Text(_)));
+    Ok(free && !locked_in_place(session, &ReferenceLike::cell(at))?)
+}
+
+/// Whether the sheet's protection holds one of the cells, whoever changes them.
+pub(super) fn locked_in_place(session: &HostSession, range: &ReferenceLike) -> Result<bool, AutoError> {
+    session.host().protection_refuses_for(range.sheet(), crate::Editor::Person, crate::ProtectedEdit::Cells(range.areas()))
+        .map_err(|reason| AutoError::not_modelled(reason, RANGES))
+}
+
+/// Whether protection keeps the texts of the sheet's notes, which is no error and holds with UserInterfaceOnly too
+/// (Excel 16.0.20729).
+fn notes_held(session: &HostSession, sheet: SheetId) -> bool {
+    session.host().held_protection(sheet).is_some_and(|held| held.objects)
 }
 
 fn guard_links(model: &WorkbookAutomation, session: &HostSession, range: &ReferenceLike) -> Result<(), AutoError> {

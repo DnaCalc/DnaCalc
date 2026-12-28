@@ -12,7 +12,7 @@ mod question;
 
 pub use canvas::drawn;
 pub use frame::open_with_target;
-pub(crate) use frame::{complete, opening_takes};
+pub(crate) use frame::{complete, focused, note, opening_takes};
 pub use frame::{
     ACCEPT, CANCEL, Commit, Family, STANDARD_COLORS, Target, accept, change, close, close_left, commands, is_ready, key,
     mount, mount_docked, open, poll, press, probe, read, say, show, state, target,
@@ -30,6 +30,14 @@ pub(crate) const CORNER: [&str; 2] = [controls::OK, controls::CLOSE];
 #[cfg(test)]
 pub(crate) fn first_size(state: &State, placed: &layout::Layout) -> dna_forms::Form {
     controls::form(state, placed, &controls::Pieces::new(), &|_| true, true)
+}
+
+/// Opens a web page beside DNA Calc. Call it within the person's own press, because the browser stops a tab that opens by
+/// itself.
+pub(crate) fn open_page(address: &str) {
+    if let Some(window) = leptos::web_sys::window() {
+        let _ = window.open_with_url_and_target_and_features(address, "_blank", "noopener,noreferrer");
+    }
 }
 
 /// Puts a dialog's left upper corner at a place of the window, in pixels.

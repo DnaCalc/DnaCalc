@@ -561,7 +561,8 @@ pub fn git(root: &Path, args: &[&str]) -> Result<String, String> {
         Err(format!(
             "git {args:?} exited with {:?}: {}",
             out.status.code(),
-            text(&out.stderr).trim()
+            // A merge conflict is told on standard output.
+            format!("{}\n{}", text(&out.stderr).trim(), text(&out.stdout).trim()).trim()
         ))
     }
 }

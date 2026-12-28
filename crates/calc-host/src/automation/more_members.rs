@@ -5,6 +5,7 @@ use super::chart_parts::one;
 use super::*;
 use crate::{CellEdit, PasteMode, PasteSource, SessionCommand, WorkbookCommand};
 use InvokeKind::{Get, Method, Put};
+use calc_object_model::BookPart;
 
 /// Members of a window that its active pane and the view of its active sheet have too.
 const OF_PANE: [(&str, InvokeKind); 10] = [
@@ -14,7 +15,10 @@ const OF_PANE: [(&str, InvokeKind); 10] = [
 const OF_VIEW: [&str; 6] = ["DisplayGridlines", "DisplayFormulas", "DisplayHeadings", "DisplayOutline", "DisplayZeros", "DisplayDataTypeIcons"];
 
 fn window_of(target: &ObjectRef) -> ObjectRef {
-    object("Window", target.key.clone())
+    object("Window", match target.key {
+        ObjectKey::BookPart { workbook, part: BookPart::FrozenPane(number, _) } => ObjectKey::BookWindow { workbook, number },
+        _ => target.key.clone(),
+    })
 }
 
 impl WorkbookAutomation {
@@ -23,7 +27,7 @@ impl WorkbookAutomation {
         Self::register_views(handlers);
 
         // A workbook is edited here by one person, and is never signed or marked as final.
-        for member in ["WriteReserved", "MultiUserEditing", "AutoSaveOn", "Final", "VBASigned", "IsInplace", "ForceFullCalculation", "CheckCompatibility"] {
+        for member in ["WriteReserved", "MultiUserEditing", "AutoSaveOn", "Final", "VBASigned", "ForceFullCalculation", "CheckCompatibility"] {
             handlers.on("Workbook", member, Get, |m, t, c| {
                 no_args(c)?;
                 m.with_target(t, |_, _| Ok(AutoValue::Bool(false)))
@@ -160,22 +164,31 @@ impl WorkbookAutomation {
                 let (index, count) = (geometry::integer(index)?, i64::from(m.pane_count(t)?));
                 match index {
                     index if index == count => Ok(AutoValue::Object(object("Pane", t.key.clone()))),
-                    index if (1..count).contains(&index) => Err(AutoError::not_modelled("a frozen pane as an object", RANGES)),
-                    _ => Err(AutoError::Status(0x8002_000B_u32 as i32)),
+                    index if (1..count).contains(&index) => match t.key {
+                        ObjectKey::BookWindow { workbook, number } => {
+                            Ok(AutoValue::Object(object("Pane", ObjectKey::BookPart { workbook, part: BookPart::FrozenPane(number, index as u8) })))
+                        }
+                        _ => Err(geometry::type_mismatch()),
+                    },
+                    _ => Err(AutoError::excel(1004, "Application-defined or object-defined error")),
                 }
             });
         }
         handlers.on("Pane", "Index", Get, |m, t, c| {
             no_args(c)?;
-            m.pane_count(t).map(AutoValue::I4)
+            m.pane_number(t).map(AutoValue::I4)
         });
+        // The pane that scrolls is the active one, wherever the active cell is (Excel 16.0.20729).
         handlers.on("Pane", "Activate", Method, |m, t, c| {
             no_args(c)?;
+            if m.pane_number(t)? < m.pane_count(t)? {
+                return Err(failed("Pane", "Activate"));
+            }
             m.invoke_named(&window_of(t), "Activate", Method, &[])?;
             Ok(AutoValue::Bool(true))
         });
         for (member, kind) in OF_PANE {
-            handlers.on("Pane", member, kind, |m, t, c| m.invoke_named(&window_of(t), &c.member.name, c.member.invoke, &c.args));
+            handlers.on("Pane", member, kind, Self::pane_member);
         }
         for member in OF_VIEW {
             for kind in [Get, Put] {
@@ -226,6 +239,38 @@ impl WorkbookAutomation {
             return Ok(1);
         }
         Ok(side("SplitRow")? * side("SplitColumn")?)
+    }
+
+    /// The number of a pane, from 1 in the corner.
+    fn pane_number(&self, pane: &ObjectRef) -> Result<i32, AutoError> {
+        match pane.key {
+            ObjectKey::BookPart { part: BookPart::FrozenPane(_, number), .. } => Ok(i32::from(number)),
+            _ => self.pane_count(pane),
+        }
+    }
+
+    /// A member that a pane has from its window. Scrolling a frozen pane scrolls the part that isn't frozen.
+    fn pane_member(&self, pane: &ObjectRef, call: &Call<'_>) -> Reply {
+        let window = window_of(pane);
+        let (number, count) = (self.pane_number(pane)?, self.pane_count(pane)?);
+        let member = call.member.name.as_str();
+        if number == count || call.member.invoke != Get {
+            return self.invoke_named(&window, member, call.member.invoke, &call.args);
+        }
+        // Of two panes only one direction is frozen. Of four, Excel 16.0.20729 counts the second as the one below the
+        // corner when it says which cells it shows, and as the one beside it when it says where that is scrolled to.
+        let whole = |member: &str| Ok::<_, AutoError>(geometry::integer(&self.invoke_named(&window, member, Get, &[])?)? == 0);
+        let scrolled = match (count, member) {
+            (2, _) => (whole("SplitRow")?, whole("SplitColumn")?),
+            (_, "VisibleRange") => (number == 2, number == 3),
+            _ => (number == 3, number == 2),
+        };
+        match member {
+            "ScrollRow" if !scrolled.0 => Ok(AutoValue::I4(1)),
+            "ScrollColumn" if !scrolled.1 => Ok(AutoValue::I4(1)),
+            "VisibleRange" => self.pane_cells(&window, call, scrolled),
+            _ => self.invoke_named(&window, member, Get, &call.args),
+        }
     }
 
     /// The window after this one or before it, round and round.

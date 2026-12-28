@@ -414,8 +414,12 @@ runs (one for 65f64401 before):
 - **Ordinary workbooks:** the first version made them up to 14% slower. Now a formula looks for a result to keep only
   once another in the same calculation has given its old value. Six growth shapes with 100,000 formulas take as long
   as before, within a few per cent of noise.
-- **Not gained yet:** formulas of arrays are always calculated, and a sum may start before what it reads is ready and
-  begin again.
+- **Array formulas, and waiting first (dc-h25d7.10):** an array formula whose last result is one value keeps it too.
+  And a formula that comes to one not calculated yet, after everything it read before is as it was, waits for that one
+  before it starts. On the master of 28 December an entry then
+  takes 2.4 s in 4be1cbbb and 4c44e222 (from 4.1) and 1.3 s in 65f64401 (from 2.5). Six growth shapes with 100,000
+  formulas take about as long as without it, on one thread and on eight.
+  Results that fill several cells, and formulas in a circle, are still calculated each time.
 
 **WEEKNUM beside another WEEKNUM** (F3, Excel 16.0.20729): what `=WEEKNUM(45000,30)` gives depends on the order. With
 `=WEEKNUM(45000,2)` entered before it, it is 12; entered after it, #NUM!. As `=WEEKNUM(45000,30)+0*A1` it changes from

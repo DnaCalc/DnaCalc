@@ -150,7 +150,7 @@ pub use load::{
     ChartSeries, ColorScale, ColumnSpan, ConditionalFormat, ConditionalRule, CustomProperty,
     DataBar, DateSystem, DisplayObjects, DocumentProperties, theme_file, DrawingPoint, EditRange,
     FORMULA_MAX_UTF16_CODE_UNITS, FileProtection, FormulaRecord, IconSet, NO_ICON, LayoutWarning, LoadError,
-    LoadRepair, LoadedSheet, LoadedWorkbook, PropertiesError, PropertiesOfFile, PropertyKind, ReviewLink, ReviewNote,
+    LoadRepair, LoadedSheet, LoadedWorkbook, PropertiesError, PropertiesOfFile, PropertyKind, ReviewLink, ReviewNote, SheetPlaces,
     RowFormat, SharedFormula, SheetActiveXControl, SheetCharts, SheetGeometry, SheetReview,
     SheetView, SheetViewMode, SheetZooms, TextQueryTable, Threshold, Validation, load,
     load_preserving_sheet_ids,

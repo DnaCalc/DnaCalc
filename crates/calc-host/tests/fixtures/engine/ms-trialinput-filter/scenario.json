@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-trialinput-filter",
+  "shape": [
+    "trialinput"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/functions/subtotal-function",
+    "section": "SUBTOTAL remarks",
+    "statement": "SUBTOTAL with function number 9 includes manually hidden rows and 109 excludes them. Both omit filtered rows."
+  },
+  "description": "Filter the input row out, change the trial and remove the filter. The table occupies separate rows.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": "=SUBTOTAL(9,A1)",
+          "C5": 7,
+          "B1": "Key",
+          "B2": "y",
+          "B3": "x",
+          "D4": "=SUBTOTAL(9,A2)",
+          "E4": "=SUBTOTAL(109,A2)",
+          "F4": "=SUM(A2)"
+        },
+        "data_tables": [
+          [
+            "C4:F5",
+            null,
+            "A2"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["filter","Grid!B1:B3",1,"=x"],
+    ["set","Grid!C5",11],
+    ["filter-off","Grid"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

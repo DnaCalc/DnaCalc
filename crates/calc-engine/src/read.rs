@@ -262,6 +262,7 @@ mod provider_tests {
         let node = state.node_at(at).unwrap();
         let pin = BoundarySnapshot {
             view: state.result_view(),
+            asked: None,
             entries: BTreeMap::from([(
                 at,
                 BoundaryValue {
@@ -305,6 +306,7 @@ mod provider_tests {
                 spills: &spills,
                 iterates: None,
                 kept: None,
+                own_cells: None,
             },
             &uncomputed,
         );
@@ -912,7 +914,8 @@ impl ReferenceCatalog for SnapshotCatalog<'_> {
 /// A document table as CalcFml's binding reads it.
 /// Whether formulas bind to the tables `a` as they bind to `b`: the facts binding reads
 /// ([`table_info`]) are the same, whatever the style, filter or labels.
-pub(crate) fn same_table_bindings(a: &[calc_doc_model::Table], b: &[calc_doc_model::Table]) -> bool {
+/// Whether formulas read the same of the tables `a` and `b`: their names, places and columns.
+pub fn same_table_bindings(a: &[calc_doc_model::Table], b: &[calc_doc_model::Table]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(a, b)| table_info(a) == table_info(b))
 }
 
@@ -932,14 +935,16 @@ fn table_info(table: &calc_doc_model::Table) -> TableInfo {
 #[derive(Clone, Debug)]
 pub(crate) struct BoundarySnapshot {
     view: crate::contract::ReadViewId,
+    /// The values held, unless [`Self::asked`] has them.
     entries: BTreeMap<CellKey, BoundaryValue>,
+    asked: Option<AskedValues>,
     spills: SpillIndex,
     empty: CalcValue,
     refused: BTreeSet<CellKey>,
     provisional: BTreeSet<CellKey>,
     external_entries: BTreeSet<CellKey>,
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 struct BoundaryValue {
     node: NodeId,
     value: CalcValue,
@@ -949,66 +954,70 @@ struct BoundaryValue {
     source: Option<std::sync::Arc<calc_doc_model::SourcePart>>,
     extent: Option<GridArea>,
 }
-impl BoundarySnapshot {
-    pub(crate) fn view(&self) -> crate::contract::ReadViewId {
-        self.view
-    }
-    pub(crate) fn capture(
-        state: &EngineState,
-        inputs: &ModelRoot,
-        scope: &crate::CalcScope,
-        selected_refused: &BTreeSet<NodeId>,
-    ) -> Self {
-        let mut snapshot = Self {
-            view: state.result_view(),
-            entries: BTreeMap::new(),
-            spills: SpillIndex::default(),
-            empty: CalcValue::empty(),
-            refused: BTreeSet::new(),
-            provisional: BTreeSet::new(),
-            external_entries: BTreeSet::new(),
-        };
-        // A workbook command has no out-of-scope cache. Do not visit every formula merely
-        // to discover that, particularly for an edit whose dirty closure has three cells.
-        let outside_limit = if matches!(scope, crate::CalcScope::Workbook) {
-            0
-        } else {
-            usize::MAX
-        };
-        for node in state.nodes().take(outside_limit) {
-            let at = node.anchor();
-            let selected = scope.contains(at);
-            if (selected && !selected_refused.contains(&node.id()))
-                // A data table's cell has a node and no formula of its own; a formula outside reads what it shows.
-                || !matches!(inputs.cell(at), Some(CellInput::Formula(_)))
-                    && (selected || inputs.definitions().data_table_containing(at).is_none())
-            {
-                continue;
-            }
-            // Selected cyclic targets may lend only an actual scalar cache's
-            // shape, never its value. Fixed/held array images stay unmeasured.
-            if selected
-                && (inputs.definitions().array(at).is_some()
-                    || state.spills.get(at).is_some()
-                    || state.cached_arrays.get(at).is_some())
-            {
-                continue;
-            }
-            snapshot.add_published(state, inputs, node.id(), at);
+/// The values a command or a diagnostic can read outside its scope, each taken when it is first asked
+/// for. Taking all of them at the start made each formula that is entered under manual calculation, a
+/// command of its own, cost what the whole workbook does (dc-f4ueu.10). No value outside the scope
+/// changes while it runs; a debug build takes them all at the start too and compares.
+#[derive(Clone, Debug)]
+struct AskedValues {
+    scope: crate::CalcScope,
+    /// The formulas inside the scope that are refused and lend the shape of their last value.
+    refused: BTreeSet<NodeId>,
+    /// By the slots of the formulas, [`ASKED_PAGE`] to a page.
+    pages: Box<[std::sync::OnceLock<Box<[std::sync::OnceLock<Option<BoundaryValue>>]>>]>,
+    #[cfg(debug_assertions)]
+    all: BTreeMap<CellKey, BoundaryValue>,
+}
+
+const ASKED_PAGE: usize = 64;
+
+impl AskedValues {
+    fn new(state: &EngineState, scope: crate::CalcScope, refused: BTreeSet<NodeId>) -> Self {
+        let pages = state.nodes.len().div_ceil(ASKED_PAGE);
+        AskedValues {
+            scope,
+            refused,
+            pages: std::iter::repeat_with(Default::default).take(pages).collect(),
+            #[cfg(debug_assertions)]
+            all: BTreeMap::new(),
         }
-        snapshot
     }
 
-    fn add_published(
-        &mut self,
-        state: &EngineState,
-        inputs: &ModelRoot,
-        node: NodeId,
-        at: CellKey,
-    ) {
-        let Some(result) = state.permitted_cache(at) else {
-            return;
-        };
+    fn get(&self, state: &EngineState, inputs: &ModelRoot, node: NodeId, at: CellKey) -> Option<&BoundaryValue> {
+        let slot = node.slot() as usize;
+        let page = self.pages.get(slot / ASKED_PAGE)?;
+        let page = page.get_or_init(|| std::iter::repeat_with(Default::default).take(ASKED_PAGE).collect());
+        let value = page[slot % ASKED_PAGE].get_or_init(|| {
+            (self.lends(state, inputs, node, at)).then(|| BoundaryValue::published(state, inputs, node, at)).flatten()
+        });
+        #[cfg(debug_assertions)]
+        debug_assert_eq!(value.as_ref(), self.all.get(&at), "the value {at:?} held when the command began");
+        value.as_ref()
+    }
+
+    /// Whether the result of `node`, at `at`, can be read as one the command does not calculate.
+    fn lends(&self, state: &EngineState, inputs: &ModelRoot, node: NodeId, at: CellKey) -> bool {
+        let selected = self.scope.contains(at);
+        if selected && !self.refused.contains(&node)
+            // A data table's cell has a node and no formula of its own; a formula outside reads what it shows.
+            || !matches!(inputs.cell(at), Some(CellInput::Formula(_)))
+                && (selected || inputs.definitions().data_table_containing(at).is_none())
+        {
+            return false;
+        }
+        // Selected cyclic targets may lend only an actual scalar cache's
+        // shape, never its value. Fixed/held array images stay unmeasured.
+        !selected
+            || inputs.definitions().array(at).is_none()
+                && state.spills.get(at).is_none()
+                && state.cached_arrays.get(at).is_none()
+    }
+}
+
+impl BoundaryValue {
+    /// What the last result of `node`, at `at`, lends a reader that may not calculate it.
+    fn published(state: &EngineState, inputs: &ModelRoot, node: NodeId, at: CellKey) -> Option<Self> {
+        let result = state.permitted_cache(at)?;
         let (value, imported, external) = match result {
             FormulaResult::Calculated { value, calculation } => (
                 value.clone(),
@@ -1023,36 +1032,120 @@ impl BoundarySnapshot {
             {
                 (cache.value().to_value(), true, false)
             }
-            FormulaResult::FileCached(_) => return,
-            FormulaResult::NotModeled { .. } => return,
+            FormulaResult::FileCached(_) | FormulaResult::NotModeled { .. } => return None,
         };
         let requirement = state.contract.requirement(node);
-        let held = state
-            .spills
-            .get(at)
-            .or_else(|| state.cached_arrays.get(at));
-        let extent = held.map(Spill::area);
-        if let Some(spill) = held {
+        Some(BoundaryValue {
+            source: match result {
+                FormulaResult::FileCached(cache) => Some(cache.source().clone()),
+                _ => None,
+            },
+            node,
+            extent: held_array(state, at).map(Spill::area),
+            value,
+            imported,
+            external,
+            dirty: state.range_redemand.contains(&node)
+                || state.pending.contains(&node)
+                || requirement.required != requirement.satisfied,
+        })
+    }
+}
+
+/// The array whose anchor is `at`, calculated or as the file stored it.
+fn held_array(state: &EngineState, at: CellKey) -> Option<&Spill> {
+    state.spills.get(at).or_else(|| state.cached_arrays.get(at))
+}
+
+impl BoundarySnapshot {
+    pub(crate) fn view(&self) -> crate::contract::ReadViewId {
+        self.view
+    }
+    /// What `scope`'s command, which refuses `refused` of its own formulas, can read of formulas it
+    /// does not calculate.
+    pub(crate) fn capture(
+        state: &EngineState,
+        inputs: &ModelRoot,
+        scope: &crate::CalcScope,
+        refused: &BTreeSet<NodeId>,
+    ) -> Self {
+        let mut snapshot = Self {
+            view: state.result_view(),
+            entries: BTreeMap::new(),
+            asked: None,
+            spills: SpillIndex::default(),
+            empty: CalcValue::empty(),
+            refused: BTreeSet::new(),
+            provisional: BTreeSet::new(),
+            external_entries: BTreeSet::new(),
+        };
+        // A workbook command has no out-of-scope cache.
+        if matches!(scope, crate::CalcScope::Workbook) {
+            return snapshot;
+        }
+        #[allow(unused_mut)]
+        let mut asked = AskedValues::new(state, scope.clone(), refused.clone());
+        for spill in state.spills.iter().chain(state.cached_arrays.iter()) {
+            let at = spill.anchor();
+            if let Some(node) = state.node_at(at)
+                && asked.lends(state, inputs, node, at)
+                && BoundaryValue::published(state, inputs, node, at).is_some()
+                && let Some(held) = held_array(state, at)
+            {
+                snapshot.spills.insert(held.clone());
+            }
+        }
+        #[cfg(debug_assertions)]
+        {
+            asked.all = (state.nodes())
+                .filter(|node| asked.lends(state, inputs, node.id(), node.anchor()))
+                .filter_map(|node| {
+                    let at = node.anchor();
+                    Some((at, BoundaryValue::published(state, inputs, node.id(), at)?))
+                })
+                .collect();
+        }
+        snapshot.asked = Some(asked);
+        snapshot
+    }
+
+    /// The last results of all formulas, taken now: what a callback keeps while the calculation goes on.
+    fn capture_all(state: &EngineState, inputs: &ModelRoot) -> Self {
+        let mut snapshot = Self::capture(state, inputs, &crate::CalcScope::Range(Vec::new()), &BTreeSet::new());
+        if let Some(asked) = snapshot.asked.take() {
+            for node in state.nodes() {
+                if asked.lends(state, inputs, node.id(), node.anchor()) {
+                    snapshot.add_published(state, inputs, node.id(), node.anchor());
+                }
+            }
+        }
+        snapshot
+    }
+
+    fn add_published(
+        &mut self,
+        state: &EngineState,
+        inputs: &ModelRoot,
+        node: NodeId,
+        at: CellKey,
+    ) {
+        let Some(value) = BoundaryValue::published(state, inputs, node, at) else {
+            return;
+        };
+        if let Some(spill) = held_array(state, at) {
             self.spills.insert(spill.clone());
         }
-        self.entries.insert(
-            at,
-            BoundaryValue {
-                source: match result {
-                    FormulaResult::FileCached(cache) => Some(cache.source().clone()),
-                    _ => None,
-                },
-                node,
-                extent,
-                value,
-                imported,
-                external,
-                dirty: state.range_redemand.contains(&node)
-                    || state.pending.contains(&node)
-                    || requirement.required != requirement.satisfied,
-            },
-        );
+        self.entries.insert(at, value);
     }
+
+    /// The value held for the formula at `at`.
+    fn held(&self, state: &EngineState, inputs: &ModelRoot, at: CellKey) -> Option<&BoundaryValue> {
+        match &self.asked {
+            Some(asked) => asked.get(state, inputs, state.node_at(at)?, at),
+            None => self.entries.get(&at),
+        }
+    }
+
     fn add_staged(
         &mut self,
         inputs: &ModelRoot,
@@ -1097,7 +1190,33 @@ impl BoundarySnapshot {
         }
     }
 
-    pub(crate) fn span(&self, region: GridArea) -> Option<crate::contract::BoundaryReadSpan> {
+    pub(crate) fn span(
+        &self,
+        state: &EngineState,
+        inputs: &ModelRoot,
+        region: GridArea,
+    ) -> Option<crate::contract::BoundaryReadSpan> {
+        if self.asked.is_none() {
+            return self.taken_span(region);
+        }
+        let nodes = state.nodes_anchored_in(region).into_iter();
+        let anchors = nodes.filter_map(|node| Some(state.node(node)?.anchor()));
+        self.span_of(region, anchors, |at| self.held(state, inputs, at))
+    }
+
+    /// [`Self::span`] of a snapshot that took all values at its start.
+    fn taken_span(&self, region: GridArea) -> Option<crate::contract::BoundaryReadSpan> {
+        let entries = self.entries.range(region.first()..=region.last());
+        let anchors = entries.map(|(at, _)| *at).filter(|at| region.contains(*at));
+        self.span_of(region, anchors, |at| self.entries.get(&at))
+    }
+
+    fn span_of<'s>(
+        &'s self,
+        region: GridArea,
+        anchors: impl Iterator<Item = CellKey>,
+        held: impl Fn(CellKey) -> Option<&'s BoundaryValue>,
+    ) -> Option<crate::contract::BoundaryReadSpan> {
         let mut span = crate::contract::BoundaryReadSpan {
             region,
             view: self.view,
@@ -1106,15 +1225,11 @@ impl BoundarySnapshot {
             imported: 0,
             imported_sources: Vec::new(),
         };
-        let anchors: BTreeSet<_> = self
-            .entries
-            .range(region.first()..=region.last())
-            .filter(|(at, _)| region.contains(**at))
-            .map(|(at, _)| *at)
-            .chain(self.spills.meeting(region).into_iter().map(Spill::anchor))
-            .collect();
-        for at in anchors {
-            let value = &self.entries[&at];
+        let spilled = self.spills.meeting(region).into_iter().map(Spill::anchor);
+        for at in anchors.chain(spilled).collect::<BTreeSet<_>>() {
+            let Some(value) = held(at) else {
+                continue;
+            };
             let cells = value
                 .extent
                 .and_then(|area| area.intersection(region))
@@ -1164,6 +1279,8 @@ pub(crate) struct RecalcView<'a> {
     /// value this recalculation calculated, so a read of it gives no value and marks the reading
     /// formula as reading a circular reference.
     pub(crate) kept: Option<(&'a BTreeSet<NodeId>, &'a Cell<bool>)>,
+    /// What the cells of the caller's own old array formula read as while it is worked out cell by cell.
+    pub(crate) own_cells: Option<&'a Spill>,
 }
 
 /// Where each node stands in one recalculation, by its ID's slot, which no node of the state
@@ -1429,6 +1546,47 @@ impl<'a> RecalcView<'a> {
         }
     }
 
+    /// The number the cell `at` holds, written there or calculated by the formula given with it, when it is there to be read and
+    /// reading it does nothing else; `None` for any other cell, which [`WorkbookReader`] reads. Not
+    /// asked in an iterating sweep, for refused ranges or beside a pivot table.
+    pub(crate) fn plain_number(&self, at: CellKey) -> Option<(f64, Option<(NodeId, &'a FormulaResult)>)> {
+        let written = |input: &CellInput| match input {
+            CellInput::Number(number) => Some(number.get()),
+            _ => None,
+        };
+        self.plain(at, written, |value| value.as_number().filter(|_| value.is_plain()))
+    }
+
+    /// As [`Self::plain_number`], the plain value of a cell that is not blank.
+    pub(crate) fn plain_value(&self, at: CellKey) -> Option<(CalcValue, Option<(NodeId, &'a FormulaResult)>)> {
+        self.plain(at, literal_value, |value| (value.is_plain() && !value.is_empty()).then(|| value.clone()))
+    }
+
+    fn plain<T>(
+        &self,
+        at: CellKey,
+        written: impl Fn(&CellInput) -> Option<T>,
+        calculated: impl Fn(&CalcValue) -> Option<T>,
+    ) -> Option<(T, Option<(NodeId, &'a FormulaResult)>)> {
+        let Some(node) = self.state.node_at(at) else {
+            return Some((written(self.inputs.cell(at)?)?, None));
+        };
+        if self.scope.is_some_and(|scope| !scope.contains(at)) {
+            return None;
+        }
+        let result = match self.standing_at(node, at) {
+            NodeStanding::Pending => return None,
+            NodeStanding::Staged(_) if self.kept.is_some_and(|(kept, _)| kept.contains(&node)) => return None,
+            NodeStanding::Staged(result) => result,
+            NodeStanding::Published(result) => result?,
+        };
+        let (value, calculation) = result.calculated()?;
+        if calculation.reads_external_links() {
+            return None;
+        }
+        Some((calculated(value)?, Some((node, result))))
+    }
+
     /// [`RecalcView::standing_at`] for a reader of the extent of `node`'s result. A formula of the
     /// iterating sweep that is still to be calculated in it holds the extent of the last sweep for a
     /// reader before it in cell order, as it holds its value ([`crate::recalc::Sweep::reads_start`]):
@@ -1536,6 +1694,14 @@ impl<'a> RecalcView<'a> {
                 }
             }
         }
+        // An iterating circle starts from what the file stores, of the cells of a spill too.
+        if let Some(spill) = self.state.cached_arrays.covering(at)
+            && let Some(node) = self.state.node_at(spill.anchor())
+            && self.iterates.is_some_and(|sweep| sweep.contains(node))
+            && matches!(self.shape_standing(node, spill.anchor()), NodeStanding::Published(Some(FormulaResult::FileCached(_))))
+        {
+            return Ok(Some(spill));
+        }
         Ok(None)
     }
 }
@@ -1594,6 +1760,10 @@ pub(crate) struct WorkbookReader<'a> {
     /// whether that formula may read a cell otherwise than others do (its own spill's cells are
     /// blank to it, its anchor 0), so that its lines are its own.
     pub(crate) lines: Option<(&'a crate::lines::Lines, bool)>,
+    /// The input cells of a what-if table while it tries its values: each holds its value then, and no formula.
+    /// ISFORMULA is FALSE, FORMULATEXT #N/A, and SUBTOTAL counts a subtotal that stood there (Excel 16.0.20729,
+    /// engine cases ms-trialinput-* and cw-trialinput-*).
+    pub(crate) tried: Option<&'a BTreeMap<CellKey, CalcValue>>,
 }
 
 /// What reading a cell leaves beside its value, each as it was before a read that an index makes.
@@ -1626,6 +1796,7 @@ impl<'a> WorkbookReader<'a> {
             manual_entry: false,
             iterative: None,
             lines: None,
+            tried: None,
         }
     }
 
@@ -1650,7 +1821,7 @@ impl<'a> WorkbookReader<'a> {
     /// goes, nor over a link's cells, which are read with their own effects.
     fn sums(&self, area: GridArea) -> Option<&'a crate::lines::Lines> {
         let (lines, own) = self.lines?;
-        (!own && self.view.iterates.is_none() && self.external_sheet(area.sheet()).is_none())
+        (!own && self.view.own_cells.is_none() && self.view.iterates.is_none() && self.external_sheet(area.sheet()).is_none())
             .then_some(lines)
     }
 
@@ -2014,6 +2185,11 @@ impl<'a> WorkbookReader<'a> {
 
     /// [`WorkbookReader::formula_lookup`] of the formula cell `at`, whose node is `node`.
     fn node_lookup(&self, node: NodeId, at: CellKey) -> Result<Option<&'a CalcValue>, Unread> {
+        if let Some(own) = self.view.own_cells
+            && own.anchor() == at
+        {
+            return Ok(Some(own.value_at(at)));
+        }
         if self.view.cached_observation {
             let Some(pin) = self.view.boundary_caches else {
                 return Ok(None);
@@ -2024,7 +2200,7 @@ impl<'a> WorkbookReader<'a> {
                 return Ok(Some(&pin.empty));
             }
             if pin.refused.contains(&at)
-                || (!pin.entries.contains_key(&at)
+                || (pin.held(self.view.state, self.view.inputs, at).is_none()
                     && self.view.inputs.definitions().array(at).is_some())
             {
                 self.denial.set(Some(calc_fml::ReadDenial {
@@ -2033,10 +2209,11 @@ impl<'a> WorkbookReader<'a> {
                 }));
                 return Ok(None);
             }
-            if pin.entries.get(&at).is_some_and(|value| value.external) {
+            let held = pin.held(self.view.state, self.view.inputs, at);
+            if held.is_some_and(|value| value.external) {
                 self.external.set(true);
             }
-            return Ok(pin.entries.get(&at).map(|value| &value.value).or_else(|| {
+            return Ok(held.map(|value| &value.value).or_else(|| {
                 self.view
                     .inputs
                     .definitions()
@@ -2062,7 +2239,7 @@ impl<'a> WorkbookReader<'a> {
             if let Some(value) = self
                 .view
                 .boundary_caches
-                .and_then(|pin| pin.entries.get(&at))
+                .and_then(|pin| pin.held(self.view.state, self.view.inputs, at))
                 .filter(|value| value.node == node)
             {
                 if let Some(used) = self.view.boundary_used {
@@ -2137,6 +2314,11 @@ impl<'a> WorkbookReader<'a> {
     /// What the cell `at`, which holds no input, reads as.
     fn overlay(&mut self, at: CellKey) -> Overlay<'a> {
         let view = self.view;
+        if let Some(own) = view.own_cells
+            && own.area().contains(at)
+        {
+            return Overlay::Value(own.value_at(at));
+        }
         let definitions = view.inputs.definitions();
         if let Some((value, _)) = view.state.pivot_results.cells.get(&at) {
             return Overlay::Value(value);
@@ -2176,6 +2358,7 @@ impl<'a> WorkbookReader<'a> {
                     && kept.contains(&node)
                     && !view.state.entered.contains(&node)
                     && view.state.spills.covering(at).is_none()
+                    && view.state.cached_arrays.covering(at).is_none()
                 {
                     read.set(true);
                     crate::work_count::add(|work| work.prior_blank_reads += 1);
@@ -2530,6 +2713,12 @@ fn scope_denial() -> calc_fml::ReadDenial {
     }
 }
 
+/// The refusal of a formula that reads a cell [`scope_denial`] keeps from it.
+pub(crate) fn not_calculated_yet() -> calc_fml::EvalFault {
+    let calc_fml::ReadDenial { construct, owner } = scope_denial();
+    calc_fml::EvalFault::NotModelled { construct, owner }
+}
+
 impl ReferenceReader for WorkbookReader<'_> {
     // dc-n15y2: a cell met but not used leaves no wait and no read of a kept formula.
     fn read_area_lazily(
@@ -2806,6 +2995,7 @@ impl ReferenceReader for WorkbookReader<'_> {
         // A pass of an iterating cycle changes values as it goes, and among the cells of a link whose
         // workbook is open some are read there and some from the link's cache, which marks a result.
         if self.view.iterates.is_some()
+            || self.view.own_cells.is_some()
             || !self.view.linked_workbooks.is_empty() && self.external_sheet(area.sheet()).is_some()
         {
             return None;
@@ -2858,8 +3048,8 @@ impl ReferenceReader for WorkbookReader<'_> {
         }
     }
 
-    fn shared_cells(&mut self, _: calc_fml::ReadRequest, area: GridArea) -> Option<calc_fml::reference::AreaCells> {
-        let kept = self.sums(area)?.cells(area)?;
+    fn shared_cells(&mut self, _: calc_fml::ReadRequest, area: GridArea, stops_at_error: bool) -> Option<calc_fml::reference::AreaCells> {
+        let kept = self.sums(area)?.cells(area).filter(|kept| !stops_at_error || !kept.cells.holds_error())?;
         #[cfg(feature = "growth-counts")]
         crate::work_count::visit(1);
         crate::work_count::add(|work| work.shared_cells += 1);
@@ -2900,6 +3090,9 @@ impl ReferenceReader for WorkbookReader<'_> {
             exclusions.nested_subtotals.extend(part.filter(|at| {
                 matches!(view.spill_at_any(*at), Ok(Some(filling)) if filling.anchor() == spill.anchor())
             }));
+        }
+        if let Some(tried) = self.tried {
+            exclusions.nested_subtotals.retain(|at| !tried.contains_key(at));
         }
         for (row, why) in view.inputs.definitions().hidden_rows(
             area.sheet(),
@@ -2946,7 +3139,7 @@ impl ReferenceReader for WorkbookReader<'_> {
             })
         {
             if let Some(pin) = view.boundary_caches
-                && let Some(value) = pin.entries.get(&anchor)
+                && let Some(value) = pin.held(view.state, view.inputs, anchor)
                 && view.state.node_at(anchor) == Some(value.node)
                 && value.extent.is_none()
             {
@@ -2998,8 +3191,7 @@ impl ReferenceReader for WorkbookReader<'_> {
         if view.scope.is_some_and(|scope| !scope.contains(anchor)) {
             if let Some(pin) = view.boundary_caches
                 && pin
-                    .entries
-                    .get(&anchor)
+                    .held(view.state, view.inputs, anchor)
                     .is_some_and(|value| value.node == node)
             {
                 if let Some(used) = view.boundary_used {
@@ -3105,6 +3297,9 @@ impl HostFacts for WorkbookReader<'_> {
     /// `=TABLE(..)`, where of a spill the first cell alone holds the formula (Excel 16.0.20729, engine cases
     /// creator-detect-*).
     fn is_formula(&mut self, cell: CellKey) -> Option<bool> {
+        if self.tried.is_some_and(|tried| tried.contains_key(&cell)) {
+            return Some(false);
+        }
         let definitions = self.view.inputs.definitions();
         Some(
             matches!(self.view.inputs.cell(cell), Some(CellInput::Formula(_)))
@@ -3118,11 +3313,14 @@ impl HostFacts for WorkbookReader<'_> {
     /// or display text that exceeds the limit (dc-62krk). User-defined calls with `_xludf.`
     /// still require a model of their worksheet spelling.
     fn formula_text(&mut self, cell: CellKey) -> Option<Option<String>> {
+        if self.tried.is_some_and(|tried| tried.contains_key(&cell)) {
+            return Some(None);
+        }
         let definitions = self.view.inputs.definitions();
         let array = legacy_array(definitions, cell);
         let Some(CellInput::Formula(text)) = self.view.inputs.cell(array.unwrap_or(cell)) else {
             let table = definitions.data_table_containing(cell);
-            return Some(table.map(|table| format!("{{{}}}", crate::data_table::shown_call(table.inputs()))));
+            return Some(table.map(|table| format!("{{{}}}", crate::data_table::shown_call(table))));
         };
         let legacy = array.is_none() && text.form() == calc_doc_model::FormulaForm::Legacy;
         let text = String::from_utf16(text.text().utf16_code_units()).ok()?;
@@ -3135,7 +3333,13 @@ impl HostFacts for WorkbookReader<'_> {
         let loaded = |name: &str| bindings.bind(None, &format!("_xll.{name}")).is_some();
         let text = format!("={text}");
         let text = calc_fml::assist::shown_add_in_calls(&text, &loaded).unwrap_or(text);
-        let shown = calc_fml::assist::worksheet_formula_display(&text, legacy, own);
+        let names = definitions.name_table();
+        let named = |name: &str| {
+            let sheet = calc_doc_model::value::NameScope::Sheet(cell.sheet());
+            let node = names.lookup(sheet, name).or_else(|| names.lookup(calc_doc_model::value::NameScope::Workbook, name))?;
+            Some(node.definition().formula.as_str())
+        };
+        let shown = calc_fml::assist::worksheet_formula_display(&text, legacy.then_some(&named), own);
         Some(if array.is_some() { shown.map(|shown| format!("{{{shown}}}")) } else { shown })
     }
 
@@ -3457,12 +3661,7 @@ impl CachedReadLease {
     ) -> BoundarySnapshot {
         #[cfg(test)]
         OBSERVATION_SNAPSHOTS.with(|count| count.set(count.get() + 1));
-        let mut cache = BoundarySnapshot::capture(
-            state,
-            inputs,
-            &crate::CalcScope::Range(Vec::new()),
-            &BTreeSet::new(),
-        );
+        let mut cache = BoundarySnapshot::capture_all(state, inputs);
         cache.refused = state
             .nodes()
             .filter_map(|node| {
@@ -3595,6 +3794,7 @@ impl CachedReadLease {
             spills: &self.0.spills,
             iterates: None,
             kept: None,
+            own_cells: None,
         }
     }
     pub(crate) fn observation(
@@ -3651,7 +3851,7 @@ impl CachedReadLease {
                             .extent
                             .is_some_and(|extent| extent.intersection(region).is_some())
                 }),
-            lineage: self.0.cache.span(region),
+            lineage: self.0.cache.taken_span(region),
             provisional: self
                 .0
                 .cache

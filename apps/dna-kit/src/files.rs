@@ -30,14 +30,14 @@ const PRINT_SHEET: &str = "classic.print-preview";
 /// What the program calls closing its window.
 const CLOSE_WINDOW: &str = "window.close";
 
-type Ask = Rc<dyn Fn(&'static str) -> Result<(), String>>;
+type Ask = Rc<dyn Fn(&str) -> Result<(), String>>;
 /// The names and contents of files a person chose, or why they could not be read.
 type Chosen = Box<dyn FnOnce(Result<Vec<(String, Vec<u8>)>, String>)>;
 
 /// What carries out the file commands in this window.
 #[derive(Clone)]
 pub struct Carrier {
-    /// The program around the page, which takes a command by its name. `None` in a browser.
+    /// The program around the page, which takes a command by its name, some with what they are about after a `:`. `None` in a browser.
     pub program: Option<Ask>,
     /// Shows the browser's file chooser. Browsers allow it only while a key press or a click is handled.
     pub choose: Rc<dyn Fn() -> Result<(), String>>,
@@ -92,7 +92,7 @@ pub(crate) fn give(session: Session, name: &str, bytes: &[u8]) -> Result<(), Str
 }
 
 /// Asks the program around the page, or says there is none.
-pub(crate) fn ask(session: Session, command: &'static str) -> Option<Result<(), String>> {
+pub(crate) fn ask(session: Session, command: &str) -> Option<Result<(), String>> {
     match carrier(session) {
         Ok(carrier) => carrier.program.map(|program| program(command)),
         Err(why) => Some(Err(why)),

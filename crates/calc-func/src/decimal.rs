@@ -207,6 +207,24 @@ impl Natural {
         })
     }
 
+    /// The value when it is below 2^64.
+    fn to_u64(&self) -> Option<u64> {
+        match self.limbs[..] {
+            [] => Some(0),
+            [low] => Some(u64::from(low)),
+            [low, high] => Some(u64::from(high) << 32 | u64::from(low)),
+            _ => None,
+        }
+    }
+
+    /// How many digits [`Natural::digits`] writes.
+    fn digit_count(&self) -> usize {
+        match self.to_u64() {
+            Some(value) => value.checked_ilog10().map_or(1, |power| power as usize + 1),
+            None => self.digits().len(),
+        }
+    }
+
     /// self * 2 + incoming.
     fn shift_in(&mut self, incoming: bool) {
         self.mul_add_small(2, u32::from(incoming));
@@ -438,9 +456,36 @@ impl ExactDecimal {
         Self::from_binary_parts(self.negative, kept, power)
     }
 
+    /// The binary64 nearest to [`ExactDecimal::scaled_pc64_at_exponent`], after the coefficient's
+    /// trailing zeros are stripped where `strip` asks for it, by the same steps in 128 bits. `None` for a
+    /// coefficient of 2^64 or more, and near the ends of binary64's range and for 0, where a caller has rules
+    /// of its own.
+    pub(crate) fn scaled_binary64(&self, strip: bool) -> Option<f64> {
+        let mut coefficient = self.coefficient.to_u64().filter(|&coefficient| coefficient != 0)?;
+        let mut exponent = self.exponent;
+        while strip && coefficient.is_multiple_of(10) {
+            coefficient /= 10;
+            exponent += 1;
+        }
+        if exponent.unsigned_abs() > 300 {
+            return None;
+        }
+        let shift = coefficient.leading_zeros();
+        let (kept, power) = crate::number_text::scale_nibble_pc64(coefficient << shift, -(shift as i32), exponent);
+        // The 53 bits of a binary64, the carry of a rounding up to 2^53 going into its exponent.
+        let biased = power + 63 + 1023;
+        if !(2..2045).contains(&biased) {
+            return None;
+        }
+        let up = kept & 0x7FF > 0x400 || kept & 0xFFF == 0xC00;
+        let bits = (((biased - 1) as u64) << 52) + (kept >> 11) + u64::from(up);
+        let value = f64::from_bits(bits);
+        Some(if self.negative { -value } else { value })
+    }
+
     /// The decimal exponent of a non-zero decimal: the e with 10^e <= |self| < 10^(e+1).
     pub(crate) fn magnitude(&self) -> i32 {
-        let length = i32::try_from(self.coefficient.digits().len()).expect("a digit count");
+        let length = i32::try_from(self.coefficient.digit_count()).expect("a digit count");
         length - 1 + self.exponent
     }
 
@@ -569,6 +614,22 @@ impl ExactDecimal {
             return None;
         }
         let dropped = position.abs_diff(self.exponent);
+        // Fifteen digits, as almost every reading has at most, need no unbounded integers.
+        if let Some(coefficient) = self.coefficient.to_u64()
+            && let Some(unit) = 10u64.checked_pow(dropped)
+        {
+            let (kept, rest) = (coefficient / unit, coefficient % unit);
+            let bump = match direction {
+                Direction::Nearest => rest >= unit - rest,
+                Direction::AwayFromZero => rest != 0,
+                Direction::TowardZero => false,
+            };
+            return Some(ExactDecimal {
+                negative: self.negative,
+                coefficient: Natural::from_u64(kept + u64::from(bump)),
+                exponent: position,
+            });
+        }
         let length = self.coefficient.digits().len();
         let (mut kept, bump) = if usize::try_from(dropped).expect("a digit count") > length {
             // Every digit lies below the position and the leading one more than one place
@@ -779,6 +840,52 @@ mod tests {
             n.mul_add_small(10, u32::from(digit - b'0'));
         }
         n
+    }
+
+    /// The steps in 128 bits give what the unbounded ones give, over digits and exponents of every size.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn scaling_in_128_bits_is_the_scaling() {
+        let mut seed = 5u64;
+        let mut next = || {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            seed >> 7
+        };
+        let mut found = 0;
+        for round in 0..60_000 {
+            let digits = next() % 19 + 1;
+            let mut coefficient = next() % 10u64.pow(digits as u32);
+            if round % 5 == 0 {
+                coefficient = coefficient / 1000 * 1000;
+            }
+            let wide = if round % 3 == 0 { 620 } else { 40 };
+            let decimal = ExactDecimal {
+                negative: round % 2 == 0,
+                coefficient: Natural::from_u64(coefficient),
+                exponent: (next() % wide) as i32 - wide as i32 / 2,
+            };
+            assert_eq!(decimal.coefficient.digit_count(), decimal.coefficient.digits().len());
+            for strip in [false, true] {
+                let Some(value) = decimal.scaled_binary64(strip) else { continue };
+                let scaled = if strip { decimal.scaled_pc64() } else { decimal.scaled_pc64_at_exponent() };
+                assert_eq!(value.to_bits(), scaled.text().parse::<f64>().unwrap().to_bits(), "{}", decimal.text());
+                found += 1;
+            }
+            for direction in [Direction::Nearest, Direction::AwayFromZero, Direction::TowardZero] {
+                // More digits than 64 bits hold take the other route: the same number, with zeros after it.
+                let position = decimal.exponent + (next() % 22) as i32;
+                let mut longer = decimal.clone();
+                longer.coefficient.times_pow10(20);
+                longer.exponent -= 20;
+                let expected = longer.round_at(position, direction).map(ExactDecimal::normalized);
+                let given = decimal.round_at(position, direction).map(ExactDecimal::normalized);
+                if let Some(given) = given {
+                    assert_eq!(given.coefficient, expected.as_ref().unwrap().coefficient, "{} at {position}", decimal.text());
+                    assert!(given.coefficient.is_zero() || Some(given) == expected);
+                }
+            }
+        }
+        assert!(found > 60_000, "only {found}");
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

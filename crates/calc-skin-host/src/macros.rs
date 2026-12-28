@@ -14,8 +14,8 @@ pub enum MacroCarrier {
     /// The desktop program: it reads the file itself, and the person may choose any level.
     Desktop,
     /// A browser page (the worker, `dnacalc serve`): the file comes from the page, so the person may choose at
-    /// most Guarded, and a file whose origin is not verified runs only what they review. Unguarded needs the
-    /// operator's pin.
+    /// most Guarded. A file whose origin is not verified waits until they say Guarded for this one file, or runs what
+    /// they review. Unguarded needs the operator's pin.
     Page,
 }
 
@@ -117,9 +117,15 @@ impl MacroSession {
         self.carrier == Some(MacroCarrier::Desktop)
     }
 
-    /// The levels the person can choose for the open workbook alone.
+    /// The levels the person can choose for the open workbook alone. A page never goes above Guarded, and offers nothing
+    /// for a file that its host knows to be from the internet or the network.
     fn own_levels(&self) -> Vec<MacroSecurity> {
-        if self.desktop() && self.policy.pinned().is_none() { MacroSecurity::ALL.to_vec() } else { Vec::new() }
+        match self.carrier {
+            _ if self.policy.pinned().is_some() => Vec::new(),
+            Some(MacroCarrier::Desktop) => MacroSecurity::ALL.to_vec(),
+            Some(MacroCarrier::Page) if self.denied_origin().is_none() => vec![MacroSecurity::Off, MacroSecurity::Guarded],
+            _ => Vec::new(),
+        }
     }
 
     fn page(&self) -> bool {
@@ -135,10 +141,10 @@ impl MacroSession {
             .map(|block| block.origin_description())
     }
 
-    /// Whether the file's project runs as it opens. On a page carrier only the operator's pin runs a file
-    /// whose origin is blocked; a level the page chose does not.
+    /// Whether the file's project runs as it opens. On a page carrier a file whose origin is blocked runs by the
+    /// operator's pin or the person's own word on this file; the page's default level does not start it.
     fn runs_on_open(&self) -> Option<VbaPolicy> {
-        let held = self.page() && self.policy.pinned().is_none() && self.origin.block().is_some();
+        let held = self.page() && self.policy.pinned().is_none() && self.policy.own().is_none() && self.origin.block().is_some();
         self.policy.runs_on_open().filter(|_| self.carrier.is_some() && !held)
     }
 
@@ -335,16 +341,19 @@ impl State {
     }
 
     /// The level in force is another one than `before`: the project that ran ends, and at the new level it starts as when
-    /// the workbook opens. A page runs its macros one by one, after the person read them.
+    /// the workbook opens. In a page only the person's word on this file starts it: under the page's default level its
+    /// macros run one by one, after the person read them.
     pub(super) fn follow_level(&mut self, before: MacroSecurity) {
         let level = self.macros.mode();
-        if level == before {
+        let chosen_in_page = self.macros.page() && self.macros.policy.own().is_some();
+        let starts = chosen_in_page && !self.macros.installed && self.macros.runs_on_open().is_some();
+        if level == before && !starts {
             // The pages show another choice, and a macro reviewed before it is reviewed again.
             self.macros.epoch += 1;
             return;
         }
         self.end_project_for(level);
-        if self.macros.carrier == Some(MacroCarrier::Desktop) {
+        if self.macros.desktop() || chosen_in_page {
             self.run_as_opened();
         }
     }
@@ -576,21 +585,20 @@ impl Connection {
     pub(super) fn enable_file_macros(&self, state: &mut State, workbook: WorkbookId) -> Result<(), Refusal> {
         self.check_macro_operator(state)?;
         let Some(carrier) = state.macros.carrier else { return Err(Refusal::PolicyRefused) };
+        let level = match carrier {
+            MacroCarrier::Desktop => MacroSecurity::Unguarded,
+            MacroCarrier::Page => MacroSecurity::Guarded,
+        };
         if state.stamp().workbook != workbook || !state.macros.has_project || state.macros.policy.pinned().is_some() {
             return Err(Refusal::PolicyRefused);
         }
         if state.macros.installed {
             return Ok(());
         }
-        if state.macros.mode() != MacroSecurity::Off {
+        if carrier == MacroCarrier::Desktop && state.macros.mode() != MacroSecurity::Off {
             return Err(Refusal::PolicyRefused);
         }
-        if carrier == MacroCarrier::Desktop {
-            return self.choose_workbook_macros(state, workbook, Some(MacroSecurity::Unguarded), false);
-        }
-        let grant = ProjectGrant::person_enabled_under(state.macros.origin, VbaPolicy::Guarded)
-            .map_err(|block| invalid(block.to_string()))?;
-        state.install_file_macros(grant).map_err(invalid)
+        self.choose_workbook_macros(state, workbook, Some(level), false)
     }
 
     pub(super) fn check_macro_operator(&self, state: &State) -> Result<(), Refusal> {

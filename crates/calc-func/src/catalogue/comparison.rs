@@ -133,6 +133,30 @@ fn greater_or_equal(
     )
 }
 
+/// Whether the comparison `id` is one of [`of_ordinary_numbers`]'s.
+pub(crate) fn takes_ordinary_numbers(id: FunctionId) -> bool {
+    [EQUAL, NOT_EQUAL, LESS, LESS_OR_EQUAL, GREATER, GREATER_OR_EQUAL].contains(&id)
+}
+
+/// The answer of the comparison `id` over two numbers of the normal range or 0, without a call's
+/// preparation; `None` for any other entry, and where the numbers are so near that their 15-digit
+/// readings decide, which is the kernel's.
+pub(crate) fn of_ordinary_numbers(id: FunctionId, a: f64, b: f64) -> Option<bool> {
+    let ordinary = |number: f64| number == 0.0 || number.is_normal();
+    if !ordinary(a) || !ordinary(b) || a != b && !plainly_apart(a, b) {
+        return None;
+    }
+    match id {
+        EQUAL => Some(a == b),
+        NOT_EQUAL => Some(a != b),
+        LESS => Some(a < b),
+        LESS_OR_EQUAL => Some(a <= b),
+        GREATER => Some(a > b),
+        GREATER_OR_EQUAL => Some(a >= b),
+        _ => None,
+    }
+}
+
 fn compare(
     id: FunctionId,
     arguments: &[CalcValue],

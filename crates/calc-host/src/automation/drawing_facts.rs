@@ -9,7 +9,7 @@ use super::shape_looks::{style_fill, text_colour};
 use super::*;
 use crate::{CellEdit, ControlUse, Points, SessionCommand, ShapeChange, ShapeOrder, WorkbookCommand};
 use InvokeKind::{Get, Method, Put};
-use calc_doc_model::{ChartAnchor, ControlFont, ControlList, ControlLook, FormControl, Shape, ShapeBody, ShapeColour, ShapeFit, ShapeKind};
+use calc_doc_model::{ChartAnchor, ControlFont, ControlList, ControlLook, DrawnObject, FormControl, Shape, ShapeBody, ShapeColour, ShapeFit, ShapeKind};
 use calc_object_model::{ControlClass, Handler, ReportItem};
 
 const SHAPES: &str = "dc-zjsg";
@@ -537,7 +537,7 @@ impl WorkbookAutomation {
                     let on = truth(one(c)?)?;
                     let lock = c.member.name == "Locked";
                     match Self::drawn(t)? {
-                        Drawn::Shape(id) => m.shape_command(t, c, ShapeChange::Follows { id, locked: lock.then_some(on), prints: (!lock).then_some(on) }),
+                        Drawn::Shape(id) => m.shape_command(t, c, ShapeChange::Follows { id, locked: lock.then_some(on), prints: (!lock).then_some(on), text: None }),
                         Drawn::Chart(_) => m.change_chart(t, c, |chart| {
                             *(if lock { &mut chart.locked } else { &mut chart.prints }) = on;
                             Ok(())
@@ -547,6 +547,18 @@ impl WorkbookAutomation {
                             Ok(())
                         }),
                     }
+                });
+            }
+            if matches!(class, "Rectangle" | "TextBox" | "Oval" | "Arc" | "Drawing") {
+                on(class, "LockedText", Get, |m, t, c| {
+                    no_args(c)?;
+                    let Drawn::Shape(id) = Self::drawn(t)? else { return Err(gone()) };
+                    m.read_host(t, |session, sheet, _| Ok(AutoValue::Bool(Self::shape_of(session, sheet, id)?.locks_text)))
+                });
+                on(class, "LockedText", Put, |m, t, c| {
+                    let text = truth(one(c)?)?;
+                    let Drawn::Shape(id) = Self::drawn(t)? else { return Err(gone()) };
+                    m.shape_command(t, c, ShapeChange::Follows { id, locked: None, prints: None, text: Some(text) })
                 });
             }
             if class != "ChartObject" {
@@ -577,12 +589,30 @@ impl WorkbookAutomation {
         });
         on("Shape", "AlternativeText", Get, |m, t, c| {
             no_args(c)?;
-            let id = Self::shape_only(t)?;
-            m.read_host(t, |session, sheet, _| Ok(AutoValue::text(Self::shape_of(session, sheet, id)?.description.as_deref().unwrap_or_default())))
+            let text = match Self::drawn(t)? {
+                Drawn::Shape(id) => m.read_host(t, |session, sheet, _| Ok(Self::shape_of(session, sheet, id)?.description))?,
+                Drawn::Control(id) => m.read_host(t, |session, sheet, _| {
+                    let control = Self::control_of(session, sheet, id)?;
+                    // A check box without one is told by its caption (Excel 16.0.20729).
+                    Ok(control.description.clone().or_else(|| control.caption.clone().filter(|_| control.kind == "CheckBox")))
+                })?,
+                Drawn::Chart(_) => m.real_chart(t, |chart| chart.description.clone())?,
+            };
+            Ok(AutoValue::text(text.as_deref().unwrap_or_default()))
         });
         on("Shape", "AlternativeText", Put, |m, t, c| {
-            let (id, text) = (Self::shape_only(t)?, text_arg(one(c)?)?);
-            m.shape_command(t, c, ShapeChange::Description { id, text: Some(text).filter(|text| !text.is_empty()) })
+            let text = Some(text_arg(one(c)?)?).filter(|text| !text.is_empty());
+            match Self::drawn(t)? {
+                Drawn::Shape(id) => m.shape_command(t, c, ShapeChange::Description { id, text }),
+                Drawn::Control(id) => m.change_control(t, c, id, |control| {
+                    control.description.clone_from(&text);
+                    Ok(())
+                }),
+                Drawn::Chart(_) => m.change_chart(t, c, |chart| {
+                    chart.description.clone_from(&text);
+                    Ok(())
+                }),
+            }
         });
         on("Shape", "Rotation", Get, |m, t, c| {
             no_args(c)?;
@@ -645,14 +675,14 @@ impl WorkbookAutomation {
             m.read_host(t, |session, sheet, item| {
                 Ok(tri(match item {
                     ReportItem::Shape(id) => Self::shape_of(session, sheet, *id)?.lock_aspect,
-                    ReportItem::FormControl(id) => Self::control_of(session, sheet, *id)?.lock_aspect,
+                    // A control keeps its proportions when it is told to, and never says so (Excel 16.0.20729).
                     _ => false,
                 }))
             })
         });
         on("Shape", "LockAspectRatio", Put, |m, t, c| {
             let on = truth(one(c)?)?;
-            if truth(&m.invoke_named(t, "LockAspectRatio", Get, &[])?)? == on {
+            if !matches!(Self::drawn(t)?, Drawn::Control(_)) && truth(&m.invoke_named(t, "LockAspectRatio", Get, &[])?)? == on {
                 return Ok(AutoValue::Empty);
             }
             if let Drawn::Control(id) = Self::drawn(t)? {
@@ -676,7 +706,18 @@ impl WorkbookAutomation {
                     from => match geometry::integer(from)? { 0 => 0.0, 1 => 0.5, 2 => 1.0, _ => return Err(out_of_range()) },
                 };
                 let at = number(&m.invoke_named(t, corner, Get, &[])?)?;
+                // A control's other side stays, also where it keeps its proportions (Excel 16.0.20729).
+                let kept = match Self::drawn(t)? {
+                    Drawn::Control(id) => m.read_host(t, |session, sheet, _| Ok(Self::control_of(session, sheet, id)?.lock_aspect))?,
+                    _ => false,
+                };
+                if kept {
+                    m.invoke_named(t, "LockAspectRatio", Put, &[AutoValue::Bool(false)])?;
+                }
                 m.invoke_named(t, side, Put, &[AutoValue::R4((whole * factor) as f32)])?;
+                if kept {
+                    m.invoke_named(t, "LockAspectRatio", Put, &[AutoValue::Bool(true)])?;
+                }
                 if share > 0.0 {
                     let then = number(&m.invoke_named(t, side, Get, &[])?)?;
                     m.invoke_named(t, corner, Put, &[AutoValue::R4((at + (now - then) * share) as f32)])?;
@@ -1106,10 +1147,19 @@ impl WorkbookAutomation {
             });
         }
         on("ShapeRange", "ZOrder", Method, |m, t, c| {
-            match m.ranged(t)?.as_slice() {
-                [shape] => m.invoke_named(shape, "ZOrder", Method, &c.args),
-                _ => Err(AutoError::not_modelled("ShapeRange.ZOrder of several shapes", SHAPES)),
+            // One after the other, so that they keep their order among each other, as the commands of the ribbon do.
+            let mut shapes = Vec::new();
+            for shape in m.ranged(t)? {
+                shapes.push((geometry::integer(&m.invoke_named(&shape, "ZOrderPosition", Get, &[])?)?, shape));
             }
+            shapes.sort_by_key(|(position, _)| *position);
+            if matches!(geometry::integer(one(c)?)?, 1 | 2) {
+                shapes.reverse();
+            }
+            for (_, shape) in shapes {
+                m.invoke_named(&shape, "ZOrder", Method, &c.args)?;
+            }
+            Ok(AutoValue::Empty)
         });
         on("ShapeRange", "Select", Method, |m, t, c| {
             let shapes = m.ranged(t)?;
@@ -1153,7 +1203,8 @@ impl WorkbookAutomation {
                 let AutoValue::Object(collection) = report(workbook, sheet, interface, ReportItem::Controls(class)) else { return Err(gone()) };
                 match c.args.as_slice() {
                     [] | [AutoValue::Missing] => Ok(AutoValue::Object(collection)),
-                    [index] => m.invoke_named(&collection, "Item", Method, std::slice::from_ref(index)),
+                    [index] => m.invoke_named(&collection, "Item", Method, std::slice::from_ref(index))
+                        .map_err(|error| super::object_sets::of_the_sheet(error, &c.member.name)),
                     _ => Err(geometry::bad_count()),
                 }
             });
@@ -1175,7 +1226,7 @@ impl WorkbookAutomation {
                     }
                     other => usize::try_from(geometry::integer(other)? - 1).ok().and_then(|at| held.get(at)),
                 };
-                let id = found.ok_or_else(|| AutoError::excel(1004, format!("Unable to get the {} property of the Worksheet class", collection_name(class))))?.id;
+                let id = found.ok_or_else(|| AutoError::excel(1004, format!("Unable to get the {} property of the {} class", c.member.name, collection_name(class))))?.id;
                 Ok(report(workbook, sheet, class_interface(class), ReportItem::FormControl(id)))
             });
             on(collection, "Add", Method, |m, t, c| {
@@ -1443,6 +1494,8 @@ impl WorkbookAutomation {
         no_args(call)?;
         let shape = Self::as_shape(target)?;
         let (_, sheet, _) = Self::report_key(target)?;
+        // The file has no cells for an object that moves with none, and Excel 16.0.20729 counts the cell its edge touches.
+        let free = matches!(self.invoke_named(target, "Placement", Get, &[]), Ok(AutoValue::I4(3)));
         self.with_target(target, |access, _| {
             let Access::Session(session, _) = access else {
                 return Err(AutoError::not_modelled("Shape.BottomRightCell inside a worksheet invocation", SHAPES));
@@ -1453,7 +1506,7 @@ impl WorkbookAutomation {
             }
             let point = session.host().point_at(sheet, left + width, top + height);
             // An edge on a cell's border belongs to the cell the object covers.
-            let back = |offset: i64, at: u32, size: f64| if offset == 0 && at > 0 && size > 0.0 { at - 1 } else { at };
+            let back = |offset: i64, at: u32, size: f64| if offset == 0 && at > 0 && size > 0.0 && !free { at - 1 } else { at };
             let (row, column) = (back(point.row_offset, point.row, height), back(point.column_offset, point.column, width));
             let cell = CellKey::new(sheet, row + 1, column + 1).map_err(|_| geometry::type_mismatch())?;
             self.acquire(access, &ReferenceLike::area(GridArea::cell(cell)), RangeAxis::Cells)
@@ -1461,19 +1514,31 @@ impl WorkbookAutomation {
     }
 
     fn order(&self, target: &ObjectRef, call: &Call<'_>, order: ShapeOrder) -> Reply {
-        let id = Self::shape_only(target)?;
-        let there = self.read_host(target, |session, sheet, _| {
-            let shapes = session.host().shapes_beside(sheet, id);
-            Ok(match order {
-                ShapeOrder::Front | ShapeOrder::Forward => shapes.last(),
-                ShapeOrder::Back | ShapeOrder::Backward => shapes.first(),
-            }.is_some_and(|shape| shape.id == id))
-        })?;
-        // A shape that is there already stays.
-        if there {
-            return Ok(AutoValue::Empty);
+        let (_, sheet, _) = Self::report_key(target)?;
+        let drawn = Self::drawn(target)?;
+        if let Drawn::Shape(id) = drawn {
+            let (there, alone) = self.read_host(target, |session, sheet, _| {
+                let host = session.host();
+                let shapes = host.shapes_beside(sheet, id);
+                let there = match order {
+                    ShapeOrder::Front | ShapeOrder::Forward => shapes.last(),
+                    ShapeOrder::Back | ShapeOrder::Backward => shapes.first(),
+                }.is_some_and(|shape| shape.id == id);
+                let inside = !host.shapes(sheet).iter().any(|shape| shape.id == id);
+                Ok((there, inside || host.drawing_order(sheet).iter().all(|item| matches!(item, crate::DrawingItem::Shape(_)))))
+            })?;
+            // Among shapes alone, or inside a group.
+            if alone {
+                return if there { Ok(AutoValue::Empty) } else { self.shape_command(target, call, ShapeChange::Order { id, order }) };
+            }
         }
-        self.shape_command(target, call, ShapeChange::Order { id, order })
+        // An object that is there already stays. Objects move on a protected sheet too (Excel 16.0.20729).
+        let moved = match drawn {
+            Drawn::Shape(id) => DrawnObject::Shape(id),
+            Drawn::Control(id) => DrawnObject::Control(id),
+            Drawn::Chart(part) => DrawnObject::Chart(part),
+        };
+        self.drawing_edits(call, |session| Ok(session.host().restack(sheet, &moved, order)))
     }
 
     fn book_name(&self) -> Result<String, AutoError> {
@@ -1552,12 +1617,21 @@ impl WorkbookAutomation {
             Drawn::Chart(_) => return self.place_chart(target, call, edit_as),
             Drawn::Control(id) => return self.place_control(target, call, id, edit_as),
         };
-        // An ActiveX control is kept as the file has it, so only another placement than its own is one we can't give it.
         let (now, wanted) = (self.drawing_placement(target, &call.with(Vec::new()))?, one(call)?);
         if matches!(now, AutoValue::I4(now) if geometry::integer(wanted)? == i64::from(now)) {
             return Ok(AutoValue::Empty);
         }
-        self.shape_command(target, call, ShapeChange::EditAs { id, edit_as })
+        let done = self.shape_command(target, call, ShapeChange::EditAs { id, edit_as: edit_as.clone() })?;
+        let (_, sheet, _) = Self::report_key(target)?;
+        self.with_write(|session| {
+            let host = session.host();
+            if host.active_x_controls(sheet).iter().any(|control| control.id == id) {
+                let place = calc_doc::ActiveXPlace { edit_as: Some(edit_as.clone()), ..host.active_x_place(sheet, id).cloned().unwrap_or_default() };
+                session.set_active_x_place(sheet, id, place);
+            }
+            Ok(AutoValue::Empty)
+        })?;
+        Ok(done)
     }
 
     /// How a Forms control follows its cells, from where it is now.
@@ -2230,30 +2304,22 @@ impl WorkbookAutomation {
     fn add_control(&self, target: &ObjectRef, call: &Call<'_>, class: ControlClass, place: [f64; 4]) -> Result<u32, AutoError> {
         let (_, sheet, _) = Self::report_key(target)?;
         let (_, kind, words) = control_class(class_number(class)).expect("a class has a kind");
+        let place = turned(place);
         let mut added = None;
         self.drawing_edits(call, |session| {
             self.guard_drawing_objects(session, sheet)?;
             let definitions = session.host().model().definitions();
             let mut controls = definitions.controls(sheet).to_vec();
-            // Each sheet's controls have identities of their own block of 1,024.
-            let host = session.host();
-            let active_x: std::collections::BTreeSet<u32> = host.model().sheets().iter()
-                .flat_map(|entry| host.active_x_controls(entry.id()))
-                .map(|control| control.id / 1024 * 1024)
-                .collect();
-            let id = match controls.iter().map(|control| control.id).max() {
-                Some(last) => last + 1,
-                None => (1..).map(|block: u32| block * 1024)
-                    .find(|block| !definitions.all_controls().any(|(_, held)| held.iter().any(|control| control.id / 1024 * 1024 == *block)) && !active_x.contains(block))
-                    .expect("a free block") + 1,
-            };
+            let id = session.host().next_control_id(sheet);
             added = Some(id);
             let name = format!("{words} {}", id % 1024);
+            // A new button, label or spinner grows with its cells, the others only move (Excel 16.0.20729).
+            let follows = if matches!(kind, "Button" | "Label" | "Spin") { "twoCell" } else { "oneCell" };
             controls.push(FormControl {
                 id,
                 name: name.clone(),
-                anchor: control_anchor(session, sheet, place, Some("oneCell"))?,
-                edit_as: Some("oneCell".into()),
+                anchor: control_anchor(session, sheet, place, Some(follows))?,
+                edit_as: Some(follows.into()),
                 kind: kind.to_owned(),
                 caption: matches!(kind, "Button" | "CheckBox" | "Radio" | "GBox" | "Label").then_some(name),
                 hidden: false,
@@ -2283,9 +2349,14 @@ impl WorkbookAutomation {
                     ControlLook::default()
                 },
                 disabled: false,
+                description: None,
                 list: ControlList::default(),
             });
-            Ok(vec![CellEdit::Controls { sheet, controls }])
+            // It lies over all the others.
+            let host = session.host();
+            let order = host.drawing_order(sheet).into_iter().map(|item| host.drawn_object(sheet, item));
+            let order = order.chain([DrawnObject::Control(id)]).collect();
+            Ok(vec![CellEdit::Controls { sheet, controls }, CellEdit::Stacking { sheet, order }])
         })?;
         added.ok_or_else(gone)
     }
@@ -2497,6 +2568,11 @@ fn collection_name(class: ControlClass) -> &'static str {
 }
 
 /// The anchor that the file states for a control in this place: rows and columns of this session move it there.
+/// A new chart or control of a negative size lies to the left of its place, or above it (Excel 16.0.20729).
+pub(super) fn turned([left, top, width, height]: [f64; 4]) -> [f64; 4] {
+    [left + width.min(0.0), top + height.min(0.0), width.abs(), height.abs()]
+}
+
 fn control_anchor(session: &HostSession, sheet: SheetId, [left, top, width, height]: [f64; 4], edit_as: Option<&str>) -> Result<ChartAnchor, AutoError> {
     if ![left, top, width, height].into_iter().all(|side| side.is_finite() && (0.0..=1.0e7).contains(&side)) {
         return Err(out_of_range());

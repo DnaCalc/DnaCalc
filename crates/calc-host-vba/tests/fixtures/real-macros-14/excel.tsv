@@ -1,0 +1,181 @@
+Values 2	error 1004 Application-defined or object-defined error
+Values 2, read	(1 to 0) done
+Values 2, formula	=SERIES(,,,1) done
+Values =2	error 1004 Application-defined or object-defined error
+Values =2, read	(1 to 0) done
+Values =2, formula	=SERIES(,,,1) done
+Values ={2}	done
+Values ={2}, read	(1 to 1) Double 2 done
+Values ={2}, formula	=SERIES(,,{2},1) done
+Values ={2,3}	done
+Values ={2,3}, read	(1 to 2) Double 2 Double 3 done
+Values ={2,3}, formula	=SERIES(,,{2,3},1) done
+Values 2,3	error 1004 Application-defined or object-defined error
+Values 2,3, read	(1 to 0) done
+Values 2,3, formula	=SERIES(,,,1) done
+Values {2,3}	done
+Values {2,3}, read	(1 to 2) Double 2 Double 3 done
+Values {2,3}, formula	=SERIES(,,{2,3},1) done
+Values abc	error 1004 Application-defined or object-defined error
+Values abc, read	(1 to 0) done
+Values abc, formula	=SERIES(,,,1) done
+Values ="abc"	done
+Values ="abc", read	(1 to 1) Double 0 done
+Values ="abc", formula	=SERIES(,,{0},1) done
+Values A1:A2	error 1004 Application-defined or object-defined error
+Values A1:A2, read	(1 to 0) done
+Values A1:A2, formula	=SERIES(,,,1) done
+Values =A1:A2	error 1004 Application-defined or object-defined error
+Values =A1:A2, read	(1 to 0) done
+Values =A1:A2, formula	=SERIES(,,,1) done
+Values Data!A1:A2	done
+Values Data!A1:A2, read	(1 to 2) Double 7 Double 8 done
+Values Data!A1:A2, formula	=SERIES(,,Data!$A$1:$A$2,1) done
+Values =Data!A1:A2	done
+Values =Data!A1:A2, read	(1 to 2) Double 7 Double 8 done
+Values =Data!A1:A2, formula	=SERIES(,,Data!$A$1:$A$2,1) done
+Values =Data!R1C1:R2C1	done
+Values =Data!R1C1:R2C1, read	(1 to 2) Double 7 Double 8 done
+Values =Data!R1C1:R2C1, formula	=SERIES(,,Data!$A$1:$A$2,1) done
+Values ='Data'!R1C1	done
+Values ='Data'!R1C1, read	(1 to 1) Double 7 done
+Values ='Data'!R1C1, formula	=SERIES(,,Data!$A$1,1) done
+Values  2	error 1004 Application-defined or object-defined error
+Values  2, read	(1 to 0) done
+Values  2, formula	=SERIES(,,,1) done
+Values -1.5	error 1004 Application-defined or object-defined error
+Values -1.5, read	(1 to 0) done
+Values -1.5, formula	=SERIES(,,,1) done
+Values 2%	error 1004 Application-defined or object-defined error
+Values 2%, read	(1 to 0) done
+Values 2%, formula	=SERIES(,,,1) done
+Values TRUE	error 1004 Application-defined or object-defined error
+Values TRUE, read	(1 to 0) done
+Values TRUE, formula	=SERIES(,,,1) done
+XValues 2	error 1004 Application-defined or object-defined error
+XValues 2, read	(1 to 2) String 1 String 2 done
+XValues 2, formula	=SERIES(,,{5,6},1) done
+XValues =2	error 1004 Application-defined or object-defined error
+XValues =2, read	(1 to 2) String 1 String 2 done
+XValues =2, formula	=SERIES(,,{5,6},1) done
+XValues ={2}	done
+XValues ={2}, read	(1 to 1) String 2 done
+XValues ={2}, formula	=SERIES(,{2},{5,6},1) done
+XValues ={2,3}	done
+XValues ={2,3}, read	(1 to 2) String 2 String 3 done
+XValues ={2,3}, formula	=SERIES(,{2,3},{5,6},1) done
+XValues 2,3	error 1004 Application-defined or object-defined error
+XValues 2,3, read	(1 to 2) String 1 String 2 done
+XValues 2,3, formula	=SERIES(,,{5,6},1) done
+XValues {2,3}	done
+XValues {2,3}, read	(1 to 2) String 2 String 3 done
+XValues {2,3}, formula	=SERIES(,{2,3},{5,6},1) done
+XValues abc	error 1004 Application-defined or object-defined error
+XValues abc, read	(1 to 2) String 1 String 2 done
+XValues abc, formula	=SERIES(,,{5,6},1) done
+XValues ="abc"	done
+XValues ="abc", read	(1 to 1) String abc done
+XValues ="abc", formula	=SERIES(,{"abc"},{5,6},1) done
+XValues A1:A2	error 1004 Application-defined or object-defined error
+XValues A1:A2, read	(1 to 2) String 1 String 2 done
+XValues A1:A2, formula	=SERIES(,,{5,6},1) done
+XValues =A1:A2	error 1004 Application-defined or object-defined error
+XValues =A1:A2, read	(1 to 2) String 1 String 2 done
+XValues =A1:A2, formula	=SERIES(,,{5,6},1) done
+XValues Data!A1:A2	done
+XValues Data!A1:A2, read	(1 to 2) Double 7 Double 8 done
+XValues Data!A1:A2, formula	=SERIES(,Data!$A$1:$A$2,{5,6},1) done
+XValues =Data!A1:A2	done
+XValues =Data!A1:A2, read	(1 to 2) Double 7 Double 8 done
+XValues =Data!A1:A2, formula	=SERIES(,Data!$A$1:$A$2,{5,6},1) done
+XValues =Data!R1C1:R2C1	done
+XValues =Data!R1C1:R2C1, read	(1 to 2) Double 7 Double 8 done
+XValues =Data!R1C1:R2C1, formula	=SERIES(,Data!$A$1:$A$2,{5,6},1) done
+XValues ='Data'!R1C1	done
+XValues ='Data'!R1C1, read	(1 to 1) Double 7 done
+XValues ='Data'!R1C1, formula	=SERIES(,Data!$A$1,{5,6},1) done
+XValues  2	error 1004 Application-defined or object-defined error
+XValues  2, read	(1 to 2) String 1 String 2 done
+XValues  2, formula	=SERIES(,,{5,6},1) done
+XValues -1.5	error 1004 Application-defined or object-defined error
+XValues -1.5, read	(1 to 2) String 1 String 2 done
+XValues -1.5, formula	=SERIES(,,{5,6},1) done
+XValues 2%	error 1004 Application-defined or object-defined error
+XValues 2%, read	(1 to 2) String 1 String 2 done
+XValues 2%, formula	=SERIES(,,{5,6},1) done
+XValues TRUE	error 1004 Application-defined or object-defined error
+XValues TRUE, read	(1 to 2) String 1 String 2 done
+XValues TRUE, formula	=SERIES(,,{5,6},1) done
+Name as a formula	FO 1 =SERIES("FO 1",,,1) done
+Name as a text	FO 2 =SERIES("FO 2",,,1) done
+Name as a place	7 =SERIES(Data!$A$1,,,1) done
+empty cells 51, axis 2	done
+empty cells 51, minimum 2	0 True done
+empty cells 51, maximum 2	1.2 done
+empty cells 51, major unit 2	0.2 done
+empty cells 51, minimum put 2	done 3 6 done
+texts 51, axis 2	done
+texts 51, minimum 2	0 True done
+texts 51, maximum 2	1 done
+texts 51, major unit 2	0.2 done
+texts 51, minimum put 2	done 3 6 done
+hidden rows 51, axis 2	done
+hidden rows 51, minimum 2	0 True done
+hidden rows 51, maximum 2	1.2 done
+hidden rows 51, major unit 2	0.2 done
+hidden rows 51, minimum put 2	done 3 6 done
+no series 51, axis 2	done
+no series 51, minimum 2	0 True done
+no series 51, maximum 2	1.2 done
+no series 51, major unit 2	0.2 done
+no series 51, minimum put 2	done 3 6 done
+empty cells -4169, axis 2	done
+empty cells -4169, minimum 2	0 True done
+empty cells -4169, maximum 2	1.2 done
+empty cells -4169, major unit 2	0.2 done
+empty cells -4169, minimum put 2	done 3 6 done
+empty cells -4169, axis 1	done
+empty cells -4169, minimum 1	0 True done
+empty cells -4169, maximum 1	4 done
+empty cells -4169, major unit 1	2 done
+empty cells -4169, minimum put 1	done 3 6 done
+texts -4169, axis 2	done
+texts -4169, minimum 2	0 True done
+texts -4169, maximum 2	1 done
+texts -4169, major unit 2	0.2 done
+texts -4169, minimum put 2	done 3 6 done
+hidden rows -4169, axis 2	done
+hidden rows -4169, minimum 2	0 True done
+hidden rows -4169, maximum 2	1.2 done
+hidden rows -4169, major unit 2	0.2 done
+hidden rows -4169, minimum put 2	done 3 6 done
+no series -4169, axis 2	done
+no series -4169, minimum 2	0 True done
+no series -4169, maximum 2	1.2 done
+no series -4169, major unit 2	0.2 done
+no series -4169, minimum put 2	done 3 6 done
+PasteSpecial Text	error 1004 Method 'PasteSpecial' of object '_Worksheet' failed
+PasteSpecial Text, cells	 |  | False | General | $G$2 | 1 done
+PasteSpecial Unicode Text	error 1004 Method 'PasteSpecial' of object '_Worksheet' failed
+PasteSpecial Unicode Text, cells	 |  | False | General | $G$2 | 1 done
+PasteSpecial CSV	error 1004 Method 'PasteSpecial' of object '_Worksheet' failed
+PasteSpecial CSV, cells	 |  | False | General | $G$2 | 1 done
+PasteSpecial HTML	error 1004 Method 'PasteSpecial' of object '_Worksheet' failed
+PasteSpecial HTML, cells	 |  | False | General | $G$2 | 1 done
+PasteSpecial nothing like this	error 1004 Method 'PasteSpecial' of object '_Worksheet' failed
+PasteSpecial nothing like this, cells	 |  | False | General | $G$2 | 1 done
+PasteSpecial after the marks ended	error 1004 Method 'PasteSpecial' of object '_Worksheet' failed
+made	Rectangle 1(1,2,1) Button 1(2,1025,8) Chart 2(3,3,3) Check Box 2(4,1026,8) Oval 3(5,4,1) done
+save	done
+close the last window	Boolean True done 0
+opened	Button 1(1,1025,8) Rectangle 1(2,2,1) Chart 2(3,3,3) Check Box 2(4,1026,8) Oval 3(5,4,1) done
+button deleted	Rectangle 1(1,2,1) Chart 2(2,3,3) Check Box 2(3,1026,8) Oval 3(4,4,1) 4 done
+a new shape	Rectangle 1(1,2,1) Chart 2(2,3,3) Check Box 2(3,1026,8) Oval 3(4,4,1) Rectangle 4(5,5,1) done
+a new button	Rectangle 1(1,2,1) Chart 2(2,3,3) Check Box 2(3,1026,8) Oval 3(4,4,1) Rectangle 4(5,5,1) Button 3(6,1027,8) done
+chart to the front	Rectangle 1(1,2,1) Check Box 2(2,1026,8) Oval 3(3,4,1) Rectangle 4(4,5,1) Button 3(5,1027,8) Chart 2(6,3,3) done
+two windows	2 done
+close one of two	True 1 done
+close and save	True done 0
+opened again	Rectangle 1(1,2,1) Check Box 2(2,1026,8) Oval 3(3,4,1) Rectangle 4(4,5,1) Button 3(5,1027,8) Chart 2(6,3,3) done
+close without saving	True done 0
+not saved	Empty done

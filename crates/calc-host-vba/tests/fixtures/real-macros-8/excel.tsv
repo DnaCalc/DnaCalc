@@ -1,0 +1,54 @@
+action	error	found
+1 Subtotal, SummaryBelowData True		kind,first,second,k0,8,2,k0,7,3,k0 Total,15,5,k1,6,4,k1,5,5,k1,4,6,k1,3,7,k1 Total,18,22,Grand Total,33,27,,,,
+2 Subtotal, SummaryBelowData False		kind,first,second,Grand Total,33,27,k0 Total,15,5,k0,8,2,k0,7,3,k1 Total,18,22,k1,6,4,k1,5,5,k1,4,6,k1,3,7,,,,
+3 Subtotal, Replace 1, PageBreaks 0		kind,first,second,k0,8,2,k0,7,3,k0 Total,15,5,k1,6,4,k1,5,5,k1,4,6,k1,3,7,k1 Total,18,22,Grand Total,33,27,,,,
+4 value =		[=] String prefix []
+5 formula =		[=] String
+6 value = and a space	1004 Application-defined or object-defined error	
+7 value ==	1004 Application-defined or object-defined error	
+8 value +		[+] String
+9 value -		[-] String
+10 value @		[@] String
+11 array with =		[=] 1
+12 one column of a table sorted		k1,3,7,k1,4,6,k1,5,5,k1,6,4,k0,7,3,k0,8,2,kind,first,second,
+13 some rows of a table sorted		k1,3,7,k1,4,6,k1,5,5,k1,6,4,k0,7,3,k0,8,2,kind,first,second,
+14 a table with its header sorted		kind,first,second,k1,3,7,k1,4,6,k1,5,5,k1,6,4,k0,7,3,k0,8,2,
+15 a table with its header, xlGuess		kind,first,second,k1,3,7,k1,4,6,k1,5,5,k1,6,4,k0,7,3,k0,8,2,
+16 a table with its header, xlNo		k1,3,7,k1,4,6,k1,5,5,k1,6,4,k0,7,3,k0,8,2,kind,first,second,
+17 rows of a table and rows below it	1004 Sort method of Range class failed	
+18 a cell of a table, Sort		k1,3,7,k1,4,6,k1,5,5,k1,6,4,k0,7,3,k0,8,2,kind,first,second,
+19 table and a column beside it		k1,3,7,5,k1,4,6,5,k1,5,5,5,k1,6,4,5,k0,7,3,5,k0,8,2,5,kind,first,second,Column1,
+20 Close 0		1
+21 Close xlDoNotSaveChanges, a saved book		1
+22 Protect 1 0		TrueTrueFalse
+23 Protect text True		FalseTrue
+24 Select 0		1
+25 PasteSpecial SkipBlanks 0 Transpose 1	1004 PasteSpecial method of Range class failed	
+26 Sort MatchCase 0		kind,first,second,k1,3,7,k1,4,6,k1,5,5,k1,6,4,k0,7,3,k0,8,2,
+27 Cells(True, 1)	1004 Application-defined or object-defined error	
+28 Range(...)(True)		$B$1
+29 Offset(True, True)		$B$2
+30 Resize(True)	1004 Application-defined or object-defined error	
+31 HorizontalAlignment True		1
+32 ColorIndex True		-4105
+33 Underline True		2
+34 Worksheets(True)	9 Subscript out of range	
+35 Toolbars.Count		14
+36 Toolbars(1)		Standard True True
+37 a text box: OutlineFont True		19
+38 a text box: Shadow True		True
+39 a text box: ColorIndex 3		3 255
+41 icons at first: IconSet.ID, Reverse, icons		set 4, reversed False, icons 12 11 10
+42 icon 1 none		set -1, reversed False, icons -1 11 10
+43 icon 2 a gold star		set -1, reversed False, icons 12 42 10
+44 reversed, then icon 1 none		set -1, reversed False, icons -1 11 10
+45 icon 1 none, then reversed	5 Invalid procedure call or argument	
+46 icon 1 none, reversed twice	5 Invalid procedure call or argument	
+47 icon 1 set to what it is		set -1, reversed False, icons 12 11 10
+48 icon 1 none, then its first icon again		set -1, reversed False, icons 12 11 10
+49 icon 1 none, then another set		set 7, reversed False, icons 21 20 19
+50 icon 53	1004 Application-defined or object-defined error	
+51 icon 0	1004 Application-defined or object-defined error	
+52 filter, no icon		$A$1,$A$6:$A$7
+53 icon 1 none, value hidden, column fitted		23.25 set -1, reversed False, icons -1 11 10
+54 sheet copied, icon 1 none		set -1, reversed False, icons -1 11 10

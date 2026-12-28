@@ -202,3 +202,55 @@ Dim t As ListObject, i: Range("A1:B1").Value = Array("a", "b"): For i = 2 To 5: 
 Set t = ActiveSheet.ListObjects.Add(1, Range("A1:B5"), , 1): t.Name = "Held": Range("Held").AutoFilter Field:=2, Criteria1:=">4"
 For i = 2 To 5: r = r & Rows(i).Hidden & " ": Next: r = Trim(r) & "|" & t.AutoFilter.Filters(2).On & " " & ActiveSheet.AutoFilterMode
 Range("Held").Select: Selection.AutoFilter: r = r & "|" & t.ShowAutoFilter: Range("A3:A4").AutoFilter: r = r & "|" & t.ShowAutoFilter & " " & Rows(3).Hidden
+# find_an_empty_cell | $A$7 $A$7 $B$3 $B$3 $F$1 $A$7 $B$5
+Call Seed: Range("B3").ClearContents
+r = Columns(1).Find("", , xlFormulas, xlWhole, xlByRows).Address & " " & Range("A:A").Find("", Range("A1"), xlValues, xlPart).Address
+r = r & " " & Range("A1:E6").Find("", LookAt:=xlWhole).Address & " " & Range("A1:E6").Find("", SearchDirection:=xlPrevious).Address
+r = r & " " & Cells.Find("", Range("A1"), xlFormulas, xlWhole, xlByRows).Address
+r = r & " " & Columns(1).Find("", SearchDirection:=xlPrevious).Address
+Range("B5").Formula = "=""""": r = r & " " & Range("B4:B6").Find("", LookIn:=xlValues).Address
+# find_an_empty_cell_where_none_is | True True
+Call Seed: r = (Range("A1:E6").Find("", LookIn:=xlFormulas) Is Nothing) & " " & (Range("A2").Find("", LookIn:=xlFormulas) Is Nothing)
+# replace_past_validation | b1 1/a
+Range("A1:A2").Value = "a1": Range("A1:A2").Validation.Add xlValidateList, xlValidAlertStop, xlBetween, "a1,a2"
+Range("A1").Replace "a", "b", xlPart: r = Range("A1").Value
+Range("A2").Replace "a1", "=1&""/a""", xlWhole: r = r & " " & Range("A2").Value
+# volatile formulas wait for an entry or a hidden row, not for a change of looks, but for ClearFormats | same drawn drawn drawn
+Dim a: Range("A1").Formula = "=RAND()": a = Range("A1").Value
+Range("C3").Interior.Color = vbYellow: Range("C3").Font.Bold = True: Range("C3:D9").Borders.LineStyle = xlContinuous: Columns(9).ColumnWidth = 20
+Rows(20).RowHeight = 30: ActiveSheet.Shapes.AddShape(1, 300, 300, 40, 20).Name = "Box": ActiveSheet.Shapes("Box").Visible = False
+r = IIf(a = Range("A1").Value, "same", "drawn"): Range("H1").Value = 1: r = r & IIf(a = Range("A1").Value, " same", " drawn")
+a = Range("A1").Value: Columns(9).Hidden = True: Range("C3").ClearFormats: r = r & IIf(a = Range("A1").Value, " same", " drawn")
+Rows(20).Hidden = True: r = r & IIf(a = Range("A1").Value, " same", " drawn")
+# b_array_entered_under_manual_calculation | 6/24/8/22
+Application.Calculation = xlCalculationManual: Range("A1").Value = 1: Range("A2").Value = 2
+Range("C1").FormulaArray = "=SUM(A1:A2*2)": Range("D1:D2").FormulaArray = "=A1:A2*2": r = Range("C1").Value & "/" & Range("D1").Value & Range("D2").Value
+Range("E1").Formula2 = "=SUM(D1:D2)+2": r = r & "/" & Range("E1").Value: Range("A1").Value = 7: r = r & "/" & Range("D1").Value & Range("C1").HasArray * -2: Application.Calculation = xlCalculationAutomatic
+# b_whole_array_replaced | =A1+5=A2+5/55/=A1:A2*3=A1:A2*3/12//24
+Range("A1").Value = 1: Range("A2").Value = 2
+Range("D1:D2").FormulaArray = "=A1:A2*2": Range("D1:D2").Formula = "=A1+5": r = Range("D1").Formula & Range("D2").Formula
+Range("D1:D2").FormulaArray = "=A1:A2*2": Range("D1:D2").Value = 5: r = r & "/" & Range("D1").Value & Range("D2").Value
+Range("D1:D2").FormulaArray = "=A1:A2*2": Range("D1:D2").FormulaArray = "=A1:A2*3": r = r & "/" & Range("D1").Formula & Range("D2").Formula
+Range("A1:A2").Copy Range("D1"): r = r & "/" & Range("D1").Value & Range("D2").Value
+Range("F1:F2").FormulaArray = "=$A1:$A2*2": Range("F1:F2").Cut Range("H1"): r = r & "/" & Range("F1").Formula & "/" & Range("H1").Value & Range("H2").Value
+# b_part_of_an_array | 1004 You can't change part of an array./=A1:A2*2/0 =A1:A2*2
+Range("D1:D2").FormulaArray = "=A1:A2*2": On Error Resume Next: Range("D1").Value = 3: r = Err.Number & " " & Err.Description & "/" & Range("D1").Formula: Err.Clear
+Application.DisplayAlerts = False: Range("D1").Formula = "=1": r = r & "/" & Err.Number & " " & Range("D1").Formula: Application.DisplayAlerts = True
+# b_whole_columns_and_all_cells_sorted | k1234/2/k4321/8/k1234/k4321/k1234/21/12/k1234/255
+Dim s, i: Set s = ActiveSheet: s.Cells.Clear: s.Range("A1:C1").Value = Array("k", "x", "y"): s.Range("A2:A5").Value = Application.Transpose(Array(3, 1, 4, 2)): s.Range("B2:B5").Formula = "=A2*2"
+s.Range("A:C").Sort Key1:=s.Range("A2"), Order1:=xlAscending, Header:=xlYes: r = Join(Application.Transpose(s.Range("A1:A5").Value), "") & "/" & s.Range("B2").Value: s.Cells.Sort Key1:=s.Range("A1"), Order1:=xlDescending, Header:=xlYes: r = r & "/" & Join(Application.Transpose(s.Range("A1:A5").Value), "") & "/" & s.Range("B2").Value
+s.Columns("A:C").Sort Key1:=s.Columns("A"), Order1:=xlAscending, Header:=xlGuess: r = r & "/" & Join(Application.Transpose(s.Range("A1:A5").Value), ""): s.Sort.SortFields.Clear: s.Sort.SortFields.Add s.Range("A:A"), xlSortOnValues, xlDescending: s.Sort.SetRange s.Range("A:C"): s.Sort.Header = xlYes: s.Sort.Apply: r = r & "/" & Join(Application.Transpose(s.Range("A1:A5").Value), "")
+s.Range("A900000").Interior.Color = 255: s.Range("A:C").Sort Key1:=s.Range("A2"), Order1:=xlAscending, Header:=xlYes: r = r & "/" & Join(Application.Transpose(s.Range("A1:A5").Value), ""): s.Range("E1:F1").Value = Array(2, 1): r = r & "/" & s.Range("E1").Value & s.Range("F1").Value
+s.Rows("1:1").Cells(1, 5).Resize(5, 16380).Sort Key1:=s.Range("E1"), Order1:=xlAscending, Orientation:=xlLeftToRight: r = r & "/" & s.Range("E1").Value & s.Range("F1").Value & "/" & Join(Application.Transpose(s.Range("A1:A5").Value), "") & "/" & s.Range("A900000").Interior.Color
+# b_show_all_data_with_nothing_hidden | False/1004/1004
+Cells.Clear: Range("A1:A3").Value = Application.Transpose(Array("k", 1, 2)): Range("C1:C2").Value = Application.Transpose(Array("k", ">0")): Range("A1:A3").AdvancedFilter xlFilterInPlace, Range("C1:C2")
+On Error Resume Next: ActiveSheet.ShowAllData: r = ActiveSheet.FilterMode & "/" & Err.Number: Err.Clear: ActiveSheet.ShowAllData: r = r & "/" & Err.Number
+# b_a_range_lives_on_after_other_objects_about_it | False/$A$1/True/$A$1/Errors/$A$2/2/$A$3
+Dim c As Range, o As Object: Set c = Range("A1"): c.Value = "link": r = c.Characters(1, 1).Font.Bold & "/" & c.Address: c.Characters(1, 1).Font.Bold = True: r = r & "/" & c.Characters(1, 1).Font.Bold & "/" & c.Address
+Set c = Range("A2"): r = r & "/" & TypeName(c.Errors(1).Parent) & "/" & c.Address
+Set c = Range("A3"): c.Interior.Pattern = xlPatternLinearGradient: r = r & "/" & c.Interior.Gradient.ColorStops(1).Parent.Count: Set o = c.Interior.Gradient.Parent: Set o = Nothing: r = r & "/" & c.Address
+# a_rule_that_only_shows_a_message_in_a_part_of_its_range | 0/new/u
+Range("A2").Validation.Add xlValidateInputOnly: Range("A2").Validation.InputMessage = "old": Range("A2").Validation.InputMessage = "new"
+r = Range("A2").Validation.Type & "/" & Range("A2").Validation.InputMessage
+Range("A2:C3").Validation.Delete: Range("A3:C3").Validation.Add xlValidateInputOnly: Range("A3:C3").Validation.InputTitle = "t"
+Range("A2:A3").Validation.Delete: Range("B3:C3").Validation.InputTitle = "u": r = r & "/" & Range("B3").Validation.InputTitle

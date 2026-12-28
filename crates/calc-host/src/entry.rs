@@ -125,16 +125,24 @@ fn with_format(read: Option<(Entry, EntryFormat)>, text: &str) -> (Option<CellIn
     read.map_or((None, EntryFormat::General), |(entry, format)| (Some(input(entry, text)), format))
 }
 
-fn in_r1c1(
+/// Whether a formula was turned away because it doesn't read in A1 notation.
+fn not_a1(refusal: &EntryRefusal) -> bool {
+    matches!(refusal, EntryRefusal::Rejected { rule: calc_fml::Rejection::Grammar(calc_fml::GrammarRule::A1Reading), .. })
+}
+
+/// Whether the formula `text`, with its `=`, reads in R1C1 notation only.
+pub(crate) fn reads_in_r1c1_only(text: &str) -> bool {
+    text.starts_with('=') && interpret_entry(text).is_err_and(|refusal| not_a1(&refusal))
+}
+
+/// The input of a formula that A1 `refusal` turned away, read in R1C1 notation at `at`.
+pub(crate) fn in_r1c1(
     text: &str,
     model: &calc_doc_model::ModelRoot,
     at: calc_doc_model::value::CellKey,
     refusal: EntryRefusal,
 ) -> Result<Option<CellInput>, EntryRefusal> {
-    if !matches!(refusal, EntryRefusal::Rejected {
-        rule: calc_fml::Rejection::Grammar(calc_fml::GrammarRule::A1Reading),
-        ..
-    }) {
+    if !not_a1(&refusal) {
         return Err(refusal);
     }
     let typed = text.strip_prefix('=').expect("a refused formula starts with =");

@@ -492,7 +492,8 @@ impl WorkbookEvents {
     }
 
     /// A qualified name can also name a public procedure on an attached document. A private Sub or Function of a module
-    /// is found where no public one has the name: Excel runs it from Application.Run, OnTime and a button.
+    /// is found where no public one has the name: Excel runs it from Application.Run, OnTime and a button. One of a sheet
+    /// needs the sheet's name before it (Excel 16.0.20729).
     fn resolve(&self, request: &str) -> Result<ProcedureEntry, String> {
         let (module, name) = request.split_once('.')
             .map_or((None, request), |(module, name)| (Some(module), name));
@@ -508,7 +509,7 @@ impl WorkbookEvents {
         let public = named.iter().any(|procedure| procedure.public);
         let mut matches = named.into_iter().filter(|procedure| {
             procedure.public == public
-                && (public || self.module_kinds.get(&procedure.module.to_ascii_lowercase()) == Some(&calc_vba::events::ModuleKind::Standard))
+                && (public || module.is_some() || self.module_kinds.get(&procedure.module.to_ascii_lowercase()) == Some(&calc_vba::events::ModuleKind::Standard))
         });
         match (matches.next(), matches.next()) {
             (Some(one), None) => Ok(one),
@@ -529,7 +530,7 @@ impl WorkbookEvents {
         let entry = self.resolve(callback)?;
         self.lend(session, || {
             // Excel can assign an ordinary workbook macro to a saved toolbar button.
-            if saved_toolbar && entry.parameters.is_empty() {
+            if saved_toolbar && entry.takes(0) {
                 return self.project.run_procedure(&entry.module, &entry.name, &[], self.max_steps);
             }
             self.project.run_object_callback(
@@ -638,6 +639,18 @@ impl WorkbookEvents {
         answers: &DialogAnswers,
     ) -> InvocationRecord {
         self.run_procedure_inner(session, request, arguments, Some(answers), None)
+    }
+
+    /// Show the form `name` of the project, as a macro does, and take `steps` in it. Then it closes.
+    pub fn show_form(
+        self: &Rc<Self>, session: &mut HostSession, name: &str, steps: Vec<calc_vba::calcforms::FormStep>, answers: &DialogAnswers,
+    ) -> InvocationRecord {
+        use calc_vba::calcforms;
+        let name = ProcedureArg::Text(name.to_owned());
+        let ProcedureArg::Text(form) = &name else { unreachable!() };
+        calcforms::play(form, steps, || {
+            self.run_procedure_inner(session, calcforms::SHOW_FORM, std::slice::from_ref(&name), Some(answers), None)
+        })
     }
 
     /// Deliver the drawing click from its saved assignment in a workbook with an enabled project.
@@ -754,7 +767,7 @@ impl WorkbookEvents {
             })?,
             None => Vec::new(),
         };
-        if entry.kind != ProcedureKind::Sub || entry.parameters.len() != arguments.len() {
+        if entry.kind != ProcedureKind::Sub || !entry.takes(arguments.len()) {
             return Err(missing());
         }
         Ok((entry, arguments))

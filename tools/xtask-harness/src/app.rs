@@ -236,7 +236,15 @@ pub static APPS: [App; 2] = [
             "apps/dna-calc-preview/web/userform.js",
             "crates/calc-js-host/src/browser_worker.js",
         ],
-        files: &["apps/dna-calc-preview/web/office-frame.html"],
+        // The worker fetches the fonts when a macro first asks where the texts of a chart stand.
+        files: &[
+            "apps/dna-calc-preview/web/office-frame.html",
+            "crates/calc-chart-render/fonts/Carlito-Regular.ttf",
+            "crates/calc-chart-render/fonts/Carlito-Bold.ttf",
+            "crates/calc-chart-render/fonts/Carlito-Italic.ttf",
+            "crates/calc-chart-render/fonts/Carlito-BoldItalic.ttf",
+            "crates/calc-chart-render/fonts/OFL-Carlito.txt",
+        ],
         styles: &[
             "apps/dna-formula-ui/web/css/formula-field.css",
             "apps/dna-kit/web/formula.css",
@@ -682,6 +690,9 @@ pub(crate) fn serve_on(
 #[derive(Clone, Copy)]
 enum WorkerTest {
     Latency,
+    /// Every 2D canvas in memory and none for WebGL, so that the sheet is the table. GitHub's Macs have no graphics chip, and Safari waits 15 seconds there for each drawing in its
+    /// graphics process, which then fails.
+    PlainCanvas,
     FormsCode { missing: bool },
 }
 
@@ -734,6 +745,7 @@ pub(crate) fn content_type(name: &str) -> &'static str {
         Some("txt") => "text/plain; charset=utf-8",
         Some("css") => "text/css; charset=utf-8",
         Some("woff2") => "font/woff2",
+        Some("ttf") => "font/ttf",
         Some("png") => "image/png",
         Some("svg") => "image/svg+xml",
         _ => match name.rsplit('/').next() {
@@ -812,6 +824,7 @@ fn answer(
         }
     }
     let worker_latency = matches!(mode, Some(WorkerTest::Latency));
+    let plain_canvas = matches!(mode, Some(WorkerTest::PlainCanvas));
     let body = if worker_fault && name.as_deref() == Some("worker.js") {
         // Tool-only network fault: exercise the actual Worker error path with no product hook.
         thread::sleep(Duration::from_secs(3));
@@ -829,11 +842,21 @@ fn answer(
         })
     } else if worker_latency && name.as_deref() == Some("smoke-latency.js") {
         Some(br#"window.__dcHeldReplies=[];const NativeWorker=window.Worker;window.Worker=class extends NativeWorker {set onmessage(fn){this.handler=fn;super.onmessage=fn?event=>setTimeout(()=>{const deliver=()=>fn.call(this,event);if(window.__dcHoldReplies)window.__dcHeldReplies.push(deliver);else deliver();},300):null;}get onmessage(){return this.handler;}};"#.to_vec())
-    } else if worker_latency && name.as_deref() == Some("index.html") {
+    } else if plain_canvas && name.as_deref() == Some("smoke-canvas.js") {
+        Some(br#"for (const kind of [HTMLCanvasElement, OffscreenCanvas]) { const own = kind.prototype.getContext; kind.prototype.getContext = function (name, options) { return name === "webgl2" ? null : own.call(this, name, name === "2d" ? { ...options, willReadFrequently: true } : options); }; }
+// What reached the page last, for a case that fails.
+window.__dcEvents = [];
+for (const type of ["keydown", "input", "change", "focusin", "paste"]) addEventListener(type, event => {
+  const at = event.target;
+  __dcEvents.push([type, at.dataset?.dnacalc || at.dataset?.cell || at.tagName || "", event.key || at.files?.length || "", String(at.value ?? "").slice(0, 20)].join(" "));
+  __dcEvents.splice(0, __dcEvents.length - 24);
+}, true);"#.to_vec())
+    } else if (worker_latency || plain_canvas) && name.as_deref() == Some("index.html") {
+        let script = if plain_canvas { "smoke-canvas.js" } else { "smoke-latency.js" };
         fs::read_to_string(dir.join("index.html")).ok().map(|html| {
             html.replacen(
                 "<head>",
-                "<head><script src=\"smoke-latency.js\"></script>",
+                &format!("<head><script src=\"{script}\"></script>"),
                 1,
             )
             .into_bytes()
@@ -1105,6 +1128,7 @@ pub(crate) struct Session {
     attached: bool,
     /// Safari, which has neither Chrome's commands nor Firefox's second connection.
     safari: bool,
+    began: std::time::SystemTime,
 }
 
 /// WebDriver's keys that stay down until they come again or `\u{E000}` lets go of all: Shift, Ctrl, Alt and Command.
@@ -1134,14 +1158,109 @@ fn key_presses(text: &str) -> Vec<Value> {
     presses
 }
 
+/// The same keys as a person presses them on a Mac, where the system's own text boxes select all, copy, cut and paste with
+/// Command. Ctrl+A there only moves the caret to the start of the line.
+fn on_a_mac(text: &str) -> String {
+    ["a", "c", "v", "x"].iter().fold(text.to_owned(), |text, key| {
+        text.replace(&format!("\u{E009}{key}"), &format!("\u{E03D}{key}"))
+    })
+}
+
+/// Safari's driver sends a named key beside Shift or Option as the control character macOS has for it (Shift+Right as U+001D),
+/// which no keyboard does; only the key's place on the keyboard is right. This gives the page the key itself. It also moves the
+/// caret of a text box for Home and End, for which a Mac has Command with an arrow.
+const SAFARI_KEYS: &str = r#"
+if (window.__dcKeys) return;
+window.__dcKeys = true;
+const named = /^(Arrow(Left|Right|Up|Down)|Page(Up|Down)|Home|End|Delete|F\d+)$/;
+for (const kind of ["keydown", "keyup"]) window.addEventListener(kind, event => {
+  const key = event.keyCode === 45 ? "Insert" : event.code, line = /^(Home|End)$/.test(key) && event.target.matches("textarea, input:not([type]), input[type=text], input[type=search]");
+  if (!event.isTrusted || key !== "Insert" && !named.test(key) || event.key === key && !line) return;
+  event.stopImmediatePropagation();
+  event.preventDefault();
+  const taken = !event.target.dispatchEvent(new KeyboardEvent(kind, { key, code: key, bubbles: true, cancelable: true, composed: true,
+    repeat: event.repeat, ctrlKey: event.ctrlKey, shiftKey: event.shiftKey, altKey: event.altKey, metaKey: event.metaKey }));
+  // A key that the page leaves alone moves the caret of a text box.
+  if (kind === "keydown" && !taken && /^(Arrow|Home|End)/.test(key)) getSelection().modify(event.shiftKey ? "extend" : "move",
+    /Left|Up|Home/.test(key) ? "backward" : "forward", line ? "lineboundary" : /Up|Down/.test(key) ? "line" : event.altKey ? "word" : "character");
+}, true);"#;
+
 impl Session {
-    fn post(&self, path: &str, body: Value) -> Result<Value, String> {
+    /// Presses keys through WebDriver's actions in the control that has the focus.
+    fn press(&self, presses: Vec<Value>) -> Result<(), String> {
+        if self.safari {
+            self.script(SAFARI_KEYS)?;
+        }
+        self.post("/actions", json!({"actions":[{"type":"key","id":"keys","actions":presses}]}))?;
+        if self.safari { self.let_go() } else { Ok(()) }
+    }
+
+    /// The key that adds to a selection and copies what is dragged. Ctrl with a click opens the shortcut menu on a Mac.
+    fn control(&self) -> &'static str {
+        if self.safari { "\u{E03D}" } else { "\u{E009}" }
+    }
+
+    /// Lets go of every key and button. Safari's driver can take a key for held after the case that pressed it, and then
+    /// leaves it out of all that is typed later.
+    fn let_go(&self) -> Result<(), String> {
+        webdriver(self.port, "DELETE", &format!("/session/{}/actions", self.id), None)?;
+        Ok(())
+    }
+
+    fn send(&self, path: &str, body: &Value) -> Result<Value, String> {
         webdriver(
             self.port,
             "POST",
             &format!("/session/{}{path}", self.id),
-            Some(&body),
+            Some(body),
         )
+    }
+
+    /// Posts a command. Safari's driver finds no place, or a wrong one, on a part of an SVG drawing: there the pointer goes to the middle of what
+    /// the page says the part covers.
+    fn post(&self, path: &str, body: Value) -> Result<Value, String> {
+        match self.send(path, &body) {
+            Err(error) if self.safari && path == "/actions"
+                && (error.contains("element not interactable") || error.contains("move target out of bounds")) =>
+            {
+                let mut placed = body;
+                for action in placed["actions"].as_array_mut().into_iter().flatten()
+                    .flat_map(|source| source["actions"].as_array_mut().into_iter().flatten())
+                    .filter(|action| action["origin"].is_object())
+                {
+                    let middle = self.post("/execute/sync", json!({
+                        "script": "const r=arguments[0].getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2];",
+                        "args": [action["origin"]]
+                    }))?;
+                    for (axis, index) in [("x", 0), ("y", 1)] {
+                        action[axis] = json!((middle[index].as_f64().unwrap_or(0.) + action[axis].as_f64().unwrap_or(0.)).round());
+                    }
+                    action["origin"] = json!("viewport");
+                }
+                self.send(path, &placed)
+            }
+            other => other,
+        }
+    }
+
+    /// Safari saves where its own settings say, by default in the person's Downloads folder. This brings a file that it saved
+    /// there since the session began to the session's folder.
+    fn fetch_download(&self, name: &str) {
+        let Some(home) = std::env::var_os("HOME").filter(|_| self.safari) else { return };
+        let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
+        let ours = |file: &str| file == name || file.strip_prefix(stem)
+            .and_then(|rest| rest.strip_suffix(ext)?.strip_suffix('.')?.strip_prefix('-'))
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+        for entry in fs::read_dir(PathBuf::from(home).join("Downloads")).into_iter().flatten().flatten() {
+            let new = entry.metadata().and_then(|about| about.modified()).is_ok_and(|at| at >= self.began);
+            if new && ours(&entry.file_name().to_string_lossy()) {
+                let to = self.downloads.join(name);
+                // The folder can stand on another disk.
+                if fs::rename(entry.path(), &to).is_err() && fs::copy(entry.path(), &to).is_ok() {
+                    let _ = fs::remove_file(entry.path());
+                }
+            }
+        }
     }
 
     /// W3C browsingContext.setViewport, which changes CSS viewport dimensions rather
@@ -1303,13 +1422,26 @@ impl Session {
             }
             return flush(&mut buffer);
         }
+        if self.safari {
+            // Safari's driver loses text that comes in one piece.
+            let css = serde_json::to_string(css).expect("a serializable selector");
+            self.script(&format!("document.querySelector({css}).focus();"))?;
+            self.post("/actions", json!({"actions":[{"type":"key","id":"keys","actions":key_presses(text)}]}))?;
+            return Ok(());
+        }
         if self.bidi.is_some() && text.chars().count() > 1 && text.contains(|key| ('\u{E000}'..='\u{F8FF}').contains(&key)) {
             // Firefox's driver gives all keys of one Element Send Keys in a single turn of the page, which no keyboard
             // does: a key would not see what the one before it did. It also lets go of a modifier before it presses the
             // key: Alt+F1 begins with a press of Alt alone, which shows the key tips. These come one by one.
             self.post(&format!("/element/{element}/value"), json!({"text":""}))?;
-            self.post("/actions", json!({"actions":[{"type":"key","id":"keys","actions":key_presses(text)}]}))?;
-            return Ok(());
+            return self.press(key_presses(text));
+        }
+        if self.safari && !text.lines().all(|line| Path::new(line).is_file()) {
+            // Safari's driver keeps a modifier of Element Send Keys down after the command, and does not let go of it at
+            // `\u{E000}`: the text typed next would come as Ctrl+2, Ctrl+1. After any Element Send Keys it also loses the next
+            // Command+A. So all keys come one by one here; only a file for a file field goes the other way.
+            self.post(&format!("/element/{element}/value"), json!({"text":""}))?;
+            return self.press(key_presses(&on_a_mac(text).replace('\n', "\u{E007}")));
         }
         self.post(
             &format!("/element/{element}/value"),
@@ -1513,6 +1645,7 @@ pub(crate) fn open_attached(
         driver_pid: driver.child.id(),
         attached: attach.is_some(),
         safari: browser.name == "safari",
+        began: std::time::SystemTime::now(),
         bidi: created
             .pointer("/capabilities/webSocketUrl")
             .and_then(Value::as_str)
@@ -1775,10 +1908,12 @@ fn observe(app: &App, session: &Session, check: &Check) -> Result<Value, String>
         );
     }
     if let Check::DownloadedSession(name, field, _) = check {
+        session.fetch_download(name);
         let bytes = fs::read(session.downloads.join(name)).map_err(|e| e.to_string())?;
         return session_field(&bytes, field).map(Value::String);
     }
     if let Check::DownloadedText(name, _) = check {
+        session.fetch_download(name);
         let bytes = fs::read(session.downloads.join(name)).map_err(|e| e.to_string())?;
         return Ok(Value::String(String::from_utf8_lossy(&bytes).into_owned()));
     }
@@ -1787,7 +1922,7 @@ fn observe(app: &App, session: &Session, check: &Check) -> Result<Value, String>
     }
     let script = match check {
 
-        Check::Rendered(name, _) => format!("var e={};return e?e.checkVisibility():false;",q(name)),
+        Check::Rendered(name, _) => format!("var e={};return e?(e.closest('option')?.closest('select')??e).checkVisibility():false;",q(name)),
         Check::DownloadedSession(..) | Check::DownloadedText(..) | Check::Clipboard(_) => unreachable!(),
         Check::Before(first, last) => {
             let a = serde_json::to_string(&select(app, first)).unwrap();
@@ -1977,8 +2112,9 @@ fn describe(check: &Check) -> String {
 
 /// The system clipboard's plain text, read back through a real keyboard paste into a probe field
 /// (a paste the keyboard makes needs no clipboard permission).
+/// The field takes the text: after a paste that a page cancels, Safari's driver soon sends no more of them.
 fn clipboard_text(session: &Session) -> Result<Value, String> {
-    session.script("var p=document.createElement('textarea');p.id='dc-clipboard-probe';document.body.appendChild(p);window.__dcClipboardSeen=null;window.__dcClipboardPaste=function(e){if(document.activeElement===p){window.__dcClipboardSeen=e.clipboardData.getData('text/plain');e.preventDefault();}};document.addEventListener('paste',window.__dcClipboardPaste,true);p.focus();return null;")?;
+    session.script("var p=document.createElement('textarea');p.id='dc-clipboard-probe';document.body.appendChild(p);window.__dcClipboardSeen=null;window.__dcClipboardPaste=function(e){if(document.activeElement===p){window.__dcClipboardSeen=e.clipboardData.getData('text/plain');}};document.addEventListener('paste',window.__dcClipboardPaste,true);p.focus();return null;")?;
     let pasted = session.keys("#dc-clipboard-probe", "\u{E009}v\u{E000}");
     let seen = session.script("return window.__dcClipboardSeen;");
     session.script("document.removeEventListener('paste',window.__dcClipboardPaste,true);delete window.__dcClipboardPaste;delete window.__dcClipboardSeen;document.querySelector('#dc-clipboard-probe')?.remove();return null;")?;
@@ -2010,6 +2146,11 @@ fn capture_print_pdf(
     height_cm: f64,
     prefer_css_page_size: bool,
 ) -> Result<(), String> {
+    if session.safari {
+        // Safari's driver has no Print: the case goes on with what the page shows.
+        println!("DNACALC browser PDF {name} not made: Safari's driver cannot print");
+        return Ok(());
+    }
     // The desktop WebView2 is headful and answers the DevTools operation used by WebDriver Print.
     let pdf = if session.attached {
         session.post("/goog/cdp/execute", json!({
@@ -2076,6 +2217,8 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             const POSITION: &str = "var g=document.querySelector('[data-dnacalc=grid]'),bar=a=>document.querySelector('[data-sheet-scroll='+a+']'),at=(a,own)=>bar(a)?Number(bar(a).value):own;";
             let before=session.script(&format!("{POSITION}var r=g.getBoundingClientRect();return [at('column',g.scrollLeft),at('row',g.scrollTop),Math.round(r.left+r.width/2),Math.round(r.top+r.height/2)];"))?;
             session.post("/actions",json!({"actions":[{"type":"wheel","id":"wheel","actions":[{"type":"scroll","x":before[2],"y":before[3],"deltaX":dx,"deltaY":dy,"duration":100}]}]}))?;
+            // Safari's driver counts the next scroll from this one until the actions are released.
+            session.let_go()?;
             let start = Instant::now();
             let mut stable = Instant::now();
             let mut last = Value::Null;
@@ -2163,7 +2306,7 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             session.keys("#dc-external-clipboard", "\u{E009}c\u{E000}")?;
             // WebDriver can return before the OS copy has finished. Read it back through a real
             // native paste into another editor, rather than racing the app against an old clipboard.
-            session.script("var p=document.createElement('textarea');p.id='dc-external-clipboard-probe';document.body.appendChild(p);window.__dcExternalPaste=function(e){if(document.activeElement===p){window.__dcExternalSeen={text:e.clipboardData.getData('text/plain'),html:e.clipboardData.getData('text/html')};e.preventDefault();}};document.addEventListener('paste',window.__dcExternalPaste,true);return null;")?;
+            session.script("var p=document.createElement('textarea');p.id='dc-external-clipboard-probe';document.body.appendChild(p);window.__dcExternalPaste=function(e){if(document.activeElement===p){window.__dcExternalSeen={text:e.clipboardData.getData('text/plain'),html:e.clipboardData.getData('text/html')};}};document.addEventListener('paste',window.__dcExternalPaste,true);return null;")?;
             let started = Instant::now();
             let mut settled = false;
             while started.elapsed() < settle() {
@@ -2218,7 +2361,8 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
         Action::Into(name, text) => {
             let css = select(app, name);
             act_click(app, session, name)?;
-            session.keys(&css, "\u{E009}a\u{E000}")?;
+            // A Mac's fields select everything with Command.
+            session.keys(&css, if session.safari { "\u{E03D}a\u{E000}" } else { "\u{E009}a\u{E000}" })?;
             session.keys(&css, &format!("\u{E003}{text}"))
         }
         Action::PauseMillis(ms) => {
@@ -2321,6 +2465,7 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
                     Action::ViewDownloadFixtureFor(name, _) => *name,
                     _ => "Book1.xlsx",
                 });
+                session.fetch_download(&path.file_name().unwrap_or_default().to_string_lossy());
                 let bytes = downloaded_bytes(&path)?;
                 let parts = crate::oracle_cases::package_parts(&bytes)?;
                 if let Action::ViewDownloadFixtureFor(_, view) = action {
@@ -2433,7 +2578,7 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
         Action::UploadDownload(name) | Action::UploadDownloadTo(name, _) => {
             // On failure say what the page and the folder show: a file that exists but is not a
             // package means the save had not finished (or never started), not a bad package.
-            let path = saved_download(&session.downloads, name).map_err(|error| {
+            let path = saved_download(session, name).map_err(|error| {
                 let status = session
                     .script("return document.querySelector('[data-dnacalc=status]')?.textContent??null;")
                     .ok()
@@ -2473,11 +2618,10 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
                 if started.elapsed() > Duration::from_secs(10) {
                     return Err(format!("{} was never downloaded", missing.display()));
                 }
+                session.fetch_download(&missing.file_name().unwrap_or_default().to_string_lossy());
                 thread::sleep(Duration::from_millis(50));
             }
-            // WebDriver takes several files as one text with a line for each.
-            let lines = paths.iter().map(|path| uploadable(path)).collect::<Result<Vec<_>, _>>()?;
-            session.keys(&select(app, role), &lines.join("\n"))
+            choose_files(session, &select(app, role), &paths)
         }
         Action::DiscardReplacement => {
             let (dialog, confirm, pending) = if app.key == "classic-preview" {
@@ -2545,17 +2689,16 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             session.script(&format!("var e = document.querySelector({selector}); e.focus(); e.dispatchEvent(new CompositionEvent('compositionstart', {{bubbles:true,data:''}})); var a = e.querySelector('.dna-sheet-ime'); if (a) {{ a.textContent = {text}; }} e.dispatchEvent(new InputEvent('beforeinput', {{bubbles:true,cancelable:false,inputType:'insertCompositionText',data:{text},isComposing:true}})); e.dispatchEvent(new InputEvent('input', {{bubbles:true,inputType:'insertCompositionText',data:{text},isComposing:true}})); e.dispatchEvent(new CompositionEvent('compositionend', {{bubbles:true,data:{text}}})); return null;"))?;
             Ok(())
         }
-        Action::KeyChord(modifiers, key) => session.post("/actions", json!({
-            "actions": [{
-                "type": "key",
-                "id": "keyboard",
-                // One or more modifier keys, pressed in order and released in reverse.
-                "actions": modifiers.chars().map(|modifier| json!({"type": "keyDown", "value": modifier.to_string()}))
+        // One or more modifier keys, pressed in order and released in reverse.
+        Action::KeyChord("\u{E009}", key @ ("a" | "c" | "v" | "x")) if session.safari => {
+            session.press(key_presses(&on_a_mac(&format!("\u{E009}{key}"))))
+        }
+        Action::KeyChord(modifiers, key) => session.press(
+            modifiers.chars().map(|modifier| json!({"type": "keyDown", "value": modifier.to_string()}))
                     .chain([json!({"type": "keyDown", "value": key}), json!({"type": "keyUp", "value": key})])
                     .chain(modifiers.chars().rev().map(|modifier| json!({"type": "keyUp", "value": modifier.to_string()})))
-                    .collect::<Vec<_>>(),
-            }],
-        })).map(|_| ()),
+                    .collect(),
+        ),
         Action::Click(name) => match act_click(app, session, name) {
             // A Classic group can reach its first worksheet cell while the worker is loading it.
             // Wait for the actual rendered cell before issuing another WebDriver click.
@@ -2624,7 +2767,7 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             press(&format!("[data-node='{last}']"))
         }
         Action::CtrlClick(name) | Action::ShiftClick(name) => {
-            let modifier = if matches!(action, Action::CtrlClick(_)) { "\u{E009}" } else { "\u{E008}" };
+            let modifier = if matches!(action, Action::CtrlClick(_)) { session.control() } else { "\u{E008}" };
             let element = session.element(&select(app, name))?;
             session.post("/actions",json!({"actions":[
                 {"type":"key","id":"modifiers","actions":[{"type":"keyDown","value":modifier},{"type":"pause"},{"type":"pause"},{"type":"keyUp","value":modifier}]},
@@ -2738,7 +2881,7 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
                     {"type":"pointerUp","button":button}
                 ]})];
                 let modifier = match action {
-                    Action::CtrlDrag(..) => Some("\u{E009}"),
+                    Action::CtrlDrag(..) => Some(session.control()),
                     Action::ShiftDrag(..) => Some("\u{E008}"),
                     _ => None,
                 };
@@ -2765,7 +2908,7 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             error.map_or(Ok(()), Err)
         }
         Action::PressHeld(name, modifier, check) => {
-            let element = session.element(&select(app, name))?;
+            let modifier = if *modifier == "\u{E009}" { session.control() } else { modifier };
             let act = |keys: Value, moves: Value| {
                 let mut actions = vec![json!({"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":moves})];
                 if !modifier.is_empty() {
@@ -2773,10 +2916,13 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
                 }
                 session.post("/actions", json!({"actions":actions}))
             };
-            act(json!([{"type":"keyDown","value":modifier}]), json!([
-                {"type":"pointerMove","duration":0,"origin":{"element-6066-11e4-a52e-4f735466cecf":element},"x":0,"y":0},
-                {"type":"pointerDown","button":0}
-            ]))?;
+            anew_if_stale(|| {
+                let element = session.element(&select(app, name))?;
+                act(json!([{"type":"keyDown","value":modifier}]), json!([
+                    {"type":"pointerMove","duration":0,"origin":{"element-6066-11e4-a52e-4f735466cecf":element},"x":0,"y":0},
+                    {"type":"pointerDown","button":0}
+                ]))
+            })?;
             let error = wait_for(app, session, check, Duration::from_secs(10));
             act(json!([{"type":"pause"},{"type":"keyUp","value":modifier}]), json!([{"type":"pointerUp","button":0}]))?;
             error.map_or(Ok(()), Err)
@@ -2847,7 +2993,7 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
         | Action::RightDragSelectionToCell(row, col) => {
             let (modifier, preview) = match action {
                 Action::DragSelectionToCell(_, _, copy, cancel) => (
-                    copy.then_some("\u{e009}"),
+                    copy.then_some(session.control()),
                     cancel.then_some("move-preview"),
                 ),
                 Action::InsertSelectionAt(_, _, preview) => (Some("\u{e008}"), *preview),
@@ -2992,6 +3138,16 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             }
             Ok(())
         }
+        Action::Choose(name, value) if session.safari => {
+            // Safari's driver clicks no option of a closed list. The page hears what it would hear from a choice.
+            let list = serde_json::to_string(&select(app, name)).unwrap();
+            let value = serde_json::to_string(value).unwrap();
+            let chosen = session.script(&format!(
+                "const list=document.querySelector({list});if(!list||list.disabled||![...list.options].some(option=>option.value==={value}&&!option.disabled))return false;\
+                 list.focus();list.value={value};for(const kind of ['input','change'])list.dispatchEvent(new Event(kind,{{bubbles:true}}));return true;"
+            ))?;
+            if chosen == json!(true) { Ok(()) } else { Err(format!("{name} offers no {value}")) }
+        }
         Action::Choose(name, value) => {
             let option =
                 session.element(&format!("{} option[value=\"{value}\"]", select(app, name)))?;
@@ -3105,7 +3261,8 @@ fn read_download_once(path: &Path) -> Result<Vec<u8>, String> {
 /// file and writes `name(1).ext` when the name is taken: a 0 byte `name` that a late earlier
 /// download left behind made the next save land beside it and the case read the empty one
 /// (dc-0f1k.11.3). The newest whole file among `name` and `stem(N).ext` is the save.
-fn saved_download(dir: &Path, name: &str) -> Result<PathBuf, String> {
+fn saved_download(session: &Session, name: &str) -> Result<PathBuf, String> {
+    let dir = &session.downloads;
     let path = Path::new(name);
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or(name);
     let ext = path
@@ -3115,6 +3272,7 @@ fn saved_download(dir: &Path, name: &str) -> Result<PathBuf, String> {
         .unwrap_or_default();
     let started = Instant::now();
     loop {
+        session.fetch_download(name);
         let mut candidates: Vec<(std::time::SystemTime, PathBuf)> = fs::read_dir(dir)
             .map(|entries| {
                 entries
@@ -3175,7 +3333,27 @@ fn downloaded_bytes(path: &Path) -> Result<Vec<u8>, String> {
 
 /// Chooses the file `path` in the file input `name`.
 fn upload(app: &App, session: &Session, name: &str, path: &Path) -> Result<(), String> {
-    session.keys(&select(app, name), &uploadable(path)?)
+    choose_files(session, &select(app, name), &[path.to_owned()])
+}
+
+/// Chooses `paths` in the file input `css` selects.
+fn choose_files(session: &Session, css: &str, paths: &[PathBuf]) -> Result<(), String> {
+    if session.safari {
+        // Safari doesn't let the page read a file that its driver chose (NotReadableError), so the page gets the contents.
+        let mut files = Vec::new();
+        for path in paths {
+            let bytes = fs::read(path).map_err(|e| format!("no file {}: {e}", path.display()))?;
+            files.push(json!([path.file_name().unwrap_or_default().to_string_lossy(), bytes]));
+        }
+        let css = serde_json::to_string(css).map_err(|e| e.to_string())?;
+        return session.script(&format!(
+            "const given = new DataTransfer(), at = document.querySelector({css}); for (const [name, bytes] of {}) given.items.add(new File([new Uint8Array(bytes)], name)); at.files = given.files; for (const type of ['input', 'change']) at.dispatchEvent(new Event(type, {{ bubbles: true }}));",
+            Value::from(files)
+        )).map(|_| ());
+    }
+    // WebDriver takes several files as one text with a line for each.
+    let lines = paths.iter().map(|path| uploadable(path)).collect::<Result<Vec<_>, _>>()?;
+    session.keys(css, &lines.join("\n"))
 }
 
 /// A file's full path as a browser's file input takes it.
@@ -3269,9 +3447,8 @@ window.__dcStyled = [];
 return JSON.stringify({
   visible: document.visibilityState, focus: document.hasFocus(), screen: [screen.width, screen.height], window: [outerWidth, outerHeight, screenX, screenY],
   pixels: took(() => { const c = context("2d"); c.fillRect(0, 0, 9, 9); return c.getImageData(1, 1, 1, 1).data[3]; }),
+  element: took(() => { const e = document.createElement("canvas"); e.width = e.height = 64; const c = e.getContext("2d"); c.fillRect(0, 0, 9, 9); return c.getImageData(1, 1, 1, 1).data[3]; }),
   webgl2: took(() => !!context("webgl2", { failIfMajorPerformanceCaveat: true })),
-  read: took(() => { const g = context("webgl2"); g.clearColor(1, 0, 0, 1); g.clear(g.COLOR_BUFFER_BIT); const p = new Uint8Array(4); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, p); return p[0]; }),
-  bitmap: took(() => { const c = context("webgl2"); c.clear(c.COLOR_BUFFER_BIT); return c.canvas.transferToImageBitmap().width; }),
 });"#;
 
 /// Runs one case: its actions, then each check until it holds or [`settle()`] passes, then the fault
@@ -3306,7 +3483,9 @@ fn run_case(ws: &Workspace, app: &App, session: &Session, case: &Case) -> Vec<St
             if session.safari && let Ok(kinds) = session.script("return (window.__dcStyled||[]).join();") {
                 println!("{} STYLED {kinds}", app.label);
             }
-            failures.extend(list.into_iter().map(|f| format!("page fault: {f}")));
+            // Safari says that a new `select` element breaks the page's rule for styles, whoever makes one. It still works.
+            let own = |fault: &String| session.safari && fault.starts_with("style-src-attr at");
+            failures.extend(list.into_iter().filter(|fault| !own(fault)).map(|f| format!("page fault: {f}")));
         }
         Err(e) => failures.push(format!("cannot read the fault record: {e}")),
     }
@@ -3501,6 +3680,20 @@ fn act_click(app: &App, session: &Session, name: &str) -> Result<(), String> {
                 there, {"type":"pointerDown","button":0}, {"type":"pointerUp","button":0}
             ]}]}))?;
         }
+        Err(error) if session.safari && error.contains("element not interactable") => {
+            // Safari's driver clicks neither a row of a list box nor a part of an SVG drawing.
+            let origin = json!({"element-6066-11e4-a52e-4f735466cecf":element});
+            let chosen = session.post("/execute/sync", json!({
+                "script": "const row=arguments[0],list=row.localName==='option'&&row.closest('select');if(!list||row.disabled)return false;\
+                    list.focus();list.value=row.value;for(const kind of ['input','change'])list.dispatchEvent(new Event(kind,{bubbles:true}));return true;",
+                "args": [origin]
+            }))?;
+            if chosen != json!(true) {
+                session.post("/actions", json!({"actions":[{"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[
+                    {"type":"pointerMove","duration":0,"origin":origin,"x":0,"y":0}, {"type":"pointerDown","button":0}, {"type":"pointerUp","button":0}
+                ]}]}))?;
+            }
+        }
         other => {
             other?;
         }
@@ -3596,6 +3789,9 @@ fn start_group(app: &App, session: &Session, page: &str) -> Result<(), String> {
     if page.contains('#') {
         // A fragment-only navigation can keep the previous document and its running app.
         session.post("/url", json!({ "url": "about:blank" }))?;
+    }
+    if session.safari {
+        session.let_go()?;
     }
     session.post("/url", json!({ "url": page }))?;
     phases.mark("navigated");
@@ -3880,6 +4076,9 @@ fn run_browser(
                             println!("{} OPEN DIALOGS AT FAILURE: {dialogs}",app.label);
                         }
                     }
+                    if session.safari && let Ok(state) = session.script("return JSON.stringify({events: window.__dcEvents, status: document.querySelector('[data-dnacalc=status]')?.textContent, seam: window.__dnaProbe?.().seam, stamp: window.__dnaProbe?.().stamp, isolated: window.crossOriginIsolated, bar: document.querySelector('[data-dnacalc=formula-bar]')?.value, title: document.querySelector('.dna-book-title')?.textContent});") {
+                        println!("{} STATE AT FAILURE: {}", app.label, state.as_str().unwrap_or_default());
+                    }
                     if case
                         .actions
                         .iter()
@@ -4138,7 +4337,8 @@ fn smoke_selected(
                     return ExitCode::from(1);
                 }
             };
-            let port = match serve(dir.clone(), Some(headers.clone())) {
+            let canvas = (only == Some("safari")).then_some(WorkerTest::PlainCanvas);
+            let port = match serve_mode(dir.clone(), Some(headers.clone()), 0, false, canvas) {
                 Ok(port) => port,
                 Err(e) => {
                     println!("{} RESULT failed: {e}", app.label);
@@ -4201,7 +4401,7 @@ fn smoke_selected(
             "1280x1000",
         ]);
         if let Some(dir) = &save_dir {
-            command.arg("--save-dir").arg(dir).arg("--no-print-ui");
+            command.arg("--save-dir").arg(dir).args(["--no-print-ui", "--one-window"]);
         }
         if app.key == "classic-preview" {
             command.args(["--macros", "off"]);
@@ -4344,6 +4544,18 @@ fn smoke_selected(
 mod tests {
     use super::*;
 
+    /// A page that asks for a font file the bundle leaves out would quietly show another font.
+    #[test]
+    fn the_bundle_has_the_font_files_its_page_loads() {
+        let app = APPS.iter().find(|app| app.key == "classic-preview").unwrap();
+        let boot = include_str!("../../../apps/dna-calc-preview/web/boot.js");
+        assert!(boot.contains("`./Carlito-${file}.ttf`"));
+        for file in ["Regular", "Bold", "Italic", "BoldItalic"] {
+            assert!(boot.contains(&format!("[\"{file}\", ")), "{file}");
+            assert!(app.files.iter().any(|own| own.ends_with(&format!("/Carlito-{file}.ttf"))), "{file}");
+        }
+    }
+
     /// dc-an35g: the 2026-12-07 content publishes lost chromium's whole Classic preview run to one
     /// `execute/sync: script timeout` at a group's start. The WebDriver session failing is told
     /// apart from the app failing a step.
@@ -4369,6 +4581,12 @@ mod tests {
         ] {
             assert!(!session_failure(error), "{error}");
         }
+    }
+
+    #[test]
+    fn a_mac_copies_and_pastes_with_command() {
+        assert_eq!(on_a_mac("\u{E009}a\u{E000}"), "\u{E03D}a\u{E000}");
+        assert_eq!(on_a_mac("\u{E009}z\u{E000}\u{E009}\u{E007}"), "\u{E009}z\u{E000}\u{E009}\u{E007}");
     }
 
     #[test]

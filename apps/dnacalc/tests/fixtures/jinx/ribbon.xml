@@ -1,0 +1,12 @@
+<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui" loadImage="jinx.loadImage">
+  <ribbon>
+    <tabs>
+      <tab id="dnaJavaTab" label="Java tests">
+        <group id="dnaJavaGroup" label="Tests">
+          <button id="dnaPress" label="Press" size="large" onAction="jx.pressed"/>
+          <button id="dnaReload" label="Reload" onAction="jinx.reload"/>
+        </group>
+      </tab>
+    </tabs>
+  </ribbon>
+</customUI>

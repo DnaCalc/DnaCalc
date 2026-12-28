@@ -931,7 +931,8 @@ impl WorkbookAutomation {
         if name.chars().count() > 255 {
             return Err(AutoError::excel(5, "Invalid procedure call or argument"));
         }
-        self.read_host(target, |s, _, _| {
+        self.read_host(target, |s, sheet, _| {
+            self.guard_table_features(s, sheet, 1004)?;
             let clash = s.host().model().definitions().tables().iter().any(|t| {
                 t.part != part
                     && (calc_value::workbook_names_equal(&t.name, &name)
@@ -1053,6 +1054,11 @@ impl WorkbookAutomation {
                 .iter()
                 .find(|t| t.part == part)
                 .ok_or_else(|| AutoError::excel(424, "Object required"))?;
+            // Excel 16.0.20729 answers a put of TableStyle with 450.
+            self.guard_table_features(s, table.sheet, 1004).map_err(|error| match call.member.name.as_str() {
+                "TableStyle" => AutoError::excel(450, "Wrong number of arguments or invalid property assignment"),
+                _ => error,
+            })?;
             let mut options = TableOptions {
                 headers: table.header_rows > 0,
                 totals: table.totals_rows > 0,

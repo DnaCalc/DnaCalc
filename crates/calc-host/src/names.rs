@@ -411,7 +411,7 @@ impl HostState {
             _ => return None,
         };
         let stamp = calculation.stamp()?;
-        let calc_engine::contract::ComputationOrigin::Evaluated { root } = &stamp.computed_by
+        let calc_engine::contract::ComputationOrigin::Evaluated { root } = stamp.computed_by()
         else {
             return None;
         };
@@ -419,7 +419,7 @@ impl HostState {
             revision: self.revision(),
             results: self.engine.result_view(),
             result: result.clone(),
-            root: root.clone(),
+            root,
             invocations: stamp.reads.name_invocations.clone(),
             omitted: stamp.reads.omitted_name_invocations,
         })

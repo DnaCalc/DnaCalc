@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gc-trialspill-single",
+  "shape": [
+    "trialspill"
+  ],
+  "source": {
+    "author": "gridcraft issue tracker",
+    "url": "https://github.com/storytold/gridcraft/issues/3919",
+    "section": "gridcraft #3919",
+    "statement": "GridCraft reports a what-if table writing over an existing spill and disturbing a dependent formula. Here the table results stay outside the spill. Only the trial input can intersect it."
+  },
+  "description": "Start with a one-cell SEQUENCE. Change the trial, switch to an equal scalar and switch back.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B1": "=SEQUENCE(1)",
+          "D4": 7,
+          "E3": "=B1",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!D4",11],
+    ["formula","Grid!B1","=1"],
+    ["formula","Grid!B1","=SEQUENCE(1)"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -4,7 +4,7 @@
 use crate::graph::{BlockHasher, Prerequisite, ReverseIndex};
 use crate::recalc::{ReadersCache, dirty_closure, live_anchor};
 use crate::result::{CacheWithoutFormula, FormulaResult, NotModeled};
-use crate::results::{ResultGroup, Results};
+use crate::results::{GroupKey, Results};
 use crate::spill::{Spill, SpillIndex};
 use calc_doc_model::{AuthoredRevision, CellInput, FileCached, ModelRoot};
 use calc_fml::{CalcEnvironment, CompiledPlan, FormulaInstance, PlanCache};
@@ -284,6 +284,11 @@ impl Bindings {
         }
     }
 
+    /// How many formulas fill a spill.
+    pub(crate) fn spill_count(&self) -> usize {
+        self.spill_slots.len()
+    }
+
     pub(crate) fn spill_iter(&self) -> impl Iterator<Item = (&NodeId, &Binding)> {
         self.spill_slots.iter().map(|slot| {
             let (node, binding) = self.slots[*slot as usize]
@@ -451,6 +456,9 @@ pub struct EngineState {
     pub(crate) rtd_readers: BTreeMap<calc_fml::TopicKey, BTreeSet<NodeId>>,
     pub(crate) certificate_candidates: BTreeSet<NodeId>,
     pub(crate) certificate_context: Option<(u64, u64)>,
+    /// The formulas whose published result came about otherwise than the one before, from a held value and
+    /// no longer from calculated ones or the reverse: their readers are candidates too.
+    pub(crate) origin_changed: BTreeSet<NodeId>,
     revision: AuthoredRevision,
     pub(crate) callables: calc_fml::CallableBindings,
     pub(crate) ids: Option<IdAllocator<NodeId>>,
@@ -675,7 +683,7 @@ pub struct Validation<'a> {
 
 impl<'a> Validation<'a> {
     /// The claim of the result at `at`, if it is still up to date ([`EngineState::validated_result`]).
-    pub fn result(&self, at: CellKey) -> Option<&'a crate::contract::FreshnessClaim> {
+    pub fn result(&self, at: CellKey) -> Option<crate::contract::FreshnessClaim> {
         if self.unsettled().contains(&self.state.node_at(at)?) {
             return None;
         }
@@ -701,6 +709,58 @@ impl<'a> Validation<'a> {
     }
 }
 
+/// What [`EngineState::certificates_in_doubt`] found.
+pub(crate) struct CertificatesInDoubt<'a> {
+    /// The formulas of which anything may have changed.
+    whole: BTreeSet<NodeId>,
+    /// Those that read more than cells, such as a name or an empty cell. The cells they read stand unless they are
+    /// in `whole` too, so an entry elsewhere does not go through their ranges again.
+    beside_cells: Option<&'a BTreeSet<NodeId>>,
+}
+
+impl CertificatesInDoubt<'_> {
+    /// The live formulas among them that `counts` whose published certificate no longer stands.
+    pub(crate) fn fallen(
+        &self,
+        state: &EngineState,
+        inputs: &ModelRoot,
+        counts: impl Fn(NodeId) -> bool,
+    ) -> BTreeSet<NodeId> {
+        let progress = crate::read::Progress::new(0);
+        let stamp = |node: NodeId| {
+            (counts(node) && state.node(node).is_some())
+                .then(|| state.results.of(node).and_then(FormulaResult::stamp))
+                .flatten()
+        };
+        let whole = self.whole.iter().copied().filter(|node| {
+            stamp(*node).is_some_and(|stamp| {
+                !crate::contract::certificate_valid(state, inputs, &progress, stamp, state.contract.facts)
+            })
+        });
+        let watched = self.beside_cells.into_iter().flatten().copied();
+        let beside = watched.filter(|node| {
+            !self.whole.contains(node)
+                && stamp(*node).is_some_and(|stamp| {
+                    !crate::contract::certificate_valid_beside_cells(state, inputs, &progress, stamp)
+                })
+        });
+        whole.chain(beside).collect()
+    }
+}
+
+/// Where `node`'s result at `at` is stored: with those of the same formula on the same sheet.
+fn result_group(bindings: &Bindings, node: NodeId, at: CellKey) -> Option<GroupKey<'_>> {
+    let Binding::Placed(instance, role) = bindings.get(&node)? else {
+        return None;
+    };
+    let role = match role {
+        ArrayRole::Cell => 0,
+        ArrayRole::Spill => 1,
+        ArrayRole::LegacyCell | ArrayRole::LegacyFill(_) => return None,
+    };
+    Some(GroupKey { sheet: at.sheet(), plan: instance.plan(), role })
+}
+
 impl EngineState {
     /// Retain bounded result differences with new live publications.
     pub fn observe_result_differences(&mut self) {
@@ -721,21 +781,6 @@ impl EngineState {
             linked: self.linked_input_version,
         }
     }
-    fn result_group(&self, node: NodeId, at: CellKey) -> Option<ResultGroup> {
-        let Binding::Placed(instance, role) = self.bindings.get(&node)? else {
-            return None;
-        };
-        let role = match role {
-            ArrayRole::Cell => 0,
-            ArrayRole::Spill => 1,
-            ArrayRole::LegacyCell | ArrayRole::LegacyFill(_) => return None,
-        };
-        Some(ResultGroup {
-            sheet: at.sheet(),
-            plan: Arc::downgrade(instance.plan()),
-            role,
-        })
-    }
     pub(crate) fn publish_result(&mut self, node: NodeId, at: CellKey, result: FormulaResult) {
         // A reader kept because the value is the same still read how it came about, which may be otherwise now.
         let origin = |result: &FormulaResult| {
@@ -746,10 +791,9 @@ impl EngineState {
         };
         let calculated = |before: &&FormulaResult| matches!(before, FormulaResult::Calculated { .. });
         if self.results.of(node).filter(calculated).is_some_and(|before| origin(before) != origin(&result)) {
-            self.certificate_context = None;
+            self.origin_changed.insert(node);
         }
         let array = self.cached_arrays.remove(at);
-        let group = self.result_group(node, at);
         let watch = result.stamp().is_some_and(|stamp| {
             !stamp.reads.absences.is_empty()
                 || !stamp.reads.facts.is_empty()
@@ -789,7 +833,7 @@ impl EngineState {
                 self.refused_file_caches.remove(&node);
             }
         }
-        self.results.publish(node, at, result, group);
+        self.results.publish(node, at, result, result_group(&self.bindings, node, at));
     }
     /// Physical result rows, distinct from calculation coverage or freshness.
     pub fn result_storage_stats(&self) -> crate::ResultStorageStats {
@@ -808,7 +852,7 @@ impl EngineState {
         let assignments = self
             .by_anchor
             .iter()
-            .map(|(at, node)| (*node, (*at, self.result_group(*node, *at))))
+            .map(|(at, node)| (*node, (*at, result_group(&self.bindings, *node, *at))))
             .collect();
         self.results.compact(&assignments);
         Some(self.results.stats())
@@ -863,6 +907,7 @@ impl EngineState {
             rtd_readers: self.rtd_readers.clone(),
             certificate_candidates: self.certificate_candidates.clone(),
             certificate_context: self.certificate_context,
+            origin_changed: self.origin_changed.clone(),
             revision: self.revision,
             callables: self.callables.clone(),
             ids: None,
@@ -1074,6 +1119,7 @@ impl EngineState {
             rtd_readers: BTreeMap::new(),
             certificate_candidates: BTreeSet::new(),
             certificate_context: None,
+            origin_changed: BTreeSet::new(),
             callables: calc_fml::CallableBindings::default(),
             revision: inputs.revision(),
             ids: Some(IdAllocator::new()),
@@ -1184,11 +1230,18 @@ impl EngineState {
         })
     }
 
+    /// [`EngineState::needs_recalc`] for more than the formulas that call a volatile function, which a new clock alone
+    /// makes pending.
+    pub fn needs_recalc_beyond_volatile(&self) -> bool {
+        let required = self.pending.iter().chain(self.contract.demanded.iter()).chain(&self.range_redemand);
+        required.into_iter().any(|node| !self.volatile.contains(node))
+    }
+
     /// Whether a formula's shown value waits for a calculation, one that has been asked for or not: also a data
     /// table's cell while tables are deferred, and a reader outside a calculation's sheet or range. The cells of a
     /// circular reference and their readers do not count, which every calculation calculates again.
     pub fn formulas_wait(&self) -> bool {
-        let waiting = self.pending.iter().chain(&self.contract.demanded).chain(&self.range_redemand);
+        let waiting = self.pending.iter().chain(self.contract.demanded.iter()).chain(&self.range_redemand);
         waiting.into_iter().any(|node| !self.cycle_members.contains(node) && self.node(*node).is_some())
     }
 
@@ -1474,41 +1527,37 @@ impl EngineState {
 
     /// The formulas whose certificate has to be looked at before their result counts as current: what changed since
     /// the last look can reach no other. Everything after the workbook's environment or bindings changed.
-    pub(crate) fn certificates_in_doubt(&self, inputs: &ModelRoot) -> BTreeSet<NodeId> {
+    pub(crate) fn certificates_in_doubt(&self, inputs: &ModelRoot) -> CertificatesInDoubt<'_> {
         if self.certificate_context != Some((self.contract.environment, self.contract.bindings)) {
-            return self.nodes().map(|node| node.id()).collect();
+            return CertificatesInDoubt {
+                whole: self.nodes().map(|node| node.id()).collect(),
+                beside_cells: None,
+            };
         }
-        let mut nodes: BTreeSet<NodeId> = self.certificate_candidates.union(&self.certificate_watch).copied().collect();
-        if !self.contract.facility_roots.is_empty() {
+        let mut whole = self.certificate_candidates.clone();
+        let mut roots = self.contract.facility_roots.clone();
+        roots.extend(&self.origin_changed);
+        roots.retain(|node| self.node(*node).is_some());
+        if !roots.is_empty() {
             let areas = |node| crate::recalc::invalidation_areas(self, inputs, node);
-            nodes.extend(dirty_closure(self, inputs, self.contract.facility_roots.clone(), &areas).members());
+            whole.extend(dirty_closure(self, inputs, roots, &areas).members());
         }
-        nodes
+        CertificatesInDoubt { whole, beside_cells: Some(&self.certificate_watch) }
     }
 
     /// The formulas whose published result was certified and no longer stands: required again since, or something
     /// they read has changed.
     fn outdated_results(&self, inputs: &ModelRoot) -> BTreeSet<NodeId> {
-        let mut nodes = self.certificates_in_doubt(inputs);
-        nodes.extend(&self.contract.demanded);
-        self.outdated_among(inputs, nodes)
+        let mut doubt = self.certificates_in_doubt(inputs);
+        doubt.whole.extend(self.contract.demanded.iter());
+        doubt.fallen(self, inputs, |_| true)
     }
 
     /// [`Self::outdated_results`] from a look at every formula, to compare with.
     #[cfg_attr(not(debug_assertions), allow(dead_code))]
     fn outdated_results_of_all(&self, inputs: &ModelRoot) -> BTreeSet<NodeId> {
-        self.outdated_among(inputs, self.nodes().map(|node| node.id()).collect())
-    }
-
-    fn outdated_among(&self, inputs: &ModelRoot, mut nodes: BTreeSet<NodeId>) -> BTreeSet<NodeId> {
-        let progress = crate::read::Progress::new(0);
-        nodes.retain(|node| {
-            self.node(*node).is_some()
-                && self.results.of(*node).and_then(FormulaResult::stamp).is_some_and(|stamp| {
-                    !crate::contract::certificate_valid(self, inputs, &progress, stamp, self.contract.facts)
-                })
-        });
-        nodes
+        let whole = self.nodes().map(|node| node.id()).collect();
+        CertificatesInDoubt { whole, beside_cells: None }.fallen(self, inputs, |_| true)
     }
 
     /// The bound plan of a live node: its compiled plan, shared through the state's plan cache
@@ -1725,7 +1774,7 @@ impl EngineState {
         &self,
         inputs: &ModelRoot,
         at: CellKey,
-    ) -> Option<&crate::contract::FreshnessClaim> {
+    ) -> Option<crate::contract::FreshnessClaim> {
         let validation = self.validation(inputs);
         if validation.unsettled().contains(&self.node_at(at)?) {
             return None;
@@ -1749,7 +1798,7 @@ impl EngineState {
         inputs: &ModelRoot,
         progress: &crate::read::Progress,
         at: CellKey,
-    ) -> Option<&crate::contract::FreshnessClaim> {
+    ) -> Option<crate::contract::FreshnessClaim> {
         #[cfg(feature = "growth-counts")]
         crate::work_count::visit(1);
         let stamp = self.result(at)?.stamp()?;
@@ -1760,7 +1809,7 @@ impl EngineState {
         {
             return None;
         }
-        let current = self.contract.requirement(stamp.target.node);
+        let current = self.contract.requirement(stamp.node);
         (current.required == current.satisfied
             && crate::contract::certificate_valid(
                 self,
@@ -1769,7 +1818,7 @@ impl EngineState {
                 stamp,
                 self.contract.facts,
             ))
-        .then_some(&stamp.certification)
+        .then(|| stamp.certification())
     }
 
     /// Every published spill, in anchor order.
@@ -1903,6 +1952,7 @@ impl EngineState {
         moved: &dyn Fn(CellKey) -> Option<CellKey>,
     ) -> EngineState {
         let mut state = self.rebuilt(inputs);
+        let mut spills = Vec::new();
         for old in self.nodes() {
             let at = old.anchor();
             let Some(to) = moved(at) else {
@@ -1916,17 +1966,14 @@ impl EngineState {
                     .results
                     .publish(node, to, result.clone().without_stamp(), None);
             }
-            if let Some(spill) = self.spills.get(at).and_then(|spill| spill.moved_to(to))
-                && state.spills.meeting(spill.area()).is_empty()
-            {
-                state.spills.insert(spill);
-            }
+            spills.extend(self.spills.get(at).and_then(|spill| spill.moved_to(to)));
             if let Some(spill) = self.cached_arrays.get(at).and_then(|spill| spill.moved_to(to))
                 && state.cached_arrays.meeting(spill.area()).is_empty()
             {
                 state.cached_arrays.insert(spill);
             }
         }
+        state.spills.insert_apart(spills);
         state
     }
 
@@ -2271,6 +2318,14 @@ impl EngineState {
                 .facility_roots
                 .extend(self.volatile.iter().copied());
         }
+    }
+
+    /// Makes the formulas pending that have no value because a cell they read had none.
+    pub fn mark_valueless_pending(&mut self) {
+        let valueless = |node: &NodeId| self.results.of(*node).is_none_or(FormulaResult::awaits_another_cell);
+        let nodes: Vec<NodeId> = self.by_anchor.values().copied().filter(valueless).collect();
+        self.contract.invalidate(nodes.iter().copied());
+        self.pending.extend(nodes);
     }
 
     /// Makes every formula node pending, so that the next recalculation calculates every formula,
@@ -2669,12 +2724,7 @@ impl EngineState {
         self.retired.clear();
         self.released_spills.clear();
         self.spills = SpillIndex::default();
-        for spill in held_spills {
-            // Deleted rows or columns can bring a spill onto one above or left of it.
-            if self.spills.meeting(spill.area()).is_empty() {
-                self.spills.insert(spill);
-            }
-        }
+        self.spills.insert_apart(held_spills);
         self.cached_arrays = cached_arrays;
         self.blocked_spills.clear();
         self.spill_epoch = self

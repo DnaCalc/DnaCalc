@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-pass-unused-axis",
+  "shape": [
+    "pass"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation",
+    "section": "What triggers recalculation",
+    "statement": "Excel lists data entry, structural edits, defined name changes and sheet operations among actions that can trigger calculation."
+  },
+  "description": "Insert and remove empty rows and columns well outside the used range.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "H1": "=H1+1"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.000001
+    ]
+  },
+  "steps": [
+    ["insert-rows","Grid",50,2],
+    ["delete-rows","Grid",50,2],
+    ["insert-cols","Grid",40,1],
+    ["delete-cols","Grid",40,1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

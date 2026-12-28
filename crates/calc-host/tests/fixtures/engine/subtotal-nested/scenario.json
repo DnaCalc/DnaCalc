@@ -1,0 +1,196 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "subtotal-nested",
+ "shape": [
+  "subtotal"
+ ],
+ "description": "Which cells an outer SUBTOTAL leaves out: SUBTOTAL as a function value, behind names in several ways, in a branch not taken, and in a formula that spills.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Call",
+    "cells": {
+     "A1": 2,
+     "A2": 3,
+     "A8": 10,
+     "A3": "=SUBTOTAL(9,A1:A2)",
+     "B1": "=SUBTOTAL(9,A1:A6)",
+     "B2": "=AGGREGATE(9,0,A1:A6)",
+     "B3": "=SUM(A1:A6)",
+     "B4": "=SUBTOTAL(9,A4:A6)"
+    }
+   },
+   {
+    "name": "Function",
+    "cells": {
+     "A1": 2,
+     "A2": 3,
+     "A8": 10,
+     "A3": "=LET(f,SUBTOTAL,f(9,A1:A2))",
+     "B1": "=SUBTOTAL(9,A1:A6)",
+     "B2": "=AGGREGATE(9,0,A1:A6)",
+     "B3": "=SUM(A1:A6)",
+     "B4": "=SUBTOTAL(9,A4:A6)"
+    }
+   },
+   {
+    "name": "NamedFunction",
+    "cells": {
+     "A1": 2,
+     "A2": 3,
+     "A8": 10,
+     "A3": "=Fn(9,A1:A2)",
+     "B1": "=SUBTOTAL(9,A1:A6)",
+     "B2": "=AGGREGATE(9,0,A1:A6)",
+     "B3": "=SUM(A1:A6)",
+     "B4": "=SUBTOTAL(9,A4:A6)"
+    }
+   },
+   {
+    "name": "Never",
+    "cells": {
+     "A1": 2,
+     "A2": 3,
+     "A8": 10,
+     "A3": "=IF(FALSE,Total,5)",
+     "B1": "=SUBTOTAL(9,A1:A6)",
+     "B2": "=AGGREGATE(9,0,A1:A6)",
+     "B3": "=SUM(A1:A6)",
+     "B4": "=SUBTOTAL(9,A4:A6)"
+    }
+   },
+   {
+    "name": "NameInText",
+    "cells": {
+     "A1": 2,
+     "A2": 3,
+     "A8": 10,
+     "A3": "=Total+0*SUBTOTAL(9,A1:A2)",
+     "B1": "=SUBTOTAL(9,A1:A6)",
+     "B2": "=AGGREGATE(9,0,A1:A6)",
+     "B3": "=SUM(A1:A6)",
+     "B4": "=SUBTOTAL(9,A4:A6)"
+    }
+   },
+   {
+    "name": "Reduce",
+    "cells": {
+     "A1": 2,
+     "A2": 3,
+     "A8": 10,
+     "A3": "=REDUCE(0,A1:A2,LAMBDA(t,v,t+SUBTOTAL(9,v)))",
+     "B1": "=SUBTOTAL(9,A1:A6)",
+     "B2": "=AGGREGATE(9,0,A1:A6)",
+     "B3": "=SUM(A1:A6)",
+     "B4": "=SUBTOTAL(9,A4:A6)"
+    }
+   },
+   {
+    "name": "ByColumn",
+    "cells": {
+     "A1": 2,
+     "A2": 3,
+     "A8": 10,
+     "A3": "=BYCOL(A1:A2,LAMBDA(c,SUBTOTAL(9,c)))",
+     "B1": "=SUBTOTAL(9,A1:A6)",
+     "B2": "=AGGREGATE(9,0,A1:A6)",
+     "B3": "=SUM(A1:A6)",
+     "B4": "=SUBTOTAL(9,A4:A6)"
+    }
+   },
+   {
+    "name": "ByName",
+    "cells": {
+     "A1": 2,
+     "A2": 3,
+     "A8": 10,
+     "A3": "=BYCOL(A1:A2,Inner)",
+     "B1": "=SUBTOTAL(9,A1:A6)",
+     "B2": "=AGGREGATE(9,0,A1:A6)",
+     "B3": "=SUM(A1:A6)",
+     "B4": "=SUBTOTAL(9,A4:A6)"
+    }
+   },
+   {
+    "name": "InnerCalls",
+    "cells": {
+     "A1": 2,
+     "A2": 3,
+     "A8": 10,
+     "A3": "=Apply(LAMBDA(r,SUBTOTAL(9,r)))",
+     "B1": "=SUBTOTAL(9,A1:A6)",
+     "B2": "=AGGREGATE(9,0,A1:A6)",
+     "B3": "=SUM(A1:A6)",
+     "B4": "=SUBTOTAL(9,A4:A6)"
+    }
+   },
+   {
+    "name": "Spill",
+    "cells": {
+     "A1": 2,
+     "A2": 3,
+     "A8": 10,
+     "A3": "=SUBTOTAL(9,OFFSET(A1,{0;1},0))",
+     "B1": "=SUBTOTAL(9,A1:A6)",
+     "B2": "=AGGREGATE(9,0,A1:A6)",
+     "B3": "=SUM(A1:A6)",
+     "B4": "=SUBTOTAL(9,A4:A6)"
+    }
+   },
+   {
+    "name": "Array",
+    "cells": {
+     "A1": 2,
+     "A2": 3,
+     "A8": 10,
+     "A3": "=SUBTOTAL(9,A1:A2)*{1;2}",
+     "B1": "=SUBTOTAL(9,A1:A6)",
+     "B2": "=AGGREGATE(9,0,A1:A6)",
+     "B3": "=SUM(A1:A6)",
+     "B4": "=SUBTOTAL(9,A4:A6)"
+    }
+   }
+  ],
+  "names": [
+   {
+    "name": "Total",
+    "refers_to": "=SUBTOTAL(9,Call!$A$1:$A$2)"
+   },
+   {
+    "name": "Fn",
+    "refers_to": "=SUBTOTAL"
+   },
+   {
+    "name": "Inner",
+    "refers_to": "=LAMBDA(c,SUBTOTAL(9,c))"
+   },
+   {
+    "name": "Apply",
+    "refers_to": "=LAMBDA(f,f(Call!$A$1:$A$2))"
+   }
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "Call!A1",
+   7
+  ],
+  [
+   "set",
+   "NameInText!A1",
+   7
+  ],
+  [
+   "name",
+   "Total",
+   "=SUM(Call!$A$1:$A$2)"
+  ],
+  [
+   "calculate-full"
+  ],
+  [
+   "calculate-rebuild"
+  ]
+ ]
+}

@@ -37,7 +37,7 @@ DNA Calc renders six views (**skins**) over the same open workbook without reloa
 | Shortcut | Skin | What it shows |
 |---|---|---|
 | `Alt+1` | **Grid** | Classic worksheet grid (`XFD1048576` bounds), in-cell editor, selection handles, panes, and sheet panels. |
-| `Alt+2` | **Notebook** | Linked calculation blocks and narrative layout over worksheet sources. |
+| `Alt+2` | **Notebook** | Formulas and text one below the other with their results, with Jupyter's keys. Worksheet cells can be linked into it. |
 | `Alt+3` | **Atlas** | Workbook overview: sheets, used areas, formula/input counts, calculation timings, and refusals grouped by reason. |
 | `Alt+4` | **Tree** | Foldable outline of defined names, sheets, rows, and cells with dependent counts. |
 | `Alt+5` | **Canvas** | Precedent-to-dependent flow graph centred on the active cell (`[` and `]` step further back/forward). |

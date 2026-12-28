@@ -266,6 +266,11 @@ pub(crate) fn misread(
                 text.text().to_string_lossy(),
                 stored.text().to_string_lossy(),
             );
+            // A minus directly before a zero is part of the number each time the text is read, so `=-0` typed again is `=0`
+            // (Excel 20729, engine case signed-zeros). A table can get the name that a formula held for unknown.
+            if calc_fml::eval::without_signed_zeros(formula).is_some() || text == format!("{stored}[]") {
+                continue;
+            }
             // =Rate is the function RATE where no name Rate is, and the name where one is.
             if text.contains("_xleta.") != stored.contains("_xleta.") {
                 continue;
@@ -349,6 +354,7 @@ pub(crate) fn reasoned(step: &[Value], before: &State, why: &str) -> bool {
             && step.get(2).and_then(Value::as_u64).is_some_and(|place| place as usize > sheets.len())
         || why.contains("move cells in a table") && facts.tables.len() > 1
         || why.contains("enable AutoFilter first") && op == "filter-again"
+        || why.contains("please remove AutoFilters") && op == "table-add"
         || op == "data-table"
             && (why.contains("Input cell reference is not valid") || why.contains("the cells to fill"))
         || why.contains("copy and paste areas don't overlap") && never_taken(step, before).is_some()

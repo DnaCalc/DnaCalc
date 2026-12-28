@@ -1,0 +1,48 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-sortpass-fixed",
+  "shape": [
+    "sortpass"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/vba/api/excel.range.sort",
+    "section": "Range.Sort",
+    "statement": "The sort key identifies the field that determines row order. Order and header handling are separate parameters."
+  },
+  "description": "Replace the iterative counter with ordinary formulas. Use the sorted order as the only input to a joined string and a lookup.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Key",
+          "B1": "Label",
+          "A2": 1,
+          "A3": 2,
+          "A4": 3,
+          "A5": 4,
+          "B2": "a",
+          "B3": "b",
+          "B4": "c",
+          "B5": "d",
+          "H1": "=TEXTJOIN(\",\",FALSE,B2:B5)",
+          "H2": "=INDEX(B2:B5,MATCH(3,A2:A5,0))"
+        }
+      }
+    ],
+    "iteration": [
+      false,
+      100,
+      0.001
+    ]
+  },
+  "steps": [
+    ["sort","Grid!A1:B5",1,"asc",true],
+    ["sort","Grid!A1:B5",1,"asc",true],
+    ["sort","Grid!A1:B5",1,"desc",true],
+    ["sort","Grid!A1:B5",1,"desc",true],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

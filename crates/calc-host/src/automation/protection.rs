@@ -38,7 +38,7 @@ fn style_protection_flag(
         })
 }
 
-fn protected_sheet() -> AutoError {
+pub(super) fn protected_sheet() -> AutoError {
     AutoError::excel(
         1004,
         "The cell or chart you're trying to change is on a protected sheet. To make a change, unprotect the sheet. You might be requested to enter a password.",
@@ -61,7 +61,10 @@ pub(super) fn property_refusal(call: &Call<'_>) -> AutoError {
     if class == "Interior" {
         return AutoError::excel(1004, "Application-defined or object-defined error");
     }
-    AutoError::excel(1004, format!("Unable to set the {} property of the {class} class", call.member.name))
+    match call.member.invoke {
+        InvokeKind::Method => AutoError::excel(1004, format!("{} method of {class} class failed", call.member.name)),
+        _ => AutoError::excel(1004, format!("Unable to set the {} property of the {class} class", call.member.name)),
+    }
 }
 
 fn wrong_password() -> AutoError {
@@ -168,7 +171,7 @@ impl WorkbookAutomation {
                 || class.contains("2")
                 || class == "Chart" && (matches!(member, "Name" | "Visible") || member.starts_with("Protect"));
             if call.member.invoke != InvokeKind::Method && !allowed {
-                Some(AutoError::excel(-2147467259, format!("Method '{member}' of object '{class}' failed")))
+                Some(AutoError::excel(-2147467259, format!("Method '{member}' of object '{}{class}' failed", if class == "Chart" { "_" } else { "" })))
             } else {
                 None
             }
@@ -180,7 +183,7 @@ impl WorkbookAutomation {
             if is(&["Shapes"]) { failed(1004, RANGE) } else { Some(AutoError::excel(1004, format!("{member} method of {class} class failed"))) }
         } else if member == "Duplicate" {
             always = true;
-            failed(1004, FAILED)
+            failed(1004, RANGE)
         } else if member == "Caption" && is(&["Button", "CheckBox", "OptionButton", "Label", "GroupBox"]) {
             always = true;
             Some(AutoError::excel(1004, format!("Unable to set the Caption property of the {class} class")))
@@ -198,7 +201,22 @@ impl WorkbookAutomation {
         };
         let Some(refusal) = refusal else { return Ok(()) };
         let held = self.with_target(target, |access, _| {
-            let held = Self::session_of(access, call)?.host().held_protection(sheet);
+            let session = Self::session_of(access, call)?;
+            // A shape that isn't locked may go, a chart that isn't may go, move and grow, and a text that isn't may change
+            // (Excel 16.0.20729).
+            let of_text = matches!(member, "Text" | "Caption") || class.starts_with("TextRange") || class == "Characters";
+            let open = match item {
+                _ if of_text => Self::shape_id_of(target).and_then(|id| Self::shape_of(session, sheet, id)).is_ok_and(|shape| !shape.locks_text),
+                ReportItem::Shape(id) if matches!(member, "Delete" | "Cut") => Self::shape_of(session, sheet, *id).is_ok_and(|shape| !shape.locked),
+                ReportItem::ChartObject(part) | ReportItem::ChartShape(part) if member != "Duplicate" => {
+                    session.host().model().definitions().charts(sheet).iter().any(|chart| chart.part == *part && !chart.locked)
+                }
+                _ => false,
+            };
+            if open {
+                return Ok(AutoValue::Bool(false));
+            }
+            let held = session.host().held_protection(sheet);
             let program = held.as_ref().is_some_and(|held| held.objects && (always || !held.user_interface_only));
             Ok(AutoValue::Bool(program || new_chart && held.is_some()))
         })?;
@@ -245,6 +263,37 @@ impl WorkbookAutomation {
         let reference =
             ReferenceLike::from_areas(vec![area]).map_err(|_| geometry::type_mismatch())?;
         self.guard_locked(session, &reference)
+    }
+
+    /// What a paste brings into the open cells of a protected sheet (Excel 16.0.20729): without AllowFormattingCells
+    /// the contents alone, and nothing at all of formats, which is no error. `None` for nothing.
+    pub(super) fn mode_under_protection(session: &HostSession, sheet: SheetId, mode: crate::PasteMode) -> Option<crate::PasteMode> {
+        use crate::PasteMode::*;
+        if !session.host().protection_refuses_for(sheet, Editor::Program, ProtectedEdit::Format).unwrap_or(true) {
+            return Some(mode);
+        }
+        match mode {
+            Formats => None,
+            All | AllExceptBorders | AllMergingConditionalFormats | FormulasAndNumberFormats => Some(Formulas),
+            ValuesAndNumberFormats => Some(Values),
+            other => Some(other),
+        }
+    }
+
+    /// Whether protection holds for macros on `sheet`.
+    pub(super) fn protects_from_macros(session: &HostSession, sheet: SheetId) -> bool {
+        session.host().sheet_protection(sheet).is_some_and(|held| !held.user_interface_only)
+    }
+
+    /// The open cells of a protected sheet stay open whatever formats they are given.
+    pub(super) fn keep_unlocked(&self, target: &ObjectRef, call: &Call<'_>, area: GridArea) -> Result<(), AutoError> {
+        self.mutate(target, call, |_, _| {
+            Ok(crate::SessionCommand::Command(crate::WorkbookCommand::FormatCells {
+                areas: vec![area],
+                patch: crate::FormatPatch { locked: Some(false), ..Default::default() },
+            }))
+        })
+        .map(|_| ())
     }
 
     /// The area a copy or paste of `source` writes when given the destination `to`: a one-cell destination grows to the
@@ -362,14 +411,17 @@ impl WorkbookAutomation {
         }
     }
 
-    /// A macro's change to something the whole sheet holds (a conditional-format rule): refused with 1004 while the
-    /// sheet is protected for contents, unless `UserInterfaceOnly` was set.
-    pub(super) fn guard_sheet_contents(
+    /// A macro's change to the conditional formats: refused with 1004 while the sheet is protected for contents, with
+    /// `UserInterfaceOnly` too, unless AllowFormattingCells was set (Excel 16.0.20729).
+    pub(super) fn guard_conditional_rules(
         &self,
         session: &HostSession,
         sheet: SheetId,
     ) -> Result<(), AutoError> {
-        self.guard_edit(session, sheet, ProtectedEdit::Sheet)
+        match self.contents_protection(session, sheet) {
+            Some(held) if !held.allow[Allow::FormattingCells as usize] => Err(AutoError::excel(1004, "Application-defined or object-defined error")),
+            _ => Ok(()),
+        }
     }
 
     fn worksheet_protect(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -407,7 +459,11 @@ impl WorkbookAutomation {
                     if missing {
                         return Err(protection_refusal(ProtectionRefusal::PasswordNeeded));
                     }
-                    session.protect_sheet(sheet, &protect).map_err(protection_refusal)?;
+                    match session.protect_sheet(sheet, &protect) {
+                        // With another password the sheet stays protected as it is, by its first password (Excel 16.0.20729).
+                        Err(ProtectionRefusal::WrongPassword) if call.arg(4).is_missing() => return Ok(AutoValue::Empty),
+                        protected => protected.map_err(protection_refusal)?,
+                    }
                 }
                 // Protecting a sheet that is already protected without a password leaves its protection as it is, but
                 // not where UserInterfaceOnly is said (Excel's answers in fixtures/filters-and-sheets).

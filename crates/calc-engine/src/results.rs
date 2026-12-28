@@ -4,7 +4,7 @@ use calc_value::{CellKey, NodeId, SheetId};
 use std::collections::{BTreeMap, HashMap};
 use std::hash::BuildHasherDefault;
 use std::hash::{Hash, Hasher};
-use std::sync::Weak;
+use std::sync::{Arc, Weak};
 
 /// A storage group only. Plan addresses never act as formula or result certificates.
 #[derive(Clone, Debug)]
@@ -14,6 +14,27 @@ pub(crate) struct ResultGroup {
     // retaining obsolete bytecode. An address is still never a value certificate.
     pub plan: Weak<calc_fml::CompiledPlan>,
     pub role: u8,
+}
+/// A [`ResultGroup`] by reference: a result that takes its former place needs no more.
+#[derive(Clone, Copy)]
+pub(crate) struct GroupKey<'a> {
+    pub sheet: SheetId,
+    pub plan: &'a Arc<calc_fml::CompiledPlan>,
+    pub role: u8,
+}
+impl GroupKey<'_> {
+    pub(crate) fn held(self) -> ResultGroup {
+        ResultGroup { sheet: self.sheet, plan: Arc::downgrade(self.plan), role: self.role }
+    }
+    fn names(key: Option<Self>, group: Option<&ResultGroup>) -> bool {
+        match (key, group) {
+            (Some(key), Some(group)) => {
+                key.sheet == group.sheet && key.role == group.role && std::ptr::eq(Arc::as_ptr(key.plan), group.plan.as_ptr())
+            }
+            (None, None) => true,
+            _ => false,
+        }
+    }
 }
 impl PartialEq for ResultGroup {
     fn eq(&self, other: &Self) -> bool {
@@ -115,13 +136,14 @@ impl Results {
         node: NodeId,
         at: CellKey,
         result: FormulaResult,
-        group: Option<ResultGroup>,
+        group: Option<GroupKey<'_>>,
     ) {
         if let Some(address) = self.address(node)
-            && self.columns[address.column].group == group
+            && GroupKey::names(group, self.columns[address.column].group.as_ref())
         {
             self.columns[address.column].values[address.row] = Some(result);
         } else {
+            let group = group.map(GroupKey::held);
             let slot = node.slot() as usize;
             if self.by_slot.len() <= slot {
                 self.by_slot.resize(slot + 1, None);
@@ -211,7 +233,7 @@ impl Results {
     }
     pub(crate) fn compact(
         &mut self,
-        assignments: &BTreeMap<NodeId, (CellKey, Option<ResultGroup>)>,
+        assignments: &BTreeMap<NodeId, (CellKey, Option<GroupKey<'_>>)>,
     ) {
         let old = std::mem::take(self);
         for column in old.columns {
@@ -220,7 +242,7 @@ impl Results {
                     let (at, group) = assignments
                         .get(&node)
                         .expect("a published result belongs to a live node");
-                    self.publish(node, *at, value, group.clone());
+                    self.publish(node, *at, value, *group);
                 }
             }
         }

@@ -283,6 +283,8 @@
     var UPDATE_MARK = DESKTOP_MARK + "update:";
     // What the program did about the workbook's macros in a code editor (dna_kit::macro_editor::hear, as JSON).
     var MACROS_MARK = DESKTOP_MARK + "macros:";
+    // The editors that are here and what the person chose (dna_kit::workshop::hear, as JSON).
+    var WORKSHOP_MARK = DESKTOP_MARK + "workshop:";
     // An add-in's command can ask whether the person pressed Escape (xlAbort). The program hears of it from here where it
     // doesn't see the page's keys itself.
     window.addEventListener("keydown", function (event) {
@@ -305,6 +307,10 @@
       }
       if (data.startsWith(MACROS_MARK)) {
         window.dispatchEvent(new CustomEvent("dnacalc-desktop-macros", { detail: data.slice(MACROS_MARK.length) }));
+        return;
+      }
+      if (data.startsWith(WORKSHOP_MARK)) {
+        window.dispatchEvent(new CustomEvent("dnacalc-desktop-workshop", { detail: data.slice(WORKSHOP_MARK.length) }));
         return;
       }
       if (data.startsWith(RUN_MARK)) {

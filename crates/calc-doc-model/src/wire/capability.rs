@@ -590,7 +590,7 @@ impl WireOp {
             WorkbookOp::SetPivots(_) | WorkbookOp::SetDataModel(_) => {
                 unreachable!("pivot changes are refused before encoding")
             }
-            WorkbookOp::SetCharts { .. } | WorkbookOp::SetShapes { .. } | WorkbookOp::SetControls { .. } | WorkbookOp::SetSparklines { .. } => {
+            WorkbookOp::SetCharts { .. } | WorkbookOp::SetShapes { .. } | WorkbookOp::SetControls { .. } | WorkbookOp::SetStacking { .. } | WorkbookOp::SetSparklines { .. } => {
                 unreachable!("chart changes are refused before encoding")
             }
             WorkbookOp::SetTables(_) => unreachable!("Tables are refused before encoding"),

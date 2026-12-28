@@ -112,7 +112,7 @@ pub trait ReferenceReader {
 
     /// The cells of the whole of `area` from an earlier read ([`calc_func::CellReader::shared_cells`]), as
     /// [`ReferenceReader::shared_sum`] gives a sum.
-    fn shared_cells(&mut self, _request: ReadRequest, _area: GridArea) -> Option<AreaCells> {
+    fn shared_cells(&mut self, _request: ReadRequest, _area: GridArea, _stops_at_error: bool) -> Option<AreaCells> {
         None
     }
 

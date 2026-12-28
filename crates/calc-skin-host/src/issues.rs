@@ -61,9 +61,8 @@ pub(crate) fn issues(
     for (&at, error) in &errors {
         let mut inputs = BTreeSet::new();
         if let Some(certificate) = error.certificate {
-            for read in &certificate.reads.dependencies {
+            for region in certificate.reads.regions() {
                 meter.work(0, 0, 0)?;
-                let region = read.region;
                 for (&candidate, input) in errors.range(region.first()..=region.last()) {
                     meter.work(0, 0, 0)?;
                     if region.contains(candidate)
@@ -87,7 +86,7 @@ pub(crate) fn issues(
             queue.push_back(at);
             if error.literal
                 || error.certificate.is_some_and(|proof| {
-                    proof.reads.dependencies.is_empty()
+                    proof.reads.regions().next().is_none()
                         && proof.reads.name_invocations.is_empty()
                         && proof.reads.omitted_name_invocations == 0
                         && proof.reads.external_inputs.is_empty()

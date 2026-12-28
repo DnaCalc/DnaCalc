@@ -224,7 +224,7 @@ fn is_extra(name: &str) -> bool {
 
 fn extra_names(rows: &Value) -> Vec<String> {
     let names = rows.as_array().into_iter().flatten().filter_map(|row| row["name"].as_str());
-    names.filter(|name| !BASE.contains(name)).map(str::to_owned).collect()
+    names.filter(|name| !BASE.contains(name) && *name != CLOCK).map(str::to_owned).collect()
 }
 
 /// The folders that hold `names`, each after the one it is in; the program's own is "".
@@ -309,6 +309,8 @@ fn verify_payload(dir: &Path, rows: &Value, folder: &str) -> Result<(), String> 
     let mut expected = BASE.to_vec();
     if folder == FOLDER {
         expected.push(EXE);
+    } else {
+        expected.push(CLOCK);
     }
     let rows = rows
         .as_array()
@@ -409,7 +411,7 @@ mod tests {
             std::env::temp_dir().join(format!("dnacalc-installer-test-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let mut rows = Vec::new();
-        for name in [CALC_EXE, "XLCALL32.DLL", "README.txt", "LICENSE"] {
+        for name in [CALC_EXE, "XLCALL32.DLL", CLOCK, "README.txt", "LICENSE"] {
             fs::write(dir.join(name), name).unwrap();
             rows.push(record_file(&dir, name).unwrap());
         }
@@ -424,6 +426,23 @@ mod tests {
         assert!(verify_payload(&dir, &rows, CALC_FOLDER).is_err());
         assert!(verify_payload(&dir, &json!([{ "name": "../outside" }]), CALC_FOLDER).is_err());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Native-only: the installer writes the entry by which Excel finds the clock, as the add-in itself does.
+    #[test]
+    fn the_installer_registers_the_clock_as_the_add_in_does() {
+        let source = include_str!("../../../../deploy/windows/dna-calc.wxs");
+        let add_in = include_str!("../../../../crates/calc-clock-addin/src/register.rs");
+        let class = add_in.split_once("from_u128(0x").unwrap().1.split_once(')').unwrap().0.replace('_', "-").to_uppercase();
+        assert_eq!(class.len(), 36);
+        assert!(source.contains(&format!("Name=\"{CLOCK}\"")));
+        for entry in [
+            format!("Key=\"Software\\Classes\\DnaCalc.Clock\\CLSID\" Type=\"string\" Value=\"{{{class}}}\""),
+            format!("Key=\"Software\\Classes\\CLSID\\{{{class}}}\\InprocServer32\" Type=\"string\" Value=\"[INSTALLDIR]{CLOCK}\""),
+            format!("Key=\"Software\\Classes\\CLSID\\{{{class}}}\\InprocServer32\" Name=\"ThreadingModel\" Type=\"string\" Value=\"Apartment\""),
+        ] {
+            assert!(source.contains(&entry), "{entry}");
+        }
     }
 
     /// Native-only: DNA Kode's folders and CalcVBA's programs are in the source, in the folders they belong in.

@@ -24,7 +24,7 @@ press Ctrl+Y
 expect "1381.58"
 say Rename a box. What reads it must follow.
 click "Travel"
-click "Change box"
+click "Change block"
 press Ctrl+A
 type "Trips = 48000\n"
 expect "=Materials + Trips"
@@ -43,7 +43,7 @@ expect "1657900"
 say A formula that cannot be read.
 press N
 type "Tax = Offer * (0.15\n"
-expect focus "Add a box: name = value or formula"
+expect focus "Add a block: name = value or formula"
 press Ctrl+A
 type "Tax = Offer * 0.15\n"
 expect "248685"

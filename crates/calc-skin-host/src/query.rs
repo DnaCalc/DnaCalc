@@ -750,6 +750,7 @@ pub(crate) fn invalidated(
         WorkbookQuery::PivotFreshness { .. } => authored || recalculated,
         WorkbookQuery::CalcState => true,
         WorkbookQuery::CalcChanges | WorkbookQuery::CalcIteration | WorkbookQuery::CalcExecution => recalculated,
+        WorkbookQuery::Responses { .. } => authored || recalculated || rtd_changed,
         WorkbookQuery::Rules { .. } => authored || recalculated,
     }
 }
@@ -1682,6 +1683,14 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                     calc_host::CalcMode::AutomaticExceptTables => calc_skin::CalculationMode::ExceptTables,
                     calc_host::CalcMode::Manual => calc_skin::CalculationMode::Manual,
                 }),
+                iteration: Some({
+                    let settings = host.model().definitions().iteration();
+                    calc_skin::IterationChoice {
+                        enabled: settings.enabled(),
+                        max_iterations: settings.max_iterations(),
+                        max_change_bits: settings.max_change().to_bits(),
+                    }
+                }),
                 processor: Some(processor(state)),
                 excel_version: Some(calc_skin::ExcelVersionFacts {
                     in_use: state.runtime.excel_version().name(),
@@ -2313,6 +2322,23 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                 None => Evidence::Unavailable { reason: "No iteration was observed at the latest publication.".into() },
             };
             query::CalcIteration::encode(&evidence)?
+        }
+        WorkbookQuery::Responses { of } => {
+            if of.len() > calc_skin::MOST_RESPONSES {
+                return Err(over_budget(of.len() as u64, 0));
+            }
+            let answers = of.iter().map(|&(reader, input)| {
+                let (reader, input) = (cell(reader)?, cell(input)?);
+                checked_sheet(host, Sheet::of(input.sheet()))?;
+                meter.work(1, 0, 0)?;
+                Ok(match host.response(reader, input) {
+                    Some(std::cmp::Ordering::Greater) => calc_skin::Response::Rises,
+                    Some(std::cmp::Ordering::Less) => calc_skin::Response::Falls,
+                    Some(std::cmp::Ordering::Equal) => calc_skin::Response::Stays,
+                    None => calc_skin::Response::Unknown,
+                })
+            }).collect::<Result<Vec<_>, Refusal>>()?;
+            query::ResponsesOf::encode(&answers)?
         }
         WorkbookQuery::ViewPart => {
             let part = host.model().view_part();

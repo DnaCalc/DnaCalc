@@ -1,0 +1,33 @@
+{
+ "case": "hidden-to-the-end-undone",
+ "description": "A spilling formula entered where all rows below are hidden, then undone.",
+ "format": "dnacalc-engine-scenario/1",
+ "shape": [
+  "fuzz"
+ ],
+ "steps": [
+  [
+   "hide-rows",
+   "S",
+   2,
+   1048575
+  ],
+  [
+   "formula",
+   "S!D6",
+   "=SEQUENCE(2)"
+  ],
+  [
+   "calc-mode",
+   "automatic"
+  ]
+ ],
+ "workbook": {
+  "sheets": [
+   {
+    "cells": {},
+    "name": "S"
+   }
+  ]
+ }
+}

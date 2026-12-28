@@ -699,6 +699,8 @@ pub struct Shape {
     pub prints: bool,
     /// `fLocksWithSheet` beside it (true when absent): the sheet's protection covers the object.
     pub locked: bool,
+    /// `xdr:sp fLocksText` (true when absent): the protection covers its text.
+    pub locks_text: bool,
     /// `a:prstGeom prst`, e.g. `rect`, `line`, `straightConnector1`; `None` for custom geometry.
     pub geometry: Option<String>,
     /// `a:xfrm`: offset and extent in EMU (inside a group: in the group's child space).
@@ -785,6 +787,7 @@ impl Shape {
             hidden: false,
             prints: true,
             locked: true,
+            locks_text: true,
             geometry: None,
             custom_geometry: None,
             style: None,
@@ -820,6 +823,17 @@ impl Shape {
             made: false,
         }
     }
+}
+
+/// One object of a sheet's drawing, by what tells it from the others.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum DrawnObject {
+    /// A chart, by its part.
+    Chart(String),
+    /// A shape or picture, by its identity.
+    Shape(u32),
+    /// A Forms control, by its identity.
+    Control(u32),
 }
 
 /// A legacy form control (dc-zjsg.8): the worksheet's `control` with its `controlPr` anchor and its ctrlProp part's
@@ -865,6 +879,8 @@ pub struct FormControl {
     pub locked: bool,
     /// `controlPr disabled`: it can't be used.
     pub disabled: bool,
+    /// `controlPr altText`: what a screen reader says of it.
+    pub description: Option<String>,
     /// The legacy drawing's `o:lock aspectratio`: one side changes with the other.
     pub lock_aspect: bool,
     /// How the caption is written.

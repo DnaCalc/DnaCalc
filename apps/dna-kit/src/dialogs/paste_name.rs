@@ -30,7 +30,7 @@ pub(super) static FAMILY: Family = Family {
             id: "paste-name",
             label: "Paste Name",
             fields: vec![
-                Field::new(NAME, "&Paste name:", Kind::List(Vec::new(), 8)),
+                Field::new(NAME, "&Paste name:", Kind::List(Vec::new(), 8)).accepts(),
                 Field::new(PASTE_LIST, "Paste &List", Kind::Button),
             ],
         }],

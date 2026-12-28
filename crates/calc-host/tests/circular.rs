@@ -817,9 +817,9 @@ fn dc_hsa5_11__p14_mixed_range_keeps_nonpasses() {
                             let stamp = calculation
                                 .stamp()
                                 .expect("the independent scalar needs an ordinary certificate");
-                            assert_eq!(stamp.certification.command, admission.command, "{name}");
+                            assert_eq!(stamp.certification().command, admission.command, "{name}");
                             assert!(
-                                matches!(&stamp.computed_by, calc_engine::contract::ComputationOrigin::Evaluated { root } if root.pass.command == admission.command),
+                                matches!(stamp.computed_by(), calc_engine::contract::ComputationOrigin::Evaluated { root } if root.pass.command == admission.command),
                                 "{name}: ForceAll needs a new producing invocation"
                             );
                             evaluated += 1;
@@ -1443,7 +1443,7 @@ fn dc_hsa5_11__range_exclusion_wakes_waiters_and_cancel_counts_only_discovered_r
                 let result = p14_visible(&book, 1, 4);
                 assert_eq!(result.0, CalcValue::number(4.));
                 assert_eq!(
-                    result.1.unwrap().stamp().unwrap().certification.command,
+                    result.1.unwrap().stamp().unwrap().certification().command,
                     command
                 );
             }
@@ -1529,7 +1529,7 @@ fn dc_hsa5_11__selected_scalar_shape_does_not_grant_its_value() {
                     .unwrap()
                     .stamp()
                     .unwrap()
-                    .certification
+                    .certification()
                     .command,
                 done.command
             );
@@ -1652,7 +1652,7 @@ fn dc_hsa5_11__mixed_range_preserves_warm_cycles_and_read_guards() {
                 assert!(stamp.reads.uses_boundary_cache);
                 assert!(!stamp.reads.uses_imported_cache);
                 assert!(matches!(
-                    stamp.computed_by,
+                    stamp.computed_by(),
                     calc_engine::contract::ComputationOrigin::Evaluated { .. }
                 ));
             }
@@ -1763,7 +1763,7 @@ fn dc_hsa5_11__dynamic_range_refusal_keeps_warm_seed() {
             assert_eq!(independent.0, CalcValue::number(4.0));
             let stamp = independent.1.unwrap().stamp().unwrap().clone();
             assert!(matches!(
-                stamp.computed_by,
+                stamp.computed_by(),
                 calc_engine::contract::ComputationOrigin::Evaluated { .. }
             ));
             assert!(!stamp.reads.uses_imported_cache && !stamp.reads.uses_boundary_cache);
@@ -1784,7 +1784,7 @@ fn dc_hsa5_11__dynamic_range_refusal_keeps_warm_seed() {
                 ),
                 (2, 1, 1)
             );
-            assert_eq!(stamp.certification.command, completed.command);
+            assert_eq!(stamp.certification().command, completed.command);
             assert_eq!(p14_visible(&book, 1, 1).0, held);
             assert!(
                 p14_visible(&book, 1, 1).1.is_none(),
@@ -1883,7 +1883,7 @@ fn dc_hsa5_11__dynamic_range_neighbors_keep_scope_and_value_errors_distinct() {
                             .unwrap()
                             .stamp()
                             .unwrap()
-                            .certification
+                            .certification()
                             .command,
                         completed.command
                     );
@@ -2837,7 +2837,7 @@ fn dc_hsa5_11__eng14_range_paths_and_retained_seeds() {
                             // SliceV1 invocation certificates; do not invent that proof.
                             if let Some(stamp) = calculation.stamp() {
                                 assert!(matches!(
-                                    stamp.computed_by,
+                                    stamp.computed_by(),
                                     calc_engine::contract::ComputationOrigin::Evaluated { .. }
                                 ));
                             }
@@ -2845,10 +2845,10 @@ fn dc_hsa5_11__eng14_range_paths_and_retained_seeds() {
                         } else {
                             let stamp = calculation.stamp().unwrap();
                             assert!(matches!(
-                                stamp.computed_by,
+                                stamp.computed_by(),
                                 calc_engine::contract::ComputationOrigin::Evaluated { .. }
                             ));
-                            assert_eq!(stamp.certification.command, producing_command.unwrap());
+                            assert_eq!(stamp.certification().command, producing_command.unwrap());
                             assert!(
                                 !stamp.reads.uses_imported_cache
                                     && !stamp.reads.uses_boundary_cache
@@ -2862,10 +2862,10 @@ fn dc_hsa5_11__eng14_range_paths_and_retained_seeds() {
                         assert_eq!(held.last_value(), Some(&wanted));
                         let stamp = held.last_calculation().unwrap().stamp().unwrap();
                         assert!(matches!(
-                            stamp.computed_by,
+                            stamp.computed_by(),
                             calc_engine::contract::ComputationOrigin::Evaluated { .. }
                         ));
-                        assert_eq!(stamp.certification.command, producing_command.unwrap());
+                        assert_eq!(stamp.certification().command, producing_command.unwrap());
                         assert!(stamp.reads.uses_boundary_cache && stamp.reads.uses_imported_cache);
                         let span = stamp
                             .reads
@@ -2958,7 +2958,7 @@ fn dc_hsa5_11__eng14_supported_nonnumeric_stopping() {
                 );
                 if let Some(stamp) = calculation.stamp() {
                     assert!(matches!(
-                        stamp.computed_by,
+                        stamp.computed_by(),
                         calc_engine::contract::ComputationOrigin::Evaluated { .. }
                     ));
                 }

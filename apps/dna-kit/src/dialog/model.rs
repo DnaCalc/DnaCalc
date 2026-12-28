@@ -133,6 +133,8 @@ pub struct Field {
     pub begins: bool,
     /// The box takes cells that the person points at on the sheet.
     pub picks: Option<Picks>,
+    /// A double click on an entry of the list is OK.
+    pub accepts: bool,
 }
 
 /// How a box writes the cells that the person points at.
@@ -148,6 +150,8 @@ pub enum Picks {
     Formula,
     /// The same with the sheet always named, for the formula of a chart: `=SERIES(Data!$B$1,…)`.
     Chart,
+    /// `B2:C4` where the caret stands, for an argument of a function.
+    Argument,
     /// Whole rows: `$1:$3`
     Rows,
     /// Whole columns: `$A:$B`
@@ -174,6 +178,8 @@ pub enum Flow {
     Beside,
     /// Under all the columns.
     Below,
+    /// A note of one line at the right of the box before it.
+    After,
 }
 
 impl Field {
@@ -186,12 +192,19 @@ impl Field {
             flow: Flow::Under,
             begins: false,
             picks: None,
+            accepts: false,
         }
     }
 
     /// The box takes cells that the person points at.
     pub fn picks(mut self, picks: Picks) -> Self {
         self.picks = Some(picks);
+        self
+    }
+
+    /// A double click on an entry of the list chooses it and is OK, for a list that is all there is to choose.
+    pub fn accepts(mut self) -> Self {
+        self.accepts = true;
         self
     }
 
@@ -207,6 +220,12 @@ impl Field {
 
     pub fn below(mut self) -> Self {
         self.flow = Flow::Below;
+        self
+    }
+
+    /// The note says something of the box before it, on the same line.
+    pub fn after(mut self) -> Self {
+        self.flow = Flow::After;
         self
     }
 

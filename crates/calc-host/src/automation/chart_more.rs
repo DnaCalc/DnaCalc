@@ -113,10 +113,6 @@ impl WorkbookAutomation {
             }
             Ok(AutoValue::Empty)
         });
-        on("Series", "ApplyDataLabels", Method, |m, t, c| {
-            m.series_apply_labels(t, c)?;
-            Ok(AutoValue::Bool(true))
-        });
 
         // A chart sheet is a sheet of the workbook.
         for (member, kind) in [("Delete", Method), ("Move", Method), ("Copy", Method), ("Protect", Method), ("_Protect", Method), ("Unprotect", Method), ("Index", Get), ("Next", Get), ("Previous", Get), ("Tab", Get), ("CodeName", Get)] {

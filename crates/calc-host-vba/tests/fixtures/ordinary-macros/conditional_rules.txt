@@ -66,3 +66,14 @@ Dim d, w: Set d = Range("A1:A5").FormatConditions.AddDatabar: d.BarFillType = 0:
 Range("A3:A7").Copy Range("C3"): r = r & "/" & Range("C3").FormatConditions.Count: Range("C3:C7").Clear: r = r & "/" & Range("C3").FormatConditions.Count: Range("A3:A7").Cut Range("E3"): Range("E3:E7").Cut Range("A3")
 r = r & "/" & Range("A3").FormatConditions(1).AppliesTo.Cells(1).Address(0, 0): ActiveSheet.Copy After:=ActiveSheet: Set w = ActiveSheet: r = r & "/" & w.Range("A3").FormatConditions.Count
 w.Range("A3").FormatConditions(1).BarFillType = 1: w.Range("A3:A7").FormatConditions(1).Delete: r = r & "/" & (w.Range("A3").FormatConditions.Count + 1)
+# b_borders_as_recorded | 1 -4142 1 255
+Range("J16:J20").FormatConditions.Add Type:=xlExpression, Formula1:="=$F16<>"""""
+With Range("J16:J20").FormatConditions(1).Borders(xlLeft)
+.LineStyle = xlContinuous: .TintAndShade = 0: .Weight = xlThin
+End With
+With Range("J16:J20").FormatConditions(1).Borders(xlBottom)
+.LineStyle = xlContinuous: .Color = 255
+End With
+With Range("J16:J20").FormatConditions(1)
+r = .Borders(xlEdgeLeft).LineStyle & " " & .Borders(xlRight).LineStyle & " " & .Borders(xlEdgeBottom).LineStyle & " " & .Borders(xlBottom).Color
+End With

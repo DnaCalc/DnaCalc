@@ -7,6 +7,7 @@
 //! of its area that it fills are not inputs at all; what a file cached for them is kept beside the
 //! model by the codec, as file caches.
 
+use crate::shared::Shared;
 use crate::cache::CachedValue;
 use calc_value::{CellKey, GridArea, SheetId};
 use std::collections::{BTreeMap, BTreeSet};
@@ -408,6 +409,8 @@ pub enum DataTableInputs {
 pub struct DataTable {
     area: GridArea,
     inputs: DataTableInputs,
+    /// Whether its first and its second input cell (`r1`, `r2`) were deleted.
+    deleted: [bool; 2],
 }
 
 impl DataTable {
@@ -420,7 +423,7 @@ impl DataTable {
     /// [`Self::CELL_LIMIT`] cells. `None` otherwise.
     pub fn new(area: GridArea, inputs: DataTableInputs) -> Option<DataTable> {
         (area.first().row() > 1 && area.first().column() > 1 && area.cell_count() <= Self::CELL_LIMIT)
-            .then_some(DataTable { area, inputs })
+            .then_some(DataTable { area, inputs, deleted: [false; 2] })
     }
 
     /// The cells the table's results fill.
@@ -430,6 +433,17 @@ impl DataTable {
 
     pub fn inputs(&self) -> DataTableInputs {
         self.inputs
+    }
+
+    /// This table with its first or second input cell deleted, as the file's `del1` and `del2` say: every result is
+    /// #REF! then, and [`Self::inputs`] still names the cell that was last there (Excel 16.0.20729, engine case
+    /// table-input-deleted).
+    pub fn with_deleted(self, deleted: [bool; 2]) -> DataTable {
+        DataTable { deleted, ..self }
+    }
+
+    pub fn deleted(&self) -> [bool; 2] {
+        self.deleted
     }
 
     /// The results with the row above and the column left of them, which hold the values and the formulas.
@@ -469,22 +483,29 @@ impl DataTable {
         })
     }
 
-    /// This table after its cells and input cells move by `moved_area` and `moved_cell`; `None`
-    /// when any of them is deleted.
+    /// This table after its cells and input cells move by `moved_area` and `moved_cell`; `None` when its cells are
+    /// deleted. Without an input cell it stays ([`Self::with_deleted`]).
     pub fn moved(
         &self,
         moved_area: impl Fn(GridArea) -> Option<GridArea>,
         moved_cell: impl Fn(CellKey) -> Option<CellKey>,
     ) -> Option<DataTable> {
-        let inputs = match self.inputs {
-            DataTableInputs::Row(input) => DataTableInputs::Row(moved_cell(input)?),
-            DataTableInputs::Column(input) => DataTableInputs::Column(moved_cell(input)?),
-            DataTableInputs::Both { row, column } => DataTableInputs::Both {
-                row: moved_cell(row)?,
-                column: moved_cell(column)?,
-            },
+        let mut deleted = self.deleted;
+        let mut moved = |index: usize, input: CellKey| match moved_cell(input).filter(|_| !self.deleted[index]) {
+            Some(moved) => moved,
+            None => {
+                deleted[index] = true;
+                input
+            }
         };
-        DataTable::new(moved_area(self.area)?, inputs)
+        let inputs = match self.inputs {
+            DataTableInputs::Row(input) => DataTableInputs::Row(moved(0, input)),
+            DataTableInputs::Column(input) => DataTableInputs::Column(moved(0, input)),
+            DataTableInputs::Both { row, column } => {
+                DataTableInputs::Both { row: moved(0, row), column: moved(1, column) }
+            }
+        };
+        Some(DataTable::new(moved_area(self.area)?, inputs)?.with_deleted(deleted))
     }
 }
 
@@ -546,48 +567,49 @@ impl FromIterator<ArrayFormula> for Arrays {
 pub struct Definitions {
     /// Original rich/phonetic text cell records. Input replacement removes the record;
     /// row movement carries it with the same permutation as the cell input.
-    text_sources: BTreeMap<CellKey, std::sync::Arc<[u8]>>,
+    text_sources: Shared<BTreeMap<CellKey, std::sync::Arc<[u8]>>>,
     /// The looks of the file's shared strings that have some, by their index. A record of
     /// `text_sources` may name its string by that index.
     rich_strings: std::sync::Arc<BTreeMap<u32, crate::RichText>>,
     styles: std::sync::Arc<crate::StyleTable>,
-    conditional: BTreeMap<SheetId, Vec<crate::ConditionalRuleSource>>,
-    validations: BTreeMap<SheetId, Vec<crate::Validation>>,
-    scenarios: BTreeMap<SheetId, std::sync::Arc<crate::WorksheetScenarios>>,
+    conditional: Shared<BTreeMap<SheetId, Vec<crate::ConditionalRuleSource>>>,
+    validations: Shared<BTreeMap<SheetId, Vec<crate::Validation>>>,
+    scenarios: Shared<BTreeMap<SheetId, std::sync::Arc<crate::WorksheetScenarios>>>,
     /// Authored merged areas per sheet; a sheet's entry (possibly empty) replaces the imported set.
-    merges: BTreeMap<SheetId, Vec<GridArea>>,
+    merges: Shared<BTreeMap<SheetId, Vec<GridArea>>>,
     /// The cells that Watch Window follows (`cellWatches`), by sheet, in the order they were added.
     watches: BTreeMap<SheetId, Vec<CellKey>>,
-    review: BTreeMap<SheetId, Vec<crate::ReviewNote>>,
-    links: BTreeMap<SheetId, Vec<crate::ReviewLink>>,
-    page_setups: BTreeMap<SheetId, crate::PageSetup>,
+    review: Shared<BTreeMap<SheetId, Vec<crate::ReviewNote>>>,
+    links: Shared<BTreeMap<SheetId, Vec<crate::ReviewLink>>>,
+    page_setups: Shared<BTreeMap<SheetId, crate::PageSetup>>,
     /// Sheet tab colors. A sheet without an entry has No Color.
     tab_colors: BTreeMap<SheetId, crate::StyleColor>,
     charts: BTreeMap<SheetId, std::sync::Arc<[crate::Chart]>>,
     shapes: BTreeMap<SheetId, std::sync::Arc<[crate::Shape]>>,
     controls: BTreeMap<SheetId, std::sync::Arc<[crate::FormControl]>>,
+    stackings: BTreeMap<SheetId, std::sync::Arc<[crate::DrawnObject]>>,
     sparklines: BTreeMap<SheetId, std::sync::Arc<[crate::SparklineGroup]>>,
     pivots: std::sync::Arc<crate::pivot::PivotState>,
     data_model: Option<std::sync::Arc<DataModel>>,
     axis_layouts: crate::AxisLayouts,
     panes: BTreeMap<SheetId, crate::PaneLayout>,
     filters: BTreeMap<SheetId, crate::AutoFilter>,
-    arrays: Arrays,
+    arrays: Shared<Arrays>,
     names: crate::NameTable,
-    tables: Vec<Table>,
-    unloaded: BTreeMap<CellKey, UnloadedCell>,
-    hidden_rows: BTreeMap<(SheetId, u32), RowHidden>,
+    tables: Shared<Vec<Table>>,
+    unloaded: Shared<BTreeMap<CellKey, UnloadedCell>>,
+    hidden_rows: Shared<BTreeMap<(SheetId, u32), RowHidden>>,
     /// The workbook is macro-enabled (`.xlsm`, `.xltm`), so a VBA project may define functions.
     macro_enabled: bool,
     /// Edits to the argument help in the retained workbook part, by procedure name.
     vba_argument_help_edits: BTreeMap<String, Vec<calc_value::ExcelText>>,
     iteration: IterationSettings,
-    data_tables: Vec<DataTable>,
+    data_tables: Shared<Vec<DataTable>>,
     /// The workbook's file name (`Book1.xlsx`), when the package's source knows it.
     workbook_name: Option<String>,
     /// The cell formats edits gave cells (dc-09v): each an index into the workbook's cell formats
     /// (a cell's `s`), over the format the file gave the cell.
-    formats: BTreeMap<CellKey, u32>,
+    formats: Shared<BTreeMap<CellKey, u32>>,
     /// The books the external references name, by their number less one (`[1]` is the first):
     /// each the book its externalLink part caches, or `None` for a link not read.
     external_books: Vec<Option<ExternalBook>>,
@@ -607,7 +629,7 @@ impl Definitions {
         &self.text_sources
     }
     pub fn with_text_sources(mut self, sources: BTreeMap<CellKey, std::sync::Arc<[u8]>>) -> Self {
-        self.text_sources = sources;
+        self.text_sources = sources.into();
         self
     }
     pub fn rich_strings(&self) -> &BTreeMap<u32, crate::RichText> {
@@ -740,6 +762,22 @@ impl Definitions {
         self
     }
 
+    /// The order of the objects of `sheet` from the bottom to the top, where this session gave them one: what is not named
+    /// was made later and lies over them. Empty where the file's order holds.
+    pub fn stacking(&self, sheet: SheetId) -> &[crate::DrawnObject] {
+        self.stackings.get(&sheet).map(|order| order.as_ref()).unwrap_or(&[])
+    }
+    pub fn all_stackings(&self) -> impl Iterator<Item = (SheetId, &[crate::DrawnObject])> {
+        self.stackings.iter().map(|(sheet, order)| (*sheet, order.as_ref()))
+    }
+    pub fn with_stacking(mut self, sheet: SheetId, order: Vec<crate::DrawnObject>) -> Self {
+        if order.is_empty() {
+            self.stackings.remove(&sheet);
+        } else {
+            self.stackings.insert(sheet, order.into());
+        }
+        self
+    }
     /// The legacy form controls of `sheet` (dc-e7rzb).
     pub fn controls(&self, sheet: SheetId) -> &[crate::FormControl] {
         self.controls.get(&sheet).map(|controls| controls.as_ref()).unwrap_or(&[])
@@ -910,6 +948,13 @@ impl Definitions {
     }
     pub(crate) fn with_rows_hidden_by_default(mut self, sheet: SheetId, hidden: bool) -> Self {
         self.axis_layouts.set_rows_hidden_by_default(sheet, hidden);
+        if !hidden {
+            // A row that a filter let go meanwhile was hidden as the others were.
+            let outlined = self.axis_layouts.outlined_sheet(sheet);
+            self.hidden_rows.retain(|(held, row), why| {
+                *held != sheet || *why == RowHidden::Filtered || outlined.get(sheet, crate::Axis::Rows, *row).hidden()
+            });
+        }
         self
     }
     pub(crate) fn with_default_column_width(
@@ -956,7 +1001,10 @@ impl Definitions {
                     .map(|(key, _)| *key),
             );
         }
-        let outlined = self.axis_layouts.outlined();
+        if rows.is_empty() {
+            return self;
+        }
+        let outlined = self.axis_layouts.outlined_in(rows.iter().map(|(sheet, _)| *sheet).collect());
         for (sheet, row) in rows {
             if self
                 .filters
@@ -1014,6 +1062,15 @@ impl Definitions {
         let mut layouts = self.axis_layouts.outlined();
         Self::apply_filter_visibility(&mut layouts, self.hidden_rows.iter());
         layouts
+    }
+
+    /// Whether one row or column is hidden, by hand, by a filter or in a collapsed group.
+    pub fn band_hidden(&self, sheet: SheetId, axis: crate::Axis, index: u32) -> bool {
+        let format = self.axis_layouts.get(sheet, axis, index);
+        format.hidden()
+            || (axis == crate::Axis::Rows && self.hidden_rows.get(&(sheet, index)) == Some(&RowHidden::Filtered))
+            || (format.outline_level() > 0
+                && self.axis_layouts.outline_groups(sheet, axis).iter().any(|group| group.collapsed && (group.first..=group.last).contains(&index)))
     }
 
     /// Physical visibility and dimensions for one sheet.
@@ -1100,38 +1157,39 @@ impl Definitions {
         unloaded: impl IntoIterator<Item = (CellKey, UnloadedCell)>,
     ) -> Self {
         Definitions {
-            text_sources: BTreeMap::new(),
+            text_sources: Shared::default(),
             rich_strings: Default::default(),
             styles: Default::default(),
-            conditional: BTreeMap::new(),
-            review: BTreeMap::new(),
-            links: BTreeMap::new(),
+            conditional: Shared::default(),
+            review: Shared::default(),
+            links: Shared::default(),
             charts: BTreeMap::new(),
             shapes: BTreeMap::new(),
             controls: BTreeMap::new(),
+            stackings: BTreeMap::new(),
             sparklines: BTreeMap::new(),
             pivots: Default::default(),
             data_model: None,
-            page_setups: BTreeMap::new(),
+            page_setups: Shared::default(),
             tab_colors: BTreeMap::new(),
-            validations: BTreeMap::new(),
-            scenarios: BTreeMap::new(),
-            merges: BTreeMap::new(),
+            validations: Shared::default(),
+            scenarios: Shared::default(),
+            merges: Shared::default(),
             watches: BTreeMap::new(),
             axis_layouts: crate::AxisLayouts::default(),
             panes: BTreeMap::new(),
             filters: BTreeMap::new(),
             arrays: arrays.into_iter().collect(),
             names: crate::NameTable::new(names),
-            tables,
+            tables: tables.into(),
             unloaded: unloaded.into_iter().collect(),
-            hidden_rows: BTreeMap::new(),
+            hidden_rows: Shared::default(),
             macro_enabled: false,
             vba_argument_help_edits: BTreeMap::new(),
             iteration: IterationSettings::EXCEL_DEFAULT,
-            data_tables: Vec::new(),
+            data_tables: Shared::default(),
             workbook_name: None,
-            formats: BTreeMap::new(),
+            formats: Shared::default(),
             external_books: Vec::new(),
         }
     }
@@ -1270,7 +1328,7 @@ impl Definitions {
 
     /// These definitions with the workbook's what-if data tables.
     pub fn with_data_tables(mut self, data_tables: Vec<DataTable>) -> Self {
-        self.data_tables = data_tables;
+        self.data_tables = data_tables.into();
         self
     }
 
@@ -1365,7 +1423,7 @@ impl Definitions {
         self.tab_colors.remove(&sheet);
         if self.styles.runs.iter().any(|r| r.area.sheet() == sheet) {
             let mut styles = (*self.styles).clone();
-            styles.runs = styles.runs.without_sheet(sheet);
+            styles.runs = styles.runs.without_sheet(sheet).into();
             self.styles = std::sync::Arc::new(styles);
         }
         self.axis_layouts.without_sheet(sheet);
@@ -1402,6 +1460,7 @@ impl Definitions {
             && self.charts.is_empty()
             && self.shapes.is_empty()
             && self.controls.is_empty()
+            && self.stackings.is_empty()
             && self.sparklines.is_empty()
             && self.pivots.tables().next().is_none()
             && self.pivots.caches.caches.is_empty()
@@ -1430,7 +1489,7 @@ impl Definitions {
     /// array formulas leaves equal (an edited binary save compares them so, dc-snz.14).
     pub fn without_arrays(&self) -> Self {
         let mut out = self.clone();
-        out.arrays = Arrays::default();
+        out.arrays = Shared::default();
         out
     }
 
@@ -1472,7 +1531,7 @@ impl Definitions {
                 rows.extend(f.filtered_rows.iter().map(|r| (t.sheet, *r)));
             }
         }
-        self.tables = tables;
+        self.tables = tables.into();
         let outlined = self.axis_layouts.outlined();
         for (sheet, row) in rows {
             let filtered = self
@@ -1543,6 +1602,7 @@ impl Definitions {
             .chain(self.charts.keys().copied())
             .chain(self.shapes.keys().copied())
             .chain(self.controls.keys().copied())
+            .chain(self.stackings.keys().copied())
             .chain(self.sparklines.keys().copied())
             .chain(self.scenarios.keys().copied())
             .chain(self.pivots.sheets.keys().copied())

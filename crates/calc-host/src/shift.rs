@@ -100,6 +100,19 @@ fn prepare_shift(
     // Whole tables under a table go down or up with its rows; its command moves their tables.
     let follows = |other: GridArea| table.is_some() && down && tail.contains(other.first()) && tail.contains(other.last());
     let objects = shifted_objects(host, area, tail, down, insert, pivots_checked)?;
+    let edit = calc_fml::reference::StructuralEdit::ShiftCells { area, down, insert };
+    // An array formula goes with its cells when they all move or all go (Excel 16.0.20729, engine case
+    // creator-shift-anchor): `None` when only part of them does, and an area of its own when they stay together.
+    let moved_whole = |array: GridArea| -> Option<Option<GridArea>> {
+        if !tail.contains(array.first()) || !tail.contains(array.last()) {
+            return None;
+        }
+        match (edit.cell(array.first()), edit.cell(array.last())) {
+            (Some(first), Some(last)) => GridArea::new(first, last).ok().map(Some),
+            (None, None) => Some(None),
+            _ => None,
+        }
+    };
     if model
             .layout()
             .blocks()
@@ -110,8 +123,8 @@ fn prepare_shift(
             .tables()
             .iter()
             .any(|t| table.is_none_or(|selected| selected.part != t.part) && intersects(t.area, tail) && !follows(t.area))
-        || model.definitions().arrays_meeting(tail).next().is_some()
-        || host.engine.spills().any(|s| intersects(s.area(), tail))
+        || model.definitions().arrays_meeting(tail).any(|array| moved_whole(array.area()).is_none())
+        || host.engine.spills().any(|s| intersects(s.area(), tail) && !tail.contains(s.anchor()))
         || model.definitions().unloaded_in(tail).next().is_some()
         // The table command maintains its own filtered rows through a horizontal shift.
         || model
@@ -126,7 +139,6 @@ fn prepare_shift(
     {
         return Err(NOT_MODELLED.into());
     }
-    let edit = calc_fml::reference::StructuralEdit::ShiftCells { area, down, insert };
     let mut positions: BTreeSet<CellKey> = model
         .cells(tail)
         .into_iter()
@@ -288,11 +300,16 @@ fn prepare_shift(
                 .map_err(|_| "The formula cannot be rewritten")?;
             let rewritten = calc_engine::shift_formula(model, &text, at, area, down, insert, false)
                 .map_err(str::to_owned)?;
-            // An array formula keeps its cells; it stands outside the ones that move.
-            if let (Some(text), Some(array)) = (&rewritten, model.definitions().array(at)) {
+            if let Some(array) = model.definitions().array(at) {
+                let moved = moved_whole(array.area()).flatten();
+                if moved.is_none() && rewritten.is_none() {
+                    continue;
+                }
+                let text = rewritten.unwrap_or(text);
                 let formula = FormulaText::with_form(ExcelText::from_utf16_code_units(text.encode_utf16().collect()), formula.form())
                     .map_err(|e| e.to_string())?;
-                edits.push(CellEdit::SetArray { array: array.clone(), formula });
+                let array = moved.map_or_else(|| array.clone(), |area| calc_doc_model::ArrayFormula::new(area, array.kind()));
+                edits.push(CellEdit::SetArray { array, formula });
                 continue;
             }
             if tail.contains(at) || rewritten.is_some() {
@@ -310,6 +327,10 @@ fn prepare_shift(
                 edits.push(CellEdit::Set { at: to, input });
             }
         }
+    }
+    // A what-if table outside the shifted cells follows its input cell, or loses it.
+    for held in model.definitions().data_tables().iter().filter(|held| held.area().sheet() == area.sheet()) {
+        edits.extend(held.moved(Some, |at| edit.cell(at)).filter(|moved| moved != held).map(CellEdit::SetDataTable));
     }
     for name in model.definitions().name_table().definitions() {
         let sheet = match name.scope {
@@ -402,19 +423,7 @@ fn shifted_objects(
     let Some(places) = loaded.sheet_places(sheet) else {
         return refuse("the sheet has drawings or settings that could not be read");
     };
-    // The file's own objects that the model doesn't hold, such as slicers and controls, have no place that could move.
-    let mut unknown = places.objects.clone();
-    let stored = loaded.model().definitions();
-    for anchor in stored.shapes(sheet).iter().filter(|shape| shape.kept.is_none()).map(|shape| &shape.anchor)
-        .chain(stored.charts(sheet).iter().map(|chart| &chart.anchor))
-    {
-        if let Some(under) = anchor_area(sheet, anchor)
-            && let Some(at) = unknown.iter().position(|&(top, left, _, _)| (top, left) == (under.first().row(), under.first().column()))
-        {
-            unknown.swap_remove(at);
-        }
-    }
-    if host.current_areas(sheet, &unknown).iter().any(|at| tail.contains(at.first())) {
+    if objects_outside_model(host, sheet, &places).iter().any(|at| tail.contains(at.first())) {
         return refuse("a picture, shape, chart or control stands on cells that would move");
     }
     if host.current_areas(sheet, &places.settings).iter().any(|at| intersects(*at, tail)) {
@@ -538,6 +547,80 @@ fn shifted_objects(
             return refuse("their notes can't be read in full");
         }
         edits.push(CellEdit::ReviewNotes { sheet, notes });
+    }
+    Ok(edits)
+}
+
+/// The cells under the file's own objects that the model doesn't hold, such as slicers and controls: they have no place
+/// that could move.
+pub(crate) fn objects_outside_model(host: &HostState, sheet: calc_doc_model::value::SheetId, places: &calc_doc::SheetPlaces) -> Vec<GridArea> {
+    let mut unknown = places.objects.clone();
+    let stored = host.loaded().model().definitions();
+    for anchor in stored.shapes(sheet).iter().filter(|shape| shape.kept.is_none()).map(|shape| &shape.anchor)
+        .chain(stored.charts(sheet).iter().map(|chart| &chart.anchor))
+    {
+        if let Some(under) = anchor_area(sheet, anchor)
+            && let Some(at) = unknown.iter().position(|&(top, left, _, _)| (top, left) == (under.first().row(), under.first().column()))
+        {
+            unknown.swap_remove(at);
+        }
+    }
+    host.current_areas(sheet, &unknown)
+}
+
+/// Excel moves an object along in a sort that lies within one row of the sorted cells (one column in a sort `across`); a
+/// larger one can't follow its rows, and stays.
+pub(crate) fn on_one_line(object: GridArea, data: GridArea, across: bool) -> bool {
+    (if across { object.column_count() } else { object.row_count() }) == 1 && data.contains(object.first()) && data.contains(object.last())
+}
+
+/// The shapes and charts that go along when the rows of `data` (its columns in a sort `across`) go where `lines` says.
+pub(crate) fn sorted_objects(
+    host: &HostState,
+    data: GridArea,
+    lines: &std::collections::BTreeMap<u32, u32>,
+    across: bool,
+) -> Result<Vec<CellEdit>, String> {
+    let sheet = data.sheet();
+    let carry = |anchor: &calc_doc_model::ChartAnchor, edit_as: Option<&str>| {
+        let under = anchor_area(sheet, anchor).filter(|under| edit_as != Some("absolute") && on_one_line(*under, data, across))?;
+        let was = if across { under.first().column() } else { under.first().row() };
+        let now = *lines.get(&was).filter(|now| **now != was)?;
+        let put = |point: &mut calc_doc_model::DrawingPoint| if across { point.column = now - 1 } else { point.row = now - 1 };
+        let mut moved = anchor.clone();
+        match &mut moved {
+            calc_doc_model::ChartAnchor::TwoCell { from, to } => { put(from); put(to) }
+            calc_doc_model::ChartAnchor::OneCell { from, .. } => put(from),
+            calc_doc_model::ChartAnchor::Absolute { .. } => {}
+        }
+        Some(moved)
+    };
+    let placed = |anchor: &calc_doc_model::ChartAnchor, edit_as: Option<&str>, made: bool| {
+        if made {
+            return Ok(carry(anchor, edit_as));
+        }
+        crate::shapes::carried_anchor(host, sheet, anchor, edit_as, |now| carry(now, edit_as))
+            .map_err(|why| format!("Sorting these cells: {why} (dc-971p); nothing changed"))
+    };
+    let definitions = host.model().definitions();
+    let mut edits = Vec::new();
+    let mut shapes = definitions.shapes(sheet).to_vec();
+    for shape in shapes.iter_mut().filter(|shape| shape.kept.is_none()) {
+        if let Some(anchor) = placed(&shape.anchor, shape.edit_as.as_deref(), shape.made)? {
+            shape.anchor = anchor;
+        }
+    }
+    if shapes != definitions.shapes(sheet) {
+        edits.push(CellEdit::Shapes { sheet, shapes });
+    }
+    let mut charts = definitions.charts(sheet).to_vec();
+    for chart in &mut charts {
+        if let Some(anchor) = placed(&chart.anchor, chart.edit_as.as_deref(), chart.made)? {
+            chart.anchor = anchor;
+        }
+    }
+    if charts != definitions.charts(sheet) {
+        edits.push(CellEdit::Charts { sheet, charts });
     }
     Ok(edits)
 }

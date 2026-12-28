@@ -570,6 +570,174 @@ fn different(ours: &[&str], excel: &[&str], known: &str) -> Vec<String> {
     wrong
 }
 
+/// What stopped the macros of real workbooks: cells given as numbers and names, document properties, the values of a series as
+/// a text, and what a cell's format takes, as Excel 16.0.20729 answered on 28 December 2026 (dc-3zb90). `known.txt` has
+/// the answers of ours that still differ.
+#[test]
+fn real_macro_questions() {
+    let sets = [
+        ("Call AskReal2", "real-macros-2.tsv", include_str!("fixtures/real-macros-2/RealQuestions2.bas"), include_str!("fixtures/real-macros-2/excel.tsv"),
+            include_str!("fixtures/real-macros-2/known.txt")),
+        ("Call AskReal3", "real-macros-3.tsv", include_str!("fixtures/real-macros-3/RealQuestions3.bas"), include_str!("fixtures/real-macros-3/excel.tsv"),
+            include_str!("fixtures/real-macros-3/known.txt")),
+        ("Call AskReal5", "real-macros-5.tsv", include_str!("fixtures/real-macros-5/RealQuestions5.bas"), include_str!("fixtures/real-macros-5/excel.tsv"),
+            include_str!("fixtures/real-macros-5/known.txt")),
+        ("Call AskReal6", "real-macros-6.tsv", include_str!("fixtures/real-macros-6/RealQuestions6.bas"), include_str!("fixtures/real-macros-6/excel.tsv"),
+            include_str!("fixtures/real-macros-6/known.txt")),
+        ("Call AskReal7", "real-macros-7.tsv", include_str!("fixtures/real-macros-7/RealQuestions7.bas"), include_str!("fixtures/real-macros-7/excel.tsv"),
+            include_str!("fixtures/real-macros-7/known.txt")),
+        ("Call AskReal8", "real-macros-8.tsv", include_str!("fixtures/real-macros-8/RealQuestions8.bas"), include_str!("fixtures/real-macros-8/excel.tsv"),
+            include_str!("fixtures/real-macros-8/known.txt")),
+        ("Call AskReal9", "real-macros-9.tsv", include_str!("fixtures/real-macros-9/RealQuestions9.bas"), include_str!("fixtures/real-macros-9/excel.tsv"),
+            include_str!("fixtures/real-macros-9/known.txt")),
+        ("Call AskReal10", "real-macros-10.tsv", include_str!("fixtures/real-macros-10/RealQuestions10.bas"), include_str!("fixtures/real-macros-10/excel.tsv"),
+            include_str!("fixtures/real-macros-10/known.txt")),
+    ];
+    // What isn't modelled stops the macro here.
+    const NOT_THERE: [&str; 5] = ["Toolbars", "Assistant", "old.", "OutlineFont", "Shadow"];
+    let without = |text: &str| text.lines().filter(|line| !NOT_THERE.iter().any(|word| line.contains(word)))
+        .fold(String::new(), |all, line| all + line + "\n");
+    let mut failures = Vec::new();
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        for (body, file, code, excel, known) in sets {
+            let (code, excel) = (&without(code), &without(excel));
+            let ours = answers(code, body, file, backend);
+            // By their labels: where a macro of Excel's stopped with an error of its own, a line is missing.
+            let labelled = |text: &str| {
+                let mut seen = std::collections::BTreeMap::new();
+                text.lines().map(|line| {
+                    let label = line.split('\t').next().unwrap_or_default().to_owned();
+                    let count = seen.entry(label.clone()).and_modify(|count| *count += 1).or_insert(1);
+                    ((label, *count), line.to_owned())
+                }).collect::<std::collections::BTreeMap<_, _>>()
+            };
+            let own = labelled(&ours);
+            let wrong: Vec<_> = labelled(excel).into_iter().filter_map(|(label, held)| {
+                let own = own.get(&label).map_or("no answer", String::as_str);
+                (own != held && !known.lines().any(|line| line == own)).then(|| format!("{own}, Excel: {held}"))
+            }).collect();
+            failures.extend(wrong.into_iter().map(|line| format!("{file} in {backend:?}: {line}")));
+        }
+    }
+    assert!(failures.is_empty(), "{} wrong:\n{}", failures.len(), failures.join("\n"));
+}
+
+/// What ends the marks of copied and cut cells, and what `Range.Insert` does with them, as Excel 16.0.20729 answered on
+/// 28 December 2026 (dc-3zb90). Two copied columns repeated down whole columns are more cells than a paste writes here.
+#[test]
+fn copy_mark_questions() {
+    let code = include_str!("fixtures/real-macros-11/RealQuestions11.bas");
+    // One part at a time: all of them are more than one macro may do here.
+    let calls = ["    Ends False\n", "    Ends True\n", "    Inserts\n", "    Later\n"];
+    let (from, to) = (code.find("    For Each v In Array(\"down>").unwrap(), code.find("' What a paste takes").unwrap());
+    let inserts = |cut: &str| format!("{}End Sub\n{}", &code[..from], &code[to..]).replace("Array(False, True)", cut);
+    let parts = [
+        (calls[0], code.to_owned()), (calls[1], code.to_owned()), (calls[2], inserts("Array(False)")), (calls[2], inserts("Array(True)")),
+        (calls[2], code.replace("Array(False, True)", "Array()")), (calls[3], code.to_owned()),
+    ];
+    let ours: String = parts.iter().map(|(call, code)| {
+        let own = calls.iter().filter(|other| *other != call).fold(code.clone(), |code, other| code.replace(other, ""));
+        answers(&own, "Call AskReal11", "real-macros-11.tsv", calc_vba::Backend::Jit) + "\n"
+    }).collect();
+    let ours: Vec<_> = ours.lines().filter(|line| !line.is_empty() && !line.starts_with("version")).collect();
+    let excel: Vec<_> = include_str!("fixtures/real-macros-11/excel.tsv").lines().collect();
+    let wrong = different(&ours, &excel, include_str!("fixtures/real-macros-11/known.txt"));
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// More of what ends the marks of copied cells, sorted formulas that name a sheet, the values of a series given as text, the
+/// sides of cells by their old numbers, sheets protected twice, and a few small ones, as Excel 16.0.20729 answered on
+/// 28 December 2026, and the order of shapes, buttons and charts before and after saving (dc-3zb90).
+#[test]
+fn marks_sorts_and_locks_questions() {
+    let code = include_str!("fixtures/real-macros-13/RealQuestions13.bas");
+    let calls = ["    Ends\n", "    InsertsAgain\n", "    Sorted\n", "    Charted\n", "    Bordered\n", "    Locks\n", "    Ordered\n", "    Others\n"];
+    // Two parts, because all of them are more than one macro may do here.
+    let ours: String = [&calls[..2], &calls[2..]].iter().map(|part| {
+        let own = calls.iter().filter(|call| !part.contains(call)).fold(code.to_owned(), |code, other| code.replace(other, ""));
+        answers(&own, "Call AskReal13", "real-macros-13.tsv", calc_vba::Backend::Jit) + "\n"
+    }).collect();
+    let ours: Vec<_> = ours.lines().filter(|line| !line.is_empty() && !line.starts_with("version")).collect();
+    let excel: Vec<_> = include_str!("fixtures/real-macros-13/excel.tsv").lines().collect();
+    let wrong = different(&ours, &excel, include_str!("fixtures/real-macros-13/known.txt"));
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Values, categories and names of a series given as text, the axes of a chart without values, copied cells pasted by a
+/// clipboard format, a workbook closed by its last window, and the order and numbers of objects in a saved file, as Excel
+/// 16.0.20729 answered on 28 December 2026 (dc-3zb90).
+#[test]
+fn chart_texts_and_last_windows_questions() {
+    let code = include_str!("fixtures/real-macros-14/RealQuestions14.bas");
+    let calls = ["    Texts\n", "    Axes\n", "    Pasted\n", "    Windowed\n"];
+    // Two parts, because all of them are more than one macro may do here.
+    let ours: String = [&calls[..1], &calls[1..]].iter().map(|part| {
+        let own = calls.iter().filter(|call| !part.contains(call)).fold(code.to_owned(), |code, other| code.replace(other, ""));
+        answers(&own, "Call AskReal14", "real-macros-14.tsv", calc_vba::Backend::Jit) + "\n"
+    }).collect();
+    let ours: Vec<_> = ours.lines().filter(|line| !line.is_empty()).collect();
+    let excel: Vec<_> = include_str!("fixtures/real-macros-14/excel.tsv").lines().collect();
+    let wrong = different(&ours, &excel, include_str!("fixtures/real-macros-14/known.txt"));
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Sorts of whole columns and of a header alone, ShowAllData with nothing hidden, data validation and the order of objects on
+/// a protected sheet, and new series in every kind of chart, as Excel 16.0.20729 answered on 28 December 2026 (dc-3zb90).
+#[test]
+fn whole_column_sorts_and_protected_rules_questions() {
+    let code = include_str!("fixtures/real-macros-15/RealQuestions15.bas");
+    let excel = include_str!("fixtures/real-macros-15/excel.tsv");
+    // The Excel that answered calculated by hand, as the formulas after a sort show.
+    let wrong = questions(code, "Application.Calculation = xlCalculationManual: Call AskReal15", "real-macros-15.tsv", excel, include_str!("fixtures/real-macros-15/known.txt"), "", calc_vba::Backend::Jit);
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// What a protected sheet leaves to a macro of notes, links, rules, outlines, tables, shapes and charts, with and without
+/// `UserInterfaceOnly`, as Excel 16.0.20729 answered on 28 December 2026 (dc-3zb90).
+#[test]
+fn protected_notes_links_and_outlines_questions() {
+    // The order of notes among themselves isn't kept here.
+    let without = |text: &str| text.lines().filter(|line| !["ZOrder msoBringToFront", "then object", "to the front"].iter().any(|word| line.contains(word)))
+        .fold(String::new(), |all, line| all + line + "\n");
+    let code = without(include_str!("fixtures/real-macros-16/RealQuestions16.bas"));
+    let excel = without(include_str!("fixtures/real-macros-16/excel.tsv"));
+    let wrong = questions(&code, "Call AskReal16", "real-macros-16.tsv", &excel, include_str!("fixtures/real-macros-16/known.txt"), "", calc_vba::Backend::Jit);
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Protection with single permissions, cell variables after a cut, the text of new links, page breaks and filters beside a
+/// table, as Excel 16.0.20729 answered on 28 December 2026 (dc-3zb90).
+#[test]
+fn single_permissions_and_cut_cells_questions() {
+    let code = include_str!("fixtures/real-macros-17/RealQuestions17.bas");
+    let excel = include_str!("fixtures/real-macros-17/excel.tsv");
+    let wrong = questions(code, "Call AskReal17", "real-macros-17.tsv", excel, include_str!("fixtures/real-macros-17/known.txt"), "", calc_vba::Backend::Jit);
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// GoalSeek from odd starts, scenarios added under protection, a filter that hides nothing, rules that only show a message
+/// and page breaks beside the used cells, as Excel 16.0.20729 answered on 28 December 2026 under manual calculation (dc-3zb90).
+#[test]
+fn goals_scenarios_and_messages_questions() {
+    let code = include_str!("fixtures/real-macros-18/RealQuestions18.bas");
+    let excel = include_str!("fixtures/real-macros-18/excel.tsv");
+    let ask = "Application.Calculation = xlCalculationManual: Call AskReal18";
+    let wrong = questions(code, ask, "real-macros-18.tsv", excel, include_str!("fixtures/real-macros-18/known.txt"), "", calc_vba::Backend::Jit);
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// What goes along with a sort and with RemoveDuplicates, and what stays, as Excel 16.0.20729 answered on 28 December 2026
+/// under manual calculation (dc-3zb90).
+#[test]
+fn what_goes_along_with_a_sort_questions() {
+    let code = include_str!("fixtures/real-macros-19/RealQuestions19.bas");
+    // Excel counts on for the name of a new sheet, also where the last one was deleted.
+    let excel = (3..=7).fold(include_str!("fixtures/real-macros-19/excel.tsv").to_owned(), |text, n| text.replace(&format!("=Sheet{n}!"), "=Sheet2!"));
+    let ask = "Application.Calculation = xlCalculationManual: Call AskReal19";
+    let wrong = questions(code, ask, "real-macros-19.tsv", &excel, include_str!("fixtures/real-macros-19/known.txt"), "", calc_vba::Backend::Jit);
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// Chart sheets: their page setup, protection and copies, and what protection leaves a macro to change of the shapes and
 /// charts of a worksheet. `known.txt` has the answers of ours that still differ. The PDF files need the application.
 #[test]
@@ -688,14 +856,26 @@ fn new_control_questions() {
 /// inserts cells, and `CallByName` with an empty name and with the default member's.
 #[test]
 fn several_area_questions() {
-    // A sheet that the same macro added takes no controls yet, and CalcForms' check box has no SpecialEffect.
-    let left_out = |line: &&str| !["\"version\"", "that isn't shown", "SpecialEffect"].iter().any(|text| line.contains(text)) && !line.starts_with("version");
+    // A sheet that the same macro added takes no controls yet.
+    let left_out = |line: &&str| !["\"version\"", "that isn't shown"].iter().any(|text| line.contains(text)) && !line.starts_with("version");
     let kept = |text: &str| text.replace("\r\n", "\n").lines().filter(left_out).fold(String::new(), |all, line| all + line + "\n");
     let code = kept(include_str!("fixtures/several-areas/AreaQuestions.bas"));
     let excel = kept(include_str!("fixtures/several-areas/excel.tsv"));
     let known = include_str!("fixtures/several-areas/known.txt");
     for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
         let wrong = questions(&code, "Call AskAreas", "several-areas.tsv", &excel, known, "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// What the lists of a ListBox and a ComboBox give of the cells they are filled from.
+#[test]
+fn control_list_questions() {
+    let code = include_str!("fixtures/control-lists/ControlListQuestions.bas");
+    let excel = include_str!("fixtures/control-lists/excel.tsv");
+    let known = include_str!("fixtures/control-lists/known.txt");
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(code, "Call AskControlLists", "control-lists.tsv", excel, known, "", backend);
         assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
     }
 }
@@ -1086,6 +1266,11 @@ fn addins() {
 #[cfg(windows)]
 #[test]
 fn copy_from_recordset() {
+    let made = "On Error Resume Next: CreateObject(\"ADODB.Recordset\"): r = Err.Number";
+    if run_in("en-US", "", made, calc_vba::Backend::Interpreter) == "429" {
+        // Windows on ARM has ADO for its own programs alone.
+        return println!("ACCEPT-NOTE: copy_from_recordset: this computer has no ADO for this program");
+    }
     all_run(include_str!("fixtures/ordinary-macros/recordsets.txt"));
 }
 

@@ -19,15 +19,38 @@ pub(crate) fn builtin_formats(options: &crate::HostOptions) -> BTreeMap<u32, Str
     }
     if let Some(profile) = &options.locale {
         codes.extend(accounting(profile));
+        codes.extend(money(profile));
         let date = profile.short_date_pattern.to_ascii_lowercase();
         codes.insert(14, date.clone());
         let hour = if options.time_leading_zero { "hh" } else { "h" };
         codes.insert(22, format!("{date} {hour}:mm"));
         if profile.id == calc_func::locale::LocaleId::EnZa {
-            codes.insert(37, "#,##0;-#,##0".to_owned());
             // Typed entries (docs/research/ww35-2026-12-05/typed-entry.tsv).
             codes.insert(15, "dd-mmm-yy".to_owned());
             codes.insert(16, "dd-mmm".to_owned());
+        }
+    }
+    for id in 23..=81 {
+        let like = calc_doc_model::number_format_like(id);
+        if like != id && let Some(code) = codes.get(&like) {
+            codes.insert(id, code.clone());
+        }
+    }
+    codes
+}
+
+/// The formats 5 to 8 of amounts of money and 37 to 40 of plain numbers, whose negative numbers stand in parentheses or
+/// after a minus sign.
+fn money(profile: &crate::FormatProfile) -> Vec<(u32, String)> {
+    let (before, after, parentheses) = currency_sign(profile);
+    let mut codes = Vec::new();
+    for (first, before, after) in [(5, before.as_str(), after.as_str()), (37, "", "")] {
+        for (at, (digits, red)) in [("#,##0", ""), ("#,##0", "[Red]"), ("#,##0.00", ""), ("#,##0.00", "[Red]")].into_iter().enumerate() {
+            codes.push((first + at as u32, if parentheses {
+                format!("{before}{digits}{after}_);{red}({before}{digits}{after})")
+            } else {
+                format!("{before}{digits}{after};{red}-{before}{digits}{after}")
+            }));
         }
     }
     codes
@@ -35,15 +58,7 @@ pub(crate) fn builtin_formats(options: &crate::HostOptions) -> BTreeMap<u32, Str
 
 /// The formats 41 to 44 of the Comma and Currency styles, which a file often names without their codes.
 fn accounting(profile: &crate::FormatProfile) -> [(u32, String); 4] {
-    use calc_func::locale::{CurrencyNegativePattern, CurrencyPlacement, CurrencySpacing, LocaleId};
-    let symbol = profile.currency_symbol;
-    let symbol = if symbol != "R" && symbol.chars().any(char::is_alphanumeric) { format!("\"{symbol}\"") } else { symbol.to_owned() };
-    let space = if profile.currency_spacing == CurrencySpacing::None { "" } else { " " };
-    let (before, after) = match profile.currency_placement {
-        CurrencyPlacement::Before => (format!("{symbol}{space}"), String::new()),
-        CurrencyPlacement::After => (String::new(), format!("{space}{symbol}")),
-    };
-    let parentheses = profile.id == LocaleId::EnUs || profile.currency_negative_pattern == CurrencyNegativePattern::Parentheses;
+    let (before, after, parentheses) = currency_sign(profile);
     let code = |digits: &str, places: &str, before: &str, after: &str| if parentheses {
         format!("_({before}* {digits}{after}_);_({before}* ({digits}){after};_({before}* \"-\"{places}{after}_);_(@_)")
     } else {
@@ -55,6 +70,20 @@ fn accounting(profile: &crate::FormatProfile) -> [(u32, String); 4] {
         (43, code("#,##0.00", "??", "", "")),
         (44, code("#,##0.00", "??", &before, &after)),
     ]
+}
+
+/// What stands before and after an amount of money, and whether negative ones stand in parentheses.
+fn currency_sign(profile: &crate::FormatProfile) -> (String, String, bool) {
+    use calc_func::locale::{CurrencyNegativePattern, CurrencyPlacement, CurrencySpacing, LocaleId};
+    let symbol = profile.currency_symbol;
+    let symbol = if symbol != "R" && symbol.chars().any(char::is_alphanumeric) { format!("\"{symbol}\"") } else { symbol.to_owned() };
+    let space = if profile.currency_spacing == CurrencySpacing::None { "" } else { " " };
+    let (before, after) = match profile.currency_placement {
+        CurrencyPlacement::Before => (format!("{symbol}{space}"), String::new()),
+        CurrencyPlacement::After => (String::new(), format!("{space}{symbol}")),
+    };
+    let parentheses = profile.id == LocaleId::EnUs || profile.currency_negative_pattern == CurrencyNegativePattern::Parentheses;
+    (before, after, parentheses)
 }
 
 #[cfg(test)]
@@ -80,7 +109,7 @@ mod regional_format_tests {
             ..Default::default()
         });
         assert_eq!(regional_currency_id(&mut imported, &code).unwrap(), 164);
-        assert_eq!(imported.number_format_code(0), None);
+        assert_eq!(imported.number_format_code(0), calc_doc_model::builtin_number_format(8));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -806,10 +835,7 @@ pub fn patched_style(
         .ok_or("The source font is unavailable")?;
     let font = apply_font_patch(before, patch)?;
     if &font != before {
-        let id = u32::try_from(table.fonts.len()).map_err(|_| "Too many fonts")?;
-        table.fonts.push(font);
-        table.sources.fonts.insert(id, source);
-        xf.font_id = Some(id);
+        xf.font_id = Some(record(&mut table.fonts, &mut table.sources.fonts, source, font)?);
         xf.apply_font = true;
     }
     if let Some(v) = &patch.fill {
@@ -826,10 +852,7 @@ pub fn patched_style(
             other_children: Vec::new(),
         };
         if &fill != before {
-            let id = table.fills.len() as u32;
-            table.fills.push(fill);
-            table.sources.fills.insert(id, source);
-            xf.fill_id = Some(id);
+            xf.fill_id = Some(record(&mut table.fills, &mut table.sources.fills, source, fill)?);
             xf.apply_fill = true;
         }
     }
@@ -841,10 +864,7 @@ pub fn patched_style(
             .ok_or("The source fill is unavailable")?;
         let fill = interior_fill(before, i)?;
         if &fill != before {
-            let id = table.fills.len() as u32;
-            table.fills.push(fill);
-            table.sources.fills.insert(id, source);
-            xf.fill_id = Some(id);
+            xf.fill_id = Some(record(&mut table.fills, &mut table.sources.fills, source, fill)?);
             xf.apply_fill = true;
         }
     }
@@ -871,10 +891,7 @@ pub fn patched_style(
         border.top = edge(v.top)?;
         border.bottom = edge(v.bottom)?;
         if border != before {
-            let id = table.borders.len() as u32;
-            table.borders.push(border);
-            table.sources.borders.insert(id, source);
-            xf.border_id = Some(id);
+            xf.border_id = Some(record(&mut table.borders, &mut table.sources.borders, source, border)?);
             xf.apply_border = true;
         }
     }
@@ -888,10 +905,7 @@ pub fn patched_style(
         let before = border.clone();
         crate::format_edges::apply(&mut border, e)?;
         if border != before {
-            let id = table.borders.len() as u32;
-            table.borders.push(border);
-            table.sources.borders.insert(id, source);
-            xf.border_id = Some(id);
+            xf.border_id = Some(record(&mut table.borders, &mut table.sources.borders, source, border)?);
             xf.apply_border = true;
         }
     }
@@ -905,9 +919,28 @@ pub fn patched_style(
     if xf == original {
         return Ok(index);
     }
-    let id = u32::try_from(table.cell_formats.len()).map_err(|_| "Too many cell formats")?;
-    table.cell_formats.push(xf);
-    table.sources.cell_formats.insert(id, index);
+    record(&mut table.cell_formats, &mut table.sources.cell_formats, index, xf)
+}
+
+/// The number of `wanted`, which was made from the record `source`: a record from the same origin that says the same, or a
+/// new one. A macro that formats cells one by one would otherwise make a record for each of them, and every edit copies
+/// the table.
+fn record<T: PartialEq>(records: &mut Vec<T>, sources: &mut BTreeMap<u32, u32>, source: u32, wanted: T) -> Result<u32, String> {
+    // What the file says of a record beside the model comes from its origin.
+    let origin = |mut id: u32| {
+        while let Some(from) = sources.get(&id).filter(|from| **from < id) {
+            id = *from;
+        }
+        id
+    };
+    let own = origin(source);
+    let held = records.iter().enumerate().find(|(id, record)| **record == wanted && origin(*id as u32) == own).map(|(id, _)| id);
+    if let Some(id) = held {
+        return Ok(id as u32);
+    }
+    let id = u32::try_from(records.len()).map_err(|_| "Too many formats")?;
+    records.push(wanted);
+    sources.insert(id, source);
     Ok(id)
 }
 
@@ -1082,6 +1115,7 @@ fn default_border() -> crate::EdgeChange {
         weight: Some(crate::EdgeWeight::Thin),
         color: Some(FillColor::Automatic),
         tint: None,
+        drawn_only: false,
     }
 }
 
@@ -1718,16 +1752,23 @@ pub(crate) fn regions_after(
 ) -> Vec<calc_doc_model::StyleRun> {
     use calc_doc_model::{StyleRun, StyleRuns};
     let mut layers = Vec::new();
+    // The file's cells are where they were before the session's edits: no more rows above than were inserted since, and no
+    // more below than were deleted.
+    let own = || host.axis_edits.iter().filter(|edit| edit.sheet() == area.sheet());
+    let moved = own().next().is_some();
+    let rows = |change| own().filter(|edit| edit.axis() == calc_doc_model::Axis::Rows && edit.change() == change).map(|edit| edit.count()).fold(0, u32::saturating_add);
+    let rows = (
+        area.first().row().saturating_sub(rows(calc_doc_model::AxisChange::Insert)).max(1),
+        area.last().row().saturating_add(rows(calc_doc_model::AxisChange::Delete)).min(calc_value::MAX_ROWS),
+    );
     if let Some(sheet) = host.loaded().sheet(area.sheet()) {
         layers.extend(sheet.default_styles());
         // One record per cell is how a file holds a formatted rectangle: join them into
         // rectangles before the region search, whose cost grows with its sources (dc-0f1k.11.3).
         layers.extend(StyleRuns::coalesced_cells(
             area.sheet(),
-            sheet.explicit_styles().filter(|&(r, c, format)| {
-                format != sheet.default_style(r, c)
-                    && (!host.axis_edits.is_empty()
-                        || area.contains(CellKey::new(area.sheet(), r, c).unwrap()))
+            sheet.explicit_styles_in_rows(rows.0, rows.1).filter(|&(r, c, format)| {
+                (moved || (area.first().column()..=area.last().column()).contains(&c)) && format != sheet.default_style(r, c)
             }),
         ));
     }
@@ -1738,7 +1779,7 @@ pub(crate) fn regions_after(
     let sources = imported.iter().chain(styles.runs.iter()).chain(
         host.model()
             .definitions()
-            .cell_formats()
+            .cell_formats_in(area)
             .filter(|(at, _)| !points.contains_key(at))
             .chain(points.iter().filter_map(|(at, format)| Some((*at, (*format)?))))
             .map(|(at, format)| StyleRun {

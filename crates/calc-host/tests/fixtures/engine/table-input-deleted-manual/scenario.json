@@ -1,0 +1,60 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "table-input-deleted-manual",
+ "shape": [
+  "table"
+ ],
+ "description": "The same under manual calculation, with a table made just before.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Column",
+    "cells": {
+     "A2": 10,
+     "B2": 3,
+     "D5": 2,
+     "D6": 4,
+     "E4": "=B2*A2",
+     "G5": "=E5+E6"
+    }
+   },
+   {
+    "name": "Empty",
+    "cells": {}
+   }
+  ]
+ },
+ "steps": [
+  [
+   "calc-mode",
+   "manual"
+  ],
+  [
+   "data-table",
+   "Column!D4:E6",
+   null,
+   "Column!B2"
+  ],
+  [
+   "data-table",
+   "Empty!D4:E6",
+   null,
+   "Empty!B2"
+  ],
+  [
+   "delete-cols",
+   "Column",
+   2,
+   1
+  ],
+  [
+   "delete-cols",
+   "Empty",
+   2,
+   1
+  ],
+  [
+   "calculate"
+  ]
+ ]
+}

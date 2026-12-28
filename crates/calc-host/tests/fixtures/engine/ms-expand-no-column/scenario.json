@@ -1,0 +1,59 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-expand-no-column",
+  "shape": [
+    "expand"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table",
+    "section": "Use calculated columns in a table",
+    "statement": "Excel can extend one formula across table rows. These cases ask what happens when a newly included row already contains a result."
+  },
+  "description": "Keep the initial table column ordinary. Add a row containing its own formula and test whether a later input change reaches it.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Units",
+          "B1": "Rate",
+          "C1": "Total",
+          "A2": 2,
+          "A3": 4,
+          "A4": 5,
+          "A5": 8,
+          "A6": 10,
+          "B2": 3,
+          "B3": 5,
+          "B4": 7,
+          "B5": 9,
+          "B6": 12,
+          "F1": "=SUM(Lines[Total])",
+          "F2": "=ISFORMULA(C4)",
+          "F3": "=IFERROR(FORMULATEXT(C4),\"none\")",
+          "F4": "=IFERROR(TYPE(C4),-1)",
+          "F5": "=ISBLANK(C4)",
+          "F6": "=COUNTA(Lines[Total])",
+          "F7": "=IFERROR(C4,-1)",
+          "C2": 6,
+          "C3": 20,
+          "C4": "=A4+B4"
+        },
+        "tables": [
+          {
+            "name": "Lines",
+            "ref": "A1:C3"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["table-resize","Lines","Grid!A1:C4"],
+    ["set","Grid!B4",11],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

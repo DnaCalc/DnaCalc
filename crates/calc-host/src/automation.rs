@@ -33,6 +33,7 @@ type Reply = Result<AutoValue, AutoError>;
 mod addin_list;
 mod custom_views;
 mod recent_files;
+mod toolbars;
 mod watch_list;
 pub use macro_code::macros_of_file;
 pub use addin_list::{AddinSource, KnownAddin};
@@ -55,6 +56,7 @@ pub use books::{
 
 mod cells;
 pub(crate) mod clipboard;
+mod copy_marks;
 pub use crate::automation::clipboard::PageCopy;
 pub use crate::automation::find::FindSettings;
 pub use crate::runtime::{AppCommand, FeedEvent, MarkedArea, MarkedCopy, MousePointer, RuntimeEvent, Subscription};
@@ -137,6 +139,7 @@ mod axis_details;
 mod chart_elements;
 mod chart_more;
 mod chart_parts;
+mod cell_arguments;
 mod chart_places;
 mod chart_points;
 mod chart_settings;
@@ -498,7 +501,7 @@ enum Access<'a> {
 
 /// `Range("NoSuchName")` fails as a member, a text that is no name as an argument (Excel 16.0.20729: `Range("A1;B2")`).
 fn no_range(text: &str) -> AutoError {
-    let name = text.chars().all(|c| c.is_alphanumeric() || "_.\\?!'$ ".contains(c));
+    let name = text.chars().all(|c| c.is_alphanumeric() || "_.:\\?!'$ ".contains(c));
     AutoError::excel(1004, if name { "" } else { "Application-defined or object-defined error" })
 }
 
@@ -733,6 +736,7 @@ impl WorkbookAutomation {
         Self::register_print_files(&mut handlers);
         Self::register_addin_list(&mut handlers);
         Self::register_recent_files(&mut handlers);
+        Self::register_toolbars(&mut handlers);
         Self::register_watch_list(&mut handlers);
         Self::register_custom_views(&mut handlers);
         Self::register_app_members(&mut handlers);
@@ -934,13 +938,15 @@ impl WorkbookAutomation {
 
     /// The answer of this workbook to a member of one of its objects.
     fn answer(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let valued = self.with_cell_values(target, call)?;
+        let call = valued.as_ref().unwrap_or(call);
         if let Some(answer) = self.sought_member(target, call) {
             return answer;
         }
         if let Some(answer) = self.note_member(target, call) {
             return answer;
         }
-        if let Some(answer) = self.shapes_part_member(target, call) {
+        if let Some(answer) = self.shapes_part_member(target, call).or_else(|| self.several_member(target, call)) {
             return answer;
         }
         if let Some(answer) = self.old_look_member(target, call) {
@@ -1189,34 +1195,33 @@ impl WorkbookAutomation {
         mut call: impl FnMut(Access<'_>) -> Result<T, AutoError>,
     ) -> Result<T, AutoError> {
         let mut value = None;
+        self.access_with(&mut |access| value = Some(call(access)))?;
+        value.expect("an access that did not fail calls its callback once")
+    }
+    /// One function for all callers of [`Self::with_access`], as in `write_with`.
+    fn access_with(&self, call: &mut dyn FnMut(Access<'_>)) -> Result<(), AutoError> {
         let attempted = self.host.with_invocation(&mut |context| {
-            value = Some(call(Access::Invocation(context)));
+            call(Access::Invocation(context));
             Ok(AutoValue::Empty)
         });
         if let Some(status) = attempted {
-            status?;
-            return value.expect("invocation callback called once");
+            return status.map(|_| ());
         }
         // With no worksheet invocation, an event reads its borrowed session. The scoped
         // loan cannot survive the callback, including unwinding and nested delivery.
         let result = event_loan(self, |loan| {
-            let status = loan.read(&mut |session, strict| {
+            loan.read(&mut |session, strict| {
                 self.context_changed(session);
-                value = Some(call(Access::Session(session, strict)));
+                call(Access::Session(session, strict));
                 Ok(AutoValue::Empty)
-            });
-            status.and_then(|_| value.take().expect("event callback called once"))
+            })
         });
-        if let Some(result) = result {
-            return result;
-        }
-        let status = self.host.with_session(&mut |session| {
+        let status = result.unwrap_or_else(|| self.host.with_session(&mut |session| {
             self.context_changed(session);
-            value = Some(call(Access::Session(session, false)));
+            call(Access::Session(session, false));
             Ok(AutoValue::Empty)
-        });
-        status?;
-        value.expect("command callback called once")
+        }));
+        status.map(|_| ())
     }
     /// Call a member of an object by its name, as a macro would.
     pub(super) fn invoke_named(&self, target: &ObjectRef, name: &str, kind: InvokeKind, args: &[AutoValue]) -> Reply {
@@ -1323,6 +1328,11 @@ impl WorkbookAutomation {
                 reference: reference.clone(),
             });
         Ok(reference)
+    }
+    /// Another object about the cells of `target`. It holds them for itself: each object that a macro lets go gives its own
+    /// hold back.
+    pub(super) fn about_same_cells(&self, target: &ObjectRef, class: &'static str, key: impl Fn(StoredReference) -> ObjectKey) -> Reply {
+        self.with_range(target, |access, _, range, _| Ok(AutoValue::Object(object(class, key(self.retain_range(access, range)?)))))
     }
     pub(super) fn release_stored(&self, reference: &StoredReference) {
         let Some(owner) = self.lease_owner.get() else { return };
@@ -1489,6 +1499,9 @@ impl WorkbookAutomation {
         target: &ObjectRef,
         mut f: impl FnMut(&mut Access<'_>, &BookView) -> Reply,
     ) -> Reply {
+        self.target_with(target, &mut f)
+    }
+    fn target_with(&self, target: &ObjectRef, f: &mut dyn FnMut(&mut Access<'_>, &BookView) -> Reply) -> Reply {
         self.with_access(|mut access| {
             let meta = self.metadata()?;
             self.validate(target, &meta)?;
@@ -1552,7 +1565,7 @@ impl WorkbookAutomation {
                 .to_string_lossy()
                 .trim()
                 .parse()
-                .map_err(|_| invalid())?,
+                .map_err(|_| AutoError::excel(1004, "Unable to get the GoalSeek property of the Range class"))?,
             value => self::report_draw::number(value).map_err(|_| invalid())?,
         };
         if !goal.is_finite() {
@@ -2136,6 +2149,13 @@ impl WorkbookAutomation {
         target: &ObjectRef,
         mut f: impl FnMut(&mut Access<'_>, &BookView, &ReferenceLike, RangeAxis) -> Reply,
     ) -> Reply {
+        self.range_with(target, &mut f)
+    }
+    fn range_with(
+        &self,
+        target: &ObjectRef,
+        f: &mut dyn FnMut(&mut Access<'_>, &BookView, &ReferenceLike, RangeAxis) -> Reply,
+    ) -> Reply {
         self.with_target(target, |access, meta| {
             let (held, axis) = match &target.key {
                 ObjectKey::Range(held)
@@ -2548,7 +2568,9 @@ impl ObjectModel for WorkbookAutomation {
             return routed;
         }
         self.guard_objects(target, call)?;
-        self.answer(target, call)
+        let answer = self.answer(target, call)?;
+        self.end_marks_after(target, call);
+        Ok(answer)
     }
     fn invoke_with_observation(
         &self,

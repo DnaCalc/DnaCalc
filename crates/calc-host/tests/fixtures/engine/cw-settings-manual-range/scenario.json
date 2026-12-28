@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-settings-manual-range",
+  "shape": [
+    "settings"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://decisionmodels.com/calcsecretse.htm",
+    "section": "Controlling Excel calculation",
+    "statement": "Calculation mode, iteration, maximum iterations and maximum change are Excel calculation settings. Manual mode permits explicit calculation requests."
+  },
+  "description": "In manual mode calculate a constant, the counter, an independent formula and a reader. Then ask for the entire sheet.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "H1": "=H1+1",
+          "A1": 2,
+          "B1": "=A1+1",
+          "C1": "=H1"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.000001
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["calculate-range","Grid!A1"],
+    ["calculate-range","Grid!H1"],
+    ["calculate-range","Grid!B1"],
+    ["calculate-range","Grid!C1"],
+    ["calculate-sheet","Grid"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

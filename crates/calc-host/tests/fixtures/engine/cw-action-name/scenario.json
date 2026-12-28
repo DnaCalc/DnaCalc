@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-action-name",
+  "shape": [
+    "action"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://decisionmodels.com/calcsecretsi.htm",
+    "section": "Changing defined names",
+    "statement": "Williams reports recalculation when a name is added, changed or deleted, including changes to its RefersTo property."
+  },
+  "description": "Create a constant name with no readers. Repeat its definition twice, change the value and delete it.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "H1": "=H1+1"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.000001
+    ]
+  },
+  "steps": [
+    ["name","RateHere","=4"],
+    ["name","RateHere","=4"],
+    ["name","RateHere","=4"],
+    ["name","RateHere","=6"],
+    ["delete-name","RateHere"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

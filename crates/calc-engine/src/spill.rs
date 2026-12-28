@@ -43,6 +43,21 @@ impl Spill {
         Some(Self { area, values: self.values.clone(), fixed: self.fixed })
     }
 
+    /// The values of the cells of `part`, which the area holds, from the anchor `at`; `None` where they leave the grid.
+    pub fn part_at(&self, part: GridArea, at: CellKey) -> Option<Self> {
+        let shape = ArrayShape { rows: part.row_count() as usize, cols: part.column_count() as usize };
+        let cell = |row: usize, column: usize| {
+            CellKey::new(part.sheet(), part.first().row() + row as u32, part.first().column() + column as u32)
+                .expect("a cell of the part")
+        };
+        let values = (0..shape.rows)
+            .flat_map(|row| (0..shape.cols).map(move |column| cell(row, column)))
+            .map(|cell| self.value_at(cell).clone())
+            .collect();
+        let values = CalcArray::new(shape, values)?;
+        Self { area: part, values, fixed: self.fixed }.moved_to(at)
+    }
+
     /// The spill with the value `round` gives each of its cells, or the first refusal of it.
     pub(crate) fn rounded<E>(self, round: impl Fn(CellKey, CalcValue) -> Result<CalcValue, E>) -> Result<Self, E> {
         let shape = self.values.shape();
@@ -163,6 +178,13 @@ pub(crate) fn cached_spill(area: GridArea, values: CalcArray, fixed: bool) -> Sp
         values,
         fixed,
     }
+}
+
+/// The cells of an old array formula over `area`, each with what `value` gives for its place.
+pub(crate) fn cells_of(area: GridArea, value: impl Fn(usize) -> CalcValue) -> Spill {
+    let shape = ArrayShape { rows: area.row_count() as usize, cols: area.column_count() as usize };
+    let values = CalcArray::new(shape, (0..shape.rows * shape.cols).map(value).collect()).expect("a value for each cell");
+    Spill { area, values, fixed: true }
 }
 
 /// The most cells an array formula fills, as the largest range lifted as an array.
@@ -414,6 +436,18 @@ impl SpillIndex {
         let spill = self.by_anchor.remove(&anchor)?;
         self.areas.remove(anchor, spill.area);
         Some(spill)
+    }
+
+    /// Puts in the spills that moved with their cells, each unless it meets another. Deleted rows or columns can
+    /// bring a spill onto one above or left of it, or onto an array over fixed cells, which keeps its cells whichever
+    /// stands first.
+    pub(crate) fn insert_apart(&mut self, mut moved: Vec<Spill>) {
+        moved.sort_by_key(|spill| !spill.is_fixed());
+        for spill in moved {
+            if self.meeting(spill.area()).is_empty() {
+                self.insert(spill);
+            }
+        }
     }
 
     /// The spill whose area holds `at`, its anchor included.

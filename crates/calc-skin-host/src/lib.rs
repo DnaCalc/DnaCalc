@@ -736,8 +736,6 @@ impl SkinHost {
     }
 
     pub fn with_read_only(session: HostSession, read_only: bool) -> Self {
-        // Macros ask where the parts of a chart stand.
-        calc_host::chart::set_chart_measurer(calc_chart_render::places);
         use calc_host::portability::{HostKind, HostProfile};
         Self::with_host_profile(session, read_only, HostProfile::new(HostKind::local()))
     }
@@ -780,6 +778,8 @@ impl SkinHost {
         read_only: bool,
         host_profile: calc_host::portability::HostProfile,
     ) -> Option<Self> {
+        // Macros ask where the parts of a chart stand.
+        calc_host::chart::set_chart_measurer(calc_chart_render::places);
         if let WindowAttachment::Window(number) = window
             && !runtime.window_numbers(workbook).contains(&number)
         {

@@ -1,0 +1,300 @@
+version	16.0 20729
+locked, Hyperlink.SubAddress		'x'!A1
+locked, Hyperlink.Address		http://example.com/b
+locked, Hyperlink.ScreenTip		other
+locked, Hyperlink.TextToDisplay		7
+locked, Hyperlink.Delete	error 1004 The cell or chart you're trying to change is on a protected sheet. To make a change, unprotect the sheet. You might be requested to enter a password.	
+locked, Hyperlinks.Delete	error 1004 The cell or chart you're trying to change is on a protected sheet. To make a change, unprotect the sheet. You might be requested to enter a password.	
+locked, ClearHyperlinks	error 1004 Application-defined or object-defined error	
+locked, Hyperlinks.Add	error 1004 Application-defined or object-defined error	
+locked, Comment.Text		note
+locked, Comment.Visible		True
+locked, Comment.Delete		1
+locked, ClearComments		2
+locked, AddComment	error 1004 The cell or chart you're trying to change is on a protected sheet. To make a change, unprotect the sheet. You might be requested to enter a password.	
+locked, NoteText	error 1004 NoteText method of Range class failed	
+locked, FormatConditions.Delete	error 1004 Application-defined or object-defined error	
+locked, FormatCondition.Delete	error 1004 Application-defined or object-defined error	
+locked, FormatConditions.Add	error 1004 Application-defined or object-defined error	
+locked, FormatCondition.Modify	error 1004 Application-defined or object-defined error	
+locked, FormatCondition.Interior	error 1004 Application-defined or object-defined error	
+locked, FormatCondition.StopIfTrue	error 1004 Application-defined or object-defined error	
+locked, Range.Name		given
+locked, Names.Add		1
+locked, Locked as it is	error 1004 Unable to set the Locked property of the Range class	
+locked, Interior.Color	error 1004 Application-defined or object-defined error	
+locked, NumberFormat	error 1004 Unable to set the NumberFormat property of the Range class	
+locked, Style	error 450 Wrong number of arguments or invalid property assignment	
+locked, RowHeight	error 1004 Unable to set the RowHeight property of the Range class	
+locked, ColumnWidth	error 1004 Unable to set the ColumnWidth property of the Range class	
+locked, Columns.AutoFit	error 1004 AutoFit method of Range class failed	
+locked, Hidden	error 1004 Unable to set the Hidden property of the Range class	
+locked, Hidden as it is	error 1004 Unable to set the Hidden property of the Range class	
+locked, ShowDetail	error 1004 Unable to set the ShowDetail property of the Range class	
+locked, Outline.ShowLevels	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password.	
+locked, Group	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password.	
+locked, Merge	error 1004 Application-defined or object-defined error	
+locked, UnMerge of nothing	error 1004 Application-defined or object-defined error	
+locked, HPageBreaks.Add		0
+locked, HPageBreak.Delete	error 9 Subscript out of range	
+locked, ResetAllPageBreaks		0
+locked, PageSetup.PrintArea		$A$1:$B$2
+locked, PageSetup.PrintTitleRows		$1:$1
+locked, PageSetup.Orientation		2
+locked, Tab.ColorIndex		3
+locked, Worksheet.Name		Renamed
+locked, StandardWidth	error 1004 Method 'StandardWidth' of object '_Worksheet' failed	
+locked, FreezePanes		True
+locked, DisplayGridlines		False
+locked, ClearContents of an empty cell	error 1004 The cell or chart you're trying to change is on a protected sheet. To make a change, unprotect the sheet. You might be requested to enter a password.	
+locked, Replace without a hit		True
+locked, Replace		True7
+locked, RemoveDuplicates	error 1004 Application-defined or object-defined error	
+locked, AutoFilter	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password.	
+locked, AdvancedFilter		False
+locked, Subtotal	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password.	
+locked, TextToColumns	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password.	
+locked, ListObjects.Add	error 3000 Table features aren't available because the sheet is protected.	
+locked, ListRows.Add	error 1004 Table features aren't available because the sheet is protected.	
+locked, ListObject.TableStyle	error 450 Wrong number of arguments or invalid property assignment	
+locked, ListObject.ShowTotals	error 1004 Table features aren't available because the sheet is protected.	
+locked, ListObject.Name	error 1004 Table features aren't available because the sheet is protected.	
+locked, ListObject.Unlist		0
+locked, Shapes.AddShape	error 1004 The specified value is out of range.	
+locked, Shape.Left		320
+locked, Shape.Visible		0
+locked, Shape.Name		Mine
+locked, Shape.OnAction		True
+locked, Shape.Fill		255
+locked, Shape text	error -2147024809 The specified value is out of range.	
+locked, Shape.AlternativeText		alt
+locked, Shape.Placement		3
+locked, Shape.Locked		False
+locked, Shape.Delete	error -2147024809 The specified value is out of range.	
+locked, Shape.Copy and Paste	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password.	
+locked, ChartObjects.Add	error 1004 Application-defined or object-defined error	
+locked, ChartObject.Left	error -2147024809 The specified value is out of range.	
+locked, Chart.HasTitle	error -2147467259 Method 'HasTitle' of object '_Chart' failed	
+locked, ScrollArea		$A$1:$F$20
+locked, Scenarios.Add		1
+locked, Range.FormulaHidden	error 1004 Unable to set the FormulaHidden property of the Range class	
+locked, Characters.Font	error 1004 Unable to set the Bold property of the Font class	
+locked, BorderAround	error 1004 BorderAround method of Range class failed	
+locked, Range.Dirty		dirty
+locked, Range.Delete	error 1004 Delete method of Range class failed	
+locked, Rows.Insert	error 1004 Insert method of Range class failed	
+locked, Copy to another sheet		7
+locked, Cut	error 1004 The cell or chart you're trying to change is on a protected sheet. To make a change, unprotect the sheet. You might be requested to enter a password.	
+locked, EnableOutlining		True
+locked, Visible		0
+locked, Comment.Shape.Width		150
+locked, Worksheet.Move		1
+unlocked, Hyperlink.SubAddress		'x'!A1
+unlocked, Hyperlink.Address		http://example.com/b
+unlocked, Hyperlink.ScreenTip		other
+unlocked, Hyperlink.TextToDisplay		other
+unlocked, Hyperlink.Delete		0 -4142
+unlocked, Hyperlinks.Delete		0
+unlocked, ClearHyperlinks	error 1004 Application-defined or object-defined error	
+unlocked, Hyperlinks.Add	error 1004 Application-defined or object-defined error	
+unlocked, Comment.Text		note
+unlocked, Comment.Visible		True
+unlocked, Comment.Delete		1
+unlocked, ClearComments		2
+unlocked, AddComment	error 1004 The cell or chart you're trying to change is on a protected sheet. To make a change, unprotect the sheet. You might be requested to enter a password.	
+unlocked, NoteText	error 1004 NoteText method of Range class failed	
+unlocked, FormatConditions.Delete	error 1004 Application-defined or object-defined error	
+unlocked, FormatCondition.Delete	error 1004 Application-defined or object-defined error	
+unlocked, FormatConditions.Add	error 1004 Application-defined or object-defined error	
+unlocked, FormatCondition.Modify	error 1004 Application-defined or object-defined error	
+unlocked, FormatCondition.Interior	error 1004 Application-defined or object-defined error	
+unlocked, FormatCondition.StopIfTrue	error 1004 Application-defined or object-defined error	
+unlocked, Range.Name		given
+unlocked, Names.Add		1
+unlocked, Locked as it is	error 1004 Unable to set the Locked property of the Range class	
+unlocked, Interior.Color	error 1004 Application-defined or object-defined error	
+unlocked, NumberFormat	error 1004 Unable to set the NumberFormat property of the Range class	
+unlocked, Style	error 450 Wrong number of arguments or invalid property assignment	
+unlocked, RowHeight	error 1004 Unable to set the RowHeight property of the Range class	
+unlocked, ColumnWidth	error 1004 Unable to set the ColumnWidth property of the Range class	
+unlocked, Columns.AutoFit	error 1004 AutoFit method of Range class failed	
+unlocked, Hidden	error 1004 Unable to set the Hidden property of the Range class	
+unlocked, Hidden as it is	error 1004 Unable to set the Hidden property of the Range class	
+unlocked, ShowDetail	error 1004 Unable to set the ShowDetail property of the Range class	
+unlocked, Outline.ShowLevels	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password.	
+unlocked, Group	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password.	
+unlocked, Merge	error 1004 Application-defined or object-defined error	
+unlocked, UnMerge of nothing	error 1004 Application-defined or object-defined error	
+unlocked, HPageBreaks.Add		0
+unlocked, HPageBreak.Delete	error 9 Subscript out of range	
+unlocked, ResetAllPageBreaks		0
+unlocked, PageSetup.PrintArea		$A$1:$B$2
+unlocked, PageSetup.PrintTitleRows		$1:$1
+unlocked, PageSetup.Orientation		2
+unlocked, Tab.ColorIndex		3
+unlocked, Worksheet.Name		Renamed
+unlocked, StandardWidth	error 1004 Method 'StandardWidth' of object '_Worksheet' failed	
+unlocked, FreezePanes		True
+unlocked, DisplayGridlines		False
+unlocked, ClearContents of an empty cell		
+unlocked, Replace without a hit		True
+unlocked, Replace		True7
+unlocked, RemoveDuplicates	error 1004 Application-defined or object-defined error	
+unlocked, AutoFilter	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password.	
+unlocked, AdvancedFilter		False
+unlocked, Subtotal	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password.	
+unlocked, TextToColumns	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password.	
+unlocked, ListObjects.Add	error 3000 Table features aren't available because the sheet is protected.	
+unlocked, ListRows.Add	error 1004 Table features aren't available because the sheet is protected.	
+unlocked, ListObject.TableStyle	error 450 Wrong number of arguments or invalid property assignment	
+unlocked, ListObject.ShowTotals	error 1004 Table features aren't available because the sheet is protected.	
+unlocked, ListObject.Name	error 1004 Table features aren't available because the sheet is protected.	
+unlocked, ListObject.Unlist		0
+unlocked, Shapes.AddShape	error 1004 The specified value is out of range.	
+unlocked, Shape.Left		320
+unlocked, Shape.Visible		0
+unlocked, Shape.Name		Mine
+unlocked, Shape.OnAction		True
+unlocked, Shape.Fill		255
+unlocked, Shape text	error -2147024809 The specified value is out of range.	
+unlocked, Shape.AlternativeText		alt
+unlocked, Shape.Placement		3
+unlocked, Shape.Locked		False
+unlocked, Shape.Delete		deleted
+unlocked, Shape.Copy and Paste	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password.	
+unlocked, ChartObjects.Add	error 1004 Application-defined or object-defined error	
+unlocked, ChartObject.Left	error -2147024809 The specified value is out of range.	
+unlocked, Chart.HasTitle	error -2147467259 Method 'HasTitle' of object '_Chart' failed	
+unlocked, ScrollArea		$A$1:$F$20
+unlocked, Scenarios.Add		1
+unlocked, Range.FormulaHidden	error 1004 Unable to set the FormulaHidden property of the Range class	
+unlocked, Characters.Font	error 1004 Unable to set the Bold property of the Font class	
+unlocked, BorderAround	error 1004 BorderAround method of Range class failed	
+unlocked, Range.Dirty		dirty
+unlocked, Range.Delete	error 1004 Delete method of Range class failed	
+unlocked, Rows.Insert	error 1004 Insert method of Range class failed	
+unlocked, Copy to another sheet		7
+unlocked, Cut		h
+unlocked, EnableOutlining		True
+unlocked, Visible		0
+unlocked, Comment.Shape.Width		150
+unlocked, Worksheet.Move		1
+macros free, Hyperlink.SubAddress		'x'!A1
+macros free, Hyperlink.Address		http://example.com/b
+macros free, Hyperlink.ScreenTip		other
+macros free, Hyperlink.TextToDisplay		7
+macros free, Hyperlink.Delete	error 1004 The cell or chart you're trying to change is on a protected sheet. To make a change, unprotect the sheet. You might be requested to enter a password.	
+macros free, Hyperlinks.Delete	error 1004 The cell or chart you're trying to change is on a protected sheet. To make a change, unprotect the sheet. You might be requested to enter a password.	
+macros free, ClearHyperlinks		0
+macros free, Hyperlinks.Add		37
+macros free, Comment.Text		note
+macros free, Comment.Visible		True
+macros free, Comment.Delete		1
+macros free, ClearComments		2
+macros free, AddComment	error 1004 The cell or chart you're trying to change is on a protected sheet. To make a change, unprotect the sheet. You might be requested to enter a password.	
+macros free, NoteText	error 1004 NoteText method of Range class failed	
+macros free, FormatConditions.Delete	error 1004 Application-defined or object-defined error	
+macros free, FormatCondition.Delete	error 1004 Application-defined or object-defined error	
+macros free, FormatConditions.Add	error 1004 Application-defined or object-defined error	
+macros free, FormatCondition.Modify	error 1004 Application-defined or object-defined error	
+macros free, FormatCondition.Interior	error 1004 Application-defined or object-defined error	
+macros free, FormatCondition.StopIfTrue	error 1004 Application-defined or object-defined error	
+macros free, Range.Name		given
+macros free, Names.Add		1
+macros free, Locked as it is		True
+macros free, Interior.Color		255
+macros free, NumberFormat		0.0
+macros free, Style		Normal
+macros free, RowHeight		30
+macros free, ColumnWidth		20
+macros free, Columns.AutoFit		fitted
+macros free, Hidden		True
+macros free, Hidden as it is		False
+macros free, ShowDetail		True
+macros free, Outline.ShowLevels		True
+macros free, Group		2
+macros free, Merge		True
+macros free, UnMerge of nothing		False
+macros free, HPageBreaks.Add		0
+macros free, HPageBreak.Delete	error 9 Subscript out of range	
+macros free, ResetAllPageBreaks		0
+macros free, PageSetup.PrintArea		$A$1:$B$2
+macros free, PageSetup.PrintTitleRows		$1:$1
+macros free, PageSetup.Orientation		2
+macros free, Tab.ColorIndex		3
+macros free, Worksheet.Name		Renamed
+macros free, StandardWidth		12
+macros free, FreezePanes		True
+macros free, DisplayGridlines		False
+macros free, ClearContents of an empty cell		
+macros free, Replace without a hit		True
+macros free, Replace		True7
+macros free, RemoveDuplicates		
+macros free, AutoFilter		True
+macros free, AdvancedFilter		False
+macros free, Subtotal		
+macros free, TextToColumns		7
+macros free, ListObjects.Add	error 3000 Table features aren't available because the sheet is protected.	
+macros free, ListRows.Add	error 1004 Table features aren't available because the sheet is protected.	
+macros free, ListObject.TableStyle	error 450 Wrong number of arguments or invalid property assignment	
+macros free, ListObject.ShowTotals	error 1004 Table features aren't available because the sheet is protected.	
+macros free, ListObject.Name	error 1004 Table features aren't available because the sheet is protected.	
+macros free, ListObject.Unlist		0
+macros free, Shapes.AddShape		added
+macros free, Shape.Left		320
+macros free, Shape.Visible		0
+macros free, Shape.Name		Mine
+macros free, Shape.OnAction		True
+macros free, Shape.Fill		255
+macros free, Shape text		abc
+macros free, Shape.AlternativeText		alt
+macros free, Shape.Placement		3
+macros free, Shape.Locked		False
+macros free, Shape.Delete		deleted
+macros free, Shape.Copy and Paste		pasted
+macros free, ChartObjects.Add	error 1004 Application-defined or object-defined error	
+macros free, ChartObject.Left		320
+macros free, Chart.HasTitle	error -2147467259 Method 'HasTitle' of object '_Chart' failed	
+macros free, ScrollArea		$A$1:$F$20
+macros free, Scenarios.Add		1
+macros free, Range.FormulaHidden		True
+macros free, Characters.Font		True
+macros free, BorderAround		1
+macros free, Range.Dirty		dirty
+macros free, Range.Delete		
+macros free, Rows.Insert		2
+macros free, Copy to another sheet		7
+macros free, Cut		h
+macros free, EnableOutlining		True
+macros free, Visible		0
+macros free, Comment.Shape.Width		150
+macros free, Worksheet.Move		1
+ShowDetail of row 1	True done
+ShowDetail of row 2	True done
+ShowDetail of row 3	True done
+ShowDetail of row 5	True done
+ShowDetail of row 6	True done
+ShowDetail of row 7	True done
+ShowDetail of A6	 error 1004 Unable to get the ShowDetail property of the Range class
+ShowDetail of rows 5 to 6	 error 1004 Unable to get the ShowDetail property of the Range class
+ShowDetail of column D	True done
+ShowDetail of column B	True done
+row 5 closed	done --hh--- False doneTrue done
+row 6 closed	done -hhhh-- False done
+row 6 opened	done --hh--- False done
+row 5 opened	done -------
+row 3 closed	done --hh---
+row 1 closed	error 1004 Unable to set the ShowDetail property of the Range class --hh---
+A6 closed	error 1004 Unable to set the ShowDetail property of the Range class -------
+column D closed	done TrueFalse done
+summary above, row 1 closed	done -hhhh-- False done
+object 1	1 Rectangle 1 done
+object 2	1 Oval 2 done
+object 3	4 Comment 1 done
+object 4	4 Comment 2 done
+note to the front	done 4
+the first object to the front	done
+then object 1	1 Oval 2 done
+then object 2	1 Rectangle 1 done
+then object 3	4 Comment 2 done
+then object 4	4 Comment 1 done

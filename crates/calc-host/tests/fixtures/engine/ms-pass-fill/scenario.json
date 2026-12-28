@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-pass-fill",
+  "shape": [
+    "pass"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation",
+    "section": "What triggers recalculation",
+    "statement": "Excel lists data entry, structural edits, defined name changes and sheet operations among actions that can trigger calculation."
+  },
+  "description": "Fill identical values down and across a populated rectangle twice in each direction.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 7,
+          "A2": 7,
+          "B1": 7,
+          "B2": 7,
+          "H1": "=H1+1"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.000001
+    ]
+  },
+  "steps": [
+    ["fill-down","Grid!A1:B2"],
+    ["fill-down","Grid!A1:B2"],
+    ["fill-right","Grid!A1:B2"],
+    ["fill-right","Grid!A1:B2"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

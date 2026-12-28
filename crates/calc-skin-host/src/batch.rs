@@ -93,6 +93,14 @@ pub(crate) fn detail_refusal(refused: calc_host::DetailRefusal) -> Refusal {
     }
 }
 
+/// Whether a batch gives a table a row under its last one, and after that only enters cells: a new row with what it holds.
+fn new_row_filled(request: &Batch) -> bool {
+    let [Change::Model(first), entries @ ..] = &request.changes[..] else { return false };
+    matches!(first, ModelChange::ChangeTable { change: calc_skin::TableEdit::Resize(_), .. }
+        | ModelChange::ShiftTable { shift: calc_skin::TableShift::RowBelow, .. })
+        && entries.iter().all(|change| matches!(change, Change::Model(ModelChange::Enter { .. } | ModelChange::EnterLiteral { .. })))
+}
+
 /// What a person's paste of `mode` writes: on a sheet that is protected without "Format cells" the content alone,
 /// and nothing for `Formats` (docs/research/protection-2026-12-22/commands.tsv). A program's paste brings the format.
 fn person_paste_mode(host: &calc_host::HostState, to: GridArea, mode: PasteMode) -> Option<PasteMode> {
@@ -1317,7 +1325,9 @@ fn prepare_one(
                             CellEdit::Clear { area } => area.first(),
                             _ => return Err(invalid("The selection entry produced an unsupported edit")),
                         };
-                        rules(&state.session(), at)?;
+                        if !inserted.as_ref().is_some_and(|(sheet, _)| sheet.id() == at.sheet()) {
+                            rules(&state.session(), at)?;
+                        }
                     }
                     edits.extend(entries);
                     areas.extend(targets);
@@ -1961,7 +1971,7 @@ fn prepare_one(
                 }
                 ModelChange::ChangeTable { at, change } => {
                     require_current_model(request, base.model)?;
-                    if request.changes.len() != 1 {
+                    if request.changes.len() != 1 && !new_row_filled(request) {
                         return Err(invalid("Change a table as one workbook change"));
                     }
                     let at = cell(*at)?;
@@ -1971,7 +1981,7 @@ fn prepare_one(
                 }
                 ModelChange::ShiftTable { selected, shift } => {
                     require_current_model(request, base.model)?;
-                    if request.changes.len() != 1 {
+                    if request.changes.len() != 1 && !new_row_filled(request) {
                         return Err(invalid("Insert or delete table rows or columns as one workbook change"));
                     }
                     let first = grid_area(*selected)?.first();
@@ -2481,6 +2491,16 @@ fn prepare_one(
                     let prepared = calc_host::prepare_axis_sizes(state.session().host(), sheet.id(), *rows, bands, *size)
                         .map_err(|reason| Refusal::Excel { reason })?;
                     edits.extend(prepared);
+                }
+                ModelChange::Iteration(choice) => {
+                    require_current_model(request, base.model)?;
+                    let max_change = f64::from_bits(choice.max_change_bits);
+                    if !(1..=32767).contains(&choice.max_iterations) || !max_change.is_finite() || max_change < 0.0 {
+                        return Err(invalid("Maximum Iterations is 1 to 32767, and Maximum Change is 0 or more."));
+                    }
+                    edits.push(CellEdit::SetIteration(calc_host::IterationSettings::new(
+                        choice.enabled, choice.max_iterations, max_change,
+                    )));
                 }
                 ModelChange::DefaultColumnWidth { sheet, width } => {
                     require_current_model(request, base.model)?;
@@ -3461,7 +3481,7 @@ fn prepare_one(
         let drawn = match edit {
             CellEdit::Charts { sheet, .. } => Some((*sheet, ModelProperty::Charts)),
             CellEdit::Sparklines { sheet, .. } => Some((*sheet, ModelProperty::Sparklines)),
-            CellEdit::Shapes { sheet, .. } => Some((*sheet, ModelProperty::Shapes)),
+            CellEdit::Shapes { sheet, .. } | CellEdit::Stacking { sheet, .. } => Some((*sheet, ModelProperty::Shapes)),
             _ => None,
         };
         if let Some((sheet, property)) = drawn {
@@ -3508,6 +3528,9 @@ fn prepare_one(
                 });
             }
         }
+    }
+    if before.definitions().iteration() != after.definitions().iteration() {
+        properties.push(ModelPropertyDiff::Scope { source: SourceRef::Workbook, property: ModelProperty::Iteration });
     }
     if let Some(sheet) = page_setup {
         properties.push(ModelPropertyDiff::Scope {

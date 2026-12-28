@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-action-reader",
+  "shape": [
+    "action"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://decisionmodels.com/calcsecretsi.htm",
+    "section": "Changing defined names",
+    "statement": "Williams reports recalculation when a name is added, changed or deleted, including changes to its RefersTo property."
+  },
+  "description": "Reassign and rename a name read by one cell, remove it and restore it. Compare the reader and independent counter.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "H1": "=H1+1",
+          "A1": 3,
+          "B1": 3,
+          "C1": "=RateHere+1"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.000001
+    ],
+    "names": [
+      {
+        "name": "RateHere",
+        "refers_to": "=Grid!$A$1"
+      }
+    ]
+  },
+  "steps": [
+    ["name","RateHere","=Grid!$A$1"],
+    ["name","RateHere","=Grid!$B$1"],
+    ["rename-name","RateHere","NewRate"],
+    ["delete-name","NewRate"],
+    ["name","NewRate","=Grid!$A$1"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

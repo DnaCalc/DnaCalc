@@ -1721,7 +1721,7 @@ pub(crate) fn prepare(
             if revision != host.revision().get() {
                 return Err("The workbook changed; run Find again before replacing".into());
             }
-            let edits = crate::search::replace_edits(host, &options, &replacement, only)?;
+            let edits = crate::search::replace_edits(host, &options, &replacement, only, false)?;
             if edits.is_empty() {
                 return Err("No entries changed".into());
             }
@@ -1976,6 +1976,12 @@ fn prepare_axis_visibility(
             formats.insert(edit.index(), edit);
         }
     }
+    if rows {
+        let (filters, taken) = crate::filter::hidden_under_filters(host, sheet, bands, hidden);
+        // Shown is shown, however it was hidden.
+        formats.retain(|row, _| !hidden || !taken.contains(row));
+        edits.extend(filters);
+    }
     edits.extend(formats.into_values().map(CellEdit::AxisFormat));
     edits.extend(crate::shapes::kept_sizes(host, sheet, &edits));
     Ok(edits)
@@ -2129,7 +2135,12 @@ fn check_dimension_sheet(host: &HostState, sheet: SheetId, rows: bool) -> Result
     if host.loaded().sheet(sheet).is_some_and(|s| s.geometry().outline_unsupported) {
         return Err("Imported outline metadata is not modelled for dimension edits (dc-971p); nothing changed".into());
     }
-    let edit = if rows { crate::ProtectedEdit::Rows } else { crate::ProtectedEdit::Columns };
+    let edit = match host.editor() {
+        // The object model asked already.
+        crate::Editor::Program => crate::ProtectedEdit::Checked,
+        crate::Editor::Person if rows => crate::ProtectedEdit::Rows,
+        crate::Editor::Person => crate::ProtectedEdit::Columns,
+    };
     if host.protection_refuses(sheet, edit).unwrap_or(true) {
         return Err("Dimensions on a protected sheet are not available here".into());
     }
@@ -2152,10 +2163,10 @@ fn check_row_visibility(
     }
     if definitions.hidden_rows(sheet, first, last).any(|(row, why)| {
         why == crate::RowHidden::Filtered
-            && (!filter.is_some_and(|f| f.filtered_rows.contains(&row))
-                || definitions.tables().iter().any(|t| {
-                    t.sheet == sheet && row > t.area.first().row() && row <= t.area.last().row()
-                }))
+            && !filter.is_some_and(|f| f.filtered_rows.contains(&row))
+            && !definitions.tables().iter().any(|t| {
+                t.sheet == sheet && t.filter.as_ref().is_some_and(|f| !f.unsupported && f.filtered_rows.contains(&row))
+            })
     }) {
         return Err("Rows hidden by an imported table filter cannot be resized or shown here (dc-971p)".into());
     }
@@ -2435,7 +2446,7 @@ pub(crate) fn conditional_edits(
     if revision != host.revision().get() {
         return Err("Rules changed; reopen the current rule and try again".into());
     }
-    if host.sheet_edit_refused(sheet) {
+    if !host.edited_by_a_program() && host.sheet_edit_refused(sheet) {
         return Err("Worksheet protection prevents conditional rule edits".into());
     }
     if host
@@ -2863,6 +2874,28 @@ pub(crate) fn prepare_sort_again(
     sort_rows(host, body, &keys, false, host.revision().get(), &SortOptions::default(), order).map(|(edits, _)| edits)
 }
 
+/// The part of `area` that a sort can change where it holds whole columns or rows: the rows and columns past the last used
+/// one are empty, and those stay last. `looks` counts formatted cells without content among the used rows, for a sort by
+/// colors. What `keep` names stays inside.
+pub(crate) fn sortable_part(host: &HostState, area: GridArea, looks: bool, keep: &[CellKey]) -> GridArea {
+    let whole_rows = area.last().column() == calc_value::MAX_COLUMNS;
+    if area.last().row() != calc_value::MAX_ROWS && !whole_rows {
+        return area;
+    }
+    let sheet = area.sheet();
+    let formatted = host.extent_used(sheet, false, false);
+    let held = if looks { formatted } else { host.used_area(sheet) };
+    let merged = host.merged_areas(sheet).into_iter().filter(|merged| merged.intersection(area).is_some());
+    let mut row = merged.clone().chain(held).map(|used| used.last().row()).max().unwrap_or(1);
+    let mut column = merged.chain(formatted).map(|used| used.last().column()).max().unwrap_or(1);
+    for at in keep.iter().filter(|at| area.contains(**at)) {
+        (row, column) = (row.max(at.row()), column.max(at.column()));
+    }
+    let row = row.clamp(area.first().row(), area.last().row());
+    let column = column.clamp(area.first().column(), area.last().column());
+    CellKey::new(sheet, row, column).ok().and_then(|last| GridArea::new(area.first(), last).ok()).unwrap_or(area)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn sort_rows(
     host: &HostState,
@@ -2898,6 +2931,9 @@ fn sort_rows(
     if first > area.last().row() {
         return Err("Select at least one data row below the header".into());
     }
+    let looks = matches!(order, RowOrder::MarkFirst(..)) || (0..keys.len()).any(|index| options.mark(index).is_some());
+    let kept: Vec<CellKey> = keys.iter().filter_map(|key| CellKey::new(area.sheet(), first, key.column).ok()).collect();
+    let area = sortable_part(host, area, looks, &kept);
     let data = GridArea::new(
         CellKey::new(area.sheet(), first, area.first().column()).unwrap(),
         area.last(),
@@ -2975,7 +3011,10 @@ fn sort_rows(
         RowOrder::Refiltered(..) => host.own_sheet_geometry(area.sheet()),
         _ => host.sheet_geometry(area.sheet()),
     };
-    if let Some(geometry) = &geometry {
+    // Duplicates go from hidden rows as from others (Excel 16.0.20729).
+    if matches!(order, RowOrder::Given(_)) {
+        fixed_rows.clear();
+    } else if let Some(geometry) = &geometry {
         fixed_rows.extend(
             geometry
                 .rows
@@ -3142,72 +3181,7 @@ fn sort_rows(
     {
         return Err(unavailable("AutoFilter ranges with unread settings"));
     }
-    let notes_move = host.model().definitions().review_notes(area.sheet()).iter().any(|note| data.contains(note.at));
-    if !host.loaded.cell_sort_metadata_supported(area.sheet(), notes_move) {
-        return Err(unavailable("source cell decorations or worksheet objects"));
-    }
-    let Some(places) = host.loaded.sheet_places(area.sheet()) else {
-        return Err(unavailable("a sheet with drawings or settings that could not be read"));
-    };
-    // Excel moves an object along that lies within one row; a larger one can't follow its rows, and stays.
-    if host.current_areas(area.sheet(), &places.objects).iter().any(|object| object.row_count() == 1 && data.contains(object.first()) && data.contains(object.last())) {
-        return Err(unavailable("rows with a picture, shape or control in them"));
-    }
-    if host.current_areas(area.sheet(), &places.settings).iter().filter_map(|range| range.intersection(data)).any(|part| part.row_count() != data.row_count()) {
-        return Err(unavailable("a part of a range with sparklines or data bars"));
-    }
-    if host.axis_edits.iter().any(|e| e.sheet() == area.sheet())
-        && host
-            .model()
-            .definitions()
-            .review_notes(area.sheet())
-            .iter()
-            .any(|n| {
-                data.contains(n.at)
-                    && matches!(
-                        n.source.as_ref(),
-                        Some(calc_doc_model::ReviewSource::Note { .. })
-                    )
-            })
-    {
-        return Err(unavailable(
-            "notes after row or column edits; save and reopen first",
-        ));
-    }
-    let review = host.sheet_review(area.sheet());
-    if !review.unsupported.is_empty()
-        || host
-            .loaded
-            .check_sorted_links(host.model(), area.sheet(), &review.links)
-            .is_err()
-    {
-        return Err(unavailable("cells with unread review fields or hyperlinks"));
-    }
-    // Pointwise rules follow the same row permutation below; unread and population-based
-    // rules retain their refusal. No formula value is inferred from a saved cache.
-    // Excel's data bars carry an extension. One whose range holds every sorted row stays as it is.
-    let extensions_stay = || {
-        review
-            .conditional_extension_areas
-            .as_ref()
-            .is_some_and(|areas| {
-                host.current_areas(area.sheet(), areas)
-                    .iter()
-                    .filter_map(|area| area.intersection(data))
-                    .all(|part| part.row_count() == data.row_count())
-            })
-    };
-    if (review.conditional_extensions && !extensions_stay())
-        || host.loaded.sheet(area.sheet()).is_some_and(|sheet| {
-            sheet
-                .conditional_formats()
-                .iter()
-                .any(|block| block.unread_container)
-        })
-        || !crate::copy_metadata::conditional_sort_supported(host, area.sheet(), Some(data))
-    {
-        return Err(unavailable("a sheet with conditional formatting"));
-    }
+    sortable_extras(host, data, false).map_err(|what| unavailable(&what))?;
     let cells = (first..=data.last().row())
         .flat_map(|row| {
             keys.iter()
@@ -3275,9 +3249,9 @@ fn sort_rows(
         for col in data.first().column()..=data.last().column() {
             let at = CellKey::new(data.sheet(), source_row, col).unwrap();
             if let Some(crate::CellInput::Formula(formula)) = host.model().cell(at)
-                && !sort_formula_references_supported(host, formula, at, false)
+                && !sort_formula_supported(formula)
             {
-                return Err(unavailable("qualified or unsupported formula references"));
+                return Err(unavailable("a formula that names a span of sheets"));
             }
         }
         let band = |row| {
@@ -3299,7 +3273,8 @@ fn sort_rows(
                 .map_err(|e| e.to_string())?,
         );
     }
-    crate::copy_metadata::permute_rows(host, data, &rows, &mut edits).map_err(|e| e.to_string())?;
+    crate::copy::keep_borders(host, &mut edits);
+    crate::copy_metadata::permute_lines(host, data, &rows, false, &mut edits).map_err(|e| e.to_string())?;
     // A table remembers its last sort (Excel draws it on the header's arrows, and Reapply repeats it).
     if !matches!(order, RowOrder::Given(_)) {
         let plain = matches!(order, RowOrder::Values | RowOrder::Refiltered(..)) && !options.case_sensitive
@@ -3328,6 +3303,38 @@ fn sort_rows(
         }
     }
     Ok((edits, rows))
+}
+
+/// Whether a sort of `data` can move what stands on its cells besides their content, or what of it can't move. Rules stay.
+pub(crate) fn sortable_extras(host: &HostState, data: GridArea, across: bool) -> Result<(), String> {
+    let sheet = data.sheet();
+    let noted = |note: &calc_doc_model::ReviewNote| data.contains(note.at);
+    let notes = host.model().definitions().review_notes(sheet);
+    if !host.loaded.cell_sort_metadata_supported(sheet, notes.iter().any(noted)) {
+        return Err("source cell decorations or worksheet objects".into());
+    }
+    let Some(places) = host.loaded.sheet_places(sheet) else {
+        return Err("a sheet with drawings or settings that could not be read".into());
+    };
+    // What the model holds goes along; for the other objects of the file nothing says how.
+    let unknown = crate::shift::objects_outside_model(host, sheet, &places);
+    if unknown.iter().any(|object| crate::shift::on_one_line(*object, data, across)) {
+        return Err("cells with a control or an object that can't be read in full".into());
+    }
+    let whole = |part: GridArea| if across { part.column_count() == data.column_count() } else { part.row_count() == data.row_count() };
+    if host.current_areas(sheet, &places.settings).iter().filter_map(|range| range.intersection(data)).any(|part| !whole(part)) {
+        return Err("a part of a range with sparklines or data bars".into());
+    }
+    if host.axis_edits.iter().any(|edit| edit.sheet() == sheet)
+        && notes.iter().any(|note| noted(note) && matches!(note.source.as_ref(), Some(calc_doc_model::ReviewSource::Note { .. })))
+    {
+        return Err("notes after row or column edits; save and reopen first".into());
+    }
+    let review = host.sheet_review(sheet);
+    if !review.unsupported.is_empty() || host.loaded.check_sorted_links(host.model(), sheet, &review.links).is_err() {
+        return Err("cells with unread review fields or hyperlinks".into());
+    }
+    Ok(())
 }
 
 /// The data rows whose cell in `at`'s column shows the same color or icon as `at`, then the others, both in their
@@ -3663,14 +3670,12 @@ fn check_sorted_merges(host: &HostState, data: GridArea, keys: &[SortKey]) -> Re
 }
 
 // An admitted qualifier identifies one cell on another worksheet. The reference must
-// stay fixed on every axis where the formula can be relocated. Row sorting moves cells
-// vertically, while rebasing conditional-format fragments can also move their origin
-// horizontally. Use the canonical binder and copy relocator for the check.
-pub(crate) fn sort_formula_references_supported(
+// stay fixed on every axis where the formula can be relocated: rebasing conditional-format
+// fragments can move their origin down and across. Use the canonical binder and copy relocator for the check.
+pub(crate) fn rule_references_supported(
     host: &HostState,
     formula: &crate::FormulaText,
     at: CellKey,
-    columns_may_move: bool,
 ) -> bool {
     use calc_fml::syntax::{SyntaxChild, SyntaxKind};
     let tree = calc_fml::parse_formula(&format!("={}", formula.text().to_string_lossy()));
@@ -3687,11 +3692,7 @@ pub(crate) fn sort_formula_references_supported(
     let probe = CellKey::new(
         at.sheet(),
         step(at.row(), crate::value::MAX_ROWS),
-        if columns_may_move {
-            step(at.column(), crate::value::MAX_COLUMNS)
-        } else {
-            at.column()
-        },
+        step(at.column(), crate::value::MAX_COLUMNS),
     )
     .unwrap();
     let mut nodes = vec![(tree.root(), false)];
@@ -3784,6 +3785,19 @@ pub(crate) fn sort_formula_references_supported(
     // A reference operator enclosing a qualifier is refused above. An independent local
     // range elsewhere in the formula does not alter a fixed qualified scalar's binding.
     true
+}
+
+/// Whether a sort can move `formula`: any that reads as a formula, except one that names a span of sheets.
+pub(crate) fn sort_formula_supported(formula: &crate::FormulaText) -> bool {
+    let tree = calc_fml::parse_formula(&format!("={}", formula.text().to_string_lossy()));
+    let mut nodes = vec![tree.root()];
+    while let Some(node) = nodes.pop() {
+        if node.kind() == calc_fml::syntax::SyntaxKind::SheetSpan3DReferenceExpr {
+            return false;
+        }
+        nodes.extend(node.child_nodes());
+    }
+    tree.diagnostics().is_empty()
 }
 
 pub(crate) fn sort_label(column: u32, row: u32) -> String {

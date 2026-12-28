@@ -479,8 +479,11 @@ impl WorkbookAutomation {
         add("Series", "BubbleSizes", Get, |m, t, c| {
             no_args(c)?;
             let (plot, series) = m.series_plot(t)?;
-            let sizes = series.bubble_sizes.filter(|_| m.real_chart(t, |chart| chart.plots[plot].kind == "bubbleChart").unwrap_or(false));
-            let sizes = sizes.ok_or_else(|| AutoError::excel(5, "Invalid procedure call or argument"))?;
+            if !m.real_chart(t, |chart| chart.plots[plot].kind == "bubbleChart").unwrap_or(false) {
+                return Err(AutoError::excel(5, "Invalid procedure call or argument"));
+            }
+            // A new series has none: Excel 16.0.20729 gives a text.
+            let Some(sizes) = series.bubble_sizes else { return Ok(AutoValue::text("")) };
             Ok(AutoValue::text(&match sizes.formula {
                 Some(formula) => format!("={formula}"),
                 None => format!("{{{}}}", sizes.cache.iter().map(|value| value.clone().unwrap_or_default()).collect::<Vec<_>>().join(",")),

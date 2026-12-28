@@ -514,10 +514,10 @@ impl WorkbookAutomation {
     }
 
     /// An argument as the text a user would type: text as it is, numbers by their shortest
-    /// round-trip decimal, logicals as TRUE/FALSE, Empty as nothing (a clear).
+    /// round-trip decimal, logicals as TRUE/FALSE, Empty and Null as nothing (a clear).
     pub(super) fn entry_of(value: &AutoValue) -> Result<String, AutoError> {
         Ok(match value {
-            AutoValue::Empty | AutoValue::Missing => String::new(),
+            AutoValue::Empty | AutoValue::Missing | AutoValue::Null => String::new(),
             AutoValue::Text(t) => t.to_string_lossy(),
             AutoValue::R8(n) => n.to_string(),
             AutoValue::I4(n) => n.to_string(),
@@ -567,7 +567,8 @@ impl WorkbookAutomation {
                 .map_err(|error| {
                     AutoError::not_modelled(format!("{}: {error}", call.label()), FORMULA_OWNER)
                 })?;
-            Ok(SessionCommand::Edit { edits: vec![edit] })
+            // An entry: calculated at once under manual calculation too.
+            Ok(SessionCommand::EnterValues { edits: vec![edit], entered: range.areas()[0] })
         })
     }
     /// `Range.FormulaR1C1` put: a formula's references are read relative to the cell they are entered in
@@ -653,7 +654,13 @@ impl WorkbookAutomation {
             if r1c1 {
                 for (cells, entry) in &mut entries {
                     if entry.starts_with('=') {
-                        *entry = convert_text(session.host().model(), entry, cells.first(), true)?;
+                        // What looks like an A1 reference is a name here: `=RC[-1]+A1` becomes `=B5+'A1'` (Excel 16.0.20729).
+                        let read = calc_engine::read_entry_in_r1c1(session.host().model(), &entry[1..], cells.first());
+                        let read = format!("={}", read.ok_or_else(|| AutoError::excel(1004, "Application-defined or object-defined error"))?);
+                        // One with such a name reads in R1C1 only, and is entered so.
+                        if !crate::entry::reads_in_r1c1_only(&read) {
+                            *entry = read;
+                        }
                     }
                 }
             } else if !matches!(call.arg(0), AutoValue::Array(_)) {

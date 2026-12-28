@@ -34,8 +34,8 @@
 //! ([`SaveRefusal::StructuralNotMoved`]): a relationship of
 //! the sheet of a kind not listed above, a worksheet element that holds positions this pass does
 //! not move (scenarios, cell watches, custom sheet views, data
-//! consolidation, smart tags, web publishing items), an extension's item all of whose cells an
-//! edit deletes, and a data table whose input cell an edit deletes.
+//! consolidation, smart tags, web publishing items), and an extension's item all of whose cells
+//! an edit deletes.
 
 use super::SaveRefusal;
 use super::reader::Reader;
@@ -1539,22 +1539,20 @@ impl<'a, 'r> Pass<'a, 'r> {
             }
         }
         if kind == Some("dataTable") {
-            for input in ["r1", "r2"] {
+            for (input, deleted) in [("r1", "del1"), ("r2", "del2")] {
+                // The address of an input cell that is gone stays as it is.
+                let gone = formula.attribute(deleted).is_some_and(|flag| matches!(collapsed(flag), "1" | "true"));
                 let Some(at) = formula
                     .attribute(input)
                     .and_then(|text| address::cell(collapsed(text)))
+                    .filter(|_| !gone)
                 else {
                     continue;
                 };
                 match moved_cell(self.edit, at) {
                     Some(moved) if moved != at => changes.push((input, a1(moved.0, moved.1))),
                     Some(_) => {}
-                    None => {
-                        return Err(not_moved(
-                            self.part,
-                            "a data table whose input cell the edit deletes",
-                        ));
-                    }
+                    None => changes.push((deleted, "1".to_owned())),
                 }
             }
         }
@@ -2310,28 +2308,24 @@ fn vml(bytes: &[u8], edit: AxisEdit, rewrite: &Rewrite<'_>, origin: CellKey) -> 
 /// kept); `None` when it does not change or is not eight numbers.
 fn vml_anchor_moved(text: &[u8], edit: AxisEdit, kind: &str) -> Option<Vec<u8>> {
     let text = std::str::from_utf8(text).ok()?;
-    let values: Vec<u32> = text
-        .split(',')
-        .map(|value| value.trim().parse().ok())
-        .collect::<Option<_>>()?;
-    if values.len() != 8 {
-        return None;
-    }
+    // Some files hold an offset below zero, which stays; cells are never negative.
+    let values = crate::load::drawing::vml_anchor(text)?;
     let (first, last) = match edit.axis() {
         Axis::Rows => (2, 6),
         Axis::Columns => (0, 4),
     };
-    let mut moved = values.clone();
-    moved[first] = moved_corner(edit, values[first]);
+    let corner = |cell: i64| i64::from(moved_corner(edit, u32::try_from(cell.max(0)).unwrap_or(u32::MAX)));
+    let mut moved = values;
+    moved[first] = corner(values[first]);
     moved[last] = if kind == "oneCell" {
-        moved[first].saturating_add(values[last].saturating_sub(values[first]))
+        moved[first].saturating_add(values[last].saturating_sub(values[first])).min(i64::from(u32::MAX))
     } else {
-        moved_corner(edit, values[last])
+        corner(values[last])
     };
     (moved != values).then(|| {
         moved
             .iter()
-            .map(u32::to_string)
+            .map(i64::to_string)
             .collect::<Vec<_>>()
             .join(", ")
             .into_bytes()

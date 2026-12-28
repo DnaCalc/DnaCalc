@@ -1198,7 +1198,7 @@ fn dc_oxh8w_2_indent_level_uses_format_cells() {
             &cell,
             "IndentLevel",
             InvokeKind::Put,
-            vec![AutoValue::I4(16)]
+            vec![AutoValue::I4(251)]
         ))
         .0,
         1004
@@ -1370,7 +1370,7 @@ fn dc_oxh8w_2_orientation_preserves_signed_rotation() {
             &cells,
             "Orientation",
             InvokeKind::Put,
-            vec![AutoValue::R8(10.5)]
+            vec![AutoValue::R8(90.6)]
         ))
         .0,
         1004
@@ -9160,6 +9160,8 @@ fn dc_oxh8w_8_print_setters_and_add_require_one_argument() {
     let (_, model, sheet) = blank_report();
     let setup = obj(invoke(&model, &sheet, "PageSetup", vec![]).unwrap());
     let breaks = obj(invoke(&model, &sheet, "HPageBreaks", vec![]).unwrap());
+    // A break counts once something stands under it.
+    invoke_kind(&model, &range(&model, "A15"), "Value", InvokeKind::Put, vec![AutoValue::I4(1)]).unwrap();
     let before = AutoValue::Object(range(&model, "A10"));
     let line = obj(invoke_kind(
         &model,
@@ -11143,6 +11145,46 @@ fn cell_text(model: &WorkbookAutomation, address: &str) -> AutoValue {
     invoke(model, &range(model, address), "Value2", vec![]).unwrap()
 }
 
+/// A sheet's notes and its controls stand in one legacy drawing. Cells above a note that the file has can still be
+/// shifted, and the controls keep their places in it (dc-3zb90).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn cells_above_a_note_shift_on_a_sheet_with_controls() {
+    let open = |bytes: Vec<u8>| {
+        let source = Arc::new(MemorySource::new(bytes));
+        setup_session(HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap())
+    };
+    let save = |host: &Host| {
+        let mut saved = Vec::new();
+        host.session.borrow_mut().save(&SavePolicy::default(), &mut saved).unwrap();
+        saved
+    };
+    let controls = |host: &Host| {
+        let session = host.session.borrow();
+        let sheet = session.host().sheets()[0].id();
+        let all = session.host().form_controls(sheet);
+        all.into_iter().map(|c| format!("{} {:?}", c.control.name, c.control.anchor)).collect::<Vec<_>>()
+    };
+    let method = |model: &Rc<WorkbookAutomation>, at: &str, name: &str, args| {
+        invoke_kind(model, &range(model, at), name, InvokeKind::Method, args).unwrap()
+    };
+    let note = |model: &Rc<WorkbookAutomation>, at: &str| match invoke(model, &range(model, at), "Comment", vec![]).unwrap() {
+        AutoValue::Object(note) => invoke_kind(model, &note, "Text", InvokeKind::Method, vec![]).unwrap().as_text(),
+        _ => None,
+    };
+    let (host, model) = open(include_bytes!("../../calc-doc/tests/fixtures/drawing/form-controls.xlsx").to_vec());
+    let placed = controls(&host);
+    assert!(!placed.is_empty());
+    method(&model, "H20", "AddComment", vec![AutoValue::text("kept")]);
+    let (host, model) = open(save(&host));
+    // xlShiftDown
+    method(&model, "H18", "Insert", vec![AutoValue::I4(-4121)]);
+    assert_eq!((note(&model, "H20"), note(&model, "H21")), (None, Some("kept".into())));
+    let (host, model) = open(save(&host));
+    assert_eq!((note(&model, "H20"), note(&model, "H21")), (None, Some("kept".into())));
+    assert_eq!(controls(&host), placed);
+}
+
 /// dc-oxh8w.4: Range.Insert and Range.Delete, with Shift given and omitted, and on whole rows and columns.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -12451,10 +12493,12 @@ fn dc_b4k8c__a_macros_show_detail_puts_the_rows_on_a_sheet_without_a_heading() {
         let cell = obj(invoke(&model, &output, "Range", vec![AutoValue::text(at)]).unwrap());
         invoke_kind(&model, &cell, "ShowDetail", InvokeKind::Put, vec![AutoValue::Bool(value)])
     };
-    for refused in [show("B4", true), show("A1", true), show("D6", false)] {
+    let message = "Unable to set the ShowDetail property of the Range class";
+    for refused in [show("B4", true), show("D6", false)] {
         assert!(matches!(refused, Err(AutoError::NotModelled { .. })), "{refused:?}");
     }
-    let message = "Unable to set the ShowDetail property of the Range class";
+    // Outside the report it is about outlines.
+    assert_eq!(excel_error(show("A1", true)), (1004, message.to_owned()));
     // A label with no field under it.
     for value in [true, false] {
         assert_eq!(excel_error(show("B6", value)), (1004, message.to_owned()));
@@ -14519,7 +14563,7 @@ fn dc_oxh8w_15__clipboard_copy_cut_paste_special() {
     )
     .unwrap();
     assert_eq!(formula("A11"), "=A10+10");
-    // A Cut moves on paste, only All is allowed, and the clipboard is then spent.
+    // A Cut moves on Paste, and the clipboard is then spent.
     assert!(matches!(
         call("A10:A11", "Cut", vec![]).unwrap(),
         AutoValue::Bool(true)
@@ -14528,7 +14572,9 @@ fn dc_oxh8w_15__clipboard_copy_cut_paste_special() {
         call("C10", "PasteSpecial", vec![AutoValue::I4(-4163)]),
         Err(AutoError::Excel { number: 1004, .. })
     ));
-    call("C10", "PasteSpecial", vec![]).unwrap();
+    // PasteSpecial takes no cut cells at all (Excel 16.0.20729, real-macros-11), Paste does.
+    assert!(matches!(call("C10", "PasteSpecial", vec![]), Err(AutoError::Excel { number: 1004, .. })));
+    invoke_kind(&model, &sheet, "Paste", InvokeKind::Method, vec![AutoValue::Object(range(&model, "C10"))]).unwrap();
     assert_eq!(value("C10"), "1");
     assert_eq!(value("A10"), "", "the cut source is emptied");
     assert!(matches!(
@@ -14737,21 +14783,17 @@ fn dc_jtl4m__paste_special_operation_skip_blanks_and_worksheet_paste_special() {
     )
     .unwrap();
     assert_eq!([value("A15"), value("B15"), value("C15")], ["5", "", "7"]);
-    // Worksheet.PasteSpecial pastes the clipboard at the selection; Link and other formats are refused typed.
+    // Worksheet.PasteSpecial pastes the clipboard at the selection; Link is refused typed.
     let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
     select_cells(&host, (20, 1), (20, 1));
     model.context_changed(&host.session.borrow());
     invoke_kind(&model, &sheet, "PasteSpecial", InvokeKind::Method, vec![]).unwrap();
     assert_eq!([value("A20"), value("C20")], ["5", "7"]);
-    for args in [
-        vec![AutoValue::text("Text")],
-        vec![AutoValue::Missing, AutoValue::Bool(true)],
-    ] {
-        assert!(matches!(
-            invoke_kind(&model, &sheet, "PasteSpecial", InvokeKind::Method, args),
-            Err(AutoError::NotModelled { .. })
-        ));
-    }
+    // Copied cells go by no format (Excel 16.0.20729).
+    let text = invoke_kind(&model, &sheet, "PasteSpecial", InvokeKind::Method, vec![AutoValue::text("Text")]);
+    assert_eq!(excel_error(text).0, 1004);
+    let link = invoke_kind(&model, &sheet, "PasteSpecial", InvokeKind::Method, vec![AutoValue::Missing, AutoValue::Bool(true)]);
+    assert!(matches!(link, Err(AutoError::NotModelled { .. })));
 }
 
 /// dc-jtl4m: Worksheets.Add Count, worksheet-scoped Names.Add and a Sort of one cell (its current region).
@@ -15186,7 +15228,10 @@ fn dc_oxh8w_33_interior_color_is_solid_and_survives_reopen() {
         invoke(&model, &mixed, "Color", vec![]).unwrap(),
         AutoValue::Null
     ));
-    assert_eq!(excel_error(put_font(&model, &cells, "Color", AutoValue::I4(-1))).0, 1004);
+    // A negative number is white (Excel 16.0.20729).
+    let other = interior(&model, "F1");
+    put_font(&model, &other, "Color", AutoValue::I4(-1)).unwrap();
+    assert_eq!(i4(&model, &other, "Color"), 0xFF_FFFF);
     assert_eq!(
         excel_error(invoke(&model, &cells, "Color", vec![AutoValue::I4(1)])).0,
         1004
@@ -15234,7 +15279,7 @@ fn dc_oxh8w_33_interior_pattern_keeps_color_and_pattern_color() {
     assert_eq!(i4(&model, &cell, "Color"), 0x00FF00);
     assert_eq!(
         excel_error(put_font(&model, &cell, "Pattern", AutoValue::I4(99))).0,
-        1004
+        9
     );
     let reopened = reopen_formatting(&host);
     let cell = interior(&reopened, "A7");
@@ -15297,7 +15342,8 @@ fn dc_oxh8w_33_border_edges_read_defaults_and_refuse_bad_indexes() {
     let (_, model, _) = blank_report();
     let target = range(&model, "B2");
     let borders = obj(invoke(&model, &target, "Borders", vec![]).unwrap());
-    for bad in [0, 4, 13] {
+    // 1 to 4 are the sides of every cell, by the old numbers.
+    for bad in [0, 13] {
         assert_eq!(
             excel_error(invoke(&model, &borders, "Item", vec![AutoValue::I4(bad)])).0,
             1004
@@ -15387,14 +15433,14 @@ fn dc_oxh8w_33_border_edge_of_a_range_marks_only_that_side_and_the_neighbour() {
         AutoValue::I4(255),
     )
     .unwrap();
-    for bad in [3, 99] {
+    for bad in [14, 99] {
         assert_eq!(
             excel_error(put_font(&model, &bottom, "LineStyle", AutoValue::I4(bad))).0,
             1004
         );
     }
     assert_eq!(
-        excel_error(put_font(&model, &bottom, "Weight", AutoValue::I4(3))).0,
+        excel_error(put_font(&model, &bottom, "Weight", AutoValue::I4(99))).0,
         1004
     );
     // The macro recorder writes ColorIndex 0 for the automatic color.
@@ -19687,7 +19733,7 @@ fn dc_lj4j5__style_alignment_font_and_interior_puts() {
     for (m, v) in [
         ("HorizontalAlignment", 999),
         ("VerticalAlignment", 999),
-        ("IndentLevel", 16),
+        ("IndentLevel", 251),
         ("Orientation", 91),
     ] {
         let r = invoke_kind(&model, &mine, m, InvokeKind::Put, vec![AutoValue::I4(v)]);
@@ -20339,7 +20385,7 @@ fn dc_oxh8w_50__window_view_members_and_freeze_panes() {
         vec![AutoValue::I4(2)],
     );
     assert!(
-        matches!(r, Err(AutoError::Excel { number: 1004, .. })),
+        matches!(r, Err(AutoError::Excel { number: 9, .. })),
         "{r:?}"
     );
     let put = |member: &str, value: AutoValue| {
@@ -21887,7 +21933,8 @@ fn dc_xki2a__clear_comments_honors_unprotect_after_reopening() {
             .iter().any(|note| note.at == target_at)
     };
     assert!(note_present());
-    assert!(matches!(clear(), Err(AutoError::Excel { number: 1004, .. })));
+    // No error, and the note stays (Excel 16.0.20729).
+    clear().unwrap();
     assert!(note_present());
     invoke_kind(&model, &sheet, "Unprotect", InvokeKind::Method, vec![]).unwrap();
     assert!(!reopened.session.borrow().host().sheet_contents_protected(sheet_id));
@@ -22517,7 +22564,7 @@ fn dc_p3rg9__window_caption_coercion_state_split_and_app_windows() {
             vec![bad.clone()],
         );
         assert!(
-            matches!(r, Err(AutoError::Excel { number: 1004, .. })),
+            matches!(r, Err(AutoError::Excel { number: 9, .. })),
             "{bad:?}: {r:?}"
         );
     }
@@ -23217,7 +23264,10 @@ fn dc_6q9t4__write_paths_meet_the_protection_of_their_destination() {
         "Add",
         vec![AutoValue::I4(1), AutoValue::I4(3), AutoValue::text("=1")],
     );
-    assert!(protected_error(&r), "a rule over a locked cell: {r:?}");
+    assert!(
+        matches!(&r, Err(AutoError::Excel { number: 1004, description }) if description == "Application-defined or object-defined error"),
+        "a rule over a locked cell: {r:?}"
+    );
     // A one-cell Sort of an unlocked cell widens to its current region, which holds locked cells: H1:H3.
     let r = method(&range(&model, "H2"), "Sort", vec![a("H1")]);
     // Excel's text for a refused sort (mvf1 protection matrix, dc-irelq).
@@ -24581,7 +24631,8 @@ fn dc_hduqd__advanced_filter_in_place_hides_rows_and_show_all_data_undoes_it() {
     let first = filter();
     assert!(matches!(first, Ok(AutoValue::Bool(true))), "{first:?}");
     assert_eq!(hidden(), [false; 6]);
-    assert!(flag("FilterMode") && !flag("AutoFilterMode"));
+    // A filter that hides nothing is none (Excel 16.0.20729).
+    assert!(!flag("FilterMode") && !flag("AutoFilterMode"));
     invoke_kind(
         &model,
         &range(&model, "E2"),
@@ -27271,4 +27322,33 @@ fn a_full_calculation_follows_the_one_of_opening() {
         let value = invoke(&model, &range(&model, "A1"), "Value2", vec![]).unwrap();
         assert!(matches!(value, AutoValue::R8(n) if n == expected), "{method}: {value:?}");
     }
+}
+
+/// Cells formatted one by one share their records, and a format taken back is the one the cell had. Records of another
+/// origin stay apart, because the file may say more of them than the model holds (dc-3zb90).
+#[test]
+fn dc_3zb90_formats_made_one_by_one_share_their_records() {
+    use calc_host::{FormatPatch, patched_style};
+    let mut table = calc_doc_model::StyleTable::default();
+    let bold = |on| FormatPatch { bold: Some(on), ..Default::default() };
+    let red = FormatPatch { fill: Some("FF0000".into()), ..Default::default() };
+    let first = patched_style(&mut table, 0, &bold(true)).unwrap();
+    let painted = patched_style(&mut table, first, &red).unwrap();
+    let size = |table: &calc_doc_model::StyleTable| (table.cell_formats.len(), table.fonts.len(), table.fills.len());
+    let held = size(&table);
+    assert_eq!(patched_style(&mut table, 0, &bold(true)), Ok(first));
+    assert_eq!(patched_style(&mut table, first, &red), Ok(painted));
+    let plain = patched_style(&mut table, first, &bold(false)).unwrap();
+    assert_eq!(table.cell_formats[plain as usize].font_id, table.cell_formats[0].font_id);
+    assert_eq!(patched_style(&mut table, plain, &bold(true)), Ok(first));
+    assert_eq!(size(&table), (held.0 + 1, held.1, held.2));
+
+    // The same font once more, from the file: a cell with it keeps to its own.
+    let font = table.fonts[0].clone();
+    table.fonts.push(font);
+    let format = calc_doc_model::CellFormat { font_id: Some(table.fonts.len() as u32 - 1), ..table.cell_formats[0].clone() };
+    table.cell_formats.push(format);
+    let other = table.cell_formats.len() as u32 - 1;
+    let made = patched_style(&mut table, other, &bold(true)).unwrap();
+    assert_ne!(table.cell_formats[made as usize].font_id, table.cell_formats[first as usize].font_id);
 }

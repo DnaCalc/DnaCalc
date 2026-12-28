@@ -19,6 +19,7 @@ use crate::coerce;
 use crate::kernel::{Exit, Site, Step};
 use crate::value::{CalcValue, CoreRef, WorksheetErrorCode};
 
+use calc_catalogue::aggregate::{MAX, MIN};
 use calc_catalogue::operators::arithmetic::{
     CODE, DIVIDE, ENTRIES as DECLARATIONS, MINUS, NEGATE, PERCENT, PLUS, POWER, TIMES, UNARY_PLUS,
 };
@@ -45,32 +46,41 @@ fn plus(
     binary(PLUS, arguments, services, Site::add)
 }
 
-/// The answer of `+`, `-`, `*` or `/` (the entry `id`) over two ordinary numbers, by the sites its
-/// kernel uses and without a call's preparation: most of a workbook's operations are these.
-/// `None` for any other entry, and wherever the kernel has a rule beyond that one site: a value
-/// that is no plain number, a number below the normal range, a divisor of 0, an answer that is
-/// below the normal range or not finite. The kernel then answers, as it does in every call.
-pub(crate) fn of_ordinary_numbers(id: FunctionId, arguments: &[CalcValue]) -> Option<CalcValue> {
+/// Whether [`of_ordinary_numbers`] can answer the entry `id` given `count` arguments.
+pub(crate) fn takes_ordinary_numbers(id: FunctionId, count: usize) -> bool {
+    match id {
+        PLUS | MINUS | TIMES | DIVIDE => count == 2,
+        NEGATE | PERCENT => count == 1,
+        MAX | MIN => count > 0,
+        _ => false,
+    }
+}
+
+/// The answer of an arithmetic operator other than `^`, of MAX or of MIN (the entry `id`) over
+/// ordinary numbers, by the sites its kernel uses and without a call's preparation: most of a
+/// workbook's operations are these. `None` for any other entry, and wherever the kernel has a rule
+/// beyond that one site: a number below the normal range or not finite, a divisor of 0, an answer
+/// that is either. The kernel then answers, as it does in every call.
+pub(crate) fn of_ordinary_numbers(id: FunctionId, arguments: &[f64]) -> Option<f64> {
     use crate::ported::excel_numeric as x87;
-    let operation = match id {
-        PLUS => x87::excel_x87_add,
-        MINUS => x87::excel_x87_sub,
-        TIMES => x87::excel_x87_mul,
-        DIVIDE => x87::excel_x87_div,
-        _ => return None,
-    };
-    let [a, b] = arguments else { return None };
-    let ordinary = |value: &CalcValue| {
-        let number = value.as_number().filter(|_| value.is_plain())?;
-        (number == 0.0 || number.is_normal()).then_some(number)
-    };
-    let (a, b) = (ordinary(a)?, ordinary(b)?);
-    if id == DIVIDE && b == 0.0 {
+    let ordinary = |number: f64| number == 0.0 || number.is_normal();
+    if !arguments.iter().all(|&number| ordinary(number)) {
         return None;
     }
-    let answer = operation(a, b);
+    let answer = match (id, arguments) {
+        (PLUS, &[a, b]) => x87::excel_x87_add(a, b),
+        (MINUS, &[a, b]) => x87::excel_x87_sub(a, b),
+        (TIMES, &[a, b]) => x87::excel_x87_mul(a, b),
+        (DIVIDE, &[a, b]) if b != 0.0 => x87::excel_x87_div(a, b),
+        (PERCENT, &[a]) => x87::excel_x87_div(a, 100.0),
+        (NEGATE, &[a]) => -a,
+        // The first of equal ones, which are the same number.
+        (MAX, _) => arguments.iter().copied().reduce(|best, number| if number > best { number } else { best })?,
+        (MIN, _) => arguments.iter().copied().reduce(|best, number| if number < best { number } else { best })?,
+        _ => return None,
+    };
     // A zero is +0, and so is the sum of it and +0.
-    (answer == 0.0 || answer.is_normal()).then(|| CalcValue::number(answer + 0.0))
+    ordinary(answer).then_some(answer + 0.0)
 }
 
 fn is_text(value: &CalcValue) -> bool {

@@ -24,6 +24,7 @@
 //! | circular | interest on the average balance, with iteration on | changes the rate, reads the result |
 //! | cells | next to no formulas | writes and reads 200 cells one by one |
 //! | entry | the ledger's rows | enters a formula anew, reads it |
+//! | manual | the sparse workbook under manual calculation, with one input changed | enters 25 formulas one by one, as a macro does, calculates, reads them |
 //! | udf | order lines priced by a macro's functions, one of cells and one of a range | changes a rate, reads the totals |
 //! | macro | a macro that runs scenarios over a cashflow: writes, calculates, reads, keeps | runs the macro |
 //! | events | a workbook whose macros watch every change and calculation | changes one line, reads what they noted |
@@ -422,6 +423,18 @@ fn sparse(rows: u32) -> Model {
     }
 }
 
+/// Under manual calculation Excel calculates each formula as it is entered, and nothing else.
+fn manual(rows: u32) -> Model {
+    let mut model = sparse(rows);
+    let mut each = vec![json!(["ramp", format!("Rows!A{}", rows / 3), 100, 1, 900])];
+    for row in 1..=25u32 {
+        each.push(json!(["enter", format!("Rows!H{row}"), format!("=E{row}+A{row}*{{i}}+SUM(C{row}:D{})", row + 5), 50]));
+    }
+    each.extend([json!(["calculate"]), json!(["read", "Rows!H1:H25"])]);
+    model.drive = json!({"repeat": 40, "setup": [["manual", true]], "each": each});
+    model
+}
+
 fn chain(rows: u32) -> Model {
     let mut s = Filling::default();
     s.number(1, 3, 1000.0);
@@ -756,7 +769,7 @@ End Sub
 type Make = fn(u32) -> Model;
 
 /// Each model with its sizes: small, middle and large. A size of 0 is left out.
-const MODELS: [(&str, Make, [u32; 3]); 23] = [
+const MODELS: [(&str, Make, [u32; 3]); 24] = [
     ("loan", |_| loan(), [1, 0, 0]),
     ("cashflow", |n| cashflow(n, 120), [1, 8, 60]),
     ("ledger", |n| ledger(n, false), [1_000, 20_000, 200_000]),
@@ -773,6 +786,7 @@ const MODELS: [(&str, Make, [u32; 3]); 23] = [
     ("circular", circular, [10, 0, 0]),
     ("cells", |_| cells(), [1, 0, 0]),
     ("entry", |_| entry(), [1, 0, 0]),
+    ("manual", manual, [1_000, 20_000, 200_000]),
     ("udf", udf, [200, 5_000, 50_000]),
     ("macro", scenarios, [1, 8, 0]),
     ("events", events, [200, 20_000, 0]),

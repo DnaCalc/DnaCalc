@@ -1,30 +1,40 @@
 # Keep a small holiday budget as a notebook, starting from an empty workbook
 view Notebook
-click "Blank notebook"
-say A title first, as in any notebook.
-click "Add Markdown"
+expect focus "Formula"
+say The first cell is open. A result shows under it while it is typed.
+type "=SEQUENCE(10)"
+expect "10 rows"
+press Shift+Enter
+expect no "10 rows"
+say The result stands under its formula, and the next cell is open.
+expect focus "Formula"
+press Escape
+press D
+press D
+say Now the budget: a title first, as in any notebook.
+press Enter
+press Escape
+press M
 expect focus "Markdown"
 type "# Holiday budget\nTwo weeks in **June**, four people."
 press Ctrl+Enter
 expect "Holiday budget"
 expect no "**"
-say Then the numbers, each with a name. Shift+Enter keeps one and starts the next.
-click "New formula"
+say Then the numbers, each with a name. Shift+Enter runs one and opens the next.
+press B
+press Enter
 expect focus "Formula"
 type "Flights = 4*850"
 press Shift+Enter
 expect "3400"
 expect focus "Formula"
 type "Car = 2*199"
-press Enter
+press Shift+Enter
 expect "398"
-say Work from the keyboard: a formula below, then a note below that.
-press B
-press Enter
-expect focus "Formula"
 type "Total = Flights + Car"
-press Enter
+press Ctrl+Enter
 expect "3798"
+say Work from the keyboard: a note below that.
 press B
 press M
 press Enter

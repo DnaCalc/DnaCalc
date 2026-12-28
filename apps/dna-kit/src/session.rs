@@ -80,6 +80,14 @@ impl DraftInsertion {
             && session.edit().is_some_and(|edit| edit.at == self.at)
     }
 
+    /// The cell, its draft and what is selected there.
+    pub(crate) fn place(&self, session: Session) -> Option<(Key, String, (usize, usize))> {
+        let text = session.edit().filter(|_| self.current(session))?.text;
+        let end = text.encode_utf16().count();
+        let bounds = self.editor.as_ref().map_or((end, end), |selection| selection.bounds);
+        Some((self.at, text, (bounds.0.min(end), bounds.1.min(end))))
+    }
+
     pub(crate) fn insert(self, session: Session, value: &str) -> Result<(), String> {
         let edit = session.edit().filter(|_| self.current(session))
             .ok_or("The formula draft changed. Reopen Paste Name.")?;
@@ -1651,8 +1659,33 @@ impl Session {
             at: self.edit()?.at,
             view: self.view(),
             revision: self.draft_revision(),
-            editor: self.inner().editor_selection.borrow().clone(),
+            editor: self.inner().editor_selection.borrow().clone().or_else(|| self.editor_caret()),
         })
+    }
+
+    /// Where the caret stands in the editor, for a command that a button starts and not a key. The field keeps its
+    /// caret while a dialog has the keyboard.
+    fn editor_caret(self) -> Option<EditorSelection> {
+        use leptos::wasm_bindgen::JsCast;
+        let field = move || self.editor_on_page()?.dyn_into::<leptos::web_sys::HtmlTextAreaElement>().ok();
+        let at = field()?;
+        let bounds = (at.selection_start().ok()?? as usize, at.selection_end().ok()?? as usize);
+        Some(EditorSelection {
+            bounds,
+            place: Rc::new(move |(start, end)| {
+                let Some(field) = field() else { return };
+                if let Some(text) = self.draft_ahead_of(&field.value()) {
+                    field.set_value(&text);
+                }
+                let _ = field.set_selection_range(start as u32, end as u32);
+            }),
+        })
+    }
+
+    /// The draft's text when an editor still holds `shown`. A caret can be placed in the new text only, and at once: a frame
+    /// later the next letters may be in it, and the caret would go back before them (Firefox, "North", Alt+Enter, "South").
+    pub fn draft_ahead_of(self, shown: &str) -> Option<String> {
+        self.peek(|client| client.edit().map(|edit| edit.text.clone())).filter(|text| text != shown)
     }
 
     /// Rewrite the draft at the editor's UTF-16 selection, or at its end when invoked without an editor.
@@ -1791,6 +1824,12 @@ impl Session {
         } else {
             self.update(Client::cancel);
         }
+    }
+
+    /// Ends the draft for a dialog that has its text.
+    pub(crate) fn drop_draft(self) {
+        self.inner().opening.take();
+        self.update(Client::cancel);
     }
 
     pub fn commit_edit(self) {

@@ -249,9 +249,15 @@ pub struct PastePlan {
     named: GridArea,
     replaces: u64,
     select_target: bool,
+    /// The cells of this workbook whose formulas the paste copies.
+    copied: Option<crate::copy::Copied>,
     edits: Vec<CellEdit>,
 }
 impl PastePlan {
+    /// What the pasted formulas show until they are calculated, under Manual calculation.
+    pub(crate) fn copied(&self) -> Option<crate::copy::Copied> {
+        self.copied
+    }
     /// Select the destination as part of this paste's undoable transaction.
     pub fn with_target_selection(mut self) -> Self {
         self.select_target = true;
@@ -797,6 +803,12 @@ fn prepare_paste_plan(
         _ => None,
     };
     let mut named = None;
+    let from = match &source {
+        PasteSource::Snapshot { snapshot, cut: false } if snapshot.is_of(host) => Some((snapshot.area(), None)),
+        PasteSource::Fill { from, .. } => Some((*from, Some(from.first()))),
+        _ => None,
+    };
+    let from = from.filter(|_| matches!(mode.base(), PasteMode::All | PasteMode::Formulas));
     let (edits, target) = match source {
         PasteSource::Snapshot { snapshot, cut } => {
             if cut && mode.base() != PasteMode::All {
@@ -916,6 +928,11 @@ fn prepare_paste_plan(
         named: named.unwrap_or(target),
         replaces,
         select_target: false,
+        copied: from.map(|(from, start)| crate::copy::Copied {
+            from,
+            start: start.unwrap_or(target.first()),
+            transposed: transpose,
+        }),
         edits,
     })
 }

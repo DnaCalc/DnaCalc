@@ -747,8 +747,8 @@ pub(crate) fn append(
         };
         for mut rule in copies {
             rule.authored = true;
-            if merging {
-                // The translated source rule goes first (Excel ww22).
+            if merging || !cut {
+                // The translated source rule goes first (Excel ww22; 16.0.20729 for every paste).
                 rule.priority = rule.priority.saturating_sub(1 << 20);
             }
             rule = calc_doc::copied_conditional_source(&rule)
@@ -1170,39 +1170,41 @@ fn append_notes(
     }
     Ok(())
 }
-/// Apply one validated row permutation to authored metadata, using the same immutable source
-/// as the cell snapshots. Metadata is replaced once, never independently for each copied row.
-pub(crate) fn permute_rows(
+/// What else goes along when a sort moves the cells of `data`: the looks of parts of texts, notes, links and the objects
+/// that stand on one row (on one column in a sort `across`). `lines` says where each row or column goes. Conditional
+/// rules, validation rules and borders stay where they are (Excel 16.0.20729).
+pub(crate) fn permute_lines(
     host: &HostState,
     data: GridArea,
-    rows: &BTreeMap<u32, u32>,
+    lines: &BTreeMap<u32, u32>,
+    across: bool,
     edits: &mut Vec<CellEdit>,
 ) -> Result<(), CopyRefusal> {
-    if rows.iter().all(|(source, target)| source == target) {
+    if lines.iter().all(|(source, target)| source == target) {
         return Ok(());
     }
     let sheet = data.sheet();
+    let line = |at: CellKey| if across { at.column() } else { at.row() };
+    let on = |at: CellKey, line: u32| {
+        if across { CellKey::new(sheet, at.row(), line) } else { CellKey::new(sheet, line, at.column()) }.expect("a cell of the sorted range")
+    };
+    let moved = |at: CellKey| {
+        if !data.contains(at) {
+            return Ok(at);
+        }
+        lines.get(&line(at)).map(|to| on(at, *to)).ok_or_else(|| refusal("The sort permutation omits a row or column"))
+    };
     let sources = host.model().definitions().text_sources();
-    let mut moved = BTreeMap::new();
+    let mut texts = BTreeMap::new();
     for (at, source) in sources {
-        let target = if data.contains(*at) {
-            CellKey::new(sheet, rows[&at.row()], at.column()).unwrap()
-        } else {
-            *at
-        };
-        moved.insert(target, source.clone());
+        texts.insert(moved(*at)?, source.clone());
     }
-    if &moved != sources {
-        edits.push(CellEdit::TextSources(moved));
+    if &texts != sources {
+        edits.push(CellEdit::TextSources(texts));
     }
     let mut notes = host.model().definitions().review_notes(sheet).to_vec();
     for note in &mut notes {
-        if data.contains(note.at) {
-            let row = *rows
-                .get(&note.at.row())
-                .ok_or_else(|| refusal("The sort permutation omits a note row"))?;
-            note.at = CellKey::new(sheet, row, note.at.column()).unwrap();
-        }
+        note.at = moved(note.at)?;
     }
     if notes != host.model().definitions().review_notes(sheet) {
         host.loaded()
@@ -1214,22 +1216,16 @@ pub(crate) fn permute_rows(
     let mut fragments = 0usize;
     for link in host.model().definitions().review_links(sheet) {
         let mut target = subtract(link.area, data);
-        if let Some(intersection) = link.area.intersection(data) {
-            fragments = fragments.saturating_add(intersection.row_count() as usize);
+        if let Some(part) = link.area.intersection(data) {
+            let (first, last) = (line(part.first()), line(part.last()));
+            fragments = fragments.saturating_add((last - first + 1) as usize);
             if fragments > crate::COPY_LIMIT as usize {
                 return Err(refusal("Too many sorted hyperlink fragments (dc-971p)"));
             }
-            for source in intersection.first().row()..=intersection.last().row() {
-                let row = *rows
-                    .get(&source)
-                    .ok_or_else(|| refusal("The sort omits a hyperlink row"))?;
-                target.push(
-                    GridArea::new(
-                        CellKey::new(sheet, row, intersection.first().column()).unwrap(),
-                        CellKey::new(sheet, row, intersection.last().column()).unwrap(),
-                    )
-                    .unwrap(),
-                );
+            for source in first..=last {
+                let from = moved(on(part.first(), source))?;
+                let to = moved(on(part.last(), source))?;
+                target.push(GridArea::new(from, to).expect("one row or column of the sorted range"));
             }
         }
         for area in merge(target) {
@@ -1247,97 +1243,16 @@ pub(crate) fn permute_rows(
             .map_err(|_| refusal("The original hyperlinks cannot follow this sort (dc-971p)"))?;
         edits.push(CellEdit::ReviewLinks { sheet, links });
     }
-    permute_conditional_rows(host, data, rows, edits)?;
-    let mut rules = Vec::new();
-    let mut fragments = 0usize;
-    for original in host.model().definitions().validations(sheet) {
-        // Keep the inherited prompt-only source refusal. This increment moves active rules;
-        // a type=none record has no condition whose relative origin can be checked here.
-        if original.kind == "none" {
-            return Err(refusal(
-                "Sorting prompt-only validation records is unavailable (dc-971p)",
-            ));
-        }
-        if !calc_doc::validation_movement_supported(original) {
-            return Err(refusal(
-                "Sorting unread validation source fields is unavailable (dc-971p)",
-            ));
-        }
-        let original_areas = areas(original, sheet);
-        let Some(origin) = original_areas.first().map(|a| a.first()) else {
-            return Err(refusal("A validation rule has no complete range (dc-971p)"));
-        };
-        let mut target = Vec::new();
-        for area in &original_areas {
-            target.extend(subtract(*area, data));
-            if let Some(intersection) = area.intersection(data) {
-                fragments = fragments.saturating_add(intersection.row_count() as usize);
-                if fragments > crate::COPY_LIMIT as usize {
-                    return Err(refusal(
-                        "This sort would produce too many validation row fragments (dc-971p)",
-                    ));
-                }
-                for source in intersection.first().row()..=intersection.last().row() {
-                    let row = *rows
-                        .get(&source)
-                        .ok_or_else(|| refusal("The sort permutation omits a validation row"))?;
-                    target.push(
-                        GridArea::new(
-                            CellKey::new(sheet, row, intersection.first().column()).unwrap(),
-                            CellKey::new(sheet, row, intersection.last().column()).unwrap(),
-                        )
-                        .unwrap(),
-                    );
-                }
-            }
-        }
-        let target = merge(target);
-        if target == original_areas {
-            rules.push(original.clone());
-            continue;
-        }
-        let mut rule = original.clone();
-        let to = target
-            .first()
-            .ok_or_else(|| refusal("A sorted validation rule lost all ranges"))?
-            .first();
-        rule.areas = tuples(&target);
-        valid_texts(&mut rule, |f| {
-            let text = relocate(host.model(), f, origin, to)?;
-            // The rule's first cell now stands so near the edge that a reference has no cell to name there.
-            if text.matches("#REF!").count() > f.matches("#REF!").count() {
-                return Err(refusal("A data-validation reference would be lost by sorting (dc-971p)"));
-            }
-            Ok(text)
-        })?;
-        rules.push(rule);
-    }
-    if rules != host.model().definitions().validations(sheet) {
-        edits.push(CellEdit::Validations { sheet, rules });
-    }
+    edits.extend(crate::shift::sorted_objects(host, data, lines, across).map_err(CopyRefusal::Chart)?);
     Ok(())
 }
 
-/// A sort of `data` leaves such a rule as it is: on every range it has, each row stays one of its rows. Of the others
-/// only those can follow their rows that look at one cell at a time.
-fn holds_every_row(rule: &calc_doc_model::ConditionalRuleSource, data: GridArea) -> bool {
-    rule.areas
-        .iter()
-        .filter_map(|area| area.intersection(data))
-        .all(|part| part.row_count() == data.row_count())
-}
-
-/// Whether every conditional rule of the sheet is one a sort of `data` can keep right.
-pub(crate) fn conditional_sort_supported(
+/// Whether every conditional rule of the sheet looks at one cell at a time and can be read in full.
+pub(crate) fn pointwise_rules_only(
     host: &HostState,
     sheet: calc_value::SheetId,
-    data: Option<GridArea>,
 ) -> bool {
     for rule in host.model().definitions().conditional_rules(sheet) {
-        // Its formulas count from each cell, so a rule on every row of `data`, or on none, reads the same after a sort.
-        if data.is_some_and(|data| holds_every_row(rule, data)) {
-            continue;
-        }
         if !rule.threshold_formulas.is_empty()
             || rule.areas.iter().any(|a| a.sheet() != sheet)
         {
@@ -1437,7 +1352,7 @@ pub(crate) fn conditional_sort_supported(
             )) else {
                 return false;
             };
-            if !crate::actions::sort_formula_references_supported(host, &formula, origin, true)
+            if !crate::actions::rule_references_supported(host, &formula, origin)
                 || calc_engine::relocate_formula_losslessly(host.model(), &formula, origin, origin)
                     .is_none()
             {
@@ -1446,74 +1361,4 @@ pub(crate) fn conditional_sort_supported(
         }
     }
     true
-}
-fn permute_conditional_rows(
-    host: &HostState,
-    data: GridArea,
-    rows: &BTreeMap<u32, u32>,
-    edits: &mut Vec<CellEdit>,
-) -> Result<(), CopyRefusal> {
-    let original = host.model().definitions().conditional_rules(data.sheet());
-    if original.is_empty()
-        || !original
-            .iter()
-            .any(|r| r.areas.iter().any(|a| a.intersection(data).is_some()))
-    {
-        return Ok(());
-    }
-    if !conditional_sort_supported(host, data.sheet(), Some(data)) {
-        return Err(refusal(
-            "Sorting unread or statistical conditional rules is unavailable (dc-971p)",
-        ));
-    }
-    let lost = || refusal("A conditional-format reference would be lost by sorting (dc-971p)");
-    let mut rules = original.to_vec();
-    let mut fragments = 0usize;
-    for rule in rules.iter_mut().filter(|rule| !holds_every_row(rule, data)) {
-        let origin = rule.origin().ok_or_else(lost)?;
-        let mut areas = Vec::new();
-        // The first and the last row that a part of the rule moves to: a formula that keeps its references there keeps
-        // them between.
-        let mut ends: [Option<CellKey>; 2] = [None; 2];
-        for area in &rule.areas {
-            areas.extend(subtract(*area, data));
-            let Some(part) = area.intersection(data) else { continue };
-            for source in part.first().row()..=part.last().row() {
-                let row = *rows
-                    .get(&source)
-                    .ok_or_else(|| refusal("The sort permutation omits a conditional-format row"))?;
-                let first = CellKey::new(data.sheet(), row, part.first().column()).unwrap();
-                areas.push(GridArea::new(first, CellKey::new(data.sheet(), row, part.last().column()).unwrap()).unwrap());
-                if ends[0].is_none_or(|end| row < end.row()) {
-                    ends[0] = Some(first);
-                }
-                if ends[1].is_none_or(|end| row > end.row()) {
-                    ends[1] = Some(first);
-                }
-            }
-            fragments = fragments.saturating_add(areas.len());
-            if fragments > crate::COPY_LIMIT as usize {
-                return Err(refusal("This sort would produce too many conditional-format fragments (dc-971p)"));
-            }
-        }
-        rule.areas = merge(areas);
-        rule.authored = true;
-        let at = rule.origin().ok_or_else(lost)?;
-        rule_texts(rule, |text| {
-            let formula = FormulaText::new(ExcelText::from_utf16_code_units(text.encode_utf16().collect()))
-                .map_err(|_| CopyRefusal::Unrelocatable { at: origin })?;
-            let moved = |to| calc_engine::relocate_formula_losslessly(host.model(), &formula, origin, to).ok_or_else(lost);
-            for end in ends.into_iter().flatten() {
-                moved(end)?;
-            }
-            Ok(moved(at)?.text().to_string_lossy())
-        })?;
-    }
-    if rules != original {
-        edits.push(CellEdit::ConditionalRules {
-            sheet: data.sheet(),
-            rules,
-        });
-    }
-    Ok(())
 }

@@ -498,6 +498,9 @@ pub struct ChartView {
     /// clockwise), by the same keys.
     pub element_paint: std::collections::BTreeMap<String, PaintView>,
     pub element_turn: std::collections::BTreeMap<String, i32>,
+    /// The number formats of the value axes that have none of their own, by the axis: they write numbers as the first
+    /// cell of their first series does (Excel 16.0.20729).
+    pub linked_formats: std::collections::BTreeMap<u32, String>,
     /// Where someone put an element ([`calc_doc_model::Chart::element_place`]).
     pub element_place: std::collections::BTreeMap<String, calc_doc_model::ChartPlace>,
     /// The entries the legend leaves out, by their number.
@@ -1168,6 +1171,10 @@ impl HostState {
                     .collect(),
                 element_paint: chart.element_paint.iter().map(|(key, paint)| (key.clone(), painted(paint))).collect(),
                 element_turn: chart.element_turn.clone(),
+                linked_formats: chart.axes.iter()
+                    .filter(|axis| axis.kind == "valAx" && axis.number_format.is_none())
+                    .filter_map(|axis| Some((axis.id, self.source_format(chart, axis.id, origin)?)))
+                    .collect(),
                 element_place: chart.element_place.clone(),
                 legend_hidden: chart.legend_hidden.clone(),
                 body_font: self.theme_typeface(None),
@@ -1215,6 +1222,20 @@ impl HostState {
             });
         }
         (views, unread)
+    }
+
+    /// The number format of the cells that the value axis `axis` stands for, where it says more than General.
+    fn source_format(&self, chart: &calc_doc_model::Chart, axis: u32, origin: CellKey) -> Option<String> {
+        let formula = chart.plots.iter()
+            .filter(|plot| plot.axis_ids.contains(&axis) && plot.grouping.as_deref() != Some("percentStacked"))
+            .find_map(|plot| {
+                // The horizontal axis of points shows their x.
+                let of_x = matches!(plot.kind.as_str(), "scatterChart" | "bubbleChart") && plot.axis_ids.first() == Some(&axis);
+                plot.series.iter().filter(|series| !series.filtered)
+                    .find_map(|series| (if of_x { &series.categories } else { &series.values }).as_ref()?.formula.as_deref())
+            })?;
+        let code = self.number_format(self.chart_areas(formula, origin).first()?.first())?;
+        (!code.eq_ignore_ascii_case("general")).then(|| code.to_owned())
     }
 
     /// What a chart's series were made from (dc-piw0.11 Q22): whether they run along rows, and the
@@ -1372,9 +1393,10 @@ impl HostState {
             .name
             .as_ref()
             .map(|data| self.data_values(data, origin).0)
-            .and_then(|names| names.into_iter().flatten().next())
-            .map(|value| self.source_text(series.name.as_ref(), origin, &value))
-            .unwrap_or_else(|| format!("Series{}", place as u64 + 1))
+            // The texts of several cells stand beside each other (Excel 16.0.20729).
+            .map(|names| names.iter().flatten().map(|value| self.source_text(series.name.as_ref(), origin, value)).collect::<Vec<_>>())
+            .filter(|names| !names.is_empty())
+            .map_or_else(|| format!("Series{}", place as u64 + 1), |names| names.join(" "))
     }
 
     /// The text of the cell that a series' name, a label or a title reads: a number under a number format shows as the cell shows it (Q22:
@@ -2223,11 +2245,9 @@ pub(crate) fn put_series(
         }
     });
     let origin = CellKey::new(sheet, 1, 1).unwrap();
-    let range = |text: &str, numeric: bool, single: bool| {
-        range_data(host, origin, text, numeric, single)
-    };
+    let range = |text: &str, numeric: bool| range_data(host, origin, text, numeric, false);
     let source_data = |source: crate::ChartSeriesSource, numeric| match source {
-        crate::ChartSeriesSource::Reference(text) => range(&text, numeric, false),
+        crate::ChartSeriesSource::Reference(text) => range(&text, numeric),
         crate::ChartSeriesSource::Literal(data) => {
             if data.formula.is_some()
                 || data.cache.is_empty()
@@ -2253,7 +2273,8 @@ pub(crate) fn put_series(
         changed.name = if text.is_empty() {
             None
         } else if text.starts_with('=') {
-            Some(range(&text, false, true)?)
+            // A name may stand in several cells.
+            Some(range(&text, false)?)
         } else {
             Some(ChartData {
                 cache: vec![Some(text)],
@@ -2264,17 +2285,26 @@ pub(crate) fn put_series(
     if let Some(source) = categories {
         let next = match source {
             crate::ChartSeriesSource::Reference(text) if text.trim().is_empty() => None,
-            source => Some(source_data(source, matches!(p.kind.as_str(), "scatterChart" | "bubbleChart"))?),
+            source => {
+                // X values may be texts, which then count 1, 2, 3 (Excel 16.0.20729).
+                let texts = matches!(&source, crate::ChartSeriesSource::Literal(data) if !data.numeric);
+                Some(source_data(source, matches!(p.kind.as_str(), "scatterChart" | "bubbleChart") && !texts)?)
+            }
         };
         if next.as_ref().map(|data| &data.formula) != changed.categories.as_ref().map(|data| &data.formula) {
             changed.outer_levels = Vec::new();
         }
         changed.categories = next;
     }
+    let no_values = values.is_none();
     if let Some(source) = values {
-        changed.values = Some(source_data(source, true)?);
+        changed.values = match source {
+            // A macro may take the values away, `Values = ""`, and its new series has none (Excel 16.0.20729).
+            crate::ChartSeriesSource::Literal(data) if data.formula.is_none() && data.cache.is_empty() => None,
+            source => Some(source_data(source, true)?),
+        };
     }
-    if changed.values.is_none() {
+    if no_values && position.is_none() {
         return Err("Choose a values range for the new series (dc-zjsg)".into());
     }
     if p.kind == "bubbleChart" && changed.bubble_sizes.is_none() {
@@ -2638,7 +2668,8 @@ pub fn fitted_scale(
         min = max - automatic_span;
     }
     if maximum.is_none() && max <= min {
-        max = min + automatic_span;
+        // A lowest value of 3 above all values makes an axis to 6 (Excel 16.0.20729).
+        max = min + if min > 0. { min } else { automatic_span };
     }
     let span = max - min;
     if !span.is_finite() || span <= 0. {
@@ -3084,6 +3115,10 @@ pub fn combination_supported(chart: &ChartView) -> bool {
     }
     sides.len() == chart.axes.len() / 2
 }
+/// What the axis of a chart without a value shows: the same as a chart of nothing and one, which is up to 1.2 (Excel
+/// 16.0.20729).
+const NO_VALUES: (f64, f64) = (0., 1.);
+
 /// Plots sharing a value axis share its data extent as well as its authored properties.
 pub fn category_scale(chart: &ChartView, plot: &PlotView) -> Result<ChartScale, String> {
     if !axes_associated(chart) {
@@ -3117,7 +3152,7 @@ pub fn category_scale(chart: &ChartView, plot: &PlotView) -> Result<ChartScale, 
         }
         extent = Some(extent.map_or((low, high), |(a, b)| (a.min(low), b.max(high))));
     }
-    let (low, high) = extent.unwrap_or((0., 0.));
+    let (low, high) = extent.unwrap_or(NO_VALUES);
     let font = axis_font(chart, axis.id);
     let kind = sharing().next().map_or(&plot.kind, |p| &p.kind);
     fitted_scale(
@@ -3182,7 +3217,7 @@ pub fn scatter_scale(chart: &ChartView, plots: &[&PlotView], axis: &ChartAxis) -
         .filter(|y| y.is_finite())
         .map(|y| (y, y))
         .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
-        .unwrap_or((0., 0.));
+        .unwrap_or(NO_VALUES);
     let fit = AxisFit::for_plot(&ChartKind::Line, chart.size, axis_font(chart, axis.id));
     fitted_scale(low, high, Some(axis), Some(fit))
 }
@@ -3264,9 +3299,7 @@ pub fn axis_scale(
     part: &str,
     axis_id: u32,
 ) -> Result<ChartScale, String> {
-    let view = host
-        .chart_view_by_part(sheet, part, false)
-        .ok_or("The chart cannot be read")?;
+    let view = view_with_axes(host, sheet, part)?;
     let axis = view
         .axes
         .iter()
@@ -3276,18 +3309,19 @@ pub fn axis_scale(
     axis_view_scale(host, sheet, part, &axis)
 }
 
+/// The chart `part`, hidden or not, also where none of its series can be drawn now: its axes are there all the same.
+fn view_with_axes(host: &HostState, sheet: SheetId, part: &str) -> Result<ChartView, String> {
+    let view = host.chart_view_by_part(sheet, part, false).or_else(|| host.chart_view_by_part(sheet, part, true));
+    view.ok_or_else(|| "The chart cannot be read".into())
+}
+
 fn axis_view_scale(
     host: &HostState,
     sheet: SheetId,
     part: &str,
     axis: &calc_doc_model::ChartAxis,
 ) -> Result<ChartScale, String> {
-    let mut view = host
-        .charts(sheet)
-        .0
-        .into_iter()
-        .find(|v| v.part == part)
-        .ok_or("The chart cannot be read")?;
+    let mut view = view_with_axes(host, sheet, part)?;
     *view
         .axes
         .iter_mut()
@@ -3758,7 +3792,7 @@ fn range_data(
         || (area.row_count() > 1 && area.column_count() > 1)
         || (single && count != 1)
     {
-        return Err("Chart ranges must be one row or column with at most 32,767 cells; a name reference must be one cell (dc-zjsg)".into());
+        return Err("Chart ranges must be one row or column with at most 32,767 cells; a title reference must be one cell (dc-zjsg)".into());
     }
     // Canonical absolute references keep edits independent of the selected cell.
     Ok(ChartData {

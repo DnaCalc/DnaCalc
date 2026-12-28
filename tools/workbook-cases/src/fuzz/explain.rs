@@ -505,6 +505,9 @@ fn operate(sign: &str, a: &Val, b: &Val) -> Option<Val> {
             ("=" | "<>", Text(x), Text(y)) => {
                 if x.eq_ignore_ascii_case(y) {
                     std::cmp::Ordering::Equal
+                } else if !(x.is_ascii() && y.is_ascii()) {
+                    // Letters with marks, final sigma and characters without width are equal to others in a language.
+                    return None;
                 } else {
                     std::cmp::Ordering::Less
                 }
@@ -524,6 +527,10 @@ fn operate(sign: &str, a: &Val, b: &Val) -> Option<Val> {
         (Ok(a), Ok(b)) => (a, b),
         (Err(error), _) | (_, Err(error)) => return Some(error),
     };
+    // A sum of nearly nothing is 0 in the last step of a formula and not within it.
+    if sign == "+" && close(a, -b) || sign == "-" && close(a, b) {
+        return None;
+    }
     let result = match sign {
         "+" => a + b,
         "-" => a - b,
@@ -878,6 +885,7 @@ impl Eval<'_> {
             let same = match (wanted, value) {
                 (Number(a), Number(b)) if close(*a, *b) => return None,
                 (Number(a), Number(b)) => a == b,
+                (Text(a), Text(b)) if !(a.is_ascii() && b.is_ascii()) && a != b => return None,
                 (Text(a), Text(b)) => a.eq_ignore_ascii_case(b),
                 (Logical(a), Logical(b)) => a == b,
                 _ => false,
@@ -1483,6 +1491,9 @@ pub(crate) fn settled(state: &State) -> bool {
     // The cells on a circle are left out one by one.
     (!state.circular
         || !state.circle.is_empty()
+            // While circles are iterated a formula before the circle shows what the pass before the last one gave
+            // (Excel 20729, engine cases array-own-cells-iterated and circle-spill-readers).
+            && !state.iterates
             && !(sheets.iter().flat_map(|sheet| sheet.cells.values())).any(refused))
         && !state.displayed_precision
         && state.trouble.is_none()

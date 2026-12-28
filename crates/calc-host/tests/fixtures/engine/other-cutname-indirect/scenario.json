@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-cutname-indirect",
+  "shape": [
+    "cutname"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1683-L1726",
+    "section": "Cross-sheet cuts and local names",
+    "statement": "For a cut between sheets, DNA Calc checks the text of moved formulas for names local to the source sheet. It skips names already defined locally at the destination."
+  },
+  "description": "Use the text as the address in INDIRECT. Check the moved formula and two unqualified readers.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "B1": "=INDIRECT(\"UnitPrice\")"
+        }
+      },
+      {
+        "name": "Out",
+        "cells": {
+          "C1": "=UnitPrice"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Grid!UnitPrice",
+        "refers_to": "=Grid!$A$1"
+      }
+    ]
+  },
+  "steps": [
+    ["cut","Grid!B1","Out!B1"],
+    ["formula","Out!D1","=UnitPrice"],
+    ["set","Grid!A1",11],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,324 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "own-cell-left-out",
+ "shape": [
+  "own"
+ ],
+ "description": "A range that holds the formula, whose row the condition leaves out: the functions the 64 cases of 27 December did not ask, a tested range that holds it, a second circle through another cell, and lookups that stop before it. Iteration is off.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Max",
+    "cells": {
+     "A1": "in",
+     "A2": "in",
+     "A3": "out",
+     "B1": 2,
+     "B2": 4,
+     "B3": "=MAXIFS(B1:B3,A1:A3,\"in\")",
+     "C1": "=B3+10",
+     "D1": 1,
+     "D2": 1,
+     "D3": 0
+    }
+   },
+   {
+    "name": "Min",
+    "cells": {
+     "A1": "in",
+     "A2": "in",
+     "A3": "out",
+     "B1": 2,
+     "B2": 4,
+     "B3": "=MINIFS(B1:B3,A1:A3,\"in\")",
+     "C1": "=B3+10",
+     "D1": 1,
+     "D2": 1,
+     "D3": 0
+    }
+   },
+   {
+    "name": "Second",
+    "cells": {
+     "A1": "in",
+     "A2": "in",
+     "A3": "out",
+     "B1": 2,
+     "B2": 4,
+     "B3": "=SUMIFS(D1:D3,A1:A3,\"in\",B1:B3,\">1\")",
+     "C1": "=B3+10",
+     "D1": 1,
+     "D2": 1,
+     "D3": 0
+    }
+   },
+   {
+    "name": "SecondCount",
+    "cells": {
+     "A1": "in",
+     "A2": "in",
+     "A3": "out",
+     "B1": 2,
+     "B2": 4,
+     "B3": "=COUNTIFS(A1:A3,\"in\",B1:B3,\">1\")",
+     "C1": "=B3+10",
+     "D1": 1,
+     "D2": 1,
+     "D3": 0
+    }
+   },
+   {
+    "name": "First",
+    "cells": {
+     "A1": "in",
+     "A2": "in",
+     "A3": "out",
+     "B1": 2,
+     "B2": 4,
+     "B3": "=COUNTIFS(B1:B3,\">1\",A1:A3,\"in\")",
+     "C1": "=B3+10",
+     "D1": 1,
+     "D2": 1,
+     "D3": 0
+    }
+   },
+   {
+    "name": "Tested",
+    "cells": {
+     "A1": "in",
+     "A2": "in",
+     "A3": "out",
+     "B1": 2,
+     "B2": 4,
+     "B3": "=SUMIF(B1:B3,\">1\",D1:D3)",
+     "C1": "=B3+10",
+     "D1": 1,
+     "D2": 1,
+     "D3": 0
+    }
+   },
+   {
+    "name": "Columns",
+    "cells": {
+     "A1": "in",
+     "A2": "in",
+     "A3": "out",
+     "B1": 2,
+     "B2": 4,
+     "B3": "=SUMIF(A:A,\"in\",B:B)",
+     "C1": "=B3+10",
+     "D1": 1,
+     "D2": 1,
+     "D3": 0
+    }
+   },
+   {
+    "name": "Two",
+    "cells": {
+     "A1": "in",
+     "A2": "in",
+     "A3": "out",
+     "B1": 2,
+     "B2": 4,
+     "B3": "=SUMIF(A1:A3,{\"in\";\"no\"},B1:B3)",
+     "C1": "=B3+10",
+     "D1": 1,
+     "D2": 1,
+     "D3": 0
+    }
+   },
+   {
+    "name": "Product",
+    "cells": {
+     "A1": "in",
+     "A2": "in",
+     "A3": "out",
+     "B1": 2,
+     "B2": 4,
+     "B3": "=SUMPRODUCT((A1:A3=\"in\")*B1:B3)",
+     "C1": "=B3+10",
+     "D1": 1,
+     "D2": 1,
+     "D3": 0
+    }
+   },
+   {
+    "name": "Lookup",
+    "cells": {
+     "A1": "in",
+     "A2": "in",
+     "A3": "out",
+     "B1": 2,
+     "B2": 4,
+     "B3": "=XLOOKUP(\"in\",A1:A3,B1:B3)",
+     "C1": "=B3+10",
+     "D1": 1,
+     "D2": 1,
+     "D3": 0
+    }
+   },
+   {
+    "name": "Index",
+    "cells": {
+     "A1": "in",
+     "A2": "in",
+     "A3": "out",
+     "B1": 2,
+     "B2": 4,
+     "B3": "=INDEX(B1:B3,MATCH(\"in\",A1:A3,0))",
+     "C1": "=B3+10",
+     "D1": 1,
+     "D2": 1,
+     "D3": 0
+    }
+   },
+   {
+    "name": "Vlook",
+    "cells": {
+     "A1": "in",
+     "A2": "in",
+     "A3": "out",
+     "B1": 2,
+     "B2": 4,
+     "B3": "=VLOOKUP(\"in\",A1:B3,2,FALSE)",
+     "C1": "=B3+10",
+     "D1": 1,
+     "D2": 1,
+     "D3": 0
+    }
+   },
+   {
+    "name": "Filter",
+    "cells": {
+     "A1": "in",
+     "A2": "in",
+     "A3": "out",
+     "B1": 2,
+     "B2": 4,
+     "B3": "=SUM(FILTER(B1:B3,A1:A3=\"in\"))",
+     "C1": "=B3+10",
+     "D1": 1,
+     "D2": 1,
+     "D3": 0
+    }
+   },
+   {
+    "name": "Other",
+    "cells": {
+     "A1": "in",
+     "A2": "in",
+     "A3": "out",
+     "B1": 2,
+     "B2": 4,
+     "B3": "=C1+1",
+     "C1": "=SUMIF(A1:A3,\"in\",B1:B3)",
+     "C2": "=C1+B3"
+    }
+   },
+   {
+    "name": "Base",
+    "cells": {
+     "A1": "k",
+     "B1": "v",
+     "A2": "in",
+     "A3": "in",
+     "A4": "out",
+     "B2": 2,
+     "B3": 4,
+     "B4": "=DSUM(A1:B4,2,D1:D2)",
+     "C1": "=B4+10",
+     "D1": "k",
+     "D2": "in"
+    }
+   }
+  ],
+  "iteration": [
+   false,
+   100,
+   0.001
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "Max!B1",
+   5
+  ],
+  [
+   "set",
+   "Min!B1",
+   5
+  ],
+  [
+   "set",
+   "Second!B1",
+   5
+  ],
+  [
+   "set",
+   "SecondCount!B1",
+   5
+  ],
+  [
+   "set",
+   "First!B1",
+   5
+  ],
+  [
+   "set",
+   "Tested!B1",
+   5
+  ],
+  [
+   "set",
+   "Columns!B1",
+   5
+  ],
+  [
+   "set",
+   "Two!B1",
+   5
+  ],
+  [
+   "set",
+   "Product!B1",
+   5
+  ],
+  [
+   "set",
+   "Lookup!B1",
+   5
+  ],
+  [
+   "set",
+   "Index!B1",
+   5
+  ],
+  [
+   "set",
+   "Vlook!B1",
+   5
+  ],
+  [
+   "set",
+   "Filter!B1",
+   5
+  ],
+  [
+   "set",
+   "Other!B1",
+   5
+  ],
+  [
+   "set",
+   "Base!B2",
+   5
+  ],
+  [
+   "calculate-full"
+  ],
+  [
+   "calculate-rebuild"
+  ]
+ ]
+}

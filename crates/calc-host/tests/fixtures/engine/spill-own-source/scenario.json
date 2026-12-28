@@ -1,0 +1,287 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "spill-own-source",
+ "shape": [
+  "spill"
+ ],
+ "description": "A formula at B3 whose result is a range that holds B3 or a cell it spills into: which positions give a numeric 0 without a spill, and which spill.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Whole",
+    "cells": {
+     "A1": "start",
+     "B1": "tail",
+     "A2": 9,
+     "C2": 4,
+     "E1": "=B3",
+     "E2": "=C3",
+     "E3": "=C4"
+    }
+   },
+   {
+    "name": "First",
+    "cells": {
+     "A1": "start",
+     "B1": "tail",
+     "A2": 9,
+     "C2": 4,
+     "E1": "=B3",
+     "E2": "=C3",
+     "E3": "=C4"
+    }
+   },
+   {
+    "name": "Last",
+    "cells": {
+     "A1": "start",
+     "B1": "tail",
+     "A2": 9,
+     "C2": 4,
+     "E1": "=B3",
+     "E2": "=C3",
+     "E3": "=C4"
+    }
+   },
+   {
+    "name": "Row",
+    "cells": {
+     "A1": "start",
+     "B1": "tail",
+     "A2": 9,
+     "C2": 4,
+     "E1": "=B3",
+     "E2": "=C3",
+     "E3": "=C4"
+    }
+   },
+   {
+    "name": "Column",
+    "cells": {
+     "A1": "start",
+     "B1": "tail",
+     "A2": 9,
+     "C2": 4,
+     "E1": "=B3",
+     "E2": "=C3",
+     "E3": "=C4"
+    }
+   },
+   {
+    "name": "Child",
+    "cells": {
+     "A1": "start",
+     "B1": "tail",
+     "A2": 9,
+     "C2": 4,
+     "E1": "=B3",
+     "E2": "=C3",
+     "E3": "=C4"
+    }
+   },
+   {
+    "name": "ChildLow",
+    "cells": {
+     "A1": "start",
+     "B1": "tail",
+     "A2": 9,
+     "C2": 4,
+     "E1": "=B3",
+     "E2": "=C3",
+     "E3": "=C4"
+    }
+   },
+   {
+    "name": "Plus",
+    "cells": {
+     "A1": "start",
+     "B1": "tail",
+     "A2": 9,
+     "C2": 4,
+     "E1": "=B3",
+     "E2": "=C3",
+     "E3": "=C4"
+    }
+   },
+   {
+    "name": "Offset",
+    "cells": {
+     "A1": "start",
+     "B1": "tail",
+     "A2": 9,
+     "C2": 4,
+     "E1": "=B3",
+     "E2": "=C3",
+     "E3": "=C4"
+    }
+   },
+   {
+    "name": "Index",
+    "cells": {
+     "A1": "start",
+     "B1": "tail",
+     "A2": 9,
+     "C2": 4,
+     "E1": "=B3",
+     "E2": "=C3",
+     "E3": "=C4"
+    }
+   },
+   {
+    "name": "If",
+    "cells": {
+     "A1": "start",
+     "B1": "tail",
+     "A2": 9,
+     "C2": 4,
+     "E1": "=B3",
+     "E2": "=C3",
+     "E3": "=C4"
+    }
+   },
+   {
+    "name": "Name",
+    "cells": {
+     "A1": "start",
+     "B1": "tail",
+     "A2": 9,
+     "C2": 4,
+     "E1": "=B3",
+     "E2": "=C3",
+     "E3": "=C4"
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "formula",
+   "Whole!B3",
+   "=A1:C5"
+  ],
+  [
+   "formula",
+   "First!B3",
+   "=B3:D5"
+  ],
+  [
+   "formula",
+   "Last!B3",
+   "=A1:B3"
+  ],
+  [
+   "formula",
+   "Row!B3",
+   "=A3:D3"
+  ],
+  [
+   "formula",
+   "Column!B3",
+   "=B1:B5"
+  ],
+  [
+   "formula",
+   "Child!B3",
+   "=C4:D6"
+  ],
+  [
+   "formula",
+   "ChildLow!B3",
+   "=A4:C5"
+  ],
+  [
+   "formula",
+   "Plus!B3",
+   "=A1:C5+0"
+  ],
+  [
+   "formula",
+   "Offset!B3",
+   "=OFFSET(A1,0,0,5,3)"
+  ],
+  [
+   "formula",
+   "Index!B3",
+   "=INDEX(A1:C5,0,0)"
+  ],
+  [
+   "formula",
+   "If!B3",
+   "=IF(TRUE,A1:C5)"
+  ],
+  [
+   "formula",
+   "Name!B3",
+   "=Name!A1:C5"
+  ],
+  [
+   "set",
+   "Whole!A2",
+   7
+  ],
+  [
+   "set",
+   "First!A2",
+   7
+  ],
+  [
+   "set",
+   "Last!A2",
+   7
+  ],
+  [
+   "set",
+   "Row!A2",
+   7
+  ],
+  [
+   "set",
+   "Column!A2",
+   7
+  ],
+  [
+   "set",
+   "Child!A2",
+   7
+  ],
+  [
+   "set",
+   "ChildLow!A2",
+   7
+  ],
+  [
+   "set",
+   "Plus!A2",
+   7
+  ],
+  [
+   "set",
+   "Offset!A2",
+   7
+  ],
+  [
+   "set",
+   "Index!A2",
+   7
+  ],
+  [
+   "set",
+   "If!A2",
+   7
+  ],
+  [
+   "set",
+   "Name!A2",
+   7
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "calculate-full"
+  ],
+  [
+   "calculate-rebuild"
+  ]
+ ]
+}

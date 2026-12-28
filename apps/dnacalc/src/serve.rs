@@ -1266,7 +1266,7 @@ fn relay(
 mod tests {
     use super::*;
     use std::io::Read;
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     use crate::native_addin_fixture;
     use tungstenite::client::IntoClientRequest;
 
@@ -1499,7 +1499,7 @@ mod tests {
     }
 
     /// Native-only: a recompiled C add-in loaded at start computes in both workbook channels.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn serve_native_addin_functions_compute_in_both_workbook_channels() {
         let path = native_addin_fixture::build();
@@ -1703,7 +1703,7 @@ mod tests {
 
     /// Native-only: compiles the C add-in of the page's own tests as a Linux library. A person runs its command from
     /// the page, and it edits the workbook through the object model and the C API (dc-4oxcr).
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn a_native_add_ins_command_edits_the_workbook_of_the_page_that_ran_it() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

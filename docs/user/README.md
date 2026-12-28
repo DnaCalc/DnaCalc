@@ -13,6 +13,10 @@ can, as in Excel. [Macros in DNA Calc](macros.md)
 **Add-ins.** Add-ins written in VBA load everywhere. Other kinds depend on where you run DNA Calc, because many Excel add-ins are Windows
 programs. [Add-ins in DNA Calc](add-ins.md)
 
+**The Workshop.** Excel has a Visual Basic window of its own. DNA Calc opens macros in a code editor on your computer instead, and the Workshop is
+the page where you choose it. **Alt+F11** opens it the first time, unless DNA Kode came with your DNA Calc: then macros open there and you need
+no choice. Projects of your own add-ins open from the Workshop too. [The Workshop](workshop.md)
+
 **A formula that DNA Calc cannot calculate.** Some parts of Excel are still missing. Where a formula needs one, DNA Calc does not guess: it
 refuses the formula and says what is missing. We call that a refusal. It never appears as an ordinary number.
 
@@ -32,10 +36,49 @@ in; choose another there. Every view shows the same workbook, and what you chang
 | View | What it is for |
 |---|---|
 | **Grid** | Excel's grid, ribbon and keys. DNA Calc opens in it. |
-| **Retro Grid** | The same grid with menus and toolbars, as Excel had before the ribbon. |
-| **Board** | The rows of a table as cards in columns, for example one column for each status. |
-| **Notebook** | Formulas one below the other, each with its result under it, and room for notes. |
-| **Model map** | Sheets, tables and named cells as boxes, with lines that show which uses which. |
+| **Board** | The rows of a list as cards in lanes, for example one lane for each status. |
+| **Notebook** | Formulas one below the other, each with its result under it, and room for text. It works with the keys of Jupyter. |
+| **Model map** | A model as blocks and wires: named cells, and which formula uses which. It can run through time and draw what happens. |
+
+**Where the buttons are.** What belongs to the workbook is in the title bar in every view: **File**, Save, Undo, Redo and the view menu. The grid
+is the exception: there **File** is the first tab of the ribbon, as in Excel. In the other views the row below has only buttons for what that view
+shows. There is no Calculate button, because DNA Calc calculates after each entry. If a workbook is set to calculate manually, the status bar at the bottom says
+**Calculate** when formulas are waiting: press the word, or F9. To find any other command, press Alt+Q and type its name.
+
+**The grid without a ribbon.** If you prefer the menus and toolbars that Excel had before the ribbon, open the same menu in the grid and tick
+**Retro**. It is off at first. DNA Calc remembers your choice for the next time; click it again to have the
+ribbon back.
+
+**The Board.** Each row of a list is a card, and the cards stand in lanes. A list of jobs with a Status column shows one lane for each status.
+Drag a card to another lane, or press Ctrl with the left or right arrow, and the new status is entered in the row's cell. **+ Card** at the end
+of a lane adds a row. The list needs no table: headers in one row and the rows under it are enough. In an empty workbook the Board offers three
+boards to start with, or lanes with names of your own. Each is an ordinary Excel table.
+
+A long list works the same way. The Board shows how many rows each lane has and the first 20 cards; **Show more** brings the next. When no column
+is an obvious choice for the lanes, the Board starts with an overview of what each column holds, and you choose. **Columns** opens that
+overview at any time, and a click on a value there leaves only its rows. **Across** divides the lanes by a second column, for example by owner;
+**Total** adds up a column for each lane. **Card** says which fields a card shows, and its title. These choices are kept in the workbook. Double-click a card
+to see all its fields in the Row panel.
+
+**The Notebook.** In a notebook you work down a page instead of across a grid: type a formula, see its result under it, and go on with the next.
+Open it from the same menu and type `Flights = 4 * 850`. The result shows while you type. Shift+Enter keeps it and opens the next cell, where
+`Flights * 2` already works, because the first cell now has a name. Change a number at the top and everything that uses it follows at once.
+**+ Text** adds a paragraph between two formulas; `{=Flights}` in it shows the value. If you know Jupyter, the keys are the same: Enter opens a
+cell, Esc leaves it, A and B add a cell above or below, M makes it text, D twice deletes it. The panel beside the page lists all of them and has
+buttons to insert the rest, such as a slider or a chart. The formulas are kept in the workbook on a hidden worksheet, so Excel can open the
+file and calculate it.
+
+**The Model map.** Here a model is a drawing: each block is a named cell, and a wire runs to each block that reads it. Type `Price = 120`, then
+`Revenue = Price * 1000`, and the second block is wired to the first. To model something that changes over time, press **Stock…**: a tank that
+starts at 20 and gains `Tap - Leak`. The model then has a clock, and the bar at the top runs it, pauses it, takes one step or goes back to the
+start. A condition such as `Level > 30` stops it by itself. The dot on the edge of a block puts its value on the scope, which draws it while the
+model runs. **Feedback** lists every loop in the model and says whether it strengthens a change or works against it. When a circle of formulas
+has no answer in Excel, it says that too, with ways to solve it. All of it is in ordinary cells, on worksheets you can open. For Excel
+the clock is a [small add-in](add-ins.md#models-with-a-clock-in-excel) that comes with DNA Calc for Windows. An empty workbook offers three small models to try.
+
+The Model map also shows a workbook you were given. A large one starts with a block for each worksheet, and a wire where one reads another.
+Double-click a worksheet to see its formulas; a formula that was filled down a column is one block, however long the column is. The path at
+the top leads back.
 
 **Apps.** An App is a page that belongs to one workbook: fields to fill in and the results, for people who use the model and don't need to see
 its cells. You make one with the **App builder** in the same menu.

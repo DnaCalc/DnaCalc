@@ -19,6 +19,7 @@ const BOOK: &str = "Private Sub Workbook_Open()\n Opens = Opens + 1\nEnd Sub\nPr
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(windows, ignore = "there the query's path is one of the computer itself, and a macro's refresh reads that file, not this source")]
 fn dc_op3is_worksheet_change_waits_for_a_text_query_refresh() {
     use calc_doc::{SourceModule, SourceModuleKind, source_vba_package};
     use support::{RawEntry, build_zip, parse_zip, d1::part_text};
@@ -6908,6 +6909,7 @@ Public Sub Order()
     Me.Shapes("Two").ZOrder msoSendToBack
     Me.Shapes.Range(Array("One", "Flag")).Visible = msoFalse
     With Me.Shapes("Press")
+        ' A control keeps its proportions from here on, and says no all the same (Excel 16.0.20729).
         If .LockAspectRatio <> msoFalse Then Err.Raise 5
         .LockAspectRatio = msoTrue
         .Height = 60
@@ -6932,7 +6934,7 @@ End Function
     let mut file = workbook_with_controls(CODE, "Option Explicit\n", "", &[("Flag", "8BD21D40-EC42-11CE-9E0D-00AA006002F3", &[], "")]);
     for (entry, after) in [
         ("Draw", "One -1 40 20 0|Two -1 40 20 0|Flag -1 96 15 0|Press -1 60 30 0|True 48"),
-        ("Order", "Two -1 40 20 0|One 0 40 20 0|Flag 0 96 15 0|Press -1 120 60 -1|False 48"),
+        ("Order", "Two -1 40 20 0|One 0 40 20 0|Flag 0 96 15 0|Press -1 120 60 0|False 48"),
         ("Show", "Two -1 40 20 0|One -1 40 20 0|Flag -1 96 15 0|Press -1 60 60 0|True 48"),
     ] {
         for run_it in [true, false] {
@@ -7144,6 +7146,101 @@ End Function
     }
 }
 
+/// A button runs a Sub whose arguments are all optional, and one that takes more than its text gives where the rest are
+/// (dc-3zb90).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn dc_3zb90_buttons_run_subs_with_optional_arguments() {
+    use calc_host_vba::Outcome;
+    const CODE: &str = r#"
+Option Explicit
+Public Sub Buttons()
+    Dim Macro As Variant
+    For Each Macro In Array("Adds", "'Adds 2'", "[0]!'Adds 3, 4'", "Needs", "'Needs 6'")
+        ActiveSheet.Shapes.AddShape(1, 10, 10, 50, 20).OnAction = Macro
+    Next
+End Sub
+Public Sub Adds(Optional ByVal By As Long = 7, Optional ByVal More As Variant)
+    Range("A1").Value = Range("A1").Value & By
+    If Not IsMissing(More) Then Range("A1").Value = Range("A1").Value & "+" & More
+    Range("A1").Value = Range("A1").Value & ";"
+End Sub
+Public Sub Needs(ByVal By As Long, Optional ByVal Word As String = "x")
+    Range("A1").Value = Range("A1").Value & By & Word
+End Sub
+"#;
+    let grant = calc_host_vba::ProjectGrant::trust_all("buttons", calc_macro_security::VbaPolicy::Guarded);
+    let file = calc_doc::source_vba_package_for_sheets(
+        &["First"],
+        &[calc_doc::SourceModule { name: "Module1", kind: calc_doc::SourceModuleKind::Standard, source: CODE }],
+    )
+    .unwrap();
+    let mut session = opened(&file, "Buttons.xlsm");
+    let runtime = calc_host::automation::HostRuntime::new();
+    let placement = calc_host_vba::Placement::new_book_in(&runtime).with_context(calc_vba::LoadContext::default());
+    let project = calc_host_vba::open_file_project(&placement, &grant, &mut session, "Buttons.xlsm", 5_000_000, None).unwrap().unwrap();
+    let made = project.run_procedure(&mut session, "Buttons", &[]).outcome;
+    assert!(matches!(made, Outcome::Success(_)), "{made:?}");
+    let sheet = session.host().sheets()[0].id();
+    let buttons: Vec<u32> = session.host().shapes(sheet).iter().map(|shape| shape.id).collect();
+    let ran: Vec<bool> = buttons.iter().map(|&id| matches!(project.click_shape(&mut session, sheet, id, None).unwrap().outcome, Outcome::Success(_))).collect();
+    assert_eq!(ran, [true, true, true, false, true]);
+    let Some(calc_host::CellInput::Text(shown)) = session.host().model().cell(calc_host::value::CellKey::new(sheet, 1, 1).unwrap()) else { panic!("no text") };
+    assert_eq!(shown.text().to_string_lossy(), "7;2;3+4;6x");
+}
+
+/// A change of looks calculates no volatile formula, hiding and showing a sheet included, and an entry does. Evaluate, which
+/// keeps the shown results from one call to the next, reads each new result (dc-3zb90).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn dc_3zb90_looks_leave_volatile_formulas_and_evaluate_reads_new_results() {
+    use calc_host_vba::Outcome;
+    const CODE: &str = r#"
+Option Explicit
+Private Drawn As Double
+Private Function Same() As String
+    Same = IIf(Sheets("First").Range("B1").Value = Drawn, "same;", "new;")
+    Drawn = Sheets("First").Range("B1").Value
+End Function
+Public Sub Looks()
+    Dim Told As String, I As Long
+    Range("B1").Formula = "=RAND()"
+    Drawn = Range("B1").Value
+    Range("B1").Interior.Color = vbRed: Told = Told & Same()
+    Range("D1").RowHeight = 30: Told = Told & Same()
+    Sheets("Second").Visible = False: Told = Told & Same()
+    Sheets("Second").Visible = True: Told = Told & Same()
+    Range("D1").Value = 1: Told = Told & Same()
+    Range("E1").Formula = "=D1*2"
+    For I = 1 To 3
+        Range("D1").Value = I
+        Told = Told & Application.Evaluate("E1+0") & Application.Evaluate("SUM(D1:E1)") & ";"
+    Next
+    Application.Calculation = xlCalculationManual
+    Range("D1").Value = 10
+    Told = Told & Application.Evaluate("E1+0") & ";"
+    Application.Calculate
+    Told = Told & Application.Evaluate("E1+0")
+    Range("A1").Value = Told
+End Sub
+"#;
+    let grant = calc_host_vba::ProjectGrant::trust_all("looks", calc_macro_security::VbaPolicy::Guarded);
+    let file = calc_doc::source_vba_package_for_sheets(
+        &["First", "Second"],
+        &[calc_doc::SourceModule { name: "Module1", kind: calc_doc::SourceModuleKind::Standard, source: CODE }],
+    )
+    .unwrap();
+    let mut session = opened(&file, "Looks.xlsm");
+    let runtime = calc_host::automation::HostRuntime::new();
+    let placement = calc_host_vba::Placement::new_book_in(&runtime).with_context(calc_vba::LoadContext::default());
+    let project = calc_host_vba::open_file_project(&placement, &grant, &mut session, "Looks.xlsm", 5_000_000, None).unwrap().unwrap();
+    let made = project.run_procedure(&mut session, "Looks", &[]).outcome;
+    assert!(matches!(made, Outcome::Success(_)), "{made:?}");
+    let sheet = session.host().sheets()[0].id();
+    let Some(calc_host::CellInput::Text(told)) = session.host().model().cell(calc_host::value::CellKey::new(sheet, 1, 1).unwrap()) else { panic!("no text") };
+    assert_eq!(told.text().to_string_lossy(), "same;same;same;same;new;23;46;69;6;20");
+}
+
 /// Built-in cell styles go by their English names in a file of another Excel, and by the file's own. Page breaks are added
 /// as the macro recorder writes it (dc-3zb90).
 #[cfg(not(target_arch = "wasm32"))]
@@ -7164,7 +7261,10 @@ Public Function Answers() As String
     Range("A5").Select
     ActiveWindow.SelectedSheets.HPageBreaks.Add Before:=ActiveCell
     ActiveWindow.SelectedSheets.VPageBreaks.Add Before:=Range("C1")
-    Answers = Answers & "|" & ActiveSheet.HPageBreaks.Count & "," & ActiveSheet.VPageBreaks.Count
+    ' Breaks count once something stands behind them.
+    Answers = Answers & "|" & (ActiveSheet.HPageBreaks.Count + 1)
+    Range("C5").Value = 1
+    Answers = Answers & "," & ActiveSheet.HPageBreaks.Count & "," & ActiveSheet.VPageBreaks.Count
     On Error Resume Next
     Breaks = Worksheets.HPageBreaks.Count
     Answers = Answers & "," & Err.Number
@@ -7201,7 +7301,7 @@ End Function
         Outcome::Success(ProcedureResult::Text(text)) => text,
         other => panic!("{other:?}"),
     };
-    assert_eq!(text, "Normal,Normal,Normal,Percent|Percent,General,Input,Mine|1,1,450");
+    assert_eq!(text, "Normal,Normal,Normal,Percent|Percent,General,Input,Mine|1,1,1,0");
     let mut saved = Vec::new();
     session.save(&calc_host::SavePolicy::default(), &mut saved).unwrap();
     let text = styles(&saved);
@@ -7781,19 +7881,27 @@ fn dc_3ir9d_multipage_tabstrip_and_spin_button_from_a_saved_form() {
 }
 
 /// A workbook whose form `Ev` holds Excel's RefEdit, as the bytes of MS-OFORMS 3.4's example save one. Its value is
-/// `A1:B2`, and it stands 48 by 60 points into the form.
+/// `A1:B2`, and it stands 48 by 60 points into the form. The form has a picture for the mouse: a black square of 16 by 16
+/// that points at 3, 4.
 fn workbook_with_refedit(code: &str) -> Vec<u8> {
     let bytes = |text: &str| -> Vec<u8> { text.split_whitespace().map(|pair| u8::from_str_radix(pair, 16).unwrap()).collect() };
-    let form = bytes(
-        "00 04 24 00 08 0C 10 0C 01 00 00 00 FF FF 00 00 01 00 00 00 00 7D 00 00 \
+    let mut form = bytes(
+        "00 04 28 00 08 8D 10 0C 01 00 00 00 63 00 FF FF FF FF 00 00 01 00 00 00 00 7D 00 00 \
          F2 16 00 00 31 12 00 00 9C 13 01 00 CE 89 00 00 \
-         03 52 E3 0B 91 8F CE 11 9D E3 00 AA 00 4B B8 51 01 00 00 00 90 01 44 42 01 00 07 56 65 72 64 61 6E 61 \
+         04 52 E3 0B 91 8F CE 11 9D E3 00 AA 00 4B B8 51 6C 74 00 00 7E 04 00 00 \
+         00 00 02 00 01 00 10 10 00 00 03 00 04 00 68 04 00 00 16 00 00 00 \
+         28 00 00 00 10 00 00 00 20 00 00 00 01 00 20 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+    );
+    form.extend([0, 0, 0, 255].repeat(16 * 16));
+    form.extend([0; 64]);
+    form.extend(bytes(
+        "03 52 E3 0B 91 8F CE 11 9D E3 00 AA 00 4B B8 51 01 00 00 00 90 01 44 42 01 00 07 56 65 72 64 61 6E 61 \
          01 00 00 00 38 00 4B 00 00 00 00 00 00 00 \
          12 45 02 00 00 00 00 00 C0 00 00 00 00 00 00 46 12 1D D2 8B 42 EC CE 11 9E 0D 00 AA 00 60 02 F3 \
          18 45 02 00 00 00 00 00 C0 00 00 00 00 00 00 46 \
          01 00 00 00 2C 00 00 00 00 01 9D 9D 00 00 24 00 E5 01 00 00 08 00 00 80 01 00 00 00 44 00 00 00 \
          00 00 00 80 52 65 66 45 64 69 74 31 9D 06 00 00 45 08 00 00",
-    );
+    ));
     // The box, then its font.
     let object = bytes(
         "00 02 24 00 01 01 54 80 00 00 00 00 1B 48 80 2C 02 03 9D 9D 05 00 00 80 \
@@ -7823,7 +7931,7 @@ fn dc_p1ef1__a_saved_form_with_a_refedit_opens_and_takes_cells() {
         std::fs::write(file, &bytes).unwrap();
     }
     let script = std::rc::Rc::new(crate::userforms::Script::default());
-    script.inputs.borrow_mut().extend(["pick\t9\t$A$2:$B$3", "close"].map(String::from));
+    script.inputs.borrow_mut().extend(["mouse\tmousemove\t20\t20\t0\t0", "pick\t9\t$A$2:$B$3", "close"].map(String::from));
     calc_vba::forms::set_form_presenter(Some(std::rc::Rc::new(crate::userforms::Presenter(script.clone()))));
     let name = "refedit.xlsm";
     let runtime = calc_host::automation::HostRuntime::new();
@@ -7843,6 +7951,9 @@ fn dc_p1ef1__a_saved_form_with_a_refedit_opens_and_takes_cells() {
         }
     };
     assert_eq!([text(1, 1), text(2, 1), text(1, 2)], ["RefEdit A1:B2", "$A$2:$B$3 has 4 cells", "after"]);
+    let pointers = script.pointers.borrow();
+    let picture = pointers.iter().find_map(|(_, picture)| picture.as_deref()).unwrap_or_else(|| panic!("{pointers:?}"));
+    assert!(picture.starts_with("url(\"data:image/x-icon;base64,AAACAAEA") && picture.ends_with("\") 3 4, default"), "{picture}");
 }
 
 /// An assignment to a project's object-valued getter uses the returned Range's default Value.

@@ -1,0 +1,280 @@
+version	16.0 20729
+link over 	done link String link
+TextToDisplay over 	done other String
+TextToDisplay a number over 	done 12 Double
+link over words	done link String link
+TextToDisplay over words	done other String
+TextToDisplay a number over words	done 12 Double
+link over 7	done 7 Double 
+TextToDisplay over 7	done other String
+TextToDisplay a number over 7	done 12 Double
+link over 2.5	done 2.5 Double 
+TextToDisplay over 2.5	done other String
+TextToDisplay a number over 2.5	done 12 Double
+link over True	done TRUE Boolean 
+TextToDisplay over True	done other String
+TextToDisplay a number over True	done 12 Double
+link over =1+1	done =1+1 Double 
+TextToDisplay over =1+1	done other String
+TextToDisplay a number over =1+1	done 12 Double
+link over ="a"&"b"	done ="a"&"b" String 
+TextToDisplay over ="a"&"b"	done other String
+TextToDisplay a number over ="a"&"b"	done 12 Double
+link over '12	done link String link
+TextToDisplay over '12	done other String
+TextToDisplay a number over '12	done 12 Double
+link over #N/A	done #N/A Error 
+TextToDisplay over #N/A	done other String
+TextToDisplay a number over #N/A	done 12 Double
+link over 2020/01/02	done 43832 Date 
+TextToDisplay over 2020/01/02	done other String
+TextToDisplay a number over 2020/01/02	done 12 Date
+link without a text over 7	done 7
+link without a text over nothing	done http://example.com/a - x!A1
+link over three cells	done 7,7,7,
+plain, Replace, locked	done text,
+plain, Replace, unlocked	done text,
+plain, Replace, both	done text,text,text,
+plain, rule added, locked	error 1004 Application-defined or object-defined error 1
+plain, rule added, unlocked	error 1004 Application-defined or object-defined error 1
+plain, rule colored	error 1004 Application-defined or object-defined error
+plain, rules deleted	error 1004 Application-defined or object-defined error 1
+plain, AdvancedFilter	done TrueTrue
+plain, ShowAllData	error 1004 Method 'ShowAllData' of object '_Worksheet' failed True
+plain, AdvancedFilter to locked cells	error 1004 The cell or chart you're trying to change is on a protected sheet. To make a change, unprotect the sheet. You might be requested to enter a password. 
+plain, AutoFilter	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password. False
+plain, ShowDetail	error 1004 Unable to set the ShowDetail property of the Range class False
+plain, ShowLevels	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password. False
+plain, Group	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password. 1
+plain, Ungroup	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password. 2
+plain, OutlineLevel	done 3
+plain, ClearOutline	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password. 3
+plain, SummaryRow	error 1004 Unable to set the SummaryRow property of the Outline class 1
+plain, BorderAround	error 1004 BorderAround method of Range class failed -4142
+plain, Comment.Text, locked	done note
+plain, Comment.Text, unlocked	done note
+plain, NoteText, unlocked	error 1004 NoteText method of Range class failed note
+plain, NoteText, a new note	error 1004 NoteText method of Range class failed 2
+plain, AddComment	error 1004 The cell or chart you're trying to change is on a protected sheet. To make a change, unprotect the sheet. You might be requested to enter a password. 2
+plain, ClearComments, unlocked	done 1
+plain, ClearComments, locked	done 1
+plain, ClearHyperlinks of nothing	error 1004 Application-defined or object-defined error
+plain, Hyperlinks.Add, unlocked	error 1004 Application-defined or object-defined error 0text,
+plain, Hyperlinks.Add, locked	error 1004 Application-defined or object-defined error 0text,
+plain, RemoveDuplicates	error 1004 Application-defined or object-defined error h,5,2,5,
+plain, TextToColumns	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password.
+plain, Subtotal	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password. ,,
+plain, text of the free shape	error -2147024809 The specified value is out of range. 
+plain, text of a shape with free text	done abc
+plain, the free chart moved	done 420
+plain, the free chart object moved	done 430
+plain, a title for the free chart	error -2147467259 Method 'HasTitle' of object '_Chart' failed False
+plain, the free chart deleted	done 0
+plain, the free shape doubled	error 1004 The specified value is out of range.
+plain, the free shape deleted	done
+plain, the locked shape deleted	error -2147024809 The specified value is out of range.
+plain, Scenarios.Add	done 1
+plain, Scenario.Show	done text,
+plain, Scenario.Delete	done 0
+plain, HPageBreaks.Add	done 0 -4135
+plain, PageBreak	done -4135
+macros free, Replace, locked	done text,
+macros free, Replace, unlocked	done text,
+macros free, Replace, both	done text,text,text,
+macros free, rule added, locked	error 1004 Application-defined or object-defined error 1
+macros free, rule added, unlocked	error 1004 Application-defined or object-defined error 1
+macros free, rule colored	error 1004 Application-defined or object-defined error
+macros free, rules deleted	error 1004 Application-defined or object-defined error 1
+macros free, AdvancedFilter	done TrueTrue
+macros free, ShowAllData	done False
+macros free, AdvancedFilter to locked cells	done h
+macros free, AutoFilter	done True
+macros free, ShowDetail	done True
+macros free, ShowLevels	done True
+macros free, Group	done 2
+macros free, Ungroup	done 1
+macros free, OutlineLevel	done 3
+macros free, ClearOutline	done 1
+macros free, SummaryRow	done 0
+macros free, BorderAround	done 1
+macros free, Comment.Text, locked	done note
+macros free, Comment.Text, unlocked	done note
+macros free, NoteText, unlocked	error 1004 NoteText method of Range class failed note
+macros free, NoteText, a new note	error 1004 NoteText method of Range class failed 2
+macros free, AddComment	error 1004 The cell or chart you're trying to change is on a protected sheet. To make a change, unprotect the sheet. You might be requested to enter a password. 2
+macros free, ClearComments, unlocked	done 1
+macros free, ClearComments, locked	done 1
+macros free, ClearHyperlinks of nothing	done
+macros free, Hyperlinks.Add, unlocked	done 1link,
+macros free, Hyperlinks.Add, locked	done 2text,
+macros free, RemoveDuplicates	done h,5,2,,
+macros free, TextToColumns	done
+macros free, Subtotal	done 2, Total,
+macros free, text of the free shape	done abc
+macros free, text of a shape with free text	done abc
+macros free, the free chart moved	done 420
+macros free, the free chart object moved	done 430
+macros free, a title for the free chart	error -2147467259 Method 'HasTitle' of object '_Chart' failed False
+macros free, the free chart deleted	done 0
+macros free, the free shape doubled	error 1004 The specified value is out of range.
+macros free, the free shape deleted	done
+macros free, the locked shape deleted	done
+macros free, Scenarios.Add	done 1
+macros free, Scenario.Show	done 1,
+macros free, Scenario.Delete	done 0
+macros free, HPageBreaks.Add	done 0 -4135
+macros free, PageBreak	done -4135
+formats allowed, Replace, locked	done text,
+formats allowed, Replace, unlocked	done text,
+formats allowed, Replace, both	done text,text,text,
+formats allowed, rule added, locked	done 2
+formats allowed, rule added, unlocked	done 2
+formats allowed, rule colored	done
+formats allowed, rules deleted	done 0
+formats allowed, AdvancedFilter	done TrueTrue
+formats allowed, ShowAllData	error 1004 Method 'ShowAllData' of object '_Worksheet' failed True
+formats allowed, AdvancedFilter to locked cells	error 1004 The cell or chart you're trying to change is on a protected sheet. To make a change, unprotect the sheet. You might be requested to enter a password. 
+formats allowed, AutoFilter	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password. False
+formats allowed, ShowDetail	error 1004 Unable to set the ShowDetail property of the Range class False
+formats allowed, ShowLevels	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password. False
+formats allowed, Group	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password. 1
+formats allowed, Ungroup	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password. 2
+formats allowed, OutlineLevel	done 3
+formats allowed, ClearOutline	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password. 3
+formats allowed, SummaryRow	error 1004 Unable to set the SummaryRow property of the Outline class 1
+formats allowed, BorderAround	done 1
+formats allowed, Comment.Text, locked	done note
+formats allowed, Comment.Text, unlocked	done note
+formats allowed, NoteText, unlocked	error 1004 NoteText method of Range class failed note
+formats allowed, NoteText, a new note	error 1004 NoteText method of Range class failed 2
+formats allowed, AddComment	error 1004 The cell or chart you're trying to change is on a protected sheet. To make a change, unprotect the sheet. You might be requested to enter a password. 2
+formats allowed, ClearComments, unlocked	done 1
+formats allowed, ClearComments, locked	done 1
+formats allowed, ClearHyperlinks of nothing	done
+formats allowed, Hyperlinks.Add, unlocked	done 1link,
+formats allowed, Hyperlinks.Add, locked	error 1004 Application-defined or object-defined error 1text,
+formats allowed, RemoveDuplicates	error 1004 Application-defined or object-defined error h,5,2,5,
+formats allowed, TextToColumns	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password.
+formats allowed, Subtotal	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password. ,,
+formats allowed, text of the free shape	error -2147024809 The specified value is out of range. 
+formats allowed, text of a shape with free text	done abc
+formats allowed, the free chart moved	done 420
+formats allowed, the free chart object moved	done 430
+formats allowed, a title for the free chart	error -2147467259 Method 'HasTitle' of object '_Chart' failed False
+formats allowed, the free chart deleted	done 0
+formats allowed, the free shape doubled	error 1004 The specified value is out of range.
+formats allowed, the free shape deleted	done
+formats allowed, the locked shape deleted	error -2147024809 The specified value is out of range.
+formats allowed, Scenarios.Add	done 1
+formats allowed, Scenario.Show	done text,
+formats allowed, Scenario.Delete	done 0
+formats allowed, HPageBreaks.Add	done 0 -4135
+formats allowed, PageBreak	done -4135
+filters allowed, Replace, locked	done text,
+filters allowed, Replace, unlocked	done text,
+filters allowed, Replace, both	done text,text,text,
+filters allowed, rule added, locked	error 1004 Application-defined or object-defined error 1
+filters allowed, rule added, unlocked	error 1004 Application-defined or object-defined error 1
+filters allowed, rule colored	error 1004 Application-defined or object-defined error
+filters allowed, rules deleted	error 1004 Application-defined or object-defined error 1
+filters allowed, AdvancedFilter	done TrueTrue
+filters allowed, ShowAllData	error 1004 Method 'ShowAllData' of object '_Worksheet' failed True
+filters allowed, AdvancedFilter to locked cells	error 1004 The cell or chart you're trying to change is on a protected sheet. To make a change, unprotect the sheet. You might be requested to enter a password. 
+filters allowed, AutoFilter	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password. False
+filters allowed, ShowDetail	done True
+filters allowed, ShowLevels	done True
+filters allowed, Group	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password. 1
+filters allowed, Ungroup	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password. 2
+filters allowed, OutlineLevel	done 3
+filters allowed, ClearOutline	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password. 3
+filters allowed, SummaryRow	error 1004 Unable to set the SummaryRow property of the Outline class 1
+filters allowed, BorderAround	error 1004 BorderAround method of Range class failed -4142
+filters allowed, Comment.Text, locked	done note
+filters allowed, Comment.Text, unlocked	done note
+filters allowed, NoteText, unlocked	error 1004 NoteText method of Range class failed note
+filters allowed, NoteText, a new note	error 1004 NoteText method of Range class failed 2
+filters allowed, AddComment	error 1004 The cell or chart you're trying to change is on a protected sheet. To make a change, unprotect the sheet. You might be requested to enter a password. 2
+filters allowed, ClearComments, unlocked	done 1
+filters allowed, ClearComments, locked	done 1
+filters allowed, ClearHyperlinks of nothing	error 1004 Application-defined or object-defined error
+filters allowed, Hyperlinks.Add, unlocked	error 1004 Application-defined or object-defined error 0text,
+filters allowed, Hyperlinks.Add, locked	error 1004 Application-defined or object-defined error 0text,
+filters allowed, RemoveDuplicates	error 1004 Application-defined or object-defined error h,5,2,5,
+filters allowed, TextToColumns	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password.
+filters allowed, Subtotal	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password. ,,
+filters allowed, text of the free shape	error -2147024809 The specified value is out of range. 
+filters allowed, text of a shape with free text	done abc
+filters allowed, the free chart moved	done 420
+filters allowed, the free chart object moved	done 430
+filters allowed, a title for the free chart	error -2147467259 Method 'HasTitle' of object '_Chart' failed False
+filters allowed, the free chart deleted	done 0
+filters allowed, the free shape doubled	error 1004 The specified value is out of range.
+filters allowed, the free shape deleted	done
+filters allowed, the locked shape deleted	error -2147024809 The specified value is out of range.
+filters allowed, Scenarios.Add	done 1
+filters allowed, Scenario.Show	done text,
+filters allowed, Scenario.Delete	done 0
+filters allowed, HPageBreaks.Add	done 0 -4135
+filters allowed, PageBreak	done -4135
+objects free, Replace, locked	done text,
+objects free, Replace, unlocked	done text,
+objects free, Replace, both	done text,text,text,
+objects free, rule added, locked	error 1004 Application-defined or object-defined error 1
+objects free, rule added, unlocked	error 1004 Application-defined or object-defined error 1
+objects free, rule colored	error 1004 Application-defined or object-defined error
+objects free, rules deleted	error 1004 Application-defined or object-defined error 1
+objects free, AdvancedFilter	done TrueTrue
+objects free, ShowAllData	error 1004 Method 'ShowAllData' of object '_Worksheet' failed True
+objects free, AdvancedFilter to locked cells	error 1004 The cell or chart you're trying to change is on a protected sheet. To make a change, unprotect the sheet. You might be requested to enter a password. 
+objects free, AutoFilter	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password. False
+objects free, ShowDetail	error 1004 Unable to set the ShowDetail property of the Range class False
+objects free, ShowLevels	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password. False
+objects free, Group	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password. 1
+objects free, Ungroup	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password. 2
+objects free, OutlineLevel	done 3
+objects free, ClearOutline	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password. 3
+objects free, SummaryRow	error 1004 Unable to set the SummaryRow property of the Outline class 1
+objects free, BorderAround	error 1004 BorderAround method of Range class failed -4142
+objects free, Comment.Text, locked	done other
+objects free, Comment.Text, unlocked	done other
+objects free, NoteText, unlocked	done third
+objects free, NoteText, a new note	done 3
+objects free, AddComment	done 4
+objects free, ClearComments, unlocked	done 3
+objects free, ClearComments, locked	done 2
+objects free, ClearHyperlinks of nothing	error 1004 Application-defined or object-defined error
+objects free, Hyperlinks.Add, unlocked	error 1004 Application-defined or object-defined error 0text,
+objects free, Hyperlinks.Add, locked	error 1004 Application-defined or object-defined error 0text,
+objects free, RemoveDuplicates	error 1004 Application-defined or object-defined error h,5,2,5,
+objects free, TextToColumns	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password.
+objects free, Subtotal	error 1004 You cannot use this command on a protected sheet. To use this command, you must first unprotect the sheet (Review tab, Protect group, Unprotect Sheet button). You may be prompted for a password. ,,
+objects free, text of the free shape	done abc
+objects free, text of a shape with free text	done abc
+objects free, the free chart moved	done 420
+objects free, the free chart object moved	done 430
+objects free, a title for the free chart	done True
+objects free, the free chart deleted	done 0
+objects free, the free shape doubled	done
+objects free, the free shape deleted	done
+objects free, the locked shape deleted	done
+objects free, Scenarios.Add	done 1
+objects free, Scenario.Show	done text,
+objects free, Scenario.Delete	done 0
+objects free, HPageBreaks.Add	done 0 -4135
+objects free, PageBreak	done -4135
+cut to another sheet, the cell	done $B$2 Sheet8 here
+the range around it	$D$3:$F$5 Sheet8 done
+its name	=Sheet1!$B$2 done
+cut on the same sheet	done $J$5 text $D$1:$D$2
+cut and pasted	done $J$8 text
+TableStyle	done TableStyleLight1
+TableStyle.Name	TableStyleLight1 done
+AutoFilter beside a table	done TrueFalse
+and off	done False
+AutoFilter under a table	done True
+protected, TableStyle	error 450 Wrong number of arguments or invalid property assignment TableStyleLight1
+protected, Style	error 450 Wrong number of arguments or invalid property assignment
+Style	done
+HPageBreaks.Add	done 0 -4135
+with a cell under it	1 done
+HPageBreak.Delete	done 1 -4142

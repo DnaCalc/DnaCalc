@@ -348,7 +348,10 @@ pub(crate) fn fault(number: i32, detail: impl Into<String>) -> api::TypedFault {
 /// Error 1004 for which the object gave no text, in Excel's words: a member that VBA calls through the vtable is named
 /// with its interface, one that it calls through IDispatch is not (Excel 16.0.20729: `Range("NoSuchName")`).
 fn worded(mut fault: api::TypedFault, early: Option<&EarlyMemberCall<'_>>) -> api::TypedFault {
-    if fault.number != 1004 || !fault.description.is_empty() {
+    // What Excel tells a caller through IDispatch of this one; through the vtable it gives no text.
+    const SHOW_ALL: &str = "Unable to get the ShowAllData property of the Worksheet class";
+    let untold = fault.description.is_empty() || fault.description == SHOW_ALL && early.is_some();
+    if fault.number != 1004 || !untold {
         return fault;
     }
     let interface = early.and_then(|call| {
@@ -678,7 +681,9 @@ pub(crate) fn auto_to_variant(
         AutoValue::Array(arr) => {
             let (rows, columns) = arr.grid_size();
             let (row_count, column_count) = (rows as usize, columns as usize);
-            if rows == 0 || columns == 0 || row_count.checked_mul(column_count) != Some(arr.values.len()) {
+            // A list may have nothing in it, such as `Series.Values` of a new series: its upper bound is 0.
+            let nothing = matches!(arr.shape, AutoArrayShape::Vector { .. }) && columns == 0;
+            if rows == 0 || (columns == 0 && !nothing) || row_count.checked_mul(column_count) != Some(arr.values.len()) {
                 return Err(AutoError::not_modelled(
                     "malformed Automation array result",
                     "dc-piw0",
@@ -699,7 +704,7 @@ pub(crate) fn auto_to_variant(
                 ],
             };
             // Numbers that are all Single make an array of Single, as `Shape.Vertices` answers.
-            let single = arr.values.iter().all(|value| matches!(value, AutoValue::R4(_)));
+            let single = !nothing && arr.values.iter().all(|value| matches!(value, AutoValue::R4(_)));
             let safe = if single { SafeArray::from_typed_variants_nd(bounds, VT_R4_VALUE, cells) } else { SafeArray::from_shape_and_variants(bounds, cells) }
                 .map_err(|_| AutoError::not_modelled("SafeArray allocation", "dc-piw0"))?;
             Variant::from_safearray(safe)
@@ -851,7 +856,7 @@ fn reads_value(interface: InterfaceId, member: &Member, argument: &str) -> bool 
     Descriptor::get().ty(interface).name == "Range"
         && match member.name.as_str() {
             "Find" | "Replace" => matches!(argument, "What" | "Replacement"),
-            "AutoFilter" => matches!(argument, "Field" | "Criteria1" | "Criteria2"),
+            "AutoFilter" => matches!(argument, "Criteria1" | "Criteria2"),
             "GoalSeek" => argument == "Goal",
             _ => false,
         }
@@ -865,6 +870,19 @@ impl ModelObject {
         names: &[Option<&str>],
     ) -> Result<Variant, api::TypedFault> {
         check_lease(self.lease)?;
+        // `boxes(1)` with `Set boxes = ActiveSheet.CheckBoxes`: the default member of the older collections is a value
+        // without arguments, and VBA gives the object of that number (Excel 16.0.20729).
+        if member.name == "_Default"
+            && member.invoke == InvokeKind::Get
+            && !values.is_empty()
+            && member.arguments().next().is_none()
+            && let Some(item) = Descriptor::get().member(self.object.interface, "Item", InvokeKind::Method)
+        {
+            return self.invoke_member(item, values, names).map_err(|mut fault| {
+                fault.description = fault.description.replace("get the Item property", "get the _Default property");
+                fault
+            });
+        }
         let space = self.model.identity_space();
         let control = self.control_key(member);
         let key = control.as_ref().unwrap_or(&self.object.key);
@@ -1426,6 +1444,17 @@ impl ModelObject {
 
     fn enumerate_items(&self) -> Result<Vec<Variant>, api::TypedFault> {
         let d = Descriptor::get();
+        // Numbers in `CheckBoxes(Array("two", "three"))` count all check boxes of the sheet, `For Each` only gives these two
+        // (Excel 16.0.20729).
+        if matches!(self.object.key, ObjectKey::Report { item: ReportItem::ShapeRange(_), .. })
+            && !matches!(d.ty(self.object.interface).name.as_str(), "ShapeRange" | "DrawingObjects" | "GroupShapes")
+            && let Some(drawings) = d.id("DrawingObjects")
+        {
+            let mut object = self.object.clone();
+            object.interface = d.default_interface(drawings);
+            let these = Rc::new_cyclic(|weak| ModelObject { self_weak: weak.clone(), model: self.model.clone(), object, lease: self.lease, of: None });
+            return these.enumerate_items();
+        }
         let count = self.collection_count()?;
         let mut items = Vec::with_capacity(count as usize);
         // The axes of a chart have no numbers of their own: a kind, and the group of series they belong to.

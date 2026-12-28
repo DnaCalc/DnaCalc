@@ -74,7 +74,11 @@ impl WorkbookAutomation {
             }
             let inputs = m.scenario_inputs(t, c.arg(1), c.arg(2))?;
             let flag = |at, otherwise| match c.arg(at) { AutoValue::Missing => Ok(otherwise), stated => truth(stated) };
-            let (locked, hidden) = (flag(4, true)?, flag(5, false)?);
+            // Excel 16.0.20729 deletes one that was added under protection, but none from before it: it isn't locked.
+            let AutoValue::Bool(protected) = m.read_host(t, |session, sheet, _| {
+                Ok(AutoValue::Bool(session.host().held_protection(sheet).is_some_and(|held| held.scenarios)))
+            })? else { return Err(busy()) };
+            let (locked, hidden) = (flag(4, !protected)?, flag(5, false)?);
             let user = m.invoke_named(&m.application(), "UserName", Get, &[])?.as_text();
             let comment = match c.arg(3) { AutoValue::Missing => m.made_by(user.as_deref().unwrap_or_default())?, words => Some(text_arg(words)?) };
             m.change_scenarios(t, c, |entries| {
@@ -156,7 +160,19 @@ impl WorkbookAutomation {
             if formula {
                 return Err(AutoError::excel(1004, "Show method of Scenario class failed"));
             }
+            // What the sheet's protection locks stays as it is, without an error (Excel 16.0.20729).
+            let locked = |at: CellKey| {
+                let held = m.read_host(t, |session, _, _| {
+                    let area = [calc_value::GridArea::cell(at)];
+                    let held = session.host().protection_refuses_for(at.sheet(), crate::Editor::Program, crate::ProtectedEdit::Cells(&area));
+                    Ok(AutoValue::Bool(held.unwrap_or(true)))
+                })?;
+                Ok::<_, AutoError>(matches!(held, AutoValue::Bool(true)))
+            };
             for input in &held.inputs {
+                if locked(input.at)? {
+                    continue;
+                }
                 let AutoValue::Object(cell) = m.invoke_named(&sheet, "Range", Get, &[AutoValue::text(&changing_cells(std::slice::from_ref(input)))])? else {
                     return Err(busy());
                 };
@@ -381,8 +397,10 @@ impl WorkbookAutomation {
         &self, target: &ObjectRef, call: &Call<'_>, change: impl Fn(&mut Vec<WorksheetScenario>) -> Result<(), AutoError>,
     ) -> Reply {
         let (_, sheet, _) = Self::report_key(target)?;
+        // A new one is allowed, and one that isn't locked may change and go (Excel 16.0.20729).
+        let open = call.member.name == "Add" || self.scenario(target).is_ok_and(|(_, held)| !held.locked);
         self.drawing_edits(call, |session| {
-            if session.host().held_protection(sheet).is_some_and(|held| held.scenarios && !held.user_interface_only) {
+            if !open && session.host().held_protection(sheet).is_some_and(|held| held.scenarios && !held.user_interface_only) {
                 return Err(AutoError::excel(1004, match call.member.invoke {
                     Put => format!("Unable to set the {} property of the Scenario class", call.member.name),
                     _ => format!("{} method of Scenario class failed", call.member.name),
@@ -426,7 +444,8 @@ impl WorkbookAutomation {
                 AutoValue::Array(array) => Some(array.values.iter().map(typed).collect::<Result<Vec<_>, _>>()?),
                 one => Some(vec![typed(&one)?]),
             },
-            one => Some(vec![typed(one)?]),
+            // One value that is no array is refused, also for one cell (Excel 16.0.20729).
+            _ => return Err(refused("Add")),
         };
         // Too few values are taken (Excel 16.0.20729): the other cells keep what they hold.
         if stated.as_ref().is_some_and(|stated| stated.len() > at.len()) {

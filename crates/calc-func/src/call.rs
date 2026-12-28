@@ -105,8 +105,8 @@ pub trait CellReader {
 
     /// The cells of `area` as an earlier complete read gave them, when that read left them with the reader
     /// ([`CellReader::keep_cells`]). `None`: the caller reads the area. An answer stands for that read in all
-    /// it records.
-    fn shared_cells(&mut self, _area: GridArea) -> Option<Arc<HeldCells>> {
+    /// it records, so for one that `stops_at_error` cells are given only when none of them holds an error.
+    fn shared_cells(&mut self, _area: GridArea, _stops_at_error: bool) -> Option<Arc<HeldCells>> {
         None
     }
 
@@ -138,13 +138,71 @@ pub trait CellReader {
 #[derive(Debug, Default)]
 pub struct HeldCells {
     cells: Vec<(u64, CalcValue)>,
-    first_alike: OnceLock<Vec<usize>>,
+    holds_error: bool,
+    is_plain: bool,
+    alike: OnceLock<Alike>,
+}
+
+/// Which cells of a range no criterion can tell from each other, as groups numbered from 0.
+#[derive(Debug)]
+pub(crate) struct Alike {
+    /// The group of each cell.
+    pub(crate) group: Vec<u32>,
+    /// Where each group begins in `members`, and their end.
+    starts: Vec<u32>,
+    members: Vec<u32>,
+}
+
+impl Alike {
+    pub(crate) fn new(group: Vec<u32>, groups: usize) -> Self {
+        let mut starts = vec![0u32; groups + 1];
+        for of in &group {
+            starts[*of as usize + 1] += 1;
+        }
+        for at in 1..starts.len() {
+            starts[at] += starts[at - 1];
+        }
+        let (mut next, mut members) = (starts.clone(), vec![0; group.len()]);
+        for (cell, of) in (0..).zip(&group) {
+            let place = &mut next[*of as usize];
+            members[*place as usize] = cell;
+            *place += 1;
+        }
+        Alike { group, starts, members }
+    }
+    /// How many groups there are.
+    pub(crate) fn groups(&self) -> usize {
+        self.starts.len() - 1
+    }
+    /// The cells of `group`, in order; there is at least one.
+    pub(crate) fn members(&self, group: usize) -> &[u32] {
+        &self.members[self.starts[group] as usize..self.starts[group + 1] as usize]
+    }
 }
 
 impl HeldCells {
     /// `cells` by their offsets in the range, row by row, in increasing order.
     pub(crate) fn new(cells: Vec<(u64, CalcValue)>) -> Self {
-        HeldCells { cells, first_alike: OnceLock::new() }
+        let (mut holds_error, mut is_plain) = (false, true);
+        for (_, value) in &cells {
+            match value.core_ref() {
+                CoreRef::Number(n) => is_plain &= (n == 0.0 || n.is_normal()) && !value.is_excel_overflow(),
+                CoreRef::Error(_) => holds_error = true,
+                CoreRef::Text(_) | CoreRef::Logical(_) => {}
+                _ => is_plain = false,
+            }
+        }
+        HeldCells { cells, holds_error, is_plain, alike: OnceLock::new() }
+    }
+
+    /// Whether one of the cells holds an error, at which many functions stop reading.
+    pub fn holds_error(&self) -> bool {
+        self.holds_error
+    }
+
+    /// Whether every one holds an ordinary number, a text, a logical value or an error.
+    pub(crate) fn is_plain(&self) -> bool {
+        self.is_plain
     }
 
     /// The cells that hold a value, each with its offset in the range, row by row.
@@ -152,9 +210,16 @@ impl HeldCells {
         &self.cells
     }
 
-    /// For each of the cells the first that no criterion can tell from it.
-    pub(crate) fn first_alike(&self) -> &[usize] {
-        self.first_alike.get_or_init(|| crate::catalogue::conditional::first_alike(&self.cells))
+    /// The cells that no criterion can tell from each other.
+    pub(crate) fn alike(&self) -> &Alike {
+        self.alike.get_or_init(|| crate::catalogue::conditional::alike(&self.cells))
+    }
+
+    /// Which of the cells is at `offset` in the range.
+    pub(crate) fn at(&self, offset: u64) -> Option<usize> {
+        // Where no cell of the range is blank, each is at its own offset.
+        let same = usize::try_from(offset).ok().filter(|at| self.cells.get(*at).is_some_and(|(held, _)| *held == offset));
+        same.or_else(|| self.cells.binary_search_by_key(&offset, |(at, _)| *at).ok())
     }
 }
 
@@ -1344,20 +1409,94 @@ fn admit_argument(
 }
 
 impl FunctionCallTarget<'_> {
-    /// The answer [`Self::invoke`] gives where the entry is one of the four basic operators and
-    /// `arguments` are two ordinary numbers, which needs none of the call's preparation; `None`
-    /// where the call has to be made. A raised `status` is the call's to meet
-    /// ([`crate::float_status`]), and exact arithmetic is the kernel's to refuse.
-    pub fn of_ordinary_numbers(
-        self,
-        arguments: &[CalcValue],
-        mode: &NumericMode,
-        status: Option<&crate::FloatStatus>,
-    ) -> Option<CalcValue> {
-        if matches!(mode, NumericMode::Exact(_)) || status.is_some_and(crate::FloatStatus::is_raised) {
+    /// Whether ordinary numbers are all this entry needs of a formula when it is given `count` of
+    /// them: [`Self::of_ordinary_numbers`] or [`Self::kernel_of_ordinary_numbers`] can answer.
+    pub fn takes_ordinary_numbers(self, count: usize) -> bool {
+        // Each reads numbers, gives a number, and asks for nothing but the numeric mode then.
+        const KERNELS: &[&str] = &[
+            "ABS", "COS", "EXP", "INT", "LN", "LOG", "LOG10", "MOD", "NORM.S.DIST", "NORM.S.INV", "NORMSDIST",
+            "NORMSINV", "POWER", "ROUND", "ROUNDDOWN", "ROUNDUP", "SIGN", "SIN", "SQRT", "TRUNC", "^",
+        ];
+        crate::catalogue::arithmetic::takes_ordinary_numbers(self.entry.id, count)
+            || matches!(self.entry.kernel, Kernel::Eager(_))
+                && (1..=2).contains(&count)
+                && self.accepts(count)
+                && KERNELS.contains(&self.spelling())
+    }
+
+    /// Whether the last of the two arguments is a logical that the entry reads as the number 1 or 0.
+    pub fn ends_with_a_logical(self) -> bool {
+        self.spelling() == "NORM.S.DIST"
+    }
+
+    /// Whether [`Self::compares_ordinary_numbers`] can answer.
+    pub fn is_comparison(self) -> bool {
+        crate::catalogue::comparison::takes_ordinary_numbers(self.entry.id)
+    }
+
+    /// The answer [`Self::invoke`] gives where the entry is one of the simplest (`+ - * /`, `%`, the
+    /// prefix `-`, MAX and MIN) and `arguments` are ordinary numbers, which needs none of the call's
+    /// preparation; `None` where the call has to be made. Exact arithmetic is the kernel's to refuse,
+    /// and a raised [`crate::FloatStatus`] the call's to meet: ask only with none.
+    pub fn of_ordinary_numbers(self, arguments: &[f64], mode: &NumericMode) -> Option<f64> {
+        if matches!(mode, NumericMode::Exact(_)) {
             return None;
         }
         crate::catalogue::arithmetic::of_ordinary_numbers(self.entry.id, arguments)
+    }
+
+    /// The answer of a comparison over two ordinary numbers, as [`Self::of_ordinary_numbers`] gives a
+    /// number.
+    pub fn compares_ordinary_numbers(self, a: f64, b: f64, mode: &NumericMode) -> Option<bool> {
+        if matches!(mode, NumericMode::Exact(_)) {
+            return None;
+        }
+        crate::catalogue::comparison::of_ordinary_numbers(self.entry.id, a, b)
+    }
+
+    /// What the kernel of an entry that [`Self::takes_ordinary_numbers`] gives for one or two ordinary
+    /// numbers, when that is an ordinary number too and nothing else came of the call.
+    pub fn kernel_of_ordinary_numbers(self, arguments: &[f64], mode: &NumericMode) -> Option<f64> {
+        let ordinary = |number: &f64| *number == 0.0 || number.is_normal();
+        let Kernel::Eager(kernel) = self.entry.kernel else { return None };
+        if !arguments.iter().all(ordinary) {
+            return None;
+        }
+        let _answering = AnsweringAs::mode(mode);
+        let _running = Running::entry(self.entry.id);
+        let status = crate::FloatStatus::default();
+        let mut services = EvalServices::new(mode).with_float_status(&status);
+        let value = match *arguments {
+            [a] => kernel(&[CalcValue::number(a)], &mut services),
+            [a, b] => kernel(&[CalcValue::number(a), CalcValue::number(b)], &mut services),
+            _ => return None,
+        }
+        .ok()?;
+        value.as_number().filter(|number| value.is_plain() && ordinary(number) && !status.is_raised())
+    }
+
+    /// Whether [`invoke`] is all a call of this entry with `count` plain values needs: no cells, no host
+    /// and no other service than the numeric mode and the environment. An entry that asks for another
+    /// answers with a fault then. A cell can be given by its value where the parameter takes a value.
+    pub fn takes_plain_values(self, count: usize) -> bool {
+        use calc_catalogue::ContextFacility as Uses;
+        let traits = self.traits();
+        matches!(self.entry.kernel, Kernel::Eager(_))
+            && self.accepts(count)
+            && !traits.volatile
+            && !traits.computed_criteria
+            && !traits.lift_computed_array
+            && traits.paired_result == calc_catalogue::PairedResult::None
+            && !calc_catalogue::arguments::bounds_computed_text(self.spelling())
+            && (0..count).all(|index| self.entry.parameter_class(index) != ParameterClass::Reference)
+            && self.context_facilities().is_some_and(|uses| {
+                uses.iter().all(|uses| {
+                    matches!(
+                        uses,
+                        Uses::NumericMode | Uses::Environment | Uses::NumberSeparators | Uses::LotusEvaluation | Uses::Cells
+                    )
+                })
+            })
     }
 
     /// Runs this entry through [`invoke`].
@@ -1444,27 +1583,54 @@ mod tests {
             f64::MIN_POSITIVE / 2.0, f64::EPSILON, 1.0 + f64::EPSILON, 9_007_199_254_740_993.0,
         ];
         numbers.extend(numbers.clone().iter().map(|n| -n));
-        let mode = NumericMode::Fast;
+        // LN of the first and EXP of the second have another last bit on Intel's processors than on AMD's.
+        numbers.extend([0x420b_e30a_078f_ed72, 0x4004_392a_8b7a_0e81].map(f64::from_bits));
+        let models = [crate::value::ProcessorModel::Intel, crate::value::ProcessorModel::Amd].map(NumericMode::Model);
+        for mode in models.into_iter().chain([NumericMode::Fast]) {
+            numbers_have_the_kernels_answer(&numbers, mode);
+        }
+    }
+
+    fn numbers_have_the_kernels_answer(numbers: &[f64], mode: NumericMode) {
         let mut direct = 0;
-        for id in calc_catalogue::operators::arithmetic::ENTRIES.iter().map(|entry| entry.id) {
-            let target = crate::catalogue::catalogue().resolve(id).expect("an operator");
-            if !target.accepts(2) {
-                continue;
-            }
-            for (a, b) in numbers.iter().flat_map(|a| numbers.iter().map(move |b| (*a, *b))) {
-                let given = vec![CalcValue::number(a), CalcValue::number(b)];
-                let Some(answer) = target.of_ordinary_numbers(&given, &mode, None) else { continue };
+        let operators = calc_catalogue::operators::arithmetic::ENTRIES.iter().map(|entry| entry.id);
+        let operators = operators.map(|id| crate::catalogue::catalogue().resolve(id).expect("an operator"));
+        let functions = ["MAX", "MIN", "ABS", "COS", "EXP", "INT", "LN", "LOG", "MOD", "NORM.S.DIST", "NORM.S.INV", "POWER", "ROUND", "ROUNDUP", "SQRT", "TRUNC"]
+            .map(|name| crate::catalogue::catalogue().resolve_surface(calc_catalogue::Notation::Call, name).expect("a function"));
+        for target in operators.chain(functions) {
+            let pairs = numbers.iter().flat_map(|a| numbers.iter().map(move |b| vec![*a, *b]));
+            for given in pairs.chain(numbers.iter().map(|a| vec![*a])) {
+                if !target.takes_ordinary_numbers(given.len()) {
+                    assert_eq!(target.of_ordinary_numbers(&given, &mode), None);
+                    continue;
+                }
+                let simple = target.of_ordinary_numbers(&given, &mode);
+                let Some(answer) = simple.or_else(|| target.kernel_of_ordinary_numbers(&given, &mode)) else { continue };
                 let called = target.invoke(
-                    &mut Given(given),
+                    &mut Given(given.iter().copied().map(CalcValue::number).collect()),
                     &mut EvalServices::new(&mode),
                     &mut FunctionCallScratch::new(),
                 );
-                let bits = |value: &CalcValue| value.as_number().map(f64::to_bits);
-                assert_eq!(bits(&answer), bits(&called.unwrap()), "{} of {a:e} and {b:e}", target.spelling());
+                let called = called.unwrap();
+                assert!(called.is_plain());
+                assert_eq!(Some(answer.to_bits()), called.as_number().map(f64::to_bits), "{} of {given:?}", target.spelling());
                 direct += 1;
             }
         }
-        assert!(direct > 2_000, "only {direct} pairs took the direct route");
+        assert!(direct > 6_000, "only {direct} calls took the direct route");
+        for id in calc_catalogue::operators::comparison::ENTRIES.iter().map(|entry| entry.id) {
+            let target = crate::catalogue::catalogue().resolve(id).expect("a comparison");
+            let near = numbers.iter().flat_map(|a| [(*a, a * (1.0 + 1e-14)), (*a, a * (1.0 + 1e-13)), (*a, a.next_up())]);
+            for (a, b) in numbers.iter().flat_map(|a| numbers.iter().map(move |b| (*a, *b))).chain(near) {
+                let Some(answer) = target.compares_ordinary_numbers(a, b, &mode) else { continue };
+                let called = target.invoke(
+                    &mut Given(vec![CalcValue::number(a), CalcValue::number(b)]),
+                    &mut EvalServices::new(&mode),
+                    &mut FunctionCallScratch::new(),
+                );
+                assert_eq!(called.unwrap(), CalcValue::logical(answer), "{a:e} {} {b:e}", target.spelling());
+            }
+        }
     }
 
     fn a_reference() -> CalcValue {

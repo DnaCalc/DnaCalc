@@ -21,6 +21,8 @@ schedule-trace = ["calc-engine/schedule-trace"]
 # step is shown (HOST to FML).
 [dependencies]
 calc-catalogue = { path = "../calc-catalogue" }
+# The clock counts here as it does in the add-in for Excel.
+calc-clock = { path = "../calc-clock" }
 calc-value = { path = "../calc-value" }
 # The C API numbers and the workbook an add-in's command sees; no memory layout (dc-4oxcr).
 calc-xll-values = { path = "../calc-xll-values" }
@@ -33,8 +35,8 @@ sxd-xpath = "0.4.2"
 calc-doc = { path = "../calc-doc" }
 # Reads and writes the VBA project for macros that change macro code (`Workbook.VBProject`).
 calcvba-office = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "e54f50dcb6ebafccb70d4585aaf09e715c9533c5", default-features = false }
-calcforms-designer = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "8b10e7f97c4d772f8a11bbe4c4c5773f34f4e448" }
-calcforms-formfile = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "8b10e7f97c4d772f8a11bbe4c4c5773f34f4e448" }
+calcforms-designer = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "674ddb73dc612f81cd47baac1f476508e82245a5" }
+calcforms-formfile = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "674ddb73dc612f81cd47baac1f476508e82245a5" }
 calc-doc-model = { path = "../calc-doc-model" }
 calc-engine = { path = "../calc-engine" }
 calc-fml = { path = "../calc-fml" }
