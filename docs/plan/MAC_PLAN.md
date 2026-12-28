@@ -366,7 +366,16 @@ it on a Mac: `cargo run --release -p calc-func --example processor-speed`.
 | AMD | 625 | 554 | 681 | 663 | 531 | 754 | 1,816 | 1,978 | 7,434 | the same |
 | Native, estimated | 180 | 180 | 185 | 185 | 190 | 185 | not known | not known | not known | not known |
 
-So 100,000 cells of LN or TAN take 0.1 to 0.2 seconds as Intel, and about 0.02 as native. Sums, products and lookups do not
+The same on the M3 Ultra (27 December 2026, issue 6), the middle one of three runs. Here "native" is the call of ABS on that Mac (about 0.1
+microseconds) and Apple's library function (2 to 4 ns), so it is an estimate too:
+
+| | LN | EXP | SIN | COS | TAN | ATAN | PMT | NORM.S.DIST | BINOM.DIST | SUM of three |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Intel | 384 | 955 | 1,121 | 1,124 | 1,026 | 1,586 | 1,610 | 1,779 | 4,415 | 154 |
+| AMD | 308 | 292 | 378 | 384 | 284 | 430 | 1,016 | 1,272 | 3,105 | 155 |
+| Native, estimated | 100 | 100 | 100 | 100 | 100 | 100 | not known | not known | not known | not known |
+
+So on the M3 100,000 cells of LN take 0.04 seconds as Intel and of TAN 0.1, against about 0.01 as native. Sums, products and lookups do not
 reach the four instructions and cost the same as Intel and as AMD.
 
 ### One Mac holds several witnesses
