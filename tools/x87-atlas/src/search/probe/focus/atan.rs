@@ -46,6 +46,11 @@ fn invert(t: Big, j: u64, rng: &mut Rng) -> Option<Args> {
 
 fn parts(t: Big, small: bool) -> (Big, Big, Big, Big, Big) {
     let c: &[Big] = if small { &FPATAN_SMALL } else { &FPATAN_TABLE };
+    parts_with(t, c)
+}
+
+fn parts_with(t: Big, c: &[Big]) -> (Big, Big, Big, Big, Big) {
+    let small = c.len() == 6;
     let z = rn(t.mul(Big {
         m: t.m >> 64 << 64,
         ..t
@@ -242,3 +247,6 @@ pub(super) fn draw(rng: &mut Rng, small: bool) -> Option<Args> {
     }
     None
 }
+
+mod quadrant;
+pub(crate) use quadrant::Quadrant;

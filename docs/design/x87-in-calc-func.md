@@ -46,12 +46,13 @@ instruction call.
 
 The models live in `soft87.rs` (`intel`, `amd`) and improve in place as the x87 atlas
 (`docs/x87-atlas/`) learns each instruction. Each is labelled by rows equal of rows run, per host
-class, never as exact before it is. State on 2026-12-27. The last two Intel rows cover
+class, never as exact before it is. State on 2026-12-28. The last two Intel rows cover
 values outside Excel's chains. Exception flags remain with dc-r8tc9.
 
 | Model | State |
 |---|---|
-| AMD, all four | no known difference from the hardware since 2026-12-15. The last fresh sets, zero misses each: F2XM1, FPATAN and FPTAN 75,497,472 results, FYL2X 12,582,912 ([CLAIMS.md](../x87-atlas/CLAIMS.md)) |
+| AMD F2XM1 | Solving for [three successive rounding midpoints](../x87-atlas/CLAIMS.md#amd-f2xm1-inner-sums-2026-12-28) exposed the last numerator coefficient. Lowering it by 38 steps reduced differences from 6 to 0 on 12 fresh inputs. |
+| AMD, all four | On AMD-23-1, 0 of 154,132 [questions chosen to distinguish adjacent coefficients](../x87-atlas/CLAIMS.md#amd-coefficient-bounds-on-2026-12-28) differed across the four rounding modes. Each bound holds the other coefficients and the rounding rules fixed. The [review](../x87-atlas/CLAIMS.md#review-of-the-amd-models-2026-12-28) covers joint changes, reduced tangents and larger exponents. |
 | Intel F2XM1 below 1/4 | Separate odd and even series. On 4,194,304 fresh inputs with magnitudes from 1/32 to 1/4, 19,861 rows differed before and 0 after, counting all three roundings together (seed `0x4a271`, [measurements](../x87-atlas/CLAIMS.md#the-intel-model-of-f2xm1-dc-gj1cr4)) |
 | Intel F2XM1 below 1/4, further probes | Refining the coefficients reduced differences from 5 to 0 on 16,777,216 fresh inputs and from 3,119 to 0 on 81,674 inputs near rounding midpoints ([measurements](../x87-atlas/CLAIMS.md#refining-the-small-exponential-coefficients-2026-12-27)) |
 | Intel F2XM1 small inner sums | Changing the coefficients of powers 10 through 12 reduced differences from 3 to 0 on 31 fresh crossings. Solving [four simultaneous crossings](../x87-atlas/CLAIMS.md#intel-f2xm1-small-inner-sums-2026-12-27) pinned the twelfth power four steps lower. This resolved two differences on five further inputs. |
