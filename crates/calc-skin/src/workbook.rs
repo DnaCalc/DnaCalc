@@ -457,6 +457,9 @@ pub enum WorkbookQuery {
     /// Retained evaluator entries from the latest publication of an observed command.
     CalcExecution,
     CalcIteration,
+    /// For each formula cell and one cell that it reads: whether the formula gives more or less when that cell's
+    /// number goes up a little and the others stay. At most [`MOST_RESPONSES`]. New in 1.116.
+    Responses { of: Vec<(Key, Key)> },
     ViewPart,
     Notes {
         anchor: Option<AnchorId>,
@@ -3285,6 +3288,19 @@ pub struct DefinedNameText {
 pub enum ScenarioChange {
     Rename { to: String },
     Remove,
+}
+
+/// The most pairs of cells that one [`WorkbookQuery::Responses`] asks about.
+pub const MOST_RESPONSES: usize = 1_000;
+
+/// How a formula answers to a small rise of one cell that it reads. New in 1.116.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Response {
+    Rises,
+    Falls,
+    Stays,
+    /// The cell or the result is no number, or the formula can't be evaluated a second time.
+    Unknown,
 }
 
 /// The most values one [`DefinedNameValue`] carries.

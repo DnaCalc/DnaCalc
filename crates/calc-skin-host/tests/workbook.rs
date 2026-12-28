@@ -14235,3 +14235,49 @@ fn registers_that_take_turns_keep_the_value_of_the_tick_before() {
         assert_eq!((read(5), read(x), read(y)), (0.0, 10.0, 5.0));
     }
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_hul4_a_formula_says_which_way_it_answers_to_a_cell() {
+    use calc_skin::Response::{self, Falls, Rises, Stays, Unknown};
+    let (host, sheet) = workbook();
+    let connection = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    // Level, Goal and Loss in A1:A3, a word in A4.
+    let mut first = batch(1, vec![enter(at(1, 1), "50"), enter(at(2, 1), "70"), enter(at(3, 1), "-2"), enter(at(4, 1), "word"), enter(at(5, 1), "=A1*2")]);
+    first.base = Some(connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.model);
+    connection.commit(first).unwrap();
+    while host.advance() {}
+    let formulas: &[(&str, Response)] = &[
+        ("=(A2-A1)/4", Falls),
+        ("=A1*5%", Rises),
+        ("=A1*A3", Falls),
+        ("=A2/A1", Falls),
+        ("=MAX(0,A2-A1)", Falls),
+        ("=MAX(0,A1-A2)", Stays),
+        ("=-A1^2", Rises),
+        ("=A2*2", Stays),
+        ("=IF(A1>3,A1,-A1)", Rises),
+        ("=SUM(A1:A3)", Rises),
+        ("=INDEX(A1:A3,2)-OFFSET(A2,-1,0)", Falls),
+        ("=LET(gap,A2-A1,gap*gap)", Falls),
+        ("=VLOOKUP(70,A2:B3,1)+A1+A2-A1", Stays),
+        ("=A1&\"\"", Unknown),
+        ("=RAND()+A1", Unknown),
+        // Only what the cell does to this formula itself, and not what it does to A5.
+        ("=A5-A1", Falls),
+    ];
+    let mut second = batch(2, formulas.iter().zip(1..).map(|((formula, _), row)| enter(at(row, 4), formula)).collect());
+    second.base = Some(connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.model);
+    connection.commit(second).unwrap();
+    while host.advance() {}
+    let before = connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    let ask = |of: Vec<(Key, Key)>| connection.ask(query::ResponsesOf { of }.request(), BUDGET).map(|answer| query::ResponsesOf::decode(answer).unwrap().body);
+    let answers = ask((1..=formulas.len() as u32).map(|row| (at(row, 4), at(1, 1))).collect()).unwrap();
+    for ((formula, expected), answer) in formulas.iter().zip(answers) {
+        assert_eq!(answer, *expected, "{formula}");
+    }
+    // A word has no small rise, and a value answers to nothing.
+    assert_eq!(ask(vec![(at(1, 4), at(4, 1)), (at(1, 1), at(2, 1))]).unwrap(), [Unknown, Unknown]);
+    assert_eq!(connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp, before, "asking changes nothing");
+}
