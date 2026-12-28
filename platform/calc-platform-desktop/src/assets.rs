@@ -100,6 +100,7 @@ pub fn content_type(name: &str) -> &'static str {
         "json" => "application/json",
         "txt" => "text/plain; charset=utf-8",
         "woff2" => "font/woff2",
+        "ttf" => "font/ttf",
         "svg" => "image/svg+xml",
         "png" => "image/png",
         "ico" => "image/x-icon",
@@ -166,6 +167,7 @@ mod tests {
         assert_eq!(requested_name("/a\\b"), None);
         assert_eq!(content_type("x.wasm"), "application/wasm");
         assert_eq!(content_type("boot.js"), "text/javascript; charset=utf-8");
+        assert_eq!(content_type("Carlito-Regular.ttf"), "font/ttf");
         assert_eq!(content_type("noext"), "application/octet-stream");
     }
 }
