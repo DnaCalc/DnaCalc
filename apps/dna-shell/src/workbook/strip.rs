@@ -414,6 +414,9 @@ fn strip(session: Session, place: Place) -> impl IntoView {
         Event::Pressed { id } if id == MACROS => {
             let _ = session.command(dna_kit::dialogs::macro_security::OPEN);
         }
+        Event::Pressed { id } if id == CALCULATION => {
+            let _ = session.command("calc.calculate");
+        }
         Event::Pressed { id } => status_bar::press(session, &id),
         Event::Changed { value: Value::Number(percent), .. } => status_bar::zoom_to(session, percent),
         _ => {}
@@ -445,6 +448,7 @@ fn strip(session: Session, place: Place) -> impl IntoView {
 
 const AGENT: &str = "agent-state";
 const MACROS: &str = "macro-security";
+const CALCULATION: &str = "calculation";
 
 /// What an item shows, read for as long as the strip has it.
 fn reader(session: Session, place: Place, items: Memo<Vec<StripItem>>, item: StripItem) -> Memo<Vec<Part>> {
@@ -561,10 +565,16 @@ fn calculation(session: Session) -> Memo<Vec<Part>> {
         let Live::Ready(answer) = read.at(Some(query::CalcState)) else { return Vec::new() };
         let status = answer.body;
         let running = status.activity == query::CalcActivity::Pending && status.running.is_some();
-        vec![Part {
-            marks: vec![mark("data-running", running.to_string())],
-            ..Part::text("calculation", status_word(&status, session.active()))
-        }]
+        let word = status_word(&status, session.active());
+        // As in Excel, the word that says formulas are waiting is also what calculates them.
+        let waits = status.activity == query::CalcActivity::Pending && !running;
+        let (part, mut marks) = if waits {
+            (Part::button(CALCULATION, "Calculate the formulas that are waiting (F9)", word), vec![mark("data-command", "calc.calculate")])
+        } else {
+            (Part::text(CALCULATION, word), Vec::new())
+        };
+        marks.push(mark("data-running", running.to_string()));
+        vec![Part { marks, ..part }]
     })
 }
 

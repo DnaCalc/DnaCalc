@@ -107,13 +107,8 @@ fn x87_sqrt_of_minus_log(v: f64) -> f64 {
 /// Magnitude of the AS 241 tail deviate for upper/lower tail probability `tail_p` in `(0, 0.5]`.
 /// Shared by `NORM.S.INV` and the `alpha == 0.5` (`df == 1`) gamma/chi-square inverse.
 fn as241_tail_magnitude(tail_p: f64) -> f64 {
-    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul};
-    let horner = |c: &[f64; 8], r: f64| {
-        c[..7]
-            .iter()
-            .rev()
-            .fold(c[7], |v, &a| excel_x87_add(excel_x87_mul(v, r), a))
-    };
+    use crate::ported::excel_numeric::{excel_stored_horner, excel_x87_div};
+    let horner = |c: &[f64; 8], r: f64| excel_stored_horner(r, c.iter().copied());
     const C: [f64; 8] = [
         1.4234371107496835,
         4.630337846156546,
@@ -180,11 +175,7 @@ fn inverse_standard_normal_as241_tail(p: f64) -> f64 {
 
 /// Horner evaluation with a binary64 store after each x87 product and sum.
 fn stored_horner(x: f64, coefficients: &[u64]) -> f64 {
-    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_mul};
-    let (leading, rest) = coefficients.split_last().expect("nonempty polynomial");
-    rest.iter().rev().fold(f64::from_bits(*leading), |value, &bits| {
-        excel_x87_add(excel_x87_mul(value, x), f64::from_bits(bits))
-    })
+    crate::ported::excel_numeric::excel_stored_horner(x, coefficients.iter().copied().map(f64::from_bits))
 }
 
 /// Excel's `erfinv(t) / t` for `s = RN(t * t) <= 1/2` (dc-j9k.47, fn7): `RN(P(s) / Q(s))`, P and Q

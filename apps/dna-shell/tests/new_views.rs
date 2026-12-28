@@ -238,7 +238,8 @@ fn dc_1eqyi__the_model_map_is_copied_changed_in_place_and_put_back() {
     // The Model map is DNA Calc's code until somebody changes it: it has no document in the window, and one to
     // start from.
     let came = arrange::as_it_came(session, &map).expect("the Model map has a document to start from");
-    assert_eq!((came.stage.block.as_str(), came.chrome.toolbars[0].items.len()), ("model-map", 4));
+    // Its tools stand in the work area, so the document has no toolbar.
+    assert_eq!((came.stage.block.as_str(), came.chrome.toolbars.len()), ("model-map", 0));
     assert!(session.view_document(&map).is_none() && !arrange::is_customized(session, &map));
 
     // A new view that starts as it: the same work area under a name of its own, with the map's commands.
@@ -252,7 +253,10 @@ fn dc_1eqyi__the_model_map_is_copied_changed_in_place_and_put_back() {
 
     // The Model map itself, changed: the person's version stands in its place, once in the list.
     let mut mine = came.clone();
-    mine.chrome.toolbars[0].items.truncate(2);
+    mine.chrome.toolbars = serde_json::from_value(json!([{ "id": "tools", "label": "Model map", "items": [
+        { "id": "in", "kind": "button", "label": "One level in", "command": "map.drill" },
+        { "id": "out", "kind": "button", "label": "One level out", "command": "map.back" },
+    ] }])).unwrap();
     all(&page, &[
         ("view.show", json!({ "id": "map" })), ("studio.edit-view", Value::Null),
         ("studio.try-on", json!(serde_json::to_string(&mine).unwrap())), (KEEP, Value::Null),

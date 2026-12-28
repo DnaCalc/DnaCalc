@@ -198,6 +198,11 @@ fn picture_of(command: &str, args: &Value) -> Option<String> {
 }
 
 /// The toolbar where the person put it. A view document draws its own.
+/// Whether the toolbar stands on the row below the title bar.
+pub(super) fn is_below(session: Session) -> bool {
+    session.document().is_none() && qat::toolbar(session).position == QatPosition::Below
+}
+
 pub(super) fn bar(session: Session, position: QatPosition) -> impl IntoView {
     move || {
         (session.document().is_none() && qat::toolbar(session).position == position).then(|| {

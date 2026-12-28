@@ -93,10 +93,9 @@
 /* The title bar's own buttons are part of the bar. What opens from it is paper again. */
 .dna-workbook .dna-book-mast button { border-color: transparent; background: none; color: inherit; }
 .dna-workbook .dna-book-mast button:is(:hover, :focus-visible), .dna-workbook .dna-view-menu .dna-bar > .dna-bar-entry[data-open=true] > .dna-bar-item { background: color-mix(in srgb, var(--dna-chrome-ink) 16%, transparent); }
-.dna-book-own { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dna-gap-1); }
-.dna-book-view-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dna-gap-1); padding-inline-start: var(--dna-gap-1); border-inline-start: 1px solid var(--dna-line); }
-.dna-workbook .dna-book-own button { border-color: transparent; background: none; }
-.dna-workbook .dna-book-own button:hover { background: var(--dna-paper); }
+.dna-book-view-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dna-gap-1); }
+.dna-workbook .dna-book-view-tools button { border-color: transparent; background: none; }
+.dna-workbook .dna-book-view-tools button:hover { background: var(--dna-paper); }
 .dna-book-deck { position: relative; flex-wrap: wrap; }
 .dna-book-key-tips {
     position: absolute;
@@ -1283,6 +1282,8 @@
 /* A light line between the groups. */
 .dna-workbook .dna-book-bars .dna-bar-separator { border-color: var(--dna-line); }
 .dna-book-deck[hidden] { display: none; }
+/* A view without tools of its own on this row has no row. Key tips still open here. */
+.dna-book-deck[data-empty=true] { min-height: 0; border-block-end-width: 0; }
 @media (max-width: 48rem) {
     .dna-book-work:has(> [data-slot=companion]) { flex-direction: column; }
     .dna-book-mount[data-slot=companion] { border-inline-start: 0; border-block-start: 1px solid var(--dna-line); }

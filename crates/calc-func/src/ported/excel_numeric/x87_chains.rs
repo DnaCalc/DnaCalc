@@ -81,7 +81,22 @@ fn exp_with<F: Fpu>(x: f64, cw: u16) -> f64 {
 
 /// Excel's `EXP`.
 pub(crate) fn excel_exp(x: f64) -> f64 {
+    crate::declared::uses(calc_catalogue::ContextFacility::NumericMode);
+    #[cfg(not(feature = "x87-count"))]
+    if let Some(value) = super::sure::exp(x) {
+        return value;
+    }
     exp_with::<Native>(x, CW)
+}
+
+#[cfg(test)]
+pub(super) fn exp_of<F: Fpu>(x: f64) -> f64 {
+    exp_with::<F>(x, CW)
+}
+
+#[cfg(test)]
+pub(super) fn ln_of<F: Fpu>(x: f64) -> f64 {
+    log_with::<F>(x, &ext_ln2())
 }
 
 /// `exp(start - terms[0] - terms[1] ...)` as Excel forms the exponential of a difference. Each
@@ -710,6 +725,11 @@ fn log_with<F: Fpu>(x: f64, constant: &Ext80) -> f64 {
 
 /// Excel's `LN`.
 pub(crate) fn excel_log(x: f64) -> f64 {
+    crate::declared::uses(calc_catalogue::ContextFacility::NumericMode);
+    #[cfg(not(feature = "x87-count"))]
+    if let Some(value) = super::sure::ln(x, super::log_portable) {
+        return value;
+    }
     log_with::<Native>(x, &ext_ln2())
 }
 
