@@ -350,22 +350,18 @@ fn step_inner(
             }
         }
         RecalcProgress::Complete | RecalcProgress::Failed => {
-            let failure_receipt = work.completion(
-                calc_engine::contract::CompletionOutcome::Failed,
-                host.engine.result_view(),
-                None,
-            );
-            match calc_engine::finish(&mut host.engine, &host.model, work) {
+            let view = host.engine.result_view();
+            match calc_engine::finish_or_keep(&mut host.engine, &host.model, work) {
                 Ok(delta) => {
                     host.record_calc_events(delta.events().to_vec());
                     host.published = Some(delta.revision());
                     host.last_failure = None;
                     HostProgress::Published(delta)
                 }
-                Err(failure) => {
-                    host.record_calc_events(vec![calc_engine::CalcEvent::Completed(
-                        failure_receipt,
-                    )]);
+                Err(kept) => {
+                    let (failure, work) = *kept;
+                    let receipt = work.completion(calc_engine::contract::CompletionOutcome::Failed, view, None);
+                    host.record_calc_events(vec![calc_engine::CalcEvent::Completed(receipt)]);
                     failed(host, RecalcFailed::Failed(failure))
                 }
             }

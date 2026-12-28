@@ -54,7 +54,8 @@ The parts of `every-system`, several with commas:
 The parts of `program` are `browsers`, `window`, `mac` and `installer`. Its input `suite` chooses the `core` cases or the `full` ones.
 Building the page takes nearly an hour, so a try can take the page of an earlier run, and one group of cases:
 `-f 'inputs[parts]=safari' -f 'inputs[page]=<number of that run>' -f 'inputs[group]=classic'`. The files of a run are kept for 90 days.
-The window's cases run with `--one-window`, since a second workbook otherwise gets a window that the driver doesn't see.
+The window's cases run with `--one-window`, since a second workbook otherwise gets a window that the driver doesn't see. With `--save-dir` the
+program also opens no dialog of the system: nobody would answer it, and nothing calculates behind an open dialog.
 
 The part `libraries` tries the packages of a release, `inputs[source]`. To try packages before they are released, give a commit and
 let it make them first:

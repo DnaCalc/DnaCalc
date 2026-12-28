@@ -73,7 +73,8 @@ struct Options {
     /// Extra Chromium switches, for measuring a flag.
     webview_args: String,
     hidden: bool,
-    /// Save downloads here, without the save dialog (the smoke suite's way to run the save cases).
+    /// Save here without a dialog, workbooks too: for the smoke suite, where nobody answers. An open dialog holds the
+    /// program's tick, so nothing would calculate behind it for the rest of the run.
     save_dir: Option<PathBuf>,
     /// Answer the page's print requests without the native print dialog, which blocks the page
     /// until a person closes it (a headless browser's `print()` also returns at once).

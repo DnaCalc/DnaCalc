@@ -453,6 +453,15 @@ impl<T> BySlot<T> {
     }
 }
 
+/// Where a node stands in the first wave of a recalculation.
+#[derive(Clone, Copy, Debug)]
+struct Place {
+    /// Its place in the order of reference.
+    rank: usize,
+    /// The part between two calls that nothing passes, by its number.
+    segment: usize,
+}
+
 /// One recalculation in progress: the nodes it evaluates in their order, the formulas waiting for
 /// a cell it has yet to evaluate, and the results, spills and dynamic prerequisites it has
 /// staged. It holds no borrow of the engine state, which [`step`] and [`finish`] check has not
@@ -527,8 +536,7 @@ pub struct RecalcWork {
     interest: Vec<GridArea>,
     preferred: BTreeSet<NodeId>,
     precedents: Precedents,
-    reference_rank: BySlot<usize>,
-    segments: BySlot<usize>,
+    places: BySlot<Place>,
     segment_index: RefCell<SegmentIndex>,
     segment_scheduling: bool,
     parallel_scheduling: bool,
@@ -880,7 +888,7 @@ pub(crate) struct EvalShared<'a> {
     parallel_scheduling: bool,
     overlapping: bool,
     place_now: Option<NodeId>,
-    reference_rank: &'a BySlot<usize>,
+    places: &'a BySlot<Place>,
     destination: ResultDestination,
     pass: CalcPassId,
     root_reason: ReevaluationReason,
@@ -998,7 +1006,7 @@ macro_rules! shared_of {
             parallel_scheduling: $work.parallel_scheduling && $work.waves == 0,
             overlapping: $work.overlapping && $work.can_overlap_async(),
             place_now: $work.place_now,
-            reference_rank: &$work.reference_rank,
+            places: &$work.places,
             destination: $work.admission.destination,
             pass: $work.pass,
             root_reason: $work.root_reason,
@@ -1261,6 +1269,15 @@ impl RecalcWork {
         self.precedents = producers;
     }
 
+    /// The place of `node` in the order of reference: last, for one the first wave did not hold.
+    fn rank(&self, node: NodeId) -> usize {
+        self.places.get(node).map_or(usize::MAX, |place| place.rank)
+    }
+
+    fn segment(&self, node: NodeId) -> Option<usize> {
+        self.places.get(node).map(|place| place.segment)
+    }
+
     /// Bring only an admitted pure prerequisite cone to a waiting activation's segment.
     /// Its pinned observations stay unchanged; another callback never crosses the fence.
     fn admit_waiting_prerequisites(
@@ -1270,10 +1287,10 @@ impl RecalcWork {
         node: NodeId,
         on: NodeId,
     ) {
-        let Some(&segment) = self.segments.get(&node) else {
+        let Some(segment) = self.segment(node) else {
             return;
         };
-        if self.segments.get(&on).is_none_or(|own| *own <= segment) {
+        if self.segment(on).is_none_or(|own| own <= segment) {
             return;
         }
         if self.precedents.is_empty() {
@@ -1296,8 +1313,8 @@ impl RecalcWork {
                 .each_producer(producer, &mut seen, |producer| stack.push(producer));
         }
         for producer in cone {
-            if let Some(own) = self.segments.get_mut(&producer) {
-                *own = (*own).min(segment);
+            if let Some(own) = self.places.get_mut(&producer) {
+                own.segment = own.segment.min(segment);
             }
         }
         self.segment_index.get_mut().built = false;
@@ -2037,8 +2054,6 @@ fn begin_with_scope(
     if order.len() * 4 >= state.nodes.len() {
         let slots = state.nodes.len();
         progress.reserve_slots(slots);
-        filled.reserve_slots(slots);
-        dynamic.reserve_slots(slots);
     }
     state.begin_tick();
     let command = CalcCommandId {
@@ -2069,7 +2084,6 @@ fn begin_with_scope(
     };
     let boundary_caches =
         crate::read::BoundarySnapshot::capture(state, inputs, &admission.scope, &range_refused);
-    let mut reference_rank = BySlot::new(state.nodes.len(), order.len());
     let overlap_scheduling = selection != EvalSelection::FormulaEntry
         && !iteration.enabled()
         && inputs.definitions().data_tables().is_empty();
@@ -2083,9 +2097,8 @@ fn begin_with_scope(
         });
     let mut segment = 0;
     let mut parallel = false;
-    let mut segments = BySlot::new(state.nodes.len(), order.len());
+    let mut places = BySlot::new(state.nodes.len(), order.len());
     for (rank, &node) in order.iter().enumerate() {
-        reference_rank.insert(node, rank);
         let fence = match state.bindings.get(&node) {
             Some(Binding::Placed(instance, role)) => {
                 let allowed = segment_scheduling
@@ -2113,7 +2126,7 @@ fn begin_with_scope(
         if fence {
             segment += 1;
         }
-        segments.insert(node, own);
+        places.insert(node, Place { rank, segment: own });
     }
     // An iterating recalculation, which can run many passes, has no use for it.
     if overlap_scheduling {
@@ -2130,8 +2143,7 @@ fn begin_with_scope(
         } else {
             Precedents::default()
         },
-        reference_rank,
-        segments,
+        places,
         segment_index: RefCell::default(),
         has_fences: segment != 0,
         overlap_scheduling,
@@ -2143,7 +2155,7 @@ fn begin_with_scope(
         preferred_quanta: 0,
         urgent_interest: false,
         service_clock: 0,
-        last_service: BySlot::new(state.nodes.len(), order.len()),
+        last_service: BySlot::default(),
         linked_workbooks: state.linked_workbooks.clone(),
         linked_input_version: state.linked_input_version,
         external_input_version: state.contract.external_inputs,
@@ -2642,7 +2654,6 @@ fn process(
         .service_clock
         .checked_add(1)
         .expect("service age exhausted");
-    work.last_service.insert(node, work.service_clock);
     let quantum = work.local.quantum;
     if (work.local.activation.is_some() || work.local.placement.is_some())
         && work.local.current_node.get() != Some(node)
@@ -2687,6 +2698,10 @@ fn process(
         trace.observe(work.pass.ordinal, false, [live_anchor(state, node)]);
     }
     apply(state, inputs, work, node, attempt, observer);
+    // The age of a node counts only while it waits for another turn.
+    if !work.progress.is_evaluated(node) {
+        work.last_service.insert(node, work.service_clock);
+    }
 }
 
 /// Retain the finished invocation before admitting a semantic reevaluation.
@@ -2801,15 +2816,15 @@ fn apply(
             .copied()
             .collect();
             let mut ranks: BTreeMap<_, usize> = work
-                .segments
+                .places
                 .iter()
-                .map(|(node, segment)| ((moved.contains(node), *segment), 0))
+                .map(|(node, place)| ((moved.contains(node), place.segment), 0))
                 .collect();
             for (rank, value) in ranks.values_mut().enumerate() {
                 *value = rank;
             }
-            for (node, segment) in work.segments.iter_mut() {
-                *segment = ranks[&(moved.contains(node), *segment)];
+            for (node, place) in work.places.iter_mut() {
+                place.segment = ranks[&(moved.contains(node), place.segment)];
             }
             work.segment_index.get_mut().built = false;
             observer.deferred(live_anchor(state, node), cell);
@@ -3513,7 +3528,7 @@ pub fn publish_ready(
     }
     let before = crate::read::ObservationVersion::of(state);
     let in_prefix = |node| {
-        flush.is_some_and(|segment| work.segments.get(&node).is_some_and(|own| *own < segment))
+        flush.is_some_and(|segment| work.places.get(node).is_some_and(|own| own.segment < segment))
     };
     let mut candidates: Vec<_> = work
         .preferred
@@ -3546,7 +3561,7 @@ pub fn publish_ready(
                 .map(|(node, _)| node),
         );
     }
-    candidates.sort_by_key(|node| work.reference_rank.get(node).copied().unwrap_or(usize::MAX));
+    candidates.sort_by_key(|node| work.rank(*node));
     let empty = Progress::new(0);
     let mut changes = Vec::new();
     let mut differences = state
@@ -3774,13 +3789,30 @@ fn count_covered(coverage: &mut ScopeCoverage, result: &FormulaResult) {
 pub fn finish(
     state: &mut EngineState,
     inputs: &ModelRoot,
-    mut work: RecalcWork,
+    work: RecalcWork,
 ) -> Result<ValueDelta, RecalcFailure> {
+    finish_or_keep(state, inputs, work).map_err(|kept| kept.0)
+}
+
+/// [`finish`], which gives the work back with the failure, for a receipt of what it had done.
+pub fn finish_or_keep(
+    state: &mut EngineState,
+    inputs: &ModelRoot,
+    mut work: RecalcWork,
+) -> Result<ValueDelta, Box<(RecalcFailure, RecalcWork)>> {
+    match can_install(state, inputs, &mut work) {
+        Ok(()) => Ok(install(state, inputs, work)),
+        Err(failure) => Err(Box::new((failure, work))),
+    }
+}
+
+/// Whether the results of `work` are all there and proved for `state` as it is now.
+fn can_install(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork) -> Result<(), RecalcFailure> {
     if work.admission.destination != state.destination {
         return Err(RecalcFailure::WrongDestination);
     }
-    if let Some(failure) = work.failure {
-        return Err(failure);
+    if let Some(failure) = &work.failure {
+        return Err(failure.clone());
     }
     work.progress.spans.clear();
     let remaining = work.remaining();
@@ -3799,7 +3831,7 @@ pub fn finish(
             revision: work.revision,
         });
     }
-    for node in results_to_prove(state, inputs, &work) {
+    for node in results_to_prove(state, inputs, work) {
         if let Some(stamp) = work.progress.staged(node).and_then(FormulaResult::stamp) {
             if !certificate_valid_at(
                 state,
@@ -3818,6 +3850,13 @@ pub fn finish(
             }
         }
     }
+    Ok(())
+}
+
+/// Puts the proved results of `work` in the place of those before them.
+fn install(state: &mut EngineState, inputs: &ModelRoot, mut work: RecalcWork) -> ValueDelta {
+    // The state writes to its requirements below: without another holder of them, in place.
+    work.requirements = RequirementCut::default();
     // The formulas are counted as they are installed: a look at each of them before would cost as much again.
     let mut coverage = ScopeCoverage {
         required: work.progress.scheduled() + work.range_refused.len(),
@@ -4054,7 +4093,7 @@ pub fn finish(
     }
     work.events.push(CalcEvent::Published(unit));
     work.events.push(CalcEvent::Completed(completion.clone()));
-    Ok(ValueDelta::new(
+    ValueDelta::new(
         work.revision,
         work.calculation.tick(),
         changes.into_iter().map(|(_, change)| change).collect(),
@@ -4062,7 +4101,7 @@ pub fn finish(
     .with_differences(differences)
     .with_spill_changes(spill_changes)
     .with_completion(completion)
-    .with_events(work.events))
+    .with_events(work.events)
 }
 
 /// Chooses the cell a host names as the circular reference after a publication (dc-y2o.1;
@@ -6672,8 +6711,8 @@ fn next_node(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork) -> 
                 .waits_on
                 .iter()
                 .filter_map(|(&node, &Wait { on, .. })| {
-                    (work.segments.get(&node) == Some(&segment)
-                        && work.segments.get(&on).is_some_and(|later| *later > segment))
+                    (work.segment(node) == Some(segment)
+                        && work.segment(on).is_some_and(|later| later > segment))
                     .then_some(node)
                 })
                 .collect();
@@ -6699,7 +6738,7 @@ fn next_node(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork) -> 
                 .waits_on
                 .keys()
                 .copied()
-                .filter(|node| work.segments.get(node) == Some(&segment))
+                .filter(|node| work.segment(*node) == Some(segment))
                 .collect();
             if !stuck.is_empty() {
                 sort_members(state, inputs, &mut stuck);
@@ -6955,7 +6994,7 @@ fn choose_node(state: &EngineState, work: &RecalcWork) -> Option<Choice> {
                 .copied()
                 .filter(|node| is_array(*node) && !work.progress.is_evaluated(*node))
                 .filter(|node| !work.waits_on.contains_key(node))
-                .min_by_key(|node| work.reference_rank.get(node).copied().unwrap_or(usize::MAX))
+                .min_by_key(|node| work.rank(*node))
         })
     };
     let mut groups_done = vec![None; work.precedents.groups.len()];
@@ -6982,7 +7021,7 @@ fn choose_node(state: &EngineState, work: &RecalcWork) -> Option<Choice> {
     let index = index;
     let begun: Vec<_> = if full {
         let begun = work.suspended.keys().copied().chain(work.local.current_node.get());
-        begun.filter(|node| work.segments.get(node) == Some(&segment)).collect()
+        begun.filter(|node| work.segment(*node) == Some(segment)).collect()
     } else {
         Vec::new()
     };
@@ -7014,7 +7053,7 @@ fn choose_node(state: &EngineState, work: &RecalcWork) -> Option<Choice> {
             .copied()
             .chain(index.passed.open_nodes(nodes, from, |node| work.progress.is_evaluated(node)))
             .chain(queue().take(if queued { usize::MAX } else { 0 }))
-            .filter(|node| !queued || work.segments.get(node) == Some(&segment))
+            .filter(|node| !queued || work.segment(*node) == Some(segment))
             .filter(|node| !work.progress.is_evaluated(*node) && !work.waits_on.contains_key(node))
             .filter(|node| !work.async_waits.contains_key(node))
             .filter(|node| {
@@ -7058,11 +7097,7 @@ fn choose_node(state: &EngineState, work: &RecalcWork) -> Option<Choice> {
         let mut preferred = None;
         let mut other = None;
         for node in candidates {
-            let rank = work
-                .reference_rank
-                .get(&node)
-                .copied()
-                .unwrap_or(usize::MAX);
+            let rank = work.rank(node);
             if work.preferred.contains(&node) {
                 let age = if parallel.is_some() || completed_placement {
                     work.last_service.get(&node).copied().unwrap_or(0)
@@ -7218,18 +7253,14 @@ fn segment_index(work: &RecalcWork) -> std::cell::RefMut<'_, SegmentIndex> {
     let kept = work.progress.journal();
     let journal = kept.unwrap_or_default();
     if !index.built || kept.is_none() {
-        let mut nodes: Vec<_> = work
-            .segments
-            .iter()
-            .map(|(node, own)| (*own, *node))
-            .collect();
-        nodes.sort_by_key(|(_, node)| work.reference_rank.get(node).copied().unwrap_or(usize::MAX));
+        let mut nodes: Vec<_> = work.places.iter().map(|(node, place)| (place.segment, *node, place.rank)).collect();
+        nodes.sort_by_key(|(.., rank)| *rank);
         *index = SegmentIndex {
             built: true,
             taken: journal.len(),
             ..SegmentIndex::default()
         };
-        for (own, node) in nodes {
+        for (own, node, _) in nodes {
             if index.nodes.len() <= own {
                 index.nodes.resize_with(own + 1, Vec::new);
             }
@@ -7237,7 +7268,7 @@ fn segment_index(work: &RecalcWork) -> std::cell::RefMut<'_, SegmentIndex> {
         }
     }
     for (node, standing) in &journal[index.taken..] {
-        let Some(&own) = work.segments.get(node) else {
+        let Some(own) = work.segment(*node) else {
             continue;
         };
         match standing {
@@ -8991,12 +9022,27 @@ fn evaluate_with(
         debug_assert_eq!(local.current_node.get(), Some(node));
     }
     local.reference_wait.set(ReferenceWait::None);
-    if local.activation.is_none()
-        && local.placement.is_none()
-        && observer.is_silent()
-        && let Some(attempt) = unchanged(state, inputs, shared, &mut local.facts, node)
-    {
-        return Ok(attempt);
+    let mut direct = None;
+    if local.activation.is_none() && local.placement.is_none() && observer.is_silent() {
+        if let Some(attempt) = unchanged(state, inputs, shared, &mut local.facts, node) {
+            return Ok(attempt);
+        }
+        // Most formulas calculate with single cells that hold plain values, which needs none of what follows.
+        direct = over_single_cells(state, inputs, shared, local, node);
+        #[cfg(not(debug_assertions))]
+        if direct.is_some() && let Some(cells) = local.cell_reads.take_if(|_| certifies_cells(shared)) {
+            crate::work_count::add(|work| {
+                work.evaluations += 1;
+                work.stamp_lookups += cells.cells.len() as u64;
+            });
+            #[cfg(feature = "growth-counts")]
+            crate::work_count::visit(1);
+            local.entered_evaluator = true;
+            let result = one_value(shared, live_anchor(state, node), direct.take().expect("just seen"), shared.calculation.clone());
+            let mut done = Done { result, spill: None, blocked: None, dynamic: Vec::new() };
+            certify(state, shared, local, node, &mut done, plain_certificate(state, cells));
+            return Ok(Attempt::Done(done));
+        }
     }
     let old_array = match state.bindings.get(&node) {
         Some(Binding::Placed(instance, ArrayRole::LegacyFill(area))) if !instance.plan().has_user_calls() => Some(*area),
@@ -9007,7 +9053,7 @@ fn evaluate_with(
         // Each pass reads the array as the last one left it (Excel 20729, array-own-cells-iterated).
         local.own_cells = Some(last_cells(state, shared, node, area));
     }
-    let attempt = evaluate_unstamped(state, inputs, shared, local, node, functions, observer);
+    let attempt = evaluate_unstamped(state, inputs, shared, local, node, direct, functions, observer);
     local.own_cells = None;
     let mut attempt = attempt?;
     if let Some(area) = old_array
@@ -9099,27 +9145,41 @@ fn evaluate_with(
             .retain_uncertified_rtd_reads(local.effects.external_inputs());
         return Ok(Attempt::Done(done));
     }
-    let at = live_anchor(state, node);
-    let required = shared.requirements.get(&node).map_or(1, |r| r.required);
     let reads = match cell_reads {
         // Nothing but plain values went into it: no other evidence can be there.
-        Some(cells) if shared.linked_workbooks.is_empty() => {
-            let reads = ReadCertificate {
-                semantic_environment: state.contract.environment,
-                bindings: state.contract.bindings,
-                cells,
-                ..ReadCertificate::default()
-            };
+        Some(cells) if certifies_cells(shared) => {
+            let reads = plain_certificate(state, cells);
             #[cfg(debug_assertions)]
             assert_eq!(
                 reads,
                 read_certificate(state, inputs, shared, local, node, observed, reads.cells.clone(), &mut done),
-                "what {at:?} read"
+                "what {own:?} read"
             );
             reads
         }
         cells => read_certificate(state, inputs, shared, local, node, observed, cells.unwrap_or(single), &mut done),
     };
+    certify(state, shared, local, node, &mut done, reads);
+    Ok(Attempt::Done(done))
+}
+
+/// Whether [`plain_certificate`] says all that a formula over plain cells needs.
+fn certifies_cells(shared: &EvalShared<'_>) -> bool {
+    shared.linked_workbooks.is_empty()
+}
+
+/// What a formula read that nothing but the plain values of `cells` went into.
+fn plain_certificate(state: &EngineState, cells: crate::contract::CellReads) -> ReadCertificate {
+    ReadCertificate {
+        semantic_environment: state.contract.environment,
+        bindings: state.contract.bindings,
+        cells,
+        ..ReadCertificate::default()
+    }
+}
+
+/// Stamps `done`, the result of the evaluation of `node` that read `reads`.
+fn certify(state: &EngineState, shared: &EvalShared<'_>, local: &mut EvalLocal, node: NodeId, done: &mut Done, reads: ReadCertificate) {
     let binding = state.bindings.get(&node);
     let origin = if matches!(binding, Some(Binding::Refused(_))) {
         StampOrigin::EngineRefusal
@@ -9135,7 +9195,7 @@ fn evaluate_with(
         _ => TargetCompletion::EngineRefusal,
     };
     let value_since = match origin {
-        StampOrigin::Evaluated { .. } => same_value_since(state, shared, node, &done),
+        StampOrigin::Evaluated { .. } => same_value_since(state, shared, node, done),
         StampOrigin::EngineRefusal => None,
     };
     done.result.set_stamp(ResultStamp {
@@ -9144,13 +9204,12 @@ fn evaluate_with(
         origin,
         formula_generation: state.contract.generation(node),
         node,
-        locus: at,
-        required,
+        locus: live_anchor(state, node),
+        required: shared.requirements.get(&node).map_or(1, |r| r.required),
         value_since: value_since.unwrap_or(shared.pass),
         reads,
         completion,
     });
-    Ok(Attempt::Done(done))
 }
 
 /// All that the evaluation of `node` read, from what it left in `local`: `observed` where a formula it read may hold
@@ -9678,7 +9737,7 @@ fn cell_by_cell(
         local.placement = None;
         local.forget_reads();
         local.own_cells = Some(own);
-        evaluate_unstamped(state, inputs, shared, local, node, functions, observer)
+        evaluate_unstamped(state, inputs, shared, local, node, None, functions, observer)
     };
     let unlike = [
         CalcValue::error(calc_value::WorksheetErrorCode::GettingData),
@@ -9776,6 +9835,7 @@ fn evaluate_unstamped(
     shared: &EvalShared<'_>,
     local: &mut EvalLocal,
     node: NodeId,
+    direct: Option<CalcValue>,
     functions: Option<&calc_fml::CallableTable>,
     observer: &mut dyn ReadObserver,
 ) -> Result<Attempt, RecalcFailure> {
@@ -9903,10 +9963,6 @@ fn evaluate_unstamped(
         local.observation = Some(pin);
     }
     local.entered_evaluator = true;
-    // Most formulas calculate with single cells that hold plain values, which needs none of what follows.
-    let direct = (observer.is_silent() && local.activation.is_none())
-        .then(|| over_single_cells(state, inputs, shared, local, instance, role))
-        .flatten();
     #[cfg(not(debug_assertions))]
     if let Some(value) = direct {
         return place_value(state, inputs, shared, local, node, formula, role, value, Vec::new(), calculation);
@@ -10379,12 +10435,13 @@ fn over_single_cells(
     inputs: &ModelRoot,
     shared: &EvalShared<'_>,
     local: &mut EvalLocal,
-    instance: &FormulaInstance,
-    role: ArrayRole,
+    node: NodeId,
 ) -> Option<CalcValue> {
+    let Some(Binding::Placed(instance, ArrayRole::Cell)) = state.bindings.get(&node) else {
+        return None;
+    };
     let (numbers, plain) = (instance.plan().over_numbers(), instance.plan().over_plain());
     if !(numbers || plain)
-        || role != ArrayRole::Cell
         || shared.iterates.is_some()
         || !shared.range_refused.is_empty()
         || !state.pivot_results.cells.is_empty()
@@ -10467,6 +10524,14 @@ fn precision_refusal(construct: &'static str) -> NotModeled {
     })
 }
 
+/// The result of a formula at `formula` that gave one value for its own cell.
+fn one_value(shared: &EvalShared<'_>, formula: CellKey, value: CalcValue, calculation: Calculation) -> FormulaResult {
+    match NotModeled::publishable(value).and_then(|value| shared.round_cell_result(formula, value)) {
+        Ok(value) => FormulaResult::Calculated { value, calculation },
+        Err(refusal) => FormulaResult::NotModeled { refusal, calculation },
+    }
+}
+
 fn place_value(
     state: &EngineState,
     inputs: &ModelRoot,
@@ -10481,15 +10546,13 @@ fn place_value(
 ) -> Result<Attempt, RecalcFailure> {
     // One value in one cell, as most formulas give: it fills nothing and nothing can be in its way.
     if role == ArrayRole::Cell
-        && shared.kept.is_none()
+        && !local.prior_blank_read.get()
+        && !local.spill_anchor_read.get()
         && local.blocked_reference.get().is_none()
         && value.as_array().is_none()
         && value.callable_value().is_none()
     {
-        let result = match NotModeled::publishable(value).and_then(|value| shared.round_cell_result(formula, value)) {
-            Ok(value) => FormulaResult::Calculated { value, calculation },
-            Err(refusal) => FormulaResult::NotModeled { refusal, calculation },
-        };
+        let result = one_value(shared, formula, value, calculation);
         return Ok(Attempt::Done(Done { result, spill: None, blocked: None, dynamic }));
     }
     if !shared.range_refused.is_empty()
@@ -10514,15 +10577,14 @@ fn place_value(
     };
     if holds && matches!(role, ArrayRole::Spill) {
         let rank = shared
-            .reference_rank
+            .places
             .get(&node)
-            .copied()
-            .unwrap_or(usize::MAX);
+            .map_or(usize::MAX, |place| place.rank);
         let earlier = shared
-            .reference_rank
+            .places
             .iter()
-            .filter(|(other, own_rank)| {
-                **own_rank < rank
+            .filter(|(other, place)| {
+                place.rank < rank
                     && shared.progress.is_scheduled(**other)
                     && !shared.progress.is_evaluated(**other)
                     && !shared.waits_on.contains_key(other)
@@ -10534,7 +10596,7 @@ fn place_value(
                         ))
                     )
             })
-            .min_by_key(|(_, own_rank)| **own_rank)
+            .min_by_key(|(_, place)| place.rank)
             .map(|(other, _)| *other);
         if earlier.is_some() {
             // This is an output reservation, not a formula read dependency.
