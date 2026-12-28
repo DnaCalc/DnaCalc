@@ -4210,7 +4210,7 @@ fn smoke_selected(
             "1280x1000",
         ]);
         if let Some(dir) = &save_dir {
-            command.arg("--save-dir").arg(dir).arg("--no-print-ui");
+            command.arg("--save-dir").arg(dir).args(["--no-print-ui", "--one-window"]);
         }
         if app.key == "classic-preview" {
             command.args(["--macros", "off"]);
