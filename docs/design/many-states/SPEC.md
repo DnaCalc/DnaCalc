@@ -28,7 +28,7 @@ Out of scope here: the Solver's own methods, its dialog and its VBA functions, a
 
 A design that breaks one of these rules is wrong, however fast.
 
-1. **Same bits.** A trial gives the bits, type and error that DNA Calc gives when the same values are entered in a copy of the snapshot and the copy is calculated in full (Ctrl+Alt+F9), with the same clock and the same random numbers.
+1. **Same bits.** A trial gives the bits, type and error that DNA Calc gives when the same values are entered in a copy of the snapshot and it recalculates as after any entry, with the same clock and the same random numbers.
 2. **Refuse, don't guess.** A result the trial can't vouch for gives a typed reason that names a cell.
 3. **Every calc value.** An input may be a number, a text, a logical, an error or a blank. Values between and results may also be arrays, once stage 3 takes them in. Numbers have a shorter route and no other privilege.
 4. **Nothing is touched.** No published result, stamp, pending mark, tick, event or view changes. No macro, add-in function, subscription or asynchronous call runs.
@@ -57,7 +57,7 @@ Facts that shape the design:
 
 - **`WhatIf` pulls values**, so a moving `INDIRECT` finds its new target. It pays for that with a map, a scratch space and a search for each formula and state. On a chain of 1,000 it was slower than a recalculation.
 - **`WhatIf` is wrong in some workbooks**, as the review showed by running them: arrays that compete for a cell, a cleared cell that was in an array's way, boxed arrays, nested `SUBTOTAL` over a changing spill, a computed read of a data table, and values left out of date in manual calculation. Agreement with it proves nothing by itself.
-- **The dependency graph doesn't hold everything a formula can notice.** `COUNTBLANK` and the database functions ask whether rows are in use elsewhere on the sheet. Then even an ordinary automatic recalculation can miss a change that a full one finds.
+- **The dependency graph doesn't hold everything a formula can notice.** `COUNTBLANK` and the database functions ask whether rows are in use elsewhere on the sheet. Such a count changes only when the formula is calculated for another reason. Excel does the same: in our trials of 28 December it kept the old count until a full calculation. After a cell in the range was cleared, Excel's count even depended on what the cell had held before.
 
 ## 4. Values and inputs
 
@@ -111,16 +111,16 @@ The compiled plan of each formula says what it can do. A list in the module says
 | asks for a formula's text or whether a cell holds one, where no input can change the answer | 1 |
 | reads what is computed: `INDIRECT`, `OFFSET`, `A1:INDEX(...)`, and `SUMIF` with a short third range | 3 |
 | gives an array, or reads a cell that an array in the model might fill | 3 |
-| counts blanks or rows in use: `COUNTBLANK`, `DCOUNT` and the like | 3, if the sheet's occupied rows can be answered for a state |
+| counts blanks or rows in use: `COUNTBLANK`, `DCOUNT` and the like | not planned where an input reaches it; its present value otherwise |
 | uses `SUBTOTAL` or `AGGREGATE` | 1 if no input holds a formula and no array changes; else 3 |
 | draws random numbers | 3 |
 | reads `WEEKNUM`'s week start left by another formula | not planned |
 | lies on or behind a circular reference or a data table | not planned |
 | calls VBA, an add-in, `RTD`, a cube or an asynchronous function | not planned |
 
-Refusal is **per result and on demand** where it can be. A step with a forbidden ability becomes a withheld slot. A result that never reads it is answered. Only faults of the question itself, and possible effects that reach formulas with no edge from an input, refuse the whole model.
+Refusal is **per result and on demand** where it can be. A step with a forbidden ability becomes a withheld slot. A result that never reads it is answered. Only faults of the question itself refuse the whole model.
 
-The last case is `COUNTBLANK`. If an input can change from blank to filled or back, and a needed formula observes occupied rows on that sheet, that formula is withheld even without a dependency on the input.
+`COUNTBLANK` over a range that no input reaches keeps its value, as it does after an ordinary entry. One that an input reaches is withheld, because its count depends on the history of the sheet.
 
 ### 5.2 Data structures
 
@@ -171,7 +171,7 @@ A single fixed cell gets a slot. A fixed range gets none. For 100,000 steps the 
 ```
 prepare(snapshot, inputs, results):
   check the question: cells exist, no input twice, no input that 4.3 refuses
-  affected = Affected::of(inputs), and the formulas that can notice occupancy (5.1)
+  affected = Affected::of(inputs)
   needed   = walk back from the results over all possible reads
   kept     = affected and needed; edges into an input that holds a formula are cut
   for each kept formula: test its abilities; forbidden ones become withheld slots
@@ -495,7 +495,7 @@ The faults the review found in the present engine are repaired separately. The p
 
 ## 10. Tests and stages
 
-**The judge** is a copy of the workbook: enter the values, calculate in full, read. For each admitted model the test compares bits, types, errors and array shapes. `WhatIf` and an automatic recalculation run beside it, and differences among the three are reported as faults of whoever is wrong.
+**The judge** is a copy of the workbook: enter the values, let it recalculate, read. For each admitted model the test compares bits, types, errors and array shapes. `WhatIf` and a full calculation run beside it. Every difference among the three is explained: only counts of rows in use may differ between the recalculation and the full calculation.
 
 **Each test reports four numbers**: cells asked, matched, different, refused, with refusals by ability. A refusal never counts as a match.
 
@@ -512,7 +512,7 @@ The faults the review found in the present engine are repaired separately. The p
 |---|---|---|
 | 1 | Closed models, full trials, one thread. `Trials` asks it first | No difference on all fixtures and the real Solver workbooks. Coverage is published. Target: 20 times faster than edit and recalculate in the median real set-up, copying and preparing reported apart |
 | 2 | `change`, threads, shared fixed ranges, groups by input. Then Goal Seek | Same, plus the 40 by 40 table model with 40 runs of its long chain instead of 1,600 |
-| 3 | Computed references, then arrays, then random numbers, then occupied rows. One at a time, in the order the refusals of stage 1 suggest | Same, each on its own |
+| 3 | Computed references, then arrays, then random numbers. One at a time, in the order the refusals of stage 1 suggest | Same, each on its own |
 | 4 | Data tables | All data table tests. No table slower beyond the noise of a named set |
 | 5 | Kinds, slopes by steps, then the first rules and the backward pass | Section 7's tests. All slopes of one result in the time of about 2 trials, where every step has a rule |
 | 6 | C calls, then the Solver | Its own spec |
@@ -547,7 +547,7 @@ The review was done by GPT-6.3 Astra on 28 December 2026, on the first version. 
 
 | Finding | Subject | What was done |
 |---|---|---|
-| F1 | `COUNTBLANK` and `DCOUNT` notice rows outside their ranges | Abilities, 5.1. Fault in the engine passed on |
+| F1 | `COUNTBLANK` and `DCOUNT` notice rows outside their ranges | Abilities, 5.1. Not a fault: Excel also keeps the old count until a full calculation. The judge is therefore the ordinary recalculation, where the review proposed the full one |
 | F2 to F6 | Arrays: contests, cleared cells, boxed arrays, subtotals, inner cells that change | 5.8: ordinary placement or refusal. Not in stage 1. Faults in `WhatIf` passed on |
 | F7 | Out of date values behind a branch | Rule 6, 5.3 |
 | F8 | Random runs reach formulas no input reaches | 5.9 |
