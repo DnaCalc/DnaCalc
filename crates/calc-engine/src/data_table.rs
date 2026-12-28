@@ -88,6 +88,9 @@ impl Affected {
                 .members()
                 .iter()
                 .map(|node| (live_anchor(state, *node), *node))
+                // The cells of a table keep their values while another table sets its input cells (Excel
+                // 16.0.20729, engine case creator-trial-linked).
+                .filter(|(at, _)| !is_table_cell(inputs, *at))
                 .collect();
             cells.sort_unstable();
             let arrays = cells.iter().filter_map(|(at, node)| match state.bindings.get(node) {
