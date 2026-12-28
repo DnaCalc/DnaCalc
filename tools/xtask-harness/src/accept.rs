@@ -672,6 +672,15 @@ pub(crate) static BROWSERS: [Browser; 2] = [
     },
 ];
 
+/// Safari has a driver of its own on every Mac, allowed once with `sudo safaridriver --enable`. It can't run without a window,
+/// so it is only driven when asked for by name.
+pub(crate) static SAFARI: Browser = Browser {
+    name: "safari",
+    variable: "SAFARIDRIVER",
+    program: "safaridriver",
+    banner: "Safari",
+};
+
 /// The runner program cargo starts for a wasm32-unknown-unknown test target.
 const WASM_RUNNER_VARIABLE: &str = "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER";
 

@@ -319,7 +319,7 @@ pub(crate) fn open(package: Vec<u8>, way: Way) -> Result<HostSession, String> {
 }
 
 /// [`open`], in the calculation mode of the file.
-fn open_as_saved(package: Vec<u8>) -> Result<HostSession, String> {
+pub(crate) fn open_as_saved(package: Vec<u8>) -> Result<HostSession, String> {
     let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(package).named("book.xlsx"));
     let options = HostOptions {
         locale: FormatProfile::for_culture("en-US"),

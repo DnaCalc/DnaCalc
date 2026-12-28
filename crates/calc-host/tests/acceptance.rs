@@ -692,6 +692,12 @@ fn chost_m1_1__atomic_prepare_failure() {
     );
 }
 
+/// The mode these cases name in what they expect. It is the default everywhere but on a Mac's own processor, which calculates
+/// as Intel's.
+fn fast() -> HostOptions {
+    HostOptions { numeric: NumericMode::Fast, ..HostOptions::default() }
+}
+
 // ---------------------------------------------------------------------------------------------
 // chost_m1_1__recalc_failure_keeps_edit
 
@@ -703,7 +709,7 @@ fn chost_m1_1__recalc_failure_keeps_edit() {
         "ACCEPT-NOTE: {CASE}: every expected input, value, provenance, revision, tick, dirty set, stopped read and cycle is derived by hand from the generated fixture's literals and formula texts; none is read back from the host, a capture or Excel, and agreement with Excel is dc-35p's round trip"
     );
 
-    let mut book = Book::open(HostOptions::default());
+    let mut book = Book::open(fast());
 
     // Opened from package bytes: each formula's cache is projected as a file cache with the
     // identity of the part it was read from, and the formula the file cached nothing for as
@@ -1468,7 +1474,7 @@ fn dc_hqcv__applied_context_reported() {
     assert!(calc_pr.contains(r#" iterate="1""#), "{calc_pr}");
     assert!(calc_pr.contains(r#" fullPrecision="0""#), "{calc_pr}");
 
-    let (mut host, sheet) = open_package(declaring, HostOptions::default());
+    let (mut host, sheet) = open_package(declaring, fast());
     assert!(host.declared_date1904());
     let context = host.recalc_context();
     assert_eq!(run_fingerprint(&context), applied_fingerprint);
@@ -1881,7 +1887,7 @@ fn dc_xrxb__unprefixed_file_spelling_gives_name() {
 fn dc_0k9__calculation_modes() {
     use calc_host::{CalcMode, calculate};
     let manual = || dc_hqcv_support::package(r#"<calcPr calcId="191029" calcMode="manual"/>"#);
-    let (mut host, sheet) = open_package(manual(), HostOptions::default());
+    let (mut host, sheet) = open_package(manual(), fast());
     assert_eq!(host.calc_mode(), CalcMode::Manual);
     assert_eq!(
         step(&mut host, WorkBudget::UNLIMITED, &mut Unobserved),

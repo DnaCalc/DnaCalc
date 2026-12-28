@@ -5,8 +5,8 @@
 owner's: an agent never gets a password or a key. The rules were checked on 27 December 2026.
 
 A version number can be used once. None of these places takes the same version of a package again, not after a deletion either.
-So each upload needs a new `version` in the workspace's `Cargo.toml`, in
-`js/package.json` and in `DnaCalc.psd1`.
+So each upload needs a new version. The libraries have one of their own, apart from the programs': `version` in `js/package.json`, and
+the same in `DnaCalc.psd1`.
 
 | Place | Package | The owner needs | The upload |
 |---|---|---|---|

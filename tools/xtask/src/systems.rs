@@ -418,7 +418,7 @@ impl Programs {
             let out = answers.join(route);
             fs::create_dir_all(&out).map_err(|e| e.to_string())?;
             self.run(
-                self.program("model-drive").arg("run").arg(&work).args(["--route", route, "--repeat", "20", "--processor", "3"])
+                self.program("model-drive").arg("run").arg(&work).args(["--route", route, "--repeat", "2", "--processor", "3"])
                     .arg("--library").arg(self.folder.join(&library)).arg("--out").arg(&out),
                 &[0],
             )?;
@@ -436,10 +436,10 @@ impl Programs {
         let mut said = String::new();
         for book in self.books()?.iter().filter(|book| PRINTED.iter().any(|folder| book.starts_with(folder))) {
             let name = book.replace('/', "~");
-            for ending in ["pdf", "png"] {
+            for (ending, size) in [("pdf", &[] as &[&str]), ("png", &["--dpi", "96"])] {
                 let printed = self.run(
-                    self.program("dnacalc").args(["print", book, "--dpi", "96", "--out"]).arg(out.join(format!("{name}.{ending}"))),
-                    &[0, 1],
+                    self.program("dnacalc").args(["print", book]).args(size).arg("--out").arg(out.join(format!("{name}.{ending}"))),
+                    &[0],
                 );
                 if let Err(why) = printed {
                     said += &format!("{book}/{ending}\t{}\n", check::tail(&why, 1).replace('\t', " "));
@@ -456,8 +456,13 @@ impl Programs {
             let mut command = self.program("dnacalc");
             command.args(["run", book, "--all", "--fixtures", "--json", "--macro-level", "guarded", "--steps", "2000000"]);
             match self.run(&mut command, &[0, 1, 2]) {
-                Ok(said) => match serde_json::from_str(&said) {
-                    Ok(document) => leaves(book, &document, &mut text),
+                Ok(said) => match serde_json::from_str::<Value>(&said) {
+                    Ok(mut document) => {
+                        if let Some(calls) = document["invocations"].as_array_mut() {
+                            calls.retain(|call| !CHANCE.iter().any(|name| call["entry"] == *name));
+                        }
+                        leaves(book, &document, &mut text);
+                    }
                     Err(_) => text += &format!("{book}\t{}\n", check::tail(&said, 1).replace('\t', " ")),
                 },
                 Err(why) => text += &format!("{book}/ends\t{}\n", check::tail(&why, 1).replace('\t', " ")),
@@ -467,6 +472,8 @@ impl Programs {
     }
 }
 
+/// Macros that answer differently each time.
+const CHANCE: [&str; 1] = ["WebHelpers.CreateNonce"];
 /// The folders whose workbooks `pages` prints.
 const PRINTED: [&str; 3] = ["crates/calc-doc/tests/fixtures/drawing/", "crates/calc-host/tests/fixtures/ui", "apps/dna-calc-preview/tests/fixtures/"];
 

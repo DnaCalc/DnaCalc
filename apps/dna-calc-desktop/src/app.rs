@@ -265,6 +265,7 @@ struct App {
     /// refusal is reported once.
     vba_debugging: RefCell<Option<crate::vba_debug::VbaDebugging>>,
     vba_debug_tried: Cell<Option<calc_skin::WorkbookId>>,
+    dna_kode_start: macro_tools::DnaKodeStart,
     /// The page's messages that arrived while VBA was stopped and wait for the stopped call to return,
     /// in order, and whether they are being delivered now.
     break_held: RefCell<VecDeque<(Rc<Window>, String)>>,
@@ -1230,6 +1231,7 @@ Open the download page now?"
         debug_vba: Cell::new(o.debug_vba),
         vba_debugging: RefCell::new(None),
         vba_debug_tried: Cell::new(None),
+        dna_kode_start: macro_tools::DnaKodeStart::default(),
         break_held: RefCell::default(),
         replaying: Cell::new(false),
         updates: Rc::new(updates),
