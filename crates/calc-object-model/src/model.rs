@@ -242,7 +242,8 @@ impl<C> Handlers<C> {
     pub fn new() -> Self {
         Self::default()
     }
-    /// Register `interface.member` for `kind`. Panics when the descriptor has no such member.
+    /// Register `interface.member` for `kind`. Panics when the descriptor has no such member, or it has a handler.
+    #[track_caller]
     pub fn on_in(&mut self, library: &str, interface: &str, member: &str, kind: InvokeKind, handler: Handler<C>) -> &mut Self {
         let descriptor = Descriptor::get();
         let id = descriptor.id_in(library, interface)
@@ -250,10 +251,13 @@ impl<C> Handlers<C> {
         let id = descriptor.default_interface(id);
         let found = descriptor.member(id, member, kind)
             .unwrap_or_else(|| panic!("object model: no {kind:?} {library}.{interface}.{member} in the descriptor")); // ubs:ignore - As `on`.
-        self.table.insert((id, found.dispid, kind), handler);
+        // The second would hide the first without a word.
+        let held = self.table.insert((id, found.dispid, kind), handler);
+        assert!(held.is_none(), "object model: {kind:?} {interface}.{member} has two handlers"); // ubs:ignore - Static profile registration must fail at startup.
         self
     }
     /// Register one member of one interface.
+    #[track_caller]
     pub fn on(
         &mut self,
         interface: &str,
@@ -269,7 +273,9 @@ impl<C> Handlers<C> {
         let found = descriptor.member(id, member, kind).unwrap_or_else(|| {
             panic!("object model: no {kind:?} {interface}.{member} in the descriptor") // ubs:ignore - Static profile registration must fail at startup on a missing described member.
         });
-        self.table.insert((id, found.dispid, kind), handler);
+        // The second would hide the first without a word.
+        let held = self.table.insert((id, found.dispid, kind), handler);
+        assert!(held.is_none(), "object model: {kind:?} {interface}.{member} has two handlers"); // ubs:ignore - Static profile registration must fail at startup.
         self
     }
     /// Find a handler for this interface, dispatch identifier and invocation kind.

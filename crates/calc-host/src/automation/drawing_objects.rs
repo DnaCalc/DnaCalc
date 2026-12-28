@@ -25,18 +25,14 @@ impl WorkbookAutomation {
             no_args(c)?;
             m.object_behind(t)
         });
-        for member in ["progID", "ProgId"] {
-            if Descriptor::get().id("OLEFormat").is_some_and(|id| Descriptor::get().member(Descriptor::get().default_interface(id), member, Get).is_some()) {
-                handlers.on("OLEFormat", member, Get, |m, t, c| {
-                    no_args(c)?;
-                    let AutoValue::Object(object) = m.object_behind(t)? else { return Err(geometry::type_mismatch()) };
-                    if super::ownership::class_name(&object) != "OLEObject" {
-                        return Err(AutoError::excel(438, "Object doesn't support this property or method"));
-                    }
-                    m.invoke_named(&object, "progID", Get, &[])
-                });
+        handlers.on("OLEFormat", "progID", Get, |m, t, c| {
+            no_args(c)?;
+            let AutoValue::Object(object) = m.object_behind(t)? else { return Err(geometry::type_mismatch()) };
+            if super::ownership::class_name(&object) != "OLEObject" {
+                return Err(AutoError::excel(438, "Object doesn't support this property or method"));
             }
-        }
+            m.invoke_named(&object, "progID", Get, &[])
+        });
         handlers.on("OLEFormat", "Activate", Method, |m, t, c| {
             no_args(c)?;
             let AutoValue::Object(object) = m.object_behind(t)? else { return Err(geometry::type_mismatch()) };

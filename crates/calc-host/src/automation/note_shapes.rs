@@ -129,7 +129,17 @@ impl WorkbookAutomation {
             ("Shadow", Get) => self.note_part(target, call, "ShadowFormat", cell, NotePart::Shadow),
             // xlFreeFloating.
             ("Placement", Get) => self.note_fact(target, call, cell, AutoValue::I4(3)),
-            ("Locked", Get) => self.note_fact(target, call, cell, AutoValue::Bool(true)),
+            ("Locked", Get) => {
+                no_args(call)?;
+                self.note_read(target, cell, |_, note| Ok(AutoValue::Bool(note_frame(note).locked)))
+            }
+            ("Locked", Put) => {
+                let locked = on(one(call)?)?;
+                self.change_note(target, call, cell, |_, note| {
+                    note.frame = Some(calc_doc_model::NoteFrame { locked, ..note_frame(note) });
+                    Ok(())
+                })
+            }
             ("OnAction" | "AlternativeText" | "Title", Get) => self.note_fact(target, call, cell, AutoValue::text("")),
             ("Connector" | "HorizontalFlip" | "VerticalFlip", Get) => self.note_fact(target, call, cell, tri(false)),
             ("TextFrame", Get) => self.note_part(target, call, "TextFrame", cell, NotePart::Frame),

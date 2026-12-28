@@ -133,11 +133,13 @@ pub(crate) fn read_x14(
 /// Sorting can move only a complete standard range/formula record. Source attributes that
 /// affect prompts, entry methods and revision identity are preserved by the existing writer.
 pub fn movement_supported(rule: &Validation) -> bool {
-    if !matches!(
-        rule.kind.as_str(),
-        "whole" | "decimal" | "list" | "date" | "time" | "textLength" | "custom"
-    ) || rule.formula1.is_none()
-    {
+    // A rule that only shows a message (`none`) has no formula to move.
+    let known = match rule.kind.as_str() {
+        "whole" | "decimal" | "list" | "date" | "time" | "textLength" | "custom" => rule.formula1.is_some(),
+        "none" => true,
+        _ => false,
+    };
+    if !known {
         return false;
     }
     let Some(source) = &rule.source else {

@@ -438,11 +438,8 @@ impl WorkbookAutomation {
 
     fn change_sheet(&self, target: &ObjectRef, call: &Call<'_>, edit: impl Fn(SheetId) -> CellEdit) -> Reply {
         let ObjectKey::Report { sheet, .. } = target.key else { return Err(geometry::type_mismatch()) };
-        self.mutate_with_owner(target, call, RANGES, |session, _| {
-            // Protection leaves the tab of a chart sheet as it is to change.
-            if !crate::chart::is_chart_sheet(session.host(), sheet) {
-                self.guard_edit_as(session, sheet, crate::ProtectedEdit::Sheet, refused)?;
-            }
+        // The tab of a protected sheet changes too (Excel 16.0.20729).
+        self.mutate_with_owner(target, call, RANGES, |_, _| {
             Ok(SessionCommand::Edit { edits: vec![edit(sheet)] })
         })
     }
@@ -450,7 +447,16 @@ impl WorkbookAutomation {
     fn change_outline(&self, target: &ObjectRef, call: &Call<'_>, rows: bool, change: OutlineChange) -> Reply {
         let ObjectKey::Report { sheet, .. } = target.key else { return Err(geometry::type_mismatch()) };
         self.mutate_with_owner(target, call, RANGES, |session, _| {
-            self.guard_edit_as(session, sheet, crate::ProtectedEdit::Sheet, refused)?;
+            // AllowFormattingRows lets rows close and open (Excel 16.0.20729).
+            let edit = match (call.member.name.as_str(), rows) {
+                ("ShowLevels", true) => crate::ProtectedEdit::Rows,
+                ("ShowLevels", false) => crate::ProtectedEdit::Columns,
+                _ => crate::ProtectedEdit::Sheet,
+            };
+            self.guard_edit_as(session, sheet, edit, || match call.member.name.as_str() {
+                "ShowLevels" => super::protection::protected_command(),
+                name => AutoError::excel(1004, format!("Unable to set the {name} property of the Outline class")),
+            })?;
             let revision = session.host().revision().get();
             Ok(SessionCommand::Command(WorkbookCommand::Outline { sheet, rows, revision, change: change.clone() }))
         })

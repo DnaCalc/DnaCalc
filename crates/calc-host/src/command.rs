@@ -1245,7 +1245,7 @@ fn stage_slice<T>(
         if let WorkbookOp::SetValidations { sheet, rules } = op {
             let invalid = host.model.sheet_by_id(*sheet).is_none()
                 || host.loaded.sheet(*sheet).is_some_and(|s| s.is_macro_sheet())
-                || host.sheet_edit_refused(*sheet)
+                || !host.edited_by_a_program() && host.sheet_edit_refused(*sheet)
                 || rules.len() > MOST_RULES
                 || rules.iter().any(|rule| {
                     rule.areas.is_empty()
@@ -1362,7 +1362,8 @@ fn stage_slice<T>(
         }
         if let WorkbookOp::SetReviewLinks { sheet, links } = op {
             if host.loaded.sheet(*sheet).is_some_and(|s| s.is_macro_sheet())
-                || host.protection_refuses(*sheet, crate::ProtectedEdit::Links).unwrap_or(true)
+                // What a macro may change of links depends on the member (automation/range_rules.rs).
+                || !host.edited_by_a_program() && host.protection_refuses(*sheet, crate::ProtectedEdit::Links).unwrap_or(true)
             {
                 return Err(CommandError::Document(EditError::SheetOperation(
                     "Hyperlinks require an editable worksheet (dc-971p)".into(),
@@ -1386,7 +1387,9 @@ fn stage_slice<T>(
             let read = |rule: &calc_doc_model::ConditionalRuleSource| calc_doc::conditional_rule(rule).err();
             let refused = if host.loaded.sheet(*sheet).is_some_and(|s| s.conditional_formats().iter().any(|b| b.unread_container)) {
                 Some("the worksheet's file has rules that were not read".to_owned())
-            } else if host.loaded.sheet(*sheet).is_some_and(|s| s.is_macro_sheet()) || host.protection_refuses(*sheet, crate::ProtectedEdit::Format).unwrap_or(true) {
+            } else if host.loaded.sheet(*sheet).is_some_and(|s| s.is_macro_sheet())
+                || !host.edited_by_a_program() && host.protection_refuses(*sheet, crate::ProtectedEdit::Format).unwrap_or(true)
+            {
                 Some("the worksheet cannot be edited".to_owned())
             } else if rules.len() > MOST_RULES {
                 Some(format!("{} rules, more than 65,536", rules.len()))

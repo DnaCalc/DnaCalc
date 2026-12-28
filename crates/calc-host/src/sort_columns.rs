@@ -20,6 +20,8 @@ pub(crate) fn prepare(host: &HostState, area: GridArea, keys: &[(CellKey, bool)]
     {
         return Err("The sort reference is not valid.".into());
     }
+    let kept: Vec<CellKey> = keys.iter().filter_map(|(at, _)| CellKey::new(sheet, at.row(), first).ok()).collect();
+    let area = crate::actions::sortable_part(host, area, false, &kept);
     let corner = |row, column| CellKey::new(sheet, row, column).map_err(|error| error.to_string());
     let data = GridArea::new(corner(area.first().row(), first)?, area.last()).map_err(|error| error.to_string())?;
     keeps_nothing_else(host, data)?;
