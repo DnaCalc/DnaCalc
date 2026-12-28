@@ -1,0 +1,173 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "trialdue-unread",
+  "shape": [
+    "trialstale"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "questions that followed other-trialform-*",
+    "statement": "A what-if table keeps its results when a volatile formula in its input cell is replaced. When does it calculate again?"
+  },
+  "description": "No formula of the table reads the input cell, which becomes an array formula or a cell of a spill, from a constant, an ordinary formula and a volatile one.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Value",
+        "cells": {
+          "A1": 1,
+          "B1": 1,
+          "D4": 7,
+          "E3": "=40+1",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "Plain",
+        "cells": {
+          "A1": 1,
+          "B1": "=A1",
+          "D4": 7,
+          "E3": "=40+1",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "Offset",
+        "cells": {
+          "A1": 1,
+          "B1": "=OFFSET(A1,0,0)",
+          "D4": 7,
+          "E3": "=40+1",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "Cover",
+        "cells": {
+          "K1": 1,
+          "A1": "=SEQUENCE(1,K1)",
+          "D4": 7,
+          "E3": "=40+1",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "CoverRead",
+        "cells": {
+          "K1": 1,
+          "A1": "=SEQUENCE(1,K1)",
+          "D4": 7,
+          "E3": "=B1",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "CoverDraw",
+        "cells": {
+          "K1": 1,
+          "A1": "=SEQUENCE(1,OFFSET(K1,0,0))",
+          "D4": 7,
+          "E3": "=B1",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    [
+      "formula",
+      "Value!B1",
+      "=SEQUENCE(1)"
+    ],
+    [
+      "formula",
+      "Plain!B1",
+      "=SEQUENCE(1)"
+    ],
+    [
+      "formula",
+      "Offset!B1",
+      "=SEQUENCE(1)"
+    ],
+    [
+      "set",
+      "Cover!K1",
+      2
+    ],
+    [
+      "set",
+      "CoverRead!K1",
+      2
+    ],
+    [
+      "set",
+      "CoverDraw!K1",
+      2
+    ],
+    [
+      "set",
+      "Cover!K1",
+      1
+    ],
+    [
+      "set",
+      "CoverRead!K1",
+      1
+    ],
+    [
+      "set",
+      "CoverDraw!K1",
+      1
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}

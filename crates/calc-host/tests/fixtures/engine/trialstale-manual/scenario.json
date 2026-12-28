@@ -1,0 +1,100 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "trialstale-manual",
+  "shape": [
+    "trialstale"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "questions that followed other-trialform-*",
+    "statement": "A what-if table keeps its results when a volatile formula in its input cell is replaced. When does it calculate again?"
+  },
+  "description": "As the volatile replacement, under manual calculation.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Offset",
+        "cells": {
+          "A1": 1,
+          "B1": "=OFFSET(A1,0,0)",
+          "D4": 7,
+          "E3": "=B1",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "Plain",
+        "cells": {
+          "A1": 1,
+          "B1": "=A1",
+          "D4": 7,
+          "E3": "=B1",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "Through",
+        "cells": {
+          "A1": 1,
+          "B1": "=A1",
+          "D4": 7,
+          "E3": "=B1*G1",
+          "F3": "=40+2",
+          "G1": "=OFFSET(A1,0,0)"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "formula",
+      "Offset!B1",
+      "=INDIRECT(\"A1\")"
+    ],
+    [
+      "formula",
+      "Plain!B1",
+      "=INDIRECT(\"A1\")"
+    ],
+    [
+      "formula",
+      "Through!G1",
+      "=9"
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}

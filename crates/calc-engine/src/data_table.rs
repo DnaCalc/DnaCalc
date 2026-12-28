@@ -21,6 +21,7 @@
 
 use crate::graph::Prerequisite;
 use crate::read::{ObservedEvaluation, ReadObserver, RecalcView, SnapshotCatalog, WorkbookReader};
+use crate::random::RandomStream;
 use crate::recalc::{ReadersKey, dirty_closure, live_anchor};
 use crate::result::{Calculation, NotModeled};
 use crate::spill::SpillOutcome;
@@ -29,13 +30,13 @@ use calc_doc_model::{CellInput, DataTable, DataTableInputs, ModelRoot};
 use calc_fml::reference::{CellRun, ReferenceReader, SpillExtent};
 use calc_fml::{
     EvalFault, EvalFrame, EvalScratch, EvaluationObserver, EvaluationReport,
-    FormulaEvaluationContext, FormulaInstance, evaluate,
+    FormulaEvaluationContext, FormulaInstance, RandomSource, evaluate,
 };
 use calc_value::{CalcValue, CellKey, GridArea, NodeId, NumericMode};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 /// A refusal of a data table cell, owned by L3.
 pub(crate) fn refusal(construct: &'static str) -> NotModeled {
@@ -62,8 +63,8 @@ pub(crate) enum TableOutcome {
     },
 }
 
-/// The formulas that read one of a set of input cells, directly or through others, by their cells
-/// in row-major order within each sheet.
+/// The formulas that read one of a set of input cells or a random number, directly or through others, by their
+/// cells in row-major order within each sheet.
 #[derive(Debug, Default)]
 struct Affected {
     cells: Vec<(CellKey, NodeId)>,
@@ -80,8 +81,9 @@ impl Affected {
         inputs: &ModelRoot,
         overridden: impl Iterator<Item = &'a CellKey> + Clone,
         found: &BTreeMap<NodeId, Vec<Prerequisite>>,
+        draws: &BTreeSet<NodeId>,
     ) -> Affected {
-        let mut roots = BTreeSet::new();
+        let mut roots = draws.clone();
         for input in overridden.clone() {
             state.index.dependents_of_cell(inputs, *input, &mut roots);
         }
@@ -179,6 +181,9 @@ pub(crate) struct AffectedSets {
     found: BTreeMap<NodeId, Vec<Prerequisite>>,
     /// The formulas put in `found`, in that order, a formula again when its reads changed.
     order: Vec<NodeId>,
+    /// The formulas that draw random numbers: each cell of a table has them drawn anew, also those that read no input
+    /// cell (Excel 16.0.20729, engine questions trialstale-draws, sheet Through).
+    draws: OnceLock<BTreeSet<NodeId>>,
 }
 
 #[derive(Debug, Default)]
@@ -226,8 +231,17 @@ impl AffectedSets {
         state: &EngineState,
         inputs: &ModelRoot,
         overrides: &BTreeMap<CellKey, CalcValue>,
+        anew: bool,
     ) -> Arc<Affected> {
         let key = ReadersKey::of(state, inputs);
+        let draws = self.draws.get_or_init(|| {
+            // The same sets are not asked for both ways.
+            let draws = |node: &NodeId| anew && match state.bindings.get(node) {
+                Some(Binding::Placed(instance, _)) => instance.plan().draws(),
+                _ => false,
+            };
+            state.volatile.iter().copied().filter(draws).collect()
+        });
         // A panic while a set is worked out leaves the sets held before it, which stand.
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         if held.key.as_ref() != Some(&key) {
@@ -250,7 +264,7 @@ impl AffectedSets {
         {
             return Arc::clone(set);
         }
-        let set = Arc::new(Affected::of(state, inputs, overrides.keys(), &self.found));
+        let set = Arc::new(Affected::of(state, inputs, overrides.keys(), &self.found, draws));
         held.sets
             .push((overrides.keys().copied().collect(), Arc::clone(&set)));
         held.trim(Self::MEMBERS);
@@ -273,6 +287,7 @@ pub(crate) fn evaluate_cell(
     at: CellKey,
     sets: &AffectedSets,
     round: &dyn Fn(CellKey, CalcValue) -> Result<CalcValue, NotModeled>,
+    (seed, tick): (u64, u64),
     observe: Option<(&Calculation, &mut dyn ReadObserver)>,
 ) -> TableOutcome {
     let Some((formula, pairs)) = table.what_if(at) else {
@@ -298,6 +313,9 @@ pub(crate) fn evaluate_cell(
     }
     let uncomputed = Cell::new(None);
     let external = Cell::new(false);
+    // Each cell of the table draws numbers of its own, and each formula in it once (Excel 16.0.20729, engine questions
+    // trialstale-draws: `=B1+RAND()` differs from the table's cells below it, which differ at every calculation).
+    let seed = RandomStream::new(seed, tick, at).next_unit().to_bits();
     let under = |overrides: BTreeMap<CellKey, CalcValue>, observe| WhatIf {
         state,
         inputs,
@@ -305,9 +323,10 @@ pub(crate) fn evaluate_cell(
         mode,
         environment,
         // The formulas that read an input cell, directly or through others.
-        affected: if overrides.is_empty() { Arc::default() } else { sets.get(state, inputs, &overrides) },
+        affected: if overrides.is_empty() { Arc::default() } else { sets.get(state, inputs, &overrides, true) },
         overrides,
         round,
+        draws: Draws::Anew { seed, tick },
         memo: RefCell::new(BTreeMap::new()),
         depth: Cell::new(0),
         deeper: Cell::new(None),
@@ -315,7 +334,6 @@ pub(crate) fn evaluate_cell(
         uncomputed: &uncomputed,
         external: &external,
         observe: RefCell::new(observe),
-        draws: false,
     };
     // Excel sets the input cells for one table cell after the other, and works the next row or column value
     // out while those of the cell before still stand: with 10 in A1 and `=A1+1` beside each of three rows,
@@ -420,7 +438,7 @@ pub(crate) fn value_with(
         uncomputed: &uncomputed,
         external: &external,
         observe: RefCell::default(),
-        draws: false,
+        draws: Draws::None,
     };
     let value = what_if.value(node);
     if uncomputed.get().is_some() { Ok(None) } else { value.map(Some) }
@@ -478,7 +496,7 @@ impl<'a> Trials<'a> {
     /// The values of `results` with the cells of `changed` set to these values. An input that stays as it is is left
     /// out, so only what the others reach is evaluated.
     pub fn values(&self, changed: BTreeMap<CellKey, CalcValue>, results: &[CellKey]) -> Vec<Result<CalcValue, TrialRefusal>> {
-        let affected = if changed.is_empty() { Arc::default() } else { self.sets.get(self.state, self.inputs, &changed) };
+        let affected = if changed.is_empty() { Arc::default() } else { self.sets.get(self.state, self.inputs, &changed, false) };
         let behind = self.behind(&changed, &affected);
         let round = |at: CellKey, value: CalcValue| self.rounded(at, value);
         let (uncomputed, external) = (Cell::new(None), Cell::new(false));
@@ -498,7 +516,7 @@ impl<'a> Trials<'a> {
             uncomputed: &uncomputed,
             external: &external,
             observe: RefCell::default(),
-            draws: true,
+            draws: Draws::Kept,
         };
         results.iter().map(|&at| {
             if let Some(node) = self.state.node_at(at).filter(|_| !what_if.overrides.contains_key(&at)) {
@@ -605,8 +623,18 @@ struct WhatIf<'a> {
     external: &'a Cell<bool>,
     /// The observer shown the evaluation of the table's formula, as the table cell's.
     observe: RefCell<Option<TableObserver<'a>>>,
-    /// Random functions draw the numbers their cell's calculation drew. A data table refuses them.
-    draws: bool,
+    draws: Draws,
+}
+
+/// The numbers that random functions draw in a substitution.
+#[derive(Clone, Copy)]
+enum Draws {
+    /// None: they are refused.
+    None,
+    /// Those their cell's calculation drew.
+    Kept,
+    /// New ones, as in each cell of a data table.
+    Anew { seed: u64, tick: u64 },
 }
 
 /// The caller's observer, shown the evaluation of the data table's formula node `formula` under
@@ -812,9 +840,13 @@ impl WhatIf<'_> {
                 ArrayRole::LegacyFill(area) => services = services.filling(area.row_count(), area.column_count()),
                 ArrayRole::Cell | ArrayRole::Spill => {}
             }
-            // Draws of its own for each table cell await P04/P15: there a random kernel remains a typed refusal.
-            let mut random = self.draws.then(|| crate::random::drawn_for(self.state, instance.anchor().cell()));
-            if let Some(random) = random.as_mut() {
+            let at = live_anchor(self.state, node);
+            let mut random = match self.draws {
+                Draws::None => None,
+                Draws::Kept => Some(crate::random::drawn_for(self.state, at)),
+                Draws::Anew { seed, tick } => Some(RandomStream::new(seed, tick, at)),
+            };
+            if let Some(random) = &mut random {
                 services = services.with_random(random);
             }
             if let Some(instrument) = instrument.as_mut() {
@@ -1275,19 +1307,19 @@ mod tests {
         let c = |row, column| CellKey::new(sheet, row, column).unwrap();
         let over = |at| BTreeMap::from([(at, CalcValue::number(1.0))]);
         let sets = &work.table_sets;
-        let first = sets.get(&state, &root, &over(c(1, 1)));
+        let first = sets.get(&state, &root, &over(c(1, 1)), true);
         assert_eq!(first.at(c(1, 3)), state.node_at(c(1, 3)));
         assert!(first.at(c(1, 2)).is_none());
         assert!(Arc::ptr_eq(
             &first,
-            &sets.get(&state, &root, &over(c(1, 1)))
+            &sets.get(&state, &root, &over(c(1, 1)), true)
         ));
         // C1 no longer reads anything: A1 reaches it no more.
         let node = state.node_at(c(1, 3)).unwrap();
         state.set_prerequisites(&root, node, Vec::new()).unwrap();
-        let second = sets.get(&state, &root, &over(c(1, 1)));
+        let second = sets.get(&state, &root, &over(c(1, 1)), true);
         assert!(second.at(c(1, 3)).is_none());
-        let third = sets.get(&state, &root, &over(c(1, 2)));
+        let third = sets.get(&state, &root, &over(c(1, 2)), true);
         let mut held = sets.held.lock().unwrap();
         held.trim(second.cells.len() + third.cells.len());
         assert_eq!(held.sets.len(), 2);

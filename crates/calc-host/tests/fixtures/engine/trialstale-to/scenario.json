@@ -1,0 +1,140 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "trialstale-to",
+  "shape": [
+    "trialstale"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc",
+    "section": "questions that followed other-trialform-*",
+    "statement": "A what-if table keeps its results when a volatile formula in its input cell is replaced. When does it calculate again?"
+  },
+  "description": "The volatile array formula =INDIRECT(\"A1\") in the input cell is replaced by a constant, nothing, a volatile formula and an array formula, one sheet after the other.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Constant",
+        "cells": {
+          "A1": 1,
+          "B1": "=INDIRECT(\"A1\")",
+          "D4": 7,
+          "E3": "=B1",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "Cleared",
+        "cells": {
+          "A1": 1,
+          "B1": "=INDIRECT(\"A1\")",
+          "D4": 7,
+          "E3": "=B1",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "Offset",
+        "cells": {
+          "A1": 1,
+          "B1": "=INDIRECT(\"A1\")",
+          "D4": 7,
+          "E3": "=B1",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "Total",
+        "cells": {
+          "A1": 1,
+          "B1": "=INDIRECT(\"A1\")",
+          "D4": 7,
+          "E3": "=B1",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      },
+      {
+        "name": "Sequence",
+        "cells": {
+          "A1": 1,
+          "B1": "=INDIRECT(\"A1\")",
+          "D4": 7,
+          "E3": "=B1",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "B1"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    [
+      "set",
+      "Constant!B1",
+      5
+    ],
+    [
+      "clear",
+      "Cleared!B1"
+    ],
+    [
+      "formula",
+      "Offset!B1",
+      "=OFFSET(A1,0,0)"
+    ],
+    [
+      "formula",
+      "Total!B1",
+      "=SUM(A1)"
+    ],
+    [
+      "formula",
+      "Sequence!B1",
+      "=SEQUENCE(1)"
+    ],
+    [
+      "formula",
+      "Sequence!B1",
+      "=A1"
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "calculate-full"
+    ]
+  ]
+}
