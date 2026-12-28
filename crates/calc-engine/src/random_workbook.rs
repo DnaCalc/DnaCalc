@@ -192,12 +192,18 @@ impl RandomWorkbook {
             7 => {
                 let held = self.reference(sheet, row, column);
                 let (down, across) = (1 + self.draw.below(3), 1 + self.draw.below(2));
-                WorkbookOp::SetArray {
-                    array: ArrayFormula::new(
-                        GridArea::cell(at),
+                // Now and then one that gives a single value, of either kind.
+                let (kind, text) = match (down, across) {
+                    (2, 1) => (ArrayKind::Legacy, format!("SUM({held}*{{1,2}})")),
+                    (3, 2) => (ArrayKind::Dynamic { collapsed: false }, format!("SUM({held}*{{1,2}})")),
+                    _ => (
                         ArrayKind::Dynamic { collapsed: false },
+                        format!("_xlfn.SEQUENCE({down},{across})+{held}"),
                     ),
-                    input: formula(format!("_xlfn.SEQUENCE({down},{across})+{held}")),
+                };
+                WorkbookOp::SetArray {
+                    array: ArrayFormula::new(GridArea::cell(at), kind),
+                    input: formula(text),
                 }
             }
             8..=12 => {
@@ -236,16 +242,22 @@ impl RandomWorkbook {
         self.root = next;
     }
 
-    /// Enters `text` in the cell at `row` and `column` of the first sheet: a formula when it begins with `=`.
+    /// Enters `text` in the cell at `row` and `column` of the first sheet: a formula when it begins with `=`,
+    /// an array formula of one cell in braces.
     pub(crate) fn enter(&mut self, row: u32, column: u32, text: &str) {
         let at = cell(self.sheets[0], row, column);
-        let input = match text.strip_prefix('=') {
+        let array = text.starts_with('{');
+        let input = match text.trim_matches(['{', '}']).strip_prefix('=') {
             Some(formula) => {
                 CellInput::Formula(FormulaText::new(ExcelText::from_interop_assignment(formula)).unwrap())
             }
             None => CellInput::Number(FiniteNumber::new(text.parse().unwrap()).unwrap()),
         };
-        self.apply(vec![WorkbookOp::SetCell { at, input }]);
+        self.apply(vec![if array {
+            WorkbookOp::SetArray { array: ArrayFormula::new(GridArea::cell(at), ArrayKind::Legacy), input }
+        } else {
+            WorkbookOp::SetCell { at, input }
+        }]);
     }
 
     /// Empties sheet `sheet`.

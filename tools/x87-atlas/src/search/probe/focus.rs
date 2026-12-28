@@ -109,19 +109,22 @@ impl ExpTable {
 
 mod atan;
 mod log;
+mod rational;
 mod trig;
 
 pub(crate) enum Focus {
+    Rational(rational::Search),
     Exp(Box<ExpTable>),
     SmallExp,
     Atan { small: bool },
+    Quadrant(Box<atan::Quadrant>),
     Trig { name: &'static str, small: bool },
     Log { plus: bool, near: bool },
 }
 impl Focus {
     pub fn new(op: Op, path: &str) -> Option<Self> {
         if op.amd {
-            return None;
+            return Some(Self::Rational(rational::Search::new(op, path)));
         }
         match (op.name, path) {
             ("F2XM1", "table") => Some(Self::Exp(Box::new(ExpTable::new()))),
@@ -130,6 +133,9 @@ impl Focus {
                 name: op.name,
                 small: path == "small",
             }),
+            ("FPATAN", "small-quadrant" | "table-quadrant") => Some(Self::Quadrant(Box::new(
+                atan::Quadrant::new(path == "small-quadrant"),
+            ))),
             ("FPATAN", "small" | "table") => Some(Self::Atan {
                 small: path == "small",
             }),
@@ -141,8 +147,9 @@ impl Focus {
         }
     }
 
-    pub fn draw(&self, rng: &mut Rng) -> Option<Args> {
+    pub fn draw(&self, rng: &mut Rng) -> Option<(Args, Change)> {
         let x = match self {
+            Self::Rational(search) => return search.draw(rng),
             Self::Exp(t) => {
                 if rng.below(4) == 0 {
                     t.odd(rng)
@@ -151,7 +158,8 @@ impl Focus {
                 }
             }
             Self::SmallExp => small_exp(rng),
-            Self::Atan { small } => return atan::draw(rng, *small),
+            Self::Quadrant(q) => return q.draw(rng),
+            Self::Atan { small } => return atan::draw(rng, *small).map(|a| (a, Change::None)),
             Self::Trig { name, small } => trig::draw(rng, name, *small),
             Self::Log { plus, near } => {
                 let x = if *near {
@@ -159,10 +167,10 @@ impl Focus {
                 } else {
                     log::table(rng, *plus)
                 }?;
-                return Some((rng.normal(0), x));
+                return Some(((rng.normal(0), x), Change::None));
             }
         }?;
-        Some((crate::soft87::ext_one(), x))
+        Some(((crate::soft87::ext_one(), x), Change::None))
     }
 }
 
@@ -175,20 +183,26 @@ struct Crossings {
     interval: f64,
     rotation: u64,
     increment: u64,
+    acceleration: u64,
     window: u64,
     n: u32,
 }
 
 impl Crossings {
     fn new(outer: f64, speed: f64, other: f64, rate: f64, width: f64) -> Self {
+        Self::quadratic(outer, speed, other, rate, 0., width)
+    }
+
+    fn quadratic(outer: f64, speed: f64, other: f64, rate: f64, drift: f64, width: f64) -> Self {
         let first = -outer / speed;
         let interval = 1. / speed;
         let fraction = |x: f64| (x.rem_euclid(1.) * (1u128 << 64) as f64) as u64;
         Self {
             first,
             interval,
-            rotation: fraction(other + first * rate),
-            increment: fraction(interval * rate),
+            rotation: fraction(other + first * (rate + first * drift)),
+            increment: fraction(interval * (rate + drift * (2. * first + interval))),
+            acceleration: fraction(2. * drift * interval * interval),
             window: fraction(width.min(0.5)),
             n: 0,
         }
@@ -202,6 +216,7 @@ impl Iterator for Crossings {
             let n = self.n;
             self.n += 1;
             self.rotation = self.rotation.wrapping_add(self.increment);
+            self.increment = self.increment.wrapping_add(self.acceleration);
             if phase.unsigned_abs() <= self.window {
                 return Some((
                     self.first + n as f64 * self.interval,
@@ -366,4 +381,96 @@ fn small_exp(rng: &mut Rng) -> Option<crate::Ext80> {
         }
     }
     None
+}
+
+// Signed distance from a rounding boundary, change per integral step
+// and search radius, in units of the sum being rounded.
+#[derive(Clone, Copy, Default)]
+struct Phase {
+    error: f64,
+    speed: f64,
+    width: f64,
+}
+
+pub(super) fn test_offsets() {
+    // On a narrow window, entering from an arbitrary starting phase
+    // by repeating one reduced stride can skip the whole local range.
+    for speed in [0.41421356237, -0.61803398875] {
+        let p = Phase {
+            error: -0.371,
+            speed,
+            width: 0.00002,
+        };
+        let close = |n: &u64| {
+            let x = p.error + *n as f64 * p.speed;
+            (x - x.round()).abs() < p.width
+        };
+        let hits: Vec<_> = p.offsets().take(32).filter(close).collect();
+        assert!(!hits.is_empty());
+        assert_eq!(hits[0], (0..1 << 22).find(close).unwrap());
+    }
+}
+
+impl Phase {
+    // Two integral strides with small phase changes of opposite signs.
+    // Subtract the smaller residue from the larger until both fit the
+    // desired window. Their sum still spans the window. In an interval
+    // of that length either the positive stride or the negative stride
+    // always returns inside the interval. This skips the intervening
+    // operand significands without scanning a full period.
+    fn offsets(self) -> impl Iterator<Item = u64> {
+        let width = 2. * self.width;
+        let mut up = self.speed.rem_euclid(1.);
+        let mut down = 1. - up;
+        let (mut a, mut b) = (1u64, 1u64);
+        const LIMIT: u64 = 1 << 22;
+        while up.max(down) > width && a + b < LIMIT {
+            if up.min(down) == 0. {
+                break;
+            }
+            if up > down {
+                let n = ((up / down).floor().min(((up - width) / down).ceil()) as u64).min(LIMIT);
+                up -= n as f64 * down;
+                a += n * b;
+            } else {
+                let n = ((down / up).floor().min(((down - width) / up).ceil()) as u64).min(LIMIT);
+                down -= n as f64 * up;
+                b += n * a;
+            }
+        }
+        // b*up + a*down = 1 throughout the reduction. For initial
+        // phase x, take -floor(b*x) positive strides and floor(a*x)
+        // negative ones. The residual is {b*x} up + {a*x} down, in
+        // [0, up + down). The offset can be negative, so advance
+        // inside that interval until the first nonnegative offset.
+        let x = (self.error + 0.5 * (up + down)).rem_euclid(1.);
+        let (ax, bx) = (a as f64 * x, b as f64 * x);
+        let mut p = bx.fract() * up + ax.fract() * down;
+        let mut n = b as i128 * ax.floor() as i128 - a as i128 * bx.floor() as i128;
+        if n < 0 && p < down {
+            let k = ((down - p) / up).ceil() as i128;
+            let k = k.min((-n + a as i128 - 1) / a as i128);
+            n += k * a as i128;
+            p += k as f64 * up;
+        }
+        if n < 0 {
+            n += b as i128;
+            p -= down;
+        }
+        let mut n = n as u64;
+        std::iter::from_fn(move || {
+            if n >= LIMIT {
+                return None;
+            }
+            let here = n;
+            if p < down {
+                n += a;
+                p += up;
+            } else {
+                n += b;
+                p -= down;
+            }
+            Some(here)
+        })
+    }
 }
