@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-pass-paste",
+  "shape": [
+    "pass"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation",
+    "section": "What triggers recalculation",
+    "statement": "Excel lists data entry, structural edits, defined name changes and sheet operations among actions that can trigger calculation."
+  },
+  "description": "Repeat Paste Values, first over a formula with the same result, then over an identical constant.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=3+3",
+          "B1": "=2*3",
+          "H1": "=H1+1"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.000001
+    ]
+  },
+  "steps": [
+    ["paste-values","Grid!A1","Grid!B1"],
+    ["paste-values","Grid!A1","Grid!B1"],
+    ["paste-values","Grid!A1","Grid!B1"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

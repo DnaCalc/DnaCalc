@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-pass-sort-formula",
+  "shape": [
+    "pass"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation",
+    "section": "What triggers recalculation",
+    "statement": "Excel lists data entry, structural edits, defined name changes and sheet operations among actions that can trigger calculation."
+  },
+  "description": "Repeat both sorts with a relative formula column inside the range.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 3,
+          "B1": "=A1+1",
+          "B2": "=A2+1",
+          "B3": "=A3+1",
+          "H1": "=H1+1"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.000001
+    ]
+  },
+  "steps": [
+    ["sort","Grid!A1:B3",1,"asc",false],
+    ["sort","Grid!A1:B3",1,"asc",false],
+    ["sort","Grid!A1:B3",1,"desc",false],
+    ["sort","Grid!A1:B3",1,"desc",false],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

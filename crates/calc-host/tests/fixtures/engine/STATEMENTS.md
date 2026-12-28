@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **577 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **591 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 577 or select a group](#run-from-the-repository-root).
+[Run all 591 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -54,6 +54,45 @@ This snapshot covers the first 429 workbooks on 28 December 2026. Only the cases
 | An old array formula that reads its own cells | Its elements are worked out one after the other, so a running total over itself is no circle. | `creator-cse-sequence*`, `creator-cse-lag-two` |
 
 ## Further experiments
+
+### Sorting an already sorted list
+
+[An ordered block of constants](ms-pass-sort/scenario.json) and [a block with relative formulas](ms-pass-sort-formula/scenario.json) give the same result. H1 contains `=H1+1` with one iteration allowed. No sorted cell is a precedent of H1. Compare the change from the recorded starting value, since opening the workbook itself can advance a counter.
+
+| Operation | Excel H1 | DNA Calc H1 |
+|---|---:|---:|
+| Open | 5 | 5 |
+| Ascending, already ordered | 6 | 5 |
+| Ascending again | 7 | 5 |
+| Descending, rows move | 8 | 6 |
+| Descending again | 9 | 6 |
+| Full calculation | 10 | 7 |
+| Rebuild | 11 | 8 |
+
+Only the sort that moves rows advances DNA Calc's counter during these four sorts. The other twelve workbooks agree, including [writing an identical number](ms-pass-input/scenario.json) and [clearing empty cells](ms-pass-clear/scenario.json). These tests extend Microsoft's list of calculation triggers with operations whose effect on the grid can be empty.
+
+```text
+cargo xtask scenario --case ms-pass-sort --case ms-pass-sort-formula --case ms-pass-input --out target/sort-passes
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 14 workbooks and 104 states. Of 151 formula readings, 139 matched and 12 differed. A fresh Excel session reproduced all 30 states in 4 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Microsoft / What triggers recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-pass-clear](ms-pass-clear/scenario.json) | Clear an empty cell, clear a populated one twice, then clear a larger empty block. | 0 | 0 |
+| [Microsoft / What triggers recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-pass-copy](ms-pass-copy/scenario.json) | Copy an equal constant over an existing value, repeat, then copy into a blank and back. | 0 | 0 |
+| [Microsoft / What triggers recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-pass-fill](ms-pass-fill/scenario.json) | Fill identical values down and across a populated rectangle twice in each direction. | 0 | 0 |
+| [Microsoft / What triggers recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-pass-formula](ms-pass-formula/scenario.json) | Re-enter a formula, replace it by a different expression with the same result, then replace it by a number. | 0 | 0 |
+| [Microsoft / What triggers recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-pass-input](ms-pass-input/scenario.json) | Write the same number twice, change it, then repeat the new number. No formulas depend on that input. | 0 | 0 |
+| [Microsoft / What triggers recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-pass-manual](ms-pass-manual/scenario.json) | In manual mode, mix unchanged writes and clears with calculation and a return to automatic mode. | 0 | 0 |
+| [Microsoft / What triggers recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-pass-paste](ms-pass-paste/scenario.json) | Repeat Paste Values, first over a formula with the same result, then over an identical constant. | 0 | 0 |
+| [Microsoft / What triggers recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-pass-range](ms-pass-range/scenario.json) | Calculate a blank cell, a constant, an independent formula, and the whole sheet in automatic mode. | 0 | 0 |
+| [Microsoft / What triggers recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-pass-reference](ms-pass-reference/scenario.json) | Change a precedent and then repeat the same value with an ordinary formula dependent and an independent counter. | 0 | 0 |
+| [Microsoft / What triggers recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-pass-sort](ms-pass-sort/scenario.json) | Sort an already ordered block twice, reverse it, then repeat that sort. | 6 | 0 |
+| [Microsoft / What triggers recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-pass-sort-formula](ms-pass-sort-formula/scenario.json) | Repeat both sorts with a relative formula column inside the range. | 6 | 0 |
+| [Microsoft / What triggers recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-pass-text](ms-pass-text/scenario.json) | Repeat a text value, change only its case, then switch to Boolean and repeat. | 0 | 0 |
+| [Microsoft / What triggers recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-pass-unused-axis](ms-pass-unused-axis/scenario.json) | Insert and remove empty rows and columns well outside the used range. | 0 | 0 |
+| [Microsoft / What triggers recalculation](https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation) | [ms-pass-unused-strip](ms-pass-unused-strip/scenario.json) | Insert and delete individual blank strips beyond the used range in each direction. | 0 | 0 |
 
 ### Row visibility and recalculation
 
@@ -1125,7 +1164,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 577 cases against saved Excel readings.
+# Replay all 591 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 129 cases from other implementations and conformance reports.
