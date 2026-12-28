@@ -434,7 +434,9 @@ mod tests {
 
         let first = blank();
         let first_id = runtime.adopt(first.clone());
-        let model = model_of(&first, first_id);
+        let model = Rc::new(model_of(&first, first_id));
+        // The page does this for each workbook that it shows (`calc_skin_host`, macros.rs).
+        model.register();
         let books = object(call(&model, &model.application(), "Workbooks", Get, vec![]));
         let made = object(call(&model, &books, "Add", Method, vec![]));
         let write = |model: &WorkbookAutomation, value: f64| {

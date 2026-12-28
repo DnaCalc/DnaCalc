@@ -341,7 +341,7 @@ fn macro_security_is_chosen_in_one_dialog_for_this_workbook_and_for_the_others()
     struct Kept;
     impl WorkbookChoices for Kept {
         fn windows_compatibility(&self) -> WindowsCompatibility {
-            WindowsCompatibility::PerWorkbook
+            if cfg!(windows) { WindowsCompatibility::NoChoice } else { WindowsCompatibility::PerWorkbook }
         }
         fn read(&self, _: &str) -> WorkbookChoice {
             WorkbookChoice::default()
@@ -380,13 +380,17 @@ fn macro_security_is_chosen_in_one_dialog_for_this_workbook_and_for_the_others()
     open(&page);
     let choice = |page: &Page, id: &str| dialog::read(page.session, |state| state.choice(id).map(str::to_owned)).unwrap();
     assert_eq!((choice(&page, level).as_deref(), choice(&page, default).as_deref()), (Some("default"), Some("off")));
-    assert!(shown(&page, "macro-security.windows") && !shown(&page, "macro-security.warning"));
+    let offered = cfg!(not(windows));
+    assert_eq!(shown(&page, "macro-security.windows"), offered);
+    assert!(!shown(&page, "macro-security.warning"));
     // Its own level and Windows compatibility in one go; the default stays.
     choose(&page, level, "guarded");
-    dialog::change(page.session, "macro-security.windows", Value::Flag(Some(true)));
+    if offered {
+        dialog::change(page.session, "macro-security.windows", Value::Flag(Some(true)));
+    }
     accept(&page);
     let now = file(&page);
-    assert_eq!((now.policy.own(), now.policy.default_level(), now.enabled, now.windows_compatibility), (Some(Guarded), Off, true, Some(true)));
+    assert_eq!((now.policy.own(), now.policy.default_level(), now.enabled, now.windows_compatibility), (Some(Guarded), Off, true, offered.then_some(true)));
     // The default alone, with its warning as soon as it is chosen.
     open(&page);
     assert_eq!(choice(&page, level).as_deref(), Some("guarded"));

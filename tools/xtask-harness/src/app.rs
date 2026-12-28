@@ -3174,6 +3174,19 @@ fn note_slow_step(
     }
 }
 
+/// Whether Safari shows its window, and how many milliseconds its ways to draw take here. A Mac without a screen of its own
+/// may keep the page waiting for them.
+const DRAWING: &str = r#"
+const took = work => { const from = performance.now(); let said; try { said = work(); } catch (e) { said = String(e); } return [Math.round(performance.now() - from), said]; };
+const context = (kind, options) => new OffscreenCanvas(64, 64).getContext(kind, options);
+return JSON.stringify({
+  visible: document.visibilityState, focus: document.hasFocus(), screen: [screen.width, screen.height], window: [outerWidth, outerHeight, screenX, screenY],
+  pixels: took(() => { const c = context("2d"); c.fillRect(0, 0, 9, 9); return c.getImageData(1, 1, 1, 1).data[3]; }),
+  webgl2: took(() => !!context("webgl2", { failIfMajorPerformanceCaveat: true })),
+  read: took(() => { const g = context("webgl2"); g.clearColor(1, 0, 0, 1); g.clear(g.COLOR_BUFFER_BIT); const p = new Uint8Array(4); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, p); return p[0]; }),
+  bitmap: took(() => { const c = context("webgl2"); c.clear(c.COLOR_BUFFER_BIT); return c.canvas.transferToImageBitmap().width; }),
+});"#;
+
 /// Runs one case: its actions, then each check until it holds or [`settle()`] passes, then the fault
 /// record. Returns the failures.
 fn run_case(ws: &Workspace, app: &App, session: &Session, case: &Case) -> Vec<String> {
@@ -3500,6 +3513,9 @@ fn start_group(app: &App, session: &Session, page: &str) -> Result<(), String> {
             session.script("if(!window.__dcStalls){window.__dcStalls=[];let last=performance.now();setInterval(()=>{const now=performance.now();if(now-last>250)window.__dcStalls.push([Math.round(last),Math.round(now-last)]);last=now;},50);window.__dcWork=[];const note=(kind,data)=>{const text=typeof data==='string'?data:(Array.isArray(data)&&typeof data[0]==='string'?data[0]:'');window.__dcWork.push([kind,Math.round(performance.now()),text.slice(0,text.includes('Failure')?300:48)]);};const send=Worker.prototype.postMessage;Worker.prototype.postMessage=function(message,...rest){if(!this.__dcTraced){this.__dcTraced=true;this.addEventListener('message',e=>note('reply',e.data));}note('send',message);return send.call(this,message,...rest);};}return true;")?;
             phases.mark("app ready");
             phases.report(app, session);
+            if session.safari {
+                println!("{} DRAWING {}", app.label, session.script(DRAWING)?.as_str().unwrap_or_default());
+            }
             return Ok(());
         }
         if started.elapsed() > Duration::from_secs(30) {

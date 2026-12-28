@@ -328,7 +328,7 @@ Measured on 2026-12-26 on a **real** M processor (M3 Ultra, macOS 27.3, Excel fo
 | 51,882 questions, the ARM build against the Intel build under Rosetta | as AMD and as Intel the same bits in all. As Default 133 differ in the last bits: there the Intel build uses Rosetta's x87 and the ARM build our AMD model |
 | Excel for Mac, `tools/arm-batch` | rounds **once**, 224 of 224, native and under Rosetta. So it is the program, not the processor |
 | Excel for Mac, SIN, COS, TAN, LN, EXP, ATAN | the bits of Apple's mathematics library, 281 of 281, both native (its ARM half) and under Rosetta (its x86-64 half) |
-| Excel for Mac, ASIN, ACOS, ACOTH | not Apple's `asin`, `acos`, `atanh(1/x)`: 44 of 66 agree native. Not explained |
+| Excel for Mac, ASIN, ACOS, ACOTH | not Apple's `asin`, `acos`, `atanh(1/x)`: 44 of 66 agree native. Explained since: they are Excel for Windows' own formulas, each step rounded once, with Apple's `atan` and `log` ([APPLE-LIBRARY.md](../../tools/mac-numerics/APPLE-LIBRARY.md)) |
 | Large arguments of COS and TAN, 25 questions | Excel for Windows is further from the true value, by up to 3e-11 of it: its answers are those of a reduction with pi of 64 bits (checked here with 300 bits). Excel for Mac has Apple's |
 
 | The same questions as AMD and as Intel on an Intel processor (Linux, family 6 model 207), against the M3's answers | the same bits in all 51,882, both ways |
@@ -338,6 +338,19 @@ Rosetta gives our Intel model's answer 132 times, AMD's 89 times and neither onc
 
 Excel for Mac's answers, with their values, and 1,698 questions to ask it next, most of them statistical and financial, are in
 [tools/mac-batch](../../tools/mac-batch/README.md).
+
+Measured on 2026-12-28 by us, on GitHub's machines (the workflow `mac-numerics`, [tools/mac-numerics](../../tools/mac-numerics/README.md)):
+macOS 15 and 26 on an M processor and under Rosetta, macOS 26 on an Intel Mac, Linux and Windows on x86-64 and on ARM.
+
+| | Result |
+|---|---|
+| 100,000 questions to 62 functions, each as Intel and as AMD; 23 million plain operations; number text; dates in 23 calendars | the same bits on all of them |
+| Two operations Rust leaves open | they differed and are repaired: ARM gives the other one of 0 and -0 as the larger, and whole powers on Windows are the C runtime's `pow`. `calc_value::SameBits` answers for both |
+| Sines, logarithms and powers of the system's library | they stood in the Persian calendar, a depreciation, chart axes, trendlines, shapes and an old password check; repaired. A test of `xtask` keeps them out |
+| Questions the fuzzer chose for every function | 207,737 questions, each as Intel and as AMD: the same bits on Linux and Windows, on ARM (Linux) and on an Intel Mac. As Default the Intel Mac gives Intel's answers, the others, which have AMD processors or none with x87, AMD's |
+| The tests of `calc-value` and `calc-func` | pass on Linux and Windows, x86-64 and ARM, on the Intel Mac and under Rosetta. GitHub had no M processor free for them yet; they passed on the M3 Ultra above |
+| Our Intel model against a real Intel Mac and a new Xeon | 0 of 4,194,304 answers differ, on each |
+| Apple's library | [APPLE-LIBRARY.md](../../tools/mac-numerics/APPLE-LIBRARY.md) |
 
 **The cost.** Nanoseconds for one call of a function through CalcFunc, all x87 arithmetic in software as on ARM, measured on an
 Intel server (2.1 GHz, 27 December 2026), not on a Mac. "Native" is an estimate: a call that does no arithmetic, and
