@@ -6384,6 +6384,43 @@ fn as_excel_2007(workbook: &[u8]) -> Vec<u8> {
     replace_part(&workbook, "xl/drawings/drawing1.xml", cut(&drawing, "<xdr:twoCellAnchor", "</xdr:twoCellAnchor>").as_bytes())
 }
 
+/// A cell takes the value of a control that is only known as an object, and of an object of a class with a default member
+/// (dc-3zb90).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_cell_takes_the_value_of_an_object_of_the_project() {
+    use calc_host_vba::{Outcome, ProcedureResult};
+    const API: &str = r#"
+Option Explicit
+Public Function Given() As String
+    Dim Pick As Object
+    Set Pick = Sheet1.OLEObjects("Pick").Object
+    Pick.Value = "pear"
+    Sheet1.Range("F1") = Sheet1.OLEObjects("Pick").Object
+    Sheet1.Range("F2").Value = Pick
+    Dim Many As Variant
+    Set Many = New Collection
+    On Error Resume Next
+    Sheet1.Range("F3").Value = Many
+    Given = Sheet1.Range("F1").Value & " " & Sheet1.Range("F2").Value & " " & IsEmpty(Sheet1.Range("F3").Value) & " " & (Err.Number <> 0)
+End Function
+"#;
+    let cells = concat!(
+        r#"<row r="1"><c r="D1" t="inlineStr"><is><t>apple</t></is></c></row>"#,
+        r#"<row r="2"><c r="D2" t="inlineStr"><is><t>pear</t></is></c></row>"#,
+    );
+    let bytes = workbook_with_controls("Option Explicit\n", API, cells, &[
+        ("Pick", "8BD21D30-EC42-11CE-9E0D-00AA006002F3", &[], r#"listFillRange="Controls!D1:D2""#),
+    ]);
+    let grant = calc_host_vba::ProjectGrant::trust_all("authored controls", calc_macro_security::VbaPolicy::Guarded);
+    let name = "Controls.xlsm";
+    let mut session = opened(&bytes, name);
+    let placement = calc_host_vba::Placement::new_book_in(&calc_host::automation::HostRuntime::new()).with_context(calc_vba::LoadContext::default());
+    let project = calc_host_vba::open_file_project(&placement, &grant, &mut session, name, 1_000_000, None).unwrap().unwrap();
+    let outcome = project.run_procedure(&mut session, "Api.Given", &[]).outcome;
+    assert!(matches!(&outcome, Outcome::Success(ProcedureResult::Text(text)) if text == "pear pear True True"), "{outcome:?}");
+}
+
 /// A sheet's controls in a file that Excel 2007 wrote: they stand on the sheet, run, and what macros change of them is in
 /// the saved file, also after a row is inserted (dc-3zb90).
 #[cfg(not(target_arch = "wasm32"))]
@@ -6784,6 +6821,203 @@ End Function
         let count = numbers.len();
         numbers.dedup();
         assert_eq!((count, numbers.len()), (3, 3), "{drawing}");
+    }
+}
+
+/// A macro puts controls on sheets that it has just made, new and copied: they run at once, and in the saved file (dc-m2mm5).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn dc_m2mm5_a_sheet_that_the_macro_made_takes_controls() {
+    use calc_host_vba::{Outcome, ProcedureResult};
+    const CODE: &str = r#"
+Option Explicit
+Public Sub Build()
+    Dim Fresh As Worksheet, Made As OLEObject
+    Set Fresh = Worksheets.Add(After:=Me)
+    Fresh.Name = "Fresh"
+    Set Made = Fresh.OLEObjects.Add(ClassType:="Forms.CheckBox.1", Left:=30, Top:=60, Width:=90, Height:=18)
+    Made.Object.Caption = "I agree"
+    Made.LinkedCell = "D5"
+    Made.Object.Value = True
+    With Fresh.OLEObjects.Add("Forms.ComboBox.1", Left:=30, Top:=90, Width:=90, Height:=18)
+        .Name = "Pick"
+        .Object.AddItem "one"
+        .Object.AddItem "two"
+        .Object.ListIndex = 1
+    End With
+    Me.Copy After:=Fresh
+    ActiveSheet.Name = "Copied"
+    ActiveSheet.OLEObjects.Add("Forms.CommandButton.1", Left:=9, Top:=9, Width:=90, Height:=24).Object.Caption = "Press"
+    ActiveSheet.OLEObjects.Add("Forms.CommandButton.1", Left:=9, Top:=60, Width:=90, Height:=24).Delete
+End Sub
+Public Function Now() As String
+    Dim Sheet As Worksheet, One As OLEObject
+    For Each Sheet In ThisWorkbook.Worksheets
+        Now = Now & Sheet.Name & ":"
+        For Each One In Sheet.OLEObjects
+            Now = Now & One.Name & " " & One.Left & " " & One.Width & " "
+            If One.Name = "Pick" Then Now = Now & One.Object.Value Else Now = Now & One.Object.Caption
+            Now = Now & ";"
+        Next
+        Now = Now & Sheet.Range("D5").Value & "|"
+    Next
+End Function
+"#;
+    let grant = calc_host_vba::ProjectGrant::trust_all("authored controls", calc_macro_security::VbaPolicy::Guarded);
+    let name = "Controls.xlsm";
+    let mut file = calc_doc::source_vba_package_for_sheets(
+        &["First"],
+        &[calc_doc::SourceModule { name: "Sheet1", kind: calc_doc::SourceModuleKind::Worksheet, source: CODE }],
+    )
+    .unwrap();
+    let after = "First:|Fresh:CheckBox1 30 90 I agree;Pick 30 90 two;True|Copied:CommandButton1 9 90 Press;|";
+    for build in [true, false] {
+        let mut session = opened(&file, name);
+        let runtime = calc_host::automation::HostRuntime::new();
+        let placement = calc_host_vba::Placement::new_book_in(&runtime).with_context(calc_vba::LoadContext::default());
+        let project = calc_host_vba::open_file_project(&placement, &grant, &mut session, name, 1_000_000, None).unwrap().unwrap();
+        let mut run = |entry: &str| match project.run_procedure(&mut session, &format!("Sheet1.{entry}"), &[]).outcome {
+            Outcome::Success(ProcedureResult::Text(text)) => text,
+            Outcome::Success(_) => String::new(),
+            other => format!("{other:?}"),
+        };
+        if build {
+            assert_eq!(run("Build"), "");
+        }
+        assert_eq!(run("Now"), after, "built now: {build}");
+        let mut saved = Vec::new();
+        session.save(&calc_host::SavePolicy::default(), &mut saved).unwrap();
+        file = saved;
+    }
+}
+
+/// Several shapes with an ActiveX control among them are placed and hidden together, a button keeps its proportions, and
+/// shapes beside a control that has no place in the drawing part get another order (dc-3zb90).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn dc_3zb90_shapes_beside_a_control_are_ordered_and_hidden_with_it() {
+    use calc_host_vba::{Outcome, ProcedureResult};
+    const CODE: &str = r#"
+Option Explicit
+Public Sub Draw()
+    Me.Shapes.AddShape(1, 10, 100, 40, 20).Name = "One"
+    Me.Shapes.AddShape(1, 20, 100, 40, 20).Name = "Two"
+    Me.Buttons.Add(200, 90, 60, 30).Name = "Press"
+End Sub
+Public Sub Order()
+    Me.Shapes("Two").ZOrder msoSendToBack
+    Me.Shapes.Range(Array("One", "Flag")).Visible = msoFalse
+    With Me.Shapes("Press")
+        If .LockAspectRatio <> msoFalse Then Err.Raise 5
+        .LockAspectRatio = msoTrue
+        .Height = 60
+        .Top = .Top + 15
+    End With
+End Sub
+Public Sub Show()
+    Me.Shapes.Range(Array("One", "Flag")).Visible = msoTrue
+    Me.Shapes("Press").LockAspectRatio = msoFalse
+    Me.Shapes("Press").Width = 60
+End Sub
+Public Function Now() As String
+    Dim One As Shape
+    For Each One In Me.Shapes
+        Now = Now & One.Name & " " & One.Visible & " " & One.Width & " " & One.Height & " " & One.LockAspectRatio & "|"
+    Next
+    Now = Now & Me.Flag.Visible & " " & Me.Shapes.Range(Array("Flag")).Left
+End Function
+"#;
+    let grant = calc_host_vba::ProjectGrant::trust_all("authored controls", calc_macro_security::VbaPolicy::Guarded);
+    let name = "Controls.xlsm";
+    let mut file = workbook_with_controls(CODE, "Option Explicit\n", "", &[("Flag", "8BD21D40-EC42-11CE-9E0D-00AA006002F3", &[], "")]);
+    for (entry, after) in [
+        ("Draw", "One -1 40 20 0|Two -1 40 20 0|Flag -1 96 15 0|Press -1 60 30 0|True 48"),
+        ("Order", "Two -1 40 20 0|One 0 40 20 0|Flag 0 96 15 0|Press -1 120 60 -1|False 48"),
+        ("Show", "Two -1 40 20 0|One -1 40 20 0|Flag -1 96 15 0|Press -1 60 60 0|True 48"),
+    ] {
+        for run_it in [true, false] {
+            let mut session = opened(&file, name);
+            let runtime = calc_host::automation::HostRuntime::new();
+            let placement = calc_host_vba::Placement::new_book_in(&runtime).with_context(calc_vba::LoadContext::default());
+            let project = calc_host_vba::open_file_project(&placement, &grant, &mut session, name, 1_000_000, None).unwrap().unwrap();
+            let mut run = |entry: &str| match project.run_procedure(&mut session, &format!("Sheet1.{entry}"), &[]).outcome {
+                Outcome::Success(ProcedureResult::Text(text)) => text,
+                Outcome::Success(_) => String::new(),
+                other => format!("{other:?}"),
+            };
+            if run_it {
+                assert_eq!(run(entry), "");
+            }
+            let mut now: Vec<_> = run("Now").split('|').map(str::to_owned).collect();
+            // Where a control stands among the drawn shapes is not kept in the file.
+            now[..4].sort_by_key(|line| line.starts_with("Press") as u8 * 2 + line.starts_with("Flag") as u8);
+            assert_eq!(now.join("|"), after, "{entry}, run now: {run_it}");
+            let mut saved = Vec::new();
+            session.save(&calc_host::SavePolicy::default(), &mut saved).unwrap();
+            file = saved;
+        }
+    }
+}
+
+/// Whole rows pasted on hundreds of rows take cells, heights and each row's format to the last column (dc-3zb90).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn dc_3zb90_whole_rows_are_pasted_on_many_rows() {
+    use calc_host_vba::{Outcome, ProcedureResult};
+    const CODE: &str = r#"
+Option Explicit
+Private Function Look(ByVal Cell As Range) As String
+    Look = Cell.Interior.ColorIndex & "/" & Cell.NumberFormat & "/" & Cell.RowHeight & "/" & Cell.Formula & " "
+End Function
+Public Function Paste(ByVal Kind As Long, ByVal Last As Long) As String
+    Dim At As Variant
+    With Worksheets.Add
+        .Rows(1).Interior.ColorIndex = 6
+        .Rows(2).NumberFormat = "0.00"
+        .Rows(2).RowHeight = 30
+        .Range("B1").Value = 1
+        .Range("B2").Formula = "=B1+1"
+        .Range("D8").Value = "old"
+        If Kind = 0 Then
+            .Rows("1:2").Copy .Rows("5:" & Last)
+        Else
+            .Rows("1:2").Copy
+            .Rows("5:" & Last).PasteSpecial Kind
+        End If
+        For Each At In Array("D8", "B" & Last - 1, "B" & Last, "XFD" & Last - 1, "XFD" & Last, "XFD" & Last + 1)
+            Paste = Paste & Look(.Range(At))
+        Next
+    End With
+End Function
+Public Function All() As String
+    Dim Last As Variant
+    For Each Last In Array(8, 404)
+        All = All & Paste(0, Last) & vbLf & Paste(xlPasteFormats, Last) & vbLf & Paste(xlPasteValues, Last) & vbLf
+    Next
+End Function
+"#;
+    let grant = calc_host_vba::ProjectGrant::trust_all("whole rows", calc_macro_security::VbaPolicy::Guarded);
+    let file = calc_doc::source_vba_package_for_sheets(
+        &["First"],
+        &[calc_doc::SourceModule { name: "Sheet1", kind: calc_doc::SourceModuleKind::Worksheet, source: CODE }],
+    )
+    .unwrap();
+    let mut session = opened(&file, "Rows.xlsm");
+    let runtime = calc_host::automation::HostRuntime::new();
+    let placement = calc_host_vba::Placement::new_book_in(&runtime).with_context(calc_vba::LoadContext::default());
+    let project = calc_host_vba::open_file_project(&placement, &grant, &mut session, "Rows.xlsm", 1_000_000, None).unwrap().unwrap();
+    let text = match project.run_procedure(&mut session, "Sheet1.All", &[]).outcome {
+        Outcome::Success(ProcedureResult::Text(text)) => text,
+        other => panic!("{other:?}"),
+    };
+    let lines: Vec<&str> = text.lines().collect();
+    let past = "6/General/15/ -4142/0.00/30/ -4142/General/15/ ";
+    for (last, lines) in [8, 404].into_iter().zip(lines.chunks(3)) {
+        let all = format!("-4142/0.00/30/ 6/General/15/1 -4142/0.00/30/=B{}+1 {past}", last - 1);
+        assert!(lines[0].starts_with(&all), "{last}: {}", lines[0]);
+        assert!(lines[1].starts_with(&format!("-4142/0.00/30/old 6/General/15/ -4142/0.00/30/ {past}")), "{last}: {}", lines[1]);
+        let plain = "-4142/General/15/ ";
+        assert!(lines[2].starts_with(&format!("{plain}-4142/General/15/1 -4142/General/15/2 {plain}{plain}{plain}")), "{last}: {}", lines[2]);
     }
 }
 

@@ -507,7 +507,7 @@ fn published_objects_answer_as_in_excel() {
     let (report, exit, _) = dnacalc(&["run", &book, "--macro", "AskPublish", "--macro-level", "unguarded", "--json"]);
     assert_eq!(exit, 0, "{report}");
     let ours = std::fs::read_to_string(folder.join("publish-questions.tsv")).unwrap().replace("\r\n", "\n");
-    assert_eq!(ours, include_str!("../../../crates/calc-host-vba/tests/fixtures/filter-sort/publish.tsv"));
+    assert_eq!(ours, include_str!("../../../crates/calc-host-vba/tests/fixtures/filter-sort/publish.tsv").replace("\r\n", "\n"));
 }
 
 /// A picture of a turned shape, pasted into a chart and exported, and a chart as a page of its own (dc-3zb90).
@@ -875,7 +875,7 @@ fn native_workbook_paths_use_the_windows_location() {
     );
     let (_, code, text) = dnacalc(&["get", &path, "A1", "--mounts", "unused.toml", "--json"]);
     assert_eq!(code, 2, "{text}");
-    assert!(text.contains("--mounts is available on macOS and Linux"), "{text}");
+    assert!(text.contains("mounted folders and Windows compatibility are for macOS and Linux"), "{text}");
 }
 
 #[test]

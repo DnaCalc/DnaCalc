@@ -128,7 +128,9 @@ fn reason<'a>(text: &'a str, name: &str) -> &'a str {
     let Some(at) = text.rfind(&head) else { return "" };
     let rest = &text[at + head.len()..];
     let end = rest.find("\n---- ").unwrap_or(rest.len()).min(rest.find("\nfailures:").unwrap_or(rest.len()));
-    rest[..end].trim()
+    let said = &rest[..end];
+    // What a test printed before it failed can be longer than a report has room for.
+    said.rfind("\nthread '").map_or(said, |at| &said[at..]).trim()
 }
 
 fn cut(text: &str, bytes: usize) -> &str {
@@ -465,7 +467,7 @@ impl Programs {
         write(&self.values("pages"), &said)
     }
 
-    /// Every public macro of the repository's workbooks, by the interpreter, which every system has.
+    /// Every public macro of the repository's workbooks, compiled on Intel and AMD, by the interpreter on ARM: the answers are the same.
     fn macros(&mut self) -> Result<(), String> {
         let mut text = String::new();
         for book in self.books()?.iter().filter(|book| book.ends_with(".xlsm") && !book.contains("excel-calc-probes")) {
@@ -476,6 +478,9 @@ impl Programs {
                     Ok(mut document) => {
                         if let Some(calls) = document["invocations"].as_array_mut() {
                             calls.retain(|call| !CHANCE.iter().any(|name| call["entry"] == *name));
+                        }
+                        if let Some(macros) = document["macros"].as_object_mut() {
+                            macros.remove("engine");
                         }
                         leaves(book, &document, &mut text);
                     }
@@ -751,5 +756,6 @@ mod tests {
         let text = "---- a::b stdout ----\nleft: 1\n\n---- c stdout ----\nother\n\nfailures:\n";
         assert_eq!(reason(text, "a::b"), "left: 1");
         assert_eq!(reason(text, "c"), "other");
+        assert_eq!(reason("---- a stdout ----\nlong\nthread 'a' (1) panicked at x.rs:1:2:\nno\n", "a"), "thread 'a' (1) panicked at x.rs:1:2:\nno");
     }
 }
