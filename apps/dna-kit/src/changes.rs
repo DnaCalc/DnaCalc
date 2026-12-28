@@ -90,3 +90,21 @@ pub fn after(session: Session, ready: impl Fn() -> bool + Send + Sync + 'static,
         }
     });
 }
+
+/// Runs a step when the page shows the workbook as it is after the next change. A receipt comes before the picture,
+/// and a change made for the older one is refused.
+pub fn once_shown(session: Session, step: impl FnOnce() -> Result<(), String> + 'static) -> impl FnOnce() + 'static {
+    let model = move || session.stamp().map(|stamp| stamp.model);
+    let before = untrack(model);
+    move || after(session, move || model() != before, step)
+}
+
+/// Changes that the workbook takes only one at a time, each when the one before it is in. Each is a step of Undo.
+pub fn in_turn(session: Session, label: &'static str, mut batches: Vec<Vec<Change>>, then: Box<dyn FnOnce()>) -> Result<(), String> {
+    if batches.is_empty() {
+        then();
+        return Ok(());
+    }
+    let first = batches.remove(0);
+    submit(session, label, first, once_shown(session, move || in_turn(session, label, batches, then)))
+}

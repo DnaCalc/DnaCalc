@@ -143,9 +143,10 @@ pub(super) struct Picture {
 impl Picture {
     pub fn block_at(&self, at: Key) -> Option<usize> {
         let part = |block: &Block| block.memory.is_some_and(|held| [Some(held.next), held.start, Some(held.odd), Some(held.even)].contains(&Some(at)));
-        // The smallest of the blocks with this cell: a range can take in formulas that stand in it.
+        // The smallest of the blocks with this cell, and of two alike the formula: a range can take in formulas that
+        // stand in it.
         let size = |Area(first, last): Area| u64::from(last.2 - first.2 + 1) * u64::from(last.3 - first.3 + 1);
-        (0..self.blocks.len()).filter(|&index| contains(self.blocks[index].area, at) || part(&self.blocks[index])).min_by_key(|&index| size(self.blocks[index].area))
+        (0..self.blocks.len()).filter(|&index| contains(self.blocks[index].area, at) || part(&self.blocks[index])).min_by_key(|&index| (size(self.blocks[index].area), self.blocks[index].kind == Kind::Range))
             .or_else(|| self.clock.filter(|clock| clock.cells().any(|cell| cell == at)).and_then(|_| self.blocks.iter().position(|block| block.kind == Kind::Clock)))
     }
 

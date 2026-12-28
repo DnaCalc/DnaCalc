@@ -12746,6 +12746,30 @@ fn dc_38964__a_table_takes_in_the_row_typed_under_it_and_rows_inserted_with_its_
     commit(&host, 4, enter(16, 1, "Total"));
     assert_eq!(held(&host).0, 13);
 
+    // A new row and what it holds are one change and one step back. Nothing else may come with the table's change.
+    let resize = ModelChange::ChangeTable { at: at(4, 1), change: calc_skin::TableEdit::Resize(Area(at(4, 1), at(13, 8))) };
+    for (first, conditional) in [(resize, 40), (shift(12, 12, TableShift::RowBelow), 41)] {
+        let host = jobs();
+        let send = |id: u64, changes: Vec<ModelChange>| {
+            let port = port(&host);
+            let stamp = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+            let mut request = batch(id, changes.into_iter().map(Change::Model).collect());
+            (request.base, request.workbook) = (Some(stamp.model), Some(stamp.workbook));
+            let done = port.commit(request);
+            while host.advance() {}
+            done
+        };
+        send(1, vec![first.clone(), enter(13, 1, "Harbour wall"), enter(13, 2, "Van Wyk")]).unwrap();
+        assert_eq!(held(&host), reads(13, 13, conditional));
+        assert_eq!([1, 2, 6].map(|column| text(&host, 13, column)), ["Harbour wall", "Van Wyk", "0"]);
+        assert_eq!(held(&open(saved(&host))), reads(13, 13, conditional));
+        port(&host).run(Operation::Undo).unwrap();
+        while host.advance() {}
+        assert_eq!((held(&host).0, text(&host, 13, 1)), (12, String::new()));
+        assert!(send(2, vec![enter(13, 1, "Harbour wall"), first.clone()]).is_err());
+        assert!(send(3, vec![first.clone(), first]).is_err());
+    }
+
     // Rows inserted and deleted take the rules along.
     for (top, bottom, how, expected, cell, shown) in [
         (12, 12, TableShift::RowBelow, reads(13, 13, 41), (13, 6), "0"),

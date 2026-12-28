@@ -542,9 +542,11 @@ fn block<P: Fn(i32, i32) -> (f64, f64) + Copy + 'static>(
     }
 }
 
+/// An address as the picture needs it: a picture of one worksheet doesn't repeat that worksheet's name on every block.
 fn place(session: Session, area: Area) -> String {
+    let whole = session.local::<MapState>().scope(session) == Scope::Book;
     let several = session.summary().is_some_and(|summary| summary.sheets.iter().filter(|entry| entry.worksheet).count() > 1);
-    if several { format!("{}!{}", sheet_name(session, Sheet(area.0.0, area.0.1)), extent(area)) } else { extent(area) }
+    if whole && several { format!("{}!{}", sheet_name(session, Sheet(area.0.0, area.0.1)), extent(area)) } else { extent(area) }
 }
 
 /// What the cell shows, and "Empty" for nothing. A long number has fewer digits, as Excel shows it in a narrow

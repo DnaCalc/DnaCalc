@@ -213,11 +213,16 @@ fn loops(session: Session, state: MapState, reading: Reading) -> impl IntoView {
             _ => before.filter(|before| before.len() == steps.len()).cloned().unwrap_or_else(|| vec![None; steps.len()]),
         }
     });
+    let sheets = Memo::new(move |_| reading.picture.with(|picture| picture.as_ref().is_some_and(|picture| picture.blocks.iter().any(|block| block.kind == Kind::Sheet))));
     view! {
         <section class="dna-side-loops" data-map-loops=move || found.with(Vec::len).to_string()>
             <h2>"Feedback"</h2>
             {move || found.with(Vec::is_empty).then(|| view! {
-                <p class="dna-side-hint">"Nothing in this model feeds back into itself. Draw a wire from a block to one before it, and the loop is listed here."</p>
+                <p class="dna-side-hint">{if sheets.get() {
+                    "Loops are found between formulas. Open a worksheet to see its own."
+                } else {
+                    "Nothing in this model feeds back into itself. Draw a wire from a block to one before it, and the loop is listed here."
+                }}</p>
             })}
             {move || {
                 let on = settings.get().is_some_and(|settings| settings.enabled);

@@ -185,6 +185,17 @@ fn flow(picture: &Picture, moved: &BTreeMap<usize, (f64, f64)>) -> Layout {
             }
         }
     }
+    // Blocks that nothing joins to the others drift away from them. A band across the whole picture with nothing in
+    // it is closed.
+    let mut down: Vec<usize> = (0..spots.len()).collect();
+    down.sort_by(|&a, &b| (middle[a] - spots[a].height / 2.0).total_cmp(&(middle[b] - spots[b].height / 2.0)));
+    let (mut reach, mut closed) = (f64::INFINITY, 0.0);
+    for at in down {
+        let top = middle[at] - closed - spots[at].height / 2.0;
+        closed += (top - reach - GAP_Y).max(0.0);
+        middle[at] -= closed;
+        reach = if reach.is_finite() { reach.max(middle[at] + spots[at].height / 2.0) } else { middle[at] + spots[at].height / 2.0 };
+    }
     let top = (0..spots.len()).map(|at| middle[at] - spots[at].height / 2.0).fold(f64::INFINITY, f64::min);
     let left = |rank: usize| MARGIN + rank as f64 * (WIDTH + GAP_X);
     let places: Vec<Place> = (0..count).map(|at| {
@@ -382,6 +393,22 @@ mod tests {
             for b in &drawn.places[at + 1..] {
                 assert!(a.x != b.x || a.y + a.height <= b.y || b.y + b.height <= a.y, "{a:?} {b:?}");
             }
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_part_of_its_own_stands_right_below_the_rest() {
+        // A chain with two readers of its middle, and two blocks that only know each other.
+        let drawn = layout(&picture(&[Kind::Formula; 8], &[
+            (0, 1, Into::Formula), (1, 2, Into::Formula), (1, 3, Into::Formula), (1, 4, Into::Formula), (4, 5, Into::Formula), (6, 7, Into::Formula),
+        ]), &BTreeMap::new());
+        let mut bands: Vec<(f64, f64)> = drawn.places.iter().map(|place| (place.y, place.y + place.height)).collect();
+        bands.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut reach = bands[0].1;
+        for (top, bottom) in bands {
+            assert!(top <= reach + GAP_Y + 1.0, "nothing stands between {reach} and {top}");
+            reach = reach.max(bottom);
         }
     }
 

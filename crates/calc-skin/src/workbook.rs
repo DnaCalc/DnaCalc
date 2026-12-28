@@ -2090,11 +2090,12 @@ pub enum ModelChange {
         style: String,
     },
     /// The table entries of Home's Insert and Delete menus, on the rows and columns that `selected` covers. New in 1.30.
+    /// Since 1.116 a batch may enter cells after a `RowBelow`, so that a new row and what it holds are one step.
     ShiftTable {
         selected: Area,
         shift: TableShift,
     },
-    /// Table Design: changes the table that holds `at`. New in 1.41.
+    /// Table Design: changes the table that holds `at`. New in 1.41. Since 1.116 a batch may enter cells after a `Resize`.
     ChangeTable { at: Key, change: TableEdit },
     /// Chart Design: changes the one chart of that name on the sheet. New in 1.41.
     ChangeChart { sheet: Sheet, name: String, change: ChartEdit },

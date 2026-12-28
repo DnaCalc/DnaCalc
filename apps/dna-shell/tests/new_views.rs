@@ -158,7 +158,7 @@ fn dc_1eqyi__retro_stands_with_the_grid_and_a_view_is_copied_under_a_new_name() 
     all(&page, &[("view.show", json!({ "id": "custom.retro" }))]);
     // Retro comes with DNA Calc and is a look of the grid, so the list has the Grid once.
     let (title, entries) = labels();
-    assert_eq!((title.as_str(), &entries[..3]), ("Grid", &["Grid".to_owned(), "Board".into(), "Blank".into()][..]));
+    assert_eq!((title.as_str(), &entries[..3]), ("Grid", &["Grid".to_owned(), "Blank".into(), "Menus and toolbars instead of the ribbon".into()][..]));
     let menu = dna_shell::workbook::probe(session)["view_menu"].clone();
     let customize = menu["entries"].as_array().unwrap().iter().find(|entry| entry["id"] == "views.customize").unwrap().clone();
     assert_eq!(customize["label"].as_str(), Some("Customize…"));

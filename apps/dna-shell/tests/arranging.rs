@@ -139,7 +139,7 @@ fn dc_ukuui__order_first_tools_and_switching_are_applied_together() {
     step(&|draft, now| draft.shift(now, &id("notebook"), true));
     step(&|draft, now| draft.offer_tool(now, Arrangement::EXPLORER_TOOL, false));
     step(&|draft, now| draft.offer_tool(now, "inspector.dock", false));
-    assert_eq!(included(session)[..4], ["notebook", "classic", "custom.retro", "app"]);
+    assert_eq!(included(session)[..4], ["notebook", "classic", "app", "forms"]);
     session.command("arrange.apply").unwrap();
     page.settle();
     let again = start(None, &store).session;
