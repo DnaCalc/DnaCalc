@@ -393,6 +393,35 @@ pub struct ReadSpan {
     /// Boundary-cache lineage associated with this dependency.
     pub boundary_caches: Vec<BoundaryReadSpan>,
 }
+/// A few cells in order, the first ones in place: most formulas read no more, and one is kept for each formula.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct CellList {
+    first: [Option<CellKey>; 3],
+    more: Vec<CellKey>,
+}
+
+impl CellList {
+    /// Adds `at` at the end.
+    pub(crate) fn push(&mut self, at: CellKey) {
+        match self.first.iter_mut().find(|place| place.is_none()) {
+            Some(place) => *place = Some(at),
+            None => self.more.push(at),
+        }
+    }
+    /// The cells in order.
+    pub fn iter(&self) -> impl Iterator<Item = &CellKey> {
+        self.first.iter().flatten().chain(&self.more)
+    }
+    /// How many cells there are.
+    pub fn len(&self) -> usize {
+        self.first.iter().flatten().count() + self.more.len()
+    }
+    /// Whether there is none.
+    pub fn is_empty(&self) -> bool {
+        self.first[0].is_none()
+    }
+}
+
 /// The single cells a formula read, all of them settled and certified, with one set of
 /// versions for all (dc-f4ueu.9). Every version is a maximum of growing numbers, so a change of any
 /// cell advances it as it would the cell's own [`SpanVersions`]; the counts those hold for pending,
@@ -400,7 +429,7 @@ pub struct ReadSpan {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct CellReads {
     /// The cells, each once, in the order they were read.
-    pub cells: Vec<CellKey>,
+    pub cells: CellList,
     /// Latest authored change of one of the cells.
     pub authored: u64,
     /// Latest pass in which one of the formulas got another value than before.
@@ -422,7 +451,7 @@ impl CellReads {
         at: CellKey,
         found: Option<(NodeId, &FormulaResult)>,
     ) -> bool {
-        if self.cells.contains(&at) {
+        if self.cells.iter().any(|cell| *cell == at) {
             return true;
         }
         let area = GridArea::cell(at);

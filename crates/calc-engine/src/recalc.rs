@@ -9865,7 +9865,7 @@ fn evaluate_unstamped(
     // A build with checks evaluates it as any other formula too, and compares.
     #[cfg(debug_assertions)]
     let direct = direct.map(|value| {
-        let cells = local.cell_reads.iter().flat_map(|cells| &cells.cells);
+        let cells = local.cell_reads.iter().flat_map(|cells| cells.cells.iter());
         let mut reads: Vec<_> = cells.map(|at| (calc_fml::ReadRequest::DEPENDENCY, GridArea::cell(*at))).collect();
         reads.append(&mut local.value_reads);
         (value, reads)
@@ -10400,7 +10400,7 @@ impl SingleReads<'_> {
         }
         // One needs a span, so all get one.
         let earlier = self.cells.take().map(|cells| cells.cells).unwrap_or_default();
-        let all = earlier.into_iter().filter(|earlier| *earlier != at).chain([at]);
+        let all = earlier.iter().copied().filter(|earlier| *earlier != at).chain([at]);
         self.spans.extend(all.map(|at| (calc_fml::ReadRequest::DEPENDENCY, GridArea::cell(at))));
     }
 
@@ -10430,6 +10430,19 @@ fn place_value(
     mut dynamic: Vec<Prerequisite>,
     calculation: Calculation,
 ) -> Result<Attempt, RecalcFailure> {
+    // One value in one cell, as most formulas give: it fills nothing and nothing can be in its way.
+    if role == ArrayRole::Cell
+        && shared.kept.is_none()
+        && local.blocked_reference.get().is_none()
+        && value.as_array().is_none()
+        && value.callable_value().is_none()
+    {
+        let result = match NotModeled::publishable(value).and_then(|value| shared.round_cell_result(formula, value)) {
+            Ok(value) => FormulaResult::Calculated { value, calculation },
+            Err(refusal) => FormulaResult::NotModeled { refusal, calculation },
+        };
+        return Ok(Attempt::Done(Done { result, spill: None, blocked: None, dynamic }));
+    }
     if !shared.range_refused.is_empty()
         && role == ArrayRole::Spill
         && value.callable_value().is_none()

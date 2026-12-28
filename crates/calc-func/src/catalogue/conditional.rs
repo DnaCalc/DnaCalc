@@ -65,7 +65,7 @@
 use super::aggregate::{read_reference_by, reader};
 use super::comparison::{self, Want};
 use super::wildcard::{self, Pattern};
-use crate::call::{EvalServices, FunctionFault, HeldCells, KeptRange};
+use crate::call::{Alike, EvalServices, FunctionFault, HeldCells, KeptRange};
 use crate::coerce;
 use crate::kernel::{Exit, Site, Step};
 use crate::value::CalcArray;
@@ -239,6 +239,9 @@ fn countif(
 ) -> Result<CalcValue, FunctionFault> {
     let site = Site::new(COUNTIF, services);
     Site::finish(single(&site, arguments, services, false).and_then(|plan| {
+        if let Some(rows) = plan.rows_from_kept(&site, services) {
+            return site.number(rows.len() as f64);
+        }
         let conditions = plan.read_conditions(&site, services)?;
         count(&site, &conditions, plan.size)
     }))
@@ -251,6 +254,9 @@ fn countifs(
 ) -> Result<CalcValue, FunctionFault> {
     let site = Site::new(COUNTIFS, services);
     Site::finish(pairs(&site, arguments, services, false).and_then(|plan| {
+        if let Some(rows) = plan.rows_from_kept(&site, services) {
+            return site.number(rows.len() as f64);
+        }
         plan.admit_observation(&site, services)?;
         let conditions = plan.read_conditions(&site, services)?;
         plan.observe(&site, services, &conditions)?;
@@ -595,6 +601,41 @@ impl Plan {
         Ok(())
     }
 
+    /// The offsets, in order, of the rows that every criterion matches, where earlier calls left the cells of all
+    /// criteria ranges: each value there is tested once, and only the rows that the first criterion matches are
+    /// looked at. `None`, whatever was asked, where a verdict is not known or blank cells match the first.
+    fn rows_from_kept(&self, site: &Site<'_>, services: &mut EvalServices<'_>) -> Option<Vec<u64>> {
+        if services.conditional_observer().is_some() {
+            return None;
+        }
+        let mut rows: Option<Vec<u64>> = None;
+        for (range, criterion) in &self.conditions {
+            let held = held_cells(services, *range)?;
+            let (cells, alike) = (held.cells(), held.alike());
+            let test = |value: &CalcValue| match criterion.verdict(site, range.index, value) {
+                Ok(Match::Yes) => Some(true),
+                Ok(Match::No) => Some(false),
+                Ok(Match::Unknown) | Err(_) => None,
+            };
+            let first_of = |group| &cells[alike.members(group)[0] as usize].1;
+            let matches = (0..alike.groups()).map(|group| test(first_of(group))).collect::<Option<Vec<bool>>>()?;
+            let blank = test(&CalcValue::empty())?;
+            match &mut rows {
+                None if blank => return None,
+                None => {
+                    let matching: Vec<usize> = (0..matches.len()).filter(|group| matches[*group]).collect();
+                    let mut found: Vec<u32> = matching.iter().flat_map(|group| alike.members(*group)).copied().collect();
+                    if matching.len() > 1 {
+                        found.sort_unstable();
+                    }
+                    rows = Some(found.into_iter().map(|cell| cells[cell as usize].0).collect());
+                }
+                Some(rows) => rows.retain(|at| held.at(*at).map_or(blank, |cell| matches[alike.group[cell] as usize])),
+            }
+        }
+        rows
+    }
+
     /// Reads every criteria range, in argument order, into its verdicts.
     fn read_conditions(
         &self,
@@ -619,6 +660,18 @@ impl Plan {
         take: &mut dyn FnMut(f64, Option<&CalcValue>) -> Step<()>,
     ) -> Step<()> {
         let target = self.target.expect("a function with a target range");
+        if let Some(rows) = self.rows_from_kept(site, services)
+            && let Some(cells) = held_cells(services, target).filter(|cells| cells.is_plain())
+        {
+            for at in rows {
+                match cells.at(at).map(|cell| used(site, target.index, &cells.cells()[cell].1)).transpose()?.flatten() {
+                    Some(Used::Number(n)) => take(n, None)?,
+                    Some(Used::Error(code)) => return Err(Exit::Error(code)),
+                    Some(Used::Overflow(_)) | None => {}
+                }
+            }
+            return Ok(());
+        }
         self.admit_observation(site, services)?;
         let mut used: Option<Vec<(u64, Used)>> = None;
         let mut conditions = Vec::with_capacity(self.conditions.len());
@@ -820,30 +873,30 @@ fn read_range_cells(
     )
 }
 
-/// For each of `cells` the index of the first that a criterion cannot tell from it.
-pub(crate) fn first_alike(cells: &[(u64, CalcValue)]) -> Vec<usize> {
+/// The groups of `cells` that a criterion cannot tell from each other.
+pub(crate) fn alike(cells: &[(u64, CalcValue)]) -> Alike {
     #[derive(PartialEq, Eq, Hash)]
     enum Same<'a> {
         Number(u64, bool),
         Text(&'a [u16]),
         Logical(bool),
         Error(WorksheetErrorCode),
+        Itself(usize),
     }
-    let mut firsts = std::collections::HashMap::new();
-    cells
-        .iter()
-        .enumerate()
-        .map(|(index, (_, value))| {
-            let same = match value.core_ref() {
-                CoreRef::Number(n) => Same::Number(n.to_bits(), value.is_excel_overflow()),
-                CoreRef::Text(text) => Same::Text(text.utf16_code_units()),
-                CoreRef::Logical(b) => Same::Logical(b),
-                CoreRef::Error(code) => Same::Error(code),
-                CoreRef::Empty | CoreRef::Missing | CoreRef::Array(_) | CoreRef::Reference(_) => return index,
-            };
-            *firsts.entry(same).or_insert(index)
-        })
-        .collect()
+    let mut groups = std::collections::HashMap::new();
+    let group = cells.iter().enumerate().map(|(index, (_, value))| {
+        let same = match value.core_ref() {
+            CoreRef::Number(n) => Same::Number(n.to_bits(), value.is_excel_overflow()),
+            CoreRef::Text(text) => Same::Text(text.utf16_code_units()),
+            CoreRef::Logical(b) => Same::Logical(b),
+            CoreRef::Error(code) => Same::Error(code),
+            CoreRef::Empty | CoreRef::Missing | CoreRef::Array(_) | CoreRef::Reference(_) => Same::Itself(index),
+        };
+        let next = groups.len() as u32;
+        *groups.entry(same).or_insert(next)
+    });
+    let group = group.collect();
+    Alike::new(group, groups.len())
 }
 
 /// Reads a criteria range into its verdicts under `criterion`; with `kept`, also keeps the cells
@@ -869,9 +922,14 @@ fn verdicts(
     // Of the cells of an earlier read, those that hold the same value are tested once.
     if let Some(known) = held_cells(services, range) {
         held.reserve_exact(known.cells().len());
-        for (index, ((at, value), &first)) in known.cells().iter().zip(known.first_alike()).enumerate() {
-            let verdict =
-                if first < index { held[first].1 } else { criterion.verdict(site, range.index, value)? };
+        let alike = known.alike();
+        let mut tested = vec![None; alike.groups()];
+        for ((at, value), group) in known.cells().iter().zip(&alike.group) {
+            let tested = &mut tested[*group as usize];
+            let verdict = match *tested {
+                Some(verdict) => verdict,
+                None => *tested.insert(criterion.verdict(site, range.index, value)?),
+            };
             held.push((*at, verdict));
             keep(kept.as_deref_mut(), value, *at)?;
         }
