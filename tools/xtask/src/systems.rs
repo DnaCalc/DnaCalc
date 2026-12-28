@@ -471,7 +471,7 @@ impl Programs {
             let name = book.replace('/', "~");
             for (ending, size) in [("pdf", &[] as &[&str]), ("png", &["--dpi", "96"])] {
                 let printed = self.run(
-                    self.program("dnacalc").args(["print", book]).args(size).arg("--out").arg(out.join(format!("{name}.{ending}"))),
+                    self.program("dnacalc").env("DNACALC_OWN_FONTS", "1").args(["print", book]).args(size).arg("--out").arg(out.join(format!("{name}.{ending}"))),
                     &[0],
                 );
                 if let Err(why) = printed {
