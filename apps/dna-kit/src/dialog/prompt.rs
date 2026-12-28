@@ -410,8 +410,18 @@ fn add_help(question: &mut Question, topic: Option<&HelpTopic>, shown: bool) {
 }
 
 /// A confirmation the host needs. Escape takes its last choice, which is always to stop.
-fn alert_box(asked: Asked, Alert { text, choices, default, .. }: Alert) -> impl IntoView {
-    let choose = move |code: i32| asked.answer(SurfaceAnswer::Choice(code));
+fn alert_box(asked: Asked, Alert { text, choices, default, opens, .. }: Alert) -> impl IntoView {
+    let opens = StoredValue::new(opens);
+    let choose = move |code: i32| {
+        // Within the person's own press, because the browser stops a tab that opens by itself.
+        if code == default
+            && let Some(address) = opens.get_value()
+            && let Some(window) = leptos::web_sys::window()
+        {
+            let _ = window.open_with_url_and_target_and_features(&address, "_blank", "noopener,noreferrer");
+        }
+        asked.answer(SurfaceAnswer::Choice(code));
+    };
     let stop = choices.last().map(|choice| choice.code);
     let question = Question {
         title: APPLICATION.into(),
