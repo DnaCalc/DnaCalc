@@ -73,3 +73,8 @@ Dim wb As Workbook, p, t: p = Environ("TEMP") & "\one.csv": Application.DisplayA
 wb.Worksheets(2).SaveAs p, xlCSV: Open p For Input As #1: Line Input #1, t: Close #1: r = t & "/" & wb.Sheets(1).Name: wb.Close False: Kill p
 # book_title_by_its_old_name | Plan/Plan/K
 ActiveWorkbook.Title = "Plan": ActiveWorkbook.Keywords = "K": r = ActiveWorkbook.Title & "/" & ActiveWorkbook.BuiltinDocumentProperties("Title").Value & "/" & ActiveWorkbook.BuiltinDocumentProperties("Keywords").Value
+# b_column_format_after_deleted_rows | $A$1:$D$7/$A$1:$D$7/255/1
+Dim p, wb: p = ThisWorkbook.Path & "\columns.xlsx": Application.DisplayAlerts = False: Set wb = Workbooks.Add(xlWBATWorksheet)
+Columns("C:D").Interior.Color = 255: Range("A1:B3").Value = 1: Rows(7).Interior.Color = 99: wb.SaveAs p, 51: wb.Close False: Set wb = Workbooks.Open(p)
+r = ActiveSheet.UsedRange.Address: Rows("300:9999").Delete: r = r & "/" & ActiveSheet.UsedRange.Address & "/" & Range("C1048576").Interior.Color
+Columns("A:K").Copy: Columns("L:L").PasteSpecial xlPasteValues: r = r & "/" & Range("L3").Value: wb.Close False

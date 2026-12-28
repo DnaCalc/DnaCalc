@@ -2344,7 +2344,9 @@ impl HostSession {
         history: Option<SkinHistory>,
     ) -> IntentReceipt {
         if let SkinIntent::EnterValues { edits, entered } = intent {
-            let was_blank = !self.any_filled(&[entered]);
+            // No table grows around an array formula.
+            let array = edits.iter().any(|edit| matches!(edit, CellEdit::SetArray { .. }));
+            let was_blank = !array && !self.any_filled(&[entered]);
             let formulas = self.formulas_entered(&edits);
             let mut receipt = self.dispatch_with_history(ingress, SkinIntent::Edit { edits }, history);
             if receipt.error.is_none() {
@@ -2352,7 +2354,7 @@ impl HostSession {
                 if was_blank && self.any_filled(&[entered]) {
                     let _ = self.grow_table(entered, None, &mut receipt);
                 }
-                if entered == GridArea::cell(entered.first()) {
+                if !array && entered == GridArea::cell(entered.first()) {
                     let _ = self.dispatch_column_fill(entered.first(), None, &mut receipt);
                 }
                 receipt.revision = self.host.revision();
@@ -3791,8 +3793,9 @@ impl HostSession {
             .map(|(key, mut values)| (key, values.pop_front()))
             .collect();
         let mut as_written = HashMap::new();
-        edits
-            .into_iter()
+        let released = arrays_replaced(model, &edits).into_iter().map(|area| CellEdit::Clear { area });
+        released
+            .chain(edits)
             .map(|edit| Self::authored_with_names(model, functions, edit, &names, &mut as_written))
             .collect()
     }
@@ -5497,6 +5500,42 @@ impl HostSession {
         }
         delivered
     }
+}
+
+/// The array formulas of more than one cell whose cells `edits` all write, piece by piece. Excel lets an array go when
+/// all of it is replaced; the document refuses each piece as a change to a part, unless the array is cleared first.
+fn arrays_replaced(model: &calc_doc_model::ModelRoot, edits: &[CellEdit]) -> Vec<GridArea> {
+    let definitions = model.definitions();
+    if !definitions.arrays().any(|array| array.kind() == ArrayKind::Legacy && array.area().cell_count() > 1) {
+        return Vec::new();
+    }
+    // What is written of each array; `None` for one that an edit replaces as a whole.
+    let mut written = BTreeMap::<CellKey, (GridArea, Option<BTreeSet<CellKey>>)>::new();
+    for edit in edits {
+        let area = match edit {
+            CellEdit::Set { at, .. } => GridArea::cell(*at),
+            CellEdit::Clear { area } => *area,
+            CellEdit::SetArray { array, .. } => array.area(),
+            CellEdit::SetDataTable(table) => table.area(),
+            _ => continue,
+        };
+        for array in definitions.arrays_meeting(area) {
+            let whole = array.area();
+            if array.kind() != ArrayKind::Legacy || whole.cell_count() < 2 {
+                continue;
+            }
+            let part = area.intersection(whole);
+            let cells = &mut written
+                .entry(array.anchor())
+                .or_insert_with(|| (whole, (part != Some(whole)).then(BTreeSet::new)))
+                .1;
+            if let (Some(cells), Some(part)) = (cells, part) {
+                cells.extend(calc_func::area_cells(part));
+            }
+        }
+    }
+    let replaced = |cells: Option<BTreeSet<CellKey>>, whole: GridArea| cells.is_some_and(|cells| cells.len() as u64 == whole.cell_count());
+    written.into_values().filter_map(|(whole, cells)| replaced(cells, whole).then_some(whole)).collect()
 }
 
 /// The areas the workbook's conditional-format rules cover.
