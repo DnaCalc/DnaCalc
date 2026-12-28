@@ -1,0 +1,33 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-spillpaste-column",
+  "shape": [
+    "spillpaste"
+  ],
+  "source": {
+    "author": "DNA Calc",
+    "url": "https://github.com/DnaCalc/DnaCalc/blob/87706dc7dcb16a36758dcaebb947077bd1f25a58/crates/calc-host/src/copy.rs#L1503-L1532",
+    "section": "Copying spill results",
+    "statement": "DNA Calc checks whether a copied range includes the last cell of a dynamic spill when deciding whether to carry its displayed spill to the destination."
+  },
+  "description": "Take the entire first column of a square spill in manual mode. Calculate the destination total separately.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "=SEQUENCE(3,3)",
+          "H1": "=SUM(E1:G3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["copy","Grid!A1:A3","Grid!E1"],
+    ["calculate-range","Grid!H1"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
