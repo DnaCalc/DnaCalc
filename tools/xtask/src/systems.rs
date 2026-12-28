@@ -144,6 +144,22 @@ fn id(test: &Failure) -> String {
     format!("{}\t{}\t{}", test.package, test.target, test.name)
 }
 
+/// The command that runs one test again. It names all the packages of the share: with fewer of them cargo chooses other features
+/// for the libraries below and compiles them once more, which took twelve minutes a test on Windows.
+fn alone(test: &Failure, packages: &BTreeSet<String>) -> Result<Command, String> {
+    let one = test.command()?;
+    let mut command = Command::new(one.get_program());
+    for word in one.get_args() {
+        if word == "--" {
+            for package in packages.iter().filter(|package| **package != test.package) {
+                command.args(["-p", package]);
+            }
+        }
+        command.arg(word);
+    }
+    Ok(command)
+}
+
 fn tests(args: &[String]) -> Result<bool, String> {
     let out = PathBuf::from(option(args, "--out").ok_or(USAGE)?);
     let shard = option(args, "--shard").unwrap_or_else(|| "1/1".into());
@@ -174,7 +190,7 @@ fn tests(args: &[String]) -> Result<bool, String> {
     for failure in &failed {
         let mut why = reason(&text, &failure.name).to_owned();
         if failed.len() <= ALONE {
-            let (code, again) = check::run_logged(&ws.root, &mut failure.command()?, &log)?;
+            let (code, again) = check::run_logged(&ws.root, &mut alone(failure, &packages)?, &log)?;
             if code == Some(0) {
                 states.insert(failure.clone(), "flaky".into());
             } else if !reason(&again, &failure.name).is_empty() {
@@ -719,6 +735,15 @@ mod tests {
         let (text, _, result) = judge(&systems);
         assert!(text.contains("| calc-doc lib zip::opens | windows-x64 |  |"), "{text}");
         assert_eq!(result["failed"], 1);
+    }
+
+    #[test]
+    fn a_test_run_again_keeps_the_packages_of_its_share() {
+        let test = Failure { package: "b".into(), target: "lib".into(), name: "x::y".into() };
+        let command = alone(&test, &BTreeSet::from(["a".to_owned(), "b".to_owned()])).unwrap();
+        let words: Vec<_> = command.get_args().map(|word| word.to_str().unwrap()).collect();
+        let from = words.iter().position(|word| *word == "-p").unwrap();
+        assert_eq!(words[from..], ["-p", "b", "--lib", "-p", "a", "--", "--exact", "x::y", "--show-output"]);
     }
 
     #[test]

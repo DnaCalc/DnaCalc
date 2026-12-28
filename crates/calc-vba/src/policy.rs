@@ -63,8 +63,8 @@ pub(crate) fn wrap(context: &LoadContext, host: Arc<dyn HostServices>) -> Arc<dy
         return host;
     };
     let denied = mode.denied_capabilities();
-    // The facet of folders a person named for macros applies authority per path and operation.
-    #[cfg(not(windows))]
+    // The facet of folders or files a person named for macros applies authority per path and operation. Folders are named off
+    // Windows alone (`MacroFiles::plan`); files are granted on a page of any host.
     let denied = if context.files().is_some_and(|files| !files.needs_unguarded()) {
         denied.difference(CapabilitySet::of(&[Capability::FsRead, Capability::FsWrite]))
     } else {

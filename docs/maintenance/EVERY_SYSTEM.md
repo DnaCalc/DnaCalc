@@ -27,6 +27,12 @@ kept in this repository. It says whether DNA Calc is the same everywhere.
 | `dotnet-for-add-ins` | Which .NET add-ins get on a Windows machine without .NET |
 | `ci` | The old check of every push. It stays switched off |
 
+`every-system` runs every night at 02:40 in Johannesburg with the parts `tests` and `values`. The newest result is its latest run:
+
+```sh
+gh api 'repos/DnaCalc/DnaCalc/actions/workflows/every-system.yml/runs?event=schedule&per_page=1' --jq '.workflow_runs[0] | [.conclusion, .head_sha, .html_url] | @tsv'
+```
+
 Start one by hand and read its page under Actions:
 
 ```sh

@@ -35,9 +35,30 @@ function Invoke-Installer([string]$switch, [string]$file) {
     if ($run.ExitCode -ne 0) { throw "msiexec $switch ended with $($run.ExitCode)`n$((Get-Content $log -Tail 40) -join "`n")" }
 }
 
+# As Windows Installer itself lists them for this user.
 function Get-Installed {
-    @(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
-        Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -eq 'DNA Calc' })
+    $installer = New-Object -ComObject WindowsInstaller.Installer
+    @($installer.Products | Where-Object { $installer.ProductInfo($_, 'InstalledProductName') -eq 'DNA Calc' } |
+        ForEach-Object { $installer.ProductInfo($_, 'VersionString') })
+}
+
+# What a script answers in the page at this DevTools address.
+function Get-FromPage([string]$address, [string]$script) {
+    $socket = New-Object Net.WebSockets.ClientWebSocket
+    $limit = New-Object Threading.CancellationTokenSource 10000
+    try {
+        $socket.ConnectAsync([uri]$address, $limit.Token).Wait()
+        $ask = @{ id = 1; method = 'Runtime.evaluate'; params = @{ expression = $script; returnByValue = $true } } | ConvertTo-Json -Depth 5
+        $bytes = [ArraySegment[byte]][Text.Encoding]::UTF8.GetBytes($ask)
+        $socket.SendAsync($bytes, 'Text', $true, $limit.Token).Wait()
+        $text = New-Object Text.StringBuilder
+        $room = [ArraySegment[byte]](New-Object byte[] 65536)
+        do {
+            $part = $socket.ReceiveAsync($room, $limit.Token).Result
+            [void]$text.Append([Text.Encoding]::UTF8.GetString($room.Array, 0, $part.Count))
+        } until ($part.EndOfMessage)
+        ($text.ToString() | ConvertFrom-Json).result.result.value
+    } finally { $socket.Dispose() }
 }
 
 # The program is a window's program: its output comes only through files.
@@ -53,16 +74,16 @@ function Invoke-Program([string[]]$arguments) {
 $Msi = (Resolve-Path $Msi).Path
 $Script = (Resolve-Path $Script).Path
 $Book = (Resolve-Path $Book).Path
-if ((Get-Installed).Count) { throw 'DNA Calc is installed here already.' }
+if (@(Get-Installed).Count) { throw 'DNA Calc is installed here already.' }
 
 if ($Before) {
     Check 'the older version installs' { Invoke-Installer '/i' (Resolve-Path $Before).Path; (Get-Item $exe).VersionInfo.FileVersion }
 }
 Check 'the version installs, for this user' { Invoke-Installer '/i' $Msi; (Get-Item $exe).VersionInfo.FileVersion }
 Check 'one DNA Calc is installed' {
-    $all = Get-Installed
+    $all = @(Get-Installed)
     if ($all.Count -ne 1) { throw "$($all.Count) are" }
-    $all[0].DisplayVersion
+    $all[0]
 }
 Check 'workbooks can be opened with it' {
     foreach ($ending in '.xlsx', '.xlsm', '.xlsb') {
@@ -74,17 +95,19 @@ Check 'it opens a workbook in its window' {
     $port = 9333
     $run = Start-Process $exe -ArgumentList '--app', '--open', "`"$Book`"", '--hidden', '--debug-port', $port -PassThru
     try {
-        $title = $null
-        $name = [IO.Path]::GetFileNameWithoutExtension($Book)
+        $name = [IO.Path]::GetFileName($Book)
+        $shown = ''
         foreach ($second in 1..90) {
             Start-Sleep 1
             if ($run.HasExited) { throw "it ended with $($run.ExitCode)" }
-            try { $pages = @(Invoke-RestMethod "http://127.0.0.1:$port/json" -TimeoutSec 5 | ForEach-Object { $_ }) } catch { continue }
-            $title = ($pages | Where-Object type -eq 'page' | ForEach-Object title) -join ' | '
-            if ($title -like "*$name*") { break }
+            try {
+                $page = @(Invoke-RestMethod "http://127.0.0.1:$port/json" -TimeoutSec 5 | ForEach-Object { $_ }) | Where-Object type -eq 'page'
+                $shown = Get-FromPage $page[0].webSocketDebuggerUrl 'document.body.innerText'
+            } catch { continue }
+            if ($shown -like "*$name*") { break }
         }
-        if ($title -notlike "*$name*") { throw "the window's title is $title" }
-        "($title, after $second s)"
+        if ($shown -notlike "*$name*") { throw "its page shows no ${name}:`n$shown" }
+        "(after $second s)"
     } finally {
         Stop-Process -Id $run.Id -Force -ErrorAction SilentlyContinue
         $run.WaitForExit(20000) | Out-Null
@@ -104,7 +127,7 @@ Check 'the registration goes again' {
 Check 'it can be removed' {
     Get-Process dna-calc-desktop -ErrorAction SilentlyContinue | Stop-Process -Force
     Invoke-Installer '/x' $Msi
-    if ((Get-Installed).Count) { throw 'it is still listed' }
+    if (@(Get-Installed).Count) { throw 'it is still listed' }
     if (Test-Path $exe) { throw 'its program is still there' }
 }
 Write-Host "INSTALLER RESULT $(if ($script:failed) { "failed: $script:failed" } else { 'passed' })"
