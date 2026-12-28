@@ -1692,6 +1692,9 @@ mod tests {
         }
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         for bits in LN_WITNESSES_EXACT_FYL2X_ROUNDS_THE_OTHER_WAY {
+            if !keeps_64_bits() {
+                break;
+            }
             let x = load(f64::from_bits(bits));
             let hard = Hard::fyl2x(&ext_ln2(), &x, CW);
             let soft = Soft::fyl2x(&ext_ln2(), &x, CW);
