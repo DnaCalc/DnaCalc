@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-trialinput-subtotal",
+  "shape": [
+    "trialinput"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/functions/subtotal-function",
+    "section": "SUBTOTAL remarks",
+    "statement": "SUBTOTAL with function number 9 includes manually hidden rows and 109 excludes them. Both omit filtered rows."
+  },
+  "description": "Use a subtotal as the input of a single trial. Read it through another subtotal and change the trial value.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": "=SUBTOTAL(9,A1)",
+          "C5": 7,
+          "D4": "=SUBTOTAL(9,A2)",
+          "E4": "=SUM(A2)"
+        },
+        "data_tables": [
+          [
+            "C4:E5",
+            null,
+            "A2"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!C5",11],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **695 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **702 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 695 or select a group](#run-from-the-repository-root).
+[Run all 702 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -69,6 +69,32 @@ This snapshot covers all 822 workbooks on 28 December 2026. Only the cases under
 | All data rows of a table deleted with their sheet rows | Excel deletes all rows but one, calculates, and empties the last without calculating. So a reader shows the last row's value until the next calculation. DNA Calc shows 0 at once. Automatic calculation only. | `list-rows-all-deleted` |
 
 ## Further experiments
+
+### A what-if trial can count a subtotal that the worksheet skips
+
+[Charles Williams](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) describes repeated calculation with substituted inputs. [Microsoft](https://support.microsoft.com/en-us/excel/functions/subtotal-function) explains how SUBTOTAL treats nested subtotals, hidden rows and filters. We asked whether the input cell still looks like a formula during a trial.
+
+- In the [single-trial example](ms-trialinput-subtotal/scenario.json), A2 holds `=SUBTOTAL(9,A1)`. Both engines give 0 for the outer `=SUBTOTAL(9,A2)` in D4. At open, the table substitutes 7 for A2. Excel gives 7 (`n:401c000000000000`) in D5 while DNA Calc gives 0. The adjacent SUM trial gives 7 in both. Changing the trial to 11 gives 11 versus 0, even after a full calculation and rebuild. Replacing the inner subtotal with [SUM](ms-trialinput-sum/scenario.json) restores agreement. A subtotal in an [untaken IF branch](ms-trialinput-branch/scenario.json) also triggers the difference.
+- [Hiding the input row](ms-trialinput-hide/scenario.json) makes both engines return 0 for code 109. Code 9 still differs. [Filtering the row out](ms-trialinput-filter/scenario.json) makes both codes agree at 0. The differences return when the filter is removed.
+- [Inspecting a plain formula](cw-trialinput-inspect-formula/scenario.json) exposes the distinction even when the trial equals the original value. During the trial Excel returns FALSE for ISFORMULA and `#N/A` for FORMULATEXT. DNA Calc returns TRUE and `=A1`. Arithmetic agrees. Replacing the formula with its value clears both differences and re-entering it brings them back.
+
+All seven cases use multiple result columns so the arithmetic control is visible alongside the test. In a separate exploratory table with only one result cell the readers disagreed on whether that cell held a formula even when the values matched. That observation is excluded from these counts. The recorded formula texts agree throughout this batch.
+
+```text
+cargo xtask scenario --case ms-trialinput-subtotal --case ms-trialinput-sum --case cw-trialinput-inspect-formula --out target/trial-inputs
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `d184250eb742` were compared across 7 workbooks and 36 states. Of 219 formula readings, 183 matched and 36 differed. A fresh Excel session reproduced all 36 states in 7 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [cw-trialinput-inspect-formula](cw-trialinput-inspect-formula/scenario.json) | Start with a trial equal to the formula result. Change the trial, replace the formula with its value, then restore it. Compare ISFORMULA, FORMULATEXT and arithmetic. | 10 | 0 |
+| [Charles Williams / What-if tables](https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/) | [cw-trialinput-inspect-value](cw-trialinput-inspect-value/scenario.json) | Start with a literal input equal to the first trial. Change the trial and then the input. Read the same three properties. | 0 | 0 |
+| [Microsoft / SUBTOTAL remarks](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-trialinput-branch](ms-trialinput-branch/scenario.json) | Keep the subtotal in an unselected IF branch of the input. Replace the formula with an equal constant and restore it. | 4 | 0 |
+| [Microsoft / SUBTOTAL remarks](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-trialinput-filter](ms-trialinput-filter/scenario.json) | Filter the input row out, change the trial and remove the filter. The table occupies separate rows. | 8 | 0 |
+| [Microsoft / SUBTOTAL remarks](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-trialinput-hide](ms-trialinput-hide/scenario.json) | Hide the input row, change the trial and show the row again. Compare both subtotal codes with SUM. | 10 | 0 |
+| [Microsoft / SUBTOTAL remarks](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-trialinput-subtotal](ms-trialinput-subtotal/scenario.json) | Use a subtotal as the input of a single trial. Read it through another subtotal and change the trial value. | 4 | 0 |
+| [Microsoft / SUBTOTAL remarks](https://support.microsoft.com/en-us/excel/functions/subtotal-function) | [ms-trialinput-sum](ms-trialinput-sum/scenario.json) | Replace the inner subtotal with SUM over the same cell. Keep the outer subtotal and trial identical. | 0 | 0 |
 
 ### Copying part of a spill in manual mode changes the next total
 
@@ -1475,7 +1501,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 695 cases against saved Excel readings.
+# Replay all 702 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 146 cases from other implementations and conformance reports.
