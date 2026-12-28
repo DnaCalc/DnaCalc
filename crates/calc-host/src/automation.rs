@@ -1189,34 +1189,33 @@ impl WorkbookAutomation {
         mut call: impl FnMut(Access<'_>) -> Result<T, AutoError>,
     ) -> Result<T, AutoError> {
         let mut value = None;
+        self.access_with(&mut |access| value = Some(call(access)))?;
+        value.expect("an access that did not fail calls its callback once")
+    }
+    /// One function for all callers of [`Self::with_access`], as in `write_with`.
+    fn access_with(&self, call: &mut dyn FnMut(Access<'_>)) -> Result<(), AutoError> {
         let attempted = self.host.with_invocation(&mut |context| {
-            value = Some(call(Access::Invocation(context)));
+            call(Access::Invocation(context));
             Ok(AutoValue::Empty)
         });
         if let Some(status) = attempted {
-            status?;
-            return value.expect("invocation callback called once");
+            return status.map(|_| ());
         }
         // With no worksheet invocation, an event reads its borrowed session. The scoped
         // loan cannot survive the callback, including unwinding and nested delivery.
         let result = event_loan(self, |loan| {
-            let status = loan.read(&mut |session, strict| {
+            loan.read(&mut |session, strict| {
                 self.context_changed(session);
-                value = Some(call(Access::Session(session, strict)));
+                call(Access::Session(session, strict));
                 Ok(AutoValue::Empty)
-            });
-            status.and_then(|_| value.take().expect("event callback called once"))
+            })
         });
-        if let Some(result) = result {
-            return result;
-        }
-        let status = self.host.with_session(&mut |session| {
+        let status = result.unwrap_or_else(|| self.host.with_session(&mut |session| {
             self.context_changed(session);
-            value = Some(call(Access::Session(session, false)));
+            call(Access::Session(session, false));
             Ok(AutoValue::Empty)
-        });
-        status?;
-        value.expect("command callback called once")
+        }));
+        status.map(|_| ())
     }
     /// Call a member of an object by its name, as a macro would.
     pub(super) fn invoke_named(&self, target: &ObjectRef, name: &str, kind: InvokeKind, args: &[AutoValue]) -> Reply {
@@ -1489,6 +1488,9 @@ impl WorkbookAutomation {
         target: &ObjectRef,
         mut f: impl FnMut(&mut Access<'_>, &BookView) -> Reply,
     ) -> Reply {
+        self.target_with(target, &mut f)
+    }
+    fn target_with(&self, target: &ObjectRef, f: &mut dyn FnMut(&mut Access<'_>, &BookView) -> Reply) -> Reply {
         self.with_access(|mut access| {
             let meta = self.metadata()?;
             self.validate(target, &meta)?;
@@ -2135,6 +2137,13 @@ impl WorkbookAutomation {
         &self,
         target: &ObjectRef,
         mut f: impl FnMut(&mut Access<'_>, &BookView, &ReferenceLike, RangeAxis) -> Reply,
+    ) -> Reply {
+        self.range_with(target, &mut f)
+    }
+    fn range_with(
+        &self,
+        target: &ObjectRef,
+        f: &mut dyn FnMut(&mut Access<'_>, &BookView, &ReferenceLike, RangeAxis) -> Reply,
     ) -> Reply {
         self.with_target(target, |access, meta| {
             let (held, axis) = match &target.key {

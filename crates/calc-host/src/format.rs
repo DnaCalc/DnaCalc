@@ -806,10 +806,7 @@ pub fn patched_style(
         .ok_or("The source font is unavailable")?;
     let font = apply_font_patch(before, patch)?;
     if &font != before {
-        let id = u32::try_from(table.fonts.len()).map_err(|_| "Too many fonts")?;
-        table.fonts.push(font);
-        table.sources.fonts.insert(id, source);
-        xf.font_id = Some(id);
+        xf.font_id = Some(record(&mut table.fonts, &mut table.sources.fonts, source, font)?);
         xf.apply_font = true;
     }
     if let Some(v) = &patch.fill {
@@ -826,10 +823,7 @@ pub fn patched_style(
             other_children: Vec::new(),
         };
         if &fill != before {
-            let id = table.fills.len() as u32;
-            table.fills.push(fill);
-            table.sources.fills.insert(id, source);
-            xf.fill_id = Some(id);
+            xf.fill_id = Some(record(&mut table.fills, &mut table.sources.fills, source, fill)?);
             xf.apply_fill = true;
         }
     }
@@ -841,10 +835,7 @@ pub fn patched_style(
             .ok_or("The source fill is unavailable")?;
         let fill = interior_fill(before, i)?;
         if &fill != before {
-            let id = table.fills.len() as u32;
-            table.fills.push(fill);
-            table.sources.fills.insert(id, source);
-            xf.fill_id = Some(id);
+            xf.fill_id = Some(record(&mut table.fills, &mut table.sources.fills, source, fill)?);
             xf.apply_fill = true;
         }
     }
@@ -871,10 +862,7 @@ pub fn patched_style(
         border.top = edge(v.top)?;
         border.bottom = edge(v.bottom)?;
         if border != before {
-            let id = table.borders.len() as u32;
-            table.borders.push(border);
-            table.sources.borders.insert(id, source);
-            xf.border_id = Some(id);
+            xf.border_id = Some(record(&mut table.borders, &mut table.sources.borders, source, border)?);
             xf.apply_border = true;
         }
     }
@@ -888,10 +876,7 @@ pub fn patched_style(
         let before = border.clone();
         crate::format_edges::apply(&mut border, e)?;
         if border != before {
-            let id = table.borders.len() as u32;
-            table.borders.push(border);
-            table.sources.borders.insert(id, source);
-            xf.border_id = Some(id);
+            xf.border_id = Some(record(&mut table.borders, &mut table.sources.borders, source, border)?);
             xf.apply_border = true;
         }
     }
@@ -905,9 +890,28 @@ pub fn patched_style(
     if xf == original {
         return Ok(index);
     }
-    let id = u32::try_from(table.cell_formats.len()).map_err(|_| "Too many cell formats")?;
-    table.cell_formats.push(xf);
-    table.sources.cell_formats.insert(id, index);
+    record(&mut table.cell_formats, &mut table.sources.cell_formats, index, xf)
+}
+
+/// The number of `wanted`, which was made from the record `source`: a record from the same origin that says the same, or a
+/// new one. A macro that formats cells one by one would otherwise make a record for each of them, and every edit copies
+/// the table.
+fn record<T: PartialEq>(records: &mut Vec<T>, sources: &mut BTreeMap<u32, u32>, source: u32, wanted: T) -> Result<u32, String> {
+    // What the file says of a record beside the model comes from its origin.
+    let origin = |mut id: u32| {
+        while let Some(from) = sources.get(&id).filter(|from| **from < id) {
+            id = *from;
+        }
+        id
+    };
+    let own = origin(source);
+    let held = records.iter().enumerate().find(|(id, record)| **record == wanted && origin(*id as u32) == own).map(|(id, _)| id);
+    if let Some(id) = held {
+        return Ok(id as u32);
+    }
+    let id = u32::try_from(records.len()).map_err(|_| "Too many formats")?;
+    records.push(wanted);
+    sources.insert(id, source);
     Ok(id)
 }
 
@@ -1738,7 +1742,7 @@ pub(crate) fn regions_after(
     let sources = imported.iter().chain(styles.runs.iter()).chain(
         host.model()
             .definitions()
-            .cell_formats()
+            .cell_formats_in(area)
             .filter(|(at, _)| !points.contains_key(at))
             .chain(points.iter().filter_map(|(at, format)| Some((*at, (*format)?))))
             .map(|(at, format)| StyleRun {

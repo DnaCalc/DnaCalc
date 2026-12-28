@@ -236,7 +236,15 @@ pub static APPS: [App; 2] = [
             "apps/dna-calc-preview/web/userform.js",
             "crates/calc-js-host/src/browser_worker.js",
         ],
-        files: &["apps/dna-calc-preview/web/office-frame.html"],
+        // The worker fetches the fonts when a macro first asks where the texts of a chart stand.
+        files: &[
+            "apps/dna-calc-preview/web/office-frame.html",
+            "crates/calc-chart-render/fonts/Carlito-Regular.ttf",
+            "crates/calc-chart-render/fonts/Carlito-Bold.ttf",
+            "crates/calc-chart-render/fonts/Carlito-Italic.ttf",
+            "crates/calc-chart-render/fonts/Carlito-BoldItalic.ttf",
+            "crates/calc-chart-render/fonts/OFL-Carlito.txt",
+        ],
         styles: &[
             "apps/dna-formula-ui/web/css/formula-field.css",
             "apps/dna-kit/web/formula.css",
@@ -734,6 +742,7 @@ pub(crate) fn content_type(name: &str) -> &'static str {
         Some("txt") => "text/plain; charset=utf-8",
         Some("css") => "text/css; charset=utf-8",
         Some("woff2") => "font/woff2",
+        Some("ttf") => "font/ttf",
         Some("png") => "image/png",
         Some("svg") => "image/svg+xml",
         _ => match name.rsplit('/').next() {
