@@ -1,0 +1,53 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-trial-header",
+  "shape": [
+    "trial"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/",
+    "section": "What-if tables",
+    "statement": "A what-if table substitutes trial inputs to evaluate a model for different scenarios."
+  },
+  "description": "Change the output definition while everything is manual. Compare recalculating the header with calculating the range including headers.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "A2": 10,
+          "B1": "=A1*A2",
+          "B2": "=B1+1",
+          "C2": 1,
+          "C3": 2,
+          "C4": 4,
+          "D1": "=B2",
+          "E1": "=A1",
+          "G1": "=SUM(D2:D4)",
+          "G2": "=A1+B1",
+          "G3": "=D3+E3"
+        },
+        "data_tables": [
+          [
+            "C1:E4",
+            null,
+            "A1"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A2",20],
+    ["formula","Grid!D1","=B1-2"],
+    ["calculate-range","Grid!D1:E1"],
+    ["calculate-range","Grid!C1:E4"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

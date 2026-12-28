@@ -648,6 +648,8 @@ impl Office {
         // The library is let go last, also when this fails.
         let (lease, loader, extension) = match &data.server {
             Server::InProcess(path) => {
+                #[cfg(feature = "xll")]
+                calc_xll_host::prepare_com_library(path);
                 let extension = make(CLSCTX_INPROC_SERVER)?;
                 (Some(Rc::new(ModuleLease::retain(path)?)), None, extension)
             }

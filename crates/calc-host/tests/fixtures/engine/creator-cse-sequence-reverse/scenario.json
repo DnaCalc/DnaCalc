@@ -1,0 +1,53 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-cse-sequence-reverse",
+  "shape": [
+    "cse"
+  ],
+  "source": {
+    "author": "Peter Bartholomew",
+    "url": "https://eusprig.org/wp-content/uploads/Bartholomew-EuSpRIG-2019.pdf#page=7",
+    "section": "Sequence calculations",
+    "statement": "A model with one result dependent on the previous period can be expressed as a sequence of array calculations."
+  },
+  "description": "Use the next output row as a precedent. Compare the explicit calculation in reverse order.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 4,
+          "A4": 8,
+          "B5": 10,
+          "C5": 10,
+          "C4": "=C5+A4",
+          "C3": "=C4+A3",
+          "C2": "=C3+A2",
+          "C1": "=C2+A1",
+          "E1": "=B1-C1"
+        },
+        "arrays": [
+          [
+            "B1:B4",
+            "=B2:B5+A1:A4"
+          ]
+        ]
+      }
+    ],
+    "iteration": [
+      false,
+      100,
+      0.001
+    ]
+  },
+  "steps": [
+    ["set","Grid!A3",5],
+    ["set","Grid!B5",12],
+    ["set","Grid!C5",12],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

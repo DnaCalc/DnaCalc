@@ -1,0 +1,62 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-trial-two-models",
+  "shape": [
+    "trial"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/",
+    "section": "What-if tables",
+    "statement": "A what-if table substitutes trial inputs to evaluate a model for different scenarios."
+  },
+  "description": "Give two separate tables the same input. Calculate the first body alone, then the second. Compare totals after a sheet calculation.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "A2": 10,
+          "B1": "=A1*A2",
+          "B2": "=B1+1",
+          "C2": 1,
+          "C3": 2,
+          "C4": 4,
+          "D1": "=B2",
+          "E1": "=A1",
+          "G1": "=SUM(D2:D4)",
+          "G2": "=A1+B1",
+          "G3": "=D3+E3",
+          "J2": 2,
+          "J3": 3,
+          "J4": 4,
+          "K1": "=B2",
+          "G4": "=D3-K2"
+        },
+        "data_tables": [
+          [
+            "C1:E4",
+            null,
+            "A1"
+          ],
+          [
+            "J1:K4",
+            null,
+            "A1"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A2",6],
+    ["calculate-range","Grid!D2:E4"],
+    ["calculate-range","Grid!K2:K4"],
+    ["calculate-sheet","Grid"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

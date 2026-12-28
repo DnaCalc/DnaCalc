@@ -235,7 +235,7 @@ first uses it.
 - **The nightly build** (`cargo xtask nightly`, tools/xtask/src/nightly.rs) runs at 22:00 on dna-koderbot in its own clone, `~/nightly-build/DnaCalc`. It builds all of master, runs every test and compiles every portable package for wasm32, so it catches what the check before a push leaves out. When something small broke, one Claude run repairs it, everything is checked again, and the repair is pushed only if that passes. After a pass it publishes dnacalc.com from that commit (owner, 2026-12-22). Last it tests CalcVBA's master in `~/nightly-build/CalcVBA`, natively and as WebAssembly in Node; that result has its own column and holds nothing back. So has the last step, `cargo xtask libraries`, which makes the packages of the three C libraries and runs their samples. After a green night it also compares master with every kept Excel answer and pushes the lists of what differs. One line a night goes to `~/nightly-build/nights.tsv`, which the project's Control Room page shows, and the output to `~/nightly-build/logs/`.
 - When the line is red, the morning loose-ends run (`tools/housekeeping/housekeeping.py`) files one `master-red` P0 bead naming the last green commit, with a line `failing: linux <package> <target> <test>` for each failing test (the known-red rule below reads those lines), or updates the open one; when it is green again, it closes the bead.
 - The Handbook (handbook.dnacalc.com) and the function fuzzer on dna-firehorse (`cargo xtask fuzz smart`) run on the newest commit whose nightly line is green, not on master (owner, 2026-12-21). The morning loose-ends run moves them; `refresh-binary.sh` takes that commit as its argument.
-- Windows and the browsers have no scheduled check: run `cargo xtask sweep` on Windows at a milestone, between 01:00 and 07:00. `cargo xtask health` is run by hand with it; a count that grew goes into one P2 bead 'Code health drift', never a P0.
+- Windows, the Mac and the browsers have no scheduled check: start `every-system` (docs/maintenance/EVERY_SYSTEM.md) for the first two, and run `cargo xtask sweep` on Windows at a milestone, between 01:00 and 07:00. `cargo xtask health` is run by hand with it; a count that grew goes into one P2 bead 'Code health drift', never a P0.
 - Keep pushing after the light check; an exact test named for this platform in an open `master-red` bead is printed as failed, known red. Full checks never excuse it.
 - A fault the night finds is repaired the same day (Govert, 2026-12-27): fix forward, with the causing lane or a repair lane citing the bead.
 - Revert only for a major blunder: a platform cannot compile and has no fix within 30 minutes; secrets, unlicensed source or bulk corpus committed; corrupted evidence; or four hours red with no repair under way.
@@ -249,7 +249,11 @@ first uses it.
 - **Per milestone:** `cargo xtask sweep` on Windows (it includes wasm in headless Chrome and
   Firefox), and the tests on Linux (a WSL clone of the pushed commit; WSL is offline and builds
   from `~/cargo-vendor`).
-- **GitHub CI:** the `ci` workflow is disabled (owner, 2026-10-20). Do not enable or dispatch it.
+- **GitHub's hosted machines** (owner, 2026-12-28: "Please make maximal use of this facility to do the testing on Windows,
+  Linux and on Mac"): `every-system`, `mac-numerics` and `dotnet-for-add-ins` run DNA Calc on real Windows, Linux and Mac machines.
+  This replaces the ruling of 2026-10-20 that GitHub's machines stay unused. Read `docs/maintenance/EVERY_SYSTEM.md` first: runs are public,
+  use no secrets and only the free standard machines, and never start on a push or a pull request. The old `ci` workflow
+  stays disabled: do not enable or dispatch it.
 - **Excel on this machine** (owner ruling, 2026-10-21): any agent may use Excel here. That
   includes opening any workbook, macros, add-ins, COM automation, `cargo xtask capture`, and
   several Excel processes at once. Stop only the Excel processes your own scripts started; the
