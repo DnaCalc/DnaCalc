@@ -1999,6 +1999,8 @@ impl Checker<'_> {
                     .formula
                     .as_ref()
                     .filter(|text| !text.starts_with("=TABLE("))
+                    // `=-0` typed again is `=0` (Excel 20729, engine case signed-zeros).
+                    .filter(|text| calc_fml::eval::without_signed_zeros(text).is_none())
                 else {
                     continue;
                 };

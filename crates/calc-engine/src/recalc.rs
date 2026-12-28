@@ -567,6 +567,8 @@ pub struct RecalcWork {
     /// With iteration off, the formulas a circular reference left uncalculated (dc-10y): those on
     /// a cycle that their evaluations met, and those whose evaluation read one of them.
     kept: BTreeSet<NodeId>,
+    /// Whether a formula of `kept` fills cells that it did not fill before this recalculation.
+    kept_spread: bool,
     /// The formulas each what-if table's input cells reach (dc-o2rgq).
     pub(crate) table_sets: crate::data_table::AffectedSets,
 }
@@ -897,6 +899,7 @@ pub(crate) struct EvalShared<'a> {
     pub(crate) iterates: Option<&'a Sweep>,
     below: &'a BTreeSet<NodeId>,
     pub(crate) kept: Option<&'a BTreeSet<NodeId>>,
+    kept_spread: bool,
     waits_on: &'a BTreeMap<NodeId, Wait>,
     /// Released from waiting and not evaluated yet, so a formula that reads one of them waits for it.
     ready: &'a VecDeque<NodeId>,
@@ -1014,6 +1017,7 @@ macro_rules! shared_of {
             iterates: $work.iterating().then_some(&$work.iterates),
             below: &$work.below,
             kept: (!$work.iteration.enabled()).then_some(&$work.kept),
+            kept_spread: $work.kept_spread,
             waits_on: &$work.waits_on,
             ready: &$work.ready,
             cyclic: &$work.cyclic,
@@ -2179,6 +2183,7 @@ fn begin_with_scope(
         passes: 0,
         iteration_complete: false,
         kept: BTreeSet::new(),
+        kept_spread: false,
         table_sets: Default::default(),
     })
     .map(|mut work| {
@@ -7926,6 +7931,7 @@ fn stage(
     }
     work.spills.remove(at);
     if let Some(spill) = done.spill {
+        work.kept_spread |= work.kept.contains(&node) && state.spills.get(at).map(Spill::area) != Some(spill.area());
         work.spills.insert(spill);
     }
     work.filled.insert(node, after);
@@ -9675,7 +9681,8 @@ fn evaluate_unstamped(
         .with_batch(batch)
         .with_iterative_reads(iteration_watch);
     let manual_entry = shared.manual_entry(state, node);
-    if shared.kept.is_some_and(|kept| !kept.is_empty())
+    if shared.kept.is_some()
+        && shared.kept_spread
         && !instance.plan().has_user_calls()
         && matches!(role, ArrayRole::Cell | ArrayRole::Spill)
     {
@@ -10051,6 +10058,25 @@ fn evaluate_unstamped(
     )
 }
 
+/// Whether what keeps the formula at `anchor` from filling `extent` are formulas that do not read `anchor`.
+fn only_other_formulas_block(state: &EngineState, inputs: &ModelRoot, anchor: CellKey, extent: GridArea) -> bool {
+    let mut blocks = false;
+    for (at, input) in inputs.cells(extent).into_iter().flatten().filter(|(at, _)| *at != anchor) {
+        let reads = |node: &crate::state::FormulaNode| {
+            node.prerequisites().into_iter().flatten().chain(node.dynamic_prerequisites()).any(|read| match read {
+                Prerequisite::Cell(read) => *read == anchor,
+                Prerequisite::Area(area) => area.contains(anchor),
+                _ => false,
+            })
+        };
+        if !matches!(input, CellInput::Formula(_)) || state.node_at(at).and_then(|node| state.node(node)).is_none_or(reads) {
+            return false;
+        }
+        blocks = true;
+    }
+    blocks
+}
+
 /// The value of a formula that calculates only with single cells, each holding an ordinary number
 /// that is there to be read ([`calc_fml::FormulaInstance::over_ordinary_numbers`]), with its reads in
 /// `local`; `None`, and nothing left there, for any other formula.
@@ -10190,11 +10216,14 @@ fn place_value(
         });
     }
     // Without Manual calculation a reference that holds its own cell is on a circle before anything looks at
-    // what is in its way (Excel 20729, spill-own-source sheet Row).
+    // the formulas in its way (Excel 20729, spill-own-source sheet Row), unless one of them reads this formula
+    // (Excel 20625, dc-mlhgn).
     if role == ArrayRole::Spill
         && shared.kept.is_some()
         && shared.automatic_workbook()
-        && blocked_reference.is_some_and(|(_, source)| source.contains(formula))
+        && blocked_reference.is_some_and(|(extent, source)| {
+            source.contains(formula) && only_other_formulas_block(state, inputs, formula, extent)
+        })
     {
         return Ok(Attempt::Waits {
             on: node,
