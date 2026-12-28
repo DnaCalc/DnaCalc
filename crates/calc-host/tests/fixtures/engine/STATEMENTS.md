@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **591 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **603 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 591 or select a group](#run-from-the-repository-root).
+[Run all 603 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -54,6 +54,35 @@ This snapshot covers the first 429 workbooks on 28 December 2026. Only the cases
 | An old array formula that reads its own cells | Its elements are worked out one after the other, so a running total over itself is no circle. | `creator-cse-sequence*`, `creator-cse-lag-two` |
 
 ## Further experiments
+
+### Assigning the same name definition again
+
+[An unused constant name](cw-action-name/scenario.json) is enough. Adding `RateHere` with definition `=4` advances both counters from 5 to 6. Assigning `=4` twice more advances Excel to 8 and leaves DNA Calc at 6. Changing the value to 6 and deleting the name advance both. The gap remains through rebuild. [An existing name with a reader](cw-action-reader/scenario.json) shows a difference even when the very first edit repeats its definition. [Manual mode](cw-action-unused-manual/scenario.json) agrees throughout.
+
+Two sheet operations need a qualification. At step 2 of [moving a sheet](cw-action-move/scenario.json), the requested position is already current. The Excel test script skips the move and DNA Calc advances the counter. In [the add and delete case](cw-action-tabs/scenario.json), the first insertion at the front advances Excel by one and DNA Calc by two. An Excel add step includes assigning the new tab name. These are differences in the operation sequences as executed by the runners.
+
+The three distant edit controls match with and without names or cross-sheet references.
+
+```text
+cargo xtask scenario --case cw-action-name --case cw-action-reader --case cw-action-unused-manual --out target/name-passes
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 12 workbooks and 89 states. Of 143 formula readings, 119 matched and 24 differed. A fresh Excel session reproduced all 46 states in 6 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Charles Williams / Changing defined names](https://decisionmodels.com/calcsecretsi.htm) | [cw-action-alias](cw-action-alias/scenario.json) | Retarget an unused name to a different cell containing the same number. Rename the name and remove it. | 0 | 0 |
+| [Charles Williams / Inserting or deleting cells](https://decisionmodels.com/calcsecretsi.htm) | [cw-action-far-empty](cw-action-far-empty/scenario.json) | Edit empty axes on an unrelated second sheet, with no names or incoming references. | 0 | 0 |
+| [Charles Williams / Inserting or deleting cells](https://decisionmodels.com/calcsecretsi.htm) | [cw-action-far-name](cw-action-far-name/scenario.json) | Repeat the same distant axis edits with a defined name referring to the unchanged A1. | 0 | 0 |
+| [Charles Williams / Inserting or deleting cells](https://decisionmodels.com/calcsecretsi.htm) | [cw-action-far-reference](cw-action-far-reference/scenario.json) | Repeat the same distant axis edits with an incoming cross-sheet reference to the unchanged A1. | 0 | 0 |
+| [Charles Williams / Sheet names and positions](https://decisionmodels.com/calcsecretsi.htm) | [cw-action-linked](cw-action-linked/scenario.json) | Rename a referenced sheet, move it, then restore its name. Record formula text and the unrelated counter. | 0 | 0 |
+| [Charles Williams / Sheet names and positions](https://decisionmodels.com/calcsecretsi.htm) | [cw-action-manual](cw-action-manual/scenario.json) | In manual mode rename and move a referenced sheet, calculate the changed sheet alone and then the reader sheet. | 0 | 0 |
+| [Charles Williams / Sheet names and positions](https://decisionmodels.com/calcsecretsi.htm) | [cw-action-move](cw-action-move/scenario.json) | Move an unreferenced sheet across an adjacent sheet and back. Repeat the current position as a control. | 5 | 0 |
+| [Charles Williams / Changing defined names](https://decisionmodels.com/calcsecretsi.htm) | [cw-action-name](cw-action-name/scenario.json) | Create a constant name with no readers. Repeat its definition twice, change the value and delete it. | 6 | 0 |
+| [Charles Williams / Changing defined names](https://decisionmodels.com/calcsecretsi.htm) | [cw-action-reader](cw-action-reader/scenario.json) | Reassign and rename a name read by one cell, remove it and restore it. Compare the reader and independent counter. | 7 | 0 |
+| [Charles Williams / Sheet names and positions](https://decisionmodels.com/calcsecretsi.htm) | [cw-action-rename](cw-action-rename/scenario.json) | Rename an unreferenced sheet, assign its current spelling again, then restore the original name. | 0 | 0 |
+| [Charles Williams / Sheet names and positions](https://decisionmodels.com/calcsecretsi.htm) | [cw-action-tabs](cw-action-tabs/scenario.json) | Add two sheets with requested names and delete each. Each add includes the Excel script assigning the requested name. | 6 | 0 |
+| [Charles Williams / Changing defined names](https://decisionmodels.com/calcsecretsi.htm) | [cw-action-unused-manual](cw-action-unused-manual/scenario.json) | Repeat a name definition in manual mode, calculate, then delete the unused name and resume automatic mode. | 0 | 0 |
 
 ### Sorting an already sorted list
 
@@ -1164,7 +1193,7 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 591 cases against saved Excel readings.
+# Replay all 603 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 129 cases from other implementations and conformance reports.
