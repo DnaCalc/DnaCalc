@@ -46,6 +46,8 @@ pub(crate) struct Frame<'a> {
     pub uncalced: bool,
     /// The sheet that was active when a command began. References without a sheet mean it (Excel 16.0.20729).
     pub began: Option<calc_value::SheetId>,
+    /// Where the stack stood when the add-in called back. An unoptimized build takes much more of it before it answers.
+    pub called_at: usize,
     /// The C API calls made in this frame, when its call is recorded (dc-svxa0), and how many
     /// came after the listed ones.
     pub stage: Option<(Vec<crate::stage::CallbackCrossing>, u64)>,
@@ -64,6 +66,7 @@ impl Frame<'_> {
             transient: Vec::new(),
             uncalced: false,
             began: None,
+            called_at: 0,
             stage: None,
         }
     }
@@ -87,6 +90,7 @@ impl Frame<'_> {
             transient: Vec::new(),
             uncalced: false,
             began: None,
+            called_at: 0,
             stage: None,
         }
     }
@@ -345,6 +349,7 @@ pub unsafe fn dispatch(
             }
             let _restore = FrameGuard(ptr, Some(calc_xll_abi::AddinScreen::program()));
             let frame = &mut *ptr;
+            frame.called_at = &raw const old as usize;
             let status = if old {
                 serve_old(frame, function, args, result)
             } else {
@@ -1168,7 +1173,7 @@ fn run(
         XL_STACK => {
             require(0)?;
             let (low, high) = crate::sys::stack_limits();
-            let current = &low as *const usize as usize;
+            let current = frame.called_at;
             if !(low..high).contains(&current) {
                 return Err(err("cannot establish current stack bounds"));
             }

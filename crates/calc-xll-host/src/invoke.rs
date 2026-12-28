@@ -457,6 +457,7 @@ impl XllFunction {
             transient: Vec::new(),
             uncalced: false,
             began: self.state.borrow().workbook.as_ref().and_then(|own| own.active_sheet()),
+            called_at: 0,
             stage: stage.is_some().then(Default::default),
         };
         if let Some(record) = stage {

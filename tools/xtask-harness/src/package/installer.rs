@@ -246,6 +246,8 @@ fn folder_id(folders: &[&str], folder: &str) -> String {
 /// The installer's source with a component for each folder of `names`. The components' Guids come from the folders'
 /// names, so that they stay the same from build to build.
 fn with_extra_files(source: &str, names: &[String]) -> Result<String, String> {
+    // A checkout on Windows may have its line endings.
+    let source = &source.replace("\r\n", "\n");
     let folders = folders_of(names);
     let (mut directories, mut components, mut features) = (String::new(), String::new(), String::new());
     for (at, folder) in folders.iter().enumerate() {
