@@ -995,7 +995,7 @@ fn rows_shown_otherwise(inputs: &ModelRoot, change: &OpBatch) -> Vec<GridArea> {
             WorkbookOp::SetAutoFilter { sheet, filter } => {
                 // Arrows alone hide and show nothing (Excel 16.0.20729).
                 let filters = || definitions.auto_filter(*sheet).into_iter().chain(filter);
-                if filters().any(|filter| !filter.filtered_rows.is_empty()) {
+                if filters().any(|filter| !filter.arrows_alone()) {
                     filters().for_each(|filter| add(filter.area));
                 }
             }

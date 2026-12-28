@@ -708,53 +708,159 @@ pub(crate) fn text_width(text: &str, pixels: f64) -> f64 {
     };
     text.chars().map(wide).sum::<f64>() * pixels
 }
+/// The widths of the characters from space to `~` in Carlito, in thousandths of its size. Calibri has the same, and
+/// Aptos Narrow, the font of new charts, is 3% narrower (Excel's label boxes, dc-zjsg.6).
+const WIDTHS: [u16; 95] = [
+    226, 326, 401, 498, 507, 715, 682, 221, 303, 303, 498, 498, 250, 306, 252, 386, 507, 507, 507, 507,
+    507, 507, 507, 507, 507, 507, 268, 268, 498, 498, 498, 463, 894, 579, 544, 533, 615, 488, 459, 631,
+    623, 252, 319, 520, 420, 855, 646, 662, 517, 673, 543, 459, 487, 642, 567, 890, 519, 487, 468, 307,
+    386, 307, 498, 498, 291, 479, 525, 423, 525, 498, 305, 471, 525, 229, 239, 455, 229, 799, 525, 527,
+    525, 525, 349, 391, 335, 525, 452, 715, 433, 453, 395, 314, 460, 314, 498,
+];
+/// How wide `text` is at `pixels` high in the fonts that Excel gives charts: for what depends on whether a text fits,
+/// where the generous [`text_width`] would break and turn texts that Excel leaves alone.
+fn set_width(text: &str, pixels: f64) -> f64 {
+    let wide = |c: char| match (c as u32).checked_sub(32).and_then(|at| WIDTHS.get(at as usize)) {
+        Some(width) => f64::from(*width) / 1000.,
+        None if c == '\u{2026}' => 0.69,
+        None if (c as u32) < 0x1100 => 0.53,
+        None => 1.,
+    };
+    text.chars().map(wide).sum::<f64>() * pixels
+}
+/// The size at which [`set_width`] gives about the width of a text of `target`: its own, larger for a wider font.
+fn set_pixels(chart: &ChartView, target: &str, pixels: f64) -> f64 {
+    let own = chart.element_text.get(target);
+    let family = own.and_then(|style| style.family.as_ref()).or(chart.text_style.family.as_ref()).unwrap_or(&chart.body_font).to_ascii_lowercase();
+    let wider = [("verdana", 1.28), ("courier", 1.22), ("arial narrow", 0.92), ("arial", 1.1), ("helvetica", 1.1), ("segoe", 1.1), ("tahoma", 1.1)]
+        .into_iter().find(|(name, _)| family.contains(name)).map_or(1., |(_, wider)| wider);
+    let bold = match own.and_then(|style| style.bold) {
+        Some(bold) => bold,
+        None if target == "title" => chart.title_bold,
+        None => chart.text_style.bold == Some(true),
+    };
+    pixels * wider * if bold { 1.04 } else { 1. }
+}
 fn axis_room(chart: &ChartView, axis: u32) -> f64 {
     element_pixels(chart, &format!("axis:{axis}")) / 11.
 }
 /// How the names along a category axis are drawn.
 #[derive(Clone, Copy)]
 struct CategoryLabels {
-    /// How far they are turned, in degrees clockwise: by themselves 45 degrees back where they do not fit side by side.
+    /// How far they are turned, in degrees clockwise.
     turned: Option<f64>,
     /// One name in this many is drawn.
     every: usize,
     /// The room under the plot.
     height: f64,
-    /// The most characters a name shows.
-    characters: usize,
+    /// The longest a line of a name may be, and the most lines of names that lie.
+    room: f64,
+    rows: usize,
+    /// The size to measure them with.
+    size: f64,
     /// The height of a row of names.
     tier: f64,
+    /// The least place of the plot's left side at which the first turned names stay in the chart.
+    left: f64,
 }
-fn category_labels(chart: &ChartView, axis: u32, categories: &Categories, area: &Area, width: f64) -> CategoryLabels {
+/// Names that fit beside each other lie, in several lines where a line would be wider than its band. Where a word is wider
+/// than the band all are turned by 45 degrees, and stand upright where those would be too close to each other. What is
+/// turned has about half of the chart's height, and a longer name ends in an ellipsis (Excel 16.0.20729, 16 charts with
+/// 3 to 12 names, 180 to 540 points wide, dc-zjsg.6). `right` is the plot's right side.
+fn category_labels(chart: &ChartView, axis: u32, categories: &Categories, area: &Area, (left, right): (f64, f64)) -> CategoryLabels {
+    let lying = CategoryLabels { turned: None, every: 1, height: 6., room: f64::INFINITY, rows: usize::MAX, size: 0., tier: 0., left: f64::NEG_INFINITY };
     if !axis_named(chart, axis) {
-        return CategoryLabels { turned: None, every: 1, height: 6., characters: usize::MAX, tier: 0. };
+        return lying;
     }
-    let pixels = element_pixels(chart, &format!("axis:{axis}"));
-    let widest = categories.names.iter().flatten().map(|name| name.chars().count()).max()
-        .unwrap_or_else(|| categories.bands.to_string().len()) as f64 * pixels * 0.55;
-    let band = width / categories.bands as f64;
+    let target = format!("axis:{axis}");
+    let pixels = element_pixels(chart, &target);
+    let size = set_pixels(chart, &target, pixels);
+    let numbers = [categories.bands.to_string()];
+    let names = || categories.names.iter().flatten().chain(numbers.iter().filter(|_| categories.names.is_empty()));
+    let widest = names().map(|name| lines(name, size).0).fold(0., f64::max);
+    let band = (right - left).max(1.) / categories.bands as f64;
     let level = 18. / 11. * pixels;
     // Each level of names above the last one has a row of its own under it.
     let tiers = level * categories.outer.len() as f64;
     let skip = chart.axes.iter().find(|one| one.id == axis).and_then(|one| one.label_skip).filter(|skip| *skip > 0).map(|skip| skip as usize);
-    let own = turned(chart, &format!("axis:{axis}"));
-    if own.is_none() && (widest <= band * skip.unwrap_or(1) as f64 || categories.dates) || own == Some(0.) {
-        // Dates that have no room beside each other are left out, and the others stay upright.
-        let every = if categories.dates || own.is_some() { ((widest + pixels * 0.55) / band.max(0.001)).ceil().max(1.) as usize } else { 1 };
-        return CategoryLabels { turned: None, every: skip.unwrap_or(every), height: level + tiers, characters: usize::MAX, tier: level };
+    let own = turned(chart, &target);
+    // Under a plot that someone placed there is what lies between it and the chart's edge. That Excel keeps the names
+    // within it, and shortens the last line that has room, is ASSUMED.
+    let whole = PLACES.with_borrow(|places| places.get("chart").copied());
+    let under = whole.filter(|_| chart.element_place.get("plot").is_some_and(|place| place.inner)).map_or(f64::INFINITY, |[_, _, width, height]| {
+        let [_, y, _, h] = placed(chart, "plot", [area.left, area.top, area.right - area.left, area.bottom - area.top], (width, height));
+        height - y - h - 2.
+    });
+    let most = ((area.bottom - area.top) * 0.525).min(under - tiers).max(level);
+    let lying = CategoryLabels { height: level + tiers, size, tier: level, ..lying };
+    if own.is_none() || own == Some(0.) {
+        if categories.dates {
+            // Dates that have no room beside each other are left out, and the others stay upright.
+            let every = ((widest + pixels * 0.55) / band.max(0.001)).ceil().max(1.) as usize;
+            return CategoryLabels { every: skip.unwrap_or(every), ..lying };
+        }
+        let room = band * skip.unwrap_or(1) as f64;
+        let word = names().flat_map(|name| name.split_whitespace()).map(|word| set_width(word, size)).fold(0., f64::max);
+        let rows = if under.is_finite() { ((most - level) / (pixels * LINE)).max(0.) as usize + 1 } else { usize::MAX };
+        let more = names().map(|name| lines(&short_name(name, size, room, rows), pixels).1).fold(0., f64::max);
+        if word <= room * 1.03 && level + more <= most {
+            return CategoryLabels { every: skip.unwrap_or(1), height: level + more + tiers, room, rows, ..lying };
+        }
+        if own.is_some() {
+            return CategoryLabels { every: skip.unwrap_or(((widest + pixels * 0.55) / band.max(0.001)).ceil().max(1.) as usize), ..lying };
+        }
     }
-    let turn = own.unwrap_or(-45.);
-    let slope = turn.to_radians().sin().abs().max(0.1);
-    let most = ((area.bottom - area.top) * 0.4).max(level);
-    let height = (widest * slope + level).min(most);
+    let line = pixels * LINE;
+    let apart = band * skip.unwrap_or(1) as f64;
+    let turn = own.unwrap_or(if apart < line / std::f64::consts::FRAC_1_SQRT_2 { -90. } else { -45. });
+    let (slope, along) = (turn.to_radians().sin().abs().max(0.1), turn.to_radians().cos().abs());
+    // Beside the turned text: its own height, and half a line between it and the axis.
+    let beside = line * along + pixels * 0.5;
+    let room = (most - beside).max(pixels) / slope;
+    let long = names().map(|name| set_width(&cut_to(name, size, room), size)).fold(0., f64::max);
+    let every = skip.unwrap_or(((line / slope / band.max(0.01)).ceil() as usize).max(1));
+    // Turned back, a name ends under its category and begins left of it, but not outside of the chart.
+    let first = if turn > -80. && turn < 0. {
+        categories.names.iter().enumerate().step_by(every).filter_map(|(at, name)| {
+            let share = (categories.slot(at) as f64 + 0.5) / categories.bands as f64;
+            let reach = set_width(&cut_to(name.as_ref()?, size, room), size) * along + line * slope / 2.;
+            Some((area.left - 6. + reach - right * share) / (1. - share))
+        }).fold(f64::NEG_INFINITY, f64::max)
+    } else {
+        f64::NEG_INFINITY
+    };
     CategoryLabels {
         turned: Some(turn),
         // Turned lines need their own height between them, measured along the axis.
-        every: skip.unwrap_or(((pixels * 1.2 / slope / band.max(0.01)).ceil() as usize).max(1)),
-        height: height + tiers,
-        characters: (((height - level) / slope / (pixels * 0.55)).ceil() as usize).max(1),
-        tier: level,
+        every,
+        height: (long * slope + beside).max(level) + tiers,
+        room,
+        left: first.min(area.left + (right - area.left) * 0.5),
+        ..lying
     }
+}
+/// `text`, or as many of its words as `room` holds with an ellipsis; of a first word that is too long its beginning.
+fn cut_to(text: &str, size: f64, room: f64) -> String {
+    let text = text.replace('\n', " ");
+    if set_width(&text, size) <= room {
+        return text;
+    }
+    let fits = |part: &str| set_width(part, size) + set_width("\u{2026}", size) <= room;
+    let word = text.char_indices().filter(|(_, c)| *c == ' ').map(|(at, _)| text[..at].trim_end()).filter(|part| !part.is_empty() && fits(part)).last();
+    let part = word.unwrap_or_else(|| {
+        text.char_indices().map(|(at, c)| &text[..at + c.len_utf8()]).take_while(|part| fits(part)).last()
+            .unwrap_or_else(|| text.chars().next().map_or("", |c| &text[..c.len_utf8()]))
+    });
+    format!("{part}\u{2026}")
+}
+/// The lines of a text whose first stands at `x` and `y`.
+fn line_spans(text: &str, x: f64) -> String {
+    if !text.contains('\n') {
+        return escape(text);
+    }
+    text.split('\n').enumerate().map(|(at, line)| {
+        format!("<tspan x=\"{x:.1}\" dy=\"{}em\">{}</tspan>", if at == 0 { 0. } else { LINE }, escape(line))
+    }).collect()
 }
 /// What stands along a plot's category axis: a band for each category, or for each day, month or year of a date axis.
 struct Categories {
@@ -1188,11 +1294,11 @@ fn point_of(tag: &str) -> Option<(usize, usize)> {
 }
 
 /// From line to line of a text, in heights of its letters.
-const LINE: f64 = 1.2;
+const LINE: f64 = 1.22;
 /// `text` with a new line where it would be wider than `room`. Between words alone: a word that is too long stays whole.
-/// The widths are about right only, so a text that is hardly too long stays in its line.
+/// The widths are those of [`set_width`], a little more than those of the narrowest font.
 fn wrapped(text: &str, pixels: f64, room: f64) -> String {
-    let room = room.max(pixels) * 1.08;
+    let room = room.max(pixels) * 1.03;
     let mut result = String::with_capacity(text.len());
     for paragraph in text.split('\n') {
         if !result.is_empty() {
@@ -1200,7 +1306,7 @@ fn wrapped(text: &str, pixels: f64, room: f64) -> String {
         }
         let mut line = String::new();
         for word in paragraph.split_inclusive(' ') {
-            if !line.is_empty() && text_width(&line, pixels) + text_width(word.trim_end(), pixels) > room {
+            if !line.is_empty() && set_width(&line, pixels) + set_width(word.trim_end(), pixels) > room {
                 result.push_str(line.trim_end());
                 result.push('\n');
                 line.clear();
@@ -1213,7 +1319,7 @@ fn wrapped(text: &str, pixels: f64, room: f64) -> String {
 }
 /// How wide the widest line of `text` is, and how much higher it is than one line.
 fn lines(text: &str, pixels: f64) -> (f64, f64) {
-    let wide = text.split('\n').map(|line| text_width(line, pixels)).fold(0., f64::max);
+    let wide = text.split('\n').map(|line| set_width(line, pixels)).fold(0., f64::max);
     (wide, text.matches('\n').count() as f64 * LINE * pixels)
 }
 
@@ -1576,6 +1682,7 @@ pub fn chart_comparison_svg(
 
 fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usize>) -> String {
     let mut svg = String::new();
+    note("chart", [0., 0., width, height]);
     let text_pixels = font_pixels(chart);
     let family = format!(
         "\"{}\",Calibri,'Segoe UI',system-ui,sans-serif",
@@ -1638,10 +1745,13 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
             .map_or(24., |n| f64::from(n) / 100. * 96. / 72.);
         let before = svg.len();
         let turn = turned(chart, "title").filter(|turn| *turn != 0.);
-        // A title that would leave the chart goes on in another line; one that someone moved has the room right of it.
+        // A title that is too long goes on in another line; one that someone moved has no more than the room right of it.
         let from = placed(chart, "title", [0.; 4], (width, height))[0];
-        let title = &wrapped(title, pixels, width - from - 12.);
-        let (wide, more) = lines(title, pixels);
+        // It has four fifths of the chart's width with its margins, wherever it stands (Excel 16.0.20729, dc-zjsg.6). Its
+        // letters are 5% narrower than those of `WIDTHS`, 2% more than `wrapped` allows for.
+        let size = set_pixels(chart, "title", pixels);
+        let title = &wrapped(title, size, ((width * 0.8 - 8.) * 1.02).min(width - from - 12.));
+        let ((wide, _), (_, more)) = (lines(title, size), lines(title, pixels));
         let high = pixels + more + 6.;
         let [x, y, ..] = placed(chart, "title", [(width - wide) / 2. - 6., 7., wide + 12., high], (width, height));
         note("title", [x, y, wide + 12., high]);
@@ -1655,7 +1765,7 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
             turn.map(|turn| format!(" transform=\"rotate({turn:.1} {middle:.1} {:.1})\"", y - pixels * 0.36)).unwrap_or_default(),
             escape(title)
         );
-        if chart.title_over { over = svg.split_off(before) } else { top = pixels + more + 20. }
+        if chart.title_over { over = svg.split_off(before) } else { top = pixels * LINE + more + 26.67 }
     }
     if !calc_host::chart::axes_associated(chart) {
         axis_notice(
@@ -1978,8 +2088,9 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
             let k = pixels / 11.;
             let own = turned(chart, &target);
             let across = own.map_or(matches!(axis.position.as_deref(), Some("t" | "b")), |turn| turn.abs() < 45.);
-            let title = &wrapped(title, pixels, if across { width } else { height } - 8.);
-            let (wide, more) = lines(title, pixels);
+            let size = set_pixels(chart, &target, pixels);
+            let title = &wrapped(title, size, if across { width } else { height } - 8.);
+            let ((wide, _), (_, more)) = (lines(title, size), lines(title, pixels));
             // A title that lies takes its width beside the plot, one that stands its length above or below it.
             let lying = own.is_some_and(|turn| turn.abs() < 45.);
             let standing = own.is_some_and(|turn| turn.abs() >= 45.);
@@ -2178,7 +2289,9 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
         draw(&mut String::new(), area);
     });
     let frame = draw(&mut svg, area);
-    note("plot", [area.left, area.top, area.right - area.left, area.bottom - area.top]);
+    // A pie is all of its plot.
+    let pie = matches!(plot.kind, ChartKind::Pie | ChartKind::Doughnut).then(|| PLACES.with_borrow_mut(|places| places.remove("pie"))).flatten();
+    note("plot", pie.unwrap_or([area.left, area.top, area.right - area.left, area.bottom - area.top]));
     if let (Some(table), Some([x0, x1, low])) = (&table, frame) {
         // The numbers of bars stand between the plot and the table.
         table.draw(&mut svg, chart, [x0, x1, if bars { area.bottom + TABLE_APART } else { low }]);
@@ -2637,10 +2750,11 @@ fn combination_layouts(chart: &ChartView, area: Area) -> Result<Vec<PlotLayout>,
             continue;
         }
         if plot.kind == ChartKind::Bar {
-            let room = bar_names_width(chart, plot, axis, &area) + tick_length(chart, axis);
+            let room = bar_names(chart, &Categories::of(chart, plot, axis, count), axis, &area).0 + tick_length(chart, axis);
             if far { right = right.max(room) } else { left = left.max(room) }
         } else {
-            let labels = category_labels(chart, axis, &Categories::of(chart, plot, axis, count), &area, (area.right - right - area.left - left).max(1.));
+            let labels = category_labels(chart, axis, &Categories::of(chart, plot, axis, count), &area, (area.left + left, area.right - right));
+            left = left.max(labels.left - area.left);
             let room = labels.height + tick_length(chart, axis);
             if far { top = top.max(room) } else { bottom = bottom.max(room) }
         }
@@ -2683,18 +2797,30 @@ fn combination_layouts(chart: &ChartView, area: Area) -> Result<Vec<PlotLayout>,
     }
     Ok(layouts)
 }
-/// The room left of a bar plot for the names of its categories.
-fn bar_names_width(chart: &ChartView, plot: &PlotView, axis: u32, area: &Area) -> f64 {
+/// The room left of a bar plot for the names of its categories, the longest a line of them may be, and how many lines a
+/// name may have. They get at most half of the chart's width (Excel 16.0.20729 at 180 and 360 points, dc-zjsg.6).
+fn bar_names(chart: &ChartView, categories: &Categories, axis: u32, area: &Area) -> (f64, f64, usize) {
+    const BESIDE: f64 = 10.;
     if !axis_named(chart, axis) {
-        return 6.;
+        return (6., f64::INFINITY, 1);
     }
-    let names = plot
-        .series
-        .iter()
-        .find(|s| !s.categories.is_empty())
-        .and_then(|s| s.categories.iter().flatten().map(|v| category_name(chart, axis, v).chars().count()).max())
-        .unwrap_or(1) as f64;
-    (names * axis_room(chart, axis) * 6.5 + 8.).clamp(24., (area.right - area.left).max(60.) * 0.4)
+    let target = format!("axis:{axis}");
+    let pixels = element_pixels(chart, &target);
+    let size = set_pixels(chart, &target, pixels);
+    let most = ((area.right - area.left) / 2. - 5. - BESIDE).max(pixels);
+    let rows = (((area.bottom - area.top - 20.) / categories.bands as f64 / (pixels * LINE)).floor() as usize).max(1);
+    let widest = categories.names.iter().flatten().map(|name| lines(&short_name(name, size, most, rows), size).0).fold(pixels * 0.5, f64::max);
+    (widest + BESIDE, most, rows)
+}
+/// A name in at most `rows` lines of the length `room`.
+fn short_name(name: &str, size: f64, room: f64, rows: usize) -> String {
+    let name = wrapped(name, size, room);
+    let mut result: Vec<String> = name.split('\n').map(str::to_owned).collect();
+    if result.len() > rows {
+        let rest = result.split_off(rows - 1).join(" ");
+        result.push(rest);
+    }
+    result.iter().map(|line| cut_to(line, size, room * 1.03)).collect::<Vec<_>>().join("\n")
 }
 /// The plot area's own fill and outline, behind its gridlines.
 fn plot_background(svg: &mut String, chart: &ChartView, (x0, y0): (f64, f64), (x1, y1): (f64, f64)) {
@@ -2796,24 +2922,31 @@ fn category_marks(
     // Labels beside their axis leave room for its tick marks.
     let value_out = if value_far == second { tick_length(chart, value_axis) } else { 0. };
     let names_out = if names_far { 0. } else { tick_length(chart, category_axis) };
+    let ((_, name_room, name_rows), name_size) =
+        (bar_names(chart, &categories, category_axis, &area), set_pixels(chart, &format!("axis:{category_axis}"), element_pixels(chart, &format!("axis:{category_axis}"))));
     let (x0, x1, y0, y1) = layout.map_or_else(|| {
+        let mut first = f64::NEG_INFINITY;
         let names_inside = labels_inside(chart, category_axis, &scale);
         let (values, names) = if horizontal {
             (
                 if axis_named(chart, value_axis) { 16.0 * value_room + value_out } else { 4. },
-                if names_inside { widest * 3.3 * value_room } else { bar_names_width(chart, plot, category_axis, &area) + names_out },
+                if names_inside { widest * 3.3 * value_room } else { bar_names(chart, &categories, category_axis, &area).0 + names_out },
             )
         } else {
             let values = if axis_named(chart, value_axis) { widest * 6.5 * value_room + 8.0 + value_out } else { 4. };
-            let width = area.right - area.left - values;
-            (values, if names_inside { 6. } else { category_labels(chart, category_axis, &categories, &area, width).height + names_out })
+            let sides = if value_far { (area.left, area.right - values) } else { (area.left + values, area.right) };
+            (values, if names_inside { 6. } else {
+                let labels = category_labels(chart, category_axis, &categories, &area, sides);
+                first = labels.left;
+                labels.height + names_out
+            })
         };
         // Half a number stands past the end of the axis.
         let edge = |far: bool| if far { widest * 3.3 * value_room } else { 0. };
         let (mut left, mut right, mut top, mut bottom) = if horizontal { (edge(names_far), 0., 0., 0.) } else { (0., 0., 0., 0.) };
         *(match (horizontal, value_far) { (true, true) => &mut top, (true, false) => &mut bottom, (false, true) => &mut right, (false, false) => &mut left }) = values;
         *(match (horizontal, names_far) { (true, true) => &mut right, (true, false) => &mut left, (false, true) => &mut top, (false, false) => &mut bottom }) = names;
-        (area.left + left.max(area.names), area.right - right, area.top + top, area.bottom - bottom)
+        ((area.left + left.max(area.names)).max(first), area.right - right, area.top + top, area.bottom - bottom)
     }, |l| {
         (l.x0, l.x1, l.y0, l.y1)
     });
@@ -2917,7 +3050,7 @@ fn category_marks(
         }
     };
     let middle_of = |j: usize| middle_at(categories.band(j) as f64);
-    let labels = category_labels(chart, category_axis, &categories, &area, x1 - x0);
+    let labels = category_labels(chart, category_axis, &categories, &area, (x0, x1));
     // Between the bands that are named.
     let edges_of_bands = || -> Vec<f64> {
         let skip = chart.axes.iter().find(|axis| axis.id == category_axis).and_then(|axis| axis.mark_skip).map_or(1, |skip| skip.max(1) as usize);
@@ -2962,30 +3095,35 @@ fn category_marks(
             .unwrap_or_else(|| if j < own { (j + 1).to_string() } else { String::new() });
         let middle = middle_at(categories.slot(j) as f64);
         if horizontal {
+            let text = short_name(&text, name_size, name_room, name_rows);
+            let x = if names_far { x1 + 4. } else { names_left - 4.0 };
             let _ = write!(
                 names,
-                "<text data-chart-text=\"axis:{category_axis}\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"{}\" fill=\"{TEXT}\">{}</text>",
-                if names_far { x1 + 4. } else { names_left - 4.0 },
-                middle + 4.0 * category_room,
+                "<text data-chart-text=\"axis:{category_axis}\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"{}\" fill=\"{TEXT}\">{}</text>",
+                middle + 4.0 * category_room - lines(&text, 11. * category_room).1 / 2.,
                 if names_far { "start" } else { "end" },
-                escape(&text)
+                line_spans(&text, x)
             );
         } else if let Some(turn) = labels.turned {
             let y = if names_far { y0 - 4. } else { names_top + 9.0 * category_room };
             // Names that stand upright have their middle under the category.
             let middle = middle - if turn.abs() > 80. { 4. * category_room * turn.signum() } else { 0. };
+            // Left of a plot that someone placed a name has no more room than the chart.
+            let along = turn.to_radians().cos();
+            let room = if turn < 0. && along > 0.2 && !names_far { labels.room.min((middle - 11. * category_room * 0.5) / along) } else { labels.room };
             let _ = write!(
                 names,
                 "<text data-chart-text=\"axis:{category_axis}\" x=\"{middle:.1}\" y=\"{y:.1}\" text-anchor=\"{}\" transform=\"rotate({turn} {middle:.1} {y:.1})\" fill=\"{TEXT}\">{}</text>",
                 if names_far == (turn < 0.) { "start" } else { "end" },
-                escape(&shortened(text, labels.characters))
+                escape(&cut_to(&text, labels.size, room))
             );
         } else {
+            let text = if labels.room.is_finite() { short_name(&text, labels.size, labels.room, labels.rows) } else { text };
             let _ = write!(
                 names,
                 "<text data-chart-text=\"axis:{category_axis}\" x=\"{middle:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">{}</text>",
-                if names_far { y0 - 4. } else { names_top + 13.0 * category_room },
-                escape(&text)
+                if names_far { y0 - 4. - lines(&text, 11. * category_room).1 } else { names_top + 13.0 * category_room },
+                line_spans(&text, middle)
             );
         }
     }
@@ -4020,6 +4158,8 @@ fn radar_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area)
 /// A pie's or doughnut's slices: the first series' positive values, clockwise from twelve.
 /// A pie, or the rings of a doughnut: its first series is the inner ring. A pie shows its first series alone.
 fn pie_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: &Area, offset: usize) {
+    let area = &pie_room(chart, area);
+    note("pie", [area.left, area.top, area.right - area.left, area.bottom - area.top]);
     if let (Some(second), Some(series)) = (&plot.second, plot.series.first()) {
         return pie_and_second(svg, chart, plot, (series, second), area, offset);
     }
@@ -4038,7 +4178,9 @@ fn pie_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: &Area, 
     // of them are, the pie is ASSUMED to be smaller by what they have in common.
     let common = rings.iter().flat_map(|series| (0..series.values.len()).map(|j| moved(series, j))).fold(f64::INFINITY, f64::min);
     let common = if common.is_finite() { common } else { 0. };
-    let outer = (((area.right - area.left).min(area.bottom - area.top) / 2.0 - 4.0) / (1. + common)).max(1.0);
+    let outer = ((area.right - area.left).min(area.bottom - area.top) / 2.0 / (1. + common)).max(1.0);
+    let whole = outer * (1. + common);
+    note("pie", [cx - whole, cy - whole, 2. * whole, 2. * whole]);
     let inner = if doughnut { outer * plot.hole } else { 0.0 };
     let ring = (outer - inner) / rings.len().max(1) as f64;
     let mut labels = String::new();
@@ -4048,6 +4190,33 @@ fn pie_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: &Area, 
         pie_ring(svg, &mut labels, chart, plot, (k, offset), ((cx, cy), hole, hole + ring), None, |j| moved(series, j) * outer);
     }
     svg.push_str(&labels);
+}
+
+/// The room that a pie or doughnut fills: one that someone placed entirely, otherwise 11 points from the chart's edge, the
+/// title and the legend. Labels that may stand outside, and all those of a doughnut, take an eighth of each side and 2.75
+/// points more, whatever they say and however large they are (Excel 16.0.20729, 24 charts to a hundredth of a point,
+/// dc-zjsg.6).
+fn pie_room(chart: &ChartView, area: &Area) -> Area {
+    if chart.element_place.contains_key("plot") {
+        return *area;
+    }
+    let labelled = chart.plots.iter().any(|plot| {
+        let ring = plot.kind == ChartKind::Doughnut;
+        plot.series[..if ring { plot.series.len() } else { plot.series.len().min(1) }].iter().any(|series| {
+            (0..series.values.len()).any(|j| {
+                (ring || !matches!(label_position(series, j), Some("ctr" | "inEnd")))
+                    && label_text(series, j, 1., Some(String::new()), &series.name).is_some()
+            })
+        })
+    });
+    let edge = |titled: bool| if titled { 0. } else { 4.67 };
+    let titled = chart.title.is_some() && !chart.title_over && (chart.legend.as_deref() != Some("t") || chart.legend_over);
+    // Under a pie Excel's legend has a little more room than ours.
+    let under = if chart.legend.as_deref() == Some("b") && !chart.legend_over { 4.5 } else { 0. };
+    let (left, top, right, bottom) = (area.left + edge(false), area.top + edge(titled), area.right - edge(false), area.bottom - edge(false) - under);
+    let less = |side: f64| if labelled { side / 16. + 2.75 * 2. / 3. } else { 0. };
+    let (across, down) = (less(right - left), less(bottom - top));
+    Area { left: left + across, right: (right - across).max(left + across + 2.), top: top + down, bottom: (bottom - down).max(top + down + 2.), ..*area }
 }
 
 /// A pie whose slice at the right, "Other", is told apart in a second pie or in a column. Where the two stand
@@ -4209,19 +4378,30 @@ fn pie_ring(
             // Excel writes `bestFit` for a label that was moved, and measures the way from where its series puts it.
             let place = label_position(series, j).filter(|place| *place != "bestFit")
                 .or_else(|| series.labels.as_ref().and_then(|labels| labels.position.as_deref()));
-            let reach = match place {
-                Some("outEnd") => r + 12.0,
-                Some("ctr") => (r + hole) / 2.0,
-                Some("inEnd") => r * 0.8,
-                _ if hole > 0.0 => hole + (r - hole) * 0.65,
-                _ => inside_reach(&text, label_pixels(chart, series), r, middle),
+            let pixels = label_pixels(chart, series);
+            let turn = angle + sweep / 2.;
+            // A label is at most a fifth of the chart wide.
+            let widest = PLACES.with_borrow(|places| places.get("chart").map_or(f64::INFINITY, |chart| chart[2])) / 5. - 8.;
+            let whole = wrapped(&text, pixels, widest);
+            let (text, (x, y)) = match place {
+                Some("outEnd") => { let at = outside(&whole, pixels, r, middle); (whole, (cx + at.0, cy + at.1)) }
+                Some("ctr") => (whole, point(turn, (r + hole) / 2.)),
+                _ if hole > 0. => (whole, point(turn, (r + hole) / 2.)),
+                Some("inEnd") => { let reach = inside_reach(&whole, pixels, r - 2., middle); (whole, point(turn, reach)) }
+                // The best place is inside of the slice. Excel's box was 37.5 and 36 points wide at a radius of 63.8 for
+                // names that would have fitted in wider ones; that this goes with the radius is ASSUMED.
+                _ => {
+                    let fitting = (2..=8).rev().map(|eighths| wrapped(&text, pixels, widest.min(0.7 * r - 8.) * f64::from(eighths) / 8.))
+                        .find(|text| fits_slice(text, pixels, r, (angle, sweep)));
+                    let text = fitting.unwrap_or(whole);
+                    let reach = inside_reach(&text, pixels, r, middle);
+                    (text, point(turn, reach))
+                }
             };
-            let (x, y) = point(angle + sweep / 2.0, reach);
-            let anchor = if reach > r { if x >= cx { "start" } else { "end" } } else { "middle" };
             let _ = write!(
                 labels,
-                "<text data-dnacalc=\"chart-data-label\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"{anchor}\"{}{}>{}</text>",
-                y + 4.0,
+                "<text data-dnacalc=\"chart-data-label\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"middle\"{}{}>{}</text>",
+                y + pixels * 0.34,
                 label_look(series, j),
                 leader_of(series, j, point(angle + sweep / 2.0, if hole > 0.0 { (hole + r) / 2.0 } else { r }), &[cx, cy, hole, r, angle, sweep]),
                 escape(&text)
@@ -4231,11 +4411,47 @@ fn pie_ring(
     }
 }
 
+/// Half of the box of a label: its text with 3 points at the sides and 1.5 above and below.
+fn half_box(text: &str, pixels: f64) -> (f64, f64) {
+    let (wide, more) = lines(text, pixels);
+    (wide / 2. + 4., (pixels * LINE + more) / 2. + 2.)
+}
+
+/// Where the middle of a label's box is that stands outside of a pie of radius `r` in the direction `angle`, counted from
+/// the pie's middle. Its side is 3.4 points past the circle. It is beside its point where that is at the pie's left or
+/// right, and moves up or down with it until, 55 degrees above or below, its corner is there (Excel 16.0.20729, 20 labels
+/// within half a point, dc-zjsg.6). None of those stood higher than 68 degrees: that a label moves to the middle over the
+/// last 20 degrees is ASSUMED.
+fn outside(text: &str, pixels: f64, r: f64, angle: f64) -> (f64, f64) {
+    let (half_width, half_height) = half_box(text, pixels);
+    let (right, down) = (angle.cos(), angle.sin());
+    let steep = down.abs().asin().to_degrees();
+    let x = (r + 4.5) * right + half_width * right.signum() * (1. - ((steep - 70.) / 20.).clamp(0., 1.));
+    let y = (r + if steep < 55. { 4.5 } else { 3.4 }) * down + half_height * down.signum() * (steep / 55.).min(1.);
+    (x, y)
+}
+
+/// Whether a label's text at its best place lies within its slice.
+fn fits_slice(text: &str, pixels: f64, r: f64, (start, sweep): (f64, f64)) -> bool {
+    /// Excel moves a label a little to the side instead.
+    const CLOSE: f64 = 0.1;
+    let angle = start + sweep / 2. - std::f64::consts::FRAC_PI_2;
+    let reach = inside_reach(text, pixels, r, angle);
+    let (half_width, half_height) = half_box(text, pixels);
+    let (half_width, half_height) = (half_width - 4., half_height - 2.);
+    let (x, y) = (reach * angle.cos(), reach * angle.sin());
+    reach > 0. && [(-1., -1.), (-1., 1.), (1., -1.), (1., 1.)].iter().all(|(right, down)| {
+        let (x, y) = (x + right * half_width, y + down * half_height);
+        let turn = (y.atan2(x) + std::f64::consts::FRAC_PI_2 - start + CLOSE).rem_euclid(std::f64::consts::TAU);
+        x.hypot(y) <= r && turn <= sweep + 2. * CLOSE
+    })
+}
+
 /// How far from the middle of a pie of radius `r` a label stands in the direction `angle`, so that the outermost corner of
 /// its box is on the circle. The box has Excel's margins of 3 points at the sides and 1.5 above and below (measured in
 /// Excel 16.0.20625's pictures of two pies with six labels each, dc-zjsg.6).
 fn inside_reach(text: &str, pixels: f64, r: f64, angle: f64) -> f64 {
-    let (half_width, half_height) = (text_width(text, pixels) / 2. + 4., pixels * 0.6 + 2.);
+    let (half_width, half_height) = half_box(text, pixels);
     let along = angle.cos().abs() * half_width + angle.sin().abs() * half_height;
     let room = along * along + r * r - half_width * half_width - half_height * half_height;
     if room > 0. { (room.sqrt() - along).max(0.) } else { 0. }
@@ -5219,8 +5435,9 @@ mod tests {
         let pie_svg = chart_svg(&pie, 600., 350.);
         let t0 = label_tag(&pie_svg, "chart-data-label", 0);
         let t1 = label_tag(&pie_svg, "chart-data-label", 1);
-        assert!(t0.contains("text-anchor=\"start\"") || t0.contains("text-anchor=\"end\""), "expected outEnd anchor on point 0: {t0}");
-        assert!(t1.contains("text-anchor=\"middle\""), "expected inside anchor on point 1: {t1}");
+        let [left, _, wide, _] = places(&pie, 600., 350., false)["plot"];
+        assert!(attr(&t0, "x") > left + wide + 5., "expected point 0 (outEnd) outside: {t0}");
+        assert!(attr(&t1, "x") > left + 5. && attr(&t1, "x") < left + wide / 2., "expected point 1 inside: {t1}");
 
         // The labels' own look comes before the chart's.
         assert!(t1.contains("fill=\"#000000\"") && !t1.contains("font-size"), "{t1}");
@@ -6170,7 +6387,7 @@ mod tests {
     #[test]
     fn a_label_with_two_lines_has_a_line_for_each() {
         let drawn = lines_of_labels("<g><text data-dnacalc=\"chart-value-label\" x=\"5.0\" y=\"9.0\">Best\n4</text><text data-dnacalc=\"chart-title\" x=\"1\">T</text></g>".into());
-        assert_eq!(drawn, "<g><text data-dnacalc=\"chart-value-label\" x=\"5.0\" y=\"9.0\"><tspan x=\"5.0\" dy=\"-0.60em\">Best</tspan><tspan x=\"5.0\" dy=\"1.20em\">4</tspan></text><text data-dnacalc=\"chart-title\" x=\"1\">T</text></g>");
+        assert_eq!(drawn, "<g><text data-dnacalc=\"chart-value-label\" x=\"5.0\" y=\"9.0\"><tspan x=\"5.0\" dy=\"-0.61em\">Best</tspan><tspan x=\"5.0\" dy=\"1.22em\">4</tspan></text><text data-dnacalc=\"chart-title\" x=\"1\">T</text></g>");
     }
 
     #[test]
@@ -6464,7 +6681,7 @@ mod ui29_chart_tests {
         let chart = small_chart();
         let axis = chart.axes.iter().find(|a| a.kind == "catAx").unwrap().id;
         let area = Area { left: 0., top: 0., right: 400., bottom: 200., names: 0. };
-        let labels = |count, width| category_labels(&chart, axis, &Categories::of(&chart, &chart.plots[0], axis, count), &area, width);
+        let labels = |count, width: f64| category_labels(&chart, axis, &Categories::of(&chart, &chart.plots[0], axis, count), &area, (0., width));
         let wide = labels(3, 4000.);
         assert!(wide.turned.is_none() && wide.every == 1);
         let narrow = labels(3, 60.);
@@ -6631,6 +6848,125 @@ mod ui29_chart_tests {
             }
         }
         assert_eq!(seen, 12 * 7 * 5 + 12 * 5 * 5);
+    }
+
+    /// Pies with their labels, long titles and names on an axis, beside what Excel answered for the same charts.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_zjsg_6__pies_titles_and_names_have_excels_places() {
+        const PIXELS: f64 = 4. / 3.;
+        let answers = include_str!("../fixtures/excel-shapes.tsv");
+        let told = |chart: &str, what: &str| -> Option<Vec<f64>> {
+            let line = answers.lines().find(|line| line.starts_with(&format!("{chart}\t{what}\t")))?;
+            Some(line.rsplit('\t').next()?.split(' ').map(|word| word.parse().unwrap()).collect())
+        };
+        let text = |text: &str| Some(calc_value::CalcValue::text(calc_value::ExcelText::from_interop_assignment(text)));
+        let base = |title: &str, names: &[&str], values: &[f64]| {
+            let mut chart = small_chart();
+            chart.title = Some(title.into());
+            chart.element_text.entry("title".into()).or_default().size = Some(1400);
+            chart.legend = None;
+            chart.text_style.size = Some(900);
+            let series = &mut chart.plots[0].series[0];
+            series.values = values.iter().copied().map(Some).collect();
+            series.categories = names.iter().map(|name| text(name)).collect();
+            series.formatted_values.clear();
+            chart
+        };
+        let mut wrong = Vec::new();
+        let mut check = |what: String, ours: [f64; 4], told: &[f64], off: f64| {
+            // Excel counts from the chart area, four points inside of the chart.
+            let ours = [ours[0] / PIXELS - 4., ours[1] / PIXELS - 4., ours[2] / PIXELS, ours[3] / PIXELS];
+            if ours.iter().zip(told).any(|(ours, told)| (ours - told).abs() > off) {
+                wrong.push(format!("{what}: {ours:.1?}, Excel {told:?}"));
+            }
+        };
+        let (plain, long) = (["a", "b", "c", "d"], ["Northern region", "South", "Eastern hills and lakes", "West"]);
+        for (name, names, position, size, (width, height)) in [
+            ("pie-none", plain, "", 9, (360., 220.)),
+            ("pie-9-best", plain, "bestFit", 9, (360., 220.)),
+            ("pie-9-out", plain, "outEnd", 9, (360., 220.)),
+            ("pie-9-in", plain, "inEnd", 9, (360., 220.)),
+            ("pie-9-center", plain, "ctr", 9, (360., 220.)),
+            ("pie-18-out", plain, "outEnd", 18, (360., 220.)),
+            ("pie-18-center", plain, "ctr", 18, (360., 220.)),
+            ("pie-36-center", plain, "ctr", 36, (360., 220.)),
+            ("pie-names-out", long, "outEnd", 9, (360., 220.)),
+            ("pie-names-center", long, "ctr", 9, (360., 220.)),
+            ("pie-names-best", long, "bestFit", 9, (360., 220.)),
+            ("pie-tall-out", plain, "outEnd", 9, (200., 320.)),
+            ("pie-small-out", plain, "outEnd", 9, (160., 110.)),
+            ("ring-none", plain, "", 9, (360., 220.)),
+            ("ring-9", plain, "", 9, (360., 220.)),
+        ] {
+            let mut chart = base("One", &names, &[5., 7., 4., 9.]);
+            chart.legend = Some("b".into());
+            let ring = name.starts_with("ring");
+            chart.plots[0].kind = if ring { ChartKind::Doughnut } else { ChartKind::Pie };
+            chart.plots[0].hole = 0.75;
+            let labelled = !name.ends_with("none");
+            chart.plots[0].series[0].labels = labelled.then(|| calc_host::ChartLabels {
+                value: !name.contains("names"), category: name.contains("names"), position: (!ring).then(|| position.to_owned()),
+                text: calc_host::chart::ChartTextStyle { size: Some(size * 100), ..Default::default() }, ..Default::default()
+            });
+            let svg = chart_svg(&chart, width * PIXELS, height * PIXELS);
+            let places = places(&chart, width * PIXELS, height * PIXELS, false);
+            check(name.into(), places["plot"], &told(name, "inside").unwrap(), 1.5);
+            for point in 0..if labelled { 4 } else { 0 } {
+                let label = svg.split("<text ").find(|tag| tag.starts_with("data-dnacalc=\"chart-data-label\"") && tag.contains(&format!("data-point=\"{point}\""))).unwrap();
+                let (x, y) = (attribute(label, "x"), attribute(label, "y"));
+                let pixels = f64::from(size) * PIXELS;
+                let words = label.split("</text>").next().unwrap().split_once('>').unwrap().1;
+                let words = words.split('<').map(|part| part.rsplit('>').next().unwrap()).filter(|part| !part.is_empty()).collect::<Vec<_>>().join("\n");
+                let (half_width, half_height) = half_box(&words, pixels);
+                let middle = y - pixels * 0.34;
+                let told = told(name, &format!("label 1.{}", point + 1)).unwrap();
+                check(format!("{name} {words:?}"), [x - half_width, middle - half_height, 2. * half_width, 2. * half_height], &told[..4], 4.5);
+            }
+        }
+        let mut wrong_lines = Vec::new();
+        let words = "Habitat retention by category for all sites on and off the river in the northern region this year and last year";
+        for length in [30, 45, 60, 75, 108] {
+            for width in [240., 360.] {
+                let name = format!("title-{length}-{width}");
+                let chart = base(&words[..length], &plain, &[5., 7., 4., 9.]);
+                let places = places(&chart, width * PIXELS, 220. * PIXELS, false);
+                let (told, inside) = (told(&name, "title").unwrap(), told(&name, "inside").unwrap());
+                let rows = |high: f64| ((high - 3.) / 17.09).round();
+                if rows(places["title"][3] / PIXELS) != rows(told[3]) {
+                    wrong_lines.push(format!("{name}: {:?}, Excel {told:?}", places["title"]));
+                }
+                assert!((places["plot-inside"][1] / PIXELS - 4. - inside[1]).abs() < 1., "{name}: {:?}", places["plot-inside"]);
+            }
+        }
+        let names = [
+            "Length retained", "Length proposed for enhancement", "On-site and off-site length lost", "Length", "Unbreakablelongcategoryname", "Units",
+            "Total on-site", "Net change", "Hedges", "Rivers and lakes", "Trees", "Other",
+        ];
+        for count in [3, 5, 8, 12] {
+            for width in [180., 260., 360., 540.] {
+                let name = format!("names-{count}-{width}");
+                let chart = base("One", &names[..count], &(0..count).map(|at| (at % 5 + 2) as f64).collect::<Vec<_>>());
+                let svg = chart_svg(&chart, width * PIXELS, 220. * PIXELS);
+                let places = places(&chart, width * PIXELS, 220. * PIXELS, false);
+                check(name.clone(), places["plot-inside"], &told(&name, "inside").unwrap(), 7.5);
+                let turn = if count == 3 && width > 200. { None } else if (count, width) == (12, 180.) { Some("rotate(-90 ") } else { Some("rotate(-45 ") };
+                assert_eq!(svg.matches(turn.unwrap_or("rotate(")).count(), turn.map_or(0, |_| count), "{name}");
+                assert_eq!(svg.contains("Length proposed for\u{2026}<"), turn.is_some(), "{name}");
+                assert_eq!(svg.contains(">On-site and off-site length lost<"), (count, width) != (12, 180.) && turn.is_some() || width == 540., "{name}");
+            }
+        }
+        for width in [180., 360.] {
+            let name = format!("names-bar-{width}");
+            let mut chart = base("One", &names, &(0..12).map(|at| (at % 5 + 2) as f64).collect::<Vec<_>>());
+            chart.plots[0].kind = ChartKind::Bar;
+            let svg = chart_svg(&chart, width * PIXELS, 260. * PIXELS);
+            let places = places(&chart, width * PIXELS, 260. * PIXELS, false);
+            check(name.clone(), places["plot-inside"], &told(&name, "inside").unwrap(), 8.);
+            assert_eq!(svg.contains(">Length proposed\u{2026}<"), width == 180., "{name}");
+        }
+        wrong.extend(wrong_lines);
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
     /// A label shows the text of its cell before its other parts, and its key before its text.
