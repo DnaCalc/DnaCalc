@@ -257,6 +257,26 @@ pub(crate) fn merge_blocks(extent: GridArea, merge: GridArea) -> bool {
     extent.first() != extent.last() && meets(extent, merge)
 }
 
+/// Whether something that is no array stands in `extent`, which the array formula at `anchor` would fill: a cell with
+/// an input that is not `cleared`, a merge, a pivot table, or a part of the sheet that is not loaded. An array formula
+/// in a table fills nothing.
+pub(crate) fn stands_in(
+    state: &crate::EngineState,
+    inputs: &calc_doc_model::ModelRoot,
+    anchor: CellKey,
+    extent: GridArea,
+    cleared: impl Fn(CellKey) -> bool,
+) -> bool {
+    let definitions = inputs.definitions();
+    definitions.pivots().tables().any(|table| table.area.intersection(extent).is_some())
+        || inputs.cells(extent).into_iter().flatten().any(|(at, _)| at != anchor && !cleared(at))
+        // A formula in a table does not spill (Microsoft's description of #SPILL!, "Table formula"; dc-v3ikr.36).
+        || definitions.tables().iter().any(|table| table.area.contains(anchor))
+        // A merge blocks a spill whether or not its cells hold anything (dc-0hs9q).
+        || merged_areas(state, inputs, extent.sheet()).iter().any(|merge| merge_blocks(extent, *merge))
+        || definitions.unloaded_in(extent).next().is_some()
+}
+
 /// The merged areas of `sheet`: the authored set, or while the sheet keeps its imported ones,
 /// what the host's facts say.
 pub(crate) fn merged_areas(
