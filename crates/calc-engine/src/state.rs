@@ -482,6 +482,8 @@ pub struct EngineState {
     /// P02 Manual range calculation fulfils its own command but asks the next authorized
     /// calculation that includes these nodes to evaluate them again. This is demand, not an
     /// assertion that the just-published scoped value was computed from changed inputs.
+    /// The results as the sheets show them, kept from one evaluated text to the next: a macro calls Evaluate in a loop.
+    pub(crate) shown_results: std::sync::Mutex<Option<(crate::read::ShownVersion, Arc<crate::read::BoundarySnapshot>)>>,
     pub(crate) range_redemand: BTreeSet<NodeId>,
     /// The anchors of nodes removed since the last publication, whose results it removes.
     pub(crate) retired: BTreeSet<CellKey>,
@@ -835,6 +837,7 @@ impl EngineState {
             + 1
     }
     pub(crate) fn advance_view(&mut self) {
+        *self.shown_results.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         self.generation = self
             .view_sequence
             .fetch_update(
@@ -878,6 +881,7 @@ impl EngineState {
             bindings: self.bindings.clone(),
             results: self.results.clone(),
             pending: self.pending.clone(),
+            shown_results: std::sync::Mutex::new(None),
             range_redemand: self.range_redemand.clone(),
             retired: self.retired.clone(),
             last_tick: self.last_tick,
@@ -1089,6 +1093,7 @@ impl EngineState {
             bindings: Bindings::default(),
             results: Results::default(),
             pending: BTreeSet::new(),
+            shown_results: std::sync::Mutex::new(None),
             range_redemand: BTreeSet::new(),
             retired: BTreeSet::new(),
             last_tick: 0,

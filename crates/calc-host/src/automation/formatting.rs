@@ -438,8 +438,7 @@ impl WorkbookAutomation {
             let axis = hidden_axis(area, view, "get")?;
             let (first, _) = axis_span(area, axis);
             // Excel reads the visibility of the first band in a mixed range.
-            let layouts = meta.model.definitions().visible_axis_layouts();
-            Ok(AutoValue::Bool(layouts.get(area.sheet(), axis, first).hidden()))
+            Ok(AutoValue::Bool(meta.model.definitions().band_hidden(area.sheet(), axis, first)))
         })
     }
 

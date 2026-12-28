@@ -408,9 +408,14 @@ pub(crate) fn follow_asked_formats(host: &HostState, areas: &[GridArea], edits: 
         CellEdit::SetFormat { at, format } => Some((*at, *format)),
         _ => None,
     }).collect();
-    let before: std::collections::HashSet<StyleRun> = host.styles().runs.iter().collect();
-    let changed: Vec<GridArea> = styles.runs.iter().filter(|run| !before.contains(run)).map(|run| run.area)
+    // An edit leaves all but a few of the runs as they are, and each edit of a macro comes by here.
+    let same = host.styles().runs.iter().zip(styles.runs.iter()).take_while(|(old, new)| old == new).count();
+    let before: std::collections::HashSet<StyleRun> = host.styles().runs.iter().skip(same).collect();
+    let changed: Vec<GridArea> = styles.runs.iter().skip(same).filter(|run| !before.contains(run)).map(|run| run.area)
         .chain(points.keys().map(|at| GridArea::cell(*at))).collect();
+    if !tables.iter().any(|table| changed.iter().any(|area| area.intersection(table.area).is_some())) {
+        return Ok(());
+    }
     let normal = Look::of(&styles, 0);
     let (mut next, mut after) = (tables.clone(), StyleTable::clone(&styles));
     for table in &mut next {

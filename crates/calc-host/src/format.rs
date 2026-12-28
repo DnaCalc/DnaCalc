@@ -1722,16 +1722,23 @@ pub(crate) fn regions_after(
 ) -> Vec<calc_doc_model::StyleRun> {
     use calc_doc_model::{StyleRun, StyleRuns};
     let mut layers = Vec::new();
+    // The file's cells are where they were before the session's edits: no more rows above than were inserted since, and no
+    // more below than were deleted.
+    let own = || host.axis_edits.iter().filter(|edit| edit.sheet() == area.sheet());
+    let moved = own().next().is_some();
+    let rows = |change| own().filter(|edit| edit.axis() == calc_doc_model::Axis::Rows && edit.change() == change).map(|edit| edit.count()).fold(0, u32::saturating_add);
+    let rows = (
+        area.first().row().saturating_sub(rows(calc_doc_model::AxisChange::Insert)).max(1),
+        area.last().row().saturating_add(rows(calc_doc_model::AxisChange::Delete)).min(calc_value::MAX_ROWS),
+    );
     if let Some(sheet) = host.loaded().sheet(area.sheet()) {
         layers.extend(sheet.default_styles());
         // One record per cell is how a file holds a formatted rectangle: join them into
         // rectangles before the region search, whose cost grows with its sources (dc-0f1k.11.3).
         layers.extend(StyleRuns::coalesced_cells(
             area.sheet(),
-            sheet.explicit_styles().filter(|&(r, c, format)| {
-                format != sheet.default_style(r, c)
-                    && (!host.axis_edits.is_empty()
-                        || area.contains(CellKey::new(area.sheet(), r, c).unwrap()))
+            sheet.explicit_styles_in_rows(rows.0, rows.1).filter(|&(r, c, format)| {
+                (moved || (area.first().column()..=area.last().column()).contains(&c)) && format != sheet.default_style(r, c)
             }),
         ));
     }

@@ -999,6 +999,18 @@ impl BoundarySnapshot {
         snapshot
     }
 
+    /// What the sheets show for all formulas. It is made once for each state of the results.
+    pub(crate) fn shown(state: &EngineState, inputs: &ModelRoot) -> Arc<Self> {
+        let version = ShownVersion { results: ObservationVersion::of(state), inputs: inputs.revision(), formulas: state.nodes.len() };
+        let mut held = state.shown_results.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((_, snapshot)) = held.as_ref().filter(|(made, _)| *made == version) {
+            return Arc::clone(snapshot);
+        }
+        let snapshot = Arc::new(Self::capture(state, inputs, &crate::CalcScope::Range(Vec::new()), &BTreeSet::new()));
+        *held = Some((version, Arc::clone(&snapshot)));
+        snapshot
+    }
+
     fn add_published(
         &mut self,
         state: &EngineState,
@@ -3293,6 +3305,14 @@ fn literal_value(input: &CellInput) -> Option<CalcValue> {
         CellInput::Error(code) => Some(CalcValue::error(*code)),
         CellInput::Formula(_) => None,
     }
+}
+
+/// The state of the results that [`BoundarySnapshot::shown`] was made for.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ShownVersion {
+    results: ObservationVersion,
+    inputs: calc_doc_model::AuthoredRevision,
+    formulas: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

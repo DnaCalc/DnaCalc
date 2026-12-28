@@ -27336,7 +27336,8 @@ fn dc_3zb90_formats_made_one_by_one_share_their_records() {
     assert_eq!(size(&table), (held.0 + 1, held.1, held.2));
 
     // The same font once more, from the file: a cell with it keeps to its own.
-    table.fonts.push(table.fonts[0].clone());
+    let font = table.fonts[0].clone();
+    table.fonts.push(font);
     let format = calc_doc_model::CellFormat { font_id: Some(table.fonts.len() as u32 - 1), ..table.cell_formats[0].clone() };
     table.cell_formats.push(format);
     let other = table.cell_formats.len() as u32 - 1;
