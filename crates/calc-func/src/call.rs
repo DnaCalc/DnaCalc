@@ -1391,6 +1391,8 @@ impl FunctionCallTarget<'_> {
         if !arguments.iter().all(ordinary) {
             return None;
         }
+        let _answering = AnsweringAs::mode(mode);
+        let _running = Running::entry(self.entry.id);
         let status = crate::FloatStatus::default();
         let mut services = EvalServices::new(mode).with_float_status(&status);
         let value = match *arguments {
@@ -1486,7 +1488,15 @@ mod tests {
             f64::MIN_POSITIVE / 2.0, f64::EPSILON, 1.0 + f64::EPSILON, 9_007_199_254_740_993.0,
         ];
         numbers.extend(numbers.clone().iter().map(|n| -n));
-        let mode = NumericMode::Fast;
+        // LN of the first and EXP of the second have another last bit on Intel's processors than on AMD's.
+        numbers.extend([0x420b_e30a_078f_ed72, 0x4004_392a_8b7a_0e81].map(f64::from_bits));
+        let models = [crate::value::ProcessorModel::Intel, crate::value::ProcessorModel::Amd].map(NumericMode::Model);
+        for mode in models.into_iter().chain([NumericMode::Fast]) {
+            numbers_have_the_kernels_answer(&numbers, mode);
+        }
+    }
+
+    fn numbers_have_the_kernels_answer(numbers: &[f64], mode: NumericMode) {
         let mut direct = 0;
         let operators = calc_catalogue::operators::arithmetic::ENTRIES.iter().map(|entry| entry.id);
         let operators = operators.map(|id| crate::catalogue::catalogue().resolve(id).expect("an operator"));
