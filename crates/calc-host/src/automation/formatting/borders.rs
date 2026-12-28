@@ -400,7 +400,12 @@ impl WorkbookAutomation {
         let ObjectKey::RangeEdge { edge: index, .. } = target.key else {
             return Err(geometry::type_mismatch());
         };
-        let change = border_change(call)?;
+        let mut change = border_change(call)?;
+        if index == 0 && change.drawn_only {
+            // All borders of a range together lose their lines by an index of none or -1; one of them keeps its line
+            // (Excel 16.0.20729).
+            change = EdgeChange { line: Some(EdgeLine::None), ..EdgeChange::default() };
+        }
         if change == EdgeChange::default() {
             // It draws no line where there is none (Excel 16.0.20729).
             return Ok(AutoValue::Empty);

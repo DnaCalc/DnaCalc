@@ -1271,6 +1271,23 @@ fn a_format_adds_the_pages_that_it_adds_in_excel() {
     assert_eq!(breaks(&own), breaks(include_str!("fixtures/print-extent/excel.tsv")));
 }
 
+/// What a fill, a font, borders and a tab take as a color: numbers, texts, True, and numbers outside the range, with
+/// Excel's 84 answers of 28 December 2026 (16.0.20729).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn colors_take_what_they_take_in_excel() {
+    let source = include_str!("fixtures/colors/Colors.bas").replace("Workbooks.Add(xlWBATWorksheet)", "ThisWorkbook").replace("B.Close False", "");
+    let (questions, _) = source.split_once("Dim F As Integer").unwrap();
+    let source = format!("{questions}ThisWorkbook.Worksheets(1).Range(\"A1\").Value = Out\nEnd Sub\n");
+    let (mut session, owner) = project_with(&source, calc_macro_security::VbaPolicy::Guarded, backends()[0]);
+    let run = owner.run_procedure(&mut session, "Module1.AskColors", &[]);
+    assert_eq!(run.outcome, Outcome::Success(ProcedureResult::Empty), "{run:?}");
+    let Some(calc_host::CellInput::Text(text)) = cell(&session, 1, 1) else { panic!("no answer") };
+    let own = text.text().to_string_lossy().replace("\r\n", "\n");
+    let wrong: Vec<_> = own.lines().zip(include_str!("fixtures/colors/excel.tsv").lines()).filter(|(own, excel)| own != excel).collect();
+    assert!(wrong.is_empty() && own.lines().count() == 84, "ours, then Excel's: {wrong:#?}");
+}
+
 /// Microsoft documents inclusive integer bounds and a Double result for WorksheetFunction.RandBetween.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
