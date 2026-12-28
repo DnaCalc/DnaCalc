@@ -1904,8 +1904,8 @@ fn copy_edits_from(
     });
     let copies = std::cell::RefCell::new(calc_fml::reference::Relocator::default());
     let relocate = |root: &_, formula: &calc_doc_model::FormulaText, source, target| {
-        if sorted && formula.text().utf16_code_units().contains(&u16::from(b'!')) {
-            calc_engine::relocate_formula_sorted(root, formula, source, target)
+        if sorted {
+            calc_engine::relocate_formula_sorted(&mut copies.borrow_mut(), root, formula, source, target)
         } else if transpose {
             calc_engine::relocate_formula_transposed(root, formula, from, source, target)
         } else {
