@@ -59,6 +59,7 @@ impl SheetControls {
             }),
             focused,
             pointer: sheet.pointer,
+            pointer_picture: sheet.pointer_picture.clone(),
             repeat: sheet.repeat.filter(|_| focused),
             copied: self.copied.clone().filter(|_| focused),
         };

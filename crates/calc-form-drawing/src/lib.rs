@@ -17,7 +17,7 @@ use calcforms_pal::Color;
 use calcforms_pal::accessibility::AccessibilitySnapshot;
 use calcforms_pal::picture::Picture;
 use calcforms_pal::scene::{
-    Affine, CaretTable, EdgeBorder, EdgeEffect, FontFace, NodeId, Paint, Prim, PrimSink, RectF, RunMetrics, Scene, Stroke, TextAlign,
+    Affine, CaretTable, EdgeBorder, EdgeEffect, FontFace, ImageHandle, NodeId, Paint, Prim, PrimSink, RectF, RunMetrics, Scene, Stroke, TextAlign,
     TextKey, TextRun, TextShaper, render_full, text_run_id,
 };
 use serde_json::{Value, json};
@@ -80,6 +80,17 @@ pub fn pictures(scene: &Scene) -> Vec<Arc<Picture>> {
 pub fn data_url(picture: &Picture) -> String {
     let bytes = base64::engine::general_purpose::STANDARD.encode(&picture.bytes);
     format!("data:{};base64,{bytes}", picture.mime().unwrap_or_default())
+}
+
+/// The CSS cursor for the kept picture `number`, as Windows makes a mouse pointer of it: the point of a cursor file is
+/// where the file says, that of any other picture in its middle.
+pub fn cursor(number: u64) -> Option<String> {
+    let picture = Picture::of(ImageHandle(number)).filter(|picture| picture.mime().is_some())?;
+    let [x, y] = match picture.bytes[..] {
+        [0, 0, 2, 0, _, _, _, _, _, _, x, high_x, y, high_y, ..] => [u16::from_le_bytes([x, high_x]), u16::from_le_bytes([y, high_y])],
+        _ => [picture.width, picture.height].map(|points| (points / 0.75 / 2.) as u16),
+    };
+    Some(format!("url(\"{}\") {x} {y}, default", data_url(&picture)))
 }
 
 struct List<'a> {
@@ -352,6 +363,22 @@ impl TextShaper for PageLetters {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_becomes_a_mouse_pointer_with_its_point() {
+        let file = |kind: u8| [&[0, 0, kind, 0, 1, 0, 16, 32, 0, 0, 3, 0, 4, 1], &[0; 8][..]].concat();
+        let point = |bytes: &[u8]| {
+            let (handle, _) = Picture::keep(bytes).unwrap();
+            let cursor = cursor(handle.0).unwrap();
+            let (address, point) = cursor.split_once("\") ").unwrap();
+            assert!(address.starts_with("url(\"data:image/"), "{address}");
+            point.to_owned()
+        };
+        assert_eq!(point(&file(2)), "3 260, default");
+        // An icon has the number of its planes and of its bits there.
+        assert_eq!(point(&file(1)), "8 16, default");
+        assert_eq!(cursor(12345), None);
+    }
 
     #[test]
     fn text_is_measured_with_the_letters_of_its_face_and_style() {

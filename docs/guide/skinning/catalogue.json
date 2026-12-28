@@ -1097,7 +1097,7 @@
     {"args":{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"},"does":"Puts the view with the given id on the stage. This is how a custom view is shown.","id":"view.show","label":"Show a view"},
     {"args":null,"chords":[{"chord":"Alt+Shift+F11","layer":"view","when":"!editing && !mode:key-tips"}],"does":"Opens the Workshop over the window: what the person writes macros, .NET, Python, Java and JavaScript add-ins in, and their projects.","enabled_when":"!editing && !mode:key-tips","id":"workshop.open","label":"Workshop: editors for macros, Python and add-in projects"}
   ],
-  "contract": "1.115",
+  "contract": "1.116",
   "examples": [
     {"file":"examples/calm-review.dnaskin.json","schema":"dna.skin/1"},
     {"file":"examples/classic-and-app.dnaarrangement.json","schema":"dna.arrangement/1"},
