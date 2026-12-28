@@ -97,7 +97,7 @@ struct Local {
 static PREVIEW: Own = Own::drawn(|session| {
     let text = dialog::read(session, |state| whole(session, state)).unwrap_or_default();
     let mut piece = Piece::default();
-    let top = piece.text("heading", "This is everything that will be sent to dnacalc.com:", 0., 0., true, WIDTH).place.h + 3.;
+    let top = piece.text("heading", &format!("This is everything that will be sent to {}:", report::receiver()), 0., 0., true, WIDTH).place.h + 3.;
     let sent = piece.put("text", Control::Text { lines: true, secret: false, locked: true, most: 0 }, 0., top, WIDTH, HEIGHT);
     sent.value = dna_forms::Value::Text(text);
     sent.marks = vec![("data-dnacalc".into(), "report-text".into()), ("aria-label".into(), "Everything that will be sent".into())];
@@ -116,6 +116,7 @@ fn plausible(email: &str) -> bool {
 
 /// Opens the box on what was met.
 pub fn open(session: Session, about: About) -> Result<(), String> {
+    report::ADDRESS.ok_or(report::NOWHERE)?;
     session.local::<Local>().next.set(Some(about));
     dialog::open_with_target(session, &FAMILY, || Target::sheet(session))
 }

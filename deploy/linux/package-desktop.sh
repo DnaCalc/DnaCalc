@@ -14,6 +14,8 @@ root=$(cd "$here/../.." && pwd)
 cd "$root"
 . "$here/common.sh"
 out=${1:-target/linux-packages}
+# A fork needs a name, updates and folders of its own (crates/calc-identity).
+cargo xtask package identity
 mkdir -p "$out"
 out=$(realpath "$out")
 target=x86_64-unknown-linux-gnu

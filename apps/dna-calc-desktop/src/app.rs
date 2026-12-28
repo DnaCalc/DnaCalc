@@ -1086,7 +1086,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         if crate::embedded::has_page()
             && calc_platform_desktop::dialogs::message(
                 std::ptr::null_mut(),
-                "DNA Calc",
+                calc_identity::THIS.name,
                 &format!(
                     "{text}
 
@@ -1103,7 +1103,7 @@ Open the download page now?"
     // Per-monitor awareness: the page renders at the display's real scale.
     #[cfg(windows)]
     calc_platform_desktop::per_monitor_dpi_aware();
-    let shell = Rc::new(Shell::new("DNA Calc")?);
+    let shell = Rc::new(Shell::new(calc_identity::THIS.name)?);
     let frame = shell.workbook_hwnd();
     #[cfg(windows)]
     shell.start_with(window::start_look());

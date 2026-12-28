@@ -95,11 +95,13 @@ fn options(session: Session) -> Vec<(&'static str, &'static str, &'static str)> 
         "Workshop…",
         "What you write macros, Python and add-ins in, and how to connect it",
     ));
-    found.push((
-        dna_kit::dialogs::report::OPEN,
-        "Tell us what's missing…",
-        "Send us a short report. You see all of it before it goes",
-    ));
+    if dna_kit::report::ADDRESS.is_some() {
+        found.push((
+            dna_kit::dialogs::report::OPEN,
+            "Tell us what's missing…",
+            "Send us a short report. You see all of it before it goes",
+        ));
+    }
     if update::offered(session) {
         found.push((
             update::OPEN,

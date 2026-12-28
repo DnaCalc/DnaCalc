@@ -1315,7 +1315,7 @@ pub fn workbook(
             on:keydown=workbook_key on:keyup=key_let_go>
             <header class="dna-book-mast">
                 <span class="dna-fe-mark" aria-hidden="true"><i></i><i></i></span>
-                <strong>"DNA Calc"</strong>
+                <strong>{calc_identity::THIS.name}</strong>
                 <span class="dna-book-title">{move || session.summary().map(|book| book.name).unwrap_or_default()}</span>
                 <span class="dna-book-state">{move || session.summary().map(|book| if book.capabilities.read_only { "Read-only" } else if book.edited { "Edited" } else if book.layout_edited { "Layout edited" } else { "Unchanged" }).unwrap_or("")}</span>
                 {move || (!own_chrome.get()).then(|| view! { <i class="dna-book-divider" aria-hidden="true"></i> })}

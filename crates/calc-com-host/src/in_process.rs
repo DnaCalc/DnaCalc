@@ -131,8 +131,8 @@ pub fn library_path() -> Result<PathBuf, String> {
 fn type_library() -> PathBuf {
     let named = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
     let settings = named("DNACALC_SETTINGS_DIR")
-        .or_else(|| named("LOCALAPPDATA").map(|folder| folder.join("DnaCalc")))
-        .unwrap_or_else(|| std::env::temp_dir().join("DnaCalc"));
+        .or_else(|| named("LOCALAPPDATA").map(|folder| folder.join(calc_identity::THIS.windows_folder)))
+        .unwrap_or_else(|| std::env::temp_dir().join(calc_identity::THIS.windows_folder));
     registration::folder(&settings).join(TYPELIB_FILE)
 }
 

@@ -360,13 +360,17 @@ fn an_exchange_that_is_cut_off_is_settled_at_the_next_start() {
     }
 }
 
-/// A program that runs, as `name` in the installation.
+/// A program that runs under any name. `sleep` is none where one program is all of coreutils and goes by its name.
+#[cfg(unix)]
+const ANY_NAME: &str = "/bin/sh";
+
+/// A program that runs, as `name` in the installation, until it is killed or let go: it waits for a line.
 #[cfg(unix)]
 fn runs_from(it: &Try, name: &str) -> std::process::Child {
     let program = it.installed(name);
     fs::create_dir_all(program.parent().unwrap()).unwrap();
-    fs::copy("/bin/sleep", &program).unwrap();
-    std::process::Command::new(program).arg("60").spawn().unwrap()
+    fs::copy(ANY_NAME, &program).unwrap();
+    Command::new(program).args(["-c", "read line"]).stdin(Stdio::piped()).spawn().unwrap()
 }
 
 /// Native-only: CalcVBA's service runs on after its last use. It is put aside, and goes once it has ended.
@@ -396,7 +400,7 @@ fn a_helper_that_runs_is_put_aside() {
 fn an_open_program_in_a_folder_keeps_the_whole_folder() {
     let mut it = Try::new("inner");
     let mut editor = runs_from(&it, "DnaKode/DnaKode.IDE.exe");
-    let same = fs::read("/bin/sleep").unwrap();
+    let same = fs::read(ANY_NAME).unwrap();
     let publish = |it: &mut Try, library: &str| {
         it.publish(&[("dna-calc", bulk("new program")), ("XLCALL32.DLL", bulk("new library")), ("DnaKode/DnaKode.IDE.exe", same.clone()), ("DnaKode/Tool.dll", bulk(library))]);
         let place = it.place(1);

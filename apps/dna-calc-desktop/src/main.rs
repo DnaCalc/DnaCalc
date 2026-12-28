@@ -202,7 +202,7 @@ fn run() -> Result<(), String> {
     if xlls.is_empty() && workbook.is_none() {
         return Err("provide --xll PATH or --workbook PATH".into());
     }
-    let shell = Shell::new("DNA Calc")?;
+    let shell = Shell::new(calc_identity::THIS.name)?;
     if let Some(path) = ready {
         std::fs::write(path, "ready").map_err(|e| e.to_string())?;
     }
@@ -364,7 +364,7 @@ fn main() -> std::process::ExitCode {
                 {
                     calc_platform_desktop::dialogs::message(
                         std::ptr::null_mut(),
-                        "DNA Calc",
+                        calc_identity::THIS.name,
                         &why,
                         calc_platform_desktop::dialogs::Buttons::Ok,
                         true,
@@ -401,7 +401,7 @@ fn main() -> std::process::ExitCode {
                 // Started from the desktop's menu, the program has no terminal to say it in.
                 if embedded::has_page() && !std::io::IsTerminal::is_terminal(&std::io::stderr()) {
                     use calc_platform_desktop::dialogs::{Buttons, message};
-                    message(std::ptr::null_mut(), "DNA Calc", &why, Buttons::Ok, true);
+                    message(std::ptr::null_mut(), calc_identity::THIS.name, &why, Buttons::Ok, true);
                 }
                 std::process::ExitCode::FAILURE
             }

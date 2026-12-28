@@ -368,11 +368,13 @@ impl MacroCard {
                             };
                             view! {
                                 <p data-dnacalc="macro-missing">{says}" "
-                                    <button type="button" data-dnacalc="macro-report" on:click=move |_| {
-                                        if let Err(why) = dna_kit::dialogs::report::open(session, about.clone()) {
-                                            session.say(why);
-                                        }
-                                    }>"Tell us about this…"</button>
+                                    {dna_kit::report::ADDRESS.map(|_| view! {
+                                        <button type="button" data-dnacalc="macro-report" on:click=move |_| {
+                                            if let Err(why) = dna_kit::dialogs::report::open(session, about.clone()) {
+                                                session.say(why);
+                                            }
+                                        }>"Tell us about this…"</button>
+                                    })}
                                 </p>
                             }
                         });
