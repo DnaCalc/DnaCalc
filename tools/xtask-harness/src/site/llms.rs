@@ -243,6 +243,8 @@ impl Served {
         if !self.paths.contains(&path) {
             failures.push(format!("{page}: link {link:?} has no served target"));
         } else if !fragment.is_empty()
+            // The Formula Explorer reads the formula it opens from here: no place in its page.
+            && !(path == "/onecalc/" && fragment.starts_with("f="))
             && !self.text.get(&path).is_some_and(|html| {
                 tags(html).any(|tag| {
                     attribute(tag, "id") == Some(fragment)
@@ -383,7 +385,7 @@ mod tests {
             ("/onecalc/", r#"<h2 id="embedding">Embed</h2>"#),
             ("/guide/index.html", &guide),
             ("/guide/", r#"<h2 id="steps">Steps</h2>"#),
-            ("/guide/index.md", "[Embed](../onecalc/#embedding), [Steps](#steps)"),
+            ("/guide/index.md", "[Embed](../onecalc/#embedding), [Steps](#steps), [Try](/onecalc/#f=%3DPI%28%29)"),
             ("/assets/0123456789abcdef/calc/office-frame.html", "<title>Task pane</title>"),
         ];
         let verify = |bad_path, replacement| {

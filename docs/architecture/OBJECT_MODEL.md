@@ -1558,6 +1558,15 @@ still differs, which is `CallByName` with an empty name.
   `Top` and `Height`, when rows are inserted, deleted or sized. `Shape.Placement` reads and sets it. A new control moves with
   its cells and keeps its size (`xlMove`), as the files of Excel say.
 - `horizontalDpi` and `verticalDpi` may be 0 in a page setup, as in one workbook of six.
+- Excel 2007 says only in the sheet's legacy drawing where an ActiveX control or an embedded object stands, what it looks
+  like, whether it prints and which cells go with it. Such controls work and are saved there. `AutoLoad` has no place in
+  that file, and a save that would need it is refused.
+- A copy down to the last row of the sheet takes the cells that are used. Rows that are only hidden or of another height
+  don't count for it.
+- `Top`, `Left`, `Height` and `TopLeftCell` of a shape, picture or control of the file go by its cells once rows or columns
+  were inserted, deleted or sized, and also where the file's own transform names another place than its cells. Still open:
+  the `Top` of a running ActiveX control after rows went in above it, and the place that is saved of one that code moved
+  before they did.
 
 ## 11. Open items
 

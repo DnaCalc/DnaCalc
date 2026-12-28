@@ -253,7 +253,8 @@ first uses it.
   Firefox), and the tests on Linux (a WSL clone of the pushed commit; WSL is offline and builds
   from `~/cargo-vendor`).
 - **GitHub's hosted machines** (owner, 2026-12-28: "Please make maximal use of this facility to do the testing on Windows,
-  Linux and on Mac"): `every-system`, `mac-numerics` and `dotnet-for-add-ins` run DNA Calc on real Windows, Linux and Mac machines.
+  Linux and on Mac"): `every-system` (every night), `program`, `mac-numerics` and `dotnet-for-add-ins` run DNA Calc
+  on real Windows, Linux and Mac machines.
   This replaces the ruling of 2026-10-20 that GitHub's machines stay unused. Read `docs/maintenance/EVERY_SYSTEM.md` first: runs are public,
   use no secrets and only the free standard machines, and never start on a push or a pull request. The old `ci` workflow
   stays disabled: do not enable or dispatch it.

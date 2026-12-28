@@ -6357,6 +6357,99 @@ End Sub
     assert_eq!(run(&project, &mut again, "Now"), changed);
 }
 
+/// `workbook` of [`workbook_with_controls`] as Excel 2007 writes it: only the legacy drawing says where the controls stand
+/// and which cells go with them.
+#[cfg(not(target_arch = "wasm32"))]
+fn as_excel_2007(workbook: &[u8]) -> Vec<u8> {
+    use support::d1::{part_text, replace_part};
+    let cut = |text: &str, from: &str, to: &str| {
+        let mut parts = text.split(from);
+        let first = parts.next().unwrap().to_owned();
+        parts.fold(first, |kept, part| kept + part.split_once(to).unwrap().1)
+    };
+    let sheet = part_text(workbook, "xl/worksheets/sheet1.xml");
+    let mut legacy = part_text(workbook, "xl/drawings/vmlDrawing1.vml");
+    for control in sheet.split("<control ").skip(1) {
+        let of = |name: &str| Some(control.split_once(&format!("{name}=\""))?.1.split_once('"')?.0.to_owned());
+        let shape = format!("o:spid=\"_x0000_s{}\"", of("shapeId").unwrap());
+        let (before, own) = legacy.split_once(&shape).unwrap();
+        let cells = [("FmlaLink", of("linkedCell")), ("FmlaRange", of("listFillRange"))]
+            .map(|(name, cells)| cells.map_or_else(String::new, |cells| format!("<x:{name}>{cells}</x:{name}>")))
+            .concat();
+        legacy = format!("{before}{shape}{}", own.replacen("</x:ClientData>", &format!("{cells}</x:ClientData>"), 1));
+    }
+    let drawing = part_text(workbook, "xl/drawings/drawing1.xml");
+    let workbook = replace_part(workbook, "xl/worksheets/sheet1.xml", cut(&sheet, "<controlPr", "</controlPr>").as_bytes());
+    let workbook = replace_part(&workbook, "xl/drawings/vmlDrawing1.vml", legacy.as_bytes());
+    replace_part(&workbook, "xl/drawings/drawing1.xml", cut(&drawing, "<xdr:twoCellAnchor", "</xdr:twoCellAnchor>").as_bytes())
+}
+
+/// A sheet's controls in a file that Excel 2007 wrote: they stand on the sheet, run, and what macros change of them is in
+/// the saved file, also after a row is inserted (dc-3zb90).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn controls_of_an_excel_2007_file_work_and_are_saved() {
+    use calc_host_vba::{Outcome, ProcedureResult};
+    const SHEET: &str = "Option Explicit\nPrivate Sub Go_Click()\n    Me.Range(\"A1\").Value = Me.Range(\"A1\").Value + 1\nEnd Sub\n";
+    const API: &str = r#"
+Option Explicit
+Public Sub Change()
+    Sheet1.Go.Value = True
+    With Sheet1.OLEObjects("Flag")
+        .LinkedCell = "C4": .PrintObject = False
+    End With
+    Sheet1.OLEObjects("Pick").ListFillRange = "D1:D2"
+    Sheet1.Rows(1).Insert
+    Sheet1.Flag.Value = True
+End Sub
+Public Function Now() As String
+    Dim Item As OLEObject
+    For Each Item In Sheet1.OLEObjects
+        Now = Now & Item.Name & " "
+        If Item.Name <> "Go" Then Now = Now & Item.LinkedCell
+        Now = Now & " " & Item.PrintObject & " " & Item.TopLeftCell.Address(0, 0) & " " & Item.Left & "|"
+    Next
+    Now = Now & Sheet1.Pick.ListFillRange & " " & Sheet1.Pick.ListCount & "|" & Sheet1.Flag.Value & "|" & Sheet1.Range("A2").Value & "|" & Sheet1.Shapes.Count
+End Function
+"#;
+    let cells = concat!(
+        r#"<row r="1"><c r="D1" t="inlineStr"><is><t>apple</t></is></c></row>"#,
+        r#"<row r="2"><c r="D2" t="inlineStr"><is><t>pear</t></is></c></row><row r="3"><c r="D3" t="inlineStr"><is><t>fig</t></is></c></row>"#,
+    );
+    let bytes = as_excel_2007(&workbook_with_controls(SHEET, API, cells, &[
+        ("Go", "D7053240-CE69-11CD-A777-00DD01143C57", &[], ""),
+        ("Flag", "8BD21D40-EC42-11CE-9E0D-00AA006002F3", &[], r#"linkedCell="C1""#),
+        ("Pick", "8BD21D30-EC42-11CE-9E0D-00AA006002F3", &[], r#"listFillRange="Controls!D1:D3""#),
+    ]));
+    let grant = calc_host_vba::ProjectGrant::trust_all("authored controls", calc_macro_security::VbaPolicy::Guarded);
+    let name = "Controls.xlsm";
+    let runtime = calc_host::automation::HostRuntime::new();
+    let told = |bytes: &[u8], entries: &[&str]| {
+        let mut session = opened(bytes, name);
+        let placement = calc_host_vba::Placement::new_book_in(&runtime).with_context(calc_vba::LoadContext::default());
+        let project = calc_host_vba::open_file_project(&placement, &grant, &mut session, name, 1_000_000, None).unwrap().unwrap();
+        let mut told = Vec::new();
+        for entry in entries {
+            told.push(match project.run_procedure(&mut session, &format!("Api.{entry}"), &[]).outcome {
+                Outcome::Success(ProcedureResult::Text(text)) => text,
+                Outcome::Success(_) => String::new(),
+                other => format!("{other:?}"),
+            });
+        }
+        let mut saved = Vec::new();
+        session.save(&Default::default(), &mut saved).unwrap();
+        (told, saved)
+    };
+    let changed = "Go  True B3 48|Flag C5 False B4 48|Pick  True B5 48|D2:D3 2|True|1|3";
+    let (first, saved) = told(&bytes, &["Now", "Change", "Now"]);
+    assert_eq!(first, ["Go  True B2 48|Flag C1 True B3 48|Pick  True B4 48|Controls!D1:D3 3|False||3", "", changed]);
+    assert_eq!(told(&saved, &["Now"]).0, [changed]);
+    let untouched = told(&bytes, &["Now"]).1;
+    for part in ["xl/worksheets/sheet1.xml", "xl/drawings/vmlDrawing1.vml"] {
+        assert_eq!(support::d1::part_text(&untouched, part), support::d1::part_text(&bytes, part), "{part}");
+    }
+}
+
 /// The cells a control is linked to and takes its list from, and whether it prints, set by macro: they work at once, follow
 /// a row that is inserted, and are in the saved file (dc-3zb90).
 #[cfg(not(target_arch = "wasm32"))]

@@ -863,14 +863,14 @@ impl CopySnapshot {
     }
 }
 
-/// The last row and the last column that any worksheet uses, merged cells included; the formats of whole columns count
-/// only with `whole_columns`.
+/// The last row and the last column whose cells any worksheet uses, merged ones included: a hidden row or one of another
+/// height has nothing to copy. The formats of whole columns count only with `whole_columns`.
 fn used_corner(host: &HostState, whole_columns: bool) -> (u32, u32) {
     let mut used = (1, 1);
     for sheet in host.model.sheets() {
         let merged = host.merged_areas(sheet.id()).into_iter()
             .filter(|area| area.last().row() < calc_value::MAX_ROWS && area.last().column() < calc_value::MAX_COLUMNS);
-        for area in merged.chain(host.extent_used(sheet.id(), whole_columns)) {
+        for area in merged.chain(host.extent_used(sheet.id(), whole_columns, false)) {
             used = (used.0.max(area.last().row()), used.1.max(area.last().column()));
         }
     }

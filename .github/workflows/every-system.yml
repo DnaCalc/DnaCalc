@@ -1,11 +1,14 @@
 # DNA Calc on every system: Windows, Linux and Mac, each on Intel or AMD and on ARM, on GitHub's hosted machines, which are
-# free for this public repository (Govert, 2026-12-28). Only started by hand. What it runs is in tools/xtask/src/systems.rs;
+# free for this public repository (Govert, 2026-12-28). Started every night, and by hand. What it runs is in tools/xtask/src/systems.rs;
 # how to start it and read it is in docs/maintenance/EVERY_SYSTEM.md.
 #
 # Only the standard machines, never the larger ones, which cost money. No secrets, nothing is published, and it never runs for
 # a pull request. At most two Macs at once: an account has five, and mac-numerics.yml takes three.
 name: every-system
 on:
+  # Every night at 02:40 in Johannesburg: tests and values. Not the libraries, which change with their releases.
+  schedule:
+    - cron: "40 0 * * *"
   workflow_dispatch:
     inputs:
       parts:
@@ -28,7 +31,7 @@ env:
 jobs:
   tests:
     name: tests, ${{ matrix.machine }}, ${{ matrix.shard }} of 3
-    if: contains(inputs.parts, 'tests')
+    if: contains(inputs.parts || 'tests,values', 'tests')
     strategy:
       fail-fast: false
       matrix:
@@ -79,7 +82,7 @@ jobs:
 
   tests-mac:
     name: tests, ${{ matrix.machine }}, ${{ matrix.shard }} of 3
-    if: contains(inputs.parts, 'tests')
+    if: contains(inputs.parts || 'tests,values', 'tests')
     strategy:
       fail-fast: false
       max-parallel: 2
@@ -92,7 +95,7 @@ jobs:
 
   values:
     name: values, ${{ matrix.machine }}
-    if: contains(inputs.parts, 'values')
+    if: contains(inputs.parts || 'tests,values', 'values')
     strategy:
       fail-fast: false
       matrix:
@@ -124,7 +127,7 @@ jobs:
   # Sometimes no macos-26 is to be had and the job is given up; macos-15 is older and freer. The tests take the newer one.
   values-mac:
     name: values, ${{ matrix.machine }}
-    if: contains(inputs.parts, 'values')
+    if: contains(inputs.parts || 'tests,values', 'values')
     strategy:
       fail-fast: false
       max-parallel: 2
@@ -137,7 +140,7 @@ jobs:
   # The published packages, installed as a person would, with the samples of the release's own commit.
   packages:
     name: the packages of the libraries
-    if: inputs.build && contains(inputs.parts, 'libraries')
+    if: inputs.build && contains(inputs.parts || 'tests,values', 'libraries')
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
@@ -165,7 +168,7 @@ jobs:
   libraries:
     name: libraries, ${{ matrix.machine }}
     needs: packages
-    if: ${{ !cancelled() && needs.packages.result != 'failure' && contains(inputs.parts, 'libraries') }}
+    if: ${{ !cancelled() && needs.packages.result != 'failure' && contains(inputs.parts || 'tests,values', 'libraries') }}
     strategy:
       fail-fast: false
       matrix:

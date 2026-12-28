@@ -238,17 +238,48 @@ pub(crate) fn exchange(place: &Place, release: &Release, patience: &Patience, re
         "exe": release.files.iter().find(|file| file.name == place.exe).map(|file| &file.sha256),
         "files": files.iter().map(|file| json!({ "name": file.name, "had": place.install.join(&file.name).exists() })).collect::<Vec<_>>(),
     });
+    let say = |name: &str, why: io::Error| {
+        let use_ = why.kind() == io::ErrorKind::PermissionDenied || cfg!(windows) && matches!(why.raw_os_error(), Some(32 | 33));
+        if use_ { format!("another program is using {name}") } else { format!("{name}: {why}") }
+    };
+    make_room(place, &files, patience).map_err(|(name, why)| say(name, why))?;
     let result = exchange_files(place, &files, &journal, patience, replace);
     if let Err((name, why)) = result {
         let back = take_back(place, &journal, patience, replace);
-        let use_ = why.kind() == io::ErrorKind::PermissionDenied || cfg!(windows) && matches!(why.raw_os_error(), Some(32 | 33));
-        let mut said = if use_ { format!("another program is using {name}") } else { format!("{name}: {why}") };
+        let mut said = say(name, why);
         if let Err(why) = back {
             said = format!("{said}. The next start puts back the old files ({why})");
         }
         return Err(said);
     }
     let _ = fs::rename(place.state.join(JOURNAL), place.state.join(KEPT));
+    Ok(())
+}
+
+/// The system's own word that DNA Calc itself does not run. The lock files don't show one that another person of this computer
+/// has open, and Windows Server 2025 exchanges a program that runs where earlier ones refuse: libraries that it loads later
+/// would be of the new version.
+fn ended(program: &Path) -> io::Result<()> {
+    if runs(program) { Err(io::ErrorKind::PermissionDenied.into()) } else { Ok(()) }
+}
+
+/// What has to be so before the first file changes: DNA Calc does not run, and no second name is left from an exchange
+/// before, which [`take_back`] would take for the file of this one.
+fn make_room<'a>(place: &Place, files: &[&'a NewFile], patience: &Patience) -> Result<(), (&'a str, io::Error)> {
+    for file in files {
+        let (name, old) = (place.install.join(&file.name), beside(place, &file.name, "old"));
+        let free = patiently(patience.locked, || {
+            if file.name == place.exe {
+                ended(&name)?;
+            }
+            if !name.exists() || !old.exists() {
+                return Ok(());
+            }
+            // Windows keeps the second name of a program that runs. The same file under it does no harm.
+            fs::remove_file(&old).or_else(|why| if sha256_of(&old)? == sha256_of(&name)? { Ok(()) } else { Err(why) })
+        });
+        free.map_err(|why| (file.name.as_str(), why))?;
+    }
     Ok(())
 }
 
@@ -284,7 +315,12 @@ fn exchange_files<'a>(
                     patiently(patience.locked, || fs::copy(&name, &old))?;
                 }
             }
-            patiently(patience.locked, || replace(&new, &name))
+            patiently(patience.locked, || {
+                if file.name == place.exe {
+                    ended(&name)?;
+                }
+                replace(&new, &name)
+            })
         })();
         exchanged.map_err(|why| (file.name.as_str(), why))?;
     }

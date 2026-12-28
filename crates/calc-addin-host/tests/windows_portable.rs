@@ -28,12 +28,12 @@ fn build_addin() -> PathBuf {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let include = manifest.join("../calc-xll-abi/include");
     let source = manifest.join("../calc-xll-host/tests/fixtures/portable_addin.c");
-    // The test executable is target/<profile>/deps/<name>.exe; the shim (xlcall32.dll and its import library) is in
-    // target/<profile>, built because calc-xll-shim is a dependency of this package.
-    let profile = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().to_owned();
+    // The test executable is target/<profile>/deps/<name>.exe; the shim (xlcall32.dll and its import library), built because
+    // calc-xll-shim is a dependency of this package, is beside it, and one folder up only when it was asked for by name.
+    let shim = std::env::current_exe().unwrap().parent().unwrap().to_owned();
     let dir = std::env::temp_dir().join(format!("addin-host-portable-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::copy(profile.join("xlcall32.dll"), dir.join("xlcall32.dll")).expect("the shim xlcall32.dll");
+    std::fs::copy(shim.join("xlcall32.dll"), dir.join("xlcall32.dll")).expect("the shim xlcall32.dll");
     let library = dir.join("portable_addin.xll");
     let script = dir.join("build.cmd");
     std::fs::write(
@@ -45,7 +45,7 @@ fn build_addin() -> PathBuf {
             source.display(),
             dir.display(),
             library.display(),
-            profile.join("xlcall32.dll.lib").display(),
+            shim.join("xlcall32.dll.lib").display(),
         ),
     )
     .unwrap();

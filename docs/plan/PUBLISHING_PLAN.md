@@ -364,7 +364,7 @@ git commit deploy/site/published.json          # release, commit, build.json sha
 
 ## 3. The web update pipeline (push to master → published site, owner approves each time)
 
-CI is disabled and stays disabled, so the pipeline cannot rely on GitHub-hosted jobs firing on
+GitHub's machines test and don't release (`docs/maintenance/EVERY_SYSTEM.md`), so the pipeline cannot rely on GitHub-hosted jobs firing on
 push. Four forms were weighed.
 
 | | A. Owner-run xtask (local) | B. Self-hosted runner on dna-koderbot | C. Owner-signed tag, pulled by koderbot | D. Dispatch-only GitHub job builds, owner publishes |

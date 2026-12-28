@@ -94,6 +94,8 @@ Windows does not let go of a program that runs, and several DNA Calcs can run fr
 - The **new** program finishes the update, started from there. That it runs at all is the first proof that it can.
 - It waits until nobody runs from the installation. A DNA Calc that is started just then leaves the name of its file
   and ends; the new one opens it.
+- Then it asks the system itself whether the program still runs from there, as another person of the same computer may have it open,
+  which no lock shows. Windows cannot be left to refuse: Windows Server 2025 exchanges a program that runs.
 - It puts the new files beside the old ones, checks them, and keeps the old ones under a second name. Then it exchanges one file
   after the other, each in one step of the file system, the program itself last. At every moment there is a whole program to start.
 - An editor that came with DNA Calc, in a folder of its own (`DnaKode`), may be open. **Restart now** then asks the person to close it, if the
