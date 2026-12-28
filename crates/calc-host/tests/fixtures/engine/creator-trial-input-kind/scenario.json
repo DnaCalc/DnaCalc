@@ -1,0 +1,52 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-trial-input-kind",
+  "shape": [
+    "trial"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/",
+    "section": "What-if tables",
+    "statement": "A what-if table substitutes trial inputs to evaluate a model for different scenarios."
+  },
+  "description": "Pass an empty cell, text, a logical value and a formula returning empty text. Record the type as a second output.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "A2": 10,
+          "B1": "=A1*A2",
+          "B2": "=B1+1",
+          "C2": 1,
+          "C3": 2,
+          "C4": 4,
+          "D1": "=IF(ISBLANK(A1),-1,IFERROR(A1+1,-2))",
+          "E1": "=TYPE(A1)",
+          "G1": "=SUM(D2:D4)",
+          "G2": "=A1+B1",
+          "G3": "=D3+E3"
+        },
+        "data_tables": [
+          [
+            "C1:E4",
+            null,
+            "A1"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["clear","Grid!C2"],
+    ["set","Grid!C3",true],
+    ["formula","Grid!C4","=\"\""],
+    ["set","Grid!C2","x"],
+    ["formula","Grid!C3","=NA()"],
+    ["set","Grid!C3",2],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

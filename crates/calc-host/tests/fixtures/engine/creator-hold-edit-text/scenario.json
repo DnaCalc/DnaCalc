@@ -1,0 +1,53 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-hold-edit-text",
+  "shape": [
+    "hold"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://www.decisionmodels.com/calcsecretsg.htm",
+    "section": "Sheet calculation in manual mode",
+    "statement": "Calculating one sheet in manual mode can leave dependent formulas on another sheet holding earlier results."
+  },
+  "description": "Read a changed formula as both text and value after a precedent edit. Force the model formula and the remote reader in different orders.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 7,
+          "B1": "=A1*10",
+          "B2": "=A2*10",
+          "C1": 1,
+          "D1": "=B2+1"
+        }
+      },
+      {
+        "name": "Out",
+        "cells": {
+          "A1": "=FORMULATEXT(Grid!D1)",
+          "A2": "=Grid!D1",
+          "B1": "=ISFORMULA(Grid!D1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A2",12],
+    ["formula","Grid!D1","=B2+5"],
+    ["calculate-sheet","Out"],
+    ["calculate-sheet","Grid"],
+    ["calculate-sheet","Out"],
+    ["set","Grid!D1",4],
+    ["calculate-sheet","Out"],
+    ["formula","Grid!D1","=B2+2"],
+    ["calculate-sheet","Out"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

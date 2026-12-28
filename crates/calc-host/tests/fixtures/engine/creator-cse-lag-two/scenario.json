@@ -1,0 +1,52 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-cse-lag-two",
+  "shape": [
+    "cse"
+  ],
+  "source": {
+    "author": "Peter Bartholomew",
+    "url": "https://eusprig.org/wp-content/uploads/Bartholomew-EuSpRIG-2019.pdf#page=7",
+    "section": "Sequence calculations",
+    "statement": "A model with one result dependent on the previous period can be expressed as a sequence of array calculations."
+  },
+  "description": "Read two rows back to produce two independent sequences inside a single legacy array. Edit just one seed.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A3": 1,
+          "A4": 2,
+          "A5": 4,
+          "A6": 8,
+          "B1": 10,
+          "B2": 100,
+          "C5": "=B1+A3+A5",
+          "C6": "=B2+A4+A6",
+          "D1": "=B5-C5",
+          "D2": "=B6-C6"
+        },
+        "arrays": [
+          [
+            "B3:B6",
+            "=B1:B4+A3:A6"
+          ]
+        ]
+      }
+    ],
+    "iteration": [
+      false,
+      100,
+      0.001
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",3],
+    ["set","Grid!A4",7],
+    ["set","Grid!B2",-2],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
