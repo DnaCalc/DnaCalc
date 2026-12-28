@@ -796,6 +796,13 @@ impl App {
             // A page that loads again gets an empty workbook, and the one it had goes.
             let had = window.workbook.get();
             let given = window.given.take();
+            if self.options.one_window && had.is_some() {
+                // Each test begins with a page of its own: no workbook of the one before may stay open behind it.
+                let runtime = calc_host::automation::HostRuntime::thread_default();
+                for other in runtime.open_workbook_ids().into_iter().filter(|other| Some(*other) != had) {
+                    runtime.detach_workbook(other);
+                }
+            }
             match given.map_or_else(|| self.open_skin_primary(), Ok) {
                 Ok(wire) => {
                     note("workbook open");
