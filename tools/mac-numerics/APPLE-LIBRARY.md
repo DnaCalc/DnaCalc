@@ -93,13 +93,26 @@ DNA Calc as it is, on Intel's model, has the bits of 420 of the 782. Most of the
 differ. Among the 336 chosen without that aim it has 329.
 
 - **The statistical and financial functions follow the same rule.** Nothing was adjusted for them.
-- **One answer is left**: `GAMMA.DIST(16.9, 7.1, 1.8, TRUE)`, where the copy is 1 ULP high. Adding the parts of one inner sum in
-  another order gives Excel's bits, but one answer is too few to choose an order by.
+- **One answer is left**: `GAMMA.DIST(16.9, 7.1, 1.8, TRUE)`, where the copy is 1 ULP high. In its deviance the copy adds
+  `(np-x) + 2xS - 2xV + (x-np) + dV`; `(2xS - 2xV) + dV`, the same sum without the two parts that cancel, gives Excel's bits. No
+  other of the 2,480 answers changes with it, so this one answer is all the evidence there is.
 - **The Intel Mac's 13 differences** come from its library, which answers otherwise on a processor with a fused multiply-add
   than under Rosetta. Excel for Mac has not been asked on an Intel Mac.
-- On the 1,698 questions of `../mac-batch/questions.tsv` the copy on an M processor differs from our Intel model in 53. On Linux
-  the copy differs from the one on the M processor in 12. So single rounding brings a system without Apple's library most of
-  the way.
+
+Then the copy's answers were held against 1,698 answers it had not seen. The copy gave its answers on GitHub's Macs before
+Excel for Mac's were in this repository (`mac` in the column `batch`); only the counts for each function were known, from issue 6,
+and nothing was adjusted to them. They cover 169 functions.
+
+| | Excel for Mac, native | Excel for Mac under Rosetta |
+|---|---:|---:|
+| The changed copy, on the same half of Apple's library | 1,697 of 1,698 | 1,697 of 1,698 |
+| The changed copy on an Intel Mac | | 1,696 |
+| The changed copy on Linux | | 1,677 |
+| DNA Calc as it is, on Intel's model and on AMD's | 1,644 | 1,640 |
+
+- **The one left** is `CHISQ.DIST.RT(1470, 2)`. The answer is below the smallest number with all its digits (about 2.2E-308).
+  Excel for Mac gives 0 there, and the copy and DNA Calc give 6.2E-320.
+- Together with the first 782, the copy has the bits of 2,478 of 2,480, natively and under Rosetta.
 
 ## Aimed questions
 
