@@ -220,8 +220,8 @@ both at least −1,611 and at most −1,616 steps. Cutting instead
 gave the single integer −1,613. For the odd half the bounds on
 the second coefficient also conflicted. Rounding that half to 64
 bits before multiplication by z gave +1. The last coefficient's
-magnitude moves by −55,325,418 steps inside an interval. The
-regression includes separate probes of both rounding decisions.
+magnitude initially moved by −55,325,418 steps inside an interval.
+The regression includes separate probes of both rounding decisions.
 
 To expose a choice at the inner cut, solve for crossings of that
 cut where the cubic correction also crosses a unit of t. Invert
@@ -231,6 +231,17 @@ and seed 6250. On INTEL-6-60, fresh seed 6252 with 5,000 draws and
 5,000 focused attempts supplied probes for sign, quadrant and
 neighbour checks. Of those 192 inputs, 16 differed before and 0
 after in any of the four rounding modes.
+
+On 28 December we walked midpoints of the table odd sum and
+predicted where its product with z would cross the 67-bit grid of
+the even sum. At these simultaneous crossings, the last coefficient
+of the table polynomial still caused differences. Its magnitude
+needed a further change between −4,353.682 and −4,352.529 grid
+steps from 27ac7dcb0. Only −4,353 fits. Twelve fresh pairs (7889)
+including their sign, neighbour and quadrant variants gave 12
+differences on 288 inputs before and 0 after. With the new value,
+cutting the odd half instead of rounding it breaks 54 of 130 pairs
+targeted at this decision. See `intel_fpatan_last_table_term`.
 
 The direct path through 3/64 also had counterexamples. Seed 6251
 found y = `3ffb:92f482c490800b69`, x = `3fff:ddd193438a052164`.

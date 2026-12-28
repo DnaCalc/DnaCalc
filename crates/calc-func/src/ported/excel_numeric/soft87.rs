@@ -2273,9 +2273,9 @@ fn f2xm1_table64(u: &Unpacked, cw: u16) -> Ext80 {
 
 /// Intel FPATAN uses t - t^3 G(t^2). The minimax fits for atan(t)/t
 /// were starting values. Inner roundings on INTEL-6-60 constrain the
-/// direct coefficients on both sides at 67 bits. The two inner sums
-/// constrain the last even and odd terms separately. The last table
-/// coefficient still has a range (dc-gj1cr.6, docs/x87-atlas/CLAIMS.md).
+/// direct and table coefficients on both sides at 67 bits. The two
+/// direct inner sums constrain the last even and odd terms separately
+/// (dc-gj1cr.6, docs/x87-atlas/CLAIMS.md).
 const FPATAN_SMALL: [Big; 6] = [
     Big { neg: false, e: -2, m: 0xAAAA_AAAA_AAAA_AAA8_6000_0000_0000_0000 },
     Big { neg: true, e: -3, m: 0xCCCC_CCCC_CCCC_2D6E_6000_0000_0000_0000 },
@@ -2288,7 +2288,7 @@ const FPATAN_TABLE: [Big; 4] = [
     Big { neg: false, e: -2, m: 0xAAAA_AAAA_AAAA_A6BE_0000_0000_0000_0000 },
     Big { neg: true, e: -3, m: 0xCCCC_CCCC_C841_1602_C000_0000_0000_0000 },
     Big { neg: false, e: -3, m: 0x9249_23C0_CA75_86F7_0000_0000_0000_0000 },
-    Big { neg: true, e: -4, m: 0xE370_7E82_6711_387E_2000_0000_0000_0000 },
+    Big { neg: true, e: -4, m: 0xE370_7E82_6711_365E_0000_0000_0000_0000 },
 ];
 
 /// Form the cube separately. The square uses one 64-bit copy of the argument,
@@ -4255,6 +4255,23 @@ mod tests {
             (0x3ffa_fc08_ebe3_8c9d_8e06, 0x3fff_bb36_84b4_28f2_1efb, 0x173f, 0x3ffa_ac37_d10f_a4fe_a25b),
             (0x3ffa_d1ae_151b_3bb1_abf4, 0x3fff_8fd9_a5d6_889b_b4bb, 0x173f, 0x3ffa_ba72_8ca0_4747_bc06),
             (0x3ffb_8ff4_4530_3e55_ffda, 0x3fff_cafb_f227_3684_39b8, 0x173f, 0x3ffa_b56f_05f8_6b77_97f6),
+        ] {
+            assert_eq!(intel::ext_fpatan(&value(y), &value(x), cw), value(expected), "{y:x} {x:x} {cw:x}");
+        }
+    }
+
+    /// The first two cases pin the last coefficient from either side.
+    /// The other three distinguish rounding the odd sum from cutting it.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn intel_fpatan_last_table_term() {
+        let value = |h: u128| pack_raw(h >> 79 == 1, (h >> 64) as u16 & 0x7fff, h as u64);
+        for (y, x, cw, expected) in [
+            (0x3ffc_8cc4_d56a_6978_0cd9, 0x3fff_9d56_da2c_ebd5_d05b, 0x1b3f, 0x3ffb_e417_5cca_4e3e_fed8),
+            (0x3ffc_b6b7_71a3_17b4_b6c7, 0x3fff_d08a_8e64_96d4_18c5, 0x1b3f, 0x3ffb_df68_6bbb_2c9c_f66d),
+            (0x3ffb_9fb3_656b_caeb_345f, 0x3fff_c56a_708f_06dd_c74e, 0x173f, 0x3ffa_ceea_a9ea_d639_43b5),
+            (0x3ffb_8799_2939_1220_c480, 0x3fff_b0d7_a458_917e_41fb, 0x1b3f, 0x3ffa_c424_f22f_f20f_284e),
+            (0x3ffb_8e83_c448_ac7d_4c85, 0x3fff_bda7_3a7a_3726_70d8, 0x1b3f, 0x3ffa_c03a_cb15_08d8_b4f6),
         ] {
             assert_eq!(intel::ext_fpatan(&value(y), &value(x), cw), value(expected), "{y:x} {x:x} {cw:x}");
         }
