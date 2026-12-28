@@ -653,7 +653,7 @@ pub(crate) struct EvalLocal {
     quantum: usize,
     facts: SharedFacts,
     read_stamps: Vec<ReadSpan>,
-    /// The reads of a formula calculated from plain numbers, in place of `read_stamps`.
+    /// The reads of a formula calculated by [`over_single_cells`], in place of `read_stamps`.
     cell_reads: Option<crate::contract::CellReads>,
     /// The reads of `read_stamps`, and how many of `value_reads` have been stamped: a formula that
     /// waits thousands of times goes on from there (dc-h25d7.6).
@@ -9062,7 +9062,7 @@ fn evaluate_with(
     let at = live_anchor(state, node);
     let required = shared.requirements.get(&node).map_or(1, |r| r.required);
     let reads = match cell_reads {
-        // Nothing but plain numbers went into it: no other evidence can be there.
+        // Nothing but plain values went into it: no other evidence can be there.
         Some(cells) if shared.linked_workbooks.is_empty() => {
             let reads = ReadCertificate {
                 semantic_environment: state.contract.environment,
@@ -9861,9 +9861,9 @@ fn evaluate_unstamped(
         local.observation = Some(pin);
     }
     local.entered_evaluator = true;
-    // Most formulas calculate with single cells that hold numbers, which needs none of what follows.
+    // Most formulas calculate with single cells that hold plain values, which needs none of what follows.
     let direct = (observer.is_silent() && local.activation.is_none())
-        .then(|| over_ordinary_numbers(state, inputs, shared, local, instance, role))
+        .then(|| over_single_cells(state, inputs, shared, local, instance, role))
         .flatten();
     #[cfg(not(debug_assertions))]
     if let Some(value) = direct {
@@ -10263,7 +10263,7 @@ fn evaluate_unstamped(
     local.footprint = areas;
     #[cfg(debug_assertions)]
     if let Some((value, reads)) = direct {
-        assert_eq!(outcome.as_ref(), Ok(&value), "the formula at {formula:?} over ordinary numbers");
+        assert_eq!(outcome.as_ref(), Ok(&value), "the formula at {formula:?} over single cells");
         assert_eq!(outcome.as_ref().ok().and_then(CalcValue::as_number).map(f64::to_bits), value.as_number().map(f64::to_bits));
         assert!(outcome.as_ref().is_ok_and(CalcValue::is_plain) && dynamic.is_empty());
         let mut distinct = Vec::new();
@@ -10328,10 +10328,11 @@ fn only_other_formulas_block(state: &EngineState, inputs: &ModelRoot, anchor: Ce
     blocks
 }
 
-/// The value of a formula that calculates only with single cells, each holding an ordinary number
-/// that is there to be read ([`calc_fml::FormulaInstance::over_ordinary_numbers`]), with its reads in
-/// `local`; `None`, and nothing left there, for any other formula.
-fn over_ordinary_numbers(
+/// The value of a formula that calculates only with single cells, each holding a plain value that is
+/// there to be read, with its reads in `local`; `None`, and nothing left there, for any other formula.
+/// First as one over ordinary numbers ([`calc_fml::FormulaInstance::over_ordinary_numbers`]), then
+/// over any plain values ([`calc_fml::FormulaInstance::over_plain_values`]).
+fn over_single_cells(
     state: &EngineState,
     inputs: &ModelRoot,
     shared: &EvalShared<'_>,
@@ -10339,7 +10340,8 @@ fn over_ordinary_numbers(
     instance: &FormulaInstance,
     role: ArrayRole,
 ) -> Option<CalcValue> {
-    if !instance.plan().over_numbers()
+    let (numbers, plain) = (instance.plan().over_numbers(), instance.plan().over_plain());
+    if !(numbers || plain)
         || role != ArrayRole::Cell
         || shared.iterates.is_some()
         || !shared.range_refused.is_empty()
@@ -10348,35 +10350,72 @@ fn over_ordinary_numbers(
     {
         return None;
     }
-    let mut reads = std::mem::take(&mut local.value_reads);
     // What an earlier slice read has its spans already.
-    let mut plain = reads.is_empty();
-    let mut cells = crate::contract::CellReads::default();
+    let fresh = local.value_reads.is_empty();
+    let mut scratch = std::mem::take(&mut local.scratch);
+    let mut reads = SingleReads { state, shared, spans: std::mem::take(&mut local.value_reads), cells: fresh.then(Default::default) };
     let view = shared.view(state, inputs, local);
-    let value = instance.over_ordinary_numbers(shared.calculation.mode(), |at| {
+    let mode = shared.calculation.mode();
+    let mut value = None;
+    if numbers {
+        value = instance.over_ordinary_numbers(mode, |at| {
+            let (number, found) = view.plain_number(at)?;
+            reads.add(at, found);
+            Some(number)
+        });
+        if value.is_none() {
+            reads.forget(fresh);
+        }
+    }
+    if value.is_none() && plain && !inputs.sheet_by_id(instance.anchor().cell().sheet()).is_some_and(|sheet| sheet.lotus_evaluation()) {
+        value = instance.over_plain_values(mode, shared.environment.as_ref(), &mut scratch, |at| {
+            let (value, found) = view.plain_value(at)?;
+            reads.add(at, found);
+            Some(value)
+        });
+        if value.is_none() {
+            reads.forget(fresh);
+        }
+    }
+    let SingleReads { spans, cells, .. } = reads;
+    local.scratch = scratch;
+    local.value_reads = spans;
+    local.cell_reads = cells.filter(|_| value.is_some());
+    value
+}
+
+/// The cells [`over_single_cells`] reads: with one set of versions for all, or, once one of them needs
+/// its own, a span for each.
+struct SingleReads<'a> {
+    state: &'a EngineState,
+    shared: &'a EvalShared<'a>,
+    spans: Vec<(calc_fml::ReadRequest, GridArea)>,
+    cells: Option<crate::contract::CellReads>,
+}
+
+impl SingleReads<'_> {
+    fn add(&mut self, at: CellKey, found: Option<(NodeId, &FormulaResult)>) {
         // Where the evaluation that is compared with this one counts its reads, they count once.
         #[cfg(not(debug_assertions))]
         crate::work_count::add(|work| work.cell_reads += 1);
         #[cfg(all(feature = "growth-counts", not(debug_assertions)))]
         crate::work_count::visit(1);
-        let (number, found) = view.plain_number(at)?;
-        if plain && cells.add(state, shared.progress, Some(shared.requirements), at, found) {
-            return Some(number);
+        if let Some(cells) = &mut self.cells
+            && cells.add(self.state, self.shared.progress, Some(self.shared.requirements), at, found)
+        {
+            return;
         }
         // One needs a span, so all get one.
-        let mut read = |at| reads.push((calc_fml::ReadRequest::DEPENDENCY, GridArea::cell(at)));
-        if std::mem::take(&mut plain) {
-            cells.cells.iter().filter(|earlier| **earlier != at).copied().for_each(&mut read);
-        }
-        read(at);
-        Some(number)
-    });
-    if value.is_none() {
-        reads.clear();
+        let earlier = self.cells.take().map(|cells| cells.cells).unwrap_or_default();
+        let all = earlier.into_iter().filter(|earlier| *earlier != at).chain([at]);
+        self.spans.extend(all.map(|at| (calc_fml::ReadRequest::DEPENDENCY, GridArea::cell(at))));
     }
-    local.value_reads = reads;
-    local.cell_reads = (plain && value.is_some()).then_some(cells);
-    value
+
+    /// Forgets the reads of a formula that has to be evaluated in another way.
+    fn forget(&mut self, fresh: bool) {
+        self.spans.clear();
+        self.cells = fresh.then(Default::default);
+    }
 }
 
 fn precision_refusal(construct: &'static str) -> NotModeled {

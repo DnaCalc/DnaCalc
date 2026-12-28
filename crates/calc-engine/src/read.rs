@@ -1550,11 +1550,26 @@ impl<'a> RecalcView<'a> {
     /// reading it does nothing else; `None` for any other cell, which [`WorkbookReader`] reads. Not
     /// asked in an iterating sweep, for refused ranges or beside a pivot table.
     pub(crate) fn plain_number(&self, at: CellKey) -> Option<(f64, Option<(NodeId, &'a FormulaResult)>)> {
+        let written = |input: &CellInput| match input {
+            CellInput::Number(number) => Some(number.get()),
+            _ => None,
+        };
+        self.plain(at, written, |value| value.as_number().filter(|_| value.is_plain()))
+    }
+
+    /// As [`Self::plain_number`], the plain value of a cell that is not blank.
+    pub(crate) fn plain_value(&self, at: CellKey) -> Option<(CalcValue, Option<(NodeId, &'a FormulaResult)>)> {
+        self.plain(at, literal_value, |value| (value.is_plain() && !value.is_empty()).then(|| value.clone()))
+    }
+
+    fn plain<T>(
+        &self,
+        at: CellKey,
+        written: impl Fn(&CellInput) -> Option<T>,
+        calculated: impl Fn(&CalcValue) -> Option<T>,
+    ) -> Option<(T, Option<(NodeId, &'a FormulaResult)>)> {
         let Some(node) = self.state.node_at(at) else {
-            return match self.inputs.cell(at)? {
-                CellInput::Number(number) => Some((number.get(), None)),
-                _ => None,
-            };
+            return Some((written(self.inputs.cell(at)?)?, None));
         };
         if self.scope.is_some_and(|scope| !scope.contains(at)) {
             return None;
@@ -1566,8 +1581,10 @@ impl<'a> RecalcView<'a> {
             NodeStanding::Published(result) => result?,
         };
         let (value, calculation) = result.calculated()?;
-        let number = value.as_number().filter(|_| value.is_plain() && !calculation.reads_external_links())?;
-        Some((number, Some((node, result))))
+        if calculation.reads_external_links() {
+            return None;
+        }
+        Some((calculated(value)?, Some((node, result))))
     }
 
     /// [`RecalcView::standing_at`] for a reader of the extent of `node`'s result. A formula of the
