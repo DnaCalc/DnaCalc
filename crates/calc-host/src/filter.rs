@@ -1208,8 +1208,11 @@ pub(crate) fn apply(
                 let mut terms = Vec::new();
                 for predicate in predicates {
                     let plan = compiled(&format!("{}>0", count(format!("{}{}", predicate.operator.symbol(), predicate.value))))?;
-                    let number = compiled(&format!("ISNUMBER(VALUE({}))", quote(&predicate.value)))?;
-                    let number = number.evaluate_in(&context, origin).map_err(refusal)?.as_logical() == Some(true);
+                    let number = predicate.value.trim().parse::<f64>().is_ok_and(f64::is_finite) || {
+                        // A date, a percentage or a number with separators. A text such as `*n*` can be refused.
+                        let read = compiled(&format!("ISNUMBER(VALUE({}))", quote(&predicate.value)))?;
+                        read.evaluate_in(&context, origin).is_ok_and(|read| read.as_logical() == Some(true))
+                    };
                     terms.push(CustomTerm::new(predicate, number, plan));
                 }
                 customs.push((*col, *and, terms));

@@ -16779,7 +16779,7 @@ fn dc_971p__numeric_sort_moves_decorated_text_and_refuses_unread_source() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_37__filter_visibility_history_subtotals_and_xlsx_keep_manual_hiding() {
+fn dc_971p_37__filter_visibility_history_subtotals_and_xlsx_show_rows_hidden_by_hand() {
     use calc_host::{FilterChange as F, FilterCriteria, FrozenPanes, WorkbookCommand as W};
     let mut book = session(&calc_host::blank_package());
     let s = book.host().sheets()[0].id();
@@ -16866,9 +16866,10 @@ fn dc_971p_37__filter_visibility_history_subtotals_and_xlsx_keep_manual_hiding()
     );
     assert_eq!(
         session_calculated(&book, at(s, "D2")).unwrap().as_number(),
-        Some(10.)
+        Some(40.)
     );
-    assert!(book.host().sheet_geometry(s).unwrap().rows[&4].hidden);
+    // A row hidden by hand shows again when a filter is applied over it (Excel 16.0.20729, engine case creator-visibility-mixed).
+    assert!(book.host().sheet_geometry(s).unwrap().rows.get(&4).is_none_or(|row| !row.hidden));
     assert!(book.host().sheet_geometry(s).unwrap().rows[&3].hidden);
     // A pane change must not erase filtering (the interrupted implementation did so).
     assert!(
@@ -16923,7 +16924,7 @@ fn dc_971p_37__filter_visibility_history_subtotals_and_xlsx_keep_manual_hiding()
     assert!(cleared.accepted(), "{cleared:?}");
     let g = reopened.host().sheet_geometry(r).unwrap();
     assert!(!g.rows.get(&3).is_some_and(|r| r.hidden));
-    assert!(g.rows[&4].hidden);
+    assert!(!g.rows.get(&4).is_some_and(|r| r.hidden));
     assert_eq!(
         session_calculated(&reopened, at(r, "D1"))
             .unwrap()
@@ -16934,7 +16935,7 @@ fn dc_971p_37__filter_visibility_history_subtotals_and_xlsx_keep_manual_hiding()
         session_calculated(&reopened, at(r, "D2"))
             .unwrap()
             .as_number(),
-        Some(120.)
+        Some(150.)
     );
     assert!(reopened.dispatch(SkinIntent::Undo).accepted());
     assert!(reopened.host().sheet_geometry(r).unwrap().rows[&3].hidden);
@@ -16950,7 +16951,7 @@ fn dc_971p_37__filter_visibility_history_subtotals_and_xlsx_keep_manual_hiding()
     );
     assert!(command(&mut book, F::Remove).accepted());
     assert!(book.host().model().definitions().auto_filter(s).is_none());
-    assert!(book.host().sheet_geometry(s).unwrap().rows[&4].hidden);
+    assert!(book.host().sheet_geometry(s).unwrap().rows.get(&4).is_none_or(|row| !row.hidden));
     assert!(book.dispatch(SkinIntent::Undo).accepted());
     assert_eq!(rows(&book), vec![3, 5, 6]);
     let mut twin = session(&calc_host::blank_package());
@@ -17541,7 +17542,7 @@ fn dc_971p_37__filter_takes_waiting_values_and_reopens_overlapping_hidden_causes
             .accepted()
     );
     assert!(command(&mut book, criterion()).accepted());
-    // Row 3 is both manually hidden and excluded by the filter.
+    // Row 3 is excluded by the filter, and hidden by hand after that.
     assert!(
         book.dispatch(SkinIntent::Command(W::AxisFormat {
             sheet: s,
@@ -17567,7 +17568,8 @@ fn dc_971p_37__filter_takes_waiting_values_and_reopens_overlapping_hidden_causes
             }))
             .accepted()
     );
-    assert!(reopened.host().sheet_geometry(r).unwrap().rows[&3].hidden);
+    // A row hidden while a filter is on is the filter's (Excel 16.0.20729, engine case creator-hiddenagg-filtered).
+    assert!(reopened.host().sheet_geometry(r).unwrap().rows.get(&3).is_none_or(|row| !row.hidden));
     assert_eq!(
         reopened
             .host()
@@ -17575,7 +17577,7 @@ fn dc_971p_37__filter_takes_waiting_values_and_reopens_overlapping_hidden_causes
             .definitions()
             .hidden_rows(r, 3, 3)
             .collect::<Vec<_>>(),
-        vec![(3, calc_host::RowHidden::Manual)]
+        vec![]
     );
     assert_eq!(
         session_calculated(&reopened, at(r, "A2"))
@@ -17749,7 +17751,8 @@ fn dc_971p_37__axis_edits_move_filter_criteria_visibility_and_manual_flags_toget
             }))
             .accepted()
     );
-    assert!(reopened.host().sheet_geometry(r).unwrap().rows[&4].hidden);
+    // A row hidden by hand shows again when a filter is applied over it (Excel 16.0.20729, engine case creator-visibility-mixed).
+    assert!(reopened.host().sheet_geometry(r).unwrap().rows.get(&4).is_none_or(|row| !row.hidden));
     assert!(book.dispatch(SkinIntent::Undo).accepted());
     assert!(book.dispatch(SkinIntent::Undo).accepted());
     let f = book.host().model().definitions().auto_filter(s).unwrap();
@@ -17779,17 +17782,6 @@ fn dc_971p_37__opaque_filter_row_edits_refuse_without_losing_independent_manual_
     ] {
         enter(&mut book, at(s, a), v);
     }
-    assert!(
-        book.dispatch(SkinIntent::Command(W::AxisFormat {
-            sheet: s,
-            rows: true,
-            first: 3,
-            count: 1,
-            size_bits: None,
-            hidden: Some(true)
-        }))
-        .accepted()
-    );
     let revision = book.host().revision().get();
     assert!(
         book.dispatch(SkinIntent::Command(W::AutoFilter {
@@ -17816,6 +17808,10 @@ fn dc_971p_37__opaque_filter_row_edits_refuse_without_losing_independent_manual_
         }))
         .accepted()
     );
+    // Only a file or a program's own edit has a row hidden by hand under a filter with criteria.
+    let hidden = calc_doc_model::AxisFormat::new(None, true, false).unwrap();
+    let edit = calc_doc_model::AxisFormatEdit::new(s, Axis::Rows, 3, hidden).unwrap();
+    assert!(book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::AxisFormat(edit)] }).accepted());
     let mut saved = Vec::new();
     book.save(&SavePolicy::default(), &mut saved).unwrap();
     let opaque = package_with_part_from(&saved, "xl/worksheets/sheet1.xml", |s| {
@@ -19645,8 +19641,8 @@ fn dc_971p_39__imported_table_filter_facts_survive_outline_visibility_refresh() 
         session_calculated(&book, at(s, "H1")).unwrap().as_number(),
         Some(130.)
     );
-    let revision = book.host().revision();
-    let refused = book.dispatch(SkinIntent::Command(W::AxisFormat {
+    // Excel shows a row that a table's filter hides (16.0.20729, engine case ms-columncalc-filter).
+    let shown = book.dispatch(SkinIntent::Command(W::AxisFormat {
         sheet: s,
         rows: true,
         first: 3,
@@ -19654,8 +19650,8 @@ fn dc_971p_39__imported_table_filter_facts_survive_outline_visibility_refresh() 
         size_bits: None,
         hidden: Some(false),
     }));
-    assert!(!refused.accepted());
-    assert_eq!(book.host().revision(), revision);
+    assert!(shown.accepted(), "{shown:?}");
+    assert_eq!(book.host().model().definitions().hidden_rows(s, 3, 3).next(), None);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -20348,7 +20344,7 @@ fn dc_971p_37__fill_font_colors_share_palette_resolution_history_and_xlsx() {
         .accepted()
     );
     for (cell_color, color, rows, total) in [
-        (true, "#ff0000", vec![4, 6], 1.),
+        (true, "#ff0000", vec![4, 6], 3.),
         (false, "#ff0000", vec![2, 3, 5, 6], 3.),
         (true, "", vec![2, 3, 5], 7.),
     ] {
@@ -25717,7 +25713,8 @@ fn dc_971p_37__conditional_fill_and_font_filters_read_the_existing_excel_looks()
         filtered.filtered_rows.iter().copied().collect::<Vec<_>>(),
         vec![3, 5, 8, 10]
     );
-    for (address, expected) in [("P1", 80.), ("P2", 66.), ("P3", 102.), ("P4", 66.)] {
+    // A row hidden by hand shows again when a filter is applied over it (Excel 16.0.20729, engine case creator-visibility-mixed).
+    for (address, expected) in [("P1", 80.), ("P2", 80.), ("P3", 102.), ("P4", 80.)] {
         assert_eq!(
             session_calculated(&book, at(s, address))
                 .unwrap()
@@ -25769,7 +25766,7 @@ fn dc_971p_37__conditional_fill_and_font_filters_read_the_existing_excel_looks()
         session_calculated(&reopened, at(r, "P4"))
             .unwrap()
             .as_number(),
-        Some(66.)
+        Some(80.)
     );
     assert!(command(&mut book, F::Clear).accepted());
     assert!(
@@ -33855,6 +33852,9 @@ fn dc_971p_37__service_measured_custom_criteria_keep_types_visibility_and_histor
     // Excel 16.0.20527 env 29bedb2b6722, 2026-11-13: COUNTIF over real single-cell
     // ranges, with literal criteria and exact input read-backs. Raw requests/answers:
     // ~/codex-runs/sol2/excel-criteria-scalar.json. 26 classes x 26 criteria = 676.
+    // A filter differs from COUNTIF where the engine cases creator-filterkey-* say so (Excel 16.0.20729): the spaces
+    // around a text do not count for `=` and `<>`, a key with a leading space finds nothing, an empty text is blank,
+    // and `=2` finds the text 2 but not 02.
     let values = [
         Some("'a"),
         Some("'A"),
@@ -33884,14 +33884,13 @@ fn dc_971p_37__service_measured_custom_criteria_keep_types_visibility_and_histor
         Some("=#DIV/0!"),
     ];
     let cases = [
-        ("=a", O::Equal, "a", &[1, 2][..]),
+        ("=a", O::Equal, "a", &[1, 2, 18, 19][..]),
         (
             "<>a",
             O::NotEqual,
             "a",
             &[
-                3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
-                25, 26,
+                3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 20, 21, 22, 23, 24, 25, 26,
             ][..],
         ),
         ("<a", O::Less, "a", &[12, 13, 14, 18][..]),
@@ -33918,17 +33917,17 @@ fn dc_971p_37__service_measured_custom_criteria_keep_types_visibility_and_histor
         ),
         ("=ab", O::Equal, "ab", &[6][..]),
         ("=a-b", O::Equal, "a-b", &[5][..]),
-        ("=2", O::Equal, "2", &[12, 13, 20][..]),
+        ("=2", O::Equal, "2", &[12, 20][..]),
         (">1", O::Greater, "1", &[20][..]),
         ("<3", O::Less, "3", &[20, 21][..]),
-        ("=", O::Equal, "", &[24][..]),
+        ("=", O::Equal, "", &[14, 24][..]),
         (
             "<>",
             O::NotEqual,
             "",
             &[
-                1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-                25, 26,
+                1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25,
+                26,
             ][..],
         ),
         (
@@ -33943,14 +33942,14 @@ fn dc_971p_37__service_measured_custom_criteria_keep_types_visibility_and_histor
             "=a*",
             O::Equal,
             "a*",
-            &[1, 2, 5, 6, 7, 8, 9, 10, 11, 15, 16, 17, 19][..],
+            &[1, 2, 5, 6, 7, 8, 9, 10, 11, 15, 16, 17, 18, 19][..],
         ),
-        ("=a?", O::Equal, "a?", &[6, 10, 15, 16, 17, 19][..]),
+        ("=a?", O::Equal, "a?", &[6, 10, 15, 16, 17][..]),
         ("=a~*", O::Equal, "a~*", &[15][..]),
         ("=a~?", O::Equal, "a~?", &[16][..]),
         ("=a~~", O::Equal, "a~~", &[][..]),
-        ("= a", O::Equal, " a", &[18][..]),
-        ("=a ", O::Equal, "a ", &[19][..]),
+        ("= a", O::Equal, " a", &[][..]),
+        ("=a ", O::Equal, "a ", &[1, 2, 18, 19][..]),
         ("=#N/A", O::Equal, "#N/A", &[25][..]),
         (
             "<>#N/A",
@@ -34247,12 +34246,13 @@ fn dc_971p_37__default_button_columns_and_unread_metadata_keep_one_filter_route(
                 }))
                 .accepted()
         );
-        assert!(reopened.host().sheet_geometry(t).unwrap().rows[&3].hidden);
+        // A row hidden while a filter is on is the filter's (Excel 16.0.20729, engine case creator-hiddenagg-filtered).
+        assert!(reopened.host().sheet_geometry(t).unwrap().rows.get(&3).is_none_or(|row| !row.hidden));
         assert_eq!(
             session_calculated(&reopened, at(t, "D1"))
                 .unwrap()
                 .as_number(),
-            Some(7.)
+            Some(16.)
         );
         assert!(reopened.dispatch(SkinIntent::Undo).accepted());
         assert_eq!(
@@ -34326,12 +34326,13 @@ fn dc_971p_37__table_default_button_columns_reapply_clear_and_reopen() {
             }))
             .accepted()
     );
-    assert!(reopened.host().sheet_geometry(t).unwrap().rows[&3].hidden);
+    // A row hidden while a filter is on is the filter's (Excel 16.0.20729, engine case creator-hiddenagg-filtered).
+    assert!(reopened.host().sheet_geometry(t).unwrap().rows.get(&3).is_none_or(|row| !row.hidden));
     assert_eq!(
         session_calculated(&reopened, at(t, "D1"))
             .unwrap()
             .as_number(),
-        Some(5.)
+        Some(14.)
     );
     assert!(reopened.dispatch(SkinIntent::Undo).accepted());
     assert_eq!(
