@@ -153,6 +153,13 @@ pub(crate) struct HeldProtection {
 }
 
 impl HeldProtection {
+    /// The protection that a copy of the sheet has: one that lets programs edit leaves the copy open, and only says that
+    /// it did (Excel 16.0.20729, 28 December 2026, dc-3zb90).
+    pub(crate) fn of_copy(self) -> Self {
+        let kept = !self.user_interface_only;
+        Self { contents: self.contents && kept, objects: self.objects && kept, scenarios: self.scenarios && kept, ..self }
+    }
+
     pub(crate) fn to_save(&self) -> calc_doc::SheetProtectionSave {
         calc_doc::SheetProtectionSave {
             contents: self.contents,

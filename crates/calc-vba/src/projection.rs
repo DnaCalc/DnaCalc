@@ -851,7 +851,7 @@ fn reads_value(interface: InterfaceId, member: &Member, argument: &str) -> bool 
     Descriptor::get().ty(interface).name == "Range"
         && match member.name.as_str() {
             "Find" | "Replace" => matches!(argument, "What" | "Replacement"),
-            "AutoFilter" => matches!(argument, "Field" | "Criteria1" | "Criteria2"),
+            "AutoFilter" => matches!(argument, "Criteria1" | "Criteria2"),
             "GoalSeek" => argument == "Goal",
             _ => false,
         }
@@ -865,6 +865,16 @@ impl ModelObject {
         names: &[Option<&str>],
     ) -> Result<Variant, api::TypedFault> {
         check_lease(self.lease)?;
+        // `boxes(1)` with `Set boxes = ActiveSheet.CheckBoxes`: the default member of the older collections is a value
+        // without arguments, and VBA gives the object of that number (Excel 16.0.20729).
+        if member.name == "_Default"
+            && member.invoke == InvokeKind::Get
+            && !values.is_empty()
+            && member.arguments().next().is_none()
+            && let Some(item) = Descriptor::get().member(self.object.interface, "Item", InvokeKind::Method)
+        {
+            return self.invoke_member(item, values, names);
+        }
         let space = self.model.identity_space();
         let control = self.control_key(member);
         let key = control.as_ref().unwrap_or(&self.object.key);

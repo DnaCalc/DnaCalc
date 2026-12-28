@@ -137,6 +137,7 @@ mod axis_details;
 mod chart_elements;
 mod chart_more;
 mod chart_parts;
+mod cell_arguments;
 mod chart_places;
 mod chart_points;
 mod chart_settings;
@@ -498,7 +499,7 @@ enum Access<'a> {
 
 /// `Range("NoSuchName")` fails as a member, a text that is no name as an argument (Excel 16.0.20729: `Range("A1;B2")`).
 fn no_range(text: &str) -> AutoError {
-    let name = text.chars().all(|c| c.is_alphanumeric() || "_.\\?!'$ ".contains(c));
+    let name = text.chars().all(|c| c.is_alphanumeric() || "_.:\\?!'$ ".contains(c));
     AutoError::excel(1004, if name { "" } else { "Application-defined or object-defined error" })
 }
 
@@ -934,13 +935,15 @@ impl WorkbookAutomation {
 
     /// The answer of this workbook to a member of one of its objects.
     fn answer(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let valued = self.with_cell_values(target, call)?;
+        let call = valued.as_ref().unwrap_or(call);
         if let Some(answer) = self.sought_member(target, call) {
             return answer;
         }
         if let Some(answer) = self.note_member(target, call) {
             return answer;
         }
-        if let Some(answer) = self.shapes_part_member(target, call) {
+        if let Some(answer) = self.shapes_part_member(target, call).or_else(|| self.several_member(target, call)) {
             return answer;
         }
         if let Some(answer) = self.old_look_member(target, call) {

@@ -570,6 +570,44 @@ fn different(ours: &[&str], excel: &[&str], known: &str) -> Vec<String> {
     wrong
 }
 
+/// What stopped the macros of real workbooks: cells given as numbers and names, document properties, the values of a series as
+/// a text, and what a cell's format takes, as Excel 16.0.20729 answered on 28 December 2026 (dc-3zb90). `known.txt` has
+/// the answers of ours that still differ.
+#[test]
+fn real_macro_questions() {
+    let sets = [
+        ("Call AskReal2", "real-macros-2.tsv", include_str!("fixtures/real-macros-2/RealQuestions2.bas"), include_str!("fixtures/real-macros-2/excel.tsv"),
+            include_str!("fixtures/real-macros-2/known.txt")),
+        ("Call AskReal3", "real-macros-3.tsv", include_str!("fixtures/real-macros-3/RealQuestions3.bas"), include_str!("fixtures/real-macros-3/excel.tsv"),
+            include_str!("fixtures/real-macros-3/known.txt")),
+    ];
+    // Toolbars and the Office Assistant aren't modelled, and stop the macro here.
+    let without = |text: &str| text.lines().filter(|line| !line.contains("Toolbars") && !line.contains("Assistant") && !line.contains("old."))
+        .fold(String::new(), |all, line| all + line + "\n");
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        for (body, file, code, excel, known) in sets {
+            let (code, excel) = (&without(code), &without(excel));
+            // The first line names the version and the region.
+            let ours = answers(code, body, file, backend);
+            // By their labels: where a macro of Excel's stopped with an error of its own, a line is missing.
+            let labelled = |text: &str| {
+                let mut seen = std::collections::BTreeMap::new();
+                text.lines().map(|line| {
+                    let label = line.split('\t').next().unwrap_or_default().to_owned();
+                    let count = seen.entry(label.clone()).and_modify(|count| *count += 1).or_insert(1);
+                    ((label, *count), line.to_owned())
+                }).collect::<std::collections::BTreeMap<_, _>>()
+            };
+            let own = labelled(&ours.lines().skip(1).collect::<Vec<_>>().join("\n"));
+            let wrong: Vec<_> = labelled(excel).into_iter().filter_map(|(label, held)| {
+                let own = own.get(&label).map_or("no answer", String::as_str);
+                (own != held && !known.lines().any(|line| line == own)).then(|| format!("{own}, Excel: {held}"))
+            }).collect();
+            assert!(wrong.is_empty(), "{file} in {backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+        }
+    }
+}
+
 /// Chart sheets: their page setup, protection and copies, and what protection leaves a macro to change of the shapes and
 /// charts of a worksheet. `known.txt` has the answers of ours that still differ. The PDF files need the application.
 #[test]

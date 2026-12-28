@@ -1198,7 +1198,7 @@ fn dc_oxh8w_2_indent_level_uses_format_cells() {
             &cell,
             "IndentLevel",
             InvokeKind::Put,
-            vec![AutoValue::I4(16)]
+            vec![AutoValue::I4(251)]
         ))
         .0,
         1004
@@ -1370,7 +1370,7 @@ fn dc_oxh8w_2_orientation_preserves_signed_rotation() {
             &cells,
             "Orientation",
             InvokeKind::Put,
-            vec![AutoValue::R8(10.5)]
+            vec![AutoValue::R8(90.6)]
         ))
         .0,
         1004
@@ -11143,6 +11143,46 @@ fn cell_text(model: &WorkbookAutomation, address: &str) -> AutoValue {
     invoke(model, &range(model, address), "Value2", vec![]).unwrap()
 }
 
+/// A sheet's notes and its controls stand in one legacy drawing. Cells above a note that the file has can still be
+/// shifted, and the controls keep their places in it (dc-3zb90).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn cells_above_a_note_shift_on_a_sheet_with_controls() {
+    let open = |bytes: Vec<u8>| {
+        let source = Arc::new(MemorySource::new(bytes));
+        setup_session(HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap())
+    };
+    let save = |host: &Host| {
+        let mut saved = Vec::new();
+        host.session.borrow_mut().save(&SavePolicy::default(), &mut saved).unwrap();
+        saved
+    };
+    let controls = |host: &Host| {
+        let session = host.session.borrow();
+        let sheet = session.host().sheets()[0].id();
+        let all = session.host().form_controls(sheet);
+        all.into_iter().map(|c| format!("{} {:?}", c.control.name, c.control.anchor)).collect::<Vec<_>>()
+    };
+    let method = |model: &Rc<WorkbookAutomation>, at: &str, name: &str, args| {
+        invoke_kind(model, &range(model, at), name, InvokeKind::Method, args).unwrap()
+    };
+    let note = |model: &Rc<WorkbookAutomation>, at: &str| match invoke(model, &range(model, at), "Comment", vec![]).unwrap() {
+        AutoValue::Object(note) => invoke_kind(model, &note, "Text", InvokeKind::Method, vec![]).unwrap().as_text(),
+        _ => None,
+    };
+    let (host, model) = open(include_bytes!("../../calc-doc/tests/fixtures/drawing/form-controls.xlsx").to_vec());
+    let placed = controls(&host);
+    assert!(!placed.is_empty());
+    method(&model, "H20", "AddComment", vec![AutoValue::text("kept")]);
+    let (host, model) = open(save(&host));
+    // xlShiftDown
+    method(&model, "H18", "Insert", vec![AutoValue::I4(-4121)]);
+    assert_eq!((note(&model, "H20"), note(&model, "H21")), (None, Some("kept".into())));
+    let (host, model) = open(save(&host));
+    assert_eq!((note(&model, "H20"), note(&model, "H21")), (None, Some("kept".into())));
+    assert_eq!(controls(&host), placed);
+}
+
 /// dc-oxh8w.4: Range.Insert and Range.Delete, with Shift given and omitted, and on whole rows and columns.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -15186,7 +15226,10 @@ fn dc_oxh8w_33_interior_color_is_solid_and_survives_reopen() {
         invoke(&model, &mixed, "Color", vec![]).unwrap(),
         AutoValue::Null
     ));
-    assert_eq!(excel_error(put_font(&model, &cells, "Color", AutoValue::I4(-1))).0, 1004);
+    // A negative number is white (Excel 16.0.20729).
+    let other = interior(&model, "F1");
+    put_font(&model, &other, "Color", AutoValue::I4(-1)).unwrap();
+    assert_eq!(i4(&model, &other, "Color"), 0xFF_FFFF);
     assert_eq!(
         excel_error(invoke(&model, &cells, "Color", vec![AutoValue::I4(1)])).0,
         1004
@@ -15234,7 +15277,7 @@ fn dc_oxh8w_33_interior_pattern_keeps_color_and_pattern_color() {
     assert_eq!(i4(&model, &cell, "Color"), 0x00FF00);
     assert_eq!(
         excel_error(put_font(&model, &cell, "Pattern", AutoValue::I4(99))).0,
-        1004
+        9
     );
     let reopened = reopen_formatting(&host);
     let cell = interior(&reopened, "A7");
@@ -15394,7 +15437,7 @@ fn dc_oxh8w_33_border_edge_of_a_range_marks_only_that_side_and_the_neighbour() {
         );
     }
     assert_eq!(
-        excel_error(put_font(&model, &bottom, "Weight", AutoValue::I4(3))).0,
+        excel_error(put_font(&model, &bottom, "Weight", AutoValue::I4(99))).0,
         1004
     );
     // The macro recorder writes ColorIndex 0 for the automatic color.
@@ -19687,7 +19730,7 @@ fn dc_lj4j5__style_alignment_font_and_interior_puts() {
     for (m, v) in [
         ("HorizontalAlignment", 999),
         ("VerticalAlignment", 999),
-        ("IndentLevel", 16),
+        ("IndentLevel", 251),
         ("Orientation", 91),
     ] {
         let r = invoke_kind(&model, &mine, m, InvokeKind::Put, vec![AutoValue::I4(v)]);

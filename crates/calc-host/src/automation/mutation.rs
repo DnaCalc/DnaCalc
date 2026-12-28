@@ -1160,7 +1160,7 @@ impl WorkbookAutomation {
                         }
                         Put::Text(text) => {
                             let (input, format) =
-                                text_put(text, session.host().number_format(at), &environment)?;
+                                text_put(text, session.host().number_format(at), &environment, session.host().model(), origin)?;
                             (input, format.map(|format| (text.to_string_lossy(), format)))
                         }
                         Put::Date { raw, serial } => {
@@ -1752,6 +1752,8 @@ fn text_put(
     text: &calc_value::ExcelText,
     format: Option<&str>,
     environment: &calc_func::locale::CalcEnvironment,
+    model: &calc_doc_model::ModelRoot,
+    at: CellKey,
 ) -> Result<(Option<CellInput>, Option<calc_fml::EntryFormat>), AutoError> {
     let cell_text = |units: &[u16]| {
         calc_doc_model::CellText::new(calc_value::ExcelText::from_utf16_code_units(
@@ -1787,7 +1789,11 @@ fn text_put(
     {
         return Ok((input, Some(format)));
     }
-    match crate::entry::program_entry(&typed, &environment) {
+    // `Value = "=RC[-1]*2"`, as Formula takes it (Excel 16.0.20729).
+    let read = crate::entry::program_entry(&typed, &environment).or_else(|refusal| {
+        crate::entry::in_r1c1(&typed, model, at, refusal).map(|input| (input, calc_fml::EntryFormat::General))
+    });
+    match read {
         Ok((input, format)) => Ok((input, Some(format))),
         Err(crate::entry::EntryRefusal::NumberShaped { .. }) => Err(AutoError::not_modelled(
             "Range.Value text that may read as a number, date or formula (E11)",

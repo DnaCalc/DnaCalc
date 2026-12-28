@@ -233,12 +233,16 @@ pub(super) fn parse_font_patch(call: &Call<'_>) -> Result<FormatPatch, AutoError
             patch.strike = Some(geometry::boolean(call.arg(0)).map_err(|_| format_error())?)
         }
         "Underline" => {
-            let keyword = format_enum_keyword(UNDERLINES, call)?;
+            // True is a single line, 1 is none and 3 the double one (Excel 16.0.20729).
+            let old: &[(i32, i32)] = match call.arg(0) {
+                AutoValue::Bool(_) => &[(1, 2), (0, NO_COLOR)],
+                _ => &[(1, NO_COLOR), (3, -4119)],
+            };
+            let keyword = format_enum_keyword(UNDERLINES, old, call)?;
             patch.underline_style = Some(keyword);
         }
         "Size" => {
-            let size =
-                super::super::report_draw::number(call.arg(0)).map_err(|_| format_error())?;
+            let size = super::number_format_arg(call)?;
             patch.font_size = Some(size.to_string());
         }
         "Name" => {

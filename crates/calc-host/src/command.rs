@@ -683,6 +683,33 @@ pub(crate) fn displayed_number(
         })
 }
 
+/// Whether an edit changes how the workbook looks and none of what volatile formulas are calculated for: Microsoft
+/// names entries, inserted and deleted cells, names, sheets, and rows hidden or shown. A formula that reads the format
+/// itself, as CELL does, is pending after the edit and calculates anyway.
+fn changes_only_looks(before: &ModelRoot, op: &WorkbookOp) -> bool {
+    match op {
+        WorkbookOp::SetAxisFormat(edit) if edit.axis() == calc_doc_model::Axis::Rows => {
+            let row = before.definitions().axis_layouts().get(edit.sheet(), edit.axis(), edit.index());
+            row.hidden() == edit.format().hidden()
+        }
+        _ => matches!(
+            op,
+            WorkbookOp::SetStyles(_)
+                | WorkbookOp::SetFormat { .. }
+                | WorkbookOp::SetAxisFormat(_)
+                | WorkbookOp::SetDefaultColumnWidth { .. }
+                | WorkbookOp::SetTabColor { .. }
+                | WorkbookOp::SetShapes { .. }
+                | WorkbookOp::SetReviewNotes { .. }
+                | WorkbookOp::SetPageSetup { .. }
+                | WorkbookOp::SetFrozenPanes { .. }
+                | WorkbookOp::SetPaneLayout { .. }
+                | WorkbookOp::EditSkinLayout(_)
+                | WorkbookOp::EditView(_)
+        ),
+    }
+}
+
 /// The most conditional rules, or validation rules, that one worksheet takes from a command. Excel names no limit.
 pub(crate) const MOST_RULES: usize = 65_536;
 
@@ -812,6 +839,8 @@ fn stage_slice<T>(
         }));
     }
 
+    // Under automatic calculation Excel calculates its volatile formulas after an entry, not after such an edit.
+    let only_looks = batch.operations.iter().all(|op| changes_only_looks(&host.model, op));
     let pivot_change = batch
         .operations
         .iter()
@@ -1585,6 +1614,11 @@ fn stage_slice<T>(
     host.moves.extend(axis_edits.iter().copied().map(axis_transform));
     host.axis_edits.extend(axis_edits);
     host.note_issued_ids();
+    let calculated = host.published == Some(base) && host.work.is_none();
+    host.volatile_rests = only_looks && calculated && !host.engine.needs_recalc_beyond_volatile();
+    if host.volatile_rests {
+        host.published = Some(host.model.revision());
+    }
 
     for node in host.engine.pending() {
         if let Some(record) = host.engine.node(node) {
