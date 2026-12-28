@@ -252,6 +252,11 @@ pub enum StripContents {
     Excel,
 }
 
+/// Text is being typed in a field of the view that is no cell entry of the workbook yet: a new cell of the Notebook,
+/// or its Markdown. The view says so, and the status strip then shows Edit.
+#[derive(Clone, Copy, Default)]
+pub struct FieldEntry(pub leptos::prelude::RwSignal<bool>);
+
 /// The fixed layout a view declares: the public blocks it places on the stage and what it asks of the
 /// shell around it. The shell and the kit decide from this what to offer, never from a view's identity,
 /// so a second view that declares the same layout gets the same worksheet, tabs and strip.
@@ -266,6 +271,9 @@ pub struct ViewLayout {
     pub contributions: &'static [Contribution],
     /// The view's command bar is the ribbon of its profile, in place of a toolbar.
     pub ribbon: bool,
+    /// Everything is typed where it is shown, so the shell draws no Name Box, formula bar or sheet tabs around this view:
+    /// they belong to a worksheet's selection, which it doesn't show.
+    pub own_entry: bool,
 }
 
 /// The layout of a view as the session holds it, the same for a compiled view and an installed document.
@@ -275,6 +283,7 @@ pub struct Layout {
     pub strip: StripContents,
     pub contributions: &'static [Contribution],
     pub ribbon: bool,
+    pub own_entry: bool,
 }
 
 impl Default for Layout {
@@ -290,6 +299,7 @@ impl From<ViewLayout> for Layout {
             strip: layout.strip,
             contributions: layout.contributions,
             ribbon: layout.ribbon,
+            own_entry: layout.own_entry,
         }
     }
 }
