@@ -18,7 +18,7 @@ impl Snapshot {
         self.source(item.id).is_none() && match item.kind {
             Kind::Formula => true,
             Kind::Table { .. } | Kind::Control { .. } | Kind::Chart { .. } => self.anchor(item.id).is_some(),
-            Kind::CodeSlot | Kind::Function { .. } | Kind::Prose { .. } => false,
+            Kind::CodeSlot { .. } | Kind::Function { .. } | Kind::Prose { .. } => false,
         }
     }
 }

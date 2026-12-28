@@ -2445,7 +2445,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "[class~='dna-notebook-start'] [data-command='notebook.link']",
                 "Start with selected cells",
             ),
-            Check::Text("mode", "Command"),
+            // The first cell is open, ready to be typed in.
+            Check::Text("mode", "Edit"),
             Check::Js(
                 "first visit leaves both revisions unchanged",
                 "__dnaProbe().stamp.model === 0 && __dnaProbe().stamp.view === 0",
@@ -3213,6 +3214,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Attr("[data-notebook-output-name='scopeTotal']", "aria-current", "true")),
             Action::Click("[data-notebook-output-name='byRegion'] [data-notebook-formula] [data-command='notebook.follow-source']"),
             Action::Click("[data-command='notebook.inserter']"),
+            Action::Click("[aria-label='Insert Notebook block'] [data-notebook-insert='Chart']"),
             Action::Choose("[data-command='notebook.chart-sheet']", "Notebook"),
             Action::WaitWorkbook(Check::Attr("#notebook-charts option[label='Sales by region']", "value", "Notebook!\"SalesByRegion\"")),
             Action::Click("[aria-label='Insert Notebook block'] [data-command='notebook.inserter']"),
@@ -3245,18 +3247,18 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("[data-dna-editor] textarea", "\u{e00c}"),
             Action::Wait(Check::TextContains("[data-notebook-output-name='scopeOrders'] .dna-notebook-draft", "Edited · not run")),
             Action::Click("[data-notebook-output-name='scopeOrders'] [data-command='notebook.revert']"),
-            Action::Into("[data-notebook-output-name='scopeOrders'] input", "scopedOrders"),
-            Action::Click("[data-notebook-output-name='scopeOrders'] [data-command='notebook.name-output']"),
+            Action::Into("[data-notebook-output-name='scopeOrders'] [data-notebook-name]", "scopedOrders"),
+            Action::Keys("[data-notebook-output-name='scopeOrders'] [data-notebook-name]", "\u{e007}"),
             Action::WaitWorkbook(Check::TextContains("[data-notebook-output-name='byRegion'] [data-notebook-formula]", "scopedOrders")),
-            Action::Into("[data-notebook-output-name='scopedOrders'] input", "scopeOrders"),
-            Action::Click("[data-notebook-output-name='scopedOrders'] [data-command='notebook.name-output']"),
+            Action::Into("[data-notebook-output-name='scopedOrders'] [data-notebook-name]", "scopeOrders"),
+            Action::Keys("[data-notebook-output-name='scopedOrders'] [data-notebook-name]", "\u{e007}"),
             Action::Wait(Check::Attr("[data-notebook-output-name='scopeOrders'] [data-notebook-rows]", "data-notebook-rows", "4147")),
             Action::Click("[data-notebook-output-name='scopeTotal'] [data-command='notebook.focus']"),
             Action::Keys("notebook", "\u{e007}"),
             Action::Into("[data-dna-editor] textarea", "=SUM("),
-            Action::Keys("[data-dna-editor] textarea", "\u{e014}"),
-            Action::Keys("[data-dna-editor] textarea", "\u{e008}\u{e015}\u{e000}"),
-            Action::Wait(Check::Value("[data-dna-editor] textarea", "=SUM(K2:K3")),
+            // A press on another result puts its name in the formula.
+            Action::Click("[data-notebook-output-name='byRegion'] [data-notebook-rows] tbody"),
+            Action::Wait(Check::Value("[data-dna-editor] textarea", "=SUM(byRegion")),
             Action::Into("[data-dna-editor] textarea", "=LET(amount,6,amount+10)"),
             Action::Keys("[data-dna-editor] textarea", "\u{e012}"),
             Action::Keys("[data-dna-editor] textarea", "\u{e008}\u{e012}\u{e012}\u{e012}\u{e012}\u{e012}\u{e012}\u{e012}\u{e012}\u{e012}\u{e000}"),
@@ -3313,6 +3315,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         actions: &[
             Action::Choose("[data-page-control='Region'] select", "All"),
             Action::WaitWorkbook(Check::TextContains("[data-notebook-output-name='scopeTotal'] [data-notebook-output]", "4667700")),
+            // A cell's buttons show while it is chosen.
+            Action::Click("[data-notebook-output-name='scopeTotal'] [class~='dna-notebook-kind']"),
             Action::Click("[data-notebook-output-name='scopeTotal'] [data-command='notebook.tree']"),
             Action::WaitWorkbook(Check::TextContains(
                 "[data-dnaext-render='dnakode.live-tree'] tbody",
@@ -3320,7 +3324,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             )),
         ],
         checks: &[
-            Check::TextContains("[data-notebook-output-name='scopeTotal']", "Formula parts"),
+            Check::Count("[data-notebook-output-name='scopeTotal'] [aria-label='Formula parts']", 1),
             Check::TextContains("[aria-label='Formula parts'] tbody", "SUM(amounts)"),
             Check::TextContains("[aria-label='Formula parts'] tbody", "4667700"),
             Check::TextContains("[aria-label='Formula parts']", "Together they give the result shown"),
@@ -3339,14 +3343,15 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::UploadDownloadTo("Budget.xlsx", "open-file"),
             Action::Wait(Check::Text("[class~='dna-book-title']", "Budget.xlsx")),
             Action::Click("[data-command='view.notebook']"),
-            Action::Click("[data-command='notebook.new-function']"),
+            Action::Click("[data-command='notebook.inserter']"),
+            Action::Click("[aria-label='Insert Notebook block'] [data-command='notebook.new-function']"),
             Action::Into("[aria-label='Define function'] input", "MarginPct"),
             Action::Into("[aria-label='Define function'] textarea", "=LAMBDA(revenue,cost,IF(revenue=0,0,(revenue-cost)/revenue))"),
             Action::Click("[data-command='notebook.author-lambda']"),
             Action::Wait(Check::TextContains("[data-notebook-function]", "LAMBDA")),
             Action::Click("[data-command='notebook.new-formula']"),
-            Action::Wait(Check::TextContains("[data-notebook-placement]", "Notebook")),
-            Action::Into("[aria-label='Formula']", "=MarginPct(Inputs!B2*Inputs!B3,Inputs!B2*Inputs!B4)"),
+            Action::Into("[data-notebook-new] textarea", "=MarginPct(Inputs!B2*Inputs!B3,Inputs!B2*Inputs!B4)"),
+            Action::Wait(Check::TextContains("[data-notebook-preview]", "0.41666")),
             Action::Click("[data-command='notebook.author']"),
         ],
         checks: &[
@@ -21541,9 +21546,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             "#)),
             Action::Click("[data-command='notebook.keep']"),
             Action::Wait(Check::Count("[data-notebook-cell]", 3)),
-            Action::Wait(Check::TextContains("[data-notebook-cell]:nth-child(3) [data-notebook-output]", "3")),
+            Action::Wait(Check::TextContains("[data-notebook-cell]:nth-child(3 of [data-notebook-cell]) [data-notebook-output]", "3")),
             Action::Wait(Check::Js("keeping it changes no cell", "__dnaProbe().stamp.model === window.__model")),
-            Action::Wait(Check::TextContains("[data-notebook-cell]:nth-child(1) header", "Value")),
+            Action::Wait(Check::TextContains("[data-notebook-cell]:nth-child(1 of [data-notebook-cell]) [class~='dna-notebook-kind']", "Value")),
             // The selection comes with the same inputs.
             Action::Click("[data-command='view.classic']"),
             Action::Keys("grid", "\u{e009}z\u{e000}"),
@@ -21552,12 +21557,12 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[class~='dna-notebook-start'] [data-command='notebook.link']", "Start with selected cells")),
             Action::Click("[data-command='notebook.link']"),
             Action::Wait(Check::Count("[data-notebook-cell]", 3)),
-            Action::Wait(Check::Attr("[data-notebook-cell]:nth-child(3)", "aria-current", "true")),
+            Action::Wait(Check::Attr("[data-notebook-cell]:nth-child(3 of [data-notebook-cell])", "aria-current", "true")),
             // Edit it, run it, and read it in Classic.
             Action::Keys("notebook", "\u{e007}"),
             Action::Into("[data-dna-editor] textarea", "=A1*A2+40"),
             Action::Keys("[data-dna-editor] textarea", "\u{e009}\u{e007}\u{e000}"),
-            Action::Wait(Check::TextContains("[data-notebook-cell]:nth-child(3) [data-notebook-output]", "42")),
+            Action::Wait(Check::TextContains("[data-notebook-cell]:nth-child(3 of [data-notebook-cell]) [data-notebook-output]", "42")),
             Action::Click("[data-command='view.classic']"),
             Action::Wait(Check::Text("[data-cell=A3]", "42")),
             Action::Keys("grid", "\u{e009}z\u{e000}"),
@@ -21572,8 +21577,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[
             Check::Count("[data-notebook-cell]", 3),
-            Check::Text("[data-notebook-cell]:nth-child(3) [data-notebook-formula]", "=A1+A2"),
-            Check::TextContains("[data-notebook-cell]:nth-child(3) [data-notebook-output]", "3"),
+            Check::Text("[data-notebook-cell]:nth-child(3 of [data-notebook-cell]) [data-notebook-formula]", "=A1+A2"),
+            Check::TextContains("[data-notebook-cell]:nth-child(3 of [data-notebook-cell]) [data-notebook-output]", "3"),
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
@@ -26831,11 +26836,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-node='views.customize']"),
             Action::Wait(Check::Js("there is nothing to undo", "document.querySelector(\"[data-node='views.undo']\").disabled")),
             Action::Click("[data-node='views.edit']"),
-            Action::Wait(Check::Js("four of its six tools are taken out by hand", r#"(() => {
+            Action::Wait(Check::Js("three of its five tools are taken out by hand", r#"(() => {
                 const field = document.querySelector('[data-dnacalc=skin-source]');
                 const view = JSON.parse(field.value);
                 const tools = view.chrome.toolbars[0].items;
-                if (view.id !== 'notebook' || view.stage.block !== 'notebook' || tools.length !== 6) return false;
+                if (view.id !== 'notebook' || view.stage.block !== 'notebook' || tools.length !== 5) return false;
                 view.chrome.toolbars[0].items = tools.slice(0, 2);
                 field.value = JSON.stringify(view);
                 field.dispatchEvent(new Event('input', { bubbles: true }));
@@ -28977,6 +28982,61 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]"), Check::Name("insert-function", "Insert Function")],
     },
+    // The Notebook is typed in as Jupyter is, and nothing typed there goes to a cell that nobody sees.
+    Case {
+        name: "An empty Notebook takes =SEQUENCE(10) in its first cell, shows it while typed, and is worked with Jupyter's keys",
+        actions: &[
+            Action::Click("[data-command='view.notebook']"),
+            Action::Wait(Check::Js("the first cell is open and has the keyboard, and there is no formula bar",
+                "!!document.activeElement.closest('[data-notebook-new]') && !document.querySelector('[data-dnacalc=formula-bar]') \
+                 && window.__dnaProbe().stamp.model === 0 && window.__dnaProbe().stamp.view === 0")),
+            Action::Keys("[data-notebook-new] textarea", "=SEQUENCE(10)"),
+            Action::Wait(Check::TextContains("[data-notebook-preview=true]", "10 rows")),
+            Action::Keys("[data-notebook-new] textarea", "\u{e008}\u{e007}\u{e000}"),
+            Action::Wait(Check::Attr("[data-notebook-cell] [data-notebook-rows]", "data-notebook-rows", "10")),
+            // The next cell is open below it. A name in front names the result.
+            Action::Wait(Check::Js("the next cell has the keyboard",
+                "(() => { const open = document.activeElement.closest('[data-notebook-new]'); \
+                  return !!open && open.previousElementSibling?.matches('[data-notebook-cell]') && document.activeElement.value === ''; })()")),
+            Action::Keys("[data-notebook-new] textarea", "Flights = 4*850\u{e008}\u{e007}\u{e000}"),
+            Action::Wait(Check::TextContains("[data-notebook-output-name='Flights'] [data-notebook-output]", "3400")),
+            Action::Wait(Check::Js("the next cell is empty", "!!document.activeElement.closest('[data-notebook-new]') && document.activeElement.value === ''")),
+            Action::Keys("[data-notebook-new] textarea", "Twice = 2*"),
+            Action::Click("[data-notebook-output-name='Flights'] [data-notebook-output]"),
+            Action::Wait(Check::Value("[data-notebook-new] textarea", "Twice = 2*Flights")),
+            Action::Keys("[data-notebook-new] textarea", "\u{e009}\u{e007}\u{e000}"),
+            Action::Wait(Check::TextContains("[data-notebook-output-name='Twice'] [data-notebook-output]", "6800")),
+            // What it reads is marked, and a change of the first reaches it.
+            Action::Wait(Check::Attr("[data-notebook-output-name='Flights']", "data-notebook-relation", "read")),
+            Action::Keys("notebook", "k"),
+            Action::Wait(Check::Attr("[data-notebook-output-name='Twice']", "data-notebook-relation", "reader")),
+            Action::Keys("notebook", "\u{e007}"),
+            Action::Into("[data-dna-editor] textarea", "=4*900"),
+            Action::Keys("[data-dna-editor] textarea", "\u{e009}\u{e007}\u{e000}"),
+            Action::Wait(Check::TextContains("[data-notebook-output-name='Twice'] [data-notebook-output]", "7200")),
+            // Text above it keeps what is typed when it is left.
+            Action::Keys("notebook", "a"),
+            Action::Keys("notebook", "m\u{e007}"),
+            Action::Wait(Check::Js("the text has the keyboard", "document.activeElement.getAttribute('aria-label') === 'Markdown'")),
+            Action::Keys("[aria-label='Markdown']", "Two weeks for {=Flights}.\u{e00c}"),
+            Action::Wait(Check::TextContains("[class~='dna-notebook-selected']", "Two weeks for 3600.")),
+            // Delete, undo and help are keys too.
+            Action::Keys("notebook", "dd"),
+            Action::Wait(Check::Count("[data-notebook-cell]", 3)),
+            Action::Keys("notebook", "z"),
+            Action::Wait(Check::Count("[data-notebook-cell]", 4)),
+            Action::Wait(Check::Js("the panel now", "(window.__panel = document.querySelectorAll('[data-dnacalc=notebook-panel]').length) < 2")),
+            Action::Keys("notebook", "h"),
+            Action::Wait(Check::Js("H shows or hides the panel", "document.querySelectorAll('[data-dnacalc=notebook-panel]').length === 1 - window.__panel")),
+            Action::Click("[data-command='view.classic']"),
+            Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A1]", ""),
+            Check::Text("[data-cell=B2]", ""),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
     Case {
         name: "Function Arguments takes cells by pointing, shows each value, and opens again on a formula with ƒx or Shift+F3",
         actions: &[
@@ -29035,7 +29095,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 740;
+const DIALOG_CASES: usize = 741;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -33805,5 +33865,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-keys-to-next-sheet", 736),
     dialog_single_case("classic-sheet-place-after-key", 737),
     dialog_single_case("insert-function-button", 738),
-    dialog_single_case("function-arguments", 739),
+    dialog_single_case("notebook-typing", 739),
+    dialog_single_case("function-arguments", 740),
 ];

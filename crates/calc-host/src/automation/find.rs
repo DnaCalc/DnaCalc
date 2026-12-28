@@ -251,6 +251,8 @@ impl WorkbookAutomation {
     ) -> Result<Vec<CellKey>, AutoError> {
         let what = state.what.clone().unwrap_or_default();
         let any = what.is_empty() && state.format;
+        // Without a text and a format, Find looks for the empty cells.
+        let blank = what.is_empty() && !any && matches!(state.look_in, XL_FORMULAS | XL_VALUES);
         let mut hits = Vec::new();
         let mut unread = Vec::new();
         self.with_range(target, |access, meta, range, _| {
@@ -285,6 +287,9 @@ impl WorkbookAutomation {
                 Access::Invocation(_) if any => {
                     return Err(AutoError::not_modelled("Range.Find of a format inside a worksheet function", OWNER));
                 }
+                Access::Invocation(_) if blank => {
+                    return Err(AutoError::not_modelled("Range.Find of an empty cell inside a worksheet function", OWNER));
+                }
                 Access::Invocation(_) => None,
             };
             let key = |area: usize, at: CellKey| {
@@ -304,7 +309,7 @@ impl WorkbookAutomation {
                 match host {
                     None => candidates.extend(meta.model.sheet_cells(sheet).into_iter().flatten().map(|(at, _)| GridArea::cell(at))),
                     Some(host) if any => candidates.extend(host.used_extent(sheet)),
-                    Some(host) if state.look_in == XL_FORMULAS => {
+                    Some(host) if state.look_in == XL_FORMULAS && !blank => {
                         candidates.extend(host.input_cells(sheet).into_iter().map(GridArea::cell));
                     }
                     Some(host) => candidates.extend(host.occupied_areas(sheet)),
@@ -375,6 +380,19 @@ impl WorkbookAutomation {
             )
             .map_err(|e| AutoError::not_modelled(e.to_string(), OWNER))?;
             let own = super::formula::own_function_names(host);
+            if blank {
+                let mut full = BTreeSet::new();
+                for (cell, &k) in projected.cells().iter().zip(&order) {
+                    let entered = state.look_in == XL_FORMULAS && !super::formula::formula_entry_text(cell.input(), &own).is_empty();
+                    if entered || !Self::text_of_cell(host, cell, to_cell(k))?.is_empty() {
+                        // The cell may stand in several of the areas.
+                        let (at, (_, line, place)) = (to_cell(k), k);
+                        full.extend(areas.iter().enumerate().filter(|(_, area)| area.contains(at)).map(|(number, _)| (number, line, place)));
+                    }
+                }
+                hits.extend(first_gap(areas, state.order == XL_BY_ROWS, pivot, previous, &full).map(to_cell));
+                return Ok(AutoValue::Empty);
+            }
             // Projection answers in the order asked; match each cell's text.
             for (cell, &k) in projected.cells().iter().zip(&order) {
                 let at = to_cell(k);
@@ -414,5 +432,51 @@ impl WorkbookAutomation {
             }
         }
         Ok(hits)
+    }
+}
+
+/// The first place that is not in `full`, on the way through the areas from `start`, which comes last.
+fn first_gap(
+    areas: &[GridArea],
+    by_rows: bool,
+    start: (usize, u32, u32),
+    previous: bool,
+    full: &BTreeSet<(usize, u32, u32)>,
+) -> Option<(usize, u32, u32)> {
+    // The lines of an area and the places in a line: rows and columns, or the other way about.
+    let spans = |area: usize| {
+        let (first, last) = (areas[area].first(), areas[area].last());
+        let (rows, columns) = ((first.row(), last.row()), (first.column(), last.column()));
+        if by_rows { (rows, columns) } else { (columns, rows) }
+    };
+    let mut at = start;
+    loop {
+        let (area, line, place) = at;
+        let (lines, places) = spans(area);
+        at = if previous {
+            if place > places.0 {
+                (area, line, place - 1)
+            } else if line > lines.0 {
+                (area, line - 1, places.1)
+            } else {
+                let area = area.checked_sub(1).unwrap_or(areas.len() - 1);
+                let (lines, places) = spans(area);
+                (area, lines.1, places.1)
+            }
+        } else if place < places.1 {
+            (area, line, place + 1)
+        } else if line < lines.1 {
+            (area, line + 1, places.0)
+        } else {
+            let area = (area + 1) % areas.len();
+            let (lines, places) = spans(area);
+            (area, lines.0, places.0)
+        };
+        if !full.contains(&at) {
+            return Some(at);
+        }
+        if at == start {
+            return None;
+        }
     }
 }

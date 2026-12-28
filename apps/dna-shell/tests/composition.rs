@@ -34,6 +34,7 @@ const LEDGER: Composition = Composition {
         strip: StripContents::Excel,
         contributions: &[Contribution { command: "sheet.rename", label: "Rename Sheet" }],
         ribbon: true,
+        own_entry: false,
     },
     key_tips: None,
     panel: None,

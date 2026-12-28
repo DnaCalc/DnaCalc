@@ -1,7 +1,8 @@
 use super::*;
+use author::{Entry, Place, Then};
 use calc_skin::{Batch, Change, ModelChange, PresentationChange, RowSort};
 use dna_kit::commands::CommandId;
-use dna_kit::{Invocation, Seam};
+use dna_kit::Invocation;
 use serde::de::DeserializeOwned;
 
 /// What follows when a Markdown cell's text is kept.
@@ -13,6 +14,15 @@ pub(super) enum AfterText {
     Next,
     Insert,
 }
+
+/// These act on what is open now. Every other command waits for a change that is on its way, so keys may be typed
+/// as fast as a person likes.
+const AT_ONCE: &[&str] = &[
+    "notebook.author", "notebook.author-next", "notebook.author-insert", "notebook.author-columns", "notebook.cancel-formula",
+    "notebook.cancel-function", "notebook.cancel-prose", "notebook.save-prose", "notebook.complete", "notebook.evaluate-part",
+    "notebook.anchor-reference", "notebook.rows-page", "notebook.rows-limit", "notebook.rows-sort", "notebook.help",
+    "notebook.insert-reference", "notebook.draft",
+];
 
 /// A person waits for these answers, and they may cover all of the workbook.
 const SURVEY: calc_skin::Budget = calc_skin::Budget {
@@ -26,22 +36,27 @@ const SURVEY: calc_skin::Budget = calc_skin::Budget {
 pub(super) fn install(id: &dna_kit::view::Scope, state: State) -> Vec<ViewCommand> {
     let command = |id_str, label, chords, run: fn(State, &Invocation) -> Result<(), String>| {
         ViewCommand::new(id, id_str, label, chords, move |action| {
-            if id_str != "notebook.delete-key" {
-                state
-                    .workspace
-                    .update_value(|workspace| workspace.delete_armed = None);
-            }
-            run(state, action)
+            let action = action.clone();
+            let act = move || {
+                if id_str != "notebook.delete-key" {
+                    state
+                        .workspace
+                        .update_value(|workspace| workspace.delete_armed = None);
+                }
+                run(state, &action)
+            };
+            if AT_ONCE.contains(&id_str) { act() } else { state.in_turn(act) }
         })
             .args(dna_kit::commands::Args::Any)
     };
     vec![
-        command("notebook.inserter", "Open or close block inserter", &["/"], |state, _| {
-            let book = state.session.stamp().map(|stamp| stamp.workbook);
-            state.chart_sheet.set(None);
-            state.inserter.update(|current| *current = if *current == book { None } else { book });
-            Ok(())
+        command("notebook.inserter", "Insert a block", &["/"], |state, action| {
+            blocks::choose(state, if action.args.is_null() { None } else { Some(argument(action)?) })
         }).when("mode:notebook-command && writable"),
+        command(panel::TOGGLE, "Show or hide keys and help", &["H"], |state, _| {
+            panel::toggle(state.session);
+            Ok(())
+        }),
         command("notebook.add-control", "Add linked input", &[], |state, action| {
             let (label, address, control) = argument(action)?;
             blocks::add_control(state, label, address, control)
@@ -81,8 +96,11 @@ pub(super) fn install(id: &dna_kit::view::Scope, state: State) -> Vec<ViewComman
             |state, _| state.link(),
         )
         .when("writable"),
-        command("notebook.new-formula", "New formula", &[], |state, _| {
-            state.author.open(state)
+        command("notebook.new-formula", "New formula", &[], |state, action| {
+            match after(action)? {
+                None => state.author.open(state),
+                Some(place) => state.author.open_at(state, place),
+            }
         })
         .when("mode:notebook-command && writable"),
         command(
@@ -92,14 +110,22 @@ pub(super) fn install(id: &dna_kit::view::Scope, state: State) -> Vec<ViewComman
             |state, action| state.author.columns(state, argument(action)?),
         )
         .when("mode:notebook-command && writable"),
-        command("notebook.author", "Add formula", &[], |state, action| {
-            state.author.submit(state, argument(action)?, false)
+        command("notebook.author", "Run the new cell", &[], |state, action| {
+            state.author.submit(state, argument(action)?, Then::Stay)
         })
         .when("mode:notebook-command && writable"),
-        command("notebook.author-next", "Add formula and start another", &[], |state, action| {
-            state.author.submit(state, argument(action)?, true)
+        command("notebook.author-next", "Run the new cell and go to the next", &[], |state, action| {
+            state.author.submit(state, argument(action)?, Then::Next)
         })
         .when("mode:notebook-command && writable"),
+        command("notebook.author-insert", "Run the new cell and add another", &[], |state, action| {
+            state.author.submit(state, argument(action)?, Then::Insert)
+        })
+        .when("mode:notebook-command && writable"),
+        command("notebook.insert-reference", "Insert a cell into the open formula", &[], |state, action| {
+            state.insert_reference(argument(action)?)
+        })
+        .when("writable"),
         command("notebook.name-output", "Name formula output", &[], |state, action| {
             names::name_output(state, argument(action)?)
         })
@@ -115,13 +141,11 @@ pub(super) fn install(id: &dna_kit::view::Scope, state: State) -> Vec<ViewComman
         }),
         command("notebook.author-lambda", "Define function", &[], |state, action| {
             let (name, formula) = argument(action)?;
-            names::define_lambda(state, name, formula)
+            names::define_lambda(state, name, formula, None, || {})
         })
         .when("mode:notebook-command && writable"),
-        command("notebook.cancel-formula", "Cancel new formula", &[], |state, _| {
-            state.author.close();
-            stage::focus_chain();
-            Ok(())
+        command("notebook.cancel-formula", "Leave the new cell", &[], |state, _| {
+            state.author.leave(state)
         }),
         command("notebook.blank", "Blank notebook", &[], |state, _| {
             let snapshot = state.snapshot()?;
@@ -143,13 +167,7 @@ pub(super) fn install(id: &dna_kit::view::Scope, state: State) -> Vec<ViewComman
             "Focus notebook cell",
             &[],
             |state, action| {
-                let id = argument(action)?;
-                let snapshot = state.snapshot()?;
-                if !snapshot.chain.cells.iter().any(|item| item.id == id) {
-                    return Err("This cell has been removed from the Notebook.".into());
-                }
-                state.select(snapshot.part.stamp, id, snapshot.source(id));
-                Ok(())
+                state.choose(argument(action)?)
             },
         ),
         command(
@@ -173,11 +191,13 @@ pub(super) fn install(id: &dna_kit::view::Scope, state: State) -> Vec<ViewComman
             |state, _| state.edit(),
         )
         .when("mode:notebook-command && writable"),
-        command("notebook.run", "Run cell", &["Ctrl+Enter"], |state, _| {
-            state.session.commit_edit();
-            Ok(())
+        command("notebook.run", "Run cell", &["Ctrl+Enter"], |state, action| {
+            if !action.args.is_null() {
+                state.choose(argument(action)?)?;
+            }
+            state.run(Then::Stay)
         })
-        .when("editing && writable"),
+        .when("writable"),
         command("notebook.complete", "Show formula completions", &["Ctrl+Space"], |state, _| {
             let assist = state.formula_editor.get_value().ok_or("Open a Notebook formula.")?;
             assist.open_completion();
@@ -209,20 +229,32 @@ pub(super) fn install(id: &dna_kit::view::Scope, state: State) -> Vec<ViewComman
         }).when("editing && writable"),
         command(
             "notebook.run-next",
-            "Run and advance",
+            "Run cell and go to the next",
             &["Shift+Enter"],
-            |state, _| state.run_and_advance(false),
+            |state, _| state.run(Then::Next),
         )
-        .when("editing && writable"),
+        .when("writable"),
         command(
             "notebook.run-insert",
-            "Run and insert below",
+            "Run cell and insert below",
             &["Alt+Enter"],
-            |state, _| state.run_and_advance(true),
-        ).when("editing && writable"),
+            |state, _| state.run(Then::Insert),
+        ).when("writable"),
+        command("notebook.undo", "Undo", &["Z"], |state, _| {
+            state.session.command("edit.undo").map_err(|_| state.session.notice())
+        })
+            .when("mode:notebook-command && writable"),
+        command("notebook.redo", "Redo", &["Shift+Z"], |state, _| {
+            state.session.command("edit.redo").map_err(|_| state.session.notice())
+        })
+            .when("mode:notebook-command && writable"),
+        command("notebook.first", "First cell", &["Home", "Ctrl+Home"], |state, _| state.step(isize::MIN))
+            .when("mode:notebook-command"),
+        command("notebook.last", "Last cell", &["End", "Ctrl+End"], |state, _| state.step(isize::MAX))
+            .when("mode:notebook-command"),
         command(
             "notebook.run-all",
-            "Run all held drafts",
+            "Run all edited cells",
             &[],
             |state, _| state.run_all(),
         )
@@ -314,13 +346,13 @@ pub(super) fn install(id: &dna_kit::view::Scope, state: State) -> Vec<ViewComman
         .when("mode:notebook-command && writable"),
         command(
             "notebook.insert-above",
-            "Insert formula slot above",
+            "Insert cell above",
             &["A"],
             |state, _| state.insert_slot(false),
         ).when("mode:notebook-command && writable"),
         command(
             "notebook.insert-below",
-            "Insert formula slot below",
+            "Insert cell below",
             &["B"],
             |state, _| state.insert_slot(true),
         ).when("mode:notebook-command && writable"),
@@ -328,14 +360,14 @@ pub(super) fn install(id: &dna_kit::view::Scope, state: State) -> Vec<ViewComman
             "notebook.prose-above",
             "Insert Markdown above",
             &[],
-            |state, _| state.insert_prose(false),
+            |state, _| state.insert_prose(Some(false), None),
         )
         .when("mode:notebook-command && writable"),
         command(
             "notebook.prose-below",
             "Insert Markdown below",
             &[],
-            |state, _| state.insert_prose(true),
+            |state, action| state.insert_prose(None, after(action)?),
         )
         .when("mode:notebook-command && writable"),
         command(
@@ -370,7 +402,11 @@ pub(super) fn install(id: &dna_kit::view::Scope, state: State) -> Vec<ViewComman
         })
         .when("mode:notebook-command && writable"),
         command("notebook.paste", "Paste cell below", &["V"], |state, _| {
-            state.paste()
+            state.paste(true)
+        })
+        .when("mode:notebook-command && writable"),
+        command("notebook.paste-above", "Paste cell above", &["Shift+V"], |state, _| {
+            state.paste(false)
         })
         .when("mode:notebook-command && writable"),
         command(
@@ -493,7 +529,27 @@ fn argument<T: DeserializeOwned>(action: &Invocation) -> Result<T, String> {
     serde_json::from_value(action.args.clone()).map_err(|error| error.to_string())
 }
 
+/// Where a new cell was asked for: after the cell in the argument, or before all of them.
+fn after(action: &Invocation) -> Result<Option<Place>, String> {
+    #[derive(serde::Deserialize)]
+    struct After { after: Option<AnchorId> }
+    if action.args.is_null() {
+        return Ok(None);
+    }
+    let After { after } = argument(action)?;
+    Ok(Some(after.map_or(Place::Top, Place::After)))
+}
+
 impl State {
+    pub(super) fn choose(self, id: AnchorId) -> Result<(), String> {
+        let snapshot = self.snapshot()?;
+        if !snapshot.chain.cells.iter().any(|item| item.id == id) {
+            return Err("This cell has been removed from the Notebook.".into());
+        }
+        self.select(snapshot.part.stamp, id, snapshot.source(id));
+        Ok(())
+    }
+
     fn current(self, snapshot: &Snapshot) -> Result<Item, String> {
         self.selected(snapshot)
             .and_then(|position| snapshot.chain.cells.get(position))
@@ -509,7 +565,7 @@ impl State {
         label: &str,
     ) -> Result<(), String> {
         let batch = self.prepare_batch(snapshot, chain, changes, label)?;
-        self.session.submit(batch);
+        self.send(batch, |_| {});
         Ok(())
     }
 
@@ -607,7 +663,8 @@ impl State {
             rows.iter().zip(&ids).find(|(row, _)| !row.input).map(|(_, id)| *id)
         });
         self.item.set(shown.map(|id| (book, id)));
-        self.session.submit(batch);
+        self.author.close();
+        self.send(batch, |_| {});
         Ok(())
     }
 
@@ -716,7 +773,8 @@ impl State {
         let (batch, ids) = self.prepare_rows(&snapshot, &draft.rows, "Keep workbook structure draft")?;
         self.linked.set((!draft.notes.is_empty()).then_some((stamp.workbook, draft.notes)));
         self.item.set(ids.first().map(|id| (stamp.workbook, *id)));
-        self.session.submit_then(batch, move || self.draft.set(None));
+        self.author.close();
+        self.send(batch, move |_| self.draft.set(None));
         Ok(())
     }
 
@@ -754,7 +812,7 @@ impl State {
         let id = AnchorId(snapshot.next_id()?);
         let batch = self.prepare_insert(snapshot, Item::new(id, kind), source, after)?;
         self.item.set(Some((snapshot.part.stamp.workbook, id)));
-        self.session.submit(batch);
+        self.send(batch, |_| {});
         Ok(())
     }
 
@@ -775,17 +833,31 @@ impl State {
         self.prepare_batch(snapshot, &chain, changes, "Add Notebook cell")
     }
 
-    /// A new Markdown cell opens for typing at once.
-    fn insert_prose(self, after: bool) -> Result<(), String> {
+    /// A new Markdown cell opens for typing at once. Text in the open new cell becomes its text.
+    fn insert_prose(self, below: Option<bool>, place: Option<Place>) -> Result<(), String> {
         let snapshot = self.snapshot()?;
         let id = AnchorId(snapshot.next_id()?);
-        let item = Item::new(id, Kind::Prose { markdown: String::new() });
-        let batch = self.prepare_insert(&snapshot, item, None, after)?;
+        let workbook = snapshot.part.stamp.workbook;
+        let open = untrack(|| self.author.place(self)).filter(|_| place.is_none());
+        let typed = self.author.text.get_untracked();
+        let words = if open.is_some() && self.author.plain_words() { typed } else { String::new() };
+        let mut chain = snapshot.chain.clone();
+        let index = match place.or(open) {
+            Some(Place::Top) => 0,
+            Some(Place::After(id) | Place::Slot(id)) => chain.cells.iter().position(|item| item.id == id)
+                .map_or(chain.cells.len(), |index| index + 1),
+            None => self.selected(&snapshot).map_or(0, |index| index + usize::from(below != Some(false))),
+        };
+        chain.cells.insert(index, Item::new(id, Kind::Prose { markdown: words.clone() }));
+        let batch = self.prepare_batch(&snapshot, &chain, vec![], "Add Notebook cell")?;
         self.inserter.set(None);
-        self.prose_text.set(String::new());
-        self.item.set(Some((snapshot.part.stamp.workbook, id)));
-        self.prose_editor.set(Some((snapshot.part.stamp.workbook, id)));
-        self.session.submit(batch);
+        if self.author.text.with_untracked(|text| text.trim().is_empty() || *text == words) {
+            self.author.close();
+        }
+        self.prose_text.set(words);
+        self.item.set(Some((workbook, id)));
+        self.prose_editor.set(Some((workbook, id)));
+        self.send(batch, |_| {});
         Ok(())
     }
 
@@ -821,7 +893,7 @@ impl State {
                     stage::reveal(next);
                     Ok(())
                 }
-                (AfterText::Next | AfterText::Insert, _) => self.insert_open_slot(),
+                (AfterText::Next | AfterText::Insert, _) => self.author.open_at(self, Place::After(id)),
                 _ => Ok(()),
             };
             if let Err(reason) = moved {
@@ -840,21 +912,7 @@ impl State {
 
     fn insert_slot(self, after: bool) -> Result<(), String> {
         let snapshot = self.snapshot()?;
-        self.add(&snapshot, Kind::CodeSlot, None, after)
-    }
-
-    /// A new cell below that is open for typing.
-    pub(super) fn insert_open_slot(self) -> Result<(), String> {
-        let snapshot = self.snapshot()?;
-        let id = AnchorId(snapshot.next_id()?);
-        let batch = self.prepare_insert(&snapshot, Item::new(id, Kind::CodeSlot), None, true)?;
-        self.session.submit_then(batch, move || {
-            self.select(snapshot.part.stamp, id, None);
-            if let Err(reason) = self.author.open_at(self, Some(id)) {
-                self.session.refuse(calc_skin::Refusal::Invalid { reason });
-            }
-        });
-        Ok(())
+        self.add(&snapshot, Kind::CodeSlot { text: String::new() }, None, after)
     }
 
     fn change_item(self, label: &str, change: impl FnOnce(&mut Item)) -> Result<(), String> {
@@ -869,9 +927,10 @@ impl State {
 
     fn step(self, by: isize) -> Result<(), String> {
         let snapshot = self.snapshot()?;
+        // The open new cell stands between its neighbours, so a step from it goes to one of them.
         let index = self
             .selected(&snapshot)
-            .ok_or("Choose a Notebook cell first.")?;
+            .ok_or("There is no other cell yet.")?;
         let next = index
             .saturating_add_signed(by)
             .min(snapshot.chain.cells.len() - 1);
@@ -881,15 +940,23 @@ impl State {
         Ok(())
     }
 
+    /// A step that waits until the page shows the change before it.
+    pub(super) fn step_shown(self, by: isize) {
+        let _ = self.in_turn(move || self.step(by));
+    }
+
     fn edit(self) -> Result<(), String> {
         let snapshot = self.snapshot()?;
+        if snapshot.chain.cells.is_empty() {
+            return self.author.open_at(self, Place::Top);
+        }
         let item = self.current(&snapshot)?;
-        if matches!(item.kind, Kind::CodeSlot) {
-            return self.author.open_at(self, Some(item.id));
+        if matches!(item.kind, Kind::CodeSlot { .. }) {
+            return self.author.open_at(self, Place::Slot(item.id));
         }
         if snapshot.is_broken(&item) {
             return if item.owns_cell() && matches!(item.kind, Kind::Formula) {
-                self.author.open_at(self, Some(item.id))
+                self.author.open_at(self, Place::Slot(item.id))
             } else {
                 Err("The cells this entry showed were deleted. Delete the entry, or link other cells.".into())
             };
@@ -914,57 +981,208 @@ impl State {
     fn run_all(self) -> Result<(), String> {
         let snapshot = self.snapshot()?;
         let mut seen = std::collections::BTreeSet::new();
-        let drafts = snapshot
-            .chain
-            .cells
-            .iter()
-            .filter_map(|item| snapshot.source(item.id).and_then(first_cell))
-            .filter(|at| self.session.held_edit(*at).is_some() && seen.insert(*at))
+        let cells = snapshot.chain.cells.iter()
+            .filter(|item| match &item.kind {
+                Kind::CodeSlot { text } => !text.trim().is_empty(),
+                _ => snapshot.source(item.id).and_then(first_cell)
+                    .is_some_and(|at| self.session.held_edit(at).is_some() && seen.insert(at)),
+            })
+            .map(|item| item.id)
             .collect::<Vec<_>>();
-        if drafts.is_empty() {
-            return Err("There are no unrun formula drafts in this Notebook.".into());
+        if cells.is_empty() {
+            return Err("Every cell has run.".into());
         }
-        self.run_drafts(drafts.into_iter());
+        // Worksheet cells keep their places, so each follows as soon as the one before it is entered.
+        let (linked, own): (Vec<_>, Vec<_>) = cells.into_iter().partition(|id| {
+            snapshot.chain.cells.iter().any(|item| item.id == *id && !item.owns_cell() && !matches!(item.kind, Kind::CodeSlot { .. }))
+        });
+        let linked: Vec<Key> = linked.into_iter().filter_map(|id| snapshot.source(id).and_then(first_cell)).collect();
+        self.run_linked(linked.into_iter(), own);
         Ok(())
     }
 
-    fn run_drafts(self, mut drafts: std::vec::IntoIter<Key>) {
-        if let Some(at) = drafts.next()
-            && self.session.resume_held(at)
-        {
-            self.session
-                .commit_edit_then(move || self.run_drafts(drafts));
+    fn run_linked(self, mut drafts: std::vec::IntoIter<Key>, own: Vec<AnchorId>) {
+        if let Some(at) = drafts.next() {
+            if self.session.resume_held(at) {
+                self.session.commit_edit_then_with_stamp(move |at| {
+                    self.accepted.set(Some(at));
+                    self.run_linked(drafts, own);
+                });
+            }
+            return;
+        }
+        for id in own {
+            let run = self.in_turn(move || {
+                self.choose(id)?;
+                self.run(Then::Stay)
+            });
+            if let Err(reason) = run {
+                self.session.refuse(calc_skin::Refusal::Invalid { reason });
+            }
         }
     }
 
-    fn run_and_advance(self, insert: bool) -> Result<(), String> {
-        if insert && let Some(edit) = self.session.edit() && edit.text.contains('\n') {
-            if let Some(editor) = self.formula_editor.get_value() {
-                let (start, end) = editor.selection();
-                let mut units: Vec<u16> = edit.text.encode_utf16().collect();
-                let start = start.min(units.len());
-                let end = end.clamp(start, units.len());
-                drop(units.splice(start..end, [u16::from(b'\n')]));
-                editor.place(String::from_utf16_lossy(&units), start + 1);
-            } else {
-                self.session.edit_text(format!("{}\n", edit.text));
-            }
-            return Ok(());
+    /// Runs the open cell, or the chosen one when it was edited. A cell that has run is live already.
+    fn run(self, then: Then) -> Result<(), String> {
+        if self.session.edit().is_some() {
+            return self.run_edit(then);
         }
         let snapshot = self.snapshot()?;
-        let current = self
-            .selected(&snapshot)
-            .ok_or("Choose a Notebook cell first.")?;
-        let next = snapshot.chain.cells.get(current + 1).map(|item| item.id);
-        self.session.commit_edit_then(move || {
-            if let Some(next) = next.filter(|_| !insert) {
-                self.select(snapshot.part.stamp, next, snapshot.source(next));
-                stage::reveal(next);
-            } else if let Err(reason) = self.insert_open_slot() {
-                self.session.refuse(calc_skin::Refusal::Invalid { reason });
+        let Ok(item) = self.current(&snapshot) else {
+            return self.author.open(self);
+        };
+        if matches!(&item.kind, Kind::CodeSlot { text } if !text.trim().is_empty()) {
+            return self.author.submit_slot(self, item.id, then);
+        }
+        if let Some(at) = snapshot.source(item.id).and_then(first_cell)
+            && self.session.held_edit(at).is_some()
+            && self.session.resume_held(at)
+        {
+            return self.run_edit(then);
+        }
+        self.go_on(&snapshot, item.id, then)
+    }
+
+    fn go_on(self, snapshot: &Snapshot, id: AnchorId, then: Then) -> Result<(), String> {
+        let index = snapshot.chain.cells.iter().position(|item| item.id == id);
+        let next = index.and_then(|index| snapshot.chain.cells.get(index + 1));
+        match (then, next) {
+            (Then::Stay, _) => {}
+            (Then::Next, Some(next)) => {
+                self.select(snapshot.part.stamp, next.id, snapshot.source(next.id));
+                stage::reveal(next.id);
+            }
+            _ => return self.author.open_at(self, Place::After(id)),
+        }
+        Ok(())
+    }
+
+    /// Runs the entry that is being edited. The Notebook's own cell may take a name in front, and moves to another place
+    /// when its result no longer fits where it stands; a worksheet cell is entered as it is typed.
+    fn run_edit(self, then: Then) -> Result<(), String> {
+        let edit = self.session.edit().ok_or("Open a Notebook cell first.")?;
+        let snapshot = self.snapshot()?;
+        let item = self.current(&snapshot)?;
+        let id = item.id;
+        let on = move || if let Ok(snapshot) = self.snapshot()
+            && let Err(reason) = self.go_on(&snapshot, id, then)
+        {
+            self.session.refuse(calc_skin::Refusal::Invalid { reason });
+        };
+        let source = snapshot.source(id).cloned();
+        if !item.owns_cell() || source.as_ref().and_then(first_cell) != Some(edit.at) || edit.text.trim().is_empty() {
+            self.session.commit_edit_then_with_stamp(move |at| {
+                self.accepted.set(Some(at));
+                on();
+            });
+            return Ok(());
+        }
+        let entry = Entry::read(&edit.text)?;
+        let rename = entry.name.map(|(_, name)| name).filter(|name| Some(name) != item.output_name.as_ref());
+        let at = edit.at;
+        self.author.asking.set(true);
+        author::measure(self, entry.text.clone(), Some(at), move |columns| {
+            self.author.asking.set(false);
+            if self.session.edit().is_none_or(|now| now.at != at || now.text != edit.text) {
+                return;
+            }
+            let fits = match item.lane_columns {
+                Some(lane) => columns > 0 && columns <= lane,
+                None => columns == 0,
+            };
+            let named = move || {
+                if let Some(name) = rename
+                    && let Err(reason) = self.in_turn(move || { self.choose(id)?; names::name_output(self, name) })
+                {
+                    self.session.refuse(calc_skin::Refusal::Invalid { reason });
+                }
+                on();
+            };
+            if fits {
+                if entry.text != edit.text {
+                    self.session.edit_text(entry.text);
+                }
+                self.session.commit_edit_then_with_stamp(move |at| {
+                    self.accepted.set(Some(at));
+                    named();
+                });
+            } else {
+                let stays = columns == 0 || item.lane_columns.is_some_and(|lane| columns <= lane);
+                let place = move |to: Result<Key, String>| {
+                    if let Err(reason) = to.and_then(|to| self.reshape(&item, at, to, columns, entry.text, named)) {
+                        self.session.refuse(calc_skin::Refusal::Invalid { reason });
+                    }
+                };
+                if stays {
+                    place(Ok(at));
+                } else {
+                    author::locate(self, columns, move |placement| place(placement.map(|answer| answer.body.at)));
+                }
             }
         });
         Ok(())
+    }
+
+    /// Enters the text at `to` for a result of another shape, and lets the cell's name follow.
+    fn reshape(self, item: &Item, from: Key, to: Key, columns: u32, text: String, after: impl FnOnce() + 'static) -> Result<(), String> {
+        let snapshot = self.snapshot()?;
+        let mut chain = snapshot.chain.clone();
+        let own = chain.cells.iter_mut().find(|own| own.id == item.id).ok_or("This cell has been removed from the Notebook.")?;
+        if to != from || columns > 0 {
+            own.lane_columns = (columns > 0).then_some(columns.max(item.lane_columns.unwrap_or(0)));
+        }
+        let source = author::target(to, columns);
+        let mut changes = Vec::new();
+        if to != from {
+            let label = item.output_name.is_some() && item.lane_columns.is_none() && from.3 > 1;
+            let first = if label { Key(from.0, from.1, from.2, from.3 - 1) } else { from };
+            changes.push(Change::Model(ModelChange::ClearContents { areas: vec![Area(first, from)] }));
+        }
+        changes.push(Change::Model(ModelChange::Enter { at: to, text, over: false }));
+        changes.push(bind(item.id, source.clone()));
+        if let Some(name) = &item.output_name {
+            let sheet = author::sheet_name(self.session, Sheet(to.0, to.1))?;
+            changes.push(author::define(name, &sheet, to, columns, true));
+        }
+        let mut batch = self.prepare_batch(&snapshot, &chain, changes, "Edit Notebook formula")?;
+        names::pin_workbook_revision(self.session, &snapshot, &mut batch)?;
+        self.session.cancel();
+        let (stamp, id) = (snapshot.part.stamp, item.id);
+        self.send(batch, move |_| {
+            self.session.revert_held(from);
+            self.select(stamp, id, Some(&source));
+            after();
+        });
+        Ok(())
+    }
+
+    /// Writes the name or the address of a Notebook cell at the caret of the open formula.
+    fn insert_reference(self, id: AnchorId) -> Result<(), String> {
+        let snapshot = self.snapshot()?;
+        let item = snapshot.chain.cells.iter().find(|item| item.id == id).ok_or("This cell has been removed from the Notebook.")?;
+        let text = match (&item.output_name, &item.kind, snapshot.source(id)) {
+            (Some(name), ..) => name.clone(),
+            (_, Kind::Table { name: Some(name) }, _) => name.clone(),
+            (.., Some(source)) => stage::reference(self.session, source).ok_or("The cell's worksheet is unavailable.")?,
+            _ => return Err("This cell has no result to refer to.".into()),
+        };
+        let editor = self.open_editor().ok_or("Open a formula first.")?;
+        let (start, end) = editor.selection();
+        let mut units: Vec<u16> = editor.text.get_untracked().encode_utf16().collect();
+        let start = start.min(units.len());
+        let end = end.clamp(start, units.len());
+        let caret = start + text.encode_utf16().count();
+        drop(units.splice(start..end, text.encode_utf16()));
+        editor.place(String::from_utf16_lossy(&units), caret);
+        Ok(())
+    }
+
+    /// The formula field with a cell of the Notebook in it, new or edited.
+    pub(super) fn open_editor(self) -> Option<dna_formula_ui::formula_field::FormulaAssist> {
+        if self.session.edit().is_some() {
+            return self.formula_editor.get_value();
+        }
+        self.author.editor.get_value().filter(|_| self.author.place(self).is_some()).map(|(_, editor)| editor)
     }
 
     fn move_item(self, by: isize) -> Result<(), String> {
@@ -978,16 +1196,9 @@ impl State {
         self.submit(&snapshot, &chain, vec![], "Move Notebook cell")
     }
 
-    fn delete(self, clear_owned: bool) -> Result<(), String> {
-        let snapshot = self.snapshot()?;
-        let mut chain = snapshot.chain.clone();
-        let index = self
-            .selected(&snapshot)
-            .ok_or("Choose a Notebook cell first.")?;
-        let item = chain.cells.remove(index);
-        let broken = snapshot.is_broken(&item);
-        self.workspace
-            .update_value(|state| state.delete_armed = None);
+    /// What goes from the workbook with a cell: its anchor, and the worksheet cell and the name it owns.
+    fn removal(self, snapshot: &Snapshot, item: &Item, clear_owned: bool) -> Result<Removal, String> {
+        let broken = snapshot.is_broken(item);
         let mut changes: Vec<_> = snapshot
             .anchor(item.id)
             .map(|_| Change::Presentation(PresentationChange::RemoveAnchor { anchor: item.id }))
@@ -999,36 +1210,67 @@ impl State {
             _ if clear_cell => item.output_name.clone(),
             _ => None,
         }).flatten();
-        if clear_cell || name.is_some() {
-            let at = if clear_cell && !broken {
-                let at = snapshot.source(item.id).and_then(first_cell)
-                    .ok_or("Resolve this cell's worksheet source before clearing it.")?;
-                changes.push(Change::Model(ModelChange::ClearContents { areas: vec![Area(at, at)] }));
-                Some(at)
-            } else {
-                None
-            };
-            if let Some(name) = name {
-                changes.push(names::change(calc_skin::NameChange::Remove { name }));
-            }
-            let mut batch =
-                self.prepare_batch(&snapshot, &chain, changes, "Delete owned Notebook cell")?;
-            names::pin_workbook_revision(self.session, &snapshot, &mut batch)?;
-            self.session.submit_then(batch, move || {
-                if let Some(at) = at {
-                    self.session.revert_held(at);
-                }
-            });
-            Ok(())
-        } else {
-            self.submit(&snapshot, &chain, changes, "Remove Notebook cell")
+        let model = clear_cell || name.is_some();
+        let mut cell = None;
+        if clear_cell && !broken {
+            let at = snapshot.source(item.id).and_then(first_cell)
+                .ok_or("Resolve this cell's worksheet source before clearing it.")?;
+            changes.push(Change::Model(ModelChange::ClearContents { areas: vec![Area(at, at)] }));
+            cell = Some(at);
         }
+        if let Some(name) = name {
+            changes.push(names::change(calc_skin::NameChange::Remove { name }));
+        }
+        Ok(Removal { changes, model, cell })
+    }
+
+    fn remove(self, snapshot: &Snapshot, chain: &Chain, removal: Removal, label: &str, after: impl FnOnce() + 'static) -> Result<(), String> {
+        let mut batch = self.prepare_batch(snapshot, chain, removal.changes, label)?;
+        if removal.model {
+            names::pin_workbook_revision(self.session, snapshot, &mut batch)?;
+        }
+        self.send(batch, move |_| {
+            if let Some(at) = removal.cell {
+                self.session.revert_held(at);
+            }
+            after();
+        });
+        Ok(())
+    }
+
+    fn delete(self, clear_owned: bool) -> Result<(), String> {
+        let snapshot = self.snapshot()?;
+        let mut chain = snapshot.chain.clone();
+        let index = self
+            .selected(&snapshot)
+            .ok_or("Choose a Notebook cell first.")?;
+        let item = chain.cells.remove(index);
+        self.workspace
+            .update_value(|state| state.delete_armed = None);
+        let removal = self.removal(&snapshot, &item, clear_owned)?;
+        let label = if removal.model { "Delete owned Notebook cell" } else { "Remove Notebook cell" };
+        // The keys go on from the cell that takes its place.
+        let next = chain.cells.get(index).or(chain.cells.last()).map(|item| item.id);
+        let workbook = snapshot.part.stamp.workbook;
+        self.remove(&snapshot, &chain, removal, label, move || self.item.set(next.map(|next| (workbook, next))))
+    }
+
+    /// The text of a formula cell, read from the workbook.
+    fn entry_of(self, source: Option<&SourceRef>, done: impl FnOnce(Option<String>) + 'static) {
+        let Some(at) = source.and_then(first_cell) else { return done(None) };
+        let question = query::Cells { interest: calc_skin::Interest::Area(Area(at, at)) };
+        self.author.asking.set(true);
+        self.session.ask_once(question, move |answer| {
+            self.author.asking.set(false);
+            done(answer.ok().and_then(|answer| answer.body.cells.into_iter().find(|cell| cell.at == at)).map(|cell| cell.input));
+        });
     }
 
     fn copy(self, cut: bool) -> Result<(), String> {
         let snapshot = self.snapshot()?;
         let mut item = self.current(&snapshot)?;
         let binding = snapshot.source(item.id).cloned();
+        let own = item.owns_cell() && matches!(item.kind, Kind::Formula);
         if cut {
             self.delete(false)?;
         } else {
@@ -1041,12 +1283,12 @@ impl State {
         }
         self.workspace.update_value(|workspace| {
             workspace.owner = Some(snapshot.part.stamp.workbook);
-            workspace.copied = Some(CopiedCell { item, binding, cut });
+            workspace.copied = Some(CopiedCell { item, binding, cut, own });
         });
         Ok(())
     }
 
-    fn paste(self) -> Result<(), String> {
+    fn paste(self, after: bool) -> Result<(), String> {
         let snapshot = self.snapshot()?;
         let copy = self
             .workspace
@@ -1058,6 +1300,19 @@ impl State {
             .ok_or("Copy or cut a Notebook cell first.")?;
         let mut item = copy.item;
         let previous = item.id;
+        // A second cell with the same formula stands on its own, as in Jupyter. Its name stays with the first.
+        if let (Some(source), false) = (&copy.binding, copy.cut)
+            && copy.own
+        {
+            self.entry_of(Some(source), move |text| {
+                let done = text.ok_or_else(|| "The copied cell is gone.".to_owned())
+                    .and_then(|text| self.author.submit_below(self, text, after));
+                if let Err(reason) = done {
+                    self.session.refuse(calc_skin::Refusal::Invalid { reason });
+                }
+            });
+            return Ok(());
+        }
         if copy.cut && snapshot.chain.cells.iter().any(|item| item.id == previous) {
             return Err("The cut cell is already in the Notebook.".into());
         }
@@ -1066,8 +1321,8 @@ impl State {
         }
         let id = item.id;
         let stamp = snapshot.part.stamp;
-        let batch = self.prepare_insert(&snapshot, item, copy.binding, true)?;
-        self.session.submit_then(batch, move || {
+        let batch = self.prepare_insert(&snapshot, item, copy.binding, after)?;
+        self.send(batch, move |_| {
             self.item.set(Some((stamp.workbook, id)));
             if copy.cut {
                 self.workspace.update_value(|workspace| {
@@ -1082,24 +1337,60 @@ impl State {
         Ok(())
     }
 
+    /// The cell's text stays, whichever kind it becomes.
     fn to_prose(self) -> Result<(), String> {
-        self.change_item("Convert Notebook cell to Markdown", |item| {
-            if !matches!(item.kind, Kind::Prose { .. }) {
-                item.kind = Kind::Prose {
-                    markdown: String::new(),
-                };
+        let snapshot = self.snapshot()?;
+        if snapshot.chain.cells.is_empty() {
+            return self.insert_prose(None, None);
+        }
+        let item = self.current(&snapshot)?;
+        match &item.kind {
+            Kind::Prose { .. } => Ok(()),
+            Kind::CodeSlot { text } => {
+                let markdown = text.clone();
+                self.change_item("Convert Notebook cell to Markdown", |item| item.kind = Kind::Prose { markdown })
             }
-        })
+            Kind::Formula => {
+                let (id, name) = (item.id, item.output_name.clone());
+                self.entry_of(snapshot.source(id), move |text| {
+                    let text = text.unwrap_or_default();
+                    let markdown = name.map_or(text.clone(), |name| dna_kit::named_line::line(&name, &text));
+                    if let Err(reason) = self.replace_with(id, Kind::Prose { markdown }) {
+                        self.session.refuse(calc_skin::Refusal::Invalid { reason });
+                    }
+                });
+                Ok(())
+            }
+            _ => Err("Only a formula can become Markdown.".into()),
+        }
+    }
+
+    fn replace_with(self, id: AnchorId, kind: Kind) -> Result<(), String> {
+        let snapshot = self.snapshot()?;
+        let mut chain = snapshot.chain.clone();
+        let own = chain.cells.iter_mut().find(|item| item.id == id).ok_or("This cell has been removed from the Notebook.")?;
+        let item = std::mem::replace(own, Item::new(id, kind));
+        let removal = self.removal(&snapshot, &item, true)?;
+        self.remove(&snapshot, &chain, removal, "Convert Notebook cell to Markdown", || {})
     }
 
     fn to_formula(self) -> Result<(), String> {
         let snapshot = self.snapshot()?;
         let item = self.current(&snapshot)?;
         let source = snapshot.source(item.id).is_some();
+        let Kind::Prose { markdown } = item.kind else { return Ok(()) };
         self.change_item("Convert Notebook cell to formula", |item| {
-            item.kind = if source { Kind::Formula } else { Kind::CodeSlot };
+            item.kind = if source { Kind::Formula } else { Kind::CodeSlot { text: markdown } };
         })
     }
+}
+
+/// The changes that take a cell out, and what else they touch.
+struct Removal {
+    changes: Vec<Change>,
+    /// Worksheet cells or names go too.
+    model: bool,
+    cell: Option<Key>,
 }
 
 fn bind(id: AnchorId, source: SourceRef) -> Change {

@@ -1721,7 +1721,7 @@ pub(crate) fn prepare(
             if revision != host.revision().get() {
                 return Err("The workbook changed; run Find again before replacing".into());
             }
-            let edits = crate::search::replace_edits(host, &options, &replacement, only)?;
+            let edits = crate::search::replace_edits(host, &options, &replacement, only, false)?;
             if edits.is_empty() {
                 return Err("No entries changed".into());
             }
