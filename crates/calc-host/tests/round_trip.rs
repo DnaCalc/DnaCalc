@@ -21259,7 +21259,7 @@ fn dc_971p_38__expanded_outline_details_and_summaries_refuse_without_stranding_g
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_38__opaque_and_extension_conditional_rules_stay_attached_on_refused_sort() {
+fn dc_971p_38__opaque_and_extension_conditional_rules_stay_attached_in_a_sort() {
     use calc_host::{SortKey, WorkbookCommand as W};
     for raw in [
         "<conditionalFormatting sqref=\"A1:A2\"><v:unknownRule xmlns:v=\"urn:sort-rule-test\"/></conditionalFormatting>",
@@ -21289,8 +21289,11 @@ fn dc_971p_38__opaque_and_extension_conditional_rules_stay_attached_on_refused_s
             header: false,
             revision: revision.get(),
         }));
-        assert!(!done.accepted(), "{done:?}");
-        assert_eq!(book.host().revision(), revision);
+        // The rules stay where they are, whatever they are (Excel 16.0.20729).
+        // What of the sheet's review can't be read at all is still a reason to refuse.
+        let read = book.host().sheet_review(s).unsupported.is_empty();
+        assert_eq!(done.accepted(), read, "{done:?}");
+        assert_eq!(book.host().model().cell(at(s, "A1")), Some(&number(if read { 1. } else { 2. })));
         let mut saved = Vec::new();
         book.save(&SavePolicy::default(), &mut saved).unwrap();
         assert!(part_text(&saved, "xl/worksheets/sheet1.xml").contains(raw));
@@ -27535,7 +27538,7 @@ fn dc_971p_38__case_sort_keeps_digits_prefixes_z_and_value_kinds_in_order() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_38__pointwise_conditional_formats_follow_rows_priorities_and_history() {
+fn dc_971p_38__conditional_formats_stay_in_a_sort_with_their_priorities_and_history() {
     use calc_host::{ConditionalChange as C, LookColor, WorkbookCommand as W};
     let blank = calc_host::blank_package();
     let mut book = session(&blank);
@@ -27601,24 +27604,16 @@ fn dc_971p_38__pointwise_conditional_formats_follow_rows_priorities_and_history(
         let s = host.sheets()[0].id();
         let cf = host.conditional_formats(s);
         let fill = |address| cf.look(host, at(s, address)).and_then(|l| l.fill);
-        assert_eq!(fill("B2"), None);
+        assert_eq!(fill("B2"), Some(LookColor::Rgb("#ff0000".into())));
         assert_eq!(fill("B3"), Some(LookColor::Rgb("#0000ff".into())));
-        assert_eq!(fill("B4"), Some(LookColor::Rgb("#ff0000".into())));
+        assert_eq!(fill("B4"), Some(LookColor::Rgb("#0000ff".into())));
         assert_eq!(fill("B5"), Some(LookColor::Rgb("#0000ff".into())));
         assert_eq!(calculated(host, at(s, "C2")), Some(CalcValue::number(10.)));
         assert_eq!(cf.refused(), 0);
     };
     check(book.host());
     let rules = book.host().model().definitions().conditional_rules(s);
-    // The rule on one row goes with it, the one on every sorted row stays as it is.
-    assert_eq!(rules.len(), 2);
-    assert_eq!(rules[0].formulas, ["$B4>0"]);
-    assert_eq!(rules[1], before[1]);
-    assert!(rules[0].stop);
-    assert_eq!(
-        rules.iter().map(|r| r.priority).collect::<Vec<_>>(),
-        vec![1, 2]
-    );
+    assert_eq!(rules, before);
     assert!(book.dispatch(SkinIntent::Undo).accepted());
     assert_eq!(
         book.host().model().definitions().conditional_rules(s),
@@ -27670,7 +27665,7 @@ fn dc_971p_38__pointwise_conditional_formats_follow_rows_priorities_and_history(
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_38__conditional_sort_refuses_lossy_rebasing_and_partial_ranking_and_keeps_rules_on_every_row() {
+fn dc_971p_38__a_sort_keeps_every_conditional_rule_where_it_is() {
     for source in [
         r#"<conditionalFormatting sqref="C3 A1 C5"><cfRule type="expression" priority="1"><formula>A1</formula></cfRule></conditionalFormatting>"#,
         r#"<conditionalFormatting sqref="C3:C4"><cfRule type="cellIs" operator="sideways" priority="1"><formula>1</formula></cfRule></conditionalFormatting>"#,
@@ -27696,7 +27691,6 @@ fn dc_971p_38__conditional_sort_refuses_lossy_rebasing_and_partial_ranking_and_k
             enter(&mut book, at(s, address), text);
         }
         let revision = book.host().revision();
-        let depth = book.history_depth();
         let rules = book
             .host()
             .model()
@@ -27712,17 +27706,14 @@ fn dc_971p_38__conditional_sort_refuses_lossy_rebasing_and_partial_ranking_and_k
             header: false,
             revision: revision.get(),
         }));
-        let every_row = source.contains("\"C3:C4\"");
-        assert_eq!(receipt.accepted(), every_row, "{source}: {receipt:?}");
-        assert_eq!(book.host().revision() == revision, !every_row);
-        assert_eq!(book.history_depth() == depth, !every_row);
+        assert!(receipt.accepted(), "{source}: {receipt:?}");
         assert_eq!(
             book.host().model().definitions().conditional_rules(s),
             rules
         );
         assert_eq!(
             book.host().model().cell(at(s, "C3")),
-            Some(&calc_host::interpret_entry(if every_row { "10" } else { "30" }).unwrap().unwrap())
+            Some(&calc_host::interpret_entry("10").unwrap().unwrap())
         );
     }
 }
@@ -28009,7 +28000,7 @@ fn dc_971p_38__text_blank_and_error_conditions_sort_through_stored_formulas() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_38__invalid_pointwise_condition_fields_refuse_atomically() {
+fn dc_971p_38__invalid_pointwise_condition_fields_stay_as_they_are_in_a_sort() {
     for attributes in [
         "type=\"containsText\" text=\"red\"", // missing operator
         "type=\"containsText\" operator=\"endsWith\" text=\"red\"",
@@ -28032,7 +28023,6 @@ fn dc_971p_38__invalid_pointwise_condition_fields_refuse_atomically() {
             assert!(enter(&mut book, at(s, a), t).accepted());
         }
         let revision = book.host().revision();
-        let depth = book.history_depth();
         let old = book
             .host()
             .model()
@@ -28040,7 +28030,6 @@ fn dc_971p_38__invalid_pointwise_condition_fields_refuse_atomically() {
             .conditional_rules(s)
             .to_vec();
         let receipt = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::SortRows {
-            // One row more than the rule has: it would have to follow its rows.
             area: GridArea::new(at(s, "A2"), at(s, "B4")).unwrap(),
             keys: vec![calc_host::SortKey {
                 column: 1,
@@ -28049,11 +28038,9 @@ fn dc_971p_38__invalid_pointwise_condition_fields_refuse_atomically() {
             header: false,
             revision: revision.get(),
         }));
-        assert!(!receipt.accepted(), "{attributes}: {receipt:?}");
-        assert_eq!(book.host().revision(), revision);
-        assert_eq!(book.history_depth(), depth);
+        assert!(receipt.accepted(), "{attributes}: {receipt:?}");
         assert_eq!(book.host().model().definitions().conditional_rules(s), old);
-        assert_eq!(book.host().model().cell(at(s, "A2")), Some(&number(2.)));
+        assert_eq!(book.host().model().cell(at(s, "A2")), Some(&number(1.)));
     }
 }
 
@@ -28919,7 +28906,7 @@ fn dc_971p_38__calendar_condition_formulas_keep_periods_clock_provenance_and_row
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_38__invalid_calendar_condition_fields_refuse_without_changing_rows() {
+fn dc_971p_38__invalid_calendar_condition_fields_stay_as_they_are_in_a_sort() {
     for (attrs, formulas) in [
         ("", "<formula>B2&gt;0</formula>"),
         ("timePeriod=\"Today\"", "<formula>B2&gt;0</formula>"),
@@ -28950,39 +28937,20 @@ fn dc_971p_38__invalid_calendar_condition_fields_refuse_without_changing_rows() 
         for (a, t) in [("A2", "2"), ("A3", "1"), ("B2", "20"), ("B3", "10")] {
             assert!(enter(&mut book, at(s, a), t).accepted());
         }
-        let before = (
-            book.host().revision(),
-            book.history_depth(),
-            book.host()
-                .model()
-                .definitions()
-                .conditional_rules(s)
-                .to_vec(),
-        );
+        let revision = book.host().revision().get();
+        let before = book.host().model().definitions().conditional_rules(s).to_vec();
         let receipt = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::SortRows {
-            // One row more than the rule has: it would have to follow its rows.
             area: GridArea::new(at(s, "A2"), at(s, "B4")).unwrap(),
             keys: vec![calc_host::SortKey {
                 column: 1,
                 descending: false,
             }],
             header: false,
-            revision: before.0.get(),
+            revision: revision,
         }));
-        assert!(!receipt.accepted(), "{attrs} {formulas}: {receipt:?}");
-        assert_eq!(
-            (
-                book.host().revision(),
-                book.history_depth(),
-                book.host()
-                    .model()
-                    .definitions()
-                    .conditional_rules(s)
-                    .to_vec()
-            ),
-            before
-        );
-        assert_eq!(book.host().model().cell(at(s, "A2")), Some(&number(2.)));
+        assert!(receipt.accepted(), "{attrs} {formulas}: {receipt:?}");
+        assert_eq!(book.host().model().definitions().conditional_rules(s), before);
+        assert_eq!(book.host().model().cell(at(s, "A2")), Some(&number(1.)));
     }
 }
 

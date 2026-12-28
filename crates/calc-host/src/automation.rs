@@ -33,6 +33,7 @@ type Reply = Result<AutoValue, AutoError>;
 mod addin_list;
 mod custom_views;
 mod recent_files;
+mod toolbars;
 mod watch_list;
 pub use macro_code::macros_of_file;
 pub use addin_list::{AddinSource, KnownAddin};
@@ -735,6 +736,7 @@ impl WorkbookAutomation {
         Self::register_print_files(&mut handlers);
         Self::register_addin_list(&mut handlers);
         Self::register_recent_files(&mut handlers);
+        Self::register_toolbars(&mut handlers);
         Self::register_watch_list(&mut handlers);
         Self::register_custom_views(&mut handlers);
         Self::register_app_members(&mut handlers);

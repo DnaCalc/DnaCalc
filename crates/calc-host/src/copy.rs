@@ -2518,6 +2518,24 @@ fn splice_format(
     (table.cell_formats.len() - 1) as u32
 }
 
+/// The cells that a sort fills keep the borders they have: only the other formats go along (Excel 16.0.20729).
+pub(crate) fn keep_borders(host: &HostState, edits: &mut Vec<CellEdit>) {
+    let mut table = (**host.styles()).clone();
+    let before = table.cell_formats.len();
+    let mut mixed: BTreeMap<(u32, u32), u32> = BTreeMap::new();
+    for edit in edits.iter_mut() {
+        let CellEdit::SetFormat { at, format: Some(style) } = edit else { continue };
+        let key = (host.cell_style(*at), *style);
+        *style = *mixed.entry(key).or_insert_with(|| {
+            let border = |style: u32| table.cell_formats.get(style as usize).and_then(|format| format.border_id).unwrap_or(0);
+            if border(key.0) == border(key.1) { key.1 } else { splice_format(&mut table, key.0, key.1, PasteMode::AllExceptBorders) }
+        });
+    }
+    if table.cell_formats.len() > before {
+        edits.insert(0, CellEdit::Styles(Arc::new(table)));
+    }
+}
+
 /// Whether the formula `text` holds `name` as a whole word, both folded as defined names are compared: the formulas
 /// worth looking at more closely. A text or another name that holds it as a word counts too.
 fn mentions(text: &str, name: &str) -> bool {

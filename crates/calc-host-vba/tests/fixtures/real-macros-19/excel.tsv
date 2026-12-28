@@ -1,0 +1,64 @@
+version	16.0.20729 -4135
+before, cells	done 5t2=A2*2 4t3=A3*2 3t4=A4*2 2t5=A5*2 1t6=A6*2
+before, notes	B2 note 2;done
+before, links	B3 tip;done
+before, rules of B	0[]1[B3 =1=1;]0[]0[]0[]done
+before, rules of A	1[A2:A6 =$A2=5;]1[A2:A6 =$A2=5;]1[A2:A6 =$A2=5;]1[A2:A6 =$A2=5;]1[A2:A6 =$A2=5;]done
+before, validation	-,-,-,3,-,done
+before, looks	-4142 False General,-4142 False General,-4142 False General,-4142 False General,3 True @,done
+before, borders and heights	1 15,-4142 30,-4142 15,-4142 15,-4142 15,done
+before, name and shape	=Sheet2!$B$2 B2 done
+Range.Sort, cells	done 1t6=A2*2 2t5=A3*2 3t4=A4*2 4t3=A5*2 5t2=A6*2
+Range.Sort, notes	B6 note 2;done
+Range.Sort, links	B5 tip;done
+Range.Sort, rules of B	0[]1[B3 =1=1;]0[]0[]0[]done
+Range.Sort, rules of A	1[A2:A6 =$A2=5;]1[A2:A6 =$A2=5;]1[A2:A6 =$A2=5;]1[A2:A6 =$A2=5;]1[A2:A6 =$A2=5;]done
+Range.Sort, validation	-,-,-,3,-,done
+Range.Sort, looks	3 True @,-4142 False General,-4142 False General,-4142 False General,-4142 False General,done
+Range.Sort, borders and heights	1 15,-4142 30,-4142 15,-4142 15,-4142 15,done
+Range.Sort, name and shape	=Sheet2!$B$2 B6 done
+Sort.Apply, cells	done 1t6=A2*2 2t5=A3*2 3t4=A4*2 4t3=A5*2 5t2=A6*2
+Sort.Apply, notes	B6 note 2;done
+Sort.Apply, links	B5 tip;done
+Sort.Apply, rules of B	0[]1[B3 =1=1;]0[]0[]0[]done
+Sort.Apply, rules of A	1[A2:A6 =$A2=5;]1[A2:A6 =$A2=5;]1[A2:A6 =$A2=5;]1[A2:A6 =$A2=5;]1[A2:A6 =$A2=5;]done
+Sort.Apply, validation	-,-,-,3,-,done
+Sort.Apply, looks	3 True @,-4142 False General,-4142 False General,-4142 False General,-4142 False General,done
+Sort.Apply, borders and heights	1 15,-4142 30,-4142 15,-4142 15,-4142 15,done
+Sort.Apply, name and shape	=Sheet3!$B$2 B6 done
+table, cells	done 1t6=A2*2 2t5=A3*2 3t4=A4*2 4t3=A5*2 5t2=A6*2
+table, notes	B6 note 2;done
+table, links	B5 tip;done
+table, rules of B	0[]1[B3 =1=1;]0[]0[]0[]done
+table, rules of A	1[A2:A6 =$A2=5;]1[A2:A6 =$A2=5;]1[A2:A6 =$A2=5;]1[A2:A6 =$A2=5;]1[A2:A6 =$A2=5;]done
+table, validation	-,-,-,3,-,done
+table, looks	3 True @,-4142 False General,-4142 False General,-4142 False General,-4142 False General,done
+table, borders and heights	1 15,-4142 30,-4142 15,-4142 15,-4142 15,done
+table, name and shape	=Sheet4!$B$2 B6 done
+AutoFilter.Sort, cells	done 1t6=A2*2 2t5=A3*2 3t4=A4*2 4t3=A5*2 5t2=A6*2
+AutoFilter.Sort, notes	B6 note 2;done
+AutoFilter.Sort, links	B5 tip;done
+AutoFilter.Sort, rules of B	0[]1[B3 =1=1;]0[]0[]0[]done
+AutoFilter.Sort, rules of A	1[A2:A6 =$A2=5;]1[A2:A6 =$A2=5;]1[A2:A6 =$A2=5;]1[A2:A6 =$A2=5;]1[A2:A6 =$A2=5;]done
+AutoFilter.Sort, validation	-,-,-,3,-,done
+AutoFilter.Sort, looks	3 True @,-4142 False General,-4142 False General,-4142 False General,-4142 False General,done
+AutoFilter.Sort, borders and heights	1 15,-4142 30,-4142 15,-4142 15,-4142 15,done
+AutoFilter.Sort, name and shape	=Sheet5!$B$2 B6 done
+left to right, cells	done 510t2 48t3 36t4 24t5 12t6
+left to right, notes	C2 note 2;done
+left to right, links	C3 tip;done
+left to right, rules of B	0[]1[B3 =1=1;]0[]0[]0[]done
+left to right, rules of A	1[A2:A6 =$A2=5;]1[A2:A6 =$A2=5;]1[A2:A6 =$A2=5;]1[A2:A6 =$A2=5;]1[A2:A6 =$A2=5;]done
+left to right, validation	-,-,-,3,-,done
+left to right, looks	-4142 False General,-4142 False General,-4142 False General,-4142 False General,-4142 False General,done
+left to right, borders and heights	1 15,-4142 30,-4142 15,-4142 15,-4142 15,done
+left to right, name and shape	=Sheet6!$B$2 C2 done
+RemoveDuplicates, cells	done 5t2=A2*2 3t4=A3*2 1t6=A4*2  
+RemoveDuplicates, notes	B2 note 2;done
+RemoveDuplicates, links	done
+RemoveDuplicates, rules of B	0[]1[B3 =1=1;]0[]0[]0[]done
+RemoveDuplicates, rules of A	1[A2:A4 =$A2=5;]1[A2:A4 =$A2=5;]1[A2:A4 =$A2=5;]0[]0[]done
+RemoveDuplicates, validation	-,-,-,-,-,done
+RemoveDuplicates, looks	-4142 False General,-4142 False General,3 True @,-4142 False General,-4142 False General,done
+RemoveDuplicates, borders and heights	1 15,-4142 30,-4142 15,-4142 15,-4142 15,done
+RemoveDuplicates, name and shape	=Sheet7!$B$2 B2 done

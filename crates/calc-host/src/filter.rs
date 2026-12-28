@@ -1092,7 +1092,7 @@ pub(crate) fn apply(
                 // row movement. Existing cellIs/expression admission stays unchanged.
                 let supported = matches!(rule.kind.as_str(), "cellIs" | "expression")
                     || *additional_pointwise.get_or_insert_with(|| {
-                        crate::copy_metadata::conditional_sort_supported(host, area.sheet(), None)
+                        crate::copy_metadata::pointwise_rules_only(host, area.sheet())
                     });
                 if rule.unread || !supported {
                     return Err(refusal(

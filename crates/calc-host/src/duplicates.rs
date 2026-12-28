@@ -144,6 +144,10 @@ pub(crate) fn prepare(
     }
     let Some(part) = found.table.clone() else {
         edits.push(CellEdit::Clear { area: tail });
+        // The rules above stay at their cells; those of the rows that are gone go (Excel 16.0.20729).
+        let gone = calc_value::ReferenceLike::area(tail);
+        edits.extend(crate::copy_metadata::prepare_clear_validations(host, &gone).map_err(|error| error.to_string())?);
+        edits.extend(crate::copy_metadata::prepare_clear_conditional_rules(host, &gone).map_err(|error| error.to_string())?);
         return Ok((edits, found));
     };
     // The table ends higher, and what lies below it stays. A totals row moves up with the cells below, so there it

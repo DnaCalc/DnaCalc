@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **702 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **710 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 702 or select a group](#run-from-the-repository-root).
+[Run all 710 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -70,6 +70,33 @@ This snapshot covers all 829 workbooks on 28 December 2026. Only the cases under
 | All data rows of a table deleted with their sheet rows | Excel deletes all rows but one, calculates, and empties the last without calculating. So a reader shows the last row's value until the next calculation. DNA Calc shows 0 at once. Automatic calculation only. | `list-rows-all-deleted` |
 
 ## Further experiments
+
+### A spill at a what-if input changes even an independent result
+
+[GridCraft #3919](https://github.com/storytold/gridcraft/issues/3919) describes a table writing over an existing spill. These tests reverse the question. The result area is clear and stays separate from the spill. What if the input cell belongs to a dynamic array?
+
+- [Use a spill child](gc-trialspill-child/scenario.json). B1 contains `=SEQUENCE(2)`. A one-input table tries 7 in B2. Its headers read `=B2` and `=40+2`. At open, Excel returns `#REF!` (`e:2023`) in **both** E4 and F4. DNA Calc returns 7 (`n:401c000000000000`) and 42. The original 1 and 2 remain in B1:B2 in both engines. [Creating the table after opening](gc-trialspill-create/scenario.json) reproduces the difference at step 1.
+- [Grow into the input](gc-trialspill-grow/scenario.json). With a single row both engines accept B2 as the input. Growing to two rows changes both Excel results to errors. Shrinking back restores agreement at 11 and 42. Growing again restores the difference, which survives full calculation and rebuild.
+- [Use the anchor itself](gc-trialspill-single/scenario.json). Even `=SEQUENCE(1)` produces the two trial errors in Excel. Changing it to `=1` keeps the displayed value and clears the errors. Restoring the array formula brings them back. The [scalar control](gc-trialspill-scalar/scenario.json), two literal cells and a trial applied to the height input all agree.
+
+All 48 differences are trial results. The formulas and spill cells agree. Each table has two output columns so the independent calculation is visible alongside the input reader.
+
+```text
+cargo xtask scenario --case gc-trialspill-child --case gc-trialspill-grow --case gc-trialspill-single --case gc-trialspill-scalar --out target/trial-spills
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `d184250eb742` were compared across 8 workbooks and 47 states. Of 226 formula readings, 178 matched and 48 differed. A fresh Excel session reproduced all 47 states in 8 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [gridcraft #3919](https://github.com/storytold/gridcraft/issues/3919) | [gc-trialspill-anchor](gc-trialspill-anchor/scenario.json) | Use the spill anchor as input. Shrink to one cell, replace the formula with a scalar and restore it. | 12 | 0 |
+| [gridcraft #3919](https://github.com/storytold/gridcraft/issues/3919) | [gc-trialspill-child](gc-trialspill-child/scenario.json) | Use the second cell of a two-row spill as the trial input. Compare a direct reader with an independent expression. | 8 | 0 |
+| [gridcraft #3919](https://github.com/storytold/gridcraft/issues/3919) | [gc-trialspill-create](gc-trialspill-create/scenario.json) | Create the table while its input is a spill child. Move the spill boundary off the input and back. | 8 | 0 |
+| [gridcraft #3919](https://github.com/storytold/gridcraft/issues/3919) | [gc-trialspill-fixed](gc-trialspill-fixed/scenario.json) | Use two constants in place of the spill. Repeat the edits from the growth case. | 0 | 0 |
+| [gridcraft #3919](https://github.com/storytold/gridcraft/issues/3919) | [gc-trialspill-grow](gc-trialspill-grow/scenario.json) | Expand a spill into the trial input, change the trial, shrink the spill and expand again. | 10 | 0 |
+| [gridcraft #3919](https://github.com/storytold/gridcraft/issues/3919) | [gc-trialspill-height](gc-trialspill-height/scenario.json) | Use the cell controlling the spill height as input, with all results outside the spill. | 0 | 0 |
+| [gridcraft #3919](https://github.com/storytold/gridcraft/issues/3919) | [gc-trialspill-scalar](gc-trialspill-scalar/scenario.json) | Start with a scalar formula returning the same value. Change the trial and the formula. | 0 | 0 |
+| [gridcraft #3919](https://github.com/storytold/gridcraft/issues/3919) | [gc-trialspill-single](gc-trialspill-single/scenario.json) | Start with a one-cell SEQUENCE. Change the trial, switch to an equal scalar and switch back. | 10 | 0 |
 
 ### A what-if trial can count a subtotal that the worksheet skips
 
@@ -1502,13 +1529,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 702 cases against saved Excel readings.
+# Replay all 710 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 146 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 514 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 522 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.

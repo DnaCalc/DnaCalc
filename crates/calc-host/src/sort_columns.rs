@@ -1,5 +1,5 @@
-//! A sort from left to right (dc-1g3je): the columns of a range in the order of the values in its key rows. What would
-//! have to go along with a column besides its cells (notes, links, tables, arrays) is refused.
+//! A sort from left to right (dc-1g3je): the columns of a range in the order of the values in its key rows. Tables,
+//! arrays and merged cells are refused.
 
 use crate::actions::{evaluate_shown, file_call_name, sort_formula_supported, sort_label};
 use crate::{CellEdit, HostState};
@@ -32,6 +32,7 @@ pub(crate) fn prepare(host: &HostState, area: GridArea, keys: &[(CellKey, bool)]
     let sources = order(host, data, keys)?;
     let band = |column| GridArea::new(corner(data.first().row(), column)?, corner(data.last().row(), column)?).map_err(|error| error.to_string());
     let mut edits = Vec::new();
+    let columns = sources.iter().copied().zip(first..).collect();
     for (from, to) in sources.into_iter().zip(first..) {
         if from == to {
             continue;
@@ -46,6 +47,8 @@ pub(crate) fn prepare(host: &HostState, area: GridArea, keys: &[(CellKey, bool)]
         }
         edits.extend(crate::CopySnapshot::sorted_edits(host, band(from)?, band(to)?).map_err(|error| error.to_string())?);
     }
+    crate::copy::keep_borders(host, &mut edits);
+    crate::copy_metadata::permute_lines(host, data, &columns, true, &mut edits).map_err(|error| error.to_string())?;
     Ok(edits)
 }
 
@@ -68,21 +71,15 @@ fn keeps_nothing_else(host: &HostState, data: GridArea) -> Result<(), String> {
     if definitions.arrays_meeting(data).next().is_some() || host.engine.spills().any(|spill| meets(&spill.area())) {
         return Err(unavailable("array formulas"));
     }
-    if definitions.unloaded_in(data).next().is_some() || definitions.text_sources().keys().any(|at| data.contains(*at)) {
+    if definitions.unloaded_in(data).next().is_some() {
         return Err(unavailable("cells whose content was not read"));
-    }
-    if definitions.review_notes(sheet).iter().any(|note| data.contains(note.at)) || definitions.review_links(sheet).iter().any(|link| meets(&link.area)) {
-        return Err(unavailable("cells with notes or links"));
     }
     if host.sheet_geometry(sheet).is_some_and(|geometry| {
         geometry.columns.iter().any(|span| span.hidden && span.first <= data.last().column() && span.last >= data.first().column())
     }) {
         return Err(unavailable("hidden columns"));
     }
-    if !crate::copy_metadata::conditional_sort_supported(host, sheet, Some(data)) || !definitions.conditional_rules(sheet).is_empty() {
-        return Err(unavailable("a sheet with conditional formatting"));
-    }
-    Ok(())
+    crate::actions::sortable_extras(host, data, true).map_err(|what| unavailable(&what))
 }
 
 /// The columns in their new order. Empty cells come last in both directions, and equal ones keep their order.
