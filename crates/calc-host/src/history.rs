@@ -142,6 +142,7 @@ impl MacroWrites {
             CellEdit::Set { at, .. } => meets(GridArea::cell(*at)),
             CellEdit::Clear { area } => meets(*area),
             CellEdit::SetArray { array, .. } => meets(array.area()),
+            CellEdit::SetDataTable(table) => meets(table.area()),
             CellEdit::Merges { areas, .. } => areas.iter().any(|area| meets(*area)),
             CellEdit::Sheet(calc_doc_model::SheetEdit::Remove { .. }) | CellEdit::Axis(_) => true,
             _ => false,

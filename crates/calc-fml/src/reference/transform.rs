@@ -190,6 +190,15 @@ impl StructuralEdit {
         }
     }
 
+    /// Whether a cut puts something else in the cell `at`.
+    pub fn overwrites(&self, at: CellKey) -> bool {
+        let Self::MoveCells { area, to, .. } = self else { return false };
+        !area.contains(at)
+            && at.sheet() == to.sheet()
+            && at.row().checked_sub(to.row()).is_some_and(|row| row < area.row_count())
+            && at.column().checked_sub(to.column()).is_some_and(|column| column < area.column_count())
+    }
+
     /// The cell `at` moves to; `None` when the edit deletes it (its row, its column or its sheet)
     /// or pushes it off the grid.
     pub fn cell(&self, at: CellKey) -> Option<CellKey> {

@@ -1,0 +1,30 @@
+{
+  "case": "part-of-an-old-array-transposed",
+  "description": "Part of an old array formula, without its first cell, pasted transposed.",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "array",
+      "My Sheet!A2:C2",
+      "=AND(A11:B12)"
+    ],
+    [
+      "paste-transposed",
+      "My Sheet!B2:D5",
+      "My Sheet!H4"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "B3": 1
+        },
+        "name": "My Sheet"
+      }
+    ]
+  }
+}

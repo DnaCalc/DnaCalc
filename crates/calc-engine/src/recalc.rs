@@ -10153,9 +10153,6 @@ fn array_outcome(
             Some(array) => shown(array.get(0, 0).expect("a non-empty array")),
             None => value,
         })),
-        ArrayRole::LegacyFill(_) if value.callable_value().is_some() => {
-            Ok(SpillOutcome::Scalar(value))
-        }
         ArrayRole::LegacyFill(area) => spill::fill_of(area, &value).map(SpillOutcome::Fills).map_err(Placed::Refused),
         ArrayRole::Spill => {
             let Some(array) = array else {

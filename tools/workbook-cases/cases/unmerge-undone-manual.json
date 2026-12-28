@@ -1,0 +1,32 @@
+{
+  "case": "unmerge-undone-manual",
+  "description": "Cells merged again by undo below a spill under manual calculation.",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "merge",
+      "My Sheet!A3:C3"
+    ],
+    [
+      "unmerge",
+      "My Sheet!B3:C3"
+    ],
+    [
+      "calc-mode",
+      "manual"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "B2": "=SEQUENCE(3)"
+        },
+        "name": "My Sheet"
+      }
+    ]
+  }
+}

@@ -533,7 +533,8 @@ pub(crate) fn prepare_image(
                 continue;
             };
             values.insert(at, cached_value);
-            if let Some(spill) = engine.spill(at) {
+            // Only an array formula fills other cells; a spill left from the formula before it is none of this one's.
+            if let Some(spill) = engine.spill(at).filter(|_| definitions.array(at).is_some()) {
                 let area = spill.area();
                 spills.insert(at, area);
                 for row in area.first().row()..=area.last().row() {

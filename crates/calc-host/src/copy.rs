@@ -733,7 +733,13 @@ impl CopySnapshot {
                     .definitions()
                     .arrays_meeting(self.area())
                     .into_iter()
-                    .any(|array| (array.area().cell_count() > 1 || array.kind() == calc_doc_model::ArrayKind::Legacy) && contains(array.anchor())))
+                    .any(|array| {
+                        if array.kind() == calc_doc_model::ArrayKind::Legacy {
+                            self.shape.project(array.area()).is_some()
+                        } else {
+                            array.area().cell_count() > 1 && contains(array.anchor())
+                        }
+                    }))
         {
             return Err(CopyRefusal::TransposeArray);
         }
