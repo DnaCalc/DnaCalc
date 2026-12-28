@@ -589,6 +589,11 @@ impl CompiledPlan {
             })
     }
 
+    /// Whether a `:` joins references as the formula runs, as in `B2:INDEX(C1:C9,3)`.
+    pub fn joins_references(&self) -> bool {
+        self.blocks.iter().flatten().any(|instruction| matches!(instruction, Instruction::Range))
+    }
+
     /// The calls of [`Self::calls`] that the formula's own text writes, in a LET or LAMBDA too, and not
     /// those of a defined name it uses.
     pub fn own_calls(&self) -> impl Iterator<Item = FunctionCallTarget<'static>> + '_ {

@@ -4,7 +4,7 @@
 //! and returns no error.
 
 use crate::graph::Prerequisite;
-use crate::state::{EngineState, issue_node_id};
+use crate::state::{Binding, EngineState, issue_node_id};
 use calc_doc_model::{DataTable, 
     AuthoredRevision, Axis, CellInput, ModelRoot, OpBatch, SheetEdit, WorkbookOp, moved_area, moved_cell,
 };
@@ -945,6 +945,10 @@ fn deleted_area(op: &WorkbookOp) -> Option<GridArea> {
 /// only a row below B2 is meant, or the cells that its own result fills.
 fn reads_only_spills_from_above(state: &EngineState, node: NodeId, rows: GridArea) -> bool {
     let Some(record) = state.node(node) else { return false };
+    // `B2:INDEX(B2#,5)` reads the same cells as `B2#`, and Excel calculates it.
+    if matches!(state.bindings.get(&node), Some(Binding::Placed(instance, _)) if instance.plan().joins_references()) {
+        return false;
+    }
     let (placed, dynamic) = (record.prerequisites().unwrap_or_default(), record.dynamic_prerequisites());
     let anchors = || placed.iter().chain(dynamic).filter_map(|read| match read {
         Prerequisite::Cell(at) if !rows.contains(*at) => Some(*at),
