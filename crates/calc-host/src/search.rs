@@ -517,7 +517,8 @@ fn match_cells(
 
 /// Prepare edits for a replacement in authored cell entries.
 ///
-/// Pass `only` to restrict replacement to one matching cell. An entry that
+/// Pass `only` to restrict replacement to one matching cell, and `by_program` to write past data validation, which
+/// is for what a person enters. An entry that
 /// becomes empty produces a clear edit. Submit the returned edits together
 /// to apply them as a workbook transaction.
 ///
@@ -530,6 +531,7 @@ pub fn replace_edits(
     options: &SearchOptions,
     replacement: &str,
     only: Option<CellKey>,
+    by_program: bool,
 ) -> Result<Vec<CellEdit>, String> {
     if !options.formulas {
         return Err("Replace searches formulas and entries".into());
@@ -617,7 +619,9 @@ pub fn replace_edits(
             _ => None,
         })
         .collect();
-    if let Some((at, failure)) = host.check_entries(&entries, &[]).into_iter().next() {
+    // Data validation is for what a person enters.
+    let failed = if by_program { None } else { host.check_entries(&entries, &[]).into_iter().next() };
+    if let Some((at, failure)) = failed {
         return Err(format!(
             "{}: {failure}. Enter this cell individually to choose a validation decision; nothing changed",
             cell_label(host, at)

@@ -579,6 +579,9 @@ pub fn load_file_project_with_model(
     )
 }
 
+/// The most text a project has, with the procedures that DNA Calc adds for the controls on its sheets.
+const MOST_SOURCE: usize = 32 * 1_048_576;
+
 #[allow(clippy::too_many_arguments)]
 fn load_project_impl(
     context: &LoadContext,
@@ -594,7 +597,7 @@ fn load_project_impl(
 ) -> Result<LoadedProject, String> {
     if modules.is_empty()
         || modules.len() > 1024
-        || modules.iter().map(|m| m.source.len()).sum::<usize>() > 4 * 1_048_576
+        || modules.iter().map(|m| m.source.len()).sum::<usize>() > MOST_SOURCE
     {
         return Err("VBA project exceeds its source/module limits (dc-hsa5.12)".into());
     }
@@ -619,8 +622,25 @@ fn load_project_impl(
         }
         report.set(declines);
     }
-    let mut project = crate::prepare_project(module, max_steps, backend, profile, model)
-        .map_err(|e| format!("document project (dc-hsa5.12): {e}"))?;
+    let mut project = match crate::prepare_project(module, max_steps, backend, profile, model.clone()) {
+        Ok(project) => project,
+        // The JIT leaves out some code. The interpreter runs all of it, only slower.
+        Err(failed) if failed.beyond_backend && backend == Backend::Jit => {
+            return load_project_impl(
+                context,
+                modules,
+                references,
+                max_steps,
+                Some(Backend::Interpreter),
+                private_worksheet_lookup,
+                events,
+                profile,
+                model,
+                debug,
+            );
+        }
+        Err(failed) => return Err(format!("document project (dc-hsa5.12): {}", failed.why)),
+    };
     project.hidden_lines = hidden_lines;
     if private_worksheet_lookup {
         for procedure in calcvba_host_api::Session::procedures(&*project.session) {
