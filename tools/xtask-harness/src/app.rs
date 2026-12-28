@@ -690,6 +690,9 @@ pub(crate) fn serve_on(
 #[derive(Clone, Copy)]
 enum WorkerTest {
     Latency,
+    /// Every 2D canvas in memory. GitHub's Macs have no graphics chip, and Safari waits 15 seconds there for each drawing in its
+    /// graphics process, which then fails.
+    PlainCanvas,
     FormsCode { missing: bool },
 }
 
@@ -821,6 +824,7 @@ fn answer(
         }
     }
     let worker_latency = matches!(mode, Some(WorkerTest::Latency));
+    let plain_canvas = matches!(mode, Some(WorkerTest::PlainCanvas));
     let body = if worker_fault && name.as_deref() == Some("worker.js") {
         // Tool-only network fault: exercise the actual Worker error path with no product hook.
         thread::sleep(Duration::from_secs(3));
@@ -838,11 +842,14 @@ fn answer(
         })
     } else if worker_latency && name.as_deref() == Some("smoke-latency.js") {
         Some(br#"window.__dcHeldReplies=[];const NativeWorker=window.Worker;window.Worker=class extends NativeWorker {set onmessage(fn){this.handler=fn;super.onmessage=fn?event=>setTimeout(()=>{const deliver=()=>fn.call(this,event);if(window.__dcHoldReplies)window.__dcHeldReplies.push(deliver);else deliver();},300):null;}get onmessage(){return this.handler;}};"#.to_vec())
-    } else if worker_latency && name.as_deref() == Some("index.html") {
+    } else if plain_canvas && name.as_deref() == Some("smoke-canvas.js") {
+        Some(br#"for (const kind of [HTMLCanvasElement, OffscreenCanvas]) { const own = kind.prototype.getContext; kind.prototype.getContext = function (name, options) { return own.call(this, name, name === "2d" ? { ...options, willReadFrequently: true } : options); }; }"#.to_vec())
+    } else if (worker_latency || plain_canvas) && name.as_deref() == Some("index.html") {
+        let script = if plain_canvas { "smoke-canvas.js" } else { "smoke-latency.js" };
         fs::read_to_string(dir.join("index.html")).ok().map(|html| {
             html.replacen(
                 "<head>",
-                "<head><script src=\"smoke-latency.js\"></script>",
+                &format!("<head><script src=\"{script}\"></script>"),
                 1,
             )
             .into_bytes()
@@ -3278,6 +3285,7 @@ window.__dcStyled = [];
 return JSON.stringify({
   visible: document.visibilityState, focus: document.hasFocus(), screen: [screen.width, screen.height], window: [outerWidth, outerHeight, screenX, screenY],
   pixels: took(() => { const c = context("2d"); c.fillRect(0, 0, 9, 9); return c.getImageData(1, 1, 1, 1).data[3]; }),
+  element: took(() => { const e = document.createElement("canvas"); e.width = e.height = 64; const c = e.getContext("2d"); c.fillRect(0, 0, 9, 9); return c.getImageData(1, 1, 1, 1).data[3]; }),
   webgl2: took(() => !!context("webgl2", { failIfMajorPerformanceCaveat: true })),
   read: took(() => { const g = context("webgl2"); g.clearColor(1, 0, 0, 1); g.clear(g.COLOR_BUFFER_BIT); const p = new Uint8Array(4); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, p); return p[0]; }),
   bitmap: took(() => { const c = context("webgl2"); c.clear(c.COLOR_BUFFER_BIT); return c.canvas.transferToImageBitmap().width; }),
@@ -4147,7 +4155,8 @@ fn smoke_selected(
                     return ExitCode::from(1);
                 }
             };
-            let port = match serve(dir.clone(), Some(headers.clone())) {
+            let canvas = (only == Some("safari")).then_some(WorkerTest::PlainCanvas);
+            let port = match serve_mode(dir.clone(), Some(headers.clone()), 0, false, canvas) {
                 Ok(port) => port,
                 Err(e) => {
                     println!("{} RESULT failed: {e}", app.label);
