@@ -548,11 +548,7 @@ impl WorkbookAutomation {
         if method != 1 {
             return refuse("by stroke count");
         }
-        let case_sensitive = match call.arg(9) {
-            AutoValue::Missing | AutoValue::Empty => false,
-            AutoValue::Bool(value) => *value,
-            _ => return Err(geometry::type_mismatch()),
-        };
+        let case_sensitive = geometry::flag(call.arg(9), false)?;
         let mut keys = Vec::new();
         let mut texts_as_numbers = Vec::new();
         for (key, order, option) in [(0usize, 1usize, 12usize), (2, 4, 13), (5, 6, 14)] {

@@ -1,0 +1,56 @@
+{
+  "case": "fill-undone-beside-a-calculated-spill",
+  "description": "Undo shows a formula what it showed before under manual calculation: it and its reader are due again. The engine once took it for calculated (dc-f4ueu.7).",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "calculate-sheet",
+      "Data"
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "rename-sheet",
+      "My Sheet",
+      "S"
+    ],
+    [
+      "fill-down",
+      "S!B2:B6"
+    ],
+    [
+      "undo"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "B4": "=B5^4",
+          "C1": "=1"
+        },
+        "name": "Data"
+      },
+      {
+        "cells": {
+          "A5": "=H$7:$I$7"
+        },
+        "name": "My Sheet"
+      },
+      {
+        "cells": {
+          "B4": "='My Sheet'!A$5"
+        },
+        "name": "Q1"
+      }
+    ]
+  }
+}
