@@ -45,8 +45,8 @@ A design that breaks one of these rules is wrong, however fast.
 | Substitution | same file, `WhatIf`, `WhatIfReader` | Evaluates affected formulas on demand, with a map from node to value | Stays for data tables and for looking into a formula. In tests a second witness, never the judge |
 | Affected formulas | same file, `Affected`, `AffectedSets` | The formulas after a set of inputs | Used, with the additions of section 5.3 |
 | Order | `recalc.rs`, `schedule`, `ReadersCache`, `Route` | Dependency order. Can fall back to written references only | Used for closed formulas |
-| Number formulas | `calc-fml/src/eval/numbers.rs`, `over_ordinary_numbers` | Runs a formula over single cells with numbers | Used, with a variant that takes places instead of addresses |
-| Plain formulas | `calc-fml/src/eval/plain.rs`, `over_plain_values` | The same for texts, logicals and errors. An empty cell isn't allowed there | Used, with the same variant and the same conditions |
+| Number formulas | `calc-fml/src/eval/numbers.rs`, `over_ordinary_numbers` | Runs a formula over single cells with numbers | Used as it is |
+| Plain formulas | `calc-fml/src/eval/plain.rs`, `over_plain_values` | The same for texts, logicals and errors. An empty cell isn't allowed there | Used as it is, with the same conditions |
 | General evaluator | `calc-fml/src/eval/run.rs`, `evaluate`, with `ReferenceReader` | Everything else | Used, with a new reader |
 | Placement | `recalc.rs`, `array_outcome`, `spill_placement`, `collision`, `place_value` | What a cell shows and fills, who gets a cell that two arrays want | Stage 3 makes it callable for a trial |
 | Reuse rule | `calc-fml/src/eval/mod.rs`, `CompiledPlan::follows_from_reads` | Whether a result follows only from what the formula reads and the settings | One part of the test in section 6 |
@@ -482,14 +482,14 @@ The C calls come after stage 2, in `calc-hosting-ffi/include/dnacalc.h`: prepare
 | `calc-engine/src/prepared/` (new) | `ability`, `build`, `run`, `reader`, `input`; then `change`, `remember`; then `slopes` | 1, 2, 5 |
 | `calc-fml/src/eval/mod.rs` | `CompiledPlan::abilities()`: everything a plan may observe or do, from its instructions and the declared services | 1 |
 | `calc-catalogue/src/declarations.rs` | A declaration for functions that observe occupied rows, formula text or format, and for those that read beyond their written ranges | 1 |
-| `calc-fml/src/eval/numbers.rs`, `plain.rs` | A variant of each route that takes places | 1, by the engine speed work |
+| `calc-fml/src/eval/numbers.rs`, `plain.rs` | Used as they are. Their callback asks by address; a variant that takes places only if a profile asks for it | 1 |
 | `calc-engine/src/recalc.rs` | Order over a given set of formulas, with a report of dropped edges | 1 |
 | `calc-host/src/command.rs`, `trials.rs` | One function for the effective value of an input | 1 |
 | `calc-engine/src/recalc.rs`, `spill.rs` | Placement over a supplied view of occupied cells | 3 |
 | `calc-engine/src/data_table.rs` | Tables ask the prepared model where they can | 4 |
 | `calc-func/src/slopes.rs` (new) | The rules | 5 |
 
-The engine speed work gives the ordinary recalculation a kept block: the order with a place for each input. The prepared model needs the same block, readable without publishing, for any value and for several threads. There should be one such block and not two.
+The prepared model builds its own block: the order with a place for each input. The engine speed work measured that such places would save an ordinary recalculation only 2 to 5%, so it doesn't make one. If ordinary recalculation later lets a run of formulas share one proof, it's to use this block and not a second one.
 
 The faults the review found in the present engine are repaired separately. The prepared model's tests take the repaired engine as judge.
 
@@ -522,9 +522,8 @@ If stage 1 answers too few of the real set-ups, stage 3 comes before stage 2.
 ## 11. Still open
 
 1. **How many real models does stage 1 answer?** By the functions they call, nearly all: in 99 of 102 real Solver set-ups in 54 files, the formulas behind the objective use only what stage 1 allows. The other three have a computed reference and a function we don't know. Constraints, arrays and out of date values aren't in that count. So `abilities()` over these files is the first thing to build, before the evaluator.
-2. **Which kept block?** The engine speed work decides its shape.
-3. **What does copying the snapshot cost** for a large workbook, and is it worth keeping one between questions?
-4. **What does Excel do** in some of these cases? The list of trials is in the project files.
+2. **What does copying the snapshot cost** for a large workbook, and is it worth keeping one between questions?
+3. **What does Excel do** in some of these cases? The list of trials is in the project files.
 
 ## Appendix A. What was measured
 
