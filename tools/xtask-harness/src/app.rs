@@ -4511,6 +4511,18 @@ fn smoke_selected(
 mod tests {
     use super::*;
 
+    /// A page that asks for a font file the bundle leaves out would quietly show another font.
+    #[test]
+    fn the_bundle_has_the_font_files_its_page_loads() {
+        let app = APPS.iter().find(|app| app.key == "classic-preview").unwrap();
+        let boot = include_str!("../../../apps/dna-calc-preview/web/boot.js");
+        assert!(boot.contains("`./Carlito-${file}.ttf`"));
+        for file in ["Regular", "Bold", "Italic", "BoldItalic"] {
+            assert!(boot.contains(&format!("[\"{file}\", ")), "{file}");
+            assert!(app.files.iter().any(|own| own.ends_with(&format!("/Carlito-{file}.ttf"))), "{file}");
+        }
+    }
+
     /// dc-an35g: the 2026-12-07 content publishes lost chromium's whole Classic preview run to one
     /// `execute/sync: script timeout` at a group's start. The WebDriver session failing is told
     /// apart from the app failing a step.
