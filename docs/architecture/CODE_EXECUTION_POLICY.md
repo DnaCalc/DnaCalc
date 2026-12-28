@@ -35,7 +35,10 @@ Each workbook and each add-in has a level of its own, which the person chooses i
 - **A workbook and an add-in stay apart.** An add-in's functions, commands, events and panes have the add-in's level in every workbook,
   also in one that is Guarded or Off. So a Guarded workbook can call a function of an add-in that the person made Unguarded.
 - **Formulas** that reach outside the workbook follow the workbook's level (`FormulaPolicy::for_workbook_level`).
-- **A page** (the browser, `dnacalc serve`) has one level, Off or Guarded, and keeps nothing.
+- **A page** (the browser, `dnacalc serve`) offers Off and Guarded for the open workbook, and keeps nothing. A page cannot tell where a
+  file came from, so nothing of it runs before the person's own press on Run Guarded, which starts all its macros, those of
+  events too (Govert, 2026-12-28). The page's default level starts no file; it is for add-ins and for macros that are
+  read and run one at a time. A file that the host knows to be from the internet or the network cannot be started from a page.
 
 | Level | Meaning |
 |---|---|

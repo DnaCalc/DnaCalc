@@ -66,6 +66,7 @@ pub mod pivot_value;
 pub mod page_setup;
 pub(crate) mod paste_name;
 pub mod sparklines;
+pub mod held_macro;
 pub mod macro_security;
 pub mod processor;
 pub mod report;
@@ -156,6 +157,7 @@ pub const FAMILIES: &[&Family] = &[
     &custom_lists::FAMILY,
     &processor::FAMILY,
     &macro_security::FAMILY,
+    &held_macro::FAMILY,
     &report::FAMILY,
     &autocorrect::FAMILY,
     &customize_toolbar::FAMILY,
