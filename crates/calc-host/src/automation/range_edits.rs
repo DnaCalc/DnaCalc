@@ -48,6 +48,18 @@ fn joined(cells: &[CellKey]) -> Vec<GridArea> {
     joined.into_iter().filter_map(|(first, last)| GridArea::new(first, last).ok()).collect()
 }
 
+/// The part of `range` whose notes may go: all of it, but on a sheet with protected objects, for macros under
+/// `UserInterfaceOnly` too, only the cells of notes whose box isn't locked (Excel 16.0.20729).
+pub(super) fn open_notes(host: &crate::HostState, range: &ReferenceLike) -> Option<ReferenceLike> {
+    if !host.held_protection(range.sheet()).is_some_and(|held| held.objects) {
+        return Some(range.clone());
+    }
+    let notes = host.model().definitions().review_notes(range.sheet()).iter()
+        .filter(|note| !crate::review::note_frame(note).locked && range.areas().iter().any(|area| area.contains(note.at)))
+        .map(|note| GridArea::cell(note.at));
+    ReferenceLike::from_areas(notes.collect()).ok()
+}
+
 impl WorkbookAutomation {
     /// `Range.Justify`: the texts of the first column run on over the rows, each line as wide as the range. An empty cell
     /// parts one text from the next. Compared with Excel 16.0.20729 for one text; the widths are close, not Excel's own.
@@ -123,8 +135,6 @@ impl WorkbookAutomation {
         handlers.on("Range", "OutlineLevel", Put, Self::put_outline_level);
         handlers.on("Range", "ClearOutline", Method, Self::clear_outline);
         handlers.on("Range", "AutoOutline", Method, Self::auto_outline);
-        handlers.on("Range", "ShowDetail", Get, Self::range_show_detail);
-        handlers.on("Range", "ShowDetail", Put, Self::put_range_show_detail);
         handlers.on("Range", "Dirty", Method, Self::range_dirty);
         handlers.on("Range", "UseStandardWidth", Put, |m, t, c| m.standard_size(t, c, Axis::Columns));
         handlers.on("Range", "UseStandardHeight", Put, |m, t, c| m.standard_size(t, c, Axis::Rows));
@@ -268,7 +278,21 @@ impl WorkbookAutomation {
                 ClearWhat::Formats => crate::ProtectedEdit::Format,
                 _ => crate::ProtectedEdit::Cells(range.areas()),
             };
-            model.guard_edit(session, range.sheet(), edit)?;
+            // Notes stay without an error, and links with another one than contents and formats (Excel 16.0.20729).
+            match what {
+                ClearWhat::Notes => {
+                    // `ClearNotes` minds locked cells too (mvf1), `ClearComments` doesn't.
+                    model.guard_edit(session, range.sheet(), edit)?;
+                    let Some(open) = open_notes(session.host(), range) else { return Ok(Vec::new()) };
+                    return crate::prepare_clear(session.host(), &open, what).map_err(|why| {
+                        AutoError::not_modelled(format!("{}: {why}", call.label()), RANGES)
+                    });
+                }
+                ClearWhat::Links => model.guard_edit_as(session, range.sheet(), crate::ProtectedEdit::Links, || {
+                    AutoError::excel(1004, "Application-defined or object-defined error")
+                })?,
+                _ => model.guard_edit(session, range.sheet(), edit)?,
+            }
             crate::prepare_clear(session.host(), range, what)
                 .map_err(|why| AutoError::not_modelled(format!("{}: {why}", call.label()), RANGES))
         })?;
@@ -300,6 +324,17 @@ impl WorkbookAutomation {
         };
         settings.match_case = optional_bool(call.arg(4), false)?;
         settings.what = Some(text.clone());
+        // On a protected sheet it replaces nothing and says True, in open cells and with UserInterfaceOnly too (Excel
+        // 16.0.20729).
+        let mut held = false;
+        self.with_range(target, |access, _, range, _| {
+            held = Self::session_of(access, call)?.host().sheet_contents_protected(range.sheet());
+            Ok(AutoValue::Empty)
+        })?;
+        if held {
+            self.runtime().remember_find(settings);
+            return Ok(AutoValue::Bool(true));
+        }
         let before = self.metadata()?.model.revision();
         // A format to look for or to give: the cells are found first, one after another.
         if with_format || put_format {
@@ -340,7 +375,6 @@ impl WorkbookAutomation {
             return Ok(AutoValue::Bool(true));
         }
         self.edit_range(target, call, |model, session, range| {
-            model.guard_locked(session, range)?;
             let host = session.host();
             if text.is_empty() {
                 // Excel replaces nothing by something in the empty cells of the used range and the row under it (16.0.20729).
@@ -556,8 +590,14 @@ impl WorkbookAutomation {
         call: &Call<'_>,
         change: impl Fn(&HostSession, GridArea) -> Result<(SheetId, Axis, OutlineChange), AutoError>,
     ) -> Reply {
-        let guard = |session: &HostSession, area: GridArea| {
-            self.guard_edit_as(session, area.sheet(), crate::ProtectedEdit::Sheet, || failed("Range", &call.member.name))
+        // Levels are put on a protected sheet too, and AllowFormattingRows lets rows close (Excel 16.0.20729).
+        let guard = |session: &HostSession, area: GridArea| match call.member.name.as_str() {
+            "OutlineLevel" => Ok(()),
+            "ShowDetail" => {
+                let rows = !matches!(Self::outline_bands(target, area, "ShowDetail"), Ok((Axis::Columns, ..)));
+                self.guard_dimension(session, area.sheet(), rows, "ShowDetail")
+            }
+            _ => self.guard_edit_as(session, area.sheet(), crate::ProtectedEdit::Sheet, super::protection::protected_command),
         };
         self.mutate_range_guarded(target, call, RANGES, guard, |session, range| {
             let (sheet, axis, change) = change(session, range.areas()[0])?;
@@ -673,27 +713,38 @@ impl WorkbookAutomation {
         })
     }
 
-    /// The groups a summary row or column shows or hides.
-    fn range_show_detail(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+    /// The one whole row or column of `Range.ShowDetail`, and whether the group is closed that it sums up, else the
+    /// innermost one it is in. A cell and several rows have none (Excel 16.0.20729).
+    fn detail_band(layouts: &calc_doc_model::AxisLayouts, target: &ObjectRef, area: GridArea) -> Option<(Axis, u32, Option<bool>)> {
+        let (axis, first, last) = Self::outline_bands(target, area, "ShowDetail").ok()?;
+        let whole = match axis {
+            Axis::Rows => area.column_count() == calc_value::MAX_COLUMNS,
+            Axis::Columns => area.row_count() == calc_value::MAX_ROWS,
+        };
+        let group = layouts.outline_groups(area.sheet(), axis).into_iter()
+            .filter(|group| group.summary == first || (group.first..=group.last).contains(&first))
+            .min_by_key(|group| group.last - group.first);
+        (whole && first == last).then_some((axis, first, group.map(|group| group.collapsed)))
+    }
+
+    /// Whether the detail that a row or column is about stands open; True for one in no group.
+    pub(super) fn range_show_detail(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         self.with_range(target, |_, meta, range, _| {
-            let area = range.areas()[0];
-            let wrong = || super::range_facts::cannot_get("Range", "ShowDetail");
-            let (axis, first, last) = Self::outline_bands(target, area, "ShowDetail").map_err(|_| wrong())?;
-            let layouts = meta.model.definitions().axis_layouts();
-            let group = layouts.outline_groups(area.sheet(), axis).into_iter()
-                .find(|group| (i64::from(first)..=i64::from(last)).contains(&i64::from(group.summary)))
-                .ok_or_else(wrong)?;
-            Ok(AutoValue::Bool(!group.collapsed))
+            let (_, _, closed) = Self::detail_band(meta.model.definitions().axis_layouts(), target, range.areas()[0])
+                .ok_or_else(|| super::range_facts::cannot_get("Range", "ShowDetail"))?;
+            Ok(AutoValue::Bool(closed != Some(true)))
         })
     }
 
-    fn put_range_show_detail(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+    pub(super) fn put_range_show_detail(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let show = geometry::boolean(call.arg(0))?;
-        self.outline(target, call, |_, area| {
-            let (axis, first, last) = Self::outline_bands(target, area, "ShowDetail")
-                .map_err(|_| AutoError::excel(1004, "Unable to set the ShowDetail property of the Range class"))?;
-            Ok((area.sheet(), axis, OutlineChange::Detail { first, last, level: None, show }))
+        self.outline(target, call, |session, area| {
+            let layouts = session.host().model().definitions().axis_layouts();
+            let Some((axis, at, Some(_))) = Self::detail_band(layouts, target, area) else {
+                return Err(AutoError::excel(1004, "Unable to set the ShowDetail property of the Range class"));
+            };
+            Ok((area.sheet(), axis, OutlineChange::Detail { first: at, last: at, level: None, show }))
         })
     }
 

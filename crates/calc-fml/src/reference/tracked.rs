@@ -1,7 +1,7 @@
 //! Same-thread live Range identities and invocation-time reference views. A structural edit
 //! updates live handles, never cells individually. Deleted handles never revive on Undo.
 use super::StructuralEdit;
-use calc_func::value::{GridArea, ReferenceLike};
+use calc_func::value::{CellKey, GridArea, ReferenceLike};
 use calc_func::{ReferenceHandleError as Error, ReferenceHandles, StoredReference};
 use std::{
     cell::{Cell, RefCell},
@@ -190,6 +190,20 @@ impl ReferenceHandles for ReferenceView {
         }
     }
 }
+/// Where a Range of a program stands after a cut (Excel 16.0.20729): it goes along when the cut takes all of it, but keeps
+/// its sheet when that is another one; it is gone when the cells came over all of it; else it stays.
+fn after_cut(area: GridArea, from: GridArea, to: CellKey) -> Option<GridArea> {
+    if area.intersection(from) == Some(area) {
+        let moved = |at: CellKey| {
+            CellKey::new(area.sheet(), to.row() + at.row() - from.first().row(), to.column() + at.column() - from.first().column()).ok()
+        };
+        return GridArea::new(moved(area.first())?, moved(area.last())?).ok();
+    }
+    let last = CellKey::new(to.sheet(), to.row() + from.row_count() - 1, to.column() + from.column_count() - 1).ok();
+    let covered = last.and_then(|last| GridArea::new(to, last).ok());
+    (covered.and_then(|covered| area.intersection(covered)) != Some(area)).then_some(area)
+}
+
 fn transformed(
     reference: &ReferenceLike,
     edit: &StructuralEdit,
@@ -197,7 +211,10 @@ fn transformed(
     let areas: Vec<GridArea> = reference
         .areas()
         .iter()
-        .flat_map(|area| edit.tracked_areas(*area))
+        .flat_map(|area| match edit {
+            StructuralEdit::MoveCells { area: from, to, .. } => after_cut(*area, *from, *to).into_iter().collect(),
+            _ => edit.tracked_areas(*area),
+        })
         .collect();
     // A Range cannot span sheets. Refuse that partial-cross-sheet shape rather than widen it.
     if areas.is_empty() {
@@ -296,30 +313,27 @@ mod tests {
     }
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn partial_cross_sheet_cut_is_an_explicit_refusal_not_a_deleted_object() {
+    fn a_cut_takes_whole_ranges_along_on_their_sheet_and_ends_those_it_covers() {
         let mut ids: IdAllocator<SheetId> = IdAllocator::new();
-        let source = ids.issue().unwrap();
-        let target = ids.issue().unwrap();
-        let a = CellKey::new(source, 1, 1).unwrap();
-        let b = CellKey::new(source, 1, 2).unwrap();
-        let original = ReferenceLike::from_areas(vec![GridArea::new(a, b).unwrap()]).unwrap();
-        let tracker = ReferenceTracker::new();
-        let admitted = tracker.pin();
-        let held = admitted.retain(&original).unwrap();
-        tracker.apply(&StructuralEdit::MoveCells {
-            area: GridArea::cell(a),
-            to: CellKey::new(target, 1, 1).unwrap(),
+        let (source, target) = (ids.issue().unwrap(), ids.issue().unwrap());
+        let cell = |sheet, row, column| CellKey::new(sheet, row, column).unwrap();
+        let area = |sheet, rows: (u32, u32)| {
+            ReferenceLike::from_areas(vec![GridArea::new(cell(sheet, rows.0, 1), cell(sheet, rows.1, 1)).unwrap()]).unwrap()
+        };
+        let cut = |to: CellKey| StructuralEdit::MoveCells {
+            area: GridArea::cell(cell(source, 1, 1)),
+            to,
             source_name: "Source".into(),
             target_name: "Target".into(),
-        });
-        assert_eq!(admitted.resolve(&held), Ok(original));
-        assert_eq!(tracker.pin().resolve(&held), Err(Error::NotModelledEdit));
-        tracker.apply(&StructuralEdit::MoveCells {
-            area: GridArea::cell(CellKey::new(target, 1, 1).unwrap()),
-            to: a,
-            source_name: "Target".into(),
-            target_name: "Source".into(),
-        });
-        assert_eq!(tracker.pin().resolve(&held), Err(Error::NotModelledEdit));
+        };
+        let tracker = ReferenceTracker::new();
+        let view = tracker.pin();
+        let [whole, part, covered] = [area(source, (1, 1)), area(source, (1, 2)), area(source, (9, 9))].map(|range| view.retain(&range).unwrap());
+        tracker.apply(&cut(cell(target, 5, 1)));
+        assert_eq!(tracker.pin().resolve(&whole).unwrap().areas(), area(source, (5, 5)).areas());
+        assert_eq!(tracker.pin().resolve(&part), Ok(area(source, (1, 2))));
+        tracker.apply(&cut(cell(source, 9, 1)));
+        assert_eq!(tracker.pin().resolve(&part), Ok(area(source, (1, 2))));
+        assert_eq!(tracker.pin().resolve(&covered), Err(Error::Deleted));
     }
 }

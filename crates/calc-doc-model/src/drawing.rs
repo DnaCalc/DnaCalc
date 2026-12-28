@@ -699,6 +699,8 @@ pub struct Shape {
     pub prints: bool,
     /// `fLocksWithSheet` beside it (true when absent): the sheet's protection covers the object.
     pub locked: bool,
+    /// `xdr:sp fLocksText` (true when absent): the protection covers its text.
+    pub locks_text: bool,
     /// `a:prstGeom prst`, e.g. `rect`, `line`, `straightConnector1`; `None` for custom geometry.
     pub geometry: Option<String>,
     /// `a:xfrm`: offset and extent in EMU (inside a group: in the group's child space).
@@ -785,6 +787,7 @@ impl Shape {
             hidden: false,
             prints: true,
             locked: true,
+            locks_text: true,
             geometry: None,
             custom_geometry: None,
             style: None,

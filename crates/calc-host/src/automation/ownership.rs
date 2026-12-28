@@ -111,18 +111,16 @@ impl WorkbookAutomation {
                 // The font, interior or borders of the style.
                 _ => self.with_target(target, |_, _| Ok(AutoValue::Object(object("Style", target.key.clone())))),
             },
-            ObjectKey::RangeEdge { reference, .. } if class_name(target) == "Error" => self.with_range(target, |_, _, _, _| {
-                Ok(AutoValue::Object(object("Errors", ObjectKey::RangeEdge { reference: reference.clone(), edge: 0 })))
-            }),
+            ObjectKey::RangeEdge { .. } if class_name(target) == "Error" => {
+                self.about_same_cells(target, "Errors", |reference| ObjectKey::RangeEdge { reference, edge: 0 })
+            }
             // A color stop belongs to the stops, those to the gradient, and that to the interior.
             ObjectKey::RangeEdge { reference, .. } if matches!(class_name(target), "ColorStop" | "ColorStops" | "LinearGradient" | "RectangularGradient") => {
                 let interior = object("Interior", ObjectKey::RangeFormat(reference.clone()));
                 match class_name(target) {
-                    "ColorStop" => self.with_range(target, |_, _, _, _| {
-                        Ok(AutoValue::Object(object("ColorStops", ObjectKey::RangeEdge { reference: reference.clone(), edge: 0 })))
-                    }),
+                    "ColorStop" => self.about_same_cells(target, "ColorStops", |reference| ObjectKey::RangeEdge { reference, edge: 0 }),
                     "ColorStops" => self.invoke_named(&interior, "Gradient", InvokeKind::Get, &[]),
-                    _ => self.with_range(target, |_, _, _, _| Ok(AutoValue::Object(interior.clone()))),
+                    _ => self.about_same_cells(target, "Interior", ObjectKey::RangeFormat),
                 }
             }
             ObjectKey::RangeFormat(reference) if class_name(target) == "Hyperlinks" => {

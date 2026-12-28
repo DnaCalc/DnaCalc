@@ -537,7 +537,7 @@ impl WorkbookAutomation {
                     let on = truth(one(c)?)?;
                     let lock = c.member.name == "Locked";
                     match Self::drawn(t)? {
-                        Drawn::Shape(id) => m.shape_command(t, c, ShapeChange::Follows { id, locked: lock.then_some(on), prints: (!lock).then_some(on) }),
+                        Drawn::Shape(id) => m.shape_command(t, c, ShapeChange::Follows { id, locked: lock.then_some(on), prints: (!lock).then_some(on), text: None }),
                         Drawn::Chart(_) => m.change_chart(t, c, |chart| {
                             *(if lock { &mut chart.locked } else { &mut chart.prints }) = on;
                             Ok(())
@@ -547,6 +547,18 @@ impl WorkbookAutomation {
                             Ok(())
                         }),
                     }
+                });
+            }
+            if matches!(class, "Rectangle" | "TextBox" | "Oval" | "Arc" | "Drawing") {
+                on(class, "LockedText", Get, |m, t, c| {
+                    no_args(c)?;
+                    let Drawn::Shape(id) = Self::drawn(t)? else { return Err(gone()) };
+                    m.read_host(t, |session, sheet, _| Ok(AutoValue::Bool(Self::shape_of(session, sheet, id)?.locks_text)))
+                });
+                on(class, "LockedText", Put, |m, t, c| {
+                    let text = truth(one(c)?)?;
+                    let Drawn::Shape(id) = Self::drawn(t)? else { return Err(gone()) };
+                    m.shape_command(t, c, ShapeChange::Follows { id, locked: None, prints: None, text: Some(text) })
                 });
             }
             if class != "ChartObject" {
@@ -1520,20 +1532,13 @@ impl WorkbookAutomation {
                 return if there { Ok(AutoValue::Empty) } else { self.shape_command(target, call, ShapeChange::Order { id, order }) };
             }
         }
-        // An object that is there already stays. A shape moves on a protected sheet too (Excel 16.0.20729).
-        let free = matches!(drawn, Drawn::Shape(_));
+        // An object that is there already stays. Objects move on a protected sheet too (Excel 16.0.20729).
         let moved = match drawn {
             Drawn::Shape(id) => DrawnObject::Shape(id),
             Drawn::Control(id) => DrawnObject::Control(id),
             Drawn::Chart(part) => DrawnObject::Chart(part),
         };
-        self.drawing_edits(call, |session| {
-            let edits = session.host().restack(sheet, &moved, order);
-            if !free && !edits.is_empty() {
-                self.guard_drawing_objects(session, sheet)?;
-            }
-            Ok(edits)
-        })
+        self.drawing_edits(call, |session| Ok(session.host().restack(sheet, &moved, order)))
     }
 
     fn book_name(&self) -> Result<String, AutoError> {

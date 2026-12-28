@@ -763,6 +763,10 @@ impl WorkbookAutomation {
                     descending: *descending,
                 });
             }
+            // A header alone is sorted already (Excel 16.0.20729).
+            if header && area.row_count() == 1 {
+                return Ok(SessionCommand::Edit { edits: Vec::new() });
+            }
             // Without a key the first column is it.
             if sort_keys.is_empty() {
                 sort_keys.push(SortKey { column: area.first().column(), descending: order_a == 2 });
@@ -789,6 +793,7 @@ pub(super) fn guess_sort_header(host: &crate::HostState, area: GridArea) -> Resu
     use crate::ProjectedValue::{Calculated, Empty, FileCached, Literal, NotModeled, Stale};
     use std::borrow::Cow;
 
+    let area = crate::actions::sortable_part(host, area, true, &[]);
     let rows = area.row_count() as usize;
     if rows < 2 {
         return Ok(false);

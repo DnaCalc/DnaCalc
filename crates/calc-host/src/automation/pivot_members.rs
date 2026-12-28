@@ -365,7 +365,7 @@ impl WorkbookAutomation {
             }));
         }
         // They belong to PivotTables of an OLAP source.
-        for member in ["SourceCaption", "CurrentPageName", "StandardFormula", "ShowDetail", "DrilledDown", "Hidden"] {
+        for member in ["SourceCaption", "CurrentPageName", "ShowDetail", "DrilledDown", "Hidden"] {
             handlers.on("PivotField", member, Get, |m, t, c| m.read_field(t, c, |_, _, _, _| Err(unable(c, "PivotField"))));
         }
         handlers.on("PivotField", "ShowingInAxis", Get, |m, t, c| m.read_field(t, c, |_, table, _, key| {

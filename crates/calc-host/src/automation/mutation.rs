@@ -846,7 +846,7 @@ impl WorkbookAutomation {
             OWNER,
             |session, reference| {
                 let range = reference.ok_or_else(geometry::type_mismatch)?;
-                self.guard_locked(session, range)?;
+                let Some(range) = &super::range_edits::open_notes(session.host(), range) else { return Ok(PreWrite::Done) };
                 let edits = crate::review::prepare_clear_legacy_notes(session.host(), range)
                     .map_err(refuse)?;
                 if !edits.is_empty()
@@ -1485,7 +1485,9 @@ impl WorkbookAutomation {
                     {
                         committed_revision = Some(commit.revision());
                     }
-                    if let Some(error) = receipt.error {
+                    // What is so already needs no edit, such as the rows that ShowAllData finds shown.
+                    let nothing = matches!(&receipt.error, Some(crate::IntentError::Command(crate::CommandError::NoEdits)));
+                    if let Some(error) = receipt.error.filter(|_| !nothing) {
                         let refused = refused_edit(format!("{}: {error}", call.label()), owner);
                         // With alerts off Excel leaves the cells as they are and says nothing (engine case
                         // fuzz-9415acd874e2a886, step 17).

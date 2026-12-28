@@ -1327,6 +1327,11 @@ impl WorkbookAutomation {
             });
         Ok(reference)
     }
+    /// Another object about the cells of `target`. It holds them for itself: each object that a macro lets go gives its own
+    /// hold back.
+    pub(super) fn about_same_cells(&self, target: &ObjectRef, class: &'static str, key: impl Fn(StoredReference) -> ObjectKey) -> Reply {
+        self.with_range(target, |access, _, range, _| Ok(AutoValue::Object(object(class, key(self.retain_range(access, range)?)))))
+    }
     pub(super) fn release_stored(&self, reference: &StoredReference) {
         let Some(owner) = self.lease_owner.get() else { return };
         self.release_stored_of(owner, reference);
@@ -1558,7 +1563,7 @@ impl WorkbookAutomation {
                 .to_string_lossy()
                 .trim()
                 .parse()
-                .map_err(|_| invalid())?,
+                .map_err(|_| AutoError::excel(1004, "Unable to get the GoalSeek property of the Range class"))?,
             value => self::report_draw::number(value).map_err(|_| invalid())?,
         };
         if !goal.is_finite() {

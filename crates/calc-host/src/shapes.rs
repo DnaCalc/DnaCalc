@@ -295,6 +295,8 @@ pub enum ShapeChange {
         locked: Option<bool>,
         /// Printed.
         prints: Option<bool>,
+        /// Its text covered by the protection.
+        text: Option<bool>,
     },
     /// Whether the shape moves and sizes with cells: `None` or `twoCell`, `oneCell` (moves only), `absolute` (neither).
     EditAs {
@@ -2255,10 +2257,11 @@ pub(crate) fn changed(
             anywhere(&mut shapes, id)?.body = *body;
         }
         ShapeChange::Link { id, link } => anywhere(&mut shapes, id)?.link = link,
-        ShapeChange::Follows { id, locked, prints } => {
+        ShapeChange::Follows { id, locked, prints, text } => {
             let index = find_editable(&shapes, id)?;
             let shape = &mut shapes[index];
             (shape.locked, shape.prints) = (locked.unwrap_or(shape.locked), prints.unwrap_or(shape.prints));
+            shape.locks_text = text.unwrap_or(shape.locks_text);
         }
         ShapeChange::EditAs { id, edit_as } => {
             let control = shapes.iter().position(|shape| shape.id == id && shape.kept.as_deref() == Some("ActiveX control"));

@@ -7261,7 +7261,10 @@ Public Function Answers() As String
     Range("A5").Select
     ActiveWindow.SelectedSheets.HPageBreaks.Add Before:=ActiveCell
     ActiveWindow.SelectedSheets.VPageBreaks.Add Before:=Range("C1")
-    Answers = Answers & "|" & ActiveSheet.HPageBreaks.Count & "," & ActiveSheet.VPageBreaks.Count
+    ' Breaks count once something stands behind them.
+    Answers = Answers & "|" & (ActiveSheet.HPageBreaks.Count + 1)
+    Range("C5").Value = 1
+    Answers = Answers & "," & ActiveSheet.HPageBreaks.Count & "," & ActiveSheet.VPageBreaks.Count
     On Error Resume Next
     Breaks = Worksheets.HPageBreaks.Count
     Answers = Answers & "," & Err.Number
@@ -7298,7 +7301,7 @@ End Function
         Outcome::Success(ProcedureResult::Text(text)) => text,
         other => panic!("{other:?}"),
     };
-    assert_eq!(text, "Normal,Normal,Normal,Percent|Percent,General,Input,Mine|1,1,0");
+    assert_eq!(text, "Normal,Normal,Normal,Percent|Percent,General,Input,Mine|1,1,1,0");
     let mut saved = Vec::new();
     session.save(&calc_host::SavePolicy::default(), &mut saved).unwrap();
     let text = styles(&saved);

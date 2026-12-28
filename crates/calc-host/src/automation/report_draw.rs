@@ -1247,12 +1247,27 @@ impl WorkbookAutomation {
         })?;
         Ok(AutoValue::text(&name))
     }
+    /// The kind of the plot that a series is drawn in.
+    fn series_kind(&self, target: &ObjectRef) -> Result<String, AutoError> {
+        let key = Self::held_series(target)?;
+        self.real_chart_in(target, |_, _, chart| {
+            let (plot, _) = Self::series_location(chart, Self::series_place(chart, key)?)?;
+            Ok(chart.plots[plot].kind.clone())
+        })?
+    }
     /// `Series.Formula`.
     pub(super) fn series_formula(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         let (place, series) = self.series_at(target)?;
         let place = self.series_number(target, place)?;
-        Ok(AutoValue::text(&crate::chart::series_formula(&series, place + 1)))
+        let mut formula = crate::chart::series_formula(&series, place + 1);
+        // A bubble series names its sizes too. Without any, Excel 16.0.20729 writes one lone bracket.
+        if self.series_kind(target)? == "bubbleChart" {
+            let sizes = crate::chart::sizes_text(&series);
+            formula.truncate(formula.len() - 1);
+            formula = format!("{formula},{})", if sizes.is_empty() { "{" } else { &sizes });
+        }
+        Ok(AutoValue::text(&formula))
     }
     /// `Series.Values` / `Series.XValues`: the points the series reads now (cells' values), as a
     /// one-dimensional, 1-based array; a series without the data answers Empty.

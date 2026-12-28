@@ -49,9 +49,22 @@ impl WorkbookAutomation {
         handlers.on("PivotCache", "Refresh", Method, Self::pivot_refresh);
     }
 
+    /// Whether a range begins in a PivotTable.
+    fn in_pivot(&self, target: &ObjectRef) -> Result<bool, AutoError> {
+        let mut inside = false;
+        self.with_range(target, |_, meta, range, _| {
+            inside = meta.model.definitions().pivots().contains(range.areas()[0].first());
+            Ok(AutoValue::Empty)
+        })?;
+        Ok(inside)
+    }
+
     /// `Range.ShowDetail` of a row or column label of a PivotTable. An item of the innermost field is open.
     fn show_detail(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
+        if !self.in_pivot(target)? {
+            return self.range_show_detail(target, call);
+        }
         self.with_range(target, |access, _, range, _| {
             let Access::Session(session, _) = access else {
                 return Err(AutoError::not_modelled("Range.ShowDetail inside a worksheet invocation", "dc-b4k8c"));
@@ -66,12 +79,15 @@ impl WorkbookAutomation {
     }
 
     /// `Range.ShowDetail = True` on a value of a PivotTable: the rows behind it on a new `Sheet1` (dc-b4k8c). On a
-    /// row or column label it opens or closes the item. The use on the summary rows of an outline is not here.
+    /// row or column label it opens or closes the item. Outside a PivotTable it is the outline's ([`Self::put_range_show_detail`]).
     fn put_show_detail(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let [value] = call.args.as_slice() else {
             return Err(geometry::bad_count());
         };
         let show = geometry::boolean(value)?;
+        if !self.in_pivot(target)? {
+            return self.put_range_show_detail(target, call);
+        }
         let failed = || AutoError::excel(1004, "Unable to set the ShowDetail property of the Range class");
         let missing = |what: &str| AutoError::not_modelled(format!("Range.ShowDetail {what}"), "dc-b4k8c");
         let (ObjectKey::Range(held) | ObjectKey::RangeView { reference: held, .. }) = &target.key else {
@@ -82,9 +98,6 @@ impl WorkbookAutomation {
             self.validate(target, &meta)?;
             let range = self.resolve(&mut Access::Session(session, false), held)?;
             let at = range.areas()[0].first();
-            if !session.host().model().definitions().pivots().contains(at) {
-                return Err(missing("outside a PivotTable"));
-            }
             if range.areas() != [GridArea::cell(at)] {
                 return Err(missing("for several cells"));
             }

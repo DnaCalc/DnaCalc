@@ -628,6 +628,14 @@ impl WorkbookAutomation {
         Ok(lines.into_values().collect())
     }
 
+    /// How many of the breaks count: a break right behind the last used cell does, one further off doesn't
+    /// (Excel 16.0.20729).
+    fn counted(s: &HostSession, sheet: SheetId, horizontal: bool, lines: &[BreakLine]) -> usize {
+        let used = s.host().used_area(sheet).map_or((0, 0), |used| (used.last().row(), used.last().column()));
+        let last = if horizontal { used.0 } else { used.1 };
+        lines.iter().filter(|line| last > 0 && line.line <= last + 1).count()
+    }
+
     fn breaks_count(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         if let Some(own) = self.first_sheets_breaks(target)? {
@@ -635,9 +643,8 @@ impl WorkbookAutomation {
         }
         let horizontal = Self::breaks_direction(target)?;
         self.read_host(target, |s, sheet, _| {
-            Ok(AutoValue::I4(
-                Self::break_lines(s, sheet, horizontal)?.len() as i32,
-            ))
+            let lines = Self::break_lines(s, sheet, horizontal)?;
+            Ok(AutoValue::I4(Self::counted(s, sheet, horizontal, &lines) as i32))
         })
     }
 
@@ -653,7 +660,8 @@ impl WorkbookAutomation {
         self.read_host(target, |s, sheet, _| {
             let index = geometry::integer(call.arg(0))?;
             let lines = Self::break_lines(s, sheet, horizontal)?;
-            let found = usize::try_from(index - 1).ok().and_then(|n| lines.get(n));
+            let counted = &lines[..Self::counted(s, sheet, horizontal, &lines)];
+            let found = usize::try_from(index - 1).ok().and_then(|n| counted.get(n));
             let b = found.ok_or_else(|| AutoError::excel(9, "Subscript out of range"))?;
             Ok(report(
                 workbook,
