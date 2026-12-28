@@ -248,8 +248,8 @@ fn midpoints(op: Op, path: &str, opt: &Options, rng: &mut Rng, totals: &mut Coun
     let mut constant_caught = false;
     let mut planted = None;
     let mut caught = false;
-    let table = (!op.amd && (op.name, path) == ("F2XM1", "table")).then(probe::ExpTable::new);
-    let focus = if table.is_some() {
+    let filter = probe::Focus::new(op, path);
+    let focus = if filter.is_some() {
         opt.focus.unwrap_or(opt.draws.saturating_mul(4))
     } else {
         0
@@ -257,10 +257,10 @@ fn midpoints(op: Op, path: &str, opt: &Options, rng: &mut Rng, totals: &mut Coun
     for draw in 0..opt.draws.saturating_add(focus) {
         let focused = draw >= opt.draws;
         let mut args = if focused {
-            let Some(x) = table.as_ref().unwrap().even(rng) else {
+            let Some(args) = filter.as_ref().unwrap().draw(rng) else {
                 continue;
             };
-            (soft87::ext_one(), x)
+            args
         } else {
             inputs::draw(op, path, rng)
         };
