@@ -40,7 +40,7 @@ static FAMILY: Family = Family {
         tabs: vec![Tab {
             id: "insert-chart",
             label: "All Charts",
-            fields: vec![Field::new(KIND, "&Chart type:", Kind::List(kind_choices(), 14))],
+            fields: vec![Field::new(KIND, "&Chart type:", Kind::List(kind_choices(), 14)).accepts()],
         }],
     },
     begin: Family::no_read,

@@ -32,6 +32,14 @@ pub(crate) fn first_size(state: &State, placed: &layout::Layout) -> dna_forms::F
     controls::form(state, placed, &controls::Pieces::new(), &|_| true, true)
 }
 
+/// Opens a web page beside DNA Calc. Call it within the person's own press, because the browser stops a tab that opens by
+/// itself.
+pub(crate) fn open_page(address: &str) {
+    if let Some(window) = leptos::web_sys::window() {
+        let _ = window.open_with_url_and_target_and_features(address, "_blank", "noopener,noreferrer");
+    }
+}
+
 /// Puts a dialog's left upper corner at a place of the window, in pixels.
 fn put(dialog: &leptos::web_sys::HtmlDialogElement, x: f64, y: f64) {
     let style = leptos::web_sys::HtmlElement::style(dialog);

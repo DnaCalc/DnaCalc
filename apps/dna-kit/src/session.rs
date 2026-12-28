@@ -1651,7 +1651,24 @@ impl Session {
             at: self.edit()?.at,
             view: self.view(),
             revision: self.draft_revision(),
-            editor: self.inner().editor_selection.borrow().clone(),
+            editor: self.inner().editor_selection.borrow().clone().or_else(|| self.editor_caret()),
+        })
+    }
+
+    /// Where the caret stands in the editor, for a command that a button starts and not a key. The field keeps its
+    /// caret while a dialog has the keyboard.
+    fn editor_caret(self) -> Option<EditorSelection> {
+        use leptos::wasm_bindgen::JsCast;
+        let field = move || self.editor_on_page()?.dyn_into::<leptos::web_sys::HtmlTextAreaElement>().ok();
+        let at = field()?;
+        let bounds = (at.selection_start().ok()?? as usize, at.selection_end().ok()?? as usize);
+        Some(EditorSelection {
+            bounds,
+            place: Rc::new(move |(start, end)| {
+                request_animation_frame(move || if let Some(field) = field() {
+                    let _ = field.set_selection_range(start as u32, end as u32);
+                });
+            }),
         })
     }
 
