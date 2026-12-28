@@ -9,6 +9,7 @@
 //! measurements expose rounding and changed optimisation even on constant data.
 //! The corpus counts the remaining nonseasonal last-bit differences as mismatches.
 
+use calc_value::SameBits as _;
 use crate::ported::real_policy::beyond_every_number;
 use super::super::kit::{Grid, fail, given, grid, num_as_stored, out_with_subnormal};
 use crate::call::{EvalServices, FunctionFault};
@@ -150,8 +151,8 @@ fn calendar_months(step: f64, first: f64, last: f64, intervals: &[f64], slotting
     if step * 1.04 < 30.0 || step > 184.5 * 1.04 {
         return None;
     }
-    let minimum = intervals.iter().copied().fold(f64::INFINITY, f64::min);
-    let maximum = intervals.iter().copied().fold(0.0, f64::max);
+    let minimum = intervals.iter().copied().fold(f64::INFINITY, f64::smaller);
+    let maximum = intervals.iter().copied().fold(0.0, f64::larger);
     // A step that is the start of a bin has that bin's width.
     let width = if let Slotting::BinStart(width) = slotting {
         width
@@ -320,8 +321,8 @@ fn bin_interval(mut members: impl Iterator<Item = f64>) -> Option<f64> {
 /// histogram of the intervals between the times, with bins from the shortest interval up, each a
 /// twenty-fifth of that interval wide. FORECAST.ETS.STAT(…, 8) shows the step.
 fn timeline_step(intervals: &[f64]) -> Step<(f64, Slotting)> {
-    let minimum = intervals.iter().copied().fold(f64::INFINITY, f64::min);
-    let maximum = intervals.iter().copied().fold(0.0, f64::max);
+    let minimum = intervals.iter().copied().fold(f64::INFINITY, f64::smaller);
+    let maximum = intervals.iter().copied().fold(0.0, f64::larger);
     if !maximum.is_finite() {
         return fail(WorksheetErrorCode::Num);
     }
@@ -329,7 +330,7 @@ fn timeline_step(intervals: &[f64]) -> Step<(f64, Slotting)> {
         return Ok((minimum, Slotting::Anchored));
     }
     let count = intervals.len();
-    let finest = minimum.max(MINIMUM_BIN_SCALE) / 5.0 / 5.0;
+    let finest = minimum.larger(MINIMUM_BIN_SCALE) / 5.0 / 5.0;
     let bins = ((maximum - minimum) / finest).floor() + 1.0;
     if !bins.is_finite() {
         return fail(WorksheetErrorCode::Num);
@@ -338,7 +339,7 @@ fn timeline_step(intervals: &[f64]) -> Step<(f64, Slotting)> {
     // on a tie (28 twice and 30 and 31 three times each give 30).
     if bins <= 3.0 {
         let width = (maximum - minimum) / bins;
-        let index = |gap: f64| ((gap - minimum) / width).min(bins) as usize;
+        let index = |gap: f64| ((gap - minimum) / width).smaller(bins) as usize;
         let mut counts = [0usize; 4];
         for &gap in intervals {
             counts[index(gap)] += 1;
@@ -428,7 +429,7 @@ fn histogram_step(intervals: &[f64], minimum: f64, bins: f64, width: f64, span: 
     let entries: Vec<f64> = filled
         .iter()
         .map(|bin| {
-            let mut k = ((start(bin.0) / 1.1 - minimum) / width).ceil().clamp(0.0, bin.0);
+            let mut k = ((start(bin.0) / 1.1 - minimum) / width).ceil().larger(0.0).smaller(bin.0);
             while k > 0.0 && within(k - 1.0, bin.0) {
                 k -= 1.0;
             }
@@ -464,7 +465,7 @@ fn histogram_step(intervals: &[f64], minimum: f64, bins: f64, width: f64, span: 
         .iter()
         .copied()
         .find(|bin| held(bin.0) == most)
-        .or_else(|| entries.iter().copied().filter(|&k| held(k) == most).reduce(f64::min).map(|k| (k, 0)))?;
+        .or_else(|| entries.iter().copied().filter(|&k| held(k) == most).reduce(f64::smaller).map(|k| (k, 0)))?;
     let beaten = |bin: &(f64, usize)| !within(k, bin.0) || bin.1 <= own || displaces_bin(most, bin.1);
     filled.iter().all(beaten).then(|| found(k, most))
 }
@@ -473,7 +474,7 @@ fn histogram_step(intervals: &[f64], minimum: f64, bins: f64, width: f64, span: 
 /// (a, 100, c) and on every order of (90, 100, x).
 fn three_interval_step(intervals: &[f64], minimum: f64, maximum: f64, bins: f64) -> Option<f64> {
     // Two equal intervals.
-    let same = |a: f64, b: f64| (a - b).abs() <= 3e-7 && (a - b).abs() < a.min(b) * 0.01;
+    let same = |a: f64, b: f64| (a - b).abs() <= 3e-7 && (a - b).abs() < a.smaller(b) * 0.01;
     if let Some(&gap) = intervals.iter().find(|&&a| intervals.iter().filter(|&&b| same(a, b)).count() >= 2) {
         return Some(gap);
     }
@@ -495,7 +496,7 @@ fn three_interval_step(intervals: &[f64], minimum: f64, maximum: f64, bins: f64)
     if let Some(&k) = filled.iter().find(|&&k| within(start(k))) {
         return in_bin(k).next();
     }
-    let last = index(minimum / 0.9).min(bins - 1.0) as usize;
+    let last = index(minimum / 0.9).smaller(bins - 1.0) as usize;
     if let Some(k) = (0..=last + 1).map(|k| k as f64).find(|&k| k < bins && within(start(k))) {
         return Some(start(k));
     }
@@ -728,7 +729,7 @@ fn anchored_positions(
 
 /// Whether the steps between two times are too many for a 32-bit count.
 fn is_far(pair: &[f64], step: f64) -> bool {
-    (pair[1] - pair[0]) / step >= 2f64.powi(31)
+    (pair[1] - pair[0]) / step >= 2f64.whole_power(31)
 }
 
 /// The slot of each time, counted from the first one. A time that shares a slot leaves the count at
@@ -772,13 +773,13 @@ fn aggregate(group: &mut [f64], aggregation: f64) -> f64 {
         2 | 3 => group.len() as f64,
         _ if group.len() == 1 => group[0],
         1 => total(group) / group.len() as f64,
-        4 => group.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+        4 => group.iter().copied().fold(f64::NEG_INFINITY, f64::larger),
         5 => {
             group.sort_by(f64::total_cmp);
             let m = group.len() / 2;
             if group.len().is_multiple_of(2) { stored(group[m - 1] + group[m]) / 2.0 } else { group[m] }
         }
-        6 => group.iter().copied().fold(f64::INFINITY, f64::min),
+        6 => group.iter().copied().fold(f64::INFINITY, f64::smaller),
         7 => total(group),
         _ => unreachable!(),
     }
@@ -1312,7 +1313,7 @@ fn nonseasonal_fit(
 /// interpolates to a forecast at 2^31 whose trend is 2^31 steps on and whose season is that of
 /// 2^31 - 1 (sweep280 stats r10, Excel 16.0.20625: hz1 period 3, hz2 periods 2, 3 and 5).
 fn season_phase(n: usize, horizon: f64, period: usize) -> usize {
-    let steps = horizon.min(i32::MAX as f64) as i64;
+    let steps = horizon.smaller(i32::MAX as f64) as i64;
     ((n as i64 - 1) + steps).rem_euclid(period as i64) as usize
 }
 
@@ -1360,7 +1361,7 @@ fn confidence_interval(
             let low = mse * horizon_variance(lower, alpha, beta, gamma, period);
             low + (high - low) * fraction
         }
-    }).max(0.0);
+    }).larger(0.0);
     // The quantile's probability is the stored x87 complement the zero-interval check uses, not
     // (1 + c) / 2 (lane cbn1: a recorded two-point row at confidence 0.2248 was 6 ulp off;
     // CONFINT bank +1/-0, recorded differences 74 -> 72).
@@ -1578,7 +1579,7 @@ fn line_fit(places: &[usize], values: &[f64]) -> (f64, f64) {
         sxy += x * (values[i] - mean);
     }
     let slope = sxy / sxx;
-    let squares: f64 = places.iter().map(|&i| (values[i] - mean - slope * (i as f64 - middle)).powi(2)).sum();
+    let squares: f64 = places.iter().map(|&i| (values[i] - mean - slope * (i as f64 - middle)).whole_power(2)).sum();
     (slope, squares / count)
 }
 
@@ -1648,7 +1649,7 @@ fn detect_period(y: &[f64]) -> usize {
     let mut residuals = detrended(y);
     let mean = residuals.iter().sum::<f64>() / n as f64;
     // Only ratios matter below, so the largest residual is the unit: no square leaves the range.
-    let largest = residuals.iter().fold(0.0_f64, |largest, v| largest.max((v - mean).abs()));
+    let largest = residuals.iter().fold(0.0_f64, |largest, v| largest.larger((v - mean).abs()));
     if !largest.is_normal() {
         return 0;
     }
@@ -1661,7 +1662,7 @@ fn detect_period(y: &[f64]) -> usize {
     let top = argmax_slice(&power, 1, bins);
     // The nearest whole number of points in its cycle, a half down.
     let top_period = (2 * n - top).div_ceil(2 * top);
-    let second = (1..=bins).filter(|&k| k != top).map(|k| power[k]).fold(0.0, f64::max);
+    let second = (1..=bins).filter(|&k| k != top).map(|k| power[k]).fold(0.0, f64::larger);
     // A short period stands out from the spectrum when it has about twice the power of any other,
     // a long one when it is 2.5 standard deviations above the mean.
     let dominant = second > 0.0
@@ -1672,7 +1673,7 @@ fn detect_period(y: &[f64]) -> usize {
     }
     let mean_power = power[1..].iter().sum::<f64>() / bins as f64;
     let squares = power[1..].iter().map(|p| p * p).sum::<f64>();
-    let deviation = (squares / (bins - 1) as f64 - mean_power * mean_power).max(0.0).sqrt();
+    let deviation = (squares / (bins - 1) as f64 - mean_power * mean_power).larger(0.0).sqrt();
     let outlier = (SHORT + 1..=last_lag).contains(&top_period) && power[top] - mean_power > 2.5 * deviation;
     let spectral_period = if dominant || outlier { top_period } else { 0 };
 
@@ -1705,7 +1706,7 @@ fn detect_period(y: &[f64]) -> usize {
     let mut ranked: Vec<f64> = suggested.iter().filter(|(_, period)| *period > 3).map(|&(k, _)| power[k]).collect();
     ranked.sort_by(|a, b| b.total_cmp(a));
     let third = ranked.get(2).copied().unwrap_or(0.0);
-    let is_strong = |k: usize| power[k] >= third || power[k] > 4.0 * power[k - 1].max(power.get(k + 1).copied().unwrap_or(0.0));
+    let is_strong = |k: usize| power[k] >= third || power[k] > 4.0 * power[k - 1].larger(power.get(k + 1).copied().unwrap_or(0.0));
 
     let mut seasons: Vec<usize> = Vec::new();
     let mut spans_three = None;
@@ -2348,7 +2349,7 @@ fn evaluate_fitted(
 /// the forecast returned, not to the fitted values an interpolation starts from (lane cbn1: 184
 /// re-asked fuzz rows on two-point histories before the first time and inside the history).
 fn cancellation_zero(series: &Series, v: f64) -> f64 {
-    let scale = series.values.iter().fold(0.0_f64, |m, y| m.max(y.abs()));
+    let scale = series.values.iter().fold(0.0_f64, |m, y| m.larger(y.abs()));
     if v != 0.0 && v.abs() < 3e-7 && v.abs() < scale * 1e-3 { 0.0 } else { v }
 }
 

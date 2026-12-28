@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ep-indirect-spill",
+  "shape": [
+    "ep"
+  ],
+  "source": {
+    "author": "EPPlus issue tracker",
+    "url": "https://github.com/EPPlusSoftware/EPPlus/issues/2686",
+    "section": "EPPlus #2686",
+    "statement": "INDIRECT can return a reference to empty cells, and FALSE selects R1C1 addressing."
+  },
+  "description": "Change a reference between a plain range, a spill and its anchor, then shrink the source and remove its formula.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "B1": "=SEQUENCE(A1)",
+          "D1": "B1:B3",
+          "E1": "=SUM(INDIRECT(D1))",
+          "E2": "=ISREF(INDIRECT(D1))",
+          "G1": "=INDIRECT(D1)",
+          "I1": "=SUM(G1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!D1","B1#"],
+    ["set","Grid!A1",1],
+    ["set","Grid!A1",4],
+    ["set","Grid!B1",8],
+    ["set","Grid!D1","B1"],
+    ["formula","Grid!B1","=SEQUENCE(A1)"],
+    ["set","Grid!D1","B1#"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

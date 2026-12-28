@@ -199,7 +199,7 @@ pub(crate) fn quiet_panics() {
     }));
 }
 
-fn guarded<T>(work: impl FnOnce() -> Result<T, String>) -> Result<T, Failure> {
+pub(crate) fn guarded<T>(work: impl FnOnce() -> Result<T, String>) -> Result<T, Failure> {
     let fail = |kind: String, detail: String| Failure {
         property: Property::Sound,
         kind,

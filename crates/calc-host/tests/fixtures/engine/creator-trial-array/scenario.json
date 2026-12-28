@@ -1,0 +1,52 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-trial-array",
+  "shape": [
+    "trial"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/",
+    "section": "What-if tables",
+    "statement": "A what-if table substitutes trial inputs to evaluate a model for different scenarios."
+  },
+  "description": "Vary the length of a dynamic array. Compare its sum and terminal element during trials and the restored spill after changes.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "A2": 10,
+          "B1": "=SUM(J1#)",
+          "B2": "=B1+1",
+          "C2": 1,
+          "C3": 2,
+          "C4": 4,
+          "D1": "=B2",
+          "E1": "=TAKE(J1#,-1)",
+          "G1": "=SUM(D2:D4)",
+          "G2": "=A1+B1",
+          "G3": "=D3+E3",
+          "J1": "=SEQUENCE(A1,1,A2)",
+          "G4": "=ROWS(J1#)"
+        },
+        "data_tables": [
+          [
+            "C1:E4",
+            null,
+            "A1"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",6],
+    ["set","Grid!A1",5],
+    ["set","Grid!C3",9],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

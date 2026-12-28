@@ -185,16 +185,18 @@ pub(crate) fn formatted_extent(
     edits: &[AxisEdit],
     sheet: SheetId,
 ) -> FormattedExtent {
-    extent_of_formats(model, loaded, edits, sheet, true)
+    extent_of_formats(model, loaded, edits, sheet, true, true)
 }
 
-/// The [`FormattedExtent`] of `sheet`, in which the formats of whole columns count only with `whole_columns`.
+/// The [`FormattedExtent`] of `sheet`, in which the formats of whole columns count only with `whole_columns`, and the
+/// heights and hiding of rows only with `heights`.
 pub(crate) fn extent_of_formats(
     model: &ModelRoot,
     loaded: Option<&LoadedSheet>,
     edits: &[AxisEdit],
     sheet: SheetId,
     whole_columns: bool,
+    heights: bool,
 ) -> FormattedExtent {
     let definitions = model.definitions();
     let runs = &definitions.styles().runs;
@@ -255,6 +257,9 @@ pub(crate) fn extent_of_formats(
     }
     for note in definitions.review_notes(sheet) {
         extent.area(GridArea::cell(note.at));
+    }
+    if !heights {
+        return extent;
     }
     // A height that the row's letters gave it does not count.
     let grown = |format: &calc_doc_model::AxisFormat| format.best_fit() && !format.hidden() && format.outline_level() == 0 && format.collapsed() == 0;

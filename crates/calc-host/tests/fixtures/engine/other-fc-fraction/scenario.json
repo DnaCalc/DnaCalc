@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-fc-fraction",
+  "shape": [
+    "fc"
+  ],
+  "source": {
+    "author": "Frostbyrne",
+    "url": "https://github.com/Frostbyrne/formula-conformance/blob/c98bd3914b787c09f5343bc0058c68c483cf8973/findings/bugs.json",
+    "section": "formula-conformance HF-4",
+    "statement": "Fractional arguments may be truncated differently by text, rounding and date functions."
+  },
+  "description": "Bind the same fractional argument to a start position, decimal places and a month offset, including negative values.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2.9,
+          "B1": "=FIND(\"a\",\"aaaa\",A1)",
+          "B2": "=ROUND(234.56789,A1)",
+          "B3": "=EOMONTH(44592,A1)",
+          "B4": "=REPT(\"x\",A1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",2],
+    ["set","Grid!A1",0.9],
+    ["set","Grid!A1",-0.9],
+    ["set","Grid!A1",-2.9],
+    ["set","Grid!A1",-2],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

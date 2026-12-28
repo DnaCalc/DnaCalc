@@ -140,14 +140,19 @@ pub fn finish(place: &Place, how: How, patience: &Patience) -> Outcome {
 
 fn wait_and_exchange(place: &Place, how: How, release: &Release, patience: &Patience) -> Outcome {
     let Ok(exchanging) = lock_file(&place.state.join(EXCHANGING)) else { return Outcome::Failed("the update's folder is gone".into()) };
-    let (since, mut only_clients) = (Instant::now(), None);
+    let (since, mut only_clients, mut only_inner) = (Instant::now(), None, None);
     let mut attempts = 0;
     loop {
         if how == How::Now && !place.asked() {
             return Outcome::Waits;
         }
         let others = place.others();
-        if others.is_empty() {
+        if others.is_empty() && let Some(folder) = in_the_way(place, release) {
+            // Files of two versions would meet in it. The person has to close it, and only the next close of DNA Calc can wait.
+            if how == How::Now && only_inner.get_or_insert_with(Instant::now).elapsed() > patience.clients {
+                return Outcome::Failed(format!("a program of {folder} is open. Close it, and update again"));
+            }
+        } else if others.is_empty() {
             // From here on a DNA Calc that starts ends at once; one that came just before is seen by this second look.
             if exchanging.try_lock().is_ok() {
                 if place.others().is_empty() {
@@ -176,6 +181,28 @@ fn wait_and_exchange(place: &Place, how: How, release: &Release, patience: &Pati
         }
         sleep(patience.look);
     }
+}
+
+/// A program in a folder of the installation that is open while the release changes files of that folder: the folder's name.
+/// Programs beside DNA Calc itself have no such parts, and are put aside while they run.
+pub fn in_the_way(place: &Place, release: &Release) -> Option<String> {
+    let own = Path::new(&place.exe).parent().unwrap_or(Path::new(""));
+    let folder = |name: &str| Some(Path::new(name).strip_prefix(own).ok()?.parent()?.components().next()?.as_os_str().to_owned());
+    let mut folders: Vec<_> = release.files.iter().filter_map(|file| folder(&file.name)).collect();
+    folders.sort();
+    folders.dedup();
+    folders.into_iter().find_map(|within| {
+        let files = || release.files.iter().filter(|file| folder(&file.name).as_ref() == Some(&within));
+        let open = files().any(|file| file.name.ends_with(".exe") && runs(&place.install.join(&file.name)));
+        let changes = || files().any(|file| sha256_of(&place.install.join(&file.name)).ok().as_ref() != Some(&file.sha256));
+        (open && changes()).then(|| within.to_string_lossy().into_owned())
+    })
+}
+
+/// Whether a program runs from this file: the system then lets nobody write to it.
+fn runs(program: &Path) -> bool {
+    let opened = fs::OpenOptions::new().write(true).open(program);
+    opened.is_err_and(|why| why.kind() == io::ErrorKind::ExecutableFileBusy || cfg!(windows) && why.raw_os_error() == Some(32))
 }
 
 fn beside(place: &Place, name: &str, ending: &str) -> PathBuf {
@@ -211,17 +238,48 @@ pub(crate) fn exchange(place: &Place, release: &Release, patience: &Patience, re
         "exe": release.files.iter().find(|file| file.name == place.exe).map(|file| &file.sha256),
         "files": files.iter().map(|file| json!({ "name": file.name, "had": place.install.join(&file.name).exists() })).collect::<Vec<_>>(),
     });
+    let say = |name: &str, why: io::Error| {
+        let use_ = why.kind() == io::ErrorKind::PermissionDenied || cfg!(windows) && matches!(why.raw_os_error(), Some(32 | 33));
+        if use_ { format!("another program is using {name}") } else { format!("{name}: {why}") }
+    };
+    make_room(place, &files, patience).map_err(|(name, why)| say(name, why))?;
     let result = exchange_files(place, &files, &journal, patience, replace);
     if let Err((name, why)) = result {
         let back = take_back(place, &journal, patience, replace);
-        let use_ = why.kind() == io::ErrorKind::PermissionDenied || cfg!(windows) && matches!(why.raw_os_error(), Some(32 | 33));
-        let mut said = if use_ { format!("another program is using {name}") } else { format!("{name}: {why}") };
+        let mut said = say(name, why);
         if let Err(why) = back {
             said = format!("{said}. The next start puts back the old files ({why})");
         }
         return Err(said);
     }
     let _ = fs::rename(place.state.join(JOURNAL), place.state.join(KEPT));
+    Ok(())
+}
+
+/// The system's own word that DNA Calc itself does not run. The lock files don't show one that another person of this computer
+/// has open, and Windows Server 2025 exchanges a program that runs where earlier ones refuse: libraries that it loads later
+/// would be of the new version.
+fn ended(program: &Path) -> io::Result<()> {
+    if runs(program) { Err(io::ErrorKind::PermissionDenied.into()) } else { Ok(()) }
+}
+
+/// What has to be so before the first file changes: DNA Calc does not run, and no second name is left from an exchange
+/// before, which [`take_back`] would take for the file of this one.
+fn make_room<'a>(place: &Place, files: &[&'a NewFile], patience: &Patience) -> Result<(), (&'a str, io::Error)> {
+    for file in files {
+        let (name, old) = (place.install.join(&file.name), beside(place, &file.name, "old"));
+        let free = patiently(patience.locked, || {
+            if file.name == place.exe {
+                ended(&name)?;
+            }
+            if !name.exists() || !old.exists() {
+                return Ok(());
+            }
+            // Windows keeps the second name of a program that runs. The same file under it does no harm.
+            fs::remove_file(&old).or_else(|why| if sha256_of(&old)? == sha256_of(&name)? { Ok(()) } else { Err(why) })
+        });
+        free.map_err(|why| (file.name.as_str(), why))?;
+    }
     Ok(())
 }
 
@@ -245,14 +303,24 @@ fn exchange_files<'a>(
     for file in files {
         let (name, new, old) = (place.install.join(&file.name), beside(place, &file.name, "new"), beside(place, &file.name, "old"));
         let exchanged = (|| {
-            if name.exists() {
+            if file.name != place.exe && runs(&name) {
+                // A helper such as calcvba-service runs on for some minutes. Windows lets a program that runs be renamed,
+                // not exchanged; it goes on under its second name.
+                patiently(patience.locked, || if old.exists() { fs::remove_file(&old) } else { Ok(()) })?;
+                fs::rename(&name, &old)?;
+            } else if name.exists() {
                 let _ = fs::remove_file(&old);
                 // The old file gets a second name, so that the first one always has a file.
                 if fs::hard_link(&name, &old).is_err() && sha256_of(&old).ok() != Some(sha256_of(&name)?) {
                     patiently(patience.locked, || fs::copy(&name, &old))?;
                 }
             }
-            patiently(patience.locked, || replace(&new, &name))
+            patiently(patience.locked, || {
+                if file.name == place.exe {
+                    ended(&name)?;
+                }
+                replace(&new, &name)
+            })
         })();
         exchanged.map_err(|why| (file.name.as_str(), why))?;
     }
@@ -319,13 +387,18 @@ pub(crate) fn settle(place: &Place) {
 /// Removes the files of the version before, and a prepared release that is installed.
 pub(crate) fn tidy(place: &Place) {
     let kept = place.state.join(KEPT);
+    let mut stays = false;
     for file in read_journal(&kept).iter().filter_map(|kept| kept["files"].as_array()).flatten() {
         if let Some(name) = file["name"].as_str() {
             let _ = fs::remove_file(beside(place, name, "old"));
             let _ = fs::remove_file(beside(place, name, "new"));
+            stays |= beside(place, name, "old").exists();
         }
     }
-    let _ = fs::remove_file(kept);
+    // A program that was put aside and still runs goes at a later start.
+    if !stays {
+        let _ = fs::remove_file(kept);
+    }
     // The program that finished the update still runs from there: the folder goes at a later start.
     if place.ready().is_none() && !place.finishes() {
         let _ = clear(&place.ready_folder());

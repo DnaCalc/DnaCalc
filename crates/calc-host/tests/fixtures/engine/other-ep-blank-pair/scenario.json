@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ep-blank-pair",
+  "shape": [
+    "ep"
+  ],
+  "source": {
+    "author": "EPPlus issue tracker",
+    "url": "https://github.com/EPPlusSoftware/EPPlus/issues/2679",
+    "section": "EPPlus #2679",
+    "statement": "MAXIFS and MINIFS may pair values with the wrong criteria when one column contains gaps."
+  },
+  "description": "Move gaps independently through the value and key columns. A large excluded value exposes any shift.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "y",
+          "A2": "n",
+          "A3": "y",
+          "A4": "y",
+          "B2": 1024,
+          "B3": 4,
+          "B4": 9,
+          "C1": "=MAXIFS(B1:B4,A1:A4,\"y\")",
+          "C2": "=MINIFS(B1:B4,A1:A4,\"y\")",
+          "C3": "=SUMIFS(B1:B4,A1:A4,\"y\")"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1",-1],
+    ["clear","Grid!A2"],
+    ["clear","Grid!B3"],
+    ["formula","Grid!B1","=\"\""],
+    ["set","Grid!A2","y"],
+    ["calculate-full"]
+  ]
+}

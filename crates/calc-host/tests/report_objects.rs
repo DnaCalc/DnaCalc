@@ -2409,6 +2409,42 @@ fn dz1_dc_zjsg_4__a_duplicate_of_a_stored_group_saves_and_reopens() {
     assert_eq!(twice.host().shapes(sheet).len(), count + 1);
 }
 
+/// The place of the file's own objects as macros read it (`Shape.Top`, `Shape.TopLeftCell`): each goes down with its
+/// cells when a row is inserted above or made taller, as an object that code made does (dc-3zb90).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_3zb90__the_objects_of_a_file_are_where_their_cells_went() {
+    let mut book = open(include_bytes!("../../calc-doc/tests/fixtures/drawing/drawing-layer.xlsx").to_vec());
+    let sheet = book.host().sheets()[0].id();
+    let places = |book: &HostSession| -> Vec<_> {
+        let shapes = book.host().shapes(sheet).iter().filter(|own| {
+            own.edit_as.as_deref() != Some("absolute") && !matches!(own.anchor, calc_doc_model::ChartAnchor::Absolute { .. })
+        });
+        shapes.map(|own| (own.name.clone(), book.host().shape_rectangle(sheet, own))).collect()
+    };
+    let lower = |was: &[(String, (f64, f64, f64, f64))], now: &[(String, (f64, f64, f64, f64))], by: f64| {
+        assert_eq!(was.len(), now.len());
+        for ((name, was), (_, now)) in was.iter().zip(now) {
+            let off = [now.0 - was.0, now.1 - was.1 - by, now.2 - was.2, now.3 - was.3];
+            assert!(off.iter().all(|off| off.abs() < 1.0), "{name}: {was:?} {now:?}");
+        }
+    };
+    let first = places(&book);
+    assert!(first.len() > 3, "{first:?}");
+    use calc_host::{Axis, AxisChange, AxisEdit};
+    let edit = AxisEdit::new(sheet, Axis::Rows, AxisChange::Insert, 1, 1).unwrap();
+    assert!(book.dispatch(SkinIntent::EditAxis(edit)).accepted());
+    let height = book.host().anchor_rectangle(sheet, &calc_doc_model::ChartAnchor::TwoCell { from: Default::default(), to: calc_doc_model::DrawingPoint { row: 1, ..Default::default() } }).3;
+    let second = places(&book);
+    lower(&first, &second, height);
+    command(&mut book, |_| WorkbookCommand::AxisFormat {
+        sheet, rows: true, first: 1, count: 1, size_bits: Some((height + 30.0).to_bits()), hidden: None,
+    });
+    let third = places(&book);
+    lower(&second, &third, 30.0);
+    lower(&third, &places(&reopened(&mut book)), 0.0);
+}
+
 /// dc-zjsg.4: a row inside an object's span made taller: an object that moves but doesn't size (editAs oneCell) keeps
 /// its size, its anchor's end found anew; an object that moves and sizes with its cells (a new one) grows; the stored
 /// anchor is rewritten on save, and hiding the row works the same way.

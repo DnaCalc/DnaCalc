@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ep-direct-coercion",
+  "shape": [
+    "ep"
+  ],
+  "source": {
+    "author": "EPPlus issue tracker",
+    "url": "https://github.com/EPPlusSoftware/EPPlus/issues/2684",
+    "section": "EPPlus #2684",
+    "statement": "Logical values, numeric text and omitted arguments may contribute differently as references and as direct arguments."
+  },
+  "description": "Compare the same inputs in literals, separate references and a contiguous range. Remove the boolean and replace it with zero.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": true,
+          "A3": "=\"5\"",
+          "B1": "=AVERAGE(2,TRUE,\"5\")",
+          "B2": "=AVERAGE(A1,A2,A3)",
+          "B3": "=AVERAGE(A1:A3)",
+          "C1": "=MEDIAN(2,TRUE,\"5\",)",
+          "C2": "=MEDIAN(A1:A3,)",
+          "C3": "=MEDIAN(A1:A3)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["clear","Grid!A2"],
+    ["set","Grid!A2",0],
+    ["set","Grid!A3",5],
+    ["set","Grid!A2",false],
+    ["calculate-full"]
+  ]
+}

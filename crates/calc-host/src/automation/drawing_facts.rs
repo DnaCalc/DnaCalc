@@ -643,13 +643,23 @@ impl WorkbookAutomation {
         on("Shape", "LockAspectRatio", Get, |m, t, c| {
             no_args(c)?;
             m.read_host(t, |session, sheet, item| {
-                Ok(tri(matches!(item, ReportItem::Shape(id) if Self::shape_of(session, sheet, *id)?.lock_aspect)))
+                Ok(tri(match item {
+                    ReportItem::Shape(id) => Self::shape_of(session, sheet, *id)?.lock_aspect,
+                    ReportItem::FormControl(id) => Self::control_of(session, sheet, *id)?.lock_aspect,
+                    _ => false,
+                }))
             })
         });
         on("Shape", "LockAspectRatio", Put, |m, t, c| {
             let on = truth(one(c)?)?;
             if truth(&m.invoke_named(t, "LockAspectRatio", Get, &[])?)? == on {
                 return Ok(AutoValue::Empty);
+            }
+            if let Drawn::Control(id) = Self::drawn(t)? {
+                return m.change_control(t, c, id, |control| {
+                    control.lock_aspect = on;
+                    Ok(())
+                });
             }
             let id = Self::shape_only(t)?;
             m.shape_command(t, c, ShapeChange::LockAspect { id, on })
@@ -1154,6 +1164,9 @@ impl WorkbookAutomation {
             on(collection, "Item", Method, |m, t, c| {
                 let (workbook, sheet, item) = Self::report_key(t)?;
                 let ReportItem::Controls(class) = item else { return Err(gone()) };
+                if let [AutoValue::Array(names)] = c.args.as_slice() {
+                    return m.several_objects(t, names);
+                }
                 let held = m.controls_of_class(t)?;
                 let found = match one(c)? {
                     AutoValue::Text(name) => {
@@ -1520,7 +1533,10 @@ impl WorkbookAutomation {
                 Ok(placement(&shape.anchor, shape.edit_as.as_deref()))
             }),
             Drawn::Chart(_) => self.real_chart(target, |chart| placement(&chart.anchor, chart.edit_as.as_deref())),
-            Drawn::Control(_) => Err(AutoError::not_modelled(format!("{} of a Forms control", call.label()), SHAPES)),
+            Drawn::Control(id) => self.read_host(target, |session, sheet, _| {
+                let control = Self::control_of(session, sheet, id)?;
+                Ok(placement(&control.anchor, control.edit_as.as_deref()))
+            }),
         }
     }
 
@@ -1534,7 +1550,7 @@ impl WorkbookAutomation {
         let id = match Self::drawn(target)? {
             Drawn::Shape(id) => id,
             Drawn::Chart(_) => return self.place_chart(target, call, edit_as),
-            Drawn::Control(_) => return Err(AutoError::not_modelled(format!("{} of a Forms control", call.label()), SHAPES)),
+            Drawn::Control(id) => return self.place_control(target, call, id, edit_as),
         };
         // An ActiveX control is kept as the file has it, so only another placement than its own is one we can't give it.
         let (now, wanted) = (self.drawing_placement(target, &call.with(Vec::new()))?, one(call)?);
@@ -1542,6 +1558,22 @@ impl WorkbookAutomation {
             return Ok(AutoValue::Empty);
         }
         self.shape_command(target, call, ShapeChange::EditAs { id, edit_as })
+    }
+
+    /// How a Forms control follows its cells, from where it is now.
+    fn place_control(&self, target: &ObjectRef, call: &Call<'_>, id: u32, edit_as: Option<String>) -> Reply {
+        let (_, sheet, _) = Self::report_key(target)?;
+        self.drawing_edits(call, |session| {
+            let mut controls = session.host().model().definitions().controls(sheet).to_vec();
+            let control = controls.iter_mut().find(|control| control.id == id).ok_or_else(gone)?;
+            if control.edit_as == edit_as {
+                return Ok(Vec::new());
+            }
+            let (left, top, width, height) = session.host().control_rectangle(sheet, control);
+            control.anchor = control_anchor(session, sheet, [left, top, width, height], edit_as.as_deref())?;
+            control.edit_as.clone_from(&edit_as);
+            Ok(vec![CellEdit::Controls { sheet, controls }])
+        })
     }
 
     /// How a chart follows its cells. One that stands by its first cell gets its second one, where it is now.
@@ -2169,10 +2201,15 @@ impl WorkbookAutomation {
         self.drawing_edits(call, |session| {
             let mut controls = session.host().model().definitions().controls(sheet).to_vec();
             let control = controls.iter_mut().find(|control| control.id == id).ok_or_else(gone)?;
-            let (left, top, width, height) = session.host().anchor_rectangle(sheet, &control.anchor);
+            let (left, top, width, height) = session.host().control_rectangle(sheet, control);
             let mut place = [left, top, width, height];
+            // One that keeps its proportions takes its other side along.
+            let (own, other) = (place[side as usize], side as usize ^ 1);
+            if control.lock_aspect && matches!(side, Side::Width | Side::Height) && own > 0.0 {
+                place[other] *= value / own;
+            }
             place[side as usize] = value;
-            control.anchor = control_anchor(session, sheet, place)?;
+            control.anchor = control_anchor(session, sheet, place, control.edit_as.as_deref())?;
             Ok(vec![CellEdit::Controls { sheet, controls }])
         })
     }
@@ -2202,7 +2239,8 @@ impl WorkbookAutomation {
             controls.push(FormControl {
                 id,
                 name: name.clone(),
-                anchor: control_anchor(session, sheet, place)?,
+                anchor: control_anchor(session, sheet, place, Some("oneCell"))?,
+                edit_as: Some("oneCell".into()),
                 kind: kind.to_owned(),
                 caption: matches!(kind, "Button" | "CheckBox" | "Radio" | "GBox" | "Label").then_some(name),
                 hidden: false,
@@ -2221,6 +2259,7 @@ impl WorkbookAutomation {
                 macro_name: None,
                 prints: kind != "Button",
                 locked: true,
+                lock_aspect: false,
                 look: if kind == "Button" {
                     ControlLook {
                         font: Some(plain_font(session.host().default_font_name())),
@@ -2309,7 +2348,7 @@ impl WorkbookAutomation {
     fn control_items(&self, target: &ObjectRef) -> Result<Vec<String>, AutoError> {
         let id = self.control_only(target)?;
         self.read_host(target, |session, sheet, _| {
-            session.host().form_controls(sheet).into_iter().find(|view| view.control.id == id).map(|view| view.items).ok_or_else(gone)
+            session.host().displayed_form_control(sheet, id).map(|shown| shown.view.items).ok_or_else(gone)
         })
     }
 
@@ -2342,8 +2381,8 @@ impl WorkbookAutomation {
                 "ListIndex" if list && control.list.choice.is_some() => return Err(refused()),
                 "ListIndex" if list => whole(selected),
                 "ListCount" if list => whole(shown.map_or(0, |shown| shown.view.items.len() as i64)),
-                "LinkedCell" => AutoValue::text(control.link.as_deref().unwrap_or_default()),
-                "ListFillRange" if list => AutoValue::text(control.range.as_deref().unwrap_or_default()),
+                "LinkedCell" => AutoValue::text(&control.link.as_deref().map_or_else(String::new, |text| session.host().current_reference(text, sheet))),
+                "ListFillRange" if list => AutoValue::text(&control.range.as_deref().map_or_else(String::new, |text| session.host().current_reference(text, sheet))),
                 "Min" => whole(control.min.unwrap_or(0)),
                 "Max" => whole(control.max.unwrap_or(100)),
                 "SmallChange" => whole(control.increment.unwrap_or(1)),
@@ -2362,17 +2401,26 @@ impl WorkbookAutomation {
         if matches!(member, "Value" | "_Default" | "ListIndex") {
             return self.control_put_value(target, call, id, value);
         }
+        let mut cells = None;
+        if matches!(member, "LinkedCell" | "ListFillRange") {
+            let text = text_arg(value)?.trim_start_matches('=').to_owned();
+            self.read_host(target, |session, sheet, _| {
+                if !text.is_empty() {
+                    cells = Some(session.host().stored_reference(&text, sheet).ok_or_else(|| {
+                        AutoError::not_modelled(format!("{} with cells inserted since the workbook was opened", call.label()), "dc-3zb90")
+                    })?);
+                }
+                Ok(AutoValue::Empty)
+            })?;
+        }
         self.change_control(target, call, id, |control| {
             let ranged = matches!(control.kind.as_str(), "Scroll" | "Spin");
             let list = matches!(control.kind.as_str(), "List" | "Drop");
-            let reference = || -> Result<Option<String>, AutoError> {
-                Ok(Some(text_arg(value)?.trim_start_matches('=').to_owned()).filter(|text| !text.is_empty()))
-            };
             let whole = || geometry::integer(value).and_then(|number| if (0..=30_000).contains(&number) { Ok(Some(number)) } else { Err(refused()) });
             match member {
-                "LinkedCell" if !matches!(control.kind.as_str(), "Button" | "GBox" | "Label") => control.link = reference()?,
+                "LinkedCell" if !matches!(control.kind.as_str(), "Button" | "GBox" | "Label") => control.link = cells.clone(),
                 "ListFillRange" if list => {
-                    control.range = reference()?;
+                    control.range = cells.clone();
                     control.list.items.clear();
                 }
                 "Min" if ranged => control.min = whole()?,
@@ -2396,8 +2444,7 @@ impl WorkbookAutomation {
         self.drawing_edits(call, |session| {
             let host = session.host();
             let kind = Self::control_of(session, sheet, id)?.kind.clone();
-            let hidden = || AutoError::not_modelled(format!("{} of a hidden control", call.label()), SHAPES);
-            let shown = host.displayed_form_control(sheet, id).ok_or_else(hidden)?;
+            let shown = host.displayed_form_control(sheet, id).ok_or_else(gone)?;
             let used = match kind.as_str() {
                 "CheckBox" | "Radio" => {
                     let on = match asked { 1 | -1 => true, 0 | -4146 => false, _ => return Err(out_of_range()) };
@@ -2425,7 +2472,7 @@ impl WorkbookAutomation {
                 _ => return Err(AutoError::not_modelled(call.label(), SHAPES)),
             };
             // A locked cell of a protected sheet stays as it is, without an error.
-            let mut edits = host.use_form_control(sheet, id, used).ok_or_else(gone)?;
+            let mut edits = host.set_form_control(sheet, id, used).ok_or_else(gone)?;
             edits.retain(|edit| !matches!(edit, CellEdit::Set { at, .. } if self.guard_locked(session, &ReferenceLike::cell(*at)).is_err()));
             Ok(edits)
         })
@@ -2436,12 +2483,14 @@ fn collection_name(class: ControlClass) -> &'static str {
     COLLECTIONS.iter().find(|(_, held)| *held == class).map_or("Buttons", |(name, _)| name)
 }
 
-fn control_anchor(session: &HostSession, sheet: SheetId, [left, top, width, height]: [f64; 4]) -> Result<ChartAnchor, AutoError> {
+/// The anchor that the file states for a control in this place: rows and columns of this session move it there.
+fn control_anchor(session: &HostSession, sheet: SheetId, [left, top, width, height]: [f64; 4], edit_as: Option<&str>) -> Result<ChartAnchor, AutoError> {
     if ![left, top, width, height].into_iter().all(|side| side.is_finite() && (0.0..=1.0e7).contains(&side)) {
         return Err(out_of_range());
     }
     let host = session.host();
-    Ok(ChartAnchor::TwoCell { from: host.point_at(sheet, left, top), to: host.point_at(sheet, left + width, top + height) })
+    let now = ChartAnchor::TwoCell { from: host.point_at(sheet, left, top), to: host.point_at(sheet, left + width, top + height) };
+    Ok(host.stored_anchor(sheet, &now, edit_as).unwrap_or(now))
 }
 
 /// The alignment of the first paragraph.

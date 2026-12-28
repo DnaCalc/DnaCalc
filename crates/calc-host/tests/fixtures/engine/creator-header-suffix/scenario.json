@@ -1,0 +1,64 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-header-suffix",
+  "shape": [
+    "header"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/videos/structured-reference-syntax-examples",
+    "section": "Table headers",
+    "statement": "A structured reference can identify a particular header separately from the data beneath it."
+  },
+  "description": "A third column already uses Tax2 when the first duplicate appears. Identify which column receives the next suffix.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Item",
+          "B1": "Cost",
+          "C1": "Tax",
+          "A2": "a",
+          "A3": "b",
+          "A4": "c",
+          "B2": 2,
+          "B3": 3,
+          "B4": 4,
+          "C2": 10,
+          "C3": 20,
+          "C4": 30,
+          "E1": "=SUM(Stock[Cost])",
+          "E2": "=Stock[[#Headers],[Cost]]",
+          "E3": "=FORMULATEXT(E1)",
+          "E4": "=SUM(Stock[[Cost]:[Tax]])",
+          "E5": "=SUM(Stock[Tax])",
+          "E6": "=FORMULATEXT(E4)",
+          "G1": "=SUM(INDIRECT(\"Stock[Tax]\"))",
+          "G2": "=SUM(INDIRECT(\"Stock[Cost]\"))",
+          "G3": "=SUM(INDIRECT(\"Stock[Tax2]\"))",
+          "G4": "=TEXTJOIN(\"/\",FALSE,Stock[#Headers])",
+          "D1": "Tax2",
+          "D2": 7,
+          "D3": 8,
+          "D4": 9,
+          "G5": "=SUM(INDIRECT(\"Stock[Tax3]\"))"
+        },
+        "tables": [
+          {
+            "name": "Stock",
+            "ref": "A1:D4"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B1","Tax"],
+    ["set","Grid!D3",50],
+    ["set","Grid!C2",12],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

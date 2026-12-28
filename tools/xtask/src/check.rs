@@ -303,12 +303,13 @@ impl Failure {
     }
 }
 
-/// Cargo artifacts identify executable/package/target without guessing from test names.
+/// Every test of the text and its state (`ok`, `FAILED` or `ignored`). Cargo artifacts identify
+/// executable/package/target without guessing from test names.
 /// This also distinguishes integration targets with the same name in different packages.
-pub fn failures(ws: &Workspace, text: &str) -> Vec<Failure> {
+pub fn states(ws: &Workspace, text: &str) -> BTreeMap<Failure, String> {
     let mut artifacts = BTreeMap::new();
     let mut current = None;
-    let mut failed = BTreeSet::new();
+    let mut states = BTreeMap::new();
     for line in text.lines() {
         if let Ok(v) = serde_json::from_str::<Value>(line) {
             if v["reason"] == "compiler-artifact"
@@ -345,19 +346,25 @@ pub fn failures(ws: &Workspace, text: &str) -> Vec<Failure> {
         } else if let Some(package) = trimmed.strip_prefix("Doc-tests ") {
             current = Some((package.trim().replace('_', "-"), "doc".into()));
         }
-        if let Some(name) = trimmed
-            .strip_prefix("test ")
-            .and_then(|s| s.strip_suffix(" ... FAILED"))
+        if let Some((name, state)) = trimmed.strip_prefix("test ").and_then(|s| s.split_once(" ... "))
+            && let Some(state) = ["ok", "FAILED", "ignored"].into_iter().find(|s| state == *s || *s == "ignored" && state.starts_with("ignored,"))
             && let Some((package, target)) = &current
         {
-            failed.insert(Failure {
-                package: package.clone(),
-                target: target.clone(),
-                name: name.into(),
-            });
+            states.insert(
+                Failure {
+                    package: package.clone(),
+                    target: target.clone(),
+                    name: name.into(),
+                },
+                state.to_owned(),
+            );
         }
     }
-    failed.into_iter().collect()
+    states
+}
+
+pub fn failures(ws: &Workspace, text: &str) -> Vec<Failure> {
+    states(ws, text).into_iter().filter(|(_, state)| state == "FAILED").map(|(test, _)| test).collect()
 }
 
 pub fn platform() -> &'static str {

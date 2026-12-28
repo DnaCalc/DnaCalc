@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gist-cross-split",
+  "shape": [
+    "cross"
+  ],
+  "source": {
+    "author": "squeuei",
+    "url": "https://gist.github.com/squeuei/6fa8ef4ce2783ea7ada4c0a21f0fd394",
+    "section": "Cartesian product",
+    "statement": "Broadcasting a column against a row and flattening the combinations produces a Cartesian product."
+  },
+  "description": "Stack split pairs from a Cartesian product. Add and remove a delimiter within a key to change the width and padding.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "p",
+          "A2": "q",
+          "B1": 2,
+          "C1": 4,
+          "E1": "=DROP(REDUCE(\"\",TOCOL(A1:A2&\":\"&B1:C1),LAMBDA(out,v,VSTACK(out,TEXTSPLIT(v,\":\")))),1)",
+          "I1": "=COLUMNS(E1#)",
+          "I2": "=SUM(--ISNA(E1#))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2","q:z"],
+    ["set","Grid!A1","r:t"],
+    ["clear","Grid!B1"],
+    ["set","Grid!A2","q"],
+    ["set","Grid!A1","p"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

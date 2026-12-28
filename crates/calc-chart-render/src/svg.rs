@@ -1187,9 +1187,38 @@ fn point_of(tag: &str) -> Option<(usize, usize)> {
     Some((number_in(tag, "data-series").unwrap_or(0.) as usize, point as usize))
 }
 
+/// From line to line of a text, in heights of its letters.
+const LINE: f64 = 1.2;
+/// `text` with a new line where it would be wider than `room`. Between words alone: a word that is too long stays whole.
+/// The widths are about right only, so a text that is hardly too long stays in its line.
+fn wrapped(text: &str, pixels: f64, room: f64) -> String {
+    let room = room.max(pixels) * 1.08;
+    let mut result = String::with_capacity(text.len());
+    for paragraph in text.split('\n') {
+        if !result.is_empty() {
+            result.push('\n');
+        }
+        let mut line = String::new();
+        for word in paragraph.split_inclusive(' ') {
+            if !line.is_empty() && text_width(&line, pixels) + text_width(word.trim_end(), pixels) > room {
+                result.push_str(line.trim_end());
+                result.push('\n');
+                line.clear();
+            }
+            line.push_str(word);
+        }
+        result.push_str(&line);
+    }
+    result
+}
+/// How wide the widest line of `text` is, and how much higher it is than one line.
+fn lines(text: &str, pixels: f64) -> (f64, f64) {
+    let wide = text.split('\n').map(|line| text_width(line, pixels)).fold(0., f64::max);
+    (wide, text.matches('\n').count() as f64 * LINE * pixels)
+}
+
 /// The labels whose text has several lines, each line below the one before, about the place of a single one.
 fn lines_of_labels(svg: String) -> String {
-    const LINE: f64 = 1.2;
     let mut result = String::with_capacity(svg.len());
     let mut rest = svg.as_str();
     while let Some(start) = rest.find("<text data-dnacalc=\"chart-") {
@@ -1609,11 +1638,15 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
             .map_or(24., |n| f64::from(n) / 100. * 96. / 72.);
         let before = svg.len();
         let turn = turned(chart, "title").filter(|turn| *turn != 0.);
-        let wide = text_width(title, pixels);
-        let [x, y, ..] = placed(chart, "title", [(width - wide) / 2. - 6., 7., wide + 12., pixels + 6.], (width, height));
-        note("title", [x, y, wide + 12., pixels + 6.]);
-        let (middle, y) = (x + 6. + wide / 2., y + 3. + pixels * 0.86);
-        behind(&mut svg, chart, "title", (x, y - 3. - pixels * 0.86), (wide + 12., pixels + 6.), turn.unwrap_or(0.));
+        // A title that would leave the chart goes on in another line; one that someone moved has the room right of it.
+        let from = placed(chart, "title", [0.; 4], (width, height))[0];
+        let title = &wrapped(title, pixels, width - from - 12.);
+        let (wide, more) = lines(title, pixels);
+        let high = pixels + more + 6.;
+        let [x, y, ..] = placed(chart, "title", [(width - wide) / 2. - 6., 7., wide + 12., high], (width, height));
+        note("title", [x, y, wide + 12., high]);
+        behind(&mut svg, chart, "title", (x, y), (wide + 12., high), turn.unwrap_or(0.));
+        let (middle, y) = (x + 6. + wide / 2., y + 3. + pixels * 0.86 + more / 2.);
         let _ = write!(
             svg,
             "<text data-dnacalc=\"chart-title\" data-chart-text=\"title\" x=\"{middle:.1}\" y=\"{:.1}\" text-anchor=\"middle\" font-size=\"{pixels:.2}\" font-weight=\"{}\"{} fill=\"{TEXT}\">{}</text>",
@@ -1622,7 +1655,7 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
             turn.map(|turn| format!(" transform=\"rotate({turn:.1} {middle:.1} {:.1})\"", y - pixels * 0.36)).unwrap_or_default(),
             escape(title)
         );
-        if chart.title_over { over = svg.split_off(before) } else { top = pixels + 20. }
+        if chart.title_over { over = svg.split_off(before) } else { top = pixels + more + 20. }
     }
     if !calc_host::chart::axes_associated(chart) {
         axis_notice(
@@ -1653,8 +1686,7 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
     if cached {
         let _ = write!(
             svg,
-            "<text data-dnacalc=\"chart-cache\" x=\"10\" y=\"{:.1}\" fill=\"{TEXT}\">Includes saved chart values</text>",
-            height - 5.
+            "<desc data-dnacalc=\"chart-cache\">Includes saved chart values</desc>"
         );
     }
     let Some(plot) = chart.plots.first() else {
@@ -1944,9 +1976,11 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
             let target = format!("axis-title:{}", axis.id);
             let pixels = element_pixels(chart, &target);
             let k = pixels / 11.;
-            let wide = text_width(title, pixels);
-            // A title that lies takes its width beside the plot, one that stands its length above or below it.
             let own = turned(chart, &target);
+            let across = own.map_or(matches!(axis.position.as_deref(), Some("t" | "b")), |turn| turn.abs() < 45.);
+            let title = &wrapped(title, pixels, if across { width } else { height } - 8.);
+            let (wide, more) = lines(title, pixels);
+            // A title that lies takes its width beside the plot, one that stands its length above or below it.
             let lying = own.is_some_and(|turn| turn.abs() < 45.);
             let standing = own.is_some_and(|turn| turn.abs() >= 45.);
             let (x, y, rotation) = match axis.position.as_deref() {
@@ -1971,30 +2005,30 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
                     ((left + right) / 2., y, 0)
                 }
                 Some("l") if right - left > 80. => {
-                    let x = left + 11. * k;
-                    left += 20. * k;
+                    let x = left + 11. * k + more / 2.;
+                    left += 20. * k + more;
                     (x, (top + bottom) / 2., -90)
                 }
                 Some("r") if right - left > 80. => {
-                    let x = right - 7. * k;
-                    right -= 20. * k;
+                    let x = right - 7. * k - more / 2.;
+                    right -= 20. * k + more;
                     (x, (top + bottom) / 2., 90)
                 }
                 Some("t") if bottom - top > 80. => {
-                    let y = top + 12. * k;
-                    top += 20. * k;
+                    let y = top + 12. * k + more / 2.;
+                    top += 20. * k + more;
                     ((left + right) / 2., y, 0)
                 }
                 Some("b") if bottom - top > 80. => {
-                    let y = bottom - 3. * k;
-                    bottom -= 20. * k;
+                    let y = bottom - 3. * k - more / 2.;
+                    bottom -= 20. * k + more;
                     ((left + right) / 2., y, 0)
                 }
                 _ => continue,
             };
             let rotation = own.unwrap_or(f64::from(rotation));
             // The box around the text as it stands turned.
-            let (half_w, half_h, middle) = (wide / 2. + 4., pixels * 0.675, y - pixels * 0.325);
+            let (half_w, half_h, middle) = (wide / 2. + 4., pixels * 0.675 + more / 2., y - pixels * 0.325);
             let (sin, cos) = (rotation.to_radians().sin().abs(), rotation.to_radians().cos().abs());
             // The text turns around its foot in the middle.
             let (centre_x, centre_y) = (x + rotation.to_radians().sin() * (y - middle), y - rotation.to_radians().cos() * (y - middle));
@@ -2003,7 +2037,7 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
             let [to_x, to_y, ..] = placed(chart, &target, own, (width, height));
             note(&target, [to_x, to_y, box_w, box_h]);
             let (x, y) = (x + to_x - own[0], y + to_y - own[1]);
-            behind(&mut svg, chart, &target, (x - wide / 2. - 4., y - pixels), (wide + 8., pixels * 1.35), rotation);
+            behind(&mut svg, chart, &target, (x - wide / 2. - 4., y - pixels - more / 2.), (wide + 8., pixels * 1.35 + more), rotation);
             let _ = write!(svg,
                 "<text data-dnacalc=\"chart-axis-title\" data-chart-text=\"axis-title:{}\" data-axis=\"{}\" x=\"{x:.1}\" y=\"{y:.1}\" text-anchor=\"middle\" transform=\"rotate({rotation} {x:.1} {y:.1})\" fill=\"{TEXT}\">{}</text>",
                 axis.id, axis.id, escape(title));
@@ -4595,6 +4629,37 @@ mod tests {
         assert!((exclusive.mean - 8.5).abs() < 1e-12);
     }
 
+    /// dc-zjsg.6: a title that is too long for the chart goes on in another line, and the plot makes room for it.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_title_that_is_too_long_goes_on_in_another_line() {
+        use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy};
+        let bytes = include_bytes!("../../calc-host/tests/fixtures/dc_6yw/charts.xlsx").to_vec();
+        let book = HostSession::open(std::sync::Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        let mut chart = book.host().charts(book.host().sheets()[0].id()).0[0].clone();
+        let place = |svg: &str, name: &str| -> Vec<f64> {
+            let tag = svg.split(&format!("<rect data-place=\"{name}\"")).nth(1).unwrap().split('>').next().unwrap();
+            ["x", "y", "width", "height"].iter().map(|name| number_in(tag, name).unwrap()).collect()
+        };
+        let shown = |svg: &str| -> Vec<String> {
+            let text = svg.split("data-dnacalc=\"chart-title\"").nth(1).unwrap().split("</text>").next().unwrap();
+            text.split("em\">").skip(1).map(|line| line.split('<').next().unwrap().to_owned()).collect()
+        };
+        let short = chart_svg(&chart, 480., 288.);
+        assert!(shown(&short).is_empty());
+        chart.title = Some("On-site and off-site habitat retention by category\nand biodiversity units".into());
+        let wide = chart_svg(&chart, 1200., 288.);
+        assert_eq!(shown(&wide), ["On-site and off-site habitat retention by category", "and biodiversity units"]);
+        let narrow = chart_svg(&chart, 300., 288.);
+        let lines = shown(&narrow);
+        assert!(lines.len() > 2 && lines.join(" ") == chart.title.as_deref().unwrap().replace('\n', " "), "{lines:?}");
+        let title = place(&narrow, "title");
+        assert!(title[0] >= 0. && title[0] + title[2] <= 300., "{title:?}");
+        assert!(place(&narrow, "plot-inside")[1] > title[1] + title[3] && place(&short, "plot-inside")[1] < title[1] + title[3]);
+        // One word is never cut in two.
+        assert_eq!(wrapped("Unbreakablelongname of it", 20., 60.), "Unbreakablelongname\nof it");
+    }
+
     /// dc-3zb90: what lies in a chart is drawn over it, at its share of the chart's size or in its own.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -5514,7 +5579,8 @@ mod tests {
         assert!(svg.contains("20.00"));
         let mut cached = charts[0].clone();
         cached.plots[0].series[0].cached = true;
-        assert!(chart_svg(&cached, 600., 350.).contains("Includes saved chart values"));
+        // Said to who asks, not written over the chart.
+        assert!(chart_svg(&cached, 600., 350.).contains("<desc data-dnacalc=\"chart-cache\">"));
         cached.plots.push(cached.plots[0].clone());
         // Two column plots are drawn over each other; columns with a radar are not.
         assert!(chart_svg(&cached, 600., 350.).contains("data-plot=\"1\""));

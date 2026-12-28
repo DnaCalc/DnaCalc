@@ -14,7 +14,8 @@
     1. .\sign.ps1 -Phase Payload -PackageDir <folder>
        <folder> is the output of `cargo xtask package onecalc`: DNA-Calc\, DNA-OneCalc\,
        package-manifest.json and the zips. Checks every file against package-manifest.json, signs
-       the executables and XLCALL32.DLL, writes the signed sizes and SHA-256 back into
+       the executables and libraries (in DNA Kode's folder only those without a signature of
+       their maker), writes the signed sizes and SHA-256 back into
        package-manifest.json and rebuilds the zips from the signed folders.
 
     2. ON LINUX (wixl is not available on Windows): copy <folder> to the build host and run
@@ -159,6 +160,12 @@ function Test-SignedBy([string]$Path, $Cert) {
     ($signature.Status -eq 'Valid') -and ($signature.SignerCertificate.Thumbprint -eq $Cert.Thumbprint) -and ($null -ne $signature.TimeStamperCertificate)
 }
 
+# A library in DNA Kode's folder that its own maker signed, such as Microsoft, keeps that signature. Signing it again would
+# also change the file in every release, and updates would have to bring it each time.
+function Test-SignedByMaker([string]$Path, [string]$Name) {
+    ($Name -match '[\\/]') -and ((Get-AuthenticodeSignature -LiteralPath $Path).Status -eq 'Valid')
+}
+
 $script:Signed = 0
 function Invoke-Sign([string]$Path, $Cert, [string]$Tool) {
     if ($script:Signed -gt 0 -and $TimestampPauseSeconds -gt 0) { Start-Sleep -Seconds $TimestampPauseSeconds }
@@ -188,7 +195,8 @@ function Invoke-PayloadPhase($Cert, [string]$Tool) {
             $path = Join-Path $dir $row.name
             $isPe = @('.exe', '.dll') -contains [IO.Path]::GetExtension($row.name).ToLowerInvariant()
             if (Test-Row $row $dir) {
-                if ($isPe) { $pe += [pscustomobject]@{ Path = $path; Unsigned = $row.sha256 } }
+                if ($isPe -and (Test-SignedByMaker $path $row.name)) { Write-Host "signed by its maker  $path" }
+                elseif ($isPe) { $pe += [pscustomobject]@{ Path = $path; Unsigned = $row.sha256 } }
             } elseif ($isPe -and (Test-SignedBy $path $Cert)) {
                 Write-Host "already signed  $path"       # a second run after an interruption
             } else {
@@ -246,7 +254,8 @@ function Invoke-MsiPhase($Cert, [string]$Tool) {
         foreach ($row in $package.($folder.Field)) {
             if (-not (Test-Row $row $dir)) { throw "$($folder.Name)\$($row.name) differs from package-manifest.json." }
             $isPe = @('.exe', '.dll') -contains [IO.Path]::GetExtension($row.name).ToLowerInvariant()
-            if ($isPe -and -not (Test-SignedBy (Join-Path $dir $row.name) $Cert)) { throw "$($folder.Name)\$($row.name) is not signed. Run -Phase Payload first." }
+            $path = Join-Path $dir $row.name
+            if ($isPe -and -not (Test-SignedBy $path $Cert) -and -not (Test-SignedByMaker $path $row.name)) { throw "$($folder.Name)\$($row.name) is not signed. Run -Phase Payload first." }
         }
     }
     foreach ($row in $manifest.artifacts) {

@@ -1,3 +1,4 @@
+use calc_value::SameBits as _;
 use crate::value::WorksheetErrorCode;
 
 // ---------------------------------------------------------------------------
@@ -898,7 +899,7 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
     if b == 0.0 {
         return Ok((0.0, 1.0));
     }
-    let eps = eps0.max(1.0e-15);
+    let eps = eps0.larger(1.0e-15);
     use crate::ported::excel_numeric::{
         excel_exp, excel_expm1_spilled, excel_log, excel_log1p_times, excel_x87_add as add,
         excel_x87_div as div, excel_x87_mul as mul, excel_x87_sub as sub,
@@ -960,7 +961,7 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
     // exactly 0.5 for a = next_down(2^-104) and the series' 0.5 + 14 ULP at 2^-104; from 2^-60 to 2^-104
     // the series' result, 0.5 - 37 ULP at a = 0x3b0b9f379eb88bd6. The larger shape decides:
     // (a, b) = (2^-104, 2^-110) is the series.
-    if a.max(b) < eps0 * eps0 {
+    if a.larger(b) < eps0 * eps0 {
         // dc-1r22l: the shape sum and each quotient round through PC64
         // before the binary64 store. Even an exact sum can expose the
         // second rounding, e.g. b / (a + b) = 1 / 2731.
@@ -979,7 +980,7 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
     let mut b0 = b;
     let mut x0 = x;
     let mut y0 = y;
-    if a0.min(b0) <= 1.0 {
+    if a0.smaller(b0) <= 1.0 {
         // procedure for a0 <= 1 or b0 <= 1
         if x > 0.5 {
             ind = 1;
@@ -989,7 +990,7 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
             y0 = x;
         }
         let branch: &str;
-        if a0.max(b0) > 1.0 {
+        if a0.larger(b0) > 1.0 {
             if b0 <= 1.0 {
                 branch = "bpser";
             } else if x0 >= 0.3 {
@@ -1012,7 +1013,7 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
             } else {
                 branch = "bup_140";
             }
-        } else if a0 >= 0.2_f64.min(b0) {
+        } else if a0 >= 0.2_f64.smaller(b0) {
             branch = "bpser";
         } else if mul(a0, excel_log(x0)) < excel_log(0.9) {
             branch = "bpser";
@@ -1074,7 +1075,7 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
         y0 = x;
         lambda_ = lambda_.abs();
     }
-    let min_ab = a0.min(b0);
+    let min_ab = a0.smaller(b0);
     let branch: &str;
     if b0 < 40.0 && mul(b0, x0) <= 0.7 {
         branch = "bpser";

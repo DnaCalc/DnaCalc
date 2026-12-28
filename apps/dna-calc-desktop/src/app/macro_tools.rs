@@ -2,11 +2,25 @@
 //! and let it debug them (`dna_kit::macro_editor`).
 use super::{App, Window, files::busy};
 use crate::{
-    code_editor::{self, Editor},
+    code_editor::{self, Answer, Editor},
     macro_editing::{MacroEditing, Taken, service_program},
 };
-use calc_platform_desktop::dialogs::{self, Buttons, FileFilter, Pressed};
-use std::cell::{Cell, RefCell};
+use calc_platform_desktop::{
+    Background,
+    dialogs::{self, Buttons, FileFilter, Pressed},
+};
+use std::{
+    cell::{Cell, RefCell},
+    path::{Path, PathBuf},
+};
+
+/// DNA Kode's loader while it checks for .NET or asks about it: DNA Calc goes on meanwhile.
+#[derive(Default)]
+pub(super) struct DnaKodeStart {
+    runs: Cell<bool>,
+    /// The project it was to open, and what it came to.
+    ended: Background<(PathBuf, Answer)>,
+}
 
 /// What a window has of the macros of its workbook outside the program.
 pub(super) struct WindowMacros {
@@ -36,6 +50,12 @@ impl App {
     /// The macros of each window's workbook go to a folder for a code editor where that was asked for, and the editor's
     /// edits come into the workbook. Another file opened in the window ends the editing.
     pub(super) fn sync_macro_editing(&self) {
+        for (project, answer) in self.dna_kode_start.ended.take() {
+            self.dna_kode_start.runs.set(false);
+            if let Err(why) = self.dna_kode_answered(&project, answer) {
+                self.tell(&why);
+            }
+        }
         for window in self.open_windows() {
             if let Err(why) = self.edit_macros_of(&window) {
                 eprintln!("dna-calc-desktop: {why}");
@@ -107,18 +127,52 @@ impl App {
             Some(editor) => Some(editor),
             None => self.ask_for_editor()?,
         };
-        let folder = project.parent().unwrap_or(&project);
-        let says = match editor {
-            Some(editor) => {
-                editor.open(&project)?;
-                format!("The macros are open in {}. Your edits there change this workbook.", editor.name())
-            }
+        match editor {
+            Some(editor) => self.open_in(&editor, &project),
             None => {
-                calc_platform_desktop::dialogs::show_folder(folder);
-                format!("The macros are in {}. Files you save there change this workbook.", folder.display())
+                let folder = project.parent().unwrap_or(&project);
+                dialogs::show_folder(folder);
+                self.say_of_macros(&format!("The macros are in {}. Files you save there change this workbook.", folder.display()));
+                Ok(())
             }
-        };
-        self.tell_page_of_macros(&serde_json::json!({ "say": says }));
+        }
+    }
+
+    fn open_in(&self, editor: &Editor, project: &Path) -> Result<(), String> {
+        let start = &self.dna_kode_start;
+        if start.runs.get() {
+            return Err("DNA Kode is still starting. If it asks a question, its window may be behind this one.".into());
+        }
+        match editor.open(project)? {
+            Some(loader) => {
+                start.runs.set(true);
+                let project = project.to_owned();
+                start.ended.spawn(move || (project, loader.wait()));
+            }
+            None => self.say_of_macros(&opened_in(&editor.name())),
+        }
+        Ok(())
+    }
+
+    /// DNA Kode's loader has ended.
+    fn dna_kode_answered(&self, project: &Path, answer: Answer) -> Result<(), String> {
+        match answer {
+            Answer::Started(said) => self.say_of_macros(&said.unwrap_or_else(|| opened_in("DNA Kode"))),
+            Answer::Cancelled(said) => self.say_of_macros(&said.unwrap_or_else(|| "DNA Kode was not opened.".into())),
+            Answer::Restart(said) => self.say_of_macros(
+                &said.unwrap_or_else(|| "DNA Kode is ready after a restart of Windows. Save your work, restart, and open the macros again.".into()),
+            ),
+            Answer::Failed(said) => return Err(said.unwrap_or_else(|| "DNA Kode did not start.".into())),
+            Answer::OtherEditor => {
+                if let Some(editor) = self.choose_editor()? {
+                    // The workbook may have been closed meanwhile, and its folder with it.
+                    if project.is_file() {
+                        return self.open_in(&editor, project);
+                    }
+                    self.say_of_macros(&format!("Macros open in {} from now on.", editor.name()));
+                }
+            }
+        }
         Ok(())
     }
 
@@ -154,7 +208,7 @@ impl App {
 
     pub(super) fn choose_editor_command(&self) -> Result<(), String> {
         if let Some(editor) = self.choose_editor()? {
-            self.tell_page_of_macros(&serde_json::json!({ "say": format!("Macros open in {} from now on.", editor.name()) }));
+            self.say_of_macros(&format!("Macros open in {} from now on.", editor.name()));
         }
         Ok(())
     }
@@ -171,7 +225,7 @@ impl App {
                 let carrier = shown.skin.try_borrow().map_err(|_| busy())?;
                 carrier.primary().ok_or_else(busy)?.host().end_vba_debugging()?;
             }
-            self.tell_page_of_macros(&serde_json::json!({ "say": "Editors can no longer stop in the macros." }));
+            self.say_of_macros("Editors can no longer stop in the macros.");
             return Ok(());
         }
         {
@@ -187,16 +241,20 @@ impl App {
             self.debug_vba.set(false);
             return Err("The debugger did not start.".into());
         }
-        self.tell_page_of_macros(&serde_json::json!({ "say": format!(
+        self.say_of_macros(&format!(
             "Your editor can now stop in the macros: attach it to process {}. Their variables are empty again.",
             std::process::id(),
-        ) }));
+        ));
         Ok(())
     }
 
-    fn tell_page_of_macros(&self, news: &serde_json::Value) {
-        self.post(&format!("desktop:macros:{news}"), None);
+    fn say_of_macros(&self, text: &str) {
+        self.post(&format!("desktop:macros:{}", serde_json::json!({ "say": text })), None);
     }
+}
+
+fn opened_in(editor: &str) -> String {
+    format!("The macros are open in {editor}. Your edits there change this workbook.")
 }
 
 impl Window {

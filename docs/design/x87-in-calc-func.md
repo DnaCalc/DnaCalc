@@ -32,6 +32,12 @@ the software x87 give the same bits. Who answers the four instructions the manua
 | `Selected` | as the default's | the software model a call asks for, or the default's | every build: what the entry points run |
 | `Counting<B>` | as `B` | as `B` | `x87-count` wraps `Selected` |
 
+Windows on an ARM processor runs programs for Intel, and gives them x87 registers of 53 bits instead of 64: 1 + 2^-60
+is 1 there, whatever the program asks for. `Hard` would then round too early and lose Excel's last bits. So on Windows the
+first operation asks once (`keeps_64_bits`), and with 53 bits every operation is `SoftAmd`'s, or `SoftIntel`'s with
+`x87-intel`, as in a program built for ARM; `Processor::This` is refused. Rosetta on a Mac keeps the 64 bits. CalcVBA
+asks the same in `calcvba-eval`.
+
 `x87-amd` decides when both vendor features are on. The browser build answers as AMD because
 Excel's reference machine is AMD. `Counting` counts every operation per thread and records each
 call of the four with its operands and result (`take_counts`, `take_four_calls`); dc-xado4 uses it
@@ -75,7 +81,7 @@ AMD. These comparisons used CalcFunc’s `invoke` on x86-64
 ([inputs and results](../x87-atlas/CLAIMS.md#processor-batch-on-2026-12-27)).
 
 An emulated ARM processor and x86-64 gave the same bits on 52,409 questions the fuzzer chose, under each choice below, and on the 222 where
-Intel and AMD differ (2026-12-24). A real one is untried: [MAC_PLAN.md](../plan/MAC_PLAN.md), section 4.
+Intel and AMD differ (2026-12-24). A real one gives them too (2026-12-28): [MAC_PLAN.md](../plan/MAC_PLAN.md), section 4.
 
 ## A choice at run time
 

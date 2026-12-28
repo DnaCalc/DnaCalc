@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ep-percent",
+  "shape": [
+    "ep"
+  ],
+  "source": {
+    "author": "EPPlus issue tracker",
+    "url": "https://github.com/EPPlusSoftware/EPPlus/issues/2700",
+    "section": "EPPlus #2700",
+    "statement": "A postfix percent sign on a range may bind to the endpoint instead of the range."
+  },
+  "description": "Compare parenthesized and bare forms inside SUM and as a spill, then introduce an error and recover.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 25,
+          "A2": 50,
+          "A3": 75,
+          "C1": "=A1:A3%",
+          "D1": "=(A1:A3)%",
+          "E1": "=SUM(A1:A3%)",
+          "E2": "=SUM((A1:A3)%)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",-25],
+    ["clear","Grid!A2"],
+    ["formula","Grid!A3","=NA()"],
+    ["set","Grid!A3",100],
+    ["calculate-full"]
+  ]
+}

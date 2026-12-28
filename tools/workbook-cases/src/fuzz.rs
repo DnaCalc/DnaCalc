@@ -22,6 +22,7 @@ mod properties;
 mod run;
 mod search;
 mod texts;
+mod values;
 mod waves;
 
 use case::Case;
@@ -35,6 +36,8 @@ pub const USAGE: &str = "usage: workbook-fuzz run [--seconds <S>] [--jobs <N>] [
        workbook-fuzz shrink <case.json> [--property <name>] [--out <case.json>]
        workbook-fuzz traces <case.json>... --out <dir> [--most <formulas>]
        workbook-fuzz questions --corpus <dir>... --out <dir> [--count <N>]
+       workbook-fuzz values [<case.json>...] --out <file> [--seed <N>] [--count <N>]
+       workbook-fuzz books <list of files> --out <file> [--from <number>] (adds to the file)
        workbook-fuzz files [--target all|xlsx|xlsb|xls|vba] [--seconds <S>] ... (broken files, readers.rs)";
 
 /// The command line: positional arguments and `--name value` pairs.
@@ -142,6 +145,36 @@ fn command(args: &[String]) -> Result<bool, String> {
                 );
             }
             Ok(holds)
+        }
+        "values" => {
+            quiet_panics();
+            let kept: Vec<(String, Case)> = (given.plain.iter())
+                .map(|path| {
+                    let name = std::path::Path::new(path).file_stem().unwrap_or_default();
+                    Ok((name.to_string_lossy().into_owned(), read_case(path)?))
+                })
+                .collect::<Result<_, String>>()?;
+            let out = given.all("out").last().ok_or("values needs --out")?;
+            let file = std::fs::File::create(out).map_err(|error| format!("{out}: {error}"))?;
+            let mut file = std::io::BufWriter::new(file);
+            values::all(&kept, given.number("seed", 1)?, given.number("count", 1000)?, &mut file)
+                .and_then(|()| std::io::Write::flush(&mut file))
+                .map_err(|error| format!("{out}: {error}"))?;
+            Ok(true)
+        }
+        "books" => {
+            quiet_panics();
+            let [list] = given.plain.as_slice() else {
+                return Err("books takes one list of files".to_owned());
+            };
+            let list = std::fs::read_to_string(list).map_err(|error| format!("{list}: {error}"))?;
+            let list: Vec<&str> = list.lines().collect();
+            let out = given.all("out").last().ok_or("books needs --out")?;
+            let file = std::fs::OpenOptions::new().create(true).append(true).open(out);
+            let mut file = std::io::BufWriter::new(file.map_err(|error| format!("{out}: {error}"))?);
+            values::books(&list, given.number("from", 0)? as usize, &mut file)
+                .map_err(|error| format!("{out}: {error}"))?;
+            Ok(true)
         }
         "shrink" => {
             quiet_panics();

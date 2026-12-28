@@ -32,9 +32,9 @@ sxd-document = "0.3.2"
 sxd-xpath = "0.4.2"
 calc-doc = { path = "../calc-doc" }
 # Reads and writes the VBA project for macros that change macro code (`Workbook.VBProject`).
-calcvba-office = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "41432b00d5a98e9ef88ccdd723d06bd301f33699", default-features = false }
-calcforms-designer = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "6d7b50e2f0bbe40683e009c138b423124da020ac" }
-calcforms-formfile = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "6d7b50e2f0bbe40683e009c138b423124da020ac" }
+calcvba-office = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "e54f50dcb6ebafccb70d4585aaf09e715c9533c5", default-features = false }
+calcforms-designer = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "8b10e7f97c4d772f8a11bbe4c4c5773f34f4e448" }
+calcforms-formfile = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "8b10e7f97c4d772f8a11bbe4c4c5773f34f4e448" }
 calc-doc-model = { path = "../calc-doc-model" }
 calc-engine = { path = "../calc-engine" }
 calc-fml = { path = "../calc-fml" }
@@ -42,6 +42,8 @@ calc-object-model = { path = "../calc-object-model" }
 calc-formula-kernel = { path = "../calc-formula-kernel" }
 calc-session-types = { path = "../calc-session-types" }
 scoped-tls-hkt = "0.1.5"
+# Sines and logarithms with the same bits on every system: a system's own differ in the last ones.
+libm = "0.2"
 # The form of an add-in's dialog box, and what the person does in it (dc-yovfx).
 serde_json = "=1.0.154"
 # The SHA-512 password hash a sheetProtection element holds (dc-9b7zd).

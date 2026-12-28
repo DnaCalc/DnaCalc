@@ -180,10 +180,13 @@ fn body(question: DialogQuestion, stamp: Stamp) -> SurfaceBody {
         DialogQuestion::FitContents { area, rows } => {
             return SurfaceBody::Service(Service::FitContents { job, area: Area::of(area), rows });
         }
-        DialogQuestion::PrintWorksheet { sheet, areas, preview } => {
+        DialogQuestion::Print { sheets, areas, pages: (from, to), copies, preview } => {
             let areas: Vec<Area> = areas.into_iter().map(Area::of).collect();
             return SurfaceBody::Service(match (areas.is_empty(), preview) {
-                (true, _) => Service::PrintSheet { job, sheet: Sheet::of(sheet), preview },
+                (true, _) => match sheets.as_slice() {
+                    &[sheet] if from.or(to).is_none() && copies == 1 => Service::PrintSheet { job, sheet: Sheet::of(sheet), preview },
+                    sheets => Service::PrintSheets { job, sheets: sheets.iter().map(|sheet| Sheet::of(*sheet)).collect(), from, to, copies, preview },
+                },
                 (false, true) => Service::Preview { job, areas },
                 (false, false) => Service::Print { job, areas, copies: 1 },
             });
@@ -202,12 +205,13 @@ fn body(question: DialogQuestion, stamp: Stamp) -> SurfaceBody {
                 title,
             });
         }
-        DialogQuestion::Confirm { text, accept, reason } => {
+        DialogQuestion::Confirm { text, accept, reason, opens } => {
             return SurfaceBody::Alert(Alert {
                 text,
                 choices: vec![choice(GO_ON, accept), choice(STOP, "Cancel")],
                 default: GO_ON,
                 reason: reason.into(),
+                opens,
             });
         }
         DialogQuestion::MsgBox { prompt, title, buttons, help: topic } => Prompt::MsgBox {
@@ -426,6 +430,7 @@ impl State {
                 choices: vec![choice(STOP, "Stop")],
                 default: STOP,
                 reason: "run".into(),
+                opens: None,
             }),
             owner: SurfaceOwner::Macro { procedure },
         };
@@ -446,6 +451,7 @@ impl State {
                 choices: vec![choice(GO_ON, "Keep waiting"), choice(STOP, "Stop")],
                 default: GO_ON,
                 reason: "wait".into(),
+                opens: None,
             }),
             owner: SurfaceOwner::Macro { procedure },
         };

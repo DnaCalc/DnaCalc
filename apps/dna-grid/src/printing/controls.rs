@@ -281,7 +281,9 @@ fn form(session: Session, preview: Preview, doc: &WorksheetPrint, scope: Scope, 
     let current = preview.is_current(session);
     let read_only = session.context().read_only;
     let writable = current && !read_only && matches!(session.seam(), dna_kit::Seam::Idle);
-    let count = doc.plan.page_count();
+    let others = preview.others.get();
+    let sheets: Vec<_> = placed(doc, &others).collect();
+    let count = sheets[0].0.total;
     let range = preview.range(count);
     let own = preview.job.get().is_none();
     let open = |id: &str| preview.sections.with(|open| open.contains(id));
@@ -290,7 +292,14 @@ fn form(session: Session, preview: Preview, doc: &WorksheetPrint, scope: Scope, 
 
     pen.buttons(&[(CLOSE, "Close preview", true), (PRINT, "Print…", preview.is_ready(session, count))]);
     let pages = if count == 1 { "page" } else { "pages" };
-    pen.words("print-summary", &format!("{} · {count} {pages} · Print scale {:.0}%", doc.sheet, doc.plan.scale * 100.), false, Vec::new());
+    let summary = match sheets.len() {
+        1 => format!("{} · {count} {pages} · Print scale {:.0}%", doc.sheet, doc.plan.scale * 100.),
+        several => format!("{several} sheets · {count} {pages}"),
+    } + &match preview.job.get().map_or(1, |job| job.copies) {
+        1 => String::new(),
+        copies => format!(" · {copies} copies"),
+    };
+    pen.words("print-summary", &summary, false, Vec::new());
     pen.fields(&[("print-from", "Pages"), ("print-to", "to")], &format!("From 1 to {count}. Empty for all."), true);
     let wrong = range.is_none().then(|| format!("Choose pages from 1 to {count} in ascending order."));
     pen.message("print-pages-error", wrong.as_deref(), "status");
@@ -299,11 +308,11 @@ fn form(session: Session, preview: Preview, doc: &WorksheetPrint, scope: Scope, 
             .or_else(|| (pending.get() > 0).then_some("Loading images…"))
     });
     pen.message("print-images", images, "status");
-    if settings.flag("pageSetup", "draft", false) {
+    if sheets.iter().any(|(_, doc)| doc.settings.flag("pageSetup", "draft", false)) {
         pen.message("print-draft", Some("Draft prints the values only, without graphics, fills and borders. Choose printer quality in the print dialog."), "note");
     }
-    pen.message("print-circular", doc.circular_holds.then_some("Includes values held by circular references."), "note");
-    pen.message("print-external", doc.external_caches.then_some("Includes values from saved external links."), "note");
+    pen.message("print-circular", sheets.iter().any(|(_, doc)| doc.circular_holds).then_some("Includes values held by circular references."), "note");
+    pen.message("print-external", sheets.iter().any(|(_, doc)| doc.external_caches).then_some("Includes values from saved external links."), "note");
 
     // A macro waits for these pages, and the workbook takes no change until it goes on.
     if own {
@@ -312,10 +321,13 @@ fn form(session: Session, preview: Preview, doc: &WorksheetPrint, scope: Scope, 
 
     pen.words("print-view", "Preview", true, Vec::new());
     let mut pages = vec![(String::new(), "Go to page…".to_owned())];
-    pages.extend((0..count).map(|index| {
-        let label = page_label(index + 1, doc.plan.page_number(index), doc.plan.pages.get(index).map(|page| page.body));
-        ((index + 1).to_string(), label)
-    }));
+    for (place, sheet) in &sheets {
+        pages.extend((0..sheet.plan.page_count()).map(|index| {
+            let position = place.before + index + 1;
+            let label = page_label(position, place.number(sheet, index), sheet.plan.pages.get(index).map(|page| page.body));
+            (position.to_string(), if sheets.len() > 1 { format!("{label} · {}", sheet.sheet) } else { label })
+        }));
+    }
     let outside = pages.iter().map(|(id, _)| match (id.parse::<usize>(), &range) {
         (Ok(at), Some(range)) if !range.contains(&at) => vec![mark("disabled", "")],
         _ => Vec::new(),
@@ -639,7 +651,7 @@ pub(super) fn view(session: Session, preview: Preview, print: Callback<()>) -> i
 }
 
 fn jump(preview: Preview, position: &str) {
-    let count = preview.shown.with_untracked(|shown| shown.as_ref().map_or(0, |(_, doc, _)| doc.plan.page_count()));
+    let count = untrack(|| preview.count());
     if let Ok(position) = position.parse::<usize>()
         && preview.range(count).is_some_and(|range| range.contains(&position))
         && let Ok(pages) = document().query_selector_all(".dna-print-paper")

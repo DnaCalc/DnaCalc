@@ -16,46 +16,44 @@ use crate::print_plan;
 use crate::{PageBreak, PageSetupChange, SessionCommand, WorkbookCommand};
 use calc_object_model::{Descriptor, Handler, ReportItem};
 
-/// One worksheet's prepared-output request from the object model.
-pub struct WorksheetPrint {
-    /// The worksheet this call names, even when it is inactive.
-    pub sheet: SheetId,
-    /// The cells to print, of a range; nothing for the whole worksheet.
+/// What `PrintOut` or `PrintPreview` asks the page for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PrintJob {
+    /// The sheets, in the order they print in.
+    pub sheets: Vec<SheetId>,
+    /// The cells to print, of a range on the one sheet; nothing for whole sheets.
     pub areas: Vec<calc_doc_model::value::GridArea>,
-    /// Workbook name for headers and footers.
-    pub book_name: String,
-    /// Open a preview first.
+    /// The first and the last page of the whole job.
+    pub pages: (Option<u32>, Option<u32>),
+    /// How many times the job prints, one whole copy after another.
+    pub copies: u32,
+    /// Show the pages and leave printing to the person.
     pub preview: bool,
 }
 
-type PrintOutput<'a> = dyn Fn(&HostSession, WorksheetPrint) -> Result<(), String> + 'a;
-
-scoped_tls_hkt::scoped_thread_local!(static PRINT_OUTPUT: for<'a> &'a PrintOutput<'a>);
-
-/// Supply a synchronous print carrier for this application command and its nested VBA calls.
-pub fn with_worksheet_print_output<R>(output: &PrintOutput<'_>, command: impl FnOnce() -> R) -> R {
-    PRINT_OUTPUT.set(output, command)
-}
-
-fn output_mode(call: &Call<'_>) -> Result<bool, AutoError> {
+/// Whether the call asks for a preview, its first and last page, and how many copies.
+fn output_mode(call: &Call<'_>) -> Result<(bool, (Option<u32>, Option<u32>), u32), AutoError> {
     let unsupported = || AutoError::not_modelled(format!("{} output options", call.label()), "dc-eqdas");
     if call.member.name == "PrintPreview" {
         return match call.arg(0) {
-            AutoValue::Missing | AutoValue::Bool(false) => Ok(true),
+            AutoValue::Missing | AutoValue::Bool(_) => Ok((true, (None, None), 1)),
             _ => Err(unsupported()),
         };
     }
-    // The browser carrier can print a worksheet once with its saved print area.
     for (index, value) in call.args.iter().enumerate() {
         match (index, value) {
-            (_, AutoValue::Missing)
-            | (2, AutoValue::I2(1) | AutoValue::I4(1) | AutoValue::R4(1.0) | AutoValue::R8(1.0))
+            (0..=2, _)
+            | (_, AutoValue::Missing)
             | (3 | 6, AutoValue::Bool(_))
             | (5 | 8, AutoValue::Bool(false)) => {}
             _ => return Err(unsupported()),
         }
     }
-    Ok(matches!(call.arg(3), AutoValue::Bool(true)))
+    let page = |at| match call.arg(at) {
+        AutoValue::Missing | AutoValue::Empty => Ok(None),
+        given => u32::try_from(geometry::integer(given)?).ok().filter(|page| *page > 0).map(Some).ok_or_else(refused),
+    };
+    Ok((matches!(call.arg(3), AutoValue::Bool(true)), (page(0)?, page(1)?), page(2)?.unwrap_or(1)))
 }
 
 const XL_PAGE_BREAK_MANUAL: i64 = -4135;
@@ -149,6 +147,8 @@ impl WorkbookAutomation {
         on("Range", "PrintPreview", Method, Self::range_print);
         on("Range", "PrintOut", Method, Self::range_print);
         on("Worksheet", "HPageBreaks", Get, Self::sheet_h_breaks);
+        on("Sheets", "HPageBreaks", Get, Self::selected_sheets_breaks);
+        on("Sheets", "VPageBreaks", Get, Self::selected_sheets_breaks);
         on("Worksheet", "VPageBreaks", Get, Self::sheet_v_breaks);
         on(
             "Worksheet",
@@ -291,7 +291,7 @@ impl WorkbookAutomation {
         let ObjectKey::Worksheet { sheet, .. } = target.key else {
             return Err(geometry::type_mismatch());
         };
-        self.print_cells(target, call, sheet, Vec::new())
+        self.print_sheets(target, call, &[sheet], &[])
     }
 
     /// `Range.PrintOut`: the cells of the range, each of its areas from a page of its own, whatever the print area is.
@@ -302,48 +302,44 @@ impl WorkbookAutomation {
             Ok(AutoValue::Empty)
         })?;
         let sheet = areas.first().ok_or_else(geometry::type_mismatch)?.sheet();
-        self.print_cells(target, call, sheet, areas)
+        self.print_sheets(target, call, &[sheet], &areas)
     }
 
-    /// Prints `areas` of the worksheet, or the whole of it without any.
-    fn print_cells(&self, target: &ObjectRef, call: &Call<'_>, sheet: SheetId, areas: Vec<calc_doc_model::value::GridArea>) -> Reply {
+    /// Prints `areas` of the one worksheet, or the whole of each sheet as one job without any.
+    pub(super) fn print_sheets(&self, target: &ObjectRef, call: &Call<'_>, sheets: &[SheetId], areas: &[calc_doc_model::value::GridArea]) -> Reply {
         self.with_write(|session| {
             let metadata = self.metadata()?;
             self.validate(target, &metadata)?;
             if session.automation_print_active() {
                 return Err(AutoError::not_modelled("Printing from a BeforePrint handler", "dc-oxh8w.55"));
             }
-            if let Ok(preview) = output_mode(call) {
-                let mut begin = || {
-                    let cancelled = session.notify_before_automation_print();
-                    self.context_changed(session);
-                    cancelled == Some(false)
-                };
-                if let Some(printed) = self.host.print_worksheet(sheet, &areas, preview, &mut begin) {
-                    return printed.map(|()| AutoValue::Empty);
-                }
+            let mut begin = || {
+                let cancelled = session.notify_before_automation_print();
+                self.context_changed(session);
+                cancelled == Some(false)
+            };
+            // The workbook hears of a job that this carrier then cannot do.
+            let asked = output_mode(call).and_then(|asked| match asked {
+                (_, (None, None), 1) => Ok(asked),
+                _ if areas.is_empty() => Ok(asked),
+                _ => Err(AutoError::not_modelled("Range.PrintOut of some pages, or several copies,", "dc-eqdas")),
+            });
+            let (preview, pages, copies) = match asked {
+                Ok(asked) => asked,
+                Err(error) => return if begin() { Err(error) } else { Ok(AutoValue::Empty) },
+            };
+            let job = PrintJob { sheets: sheets.to_vec(), areas: areas.to_vec(), pages, copies, preview };
+            if let Some(printed) = self.host.print_sheets(&job, &mut begin) {
+                return printed.map(|()| AutoValue::Empty);
             }
-            let cancelled = session.notify_before_automation_print();
-            self.context_changed(session);
-            if cancelled != Some(false) {
+            if !begin() {
                 return Ok(AutoValue::Empty);
             }
-            if !PRINT_OUTPUT.is_set() {
-                return Err(AutoError::NotAvailableHere {
-                    capability: calc_object_model::descriptor::Need::Print,
-                    route: Some("DNA Calc in a browser connected to dnacalc serve"),
-                    subject: call.label(),
-                });
-            }
-            let job = WorksheetPrint {
-                sheet,
-                areas: areas.clone(),
-                book_name: book_name(&self.book_full_name(&metadata)).into(),
-                preview: output_mode(call)?,
-            };
-            PRINT_OUTPUT.with(|output| output(session, job))
-                .map_err(|why| AutoError::not_modelled(format!("{}: {why}", call.label()), "dc-eqdas"))?;
-            Ok(AutoValue::Empty)
+            Err(AutoError::NotAvailableHere {
+                capability: calc_object_model::descriptor::Need::Print,
+                route: Some("DNA Calc in a browser or on the desktop"),
+                subject: call.label(),
+            })
         })
     }
 
@@ -391,6 +387,20 @@ impl WorkbookAutomation {
                 ReportItem::Page(index as u32),
             ))
         })
+    }
+
+    /// `ActiveWindow.SelectedSheets.HPageBreaks.Add`, as Excel's macro recorder writes it: the breaks of the active sheet.
+    /// Another collection of sheets has none (Excel 16.0.20729).
+    fn selected_sheets_breaks(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        let ObjectKey::SheetGroup { workbook, selection_snapshot: true, .. } = target.key else {
+            return Err(AutoError::excel(450, "Wrong number of arguments or invalid property assignment"));
+        };
+        let book = object("Workbook", ObjectKey::Workbook(workbook));
+        let AutoValue::Object(sheet) = self.invoke_named(&book, "ActiveSheet", InvokeKind::Get, &[])? else {
+            return Err(AutoError::excel(450, "Wrong number of arguments or invalid property assignment"));
+        };
+        self.invoke_named(&sheet, &call.member.name, InvokeKind::Get, &[])
     }
 
     fn sheet_h_breaks(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {

@@ -1,0 +1,72 @@
+# DNA Calc on every system
+
+GitHub lends public repositories its standard machines at no cost. Govert asked on 28 December 2026 to make maximal use of them for
+testing on Windows, Linux and the Mac. This page says what runs there and how to start and read it.
+
+There is no Excel on these machines. So a run does not say whether DNA Calc matches Excel, except where Excel's answers are already
+kept in this repository. It says whether DNA Calc is the same everywhere.
+
+## The systems
+
+| Name | Machine at GitHub | Processor |
+|---|---|---|
+| `windows-x64` | `windows-2025` | Intel or AMD |
+| `windows-arm64-as-x64` | `windows-11-arm` | ARM, running the program for Intel: CalcVBA's machine code can't be built for Windows on ARM yet |
+| `linux-x64` | `ubuntu-24.04` | Intel or AMD. The others are compared with it |
+| `linux-arm64` | `ubuntu-24.04-arm` | ARM |
+| `mac-arm64` | `macos-26` for the tests, `macos-15` for the values and libraries | Apple M |
+| `mac-x64` | `macos-26-intel` | Intel |
+
+## The workflows
+
+| Workflow | What for |
+|---|---|
+| `every-system` | On each system: all tests, the same questions with the answers compared, and the published libraries. The commands are in `tools/xtask/src/systems.rs` and `libraries.rs`; the workflow holds no test logic |
+| `program` | The page in Chrome, Firefox and Safari, the window on Windows, the package for the Mac, the published Windows installer |
+| `mac-numerics` | The last bits of the functions on the Mac, a program of its own |
+| `dotnet-for-add-ins` | Which .NET add-ins get on a Windows machine without .NET |
+| `ci` | The old check of every push. It stays switched off |
+
+`every-system` runs every night at 02:40 in Johannesburg with the parts `tests` and `values`. The newest result is its latest run:
+
+```sh
+gh api 'repos/DnaCalc/DnaCalc/actions/workflows/every-system.yml/runs?event=schedule&per_page=1' --jq '.workflow_runs[0] | [.conclusion, .head_sha, .html_url] | @tsv'
+```
+
+Start one by hand and read its page under Actions:
+
+```sh
+gh api -X POST repos/DnaCalc/DnaCalc/actions/workflows/every-system.yml/dispatches -f ref=master -f 'inputs[parts]=tests'
+```
+
+The parts of `every-system`, several with commas:
+
+- `tests`: every test of the workspace, in three shares.
+- `values`: cases of the workbook fuzzer; every workbook of this repository opened, recalculated and saved again; the engine's statement
+  cases; the workbooks with Excel's answers; the models of the test bed through the library and the object model; printed pages; macros.
+  A program built once writes each answer as a line, and the lines must be the same as those of `linux-x64`. Try one topic here with
+  `cargo xtask systems values --only fuzzer --out <dir>`.
+- `libraries`: the packages of a library release, installed as a person would, with the samples and
+  guide pages of that release.
+
+The parts of `program` are `browsers`, `window`, `mac` and `installer`. Its input `suite` chooses the `core` cases or the `full` ones.
+
+The part `libraries` tries the packages of a release, `inputs[source]`. To try packages before they are released, give a commit and
+let it make them first:
+
+```sh
+gh api -X POST repos/DnaCalc/DnaCalc/actions/workflows/every-system.yml/dispatches -f ref=master -f 'inputs[parts]=libraries' \
+  -f 'inputs[source]=<commit>' -f 'inputs[build]=true'
+```
+
+The job "the systems compared" has the result: how many tests passed on each system, and each test that failed with the systems it
+failed on. A test that failed once and then passed alone is listed under "now and then". `failures.md` in the files of each job has the reasons.
+
+## Rules
+
+- Everything in a run can be read by anyone. Only our own code and test data that is already public: no real workbooks of other
+  people, no formulas that crash Excel, nothing from a private repository, no names or addresses.
+- No secrets and no signing keys. Nothing is released or published from there.
+- Never on a pull request, and not on a push.
+- Only the standard machines. The larger ones cost money.
+- An account has 20 machines at once, 5 of them Macs, and 6 hours for a job. `every-system` takes at most two Macs and `mac-numerics` three.

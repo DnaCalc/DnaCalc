@@ -22,7 +22,7 @@ calc-xml = { path = "../calc-xml" }
 # The VBA project container (compound file, MS-OVBA, source-only project writer), read and written
 # by the host-neutral CalcVBA crate through the pinned rev crates/calc-vba also uses. MIT; its two
 # dependencies are encoding_rs and codepage. Builds for wasm32-unknown-unknown.
-calcvba-ovba = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "41432b00d5a98e9ef88ccdd723d06bd301f33699" }
+calcvba-ovba = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "e54f50dcb6ebafccb70d4585aaf09e715c9533c5" }
 # The formula language's one lexer, which moves a shared formula's text to each of its members.
 calc-fml = { path = "../calc-fml" }
 # The XML tokenizer under the package's lazy part readers. It expands no entity a document
@@ -35,6 +35,8 @@ quick-xml = "=0.37.5"
 # Apache-2.0; its one non-optional dependency, adler2, is 0BSD OR MIT OR Apache-2.0. Pure Rust,
 # so it builds for wasm32-unknown-unknown.
 miniz_oxide = "=0.8.9"
+# The sines of the MD5 table under an old .xls password, the same bits on every system. MIT.
+libm = "0.2"
 # Portable Shift-JIS decoder for BIFF5/7 code page 932. MIT OR Apache-2.0.
 encoding_rs = "=0.8.44"
 

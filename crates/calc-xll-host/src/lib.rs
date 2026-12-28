@@ -10,6 +10,11 @@ compile_error!("calc-xll-host needs Windows or Unix");
 mod call;
 mod callback_abi;
 mod callbacks;
+#[cfg(any(windows, test))]
+#[cfg_attr(not(windows), allow(dead_code))]
+mod dotnet;
+#[cfg(windows)]
+pub use dotnet::prepare_com_library;
 mod international;
 #[cfg(windows)]
 pub use international::{

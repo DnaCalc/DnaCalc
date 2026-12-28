@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ep-index-zero",
+  "shape": [
+    "ep"
+  ],
+  "source": {
+    "author": "EPPlus issue tracker",
+    "url": "https://github.com/EPPlusSoftware/EPPlus/issues/2683",
+    "section": "EPPlus #2683",
+    "statement": "With a zero index on one axis, an invalid position on the other can read outside the specified array."
+  },
+  "description": "Place sentinels just beyond each edge. Choose a valid slice, out-of-range row, full array and negative row.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "B1": 2,
+          "A2": 4,
+          "B2": 8,
+          "C1": 64,
+          "C2": 128,
+          "A3": 16,
+          "B3": 32,
+          "E1": 2,
+          "F1": "=SUM(INDEX(A1:B2,E1,0))",
+          "F2": "=SUM(INDEX(A1:B2,0,E1))",
+          "F3": "=SUM(INDEX({1,2;4,8},E1,0))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!E1",3],
+    ["set","Grid!B3",256],
+    ["set","Grid!E1",0],
+    ["set","Grid!E1",-1],
+    ["set","Grid!E1",1],
+    ["calculate-rebuild"]
+  ]
+}

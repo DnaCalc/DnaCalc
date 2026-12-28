@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ep-count-self-last",
+  "shape": [
+    "ep"
+  ],
+  "source": {
+    "author": "EPPlus issue tracker",
+    "url": "https://github.com/EPPlusSoftware/EPPlus/issues/2118",
+    "section": "EPPlus #2118",
+    "statement": "In COUNTIFS a criterion on a different row may exclude the position of the formula itself."
+  },
+  "description": "Put the excluding criterion last. Include a formula returning empty text, then edit a matched and an unmatched column.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "n",
+          "B1": "y",
+          "C1": "y",
+          "D1": "n",
+          "A2": "=COUNTIFS(A2:D2,\"<>\",A1:D1,\"y\")",
+          "B2": 2,
+          "C2": "=\"\"",
+          "D2": 4,
+          "A3": "=A2+10",
+          "B3": "=COUNTIFS(B1:D1,\"y\",B2:D2,\"<>\")"
+        }
+      }
+    ],
+    "iteration": [
+      false,
+      100,
+      0.001
+    ]
+  },
+  "steps": [
+    ["set","Grid!D1","y"],
+    ["clear","Grid!B2"],
+    ["set","Grid!C2",7],
+    ["set","Grid!C1","n"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

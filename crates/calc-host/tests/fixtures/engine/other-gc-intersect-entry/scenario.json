@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-gc-intersect-entry",
+  "shape": [
+    "gc"
+  ],
+  "source": {
+    "author": "gridcraft issue tracker",
+    "url": "https://github.com/storytold/gridcraft/issues/1636",
+    "section": "gridcraft #1636",
+    "statement": "Implicit intersection in a traditional formula can select just one value where an array formula evaluates a range."
+  },
+  "description": "Enter identical text using Formula and Formula2, then switch which column uses implicit intersection.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 3,
+          "D1": "=SUM(B1:B3)",
+          "D2": "=SUM(C1:C3)",
+          "E2": "=@A1:A3"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["type","Grid!B2","=A1:A3*2"],
+    ["formula","Grid!C1","=A1:A3*2"],
+    ["set","Grid!A2",10],
+    ["clear","Grid!C1"],
+    ["clear","Grid!B2"],
+    ["formula","Grid!B1","=A1:A3*2"],
+    ["type","Grid!C2","=A1:A3*2"],
+    ["set","Grid!A1",7],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

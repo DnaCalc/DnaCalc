@@ -160,11 +160,11 @@ pub(super) fn first_buttons(controls: &[FormControl]) -> Vec<u32> {
 
 fn anchor(control: &FormControl) -> (String, String) {
     let ChartAnchor::TwoCell { from, to } = &control.anchor else { unreachable!("checked") };
-    (sheet_anchor(from, to), vml_points(from, to))
+    (sheet_anchor(from, to, control.edit_as.as_deref()), vml_points(from, to))
 }
 
 /// The `anchor` of a worksheet's `controlPr`.
-pub(super) fn sheet_anchor(from: &calc_doc_model::DrawingPoint, to: &calc_doc_model::DrawingPoint) -> String {
+pub(super) fn sheet_anchor(from: &calc_doc_model::DrawingPoint, to: &calc_doc_model::DrawingPoint, edit_as: Option<&str>) -> String {
     let point = |p: &calc_doc_model::DrawingPoint| {
         format!(
             "<xdr:col>{}</xdr:col><xdr:colOff>{}</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>{}</xdr:rowOff>",
@@ -174,7 +174,12 @@ pub(super) fn sheet_anchor(from: &calc_doc_model::DrawingPoint, to: &calc_doc_mo
     // The marker children are in the spreadsheetDrawing namespace (Excel 16.0.20625 refuses the file when they are in the
     // worksheet namespace), so the prefix is declared where it is used.
     format!(
-        "<anchor moveWithCells=\"1\"><from xmlns:xdr=\"{XDR}\">{}</from><to xmlns:xdr=\"{XDR}\">{}</to></anchor>",
+        "<anchor{}><from xmlns:xdr=\"{XDR}\">{}</from><to xmlns:xdr=\"{XDR}\">{}</to></anchor>",
+        match edit_as {
+            None => " moveWithCells=\"1\" sizeWithCells=\"1\"",
+            Some("oneCell") => " moveWithCells=\"1\"",
+            Some(_) => "",
+        },
         point(from),
         point(to)
     )
@@ -271,7 +276,12 @@ pub(super) fn item_list(control: &FormControl) -> String {
 
 pub(crate) fn vml_shape(control: &FormControl, first: bool) -> String {
     let (_, vml_anchor) = anchor(control);
-    let mut data = String::from("<x:MoveWithCells/><x:SizeWithCells/>");
+    // These elements say that it does not move or size with its cells.
+    let mut data = String::from(match control.edit_as.as_deref() {
+        None => "",
+        Some("oneCell") => "<x:SizeWithCells/>",
+        Some(_) => "<x:MoveWithCells/><x:SizeWithCells/>",
+    });
     data.push_str(&format!("<x:Anchor>{vml_anchor}</x:Anchor>{}", if control.locked { "" } else { "<x:Locked>False</x:Locked>" }));
     if let Some(macro_name) = &control.macro_name {
         data.push_str(&format!("<x:FmlaMacro>{}</x:FmlaMacro>", escape(&file_macro(macro_name))));
@@ -342,9 +352,10 @@ pub(crate) fn vml_shape(control: &FormControl, first: bool) -> String {
     let (fill, stroke) = if matches!(control.kind.as_str(), "Button" | "GBox") { ("", "") } else { (" filled=\"f\" fillcolor=\"window [65]\"", " stroked=\"f\" strokecolor=\"windowText [64]\"") };
     let visibility = if control.hidden { ";visibility:hidden" } else { "" };
     format!(
-        "<v:shape id=\"_x0000_s{id}\" type=\"#_x0000_t201\" style=\"position:absolute;margin-left:0;margin-top:0;width:15pt;height:60pt;z-index:1;mso-wrap-style:tight{visibility}\" o:insetmode=\"auto\"{fill}{stroke} o:preferrelative=\"t\"><v:path o:connecttype=\"none\"/>{text}<o:lock v:ext=\"edit\" rotation=\"t\"/><x:ClientData ObjectType=\"{kind}\">{data}</x:ClientData></v:shape>",
+        "<v:shape id=\"_x0000_s{id}\" type=\"#_x0000_t201\" style=\"position:absolute;margin-left:0;margin-top:0;width:15pt;height:60pt;z-index:1;mso-wrap-style:tight{visibility}\" o:insetmode=\"auto\"{fill}{stroke} o:preferrelative=\"t\"><v:path o:connecttype=\"none\"/>{text}<o:lock v:ext=\"edit\" rotation=\"t\"{shape}/><x:ClientData ObjectType=\"{kind}\">{data}</x:ClientData></v:shape>",
         id = control.id,
         kind = vml_kind(&control.kind),
+        shape = if control.lock_aspect { " aspectratio=\"t\"" } else { "" },
     )
 }
 
@@ -382,7 +393,7 @@ pub(super) fn vml_text(control: &FormControl) -> String {
     format!("<div style=\"text-align:{}\"><font {font}>{text}</font></div>", div_side(control))
 }
 
-/// Write `controls` as the controls of `sheet` (a worksheet part with none stored).
+/// Write `controls` as the Forms controls of `sheet`, a worksheet part with none stored; it may hold ActiveX controls.
 pub(super) fn write(
     package: &Package,
     workbook: &str,
@@ -405,9 +416,6 @@ pub(super) fn write(
     let mut has_legacy = false;
     while let Some((event, _)) = reader.next()? {
         if let crate::xml::XmlEvent::Start(e) = event {
-            if e.name.is(MAIN_NAMESPACE, "controls") {
-                return Err(refuse(sheet, "A sheet with stored controls is not written here"));
-            }
             has_legacy |= e.name.is(MAIN_NAMESPACE, "legacyDrawing");
         }
     }
@@ -481,17 +489,29 @@ pub(super) fn write(
         }
         None => xml,
     };
-    let with_controls = parts::worksheet_child(&xml, "controls", &controls_element(&units), AFTER_CONTROLS)?;
+    let with_controls = with_units(sheet, &xml, &units)?;
     parts::put_part(package, out, sheet, with_controls);
     Ok(())
 }
 
 /// The elements that follow a worksheet's `controls`.
-pub(super) const AFTER_CONTROLS: &[&str] = &["webPublishItems", "tableParts", "extLst"];
+const AFTER_CONTROLS: &[&str] = &["webPublishItems", "tableParts", "extLst"];
 
-/// A worksheet's `controls` with the entries `units`.
-pub(super) fn controls_element(units: &str) -> Vec<u8> {
-    format!("<controls xmlns=\"{MAIN_NAMESPACE}\" xmlns:r=\"{REL_ATTR}\">{units}</controls>").into_bytes()
+/// The worksheet part with the entries `units` after those that its `controls` has.
+pub(super) fn with_units(sheet: &str, xml: &crate::XmlPart, units: &str) -> Result<Vec<u8>, SaveRefusal> {
+    let root = super::controls_edit::parse(sheet, xml)?;
+    // Excel puts the element in a block of alternatives.
+    match super::controls_edit::all(&root, "controls").first() {
+        Some(controls) if !controls.children.is_empty() => {
+            let mut splice = super::text::Splice::new(xml.bytes());
+            splice.replace((controls.end_tag.0, controls.end_tag.0), units.as_bytes());
+            Ok(splice.finish())
+        }
+        _ => {
+            let element = format!("<controls xmlns=\"{MAIN_NAMESPACE}\" xmlns:r=\"{REL_ATTR}\">{units}</controls>");
+            parts::worksheet_child(xml, "controls", element.as_bytes(), AFTER_CONTROLS)
+        }
+    }
 }
 
 /// A control's ctrlProp part (with its content type and the sheet's relationship to it) and the `controls` entry that

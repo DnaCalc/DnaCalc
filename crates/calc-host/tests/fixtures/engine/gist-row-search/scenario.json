@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gist-row-search",
+  "shape": [
+    "row"
+  ],
+  "source": {
+    "author": "licht1stein",
+    "url": "https://gist.github.com/licht1stein/75212f44da8197d52f7aed76ea04c1d6",
+    "section": "Row lookup",
+    "statement": "BYROW can run an independent search in each row."
+  },
+  "description": "Compare the first matching column in each row with a presence test. Introduce duplicate keys, misses and an error.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "B1": 2,
+          "A2": 2,
+          "B2": 1,
+          "C1": 2,
+          "D1": "=BYROW(A1:B2,LAMBDA(line,XMATCH(C1,line,0)))",
+          "E1": "=BYROW(A1:B2,LAMBDA(line,OR(line=C1)))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",2],
+    ["set","Grid!C1",1],
+    ["formula","Grid!A2","=NA()"],
+    ["set","Grid!A2",1],
+    ["calculate-full"]
+  ]
+}

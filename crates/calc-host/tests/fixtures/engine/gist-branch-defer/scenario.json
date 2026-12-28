@@ -1,0 +1,35 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gist-branch-defer",
+  "shape": [
+    "branch"
+  ],
+  "source": {
+    "author": "jravier",
+    "url": "https://gist.github.com/jravier/d4474baa11d4439f9962767ccee2933a",
+    "section": "Deferred arguments",
+    "statement": "A zero-argument LAMBDA can delay producing a value."
+  },
+  "description": "Compare a selected function with an explicitly evaluated argument and an unused LET binding. Only returned values are observed.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 0,
+          "B1": "=LET(fun,IF(A1,LAMBDA(9),LAMBDA(2/A2)),fun())",
+          "C1": "=LAMBDA(x,y,IF(A1,x,y))(9,2/A2)",
+          "D1": "=LET(bad,2/A2,IF(A1,9,bad))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",0],
+    ["set","Grid!A2",4],
+    ["set","Grid!A1",1],
+    ["set","Grid!A2",0],
+    ["calculate-full"]
+  ]
+}

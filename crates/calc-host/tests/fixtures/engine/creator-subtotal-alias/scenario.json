@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-subtotal-alias",
+  "shape": [
+    "subtotal"
+  ],
+  "source": {
+    "author": "Dave Bruns, Exceljet",
+    "url": "https://exceljet.net/functions/subtotal-function",
+    "section": "SUBTOTAL",
+    "statement": "A subtotal in a referenced range is skipped to avoid counting its inputs twice."
+  },
+  "description": "Reach the nested subtotal through two names and a wrapper. Compare a counted range and several subtotal functions.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "A3": "=CopyTotal+0",
+          "B1": "=SUBTOTAL(9,A1:A3)",
+          "B2": "=SUM(A1:A3)",
+          "C1": "=SUBTOTAL(2,A1:A3)",
+          "C2": "=SUBTOTAL(101,A1:A3)",
+          "C3": "=SUBTOTAL(109,A1:A3)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "InnerTotal",
+        "refers_to": "=SUBTOTAL(9,Grid!$A$1:$A$2)"
+      },
+      {
+        "name": "CopyTotal",
+        "refers_to": "=InnerTotal"
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",7],
+    ["calculate"],
+    ["calculate-rebuild"],
+    ["set","Grid!A2",-1],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

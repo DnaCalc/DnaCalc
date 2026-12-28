@@ -1,3 +1,4 @@
+use calc_value::SameBits as _;
 use crate::ported::chi_f_t_family::chisq_dist_rt_kernel;
 use crate::ported::excel_numeric::excel_sqrt_staged;
 use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
@@ -141,7 +142,7 @@ pub(crate) fn f_test_kernel(array1: &[f64], array2: &[f64]) -> Result<f64, Works
     let p = bratio_checked(df2 / 2.0, df1 / 2.0, small, excel_x87_div(num, den))?.0;
     // A subnormal tail is kept, but a two-tailed probability below the normal range is 0 (Excel
     // 16.0.20625, lane fxd1 2026-12-11: 2p = 1.0002 DBL_MIN is published, 0.996 DBL_MIN is 0).
-    let two_tailed = 2.0 * p.min(1.0 - p);
+    let two_tailed = 2.0 * p.smaller(1.0 - p);
     Ok(if two_tailed.is_subnormal() { 0.0 } else { two_tailed })
 }
 
@@ -180,7 +181,7 @@ pub(crate) fn t_test_paired_kernel(
     if less_cov.is_infinite() {
         return Err(WorksheetErrorCode::Num);
     }
-    let var = add(excel_underflow_to_zero(less_cov), vy).max(0.0);
+    let var = add(excel_underflow_to_zero(less_cov), vy).larger(0.0);
     let mean = excel_x87_sub(mx, my);
     let se = excel_sqrt_staged(div(var, n));
     if se == 0.0 {

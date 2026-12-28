@@ -1,0 +1,44 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-sumifs-spill",
+  "shape": [
+    "sumifs"
+  ],
+  "source": {
+    "author": "Excel Off The Grid",
+    "url": "https://exceloffthegrid.com/sumifs-with-arrays/",
+    "section": "Excel Off The Grid / SUMIFS with arrays",
+    "statement": "INDEX can return a range from a spill where CHOOSECOLS returns values."
+  },
+  "description": "Compare three ways to sum identical records and ask ISREF about the projected columns. Edit both the key and the measure. Bind CHOOSECOLS results in LET because Excel rejects the direct expression on entry.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "oak",
+          "A2": "fir",
+          "A3": "oak",
+          "A4": "ash",
+          "B1": 1,
+          "B2": 4,
+          "B3": 2,
+          "B4": 8,
+          "D1": "=VSTACK(A1:B2,A3:B4)",
+          "G1": "oak",
+          "H1": "=SUMIFS(B1:B4,A1:A4,G1)",
+          "H2": "=SUMIFS(INDEX(D1#,0,2),INDEX(D1#,0,1),G1)",
+          "H3": "=LET(amounts,CHOOSECOLS(D1#,2),keys,CHOOSECOLS(D1#,1),SUMIFS(amounts,keys,G1))",
+          "I1": "=ISREF(INDEX(D1#,0,1))",
+          "I2": "=ISREF(CHOOSECOLS(D1#,1))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!B3",16],
+    ["set","Grid!G1","ash"],
+    ["set","Grid!A1","ash"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -274,6 +274,9 @@ pub struct Alert {
     pub default: i32,
     /// Why the host asks, for the record: `overwrite`, `delete-sheet`.
     pub reason: String,
+    /// The web or mail address that the page opens when the person takes the default choice, since minor 114.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opens: Option<String>,
 }
 
 /// A property or value of a control.
@@ -427,6 +430,28 @@ pub enum Service {
     FitContents { job: ServiceJob, area: Area, rows: bool },
     /// `Worksheet.PrintOut` and `PrintPreview`: the sheet as [`crate::query::PrintPreviewOf`] lays it out.
     PrintSheet { job: ServiceJob, sheet: Sheet, preview: bool },
+    /// `PrintOut` and `PrintPreview` of several sheets as one job, or of some pages (new in 1.113). The page numbers
+    /// count on from sheet to sheet. `from` and `to` are places in the whole job, and what lies past its end is left out.
+    PrintSheets {
+        job: ServiceJob,
+        sheets: Vec<Sheet>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to: Option<u32>,
+        /// How many times the job prints (new in 1.114), one whole copy after another.
+        #[serde(default = "one_copy", skip_serializing_if = "is_one")]
+        copies: u32,
+        preview: bool,
+    },
+}
+
+fn one_copy() -> u32 {
+    1
+}
+
+fn is_one(copies: &u32) -> bool {
+    *copies == 1
 }
 
 impl Service {
@@ -436,7 +461,7 @@ impl Service {
     pub fn job(&self) -> ServiceJob {
         match self {
             Self::Print { job, .. } | Self::Preview { job, .. } | Self::MeasureText { job, .. }
-            | Self::FitContents { job, .. } | Self::PrintSheet { job, .. } => *job,
+            | Self::FitContents { job, .. } | Self::PrintSheet { job, .. } | Self::PrintSheets { job, .. } => *job,
         }
     }
 
@@ -444,6 +469,7 @@ impl Service {
         match self {
             Self::Print { areas, .. } | Self::Preview { areas, .. } => areas.len(),
             Self::MeasureText { runs, .. } => runs.len(),
+            Self::PrintSheets { sheets, .. } => sheets.len(),
             Self::FitContents { .. } | Self::PrintSheet { .. } => 1,
         }
     }
@@ -640,7 +666,7 @@ impl SurfaceAnswer {
                 let bands = if *rows { first.2..=last.2 } else { first.3..=last.3 };
                 sizes.iter().all(|(band, size)| bands.contains(band) && size.is_finite() && *size > 0.0)
             }
-            (SurfaceBody::Service(Service::PrintSheet { .. }),
+            (SurfaceBody::Service(Service::PrintSheet { .. } | Service::PrintSheets { .. }),
                 Self::Service(ServiceOutcome::Printed { .. } | ServiceOutcome::Previewed { .. } | ServiceOutcome::Cancelled)) => true,
             (SurfaceBody::Service(Service::MeasureText { .. }), Self::Service(ServiceOutcome::Measured { .. })) => true,
             _ => false,

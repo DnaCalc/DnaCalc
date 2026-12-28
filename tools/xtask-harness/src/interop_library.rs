@@ -305,7 +305,7 @@ pub fn files() -> Vec<(String, String)> {
     let office = source("Office", "15.0.0.0", office + &unknown("Office"));
     let vbide = source("VBIDE", "15.0.0.0", vbide + &unknown("VBIDE"));
     let own = |name: &str, references: &[&str], text: &str| {
-        [(format!("interop/{name}/{name}.csproj"), project(name, references)), (format!("interop/{name}/{name}.cs"), text.to_owned())]
+        [(format!("interop/{name}/{name}.csproj"), project(name, references)), (format!("interop/{name}/{name}.cs"), text.replace("\r\n", "\n"))]
     };
     [
         own("Extensibility", &[], include_str!("../../../crates/calc-object-model/dotnet/interop/Extensibility.cs")),

@@ -245,3 +245,20 @@ fn dc_2y7n7_2__a_copy_among_many_is_the_copy_alone() {
         assert!(many.iter().all(|cell| cell.2.is_some()), "{formula}");
     }
 }
+
+/// Ctrl+Shift+Down under a list goes to the last row, and what is copied so holds only the used cells, also when the rows
+/// at the end of a sheet are hidden.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_3zb90__a_block_down_to_hidden_last_rows_is_copied() {
+    let mut book = book();
+    put(&mut book, &[(1, 1, "3"), (2, 2, "=A1*2"), (9, 8, "old")]);
+    let sheet = sheet(&book);
+    go(&mut book, SkinIntent::Command(WorkbookCommand::AxisFormat {
+        sheet, rows: true, first: LAST_ROW - 3, count: 4, size_bits: None, hidden: Some(true),
+    }));
+    let from = block(&book, (1, 1), (LAST_ROW, 5));
+    let to = block(&book, (1, 7), (1, 7));
+    paste(&mut book, &[from], to, false, PasteMode::All).unwrap();
+    assert_eq!(shown(&book, &[(1, 7), (2, 8), (9, 8)]), "3 6 -");
+}

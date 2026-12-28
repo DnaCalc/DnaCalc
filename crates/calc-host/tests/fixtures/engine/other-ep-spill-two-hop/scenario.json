@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ep-spill-two-hop",
+  "shape": [
+    "ep"
+  ],
+  "source": {
+    "author": "EPPlus issue tracker",
+    "url": "https://github.com/EPPlusSoftware/EPPlus/issues/2341",
+    "section": "EPPlus #2341",
+    "statement": "Growth of a dynamic array can bring already referenced cells into its spill area."
+  },
+  "description": "Make the new child of one spill control the size of a second spill. Compare direct, indirect and spill readers of its tail.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "B1": "=G3+1",
+          "B2": "=SUM(G1#)",
+          "B3": "=INDIRECT(\"G3\")",
+          "E1": "=SEQUENCE(A1)",
+          "G1": "=SEQUENCE(1+E2,1,8)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",2],
+    ["set","Grid!A1",3],
+    ["set","Grid!A1",1],
+    ["set","Grid!G3",20],
+    ["set","Grid!A1",2],
+    ["clear","Grid!G3"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

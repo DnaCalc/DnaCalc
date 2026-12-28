@@ -1,5 +1,5 @@
 //! `cargo xtask app bundle <app> [--out <dir>]` and `cargo xtask app smoke <app> [--bundle <dir>]
-//! [--browser chromium|firefox] [--suite core|full] [--group <name>] [--case <substring>] [--list] [--workbook <file> [--skin <manifest.json>]]`: the browser
+//! [--browser chromium|firefox|safari] [--suite core|full] [--group <name>] [--case <substring>] [--list] [--workbook <file> [--skin <manifest.json>]]`: the browser
 //! bundle of an application and its smoke test, for DNA OneCalc (`onecalc`) and DNA Calc
 //! (`classic-preview`). `cargo xtask onecalc bundle|smoke ...` is the same command for `onecalc`.
 //!
@@ -40,7 +40,7 @@
 //!
 //! Exit code: 0 when every case passed in every browser run, 1 otherwise, 2 for a usage error.
 
-use crate::accept::{BROWSERS, Browser, find_on_path, variable_file};
+use crate::accept::{BROWSERS, Browser, SAFARI, find_on_path, variable_file};
 use crate::cargo::{self, WASM_TARGET, Workspace};
 use crate::site::SiteHeaders;
 #[cfg(windows)]
@@ -72,7 +72,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-pub const USAGE: &str = "usage: cargo xtask app bundle onecalc|classic-preview [--out <dir>] [--pack <file>]\n       cargo xtask app smoke onecalc|classic-preview [--bundle <dir> | --url <page>] [--browser chromium|firefox] [--suite core|full] [--group <name>] [--case <substring>] [--list] [--workbook <file> [--skin <manifest.json>]]\n       cargo xtask app commands classic-preview [--out <file>] [--bundle <dir> | --url <page>] [--attach <host:port>]\n       cargo xtask app cast classic-preview --out <dir>\n       cargo xtask app play classic-preview <scenario.txt>... [--bundle <dir>] [--out <dir>]\n       cargo xtask app fuzz classic-preview [--bundle <dir>] [--seconds <s>] [--seed <n>] [--out <dir>] [--replay <case.json>]\n       cargo xtask app paint-compare classic-preview --out <dir> [--bundle <dir>] [--reference <dir>] [--workbook <file>] [--zooms 75,100,150]\n       cargo xtask app xll-accept onecalc --exe <dna-onecalc-desktop.exe> --bundle <dir> --plan <plan.json> --out <dir> [--var NAME=VALUE]... [--set <name>]... [--transport in-process|surrogate]
+pub const USAGE: &str = "usage: cargo xtask app bundle onecalc|classic-preview [--out <dir>] [--pack <file>]\n       cargo xtask app smoke onecalc|classic-preview [--bundle <dir> | --url <page>] [--browser chromium|firefox|safari] [--suite core|full] [--group <name>] [--case <substring>] [--list] [--workbook <file> [--skin <manifest.json>]]\n       cargo xtask app commands classic-preview [--out <file>] [--bundle <dir> | --url <page>] [--attach <host:port>]\n       cargo xtask app cast classic-preview --out <dir>\n       cargo xtask app play classic-preview <scenario.txt>... [--bundle <dir>] [--out <dir>]\n       cargo xtask app fuzz classic-preview [--bundle <dir>] [--seconds <s>] [--seed <n>] [--out <dir>] [--replay <case.json>]\n       cargo xtask app paint-compare classic-preview --out <dir> [--bundle <dir>] [--reference <dir>] [--workbook <file>] [--zooms 75,100,150]\n       cargo xtask app xll-accept onecalc --exe <dna-onecalc-desktop.exe> --bundle <dir> --plan <plan.json> --out <dir> [--var NAME=VALUE]... [--set <name>]... [--transport in-process|surrogate]
        cargo xtask onecalc bundle|smoke ... (the same, for onecalc)";
 
 /// Independent page scenario. `core` is a prefix, so it has no omitted prerequisites.
@@ -1097,6 +1097,8 @@ pub(crate) struct Session {
     bidi: Option<String>,
     /// Attached to a browser already running (the desktop exe's WebView2), not a headless one.
     attached: bool,
+    /// Safari, which has neither Chrome's commands nor Firefox's second connection.
+    safari: bool,
 }
 
 impl Session {
@@ -1112,6 +1114,14 @@ impl Session {
     /// W3C browsingContext.setViewport, which changes CSS viewport dimensions rather
     /// than resizing Firefox's desktop window (whose minimum width is 500 px).
     fn viewport(&self, width: u32, height: u32) -> Result<(), String> {
+        if self.safari {
+            // Only the window has a size here: make it larger by what its frame takes.
+            let frame = self.script("return [outerWidth - innerWidth, outerHeight - innerHeight];")?;
+            let frame = |index: usize| frame[index].as_u64().unwrap_or(0);
+            let size = json!({ "width": u64::from(width) + frame(0), "height": u64::from(height) + frame(1) });
+            self.post("/window/rect", size)?;
+            return Ok(());
+        }
         if self.bidi.is_none() {
             // Headless Chrome may clamp its desktop window to the host screen. Set the
             // CSS viewport explicitly for desktop sizes too; window/rect is not evidence
@@ -1206,7 +1216,7 @@ impl Session {
 
     fn keys(&self, css: &str, text: &str) -> Result<(), String> {
         let element = self.element(css)?;
-        if self.bidi.is_none() && text.chars().any(|ch| ch as u32 > 0xffff) {
+        if self.bidi.is_none() && !self.safari && text.chars().any(|ch| ch as u32 > 0xffff) {
             // ChromeDriver's Element Send Keys rejects supplementary Unicode characters.
             // Focus through WebDriver, then send those characters as real browser key input
             // through CDP. Keep the ordinary text and WebDriver control keys on their existing
@@ -1339,6 +1349,7 @@ pub(crate) fn open_attached(
                 "--allow-system-access",
             ])
         }
+        "safari" => command.args(["--port", &port.to_string()]),
         _ => command.arg(format!("--port={port}")),
     };
     let scratch = driver_scratch(download_root, port)?;
@@ -1392,6 +1403,8 @@ pub(crate) fn open_attached(
                 "browser.helperApps.neverAsk.saveToDisk":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/octet-stream"
             } }
         }),
+        // Safari saves where its own settings say, and takes no other place from its driver.
+        "safari" => json!({ "browserName": "safari" }),
         _ => json!({
             "browserName": "chrome",
             "goog:chromeOptions": { "args": chrome_args(std::env::var_os("DNACALC_CHROME_NO_SANDBOX").is_some()), "binary": browser_binary("DNACALC_CHROME_BINARY"), "prefs": {"download.default_directory":downloads,"download.prompt_for_download":false} }
@@ -1408,7 +1421,9 @@ pub(crate) fn open_attached(
         capabilities =
             json!({"browserName":"chrome","goog:chromeOptions":{"debuggerAddress":address}});
     }
-    if let Some(locale) = locale {
+    if let Some(locale) = locale
+        && browser.name != "safari"
+    {
         let options = if browser.name == "firefox" {
             "moz:firefoxOptions"
         } else {
@@ -1439,6 +1454,7 @@ pub(crate) fn open_attached(
         downloads,
         driver_pid: driver.child.id(),
         attached: attach.is_some(),
+        safari: browser.name == "safari",
         bidi: created
             .pointer("/capabilities/webSocketUrl")
             .and_then(Value::as_str)
@@ -3158,6 +3174,19 @@ fn note_slow_step(
     }
 }
 
+/// Whether Safari shows its window, and how many milliseconds its ways to draw take here. A Mac without a screen of its own
+/// may keep the page waiting for them.
+const DRAWING: &str = r#"
+const took = work => { const from = performance.now(); let said; try { said = work(); } catch (e) { said = String(e); } return [Math.round(performance.now() - from), said]; };
+const context = (kind, options) => new OffscreenCanvas(64, 64).getContext(kind, options);
+return JSON.stringify({
+  visible: document.visibilityState, focus: document.hasFocus(), screen: [screen.width, screen.height], window: [outerWidth, outerHeight, screenX, screenY],
+  pixels: took(() => { const c = context("2d"); c.fillRect(0, 0, 9, 9); return c.getImageData(1, 1, 1, 1).data[3]; }),
+  webgl2: took(() => !!context("webgl2", { failIfMajorPerformanceCaveat: true })),
+  read: took(() => { const g = context("webgl2"); g.clearColor(1, 0, 0, 1); g.clear(g.COLOR_BUFFER_BIT); const p = new Uint8Array(4); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, p); return p[0]; }),
+  bitmap: took(() => { const c = context("webgl2"); c.clear(c.COLOR_BUFFER_BIT); return c.canvas.transferToImageBitmap().width; }),
+});"#;
+
 /// Runs one case: its actions, then each check until it holds or [`settle()`] passes, then the fault
 /// record. Returns the failures.
 fn run_case(ws: &Workspace, app: &App, session: &Session, case: &Case) -> Vec<String> {
@@ -3453,7 +3482,7 @@ fn start_group(app: &App, session: &Session, page: &str) -> Result<(), String> {
     // dc-9k7y4: in one Chromium tab the app's start grew from 0.4 s to over 30 s across a run's
     // 330 groups (WebDriver's script timeout then stopped the browser); each group in a new tab
     // starts in a new renderer process. Firefox's starts do not grow; it keeps its tab.
-    if session.bidi.is_none() && !session.attached {
+    if session.bidi.is_none() && !session.attached && !session.safari {
         session.fresh_tab()?;
         phases.mark("new tab");
     }
@@ -3484,6 +3513,9 @@ fn start_group(app: &App, session: &Session, page: &str) -> Result<(), String> {
             session.script("if(!window.__dcStalls){window.__dcStalls=[];let last=performance.now();setInterval(()=>{const now=performance.now();if(now-last>250)window.__dcStalls.push([Math.round(last),Math.round(now-last)]);last=now;},50);window.__dcWork=[];const note=(kind,data)=>{const text=typeof data==='string'?data:(Array.isArray(data)&&typeof data[0]==='string'?data[0]:'');window.__dcWork.push([kind,Math.round(performance.now()),text.slice(0,text.includes('Failure')?300:48)]);};const send=Worker.prototype.postMessage;Worker.prototype.postMessage=function(message,...rest){if(!this.__dcTraced){this.__dcTraced=true;this.addEventListener('message',e=>note('reply',e.data));}note('send',message);return send.call(this,message,...rest);};}return true;")?;
             phases.mark("app ready");
             phases.report(app, session);
+            if session.safari {
+                println!("{} DRAWING {}", app.label, session.script(DRAWING)?.as_str().unwrap_or_default());
+            }
             return Ok(());
         }
         if started.elapsed() > Duration::from_secs(30) {
@@ -4125,6 +4157,7 @@ fn smoke_selected(
     for browser in BROWSERS
         .iter()
         .filter(|b| only.is_none_or(|name| b.name == name))
+        .chain((only == Some(SAFARI.name)).then_some(&SAFARI))
     {
         let started = Instant::now();
         // The app's own page, then the fault and latency pages a local bundle adds, each in its

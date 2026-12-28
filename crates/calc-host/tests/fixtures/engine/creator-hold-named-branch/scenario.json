@@ -1,0 +1,57 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-hold-named-branch",
+  "shape": [
+    "hold"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://www.decisionmodels.com/calcsecretsg.htm",
+    "section": "Sheet calculation in manual mode",
+    "statement": "Calculating one sheet in manual mode can leave dependent formulas on another sheet holding earlier results."
+  },
+  "description": "Retarget a workbook name while the new precedent is dirty. Compare direct, named and name-as-text readers with a model-side calculation.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 7,
+          "B1": "=A1*10",
+          "B2": "=A2*10",
+          "C1": 1
+        }
+      },
+      {
+        "name": "Out",
+        "cells": {
+          "A1": "=PickVal",
+          "A2": "=INDIRECT(\"PickVal\")",
+          "A3": "=Grid!B2",
+          "B1": "=SUM(A1:A3)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "PickVal",
+        "refers_to": "=Grid!$B$1"
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A2",11],
+    ["name","PickVal","=Grid!$B$2"],
+    ["calculate-sheet","Out"],
+    ["calculate-range","Grid!B2"],
+    ["calculate-sheet","Out"],
+    ["name","PickVal","=Grid!$B$1"],
+    ["calculate-sheet","Out"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

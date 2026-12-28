@@ -699,30 +699,30 @@ impl WorkbookAutomation {
                     ));
                 }
             };
-            let others: Vec<String> = columns
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| *i != at)
-                .map(|(_, c)| c.clone())
-                .collect();
+            let mut renamed = Vec::new();
             if name.is_empty() {
+                let others: Vec<String> =
+                    columns.iter().enumerate().filter(|(index, _)| *index != at).map(|(_, held)| held.clone()).collect();
                 name = calc_doc_model::free_column_name(&others);
-            } else if others
-                .iter()
-                .any(|c| calc_value::workbook_names_equal(c, &name))
-            {
-                name = calc_doc_model::numbered_duplicate(&name, &others);
+            } else {
+                // A column on the right that has the name gets another first.
+                let (own, right) = calc_doc_model::typed_header(&columns, at, &name);
+                renamed.extend(right);
+                name = own;
             }
-            if name != columns[at] {
-                Self::dispatch_table(
-                    session,
-                    TableChange::RenameColumn {
-                        part: table.part.clone(),
-                        column,
-                        name: name.clone(),
-                    },
-                )?;
-                columns[at] = name;
+            renamed.push((at, name));
+            for (index, name) in renamed {
+                if name != columns[index] {
+                    Self::dispatch_table(
+                        session,
+                        TableChange::RenameColumn {
+                            part: table.part.clone(),
+                            column: table.area.first().column() + index as u32,
+                            name: name.clone(),
+                        },
+                    )?;
+                    columns[index] = name;
+                }
             }
         }
         if area.last().row() == header {
@@ -1137,8 +1137,15 @@ impl WorkbookAutomation {
                         area.first().column() + column,
                     )
                     .unwrap();
-                    let value = super::formula::laid(rows, columns, one_dimension, index, row, column)
-                        .map_or(&not_reached, |(row, column)| &values[(row * columns + column) as usize]);
+                    let laid = super::formula::laid(rows, columns, one_dimension, index, row, column);
+                    let value = laid.map_or(&not_reached, |[(row, column), _]| &values[(row * columns + column) as usize]);
+                    // The cell that a formula was written for: of an array, the first with that element.
+                    let origin = match laid {
+                        Some([_, (row, column)]) if array.is_some() => {
+                            CellKey::new(area.sheet(), area.first().row() + row, area.first().column() + column).unwrap()
+                        }
+                        _ => origin,
+                    };
                     let (input, format) = match value {
                         Put::Input(input) => (input.clone(), None),
                         Put::Text(text) if mode == RangeValueMode::Records => {
@@ -1178,11 +1185,11 @@ impl WorkbookAutomation {
                     }
                     let edit = match input {
                         // A formula is entered as Range.Formula enters it: it takes one value where it could give
-                        // several, and one text for the whole range is relative to the range's first cell.
+                        // several, and what stands in more cells than one is relative to the first of them.
                         Some(CellInput::Formula(formula)) => {
                             let formula = calc_doc_model::FormulaText::with_form(formula.text().clone(), calc_doc_model::FormulaForm::Legacy)
                                 .expect("a formula has a text");
-                            let formula = if array.is_some() || at == origin {
+                            let formula = if at == origin {
                                 formula
                             } else {
                                 calc_engine::relocate_formula(session.host().model(), &formula, origin, at)
@@ -1330,6 +1337,26 @@ impl WorkbookAutomation {
             Ok(SessionCommand::CalculateRange {
                 areas: range.ok_or_else(geometry::type_mismatch)?.areas().to_vec(),
             })
+        }))
+    }
+    pub(super) fn calculate_row_major(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.untold(crate::events::Unheard::Sheets, || self.with_write(|session| {
+            no_args(call)?;
+            self.validate(target, &*self.metadata()?)?;
+            let (ObjectKey::Range(held) | ObjectKey::RangeView { reference: held, .. } | ObjectKey::RangeEdge { reference: held, .. }) =
+                &target.key
+            else {
+                return Err(geometry::type_mismatch());
+            };
+            let range = self.resolve(&mut Access::Session(session, false), held)?;
+            session.calculate_row_major(range.areas(), |session, receipt| {
+                if let Some(error) = receipt.error {
+                    return Err(refused_edit(format!("{}: {error}", call.label()), OWNER));
+                }
+                Self::settle(session, receipt.recalc, call)
+            })?;
+            self.context_changed(session);
+            Ok(AutoValue::Empty)
         }))
     }
     pub(super) fn mutate(

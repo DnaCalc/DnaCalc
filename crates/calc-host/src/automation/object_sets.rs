@@ -76,6 +76,9 @@ impl WorkbookAutomation {
             });
             on(collection, "Item", Method, |m, t, c| {
                 let [index] = c.args.as_slice() else { return Err(geometry::bad_count()) };
+                if let AutoValue::Array(names) = index {
+                    return m.several_objects(t, names);
+                }
                 let held = m.drawn_of(t)?;
                 let found = match index {
                     AutoValue::Text(_) => {
@@ -126,6 +129,9 @@ impl WorkbookAutomation {
         for member in ["Item", "_Default"] {
             on("DrawingObjects", member, Method, |m, t, c| {
                 let [index] = c.args.as_slice() else { return Err(geometry::bad_count()) };
+                if let AutoValue::Array(names) = index {
+                    return m.several_objects(t, names);
+                }
                 let held = m.objects_of(t)?;
                 let found = match index {
                     AutoValue::Text(_) => {
@@ -250,7 +256,11 @@ impl WorkbookAutomation {
                     return Ok(report(workbook, sheet, "DrawingObjects", ReportItem::Shapes));
                 }
                 [index @ (AutoValue::Text(_) | AutoValue::I2(_) | AutoValue::I4(_) | AutoValue::R8(_))] => index,
-                [_] => return Err(AutoError::not_modelled("Worksheet.DrawingObjects of several at once", "dc-3zb90")),
+                [AutoValue::Array(names)] => {
+                    let AutoValue::Object(all) = report(workbook, sheet, "DrawingObjects", ReportItem::Shapes) else { return Err(busy()) };
+                    return m.several_objects(&all, names);
+                }
+                [_] => return Err(geometry::type_mismatch()),
                 _ => return Err(geometry::bad_count()),
             };
             let AutoValue::Object(shapes) = report(workbook, sheet, "Shapes", ReportItem::Shapes) else { return Err(busy()) };
@@ -375,6 +385,22 @@ impl WorkbookAutomation {
                 _ => Err(busy()),
             }
         }).collect()
+    }
+
+    /// `CheckBoxes(Array("one", "two"))`: those objects of the collection, by name or number, as one.
+    pub(super) fn several_objects(&self, collection: &ObjectRef, names: &AutoArray) -> Reply {
+        let (workbook, sheet, _) = Self::report_key(collection)?;
+        let items = names.values.iter().map(|name| {
+            if matches!(name, AutoValue::Array(_)) {
+                return Err(geometry::type_mismatch());
+            }
+            let AutoValue::Object(object) = self.invoke_named(collection, "Item", Method, std::slice::from_ref(name))? else { return Err(busy()) };
+            Ok(match Self::report_key(&object)?.2 {
+                ReportItem::ChartObject(part) => ReportItem::ChartShape(part),
+                item => item,
+            })
+        }).collect::<Result<Vec<_>, AutoError>>()?;
+        Ok(report(workbook, sheet, "DrawingObjects", ReportItem::ShapeRange(items)))
     }
 
     /// `Selection` is these objects until something else is selected: the object itself for one, `DrawingObjects` for more.

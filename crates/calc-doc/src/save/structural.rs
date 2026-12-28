@@ -28,7 +28,7 @@
 //!   text links (its ctrlProp part's `fmla*` attributes and its VML shape's `x:Fmla*`) and an
 //!   ActiveX control's (`controlPr`'s `linkedCell`, `listFillRange`) are rewritten as the
 //!   sheet's formulas.
-//! - Every chart's series formulas (`c:f`) are rewritten.
+//! - Every chart's series formulas (`c:f`) are rewritten, those on chart sheets too.
 //!
 //! What names the edited sheet's cells and is not moved here is refused
 //! ([`SaveRefusal::StructuralNotMoved`]): a relationship of
@@ -50,10 +50,16 @@ use calc_doc_model::value::ExcelText;
 use calc_doc_model::value::{CellKey, MAX_COLUMNS, MAX_ROWS, SheetId};
 use calc_doc_model::{
     Axis, AxisChange, AxisEdit, FormulaRewriter, FormulaText, ModelRoot, NameScope, OpBatch,
-    SheetEdit, SheetName, StructuralChange, WorkbookOp, moved_position, moved_run,
+    SheetEdit, SheetName, StructuralChange, WorkbookOp, moved_anchor, moved_position, moved_run,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+
+/// Whether the parts of a chart sheet or dialog sheet follow the rows and columns of the other sheets: they name cells in
+/// their charts and controls only, which move with those of every sheet.
+pub(crate) fn follows_other_sheets(sheet: &LoadedSheet) -> bool {
+    matches!(sheet.preserved_kind(), Some("chart sheet" | crate::load::DIALOG_SHEET_KIND)) && sheet.charts().unread == 0
+}
 
 /// The row and column insertions and deletions that lead from the loaded workbook to the revision
 /// a save writes, in order, and the rewriter that rewrites formulas the model does not hold for
@@ -472,7 +478,7 @@ impl<'a, 'r> Pass<'a, 'r> {
     }
 
     fn run(&mut self) -> Result<(), SaveRefusal> {
-        self.reader.root("worksheet")?;
+        self.reader.root_of(&["worksheet", "chartsheet", "dialogsheet"])?;
         loop {
             match self.reader.expect()? {
                 (XmlEvent::Start(element), span) => {
@@ -2400,6 +2406,31 @@ pub(super) fn moved_sparklines(
     }
     let bytes = current.bytes();
     Ok(bytes[head.len()..bytes.len() - tail.len()].to_vec())
+}
+
+/// A sheet's form controls, which the model holds in the loaded workbook's positions, as the edits leave them: each where
+/// its cells went, with the cells that it is linked to and lists.
+pub(super) fn moved_controls(
+    controls: &[calc_doc_model::FormControl],
+    sheet: SheetId,
+    base: &ModelRoot,
+    structural: &StructuralEdits,
+) -> Vec<calc_doc_model::FormControl> {
+    let mut controls = controls.to_vec();
+    for &edit in structural.edits() {
+        let rewrite = Rewrite { root: base, rewriter: structural.rewriter.as_ref(), change: StructuralChange::Axis(edit) };
+        for control in &mut controls {
+            for formula in [&mut control.link, &mut control.range].into_iter().flatten() {
+                if let Some(moved) = rewrite.relative(formula, anchor_of(sheet, None)) {
+                    *formula = moved;
+                }
+            }
+            if edit.sheet() == sheet && let Some(anchor) = moved_anchor(edit, &control.anchor, control.edit_as.as_deref()) {
+                control.anchor = anchor;
+            }
+        }
+    }
+    controls
 }
 
 /// What the edits' passes made of the package, before the authored rewrite.

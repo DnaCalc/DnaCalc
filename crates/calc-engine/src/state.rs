@@ -502,7 +502,7 @@ pub struct EngineState {
     /// The bound nodes whose formulas call a volatile function; every recalculation calculates
     /// them.
     pub(crate) volatile: BTreeSet<NodeId>,
-    /// The anchors of the bound formulas that call SUBTOTAL or AGGREGATE, which those functions
+    /// The anchors of the bound formulas whose own text calls SUBTOTAL or AGGREGATE, which those functions
     /// leave out of the ranges they read.
     pub(crate) subtotal_cells: BTreeSet<CellKey>,
     /// The published spills: each array formula's filled cells, by anchor.
@@ -1773,9 +1773,13 @@ impl EngineState {
         self.random_seed
     }
 
-    /// The cells of `area` whose formula calls SUBTOTAL or AGGREGATE, which those functions leave out.
+    /// The cells of `area` whose formula calls SUBTOTAL or AGGREGATE and those such a formula fills, which those
+    /// functions leave out.
     pub fn subtotal_cells_in(&self, area: calc_value::GridArea) -> Vec<CellKey> {
-        self.subtotal_cells.range(area.first()..=area.last()).copied().filter(|at| area.contains(*at)).collect()
+        let filled = self.spills.meeting(area).into_iter().filter(|spill| self.subtotal_cells.contains(&spill.anchor()));
+        let filled = filled.filter_map(|spill| area.intersection(spill.area())).flat_map(crate::data_table::cells_of);
+        let own = self.subtotal_cells.range(area.first()..=area.last()).copied().filter(|at| area.contains(*at));
+        own.chain(filled).collect()
     }
 
     /// The rows of `area` that hold something and that their sheet hides because it does not list them

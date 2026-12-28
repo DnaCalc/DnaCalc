@@ -2126,7 +2126,7 @@ impl WorkbookAutomation {
         }
         let host = session.host();
         let (left, top, width, height) = if let Some(id) = Self::control_id(target) {
-            host.anchor_rectangle(sheet, &Self::control_of(session, sheet, id)?.anchor)
+            host.control_rectangle(sheet, Self::control_of(session, sheet, id)?)
         } else {
             let place = host.object_rectangle(sheet, Self::shape_id_of(target)?);
             return place.ok_or_else(|| AutoError::excel(424, "Object required"));

@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gc-fill-crossing",
+  "shape": [
+    "fill"
+  ],
+  "source": {
+    "author": "GridCraft issue tracker",
+    "url": "https://github.com/storytold/gridcraft/issues/2480",
+    "section": "GridCraft #2480",
+    "statement": "Filling formulas next to a transposed spill can leave the filled copies inconsistent with full calculation."
+  },
+  "description": "Copy a two-column reference across a sibling cell. Remove the original spill, repair the filled cells and restore their obstacle.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A3": 7,
+          "A4": 8,
+          "A5": 2,
+          "A6": 4,
+          "B4": "=TRANSPOSE(A3:A6)",
+          "G1": "=D3",
+          "G2": "=E3",
+          "G3": "=SUM(B4#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!D3","=C4:D6"],
+    ["fill-right","Grid!D3:E3"],
+    ["calculate-full"],
+    ["clear","Grid!B4"],
+    ["calculate"],
+    ["clear","Grid!D3:E3"],
+    ["formula","Grid!B4","=TRANSPOSE(A3:A6)"],
+    ["calculate-rebuild"]
+  ]
+}

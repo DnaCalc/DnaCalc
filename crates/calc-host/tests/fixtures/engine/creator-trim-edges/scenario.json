@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-trim-edges",
+  "shape": [
+    "trim"
+  ],
+  "source": {
+    "author": "Dave Bruns",
+    "url": "https://exceljet.net/functions/trimrange-function",
+    "section": "Dave Bruns / TRIMRANGE",
+    "statement": "Outer empty rows and columns can be trimmed independently."
+  },
+  "description": "Move both edges with a zero, empty text and an error. Track the dimensions of the remaining rectangle.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "B2": 3,
+          "C3": 4,
+          "F1": "=TRIMRANGE(A1:D4)",
+          "K1": "=ROWS(F1#)",
+          "K2": "=COLUMNS(F1#)",
+          "K3": "=ROWS(TRIMRANGE(A1:D4,1,0))",
+          "K4": "=COLUMNS(TRIMRANGE(A1:D4,0,2))"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A1","=\"\""],
+    ["set","Grid!D4",0],
+    ["clear","Grid!A1"],
+    ["formula","Grid!D4","=NA()"],
+    ["clear","Grid!A1:D4"],
+    ["set","Grid!C3",4],
+    ["calculate-rebuild"]
+  ]
+}

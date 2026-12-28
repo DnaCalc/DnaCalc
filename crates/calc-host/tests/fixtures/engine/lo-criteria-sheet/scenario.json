@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "lo-criteria-sheet",
+  "shape": [
+    "criteria"
+  ],
+  "source": {
+    "author": "LibreOffice Bugzilla",
+    "url": "https://bugs.documentfoundation.org/show_bug.cgi?id=149071",
+    "section": "Calc #149071",
+    "statement": "Cross-sheet SUMIFS totals were lost when just one amount changed."
+  },
+  "description": "Edit the amount, move a key and then remove a matching row while watching both totals.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "a",
+          "A2": "b",
+          "B1": "=SUMIFS(Tx!B1:B4,Tx!A1:A4,A1)",
+          "B2": "=SUMIFS(Tx!B1:B4,Tx!A1:A4,A2)",
+          "C1": "=SUM(B1:B2)"
+        }
+      },
+      {
+        "name": "Tx",
+        "cells": {
+          "A1": "a",
+          "A2": "b",
+          "A3": "a",
+          "A4": "b",
+          "B1": 3.2,
+          "B2": 1.6,
+          "B3": 4.1,
+          "B4": 9
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Tx!B2",0.1],
+    ["set","Tx!A3","b"],
+    ["clear","Tx!B4"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

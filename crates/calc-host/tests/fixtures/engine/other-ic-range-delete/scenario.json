@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ic-range-delete",
+  "shape": [
+    "ic"
+  ],
+  "source": {
+    "author": "IronCalc issue tracker",
+    "url": "https://github.com/ironcalc/IronCalc/issues/1888",
+    "section": "IronCalc #1888",
+    "statement": "Deleting one endpoint of a range can break the reference instead of shrinking it."
+  },
+  "description": "Remove both ends, then the last surviving cell, observing direct readers and a range reader through a rebuild.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A2": 3,
+          "A3": 5,
+          "A4": 7,
+          "B1": "=SUM(A2:A4)",
+          "C1": "=ROWS(A2:A4)",
+          "D1": "=A2+A4"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["delete-rows","Grid",2,1],
+    ["set","Grid!A2",13],
+    ["delete-rows","Grid",3,1],
+    ["calculate"],
+    ["delete-rows","Grid",2,1],
+    ["calculate-rebuild"]
+  ]
+}

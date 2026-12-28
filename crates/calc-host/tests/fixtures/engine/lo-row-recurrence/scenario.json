@@ -1,0 +1,51 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "lo-row-recurrence",
+  "shape": [
+    "row"
+  ],
+  "source": {
+    "author": "LibreOffice Bugzilla",
+    "url": "https://bugs.documentfoundation.org/show_bug.cgi?id=174266",
+    "section": "Calc #174266",
+    "statement": "A forward recurrence with a same-row MIN range gave a bad result during load."
+  },
+  "description": "Read on open and after seed changes. Compare the final row to a closed form without assuming Excel thread scheduling.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 4,
+          "D1": "=A1",
+          "E1": "=D24-A1-23"
+        },
+        "fill": [
+          [
+            "A2:A24",
+            "=D1"
+          ],
+          [
+            "B2:B24",
+            "=A2+2"
+          ],
+          [
+            "C2:C24",
+            "=A2+3"
+          ],
+          [
+            "D2:D24",
+            "=MIN(B2:C2)-1"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",-7],
+    ["calculate"],
+    ["set","Grid!A1",4],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

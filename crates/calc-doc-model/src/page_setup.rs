@@ -167,9 +167,9 @@ fn validate_attribute(section: &str, name: &str, value: &str) -> Result<(), Stri
             "cellComments" => ["none", "asDisplayed", "atEnd"].contains(&value),
             "errors" => ["displayed", "blank", "dash", "NA"].contains(&value),
             "scale" => unsigned().is_some_and(|v| (10..=400).contains(&v)),
-            "paperSize" | "copies" | "horizontalDpi" | "verticalDpi" => {
-                unsigned().is_some_and(|v| v > 0)
-            }
+            "paperSize" | "copies" => unsigned().is_some_and(|v| v > 0),
+            // Excel itself writes 0 dots, and the file says what the printer had last.
+            "horizontalDpi" | "verticalDpi" => unsigned().is_some(),
             "firstPageNumber" | "fitToWidth" | "fitToHeight" => unsigned().is_some(),
             "paperWidth" | "paperHeight" => {
                 ["mm", "cm", "in", "pt", "pc", "pi"].iter().any(|unit| {

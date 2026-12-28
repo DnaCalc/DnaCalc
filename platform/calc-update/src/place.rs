@@ -234,7 +234,15 @@ impl Place {
     /// The release that is prepared and only waits to be installed.
     pub fn ready(&self) -> Option<Release> {
         let release = release::read(&fs::read(self.ready_folder().join(LIST)).ok()?, &self.program.product).ok()?;
-        (release.build > self.program.build && !self.has_refused(release.build)).then_some(release)
+        self.wants(&release).then_some(release)
+    }
+
+    /// Whether a release has something for this installation: it is newer, or it is this very build and files of it are not
+    /// here. An updater that knew no `more` leaves those out (release.rs); the program it installed then fetches them.
+    pub(crate) fn wants(&self, release: &Release) -> bool {
+        let missing = || release.files.iter().any(|file| !self.install.join(&file.name).exists());
+        let more = release.build > self.program.build || release.build == self.program.build && self.can_write() && missing();
+        more && !self.has_refused(release.build)
     }
 
     pub(crate) fn ready_folder(&self) -> PathBuf {

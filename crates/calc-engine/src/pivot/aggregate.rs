@@ -1,4 +1,5 @@
 use super::*;
+use calc_value::SameBits as _;
 
 /// A running Product whose magnitude falls below a threshold becomes zero and stays zero (ww10 precision pivots,
 /// Excel 16.0.20625: `1e-155 * 1e155` is 0 when the tiny factor comes first, 1 when it comes last). Excel's
@@ -68,8 +69,8 @@ impl Total {
                     || self.product.abs() > 9_007_199_254_740_992.0;
                 self.numbers += 1;
                 self.nonempty += 1;
-                self.min = Some(self.min.map_or(n, |a| a.min(n)));
-                self.max = Some(self.max.map_or(n, |a| a.max(n)));
+                self.min = Some(self.min.map_or(n, |a| a.smaller(n)));
+                self.max = Some(self.max.map_or(n, |a| a.larger(n)));
             }
             calc_value::CoreRef::Error(e) => {
                 self.nonempty += 1;

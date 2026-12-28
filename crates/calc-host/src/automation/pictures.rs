@@ -80,6 +80,9 @@ impl WorkbookAutomation {
 
     fn picture_item(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let [index] = call.args.as_slice() else { return Err(geometry::bad_count()) };
+        if let AutoValue::Array(names) = index {
+            return self.several_objects(target, names);
+        }
         let (workbook, sheet, _) = Self::report_key(target)?;
         let pictures = self.read_host(target, |session, sheet, _| Ok(Self::pictures_of(session, sheet)))?;
         let found = match index {

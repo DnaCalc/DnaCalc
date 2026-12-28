@@ -458,8 +458,13 @@ makes or opens.
   pages as printing does and is installed by `dnacalc` and the desktop app, which bring the fonts of the computer. In a
   browser the member is refused, as is XPS. The active sheet brings the sheets selected with it. Formulas that still show
   their file's saved values have to be calculated first, as for printing.
-- `PrintOut` and `PrintPreview` of a workbook, a window or selected sheets print when one of the sheets has something on it;
-  several sheets in one job are refused.
+- `PrintOut` and `PrintPreview` of a workbook, a window or selected sheets print the sheets that have something on them as one
+  job, in the order of their tabs, with page numbers that count on (`Service::PrintSheets`). From and To are places in the
+  whole job, and several copies follow one after another, whatever Collate says. Of a range, several
+  copies or only some pages are refused (dc-eqdas).
+- `FollowHyperlink` and `Hyperlink.Follow` with a web or mail address show the person the whole address, and the page opens
+  it when they agree (`Alert.opens`). The macro goes on either way. Other files than workbooks are refused.
+- `Application.Visible` keeps its value and the window stays. `COMAddIns` is empty where the program hosts no COM add-ins.
 - Custom lists that a program adds belong to the application until it ends. `AutoFill` and sorting use them. The lists of the
   page's own dialog are another store, so neither shows the other's.
 - `AutoRecover`, `ErrorCheckingOptions` and `RTD.ThrottleInterval` keep what they are given and do nothing with it.
@@ -1463,7 +1468,8 @@ Found by running the macros of public workbooks.
   refused. For an add-in the member still makes the control of its own (`SheetControlHost`).
 - The workbook keeps the control in `ActiveXChanges::added` (calc-doc) and its place as a drawing object with
   `kept = "ActiveX control"`; its name is the drawing object's. The running control is made in the project that holds the
-  sheet's module (`CalcFormsHostAddControl`), so a sheet without a module takes none.
+  sheet's module (`CalcFormsHostAddControl`). A sheet that the macro has just made or copied has no module in the running
+  project: its controls run in a module of their own (`CalcFormsNewSheets`) until the macro has ended.
 - The macro uses the control at once through `OLEObject.Object`. The sheet's module gets a variable and events for it when
   the macros start anew, which they do once the macro has ended; variables of modules lose their values then.
 - A save writes the ActiveX part with the control's state, the `controls` of the worksheet and the shape in the legacy
@@ -1521,6 +1527,65 @@ and ribbon-commands. What still differs is in each `known.txt`.
   the macro has made of it. `HideRibbon` and `SHOW.TOOLBAR` hide it for the macro only.
 - A series may take several ranges in brackets, `=(Data!R2C1:R3C1,Data!R5C1:R6C1)`.
 - Not done: `GetImageMso`.
+
+### 10zzo. Loops over ranges, repeated array formulas and controls through their shapes (dc-3zb90)
+
+Excel's answers of 27 December 2026 (16.0.20729) are the fixture `several-areas` of `calc-host-vba`; its `known.txt` has what
+still differs, which is `CallByName` with an empty name.
+
+- `For Each` over a range asks at each step how far the range reaches now: rows that the loop deletes shorten it, inserted ones
+  lengthen it, and it ends quietly when the whole range is gone.
+- An array of formulas given to a larger range repeats, and a formula that stands again is relative to the first cell it stood in.
+- A `Change` handler that writes its own cell without end stops in Excel after 45 calls with error 28, "Out of stack space".
+  DNA Calc stops after 48, the same count that `Application.Run` has. Excel's own number depends on its stack.
+- `Shape.Left`, `Top`, `Width`, `Height` and `Visible` of an ActiveX control are those of the running control, as through its
+  `OLEObject`. The shape gives Singles and `msoTrue`.
+- `Range.Find`, `Replace` and `AutoFilter` read the cell that is given to them as what to look for.
+- `NumberFormat = 0` sets the format "0".
+- `BuiltinDocumentProperties` also has "Content type", "Content status", "Language" and "Document version". Only the status can
+  be set. Excel hasn't been asked yet how it counts these four.
+- `dnacalc run --click` presses an ActiveX control in its middle, so all of its mouse events run, not only `Click`.
+- Excel keeps a validation or formatting rule that asks for another sheet in the worksheet's extension list. Such a rule
+  follows that sheet's new name and its removal in the saved file too, so it no longer stands in the way of `Name`,
+  `Delete` and `Copy`. A sparkline and a rule with parts that are only kept still do.
+- A bare macro name behind a button means the workbook's own procedure, also when it is called `Load` like one that the
+  forms bring along.
+- `Range.Value` reads formats such as `_ * #,##0_ ;_ * \-#,##0_ ;_ @_ `, which end in a space or have a currency sign after a
+  backslash. They give a number, no currency.
+- `Workbook.LinkSources` for DDE and OLE links gives Empty in a workbook that has none.
+- `CheckBoxes(Array("a", "b"))`, and the same for the other old collections and `DrawingObjects`, gives these objects as one, by
+  name or number. A name that isn't there fails the whole call. Excel hasn't been asked yet what class it gives.
+- A Forms control follows its cells as the file's `moveWithCells` and `sizeWithCells` say, on the screen, in print and for
+  `Top` and `Height`, when rows are inserted, deleted or sized. `Shape.Placement` reads and sets it. A new control moves with
+  its cells and keeps its size (`xlMove`), as the files of Excel say.
+- `horizontalDpi` and `verticalDpi` may be 0 in a page setup, as in one workbook of six.
+- Excel 2007 says only in the sheet's legacy drawing where an ActiveX control or an embedded object stands, what it looks
+  like, whether it prints and which cells go with it. Such controls work and are saved there. `AutoLoad` has no place in
+  that file, and a save that would need it is refused.
+- A copy down to the last row of the sheet takes the cells that are used. Rows that are only hidden or of another height
+  don't count for it.
+- `Top`, `Left`, `Height` and `TopLeftCell` of a shape, picture or control of the file go by its cells once rows or columns
+  were inserted, deleted or sized, and also where the file's own transform names another place than its cells. Still open:
+  the `Top` of a running ActiveX control after rows went in above it, and the place that is saved of one that code moved
+  before they did.
+
+### 10zzp. Shapes beside controls and whole rows (dc-3zb90, dc-m2mm5)
+
+Excel hasn't been asked about these yet, except where it is said.
+
+- A worksheet without a module in the file gets an empty one when the project adds controls or the sheet has ActiveX controls.
+- `Range("A1") = OLEObjects(1).Object` stores the control's value: an object of the project gives its default member.
+- `Left`, `Top`, `Width`, `Height` and `Visible` of several shapes at once also work with an ActiveX control among them.
+- `LockAspectRatio` of a Forms control is `o:lock aspectratio` in the legacy drawing; when it is on, the other side goes along.
+  That of an ActiveX control's shape is still refused, and so is `ScaleWidth`.
+- `ZOrder` leaves controls and embedded documents alone that stand only in the legacy drawing.
+- A new Forms button can be saved on a sheet that has ActiveX controls of the file.
+- Copied whole rows are written to the last column that any worksheet uses. Past it each row has one format, so rows pasted on
+  hundreds of rows no longer count as millions of cells.
+- An empty `dataConsolidate` element in the file doesn't stop a copy of the worksheet.
+- A built-in cell style is found by its English name and by the name the file gives it (`Styles("Normal")` where the file says
+  "Standard"). `Name` answers the English one, and the file keeps its own when it is saved.
+- `ActiveWindow.SelectedSheets.HPageBreaks` and `VPageBreaks` are those of the active sheet; on any other `Sheets` they are error 450.
 
 ## 11. Open items
 

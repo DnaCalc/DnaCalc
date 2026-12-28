@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-format-clock",
+  "shape": [
+    "format"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/functions/text-function",
+    "section": "TEXT",
+    "statement": "TEXT converts a number or date to a string using a supplied format code."
+  },
+  "description": "Compare 12-hour tokens with elapsed hours, and distinguish minute from month tokens in one string.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 0,
+          "B1": "h:mm AM/PM",
+          "C1": "=TEXT(A1,B1)",
+          "D1": "=LEN(C1)",
+          "B2": "hh:mm:ss a/p",
+          "C2": "=TEXT(A1,B2)",
+          "D2": "=LEN(C2)",
+          "B3": "m/d hh:mm",
+          "C3": "=TEXT(A1,B3)",
+          "D3": "=LEN(C3)",
+          "B4": "[h]:mm",
+          "C4": "=TEXT(A1,B4)",
+          "D4": "=LEN(C4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",0.4999999],
+    ["set","Grid!A1",0.5],
+    ["set","Grid!A1",0.9999999],
+    ["set","Grid!A1",31.25],
+    ["set","Grid!A1",60.75],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

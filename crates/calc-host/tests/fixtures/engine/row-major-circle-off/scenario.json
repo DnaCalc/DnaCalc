@@ -1,0 +1,83 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "row-major-circle-off",
+ "shape": [
+  "order",
+  "cycle"
+ ],
+ "description": "Circles calculated row by row while iteration is off, and one pass over a formula that names itself.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Grid",
+    "cells": {
+     "A1": 0,
+     "B1": "=C1+1",
+     "C1": "=IF(A1,B1*2,0)",
+     "D1": "=D1+1",
+     "B2": "=SUM(C2:D2)",
+     "C2": "=B2+A1",
+     "D2": "=A1*3",
+     "E1": "=F1",
+     "F1": "=F2+1",
+     "E2": "=E1+F1",
+     "F2": "=IF(A1,F1,0)+1"
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "calc-mode",
+   "manual"
+  ],
+  [
+   "set",
+   "Grid!A1",
+   1
+  ],
+  [
+   "calculate-row-major",
+   "Grid!B1:C1"
+  ],
+  [
+   "calculate-row-major",
+   "Grid!D1"
+  ],
+  [
+   "calculate-row-major",
+   "Grid!D1"
+  ],
+  [
+   "calculate-row-major",
+   "Grid!B1:F2"
+  ],
+  [
+   "calculate-row-major",
+   "Grid!B1:F2"
+  ],
+  [
+   "calculate-range",
+   "Grid!D1"
+  ],
+  [
+   "calculate-range",
+   "Grid!B1:C1"
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "set",
+   "Grid!A1",
+   2
+  ],
+  [
+   "calculate-row-major",
+   "Grid!B1:F2"
+  ],
+  [
+   "calculate-full"
+  ]
+ ]
+}

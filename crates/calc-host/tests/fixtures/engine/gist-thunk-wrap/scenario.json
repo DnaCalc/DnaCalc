@@ -1,0 +1,36 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gist-thunk-wrap",
+  "shape": [
+    "thunk"
+  ],
+  "source": {
+    "author": "pbartxl",
+    "url": "https://gist.github.com/pbartxl/0253416c8b83f4235ce381ca5bc711d9",
+    "section": "Deferred arrays of combinations",
+    "statement": "A function can wrap an already computed array in a zero-argument function for later selection."
+  },
+  "description": "Compare wrapping a computed array, delaying the SEQUENCE call with a bound start, and calling the wrapper directly. Select using both row and column indexes.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 6,
+          "B1": "=LET(wrap,LAMBDA(v,LAMBDA(v)),pool,MAP(SEQUENCE(3),LAMBDA(k,wrap(SEQUENCE(k,1,A2)))),pick,INDEX(pool,A1,1),pick())",
+          "C1": "=LET(seed,A2,pool,MAP(SEQUENCE(3),LAMBDA(k,LAMBDA(SEQUENCE(k,1,seed)))),pick,INDEX(pool,A1,1),pick())",
+          "D1": "=LET(wrap,LAMBDA(v,LAMBDA(v)),pick,wrap(SEQUENCE(A1,1,A2)),pick())",
+          "E1": "=SEQUENCE(A1,1,A2)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",3],
+    ["set","Grid!A2",-1],
+    ["set","Grid!A1",1],
+    ["set","Grid!A1",2],
+    ["calculate-rebuild"]
+  ]
+}

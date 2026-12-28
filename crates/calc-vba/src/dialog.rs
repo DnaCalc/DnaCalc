@@ -94,12 +94,14 @@ pub enum DialogQuestion {
     },
     /// `Application.GetOpenFilename` or `GetSaveAsFilename`.
     Files(calc_object_model::FileDialog),
-    /// The host asks before it goes on, as with `Worksheet.Delete` while `DisplayAlerts` is on.
-    Confirm { text: String, accept: String, reason: &'static str },
+    /// The host asks before it goes on, as with `Worksheet.Delete` while `DisplayAlerts` is on. With `opens`, the page
+    /// opens this web or mail address when the person accepts.
+    Confirm { text: String, accept: String, reason: &'static str, opens: Option<String> },
     /// `Range.AutoFit`: measure the displayed text of the rows or columns of an area. Nobody is asked.
     FitContents { area: GridArea, rows: bool },
-    /// `Worksheet.PrintOut` or `PrintPreview`.
-    PrintWorksheet { sheet: SheetId, areas: Vec<GridArea>, preview: bool },
+    /// `PrintOut` or `PrintPreview` of sheets, or of cells of one.
+    /// `pages` are the first and the last one of the whole job.
+    Print { sheets: Vec<SheetId>, areas: Vec<GridArea>, pages: (Option<u32>, Option<u32>), copies: u32, preview: bool },
     /// `Application.Wait`: go on at this local time, a 1900-system serial. Nobody is asked.
     Until { time: f64 },
     /// A modal UserForm waits for the person's next input, which its own window brings.
@@ -403,8 +405,8 @@ pub fn pick_files(dialog: &calc_object_model::FileDialog) -> Option<Result<Dialo
 }
 
 /// Ask the person to confirm `text` where a page runs the macro; `None` where none does.
-pub fn confirm(text: &str, accept: &str, reason: &'static str) -> Option<Result<DialogReply, &'static str>> {
-    ask("Confirm", Some(text.to_owned()), |text| Some(DialogQuestion::Confirm { text, accept: accept.to_owned(), reason }))
+pub fn confirm(text: &str, accept: &str, reason: &'static str, opens: Option<&str>) -> Option<Result<DialogReply, &'static str>> {
+    ask("Confirm", Some(text.to_owned()), |text| Some(DialogQuestion::Confirm { text, accept: accept.to_owned(), reason, opens: opens.map(str::to_owned) }))
 }
 
 scoped_tls_hkt::scoped_thread_local!(static ACTIVE: for<'a> (

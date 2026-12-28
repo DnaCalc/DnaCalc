@@ -1,5 +1,6 @@
 // Growth helpers, logarithms and stored arithmetic remain separate stages.
 // Paired worksheet calls constrain each stage independently of its producers.
+use calc_value::SameBits as _;
 use crate::ported::excel_numeric::crt_pow;
 use crate::ported::excel_numeric::{
     excel_expm1, excel_expm1_internal, excel_log1p, excel_log1p_times,
@@ -1029,7 +1030,7 @@ pub(crate) fn cumulative_principal(
     if start_period > end_period {
         return Some(0.0);
     }
-    let first = if beginning { start_period.max(2.0) } else { start_period };
+    let first = if beginning { start_period.larger(2.0) } else { start_period };
     let mut total = 0.0;
     if end_period >= first {
         let last = periods - end_period + 1.0;

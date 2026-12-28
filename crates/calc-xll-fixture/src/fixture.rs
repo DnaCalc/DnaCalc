@@ -377,11 +377,10 @@ pub unsafe extern "system" fn xlAutoOpen() -> i32 {
         }
     }
     if std::env::var_os("DNA_XLL_ABI_NEGATIVE_TESTS").is_some() {
-        // These deliberately unsupported registrations must refuse before
-        // constructing an ABI call, so their procedures must never be entered.
+        // `>` says that the result is in the first argument, and this argument is a number, not an address: refused.
         if !unsafe {
-            register(&module, "MyUnsupported", "P$", "MyPoolUnsupportedAbi")
-                && register(&module, "MyAsync", ">CX", "MyAsyncUnsupportedAbi")
+            register(&module, "DynamicSlot", ">B", "MyUnsupportedAbi")
+                && register(&module, "DynamicSlot", ">B$", "MyPoolUnsupportedAbi")
         } {
             return 0;
         }

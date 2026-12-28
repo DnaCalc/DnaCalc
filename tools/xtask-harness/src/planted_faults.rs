@@ -169,8 +169,9 @@ fn plant(tree: &Path, fault: &Fault) -> Result<Vec<(PathBuf, Vec<u8>)>, String> 
     // The copy lies inside this repository, which git must not take for the place to patch.
     let above = tree.parent().unwrap_or(tree);
     let applied = done(
+        // On Windows git would write the patched file with line ends of its own choice.
         Command::new("git")
-            .arg("apply")
+            .args(["-c", "core.autocrlf=false", "apply"])
             .arg(&fault.patch)
             .current_dir(tree)
             .env("GIT_CEILING_DIRECTORIES", above),

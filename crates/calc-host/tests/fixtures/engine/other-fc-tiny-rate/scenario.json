@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-fc-tiny-rate",
+  "shape": [
+    "fc"
+  ],
+  "source": {
+    "author": "Frostbyrne",
+    "url": "https://github.com/Frostbyrne/formula-conformance/blob/c98bd3914b787c09f5343bc0058c68c483cf8973/findings/bugs.json",
+    "section": "formula-conformance IC-6",
+    "statement": "Small nonzero rates can suffer cancellation in annuity calculations."
+  },
+  "description": "Step down through the spacing of doubles near one, then change sign. Compare payments at the beginning and the end of the period.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 20,
+          "B1": "=2^-A1",
+          "C1": "=FV(B1,13,-7,-90)",
+          "C2": "=FV(B1,13,-7,-90,1)",
+          "C3": "=PMT(B1,13,90)",
+          "C4": "=PV(B1,13,-7)",
+          "D1": "=1+B1-1"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",40],
+    ["set","Grid!A1",52],
+    ["set","Grid!A1",53],
+    ["set","Grid!A1",55],
+    ["formula","Grid!B1","=-2^-A1"],
+    ["set","Grid!A1",52],
+    ["set","Grid!B1",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

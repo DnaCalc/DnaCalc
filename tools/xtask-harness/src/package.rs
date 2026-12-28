@@ -10,6 +10,8 @@
 //!    statically (`-C target-feature=+crt-static`, so the folder needs no Visual C++ redistributable) and
 //!    each page embedded in its executable (`DNACALC_ONECALC_PAGE`, `DNACALC_CALC_PAGE`, read by the
 //!    executables' `build.rs`, which also make them window programs);
+//!    With `--dna-kode <folder>`, DNA Calc's folder also gets DNA Kode, as its project delivers it, and CalcVBA's
+//!    `calcvba-service.exe` and `calcvba-cli.exe`, built from the CalcVBA that DNA Calc itself is built with;
 //! 3. checks the executables' import tables: they must name no C++ runtime DLL;
 //! 4. assembles `<out>/DNA-OneCalc/` (the executables, `XLCALL32.DLL`, `README.txt`, `LICENSE`), writes
 //!    `<out>/DNA-OneCalc-<version>-win-x64.zip` of it, and records every file's size and SHA-256, the
@@ -23,6 +25,7 @@ use crate::app::{APPS, CALC_FONT_LICENCE, bundle};
 use crate::cargo::{self, Workspace};
 use calc_platform_desktop::assets;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -31,7 +34,7 @@ mod installer;
 mod update;
 const WINDOWS_TARGET: &str = "x86_64-pc-windows-msvc";
 
-pub const USAGE: &str = "usage: cargo xtask package onecalc [--out <dir>] [--no-zip] [--without-calc] [--target x86_64-pc-windows-msvc]\n       cargo xtask package installer [--package <existing package dir>] [--out <dir>] [--wixl <path>]\n       cargo xtask package onecalc-clean-run --package <DNA-OneCalc folder> --work <empty dir> --out <dir> [--fixtures <dir>] [--x5 <X5Native64.xll>]";
+pub const USAGE: &str = "usage: cargo xtask package onecalc [--out <dir>] [--no-zip] [--without-calc | --dna-kode <its folder>] [--target x86_64-pc-windows-msvc]\n       cargo xtask package installer [--package <existing package dir>] [--out <dir>] [--wixl <path>]\n       cargo xtask package onecalc-clean-run --package <DNA-OneCalc folder> --work <empty dir> --out <dir> [--fixtures <dir>] [--x5 <X5Native64.xll>]";
 
 /// The folder the zip holds, and the executable's name in it.
 pub const FOLDER: &str = "DNA-OneCalc";
@@ -40,6 +43,13 @@ pub const EXE: &str = "dna-onecalc-desktop.exe";
 pub const CALC_EXE: &str = "dna-calc-desktop.exe";
 /// DNA Calc's own folder (`--without-calc` leaves it out): the same executable on its own, with its README.
 pub const CALC_FOLDER: &str = "DNA-Calc";
+/// DNA Kode in DNA Calc's folder, where the program looks for it (`code_editor.rs`).
+const DNA_KODE_FOLDER: &str = "DnaKode";
+const DNA_KODE_EXE: &str = "DnaKode.IDE.exe";
+/// Finds .NET for DNA Kode, and starts it.
+const DNA_KODE_LOADER: &str = "DnaKode.Loader.exe";
+/// CalcVBA's programs for a code editor. They stand once, beside DNA Calc, which tells DNA Kode where they are.
+const MACRO_TOOLS: [&str; 2] = ["calcvba-service.exe", "calcvba-cli.exe"];
 /// The application icons each executable embeds (version.rc) and each MSI shows (dc-9oe02).
 pub const ONECALC_ICON: &str = "apps/dna-onecalc-desktop/icon/onecalc.ico";
 pub const CALC_ICON: &str = "apps/dna-calc-desktop/icon/calc.ico";
@@ -84,6 +94,7 @@ fn build(raw: &[String]) -> ExitCode {
     let mut out = None;
     let mut zip = true;
     let mut calc = true;
+    let mut dna_kode = None;
     let mut args = raw.iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -94,18 +105,26 @@ fn build(raw: &[String]) -> ExitCode {
             "--target" if args.next().map(String::as_str) == Some(WINDOWS_TARGET) => (),
             "--no-zip" => zip = false,
             "--without-calc" => calc = false,
+            "--dna-kode" => match args.next() {
+                Some(path) => dna_kode = Some(PathBuf::from(path)),
+                None => return ExitCode::from(2),
+            },
             _ => {
                 eprintln!("{USAGE}");
                 return ExitCode::from(2);
             }
         }
     }
+    if dna_kode.is_some() && !calc {
+        eprintln!("{USAGE}");
+        return ExitCode::from(2);
+    }
     let result = std::env::current_dir()
         .map_err(|e| format!("no current directory: {e}"))
         .and_then(|cwd| Workspace::load(&cwd))
         .and_then(|ws| {
             let out = out.unwrap_or_else(|| ws.root.join("target/onecalc-package"));
-            package(&ws, &out, zip, calc)
+            package(&ws, &out, zip, calc, dna_kode.as_deref())
         });
     match result {
         Ok(manifest) => {
@@ -119,7 +138,14 @@ fn build(raw: &[String]) -> ExitCode {
     }
 }
 
-fn package(ws: &Workspace, out: &Path, zip: bool, calc: bool) -> Result<Value, String> {
+fn package(ws: &Workspace, out: &Path, zip: bool, calc: bool, dna_kode: Option<&Path>) -> Result<Value, String> {
+    // What goes with DNA Calc comes first: a fault in it shows before the long builds.
+    let mut beside = Vec::new();
+    if let Some(folder) = dna_kode {
+        let files = dna_kode_files(folder)?;
+        beside = macro_tools(ws)?;
+        beside.extend(files);
+    }
     let io = |what: &str, path: &Path, e: std::io::Error| format!("{what} {}: {e}", path.display());
     fs::create_dir_all(out).map_err(|e| io("cannot create", out, e))?;
     let out = out
@@ -291,9 +317,13 @@ fn package(ws: &Workspace, out: &Path, zip: bool, calc: bool) -> Result<Value, S
             entries.push((name.to_owned(), bytes));
         }
         entries.push(("README.txt".to_owned(), CALC_README.as_bytes().to_vec()));
+        entries.append(&mut beside);
         let mut bytes_total = 0;
         for (name, bytes) in &entries {
-            fs::write(own.join(name), bytes).map_err(|e| io("cannot write", &own.join(name), e))?;
+            let path = own.join(name);
+            fs::create_dir_all(path.parent().unwrap_or(&own))
+                .and_then(|()| fs::write(&path, bytes))
+                .map_err(|e| io("cannot write", &path, e))?;
             bytes_total += bytes.len();
             calc_listed.push(json!({"name": name, "bytes": bytes.len(), "sha256": calc_verdict::sha256_hex(bytes)}));
         }
@@ -372,6 +402,97 @@ fn package(ws: &Workspace, out: &Path, zip: bool, calc: bool) -> Result<Value, S
 }
 
 /// The folder's README: the line about DNA Calc names it only when it is in the folder.
+/// Every file of a folder and the folders in it, by its name with `/` between them.
+fn read_folder(folder: &Path) -> Result<BTreeMap<String, Vec<u8>>, String> {
+    let mut files = BTreeMap::new();
+    let mut folders = vec![folder.to_owned()];
+    while let Some(at) = folders.pop() {
+        for entry in fs::read_dir(&at).map_err(|why| format!("{}: {why}", at.display()))? {
+            let path = entry.map_err(|why| why.to_string())?.path();
+            if path.is_dir() {
+                folders.push(path);
+                continue;
+            }
+            let name = path.strip_prefix(folder).map_err(|why| why.to_string())?.to_string_lossy().replace('\\', "/");
+            files.insert(name, fs::read(&path).map_err(|why| format!("{}: {why}", path.display()))?);
+        }
+    }
+    Ok(files)
+}
+
+/// DNA Kode's files by their names in DNA Calc's folder.
+fn dna_kode_files(folder: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let files = read_folder(folder)?;
+    if !files.contains_key(DNA_KODE_EXE) {
+        return Err(format!("{} has no {DNA_KODE_EXE}: it is not a build of DNA Kode", folder.display()));
+    }
+    // CalcVBA's programs of another version beside DNA Kode would be used in place of DNA Calc's.
+    if let Some(other) = files.keys().find(|name| MACRO_TOOLS.iter().any(|tool| name.rsplit('/').next() == Some(*tool))) {
+        return Err(format!("DNA Kode's folder has a {other} of its own: it uses the one beside DNA Calc"));
+    }
+    if let Some(bad) = files.keys().find(|name| !calc_update::release::can_be_a_file(name)) {
+        return Err(format!("no update could carry DNA Kode's {bad:?}: a name has only letters, digits and . _ -"));
+    }
+    Ok(files.into_iter().map(|(name, bytes)| (format!("{DNA_KODE_FOLDER}/{name}"), bytes)).collect())
+}
+
+/// CalcVBA's programs for a code editor, built from the commit that DNA Calc is built with: a debugger of another one may
+/// not find a running macro.
+fn macro_tools(ws: &Workspace) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let sources = calcvba_sources(ws)?;
+    println!("PACKAGE building CalcVBA's programs of {}", sources.display());
+    let mut build = Command::new(cargo::cargo_program());
+    if !cfg!(windows) {
+        build.arg("xwin");
+    }
+    let target = ws.target_dir().join("calcvba");
+    build
+        .current_dir(&ws.root)
+        .args(["build", "--release", "--target", WINDOWS_TARGET, "-p", "calcvba-service", "-p", "calcvba-cli"])
+        .arg("--manifest-path")
+        .arg(sources.join("Cargo.toml"))
+        .arg("--target-dir")
+        .arg(&target)
+        .env("RUSTFLAGS", "-C target-feature=+crt-static");
+    let built = cargo::output(&mut build)?;
+    if !built.status.success() {
+        return Err(format!("cargo build of CalcVBA's programs failed:\n{}", cargo::tail(&built.stderr, 40)));
+    }
+    let release = target.join(WINDOWS_TARGET).join("release");
+    MACRO_TOOLS
+        .iter()
+        .map(|name| {
+            let bytes = fs::read(release.join(name)).map_err(|why| format!("{name}: {why}"))?;
+            if let Some(runtime) = pe_imports(&bytes)?.iter().find(|dll| needs_redistributable(dll)) {
+                return Err(format!("{name} imports {runtime}: the folder would need the Visual C++ redistributable"));
+            }
+            Ok(((*name).to_owned(), bytes))
+        })
+        .collect()
+}
+
+/// The CalcVBA commit in Cargo.lock, in a folder of its own. CalcVBA keeps no Cargo.lock, so DNA Calc's goes with it: the
+/// libraries that both use then have the same versions.
+fn calcvba_sources(ws: &Workspace) -> Result<PathBuf, String> {
+    let told = cargo::output(Command::new(cargo::cargo_program()).current_dir(&ws.root).args(["metadata", "--format-version", "1", "--locked"]))?;
+    if !told.status.success() {
+        return Err(format!("cargo metadata: {}", cargo::tail(&told.stderr, 10)));
+    }
+    let told: Value = serde_json::from_slice(&told.stdout).map_err(|why| format!("cargo metadata: {why}"))?;
+    let manifest = told["packages"].as_array().into_iter().flatten().find(|package| package["name"] == "calcvba-symbol");
+    let manifest = manifest.and_then(|package| package["manifest_path"].as_str()).ok_or("DNA Calc is built without calcvba-symbol")?;
+    let root = Path::new(manifest).ancestors().skip(2).find(|folder| folder.join("Cargo.toml").is_file());
+    let root = root.ok_or_else(|| format!("no CalcVBA workspace holds {manifest}"))?;
+    let commit = cargo::git(root, &["rev-parse", "HEAD"])?;
+    let own = ws.target_dir().join("calcvba-sources").join(commit.trim());
+    if !own.join("Cargo.toml").is_file() {
+        cargo::git(&ws.root, &["clone", "--quiet", &root.display().to_string(), &own.display().to_string()])?;
+    }
+    let lock = |why: std::io::Error| format!("CalcVBA's Cargo.lock: {why}");
+    fs::copy(ws.root.join("Cargo.lock"), own.join("Cargo.lock")).map_err(lock)?;
+    Ok(own)
+}
+
 fn readme(calc: bool) -> String {
     if calc {
         README.to_owned()

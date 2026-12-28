@@ -10,7 +10,7 @@
 use super::{
     SaveRefusal,
     author::Changes,
-    controls::{AFTER_CONTROLS, check, chosen, control_unit, controls_element, div_side, escape, first_buttons, item_list, quoted, vml_anchor, vml_points, vml_shape, vml_side, vml_text},
+    controls::{check, chosen, control_unit, div_side, escape, first_buttons, item_list, quoted, vml_anchor, vml_points, vml_shape, vml_side, vml_text, with_units},
     parts,
     reader::Reader,
     text::{RawTag, Splice},
@@ -196,6 +196,8 @@ fn vml_changes(before: &FormControl, after: &FormControl) -> Vec<(&'static str, 
         }
     };
     put(before.anchor != after.anchor, "Anchor", Some(vml_anchor(after)));
+    put(before.edit_as != after.edit_as, "MoveWithCells", flag(after.edit_as.as_deref() == Some("absolute")));
+    put(before.edit_as != after.edit_as, "SizeWithCells", flag(after.edit_as.is_some()));
     put(before.link != after.link, "FmlaLink", after.link.as_deref().map(escape));
     put(before.range != after.range, "FmlaRange", after.range.as_deref().map(escape));
     put(before.macro_name != after.macro_name, "FmlaMacro", after.macro_name.as_deref().map(|name| escape(&file_macro(name))));
@@ -216,6 +218,30 @@ fn vml_changes(before: &FormControl, after: &FormControl) -> Vec<(&'static str, 
     put(before.list.chosen != after.list.chosen, "MultiSel", Some(chosen(after)).filter(|chosen| !chosen.is_empty()));
     put(before.disabled != after.disabled, "Disabled", flag(after.disabled));
     out
+}
+
+/// The prefix, with its colon, of the elements in the client data `data`.
+fn data_prefix(source: &[u8], data: &Node) -> String {
+    let tag = RawTag::parse(&source[data.start_tag.0..data.start_tag.1]);
+    let name = tag.qualified_name();
+    String::from_utf8_lossy(&name[..name.iter().position(|&byte| byte == b':').map_or(0, |colon| colon + 1)]).into_owned()
+}
+
+/// Put `changes` in the client data `data`: each element with its text, or taken away.
+fn data_edits(data: &Node, prefix: &str, changes: Vec<(&'static str, Option<String>)>, edits: &mut Vec<Edit>) {
+    for (name, value) in changes {
+        for existing in data.children.iter().filter(|child| child.element.name.local == name) {
+            edits.push((unit_range(existing), Vec::new()));
+        }
+        if let Some(value) = value {
+            let element = if value.is_empty() {
+                format!("<{prefix}{name}/>")
+            } else {
+                format!("<{prefix}{name}>{value}</{prefix}{name}>")
+            };
+            edits.push(((data.end_tag.0, data.end_tag.0), element.into_bytes()));
+        }
+    }
 }
 
 fn point_text(p: &DrawingPoint, part: &str) -> String {
@@ -311,6 +337,7 @@ pub(super) fn place_active_x(
     let part = parts::current_part(package, out, sheet, b"")?;
     let root = parse(sheet, &part)?;
     let mut edits = Vec::new();
+    let mut legacy: BTreeSet<u32> = BTreeSet::new();
     for control in root.children.iter().filter(|node| node.element.name.local == "controls").flat_map(|node| all(node, "control")) {
         let id = control.element.attribute("shapeId").and_then(|id| id.parse().ok());
         if let Some((from, to)) = id.and_then(points) {
@@ -326,7 +353,13 @@ pub(super) fn place_active_x(
             ("listFillRange", text(&place.list_fill_range)),
         ];
         let changes: Vec<_> = changes.iter().filter_map(|(name, value)| Some((*name, value.as_ref()?.as_deref()))).collect();
-        if !changes.is_empty() {
+        if control.children.iter().all(|own| own.element.name.local != "controlPr") {
+            // Excel 2007 keeps these in the legacy drawing, and starting a control with the sheet nowhere.
+            if place.auto_load == Some(true) {
+                return Err(refuse(sheet, "AutoLoad of a control in a file that Excel 2007 wrote can't be saved"));
+            }
+            legacy.extend(id);
+        } else if !changes.is_empty() {
             edits.extend(control.children.iter().filter(|own| own.element.name.local == "controlPr").map(|own| retag(part.bytes(), own, &changes)));
         }
     }
@@ -346,6 +379,16 @@ pub(super) fn place_active_x(
             if let Some((from, to)) = points(id) {
                 edits.extend(all(shape, "Anchor").into_iter().map(|anchor| (inner(anchor), vml_points(from, to).into_bytes())));
             }
+            let place = places.get(&id).filter(|_| legacy.contains(&id));
+            let (Some(place), [data]) = (place, &all(shape, "ClientData")[..]) else { continue };
+            let cell = |held: &Option<String>| held.as_ref().map(|held| Some(escape(held)).filter(|held| !held.is_empty()));
+            let changes = [
+                ("PrintObject", place.prints.map(|prints| (!prints).then(|| "False".to_owned()))),
+                ("FmlaLink", cell(&place.linked_cell)),
+                ("FmlaRange", cell(&place.list_fill_range)),
+            ];
+            let changes = changes.into_iter().filter_map(|(name, value)| Some((name, value?))).collect();
+            data_edits(data, &data_prefix(part.bytes(), data), changes, &mut edits);
         }
         if !edits.is_empty() {
             parts::put_part(package, out, &vml, apply(part.bytes(), edits));
@@ -502,6 +545,12 @@ fn change(
                     let ChartAnchor::TwoCell { from, to } = &new.anchor else { unreachable!("checked") };
                     anchor_edits(properties, from, to, &mut edits);
                 }
+                if old.edit_as != new.edit_as {
+                    let moves = (new.edit_as.as_deref() != Some("absolute")).then_some("1");
+                    let sizes = new.edit_as.is_none().then_some("1");
+                    edits.extend(all(properties, "anchor").into_iter()
+                        .map(|anchor| retag(source, anchor, &[("moveWithCells", moves), ("sizeWithCells", sizes)])));
+                }
             }
         }
         if let Some(path) = rid.as_deref().and_then(resolve) {
@@ -575,11 +624,15 @@ fn change(
                 vml_edits.push(retag(vml_source, shape, &[("style", Some(&style_with(shape, new.hidden)))]));
             }
             let Some(data) = all(shape, "ClientData").into_iter().next() else { continue };
-            let tag = RawTag::parse(&vml_source[data.start_tag.0..data.start_tag.1]);
-            let prefix = String::from_utf8_lossy(&tag.qualified_name()[..tag.qualified_name().iter().position(|&b| b == b':').map_or(0, |c| c + 1)])
-                .into_owned();
+            if old.lock_aspect != new.lock_aspect {
+                match all(shape, "lock").first() {
+                    Some(lock) => vml_edits.push(retag(vml_source, lock, &[("aspectratio", new.lock_aspect.then_some("t"))])),
+                    None => vml_edits.push(((data.start_tag.0, data.start_tag.0), b"<o:lock v:ext=\"edit\" aspectratio=\"t\"/>".to_vec())),
+                }
+            }
+            let prefix = data_prefix(vml_source, data);
             let changes = vml_changes(old, new);
-            if (!changes.is_empty() || old.list.items != new.list.items) && tag.is_empty() {
+            if (!changes.is_empty() || old.list.items != new.list.items) && RawTag::parse(&vml_source[data.start_tag.0..data.start_tag.1]).is_empty() {
                 return Err(refuse(vml_name, "A stored control's client data is empty"));
             }
             if old.list.items != new.list.items {
@@ -587,19 +640,7 @@ fn change(
                 let items: String = new.list.items.iter().map(|item| format!("<{prefix}ListItem>{}</{prefix}ListItem>", escape(item))).collect();
                 vml_edits.push(((data.end_tag.0, data.end_tag.0), items.into_bytes()));
             }
-            for (name, value) in changes {
-                for existing in data.children.iter().filter(|c| c.element.name.local == name) {
-                    vml_edits.push((unit_range(existing), Vec::new()));
-                }
-                if let Some(value) = value {
-                    let element = if value.is_empty() {
-                        format!("<{prefix}{name}/>")
-                    } else {
-                        format!("<{prefix}{name}>{value}</{prefix}{name}>")
-                    };
-                    vml_edits.push(((data.end_tag.0, data.end_tag.0), element.into_bytes()));
-                }
-            }
+            data_edits(data, &prefix, changes, &mut vml_edits);
             let textbox = all(shape, "textbox").into_iter().next();
             if old.look.font != new.look.font {
                 // The whole caption takes one font, whatever parts it had.
@@ -731,7 +772,7 @@ fn change(
     let gone: Vec<String> = relationships.iter().filter_map(|rid| target_of(rid)).collect();
     let mut bytes = apply(source, edits);
     if !units.is_empty() {
-        bytes = parts::worksheet_child(&xml.with_bytes(bytes), "controls", &controls_element(&units), AFTER_CONTROLS)?;
+        bytes = with_units(sheet, &xml.with_bytes(bytes), &units)?;
     }
     parts::put_part(package, out, sheet, bytes);
     parts::remove_relationship_ids(package, out, sheet, &relationships)?;

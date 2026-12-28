@@ -1071,7 +1071,13 @@ impl LoadedWorkbook {
     /// notes and chart series follow the edit and are no part of the answer.
     pub fn unread_sheet_reference(&self, sheet: SheetId, names: &[String]) -> Option<&'static str> {
         let unread_formulas = has_unread_formulas(&self.model, sheet);
-        sheet_names::on_sheet(&self.package, self.sheet(sheet)?, unread_formulas, names)
+        let definitions = self.model.definitions();
+        let rules = definitions.conditional_rules(sheet).iter()
+            .filter(|source| crate::conditional_rule(source).is_ok_and(|rule| !rule.has_unheld_extension()))
+            .flat_map(|source| source.formulas.iter().chain(&source.threshold_formulas));
+        let checks = definitions.validations(sheet).iter().flat_map(|rule| rule.formula1.iter().chain(&rule.formula2));
+        let followed = rules.chain(checks).map(|formula| formula.trim().to_owned()).collect();
+        sheet_names::on_sheet(&self.package, self.sheet(sheet)?, unread_formulas, &followed, names)
     }
 
     /// [`Self::unread_sheet_reference`] for a move of cells: without the links, which keep the address they were given,
@@ -1129,7 +1135,9 @@ impl LoadedWorkbook {
                     "oleObjects" => return Some(OBJECTS),
                     "picture" => return Some("a background picture"),
                     "customSheetViews" => return Some("custom views"),
-                    "dataConsolidate" => return Some("data consolidation settings"),
+                    // Without attributes and sources it says what a sheet without one has.
+                    "dataConsolidate" if e.attributes.is_empty() => {}
+                    "dataConsolidate" | "dataRefs" => return Some("data consolidation settings"),
                     "webPublishItems" => return Some("web publishing settings"),
                     _ => {}
                 },
@@ -1859,8 +1867,7 @@ impl LoadedWorkbook {
 
     /// The refusals a save makes of a sheet's part, judged at edit time (dc-1nbp.12): a row or
     /// column insert or delete of a workbook with a macro sheet (its references cannot be moved)
-    /// or with a chart sheet, dialog sheet or sheet without a part (their parts can refer to any
-    /// sheet), and a cell, array or page-setup edit of a macro sheet or of a preserved sheet.
+    /// or with a sheet without a part (its references are not read), and a cell, array or page-setup edit of a macro sheet or of a preserved sheet.
     /// The same refusals, with the same parts, as `author::plan` returns; an edit that leaves the
     /// refused sheets alone is `Ok`.
     fn check_sheet_save(&self, operations: &[WorkbookOp]) -> Result<(), SaveRefusal> {
@@ -1898,9 +1905,9 @@ impl LoadedWorkbook {
                             part: sheet.part().name().to_owned(),
                         });
                     }
-                    if let Some(sheet) =
-                        self.sheets.iter().find(|sheet| sheet.preserved_kind().is_some())
-                    {
+                    if let Some(sheet) = self.sheets.iter().find(|sheet| {
+                        sheet.preserved_kind().is_some() && !crate::save::structural::follows_other_sheets(sheet)
+                    }) {
                         return Err(SaveRefusal::PreservedSheetChanged {
                             part: sheet.part().name().to_owned(),
                             kind: sheet.preserved_kind().unwrap_or_default(),

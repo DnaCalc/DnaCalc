@@ -821,6 +821,20 @@ fn returns_object(member: &Member) -> bool {
     matches!(result, TypeRef::Pointer(interface) if matches!(*interface, TypeRef::Named(_)))
 }
 
+/// `msoOLEControlObject`, the type of a shape that holds an ActiveX control.
+const ACTIVE_X: i32 = 12;
+
+/// What a running control answers for its shape.
+const PLACE_MEMBERS: [&str; 5] = ["Left", "Top", "Width", "Height", "Visible"];
+
+/// What an `OLEObject` answers, as its `Shape` gives it: sides as Singles, and `msoTrue` for True.
+fn of_shape(value: &Variant) -> Variant {
+    if let Some(shown) = value.as_bool() {
+        return Variant::from_i32(if shown { -1 } else { 0 });
+    }
+    value.as_f64().map_or_else(|| value.clone(), |side| Variant::from_f32(side as f32))
+}
+
 /// The properties that keep an object given to them without `Set`: a series stays linked to the cells, and an icon
 /// format takes the set.
 fn takes_object(interface: InterfaceId, member: &Member) -> bool {
@@ -830,6 +844,17 @@ fn takes_object(interface: InterfaceId, member: &Member) -> bool {
         "Watches" => matches!(member.name.as_str(), "Add" | "Item" | "_Default"),
         _ => false,
     }
+}
+
+/// The arguments that read the cell given to them: `Find(What:=Range("A1"))` looks for what A1 holds.
+fn reads_value(interface: InterfaceId, member: &Member, argument: &str) -> bool {
+    Descriptor::get().ty(interface).name == "Range"
+        && match member.name.as_str() {
+            "Find" | "Replace" => matches!(argument, "What" | "Replacement"),
+            "AutoFilter" => matches!(argument, "Field" | "Criteria1" | "Criteria2"),
+            "GoalSeek" => argument == "Goal",
+            _ => false,
+        }
 }
 
 impl ModelObject {
@@ -844,7 +869,11 @@ impl ModelObject {
         let control = self.control_key(member);
         let key = control.as_ref().unwrap_or(&self.object.key);
         if let Some(answer) = crate::calcforms::ole_member(space, key, member, values) {
-            return answer.map_err(|(number, description)| fault(number, description));
+            let through_shape = matches!(self.object.key, ObjectKey::Report { item: ReportItem::Shape(_), .. });
+            return answer.map(|value| if through_shape { of_shape(&value) } else { value }).map_err(|(number, description)| fault(number, description));
+        }
+        if let Some(answer) = self.each_shape(space, member, values, names) {
+            return answer;
         }
         let new_control = self.sheet_for_new_control(space, key, member)?;
         let value = self.ask_model(member, &self.given_values(member, values, names)?, names)?;
@@ -859,7 +888,7 @@ impl ModelObject {
             return Ok(None);
         }
         let sheet = ObjectKey::Worksheet { workbook: *workbook, sheet: *sheet };
-        if !crate::calcforms::takes_controls(space, &sheet) {
+        if !crate::calcforms::takes_controls(space, &sheet, || self.own_value("Parent")) {
             let refusal = AutoError::not_modelled("OLEObjects.Add on a sheet without a module of its own", "dc-m2mm5");
             return Err(map_auto_error(&*self.model, refusal));
         }
@@ -886,6 +915,9 @@ impl ModelObject {
             && let Some(plain) = self.plain_value(value)?
         {
             return Ok(given.iter().cloned().chain([plain]).collect::<Vec<_>>().into());
+        }
+        if matches!(member.name.as_str(), "Find" | "Replace" | "AutoFilter" | "GoalSeek") && values.iter().any(|value| value.as_object_ref().is_some()) {
+            return self.read_values(member, values, names).map(Into::into);
         }
         Ok(values.into())
     }
@@ -994,9 +1026,48 @@ impl ModelObject {
         Ok(())
     }
 
+    /// The place, size and visibility of several shapes with an ActiveX control among them: each shape is asked by itself,
+    /// because the running control answers for its own.
+    fn each_shape(&self, space: usize, member: &Member, values: &[Variant], names: &[Option<&str>]) -> Option<Result<Variant, api::TypedFault>> {
+        let ObjectKey::Report { workbook, sheet, item: ReportItem::ShapeRange(items) } = &self.object.key else { return None };
+        if !PLACE_MEMBERS.contains(&member.name.as_str()) || member.invoke == InvokeKind::Get && items.len() > 1 {
+            return None;
+        }
+        if !crate::calcforms::has_controls(space, &ObjectKey::Worksheet { workbook: *workbook, sheet: *sheet }) {
+            return None;
+        }
+        let item = self.named(Some("Item"), InvokeKind::Method)?;
+        let shapes: Option<Vec<_>> = (1..=items.len() as i32)
+            .map(|at| own_object(&self.ask_model(item, &[Variant::from_i32(at)], &[None]).ok()?))
+            .collect();
+        let shapes = shapes?;
+        if !shapes.iter().any(|shape| shape.own_value("Type").and_then(|kind| kind.as_i32()) == Some(ACTIVE_X)) {
+            return None;
+        }
+        let mut last = Variant::empty();
+        for shape in shapes {
+            match shape.invoke_member(shape.named(Some(member.name.as_str()), member.invoke)?, values, names) {
+                Ok(value) => last = value,
+                fault => return Some(fault),
+            }
+        }
+        Some(Ok(last))
+    }
+
     /// The object by its name, as the running controls know it, where it is one that code put on the sheet.
     fn control_key(&self, member: &Member) -> Option<ObjectKey> {
-        let ObjectKey::Report { workbook, sheet, item: ReportItem::PlacedControl(_) } = &self.object.key else { return None };
+        let ObjectKey::Report { workbook, sheet, item } = &self.object.key else { return None };
+        match item {
+            ReportItem::PlacedControl(_) => {}
+            // The place, size and visibility of an ActiveX control through its shape.
+            ReportItem::Shape(_) if PLACE_MEMBERS.contains(&member.name.as_str()) => {
+                let of = ObjectKey::Worksheet { workbook: *workbook, sheet: *sheet };
+                if !crate::calcforms::has_controls(self.model.identity_space(), &of) || self.own_value("Type")?.as_i32() != Some(ACTIVE_X) {
+                    return None;
+                }
+            }
+            _ => return None,
+        }
         if member.name == "Name" && member.invoke == InvokeKind::Get {
             return None;
         }
@@ -1246,6 +1317,17 @@ impl ModelObject {
 
     /// The value of an object that stands to the right of an assignment without `Set`: its default member's, as Excel
     /// reads it from the object it is passed. `None` for another value and an object without one.
+    /// The arguments of a call, with the value of each object where the member wants one ([`reads_value`]).
+    fn read_values(&self, member: &Member, values: &[Variant], names: &[Option<&str>]) -> Result<Vec<Variant>, api::TypedFault> {
+        let own: Vec<_> = member.arguments().map(|own| own.name.as_deref().unwrap_or_default()).collect();
+        values.iter().enumerate().map(|(at, value)| {
+            let argument = names.get(at).copied().flatten().or_else(|| own.get(at).copied()).unwrap_or_default();
+            let argument = own.iter().find(|name| name.eq_ignore_ascii_case(argument)).copied().unwrap_or_default();
+            let plain = if reads_value(self.object.interface, member, argument) { self.plain_value(value)? } else { None };
+            Ok(plain.unwrap_or_else(|| value.clone()))
+        }).collect()
+    }
+
     fn plain_value(&self, value: &Variant) -> Result<Option<Variant>, api::TypedFault> {
         let Some(object) = value.as_object_ref() else { return Ok(None) };
         if let Some(own) = unwrap_model_object(&object) {
@@ -1256,6 +1338,9 @@ impl ModelObject {
         }
         if calcvba_lib::objects::is_object(&object) {
             return Ok(calcvba_lib::objects::dispatch(&object, "", calcvba_bundle::ProjectMemberKind::PropertyGet, &[], &[]).ok());
+        }
+        if object.is_project_instance() {
+            return crate::stand_in::default_value(&object, &self.model);
         }
         Ok(outside_of(&self.model).and_then(|outside| {
             use calcvba_com::call::{ComCallKind, ComMember};
@@ -1285,8 +1370,8 @@ impl ModelObject {
         self.invoke_member(member, &[], &[]).map(Some)
     }
 
-    /// What `For Each` goes through in a Range: its areas, or their rows or columns, each with how many it gives.
-    fn range_parts(&self) -> Result<Option<Vec<(Rc<ModelObject>, i32)>>, api::TypedFault> {
+    /// What `For Each` goes through in a Range: its areas, or their rows or columns.
+    fn range_parts(&self) -> Result<Option<Vec<Rc<ModelObject>>>, api::TypedFault> {
         check_lease(self.lease)?;
         let d = Descriptor::get();
         // For Range, iterate cells in each area in area order (matches Excel, OBJECT_MODEL.md §9).
@@ -1320,7 +1405,7 @@ impl ModelObject {
             // A range of rows or columns (`Range.Rows`) gives those, of every area.
             if area_count == 1 {
                 let own = self.self_weak.upgrade().ok_or_else(|| fault(424, "Object required"))?;
-                return Ok(Some(vec![(own, self.collection_count()?)]));
+                return Ok(Some(vec![own]));
             }
             let view = self.object.area_view().and_then(|view| d.member(self.object.interface, view, InvokeKind::Get));
             let mut areas = Vec::new();
@@ -1332,8 +1417,7 @@ impl ModelObject {
                 };
                 let viewed = view.map(|view| area_ref.invoke_member(view, &[], &[])).transpose()?;
                 let area_ref = viewed.and_then(|viewed| viewed.as_object_ref()).and_then(|r| unwrap_model_object(&r)).unwrap_or(area_ref);
-                let cell_count = area_ref.collection_count()?;
-                areas.push((area_ref, cell_count));
+                areas.push(area_ref);
             }
             return Ok(Some(areas));
         }
@@ -1528,10 +1612,13 @@ impl HostObjectServices for ModelObject {
             let mut parts = parts.into_iter();
             let (mut part, mut at) = (parts.next(), 0);
             return Ok(HostEnumerator::new(move |context| {
-                while part.as_ref().is_some_and(|(_, count)| at >= *count) {
+                // The loop goes as far as the range reaches now: its code may have deleted or inserted cells.
+                while let Some(range) = &part
+                    && api::with_native_call(context, || range.collection_count()).map_or(true, |count| at >= count)
+                {
                     (part, at) = (parts.next(), 0);
                 }
-                let Some((range, _)) = &part else { return Ok(None) };
+                let Some(range) = &part else { return Ok(None) };
                 at += 1;
                 let item = api::with_native_call(context, || range.collection_item(at)).map_err(|fault| fault.publish(context))?;
                 Ok(Some(api::Value::Variant(item)))

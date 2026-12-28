@@ -204,6 +204,9 @@ ActiveWorkbook.Saved = True: r = ActiveWorkbook.Saved
 ActiveWorkbook.Saved = True: Range("A1").Value = 1: r = ActiveWorkbook.Saved
 # wb_builtin | Fred
 ActiveWorkbook.BuiltinDocumentProperties("Author").Value = "Fred": r = ActiveWorkbook.BuiltinDocumentProperties("Author").Value
+# wb_content_status | Draft/Content status/True
+ThisWorkbook.BuiltinDocumentProperties("Content Status").Value = "Draft": r = ThisWorkbook.BuiltinDocumentProperties("content status")
+r = r & "/" & ThisWorkbook.BuiltinDocumentProperties("Content Status").Name & "/" & (ThisWorkbook.BuiltinDocumentProperties("Content Status") = "Draft")
 # wb_customprops | 1/42
 ActiveWorkbook.CustomDocumentProperties.Add Name:="Ver", LinkToContent:=False, Type:=msoPropertyTypeNumber, Value:=42
 r = ActiveWorkbook.CustomDocumentProperties.Count & "/" & ActiveWorkbook.CustomDocumentProperties("Ver").Value
@@ -301,6 +304,8 @@ r = Range("B1").Value
 Range("A1").Value = DateSerial(2020, 2, 3): r = Format(Range("A1").Value, "yyyy-mm-dd") & "/46"
 # caller_missing | Error
 r = TypeName(Application.Caller)
+# goal_seek_with_the_goal_in_a_cell | True 5
+Range("A1").Value = 1: Range("C1").Value = 10: Range("B1").Formula = "=A1*2": r = Range("B1").GoalSeek(Goal:=Range("C1"), ChangingCell:=Range("A1")) & " " & Round(Range("A1").Value, 2)
 # goalseek | True
 Range("A1").Value = 1: Range("B1").Formula = "=A1*2": r = Range("B1").GoalSeek(10, Range("A1"))
 # speech | ok

@@ -831,6 +831,9 @@ pub struct FormControl {
     pub id: u32,
     pub name: String,
     pub anchor: ChartAnchor,
+    /// How it follows its cells, as `Shape::edit_as`: moved and sized with them (`None`), moved only (`oneCell`), or neither
+    /// (`absolute`). A file says it with `moveWithCells` and `sizeWithCells`.
+    pub edit_as: Option<String>,
     /// `objectType`: `Button`, `CheckBox`, `Radio`, `List`, `Drop`, `Scroll`, `Spin`, `GBox`, `Label`, `EditBox`, `Dialog`.
     pub kind: String,
     pub caption: Option<String>,
@@ -862,6 +865,8 @@ pub struct FormControl {
     pub locked: bool,
     /// `controlPr disabled`: it can't be used.
     pub disabled: bool,
+    /// The legacy drawing's `o:lock aspectratio`: one side changes with the other.
+    pub lock_aspect: bool,
     /// How the caption is written.
     pub look: ControlLook,
     /// What a list or combo box shows and how much of it can be chosen.

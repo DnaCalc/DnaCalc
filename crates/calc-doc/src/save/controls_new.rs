@@ -2,7 +2,7 @@
 //! control's own state beside it, and its shape in the legacy drawing. The picture that Excel keeps of a control is not
 //! written: Excel draws a control itself once it runs.
 
-use super::controls::{AFTER_CONTROLS, MC, REL_ATTR, SHAPETYPE, VML_REL, X14, controls_element, escape, quoted, sheet_anchor, vml_points};
+use super::controls::{MC, REL_ATTR, SHAPETYPE, VML_REL, X14, escape, quoted, sheet_anchor, vml_points};
 use super::controls_edit::{all, parse};
 use super::{SaveRefusal, author, author::Changes, parts};
 use crate::{SheetActiveXControl, load::MAIN_NAMESPACE, opc::Package};
@@ -39,7 +39,7 @@ pub(super) fn add(package: &Package, workbook: &str, sheet: &str, new: &[SheetAc
             "<mc:AlternateContent xmlns:mc=\"{MC}\"><mc:Choice xmlns:x14=\"{X14}\" Requires=\"x14\"><control xmlns:r=\"{REL_ATTR}\" shapeId=\"{}\" r:id=\"{id}\" name={}><controlPr defaultSize=\"0\" autoLine=\"0\"{properties}>{}</controlPr></control></mc:Choice></mc:AlternateContent>",
             control.id,
             quoted(&control.name),
-            sheet_anchor(from, to),
+            sheet_anchor(from, to, Some("oneCell")),
         ));
         shapes.push_str(&shape(control, &vml_points(from, to)));
     }
@@ -52,15 +52,7 @@ pub(super) fn add(package: &Package, workbook: &str, sheet: &str, new: &[SheetAc
         let bytes = parts::worksheet_child(&xml, "legacyDrawing", element.as_bytes(), &after)?;
         xml = xml.with_bytes(bytes);
     }
-    let root = parse(sheet, &xml)?;
-    let bytes = match root.children.iter().find(|child| child.element.name.is(MAIN_NAMESPACE, "controls")) {
-        Some(controls) if !controls.children.is_empty() => {
-            let mut splice = super::text::Splice::new(xml.bytes());
-            splice.replace((controls.end_tag.0, controls.end_tag.0), units.as_bytes());
-            splice.finish()
-        }
-        _ => parts::worksheet_child(&xml, "controls", &controls_element(&units), AFTER_CONTROLS)?,
-    };
+    let bytes = super::controls::with_units(sheet, &xml, &units)?;
     parts::put_part(package, out, sheet, bytes);
     Ok(())
 }

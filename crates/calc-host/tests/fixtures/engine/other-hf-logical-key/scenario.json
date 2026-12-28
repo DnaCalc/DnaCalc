@@ -1,0 +1,46 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-hf-logical-key",
+  "shape": [
+    "hf"
+  ],
+  "source": {
+    "author": "hyperformula issue tracker",
+    "url": "https://github.com/handsontable/hyperformula/issues/1029",
+    "section": "hyperformula #1029",
+    "statement": "A logical criterion can select rows in SUMIF."
+  },
+  "description": "Use powers of two to reveal exactly which logical, numeric or text criteria matched.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": true,
+          "A2": false,
+          "A3": 1,
+          "A4": "=\"TRUE\"",
+          "B1": 1,
+          "B2": 2,
+          "B3": 4,
+          "B4": 8,
+          "C1": true,
+          "D1": "=SUMIF(A1:A4,C1,B1:B4)",
+          "D2": "=SUMIFS(B1:B4,A1:A4,C1)",
+          "D3": "=COUNTIF(A1:A4,C1)",
+          "D4": "=SUMIF(A1:A4,TRUE,B1:B4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!C1",1],
+    ["formula","Grid!C1","=\"TRUE\""],
+    ["set","Grid!C1",false],
+    ["clear","Grid!C1"],
+    ["set","Grid!A2",0],
+    ["set","Grid!C1",0],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

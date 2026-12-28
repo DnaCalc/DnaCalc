@@ -7,7 +7,7 @@
 
 use crate::state::HostState;
 use calc_doc_model::value::{CalcValue, CellKey, CoreRef, GridArea, SheetId};
-use calc_doc_model::{ChartData, FormControl, Sparkline, SparklineGroup};
+use calc_doc_model::{Axis, AxisChange, ChartData, FormControl, Sparkline, SparklineGroup};
 
 fn sheet_of(area: calc_doc_model::value::GridArea) -> SheetId {
     area.first().sheet()
@@ -32,6 +32,35 @@ impl HostState {
             crate::ReferenceTarget::Area(area) => Some(area),
             _ => None,
         }
+    }
+
+    /// What a form control on `sheet` keeps for the cells `formula` names now: the text that this session's inserted and
+    /// deleted rows and columns lead to them. `None` where a corner lies in inserted cells. A name stays as it is.
+    pub(crate) fn stored_reference(&self, formula: &str, sheet: SheetId) -> Option<String> {
+        let area = match self.resolve_reference_text(CellKey::new(sheet, 1, 1).ok()?, formula) {
+            crate::ReferenceTarget::Area(area) if self.axis_edits.iter().any(|edit| edit.sheet() == area.sheet()) => area,
+            _ => return Some(formula.to_owned()),
+        };
+        let back = |at: CellKey| {
+            self.axis_edits.iter().rev().filter(|edit| edit.sheet() == area.sheet()).try_fold((at.row(), at.column()), |(row, column), edit| {
+                let from = |index: u32| match edit.change() {
+                    AxisChange::Insert if (edit.first()..=edit.last()).contains(&index) => None,
+                    AxisChange::Insert if index > edit.last() => Some(index - edit.count()),
+                    AxisChange::Delete if index >= edit.first() => index.checked_add(edit.count()),
+                    _ => Some(index),
+                };
+                Some(if edit.axis() == Axis::Rows { (from(row)?, column) } else { (row, from(column)?) })
+            })
+        };
+        let stored = area_text(back(area.first())?, back(area.last())?);
+        // A name is not one reference: it follows its cells itself.
+        let (qualifier, cells) = formula.rsplit_once('!').map_or((None, formula), |(sheet, cells)| (Some(sheet), cells));
+        if !cells.contains(|c: char| c.is_ascii_digit()) || self.current_reference(&stored, area.sheet()) != area_text(
+            (area.first().row(), area.first().column()), (area.last().row(), area.last().column()),
+        ) {
+            return Some(formula.to_owned());
+        }
+        Some(qualifier.map_or_else(|| stored.clone(), |qualifier| format!("{qualifier}!{stored}")))
     }
 
     /// The statically linked single cells of this sheet's Form Controls.
@@ -294,7 +323,7 @@ pub enum ControlUse {
     Value(i64),
 }
 
-/// A visible Forms control with its linked or stored display state resolved.
+/// A Forms control with its linked or stored display state resolved.
 pub struct DisplayedFormControl {
     /// Original definition and input range.
     pub view: FormControlView,
@@ -334,12 +363,15 @@ impl HostState {
     /// What a person's `used` of the Forms control `id` changes: its linked cell, or its own state where it has none.
     /// `None` for a control that is not there, nothing for one without a value.
     pub fn use_form_control(&self, sheet: SheetId, id: u32, used: ControlUse) -> Option<Vec<crate::CellEdit>> {
-        let shown = self.displayed_form_controls(sheet);
+        let own = self.model().definitions().controls(sheet).iter().find(|control| control.id == id && !control.hidden)?;
+        if own.disabled { Some(Vec::new()) } else { self.set_form_control(sheet, id, used) }
+    }
+
+    /// [`Self::use_form_control`] for a macro, which also sets a hidden control and one that is off for a person.
+    pub(crate) fn set_form_control(&self, sheet: SheetId, id: u32, used: ControlUse) -> Option<Vec<crate::CellEdit>> {
+        let shown = self.displayed_controls_of(sheet, |_| true);
         let control = shown.iter().find(|shown| shown.view.control.id == id)?;
         let own = &control.view.control;
-        if own.disabled {
-            return Some(Vec::new());
-        }
         // MS-XLSX 2.6.65 gives the defaults.
         let (min, max) = (own.min.unwrap_or(0), own.max.unwrap_or(100));
         let moved = |by: i64, step: i64| control.value.saturating_add(by.signum() * step).clamp(min, max.max(min));
@@ -400,10 +432,12 @@ impl HostState {
 
     /// Both worksheet views use the same radio groups and linked-cell precedence.
     pub fn displayed_form_controls(&self, sheet: SheetId) -> Vec<DisplayedFormControl> {
-        self.displayed_controls_of(sheet, |_| true)
+        let mut shown = self.displayed_controls_of(sheet, |_| true);
+        shown.retain(|shown| !shown.view.control.hidden);
+        shown
     }
 
-    /// One of [`Self::displayed_form_controls`], without the cells of the others: only option buttons share a state.
+    /// One of the sheet's controls, a hidden one too, without the cells of the others: only option buttons share a state.
     pub fn displayed_form_control(&self, sheet: SheetId, id: u32) -> Option<DisplayedFormControl> {
         let radio = self.model().definitions().controls(sheet).iter().any(|control| control.id == id && control.kind == "Radio");
         self.displayed_controls_of(sheet, |control| control.id == id || radio && matches!(control.kind.as_str(), "Radio" | "GBox"))
@@ -421,7 +455,7 @@ impl HostState {
         };
         // As in the original worker, assume the smallest enclosing group box
         // owns each option button. The rest form one group on the sheet.
-        let rect = |v: &FormControlView| self.anchor_rectangle(sheet, &v.control.anchor);
+        let rect = |v: &FormControlView| self.control_rectangle(sheet, &v.control);
         let boxes: Vec<_> = views.iter().filter(|v| v.control.kind == "GBox")
             .map(|v| (v.control.id, rect(v))).collect();
         let mut groups = BTreeMap::<_, Vec<usize>>::new();
@@ -466,7 +500,7 @@ impl HostState {
     /// The sheet's form controls as the file states them, each with its linked cell's current value and its input
     /// range's texts (references rewritten through the session's inserts and deletes).
     pub fn form_controls(&self, sheet: SheetId) -> Vec<FormControlView> {
-        self.form_controls_of(sheet, |_| true)
+        self.form_controls_of(sheet, |control| !control.hidden)
     }
 
     fn form_controls_of(&self, sheet: SheetId, wanted: impl Fn(&FormControl) -> bool) -> Vec<FormControlView> {
@@ -475,7 +509,7 @@ impl HostState {
         };
         let controls: Vec<_> = self.model().definitions().controls(sheet)
             .iter()
-            .filter(|control| !control.hidden && wanted(control))
+            .filter(|control| wanted(control))
             .map(|control| {
                 let link = self.form_control_link_area(sheet, control).map(GridArea::first);
                 let list = control.range.as_deref().and_then(|text| {
@@ -912,6 +946,12 @@ pub(crate) fn for_sheet_copy(host: &HostState, sheet: SheetId, name: &str) -> Ve
     groups
 }
 
+/// The cells between two corners, each a row and a column, as a control names them.
+fn area_text(first: (u32, u32), last: (u32, u32)) -> String {
+    let corner = |(row, column): (u32, u32)| format!("${}${row}", calc_fml::reference::column_letters(column));
+    if first == last { corner(first) } else { format!("{}:{}", corner(first), corner(last)) }
+}
+
 /// The form controls of `sheet` for its copy, which is called `name`: the cells of the sheet they name are the copy's.
 pub(crate) fn controls_for_sheet_copy(host: &HostState, sheet: SheetId, name: &str) -> Vec<FormControl> {
     let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
@@ -921,13 +961,12 @@ pub(crate) fn controls_for_sheet_copy(host: &HostState, sheet: SheetId, name: &s
             crate::ReferenceTarget::Area(area) if area.sheet() == sheet => area,
             _ => return,
         };
-        let corner = |at: CellKey| format!("${}${}", calc_fml::reference::column_letters(at.column()), at.row());
-        let range = if area.first() == area.last() { corner(area.first()) } else { format!("{}:{}", corner(area.first()), corner(area.last())) };
+        let range = area_text((area.first().row(), area.first().column()), (area.last().row(), area.last().column()));
         *text = Some(if held.contains('!') { format!("{}!{range}", calc_fml::reference::format_sheet_qualifier(name)) } else { range });
     };
     let mut controls = host.model().definitions().controls(sheet).to_vec();
     for control in &mut controls {
-        if let Some(anchor) = host.current_anchor(sheet, &control.anchor, None, false) {
+        if let Some(anchor) = host.current_anchor(sheet, &control.anchor, control.edit_as.as_deref(), false) {
             control.anchor = anchor;
         }
         own(&mut control.link);

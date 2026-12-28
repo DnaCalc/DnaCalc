@@ -182,11 +182,21 @@ pub enum EvalSelection {
     /// One assigned formula, evaluated on the owner before a later calculation.
     /// Only a single-cell range is admitted; Manual entry leaves it required.
     FormulaEntry,
+    /// Every formula of a range, evaluated once from the values the cells hold, one on a cycle
+    /// included, whatever the iteration settings: what `Range.CalculateRowMajorOrder` does with
+    /// each cell (Excel 16.0.20729, engine cases row-major-circle, -off and -passes: D1 `=D1+1`
+    /// goes up by 1 in each pass, with iteration off and with 1, 3, 5 or 10 iterations allowed).
+    /// `ForceAll` leaves the members of a cycle as they are.
+    SinglePass,
 }
 impl EvalSelection {
     /// Whether selection forces evaluation of each formula in its admitted scope.
     pub fn forces_all(self) -> bool {
-        matches!(self, Self::ForceAll | Self::FormulaEntry)
+        matches!(self, Self::ForceAll | Self::FormulaEntry | Self::SinglePass)
+    }
+    /// Whether a range of formulas is evaluated by itself, the members of a cycle too.
+    pub(crate) fn enters_cycles(self) -> bool {
+        matches!(self, Self::FormulaEntry | Self::SinglePass)
     }
 }
 /// Reason for starting a fresh semantic evaluation.

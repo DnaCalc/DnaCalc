@@ -50,6 +50,22 @@ pub fn bounds_computed_text(spelling: &str) -> bool {
     toolpak(spelling)
 }
 
+/// Whether `spelling`, worked out for each element of an array given as its first argument, takes text of at most 255
+/// UTF-16 code units there: longer text among an element's arguments is read as #VALUE!. It holds wherever the text
+/// comes from, a cell and a constant included, and also for an array of one element. A call for a single value has no
+/// such bound, not even one whose replacement is an array, and neither have the other functions that take any value as
+/// it is, but for ERROR.TYPE, which has it always.
+///
+/// Excel 16.0.20729 (27 December 2026, en-ZA, engine cases lifted-text-choose, -others, -arrays, -errors, -readers and
+/// -fresh; A2 holds 256 characters, A3 `key`): `=CHOOSE({1;2},A2,"y")` is #VALUE!|y, `=CHOOSE(SEQUENCE(1),A2,"y")`
+/// #VALUE!, `=IFERROR(A2:A3&"","e")` e|key, `=IFERROR({1;#N/A},A2)` and `=IFNA({1;#N/A},A2)` 1|#VALUE!, and
+/// `=IFNA(A2:A3,"e")` #VALUE!|key. `=CHOOSE(1,A2,"y")`, `=IFERROR(A2,"e")`, `=IFERROR(A2,{"a";"b"})` and
+/// `=IFERROR(1/0,A2:A3)` give the text whole, as do IF, IFS, SWITCH, `&`, T, INDEX, XLOOKUP, FILTER, MAP and the text
+/// functions.
+pub fn bounds_lifted_text(spelling: &str) -> bool {
+    matches!(spelling, "CHOOSE" | "IFERROR" | "IFNA")
+}
+
 /// Whether an argument left out at the required position `index` of a ToolPak function reaches it
 /// as left out, to take its default, instead of #N/A ([`toolpak`]): the par of ACCRINT and
 /// ACCRINTM, which Microsoft documents as 1,000 when omitted, though both need it written in its

@@ -37,6 +37,9 @@ pub(super) struct Updates {
     state: RefCell<State>,
     next: Cell<Instant>,
     looked: Cell<Instant>,
+    /// An update that brought DNA Kode made no Start menu entry for it; that is looked after once per start.
+    #[cfg(windows)]
+    entered: Cell<bool>,
     /// The files that were open when the program was asked to close; the update opens them again.
     closing: RefCell<Option<Vec<PathBuf>>>,
 }
@@ -84,6 +87,8 @@ impl Updates {
         Some(Self {
             here, running: RefCell::new(running), asks, forbidden, off: settings.join(OFF), jobs: Background::new(), state: RefCell::new(state),
             next: Cell::new(now + FIRST), looked: Cell::new(now), closing: RefCell::default(),
+            #[cfg(windows)]
+            entered: Cell::default(),
         })
     }
 
@@ -186,6 +191,12 @@ impl App {
         }
         updates.looked.set(Instant::now());
         let Some(place) = updates.place() else { return };
+        #[cfg(windows)]
+        if !updates.entered.replace(true)
+            && let Err(why) = crate::code_editor::enter_start_menu(&self.settings)
+        {
+            eprintln!("dna-calc-desktop: DNA Kode has no entry in the Start menu: {why}");
+        }
         if updates.next.get() <= Instant::now() && !updates.off() {
             updates.look_now();
         }
@@ -252,10 +263,17 @@ impl App {
         let updates = &self.updates;
         let place = updates.place().ok_or("This DNA Calc does not update itself.")?;
         match command {
-            "restart" => finish::start(place, finish::How::Now).map_err(|why| {
-                updates.state.borrow_mut().ready = None;
-                format!("The update could not start: {why}")
-            }),
+            "restart" => {
+                let open = updates.state.borrow().ready.as_ref().and_then(|release| finish::in_the_way(place, release));
+                if let Some(folder) = open {
+                    let program = if folder == crate::code_editor::DNA_KODE { "DNA Kode" } else { &folder };
+                    return Err(format!("{program} is open, and the update changes it too. Close {program}, then choose Restart now again."));
+                }
+                finish::start(place, finish::How::Now).map_err(|why| {
+                    updates.state.borrow_mut().ready = None;
+                    format!("The update could not start: {why}")
+                })
+            }
             "when-closed" => {
                 place.set_when_closed(!place.when_closed());
                 Ok(())

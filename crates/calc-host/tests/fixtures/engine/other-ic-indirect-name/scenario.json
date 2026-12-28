@@ -1,0 +1,45 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-ic-indirect-name",
+  "shape": [
+    "ic"
+  ],
+  "source": {
+    "author": "IronCalc issue tracker",
+    "url": "https://github.com/ironcalc/IronCalc/issues/2040",
+    "section": "IronCalc #2040",
+    "statement": "INDIRECT can resolve a cell address but fail on the name of the same range."
+  },
+  "description": "Compare a direct name and a text lookup while retargeting, renaming and recreating a name. The text does not follow a rename.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 4,
+          "A2": 6,
+          "A3": 8,
+          "B1": "Prices",
+          "C1": "=SUM(INDIRECT(B1))",
+          "C2": "=SUM(Prices)",
+          "C3": "=ISREF(INDIRECT(B1))"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Prices",
+        "refers_to": "=Grid!$A$1:$A$2"
+      }
+    ]
+  },
+  "steps": [
+    ["name","Prices","=Grid!$A$2:$A$3"],
+    ["set","Grid!A3",19],
+    ["rename-name","Prices","Quotes"],
+    ["set","Grid!B1","Quotes"],
+    ["name","Prices","=Grid!$A$1"],
+    ["set","Grid!B1","Prices"],
+    ["calculate-rebuild"]
+  ]
+}

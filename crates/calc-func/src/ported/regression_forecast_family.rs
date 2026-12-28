@@ -2,6 +2,7 @@
 //! functions/regression_forecast_family.rs (6fca3518) with its reference resolution removed: the
 //! statistics family reads a reference argument into an array before the call.
 
+use calc_value::SameBits as _;
 use crate::ported::excel_numeric;
 // Both the fit and its statistics store each product and quotient, flushing
 // subnormals. Differences (centred response, intercept and SSreg) can retain
@@ -1231,7 +1232,7 @@ pub(crate) fn fifteen_digits(value: f64) -> Option<f64> {
     let (digits, power) = text.split_once('e')?;
     let whole: f64 = digits.replace('.', "").parse().ok()?;
     let power = power.parse::<i32>().ok()? - 14;
-    let ten = |power: i32| 10f64.powi(power);
+    let ten = |power: i32| 10f64.whole_power(power);
     match power {
         0 => Some(whole),
         // The powers of ten that are exact.

@@ -2706,12 +2706,31 @@ impl HostSession {
             SkinIntent::CalculateRange { areas } if self.divides_array(&areas) => {
                 Err(IntentError::Workbook("You can't calculate part of an array".into()))
             }
-            SkinIntent::CalculateRange { areas } => self.request_calculation(
-                calc_engine::CalcScope::Range(areas),
-                calc_engine::EvalSelection::ForceAll,
-                false,
-                &mut receipt,
-            ),
+            // Under automatic calculation nothing of the range waits, and Excel does what F9 does: the volatile formulas
+            // and the circles of the whole workbook go on, wherever the range lies, and its other formulas do not run
+            // (Excel 16.0.20729, engine case circle-automatic, and a RAND outside the range drew anew; 16.0.20527, probe P02,
+            // `auto-range` and `auto-rowmajor`).
+            SkinIntent::CalculateRange { areas }
+                if self.host.calc_mode() != CalcMode::Manual
+                    && areas.iter().all(|area| self.host.model.sheet_by_id(area.sheet()).is_some())
+                    && !areas.is_empty() =>
+            {
+                self.request_calculation(
+                    calc_engine::CalcScope::Workbook,
+                    calc_engine::EvalSelection::DirtyAndVolatile,
+                    false,
+                    &mut receipt,
+                )
+            }
+            SkinIntent::CalculateRange { areas } => match self.outside_what_if_tables(&areas) {
+                rest if rest.is_empty() && !areas.is_empty() => Ok(()),
+                areas => self.request_calculation(
+                    calc_engine::CalcScope::Range(areas),
+                    calc_engine::EvalSelection::ForceAll,
+                    false,
+                    &mut receipt,
+                ),
+            },
             SkinIntent::Calculate { scope, selection } => {
                 self.request_calculation(scope, selection, false, &mut receipt)
             }
@@ -2852,7 +2871,7 @@ impl HostSession {
 
     /// Whether `areas` hold some cells of an array formula entered over a range and not others. Excel refuses the
     /// calculation of the range then, and calculates none of it (engine case legacy-arrays, state 11; dc-kr876).
-    fn divides_array(&self, areas: &[GridArea]) -> bool {
+    pub(crate) fn divides_array(&self, areas: &[GridArea]) -> bool {
         let holds = |at| areas.iter().any(|area| area.contains(at));
         let meets = |a: GridArea, b: GridArea| {
             let (from, to, first, last) = (a.first(), a.last(), b.first(), b.last());
@@ -2869,6 +2888,16 @@ impl HostSession {
                     (area.first().column()..=area.last().column())
                         .all(|column| holds(CellKey::new(area.sheet(), row, column).expect("a cell of the array")))
                 })
+        })
+    }
+
+    /// `areas` without the cells that what-if tables fill: Range.Calculate leaves those as they are, and the
+    /// next calculation of the sheet or the workbook works them out (Excel 16.0.20729, engine cases
+    /// creator-trial-one-cell, -one-output, -only-results, -two-models and -header).
+    pub(crate) fn outside_what_if_tables(&self, areas: &[GridArea]) -> Vec<GridArea> {
+        let tables = self.host.model.definitions().data_tables();
+        tables.iter().fold(areas.to_vec(), |rest, table| {
+            rest.into_iter().flat_map(|area| area.subtract(table.area())).collect()
         })
     }
 

@@ -19,6 +19,7 @@ use calcvba_com::platform::portable::{PortableDispatch, PortableObjectFactory};
 use calcvba_host_api::object::{DynamicMemberCall, DynamicMemberKind, HostObjectServices};
 use calcvba_host_api::{HostObject, InterfaceId, TypedContext, TypedFault};
 use calcvba_runtime::{ObjectRefExt, Variant};
+use calc_func::value::SheetId;
 use calc_object_model::{InvokeKind, Member, ObjectKey, ReportItem};
 use std::{
     cell::{Cell, RefCell},
@@ -370,11 +371,58 @@ Public Function CalcFormsHostOleMember(ByVal Sheet As String, ByVal Name As Stri
 End Function
 ";
 
-/// The module that a project with controls on its sheets has beside them.
-pub fn sheet_controls_module(sheets: &[SheetControls]) -> ProjectModule {
-    let unit = sheet::sheet_controls_module(sheets);
+/// The class whose objects hold the controls that a macro puts on sheets it made: their own modules come only when the
+/// project starts anew.
+const NEW_SHEETS_CLASS: &str = "CalcFormsNewSheets";
+const TAKE_NEW_SHEET: &str = "CalcFormsHostTakeSheet";
+const NEW_SHEETS_SOURCE: &str = "\
+Public Function CalcFormsHostNewSheet(ByVal Sheet As String, Optional ByVal Own As Object = Nothing) As CalcFormsNewSheets
+    Static Made As Collection
+    Dim One As CalcFormsNewSheets
+    If Made Is Nothing Then Set Made = New Collection
+    If Not Own Is Nothing Then
+        Set One = New CalcFormsNewSheets
+        Set One.CalcFormsHostSheet = Own
+        Made.Add One, Sheet
+    End If
+    Set CalcFormsHostNewSheet = Made(Sheet)
+End Function
+Public Sub CalcFormsHostTakeSheet(ByVal Sheet As String, ByVal Own As Object)
+    CalcFormsHostNewSheet Sheet, Own
+End Sub
+";
+
+/// The class module for the controls on sheets that a macro makes: what a sheet's own module gets, for the sheet it is told.
+pub fn new_sheets_module() -> Result<ProjectModule, String> {
+    let controls = SheetControls { module: NEW_SHEETS_CLASS.into(), controls: Vec::new() };
+    let source = compose_sheet("Option Explicit\n", &controls)?
+        .replace("Me.Range(", "CalcFormsHostSheet.Range(")
+        .replace("Me.OLEObjects(", "CalcFormsHostSheet.OLEObjects(");
+    let (options, rest) = source.split_at(declarations_start(&source));
+    let mut source = options.to_owned();
+    push_own_line(&mut source, "Public CalcFormsHostSheet As Object");
+    source.push_str(rest);
+    Ok(ProjectModule { name: NEW_SHEETS_CLASS.into(), source, kind: ModuleKind::Class })
+}
+
+/// The module that a project with controls on its sheets has beside them. One that `adds_controls` also finds those on the
+/// sheets of [`new_sheets_module`].
+pub fn sheet_controls_module(sheets: &[SheetControls], adds_controls: bool) -> ProjectModule {
+    let of = |sheets: &[SheetControls]| sheet::sheet_controls_module(sheets);
+    let mut unit = of(sheets);
     let mut source = String::new();
-    unit.source.lines().chain(OLE_MEMBER_SOURCE.lines()).for_each(|line| push_own_line(&mut source, line));
+    if adds_controls {
+        let new = SheetControls { module: NEW_SHEETS_CLASS.into(), controls: Vec::new() };
+        let all: Vec<_> = sheets.iter().map(|own| SheetControls { module: own.module.clone(), controls: Vec::new() }).chain([new]).collect();
+        // What no sheet's module answers for is on a new sheet. Those are built when a macro makes them.
+        unit.source = of(&all)
+            .source
+            .replace(&format!("    {NEW_SHEETS_CLASS}.{}\n", "CalcFormsHostBuildControls"), "")
+            .replace(&format!("Case LCase$(\"{NEW_SHEETS_CLASS}\"): "), "Case Else: ")
+            .replace(&format!("{NEW_SHEETS_CLASS}."), "CalcFormsHostNewSheet(Sheet).");
+    }
+    let new_sheets = if adds_controls { NEW_SHEETS_SOURCE } else { "" };
+    unit.source.lines().chain(OLE_MEMBER_SOURCE.lines()).chain(new_sheets.lines()).for_each(|line| push_own_line(&mut source, line));
     ProjectModule { name: unit.module_name, source, kind: ModuleKind::Standard }
 }
 
@@ -847,10 +895,46 @@ pub(crate) fn put_ole_cells(space: usize, object: &ObjectKey, member: &str, cell
     }
 }
 
-/// Whether code runs beside the sheet that can take a new control.
-pub(crate) fn takes_controls(space: usize, sheet: &ObjectKey) -> bool {
-    control_sheet(space, sheet).is_some_and(|(session, _)| {
-        session.procedures().any(|found| found.module == sheet::SHEET_CONTROLS_MODULE && found.name == sheet::ADD_SHEET_CONTROL)
+/// Whether code runs beside the sheet that can have controls.
+pub(crate) fn has_controls(space: usize, sheet: &ObjectKey) -> bool {
+    control_sheet(space, sheet).is_some()
+}
+
+/// Whether code runs beside the sheet that can take a new control. A sheet that a macro made since the project started is
+/// told to the project by `own`, the sheet as an object.
+pub(crate) fn takes_controls(space: usize, sheet: &ObjectKey, own: impl FnOnce() -> Option<Variant>) -> bool {
+    let has = |session: &calcvba_host::OwnedSession, procedure: &str| {
+        session.procedures().any(|found| found.module == sheet::SHEET_CONTROLS_MODULE && found.name == procedure)
+    };
+    if let Some((session, _)) = control_sheet(space, sheet) {
+        return has(&session, sheet::ADD_SHEET_CONTROL);
+    }
+    let ObjectKey::Worksheet { workbook, .. } = sheet else { return false };
+    let beside = SHEETS.with_borrow(|sheets| {
+        let of = |other: &ObjectKey| matches!(other, ObjectKey::Worksheet { workbook: other, .. } if other == workbook);
+        sheets.iter().rev().filter(|other| other.space == space && of(&other.sheet)).find_map(|other| other.session.upgrade())
+    });
+    let Some(session) = beside.filter(|session| has(session, TAKE_NEW_SHEET)) else { return false };
+    let Some(own) = own() else { return false };
+    static TAKEN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let module = format!("{NEW_SHEETS_CLASS} {}", TAKEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    let args = [Variant::from_string(module.as_str()), own];
+    let taken = matches!(call_procedure(&session, sheet::SHEET_CONTROLS_MODULE, TAKE_NEW_SHEET, &args), Some(Ok(_)));
+    if taken {
+        attach_sheet(Rc::downgrade(&session), &module, space, sheet.clone());
+    }
+    taken
+}
+
+/// The sheets that macros of the project made and put controls on, with the names that [`sheet_states`] knows them by.
+pub(crate) fn new_control_sheets(session: Weak<calcvba_host::OwnedSession>) -> Vec<(SheetId, String)> {
+    SHEETS.with_borrow(|sheets| {
+        let own = sheets.iter().filter(|own| own.session.ptr_eq(&session) && own.module.starts_with(NEW_SHEETS_CLASS));
+        own.filter_map(|own| match own.sheet {
+            ObjectKey::Worksheet { sheet, .. } => Some((sheet, own.module.clone())),
+            _ => None,
+        })
+        .collect()
     })
 }
 

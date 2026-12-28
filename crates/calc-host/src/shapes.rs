@@ -1094,6 +1094,18 @@ impl HostState {
         (x, y)
     }
 
+    /// Where a form control of the sheet is now, in points.
+    pub fn control_rectangle(&self, sheet: SheetId, control: &calc_doc_model::FormControl) -> (f64, f64, f64, f64) {
+        let anchor = self.current_anchor(sheet, &control.anchor, control.edit_as.as_deref(), false);
+        self.anchor_rectangle(sheet, anchor.as_ref().unwrap_or(&control.anchor))
+    }
+
+    /// The anchor that this session's inserted and deleted rows and columns move to `anchor`; `None` where a corner lies in
+    /// inserted cells.
+    pub(crate) fn stored_anchor(&self, sheet: SheetId, anchor: &ChartAnchor, edit_as: Option<&str>) -> Option<ChartAnchor> {
+        Frame::new(self, sheet).map_anchor(anchor, edit_as, true)
+    }
+
     /// Return the anchor rectangle as left, top, width and height in points.
     ///
     /// Cell-based anchors use the sheet’s current column widths and row heights.
@@ -1171,10 +1183,30 @@ impl HostState {
         })
     }
 
+    /// Whether `shape` is one of the file, and neither code nor the rows and columns down to it changed its place since.
+    fn stands_as_in_the_file(&self, sheet: SheetId, shape: &Shape) -> bool {
+        if shape.made || self.axis_edits.iter().any(|edit| edit.sheet() == sheet) {
+            return false;
+        }
+        let file = self.loaded().model().definitions();
+        let (ChartAnchor::TwoCell { from: last, .. } | ChartAnchor::OneCell { from: last, .. }) = &shape.anchor else { return true };
+        let last = if let ChartAnchor::TwoCell { to, .. } = &shape.anchor { to } else { last };
+        let (now, then) = (self.model().definitions().axis_layouts(), file.axis_layouts());
+        let same_cells = |axis, last: u32| {
+            let upto = |(index, _): &(u32, calc_doc_model::AxisFormat)| *index <= last + 1;
+            now.bands(sheet, axis).take_while(upto).eq(then.bands(sheet, axis).take_while(upto))
+        };
+        file.shapes(sheet).iter().any(|own| own.id == shape.id && own.anchor == shape.anchor)
+            && now.default_row_height(sheet) == then.default_row_height(sheet)
+            && now.default_column_width(sheet) == then.default_column_width(sheet)
+            && same_cells(calc_doc_model::Axis::Rows, last.row)
+            && same_cells(calc_doc_model::Axis::Columns, last.column)
+    }
+
     /// Return the shape rectangle as left, top, width and height in points.
     ///
-    /// Cell-based shapes use their stored transform. Absolute shapes use their anchor, and so does a shape of this session
-    /// that has moved with its cells.
+    /// Cell-based shapes use their stored transform as long as it says the same place as their cells. Absolute shapes use
+    /// their anchor.
     pub fn shape_rectangle(&self, sheet: SheetId, shape: &Shape) -> (f64, f64, f64, f64) {
         match shape.anchor {
             ChartAnchor::TwoCell { .. } | ChartAnchor::OneCell { .. } => {
@@ -1184,12 +1216,16 @@ impl HostState {
                     shape.extent.0 as f64 / EMU_PER_POINT,
                     shape.extent.1 as f64 / EMU_PER_POINT,
                 );
-                let on_cells = self.anchor_rectangle(sheet, &shape.anchor);
+                let now = if shape.made { None } else { self.current_anchor(sheet, &shape.anchor, shape.edit_as.as_deref(), false) };
+                let on_cells = self.anchor_rectangle(sheet, now.as_ref().unwrap_or(&shape.anchor));
                 let on_cells = if quarter(shape.rotation) { swapped(on_cells) } else { on_cells };
-                let same = |a: f64, b: f64| (a - b).abs() < 0.01;
-                // The picture of an ActiveX control states no transform.
-                if !shape.made && shape.extent != (0, 0)
-                    || same(stated.0, on_cells.0) && same(stated.1, on_cells.1) && same(stated.2, on_cells.2) && same(stated.3, on_cells.3)
+                // A file's transform can differ from its cells by what this screen makes of the widths. Further off it is
+                // from before rows or columns went in above: Excel goes by the cells.
+                let of_file = self.stands_as_in_the_file(sheet, shape);
+                let (down, across) = if of_file { (1.5, 0.03) } else { (0.01, 0.0) };
+                let near = |a: f64, b: f64, share: f64| (a - b).abs() < down + share * b.abs();
+                if near(stated.0, on_cells.0, across) && near(stated.2, on_cells.2, across)
+                    && near(stated.1, on_cells.1, 0.0) && near(stated.3, on_cells.3, 0.0)
                 {
                     stated
                 } else {
@@ -1242,7 +1278,7 @@ fn site_point(shape: &Shape, rect: (f64, f64, f64, f64), site: u32) -> Option<(f
     let (l, t, w, h) = rect;
     let (cx, cy) = (l + w / 2.0, t + h / 2.0);
     let (x, y) = (l + fx * w - cx, t + fy * h - cy);
-    let (sin, cos) = (shape.rotation as f64 / 60_000.0).to_radians().sin_cos();
+    let (sin, cos) = libm::sincos((shape.rotation as f64 / 60_000.0).to_radians());
     Some((cx + x * cos - y * sin, cy + x * sin + y * cos))
 }
 
@@ -1312,7 +1348,7 @@ fn reroute_connectors(
 
 /// `v` turned clockwise (on the page, y down) by `rotation` 60,000ths of a degree.
 fn turned(v: (f64, f64), rotation: i64) -> (f64, f64) {
-    let (sin, cos) = (rotation as f64 / 60_000.0).to_radians().sin_cos();
+    let (sin, cos) = libm::sincos((rotation as f64 / 60_000.0).to_radians());
     (v.0 * cos - v.1 * sin, v.0 * sin + v.1 * cos)
 }
 
@@ -2464,7 +2500,7 @@ pub(crate) fn changed(
             let mut best: Option<(f64, ShapeConnection, ShapeConnection)> = None;
             for (one, start) in &from {
                 for (other, end) in &to {
-                    let far = (start.0 - end.0).hypot(start.1 - end.1);
+                    let far = libm::hypot(start.0 - end.0, start.1 - end.1);
                     if best.as_ref().is_none_or(|(least, ..)| far < least - 1e-6) {
                         best = Some((far, *one, *other));
                     }
@@ -2996,6 +3032,20 @@ pub(crate) fn kept_sizes(host: &HostState, sheet: SheetId, edits: &[CellEdit]) -
         if charts_any && host.loaded().check_chart_set(sheet, &charts).is_ok() {
             out.push(CellEdit::Charts { sheet, charts });
         }
+    }
+    let mut controls = host.model().definitions().controls(sheet).to_vec();
+    let mut moved = false;
+    for control in &mut controls {
+        let edit_as = control.edit_as.clone();
+        if let Some(kept) = frame.map_anchor(&control.anchor, edit_as.as_deref(), false).and_then(|now| keep(&now, edit_as.as_deref()))
+            && let Some(stored) = frame.map_anchor(&kept, edit_as.as_deref(), true)
+        {
+            control.anchor = stored;
+            moved = true;
+        }
+    }
+    if moved {
+        out.push(CellEdit::Controls { sheet, controls });
     }
     out
 }

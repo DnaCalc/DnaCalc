@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "other-pf-index-left",
+  "shape": [
+    "pf"
+  ],
+  "source": {
+    "author": "formulas issue tracker",
+    "url": "https://github.com/vinci1it2000/formulas/issues/182",
+    "section": "formulas #182",
+    "statement": "An INDEX reference on the left of the colon can start the range at the wrong cell."
+  },
+  "description": "Slide the starting column past the other endpoint. Compare reversed endpoints, width and an explicit row argument.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "B1": 2,
+          "C1": 4,
+          "D1": 8,
+          "E1": 16,
+          "A3": 2,
+          "B3": "=SUM(INDEX(A1:E1,,A3):D1)",
+          "C3": "=SUM(D1:INDEX(A1:E1,1,A3))",
+          "D3": "=COLUMNS(INDEX(A1:E1,,A3):D1)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A3",4],
+    ["set","Grid!A3",5],
+    ["set","Grid!C1",32],
+    ["set","Grid!A3",1],
+    ["set","Grid!A3",0],
+    ["calculate-rebuild"]
+  ]
+}
