@@ -1712,6 +1712,7 @@ fn begin_with_scope(
         && !inputs.definitions().iteration().enabled()
         && !state.tables_deferred;
     let demanded = if alone { Default::default() } else { state.contract.demanded.clone() };
+    let changed = state.table_waits.in_question().then(|| state.pending.clone());
     let mut unbound: Vec<(NodeId, CellKey, Option<&FormulaText>)> = Vec::new();
     for &node in &state.pending {
         #[cfg(feature = "growth-counts")]
@@ -1832,6 +1833,11 @@ fn begin_with_scope(
             state.pending.extend(affected);
         }
     }
+    let renewed = selection.forces_all() && scope == CalcScope::Workbook
+        || state.published_mode.as_ref().is_some_and(|published| *published != mode);
+    if let Some(changed) = &changed {
+        crate::table_waits::settle(state, inputs, changed, renewed);
+    }
     // Where nothing but the edits is due, they reach what they reached before while no formula changed.
     let edits_alone = !alone
         && !everything
@@ -1839,6 +1845,7 @@ fn begin_with_scope(
         && volatile_roots.is_empty()
         && state.cycle_members.is_empty()
         && !state.tables_deferred
+        && !state.table_waits.any()
         && force_roots.is_empty();
     let kept = edits_alone.then(|| state.readers_cache.route(state, inputs, &state.pending)).flatten().filter(|kept| {
         kept.order.iter().filter(|node| state.contract.demanded.contains(**node)).count() == state.contract.demanded.len()
@@ -1904,6 +1911,9 @@ fn begin_with_scope(
         }
     };
     roots.extend(force_roots);
+    if state.table_waits.any() {
+        roots.retain(|node| !state.table_waits.keeps(*node));
+    }
     let cone_reach = |node: NodeId, reader: NodeId| {
         !volatile_cone.contains(&node) || !reads_unread_only(state, inputs, node, reader)
     };
@@ -4017,6 +4027,11 @@ pub fn finish(
         state.cycle_members.extend(work.cyclic);
     }
     update_circular_reported(state, &was_circular, &work.kept);
+    state.table_waits.calculated(|node: NodeId| published.get(node.slot()).is_some());
+    // A narrower command, as the entry of one formula, leaves tables that are still to be calculated.
+    if matches!(work.admission.scope, CalcScope::Workbook) {
+        crate::table_waits::watch(state, inputs);
+    }
     // One pass over a range says nothing about how the workbook's cycles were calculated.
     if work.admission.selection != EvalSelection::SinglePass {
         state.last_calculation_iterated = work.iteration.enabled();
@@ -4357,14 +4372,15 @@ fn bind_table_cell(state: &mut EngineState, inputs: &ModelRoot, node: NodeId, at
         .data_table_containing(at)
         .expect("a table cell lies in a table");
     let mut prerequisites = Vec::new();
-    if let Some((formula, pairs)) = table.what_if(at).filter(|_| table.deleted() == [false; 2]) {
-        let mut cells = vec![formula];
-        for (input, from) in pairs {
-            cells.push(input);
-            cells.push(from);
-        }
-        for cell in cells {
-            let prerequisite = Prerequisite::Cell(cell);
+    if let Some((_, pairs)) = table.what_if(at).filter(|_| table.deleted() == [false; 2]) {
+        // The input cell is no precedent of the table to Excel, and a change of one formula calculates the whole
+        // table again (Excel 16.0.20729, engine cases trialdue-unread and other-trialform-control).
+        prerequisites.extend(crate::table_waits::formulas(&table).map(|area| match area.cell_count() {
+            1 => Prerequisite::Cell(area.first()),
+            _ => Prerequisite::Area(area),
+        }));
+        for (_, from) in pairs {
+            let prerequisite = Prerequisite::Cell(from);
             if !prerequisites.contains(&prerequisite) {
                 prerequisites.push(prerequisite);
             }
@@ -4562,8 +4578,8 @@ fn readers_into(
     state
         .index
         .dependents_of_cell(inputs, live_anchor(state, node), out);
-    if state.tables_deferred {
-        out.retain(|reader| !crate::data_table::is_table_cell(inputs, live_anchor(state, *reader)));
+    if state.tables_deferred || state.table_waits.any() {
+        out.retain(|reader| !state.table_cell_waits(inputs, *reader, live_anchor(state, *reader)));
     }
     out.sort_unstable();
     out.dedup();
@@ -4606,10 +4622,8 @@ fn grouped_readers_into(
     }
     direct.retain(|reader| *reader != node);
     state.index.cell_dependents(anchor, direct);
-    if state.tables_deferred {
-        direct.retain(|reader| {
-            !crate::data_table::is_table_cell(inputs, live_anchor(state, *reader))
-        });
+    if state.tables_deferred || state.table_waits.any() {
+        direct.retain(|reader| !state.table_cell_waits(inputs, *reader, live_anchor(state, *reader)));
     }
     direct.sort_unstable();
     direct.dedup();
@@ -4641,8 +4655,8 @@ fn group_readers_into(
 ) {
     out.clear();
     state.index.group_readers(group, out);
-    if state.tables_deferred {
-        out.retain(|reader| !crate::data_table::is_table_cell(inputs, live_anchor(state, *reader)));
+    if state.tables_deferred || state.table_waits.any() {
+        out.retain(|reader| !state.table_cell_waits(inputs, *reader, live_anchor(state, *reader)));
     }
     out.sort_unstable();
     out.dedup();
@@ -4883,7 +4897,7 @@ impl Reached {
 /// spill into waits until nothing else is left (dc-h25d7.8): of the areas southeast of their
 /// anchors only those inside no other are looked through, where a closure with its edges looks
 /// through the readers below and beside every one of them.
-fn reached(
+pub(crate) fn reached(
     state: &EngineState,
     inputs: &ModelRoot,
     roots: &BTreeSet<NodeId>,
@@ -4907,8 +4921,8 @@ fn reached(
     let mut looked: Vec<CellKey> = Vec::new();
     let (mut found, mut keys) = (Vec::new(), Vec::new());
     let table_cell = |reader: NodeId| {
-        state.tables_deferred
-            && crate::data_table::is_table_cell(inputs, live_anchor(state, reader))
+        (state.tables_deferred || state.table_waits.any())
+            && state.table_cell_waits(inputs, reader, live_anchor(state, reader))
     };
     loop {
         found.clear();
@@ -5116,6 +5130,8 @@ pub(crate) struct ReadersKey {
     definitions: Arc<calc_doc_model::Definitions>,
     sheets: Vec<calc_value::SheetId>,
     tables_deferred: bool,
+    /// Counts the changes to which tables keep their values.
+    table_waits: u64,
 }
 
 impl ReadersKey {
@@ -5126,6 +5142,7 @@ impl ReadersKey {
             definitions: Arc::clone(inputs.definitions()),
             sheets: inputs.sheets().iter().map(|sheet| sheet.id()).collect(),
             tables_deferred: state.tables_deferred,
+            table_waits: state.table_waits.epoch(),
             anchor_epoch: state.anchor_epoch,
         }
     }
@@ -5139,6 +5156,7 @@ impl PartialEq for ReadersKey {
             && Arc::ptr_eq(&self.definitions, &other.definitions)
             && self.sheets == other.sheets
             && self.tables_deferred == other.tables_deferred
+            && self.table_waits == other.table_waits
     }
 }
 
@@ -9763,6 +9781,7 @@ fn evaluate_unstamped(
                 formula,
                 shared.table_sets,
                 &|at, value| shared.round_cell_result(at, value),
+                (shared.random_seed, calculation.tick().get()),
                 Some((&calculation, &mut *observer)),
             );
             if local.kept_read.get() {

@@ -21,6 +21,7 @@
 
 use crate::graph::Prerequisite;
 use crate::read::{ObservedEvaluation, ReadObserver, RecalcView, SnapshotCatalog, WorkbookReader};
+use crate::random::RandomStream;
 use crate::recalc::{ReadersKey, dirty_closure, live_anchor};
 use crate::result::{Calculation, NotModeled};
 use crate::spill::SpillOutcome;
@@ -29,13 +30,13 @@ use calc_doc_model::{CellInput, DataTable, DataTableInputs, ModelRoot};
 use calc_fml::reference::{CellRun, ReferenceReader, SpillExtent};
 use calc_fml::{
     EvalFault, EvalFrame, EvalScratch, EvaluationObserver, EvaluationReport,
-    FormulaEvaluationContext, FormulaInstance, evaluate,
+    FormulaEvaluationContext, FormulaInstance, RandomSource, evaluate,
 };
 use calc_value::{CalcValue, CellKey, GridArea, NodeId, NumericMode};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 /// A refusal of a data table cell, owned by L3.
 pub(crate) fn refusal(construct: &'static str) -> NotModeled {
@@ -62,8 +63,8 @@ pub(crate) enum TableOutcome {
     },
 }
 
-/// The formulas that read one of a set of input cells, directly or through others, by their cells
-/// in row-major order within each sheet.
+/// The formulas that read one of a set of input cells or a random number, directly or through others, by their
+/// cells in row-major order within each sheet.
 #[derive(Debug, Default)]
 struct Affected {
     cells: Vec<(CellKey, NodeId)>,
@@ -77,8 +78,9 @@ impl Affected {
         inputs: &ModelRoot,
         overridden: impl Iterator<Item = &'a CellKey> + Clone,
         found: &BTreeMap<NodeId, Vec<Prerequisite>>,
+        draws: &BTreeSet<NodeId>,
     ) -> Affected {
-        let mut roots = BTreeSet::new();
+        let mut roots = draws.clone();
         for input in overridden.clone() {
             state.index.dependents_of_cell(inputs, *input, &mut roots);
         }
@@ -176,6 +178,9 @@ pub(crate) struct AffectedSets {
     found: BTreeMap<NodeId, Vec<Prerequisite>>,
     /// The formulas put in `found`, in that order, a formula again when its reads changed.
     order: Vec<NodeId>,
+    /// The formulas that draw random numbers: each cell of a table has them drawn anew, also those that read no input
+    /// cell (Excel 16.0.20729, engine questions trialstale-draws, sheet Through).
+    draws: OnceLock<BTreeSet<NodeId>>,
 }
 
 #[derive(Debug, Default)]
@@ -225,6 +230,13 @@ impl AffectedSets {
         overrides: &BTreeMap<CellKey, CalcValue>,
     ) -> Arc<Affected> {
         let key = ReadersKey::of(state, inputs);
+        let draws = self.draws.get_or_init(|| {
+            let draws = |node: &NodeId| match state.bindings.get(node) {
+                Some(Binding::Placed(instance, _)) => instance.plan().draws(),
+                _ => false,
+            };
+            state.volatile.iter().copied().filter(draws).collect()
+        });
         // A panic while a set is worked out leaves the sets held before it, which stand.
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         if held.key.as_ref() != Some(&key) {
@@ -247,7 +259,7 @@ impl AffectedSets {
         {
             return Arc::clone(set);
         }
-        let set = Arc::new(Affected::of(state, inputs, overrides.keys(), &self.found));
+        let set = Arc::new(Affected::of(state, inputs, overrides.keys(), &self.found, draws));
         held.sets
             .push((overrides.keys().copied().collect(), Arc::clone(&set)));
         held.trim(Self::MEMBERS);
@@ -270,6 +282,7 @@ pub(crate) fn evaluate_cell(
     at: CellKey,
     sets: &AffectedSets,
     round: &dyn Fn(CellKey, CalcValue) -> Result<CalcValue, NotModeled>,
+    (seed, tick): (u64, u64),
     observe: Option<(&Calculation, &mut dyn ReadObserver)>,
 ) -> TableOutcome {
     let Some((formula, pairs)) = table.what_if(at) else {
@@ -295,6 +308,9 @@ pub(crate) fn evaluate_cell(
     }
     let uncomputed = Cell::new(None);
     let external = Cell::new(false);
+    // Each cell of the table draws numbers of its own, and each formula in it once (Excel 16.0.20729, engine questions
+    // trialstale-draws: `=B1+RAND()` differs from the table's cells below it, which differ at every calculation).
+    let seed = RandomStream::new(seed, tick, at).next_unit().to_bits();
     let under = |overrides: BTreeMap<CellKey, CalcValue>, observe| WhatIf {
         state,
         inputs,
@@ -305,6 +321,7 @@ pub(crate) fn evaluate_cell(
         affected: if overrides.is_empty() { Arc::default() } else { sets.get(state, inputs, &overrides) },
         overrides,
         round,
+        draws: Some((seed, tick)),
         memo: RefCell::new(BTreeMap::new()),
         depth: Cell::new(0),
         deeper: Cell::new(None),
@@ -409,6 +426,7 @@ pub(crate) fn value_with(
         affected: Arc::default(),
         overrides,
         round: &|_, value| Ok(value),
+        draws: None,
         memo: RefCell::default(),
         depth: Cell::new(0),
         deeper: Cell::new(None),
@@ -448,6 +466,8 @@ struct WhatIf<'a> {
     affected: Arc<Affected>,
     /// What a cell holds of a value it is given: under precision as displayed, the number it shows.
     round: &'a dyn Fn(CellKey, CalcValue) -> Result<CalcValue, NotModeled>,
+    /// The seed and the calculation RAND and its like draw from; without them they are refused.
+    draws: Option<(u64, u64)>,
     /// What each affected formula gives under the substitution: `None` while it is being evaluated.
     memo: RefCell<BTreeMap<NodeId, Option<Result<SpillOutcome, NotModeled>>>>,
     /// The affected formulas being evaluated, each read by the one before it.
@@ -667,7 +687,11 @@ impl WhatIf<'_> {
                 ArrayRole::LegacyFill(area) => services = services.filling(area.row_count(), area.column_count()),
                 ArrayRole::Cell | ArrayRole::Spill => {}
             }
-            // Scenario draw identity awaits P04/P15. A random kernel remains a typed refusal.
+            let mut random =
+                self.draws.map(|(seed, tick)| RandomStream::new(seed, tick, live_anchor(self.state, node)));
+            if let Some(random) = &mut random {
+                services = services.with_random(random);
+            }
             if let Some(instrument) = instrument.as_mut() {
                 services = services.observed_by(instrument);
             }
