@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **721 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **725 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,11 +26,11 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 721 or select a group](#run-from-the-repository-root).
+[Run all 725 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
-This snapshot covers all 875 workbooks on 29 December 2026. Only the cases under "Open", two `fuzz-*` cases, three cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`, `outside-countblank`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
+This snapshot covers all 882 workbooks on 29 December 2026. Only the cases under "Open", two `fuzz-*` cases, three cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`, `outside-countblank`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -77,6 +77,28 @@ This snapshot covers all 875 workbooks on 29 December 2026. Only the cases under
 | A what-if table whose blank row value frees the cell an array waits for | Excel keeps what the array showed in that trial after the table is done, so an array that is blocked shows its first value and no `#SPILL!`. DNA Calc shows `#SPILL!`. | `trialmeet-blocker` |
 
 ## Further experiments
+
+### Two formulas that Excel reports as identical can fill differently
+
+The [DNA Calc reference rules](https://github.com/DnaCalc/DnaCalc/blob/35fcccdf919f0e8f5367811c674ebdfafa8f3922/crates/calc-fml/src/reference/transform.rs#L1374-L1388) distinguish a copy from a sort at the sheet edge. We tried filling from an explicit range that spans every row or column. Both engines agree on the filled values. The difference appears in worksheet formulas that read the source text.
+
+- In [reenter](other-copyedge-reenter/scenario.json), step 1 assigns `=ROWS(A1:A1048576)` to C3. Both engines return 1,048,576. Excel's `FORMULATEXT(C3)` gives `=ROWS(A:A)` and its length is 10 (`n:4024000000000000`). DNA Calc keeps the explicit endpoints and returns length 18 (`n:4032000000000000`). Filling down gives `#REF!` in both engines.
+- At step 3, enter exactly the shorthand Excel just reported. Both text readers now agree. Filling down gives 1,048,576. Restoring the original input reproduces the difference and the next fill gives `#REF!` again. The text difference survives full calculation and rebuild.
+- In [opened](other-copyedge-opened/scenario.json), Excel saves the original explicit input as `ROWS(A:A)` in the worksheet XML. After reopening, both engines fill down successfully. Fixing only the last row also gives agreement, with 1,048,575 rows in the filled range.
+- The same distinction applies across a row. Excel reports `=COLUMNS(1:1)` with length 13, while DNA Calc reports `=COLUMNS(A1:XFD1)` with length 17.
+
+```powershell
+cargo xtask scenario --case other-copyedge-fixed --case other-copyedge-opened --case other-copyedge-reenter --case other-copyedge-width --out target/copy-edge
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `35fcccdf919f` were compared across 4 workbooks and 23 states. Of 82 formula readings, 62 matched and 20 differed. A fresh Excel session reproduced all 23 states in 4 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [DNA Calc / Relative references in copies and sorts](https://github.com/DnaCalc/DnaCalc/blob/35fcccdf919f0e8f5367811c674ebdfafa8f3922/crates/calc-fml/src/reference/transform.rs#L1374-L1388) | [other-copyedge-fixed](other-copyedge-fixed/scenario.json) | Anchor only the last row. Check the text and row count after filling down. | 0 | 0 |
+| [DNA Calc / Relative references in copies and sorts](https://github.com/DnaCalc/DnaCalc/blob/35fcccdf919f0e8f5367811c674ebdfafa8f3922/crates/calc-fml/src/reference/transform.rs#L1374-L1388) | [other-copyedge-opened](other-copyedge-opened/scenario.json) | Enter the same formula before saving the workbook. Reopen it and fill down. | 0 | 0 |
+| [DNA Calc / Relative references in copies and sorts](https://github.com/DnaCalc/DnaCalc/blob/35fcccdf919f0e8f5367811c674ebdfafa8f3922/crates/calc-fml/src/reference/transform.rs#L1374-L1388) | [other-copyedge-reenter](other-copyedge-reenter/scenario.json) | Fill down, re-enter the displayed shorthand and fill again. Restore the explicit endpoints and repeat. | 12 | 0 |
+| [DNA Calc / Relative references in copies and sorts](https://github.com/DnaCalc/DnaCalc/blob/35fcccdf919f0e8f5367811c674ebdfafa8f3922/crates/calc-fml/src/reference/transform.rs#L1374-L1388) | [other-copyedge-width](other-copyedge-width/scenario.json) | Enter both endpoints of a full row and fill right. Read the formula and its length. | 8 | 0 |
 
 ### Sorting a formula can shorten its range at the edge of a sheet
 
@@ -1581,13 +1603,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 721 cases against saved Excel readings.
+# Replay all 725 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
-# Replay the 151 cases from other implementations and conformance reports.
+# Replay the 155 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 533 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 537 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.
@@ -2130,3 +2152,9 @@ An independent review of the engine asked these. Excel's COUNTBLANK over blank r
 | [trialmeet-grows](trialmeet-grows/scenario.json) | In a trial with a blank the array fills the input cell, and with a number there it is `#SPILL!`. |
 | [trialmeet-blocker](trialmeet-blocker/scenario.json), [trialmeet-boxed](trialmeet-boxed/scenario.json), [trialmeet-subtotals](trialmeet-subtotals/scenario.json), [trialmeet-two-spills](trialmeet-two-spills/scenario.json) | Each asks for a trial and then enters the same value. |
 | [twospills-open](twospills-open/scenario.json), [twospills-open-turned](twospills-open-turned/scenario.json), [twospills-down-last](twospills-down-last/scenario.json), [twospills-right-last](twospills-right-last/scenario.json), [twospills-readers](twospills-readers/scenario.json), [twospills-far](twospills-far/scenario.json) | Which of two arrays gets a cell that both want, with other histories and places. |
+| [trialmeet-clear](trialmeet-clear/scenario.json) | Cells in an array's way are cleared and filled again, and a value takes the place of the array's formula. |
+| [trialmeet-computed-automatic](trialmeet-computed-automatic/scenario.json), [trialmeet-computed-manual](trialmeet-computed-manual/scenario.json) | A formula that finds a table's cell through INDIRECT, only after another input changed, has the table's new value. |
+| [trialmeet-faces](trialmeet-faces/scenario.json) | A LAMBDA value shows as `#CALC!` in a table's cell too, and an array in one cell shows its first value. |
+| [trialmeet-precision](trialmeet-precision/scenario.json) | Under precision as displayed 2.34 entered in a cell with the format `0.0` is 2.3. The table's own value 1.27 for that cell stays 1.27. |
+| [trialmeet-waiting](trialmeet-waiting/scenario.json) | Under manual calculation Range.Calculate on the table leaves it as it is. The next calculation gives each trial the new values, also of a formula that only one trial reads. |
+| [sortrefs-mixed](sortrefs-mixed/scenario.json) | Ranges with a fixed end, whole rows, several columns and ends in the other order are shortened by a sort past the edge. The same formulas copied there are `#REF!`. |
