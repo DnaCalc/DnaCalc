@@ -23,6 +23,7 @@ pub mod dock;
 #[cfg(target_arch = "wasm32")]
 mod extension;
 pub mod files;
+pub mod workshop;
 pub mod fill_lists;
 pub mod excel_version;
 pub mod processor;

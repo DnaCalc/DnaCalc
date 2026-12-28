@@ -90,13 +90,10 @@ dnacalc run book.xlsm --macro Module1.Report --macro-level guarded
 DNA Calc has no code editor of its own, where Excel has its Visual Basic window. **Alt+F11**, or **Visual Basic** on the **Developer** tab, opens the macros of the workbook in the editor
 you like, and your edits come back into the workbook while it is open. This works in DNA Calc on your computer, not in a browser page.
 
-The first time, DNA Calc asks which program is your editor. If you answer No, it shows the folder with the macros, and you open the files
-yourself. On Windows, DNA Kode opens without a question where it was installed with DNA Calc or stands beside it. DNA Kode needs Microsoft's .NET,
+The first time, DNA Calc opens the [Workshop](workshop.md), a page where you choose the editor. From then on Alt+F11 goes straight there. On
+Windows, DNA Kode opens without a question where it was installed with DNA Calc. DNA Kode needs Microsoft's .NET,
 which DNA Calc doesn't install: if your computer has none that fits, DNA Kode asks before it installs it, and you can choose another editor there
-instead. To choose another editor later, search for the
-command **Choose the code editor for macros**. On Linux programs are often in `/usr/bin`: type the path, such as
-`/usr/bin/code`. An editor that runs in a terminal needs a small script that starts the terminal: choose the
-script.
+instead. To change the editor later, press **Alt+Shift+F11**, or **Workshop** on the **Developer** tab.
 
 The folder has a project file (`.basproj`) and a file for each module.
 
@@ -120,7 +117,7 @@ debugger itself lists under the workbook's project, because the file has extra l
 workbook, debugging starts again: attach your editor again.
 
 You can ask for both when you start the app: `dna-calc --edit-macros --debug-vba --open book.xlsm`. It then prints the folder and opens no
-editor.
+editor. `--editor` with the full path of a program makes Alt+F11 open that one in this run, and changes nothing you chose.
 
 ## Macros that change macros
 

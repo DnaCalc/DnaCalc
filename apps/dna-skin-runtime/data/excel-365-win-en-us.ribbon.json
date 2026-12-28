@@ -1712,6 +1712,11 @@
    "kind": "label",
    "label": "Solid Fill"
   },
+  "dna:workshop": {
+   "kind": "button",
+   "label": "Workshop",
+   "command": "workshop.open"
+  },
   "dna:file.options": {
    "kind": "button",
    "label": "Options",
@@ -5346,6 +5351,7 @@
   "OutlineColorPicker": "shape-outline",
   "VisualBasic": "macro-editor",
   "MacroSecurity": "macro-security",
+  "dna:workshop": "workshop",
   "MacroRelativeReferences": "macro-relative",
   "ControlsGallery": "control-insert",
   "DesignMode": "design-mode",
@@ -7273,7 +7279,20 @@
   {
    "key": "l",
    "ref": "TabDeveloper",
-   "hidden": true
+   "hidden": true,
+   "children": [
+    {
+     "key": "TabDeveloper.GroupCode",
+     "ref": "GroupCode",
+     "children": [
+      {
+       "key": "TabDeveloper.GroupCode.workshop",
+       "ref": "dna:workshop",
+       "keytip": "W"
+      }
+     ]
+    }
+   ]
   },
   {
    "key": "y",

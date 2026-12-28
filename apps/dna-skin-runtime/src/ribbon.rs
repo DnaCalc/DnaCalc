@@ -987,7 +987,7 @@ mod tests {
         assert_eq!((profile.id.as_str(), profile.locale.as_str()), ("excel-365-win-en-us", "en-US"));
         let resolved = profile.resolve();
         let tips = resolved.tips();
-        assert_eq!(tips.len(), 492);
+        assert_eq!(tips.len(), 493);
 
         // Bold is bound once, in its definition; the tip, the painted node and the Office ID all come from it.
         let bold = resolved.control("h-1").unwrap();
@@ -1171,7 +1171,7 @@ mod tests {
             "PasteValues", "PasteFormulas", "PasteTranspose", "PasteValuesAndNumberFormatting", "PasteFormulasAndNumberFormatting",
             "PasteFormatting", "PasteNoBorders", "PasteLink", "dna:table-style.default", "dna:cell-style.normal", "dna:shapes.all", "dna:margins.normal", "dna:margins.wide", "dna:margins.narrow",
             "dna:page.portrait", "dna:page.landscape", "dna:arrange.rotate-right", "dna:arrange.rotate-left", "dna:arrange.flip-vertical",
-            "dna:arrange.flip-horizontal", "dna:use-name", "dna:circular-reference", "FreezePanes", "FreezeTopRow", "FreezeFirstColumn", "dna:switch-window",
+            "dna:arrange.flip-horizontal", "dna:use-name", "dna:circular-reference", "FreezePanes", "FreezeTopRow", "FreezeFirstColumn", "dna:switch-window", "dna:workshop",
         ]);
         // A tab set is a section, so its tabs begin the path here.
         let sets: Vec<_> = published["contextual"].iter().filter_map(|path| path.split_once('/').map(|(_, path)| path.to_owned())).collect();
