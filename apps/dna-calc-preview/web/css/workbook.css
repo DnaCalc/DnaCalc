@@ -682,6 +682,7 @@
 .dna-sheet .dna-number { letter-spacing: var(--dna-cell-digit, normal); }
 .dna-sheet td.dna-number { white-space: pre; }
 .dna-sheet .dna-autofit-sample { line-height: var(--dna-cell-line, 20px); border-block-end: 0; }
+.dna-sheet .dna-autofit-letter { padding: 0; border: 0; white-space: pre; }
 .dna-sheet .dna-font-bold { font-weight: 700; }
 .dna-sheet .dna-font-italic { font-style: italic; }
 .dna-sheet .dna-cell-hyperlink { cursor: pointer; }

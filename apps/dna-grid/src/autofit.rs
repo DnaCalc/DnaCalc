@@ -262,27 +262,50 @@ fn fit_next(session: Session, mut fit: Fit, mut changes: Vec<Change>) {
     );
 }
 
-// Excel 20625 at 96 DPI, ww19 excel-20625-96dpi.csv. The runs of one to
-// eleven Normal digits in Calibri and Aptos Narrow 11 advance by seven
-// pixels per digit, with two more pixels than the five in a stored width.
-// Longer runs diverge from that pitch. Keep measuring those in the browser.
-fn digit_run(text: &str, digit: f64) -> Option<f64> {
-    (digit == 7. && (1..=11).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_digit()))
-        .then(|| text.len() as f64 * digit + 7.)
+/// Whether each character of `text` stands by itself, so that its width is the sum of theirs. Joined scripts, marks over
+/// letters and pictures of several characters are left to the browser.
+fn letters_alone(text: &str) -> bool {
+    !text.is_empty() && text.chars().all(|c| matches!(c, ' '..='~' | '\u{a0}'..='\u{2ff}' | '\u{370}'..='\u{482}' | '\u{48a}'..='\u{52f}' | '\u{2010}'..='\u{2027}' | '\u{20a0}'..='\u{20bf}'))
 }
 
-// Estimate short, plain Normal labels in whole worksheet pixels. A fallback
-// browser font keeps the digit pitch but changes the relative widths of letters.
-// These are width classes fitted to the Aptos Narrow 11 runs in ww19 and wck1
-// round 2 (bands.xlsx). Their longest plain label is 15 bytes. The first extra pixel
-// occurs between eleven and twelve digits (77 and 84 px of ink). Leave longer
-// labels, styled text and other scripts to the actual browser probe.
-fn label_width(text: &str, digit: f64) -> Option<f64> {
-    if digit != 7. || text.is_empty() || text.len() > 15 {
-        return None;
+/// Whether a column takes this text in Excel's whole pixels ([`calc_skin::CellFace::screen_advance`]).
+fn in_whole_pixels(sample: &calc_skin::AutoFitSample) -> bool {
+    sample.wrap_width.is_none() && sample.turn.is_none() && letters_alone(&sample.text)
+}
+
+/// The letters whose widths the browser has to give, each once for every font and style.
+#[derive(Default)]
+struct Letters(BTreeMap<(String, String, char), HtmlElement>);
+
+impl Letters {
+    fn add(&mut self, probes: &HtmlElement, class: &str, css: &str, text: &str) -> Option<()> {
+        for character in text.chars() {
+            let key = (class.to_owned(), css.to_owned(), character);
+            if self.0.contains_key(&key) {
+                continue;
+            }
+            let letter = probes.owner_document()?.create_element("span").ok()?.dyn_into::<HtmlElement>().ok()?;
+            letter.set_class_name(&format!("dna-autofit-sample dna-autofit-letter {class}"));
+            letter.style().set_css_text(css);
+            letter.set_text_content(Some(character.encode_utf8(&mut [0; 4])));
+            probes.append_child(&letter).ok()?;
+            self.0.insert(key, letter);
+        }
+        Some(())
     }
-    let ink = text.bytes().map(calc_skin::normal_label_advance).sum::<Option<i32>>()?;
-    Some(f64::from(ink + 7 + i32::from(ink >= 84)))
+
+    fn width(&self, class: &str, css: &str, character: char) -> Option<f64> {
+        let letter = self.0.get(&(class.to_owned(), css.to_owned(), character))?;
+        Some(letter.get_bounding_client_rect().width()).filter(|&width| width > 0.)
+    }
+}
+
+/// The pixels a column needs for a line of text, as Excel counts them.
+fn line_width(text: &str, face: &calc_skin::CellFace, plain: bool, normal_digit: Option<f64>, digit: f64, outline: impl Fn(char) -> Option<f64>) -> f64 {
+    use calc_skin::TurnedText;
+    let advance = |character| face.screen_advance(character, plain, normal_digit, || outline(character));
+    let ink = text.chars().map(advance).sum::<f64>();
+    ink + TurnedText::beside(advance('0')) + TurnedText::stretch(ink, digit)
 }
 
 fn measure(grid: &HtmlElement, column_digit: Option<f64>, contents: &AutoFitContents) -> Option<Vec<(u32, f64)>> {
@@ -311,6 +334,15 @@ pub(crate) fn extents(grid: &HtmlElement, column_digit: Option<f64>, contents: &
         probes.style().set_css_text(&css);
     }
     let mut elements = Vec::with_capacity(contents.samples.len());
+    let mut letters = Letters::default();
+    let effects = |sample: &calc_skin::AutoFitSample| format!(
+        "{} {}",
+        if sample.font.bold { "dna-font-bold" } else { "" },
+        if sample.font.italic { "dna-font-italic" } else { "" },
+    );
+    // Superscript and subscript are drawn in letters of two thirds.
+    let small = |sample: &calc_skin::AutoFitSample| sample.script.and_then(|_| sample.face.as_deref().or(contents.normal_face.as_ref()))
+        .map(|face| calc_skin::CellFace { name: face.name.clone(), size: face.size * 2. / 3. });
     for sample in &contents.samples {
         let probe = document
             .create_element("span")
@@ -318,17 +350,8 @@ pub(crate) fn extents(grid: &HtmlElement, column_digit: Option<f64>, contents: &
             .dyn_into::<HtmlElement>()
             .ok()?;
         probe.set_class_name(&format!(
-            "dna-autofit-sample {} {} {} {}",
-            if sample.font.bold {
-                "dna-font-bold"
-            } else {
-                ""
-            },
-            if sample.font.italic {
-                "dna-font-italic"
-            } else {
-                ""
-            },
+            "dna-autofit-sample {} {} {}",
+            effects(sample),
             if sample.wrap_width.is_some() {
                 "dna-wrapped-text"
             } else {
@@ -336,11 +359,11 @@ pub(crate) fn extents(grid: &HtmlElement, column_digit: Option<f64>, contents: &
             },
             if sample.wrap_width.is_none() && super::alignment::figures(&sample.text) { "dna-number" } else { "" },
         ));
-        // Superscript and subscript are drawn in letters of two thirds.
-        let small = sample.script.and_then(|_| sample.face.as_deref().or(contents.normal_face.as_ref()))
-            .map(|face| calc_skin::CellFace { name: face.name.clone(), size: face.size * 2. / 3. });
-        if let Some(css) = face(small.as_ref().or(sample.face.as_deref()), None) {
-            probe.style().set_css_text(&css);
+        let css = face(small(sample).as_ref().or(sample.face.as_deref()), None).unwrap_or_default();
+        probe.style().set_css_text(&css);
+        if column_digit.is_some() && in_whole_pixels(sample) {
+            letters.add(&probes, &effects(sample), &css, &sample.text)?;
+            letters.add(&probes, &effects(sample), &css, "0")?;
         }
         let style = probe.style();
         if let Some(width) = sample.wrap_width {
@@ -379,12 +402,13 @@ pub(crate) fn extents(grid: &HtmlElement, column_digit: Option<f64>, contents: &
             None => rect.height() + [(sample.borders.top, 3), (sample.borders.bottom, 2)].into_iter()
                 .filter(|&(border, least)| border.is_some_and(|border| super::borders::width(super::borders::line(border).0) >= least))
                 .count() as f64,
-            Some(digit) if sample.face.is_none() && sample.script.is_none() && !sample.font.italic && sample.wrap_width.is_none() => {
-                let mut width = digit_run(&sample.text, digit);
-                if width.is_none() && !sample.font.bold {
-                    width = label_width(&sample.text, digit);
-                }
-                width.unwrap_or_else(|| rect.width())
+            Some(digit) if in_whole_pixels(sample) && own.is_some() => {
+                let small = small(sample);
+                let drawn = small.as_ref().or(own)?;
+                let css = face(small.as_ref().or(sample.face.as_deref()), None).unwrap_or_default();
+                let normal = sample.face.is_none() && sample.script.is_none();
+                line_width(&sample.text, drawn, !sample.font.bold && !sample.font.italic, normal.then_some(digit), digit,
+                    |character| letters.width(&effects(sample), &css, character))
             }
             Some(_) => rect.width(),
         };
@@ -433,23 +457,19 @@ fn turned(sample: &calc_skin::AutoFitSample, face: Option<&calc_skin::CellFace>,
 mod tests {
     use super::*;
 
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn autofit_uses_the_measured_normal_digit_advances() {
-        let run = "123456789012";
-        for (i, points) in [10.5, 15.75, 21., 26.25, 31.5, 36.75, 42., 47.25, 52.5, 57.75, 63.].into_iter().enumerate() {
-            assert_eq!(digit_run(&run[..=i], 7.), Some(points / 0.75));
-        }
-        for other in ["", run, "-13", "1.5", "five"] {
-            assert_eq!(digit_run(other, 7.), None);
-        }
-        assert_eq!(digit_run("1234", 8.), None);
+    fn aptos(text: &str) -> f64 {
+        let face = calc_skin::CellFace { name: "Aptos Narrow".into(), size: 11. };
+        line_width(text, &face, true, Some(7.), 7., |character| panic!("{character} is asked of the browser"))
     }
 
+    /// Excel 16.0.20625 at 96 DPI: excel-20625-96dpi.csv and, for the texts, bands.xlsx.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn autofit_normal_labels_match_excel_at_96_dpi() {
-        // Column points in wck1 bands.xlsx and ww19 excel-20625-96dpi.csv.
+    fn columns_are_fitted_as_excel_fits_them_at_96_dpi() {
+        let run = "12345678901";
+        for (i, points) in [10.5, 15.75, 21., 26.25, 31.5, 36.75, 42., 47.25, 52.5, 57.75, 63.].into_iter().enumerate() {
+            assert_eq!(aptos(&run[..=i]), points / 0.75);
+        }
         for (text, points) in [
             ("BBB BBB BBB BBB", 84.75),
             ("E content", 47.25),
@@ -464,11 +484,26 @@ mod tests {
             ("1.23E+04", 45.0),
             ("#DIV/0!", 39.0),
         ] {
-            assert_eq!(label_width(text, 7.), Some(points / 0.75), "{text}");
+            assert_eq!(aptos(text), points / 0.75, "{text}");
         }
-        for other in ["", "漢字", "a longer sentence", "a\nb"] {
-            assert_eq!(label_width(other, 7.), None);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_letter_without_a_measure_of_excels_takes_whole_pixels_of_the_one_drawn() {
+        let face = calc_skin::CellFace { name: "Cambria".into(), size: 24. };
+        // Each letter is rounded, not their sum, and the margin grows with the font's own digit.
+        assert_eq!(line_width("abc1", &face, true, None, 7., |_| Some(17.4)), 4. * 17. + 13.);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn joined_scripts_and_marks_are_left_to_the_browser() {
+        for text in ["Quarterly revenue", "Größe €5", "Доход", "Έσοδα"] {
+            assert!(letters_alone(text), "{text}");
         }
-        assert_eq!(label_width("Hello World", 8.), None);
+        for text in ["", "a\nb", "e\u{301}", "漢字", "سلام", "👩‍💻"] {
+            assert!(!letters_alone(text), "{text}");
+        }
     }
 }
