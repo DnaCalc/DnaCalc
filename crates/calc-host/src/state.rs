@@ -1325,6 +1325,11 @@ impl HostState {
                 && (self.formulas_need_calculation() || self.resumes())
     }
 
+    /// Whether the last edit left volatile formulas as they are, or `edited_nothing` says there was none.
+    pub(crate) fn volatile_formulas_rest(&self, edited_nothing: bool) -> bool {
+        (self.volatile_rests || edited_nothing) && self.engine.always_calculates(&self.model)
+    }
+
     /// Whether automatic calculation has something to calculate.
     pub(crate) fn formulas_need_calculation(&self) -> bool {
         self.engine.needs_recalc(&self.model)

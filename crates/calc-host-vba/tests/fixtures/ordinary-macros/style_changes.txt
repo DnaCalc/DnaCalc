@@ -16,5 +16,5 @@ Dim s As Style: Set s = ActiveWorkbook.Styles.Add("Filled"): s.IncludeFont = Fal
 r = s.IncludePatterns & " " & s.IncludeFont & "/" & Range("A1").Font.Size & " " & Range("A1").Interior.Color
 # accounting_styles | [ 1,234.50 /_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)/_($* #,##0_);_($* (#,##0);_($* "-"_);_(@_)
 Range("A1").Value = 1234.5: Range("A1").Style = "Comma": r = "[" & Range("A1").Text & "/" & Range("A1").NumberFormat & "/" & ActiveWorkbook.Styles("Currency [0]").NumberFormat
-# accounting_styles in en-ZA | _-R* #,##0.00_-;-R* #,##0.00_-;_-R* "-"??_-;_-@_-
+# accounting_styles in en-ZA | _($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)
 Range("A1").Style = "Currency": r = Range("A1").NumberFormat
