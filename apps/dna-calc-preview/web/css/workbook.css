@@ -381,7 +381,7 @@
 .dna-chart-parts-drawing svg { display: block; }
 .dna-chart-parts-drawing svg * { pointer-events: none; }
 .dna-chart-parts-drawing :is([data-chart-text], [data-series], [data-dnacalc]) { pointer-events: visiblePainted; }
-.dna-chart-parts-drawing :is(line, [fill="none"]):is([data-series], [data-dnacalc]) { pointer-events: stroke; stroke-width: 7px; }
+.dna-chart-parts-drawing :is(line, [fill="none"]):is([data-series], [data-dnacalc]) { pointer-events: stroke; stroke-width: 7px; stroke-dasharray: none; }
 /* The cells of the selected chart: its values blue, its categories purple, the names of its series red, as in Excel. */
 .dna-chart-range { position: absolute; box-sizing: border-box; border: 2px solid #4472c4; background: color-mix(in srgb, #4472c4 10%, transparent); }
 .dna-chart-range[data-range=categories] { border-color: #7030a0; background: color-mix(in srgb, #7030a0 10%, transparent); }

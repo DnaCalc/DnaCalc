@@ -394,7 +394,8 @@ fn subtract_selection(session: Session, active: Key, previous: &[Area], removed:
 
 /// Look for the stroke on the outside of the selected rectangle at the pointer.
 fn selected_border(session: Session, drawn: Area, event: &leptos::ev::MouseEvent) -> Option<Direction> {
-    if !matches!(event.button(), 0 | 2) || event.meta_key() || event.alt_key()
+    // On a Mac Cmd is the key that copies what is dragged.
+    if !matches!(event.button(), 0 | 2) || event.meta_key() && !dna_kit::mac::on_mac() || event.alt_key()
         || session.mode() != InputMode::Ready
     {
         return None;
@@ -3825,7 +3826,7 @@ fn worksheet(
                     <div class="dna-sheet-window" class:dna-painted=move || desk.is_some_and(painted::Desk::covers)
                         style:margin-inline-start=move || space.map(|space| pixels(space.get().0))
                         style:margin-block-start=move || space.map(|space| pixels(space.get().1))>
-                    <table class=table_class role="grid" aria-label="Worksheet" aria-rowcount="1048576" aria-colcount="16384"
+                    <table on:mousedown=dna_kit::mac::press_does_not_scroll class=table_class role="grid" aria-label="Worksheet" aria-rowcount="1048576" aria-colcount="16384"
                         style=table_style data-view-mode=view_mode
                         data-pane-top=paned.then(|| (layout.header_h + layout.row_start(frozen_rows + 1)).to_string())
                         data-pane-left=paned.then(|| (layout.header_w + layout.col_start(frozen_columns + 1)).to_string())>

@@ -868,6 +868,15 @@ fn extend_overtype_selection(event: &leptos::web_sys::InputEvent) {
     if let Some(character) = next {
         // Let the browser perform and record the replacement as its normal text input.
         let _ = field.set_selection_range(start, start + character.len_utf16() as u32);
+        // Safari and the Mac window have chosen the place of the text before they ask, so there it is typed anew.
+        if dna_kit::mac::on_mac()
+            && let Some(text) = event.data()
+            && let Some(document) = field.owner_document().and_then(|document| document.dyn_into::<leptos::web_sys::HtmlDocument>().ok())
+        {
+            event.prevent_default();
+            // After this event, because the browser asks again for the text typed anew.
+            queue_microtask(move || { let _ = document.exec_command_with_show_ui_and_value("insertText", false, &text); });
+        }
     }
 }
 
