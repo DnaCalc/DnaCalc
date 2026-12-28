@@ -1357,7 +1357,7 @@ mod tests {
                 }
             }
         }
-        let set = Affected { cells, arrays: Vec::new() };
+        let set = Affected { cells, arrays: Vec::new(), tables: Vec::new() };
         for sheet in sheets {
             for (top, left) in (1..=9).flat_map(|top| (1..=9).map(move |left| (top, left))) {
                 for (bottom, right) in [(top, left), (top, 9), (9, left), (9, 9)] {
