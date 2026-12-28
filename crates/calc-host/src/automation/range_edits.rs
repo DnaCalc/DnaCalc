@@ -308,7 +308,7 @@ impl WorkbookAutomation {
                         formulas: true,
                         scope: crate::search::SearchScope::Selection,
                     };
-                    crate::search::replace_edits(session.host(), &options, &replacement, None)
+                    crate::search::replace_edits(session.host(), &options, &replacement, None, true)
                         .map_err(|why| AutoError::not_modelled(format!("Range.Replace: {why}"), RANGES))
                 })?;
             }
@@ -348,7 +348,7 @@ impl WorkbookAutomation {
                 formulas: true,
                 scope: crate::search::SearchScope::Selection,
             };
-            crate::search::replace_edits(host, &options, &replacement, None)
+            crate::search::replace_edits(host, &options, &replacement, None, true)
                 .map_err(|why| AutoError::not_modelled(format!("Range.Replace: {why}"), RANGES))
         })?;
         self.runtime().remember_find(settings);
