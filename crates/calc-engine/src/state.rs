@@ -704,6 +704,45 @@ impl<'a> Validation<'a> {
     }
 }
 
+/// What [`EngineState::certificates_in_doubt`] found.
+pub(crate) struct CertificatesInDoubt<'a> {
+    /// The formulas of which anything may have changed.
+    whole: BTreeSet<NodeId>,
+    /// Those that read more than cells, such as a name or an empty cell. The cells they read stand unless they are
+    /// in `whole` too, so an entry elsewhere does not go through their ranges again.
+    beside_cells: Option<&'a BTreeSet<NodeId>>,
+}
+
+impl CertificatesInDoubt<'_> {
+    /// The live formulas among them that `counts` whose published certificate no longer stands.
+    pub(crate) fn fallen(
+        &self,
+        state: &EngineState,
+        inputs: &ModelRoot,
+        counts: impl Fn(NodeId) -> bool,
+    ) -> BTreeSet<NodeId> {
+        let progress = crate::read::Progress::new(0);
+        let stamp = |node: NodeId| {
+            (counts(node) && state.node(node).is_some())
+                .then(|| state.results.of(node).and_then(FormulaResult::stamp))
+                .flatten()
+        };
+        let whole = self.whole.iter().copied().filter(|node| {
+            stamp(*node).is_some_and(|stamp| {
+                !crate::contract::certificate_valid(state, inputs, &progress, stamp, state.contract.facts)
+            })
+        });
+        let watched = self.beside_cells.into_iter().flatten().copied();
+        let beside = watched.filter(|node| {
+            !self.whole.contains(node)
+                && stamp(*node).is_some_and(|stamp| {
+                    !crate::contract::certificate_valid_beside_cells(state, inputs, &progress, stamp)
+                })
+        });
+        whole.chain(beside).collect()
+    }
+}
+
 impl EngineState {
     /// Retain bounded result differences with new live publications.
     pub fn observe_result_differences(&mut self) {
@@ -1486,44 +1525,37 @@ impl EngineState {
 
     /// The formulas whose certificate has to be looked at before their result counts as current: what changed since
     /// the last look can reach no other. Everything after the workbook's environment or bindings changed.
-    pub(crate) fn certificates_in_doubt(&self, inputs: &ModelRoot) -> BTreeSet<NodeId> {
+    pub(crate) fn certificates_in_doubt(&self, inputs: &ModelRoot) -> CertificatesInDoubt<'_> {
         if self.certificate_context != Some((self.contract.environment, self.contract.bindings)) {
-            return self.nodes().map(|node| node.id()).collect();
+            return CertificatesInDoubt {
+                whole: self.nodes().map(|node| node.id()).collect(),
+                beside_cells: None,
+            };
         }
-        let mut nodes: BTreeSet<NodeId> = self.certificate_candidates.union(&self.certificate_watch).copied().collect();
+        let mut whole = self.certificate_candidates.clone();
         let mut roots = self.contract.facility_roots.clone();
         roots.extend(&self.origin_changed);
         roots.retain(|node| self.node(*node).is_some());
         if !roots.is_empty() {
             let areas = |node| crate::recalc::invalidation_areas(self, inputs, node);
-            nodes.extend(dirty_closure(self, inputs, roots, &areas).members());
+            whole.extend(dirty_closure(self, inputs, roots, &areas).members());
         }
-        nodes
+        CertificatesInDoubt { whole, beside_cells: Some(&self.certificate_watch) }
     }
 
     /// The formulas whose published result was certified and no longer stands: required again since, or something
     /// they read has changed.
     fn outdated_results(&self, inputs: &ModelRoot) -> BTreeSet<NodeId> {
-        let mut nodes = self.certificates_in_doubt(inputs);
-        nodes.extend(self.contract.demanded.iter());
-        self.outdated_among(inputs, nodes)
+        let mut doubt = self.certificates_in_doubt(inputs);
+        doubt.whole.extend(self.contract.demanded.iter());
+        doubt.fallen(self, inputs, |_| true)
     }
 
     /// [`Self::outdated_results`] from a look at every formula, to compare with.
     #[cfg_attr(not(debug_assertions), allow(dead_code))]
     fn outdated_results_of_all(&self, inputs: &ModelRoot) -> BTreeSet<NodeId> {
-        self.outdated_among(inputs, self.nodes().map(|node| node.id()).collect())
-    }
-
-    fn outdated_among(&self, inputs: &ModelRoot, mut nodes: BTreeSet<NodeId>) -> BTreeSet<NodeId> {
-        let progress = crate::read::Progress::new(0);
-        nodes.retain(|node| {
-            self.node(*node).is_some()
-                && self.results.of(*node).and_then(FormulaResult::stamp).is_some_and(|stamp| {
-                    !crate::contract::certificate_valid(self, inputs, &progress, stamp, self.contract.facts)
-                })
-        });
-        nodes
+        let whole = self.nodes().map(|node| node.id()).collect();
+        CertificatesInDoubt { whole, beside_cells: None }.fallen(self, inputs, |_| true)
     }
 
     /// The bound plan of a live node: its compiled plan, shared through the state's plan cache

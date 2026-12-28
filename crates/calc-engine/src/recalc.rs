@@ -1624,28 +1624,16 @@ fn begin_with_scope(
     }
     // Required versions are authoritative demand, including transitive invalidation that
     // arrived before the next scheduler cut. A stale producer cannot remain unscheduled.
-    let empty = Progress::new(0);
-    let candidates = state.certificates_in_doubt(inputs);
+    let invalid = state.certificates_in_doubt(inputs).fallen(state, inputs, |node| {
+        let requirement = state.contract.requirement(node);
+        requirement.required == requirement.satisfied
+    });
     state.certificate_candidates.clear();
     state.origin_changed.clear();
-    let invalid: Vec<_> = candidates
-        .into_iter()
-        .filter(|node| {
-            let requirement = state.contract.requirement(*node);
-            requirement.required == requirement.satisfied
-                && state.node(*node).is_some()
-                && state
-                    .results
-                    .of(*node)
-                    .and_then(FormulaResult::stamp)
-                    .is_some_and(|stamp| {
-                        !certificate_valid(state, inputs, &empty, stamp, state.contract.facts)
-                    })
-        })
-        .collect();
     #[cfg(debug_assertions)]
     {
-        let expected: Vec<_> = state
+        let empty = Progress::new(0);
+        let expected: BTreeSet<_> = state
             .nodes()
             .filter_map(|node| {
                 let requirement = state.contract.requirement(node.id());
@@ -1661,8 +1649,7 @@ fn begin_with_scope(
             })
             .collect();
         debug_assert_eq!(
-            invalid.iter().copied().collect::<BTreeSet<_>>(),
-            expected.into_iter().collect(),
+            invalid, expected,
             "certificate candidates cover every invalid clean result"
         );
     }
@@ -1671,7 +1658,7 @@ fn begin_with_scope(
         // A formula entry under Manual calculates only the entered cell, so an invalidated
         // producer can stay unsatisfied after this command. Its readers still hold stamps that
         // read it: they stay candidates for the next command (dc-hpng4).
-        let readers = dirty_closure(state, inputs, invalid.iter().copied().collect(), &|node| {
+        let readers = dirty_closure(state, inputs, invalid.clone(), &|node| {
             invalidation_areas(state, inputs, node)
         });
         state.certificate_candidates.extend(readers.members().iter().copied());

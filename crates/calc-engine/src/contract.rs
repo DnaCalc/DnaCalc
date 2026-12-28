@@ -1854,6 +1854,28 @@ pub(crate) fn certificate_valid(
     )
 }
 
+/// [`certificate_valid`] for a formula none of whose read cells has changed since the last look: names,
+/// absences, facts, callables and connections may have changed all the same.
+pub(crate) fn certificate_valid_beside_cells(
+    state: &EngineState,
+    inputs: &ModelRoot,
+    progress: &Progress,
+    stamp: &ResultStamp,
+) -> bool {
+    let facts = state.contract.facts;
+    let volatile = state.volatile_input_version;
+    let stands = reads_stand_at(
+        state, inputs, progress, stamp, facts, None, volatile, &|_| false, &|_| false, Look::BesideCells,
+    );
+    debug_assert_eq!(
+        stands,
+        certificate_valid(state, inputs, progress, stamp, facts),
+        "the cells {:?} read stand",
+        stamp.locus
+    );
+    stands
+}
+
 /// Validate only names/probes this plan actually bound; unrelated name edits preserve it.
 pub(crate) fn name_bindings_valid(
     inputs: &ModelRoot,
@@ -1884,7 +1906,7 @@ pub(crate) fn reads_unchanged_at(
     cut: &RequirementCut,
     volatile_inputs: u64,
 ) -> bool {
-    reads_stand_at(state, inputs, progress, stamp, facts, Some(cut), volatile_inputs, &|_| false, &|_| false, true)
+    reads_stand_at(state, inputs, progress, stamp, facts, Some(cut), volatile_inputs, &|_| false, &|_| false, Look::Values)
 }
 
 pub(crate) fn certificate_valid_at(
@@ -1900,11 +1922,20 @@ pub(crate) fn certificate_valid_at(
     // An unfinished formula that may still fill an empty cell read here, when that is no fault yet.
     awaited: &dyn Fn(CellKey) -> bool,
 ) -> bool {
-    reads_stand_at(state, inputs, progress, stamp, facts, cut, volatile_inputs, provisional, awaited, false)
+    reads_stand_at(state, inputs, progress, stamp, facts, cut, volatile_inputs, provisional, awaited, Look::Certificate)
 }
 
-/// [`certificate_valid_at`]; with `values`, only what was read has to stand, not that nothing has
-/// been required again since.
+/// What [`reads_stand_at`] looks at.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Look {
+    /// Everything the certificate states.
+    Certificate,
+    /// What was read, though it may have been required again since.
+    Values,
+    /// Everything but the cells and ranges read, which the caller knows to stand.
+    BesideCells,
+}
+
 fn reads_stand_at(
     state: &EngineState,
     inputs: &ModelRoot,
@@ -1915,8 +1946,9 @@ fn reads_stand_at(
     volatile_inputs: u64,
     provisional: &dyn Fn(&calc_fml::RtdRead) -> bool,
     awaited: &dyn Fn(CellKey) -> bool,
-    values: bool,
+    look: Look,
 ) -> bool {
+    let values = look == Look::Values;
     if inputs.revision() != state.revision() {
         return false;
     }
@@ -1962,7 +1994,7 @@ fn reads_stand_at(
     }
     let settled = !values && progress.settled(SpanView::of(state, cut));
     let cells = &stamp.reads.cells;
-    let cells_stand = if cells.cells.is_empty() {
+    let cells_stand = if look == Look::BesideCells || cells.cells.is_empty() {
         true
     } else if settled {
         debug_assert_eq!(cells.again(state, progress, cut).as_ref(), Some(cells), "what {:?} read stands", stamp.locus);
@@ -1972,6 +2004,9 @@ fn reads_stand_at(
         now.is_some_and(|now| if values { now.same_values(cells) } else { now == *cells })
     };
     cells_stand && stamp.reads.dependencies.iter().all(|read| {
+        if look == Look::BesideCells {
+            return true;
+        }
         if settled && read.versions.pending == 0 {
             debug_assert_eq!(
                 walk_span(state, progress, read.region, cut, Some(stamp.node)).versions,
