@@ -30,7 +30,7 @@ The [15 follow-up cases](#questions-that-followed) run with the full engine corp
 
 ## Where the differences stand
 
-This snapshot covers all 805 workbooks on 28 December 2026. Only the cases under "Open", two `fuzz-*` cases, two cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
+This snapshot covers all 814 workbooks on 28 December 2026. Only the cases under "Open", two `fuzz-*` cases, two cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -59,6 +59,7 @@ This snapshot covers all 805 workbooks on 28 December 2026. Only the cases under
 | Its own cell in a record or an array criterion that is left out | DSUM and the other database functions read the field only in the records that meet the criteria, and SUMIF with a criterion for each cell reads only the rows that criterion selects. | `own-cell-left-out`, `own-cell-iterated` |
 | A what-if table whose input cell is deleted | The table stays and shows `#REF!`, with `=TABLE(,#REF!)`. CalculateRowMajorOrder and Range.Calculate leave its cells. | `table-input-deleted*`, `table-range-calculate` |
 | Sums near zero in a name | The last addition of a name's formula is adjusted near zero, also in an array of one element. | `near-zero-lambda` |
+| Names that follow a formula cut to another sheet | The other sheet gets the name only when the formula uses it as a name without its sheet, and neither that sheet nor the workbook has one. A text, INDIRECT, `Grid!UnitPrice` and a variable of LET take nothing along. | `other-cutname-*` |
 | Long chains of spills that read each other's second cell | They all settle, however long the chain is. DNA Calc stopped after 32 rounds and refused the rest. | `gc-wave-*` |
 | A minus directly before a zero | It is part of the number each time a formula is read: a file's `=--0` is `=-0` once opened. `=- 0` stays. | `signed-zeros` |
 
