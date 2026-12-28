@@ -3,6 +3,10 @@ use serde::{Deserialize, Serialize};
 
 pub use calc_macro_security::{MacroPolicy, MacroSecurity};
 
+/// The reason of the [`Refusal::Invalid`] that a press on an object with a macro gets while the file's macros are off. A
+/// page that can let them run ([`FileMacros::offers_guarded`]) asks for that, and presses again.
+pub const MACRO_IS_OFF: &str = "Its macro runs when the file's macros are on.";
+
 /// Status of the project in this file. Only the native carrier supplies its origin.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileMacros {
@@ -15,7 +19,8 @@ pub struct FileMacros {
     #[serde(default)]
     pub windows_compatibility: Option<bool>,
     /// The levels the person can choose for this workbook ([`crate::Operation::SetWorkbookMacros`]), new in 1.79. Empty
-    /// where the program keeps no choice for one workbook: on pages, and while the level is pinned.
+    /// while the level is pinned, and on a page for a file that is known to be from the internet or the network. A page
+    /// offers Off and Guarded, and forgets the choice with the workbook.
     #[serde(default)]
     pub levels: Vec<MacroSecurity>,
     /// The workbook has no macros. Its level says what its formulas may reach, which matters for a file from the
@@ -26,6 +31,23 @@ pub struct FileMacros {
     /// hold any more.
     #[serde(default)]
     pub changed: Option<MacroSecurity>,
+}
+
+impl FileMacros {
+    /// Nobody has decided about this file, and its macros do not run.
+    pub fn undecided(&self) -> bool {
+        self.policy.own().is_none() && !self.enabled
+    }
+
+    /// One word of the person starts the file's macros at Guarded.
+    pub fn offers_guarded(&self) -> bool {
+        self.undecided() && !self.formulas_only && self.levels.contains(&MacroSecurity::Guarded)
+    }
+
+    /// The level that the file's macros have now. The default of a page does not start a file.
+    pub fn runs_at(&self) -> MacroSecurity {
+        if self.undecided() && self.blocked.is_some() { MacroSecurity::Off } else { self.policy.level() }
+    }
 }
 
 /// The operator's preflight for one named procedure in the current workbook.

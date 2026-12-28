@@ -1756,7 +1756,7 @@ fn a_page_runs_only_the_reviewed_procedure_and_only_when_allowed() {
     assert!(off.approval.is_none() && off.blocked.is_some(), "{off:?}");
     assert_eq!(off.available_modes, [MacroSecurity::Off, MacroSecurity::Guarded]);
     assert!(matches!(book.run(Operation::RunMacro { approval: 1 }), Message::Failure(_)));
-    assert!(matches!(book.run(Operation::EnableFileMacros { workbook: id }), Message::Failure(_)));
+    assert!(matches!(book.run(Operation::EnableFileMacros { workbook: WorkbookId(id.0 + 1) }), Message::Failure(_)));
     assert!(matches!(book.run(Operation::SetMacroSecurity(MacroSecurity::Unguarded)), Message::Failure(_)));
     assert_eq!((book.shown(1), book.shown(2)), (0.0, 0.0));
 
@@ -1777,6 +1777,46 @@ fn a_page_runs_only_the_reviewed_procedure_and_only_when_allowed() {
     book.run(Operation::SetMacroSecurity(MacroSecurity::Off));
     assert!(matches!(book.run(Operation::RunMacro { approval }), Message::Failure(_)));
     assert_eq!(book.shown(1), 7.0);
+}
+
+/// Govert, 28 December 2026: one press in a page starts all macros of its file at Guarded, as in the Windows app. That
+/// holds for the open file alone, and never above Guarded.
+#[test]
+fn one_press_in_a_page_starts_the_macros_of_its_file_alone() {
+    let guarded = |workbook| Operation::SetWorkbookMacros { workbook, level: Some(MacroSecurity::Guarded), unblock: false };
+    // Also when the page's default level is Guarded already: that starts nothing by itself.
+    for default in [MacroSecurity::Off, MacroSecurity::Guarded] {
+        let book = PageBook::new(&HostRuntime::new(), MacroPolicy::default());
+        book.run(Operation::SetMacroSecurity(default));
+        book.open(reviewed_book());
+        let (id, held, edited) = macro_status(&book.page);
+        assert_eq!(held.levels, [MacroSecurity::Off, MacroSecurity::Guarded]);
+        assert!(held.offers_guarded() && !held.enabled && !edited && held.runs_at() == MacroSecurity::Off, "{held:?}");
+        for unblock in [false, true] {
+            let above = Operation::SetWorkbookMacros { workbook: id, level: Some(MacroSecurity::Unguarded), unblock };
+            assert!(matches!(book.run(above), Message::Failure(_)));
+        }
+        assert_eq!(book.shown(2), 0.0);
+
+        assert!(!matches!(book.run(guarded(id)), Message::Failure(_)));
+        let (_, runs, _) = macro_status(&book.page);
+        assert!(runs.enabled && runs.error.is_none() && !runs.offers_guarded() && runs.runs_at() == MacroSecurity::Guarded, "{runs:?}");
+        assert_eq!((runs.policy.own(), runs.policy.default_level()), (Some(MacroSecurity::Guarded), default));
+        assert_eq!(book.shown(2), 40.0, "Workbook_Open ran");
+
+        // The next file waits again, the same bytes too.
+        book.open(reviewed_book());
+        let (next, held, _) = macro_status(&book.page);
+        assert!(held.offers_guarded() && held.policy.own().is_none(), "{held:?}");
+        assert_eq!(book.shown(2), 0.0);
+        assert!(matches!(book.run(guarded(id)), Message::Failure(_)), "the word was on the other file");
+        // Off is a decision too: nothing runs, and nothing is offered again.
+        book.run(guarded(next));
+        assert!(macro_status(&book.page).1.enabled);
+        book.run(Operation::SetWorkbookMacros { workbook: next, level: Some(MacroSecurity::Off), unblock: false });
+        let (_, off, _) = macro_status(&book.page);
+        assert!(!off.enabled && !off.offers_guarded() && off.runs_at() == MacroSecurity::Off, "{off:?}");
+    }
 }
 
 /// dc-5rokn: a page changes neither the operator's pin nor what the host knows about a file's origin.
@@ -1804,7 +1844,9 @@ fn a_page_overrides_neither_a_pin_nor_a_denied_origin() {
     for origin in [FileOrigin::Zone(3), FileOrigin::Zone(4), FileOrigin::Network] {
         book.open_from(reviewed_book(), origin);
         let (id, status, _) = macro_status(&book.page);
-        assert!(!status.enabled && status.blocked.is_some(), "{status:?}");
+        assert!(!status.enabled && status.blocked.is_some() && status.levels.is_empty() && !status.offers_guarded(), "{status:?}");
+        let chosen = Operation::SetWorkbookMacros { workbook: id, level: Some(MacroSecurity::Guarded), unblock: true };
+        assert!(matches!(book.run(chosen), Message::Failure(_)));
         let review = book.review();
         assert!(review.approval.is_none() && review.blocked == status.blocked.map(|why| why + "."), "{review:?}");
         assert!(matches!(book.run(Operation::EnableFileMacros { workbook: id }), Message::Failure(_)));

@@ -22,10 +22,9 @@ pub(super) fn send(session: Session, sheet: Sheet, object: u32, how: ObjectUse) 
 fn send_then(session: Session, sheet: Sheet, object: u32, how: ObjectUse, then: impl FnOnce() + 'static) {
     let Some(stamp) = session.stamp() else { return };
     let operation = Operation::UseObject { workbook: stamp.workbook, sheet, object, how };
-    session.operate_then(operation, None, move |answer| {
-        if answer.is_ok() {
-            then();
-        }
+    session.operate_then(operation.clone(), None, move |answer| match answer {
+        Ok(_) => then(),
+        Err(why) => dna_kit::dialogs::held_macro::offer(session, operation, &why),
     });
 }
 
