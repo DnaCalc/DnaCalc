@@ -30,7 +30,7 @@ The [15 follow-up cases](#questions-that-followed) run with the full engine corp
 
 ## Where the differences stand
 
-This snapshot covers all 869 workbooks on 29 December 2026. Only the cases under "Open", two `fuzz-*` cases, three cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`, `outside-countblank`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
+This snapshot covers all 875 workbooks on 29 December 2026. Only the cases under "Open", two `fuzz-*` cases, three cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`, `outside-countblank`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -64,6 +64,7 @@ This snapshot covers all 869 workbooks on 29 December 2026. Only the cases under
 | When a what-if table calculates again | The input cell is no precedent of the table, and a change does not travel through cells that a volatile input cell makes calculate every time. The table keeps its values until its formulas or its row or column values are entered, a change reaches them another way, or everything is calculated. Then the whole table is calculated. | `other-trialform-*`, `trialstale-*`, `trialdue-*` |
 | A what-if table over RAND | It was refused. Each cell draws its own numbers now, also through cells that do not read the input cell. | tests/acceptance.rs of calc-engine |
 | Arrays in the trials of what-if tables and of the What-if view | A trial gives what an entry gives where arrays grow into one cell, where the changed cell stood in an array's way or in what it fills, for an array in one cell, and for SUBTOTAL over an array of subtotals. | `trialmeet-*`, tests/trials.rs of calc-host |
+| A formula sorted past the edge of the sheet | A range with one end past the edge keeps its part on the sheet, as `=SUM(F1:F2)` for `=SUM(F1:F3)` one row up. With both ends past it is `#REF!`, as in a copy. | `creator-sortrefs-*` |
 | Part of a spill copied under manual calculation | Until it is calculated the copy shows the values of all copied cells, as a spill of that size. | `other-spillpaste-*` |
 | Names that follow a formula cut to another sheet | The other sheet gets the name only when the formula uses it as a name without its sheet, and neither that sheet nor the workbook has one. A text, INDIRECT, `Grid!UnitPrice` and a variable of LET take nothing along. | `other-cutname-*` |
 | Long chains of spills that read each other's second cell | They all settle, however long the chain is. DNA Calc stopped after 32 rounds and refused the rest. | `gc-wave-*` |
