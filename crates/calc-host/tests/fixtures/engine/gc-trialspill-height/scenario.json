@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gc-trialspill-height",
+  "shape": [
+    "trialspill"
+  ],
+  "source": {
+    "author": "gridcraft issue tracker",
+    "url": "https://github.com/storytold/gridcraft/issues/3919",
+    "section": "gridcraft #3919",
+    "statement": "GridCraft reports a what-if table writing over an existing spill and disturbing a dependent formula. Here the table results stay outside the spill. Only the trial input can intersect it."
+  },
+  "description": "Use the cell controlling the spill height as input, with all results outside the spill.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "B1": "=SEQUENCE(A1)",
+          "D4": 7,
+          "E3": "=A1",
+          "F3": "=40+2"
+        },
+        "data_tables": [
+          [
+            "D3:F4",
+            null,
+            "A1"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!D4",1],
+    ["set","Grid!D4",2],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
