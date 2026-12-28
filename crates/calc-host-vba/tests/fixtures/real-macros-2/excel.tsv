@@ -1,0 +1,149 @@
+Offset cells	done F5
+Offset one cell	done E3
+Offset text cell	done C5
+Offset two cells	error 13 Type mismatch nothing
+Offset empty cell	done C3
+Resize cells	done C3:E4
+Cells cells	done C2
+Cells letter cell	error 13 Type mismatch nothing
+Cells row cell	done A2
+Item cells	done C3
+Range by one cell	done C2
+Rows cell	done 2:2
+Columns cell	error 13 Type mismatch nothing
+Range of a cell	done C3
+rows of a range by cell	done B3:D3
+Offset of a call	done B4
+Worksheets cell	error 13 Type mismatch Nothing
+Sheets number cell	done Worksheet
+Worksheets cell in brackets	done Worksheet
+Workbooks cell	error 9 Subscript out of range Nothing
+Shapes cell	error -2147024809 The item with the specified name wasn't found. Nothing
+Shapes cell there	done Shape
+Names cell	error 1004 Application-defined or object-defined error Nothing
+End cell	done $XFD$1
+Insert cell	done
+Color cell	done 2
+ColorIndex cell	done 2
+ColumnWidth cell	done 3
+NumberFormat cell	done 2
+Name cell	done B
+Round cell	done 2.35
+Find cell	done $A$3
+AutoFilter cells	error 1004 AutoFilter method of Range class failed
+Goto cell	done $A$6
+properties	34
+property 1	Title type 4 Empty []
+property 2	Subject type 4 Empty []
+property 3	Author type 4 String
+property 4	Keywords type 4 Empty []
+property 5	Comments type 4 Empty []
+property 6	Template type 4 Empty []
+property 7	Last author type 4 String
+property 8	Revision number type 4 Empty []
+property 9	Application name type 4 String [Microsoft Excel]
+property 10	Last print date type 3 Empty []
+property 11	Creation date type 3 Date
+property 12	Last save time type 3 Date
+property 13	Total editing time type 1 Empty []
+property 14	Number of pages type 1 Empty []
+property 15	Number of words type 1 Empty []
+property 16	Number of characters type 1 Empty []
+property 17	Security type 1 Long [0]
+property 18	Category type 4 Empty []
+property 19	Format type 4 Empty []
+property 20	Manager type 4 Empty []
+property 21	Company type 4 String
+property 22	Number of bytes type 1 Empty []
+property 23	Number of lines type 1 Empty []
+property 24	Number of paragraphs type 1 Empty []
+property 25	Number of slides type 1 Empty []
+property 26	Number of notes type 1 Empty []
+property 27	Number of hidden Slides type 1 Empty []
+property 28	Number of multimedia clips type 1 Empty []
+property 29	Hyperlink base type 4 Empty []
+property 30	Number of characters (with spaces) type 1 Empty []
+property 31	Content type type 4 Empty []
+property 32	Content status type 4 Empty []
+property 33	Language type 4 Empty []
+property 34	Document version type 4 Empty []
+put Content Status	done
+read Content Status	Draft done
+clear Content Status	done
+put Content Type	done
+read Content Type	Draft done
+clear Content Type	done
+put Language	done
+read Language	Draft done
+clear Language	done
+put Document Version	done
+read Document Version	Draft done
+clear Document Version	done
+put Format	done
+read Format	Draft done
+clear Format	done
+put Hyperlink Base	done
+read Hyperlink Base	Draft done
+clear Hyperlink Base	done
+put Template	done
+read Template	Draft done
+clear Template	done
+put Revision Number	error -2147467259 Method 'Value' of object 'DocumentProperty' failed
+read Revision Number	 done
+clear Revision Number	done
+Values 2	error 1004 Application-defined or object-defined error
+Values 2 gave	=SERIES(,,,1) 0 done
+XValues 2	error 1004 Application-defined or object-defined error =SERIES(,,,1)
+Name 2	done =SERIES("2",,,1) 2
+Values ={2}	done
+Values ={2} gave	=SERIES(,,{2},1) 1 done
+XValues ={2}	done =SERIES(,{2},{2},1)
+Name ={2}	error 1004 Application-defined or object-defined error =SERIES(,{2},{2},1) Series1
+Values ={2,3}	done
+Values ={2,3} gave	=SERIES(,,{2,3},1) 2 done
+XValues ={2,3}	done =SERIES(,{2,3},{2,3},1)
+Name ={2,3}	error 1004 Application-defined or object-defined error =SERIES(,{2,3},{2,3},1) Series1
+Values 2,3	error 1004 Application-defined or object-defined error
+Values 2,3 gave	=SERIES(,,,1) 0 done
+XValues 2,3	error 1004 Application-defined or object-defined error =SERIES(,,,1)
+Name 2,3	done =SERIES("2,3",,,1) 2,3
+Values J1:J3	error 1004 Application-defined or object-defined error
+Values J1:J3 gave	=SERIES(,,,1) 0 done
+XValues J1:J3	error 1004 Application-defined or object-defined error =SERIES(,,,1)
+Name J1:J3	done =SERIES("J1:J3",,,1) J1:J3
+Values =J1:J3	error 1004 Application-defined or object-defined error
+Values =J1:J3 gave	=SERIES(,,,1) 0 done
+XValues =J1:J3	error 1004 Application-defined or object-defined error =SERIES(,,,1)
+Name =J1:J3	error 1004 Application-defined or object-defined error =SERIES(,,,1) Series1
+Values =Sheet1!J1:J3	done
+Values =Sheet1!J1:J3 gave	=SERIES(,,Sheet1!$J$1:$J$3,1) 3 done
+XValues =Sheet1!J1:J3	done =SERIES(,Sheet1!$J$1:$J$3,Sheet1!$J$1:$J$3,1)
+Name =Sheet1!J1:J3	done =SERIES(Sheet1!$J$1:$J$3,Sheet1!$J$1:$J$3,Sheet1!$J$1:$J$3,1) 4 5 6
+Values =Sheet1!$J$1:$J$3	done
+Values =Sheet1!$J$1:$J$3 gave	=SERIES(,,Sheet1!$J$1:$J$3,1) 3 done
+XValues =Sheet1!$J$1:$J$3	done =SERIES(,Sheet1!$J$1:$J$3,Sheet1!$J$1:$J$3,1)
+Name =Sheet1!$J$1:$J$3	done =SERIES(Sheet1!$J$1:$J$3,Sheet1!$J$1:$J$3,Sheet1!$J$1:$J$3,1) 4 5 6
+Values =Sheet1!R1C10:R3C10	done
+Values =Sheet1!R1C10:R3C10 gave	=SERIES(,,Sheet1!$J$1:$J$3,1) 3 done
+XValues =Sheet1!R1C10:R3C10	done =SERIES(,Sheet1!$J$1:$J$3,Sheet1!$J$1:$J$3,1)
+Name =Sheet1!R1C10:R3C10	done =SERIES(Sheet1!$J$1:$J$3,Sheet1!$J$1:$J$3,Sheet1!$J$1:$J$3,1) 4 5 6
+Values Other_	error 1004 Application-defined or object-defined error
+Values Other_ gave	=SERIES(,,,1) 0 done
+XValues Other_	error 1004 Application-defined or object-defined error =SERIES(,,,1)
+Name Other_	done =SERIES("Other_",,,1) Other_
+Values 5	done
+Values 5 gave	=SERIES(,,{5},1) 1 done
+XValues 5	done =SERIES(,{5},{5},1)
+Name 5	done =SERIES("5",{5},{5},1) 5
+Values text	error 1004 Application-defined or object-defined error
+Values text gave	=SERIES(,,,1) 0 done
+XValues text	error 1004 Application-defined or object-defined error =SERIES(,,,1)
+Name text	done =SERIES("text",,,1) text
+rule	done
+second rule	done
+list	done
+sheet copy	done
+copy has	0 rules
+copied color	16777215 done
+copied formula	=[book]Other!A1+1 done
+end	done

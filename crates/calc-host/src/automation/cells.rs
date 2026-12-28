@@ -60,6 +60,7 @@ impl WorkbookAutomation {
             return self.copy_to_another_book(target, destination, cut);
         }
         // A Copy only reads its source: the destination is what is written (a Cut also clears the source).
+        let opened = std::cell::Cell::new(None);
         self.mutate_table_pasting(target, call, true, |session, range| {
             let range = range.ok_or_else(geometry::type_mismatch)?;
             if range.area_count() != 1 {
@@ -82,8 +83,26 @@ impl WorkbookAutomation {
             if cut {
                 self.guard_locked(session, &range)?;
             }
+            let written = Self::written_area(from, to, false);
+            let mut mode = crate::PasteMode::All;
+            if !cut && Self::protects_from_macros(session, to.sheet()) {
+                mode = Self::mode_under_protection(session, to.sheet(), mode).unwrap_or(crate::PasteMode::Formulas);
+                opened.set((mode == crate::PasteMode::All).then_some(written));
+            }
+            // Merged cells go along, which the plain copy of cells knows nothing of.
+            let host = session.host();
+            let merged = |area: GridArea| host.merged_areas(area.sheet()).iter().any(|merge| merge.intersection(area).is_some());
+            if mode != crate::PasteMode::All || merged(from) || merged(written) {
+                let failed = |why: String| super::clipboard::paste_failed(&format!("Range.{}", call.member.name), why);
+                let snapshot = crate::CopySnapshot::capture(host, from).map_err(|why| failed(why.to_string()))?;
+                let plan = host.prepare_range_transfer(&snapshot, to, cut, false, mode).map_err(failed)?;
+                return Ok(SessionCommand::Command(WorkbookCommand::Paste(plan)));
+            }
             Ok(SessionCommand::Copy { from, to, cut })
         })?;
+        if let Some(area) = opened.take() {
+            self.keep_unlocked(target, call, area)?;
+        }
         Ok(AutoValue::Bool(true))
     }
 
@@ -181,6 +200,7 @@ impl WorkbookAutomation {
                 XL_SHIFT_TO_LEFT,
             ]
             .contains(&geometry::integer(other)?)
+                && !(insert && matches!(geometry::integer(other)?, 1 | 2))
             {
                 return Err(AutoError::excel(
                     1004,
@@ -190,7 +210,12 @@ impl WorkbookAutomation {
         }
         let shift = match call.arg(0) {
             AutoValue::Missing | AutoValue::Empty => None,
-            other => Some(geometry::integer(other)?),
+            // 1 and 2 are Excel 4's numbers.
+            other => Some(match geometry::integer(other)? {
+                1 if insert => XL_SHIFT_TO_RIGHT,
+                2 if insert => XL_SHIFT_DOWN,
+                shift => shift,
+            }),
         };
         // Marked cells go into the room that Insert makes for them.
         let clip = if insert { self.clip_to_insert(call)? } else { None };
@@ -529,10 +554,11 @@ impl WorkbookAutomation {
         let bad = || AutoError::excel(1004, "Application-defined or object-defined error");
         // xlGuess 0, xlYes 1, xlNo 2; xlPinYin 1, xlStroke 2; DataOption 0 or 1.
         // Excel 16.0.20625 sorts rows for xlTopToBottom (1) and columns for xlLeftToRight (2).
-        let header = number(7, 2)?;
+        // True is -1, which counts as 1 for the order and the header (Excel 16.0.20729).
+        let header = number(7, 2)?.abs();
         let orientation = number(10, 1)?;
         let method = number(11, 1)?;
-        let (order_a, order_b, order_c) = (number(1, 1)?, number(4, 1)?, number(6, 1)?);
+        let (order_a, order_b, order_c) = (number(1, 1)?.abs(), number(4, 1)?.abs(), number(6, 1)?.abs());
         if !(0..=2).contains(&header)
             || !(1..=2).contains(&orientation)
             || !(1..=2).contains(&method)
@@ -567,7 +593,7 @@ impl WorkbookAutomation {
             else {
                 return refuse("with a key that is not a Range");
             };
-            let descending = match number(order, 1)? {
+            let descending = match number(order, 1)?.abs() {
                 1 => false,
                 2 => true,
                 _ => {
@@ -593,6 +619,20 @@ impl WorkbookAutomation {
                     ));
                 }
             }
+            // A part of a table sorts the whole of it, and cells of which only some are a table's can't be sorted
+            // (Excel 16.0.20729). Excel sorts a table's header in among its rows where the macro says there is none;
+            // here the header stays.
+            let mut table_header = false;
+            for table in session.host().model().definitions().tables().iter().filter(|table| table.area.intersection(area).is_some()) {
+                let failed = || AutoError::excel(1004, "Sort method of Range class failed");
+                if table.area.intersection(area) != Some(area) {
+                    return Err(failed());
+                }
+                let last = CellKey::new(area.sheet(), table.area.last().row() - table.totals_rows, table.area.last().column());
+                area = last.ok().and_then(|last| GridArea::new(table.area.first(), last).ok()).ok_or_else(failed)?;
+                table_header = table.header_rows > 0;
+                break;
+            }
             // The region a one-cell Sort widened to is written too. Protection lets a Sort through only with
             // AllowSorting and unlocked cells, or UserInterfaceOnly (ww24/b case 1, dc-l74t0).
             self.guard_edit_as(session, area.sheet(), crate::ProtectedEdit::Sort(area), || {
@@ -614,7 +654,7 @@ impl WorkbookAutomation {
                     .map_err(|why| super::mutation::refused_edit(why, OWNER))?;
                 return Ok(SessionCommand::Edit { edits });
             }
-            let header = match header {
+            let header = table_header || match header {
                 0 => guess_sort_header(session.host(), area)?,
                 1 => true,
                 _ => false,
@@ -629,7 +669,7 @@ impl WorkbookAutomation {
                 {
                     return Err(AutoError::excel(
                         1004,
-                        "Application-defined or object-defined error",
+                        "The sort reference is not valid. Make sure that it's within the data you want to sort, and the first Sort By box isn't the same or blank.",
                     ));
                 }
                 sort_keys.push(SortKey {

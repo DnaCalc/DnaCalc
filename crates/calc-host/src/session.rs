@@ -2344,7 +2344,9 @@ impl HostSession {
         history: Option<SkinHistory>,
     ) -> IntentReceipt {
         if let SkinIntent::EnterValues { edits, entered } = intent {
-            let was_blank = !self.any_filled(&[entered]);
+            // No table grows around an array formula.
+            let array = edits.iter().any(|edit| matches!(edit, CellEdit::SetArray { .. }));
+            let was_blank = !array && !self.any_filled(&[entered]);
             let formulas = self.formulas_entered(&edits);
             let mut receipt = self.dispatch_with_history(ingress, SkinIntent::Edit { edits }, history);
             if receipt.error.is_none() {
@@ -2352,7 +2354,7 @@ impl HostSession {
                 if was_blank && self.any_filled(&[entered]) {
                     let _ = self.grow_table(entered, None, &mut receipt);
                 }
-                if entered == GridArea::cell(entered.first()) {
+                if !array && entered == GridArea::cell(entered.first()) {
                     let _ = self.dispatch_column_fill(entered.first(), None, &mut receipt);
                 }
                 receipt.revision = self.host.revision();
@@ -2447,6 +2449,10 @@ impl HostSession {
                     } => self.shown_leaving(*sheet),
                     _ => None,
                 };
+                let copied = match &command {
+                    crate::WorkbookCommand::Paste(plan) if self.host.calc_mode() == CalcMode::Manual => plan.copied(),
+                    _ => None,
+                };
                 let mut held = Vec::new();
                 // The formulas a longer table takes in its columns are calculated at once, under Manual calculation
                 // too (Excel 16.0.20625, dc-v3ikr.25), and so are those a column is given (dc-v3ikr.49).
@@ -2455,6 +2461,22 @@ impl HostSession {
                         change: crate::TableChange::Resize { .. } | crate::TableChange::CalculatedColumn { .. },
                         ..
                     });
+                // A table given another size calculates twice (Excel 16.0.20729, engine case ms-columncalc-resize).
+                let calculates_twice = matches!(&command,
+                    crate::WorkbookCommand::Table { change: crate::TableChange::Resize { .. }, .. });
+                // Excel calculates once more though these change nothing: a name given the definition it had, rows hidden
+                // that are hidden, a filter applied again, and a sort that moves no row, but not over a single row
+                // (16.0.20729, engine cases cw-action-name, cw-rowpass-*, ms-pass-sort and ms-sortpass-*).
+                let calculates_again = match &command {
+                    crate::WorkbookCommand::Name(_)
+                    | crate::WorkbookCommand::AxisFormat { rows: true, hidden: Some(true), .. } => true,
+                    crate::WorkbookCommand::AutoFilter { change, .. } | crate::WorkbookCommand::TableFilter { change, .. } => {
+                        !matches!(change, crate::FilterChange::Remove)
+                    }
+                    crate::WorkbookCommand::SortRows { area, header, .. }
+                    | crate::WorkbookCommand::SortRowsWithOptions { area, header, .. } => area.row_count() > 1 + u32::from(*header),
+                    _ => false,
+                };
                 let command = match command {
                     crate::WorkbookCommand::SortRows { area, keys, header, revision } => {
                         let options = crate::SortOptions::default();
@@ -2484,9 +2506,16 @@ impl HostSession {
                     .map_err(IntentError::Workbook)
                     .and_then(|edits| {
                         if edits.is_empty() {
+                            if calculates_again {
+                                self.calculate_again(&mut receipt);
+                            }
                             return Ok(());
                         }
                         let edits = self.authored_edits(edits);
+                        let mut spills = Vec::new();
+                        if let Some(copied) = copied {
+                            (held, spills) = copied.shown(&self.host, &edits);
+                        }
                         let results = self.data_table_results(&edits);
                         let mut entered = self.spills_entered_into(&edits);
                         if resized {
@@ -2500,7 +2529,10 @@ impl HostSession {
                             &mut receipt,
                         );
                         if done.is_ok() {
-                            self.hold_shown(held, Vec::new(), &mut receipt);
+                            if calculates_twice {
+                                self.calculate_again(&mut receipt);
+                            }
+                            self.hold_shown(held, spills, &mut receipt);
                             self.show_zeros(results, &mut receipt);
                             self.collapse_spills(entered, &mut receipt);
                         }
@@ -2745,7 +2777,8 @@ impl HostSession {
                 } else {
                     // What was cancelled, by an interrupt or a new file name, is calculated now (dc-v3ikr.18).
                     self.host.calculation_cancelled = false;
-                    self.recalculate(&mut receipt);
+                    // Choosing automatic again calculates once more (Excel 16.0.20729, engine case cw-settings-automatic).
+                    self.calculate_again(&mut receipt);
                 }
                 Ok(())
             }
@@ -3400,6 +3433,7 @@ impl HostSession {
                     | CellEdit::SetName { .. }
                     | CellEdit::RestoreNames(_)
                     | CellEdit::AxisFormat(_)
+                    | CellEdit::SetIteration(_)
                     | CellEdit::DefaultRowHeight { .. }
                     | CellEdit::RowsHiddenByDefault { .. }
                     | CellEdit::DefaultColumnWidth { .. }
@@ -3423,7 +3457,7 @@ impl HostSession {
             )
         }) {
             return Err(IntentError::Workbook(
-                "Preview supports worksheet insertion, rename, moves, deletion and visibility, rows and columns, cell contents, worksheet properties, page setup, PivotTable caches and view-part edits".into(),
+                "Preview supports worksheet insertion, rename, moves, deletion and visibility, rows and columns, cell contents, iterative calculation, worksheet properties, page setup, PivotTable caches and view-part edits".into(),
             ));
         }
         let edits = self.authored_edits(edits.to_vec());
@@ -3583,7 +3617,7 @@ impl HostSession {
             }
             CellEntry::Program { text, .. } => {
                 let read = match read_entry_at(text, &environment, &self.host.model, origin) {
-                    Err(EntryRefusal::Signed { .. }) => crate::entry::program_entry(text, &environment),
+                    Err(EntryRefusal::Signed { .. } | EntryRefusal::EmptyFormula) => crate::entry::program_entry(text, &environment),
                     read => read,
                 };
                 (read, Some(*text))
@@ -3759,8 +3793,9 @@ impl HostSession {
             .map(|(key, mut values)| (key, values.pop_front()))
             .collect();
         let mut as_written = HashMap::new();
-        edits
-            .into_iter()
+        let released = arrays_replaced(model, &edits).into_iter().map(|area| CellEdit::Clear { area });
+        released
+            .chain(edits)
             .map(|edit| Self::authored_with_names(model, functions, edit, &names, &mut as_written))
             .collect()
     }
@@ -4494,6 +4529,12 @@ impl HostSession {
                 self.unshown.extend(self.formulas_entered(&edits));
                 self.replacing.extend(over_a_result);
             }
+        } else if !coordinates.is_empty() && self.host.model.definitions().iteration().enabled() {
+            // A circle whose cells moved iterates on from the values it had (Excel 16.0.20729, engine cases
+            // creator-relocate-cycle and creator-shift-cycle).
+            self.host.engine.hold_moved(&taken, &|at| {
+                coordinates.iter().try_fold(at, |at, change| change.cell(at).filter(|_| !change.overwrites(at)))
+            });
         }
         // Keep the inverse with this entry's Change even when recalculation defers delivery.
         let undo_entry = self
@@ -5007,6 +5048,14 @@ impl HostSession {
         Ok(())
     }
 
+    /// Calculates as after an edit: what waits, the volatile formulas and the circles. Nothing under manual calculation.
+    fn calculate_again(&mut self, receipt: &mut IntentReceipt) {
+        if self.host.calc_mode() != CalcMode::Manual {
+            self.host.published = None;
+            self.recalculate(receipt);
+        }
+    }
+
     /// Runs one authorized step and delivers any publication it completed.
     fn recalculate(&mut self, receipt: &mut IntentReceipt) {
         let (progress, deltas) = self.advance_observed(self.recalc_budget, &mut Unobserved);
@@ -5451,6 +5500,42 @@ impl HostSession {
         }
         delivered
     }
+}
+
+/// The array formulas of more than one cell whose cells `edits` all write, piece by piece. Excel lets an array go when
+/// all of it is replaced; the document refuses each piece as a change to a part, unless the array is cleared first.
+fn arrays_replaced(model: &calc_doc_model::ModelRoot, edits: &[CellEdit]) -> Vec<GridArea> {
+    let definitions = model.definitions();
+    if !definitions.arrays().any(|array| array.kind() == ArrayKind::Legacy && array.area().cell_count() > 1) {
+        return Vec::new();
+    }
+    // What is written of each array; `None` for one that an edit replaces as a whole.
+    let mut written = BTreeMap::<CellKey, (GridArea, Option<BTreeSet<CellKey>>)>::new();
+    for edit in edits {
+        let area = match edit {
+            CellEdit::Set { at, .. } => GridArea::cell(*at),
+            CellEdit::Clear { area } => *area,
+            CellEdit::SetArray { array, .. } => array.area(),
+            CellEdit::SetDataTable(table) => table.area(),
+            _ => continue,
+        };
+        for array in definitions.arrays_meeting(area) {
+            let whole = array.area();
+            if array.kind() != ArrayKind::Legacy || whole.cell_count() < 2 {
+                continue;
+            }
+            let part = area.intersection(whole);
+            let cells = &mut written
+                .entry(array.anchor())
+                .or_insert_with(|| (whole, (part != Some(whole)).then(BTreeSet::new)))
+                .1;
+            if let (Some(cells), Some(part)) = (cells, part) {
+                cells.extend(calc_func::area_cells(part));
+            }
+        }
+    }
+    let replaced = |cells: Option<BTreeSet<CellKey>>, whole: GridArea| cells.is_some_and(|cells| cells.len() as u64 == whole.cell_count());
+    written.into_values().filter_map(|(whole, cells)| replaced(cells, whole).then_some(whole)).collect()
 }
 
 /// The areas the workbook's conditional-format rules cover.

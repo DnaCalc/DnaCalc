@@ -5,10 +5,10 @@ use super::*;
 use calc_skin::{Dependencies, DependencyKind, DependencyTarget, Structure, TableInfo};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The most formulas a workbook has for its first picture to show each of them.
-pub(super) const SMALL_FORMULAS: u64 = 40;
+/// The most formulas a workbook has for its first picture to show each of them. One block that remembers has four.
+pub(super) const SMALL_FORMULAS: u64 = 150;
 /// The most items that picture has.
-pub(super) const SMALL_ITEMS: usize = 60;
+pub(super) const SMALL_ITEMS: usize = 150;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Role {
@@ -396,7 +396,7 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn dc_v2ef8__a_picture_too_large_to_read_is_not_drawn() {
-        let reads: Vec<_> = (1..=80).map(|row| (cell(1, 9), cell(row * 2, 1))).collect();
+        let reads: Vec<_> = (1..=SMALL_ITEMS as u32).map(|row| (cell(1, 9), cell(row * 2, 1))).collect();
         assert_eq!(model(&structure(&[cell(1, 9)]), &graph(&reads)), None);
     }
 

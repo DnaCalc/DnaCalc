@@ -226,9 +226,13 @@ impl HostState {
         // Map each rectangle separately. Adjacent copies remain distinct
         // merged cells even when they share an entire edge.
         for &rect in &snapshot.merges {
-            let Some(packed) = shape.project(rect).filter(|a| a.cell_count() == rect.cell_count()) else {
-                return Err("Select the entire merged cell before copying or moving it".into());
-            };
+            // Of a merged area that is copied in part, the cells copied are merged; one cell stays a cell
+            // (Excel 16.0.20729). It can't be cut in part.
+            let packed = shape.project(rect);
+            if cut && packed.is_none_or(|packed| packed.cell_count() != rect.cell_count()) {
+                return Err(crate::tables::says::TEARS_A_MERGE.into());
+            }
+            let Some(packed) = packed.filter(|packed| packed.cell_count() > 1) else { continue };
             for row in (to.first().row()..=to.last().row()).step_by(height as usize) {
                 for col in (to.first().column()..=to.last().column()).step_by(width as usize) {
                     let tile = CellKey::new(to.sheet(), row, col).expect("inside destination");
@@ -256,7 +260,7 @@ impl HostState {
         let before = destination.len();
         for &rect in &destination {
             if meets(to, rect) && (!to.contains(rect.first()) || !to.contains(rect.last())) {
-                return Err("The destination covers only part of a merged cell".into());
+                return Err(crate::tables::says::TEARS_A_MERGE.into());
             }
         }
         destination.retain(|rect| !meets(to, *rect));

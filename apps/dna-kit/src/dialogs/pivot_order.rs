@@ -142,7 +142,7 @@ pub(super) static PAGES: Family = Family {
         tabs: vec![Tab {
             id: "filter-pages",
             label: "Report Filters",
-            fields: vec![Field::new(FILTER, "&Show all report filter pages of:", Kind::List(Vec::new(), 7))],
+            fields: vec![Field::new(FILTER, "&Show all report filter pages of:", Kind::List(Vec::new(), 7)).accepts()],
         }],
     },
     begin: |session, target| {

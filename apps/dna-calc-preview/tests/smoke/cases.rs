@@ -2445,7 +2445,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "[class~='dna-notebook-start'] [data-command='notebook.link']",
                 "Start with selected cells",
             ),
-            Check::Text("mode", "Command"),
+            // The first cell is open, ready to be typed in.
+            Check::Text("mode", "Edit"),
             Check::Js(
                 "first visit leaves both revisions unchanged",
                 "__dnaProbe().stamp.model === 0 && __dnaProbe().stamp.view === 0",
@@ -3214,6 +3215,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Attr("[data-notebook-output-name='scopeTotal']", "aria-current", "true")),
             Action::Click("[data-notebook-output-name='byRegion'] [data-notebook-formula] [data-command='notebook.follow-source']"),
             Action::Click("[data-command='notebook.inserter']"),
+            Action::Click("[aria-label='Insert Notebook block'] [data-notebook-insert='Chart']"),
             Action::Choose("[data-command='notebook.chart-sheet']", "Notebook"),
             Action::WaitWorkbook(Check::Attr("#notebook-charts option[label='Sales by region']", "value", "Notebook!\"SalesByRegion\"")),
             Action::Click("[aria-label='Insert Notebook block'] [data-command='notebook.inserter']"),
@@ -3246,18 +3248,18 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("[data-dna-editor] textarea", "\u{e00c}"),
             Action::Wait(Check::TextContains("[data-notebook-output-name='scopeOrders'] .dna-notebook-draft", "Edited · not run")),
             Action::Click("[data-notebook-output-name='scopeOrders'] [data-command='notebook.revert']"),
-            Action::Into("[data-notebook-output-name='scopeOrders'] input", "scopedOrders"),
-            Action::Click("[data-notebook-output-name='scopeOrders'] [data-command='notebook.name-output']"),
+            Action::Into("[data-notebook-output-name='scopeOrders'] [data-notebook-name]", "scopedOrders"),
+            Action::Keys("[data-notebook-output-name='scopeOrders'] [data-notebook-name]", "\u{e007}"),
             Action::WaitWorkbook(Check::TextContains("[data-notebook-output-name='byRegion'] [data-notebook-formula]", "scopedOrders")),
-            Action::Into("[data-notebook-output-name='scopedOrders'] input", "scopeOrders"),
-            Action::Click("[data-notebook-output-name='scopedOrders'] [data-command='notebook.name-output']"),
+            Action::Into("[data-notebook-output-name='scopedOrders'] [data-notebook-name]", "scopeOrders"),
+            Action::Keys("[data-notebook-output-name='scopedOrders'] [data-notebook-name]", "\u{e007}"),
             Action::Wait(Check::Attr("[data-notebook-output-name='scopeOrders'] [data-notebook-rows]", "data-notebook-rows", "4147")),
             Action::Click("[data-notebook-output-name='scopeTotal'] [data-command='notebook.focus']"),
             Action::Keys("notebook", "\u{e007}"),
             Action::Into("[data-dna-editor] textarea", "=SUM("),
-            Action::Keys("[data-dna-editor] textarea", "\u{e014}"),
-            Action::Keys("[data-dna-editor] textarea", "\u{e008}\u{e015}\u{e000}"),
-            Action::Wait(Check::Value("[data-dna-editor] textarea", "=SUM(K2:K3")),
+            // A press on another result puts its name in the formula.
+            Action::Click("[data-notebook-output-name='byRegion'] [data-notebook-rows] tbody"),
+            Action::Wait(Check::Value("[data-dna-editor] textarea", "=SUM(byRegion")),
             Action::Into("[data-dna-editor] textarea", "=LET(amount,6,amount+10)"),
             Action::Keys("[data-dna-editor] textarea", "\u{e012}"),
             Action::Keys("[data-dna-editor] textarea", "\u{e008}\u{e012}\u{e012}\u{e012}\u{e012}\u{e012}\u{e012}\u{e012}\u{e012}\u{e012}\u{e000}"),
@@ -3314,6 +3316,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         actions: &[
             Action::Choose("[data-page-control='Region'] select", "All"),
             Action::WaitWorkbook(Check::TextContains("[data-notebook-output-name='scopeTotal'] [data-notebook-output]", "4667700")),
+            // A cell's buttons show while it is chosen.
+            Action::Click("[data-notebook-output-name='scopeTotal'] [class~='dna-notebook-kind']"),
             Action::Click("[data-notebook-output-name='scopeTotal'] [data-command='notebook.tree']"),
             Action::WaitWorkbook(Check::TextContains(
                 "[data-dnaext-render='dnakode.live-tree'] tbody",
@@ -3321,7 +3325,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             )),
         ],
         checks: &[
-            Check::TextContains("[data-notebook-output-name='scopeTotal']", "Formula parts"),
+            Check::Count("[data-notebook-output-name='scopeTotal'] [aria-label='Formula parts']", 1),
             Check::TextContains("[aria-label='Formula parts'] tbody", "SUM(amounts)"),
             Check::TextContains("[aria-label='Formula parts'] tbody", "4667700"),
             Check::TextContains("[aria-label='Formula parts']", "Together they give the result shown"),
@@ -3340,14 +3344,15 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::UploadDownloadTo("Budget.xlsx", "open-file"),
             Action::Wait(Check::Text("[class~='dna-book-title']", "Budget.xlsx")),
             Action::Click("[data-command='view.notebook']"),
-            Action::Click("[data-command='notebook.new-function']"),
+            Action::Click("[data-command='notebook.inserter']"),
+            Action::Click("[aria-label='Insert Notebook block'] [data-command='notebook.new-function']"),
             Action::Into("[aria-label='Define function'] input", "MarginPct"),
             Action::Into("[aria-label='Define function'] textarea", "=LAMBDA(revenue,cost,IF(revenue=0,0,(revenue-cost)/revenue))"),
             Action::Click("[data-command='notebook.author-lambda']"),
             Action::Wait(Check::TextContains("[data-notebook-function]", "LAMBDA")),
             Action::Click("[data-command='notebook.new-formula']"),
-            Action::Wait(Check::TextContains("[data-notebook-placement]", "Notebook")),
-            Action::Into("[aria-label='Formula']", "=MarginPct(Inputs!B2*Inputs!B3,Inputs!B2*Inputs!B4)"),
+            Action::Into("[data-notebook-new] textarea", "=MarginPct(Inputs!B2*Inputs!B3,Inputs!B2*Inputs!B4)"),
+            Action::Wait(Check::TextContains("[data-notebook-preview]", "0.41666")),
             Action::Click("[data-command='notebook.author']"),
         ],
         checks: &[
@@ -21543,9 +21548,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             "#)),
             Action::Click("[data-command='notebook.keep']"),
             Action::Wait(Check::Count("[data-notebook-cell]", 3)),
-            Action::Wait(Check::TextContains("[data-notebook-cell]:nth-child(3) [data-notebook-output]", "3")),
+            Action::Wait(Check::TextContains("[data-notebook-cell]:nth-child(3 of [data-notebook-cell]) [data-notebook-output]", "3")),
             Action::Wait(Check::Js("keeping it changes no cell", "__dnaProbe().stamp.model === window.__model")),
-            Action::Wait(Check::TextContains("[data-notebook-cell]:nth-child(1) header", "Value")),
+            Action::Wait(Check::TextContains("[data-notebook-cell]:nth-child(1 of [data-notebook-cell]) [class~='dna-notebook-kind']", "Value")),
             // The selection comes with the same inputs.
             Action::Click("[data-command='view.classic']"),
             Action::Keys("grid", "\u{e009}z\u{e000}"),
@@ -21554,12 +21559,12 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[class~='dna-notebook-start'] [data-command='notebook.link']", "Start with selected cells")),
             Action::Click("[data-command='notebook.link']"),
             Action::Wait(Check::Count("[data-notebook-cell]", 3)),
-            Action::Wait(Check::Attr("[data-notebook-cell]:nth-child(3)", "aria-current", "true")),
+            Action::Wait(Check::Attr("[data-notebook-cell]:nth-child(3 of [data-notebook-cell])", "aria-current", "true")),
             // Edit it, run it, and read it in Classic.
             Action::Keys("notebook", "\u{e007}"),
             Action::Into("[data-dna-editor] textarea", "=A1*A2+40"),
             Action::Keys("[data-dna-editor] textarea", "\u{e009}\u{e007}\u{e000}"),
-            Action::Wait(Check::TextContains("[data-notebook-cell]:nth-child(3) [data-notebook-output]", "42")),
+            Action::Wait(Check::TextContains("[data-notebook-cell]:nth-child(3 of [data-notebook-cell]) [data-notebook-output]", "42")),
             Action::Click("[data-command='view.classic']"),
             Action::Wait(Check::Text("[data-cell=A3]", "42")),
             Action::Keys("grid", "\u{e009}z\u{e000}"),
@@ -21574,8 +21579,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[
             Check::Count("[data-notebook-cell]", 3),
-            Check::Text("[data-notebook-cell]:nth-child(3) [data-notebook-formula]", "=A1+A2"),
-            Check::TextContains("[data-notebook-cell]:nth-child(3) [data-notebook-output]", "3"),
+            Check::Text("[data-notebook-cell]:nth-child(3 of [data-notebook-cell]) [data-notebook-formula]", "=A1+A2"),
+            Check::TextContains("[data-notebook-cell]:nth-child(3 of [data-notebook-cell]) [data-notebook-output]", "3"),
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
@@ -21642,7 +21647,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         checks: &[Check::Absent("[data-dnacalc='explorer-dock']")],
     },
     Case {
-        name: "The Model map shows a small workbook whole, with inputs above their readers, and a click goes to the cell",
+        name: "The Model map shows a small workbook whole, with inputs before their readers, and a click goes to the cell",
         actions: &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Keys("grid", "\u{e03a}mn"),
@@ -21659,12 +21664,13 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-command='view.map']"),
             Action::Wait(Check::Js("all four cells are drawn with what they hold", r#"
                 [...document.querySelectorAll('[data-map-node]')].map((node) =>
-                    [node.dataset.mapNode, ...[...node.children].map((part) => part.textContent)].join(' ')).join('|')
-                    === 'port Start 1 A1|input A2 2 |formula A3 3 =Start+A2|formula A4 6 =A3*2'
+                    [node.dataset.mapNode, node.dataset.mapName, node.querySelector('[data-map-value]').textContent,
+                        node.querySelector('.dna-block-under').textContent].join(' ').trim()).join('|')
+                    === 'port Start 1|port A2 2|formula A3 3 =Start+A2|formula A4 6 =A3*2'
             "#)),
-            Action::Wait(Check::Js("each reader stands below what it reads", r#"(() => {
-                const top = (name) => document.querySelector(`[data-map-name='${name}']`).getBoundingClientRect().top;
-                return top('Start') === top('A2') && top('A2') < top('A3') && top('A3') < top('A4');
+            Action::Wait(Check::Js("each reader stands to the right of what it reads", r#"(() => {
+                const left = (name) => document.querySelector(`[data-map-name='${name}']`).getBoundingClientRect().left;
+                return left('Start') === left('A2') && left('A2') < left('A3') && left('A3') < left('A4');
             })()"#)),
             Action::Wait(Check::Attr("[data-map-node-count]", "data-map-edge-count", "3")),
             Action::Click("[data-command='map.connections']"),
@@ -21673,20 +21679,23 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                     === 'Start → A3|A2 → A3|A3 → A4'
             "#)),
             Action::Click("[data-map-name='A3']"),
-            Action::Wait(Check::Value("name-box", "A3")),
             Action::Wait(Check::Attr("[data-map-name='A3']", "aria-pressed", "true")),
-            // An edit from here shows at once.
-            Action::Into("formula-bar", "=Start+A2+4"),
-            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::TextContains("[data-map-chosen]", "Sheet1!A3=Start+A2")),
+            // An edit from here shows at once. Everything is typed on the canvas, so no worksheet bars stand around it.
+            Action::Wait(Check::Absent("formula-bar")),
+            Action::Click("[data-map-chosen] [data-command='map.edit']"),
+            Action::Wait(Check::Value("[data-map-add] input", "Sheet1!A3 = Start+A2")),
+            Action::Into("[data-map-add] input", "Sheet1!A3 = Start+A2+4"),
+            Action::Keys("[data-map-add] input", "\u{e007}"),
             Action::Wait(Check::TextContains("[data-map-name='A4']", "14")),
             Action::Click("[data-map-name='A3']"),
-            Action::Wait(Check::Value("name-box", "A3")),
+            Action::Wait(Check::Attr("[data-map-name='A3']", "aria-pressed", "true")),
             // The sheet can still be opened, and left again.
             Action::Click("[data-map-open='sheet']"),
             Action::Wait(Check::TextContains("[data-map-coverage='formulas']", "2 outside runs")),
             Action::Click("[data-map-open='workbook']"),
             Action::Wait(Check::Rendered("[data-map-coverage='model']", true)),
-            Action::Click("[class~='dna-map-selection'] [data-command='view.classic']"),
+            Action::Click("[data-map-chosen] [data-command='view.classic']"),
             Action::Wait(Check::Attr("[data-cell=A3]", "aria-selected", "true")),
         ],
         checks: &[
@@ -23616,9 +23625,12 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("the menu lists its functions, scrolls and stays in the window",
                 "(() => { const entry = document.querySelector(\"[data-node='TabFormulas.GroupFunctionLibrary.FunctionsMathTrigInsertGallery.TRUNC']\"); const menu = entry?.closest('[role=menu]'); return !!menu && menu.scrollHeight > menu.clientHeight && menu.getBoundingClientRect().bottom <= innerHeight + 1; })()")),
             Action::Click("[data-node='TabFormulas.GroupFunctionLibrary.FunctionsMathTrigInsertGallery.PRODUCT']"),
-            Action::Wait(Check::Value("formula-bar", "=PRODUCT(")),
-            Action::Keys("formula-bar", "A1:A2)\u{e007}"),
+            Action::Wait(Check::Rendered("[data-dialog='function-arguments'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("formula-bar", "=PRODUCT()")),
+            Action::Keys("[data-field='function-arguments.0']", "A1:A2\u{e007}"),
             Action::Wait(Check::Text("[data-cell=A3]", "12")),
+            Action::Wait(Check::Absent("dialog")),
+            Action::Click("[data-cell=A4]"),
             Action::Wait(Check::Value("name-box", "A4")),
             Action::Ribbon("m", &["TabFormulas.GroupFunctionLibrary.FunctionWizard"]),
             Action::Wait(Check::Rendered("[data-dialog='insert-function'][data-dialog-ready='true']", true)),
@@ -23627,8 +23639,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::TextContains("[data-field='insert-function.function']", "ABS")),
             Action::Choose("[data-field='insert-function.function']", "ABS"),
             Action::Keys("[data-field='insert-function.function']", "\u{e007}"),
-            Action::Wait(Check::Value("formula-bar", "=ABS(")),
-            Action::Keys("formula-bar", "A1)\u{e007}"),
+            Action::Wait(Check::Rendered("[data-dialog='function-arguments'][data-dialog-ready='true']", true)),
+            Action::Keys("[data-field='function-arguments.0']", "A1\u{e007}"),
             Action::Wait(Check::Text("[data-cell=A4]", "3")),
             Action::Ribbon("m", &["TabFormulas.GroupCalculation.CalculationOptionsMenu", "TabFormulas.GroupCalculation.CalculationOptionsMenu.CalculationOptionsManuallly"]),
             Action::Click("[data-cell=A1]"),
@@ -26831,11 +26843,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-node='views.customize']"),
             Action::Wait(Check::Js("there is nothing to undo", "document.querySelector(\"[data-node='views.undo']\").disabled")),
             Action::Click("[data-node='views.edit']"),
-            Action::Wait(Check::Js("four of its six tools are taken out by hand", r#"(() => {
+            Action::Wait(Check::Js("three of its five tools are taken out by hand", r#"(() => {
                 const field = document.querySelector('[data-dnacalc=skin-source]');
                 const view = JSON.parse(field.value);
                 const tools = view.chrome.toolbars[0].items;
-                if (view.id !== 'notebook' || view.stage.block !== 'notebook' || tools.length !== 6) return false;
+                if (view.id !== 'notebook' || view.stage.block !== 'notebook' || tools.length !== 5) return false;
                 view.chrome.toolbars[0].items = tools.slice(0, 2);
                 field.value = JSON.stringify(view);
                 field.dispatchEvent(new Event('input', { bubbles: true }));
@@ -27649,7 +27661,16 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Absent("dialog")),
             // The Formula Explorer beside the workbook explains the workbook's functions too, and says that its trial is without them.
             Action::Click("[data-cell=B3]"),
+            // Function Arguments has a box for each of its arguments, with what its author wrote.
             Action::KeyChord("\u{e008}", "\u{e033}"),
+            Action::Wait(Check::Rendered("[data-dialog='function-arguments'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='function-arguments.1']", "2")),
+            Action::Wait(Check::TextContains("[data-dialog='function-arguments']", "SndArg")),
+            Action::Wait(Check::TextContains("[data-dialog='function-arguments']", "A test function for VBA IntelliSense - from an xlam")),
+            Action::Wait(Check::TextContains("function-result", "Not shown: it calls a function from VBA")),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::KeyChord("\u{e00a}\u{e008}", "e"),
             Action::Wait(Check::Value("[data-dnacalc=explorer-dock] [data-onecalc=formula]", "=MyVbaFunction(1,2)")),
             Action::Into("[data-dnacalc=explorer-dock] [data-onecalc=formula]", "=MyVbaFunction(1,"),
             Action::Wait(Check::TextContains("[data-dnacalc=explorer-dock] [data-onecalc=argument-help]", "The Second Argument")),
@@ -28916,6 +28937,237 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Rendered("[data-cell=A1]", true)],
     },
+    Case {
+        name: "The button beside the formula bar opens Insert Function, and the function goes where the caret stands",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "-2.46\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A2")),
+            Action::Click("insert-function"),
+            Action::Wait(Check::Rendered("[data-dialog='insert-function'][data-dialog-ready='true']", true)),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::Wait(Check::Value("formula-bar", "")),
+            Action::Click("insert-function"),
+            Action::Wait(Check::Rendered("[data-dialog='insert-function'][data-dialog-ready='true']", true)),
+            Action::Keys("[data-field='insert-function.search']", "absolute value"),
+            Action::Wait(Check::TextContains("[data-field='insert-function.function']", "ABS")),
+            // A double click on an entry is OK.
+            Action::DoubleClick("[data-field='insert-function.function'] [value='ABS']"),
+            Action::Wait(Check::Rendered("[data-dialog='function-arguments'][data-dialog-ready='true']", true)),
+            Action::Keys("[data-field='function-arguments.0']", "A1\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A2]", "2.46")),
+            Action::Wait(Check::Absent("dialog")),
+            Action::Click("[data-cell=A3]"),
+            // In a formula that is being typed it goes to the caret and not to the end.
+            Action::Click("formula-bar"),
+            Action::Keys("formula-bar", "=0+1\u{e012}\u{e012}"),
+            Action::Click("insert-function"),
+            Action::Wait(Check::Rendered("[data-dialog='insert-function'][data-dialog-ready='true']", true)),
+            Action::Choose("[data-field='insert-function.function']", "ABS"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-dialog='function-arguments'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("formula-bar", "=0ABS()+1")),
+            // Cancel brings back what was typed.
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::Wait(Check::Value("formula-bar", "=0+1")),
+            Action::Typed("\u{e007}", 0),
+            Action::Wait(Check::Text("[data-cell=A3]", "1")),
+            // The same for a formula in its cell. The rest of it is still to be typed, so it goes on after OK.
+            Action::Wait(Check::Value("name-box", "A4")),
+            Action::Keys("grid", "=ROUND(-1+,1"),
+            Action::Keys("[data-dna-editor] textarea", "\u{e032}"),
+            Action::Keys("[data-dna-editor] textarea", "\u{e012}\u{e012}"),
+            Action::Ribbon("m", &["TabFormulas.GroupFunctionLibrary.FunctionsMathTrigInsertGallery"]),
+            Action::Click("[data-node='TabFormulas.GroupFunctionLibrary.FunctionsMathTrigInsertGallery.ABS']"),
+            Action::Wait(Check::Rendered("[data-dialog='function-arguments'][data-dialog-ready='true']", true)),
+            Action::Keys("[data-field='function-arguments.0']", "A1"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Value("[data-dna-editor] textarea", "=ROUND(-1+ABS(A1),1")),
+            Action::Keys("[data-dna-editor] textarea", ")\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A4]", "1.5")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]"), Check::Name("insert-function", "Insert Function")],
+    },
+    // The Notebook is typed in as Jupyter is, and nothing typed there goes to a cell that nobody sees.
+    Case {
+        name: "An empty Notebook takes =SEQUENCE(10) in its first cell, shows it while typed, and is worked with Jupyter's keys",
+        actions: &[
+            Action::Click("[data-command='view.notebook']"),
+            Action::Wait(Check::Js("the first cell is open and has the keyboard, and there is no formula bar",
+                "!!document.activeElement.closest('[data-notebook-new]') && !document.querySelector('[data-dnacalc=formula-bar]') \
+                 && window.__dnaProbe().stamp.model === 0 && window.__dnaProbe().stamp.view === 0")),
+            Action::Keys("[data-notebook-new] textarea", "=SEQUENCE(10)"),
+            Action::Wait(Check::TextContains("[data-notebook-preview=true]", "10 rows")),
+            Action::Keys("[data-notebook-new] textarea", "\u{e008}\u{e007}\u{e000}"),
+            Action::Wait(Check::Attr("[data-notebook-cell] [data-notebook-rows]", "data-notebook-rows", "10")),
+            // The next cell is open below it. A name in front names the result.
+            Action::Wait(Check::Js("the next cell has the keyboard",
+                "(() => { const open = document.activeElement.closest('[data-notebook-new]'); \
+                  return !!open && open.previousElementSibling?.matches('[data-notebook-cell]') && document.activeElement.value === ''; })()")),
+            Action::Keys("[data-notebook-new] textarea", "Flights = 4*850\u{e008}\u{e007}\u{e000}"),
+            Action::Wait(Check::TextContains("[data-notebook-output-name='Flights'] [data-notebook-output]", "3400")),
+            Action::Wait(Check::Js("the next cell is empty", "!!document.activeElement.closest('[data-notebook-new]') && document.activeElement.value === ''")),
+            Action::Keys("[data-notebook-new] textarea", "Twice = 2*"),
+            Action::Click("[data-notebook-output-name='Flights'] [data-notebook-output]"),
+            Action::Wait(Check::Value("[data-notebook-new] textarea", "Twice = 2*Flights")),
+            Action::Keys("[data-notebook-new] textarea", "\u{e009}\u{e007}\u{e000}"),
+            Action::Wait(Check::TextContains("[data-notebook-output-name='Twice'] [data-notebook-output]", "6800")),
+            // What it reads is marked, and a change of the first reaches it.
+            Action::Wait(Check::Attr("[data-notebook-output-name='Flights']", "data-notebook-relation", "read")),
+            Action::Keys("notebook", "k"),
+            Action::Wait(Check::Attr("[data-notebook-output-name='Twice']", "data-notebook-relation", "reader")),
+            Action::Keys("notebook", "\u{e007}"),
+            Action::Into("[data-dna-editor] textarea", "=4*900"),
+            Action::Keys("[data-dna-editor] textarea", "\u{e009}\u{e007}\u{e000}"),
+            Action::Wait(Check::TextContains("[data-notebook-output-name='Twice'] [data-notebook-output]", "7200")),
+            // Text above it keeps what is typed when it is left.
+            Action::Keys("notebook", "a"),
+            Action::Keys("notebook", "m\u{e007}"),
+            Action::Wait(Check::Js("the text has the keyboard", "document.activeElement.getAttribute('aria-label') === 'Markdown'")),
+            Action::Keys("[aria-label='Markdown']", "Two weeks for {=Flights}.\u{e00c}"),
+            Action::Wait(Check::TextContains("[class~='dna-notebook-selected']", "Two weeks for 3600.")),
+            // Delete, undo and help are keys too.
+            Action::Keys("notebook", "dd"),
+            Action::Wait(Check::Count("[data-notebook-cell]", 3)),
+            Action::Keys("notebook", "z"),
+            Action::Wait(Check::Count("[data-notebook-cell]", 4)),
+            Action::Wait(Check::Js("the panel now", "(window.__panel = document.querySelectorAll('[data-dnacalc=notebook-panel]').length) < 2")),
+            Action::Keys("notebook", "h"),
+            Action::Wait(Check::Js("H shows or hides the panel", "document.querySelectorAll('[data-dnacalc=notebook-panel]').length === 1 - window.__panel")),
+            Action::Click("[data-command='view.classic']"),
+            Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A1]", ""),
+            Check::Text("[data-cell=B2]", ""),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
+    Case {
+        name: "Function Arguments takes cells by pointing, shows each value, and opens again on a formula with ƒx or Shift+F3",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "3\u{e007}4\u{e007}5\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A4")),
+            Action::KeyChord("\u{e008}", "\u{e033}"),
+            Action::Wait(Check::Rendered("[data-dialog='insert-function'][data-dialog-ready='true']", true)),
+            Action::Choose("[data-field='insert-function.function']", "SUM"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-dialog='function-arguments'][data-dialog-ready='true']", true)),
+            Action::Drag("[data-cell=A1]", "[data-cell=A3]"),
+            Action::Wait(Check::Value("[data-field='function-arguments.0']", "A1:A3")),
+            Action::Wait(Check::Value("formula-bar", "=SUM(A1:A3)")),
+            Action::Wait(Check::Text("[data-field='function-arguments.0.value']", "= {3;4;5}")),
+            Action::Wait(Check::Text("function-result", "Formula result = 12")),
+            Action::Keys("[data-field='function-arguments.1']", "1,2"),
+            Action::Wait(Check::Rendered("[data-field='function-arguments.2']", true)),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::TextContains("dialog-message", "Check number2")),
+            Action::Keys("[data-field='function-arguments.1']", "\u{e009}a\u{e000}1\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A4]", "13")),
+            Action::Wait(Check::Absent("dialog")),
+            // On a cell with a formula the button opens the same dialog on it.
+            Action::Click("insert-function"),
+            Action::Wait(Check::Rendered("[data-dialog='function-arguments'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='function-arguments.0']", "A1:A3")),
+            Action::Wait(Check::Value("[data-field='function-arguments.1']", "1")),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::Wait(Check::Value("formula-bar", "=SUM(A1:A3,1)")),
+            // And while one is typed, on the function at the caret. A condition gets its quotes.
+            Action::Click("[data-cell=A5]"),
+            Action::Keys("grid", "=1+COUNTIF("),
+            Action::KeyChord("\u{e008}", "\u{e033}"),
+            Action::Wait(Check::Rendered("[data-dialog='function-arguments'][data-dialog-ready='true']", true)),
+            Action::Keys("[data-field='function-arguments.0']", "A1:A3"),
+            Action::Keys("[data-field='function-arguments.1']", ">3"),
+            Action::Wait(Check::Value("formula-bar", "=1+COUNTIF(A1:A3,\">3\")")),
+            Action::Wait(Check::Text("function-value", "COUNTIF = 2")),
+            Action::Wait(Check::Text("function-result", "Formula result = 3")),
+            Action::Keys("[data-field='function-arguments.1']", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A5]", "3")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]"), Check::Value("formula-bar", "=1+COUNTIF(A1:A3,\">3\")")],
+    },
+    // The modelling canvas: time, feedback and the scope, 28 December 2026.
+    Case {
+        name: "A model on the canvas runs through time, stops at its condition and is drawn on the scope",
+        actions: &[
+            Action::Click("[data-command='view.map']"),
+            Action::Wait(Check::Attr("[data-map-time]", "data-map-time", "none")),
+            Action::Click("[data-map-example='thermostat']"),
+            Action::WaitWorkbook(Check::Attr("[data-map-node-count]", "data-map-node-count", "8")),
+            Action::Wait(Check::Attr("[data-map-time]", "data-map-time", "clock")),
+            Action::Wait(Check::Attr("[data-map-loops]", "data-map-loops", "2")),
+            Action::Wait(Check::Count("[data-map-loop='time'] [data-map-sense='B']", 2)),
+            // Half a time unit for each tick: 5, then 5 + 15 / 2, then 12.5 + (15 - 1.5) / 2.
+            Action::Wait(Check::Text("[data-map-name='Room'] [data-map-value]", "5")),
+            Action::Click("[data-command='map.step']"),
+            Action::WaitWorkbook(Check::Text("[data-map-name='Room'] [data-map-value]", "12.5")),
+            Action::Wait(Check::Text("[data-map-name='Sensor'] [data-map-value]", "5")),
+            Action::Click("[data-command='map.step']"),
+            Action::WaitWorkbook(Check::Text("[data-map-name='Room'] [data-map-value]", "19.25")),
+            Action::Wait(Check::Text("[data-map-name='Sensor'] [data-map-value]", "12.5")),
+            Action::Into("[data-map-stop]", "Room > 21"),
+            Action::Keys("[data-map-stop]", "\u{e007}"),
+            Action::Click("[data-command='map.run']"),
+            Action::WaitWorkbook(Check::Attr("[data-map-time-status]", "data-map-time-status", "stopped")),
+            Action::Wait(Check::TextContains("[data-map-time-now]", "tick 3")),
+            Action::Wait(Check::Text("[data-map-name='Room'] [data-map-value]", "21.575")),
+            // The first run puts what remembers on the scope.
+            Action::Wait(Check::Count("[data-map-channel]", 2)),
+            Action::Click("[data-map-face='Log']"),
+            Action::Wait(Check::Js("the log has every tick from the start", r#"
+                [...document.querySelectorAll('[data-map-log] tbody tr')].map((row) => [...row.children].map((cell) => cell.textContent).join(' ')).join('|')
+                    === '3 21.575 19.25|2 19.25 12.5|1 12.5 5|0 5 5'
+            "#)),
+            Action::Click("[data-command='map.restart']"),
+            Action::WaitWorkbook(Check::Text("[data-map-name='Room'] [data-map-value]", "5")),
+            // One tick is nothing to keep yet.
+            Action::Wait(Check::Count("[data-command='map.keep-recording']:disabled", 1)),
+            Action::Click("[data-command='map.step']"),
+            Action::WaitWorkbook(Check::Text("[data-map-name='Room'] [data-map-value]", "12.5")),
+            Action::Click("[data-command='map.keep-recording']"),
+            Action::WaitWorkbook(Check::TextContains("[aria-label='Map selection']", "Recording")),
+            Action::Click("[data-map-name='Room']"),
+            Action::Wait(Check::TextContains("[data-map-chosen]", "=Room+Time.Step*(Heating-Loss)")),
+            // What the canvas shows is in the cells.
+            Action::Click("[data-map-chosen] [data-command='view.classic']"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B7]", "12.5"),
+            Check::Value("formula-bar", "=IF(Time.Tick=0,Room.Start,IF(ISODD(Time.Tick),Room.Even,Room.Odd))"),
+        ],
+    },
+    Case {
+        name: "A circle on the canvas is told apart: not calculated, settled, or one round for each tick",
+        actions: &[
+            Action::Click("[data-command='view.map']"),
+            Action::Click("[data-map-example='interest']"),
+            Action::WaitWorkbook(Check::Attr("[data-map-node-count]", "data-map-node-count", "6")),
+            Action::Wait(Check::Rendered("[data-map-circle-choice]", true)),
+            Action::Wait(Check::Count("[data-map-loop='calculation']", 1)),
+            Action::Click("[data-map-circle-choice] [data-command='map.iterate']"),
+            Action::WaitWorkbook(Check::TextContains("[data-map-settled]", "settled after")),
+            // Closing = 850 / 0.95.
+            Action::Wait(Check::Text("[data-map-name='Closing'] [data-map-value]", "894.73684")),
+            Action::Wait(Check::Absent("[data-map-circle-choice]")),
+            Action::Click("[data-map-remember='Interest']"),
+            Action::WaitWorkbook(Check::Count("[data-map-loop='time']", 1)),
+            Action::Wait(Check::Absent("[data-map-loop='calculation']")),
+            Action::Wait(Check::Attr("[data-map-name='Interest']", "data-map-node", "memory")),
+            // And back again.
+            Action::Click("[data-map-name='Interest']"),
+            Action::Click("[data-map-chosen] [data-command='map.forget']"),
+            Action::WaitWorkbook(Check::Count("[data-map-loop='calculation']", 1)),
+        ],
+        checks: &[
+            Check::Attr("[data-map-name='Interest']", "data-map-node", "formula"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
     // Safari gives a clicked button no focus, and the text took the press on Cancel for one elsewhere, which keeps the words.
     Case {
         name: "Notebook Cancel leaves a text as it was",
@@ -28992,7 +29244,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 740;
+const DIALOG_CASES: usize = 745;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -33761,6 +34013,11 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-keys-leave-entry", 735),
     dialog_single_case("classic-keys-to-next-sheet", 736),
     dialog_single_case("classic-sheet-place-after-key", 737),
-    dialog_single_case("notebook-cancel-text", 738),
-    dialog_single_case("classic-alt-first-drag", 739),
+    dialog_single_case("insert-function-button", 738),
+    dialog_single_case("notebook-typing", 739),
+    dialog_single_case("function-arguments", 740),
+    dialog_single_case("map-time", 741),
+    dialog_single_case("map-feedback", 742),
+    dialog_single_case("notebook-cancel-text", 743),
+    dialog_single_case("classic-alt-first-drag", 744),
 ];

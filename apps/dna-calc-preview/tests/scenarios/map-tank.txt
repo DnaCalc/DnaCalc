@@ -1,0 +1,41 @@
+# Build a tank with a tap and a leak on the Model map, and watch it fill
+view Model map
+click "Revenue = Price * Units"
+type "Tap = 5\n"
+expect "Tap"
+type "Leak = Level / 10\n"
+expect "Not in the workbook yet"
+say The level is a stock: it keeps what it had and gains the rest.
+click "Stock…"
+expect focus "Name"
+type "Level"
+press Tab
+type "20"
+press Tab
+type "Tap - Leak\n"
+expect "gains Tap - Leak"
+expect "Level → Leak → Level"
+say The model has a clock now. One step, then run until the condition holds.
+click "❯| Step"
+expect "23"
+click "Level < 10"
+type "Level > 40\n"
+click "▶ Run"
+expect "Stopped by its condition"
+expect "0 to 4"
+say Turn the tap down and compare with the run before.
+click "Tap"
+press F2
+press Ctrl+A
+type "Tap = 3\n"
+click "|❮ Start"
+expect "tick 0"
+say Now it nears 30 and never gets to 40, so stop at 27: 30 - 10 * 0.9 ^ 12 is the first above it.
+click "Stop when"
+press Ctrl+A
+type "Level > 27\n"
+click "▶ Run"
+expect "Stopped by its condition"
+expect "tick 12"
+click "Log"
+expect "27.1757"

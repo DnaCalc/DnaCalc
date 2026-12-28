@@ -645,14 +645,14 @@ impl WorkbookAutomation {
             m.read_host(t, |session, sheet, item| {
                 Ok(tri(match item {
                     ReportItem::Shape(id) => Self::shape_of(session, sheet, *id)?.lock_aspect,
-                    ReportItem::FormControl(id) => Self::control_of(session, sheet, *id)?.lock_aspect,
+                    // A control keeps its proportions when it is told to, and never says so (Excel 16.0.20729).
                     _ => false,
                 }))
             })
         });
         on("Shape", "LockAspectRatio", Put, |m, t, c| {
             let on = truth(one(c)?)?;
-            if truth(&m.invoke_named(t, "LockAspectRatio", Get, &[])?)? == on {
+            if !matches!(Self::drawn(t)?, Drawn::Control(_)) && truth(&m.invoke_named(t, "LockAspectRatio", Get, &[])?)? == on {
                 return Ok(AutoValue::Empty);
             }
             if let Drawn::Control(id) = Self::drawn(t)? {
@@ -676,7 +676,18 @@ impl WorkbookAutomation {
                     from => match geometry::integer(from)? { 0 => 0.0, 1 => 0.5, 2 => 1.0, _ => return Err(out_of_range()) },
                 };
                 let at = number(&m.invoke_named(t, corner, Get, &[])?)?;
+                // A control's other side stays, also where it keeps its proportions (Excel 16.0.20729).
+                let kept = match Self::drawn(t)? {
+                    Drawn::Control(id) => m.read_host(t, |session, sheet, _| Ok(Self::control_of(session, sheet, id)?.lock_aspect))?,
+                    _ => false,
+                };
+                if kept {
+                    m.invoke_named(t, "LockAspectRatio", Put, &[AutoValue::Bool(false)])?;
+                }
                 m.invoke_named(t, side, Put, &[AutoValue::R4((whole * factor) as f32)])?;
+                if kept {
+                    m.invoke_named(t, "LockAspectRatio", Put, &[AutoValue::Bool(true)])?;
+                }
                 if share > 0.0 {
                     let then = number(&m.invoke_named(t, side, Get, &[])?)?;
                     m.invoke_named(t, corner, Put, &[AutoValue::R4((at + (now - then) * share) as f32)])?;
@@ -1153,7 +1164,8 @@ impl WorkbookAutomation {
                 let AutoValue::Object(collection) = report(workbook, sheet, interface, ReportItem::Controls(class)) else { return Err(gone()) };
                 match c.args.as_slice() {
                     [] | [AutoValue::Missing] => Ok(AutoValue::Object(collection)),
-                    [index] => m.invoke_named(&collection, "Item", Method, std::slice::from_ref(index)),
+                    [index] => m.invoke_named(&collection, "Item", Method, std::slice::from_ref(index))
+                        .map_err(|error| super::object_sets::of_the_sheet(error, &c.member.name)),
                     _ => Err(geometry::bad_count()),
                 }
             });
@@ -1175,7 +1187,7 @@ impl WorkbookAutomation {
                     }
                     other => usize::try_from(geometry::integer(other)? - 1).ok().and_then(|at| held.get(at)),
                 };
-                let id = found.ok_or_else(|| AutoError::excel(1004, format!("Unable to get the {} property of the Worksheet class", collection_name(class))))?.id;
+                let id = found.ok_or_else(|| AutoError::excel(1004, format!("Unable to get the {} property of the {} class", c.member.name, collection_name(class))))?.id;
                 Ok(report(workbook, sheet, class_interface(class), ReportItem::FormControl(id)))
             });
             on(collection, "Add", Method, |m, t, c| {
@@ -1443,6 +1455,8 @@ impl WorkbookAutomation {
         no_args(call)?;
         let shape = Self::as_shape(target)?;
         let (_, sheet, _) = Self::report_key(target)?;
+        // The file has no cells for an object that moves with none, and Excel 16.0.20729 counts the cell its edge touches.
+        let free = matches!(self.invoke_named(target, "Placement", Get, &[]), Ok(AutoValue::I4(3)));
         self.with_target(target, |access, _| {
             let Access::Session(session, _) = access else {
                 return Err(AutoError::not_modelled("Shape.BottomRightCell inside a worksheet invocation", SHAPES));
@@ -1453,7 +1467,7 @@ impl WorkbookAutomation {
             }
             let point = session.host().point_at(sheet, left + width, top + height);
             // An edge on a cell's border belongs to the cell the object covers.
-            let back = |offset: i64, at: u32, size: f64| if offset == 0 && at > 0 && size > 0.0 { at - 1 } else { at };
+            let back = |offset: i64, at: u32, size: f64| if offset == 0 && at > 0 && size > 0.0 && !free { at - 1 } else { at };
             let (row, column) = (back(point.row_offset, point.row, height), back(point.column_offset, point.column, width));
             let cell = CellKey::new(sheet, row + 1, column + 1).map_err(|_| geometry::type_mismatch())?;
             self.acquire(access, &ReferenceLike::area(GridArea::cell(cell)), RangeAxis::Cells)
@@ -2249,11 +2263,13 @@ impl WorkbookAutomation {
             };
             added = Some(id);
             let name = format!("{words} {}", id % 1024);
+            // A new button, label or spinner grows with its cells, the others only move (Excel 16.0.20729).
+            let follows = if matches!(kind, "Button" | "Label" | "Spin") { "twoCell" } else { "oneCell" };
             controls.push(FormControl {
                 id,
                 name: name.clone(),
-                anchor: control_anchor(session, sheet, place, Some("oneCell"))?,
-                edit_as: Some("oneCell".into()),
+                anchor: control_anchor(session, sheet, place, Some(follows))?,
+                edit_as: Some(follows.into()),
                 kind: kind.to_owned(),
                 caption: matches!(kind, "Button" | "CheckBox" | "Radio" | "GBox" | "Label").then_some(name),
                 hidden: false,

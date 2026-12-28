@@ -80,6 +80,8 @@ pub use review::{
     review_thread_text,
 };
 mod conditional;
+mod shared;
+pub use shared::Shared;
 mod definitions;
 mod filter;
 pub use conditional::ConditionalRuleSource;
@@ -142,7 +144,7 @@ pub use structural::{
 pub use style::{
     Alignment, Border, BorderEdge, CellFormat, CellStyle, CustomTableStyle, DifferentialFormat, Fill, Font,
     GradientFill, GradientStop, NumberFormat, Protection, RichText, TextRun, StyleColor, StyleRun, StyleRuns, ThemeLooks,
-    StyleSources, StyleTable, TableStyleElement, TableStyles, WorkbookColors, builtin_number_format,
+    StyleSources, StyleTable, TableStyleElement, TableStyles, WorkbookColors, builtin_number_format, number_format_like,
     style_intersection,
 };
 pub use wire::{

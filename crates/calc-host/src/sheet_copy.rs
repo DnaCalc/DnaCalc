@@ -602,7 +602,7 @@ fn styles(host: &HostState, own: &HostState, source: SheetId, added: SheetId, ed
                 area: on_sheet(run.area, added),
                 format: format(run.format),
             }),
-        ));
+        )).into();
         edits.push(CellEdit::Styles(Arc::new(table)));
     }
     edits.extend(cells.into_iter().map(|at| CellEdit::SetFormat {
@@ -676,7 +676,7 @@ pub(crate) fn finish_from(session: &mut crate::HostSession, from: &HostState, co
     }
     host.take_sheet_view(from, copy.source, copy.sheet);
     if let Some(protection) = from.held_protection(copy.source) {
-        host.sheet_protection_saves.insert(copy.sheet, Some(protection));
+        host.sheet_protection_saves.insert(copy.sheet, Some(protection.of_copy()));
     }
     host.take_edit_ranges(from, copy.source, copy.sheet);
     copy.active_x.iter().for_each(|control| session.add_active_x(copy.sheet, control.clone()));
@@ -692,7 +692,7 @@ pub(crate) fn finish(session: &mut crate::HostSession, copy: &SheetCopy) {
     }
     host.copy_sheet_view(copy.source, copy.sheet);
     if let Some(protection) = host.held_protection(copy.source) {
-        host.sheet_protection_saves.insert(copy.sheet, Some(protection));
+        host.sheet_protection_saves.insert(copy.sheet, Some(protection.of_copy()));
     }
     host.copy_edit_ranges(copy.source, copy.sheet);
     copy.active_x.iter().for_each(|control| session.add_active_x(copy.sheet, control.clone()));

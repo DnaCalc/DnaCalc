@@ -1266,9 +1266,14 @@ impl WorkbookAutomation {
                 names.resize(count, None);
                 names
             });
-            Ok(Some(read(&series.categories).or_else(shared).unwrap_or_else(counted)))
+            // Numbers that stand in the formula itself are texts here (Excel 16.0.20729).
+            let written = || {
+                let data = series.categories.as_ref().filter(|data| data.formula.is_none() && data.numeric)?;
+                Some(data.cache.iter().map(|point| point.as_ref().map(|point| CalcValue::text(calc_value::ExcelText::from_interop_assignment(point)))).collect())
+            };
+            Ok(Some(written().or_else(|| read(&series.categories)).or_else(shared).unwrap_or_else(counted)))
         })??;
-        let Some(points) = result else {
+        let Some(points) = result.filter(|points| !points.is_empty()) else {
             return Ok(AutoValue::Empty);
         };
         let values = points
@@ -1306,6 +1311,9 @@ impl WorkbookAutomation {
             AutoValue::Text(text) => {
                 let text = text.to_string_lossy();
                 match written_list(&text) {
+                    // None at all.
+                    None if text.is_empty() && values => (None, Some(ChartSeriesSource::Literal(ChartData::default()))),
+                    None if text.is_empty() => (None, Some(ChartSeriesSource::Reference(String::new()))),
                     Some(mut list) => {
                         // A text among the values counts as nothing, also one that reads as a number.
                         for text in list.iter_mut().filter(|item| values && matches!(item, AutoValue::Text(_))) {
@@ -1314,7 +1322,12 @@ impl WorkbookAutomation {
                         (None, Some(literal(&AutoArray::vector(1, list))?))
                     }
                     None => {
-                        let areas = written_areas(&text)
+                        let areas = written_areas(&text);
+                        // `J1:J3` without its sheet is an error (Excel 16.0.20729).
+                        if areas.iter().any(|area| !area.contains('!')) {
+                            return Err(AutoError::excel(1004, "Application-defined or object-defined error"));
+                        }
+                        let areas = areas
                             .into_iter()
                             .map(|area| Ok(self.reference_in_a1(&format!("={area}"))?.trim_start_matches('=').to_owned()))
                             .collect::<Result<Vec<_>, AutoError>>()?;
@@ -1324,6 +1337,10 @@ impl WorkbookAutomation {
                 }
             }
             AutoValue::Array(array) => (None, Some(literal(array)?)),
+            // `Values = 5`
+            AutoValue::I2(_) | AutoValue::I4(_) | AutoValue::R4(_) | AutoValue::R8(_) => {
+                (None, Some(literal(&AutoArray::vector(1, vec![arg.clone()]))?))
+            }
             _ => {
                 return Err(AutoError::not_modelled(
                     "Series.Values/XValues put of this type",
@@ -1344,7 +1361,7 @@ impl WorkbookAutomation {
                     let cells = geometry::address(&ReferenceLike::area(*area), AddressOptions::default(), None)?;
                     ChartSeriesSource::Reference(format!("{qualifier}{cells}"))
                 }
-                (None, Some(ChartSeriesSource::Reference(text))) => {
+                (None, Some(ChartSeriesSource::Reference(text))) if !text.is_empty() => {
                     let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
                     let found = |cells: &str| matches!(s.host().resolve_reference_text(origin, cells), crate::ReferenceTarget::Area(_));
                     if !written_areas(text).iter().all(|cells| found(cells)) {

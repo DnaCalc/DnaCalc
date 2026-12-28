@@ -683,6 +683,58 @@ pub(crate) fn displayed_number(
         })
 }
 
+/// Whether Excel leaves its volatile formulas as they are after an edit under automatic calculation (Excel 16.0.20729,
+/// 113 actions of macros: calc-host-vba tests/fixtures/real-macros-6). A formula that reads the format itself, as CELL
+/// does, is pending after the edit and calculates anyway.
+fn changes_only_looks(before: &ModelRoot, op: &WorkbookOp) -> bool {
+    let definitions = before.definitions();
+    let shows_all = |filter: Option<&calc_doc_model::AutoFilter>| filter.is_none_or(|filter| filter.filtered_rows.is_empty());
+    match op {
+        WorkbookOp::SetAxisFormat(edit) if edit.axis() == calc_doc_model::Axis::Rows => {
+            let row = definitions.axis_layouts().get(edit.sheet(), edit.axis(), edit.index());
+            row.hidden() == edit.format().hidden() && row.collapsed() == edit.format().collapsed() && edit.summary_after().is_none()
+        }
+        // The other settings of a page calculate, a page break doesn't.
+        WorkbookOp::SetPageSetup { sheet, setup } => {
+            let mut now = definitions.page_setup(*sheet);
+            now.row_breaks.clone_from(&setup.row_breaks);
+            now.column_breaks.clone_from(&setup.column_breaks);
+            now == *setup
+        }
+        WorkbookOp::SetAutoFilter { sheet, filter } => shows_all(definitions.auto_filter(*sheet)) && shows_all(filter.as_ref()),
+        WorkbookOp::SetTables(next) => {
+            let now = definitions.tables();
+            calc_engine::same_table_bindings(now, next) && now.iter().chain(next).all(|table| shows_all(table.filter.as_ref()))
+        }
+        WorkbookOp::RestoreNames(names) => names.iter().all(|name| {
+            let mut shown = name.clone();
+            for record in &mut shown.records {
+                record.definition.hidden = !record.definition.hidden;
+            }
+            !definitions.name_table().restoration_changes(&shown)
+        }),
+        _ => matches!(
+            op,
+            WorkbookOp::SetStyles(_)
+                | WorkbookOp::SetFormat { .. }
+                | WorkbookOp::SetAxisFormat(_)
+                | WorkbookOp::SetDefaultColumnWidth { .. }
+                | WorkbookOp::SetTabColor { .. }
+                | WorkbookOp::SetShapes { .. }
+                | WorkbookOp::SetCharts { .. }
+                | WorkbookOp::SetReviewNotes { .. }
+                | WorkbookOp::SetReviewLinks { .. }
+                | WorkbookOp::SetValidations { .. }
+                | WorkbookOp::SetConditionalRules { .. }
+                | WorkbookOp::SetFrozenPanes { .. }
+                | WorkbookOp::SetPaneLayout { .. }
+                | WorkbookOp::EditSkinLayout(_)
+                | WorkbookOp::EditView(_)
+                | WorkbookOp::EditSheet(calc_doc_model::SheetEdit::SetVisibility { .. })
+        ),
+    }
+}
+
 /// The most conditional rules, or validation rules, that one worksheet takes from a command. Excel names no limit.
 pub(crate) const MOST_RULES: usize = 65_536;
 
@@ -812,6 +864,8 @@ fn stage_slice<T>(
         }));
     }
 
+    // Under automatic calculation Excel calculates its volatile formulas after an entry, not after such an edit.
+    let only_looks = batch.operations.iter().all(|op| changes_only_looks(&host.model, op));
     let pivot_change = batch
         .operations
         .iter()
@@ -1317,7 +1371,7 @@ fn stage_slice<T>(
             let read = |rule: &calc_doc_model::ConditionalRuleSource| calc_doc::conditional_rule(rule).err();
             let refused = if host.loaded.sheet(*sheet).is_some_and(|s| s.conditional_formats().iter().any(|b| b.unread_container)) {
                 Some("the worksheet's file has rules that were not read".to_owned())
-            } else if host.loaded.sheet(*sheet).is_some_and(|s| s.is_macro_sheet()) || host.sheet_edit_refused(*sheet) {
+            } else if host.loaded.sheet(*sheet).is_some_and(|s| s.is_macro_sheet()) || host.protection_refuses(*sheet, crate::ProtectedEdit::Format).unwrap_or(true) {
                 Some("the worksheet cannot be edited".to_owned())
             } else if rules.len() > MOST_RULES {
                 Some(format!("{} rules, more than 65,536", rules.len()))
@@ -1585,6 +1639,11 @@ fn stage_slice<T>(
     host.moves.extend(axis_edits.iter().copied().map(axis_transform));
     host.axis_edits.extend(axis_edits);
     host.note_issued_ids();
+    let calculated = host.published == Some(base) && host.work.is_none();
+    host.volatile_rests = only_looks && calculated && !host.engine.needs_recalc_beyond_volatile();
+    if host.volatile_rests {
+        host.published = Some(host.model.revision());
+    }
 
     for node in host.engine.pending() {
         if let Some(record) = host.engine.node(node) {

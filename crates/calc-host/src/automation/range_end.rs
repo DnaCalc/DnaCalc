@@ -20,10 +20,11 @@ impl WorkbookAutomation {
             return Err(geometry::bad_count());
         }
         let direction = match geometry::integer(call.arg(0))? {
-            XL_DOWN => Direction::Down,
-            XL_UP => Direction::Up,
-            XL_TO_LEFT => Direction::Left,
-            XL_TO_RIGHT => Direction::Right,
+            // The last four are Excel 4's numbers (16.0.20729: a cell with 2 goes to the right).
+            XL_DOWN | 4 => Direction::Down,
+            XL_UP | 3 => Direction::Up,
+            XL_TO_LEFT | 1 => Direction::Left,
+            XL_TO_RIGHT | 2 => Direction::Right,
             _ => {
                 return Err(AutoError::excel(
                     1004,

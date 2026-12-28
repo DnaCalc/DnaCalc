@@ -6909,6 +6909,7 @@ Public Sub Order()
     Me.Shapes("Two").ZOrder msoSendToBack
     Me.Shapes.Range(Array("One", "Flag")).Visible = msoFalse
     With Me.Shapes("Press")
+        ' A control keeps its proportions from here on, and says no all the same (Excel 16.0.20729).
         If .LockAspectRatio <> msoFalse Then Err.Raise 5
         .LockAspectRatio = msoTrue
         .Height = 60
@@ -6933,7 +6934,7 @@ End Function
     let mut file = workbook_with_controls(CODE, "Option Explicit\n", "", &[("Flag", "8BD21D40-EC42-11CE-9E0D-00AA006002F3", &[], "")]);
     for (entry, after) in [
         ("Draw", "One -1 40 20 0|Two -1 40 20 0|Flag -1 96 15 0|Press -1 60 30 0|True 48"),
-        ("Order", "Two -1 40 20 0|One 0 40 20 0|Flag 0 96 15 0|Press -1 120 60 -1|False 48"),
+        ("Order", "Two -1 40 20 0|One 0 40 20 0|Flag 0 96 15 0|Press -1 120 60 0|False 48"),
         ("Show", "Two -1 40 20 0|One -1 40 20 0|Flag -1 96 15 0|Press -1 60 60 0|True 48"),
     ] {
         for run_it in [true, false] {
@@ -7145,6 +7146,101 @@ End Function
     }
 }
 
+/// A button runs a Sub whose arguments are all optional, and one that takes more than its text gives where the rest are
+/// (dc-3zb90).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn dc_3zb90_buttons_run_subs_with_optional_arguments() {
+    use calc_host_vba::Outcome;
+    const CODE: &str = r#"
+Option Explicit
+Public Sub Buttons()
+    Dim Macro As Variant
+    For Each Macro In Array("Adds", "'Adds 2'", "[0]!'Adds 3, 4'", "Needs", "'Needs 6'")
+        ActiveSheet.Shapes.AddShape(1, 10, 10, 50, 20).OnAction = Macro
+    Next
+End Sub
+Public Sub Adds(Optional ByVal By As Long = 7, Optional ByVal More As Variant)
+    Range("A1").Value = Range("A1").Value & By
+    If Not IsMissing(More) Then Range("A1").Value = Range("A1").Value & "+" & More
+    Range("A1").Value = Range("A1").Value & ";"
+End Sub
+Public Sub Needs(ByVal By As Long, Optional ByVal Word As String = "x")
+    Range("A1").Value = Range("A1").Value & By & Word
+End Sub
+"#;
+    let grant = calc_host_vba::ProjectGrant::trust_all("buttons", calc_macro_security::VbaPolicy::Guarded);
+    let file = calc_doc::source_vba_package_for_sheets(
+        &["First"],
+        &[calc_doc::SourceModule { name: "Module1", kind: calc_doc::SourceModuleKind::Standard, source: CODE }],
+    )
+    .unwrap();
+    let mut session = opened(&file, "Buttons.xlsm");
+    let runtime = calc_host::automation::HostRuntime::new();
+    let placement = calc_host_vba::Placement::new_book_in(&runtime).with_context(calc_vba::LoadContext::default());
+    let project = calc_host_vba::open_file_project(&placement, &grant, &mut session, "Buttons.xlsm", 5_000_000, None).unwrap().unwrap();
+    let made = project.run_procedure(&mut session, "Buttons", &[]).outcome;
+    assert!(matches!(made, Outcome::Success(_)), "{made:?}");
+    let sheet = session.host().sheets()[0].id();
+    let buttons: Vec<u32> = session.host().shapes(sheet).iter().map(|shape| shape.id).collect();
+    let ran: Vec<bool> = buttons.iter().map(|&id| matches!(project.click_shape(&mut session, sheet, id, None).unwrap().outcome, Outcome::Success(_))).collect();
+    assert_eq!(ran, [true, true, true, false, true]);
+    let Some(calc_host::CellInput::Text(shown)) = session.host().model().cell(calc_host::value::CellKey::new(sheet, 1, 1).unwrap()) else { panic!("no text") };
+    assert_eq!(shown.text().to_string_lossy(), "7;2;3+4;6x");
+}
+
+/// A change of looks calculates no volatile formula, hiding and showing a sheet included, and an entry does. Evaluate, which
+/// keeps the shown results from one call to the next, reads each new result (dc-3zb90).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn dc_3zb90_looks_leave_volatile_formulas_and_evaluate_reads_new_results() {
+    use calc_host_vba::Outcome;
+    const CODE: &str = r#"
+Option Explicit
+Private Drawn As Double
+Private Function Same() As String
+    Same = IIf(Sheets("First").Range("B1").Value = Drawn, "same;", "new;")
+    Drawn = Sheets("First").Range("B1").Value
+End Function
+Public Sub Looks()
+    Dim Told As String, I As Long
+    Range("B1").Formula = "=RAND()"
+    Drawn = Range("B1").Value
+    Range("B1").Interior.Color = vbRed: Told = Told & Same()
+    Range("D1").RowHeight = 30: Told = Told & Same()
+    Sheets("Second").Visible = False: Told = Told & Same()
+    Sheets("Second").Visible = True: Told = Told & Same()
+    Range("D1").Value = 1: Told = Told & Same()
+    Range("E1").Formula = "=D1*2"
+    For I = 1 To 3
+        Range("D1").Value = I
+        Told = Told & Application.Evaluate("E1+0") & Application.Evaluate("SUM(D1:E1)") & ";"
+    Next
+    Application.Calculation = xlCalculationManual
+    Range("D1").Value = 10
+    Told = Told & Application.Evaluate("E1+0") & ";"
+    Application.Calculate
+    Told = Told & Application.Evaluate("E1+0")
+    Range("A1").Value = Told
+End Sub
+"#;
+    let grant = calc_host_vba::ProjectGrant::trust_all("looks", calc_macro_security::VbaPolicy::Guarded);
+    let file = calc_doc::source_vba_package_for_sheets(
+        &["First", "Second"],
+        &[calc_doc::SourceModule { name: "Module1", kind: calc_doc::SourceModuleKind::Standard, source: CODE }],
+    )
+    .unwrap();
+    let mut session = opened(&file, "Looks.xlsm");
+    let runtime = calc_host::automation::HostRuntime::new();
+    let placement = calc_host_vba::Placement::new_book_in(&runtime).with_context(calc_vba::LoadContext::default());
+    let project = calc_host_vba::open_file_project(&placement, &grant, &mut session, "Looks.xlsm", 5_000_000, None).unwrap().unwrap();
+    let made = project.run_procedure(&mut session, "Looks", &[]).outcome;
+    assert!(matches!(made, Outcome::Success(_)), "{made:?}");
+    let sheet = session.host().sheets()[0].id();
+    let Some(calc_host::CellInput::Text(told)) = session.host().model().cell(calc_host::value::CellKey::new(sheet, 1, 1).unwrap()) else { panic!("no text") };
+    assert_eq!(told.text().to_string_lossy(), "same;same;same;same;new;23;46;69;6;20");
+}
+
 /// Built-in cell styles go by their English names in a file of another Excel, and by the file's own. Page breaks are added
 /// as the macro recorder writes it (dc-3zb90).
 #[cfg(not(target_arch = "wasm32"))]
@@ -7202,7 +7298,7 @@ End Function
         Outcome::Success(ProcedureResult::Text(text)) => text,
         other => panic!("{other:?}"),
     };
-    assert_eq!(text, "Normal,Normal,Normal,Percent|Percent,General,Input,Mine|1,1,450");
+    assert_eq!(text, "Normal,Normal,Normal,Percent|Percent,General,Input,Mine|1,1,0");
     let mut saved = Vec::new();
     session.save(&calc_host::SavePolicy::default(), &mut saved).unwrap();
     let text = styles(&saved);

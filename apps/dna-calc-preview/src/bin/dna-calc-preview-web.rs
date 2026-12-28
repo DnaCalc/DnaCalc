@@ -105,14 +105,21 @@ mod browser {
     }
 
     /// What the program did about the macros in a code editor.
+    /// What the program knows for the Workshop comes as this event.
+    const WORKSHOP: &str = "dnacalc-desktop-workshop";
+
     fn receive_macro_news(window: &web_sys::Window, state: Session) -> Result<(), JsValue> {
         let hear = Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| {
             let news = js_sys::Reflect::get(&event, &JsValue::from_str("detail")).ok().and_then(|detail| detail.as_string());
-            if let Err(why) = dna_kit::macro_editor::hear(state, &news.unwrap_or_default()) {
+            let news = news.unwrap_or_default();
+            let heard = if event.type_() == WORKSHOP { dna_kit::workshop::hear(state, &news) } else { dna_kit::macro_editor::hear(state, &news) };
+            if let Err(why) = heard {
                 state.refuse(Refusal::Transport(why));
             }
         });
-        window.add_event_listener_with_callback("dnacalc-desktop-macros", hear.as_ref().unchecked_ref())?;
+        for name in [WORKSHOP, "dnacalc-desktop-macros"] {
+            window.add_event_listener_with_callback(name, hear.as_ref().unchecked_ref())?;
+        }
         hear.forget();
         Ok(())
     }
@@ -275,12 +282,12 @@ mod browser {
             }
             let chooser = NodeRef::<leptos::html::Input>::new();
             files::serve(state, files::Carrier {
-                program: desktop.map(|command| Rc::new(move |name: &'static str| {
+                program: desktop.map(|command| Rc::new(move |name: &str| {
                     command
                         .call1(&JsValue::NULL, &JsValue::from_str(name))
                         .map(|_| ())
                         .map_err(|error| format!("The program did not take {name}: {error:?}"))
-                }) as Rc<dyn Fn(&'static str) -> Result<(), String>>),
+                }) as Rc<dyn Fn(&str) -> Result<(), String>>),
                 choose: Rc::new(move || {
                     chooser.get_untracked().ok_or("The page has no file chooser")?.click();
                     Ok(())

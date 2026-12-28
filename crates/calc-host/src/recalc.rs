@@ -235,7 +235,7 @@ fn step_inner(
                 if host.calc_mode() == CalcMode::Manual {
                     return HostProgress::Manual;
                 }
-                if host.published == Some(current) && !resumes && !host.engine.needs_recalc(&host.model) {
+                if host.published == Some(current) && !resumes && !host.formulas_need_calculation() {
                     return HostProgress::Current;
                 }
             }
@@ -502,7 +502,7 @@ impl calc_fml::RtdConnector for RecordingConnector {
         }
         // The model clock is the host's own, in process: no reach outside the workbook.
         let in_process = topic.server.is_empty()
-            && topic.progid.eq_ignore_ascii_case(crate::model_clock::PROG_ID);
+            && topic.progid.eq_ignore_ascii_case(calc_clock::PROG_ID);
         let allowed = if declared && !in_process {
             policy.decide_and_audit(
                 calc_object_model::descriptor::Capability::ComActivate,

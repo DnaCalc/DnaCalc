@@ -460,6 +460,11 @@ impl LoadedSheet {
             .map(|(&(row, column), &style)| (row, column, style))
     }
 
+    /// [`Self::explicit_styles`] of the rows from `first` to `last`.
+    pub fn explicit_styles_in_rows(&self, first: u32, last: u32) -> impl Iterator<Item = (u32, u32, u32)> + '_ {
+        self.styles.range((first, 0)..=(last, u32::MAX)).map(|(&(row, column), &style)| (row, column, style))
+    }
+
     /// The cells whose explicit style index is not zero, in row-major order. A styled
     /// cell without a value is here and not in the model.
     pub fn styled_cells(&self) -> impl Iterator<Item = (u32, u32, u32)> + '_ {
@@ -3336,7 +3341,7 @@ impl LoadedWorkbook {
         let before = self.model().definitions().review_notes(sheet);
         if let Some((_, drawing)) = drawing {
             let xml = self.package.read_xml(drawing).map_err(|_| invalid())?;
-            crate::save::review::check_note_shapes(&xml, before, notes)
+            crate::save::review::check_note_shapes(&xml, before, notes).map(|_| ())
         } else if before.iter().any(|n| {
             !n.source
                 .as_ref()

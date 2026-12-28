@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **663 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **678 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,11 +26,11 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 663 or select a group](#run-from-the-repository-root).
+[Run all 678 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
-This snapshot covers the first 429 workbooks on 28 December 2026. Only the cases under "Open" differed in that run. See [further experiments](#further-experiments) for subsequent batches.
+This snapshot covers the first 765 workbooks on 28 December 2026. Only the cases under "Open", a few `fuzz-*` cases and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -45,15 +45,77 @@ This snapshot covers the first 429 workbooks on 28 December 2026. Only the cases
 | What-if tables beside others, and Range.Calculate | While one table sets its input cells, the cells of another keep their values. Range.Calculate leaves the cells of a table as they are. | `creator-trial-*` |
 | Two spills that cross in an opened file | The second is not on a circular reference with the first. | `gc-unblock-shrink` |
 | Formula text of EDATE and EOMONTH | A range given to a function that refuses ranges is shown without `@`. | `creator-lift-edate`, `creator-lift-eomonth` |
+| Steps that calculate though they change nothing | A name given the definition it had, automatic mode set again, a sort of more than one row that moves none, rows hidden that are hidden, and a filter applied again. A table resized to the area it has does not. | `cw-action-*`, `cw-settings-*`, `ms-pass-sort`, `ms-sortpass-*`, `cw-rowpass-*`, `ms-columncalc-resize` |
+| A table that grows over filled cells | They keep what they hold, a formula or an error too. Only blank cells take the column's formula. | `ms-expand-*`, `ms-columncalc-grow`, `ms-columncalc-hole` |
+| A column formula under a filter | It goes into the rows that show. | `ms-columncalc-filter` |
+| Hidden rows and filters | Applying a filter shows the rows hidden by hand that meet it. A text key ignores the spaces around a cell's text, and a blank key also finds empty text. | `creator-filterkey-*`, `creator-vismask-*`, `creator-visibility-mixed`, `cw-rowcalc-*` |
+| `@` in shown formulas | A formula entered through Range.Formula shows every `@` that Formula2 has. | `ms-dialect-*` |
 
 | Open | What Excel does | Workbooks |
 |---|---|---|
-| A range that holds its own formula | `=A1:C5` in B3 is a numeric 0 and does not spill. Other shapes do spill, so the rule needs more readings. | `gc-self-overlap` |
+| A formula whose result covers cells it reads | `=A1:C5` in B3 is a numeric 0 and does not spill. The rule is known from the `gc-footprint-*` readings; the repair is written. | `gc-self-overlap`, `gc-footprint-*`, `gc-fringe-*` |
+| Readers of `B2#` when a row of the spill is hidden | They keep their value until the anchor's own row is hidden or shown, or something calculates them (dc-2vcn1). | `creator-spillhide-*`, `creator-hiddenagg-spill` |
+| Several rows shown at once under a filter | See the [mixed selection tests](#showing-a-mix-of-visible-and-filtered-rows). Two excluded rows can be shown together, but including a visible row leaves the totals unchanged in Excel. | `cw-rowcalc-unhide` |
 | A reader below a spill that reads its own cells | It keeps #SPILL! after the block is cleared. | `gc-fill-crossing` |
 | Range.Calculate on part of a circular chain | With iteration on, the cell is worked out from the values that the cells outside the range hold. | `other-ic-range-*`, `other-ic-interest-partial` |
 | An old array formula that reads its own cells | Its elements are worked out one after the other, so a running total over itself is no circle. | `creator-cse-sequence*`, `creator-cse-lag-two` |
 
 ## Further experiments
+
+### A spill chain can finish while its last reader is refused
+
+[GridCraft #2320](https://github.com/storytold/gridcraft/issues/2320) reports stale results when arrays depend on spill children across multiple recalculation passes. The [DNA Calc rescheduling limit](https://github.com/DnaCalc/DnaCalc/blob/e89dc1312741762d44027f30595eea9a8cfc6cd6/crates/calc-engine/src/recalc.rs#L7292-L7369) suggested a separate question. How far does a single edit propagate when each array grows deterministically from one row to two? The tests count arrays, without assuming one internal pass per array.
+
+Clear the zero under the rightmost `SEQUENCE(2)` at step 1. Each formula to its left reads only the second cell of its neighbour, ending with `=SEQUENCE(IF(B2=2,2,1))` in A1. With 32 arrays both engines return 2 in A4. With [33 arrays](gc-wave-backward-33/scenario.json), both produce 2 in A2, but DNA Calc refuses A4 (`=A2`) where Excel returns 2 (`n:4000000000000000`). Removing A4 gives complete agreement at 33. With [34 arrays and no outside reader](gc-wave-backward-34-bare/scenario.json), DNA Calc refuses A1 and leaves A2 empty. Excel spills 1 and 2 into A1:A2. Across the batch, seven observations of a missing spill cell are counted separately from formula refusals.
+
+Ordinary calculation leaves the refusals in place. Full calculation restores agreement and the subsequent rebuild agrees. Changing a height input from 1 to 2 reproduces the failure without a blocker. Shrinking clears it and growing repeats it. All 34 arrays work left to right, or right to left when each neighbour uses `ROWS` on the preceding spill reference.
+
+```text
+cargo xtask scenario --case gc-wave-backward-32 --case gc-wave-backward-33 --case gc-wave-backward-34-bare --out target/spill-waves
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `e89dc1312741` were compared across 8 workbooks and 42 states. Of 1,440 formula readings, 1,426 matched and 0 differed. DNA Calc refused 14 readings. A fresh Excel session reproduced all 42 states in 8 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [gridcraft #2320](https://github.com/storytold/gridcraft/issues/2320) | [gc-wave-backward-32](gc-wave-backward-32/scenario.json) | Clear a zero blocking the first spill. 32 arrays run right to left using only the preceding second cell. Read the final child directly in A4. | 0 | 0 |
+| [gridcraft #2320](https://github.com/storytold/gridcraft/issues/2320) | [gc-wave-backward-33](gc-wave-backward-33/scenario.json) | Clear a zero blocking the first spill. 33 arrays run right to left using only the preceding second cell. Read the final child directly in A4. | 0 | 2 |
+| [gridcraft #2320](https://github.com/storytold/gridcraft/issues/2320) | [gc-wave-backward-33-bare](gc-wave-backward-33-bare/scenario.json) | Clear a zero blocking the first spill. 33 arrays run right to left using only the preceding second cell. No outside readers. | 0 | 0 |
+| [gridcraft #2320](https://github.com/storytold/gridcraft/issues/2320) | [gc-wave-backward-34](gc-wave-backward-34/scenario.json) | Clear a zero blocking the first spill. 34 arrays run right to left using only the preceding second cell. Read the final child directly in A4. | 0 | 4 |
+| [gridcraft #2320](https://github.com/storytold/gridcraft/issues/2320) | [gc-wave-backward-34-bare](gc-wave-backward-34-bare/scenario.json) | Clear a zero blocking the first spill. 34 arrays run right to left using only the preceding second cell. No outside readers. | 0 | 2 |
+| [gridcraft #2320](https://github.com/storytold/gridcraft/issues/2320) | [gc-wave-backward-34-input](gc-wave-backward-34-input/scenario.json) | Change the first height from 1 to 2, shrink and expand again. Each of the next 33 formulas reads the child to its right. A4 reads A2. | 0 | 6 |
+| [gridcraft #2320](https://github.com/storytold/gridcraft/issues/2320) | [gc-wave-forward-34](gc-wave-forward-34/scenario.json) | Clear a zero blocking the first spill. 34 arrays run left to right using only the preceding second cell. Read the final child directly in A4. | 0 | 0 |
+| [gridcraft #2320](https://github.com/storytold/gridcraft/issues/2320) | [gc-wave-hash-34](gc-wave-hash-34/scenario.json) | Clear a zero blocking the first spill. 34 arrays run right to left using a spill reference. Read the final child directly in A4. | 0 | 0 |
+
+### Showing a mix of visible and filtered rows
+
+The [earlier example](cw-rowcalc-unhide/scenario.json) left open whether the number of rows selected mattered. These three-row lists separate the **mix of rows in the selection** from its size. The amounts are 2, 4 and 8. At step 1 the filter includes group x. At step 2 the Excel script sets Hidden to false for the selected entire rows in a single operation. Both SUBTOTAL codes 9 and 109 give the sums shown here.
+
+| Groups in rows 2 to 4 | Rows requested | Excel before | Excel after | DNA Calc after |
+|---|---|---:|---:|---:|
+| y, y, x | [2 and 3, both excluded](cw-showmix-both/scenario.json) | 8 | 14 | 14 |
+| x, y, x | [2 and 3, first included](cw-showmix-first/scenario.json) | 10 | 10 | 14 |
+| y, x, x | [2 and 3, last included](cw-showmix-last/scenario.json) | 12 | 12 | 14 |
+| y, x, y | [2 through 4, middle included](cw-showmix-middle/scenario.json) | 4 | 4 | 14 |
+| x, y, x | [3 alone](cw-showmix-one/scenario.json) | 10 | 14 | 14 |
+
+The two mixed pairs still differ after full calculation and rebuild. In the [edit recording](cw-showmix-edit/excel.json), replacing 4 with 40 and explicitly calculating D1:F1 leaves Excel at 10 and DNA Calc at 50. Showing row 3 alone brings both to 50. [Hiding row 3 by hand](cw-showmix-manual/scenario.json) instead of filtering makes the same mixed selection work in both engines. These observations come from formula results. The runner does not read the underlying row flags.
+
+```text
+cargo xtask scenario --case cw-showmix-both --case cw-showmix-first --case cw-showmix-edit --out target/show-mixed-rows
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `258c18e8a9d4` were compared across 7 workbooks and 40 states. Of 120 formula readings, 87 matched and 33 differed. A fresh Excel session reproduced all 40 states in 7 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Charles Williams / AutoFilter and showing rows](https://decisionmodels.com/calcsecretsi.htm) | [cw-showmix-both](cw-showmix-both/scenario.json) | Show rows 2 and 3 together when the filter has excluded both of them. | 0 | 0 |
+| [Charles Williams / AutoFilter and showing rows](https://decisionmodels.com/calcsecretsi.htm) | [cw-showmix-edit](cw-showmix-edit/scenario.json) | After showing a mixed pair, change the excluded amount from 4 to 40. Explicitly calculate the readers, then show row 3 alone. | 9 | 0 |
+| [Charles Williams / AutoFilter and showing rows](https://decisionmodels.com/calcsecretsi.htm) | [cw-showmix-first](cw-showmix-first/scenario.json) | Show the same pair with only row 2 already included. Leave the selection unchanged through full calculation and rebuild. | 9 | 0 |
+| [Charles Williams / AutoFilter and showing rows](https://decisionmodels.com/calcsecretsi.htm) | [cw-showmix-last](cw-showmix-last/scenario.json) | Reverse which member of the pair is included. Compare both subtotal codes and the visible count. | 9 | 0 |
+| [Charles Williams / AutoFilter and showing rows](https://decisionmodels.com/calcsecretsi.htm) | [cw-showmix-manual](cw-showmix-manual/scenario.json) | Hide row 3 by hand instead of filtering. Show the same mixed pair and compare subtotal codes 9 and 109. | 0 | 0 |
+| [Charles Williams / AutoFilter and showing rows](https://decisionmodels.com/calcsecretsi.htm) | [cw-showmix-middle](cw-showmix-middle/scenario.json) | Show three rows whose endpoints are excluded but middle row is included. Then show the two endpoints separately. | 6 | 0 |
+| [Charles Williams / AutoFilter and showing rows](https://decisionmodels.com/calcsecretsi.htm) | [cw-showmix-one](cw-showmix-one/scenario.json) | Select only row 3 for showing, with the same filter and initial data as the pair starting with a visible row. | 0 | 0 |
 
 ### Further calculation triggers and calculated columns
 
@@ -1350,13 +1412,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 663 cases against saved Excel readings.
+# Replay all 678 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 129 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 489 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 497 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.

@@ -129,6 +129,14 @@ pub(super) fn pasted_part(member: &str, named: GridArea, copied: GridArea, to: G
 }
 
 /// Excel's words for `Columns(1).Copy Range("F2")` (16.0.20729).
+/// A paste that the host refuses, in Excel's own words where they are known.
+pub(super) fn paste_failed(member: &str, why: String) -> AutoError {
+    match crate::tables::says::found_in(&why) {
+        Some(sentence) => AutoError::excel(1004, sentence),
+        None => AutoError::excel(1004, format!("{member} failed: {why}")),
+    }
+}
+
 const NOT_THE_SAME_SIZE: &str = "You can't paste this here because the Copy area and paste area aren't the same size.  Select just one cell in the paste area or an area that's the same size, and try pasting again.";
 
 /// Excel's words for the cells of a whole worksheet pasted on B2 (16.0.20729).
@@ -267,7 +275,11 @@ impl WorkbookAutomation {
                 },
             );
         }
-        self.paste_clip(target, call, mode, transpose, false, combine)
+        let pasted = self.paste_clip(target, call, mode, transpose, false, combine)?;
+        if paste == XL_PASTE_FORMATS {
+            self.looks_changed(target, call, false)?;
+        }
+        Ok(pasted)
     }
 
     /// Worksheet.PasteSpecial(Format, Link, DisplayAsIcon, IconFileName, IconIndex, IconLabel, NoHTMLFormatting):
@@ -353,6 +365,9 @@ impl WorkbookAutomation {
         let mut cut = false;
         // What the workbook of cells cut in another one does afterwards.
         let leaving = std::cell::RefCell::new(None);
+        let opened = std::cell::Cell::new(None);
+        // The sheet's protection leaves nothing of the paste, which is no error.
+        let nothing = std::cell::Cell::new(false);
         let intent = |session: &HostSession, range: Option<ReferenceLike>| {
             let runtime = self.runtime();
             let clipboard = runtime.app.clipboard.borrow();
@@ -380,6 +395,13 @@ impl WorkbookAutomation {
             };
             // Whole columns go as such; the cells from one down to the last row, as many as there are.
             let to = pasted_part("PasteSpecial", marked.area(), snapshot.area(), to)?;
+            // One cell's values go into no merged area (Excel 16.0.20729).
+            if matches!(mode.base(), PasteMode::Values | PasteMode::Formulas) && snapshot.area().cell_count() == 1 && snapshot.merges.is_empty() {
+                let into = |merge: &GridArea| merge.contains(to.first()) && merge.contains(to.last());
+                if session.host().merged_areas(to.sheet()).iter().any(into) {
+                    return Err(AutoError::excel(1004, crate::tables::says::MERGED_SIZES));
+                }
+            }
             // Values keep the merged cell they go to, so they must be as large as it is (Excel 16.0.20729).
             if mode == PasteMode::Values && to.cell_count() == 1 {
                 let merged = session.host().merged_areas(to.sheet()).iter().copied().find(|merge| merge.contains(to.first()));
@@ -390,10 +412,20 @@ impl WorkbookAutomation {
                 }
             }
             // The paste writes its destination, and a Cut also clears its source.
-            self.guard_area(
-                session,
-                Self::written_area(snapshot.area(), to, transpose),
-            )?;
+            let written = Self::written_area(snapshot.area(), to, transpose);
+            self.guard_area(session, written)?;
+            let mode = if Self::protects_from_macros(session, to.sheet()) && !combine.column_widths {
+                let Some(mode) = Self::mode_under_protection(session, to.sheet(), mode) else {
+                    nothing.set(true);
+                    return Err(geometry::type_mismatch());
+                };
+                if matches!(mode, PasteMode::All | PasteMode::Formats | PasteMode::AllExceptBorders | PasteMode::AllMergingConditionalFormats) {
+                    opened.set(Some(written));
+                }
+                mode
+            } else {
+                mode
+            };
             let own = snapshot.is_of(session.host());
             if clip.cut && own {
                 self.guard_area(session, snapshot.area())?;
@@ -423,7 +455,7 @@ impl WorkbookAutomation {
             } else {
                 prepare_paste_oriented(session.host(), PasteSource::Snapshot { snapshot, cut: clip.cut }, to, mode, transpose)
             }
-            .map_err(|why| AutoError::excel(1004, format!("{member} failed: {why}")))?;
+            .map_err(|why| paste_failed(&member, why))?;
             let plan = if combine.options != PasteCellOptions::default() {
                 if clip.cut {
                     return Err(failed("PasteSpecial"));
@@ -442,7 +474,14 @@ impl WorkbookAutomation {
             Ok(SessionCommand::Command(WorkbookCommand::Paste(plan)))
         };
         let fills = !matches!(mode, PasteMode::Formats | PasteMode::Validation | PasteMode::Comments);
-        self.mutate_table_pasting(target, call, fills, intent)?;
+        let pasted = self.mutate_table_pasting(target, call, fills, intent);
+        if nothing.get() {
+            return Ok(AutoValue::Bool(true));
+        }
+        pasted?;
+        if let Some(area) = opened.take() {
+            self.keep_unlocked(target, call, area)?;
+        }
         if let Some(leaving) = leaving.take() {
             leaving.finish(crate::CommandIngress::Automation).map_err(|why| AutoError::excel(1004, format!("{member} failed: {why}")))?;
         }

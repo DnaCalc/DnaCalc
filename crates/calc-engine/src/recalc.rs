@@ -639,6 +639,7 @@ pub(crate) struct EvalLocal {
     /// workbook (dc-amhpx), kept with its activation.
     week: Option<PassWeek>,
     quantum: usize,
+    facts: SharedFacts,
     read_stamps: Vec<ReadSpan>,
     /// The reads of `read_stamps`, and how many of `value_reads` have been stamped: a formula that
     /// waits thousands of times goes on from there (dc-h25d7.6).
@@ -1643,6 +1644,7 @@ fn begin_with_scope(
     let empty = Progress::new(0);
     let candidates = state.certificates_in_doubt(inputs);
     state.certificate_candidates.clear();
+    state.origin_changed.clear();
     let invalid: Vec<_> = candidates
         .into_iter()
         .filter(|node| {
@@ -1694,7 +1696,12 @@ fn begin_with_scope(
         let epoch = state.contract.advance();
         state.contract.reach_at(invalid, epoch);
     }
-    let demanded = state.contract.demanded.clone();
+    // One entered formula is calculated alone, whatever else is due: only what follows from it can lead
+    // back to it. With iteration on it also matters whether it stands below another cycle.
+    let alone = requested_selection == EvalSelection::FormulaEntry
+        && !inputs.definitions().iteration().enabled()
+        && !state.tables_deferred;
+    let demanded = if alone { BTreeSet::new() } else { state.contract.demanded.clone() };
     let mut unbound: Vec<(NodeId, CellKey, Option<&FormulaText>)> = Vec::new();
     for &node in &state.pending {
         #[cfg(feature = "growth-counts")]
@@ -1768,14 +1775,13 @@ fn begin_with_scope(
     } else {
         requested_selection
     };
-    let force_roots: BTreeSet<NodeId> = if selection.forces_all() {
-        state
-            .nodes()
+    let force_roots: BTreeSet<NodeId> = match &scope {
+        _ if !selection.forces_all() => BTreeSet::new(),
+        CalcScope::Range(areas) => areas.iter().flat_map(|area| state.nodes_anchored_in(*area)).collect(),
+        _ => (state.nodes())
             .filter(|node| scope.contains(node.anchor()))
             .map(|node| node.id())
-            .collect()
-    } else {
-        BTreeSet::new()
+            .collect(),
     };
     if !force_roots.is_empty() {
         let affected = if force_roots.len() == state.node_count() {
@@ -1812,6 +1818,7 @@ fn begin_with_scope(
         }
     }
     let mut roots = match &state.published_mode {
+        _ if alone => BTreeSet::new(),
         Some(published) if *published != mode => state.by_anchor.values().copied().collect(),
         _ => {
             let mut roots = state.pending.clone();
@@ -1881,7 +1888,7 @@ fn begin_with_scope(
         .collect();
     }
     let mut cache = std::mem::take(&mut state.readers_cache);
-    cache.validate(state, inputs);
+    cache.validate(state, inputs, roots.len());
     let cone_reach = |node: NodeId, reader: NodeId| {
         !volatile_cone.contains(&node) || !reads_unread_only(state, inputs, node, reader)
     };
@@ -1903,6 +1910,18 @@ fn begin_with_scope(
         mut cyclic,
         mut swept,
     } = scheduled?;
+    #[cfg(debug_assertions)]
+    if alone {
+        let mut due: BTreeSet<_> = state.pending.union(&state.contract.demanded).copied().collect();
+        due.retain(|node| state.node(*node).is_some());
+        due.extend(&order);
+        let areas = |node| published_areas(state, inputs, node);
+        if let Ok(all) = schedule(state, inputs, due, None, &areas, None, Some(state.closure_edge_limit), false) {
+            let here = |node: &&NodeId| scope.contains(live_anchor(state, **node));
+            debug_assert!(all.order.iter().filter(here).eq(order.iter().filter(here)), "the entered formula alone");
+            debug_assert!(all.cyclic.iter().filter(here).eq(cyclic.iter().filter(here)), "its cycle");
+        }
+    }
     order.retain(|node| scope.contains(live_anchor(state, *node)));
     cyclic.retain(|node| scope.contains(live_anchor(state, *node)));
     swept.retain(|node| scope.contains(live_anchor(state, *node)));
@@ -2334,7 +2353,7 @@ pub fn supersede_recalc_scoped(
         let Some(stamp) = result.stamp().cloned() else {
             continue;
         };
-        let at = stamp.target.locus;
+        let at = stamp.locus;
         let eligible = !force
             && previous.failure.is_none()
             && !previous.cyclic.contains(&node)
@@ -2375,20 +2394,24 @@ pub fn supersede_recalc_scoped(
             next.events.push(CalcEvent::Rejected { at });
             continue;
         }
-        let computed_by = match &stamp.computed_by {
-            ComputationOrigin::Evaluated { root } => root.pass.command,
+        let computed_by = match stamp.origin {
+            StampOrigin::Evaluated { .. } => stamp.made.pass.command,
             _ => {
                 next.events.push(CalcEvent::Rejected { at });
                 continue;
             }
         };
         let mut certified = stamp;
-        certified.certification = FreshnessClaim {
-            command: next.admission.command,
+        certified.certified = Some(Arc::new(PassFacts {
             pass: next.pass,
-            frontier: next.admission.admitted,
-            required: state.contract.requirement(node).required,
-        };
+            observed: ObservationFrontier {
+                model: next.admission.admitted.model,
+                results: ReadViewId(state.generation),
+                inputs: next.admission.admitted.external_through,
+            },
+            ..*certified.made
+        }));
+        certified.required = state.contract.requirement(node).required;
         result.set_stamp(certified);
         let done = Done {
             result,
@@ -3699,7 +3722,7 @@ pub fn finish(
                 &|_| false,
             ) {
                 return Err(RecalcFailure::InvalidCertificate {
-                    at: stamp.target.locus,
+                    at: stamp.locus,
                 });
             }
         }
@@ -5022,11 +5045,12 @@ impl PartialEq for ReadersKey {
 #[derive(Debug, Default)]
 pub(crate) struct ReadersCache {
     key: Option<ReadersKey>,
-    entries: Vec<Option<CachedReaders>>,
+    entries: crate::slots::Slots<CachedReaders>,
     /// Each group's readers, as [`group_readers_into`] found them.
     groups: HashMap<ReadGroup, Box<[NodeId]>, BuildHasherDefault<crate::graph::BlockHasher>>,
     /// Each live node's place in cell order (sheet ID, then row, then column), by slot: the ready
     /// queue orders by it (dc-dxm: a u32 compares faster than a cell, and the order is the same).
+    /// Empty until a closure is large enough to gain from it.
     ranks: Vec<u32>,
     /// The order of the last recalculation of every formula, when it found no cycle (dc-dxm):
     /// with the key unchanged, the next one of every formula has the same closure and the same
@@ -5051,22 +5075,31 @@ pub(crate) struct Levels {
 }
 
 impl ReadersCache {
-    /// Empties the cache unless it was filled under what `state` and `inputs` now hold.
-    pub(crate) fn validate(&mut self, state: &EngineState, inputs: &ModelRoot) {
+    /// Empties the cache unless it was filled under what `state` and `inputs` now hold, for a closure
+    /// of `expected` nodes.
+    pub(crate) fn validate(&mut self, state: &EngineState, inputs: &ModelRoot, expected: usize) {
         let key = ReadersKey::of(state, inputs);
         if self.key.as_ref() != Some(&key) {
-            self.entries.clear();
+            self.entries = crate::slots::Slots::new(state.nodes.len(), expected);
             self.groups.clear();
             self.full_order = None;
             self.full_levels = std::sync::OnceLock::new();
             self.ranks.clear();
+            self.key = Some(key);
+        }
+    }
+
+    /// Whether [`Self::rank`] answers: always for a closure of a good share of the nodes. For a few
+    /// nodes numbering them all costs more than comparing cells.
+    fn ranks(&mut self, state: &EngineState, members: usize) -> bool {
+        if self.ranks.is_empty() && members >= state.node_count() / 16 {
             self.ranks.resize(state.nodes.len(), u32::MAX);
             for (rank, node) in state.by_anchor.values().enumerate() {
                 self.ranks[node.slot() as usize] =
                     u32::try_from(rank).expect("fewer than 2^32 formula nodes");
             }
-            self.key = Some(key);
         }
+        !self.ranks.is_empty()
     }
 
     /// The place of the live node `node` in cell order.
@@ -5076,8 +5109,8 @@ impl ReadersCache {
 
     /// The direct readers and the groups of `node` at `anchor`, when found before.
     fn get(&self, node: NodeId, anchor: CellKey) -> Option<(&[NodeId], &[ReadGroup])> {
-        match self.entries.get(node.slot() as usize) {
-            Some(Some(held)) if held.node == node && held.anchor == anchor => {
+        match self.entries.get(node.slot()) {
+            Some(held) if held.node == node && held.anchor == anchor => {
                 Some((&held.direct, &held.groups))
             }
             _ => None,
@@ -5085,16 +5118,8 @@ impl ReadersCache {
     }
 
     fn insert(&mut self, node: NodeId, anchor: CellKey, direct: &[NodeId], groups: &[ReadGroup]) {
-        let slot = node.slot() as usize;
-        if slot >= self.entries.len() {
-            self.entries.resize_with(slot + 1, || None);
-        }
-        self.entries[slot] = Some(CachedReaders {
-            node,
-            anchor,
-            direct: direct.into(),
-            groups: groups.into(),
-        });
+        let (direct, groups) = (direct.into(), groups.into());
+        self.entries.insert(node.slot(), CachedReaders { node, anchor, direct, groups });
     }
 
     /// The readers of `group`, when found before.
@@ -5504,11 +5529,12 @@ fn schedule(
             }
             let closure =
                 bounded_closure(state, inputs, &roots, Some(&mut *cache), areas, reach, limit)?;
-            let ordered = order(
-                &closure,
-                |node| cache.rank(node),
-                |node| live_anchor(state, node),
-            );
+            let cell = |node| live_anchor(state, node);
+            let ordered = if cache.ranks(state, closure.members.len()) {
+                order(&closure, |node| cache.rank(node), cell)
+            } else {
+                order(&closure, cell, cell)
+            };
             if every && let Ok(kept) = &ordered {
                 cache.full_order = Some(kept.clone());
                 cache.full_levels = std::sync::OnceLock::new();
@@ -7641,7 +7667,7 @@ fn refuse_closed_range_chain(
             || !matches!(result, FormulaResult::Calculated { value, calculation }
                 if value.as_array().is_none() && !calculation.held_by_circular_rule() && !calculation.reads_external_links()
                     && calculation.stamp().is_some_and(|stamp|
-                        matches!(stamp.computed_by, ComputationOrigin::Evaluated { .. })
+                        matches!(stamp.origin, StampOrigin::Evaluated { .. })
                         && !stamp.reads.uses_imported_cache && !stamp.reads.uses_boundary_cache
                         && !stamp.reads.external_cache && !stamp.reads.legacy_boundary))
     }) {
@@ -8569,23 +8595,56 @@ fn formula_volatile(state: &EngineState, node: NodeId, request: calc_fml::UdfVol
 }
 
 fn root_invocation(state: &EngineState, shared: &EvalShared<'_>, node: NodeId) -> InvocationId {
+    let (evaluation, reason) = root_evaluation(shared, node);
     InvocationId {
         pass: shared.pass,
         workbook: state.contract.workbook,
         locus: live_anchor(state, node),
-        evaluation: shared.evaluations.get(&node).map_or(0, |entry| entry.0),
+        evaluation,
         call_site: 0,
         occurrence: Vec::new(),
-        reason: shared.evaluations.get(&node).map_or_else(
-            || match shared.pass.reason {
+        reason,
+    }
+}
+
+/// Which evaluation of `node` in this recalculation runs, and what it is for.
+fn root_evaluation(shared: &EvalShared<'_>, node: NodeId) -> (u64, ReevaluationReason) {
+    shared.evaluations.get(&node).map_or_else(
+        || {
+            let reason = match shared.pass.reason {
                 PassReason::SpillShape => ReevaluationReason::SpillShapePass,
                 PassReason::IterationSweep(_) => ReevaluationReason::IterationSweep,
                 PassReason::Scenario(_) => ReevaluationReason::TableScenario,
                 PassReason::DependencyRepair => ReevaluationReason::DependencyRepair,
                 _ => shared.root_reason,
+            };
+            (0, reason)
+        },
+        |entry| (entry.0, entry.1),
+    )
+}
+
+/// What the results of the running pass have in common, as this worker last stored it: each worker has
+/// its own, so that they don't count references to one together.
+#[derive(Debug, Default)]
+struct SharedFacts(Option<Arc<PassFacts>>);
+
+impl SharedFacts {
+    fn of(&mut self, state: &EngineState, shared: &EvalShared<'_>) -> Arc<PassFacts> {
+        let now = PassFacts {
+            destination: shared.destination,
+            workbook: state.contract.workbook,
+            observed: ObservationFrontier {
+                model: shared.calculation.revision(),
+                results: ReadViewId(state.generation),
+                inputs: shared.volatile_inputs,
             },
-            |entry| entry.1,
-        ),
+            pass: shared.pass,
+        };
+        match &self.0 {
+            Some(held) if **held == now => held.clone(),
+            _ => self.0.insert(Arc::new(now)).clone(),
+        }
     }
 }
 
@@ -8678,9 +8737,9 @@ fn evaluate_with(
     if local.activation.is_none()
         && local.placement.is_none()
         && observer.is_silent()
-        && let Some(done) = unchanged(state, inputs, shared, node)
+        && let Some(attempt) = unchanged(state, inputs, shared, &mut local.facts, node)
     {
-        return Ok(Attempt::Done(done));
+        return Ok(attempt);
     }
     let attempt = evaluate_unstamped(state, inputs, shared, local, node, functions, observer)?;
     // Stamp at the slice that actually performed the read. A later slice must never certify
@@ -8711,7 +8770,7 @@ fn evaluate_with(
                 Vec::new()
             };
             if local.boundary_used.get()
-                && let Some(span) = shared.boundary_caches.span(region)
+                && let Some(span) = shared.boundary_caches.span(state, inputs, region)
             {
                 if !boundary_caches.contains(&span) {
                     boundary_caches.push(span);
@@ -8970,11 +9029,10 @@ fn evaluate_with(
     }
     let binding = state.bindings.get(&node);
     let origin = if matches!(binding, Some(Binding::Refused(_))) {
-        ComputationOrigin::EngineRefusal
+        StampOrigin::EngineRefusal
     } else {
-        ComputationOrigin::Evaluated {
-            root: root_invocation(state, shared, node),
-        }
+        let (evaluation, reason) = root_evaluation(shared, node);
+        StampOrigin::Evaluated { evaluation, reason }
     };
     if reads
         .udf_volatility
@@ -8990,38 +9048,20 @@ fn evaluate_with(
         FormulaResult::Calculated { .. } => TargetCompletion::Value,
         _ => TargetCompletion::EngineRefusal,
     };
-    let value_since = match &origin {
-        ComputationOrigin::Evaluated { root } => {
-            same_value_since(state, shared, node, &done).unwrap_or(root.pass)
-        }
-        _ => shared.pass,
+    let value_since = match origin {
+        StampOrigin::Evaluated { .. } => same_value_since(state, shared, node, &done),
+        StampOrigin::EngineRefusal => None,
     };
     done.result.set_stamp(ResultStamp {
-        value_since,
-        destination: shared.destination,
-        target: EvaluationTarget {
-            workbook: state.contract.workbook,
-            origin_revision: shared.calculation.revision(),
-            formula_generation: state.contract.generation(node),
-            node,
-            locus: at,
-        },
-        observed: ObservationFrontier {
-            model: shared.calculation.revision(),
-            results: ReadViewId(state.generation),
-            inputs: shared.volatile_inputs,
-        },
-        computed_by: origin,
+        made: local.facts.of(state, shared),
+        certified: None,
+        origin,
+        formula_generation: state.contract.generation(node),
+        node,
+        locus: at,
+        required,
+        value_since: value_since.unwrap_or(shared.pass),
         reads,
-        certification: FreshnessClaim {
-            command: shared.pass.command,
-            pass: shared.pass,
-            frontier: AdmissionFrontier {
-                model: shared.calculation.revision(),
-                external_through: shared.volatile_inputs,
-            },
-            required,
-        },
         completion,
     });
     Ok(Attempt::Done(done))
@@ -9058,9 +9098,9 @@ fn earlier_result<'a>(
         return None;
     };
     let stamp = calculation.stamp()?;
-    (matches!(stamp.computed_by, ComputationOrigin::Evaluated { .. })
-        && stamp.target.locus == at
-        && stamp.target.formula_generation == state.contract.generation(node)
+    (matches!(stamp.origin, StampOrigin::Evaluated { .. })
+        && stamp.locus == at
+        && stamp.formula_generation == state.contract.generation(node)
         && !calculation.held_by_circular_rule()
         && !calculation.reads_external_links()
         && state.spills.get(at).is_none()
@@ -9107,15 +9147,46 @@ fn same_value_since(
     Some(stamp.value_since)
 }
 
+/// The formula not calculated yet that an evaluation of `node` would come to first, when all that `stamp` read
+/// before it is as it was. Apart from the code that every formula runs, which it made slower.
+#[cold]
+#[inline(never)]
+fn pending_read(
+    state: &EngineState,
+    shared: &EvalShared<'_>,
+    node: NodeId,
+    stamp: &ResultStamp,
+) -> Option<NodeId> {
+    let reads = &stamp.reads.dependencies;
+    // To begin again costs a formula that reads single cells less than to look at its reads once more.
+    if !stamp.reads.absences.is_empty() || !reads.iter().any(|read| read.region.first() != read.region.last()) {
+        return None;
+    }
+    // The reads are in the order they were made.
+    for read in reads {
+        let now = shared_span_versions_at(state, shared.progress, read.region, Some(shared.requirements), node);
+        if now.pending != 0 {
+            return crate::contract::pending_in(state, shared.progress, read.region, node);
+        }
+        if !now.same_values(&read.versions) {
+            return None;
+        }
+    }
+    None
+}
+
 /// The result `node` keeps without an evaluation (dc-h25d7.9): it is required only because formulas it
 /// reads were, everything it read is as it was, and its value follows from what it reads. The
-/// result stays the one its evaluation gave, certified for this recalculation.
+/// result stays the one its evaluation gave, certified for this recalculation. Where a formula it read
+/// is not calculated yet and all it read before is as it was, it waits for that one.
+#[inline(never)]
 fn unchanged(
     state: &EngineState,
     inputs: &ModelRoot,
     shared: &EvalShared<'_>,
+    facts: &mut SharedFacts,
     node: NodeId,
-) -> Option<Done> {
+) -> Option<Attempt> {
     #[cfg(test)]
     if !KEEPING.get() {
         return None;
@@ -9135,7 +9206,10 @@ fn unchanged(
     {
         return None;
     }
-    let Some(Binding::Placed(instance, ArrayRole::Cell)) = state.bindings.get(&node) else {
+    // Of an array formula too, when its last result was one value ([`earlier_result`]).
+    let Some(Binding::Placed(instance, ArrayRole::Cell | ArrayRole::LegacyCell | ArrayRole::Spill)) =
+        state.bindings.get(&node)
+    else {
         return None;
     };
     let (_, _, stamp) = earlier_result(state, shared, node)?;
@@ -9147,7 +9221,7 @@ fn unchanged(
     {
         return None;
     }
-    if stamp.certification.required != requirement.satisfied
+    if stamp.required != requirement.satisfied
         || stamp.reads.legacy_boundary
         || stamp.reads.uses_boundary_cache
         || stamp.reads.uses_imported_cache
@@ -9156,17 +9230,19 @@ fn unchanged(
         || !stamp.reads.external_inputs.is_empty()
         || !stamp.reads.invocations.is_empty()
         || !instance.plan().follows_from_reads()
-        || !crate::contract::reads_unchanged_at(
-            state,
-            inputs,
-            shared.progress,
-            stamp,
-            shared.facts_version,
-            shared.requirements,
-            shared.volatile_inputs,
-        )
     {
         return None;
+    }
+    if !crate::contract::reads_unchanged_at(
+        state,
+        inputs,
+        shared.progress,
+        stamp,
+        shared.facts_version,
+        shared.requirements,
+        shared.volatile_inputs,
+    ) {
+        return pending_read(state, shared, node, stamp).map(|on| Attempt::Waits { on, cell: live_anchor(state, on) });
     }
     let mut stamp = stamp.clone();
     for read in &mut stamp.reads.dependencies {
@@ -9178,25 +9254,18 @@ fn unchanged(
             node,
         );
     }
-    stamp.certification = FreshnessClaim {
-        command: shared.pass.command,
-        pass: shared.pass,
-        frontier: AdmissionFrontier {
-            model: shared.calculation.revision(),
-            external_through: shared.volatile_inputs,
-        },
-        required: requirement.required,
-    };
+    stamp.certified = Some(facts.of(state, shared));
+    stamp.required = requirement.required;
     let mut result = state.results.of(node)?.clone();
     result.set_stamp(stamp);
     #[cfg(test)]
     KEPT.set(KEPT.get() + 1);
-    Some(Done {
+    Some(Attempt::Done(Done {
         result,
         spill: None,
         blocked: None,
         dynamic: state.node(node)?.dynamic_prerequisites().to_vec(),
-    })
+    }))
 }
 
 #[cfg(test)]
@@ -9339,6 +9408,17 @@ fn evaluate_unstamped(
         local.observation = Some(pin);
     }
     local.entered_evaluator = true;
+    // Most formulas calculate with single cells that hold numbers, which needs none of what follows.
+    let direct = (observer.is_silent() && local.activation.is_none())
+        .then(|| over_ordinary_numbers(state, inputs, shared, local, instance, role))
+        .flatten();
+    #[cfg(not(debug_assertions))]
+    if let Some(value) = direct {
+        return place_value(state, inputs, shared, local, node, formula, role, value, Vec::new(), calculation);
+    }
+    // A build with checks evaluates it as any other formula too, and compares.
+    #[cfg(debug_assertions)]
+    let direct = direct.map(|value| (value, std::mem::take(&mut local.value_reads)));
     let reference_view = local.references.clone();
     let rtd_connector = local.rtd_connector.clone();
     let observation_pin = local.observation.clone();
@@ -9724,6 +9804,14 @@ fn evaluate_unstamped(
     let dynamic = dynamic_prerequisites(state, node, instance, areas.areas());
     areas.clear();
     local.footprint = areas;
+    #[cfg(debug_assertions)]
+    if let Some((value, reads)) = direct {
+        assert_eq!(outcome.as_ref(), Ok(&value), "the formula at {formula:?} over ordinary numbers");
+        assert_eq!(outcome.as_ref().ok().and_then(CalcValue::as_number).map(f64::to_bits), value.as_number().map(f64::to_bits));
+        assert!(outcome.as_ref().is_ok_and(CalcValue::is_plain) && dynamic.is_empty());
+        assert_eq!(local.value_reads, reads);
+        assert!(local.fact_reads.is_empty() && local.blank_reads.is_empty() && local.name_reads.is_empty());
+    }
     let value = match outcome {
         Ok(value) => value,
         Err(EvalFault::ReadContract(error)) => {
@@ -9756,6 +9844,45 @@ fn evaluate_unstamped(
         dynamic,
         calculation,
     )
+}
+
+/// The value of a formula that calculates only with single cells, each holding an ordinary number
+/// that is there to be read ([`calc_fml::FormulaInstance::over_ordinary_numbers`]), with its reads in
+/// `local`; `None`, and nothing left there, for any other formula.
+fn over_ordinary_numbers(
+    state: &EngineState,
+    inputs: &ModelRoot,
+    shared: &EvalShared<'_>,
+    local: &mut EvalLocal,
+    instance: &FormulaInstance,
+    role: ArrayRole,
+) -> Option<CalcValue> {
+    if !instance.plan().over_numbers()
+        || role != ArrayRole::Cell
+        || shared.iterates.is_some()
+        || !shared.range_refused.is_empty()
+        || !state.pivot_results.cells.is_empty()
+        || !state.pivot_results.issues.is_empty()
+    {
+        return None;
+    }
+    let mut reads = std::mem::take(&mut local.value_reads);
+    let view = shared.view(state, inputs, local);
+    let value = instance.over_ordinary_numbers(shared.calculation.mode(), |at| {
+        // Where the evaluation that is compared with this one counts its reads, they count once.
+        #[cfg(not(debug_assertions))]
+        crate::work_count::add(|work| work.cell_reads += 1);
+        #[cfg(all(feature = "growth-counts", not(debug_assertions)))]
+        crate::work_count::visit(1);
+        let number = view.plain_number(at)?;
+        reads.push((calc_fml::ReadRequest::DEPENDENCY, GridArea::cell(at)));
+        Some(number)
+    });
+    if value.is_none() {
+        reads.clear();
+    }
+    local.value_reads = reads;
+    value
 }
 
 fn precision_refusal(construct: &'static str) -> NotModeled {
@@ -9919,10 +10046,14 @@ fn place_value(
             && shared.manual_workbook()
             && !state.volatile.contains(&node)
             && matches!(state.result_of(node, formula), Some(FormulaResult::Calculated { .. }));
-        if local.spill_anchor_read.get() || (manual_entry || was_held || expanding) && reads_child() {
-            if manual_entry || expanding {
+        let anchor_read = local.spill_anchor_read.get();
+        if anchor_read || (entered || was_held || expanding) && reads_child() {
+            // Under Automatic calculation too, a formula entered beside a source that its result then covers
+            // finishes once and holds from there on. One entered within its source is on a circle at once (Excel
+            // 16.0.20729, engine cases gc-fringe-* and gc-footprint-*).
+            if manual_entry || expanding || entered && !anchor_read {
                 evaluated_hold = true;
-            } else if was_held || matches!(outcome, SpillOutcome::Scalar(_)) {
+            } else {
                 return Ok(Attempt::Waits {
                     on: node,
                     cell: formula,
@@ -11215,7 +11346,7 @@ mod closure_tests {
         // A second full recalculation orders every formula through the filled readers cache.
         let every: BTreeSet<NodeId> = state.by_anchor.values().copied().collect();
         let mut cache = std::mem::take(&mut state.readers_cache);
-        cache.validate(&state, &root);
+        cache.validate(&state, &root, every.len());
         let areas = |node| published_areas(&state, &root, node);
         let scheduled = schedule(
             &state,
@@ -11686,6 +11817,7 @@ mod kept_result_tests {
             ("=MATCH(1,B1:B3,0)", 1.0),
             ("=SUMIF(B1:B3,1,B1:B3)", 1.0),
             ("=IF(B1>0,ROW(),5)", 1.0),
+            ("{=SUM(COUNTIF(B1:B3,B1:B2))}", 3.0),
         ] {
             assert_eq!(after_edit("5", "7", "=SIGN(A1)", formula), (bits(value), 1), "{formula}");
         }

@@ -15,8 +15,8 @@ type "Price = 130\n"
 expect "60000"
 say Change a box by pointing at it.
 click "Costs"
-click "Change box"
-expect focus "Add a box: name = value or formula"
+click "Change block"
+expect focus "Add a block: name = value or formula"
 press Ctrl+A
 type "Costs = 65 * Units\n"
 expect "65000"
@@ -29,9 +29,9 @@ expect "48750"
 say From the keyboard: F2 changes the chosen box, Delete removes it, N starts a new one.
 click "Net"
 press F2
-expect focus "Add a box: name = value or formula"
+expect focus "Add a block: name = value or formula"
 press Escape
 press Delete
 expect no "48750"
 press N
-expect focus "Add a box: name = value or formula"
+expect focus "Add a block: name = value or formula"

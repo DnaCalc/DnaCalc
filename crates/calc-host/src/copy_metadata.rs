@@ -747,8 +747,8 @@ pub(crate) fn append(
         };
         for mut rule in copies {
             rule.authored = true;
-            if merging {
-                // The translated source rule goes first (Excel ww22).
+            if merging || !cut {
+                // The translated source rule goes first (Excel ww22; 16.0.20729 for every paste).
                 rule.priority = rule.priority.saturating_sub(1 << 20);
             }
             rule = calc_doc::copied_conditional_source(&rule)

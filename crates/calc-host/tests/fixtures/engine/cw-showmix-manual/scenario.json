@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-showmix-manual",
+  "shape": [
+    "showmix"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://decisionmodels.com/calcsecretsi.htm",
+    "section": "AutoFilter and showing rows",
+    "statement": "Williams describes recalculation after filter selections and when showing rows in Excel 2003. These tests vary which of the selected rows a filter already includes."
+  },
+  "description": "Hide row 3 by hand instead of filtering. Show the same mixed pair and compare subtotal codes 9 and 109.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Group",
+          "B1": "Amount",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "B2": 2,
+          "B3": 4,
+          "B4": 8,
+          "D1": "=SUBTOTAL(9,B2:B4)",
+          "E1": "=SUBTOTAL(109,B2:B4)",
+          "F1": "=SUBTOTAL(103,A2:A4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["hide-rows","Grid",3,1],
+    ["show-rows","Grid",2,2],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

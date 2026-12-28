@@ -13,8 +13,18 @@ on:
         description: "Which cases of the page: core or full"
         type: string
         default: "core"
+      page:
+        description: "The number of an earlier run whose page is taken, which saves its hour; empty builds one"
+        type: string
+        default: ""
+      group:
+        description: "One group of cases alone, for a try in the browsers"
+        type: string
+        default: ""
 permissions:
   contents: read
+  # To take the page of an earlier run.
+  actions: read
 env:
   CARGO_TERM_COLOR: never
   CARGO_INCREMENTAL: "0"
@@ -22,7 +32,7 @@ env:
 jobs:
   # Built once: compiling the page needs most of a machine's memory.
   page:
-    if: contains(inputs.parts, 'browsers') || contains(inputs.parts, 'safari') || contains(inputs.parts, 'window') || contains(inputs.parts, 'mac')
+    if: "!inputs.page && (contains(inputs.parts, 'browsers') || contains(inputs.parts, 'safari') || contains(inputs.parts, 'window') || contains(inputs.parts, 'mac'))"
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:
@@ -52,7 +62,7 @@ jobs:
   browsers:
     name: ${{ matrix.browser }}, ${{ matrix.machine }}
     needs: page
-    if: contains(inputs.parts, 'browsers') || contains(inputs.parts, 'safari')
+    if: "!cancelled() && (needs.page.result == 'success' || inputs.page) && (contains(inputs.parts, 'browsers') || contains(inputs.parts, 'safari'))"
     strategy:
       fail-fast: false
       matrix:
@@ -71,6 +81,8 @@ jobs:
         with:
           name: page
           path: target/page
+          run-id: ${{ inputs.page || github.run_id }}
+          github-token: ${{ github.token }}
       - run: rustup toolchain install
       - &drivers
         name: The machine's own drivers
@@ -93,7 +105,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p target/result
-          cargo xtask app smoke classic-preview --bundle target/page/files --browser ${{ matrix.browser }} --suite ${{ inputs.suite }} | tee target/result/smoke.log
+          cargo xtask app smoke classic-preview --bundle target/page/files --browser ${{ matrix.browser }} --suite ${{ inputs.suite }} ${{ inputs.group && format('--group {0}', inputs.group) }} | tee target/result/smoke.log
       - &say
         if: always()
         shell: bash
@@ -108,7 +120,7 @@ jobs:
   window:
     name: the window, windows-2025
     needs: page
-    if: contains(inputs.parts, 'window')
+    if: "!cancelled() && (needs.page.result == 'success' || inputs.page) && contains(inputs.parts, 'window')"
     runs-on: windows-2025
     timeout-minutes: 300
     steps:
@@ -119,6 +131,8 @@ jobs:
         with:
           name: page
           path: target/page
+          run-id: ${{ inputs.page || github.run_id }}
+          github-token: ${{ github.token }}
       - run: rustup toolchain install
       - *drivers
       - run: cargo build --locked -p dna-calc-desktop
@@ -127,7 +141,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p target/result
-          cargo xtask app smoke classic-preview --bundle target/page/files --desktop target/debug/dna-calc-desktop.exe --suite ${{ inputs.suite }} | tee target/result/smoke.log
+          cargo xtask app smoke classic-preview --bundle target/page/files --desktop target/debug/dna-calc-desktop.exe --suite ${{ inputs.suite }} ${{ inputs.group && format('--group {0}', inputs.group) }} | tee target/result/smoke.log
       - *say
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -138,7 +152,7 @@ jobs:
   mac:
     name: the package for the Mac
     needs: page
-    if: contains(inputs.parts, 'mac')
+    if: "!cancelled() && (needs.page.result == 'success' || inputs.page) && contains(inputs.parts, 'mac')"
     runs-on: macos-26
     timeout-minutes: 180
     steps:
@@ -151,6 +165,8 @@ jobs:
         with:
           name: page
           path: target/page
+          run-id: ${{ inputs.page || github.run_id }}
+          github-token: ${{ github.token }}
       - run: rustup toolchain install && rustup target add aarch64-apple-darwin
       - run: deploy/mac/package.sh target/result
         env:

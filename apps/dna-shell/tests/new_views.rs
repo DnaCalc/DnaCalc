@@ -298,7 +298,7 @@ fn dc_1eqyi__the_notebook_is_changed_in_place_with_its_keys_and_put_back() {
     let session = page.session;
     let notebook = ViewId("notebook".into());
     let came = arrange::as_it_came(session, &notebook).expect("the Notebook has a document to start from");
-    assert_eq!((came.stage.block.as_str(), came.chrome.toolbars[0].items.len()), ("notebook", 6));
+    assert_eq!((came.stage.block.as_str(), came.chrome.toolbars[0].items.len()), ("notebook", 5));
     // A document knows one key profile; the Notebook's own keys go with its work area.
     assert_eq!(came.keymap.as_ref().unwrap().profile, dna_skin_runtime::view::PROFILE);
     all(&page, &[("view.show", json!({ "id": "notebook" }))]);

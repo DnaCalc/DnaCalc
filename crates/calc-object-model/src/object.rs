@@ -527,6 +527,8 @@ pub enum BookPart {
     Connections,
     /// One of them, by its number in the file: `WorkbookConnection`, `TextConnection`.
     Connection(u32),
+    /// A frozen pane of a window, by the window's number and its own (`Window.Panes(1)`).
+    FrozenPane(u32, u8),
     /// `Workbook.CustomViews`.
     CustomViews,
     /// One of them, by its identity. (dc-yw6b7)

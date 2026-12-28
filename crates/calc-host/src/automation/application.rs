@@ -808,7 +808,8 @@ impl WorkbookAutomation {
             }
             let mode = match geometry::integer(call.arg(0)) {
                 Ok(-4105) => calc_doc::CalcMode::Automatic,
-                Ok(-4135) => calc_doc::CalcMode::Manual,
+                // True too (Excel 16.0.20729).
+                Ok(-4135 | -1) => calc_doc::CalcMode::Manual,
                 Ok(2) => calc_doc::CalcMode::AutomaticExceptTables,
                 _ => {
                     return Err(AutoError::excel(

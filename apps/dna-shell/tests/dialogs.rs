@@ -4916,14 +4916,14 @@ fn save_after_rapid_font_shortcuts_includes_all_four_effects_and_precedes_undo()
         // The program reads the workbook when it is asked; a page downloads it.
         let taken = capture.clone();
         dna_kit::files::serve(session, dna_kit::files::Carrier {
-            program: (command != "file.download-copy").then(|| std::rc::Rc::new(move |asked: &'static str| {
+            program: (command != "file.download-copy").then(|| std::rc::Rc::new(move |asked: &str| {
                 assert_eq!(asked, command);
                 let taken = taken.clone();
                 session.save_copy(move |result| {
                     assert!(taken.replace(Some(result.unwrap().1)).is_none());
                 });
                 Ok(())
-            }) as std::rc::Rc<dyn Fn(&'static str) -> Result<(), String>>),
+            }) as std::rc::Rc<dyn Fn(&str) -> Result<(), String>>),
             read: std::rc::Rc::new(|_, done| done(Ok(Vec::new()))),
         choose: std::rc::Rc::new(|| unreachable!("nothing is opened")),
             download: std::rc::Rc::new(move |_, bytes| {

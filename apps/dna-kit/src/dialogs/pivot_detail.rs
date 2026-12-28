@@ -27,7 +27,7 @@ pub(super) static FAMILY: Family = Family {
         tabs: vec![Tab {
             id: "field",
             label: "Show Detail",
-            fields: vec![Field::new(FIELD, "Choose the field containing the detail you want to &show:", Kind::List(Vec::new(), 7))],
+            fields: vec![Field::new(FIELD, "Choose the field containing the detail you want to &show:", Kind::List(Vec::new(), 7)).accepts()],
         }],
     },
     begin: |session, target| {

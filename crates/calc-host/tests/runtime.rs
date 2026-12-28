@@ -517,23 +517,31 @@ fn window_visible_range_uses_only_its_displayed_worksheet() {
     let visible_range = |window: &ObjectRef| {
         model.invoke(window, &window_call(window, "VisibleRange", InvokeKind::Get, vec![]))
     };
-    let unavailable = |reply| assert!(matches!(reply, Err(AutoError::NotModelled { .. })));
-    unavailable(visible_range(&window));
+    // Without a page that says what it shows, the window's size does.
+    let by_size = |window: &ObjectRef| {
+        let range = obj_of(visible_range(window).unwrap());
+        let address = model.invoke(&range, &call(&range, "Address")).unwrap();
+        let address = address.as_text().unwrap();
+        assert!(["$A$1:", "$C$5:"].iter().any(|start| address.starts_with(start)) && address != "$C$5:$L$13", "{address}");
+    };
+    by_size(&window);
 
     let area = GridArea::new(CellKey::new(sheet, 5, 3).unwrap(), CellKey::new(sheet, 13, 12).unwrap()).unwrap();
     runtime.report_window_visible_range(workbook, 1, Some(area));
+    by_size(&window);
+    runtime.execute_view(Actor::User, automation::ViewCommand::Scroll { workbook, window: 1, sheet, row: 5, column: 3 }).unwrap();
     let range = obj_of(visible_range(&window).unwrap());
     let address = model.invoke(&range, &call(&range, "Address")).unwrap();
     assert_eq!(address.as_text().as_deref(), Some("$C$5:$L$13"));
 
     runtime.execute_view(Actor::User, automation::ViewCommand::Activate { workbook, window: 1, sheet: other_sheet }).unwrap();
-    unavailable(visible_range(&window));
+    by_size(&window);
     runtime.execute_view(Actor::User, automation::ViewCommand::Activate { workbook, window: 1, sheet }).unwrap();
 
     assert_eq!(runtime.open_window(workbook), Some(2));
-    unavailable(visible_range(&obj_of(get(&model, "ActiveWindow"))));
+    by_size(&obj_of(get(&model, "ActiveWindow")));
     runtime.report_window_visible_range(workbook, 1, None);
-    unavailable(visible_range(&window));
+    by_size(&window);
 }
 
 /// dc-29zzx (HOST_LAYERS 5.5): Zoom and Scroll view commands name the window they act on; a command for window 2

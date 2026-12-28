@@ -408,6 +408,8 @@ pub(super) fn asked(state: &State, event: &Event) -> Option<Asked> {
         (Event::Changed { value: Shown::Rows(rows), .. }, Kind::DropDown(choices) | Kind::List(choices, _)) => {
             Asked::Change(field.id, Value::Choice(Some(row(choices, rows)?)))
         }
+        // The first press of the double click has chosen the entry.
+        (Event::Opened { .. }, Kind::List(..)) if field.accepts => Asked::Accept,
         (Event::Changed { value: Shown::Rows(rows), .. }, Kind::Combo(choices)) => {
             Asked::Change(field.id, Value::Text(row(choices, rows)?))
         }
@@ -538,6 +540,12 @@ mod tests {
         let changed = |id: &str, value| asked(&state, &Event::Changed { id: id.into(), value });
         let pressed = |id: &str| asked(&state, &Event::Pressed { id: id.into() });
         let step = |up| asked(&state, &Event::Stepped { id: "days:arrows".into(), up });
+        let twice = |state: &State| asked(state, &Event::Opened { id: "names".into(), row: 1 });
+        let mut listed = dialog();
+        listed.spec.tabs[0].fields.push(Field::new("names", "&Names:", Kind::List(Choice::plain(&["Rate", "Term"]), 4)));
+        assert_eq!(twice(&listed), None);
+        listed.spec.tabs[0].fields.last_mut().unwrap().accepts = true;
+        assert_eq!(twice(&listed), Some(Asked::Accept));
         assert_eq!(changed("what=all", Shown::Flag(Some(true))), Some(Asked::Change("what", Value::Choice(Some("all".into())))));
         assert_eq!(changed("what=some", Shown::Flag(Some(false))), None);
         assert_eq!(changed("rule", Shown::Rows(vec![0])), Some(Asked::Change("rule", Value::Choice(Some("between".into())))));

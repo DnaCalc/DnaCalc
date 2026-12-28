@@ -16,7 +16,7 @@
 
 use crate::read::SnapshotCatalog;
 use calc_doc_model::{
-    Axis, AxisChange, FormulaRewriter, FormulaText, ModelRoot, NameScope, StructuralChange,
+    Axis, AxisChange, AxisEdit, FormulaRewriter, FormulaText, ModelRoot, NameScope, StructuralChange,
 };
 use calc_fml::reference::{
     EditAxis, ReferenceNotation, StructuralEdit, convert_notation, transform_formula,
@@ -76,6 +76,52 @@ fn fml_edit(root: &ModelRoot, change: &StructuralChange) -> StructuralEdit {
     }
 }
 
+/// Whether the references of the formula `text` of the cell `at` may change with inserted or deleted rows or columns, by a
+/// look at its characters alone. An edit asks this for every formula of the workbook, and most stay as they are: those of
+/// another sheet that name no sheet, and those whose numbers, or columns, all lie before the edit.
+fn axis_edit_may_reach(text: &str, at: CellKey, edit: AxisEdit) -> bool {
+    // A structured reference loses a column that goes.
+    if text.contains('[') {
+        return true;
+    }
+    if at.sheet() != edit.sheet() && !text.contains('!') {
+        return false;
+    }
+    let bytes: Vec<u8> = text.bytes().filter(|byte| *byte != b' ').collect();
+    let mut start = 0;
+    while start < bytes.len() {
+        let byte = bytes[start];
+        let same = |own: &u8| match edit.axis() {
+            Axis::Rows => own.is_ascii_digit(),
+            Axis::Columns => own.is_ascii_alphabetic(),
+        };
+        if !same(&byte) {
+            start += 1;
+            continue;
+        }
+        let end = start + bytes[start..].iter().take_while(|own| same(own)).count();
+        let run = &bytes[start..end];
+        let position = match edit.axis() {
+            Axis::Rows => run.iter().try_fold(0_u32, |value, digit| value.checked_mul(10)?.checked_add(u32::from(digit - b'0'))),
+            Axis::Columns => {
+                let next = bytes[end..].iter().find(|own| **own != b'$');
+                let before = bytes[..start].iter().rev().find(|own| **own != b'$');
+                let part = next.is_some_and(|own| own.is_ascii_digit() || *own == b':') || before == Some(&b':');
+                if part {
+                    run.iter().try_fold(0_u32, |value, letter| value.checked_mul(26)?.checked_add(u32::from(letter.to_ascii_uppercase() - b'A') + 1))
+                } else {
+                    Some(0)
+                }
+            }
+        };
+        if position.is_none_or(|position| position >= edit.first()) {
+            return true;
+        }
+        start = end;
+    }
+    false
+}
+
 /// `text` without the tables that go with the worksheet `change` removes; `None` when it names none of them.
 fn without_lost_tables(root: &ModelRoot, change: &StructuralChange, text: &str) -> Option<String> {
     let StructuralChange::RemoveSheet { sheet } = change else {
@@ -110,6 +156,17 @@ impl FormulaRewriter for ReferenceRewriter {
         change: &StructuralChange,
     ) -> Option<FormulaText> {
         let text = String::from_utf16(formula.text().utf16_code_units()).ok()?;
+        if let StructuralChange::Axis(edit) = change
+            && formula.block().is_none()
+            && !axis_edit_may_reach(&text, at, *edit)
+        {
+            debug_assert_eq!(
+                transform_formula(&text, at, &fml_edit(root, change), &SnapshotCatalog::new(root).for_formula(formula)),
+                None,
+                "{text} changes"
+            );
+            return None;
+        }
         // A qualifier unbound at entry names no sheet of this workbook: deleting a sheet of that
         // name leaves it as typed (dc-s2nf4).
         let rewritten = transform_formula(
@@ -171,6 +228,15 @@ pub fn convert_formula_notation(
 /// ([`calc_fml::reference::read_entry_in_r1c1`]); `None` when it does not read in R1C1 either.
 pub fn read_entry_in_r1c1(root: &ModelRoot, text: &str, at: CellKey) -> Option<String> {
     calc_fml::reference::read_entry_in_r1c1(text, at, &SnapshotCatalog::new(root))
+}
+
+/// The formula `text` (without `=`) with `sheet` in front of each reference that names no worksheet; unchanged where every
+/// reference names one.
+pub fn with_own_sheet(root: &ModelRoot, text: &str, sheet: SheetId) -> String {
+    let named = root.sheet_by_id(sheet).map(|sheet| sheet.name().text().to_string_lossy());
+    let at = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
+    named.and_then(|name| calc_fml::reference::with_own_sheet(text, at, &name, &SnapshotCatalog::new(root)))
+        .unwrap_or_else(|| text.to_owned())
 }
 
 /// Convert an invariant R1C1 defined-name formula into the document's A1 notation.
@@ -447,9 +513,9 @@ pub fn refers_to(root: &ModelRoot, formula: &str, at: CellKey, area: GridArea) -
         .any(|found| found.intersection(area).is_some())
 }
 
-/// `formula` with every reference to all rows of `data`, in some of its columns, reaching `count` rows further; `None`
+/// `formula` with every reference to all rows of `data`, in some of its columns, reaching `count` rows further, or less far when it is negative; `None`
 /// when it has none. With `header` a reference that begins in the row above `data` is one of them.
-pub fn reach_new_rows(root: &ModelRoot, formula: &str, at: CellKey, data: GridArea, header: bool, count: u32) -> Option<String> {
+pub fn reach_new_rows(root: &ModelRoot, formula: &str, at: CellKey, data: GridArea, header: bool, count: i64) -> Option<String> {
     if !formula.contains(':') {
         return None;
     }
@@ -469,7 +535,7 @@ pub fn reach_new_rows(root: &ModelRoot, formula: &str, at: CellKey, data: GridAr
     found.sort_unstable();
     let mut units: Vec<u16> = whole.encode_utf16().collect();
     let digits = |unit: &u16| (u16::from(b'0')..=u16::from(b'9')).contains(unit);
-    let last = (data.last().row() + count).to_string();
+    let last = (i64::from(data.last().row()) + count).to_string();
     for (start, end) in found.into_iter().rev() {
         let from = end - units[start..end].iter().rev().take_while(|unit| digits(unit)).count();
         if from < end {

@@ -1,15 +1,20 @@
 //! Pixels for a chart (dc-oxh8w.22): the SVG of [`crate::chart_svg`] rendered by resvg and tiny-skia,
 //! text set in the bundled Carlito (metric-compatible with Calibri, SIL Open Font License; the licence
-//! is `fonts/OFL-Carlito.txt`). No system font is read, so the same chart draws the same pixels on
+//! is `fonts/OFL-Carlito.txt`). A page's program has the font files beside it and fetches them when they are first
+//! needed ([`set_font_source`]), because they would make up 2.7 MB of it. No system font is read, so the same chart draws the same pixels on
 //! every host. Excel's own pixels (its fonts and anti-aliasing) are not reproduced.
 
 use crate::chart_svg;
 use calc_host::chart::ExportFormat;
 use calc_host::ChartView;
 use resvg::{tiny_skia, usvg};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
+
+/// The font files' names, in the order of `FONTS`.
+pub const FONT_FILES: [&str; 4] = ["Carlito-Regular.ttf", "Carlito-Bold.ttf", "Carlito-Italic.ttf", "Carlito-BoldItalic.ttf"];
 
 /// Carlito, regular, bold, italic and bold italic, for what draws text where Calibri is missing.
+#[cfg(any(test, not(target_arch = "wasm32")))]
 pub const FONTS: [&[u8]; 4] = [
     include_bytes!("../fonts/Carlito-Regular.ttf"),
     include_bytes!("../fonts/Carlito-Bold.ttf"),
@@ -17,12 +22,31 @@ pub const FONTS: [&[u8]; 4] = [
     include_bytes!("../fonts/Carlito-BoldItalic.ttf"),
 ];
 
-fn fonts() -> Arc<usvg::fontdb::Database> {
-    static DB: OnceLock<Arc<usvg::fontdb::Database>> = OnceLock::new();
-    DB.get_or_init(|| {
+static SOURCE: OnceLock<fn(&str) -> Result<Vec<u8>, String>> = OnceLock::new();
+
+/// Where a program without the fonts in it gets the file of that name, one of [`FONT_FILES`].
+pub fn set_font_source(fetch: fn(&str) -> Result<Vec<u8>, String>) {
+    let _ = SOURCE.set(fetch);
+}
+
+fn font_files() -> Result<Vec<Vec<u8>>, String> {
+    if let Some(fetch) = SOURCE.get() {
+        return FONT_FILES.iter().map(|name| fetch(name)).collect();
+    }
+    #[cfg(any(test, not(target_arch = "wasm32")))]
+    return Ok(FONTS.iter().map(|font| font.to_vec()).collect());
+    #[cfg(not(any(test, not(target_arch = "wasm32"))))]
+    Err("the program has no fonts to draw with".into())
+}
+
+/// The fonts. When they could not be fetched they are asked for again at the next drawing.
+fn fonts() -> Result<Arc<usvg::fontdb::Database>, String> {
+    static DB: Mutex<Option<Arc<usvg::fontdb::Database>>> = Mutex::new(None);
+    let mut held = DB.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if held.is_none() {
         let mut db = usvg::fontdb::Database::new();
-        for font in FONTS {
-            db.load_font_data(font.to_vec());
+        for font in font_files()? {
+            db.load_font_data(font);
         }
         for set in [
             usvg::fontdb::Database::set_sans_serif_family,
@@ -33,18 +57,18 @@ fn fonts() -> Arc<usvg::fontdb::Database> {
         ] {
             set(&mut db, "Carlito");
         }
-        Arc::new(db)
-    })
-    .clone()
+        *held = Some(Arc::new(db));
+    }
+    Ok(held.clone().expect("the fonts were just loaded"))
 }
 
 /// The most pixels one picture here holds, 256 MiB of them.
 const MOST_PIXELS: u64 = 1 << 26;
 
-fn options() -> usvg::Options<'static> {
+fn options() -> Result<usvg::Options<'static>, String> {
     // A drawing names no files.
     let image_href_resolver = usvg::ImageHrefResolver { resolve_string: Box::new(|_, _| None), ..Default::default() };
-    usvg::Options { fontdb: fonts(), font_family: "Carlito".into(), image_href_resolver, ..Default::default() }
+    Ok(usvg::Options { fontdb: fonts()?, font_family: "Carlito".into(), image_href_resolver, ..Default::default() })
 }
 
 /// The chart drawn `width` by `height` pixels on white.
@@ -56,7 +80,7 @@ pub fn raster(chart: &ChartView, width: u32, height: u32) -> Result<tiny_skia::P
         return Err("a picture too large to draw".into());
     }
     let svg = chart_svg(chart, f64::from(width), f64::from(height)).replace("Calibri,", "Carlito,");
-    let tree = usvg::Tree::from_str(&svg, &options()).map_err(|e| e.to_string())?;
+    let tree = usvg::Tree::from_str(&svg, &options()?).map_err(|e| e.to_string())?;
     let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or("a picture too large to draw")?;
     pixmap.fill(tiny_skia::Color::WHITE);
     resvg::render(&tree, tiny_skia::Transform::identity(), &mut pixmap.as_mut());
@@ -77,7 +101,9 @@ pub(crate) fn boxes(svg: &str) -> std::collections::BTreeMap<String, [f64; 4]> {
         }
     }
     let mut found = Default::default();
-    if let Ok(tree) = usvg::Tree::from_str(&svg.replace("Calibri,", "Carlito,"), &options()) {
+    if let Ok(options) = options()
+        && let Ok(tree) = usvg::Tree::from_str(&svg.replace("Calibri,", "Carlito,"), &options)
+    {
         read(tree.root(), &mut found);
     }
     found

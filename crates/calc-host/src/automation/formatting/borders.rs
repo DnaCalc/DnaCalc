@@ -110,13 +110,20 @@ fn border_change(call: &Call<'_>) -> Result<EdgeChange, AutoError> {
     format_arity(call, 1)?;
     let mut change = EdgeChange::default();
     match call.member.name.as_str() {
-        "LineStyle" => change.line = Some(pick(LINES, integral_format_arg(call)?)?),
-        "Weight" => change.weight = Some(pick(WEIGHTS, integral_format_arg(call)?)?),
-        "Color" => change.color = Some(rgb_color(integral_format_arg(call)?)?),
+        // The line styles of Excel 4 count too, those from 8 on by their pattern alone (Excel 16.0.20729).
+        "LineStyle" => {
+            const OLD: &[(i32, i32)] = &[(0, NO_LINE), (2, -4115), (3, -4118), (6, 13), (7, 1), (8, -4115), (9, -4119), (12, -4119)];
+            change.line = Some(pick(LINES, super::listed_format_arg(OLD, call)?).map_err(|_| unable_to_set("LineStyle"))?);
+        }
+        "Weight" => change.weight = Some(pick(WEIGHTS, super::listed_format_arg(&[(3, -4138)], call)?)?),
+        // -1 leaves the line as it is; an index of none or -1 gives a line the automatic color and draws none (Excel 16.0.20729).
+        "Color" => change.color = Some(super::color_arg(call)?).filter(|rgb| *rgb != -1).map(rgb_color),
         "ThemeColor" => change.color = Some(FillColor::Theme(super::theme_color_arg(call)?)),
         "TintAndShade" => change.tint = Some(super::tint_arg(call)?),
         _ => {
-            change.color = Some(indexed_color(integral_format_arg(call)?)?);
+            let index = integral_format_arg(call)?;
+            change.drawn_only = matches!(index, NO_LINE | -1);
+            change.color = Some(if change.drawn_only { FillColor::Automatic } else { indexed_color(index)? });
         }
     }
     Ok(change)
@@ -389,6 +396,10 @@ impl WorkbookAutomation {
             return Err(geometry::type_mismatch());
         };
         let change = border_change(call)?;
+        if change == EdgeChange::default() {
+            // It draws no line where there is none (Excel 16.0.20729).
+            return Ok(AutoValue::Empty);
+        }
         self.write_edges(target, call, move |area| {
             let mut out = Vec::new();
             for edge in edge_list(index) {
@@ -435,7 +446,7 @@ impl WorkbookAutomation {
             EdgeWeight::Thin
         };
         let color = if given(3) {
-            rgb_color(number(3)?)?
+            rgb_color(number(3)?)
         } else if given(2) {
             indexed_color(number(2)?)?
         } else {
@@ -446,6 +457,7 @@ impl WorkbookAutomation {
             weight: (line != EdgeLine::None).then_some(weight),
             color: (line != EdgeLine::None).then_some(color),
             tint: None,
+            drawn_only: false,
         };
         self.write_edges(target, call, move |area| {
             let mut out = Vec::new();
@@ -509,6 +521,10 @@ impl WorkbookAutomation {
     }
 }
 
+fn unable_to_set(member: &str) -> AutoError {
+    AutoError::excel(1004, format!("Unable to set the {member} property of the Border class"))
+}
+
 pub(super) fn pick<T: Copy>(table: &[(i32, T)], value: i32) -> Result<T, AutoError> {
     table
         .iter()
@@ -517,22 +533,18 @@ pub(super) fn pick<T: Copy>(table: &[(i32, T)], value: i32) -> Result<T, AutoErr
         .ok_or_else(format_error)
 }
 
-pub(super) fn rgb_color(rgb: i32) -> Result<FillColor, AutoError> {
-    // Excel takes "16777216" and answers 0: it keeps the three bytes of the color (16.0.20729, ExcelQuestions4).
-    if rgb < 0 {
-        return Err(format_error());
-    }
+/// Excel takes "16777216" and answers 0: it keeps the three lowest bytes of the color, also below 0 (16.0.20729).
+pub(super) fn rgb_color(rgb: i32) -> FillColor {
     let rgb = rgb as u32;
-    Ok(FillColor::Rgb(format!(
+    FillColor::Rgb(format!(
         "{:06X}",
         (rgb & 0xFF) << 16 | rgb & 0xFF00 | rgb >> 16 & 0xFF
-    )))
+    ))
 }
 
 pub(super) fn indexed_color(index: i32) -> Result<FillColor, AutoError> {
     match index {
-        // The macro recorder writes ColorIndex = 0 for an automatic line, and xlColorIndexNone takes no line away
-        // (Excel 16.0.20729, dc-jiaqa).
+        // The macro recorder writes ColorIndex = 0 for an automatic line (Excel 16.0.20729, dc-jiaqa).
         AUTOMATIC_COLOR | NO_LINE | 0 => Ok(FillColor::Automatic),
         1..=56 => Ok(FillColor::Indexed(index as u8 + 7)),
         -1 => Err(AutoError::not_modelled("ColorIndex = -1 of a border", OWNER)),

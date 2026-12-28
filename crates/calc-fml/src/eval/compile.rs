@@ -562,7 +562,9 @@ fn compile_analyzed_as(
         },
         form,
         indirect_spill_anchor: form == FormulaForm::Dynamic,
+        over_numbers: false,
     };
+    plan.over_numbers = plan.is_over_numbers();
     if plan.calls().any(|call| matches!(call.spelling(), "OFFSET" | "INDEX"))
         && let Some(array) = super::legacy::indirect_spill_anchor(expression)
     {
@@ -2510,8 +2512,14 @@ impl<'c> Lowering<'c> {
             operand.sheet = SheetTarget::Sheet(sheet);
         }
         // One column of the formula's row is one cell; several stay the cells of that row
-        // (`=SUM(Sales[[#This Row],[Jan]:[Mar]])`, on any column, in or beside the table).
-        let across = matches!(&operand.shape, crate::reference::ReferenceShape::Area { first, last } if first.column != last.column);
+        // (`=SUM(Sales[[#This Row],[Jan]:[Mar]])`, on any column, in or beside the table). Of a table with one
+        // data row implicit intersection would take that row anywhere, where a formula in another row has none
+        // (#VALUE!; Excel 16.0.20729, engine case ms-columncalc-shrink).
+        let across = match &operand.shape {
+            crate::reference::ReferenceShape::Area { first, last } => first.column != last.column || first.row == last.row,
+            crate::reference::ReferenceShape::Cell(_) => true,
+            _ => false,
+        };
         self.blocks[block].push(Instruction::Reference(self.references.len()));
         self.references.push(operand);
         self.wrapped.push(self.in_name);
@@ -3040,6 +3048,24 @@ mod tests {
             &Sheets(two),
             &mut PlanCache::new(),
         )
+    }
+
+    /// Which formulas single cells that hold numbers are enough for ([`CompiledPlan::over_numbers`]).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn formulas_over_numbers_are_known() {
+        for formula in [
+            "=A1", "=A1*2", "=A1-B1-C1", "=MAX(0,A1+B2-C3)", "=IF(A1>500,A1-500,0)", "=IF(A1,IF(B1<2,1,2),C1)", "=A1>B1",
+            "=ROUND(A1*1.15,2)", "=-A1%", "=A1*NORM.S.DIST(D1,TRUE)-EXP(-B1*C1)", "=A1^2",
+        ] {
+            assert!(compiled(formula).unwrap().over_numbers(), "{formula}");
+        }
+        for formula in [
+            "=5", "=A1&B1", "=SUM(A1:A3)", "=IF(A1>1,\"x\",2)", "=IF(A1>1,2)", "=IF(A1>1,B1>2,1)", "=(A1>B1)+1", "=TRUE",
+            "=ROUND(A1,TRUE)", "=RAND()", "=A1+NOW()", "=LET(x,A1,x+1)", "=COUNT(A1)", "=IFERROR(A1/B1,0)",
+        ] {
+            assert!(!compiled(formula).unwrap().over_numbers(), "{formula}");
+        }
     }
 
     /// Excel 16.0.20625 (sweep280 dist r15, ARRCONST and ARRCONST2, 70 formulas through the

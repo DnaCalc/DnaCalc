@@ -16,6 +16,7 @@ mod manage_addins;
 mod update;
 mod window;
 mod windows;
+mod workshop;
 #[cfg(windows)]
 mod classic_com;
 #[cfg(windows)]
@@ -77,6 +78,8 @@ struct Options {
     /// Answer the page's print requests without the native print dialog, which blocks the page
     /// until a person closes it (a headless browser's `print()` also returns at once).
     no_print_ui: bool,
+    /// Show every workbook in the one window, as the page in a browser does, for tests that drive that window.
+    one_window: bool,
     /// A workbook file to open as the page starts (`--open FILE`, or a path as the first argument).
     open: Option<PathBuf>,
     automation: bool,
@@ -98,6 +101,8 @@ struct Options {
     /// `--edit-macros`: the shown workbook's macros are in a folder that a code editor opens, and
     /// its edits come into the workbook.
     edit_macros: bool,
+    /// `--editor`: the program that opens macros in this run, whatever the person chose in the Workshop.
+    editor: Option<PathBuf>,
 }
 
 fn options(args: &[String]) -> Result<Options, String> {
@@ -115,6 +120,7 @@ fn options(args: &[String]) -> Result<Options, String> {
         hidden: false,
         save_dir: None,
         no_print_ui: false,
+        one_window: false,
         open: None,
         automation: false,
         embedding: false,
@@ -123,6 +129,7 @@ fn options(args: &[String]) -> Result<Options, String> {
         macros: None,
         debug_vba: false,
         edit_macros: false,
+        editor: None,
     };
     let mut args = args.iter().enumerate();
     while let Some((position, arg)) = args.next() {
@@ -154,11 +161,19 @@ fn options(args: &[String]) -> Result<Options, String> {
             "--webview-args" => o.webview_args = value()?,
             "--hidden" => o.hidden = true,
             "--no-print-ui" => o.no_print_ui = true,
+            "--one-window" => o.one_window = true,
             "--save-dir" => o.save_dir = Some(PathBuf::from(value()?)),
             "--open" => o.open = Some(PathBuf::from(value()?)),
             "--trust-macros" => o.trust_macros = true,
             "--debug-vba" => o.debug_vba = true,
             "--edit-macros" => o.edit_macros = true,
+            "--editor" => {
+                let program = PathBuf::from(value()?);
+                if !program.is_absolute() || !program.is_file() {
+                    return Err(format!("--editor needs the full path of a program, not {}", program.display()));
+                }
+                o.editor = Some(program);
+            }
             "--macros" => {
                 let text = value()?;
                 o.macros = Some(
@@ -266,6 +281,8 @@ struct App {
     vba_debugging: RefCell<Option<crate::vba_debug::VbaDebugging>>,
     vba_debug_tried: Cell<Option<calc_skin::WorkbookId>>,
     dna_kode_start: macro_tools::DnaKodeStart,
+    /// What opens once the person has chosen an editor in the Workshop.
+    waiting: RefCell<Option<workshop::Waiting>>,
     /// The page's messages that arrived while VBA was stopped and wait for the stopped call to return,
     /// in order, and whether they are being delivered now.
     break_held: RefCell<VecDeque<(Rc<Window>, String)>>,
@@ -1210,7 +1227,7 @@ Open the download page now?"
         active: RefCell::new(window.clone()),
         serving: RefCell::default(),
         // A COM client's program shows its workbooks in the window that `Application.Hwnd` names.
-        own_windows: (!o.automation && !o.headless && o.probe.is_none()).then(windows::Windows::new),
+        own_windows: (!o.automation && !o.headless && !o.one_window && o.probe.is_none()).then(windows::Windows::new),
         options: o.clone(),
         addins: RefCell::new(addins),
         addin_list,
@@ -1232,6 +1249,7 @@ Open the download page now?"
         vba_debugging: RefCell::new(None),
         vba_debug_tried: Cell::new(None),
         dna_kode_start: macro_tools::DnaKodeStart::default(),
+        waiting: RefCell::default(),
         break_held: RefCell::default(),
         replaying: Cell::new(false),
         updates: Rc::new(updates),

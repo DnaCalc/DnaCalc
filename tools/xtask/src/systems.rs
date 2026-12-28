@@ -166,6 +166,19 @@ fn alone(test: &Failure, packages: &BTreeSet<String>) -> Result<Command, String>
     Ok(command)
 }
 
+/// Windows on ARM, which runs the program for Intel.
+const EMULATED: &str = "windows-arm64-as-x64";
+/// Tests that hold our copies of a processor or of Windows' C runtime against the machine's own. That machine imitates an Intel one
+/// with 53 bits in its x87 and has another runtime, so they say nothing there (tools/mac-numerics/run.sh leaves out the same).
+const OF_THE_MACHINE: [&str; 11] = [
+    "soft87::hardware", "excel_numeric::x87::tests", "software_x87_arithmetic_matches_the_x87_hardware",
+    "chains_on_the_hardware_backend_equal_the_x87_assembly", "software_chains_against_the_hardware",
+    "gamma_seed_agrees_on_hardware_and_software_x87", "extended_bands_equal_on_the_software_x87",
+    "hybrid_backends_give_the_soft_backends_bits", "the_windows_runtime",
+    // They name the processor that calculates, which is the software one there.
+    "engines_name_their_platform_class", "this_process_names_its_backend_and_host",
+];
+
 fn tests(args: &[String]) -> Result<bool, String> {
     let out = PathBuf::from(option(args, "--out").ok_or(USAGE)?);
     let shard = option(args, "--shard").unwrap_or_else(|| "1/1".into());
@@ -195,6 +208,9 @@ fn tests(args: &[String]) -> Result<bool, String> {
         test.args(["-p", package]);
     }
     test.args(["--", "--show-output"]);
+    if system() == EMULATED {
+        test.args(OF_THE_MACHINE.iter().flat_map(|name| ["--skip", name]));
+    }
     let (code, text) = check::run_watched(&ws.root, &mut test, &log, Some(QUIET))?;
     let mut states = check::states(&ws, &text);
     let mut report = String::new();
@@ -522,12 +538,19 @@ fn values(args: &[String]) -> Result<bool, String> {
     }
     let ws = Workspace::load(&std::env::current_dir().map_err(|e| e.to_string())?)?;
     fs::create_dir_all(out.join("values")).map_err(|e| e.to_string())?;
-    let mut build = Command::new(cargo::cargo_program());
-    build.args(["build", "--locked", "--profile", PROFILE]);
-    for package in PROGRAMS {
-        build.args(["-p", package]);
+    // The library and the program `dnacalc` both write dnacalc.pdb on Windows, and side by side one of them fails to.
+    let (libraries, others): (Vec<&str>, Vec<&str>) = PROGRAMS.iter().partition(|package| **package == "calc-hosting-ffi");
+    let (mut code, mut said) = (Some(0), String::new());
+    for packages in [others, libraries] {
+        let mut build = Command::new(cargo::cargo_program());
+        build.args(["build", "--locked", "--profile", PROFILE]);
+        for package in packages {
+            build.args(["-p", package]);
+        }
+        if code == Some(0) {
+            (code, said) = check::run_logged(&ws.root, &mut build, &out.join("build.log"))?;
+        }
     }
-    let (code, _) = check::run_logged(&ws.root, &mut build, &out.join("build.log"))?;
     let mut programs = Programs { root: ws.root.clone(), folder: ws.target_dir().join(PROFILE), out: out.clone(), broken: Vec::new() };
     if code == Some(0) {
         for (name, topic) in TOPICS.iter().filter(|topic| only.as_ref().is_none_or(|only| only.contains(&topic.0))) {
@@ -541,7 +564,9 @@ fn values(args: &[String]) -> Result<bool, String> {
         }
     } else {
         programs.broken.push("the programs do not compile".into());
-        println!("{}", check::tail(&fs::read_to_string(out.join("build.log")).unwrap_or_default(), 100));
+        // Warnings of what was still being compiled follow the error.
+        let error = said.find("\nerror").map_or("", |at| &said[at..]);
+        println!("{}\n{}", cut(error, 6000), check::tail(&said, 40));
     }
     write(&out.join("system.json"), &json!({"system": system(), "broken": programs.broken}).to_string())?;
     Ok(programs.broken.is_empty())
@@ -564,8 +589,9 @@ fn table(path: &Path) -> Result<BTreeMap<String, String>, String> {
 
 fn read(dir: &Path) -> Result<BTreeMap<String, Left>, String> {
     let mut systems = BTreeMap::<String, Left>::new();
-    for entry in fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten() {
-        let folder = entry.path();
+    let folders = fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten().map(|entry| entry.path());
+    // GitHub puts the files of a single job beside each other and not in a folder of their own.
+    for folder in folders.chain([dir.to_owned()]) {
         let Ok(about) = fs::read_to_string(folder.join("system.json")) else { continue };
         let about: Value = serde_json::from_str(&about).map_err(|e| format!("{}: {e}", folder.display()))?;
         let left = systems.entry(about["system"].as_str().unwrap_or("unknown").to_owned()).or_default();

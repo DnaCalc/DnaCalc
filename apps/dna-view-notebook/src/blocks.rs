@@ -34,7 +34,7 @@ fn source(session: Session, address: &str) -> Result<SourceRef, String> {
         .map_err(|_| "Enter a qualified workbook source.".into())
 }
 
-fn address_book(session: Session) -> Option<AddressBook> {
+pub(super) fn address_book(session: Session) -> Option<AddressBook> {
     Some(AddressBook {
         sheets: session
             .summary()?
@@ -61,6 +61,8 @@ pub(super) fn add_control(
         return Err("Enter a label and valid options for the input.".into());
     }
     let snapshot = state.snapshot()?;
+    state.inserter.set(None);
+    stage::focus_chain();
     state.add(
         &snapshot,
         Kind::Control {
@@ -79,6 +81,8 @@ pub(super) fn add_chart(state: State, address: String) -> Result<(), String> {
         return Err("Choose a workbook chart.".into());
     }
     let snapshot = state.snapshot()?;
+    state.inserter.set(None);
+    stage::focus_chain();
     state.add(
         &snapshot,
         Kind::Chart {
@@ -90,26 +94,77 @@ pub(super) fn add_chart(state: State, address: String) -> Result<(), String> {
     )
 }
 
+/// What the open inserter shows: the choice, or the settings of one kind of block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(super) enum Choice {
+    Any,
+    Slider,
+    Dropdown,
+    Chart,
+}
+
+/// Opens the inserter on a choice. Asked for what it shows already, it closes.
+pub(super) fn choose(state: State, choice: Option<Choice>) -> Result<(), String> {
+    let book = state.session.stamp().ok_or("Open a workbook first.")?.workbook;
+    let open = state.inserter.get_untracked().filter(|(held, _)| *held == book).map(|(_, choice)| choice);
+    let wanted = match choice {
+        None if open.is_some() => None,
+        None => Some(Choice::Any),
+        Some(choice) => (open != Some(choice)).then_some(choice),
+    };
+    state.chart_sheet.set(None);
+    state.inserter.set(wanted.map(|choice| (book, choice)));
+    if wanted.is_none() {
+        stage::focus_chain();
+    }
+    Ok(())
+}
+
 pub(super) fn inserter(state: State) -> impl IntoView {
     let session = state.session;
+    let choice = Memo::new(move |_| {
+        let (book, choice) = state.inserter.get()?;
+        session.stamp().is_some_and(|stamp| stamp.workbook == book).then_some(choice)
+    });
+    let kind = move |kind: Choice, label: &'static str| view! {
+        <button type="button" data-notebook-insert=label aria-pressed=move || (choice.get() == Some(kind)).to_string()
+            on:click=move |_| commands::invoke(session, "notebook.inserter", kind)>{label}</button>
+    };
     view! {
-        <Show when=move || state.inserter.get().is_some_and(|book|
-            session.stamp().is_some_and(|stamp| stamp.workbook == book)
-        )>
-            <section aria-label="Insert Notebook block" class="dna-notebook-tools">
-                {stage::button(session, "notebook.new-formula", "Formula")}
-                {stage::button(session, "notebook.prose-below", "Markdown")}
-                {stage::button(session, "notebook.new-function", "Function")}
-                {control_form(session, false)}
-                {control_form(session, true)}
-                {chart_form(state)}
-                {stage::button(session, "notebook.inserter", "Close inserter")}
+        <Show when=move || choice.get().is_some()>
+            <section aria-label="Insert Notebook block" class="dna-notebook-inserter">
+                <div class="dna-notebook-tools">
+                    <span>"Insert below the chosen cell:"</span>
+                    {stage::button(session, "notebook.new-formula", "Formula")}
+                    {stage::button(session, "notebook.prose-below", "Text")}
+                    {stage::button(session, "notebook.new-function", "Function")}
+                    {kind(Choice::Slider, "Slider")}
+                    {kind(Choice::Dropdown, "Dropdown")}
+                    {kind(Choice::Chart, "Chart")}
+                    {stage::button(session, "notebook.link", "Selected worksheet cells")}
+                    {stage::button(session, "notebook.inserter", "Close")}
+                </div>
+                {move || match choice.get()? {
+                    Choice::Any => None,
+                    Choice::Slider => Some(control_form(state, true).into_any()),
+                    Choice::Dropdown => Some(control_form(state, false).into_any()),
+                    Choice::Chart => Some(chart_form(state).into_any()),
+                }}
             </section>
         </Show>
     }
 }
 
-fn control_form(session: Session, numeric: bool) -> impl IntoView {
+fn control_form(state: State, numeric: bool) -> impl IntoView {
+    let session = state.session;
+    // The chosen cell is most likely the input that is meant.
+    let (named, cell) = untrack(|| {
+        let snapshot = state.snapshot().ok()?;
+        let item = snapshot.chain.cells.get(state.selected(&snapshot)?)?;
+        let source = snapshot.source(item.id).filter(|_| matches!(item.kind, Kind::Formula))?;
+        Some((item.output_name.clone().unwrap_or_default(), stage::reference(session, source)?))
+    }).unwrap_or_default();
     let label = NodeRef::<leptos::html::Input>::new();
     let address = NodeRef::<leptos::html::Input>::new();
     let options = NodeRef::<leptos::html::Input>::new();
@@ -137,8 +192,8 @@ fn control_form(session: Session, numeric: bool) -> impl IntoView {
                 session.refuse(calc_skin::Refusal::Invalid { reason: "Enter all input settings.".into() });
             }
         }>
-            <label>"Label" <input required node_ref=label /></label>
-            <label>"Cell" <input required node_ref=address placeholder="Sheet1!B2" /></label>
+            <label>"Label" <input required node_ref=label value=named /></label>
+            <label>"Cell it changes" <input required node_ref=address value=cell placeholder="Sheet1!B2" /></label>
             {if numeric {
                 view! {
                     <label>"Minimum" <input type="number" required node_ref=min /></label>
@@ -154,7 +209,7 @@ fn control_form(session: Session, numeric: bool) -> impl IntoView {
 
 pub(super) fn choose_chart_sheet(state: State, name: String) -> Result<(), String> {
     let workbook = state.session.stamp().map(|stamp| stamp.workbook)
-        .filter(|workbook| state.inserter.get() == Some(*workbook))
+        .filter(|workbook| state.inserter.get() == Some((*workbook, Choice::Chart)))
         .ok_or("Open the block inserter first.")?;
     let sheet = state.session.summary()
         .and_then(|summary| summary.sheets.into_iter().find(|sheet| sheet.name == name))

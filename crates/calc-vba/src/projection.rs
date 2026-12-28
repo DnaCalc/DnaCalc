@@ -851,7 +851,7 @@ fn reads_value(interface: InterfaceId, member: &Member, argument: &str) -> bool 
     Descriptor::get().ty(interface).name == "Range"
         && match member.name.as_str() {
             "Find" | "Replace" => matches!(argument, "What" | "Replacement"),
-            "AutoFilter" => matches!(argument, "Field" | "Criteria1" | "Criteria2"),
+            "AutoFilter" => matches!(argument, "Criteria1" | "Criteria2"),
             "GoalSeek" => argument == "Goal",
             _ => false,
         }
@@ -865,6 +865,19 @@ impl ModelObject {
         names: &[Option<&str>],
     ) -> Result<Variant, api::TypedFault> {
         check_lease(self.lease)?;
+        // `boxes(1)` with `Set boxes = ActiveSheet.CheckBoxes`: the default member of the older collections is a value
+        // without arguments, and VBA gives the object of that number (Excel 16.0.20729).
+        if member.name == "_Default"
+            && member.invoke == InvokeKind::Get
+            && !values.is_empty()
+            && member.arguments().next().is_none()
+            && let Some(item) = Descriptor::get().member(self.object.interface, "Item", InvokeKind::Method)
+        {
+            return self.invoke_member(item, values, names).map_err(|mut fault| {
+                fault.description = fault.description.replace("get the Item property", "get the _Default property");
+                fault
+            });
+        }
         let space = self.model.identity_space();
         let control = self.control_key(member);
         let key = control.as_ref().unwrap_or(&self.object.key);
@@ -1426,6 +1439,17 @@ impl ModelObject {
 
     fn enumerate_items(&self) -> Result<Vec<Variant>, api::TypedFault> {
         let d = Descriptor::get();
+        // Numbers in `CheckBoxes(Array("two", "three"))` count all check boxes of the sheet, `For Each` only gives these two
+        // (Excel 16.0.20729).
+        if matches!(self.object.key, ObjectKey::Report { item: ReportItem::ShapeRange(_), .. })
+            && !matches!(d.ty(self.object.interface).name.as_str(), "ShapeRange" | "DrawingObjects" | "GroupShapes")
+            && let Some(drawings) = d.id("DrawingObjects")
+        {
+            let mut object = self.object.clone();
+            object.interface = d.default_interface(drawings);
+            let these = Rc::new_cyclic(|weak| ModelObject { self_weak: weak.clone(), model: self.model.clone(), object, lease: self.lease, of: None });
+            return these.enumerate_items();
+        }
         let count = self.collection_count()?;
         let mut items = Vec::with_capacity(count as usize);
         // The axes of a chart have no numbers of their own: a kind, and the group of series they belong to.

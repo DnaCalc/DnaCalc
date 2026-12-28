@@ -6,7 +6,10 @@ mod names;
 mod blocks;
 mod draft;
 mod home;
+mod links;
 mod markdown;
+mod panel;
+mod preview;
 mod spill;
 mod stage;
 
@@ -15,7 +18,7 @@ use calc_skin::query::{self, ViewDocumentFacts};
 use calc_skin::{AnchorId, Answer, DocId, Selection, SourceRef, Stamp, Target, ViewId};
 use dna_kit::page::blocks::{BlockFocus, BlockSpec, Region};
 use dna_kit::{
-    Composition, Live, Located, Registry, Session, StripContents, ViewCommand, Watch,
+    Composition, Live, Located, Registry, Seam, Session, StripContents, ViewCommand, Watch,
     view::{Contribution, ViewLayout},
 };
 use leptos::prelude::*;
@@ -31,12 +34,11 @@ pub const BLOCK: &str = "notebook";
 
 /// The view's own commands on the toolbar of the window.
 const TOOLS: &[Contribution] = &[
-    Contribution { command: "notebook.new-formula", label: "New formula" },
-    Contribution { command: "notebook.prose-below", label: "Add Markdown" },
-    Contribution { command: "notebook.link", label: "Link selection" },
-    Contribution { command: "notebook.new-function", label: "New function" },
-    Contribution { command: "notebook.inserter", label: "Insert block" },
+    Contribution { command: "notebook.new-formula", label: "Formula" },
+    Contribution { command: "notebook.prose-below", label: "Text" },
+    Contribution { command: "notebook.inserter", label: "Insert" },
     Contribution { command: "notebook.layout", label: "Vertical / Pipeline" },
+    Contribution { command: panel::TOGGLE, label: "Keys and help" },
 ];
 
 /// The view is its work area and a toolbar, with no code of its own.
@@ -44,7 +46,7 @@ const COMPOSITION: Composition = Composition {
     id: ID,
     title: "Notebook",
     profile: "jupyter",
-    layout: ViewLayout { stage: &[BLOCK], strip: StripContents::General, contributions: TOOLS, ribbon: false },
+    layout: ViewLayout { stage: &[BLOCK], strip: StripContents::General, contributions: TOOLS, ribbon: false, own_entry: true },
     key_tips: None,
     panel: None,
 };
@@ -93,6 +95,7 @@ pub fn install(registry: &mut Registry) {
             stage::reveal(anchor.id);
         }
     });
+    registry.block_dock(panel::spec());
     registry.compose(COMPOSITION);
 }
 
@@ -114,10 +117,17 @@ struct State {
     waits: RwSignal<u64>,
     formula_editor: StoredValue<Option<dna_formula_ui::formula_field::FormulaAssist>, LocalStorage>,
     function_form: RwSignal<Option<calc_skin::WorkbookId>>,
-    inserter: RwSignal<Option<calc_skin::WorkbookId>>,
+    inserter: RwSignal<Option<(calc_skin::WorkbookId, blocks::Choice)>>,
     chart_sheet: RwSignal<Option<(calc_skin::WorkbookId, Sheet)>>,
     tree: RwSignal<Option<(calc_skin::WorkbookId, AnchorId)>>,
     rows: RwSignal<BTreeMap<(calc_skin::WorkbookId, AnchorId), RowControls>>,
+    /// The last change the workbook took. The page may not show it yet.
+    accepted: RwSignal<Option<Stamp>>,
+    /// Commands given while a change was on its way, such as keys typed fast. They run in order after it.
+    queue: StoredValue<std::collections::VecDeque<Box<dyn FnOnce() -> Result<(), String>>>, LocalStorage>,
+    links: Memo<links::Links>,
+    /// Text is being typed somewhere in the Notebook.
+    typing: RwSignal<bool>,
 }
 
 struct Waiting {
@@ -148,6 +158,8 @@ struct CopiedCell {
     item: Item,
     binding: Option<SourceRef>,
     cut: bool,
+    /// It was a formula of the Notebook's own.
+    own: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -195,7 +207,11 @@ enum Kind {
         control: blocks::InputControl,
     },
     Chart { address: String, #[serde(default)] requires: Option<AnchorId> },
-    CodeSlot,
+    /// A new cell that has not been run. Its text stays with the workbook until it is.
+    CodeSlot {
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        text: String,
+    },
     Formula,
     Function { name: String, #[serde(default)] owns_name: bool },
     Table { name: Option<String> },
@@ -245,9 +261,10 @@ struct Snapshot {
 
 impl State {
     fn new(session: Session) -> Self {
+        let part = session.watch(query::ViewPartOf);
         Self {
             session,
-            part: session.watch(query::ViewPartOf),
+            part,
             item: RwSignal::new(None),
             workspace: StoredValue::new_local(Workspace::default()),
             draft: RwSignal::new(None),
@@ -263,45 +280,71 @@ impl State {
             chart_sheet: RwSignal::new(None),
             tree: RwSignal::new(None),
             rows: RwSignal::new(BTreeMap::new()),
+            accepted: RwSignal::new(None),
+            queue: StoredValue::new_local(Default::default()),
+            links: links::follow(session, part),
+            typing: session.local::<dna_kit::view::FieldEntry>().0,
         }
     }
 
     fn snapshot(self) -> Result<Snapshot, String> {
-        let part = match self.session.read(self.part) {
-            Live::Ready(part) => part,
-            Live::Refused(reason) => {
-                return Err(format!("Could not read the Notebook: {reason:?}"));
-            }
-            _ => return Err("Loading Notebook…".into()),
-        };
-        if part.body.opaque {
-            return Err("This version of DNA Calc cannot read the workbook’s views.".into());
+        snapshot(self.session, self.part)
+    }
+
+    /// Sends a change and notes when the workbook has taken it.
+    fn send(self, batch: calc_skin::Batch, after: impl FnOnce(Stamp) + 'static) {
+        self.session.submit_then_with_stamp(batch, move |at| {
+            self.accepted.set(Some(at));
+            after(at);
+        });
+    }
+
+    /// A change is on its way, or taken and not on the page yet: what is asked now would act on the old Notebook.
+    fn unsettled(self) -> bool {
+        if self.author.asking.get() || matches!(self.session.seam(), Seam::Queued | Seam::Previewing | Seam::Committing) {
+            return true;
         }
-        let document = part
-            .body
-            .documents
-            .iter()
-            .find(|doc| doc.view.0 == ID && doc.sheet.is_none());
-        let (doc, chain) = match document {
-            Some(ViewDocumentFacts {
-                id,
-                schema: SCHEMA,
-                body,
-                ..
-            }) => {
-                let chain: Chain = serde_json::from_value(body.clone())
-                    .map_err(|error| format!("Could not read the Notebook: {error}"))?;
-                (Some(*id), chain)
+        let Some(at) = self.accepted.get() else { return false };
+        let behind = |shown: Stamp| shown.workbook == at.workbook && (shown.model < at.model || shown.view < at.view);
+        self.session.stamp().is_some_and(behind)
+            || self.snapshot().is_ok_and(|snapshot| {
+                let shown = snapshot.part.stamp;
+                shown.workbook == at.workbook && shown.view < at.view
+            })
+    }
+
+    /// Runs `act` now, or after the change that is on its way.
+    fn in_turn(self, act: impl FnOnce() -> Result<(), String> + 'static) -> Result<(), String> {
+        if !self.queue.with_value(|queue| queue.is_empty()) || untrack(|| self.unsettled()) {
+            self.queue.update_value(|queue| queue.push_back(Box::new(act)));
+            self.waits.update(|count| *count += 1);
+            return Ok(());
+        }
+        act()
+    }
+
+    fn follow_queue(self) {
+        Effect::new(move |_| {
+            self.waits.track();
+            if self.unsettled() || self.queue.with_value(|queue| queue.is_empty()) {
+                return;
             }
-            Some(_) => return Err("This Notebook was written in a different format.".into()),
-            None => (None, Chain::default()),
-        };
-        Ok(Snapshot { part, doc, chain })
+            // A change that waits for the person's word ends what was typed after it.
+            if matches!(self.session.seam(), Seam::Review(_)) {
+                self.queue.update_value(|queue| queue.clear());
+                return;
+            }
+            let next = self.queue.try_update_value(|queue| queue.pop_front()).flatten();
+            if let Some(Err(reason)) = next.map(untrack) {
+                self.session.refuse(calc_skin::Refusal::Invalid { reason });
+            }
+            self.waits.update(|count| *count += 1);
+        });
     }
 
     /// Submits the change, and runs `after` when the page shows the Notebook it made.
     fn submit_shown(self, batch: calc_skin::Batch, after: impl FnOnce() + 'static) {
-        self.session.submit_then_with_stamp(batch, move |at| {
+        self.send(batch, move |at| {
             if untrack(|| self.snapshot()).is_ok_and(|snapshot| snapshot.part.stamp.view >= at.view) {
                 return after();
             }
@@ -415,6 +458,40 @@ impl State {
             })
             .or_else(|| (!snapshot.chain.cells.is_empty()).then_some(0))
     }
+}
+
+/// The Notebook of the workbook as the page has it.
+fn snapshot(session: Session, watch: Watch<query::ViewPartOf>) -> Result<Snapshot, String> {
+    let part = match session.read(watch) {
+        Live::Ready(part) => part,
+        Live::Refused(reason) => {
+            return Err(format!("Could not read the Notebook: {reason:?}"));
+        }
+        _ => return Err("Loading Notebook…".into()),
+    };
+    if part.body.opaque {
+        return Err("This version of DNA Calc cannot read the workbook’s views.".into());
+    }
+    let document = part
+        .body
+        .documents
+        .iter()
+        .find(|doc| doc.view.0 == ID && doc.sheet.is_none());
+    let (doc, chain) = match document {
+        Some(ViewDocumentFacts {
+            id,
+            schema: SCHEMA,
+            body,
+            ..
+        }) => {
+            let chain: Chain = serde_json::from_value(body.clone())
+                .map_err(|error| format!("Could not read the Notebook: {error}"))?;
+            (Some(*id), chain)
+        }
+        Some(_) => return Err("This Notebook was written in a different format.".into()),
+        None => (None, Chain::default()),
+    };
+    Ok(Snapshot { part, doc, chain })
 }
 
 impl Snapshot {
