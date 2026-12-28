@@ -1370,6 +1370,7 @@ impl Checker<'_> {
                     && !(k > 0 && calculates(&case.steps[k - 1]))
                     && (way.rebuild || way.loaded && states[..=k].iter().any(State::unvalued)),
                 uncalculated: way.loaded || way.reopened.is_some_and(|place| k >= place),
+                iterates: way.iterates,
                 same_way: way.threads > 0 || way.iterates,
                 filed: way.loaded || way.reopened.is_some_and(|place| k >= place),
                 ..Except::default()

@@ -679,6 +679,9 @@ pub(crate) struct Except {
     pub sheet_names: bool,
     /// A file just opened keeps values and no refusals or spill ranges: those come with its first calculation.
     pub uncalculated: bool,
+    /// With iteration on every calculation takes the formulas that may be on a circle again, so they are out of date
+    /// after any edit.
+    pub iterates: bool,
     /// Both took the same steps one after another, so that circular references too give the same.
     pub same_way: bool,
     /// One of the two went through a file, which says of a deleted sheet only `#REF!`, without the address.
@@ -795,7 +798,7 @@ pub(crate) fn difference(a: &State, b: &State, except: Except) -> Result<Option<
                 Some(cell) => match &cell.standing {
                     Standing::Refused(_) => "refused".to_owned(),
                     standing => {
-                        let held = (matches!(standing, Standing::Held(_)) && !except.uncalculated)
+                        let held = (matches!(standing, Standing::Held(_)) && !except.uncalculated && !except.iterates)
                             .then_some(" (stale)")
                             .unwrap_or_default();
                         format!("{}{held}", cell.value.as_deref().unwrap_or("nothing"))
