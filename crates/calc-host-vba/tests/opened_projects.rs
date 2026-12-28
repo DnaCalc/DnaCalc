@@ -19,6 +19,7 @@ const BOOK: &str = "Private Sub Workbook_Open()\n Opens = Opens + 1\nEnd Sub\nPr
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(windows, ignore = "there the query's path is one of the computer itself, and a macro's refresh reads that file, not this source")]
 fn dc_op3is_worksheet_change_waits_for_a_text_query_refresh() {
     use calc_doc::{SourceModule, SourceModuleKind, source_vba_package};
     use support::{RawEntry, build_zip, parse_zip, d1::part_text};
