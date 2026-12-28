@@ -156,6 +156,14 @@ struct Native {
     wheel: String,
 }
 
+impl Native {
+    /// The library's file, and its name in the packages for .NET and PowerShell. Windows does not tell `dnacalc.dll` from the assembly
+    /// `DnaCalc.dll`, so there it has a name of its own.
+    fn for_dotnet(&self) -> (&'static str, &'static str) {
+        if self.platform == "linux-x64" { ("libdnacalc.so", "libdnacalc_native.so") } else { ("dnacalc.dll", "dnacalc_native.dll") }
+    }
+}
+
 impl Build<'_> {
     fn stage(&self) -> PathBuf {
         self.out.join("stage")
@@ -364,8 +372,8 @@ impl Build<'_> {
     fn dotnet(&self, natives: &[Native], notices: &Path) -> Result<(), String> {
         let staged = self.stage().join("nuget");
         for native in natives {
-            let file = if native.platform == "linux-x64" { "libdnacalc.so" } else { "dnacalc.dll" };
-            copy(&native.folder.join(file), &staged.join(format!("runtimes/{}/native/{file}", native.platform)))?;
+            let (from, to) = native.for_dotnet();
+            copy(&native.folder.join(from), &staged.join(format!("runtimes/{}/native/{to}", native.platform)))?;
         }
         copy(notices, &staged.join("THIRD-PARTY-NOTICES.txt"))?;
         let artifacts = self.stage().join("dotnet");
@@ -390,8 +398,8 @@ impl Build<'_> {
             copy(&artifacts.join("bin/DnaCalc.Excel/release").join(file), &module.join("lib").join(file))?;
         }
         for native in natives {
-            let file = if native.platform == "linux-x64" { "libdnacalc.so" } else { "dnacalc.dll" };
-            copy(&native.folder.join(file), &module.join(format!("lib/runtimes/{}/native/{file}", native.platform)))?;
+            let (from, to) = native.for_dotnet();
+            copy(&native.folder.join(from), &module.join(format!("lib/runtimes/{}/native/{to}", native.platform)))?;
         }
         copy(&self.ws.root.join("LICENSE"), &module.join("LICENSE"))?;
         copy(notices, &module.join("THIRD-PARTY-NOTICES.txt"))?;
@@ -412,10 +420,6 @@ impl Build<'_> {
         copy(&self.ws.root.join("LICENSE"), &staged.join("LICENSE"))?;
         copy(notices, &staged.join("THIRD-PARTY-NOTICES.txt"))?;
         copy(&self.ws.root.join(GUIDE).join("javascript.md"), &staged.join("README.md"))?;
-        let package: Value = serde_json::from_str(&read(&staged.join("package.json"))?).map_err(|e| e.to_string())?;
-        if package["version"] != self.version.as_str() {
-            return Err(format!("js/package.json has another version than {}", self.version));
-        }
         run(Command::new(NPM).args(["pack", "--silent", "--pack-destination"]).arg(self.packages()).arg(&staged))?;
         Ok(self.packages().join(format!("dnacalc-{}.tgz", self.version)))
     }
@@ -572,6 +576,14 @@ impl Build<'_> {
             let result = self.sample(&format!("{}.cs", sample.to_lowercase()), project(sample, &program));
             self.outcome.note(&format!("C# {sample}"), result);
         }
+        // A program published for one system has all its files in one folder.
+        let published = run(Command::new("dotnet")
+            .current_dir(folder.join("Mortgage"))
+            .env("DOTNET_CLI_TELEMETRY_OPTOUT", "1")
+            .env("NUGET_PACKAGES", folder.join("installed"))
+            .args(["publish", "-c", "Release", "--nologo", "-v", "quiet", "-r", "win-x64", "--no-self-contained", "-p:UseAppHost=false", "-o", "windows"]))
+        .and_then(|_| one_name_each(&fs::read_dir(folder.join("Mortgage/windows")).map_err(|e| e.to_string())?.flatten().map(|file| file.file_name().to_string_lossy().into_owned()).collect::<Vec<_>>()));
+        self.outcome.note("C# published for 64-bit Windows", published);
         for (page, name) in [("csharp.md", "C# guide"), (SITE_PAGE, "C# website page")] {
             let result = self.page(page, "csharp", &format!("Console.WriteLine({NEXT:?});"), |program| project("Guide", program));
             self.outcome.note(name, result);
@@ -805,6 +817,19 @@ impl Build<'_> {
     }
 }
 
+/// Whether a published program has our two libraries, and no two files with one name in Windows' eyes.
+fn one_name_each(files: &[String]) -> Result<(), String> {
+    let mut names: Vec<String> = files.iter().map(|file| file.to_lowercase()).collect();
+    names.sort();
+    if let Some(pair) = names.windows(2).find(|pair| pair[0] == pair[1]) {
+        return Err(format!("two files are {} for Windows", pair[0]));
+    }
+    match ["dnacalc.dll", "dnacalc_native.dll"].iter().find(|file| !names.iter().any(|name| name == *file)) {
+        Some(missing) => Err(format!("{missing} is missing")),
+        None => Ok(()),
+    }
+}
+
 /// The first import of a DLL, in the words of `objdump -p`, whose name still has the size of its arguments, as
 /// `GetTickCount@0`. The compiler adds that for 32-bit Windows, and Windows' own libraries have the plain names.
 fn decorated(headers: &str) -> Option<&str> {
@@ -893,11 +918,12 @@ pub fn installed(packages: &Path, source: &Path) -> Result<Outcome, String> {
 }
 
 fn start(ws: &Workspace, out: PathBuf, quick: bool, published: bool) -> Result<Build<'_>, String> {
-    let version = read(&ws.root.join("Cargo.toml"))?
-        .lines()
-        .skip_while(|line| *line != "[workspace.package]")
-        .find_map(|line| Some(line.strip_prefix("version = \"")?.strip_suffix('"')?.to_owned()))
-        .ok_or("Cargo.toml has no version")?;
+    // The libraries have a version of their own, so that they can be repaired without a new version of the programs.
+    let package: Value = serde_json::from_str(&read(&ws.root.join(HOME).join("js/package.json"))?).map_err(|e| e.to_string())?;
+    let version = package["version"].as_str().ok_or("js/package.json has no version")?.to_owned();
+    if !read(&ws.root.join(HOME).join("powershell/DnaCalc/DnaCalc.psd1"))?.contains(&format!("ModuleVersion = '{version}'")) {
+        return Err(format!("DnaCalc.psd1 has another version than {version}, which js/package.json has"));
+    }
     Ok(Build { ws, version, quick, published, out, outcome: Outcome::default() })
 }
 
@@ -948,6 +974,14 @@ mod tests {
         let found = examples(page, "js");
         let seen: Vec<_> = found.iter().map(|one| (one.line, one.code.as_str(), one.output.as_deref())).collect();
         assert_eq!(seen, [(1, "one();\n", Some("1\n")), (8, "two();\n", None)]);
+    }
+
+    #[test]
+    fn two_files_that_windows_takes_for_one_are_found() {
+        let files = |names: &[&str]| one_name_each(&names.iter().map(|name| (*name).to_owned()).collect::<Vec<_>>());
+        assert!(files(&["DnaCalc.dll", "dnacalc.dll", "dnacalc_native.dll"]).is_err());
+        assert!(files(&["DnaCalc.dll"]).is_err());
+        assert_eq!(files(&["DnaCalc.dll", "dnacalc_native.dll"]), Ok(()));
     }
 
     #[test]

@@ -40,6 +40,9 @@ On 28 December 2026 DNA Calc matches Excel in every one of the 429 workbooks but
 | Sums near zero in SCAN and REDUCE | The last addition or subtraction of a LAMBDA's body is adjusted near zero, as a formula's is. LET's result is not. | `gist-scan-*`, `gist-cancel-*` |
 | Names for a range across sheets | As an argument the name is what the range itself is, `=SUM(RegionData)` as `=SUM(North:South!B2)`. | `creator-span-*` |
 | Two table columns with one heading | The column on the right gets the number, also when the heading was typed over the left one. | `creator-header-*` |
+| Which cells hold a formula | Every cell of an old array formula and every cell that a what-if table fills does: ISFORMULA is TRUE and FORMULATEXT gives the text in braces. Of a spill only the first cell does. | `creator-detect-*`, `creator-cse-whole`, `creator-cse-row-order` |
+| What-if tables whose trial values read the input cell | A row or column value is worked out while the values of the table cell before stand: down the rows for a column input, across the columns for a row input, row by row for both. | `creator-substitute-*`, `creator-trial-trial-formula` |
+| What-if tables beside others, and Range.Calculate | While one table sets its input cells, the cells of another keep their values. Range.Calculate leaves the cells of a table as they are. | `creator-trial-*` |
 | Two spills that cross in an opened file | The second is not on a circular reference with the first. | `gc-unblock-shrink` |
 | Formula text of EDATE and EOMONTH | A range given to a function that refuses ranges is shown without `@`. | `creator-lift-edate`, `creator-lift-eomonth` |
 
@@ -48,10 +51,7 @@ On 28 December 2026 DNA Calc matches Excel in every one of the 429 workbooks but
 | A range that holds its own formula | `=A1:C5` in B3 is a numeric 0 and does not spill. Other shapes do spill, so the rule needs more readings. | `gc-self-overlap` |
 | A reader below a spill that reads its own cells | It keeps #SPILL! after the block is cleared. | `gc-fill-crossing` |
 | Range.Calculate on part of a circular chain | With iteration on, the cell is worked out from the values that the cells outside the range hold. | `other-ic-range-*`, `other-ic-interest-partial` |
-| Which cells of an old array formula or a what-if table hold a formula | ISFORMULA is TRUE and FORMULATEXT gives the text in braces in every cell of it. | `creator-detect-*`, `creator-cse-whole`, `creator-cse-row-order` |
 | An old array formula that reads its own cells | Its elements are worked out one after the other, so a running total over itself is no circle. | `creator-cse-sequence*`, `creator-cse-lag-two` |
-| What-if tables whose trial inputs depend on the input cell | The next trial input is worked out while the last one is still in place. | `creator-substitute-*`, `creator-trial-trial-formula` |
-| Range.Calculate on part of a what-if table, and tables that read tables | See [What-if tables and partial calculation](#what-if-tables-and-partial-calculation). | the other `creator-trial-*` |
 
 ## Further experiments
 

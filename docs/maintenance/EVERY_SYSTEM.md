@@ -32,6 +32,14 @@ Start one by hand and read its page under Actions:
 gh api -X POST repos/DnaCalc/DnaCalc/actions/workflows/every-system.yml/dispatches -f ref=master -f 'inputs[parts]=tests'
 ```
 
+The part `libraries` tries the packages of a release, `inputs[source]`. To try packages before they are released, give a commit and
+let it make them first:
+
+```sh
+gh api -X POST repos/DnaCalc/DnaCalc/actions/workflows/every-system.yml/dispatches -f ref=master -f 'inputs[parts]=libraries' \
+  -f 'inputs[source]=<commit>' -f 'inputs[build]=true'
+```
+
 The job "the systems compared" has the result: how many tests passed on each system, and each test that failed with the systems it
 failed on. A test that failed once and then passed alone is listed under "now and then". `failures.md` in the files of each job has the reasons.
 
