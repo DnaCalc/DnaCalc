@@ -204,7 +204,7 @@ fn value(book: &HostSession, at: CellKey) -> Result<(CalcValue, serde_json::Valu
                 "cooperative_invocations":stamp.reads.invocations.iter().filter(|i|!i.non_preemptible).count(),
                 "completed_invocations":stamp.reads.invocations.iter().filter(|i|i.completed).count(),
                 "rtd_inputs":stamp.reads.external_inputs.iter().map(|read|serde_json::json!({"topic":format!("{:?}",read.topic),"lease":read.lease.0,"sequence":read.sequence})).collect::<Vec<_>>(),
-                "pass_reason":format!("{:?}",stamp.certification.pass.reason)}),
+                "pass_reason":format!("{:?}",stamp.certification().pass.reason)}),
             ))
         }
         other => Err(format!("cell has no current engine calculation: {other:?}")),

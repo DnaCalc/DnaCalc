@@ -9,32 +9,29 @@ fn pass(pass: &mut CalcPassId) {
 }
 
 fn calculation(calculation: &Calculation) -> String {
-    let stamp = calculation.stamp().cloned().map(|mut stamp| {
-        let workbook = stamp.target.workbook;
-        assert_eq!(
-            stamp.certification.command.domain_incarnation,
-            workbook.document
-        );
-        assert_eq!(
-            stamp.certification.pass.command,
-            stamp.certification.command
-        );
-        if let ComputationOrigin::Evaluated { root } = &mut stamp.computed_by {
+    let stamp = calculation.stamp().map(|stamp| {
+        let (mut target, mut certification) = (stamp.target(), stamp.certification());
+        let (mut origin, mut since, mut reads) = (stamp.computed_by(), stamp.value_since, stamp.reads.clone());
+        let workbook = target.workbook;
+        assert_eq!(certification.command.domain_incarnation, workbook.document);
+        assert_eq!(certification.pass.command, certification.command);
+        if let ComputationOrigin::Evaluated { root } = &mut origin {
             assert_eq!(root.workbook, workbook);
             assert_eq!(root.pass.command.domain_incarnation, workbook.document);
             root.workbook.document = 0;
             pass(&mut root.pass);
         }
-        stamp.target.workbook.document = 0;
-        stamp.certification.command.domain_incarnation = 0;
-        pass(&mut stamp.certification.pass);
-        pass(&mut stamp.value_since);
-        for read in &mut stamp.reads.dependencies {
+        target.workbook.document = 0;
+        certification.command.domain_incarnation = 0;
+        pass(&mut certification.pass);
+        pass(&mut since);
+        for read in &mut reads.dependencies {
             if let Some(version) = &mut read.versions.value {
                 pass(version);
             }
         }
-        stamp
+        let (destination, observed) = (stamp.destination(), stamp.observed());
+        (destination, target, observed, origin, since, reads, certification, stamp.completion)
     });
     format!(
         "r{:?} t{:?} mode{:?} target{:?} external{} circular{} stamp{:?}",

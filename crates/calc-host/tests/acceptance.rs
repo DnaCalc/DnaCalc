@@ -1020,10 +1020,10 @@ fn chost_m1_1__recalc_failure_keeps_edit() {
     let stamp = calculation
         .stamp()
         .expect("the reused pure result is certified");
-    assert_eq!(stamp.certification.command.sequence, 6);
-    assert_eq!(stamp.certification.frontier.model, AuthoredRevision::new(5));
+    assert_eq!(stamp.certification().command.sequence, 6);
+    assert_eq!(stamp.certification().frontier.model, AuthoredRevision::new(5));
     assert!(
-        matches!(&stamp.computed_by,calc_engine::contract::ComputationOrigin::Evaluated {root}
+        matches!(stamp.computed_by(),calc_engine::contract::ComputationOrigin::Evaluated {root}
         if root.pass.command.sequence==5)
     );
     assert_eq!(

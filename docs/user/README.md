@@ -34,8 +34,16 @@ in; choose another there. Every view shows the same workbook, and what you chang
 | **Grid** | Excel's grid, ribbon and keys. DNA Calc opens in it. |
 | **Retro Grid** | The same grid with menus and toolbars, as Excel had before the ribbon. |
 | **Board** | The rows of a table as cards in columns, for example one column for each status. |
-| **Notebook** | Formulas one below the other, each with its result under it, and room for notes. |
+| **Notebook** | Formulas one below the other, each with its result under it, and room for text. It works with the keys of Jupyter. |
 | **Model map** | Sheets, tables and named cells as boxes, with lines that show which uses which. |
+
+**The Notebook.** In a notebook you work down a page instead of across a grid: type a formula, see its result under it, and go on with the next.
+Open it from the same menu and type `Flights = 4 * 850`. The result shows while you type. Shift+Enter keeps it and opens the next cell, where
+`Flights * 2` already works, because the first cell now has a name. Change a number at the top and everything that uses it follows at once.
+**+ Text** adds a paragraph between two formulas; `{=Flights}` in it shows the value. If you know Jupyter, the keys are the same: Enter opens a
+cell, Esc leaves it, A and B add a cell above or below, M makes it text, D twice deletes it. The panel beside the page lists all of them and has
+buttons to insert the rest, such as a slider or a chart. The formulas are kept in the workbook on a hidden worksheet, so Excel can open the
+file and calculate it.
 
 **Apps.** An App is a page that belongs to one workbook: fields to fill in and the results, for people who use the model and don't need to see
 its cells. You make one with the **App builder** in the same menu.

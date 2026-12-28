@@ -44,7 +44,7 @@ const COMPOSITION: Composition = Composition {
     id: ID,
     title: "Model map",
     profile: "excel-365-win-en-us",
-    layout: ViewLayout { stage: &[BLOCK], strip: StripContents::General, contributions: TOOLS, ribbon: false },
+    layout: ViewLayout { stage: &[BLOCK], strip: StripContents::General, contributions: TOOLS, ribbon: false, own_entry: false },
     key_tips: None,
     panel: None,
 };
