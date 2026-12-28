@@ -278,6 +278,21 @@ pub(crate) fn evaluate_cell(
     if table.deleted().contains(&true) {
         return TableOutcome::Value { value: CalcValue::error(calc_value::WorksheetErrorCode::Ref), external: false, earlier: Vec::new() };
     }
+    // Excel puts no value in a cell of an array: the table's cells are #REF! while an input cell holds an array
+    // formula, dynamic or legacy, also of one cell as `=SEQUENCE(1)` or blocked, or lies in what one fills,
+    // whatever the table's formula reads (Excel 16.0.20729, engine cases gc-trialspill-* and trialarray-*).
+    for (input, _) in &pairs {
+        let formula = state.node_at(*input).and_then(|node| state.bindings.get(&node));
+        let in_array = matches!(formula, Some(Binding::Placed(_, role)) if *role != ArrayRole::Cell)
+            || match view.spill_at(*input) {
+                Ok(spill) => spill.is_some(),
+                Err((on, _)) => return TableOutcome::Waits { on, cell: *input },
+            };
+        if in_array {
+            let value = CalcValue::error(calc_value::WorksheetErrorCode::Ref);
+            return TableOutcome::Value { value, external: false, earlier: Vec::new() };
+        }
+    }
     let uncomputed = Cell::new(None);
     let external = Cell::new(false);
     let under = |overrides: BTreeMap<CellKey, CalcValue>, observe| WhatIf {
