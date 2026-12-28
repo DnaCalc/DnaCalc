@@ -26,7 +26,8 @@ function Row($Book, $Names) {
     $again = $Book.Names.Item('Time.Tick').RefersToRange.Value2
     [pscustomobject]@{ Tick = $tick; Values = $values; Same = (Bits $tick) -eq (Bits $again) }
 }
-function Enter-Cell($Book, [string]$Name, $Value) { $Book.Names.Item($Name).RefersToRange.Value2 = $Value }
+# A plain assignment keeps the type of its first value, so a number and later TRUE would fail.
+function Enter-Cell($Book, [string]$Name, $Value) { [void][System.__ComObject].InvokeMember('Value2', [Reflection.BindingFlags]::SetProperty, $null, $Book.Names.Item($Name).RefersToRange, @($Value)) }
 function Differences($Rows, $Expected, $Names) {
     foreach ($row in $Rows | Where-Object Same) {
         $want = $Expected["$($row.Tick)"]
