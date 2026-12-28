@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **499 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **577 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,7 +26,7 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 499 or select a group](#run-from-the-repository-root).
+[Run all 577 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
@@ -54,6 +54,220 @@ This snapshot covers the first 429 workbooks on 28 December 2026. Only the cases
 | An old array formula that reads its own cells | Its elements are worked out one after the other, so a running total over itself is no circle. | `creator-cse-sequence*`, `creator-cse-lag-two` |
 
 ## Further experiments
+
+### Row visibility and recalculation
+
+Across 78 new workbooks and 680 states, **37 workbooks differed** between Excel and DNA Calc at `a881cec2d`. Of 4,131 formula readings, 3,600 matched and 531 differed. None were refused. One discrepancy can affect several cells and persist over many steps. A second Excel session for each batch reproduced 431 states across the 37 differing cases and 13 controls.
+
+| Experiments | Workbooks | With differences | Formula readings that differed |
+|---|---:|---:|---:|
+| [Manual hiding, filters and aggregate options](#hidden-rows-and-filtered-rows) | 23 | 3 | 22 |
+| [Repeating a filter or a hide operation](#repeating-a-filter-or-a-hide-operation) | 12 | 5 | 88 |
+| [Helpers and dynamic arrays](#visibility-through-helper-formulas) | 10 | 2 | 38 |
+| [Spill references and explicit ranges](#a-hidden-spill-child-and-two-addresses-for-the-same-range) | 12 | 10 | 82 |
+| [Recalculation outside the selected rows](#which-visibility-commands-trigger-another-calculation) | 12 | 10 | 201 |
+| [Matching filter keys](#matching-filter-keys) | 9 | 7 | 100 |
+
+Start with [one circular cell](cw-rowpass-count/scenario.json) to observe calculation passes, [a spill and its rectangle](creator-spillhide-rebuild/scenario.json) to isolate when a result becomes stale, and [hiding before filtering](creator-visibility-mixed/scenario.json) for the difference between manual and filtered visibility.
+
+### Matching filter keys
+
+The amounts are 2, 4, 8, 16 and 32 in row order. Each subtotal uniquely identifies which rows Excel and DNA Calc included. These observations apply to the AutoFilter criteria passed by the test script.
+
+- [Blanks](creator-filterkey-blanks/scenario.json). The blank filter gives 14 in Excel and 2 in DNA Calc. Excel includes the missing key, the empty formula result and the ordinary space. Neither includes the nonbreaking space or zero.
+- [Numbers stored as text](creator-filterkey-numeric/scenario.json). Filtering for `=2` gives 54 versus 62. The extra 8 comes from text `02`. In Excel, `<>2` then gives 44, so equality and inequality do not split this mixed column into complementary sets.
+- [Error values and labels](creator-filterkey-error/scenario.json). For `=#N/A` Excel includes the error and the text with that spelling, giving 6. DNA Calc gives 2.
+- [Spaces](creator-filterkey-spaces/scenario.json). For `=a` Excel gives 30 and DNA Calc gives 6. Excel includes leading and trailing ordinary spaces in this example.
+
+```text
+cargo xtask scenario --case creator-filterkey-blanks --case creator-filterkey-numeric --case creator-filterkey-error --out target/filter-keys
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 9 workbooks and 78 states. Of 608 formula readings, 508 matched and 100 differed. A fresh Excel session reproduced all 78 states in 9 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Ablebits / Filter blank and non-blank cells](https://www.ablebits.com/office-addins-blog/excel-filter-add-use-remove/) | [creator-filterkey-blanks](creator-filterkey-blanks/scenario.json) | Select blanks and non-blanks among a missing key, an empty formula result, two kinds of space and a numeric zero. | 15 | 0 |
+| [Ablebits / Filter blank and non-blank cells](https://www.ablebits.com/office-addins-blog/excel-filter-add-use-remove/) | [creator-filterkey-boolean](creator-filterkey-boolean/scenario.json) | Filter a logical constant, logical formula, text TRUE, number one and false. Compare equality and negation. | 5 | 0 |
+| [Ablebits / Filter blank and non-blank cells](https://www.ablebits.com/office-addins-blog/excel-filter-add-use-remove/) | [creator-filterkey-error](creator-filterkey-error/scenario.json) | Filter actual errors alongside text with the same spelling. Replace an error with its text while filtered. | 20 | 0 |
+| [Ablebits / Filter data with wildcards](https://www.ablebits.com/office-addins-blog/excel-wildcard-find-replace-filter-formulas/) | [creator-filterkey-literal](creator-filterkey-literal/scenario.json) | Compare literal question mark, asterisk and tilde with single-character and unrestricted patterns. | 0 | 0 |
+| [Ablebits / Filter blank and non-blank cells](https://www.ablebits.com/office-addins-blog/excel-filter-add-use-remove/) | [creator-filterkey-numeric](creator-filterkey-numeric/scenario.json) | Compare a number and its text representations with leading zeroes and formula results. Try equality, inequalities and a pattern. | 5 | 0 |
+| [Ablebits / Filter data with wildcards](https://www.ablebits.com/office-addins-blog/excel-wildcard-find-replace-filter-formulas/) | [creator-filterkey-spaces](creator-filterkey-spaces/scenario.json) | Test equality with a leading or trailing space and compare the results with a text wildcard. | 25 | 0 |
+| [Ablebits / Filter blank and non-blank cells](https://www.ablebits.com/office-addins-blog/excel-filter-add-use-remove/) | [creator-filterkey-switch](creator-filterkey-switch/scenario.json) | Keep a blank criterion active while a formula changes from empty text to a word and back. Reapply after each change. | 20 | 0 |
+| [Ablebits / Filter data with wildcards](https://www.ablebits.com/office-addins-blog/excel-wildcard-find-replace-filter-formulas/) | [creator-filterkey-wild-number](creator-filterkey-wild-number/scenario.json) | Test one-character and prefix patterns on stored numbers and text digits. Invert the prefix pattern. | 0 | 0 |
+| [Ablebits / Filter blank and non-blank cells](https://www.ablebits.com/office-addins-blog/excel-filter-add-use-remove/) | [creator-filterkey-zero](creator-filterkey-zero/scenario.json) | Filter by zero and by blanks. Compare a genuine zero with an empty key, a text zero, false and a zero-length formula result. | 10 | 0 |
+
+### Which visibility commands trigger another calculation?
+
+[One cell is enough](cw-rowpass-count/scenario.json). Set the iteration limit to one and enter `=A3+1` in A3. Compare changes from the saved opening state. Nothing else in this workbook depends on row visibility.
+
+| Command | Excel A3 | DNA Calc A3 |
+|---|---:|---:|
+| Open | 5 | 5 |
+| Hide row 3 | 6 | 6 |
+| Hide again | 7 | 6 |
+| Hide a third time | 8 | 6 |
+| Show row 3 | 9 | 7 |
+| Show again | 9 | 7 |
+| Calculate | 10 | 8 |
+| Full calculation | 11 | 9 |
+| Rebuild | 12 | 10 |
+
+In this [Excel recording](cw-rowpass-count/excel.json), repeating Hide advances the counter and repeating Show leaves it alone. The gap persists because subsequent calculations advance both engines by the same amount. A [converging formula](cw-rowpass-direct/scenario.json) also gives different values.
+
+The effect reaches beyond the selected rows. Repeatedly hiding [an unused row](cw-rowpass-empty/scenario.json) or [a row on another sheet](cw-rowpass-sheet/scenario.json) changes the iterative formulas on Grid. The two manual calculation controls match throughout. This narrows the discrepancy to when calculation runs in these examples.
+
+```text
+cargo xtask scenario --case cw-rowpass-count --case cw-rowpass-sheet --case cw-rowpass-manual --out target/visibility-passes
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 12 workbooks and 105 states. Of 369 formula readings, 168 matched and 201 differed. A fresh Excel session reproduced all 105 states in 12 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-again](cw-rowpass-again/scenario.json) | Reapply a filter with no edits, then after changing a filtered value without changing its group. All iterative cells lie outside the filter columns. | 28 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-all](cw-rowpass-all/scenario.json) | Choose a numeric filter that accepts every value twice. Reapply it and then remove it. | 24 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-block](cw-rowpass-block/scenario.json) | Repeat a two-row hide and then hide a partially overlapping block. Show a subset twice. | 28 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-count](cw-rowpass-count/scenario.json) | Repeat a hide operation with a nonconverging counter as the sole formula. Each iteration adds exactly one. | 7 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-direct](cw-rowpass-direct/scenario.json) | Change visibility with neither a subtotal nor a dependent of the iterative formula. Observe the circular cell itself. | 6 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-empty](cw-rowpass-empty/scenario.json) | Hide and show an unused row well below the used range twice. No visibility functions are present. | 24 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-equivalent](cw-rowpass-equivalent/scenario.json) | Switch between two different filter criteria that leave the same rows visible, then reapply and remove the filter. | 20 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-manual](cw-rowpass-manual/scenario.json) | Issue repeated hide and show commands in manual mode. Calculate once for each pair of commands. | 0 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-manual-filter](cw-rowpass-manual-filter/scenario.json) | Apply and reapply the same criterion in manual mode. Calculate before and after removing the filter. | 0 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-other](cw-rowpass-other/scenario.json) | Filter a second sheet containing only constants. Repeat the filter and reapply it while reading first-sheet iterations. | 24 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-sheet](cw-rowpass-sheet/scenario.json) | Hide a row on a second sheet containing only constants. The first sheet holds all iterative formulas. | 24 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowpass-visible](cw-rowpass-visible/scenario.json) | Start by showing an already visible populated row twice, then hide it twice and show it again. | 16 | 0 |
+
+### A hidden spill child and two addresses for the same range
+
+[Five consecutive numbers](creator-spillhide-rebuild/scenario.json) isolate a difference in when the two totals update. B2 contains `=SEQUENCE(C1)` with C1 set to 5. Hiding row 6 hides the 5. The [Excel recording](creator-spillhide-rebuild/excel.json) shows the following results.
+
+| Step | Excel SUBTOTAL(109,B2#) | Excel SUBTOTAL(109,B2:B6) | DNA Calc for both |
+|---|---:|---:|---:|
+| Open | 15 | 15 | 15 |
+| Hide row 6 | 15 | 10 | 10 |
+| Calculate | 15 | 10 | 10 |
+| Calculate full | 10 | 10 | 10 |
+| Rebuild | 10 | 10 | 10 |
+
+The corresponding AGGREGATE maximum is 5 versus 4 until full calculation. Even [calculating the reader directly](creator-spillhide-range/scenario.json) leaves the discrepancy in Excel. [Clearing a blocked spill while hidden](creator-spillhide-blocked/scenario.json) reverses the direction on reveal. Excel keeps 10 while DNA Calc returns 15. The [control without spill operators](creator-spillhide-nohash/scenario.json) agrees throughout.
+
+```text
+cargo xtask scenario --case creator-spillhide-rebuild --case creator-spillhide-blocked --case creator-spillhide-nohash --out target/hidden-child
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 12 workbooks and 99 states. Of 643 formula readings, 561 matched and 82 differed. A fresh Excel session reproduced all 99 states in 12 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-anchor](creator-spillhide-anchor/scenario.json) | Hide the anchor first. Hide two more children and show the anchor while its children remain hidden. | 6 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-blocked](creator-spillhide-blocked/scenario.json) | Start with the spill blocked. Hide the blocking row, clear the obstruction while hidden, then reveal it. | 3 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-filter](creator-spillhide-filter/scenario.json) | Filter the adjacent group column so only children are excluded. Reapply, remove and switch to manual hiding of the same rows. | 6 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-indirect](creator-spillhide-indirect/scenario.json) | Compare INDIRECT, INDEX and OFFSET references reaching the same child whose visibility changes. | 10 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-input](creator-spillhide-input/scenario.json) | Hide a spill child, edit the original source at the matching position, then restore visibility. Compare the source subtotal too. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-manual](creator-spillhide-manual/scenario.json) | Hide a child in manual mode, calculate the rectangle, then the spill reference. Show the child and calculate normally. | 6 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-matrix](creator-spillhide-matrix/scenario.json) | Hide a row of a rectangular spill. Compare the spill sum with an explicit two-column region. | 4 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-name](creator-spillhide-name/scenario.json) | Compare a name for the spill and a name for the fixed rectangle with their direct counterparts. | 14 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-nohash](creator-spillhide-nohash/scenario.json) | Compare only explicit ranges and a single child reference, without any spill operators in the readers. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-range](creator-spillhide-range/scenario.json) | Calculate the downstream difference, the spill reader and the child range separately after hiding a child. | 18 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-rebuild](creator-spillhide-rebuild/scenario.json) | Hide only a child and leave it hidden through ordinary calculation, full calculation and rebuild. | 6 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-spillhide-resize](creator-spillhide-resize/scenario.json) | Shrink the spill past a hidden child and grow back across it. Then change only the hidden state. | 9 | 0 |
+
+### Visibility through helper formulas
+
+[One subtotal per row](creator-vismask-helper/scenario.json) and [MAP over INDEX references](creator-vismask-index/scenario.json) both expose the same difference after hiding a row and then applying a filter. In the helper version at step 2, Excel's C4 is 1 and DNA Calc's is 0. The FILTER result starts with 2 in both engines, but its second element is 8 versus 32. A comparison of the top left value alone would miss the disagreement. Excel returns three elements totalling 42 and DNA Calc two totalling 34. The MAP version also gives those counts and totals.
+
+The other eight cases match, including [a table column](creator-vismask-table/scenario.json) and [a named LAMBDA](creator-vismask-lambda/scenario.json).
+
+```text
+cargo xtask scenario --case creator-vismask-helper --case creator-vismask-index --out target/visibility-helpers
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 10 workbooks and 91 states. Of 469 formula readings, 431 matched and 38 differed. A fresh Excel session reproduced all 36 states in 4 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Exceljet / Count visible rows with criteria](https://exceljet.net/formulas/count-visible-rows-with-criteria) | [creator-vismask-blank](creator-vismask-blank/scenario.json) | Use an empty string, true blank and zero as visibility probes. Compare a mask based on labels with one based on amounts. | 0 | 0 |
+| [Exceljet / Count visible rows with criteria](https://exceljet.net/formulas/count-visible-rows-with-criteria) | [creator-vismask-byrow](creator-vismask-byrow/scenario.json) | Compare BYROW over the original cells and over a calculated array with a reference selected by INDEX. | 0 | 0 |
+| [Exceljet / Count visible rows with criteria](https://exceljet.net/formulas/count-visible-rows-with-criteria) | [creator-vismask-helper](creator-vismask-helper/scenario.json) | Use one helper per row to drive a FILTER spill and a sum. Compare helper values, spill length and a single direct subtotal. | 22 | 0 |
+| [Exceljet / Count visible rows with criteria](https://exceljet.net/formulas/count-visible-rows-with-criteria) | [creator-vismask-index](creator-vismask-index/scenario.json) | Use MAP with INDEX on row numbers. Compare the mask spill with a direct count and weighted sum. | 16 | 0 |
+| [Exceljet / Count visible rows with criteria](https://exceljet.net/formulas/count-visible-rows-with-criteria) | [creator-vismask-indirect](creator-vismask-indirect/scenario.json) | Compare a direct row with INDIRECT and OFFSET before and after an address change. Hide the old and new target separately. | 0 | 0 |
+| [Exceljet / Count visible rows with criteria](https://exceljet.net/formulas/count-visible-rows-with-criteria) | [creator-vismask-lambda](creator-vismask-lambda/scenario.json) | Pass a single cell to a named LAMBDA and a local LET. Compare direct SUBTOTAL and an explicitly computed argument. | 0 | 0 |
+| [Exceljet / Count visible rows with criteria](https://exceljet.net/formulas/count-visible-rows-with-criteria) | [creator-vismask-manual](creator-vismask-manual/scenario.json) | Change the visibility mask in manual mode. Calculate the consumer first, then the spill anchor, then the consumer again. | 0 | 0 |
+| [Exceljet / Count visible rows with criteria](https://exceljet.net/formulas/count-visible-rows-with-criteria) | [creator-vismask-offset](creator-vismask-offset/scenario.json) | Use a vector of single-row OFFSET references to build a visibility mask. Compare a conditional count, a weighted sum and ordinary COUNTIF. | 0 | 0 |
+| [Exceljet / Count visible rows with criteria](https://exceljet.net/formulas/count-visible-rows-with-criteria) | [creator-vismask-relative](creator-vismask-relative/scenario.json) | Use a caller-relative name in one-cell subtotals. Copy down and compare the helper column with an explicit reference. | 0 | 0 |
+| [Exceljet / Count visible rows with criteria](https://exceljet.net/formulas/count-visible-rows-with-criteria) | [creator-vismask-table](creator-vismask-table/scenario.json) | Hide table members while comparing a structured reference and the same cells in ordinary address notation. | 0 | 0 |
+
+### Repeating a filter or a hide operation
+
+Charles Williams describes recalculation after repeated filter selections and changes to row visibility. These tests use one iteration per calculation and four circular formulas that each halve their distance from 100. They expose an extra pass even if the visible rows do not change.
+
+- At step 2 of [applying the same filter twice](cw-rowcalc-same/scenario.json), C2, C3 and C4 inside the list and C7 outside it are all 99.21875 in Excel and 98.4375 in DNA Calc. [Hiding an already hidden row](cw-rowcalc-hide/scenario.json) gives the same split. The [ordinary calculation control](cw-rowcalc-control/scenario.json) matches throughout.
+- [Filtering for blanks](cw-rowcalc-empty/scenario.json) includes both an empty string from a formula and an empty cell in Excel. DNA Calc counts only the latter toward the subtotal, giving 4 instead of 6. After editing that cell and reapplying, the totals are 2 versus 0.
+- [Showing a filtered row by hand](cw-rowcalc-unhide/scenario.json) makes both subtotal codes return 46 in Excel while DNA Calc still reports 42. Reapplying the filter restores agreement.
+
+```text
+cargo xtask scenario --case cw-rowcalc-control --case cw-rowcalc-same --case cw-rowcalc-hide --out target/repeated-filter
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 12 workbooks and 103 states. Of 741 formula readings, 653 matched and 88 differed. A fresh Excel session reproduced all 62 states in 7 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-bounds](cw-rowcalc-bounds/scenario.json) | Combine criteria on two fields, replace one criterion, then edit a key and reapply. | 0 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-control](cw-rowcalc-control/scenario.json) | Perform only ordinary calculation passes on the same single-step iterative formulas used by the filter and hide tests. | 0 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-empty](cw-rowcalc-empty/scenario.json) | Filter for empty then nonempty fields. Compare a missing key, empty text, zero and a Boolean. | 12 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-formula-key](cw-rowcalc-formula-key/scenario.json) | Filter a computed column, edit a precedent to reverse two decisions and compare ordinary calculation with explicitly reapplying the filter. | 0 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-hide](cw-rowcalc-hide/scenario.json) | Repeat hide and show on the same row. Observe the selected iterative cell, its neighbours and an outside control. | 35 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-manual](cw-rowcalc-manual/scenario.json) | Filter in manual mode. Calculate an ordinary SUM and then only the visibility-sensitive subtotal before clearing the filter. | 0 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-none](cw-rowcalc-none/scenario.json) | Exclude all data. Compare counts, errors and a dependent IFERROR on restoring a single matching row. | 0 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-outside](cw-rowcalc-outside/scenario.json) | Place the subtotal inputs outside the AutoFilter columns but on the same rows. Keep one input beneath the filter range. | 0 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-same](cw-rowcalc-same/scenario.json) | Repeat the identical filter, reapply it, then clear it. Use single-step iterative formulas inside and outside the range to expose recalculation. | 30 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-swap](cw-rowcalc-swap/scenario.json) | Switch from one group to another with an extra manually hidden row. Check the effect of removing the filter. | 8 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-unhide](cw-rowcalc-unhide/scenario.json) | Manually show a filtered-out row, reapply, show all rows and then remove the filter. Compare 9 and 109 throughout. | 3 | 0 |
+| [Charles Williams / Autofilter and row visibility](https://decisionmodels.com/calcsecretsi.htm) | [cw-rowcalc-wildcard](cw-rowcalc-wildcard/scenario.json) | Filter with a wildcard, escape it for a literal match and invert the condition. Compare the subtotal and a separate COUNTIF. | 0 | 0 |
+
+### Hidden rows and filtered rows
+
+The Excel test script now performs the same visibility steps as the DNA runner. `hide-rows` and `show-rows` take a sheet, a one-based first row and a count. `filter` takes a range including its header, a one-based field and a condition. `filter-again` reapplies the sheet filter and `filter-off` removes it. The comparisons below measure formula results after each operation. They do not compare the row flags directly.
+
+- [Hide before filtering](creator-visibility-mixed/scenario.json). Row 4 contributes 8. Hiding it and then applying a filter that accepts it gives 42 in Excel and 34 in DNA Calc for `SUBTOTAL(109,B2:B6)`. Reapplying and removing the filter exposes further differences.
+- [Filter before hiding](creator-hiddenagg-filtered/scenario.json). Hiding a matching row under an active filter changes even `SUBTOTAL(9,B2:B6)` to 34 in Excel. DNA Calc keeps 42. After the filter is removed, Excel gives 69 and DNA Calc gives 61 for the four odd AGGREGATE options.
+- [Hide the last spill child](creator-hiddenagg-spill/scenario.json). At step 1, `SUBTOTAL(109,B2#)` still reads 15 in Excel and reads 10 in DNA Calc. The largest value via `B2#` reads 5 versus 4. The same ranking over `B2:B6` agrees. Hiding the anchor next brings the results together.
+
+The [eleven pairs of SUBTOTAL codes](creator-visibility-pairs/scenario.json) agree through hiding all rows and restoring a single row. The [eight AGGREGATE options](creator-hiddenagg-matrix/scenario.json) also agree when a hidden error is repaired.
+
+```text
+cargo xtask scenario --case creator-visibility-mixed --case creator-hiddenagg-filtered --case creator-hiddenagg-spill --out target/row-visibility
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 23 workbooks and 204 states. Of 1,301 formula readings, 1,279 matched and 22 differed. A fresh Excel session reproduced all 51 states in 6 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [Excel Off The Grid / AGGREGATE options](https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/) | [creator-hiddenagg-areas](creator-hiddenagg-areas/scenario.json) | Use separate ranges, overlapping arguments and a union. Hide shared and unshared observations separately. | 0 | 0 |
+| [Excel Off The Grid / AGGREGATE options](https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/) | [creator-hiddenagg-average](creator-hiddenagg-average/scenario.json) | Compare all AVERAGE options when only a nested result remains visible, then when no input is visible. | 0 | 0 |
+| [Excel Off The Grid / AGGREGATE options](https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/) | [creator-hiddenagg-coerce](creator-hiddenagg-coerce/scenario.json) | Pass the same numbers directly, through arithmetic, through INDEX and through a reference operator to LARGE. | 0 | 0 |
+| [Excel Off The Grid / AGGREGATE options](https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/) | [creator-hiddenagg-filtered](creator-hiddenagg-filtered/scenario.json) | Run all SUM options on a filtered list. Apply a manual hide to a surviving row and compare before and after removing the filter. | 7 | 0 |
+| [Excel Off The Grid / AGGREGATE options](https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/) | [creator-hiddenagg-indirect](creator-hiddenagg-indirect/scenario.json) | Compare name, INDIRECT and OFFSET references with a direct reference to the hidden row. | 0 | 0 |
+| [Excel Off The Grid / AGGREGATE options](https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/) | [creator-hiddenagg-manual](creator-hiddenagg-manual/scenario.json) | Calculate the outer reader, then only one of two totals in manual mode. Recalculate the sheet after revealing a row. | 0 | 0 |
+| [Excel Off The Grid / AGGREGATE options](https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/) | [creator-hiddenagg-matrix](creator-hiddenagg-matrix/scenario.json) | Test all eight options for SUM. Hide the error, a subtotal containing it and an aggregate in turn. Repair the error while hidden. | 0 | 0 |
+| [Excel Off The Grid / AGGREGATE options](https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/) | [creator-hiddenagg-options](creator-hiddenagg-options/scenario.json) | Change the option cell while a nested result, a number and an error are hidden. Restore the error on its own. | 0 | 0 |
+| [Excel Off The Grid / AGGREGATE options](https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/) | [creator-hiddenagg-rank](creator-hiddenagg-rank/scenario.json) | Compare all eight options for second largest with errors and nested totals. Hide and restore them individually. | 0 | 0 |
+| [Excel Off The Grid / AGGREGATE options](https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/) | [creator-hiddenagg-spill](creator-hiddenagg-spill/scenario.json) | Compare a spill reference with its rectangle and an array generated inside LARGE. Hide a child, then the anchor and resize. | 2 | 0 |
+| [Excel Off The Grid / AGGREGATE options](https://exceloffthegrid.com/aggregate-the-best-excel-function-youre-not-using/) | [creator-hiddenagg-statistics](creator-hiddenagg-statistics/scenario.json) | Compare median, inclusive percentile and exclusive quartile when hidden observations change the interpolation points. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-blocks](creator-visibility-blocks/scenario.json) | Hide overlapping blocks, show just the middle, edit the remaining hidden number and reveal it. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-counter](creator-visibility-counter/scenario.json) | Count empty text, a true blank, zero, a Boolean and an error. Hide the error before changing the other rows. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-filter](creator-visibility-filter/scenario.json) | Filter two rows out, edit their values and change a group while the filter is active. Reapply the same filter before removing it. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-function](creator-visibility-function/scenario.json) | Switch a live function code between manual-hide policies without unhiding the input. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-horizontal](creator-visibility-horizontal/scenario.json) | Hide the only row in a horizontal subtotal. Compare two single cells, a horizontal range and separate arguments. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-manual](creator-visibility-manual/scenario.json) | In manual mode calculate the downstream difference before the visibility-sensitive total. Reverse the process on reveal. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-manual-input](creator-visibility-manual-input/scenario.json) | Edit a visible input in manual mode, hide an unrelated row and then hide the edited input before calculating. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-mixed](creator-visibility-mixed/scenario.json) | Use manual hiding before a filter, while the filter is active and after removing it. | 13 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-multi](creator-visibility-multi/scenario.json) | Compare separate and overlapping range arguments, an intersection and a union while rows disappear. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-pairs](creator-visibility-pairs/scenario.json) | Run all eleven pairs of SUBTOTAL codes over identical rows. Hide every value and restore one row before the rest. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-self](creator-visibility-self/scenario.json) | Hide the subtotal formula itself, then hide the source and reveal the formula first. Watch an external dependent. | 0 | 0 |
+| [Exceljet / SUBTOTAL function](https://exceljet.net/functions/subtotal-function) | [creator-visibility-sheet](creator-visibility-sheet/scenario.json) | Hide equal row numbers on the reader and source sheets separately. Compare the same total evaluated on both sheets. | 0 | 0 |
 
 ### Calculation after edits and circular spills
 
@@ -911,13 +1125,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 499 cases against saved Excel readings.
+# Replay all 577 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 129 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 435 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 489 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.

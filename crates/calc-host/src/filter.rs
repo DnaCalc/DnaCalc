@@ -270,7 +270,8 @@ fn shown_icon(
     let refused = formats.refused();
     let icon = formats
         .look_in(host, at, context)
-        .and_then(|look| look.icon);
+        .and_then(|look| look.icon)
+        .filter(crate::conditional::IconLook::is_drawn);
     if formats.refused() != refused {
         return Err(refusal(
             "the conditional-format formula or its current inputs are unavailable",

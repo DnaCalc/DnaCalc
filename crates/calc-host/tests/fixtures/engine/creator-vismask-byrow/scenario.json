@@ -1,0 +1,50 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-vismask-byrow",
+  "shape": [
+    "vismask"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/formulas/count-visible-rows-with-criteria",
+    "section": "Count visible rows with criteria",
+    "statement": "SUBTOTAL with code 103 can test visibility one cell at a time. COUNTIFS alone does not distinguish visible rows."
+  },
+  "description": "Compare BYROW over the original cells and over a calculated array with a reference selected by INDEX.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Group",
+          "B1": "Value",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "A5": "y",
+          "A6": "x",
+          "B2": 2,
+          "B3": 4,
+          "B4": 8,
+          "B5": 16,
+          "B6": 32,
+          "D1": "=BYROW(A2:A6,LAMBDA(item,SUBTOTAL(103,item)))",
+          "E1": "=BYROW(A2:A6&\"\",LAMBDA(item,SUBTOTAL(103,item)))",
+          "F1": "=MAP(SEQUENCE(5),LAMBDA(idx,SUBTOTAL(103,INDEX(A2:A6,idx))))",
+          "G1": "=SUM(D1#)",
+          "H1": "=SUM(F1#)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["hide-rows","Grid",3,1],
+    ["hide-rows","Grid",4,2],
+    ["show-rows","Grid",3,2],
+    ["set","Grid!B5",17],
+    ["show-rows","Grid",5,1],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

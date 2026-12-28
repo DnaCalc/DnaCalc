@@ -1,0 +1,55 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-vismask-table",
+  "shape": [
+    "vismask"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/formulas/count-visible-rows-with-criteria",
+    "section": "Count visible rows with criteria",
+    "statement": "SUBTOTAL with code 103 can test visibility one cell at a time. COUNTIFS alone does not distinguish visible rows."
+  },
+  "description": "Hide table members while comparing a structured reference and the same cells in ordinary address notation.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Group",
+          "B1": "Value",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "A5": "y",
+          "A6": "x",
+          "B2": 2,
+          "B3": 4,
+          "B4": 8,
+          "B5": 16,
+          "B6": 32,
+          "D1": "=SUBTOTAL(109,Items[Value])",
+          "E1": "=SUBTOTAL(109,B2:B6)",
+          "F1": "=SUBTOTAL(103,Items[Group])",
+          "G1": "=AGGREGATE(9,5,Items[Value])"
+        },
+        "tables": [
+          {
+            "name": "Items",
+            "ref": "A1:B6"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["hide-rows","Grid",3,1],
+    ["hide-rows","Grid",4,2],
+    ["show-rows","Grid",3,2],
+    ["set","Grid!B5",17],
+    ["show-rows","Grid",5,1],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

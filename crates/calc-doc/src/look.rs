@@ -107,12 +107,19 @@ fn bar_extent(bar: &DataBar, value: f64, (lo, hi): (f64, f64)) -> (f64, Option<f
 /// lowest band's), and whether the value is shown.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IconLook {
-    /// Name of the selected icon set.
+    /// Name of the selected icon set, or [`NO_ICON`](crate::NO_ICON) where the rule shows none.
     pub set: String,
     /// Index of the selected icon in the set.
     pub index: usize,
     /// Whether to show the cell value alongside the icon.
     pub show_value: bool,
+}
+
+impl IconLook {
+    /// Whether the cell shows an icon. A rule may choose none for some values.
+    pub fn is_drawn(&self) -> bool {
+        self.set != crate::NO_ICON
+    }
 }
 
 /// The underline a conditional format draws.
@@ -372,8 +379,9 @@ pub fn apply_aggregate(
                 index = set.thresholds.len().saturating_sub(1) - index;
             }
             if look.icon.is_none() {
+                let (name, index) = set.icons.get(index).map_or((&set.name, index), |(name, at)| (name, usize::from(*at)));
                 look.icon = Some(IconLook {
-                    set: set.name.clone(),
+                    set: name.clone(),
                     index,
                     show_value: set.show_value,
                 });

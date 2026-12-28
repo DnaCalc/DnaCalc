@@ -1487,14 +1487,14 @@ fn show_cell_with(
                 right_to_left: bar.right_to_left,
             })
         });
-        let icon = look.icon.as_ref().map(|icon| calc_skin::CellIcon {
+        let icon = look.icon.as_ref().filter(|icon| icon.is_drawn()).map(|icon| calc_skin::CellIcon {
             set: icon.set.clone(),
             index: icon.index as u8,
         });
-        (bar.is_some() || icon.is_some()).then(|| {
+        let hides_text = look.bar.as_ref().is_some_and(|bar| !bar.show_value) || look.icon.as_ref().is_some_and(|icon| !icon.show_value);
+        (bar.is_some() || icon.is_some() || hides_text).then(|| {
             Box::new(calc_skin::CellMark {
-                hides_text: look.bar.as_ref().is_some_and(|bar| !bar.show_value)
-                    || look.icon.as_ref().is_some_and(|icon| !icon.show_value),
+                hides_text,
                 bar,
                 icon,
                 sparkline: None,
@@ -3195,7 +3195,7 @@ fn fit_samples(
                 let width = metrics.width(at.column());
                 if rows { width } else { width.max(usual_width) }
             }),
-            icon: !rows && look.is_some_and(|look| look.icon.is_some()),
+            icon: !rows && look.is_some_and(|look| look.icon.is_some_and(|icon| icon.is_drawn())),
             // Excel's step of indent is nine pixels.
             arrow: if rows { None } else {
                 let indent = host.cell_alignment(at).and_then(|alignment| alignment.indent.as_deref()?.parse::<u32>().ok()).unwrap_or(0);

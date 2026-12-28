@@ -1,0 +1,71 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-rowpass-other",
+  "shape": [
+    "rowpass"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://decisionmodels.com/calcsecretsi.htm",
+    "section": "Autofilter and row visibility",
+    "statement": "Williams describes Excel marking formulas in the AutoFilter region for recalculation even when the criteria are repeated. He also reports recalculation on hiding or showing rows in Excel 2003."
+  },
+  "description": "Filter a second sheet containing only constants. Repeat the filter and reapply it while reading first-sheet iterations.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Group",
+          "B1": "Value",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "A5": "y",
+          "A6": "x",
+          "B2": 2,
+          "B3": 4,
+          "B4": 8,
+          "B5": 16,
+          "B6": 32,
+          "C1": "Running",
+          "C2": "=(C2+64)/2",
+          "C3": "=(C3+64)/2",
+          "C7": "=(C7+64)/2",
+          "G1": "=C2+C3+C7"
+        }
+      },
+      {
+        "name": "Out",
+        "cells": {
+          "A1": "Group",
+          "B1": "Value",
+          "A2": "x",
+          "A3": "y",
+          "A4": "x",
+          "A5": "y",
+          "A6": "x",
+          "B2": 2,
+          "B3": 4,
+          "B4": 8,
+          "B5": 16,
+          "B6": 32
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.000001
+    ]
+  },
+  "steps": [
+    ["filter","Out!A1:B6",1,"=x"],
+    ["filter","Out!A1:B6",1,"=x"],
+    ["filter-again","Out"],
+    ["filter-off","Out"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

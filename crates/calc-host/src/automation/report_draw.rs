@@ -619,7 +619,10 @@ impl WorkbookAutomation {
                     "Activate method of Chart class failed",
                 ));
             }
-            self.activate_in_session(session, sheet, "Chart", "Activate")?;
+            // As for a worksheet: a hidden sheet stays where it is.
+            if Self::visible_sheet(session, sheet) {
+                self.activate_in_session(session, sheet, "Chart", "Activate")?;
+            }
             Ok(AutoValue::Empty)
         })
     }
