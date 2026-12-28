@@ -8811,6 +8811,9 @@ fn needs_functions(state: &EngineState, plan: &CompiledPlan) -> bool {
     plan.has_user_calls() || !state.callables.is_empty() && plan.runs_criteria()
 }
 
+/// How many single cells of a formula share one set of versions: each is looked for among those before it.
+const SHARED_CELLS: usize = 32;
+
 /// Evaluates `node` against what `shared` holds of the recalculation, in `local`'s storage: the one
 /// evaluation route, whether one thread runs the recalculation or several (dc-2m0). It writes
 /// nothing but `local`; staging what it gives is the caller's, in order.
@@ -8893,8 +8896,22 @@ fn evaluate_with(
     // Whether a formula read may hold an observation, which is this one's too. What an earlier slice or
     // an earlier evaluation of this formula read, and what is not calculated yet, is looked at again.
     let mut observed = new_reads > 0 || shared.progress.staged(node).is_some();
+    // Single cells share one set of versions where nothing is left of an earlier slice.
+    let mut single = crate::contract::CellReads::default();
+    let joins = matches!(attempt, Attempt::Done(_)) && !observed && local.read_stamps.is_empty() && !local.boundary_used.get();
+    let own = live_anchor(state, node);
     for &(request, region) in &local.value_reads[new_reads..] {
         crate::work_count::add(|work| work.stamp_lookups += 1);
+        let at = region.first();
+        if joins
+            && request == calc_fml::ReadRequest::DEPENDENCY
+            && at == region.last()
+            && at != own
+            && single.cells.len() < SHARED_CELLS
+            && single.look(state, shared.progress, Some(shared.requirements), at)
+        {
+            continue;
+        }
         if local.stamped.push((request, region)) {
             let found = crate::contract::shared_span_at(
                 state,
@@ -8926,6 +8943,8 @@ fn evaluate_with(
             });
         }
     }
+    #[cfg(debug_assertions)]
+    assert!(single.as_spans(state, shared.progress, Some(shared.requirements), node), "single cells {node:?} read");
     let Attempt::Done(mut done) = attempt else {
         return Ok(attempt);
     };
@@ -8956,7 +8975,7 @@ fn evaluate_with(
             );
             reads
         }
-        cells => read_certificate(state, inputs, shared, local, node, observed, cells.unwrap_or_default(), &mut done),
+        cells => read_certificate(state, inputs, shared, local, node, observed, cells.unwrap_or(single), &mut done),
     };
     let binding = state.bindings.get(&node);
     let origin = if matches!(binding, Some(Binding::Refused(_))) {
@@ -9338,6 +9357,11 @@ fn pending_read(
     let reads = &stamp.reads.dependencies;
     // To begin again costs a formula that reads single cells less than to look at its reads once more.
     if !stamp.reads.absences.is_empty() || !reads.iter().any(|read| read.region.first() != read.region.last()) {
+        return None;
+    }
+    // Which cells were read before a range is not kept, so all of them have to be as they were.
+    let cells = &stamp.reads.cells;
+    if !cells.again(state, shared.progress, Some(shared.requirements)).is_some_and(|now| now.same_values(cells)) {
         return None;
     }
     // The reads are in the order they were made.

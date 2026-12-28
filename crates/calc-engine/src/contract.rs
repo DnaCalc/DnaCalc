@@ -393,7 +393,7 @@ pub struct ReadSpan {
     /// Boundary-cache lineage associated with this dependency.
     pub boundary_caches: Vec<BoundaryReadSpan>,
 }
-/// The single cells a formula read as plain numbers, all of them settled and certified, with one set of
+/// The single cells a formula read, all of them settled and certified, with one set of
 /// versions for all (dc-f4ueu.9). Every version is a maximum of growing numbers, so a change of any
 /// cell advances it as it would the cell's own [`SpanVersions`]; the counts those hold for pending,
 /// uncertified, cached and refused formulas are 0 here.
@@ -432,45 +432,52 @@ impl CellReads {
         if !alone {
             return false;
         }
+        if let Some((node, result)) = found {
+            let required = match cut {
+                Some(cut) => cut.get(&node).map_or(1, |requirement| requirement.required),
+                None => state.contract.requirement(node).required,
+            };
+            let Some(stamp) = result.stamp().filter(|stamp| {
+                stamp.required == required
+                    && !stamp.reads.uses_boundary_cache
+                    && !stamp.reads.uses_imported_cache
+                    && !stamp.reads.legacy_boundary
+                    && stamp.reads.observations.is_empty()
+            }) else {
+                return false;
+            };
+            self.value = self.value.max(Some(stamp.value_since));
+            self.required = self.required.max(required);
+            self.formulas += 1;
+        }
         self.cells.push(at);
         self.authored = self.authored.max(state.contract.authored(area));
-        let Some((node, result)) = found else {
-            return true;
-        };
-        let required = match cut {
-            Some(cut) => cut.get(&node).map_or(1, |requirement| requirement.required),
-            None => state.contract.requirement(node).required,
-        };
-        let Some(stamp) = result.stamp().filter(|stamp| {
-            stamp.required == required
-                && !stamp.reads.uses_boundary_cache
-                && !stamp.reads.uses_imported_cache
-                && !stamp.reads.legacy_boundary
-                && stamp.reads.observations.is_empty()
-        }) else {
-            return false;
-        };
-        self.value = self.value.max(Some(stamp.value_since));
-        self.required = self.required.max(required);
-        self.formulas += 1;
         true
+    }
+
+    /// [`Self::add`] of a cell looked up here. `false` also for a formula that is not calculated yet.
+    pub(crate) fn look(&mut self, state: &EngineState, progress: &Progress, cut: Option<&RequirementCut>, at: CellKey) -> bool {
+        let found = match state.node_at(at) {
+            None => None,
+            Some(node) => {
+                let result = if progress.is_evaluated(node) {
+                    progress.staged(node)
+                } else if progress.is_scheduled(node) {
+                    None
+                } else {
+                    state.results.of(node)
+                };
+                let Some(result) = result else { return false };
+                Some((node, result))
+            }
+        };
+        self.add(state, progress, cut, at, found)
     }
 
     /// What reading the same cells gives now; `None` when one of them needs a [`ReadSpan`] or waits.
     pub(crate) fn again(&self, state: &EngineState, progress: &Progress, cut: Option<&RequirementCut>) -> Option<Self> {
         let mut now = CellReads::default();
-        for &at in &self.cells {
-            let found = match state.node_at(at) {
-                None => None,
-                Some(node) if progress.is_evaluated(node) => Some((node, progress.staged(node)?)),
-                Some(node) if progress.is_scheduled(node) => return None,
-                Some(node) => Some((node, state.results.of(node)?)),
-            };
-            if !now.add(state, progress, cut, at, found) {
-                return None;
-            }
-        }
-        Some(now)
+        self.cells.iter().all(|at| now.look(state, progress, cut, *at)).then_some(now)
     }
 
     /// Whether these are the versions the reads would have one by one: for builds with checks.
@@ -485,7 +492,7 @@ impl CellReads {
         !all.observed && all.versions == own
     }
 
-    fn same_values(&self, earlier: &Self) -> bool {
+    pub(crate) fn same_values(&self, earlier: &Self) -> bool {
         (self.authored, self.value, self.formulas) == (earlier.authored, earlier.value, earlier.formulas)
     }
 }
