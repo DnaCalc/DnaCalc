@@ -145,7 +145,12 @@ fn view(part: PartContext, own: Option<Part>) -> impl IntoView {
                     {move || match reading.refused.get() {
                         Some(reason) => view! { <p class="dna-whatif-note" role="alert">{reason}</p> }.into_any(),
                         None if planned.get() => note("Trying values"),
-                        None => note("Trying values. If nothing appears, no number here moves a result: choose others under Results and Inputs."),
+                        None => match reading.idle.get() {
+                            Some(tried) => view! {
+                                <p class="dna-whatif-note">{format!("DNA Calc tried other values in {tried} cells that hold a number, and no result followed. Choose the results that you look at under Results, and what moves them under Inputs.")}</p>
+                            }.into_any(),
+                            None => note("Trying values"),
+                        },
                     }}
                 }.into_any(),
             }}

@@ -126,6 +126,8 @@ pub(crate) struct Reading {
     pub ranges: Memo<Option<Ranges>>,
     pub runs: Runs,
     pub refused: Memo<Option<String>>,
+    /// How many inputs were tried and move no result.
+    pub idle: Memo<Option<usize>>,
 }
 
 fn told(driver: &Driver) -> String {
@@ -139,6 +141,26 @@ fn told(driver: &Driver) -> String {
 
 pub(crate) fn address(at: Key) -> String {
     format!("{}{}", calc_skin::address::column_letters(at.3), at.2)
+}
+
+/// Cells with the same text beside them are told apart by their address, and by the worksheet where they are on several.
+fn tell_apart(mut called: Vec<(Key, &mut String)>, sheets: &[(String, calc_skin::grid::Sheet)]) {
+    let mut same = BTreeMap::<String, Vec<Key>>::new();
+    for (at, label) in &called {
+        same.entry((**label).clone()).or_default().push(*at);
+    }
+    for (at, label) in &mut called {
+        let cells = &same[&**label];
+        if cells.len() < 2 || **label == address(*at) && cells.iter().all(|cell| (cell.0, cell.1) == (at.0, at.1)) {
+            continue;
+        }
+        let sheet = sheets.iter().find(|(_, sheet)| (sheet.0, sheet.1) == (at.0, at.1)).filter(|_| cells.iter().any(|cell| (cell.0, cell.1) != (at.0, at.1)));
+        **label = match sheet {
+            Some((name, _)) if **label == address(*at) => format!("{label}, {name}"),
+            Some((name, _)) => format!("{label} ({name} {})", address(*at)),
+            None => format!("{label} ({})", address(*at)),
+        };
+    }
 }
 
 pub(crate) fn with_values(mut base: Values, over: impl IntoIterator<Item = (Key, RawValue)>) -> Values {
@@ -193,9 +215,12 @@ pub(crate) fn follow(session: Session, state: State) -> Reading {
         // The workbook's own table says more than this view's document.
         let mut own = state.setting.with(|setting| setting.ranges.clone());
         ranges.with(|ranges| own.extend(ranges.iter().flat_map(|ranges| ranges.sound().map(|row| (row.at, (row.low, row.high))))));
+        let mut inputs: Vec<Input> = told.about.inputs.iter().filter_map(|driver| input(driver.at, self::told(driver), &shown(driver.at), own.get(&driver.at))).collect();
+        let mut results: Vec<Called> = told.about.results.iter().map(|driver| Called { at: driver.at, label: self::told(driver) }).collect();
+        tell_apart(inputs.iter_mut().map(|input| (input.at, &mut input.label)).chain(results.iter_mut().map(|result| (result.at, &mut result.label))).collect(), &ranges::sheets(session));
         Some(Offer {
-            inputs: told.about.inputs.iter().filter_map(|driver| input(driver.at, self::told(driver), &shown(driver.at), own.get(&driver.at))).collect(),
-            results: told.about.results.iter().map(|driver| Called { at: driver.at, label: self::told(driver) }).collect(),
+            inputs,
+            results,
             named: told.about.results.iter().map(|driver| driver.name.is_some()).collect(),
             more_inputs: told.about.more_inputs,
         })
@@ -302,7 +327,8 @@ pub(crate) fn follow(session: Session, state: State) -> Reading {
         }
     });
     let refused = Memo::new(move |_| now.refused.get().or_else(|| screened.refused.get()).or_else(|| pictured.refused.get()));
-    Reading { offer, plan, cases, drawn, ranges, runs, refused }
+    let idle = Memo::new(move |_| screened.told.with(|told| told.as_ref().map(|told| told.about.inputs.len())).filter(|_| plan.with(|plan| plan.as_ref().is_none_or(|plan| plan.inputs.is_empty()))));
+    Reading { offer, plan, cases, drawn, ranges, runs, refused, idle }
 }
 
 /// What the finer values were found for.
@@ -326,7 +352,10 @@ fn plan(told: &Told<Offer>, setting: &crate::state::Setting, every: bool) -> Opt
         None => {
             let moved: Vec<_> = (0..offer.results.len())
                 .map(|result| ((0..offer.inputs.len()).filter(|input| curve(*input, result).moves()).count(), offer.named[result])).collect();
-            model::chosen_results(&moved, RESULTS)
+            let mut chosen = model::chosen_results(&moved, RESULTS);
+            // As they stand in the workbook.
+            chosen.sort_by_key(|result| offer.results[*result].at);
+            chosen
         }
     };
     if results.is_empty() {
@@ -457,3 +486,15 @@ fn draw(told: &Told<About>, labels: &BTreeMap<Key, String>, sure: Option<Arc<Sur
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cells_with_the_same_text_are_told_apart() {
+        let sheets = [("June".to_owned(), calc_skin::grid::Sheet(0, 1)), ("July".to_owned(), calc_skin::grid::Sheet(0, 2))];
+        let mut called = [(Key(0, 1, 3, 2), "Hours"), (Key(0, 1, 4, 2), "Hours"), (Key(0, 1, 5, 2), "Rate"), (Key(0, 2, 5, 2), "Rate"), (Key(0, 1, 6, 2), "Price")].map(|(at, label)| (at, label.to_owned()));
+        tell_apart(called.iter_mut().map(|(at, label)| (*at, label)).collect(), &sheets);
+        assert_eq!(called.map(|(_, label)| label), ["Hours (B3)", "Hours (B4)", "Rate (June B5)", "Rate (July B5)", "Price"]);
+    }
+}

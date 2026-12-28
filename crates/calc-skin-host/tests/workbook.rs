@@ -14308,6 +14308,33 @@ fn dc_hul4_a_formula_says_which_way_it_answers_to_a_cell() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn what_if_puts_the_end_of_the_longest_calculation_first() {
+    let (host, sheet) = localized_workbook();
+    let connection = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let cells = [
+        // Three totals of one step each.
+        (1, 1, "7"), (2, 1, "=A1+1"), (3, 1, "=A1+2"), (4, 1, "=A1+3"),
+        (1, 2, "5"), (2, 2, "=B1*2"), (3, 2, "=SUM(B1:B2)"), (4, 2, "=B3-1"),
+        // One formula for three years: its last cell stands for the row.
+        (6, 1, "=$B$2*3"), (6, 2, "=$B$2*3"), (6, 3, "=$B$2*3"),
+        // The formula of a circle ends there.
+        (1, 3, "=C2+B1"), (2, 3, "=C1"), (3, 3, "=C2"),
+    ];
+    connection.commit(batch(1, cells.map(|(row, column, text)| enter(at(row, column), text)).into())).unwrap();
+    let drivers = ask(&connection, query::DriversOf { scope: SourceRef::Workbook });
+    let cells = |list: &[Driver]| list.iter().map(|driver| driver.at).collect::<Vec<_>>();
+    assert_eq!(cells(&drivers.inputs), [at(1, 1), at(1, 2)]);
+    let results = cells(&drivers.results);
+    let circle = |at: &&Key| at.3 == 3 && at.2 < 4;
+    assert_eq!(
+        results.iter().filter(|at| !circle(at)).copied().collect::<Vec<_>>(),
+        [at(4, 2), at(6, 3), at(4, 1), at(3, 1), at(2, 1), at(6, 2), at(6, 1)],
+    );
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn what_if_finds_inputs_and_results_tries_values_and_keeps_cases() {
     let (host, sheet) = localized_workbook();
     let connection = port(&host);

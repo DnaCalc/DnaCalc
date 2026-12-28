@@ -129,7 +129,7 @@ fn address(at: Key, sheets: &[(String, Sheet)]) -> Result<String, String> {
     Ok(format!("='{}'!{}", name.replace('\'', "''"), crate::reading::address(at)))
 }
 
-fn sheets(session: Session) -> Vec<(String, Sheet)> {
+pub(crate) fn sheets(session: Session) -> Vec<(String, Sheet)> {
     untrack(|| session.summary()).map(|summary| summary.sheets.into_iter().map(|sheet| (sheet.name, sheet.sheet)).collect()).unwrap_or_default()
 }
 

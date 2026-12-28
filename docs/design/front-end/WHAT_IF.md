@@ -163,6 +163,14 @@ view asks for the rest, and draws what it has.
 A curve begins with few points. Where it bends more than a line would, the view asks for points between. What Solver and derivatives need
 beneath this is designed in the separate Solver study.
 
+### What it finds in a workbook that nobody prepared
+
+An input is a number that a formula reads, but not one in a list of more than 100. A result is a number that no other number is made from. In a
+real model there are hundreds of both, so order matters. The result at the end of the longest calculation comes first: a net present value stands behind many steps, a check or a lookup
+behind one or two. A name counts double. Of one formula filled along a row of years only the last cell comes early. The inputs that reach one of
+the first twenty results come before the others. The view tries a low and a high value in the first 40 inputs and shows what moves something. It's
+still a guess, and a person chooses better under *Results* and *Inputs*. Cells with the same text beside them are told apart by their address.
+
 ## 7. How sure: ranges and runs
 
 An input gets a low, a most likely and a high value. 1 time in 10 it is below the low one and 1 time in 10 above the high one, so 8 times in 10

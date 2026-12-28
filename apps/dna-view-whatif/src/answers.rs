@@ -76,7 +76,10 @@ pub(crate) fn moved(curve: &Curve) -> Option<String> {
     let (low, high) = (numbers().min_by(by)?, numbers().max_by(by)?);
     let ends = [first.2.number, last.2.number];
     // A result that turns on the way goes further than its two ends say.
-    Some(if ends.contains(&low.2.number) && ends.contains(&high.2.number) {
+    Some(if low.2.text == high.2.text {
+        // It moves in digits that the cell does not show.
+        format!("hardly from {}", low.2.text)
+    } else if ends.contains(&low.2.number) && ends.contains(&high.2.number) {
         format!("from {} to {}", first.2.text, last.2.text)
     } else {
         format!("between {} and {}", low.2.text, high.2.text)

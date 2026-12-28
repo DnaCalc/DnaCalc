@@ -66,7 +66,7 @@
 }
 .dna-whatif-picture > .dna-whatif-part { scroll-margin-top: 6.5rem; }
 .dna-whatif-picture[data-results="2"] { grid-template-columns: var(--whatif-names, minmax(14rem, 19rem)) repeat(2, minmax(12rem, 1fr)); }
-.dna-whatif-picture[data-results="3"] { grid-template-columns: var(--whatif-names, minmax(14rem, 19rem)) repeat(3, minmax(12rem, 1fr)); }
+.dna-whatif-picture[data-results="3"] { grid-template-columns: var(--whatif-names, minmax(14rem, 19rem)) repeat(3, minmax(8rem, 1fr)); }
 .dna-whatif-result, .dna-whatif-scale, .dna-whatif-curve, .dna-whatif-field { position: relative; margin-inline-start: 1.6rem; }
 .dna-whatif-corner, .dna-whatif-result {
     position: sticky;
@@ -120,7 +120,7 @@
 
 .dna-whatif-line { display: grid; grid-template-columns: auto 1fr; align-content: center; align-items: baseline; gap: 0 0.7rem; min-height: 1.9rem; padding: 0.25rem 0.4rem; }
 .dna-whatif-line.trial { min-height: 3.7rem; }
-.dna-whatif-line.trial .dna-whatif-changes { overflow: hidden; max-height: 2.6rem; }
+.dna-whatif-line.trial .dna-whatif-changes { overflow: hidden; max-height: 3.9rem; }
 .dna-whatif-line.chosen { background: var(--dna-accent-soft); box-shadow: inset 3px 0 0 var(--dna-accent-ink); }
 .dna-whatif-changes { display: flex; flex-wrap: wrap; gap: 0 0.8rem; color: var(--dna-ink-2); }
 .dna-whatif-changes b { color: var(--dna-ink); font-weight: 600; }
@@ -223,6 +223,9 @@
 .dna-whatif-parts { display: flex; flex: 1; min-height: 0; }
 .dna-whatif-parts > .dna-whatif-picture { min-width: 0; }
 .dna-whatif-parts > .dna-whatif-picture:not(:only-child) { --whatif-names: minmax(12rem, 15rem); }
+/* Between narrow scales the values at the ends of the curves need room. */
+.dna-whatif-parts > .dna-whatif-picture:not(:only-child)[data-results="3"] { --whatif-names: 13rem; column-gap: 1.9rem; padding-inline-end: 4rem; }
+.dna-whatif-parts > .dna-whatif-picture:not(:only-child)[data-results="3"] .dna-whatif-axis > span { margin-inline: -1.1rem; }
 .dna-whatif-parts > .dna-whatif-picture:not(:only-child) .dna-whatif-result label { flex: 1 0 100%; margin: 0; }
 .dna-whatif-parts > .dna-whatif-table:not(:only-child) { flex: 0 1 37rem; min-width: 26rem; border-inline-end: 1px solid var(--dna-line); }
 .dna-whatif-switch { display: inline-flex; }
