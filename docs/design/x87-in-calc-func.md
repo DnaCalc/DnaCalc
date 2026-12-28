@@ -75,7 +75,7 @@ AMD. These comparisons used CalcFunc’s `invoke` on x86-64
 ([inputs and results](../x87-atlas/CLAIMS.md#processor-batch-on-2026-12-27)).
 
 An emulated ARM processor and x86-64 gave the same bits on 52,409 questions the fuzzer chose, under each choice below, and on the 222 where
-Intel and AMD differ (2026-12-24). A real one is untried: [MAC_PLAN.md](../plan/MAC_PLAN.md), section 4.
+Intel and AMD differ (2026-12-24). A real one gives them too (2026-12-28): [MAC_PLAN.md](../plan/MAC_PLAN.md), section 4.
 
 ## A choice at run time
 

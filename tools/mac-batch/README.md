@@ -13,7 +13,7 @@ the counts there were made again from these files. Every number is its 64 bits.
 |---|---|
 | + - * / SQRT SUM SUMPRODUCT | rounded once, as plain 64-bit arithmetic: 224 of 224, the same under Rosetta |
 | SIN COS TAN LN EXP ATAN | those of Apple's mathematics library: 281 of 281, compared by the tester. Native and Rosetta differ, because Apple's library has a half for each processor |
-| ASIN ACOS ACOTH | not explained. Not Apple's `asin`, `acos`, `atanh(1/x)` |
+| ASIN ACOS ACOTH | Excel for Windows' own formulas, each step rounded once, with Apple's `atan` and `log`: 66 of 66 ([APPLE-LIBRARY.md](../mac-numerics/APPLE-LIBRARY.md)) |
 | BESSELJ, BESSELY, BETA.DIST, BETADIST, BINOM.DIST, FV, GAMMA, GAMMA.DIST, GAMMA.INV, LOGEST, RATE, WEIBULL.DIST | of the 192 ordinary questions, 191 as we answer as Intel. Too few to say how they are calculated |
 | COS and TAN of large arguments | here Excel for Windows is further from the true value (up to 3e-11 of it), because it reduces with a pi of 64 bits |
 

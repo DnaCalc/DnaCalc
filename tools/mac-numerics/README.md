@@ -14,6 +14,12 @@ ARM, and the Intel build under Rosetta. It starts by hand only (Actions, mac-num
 | `bank` | every recorded answer of Excel in CalcFunc-Evidence | the same differences as `crates/calc-func/differences.tsv` |
 | `hunt` | on a Mac, the fuzzer searches for a question to which the ARM build and the Intel build under Rosetta answer otherwise | it finds none |
 
+What the libraries of macOS, Windows and Linux answer, and what Excel for Mac does with Apple's, is in
+[APPLE-LIBRARY.md](APPLE-LIBRARY.md); `library.py` makes its table from the `*-system.tsv.gz` of a probe.
+
+The engine is not built for Windows on ARM (CalcVBA's JIT needs corosensei, which does not know it), so there only `probe` and
+`tests` run.
+
 When `own-same.tsv` differs in a line, `machine-probe block NAME` writes that block's questions and answers on both machines.
 
 Everything here can be read by anyone. So only our own code and data that is public already: no workbooks of other people, no

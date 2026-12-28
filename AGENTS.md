@@ -246,6 +246,9 @@ first uses it.
   behaviour (Excel, COM, x87 on this CPU) is exercised by the Windows sessions and the sweep.
 - Tests with platform-dependent behaviour assert both branches with `#[cfg(windows)]` and
   `#[cfg(not(windows))]`; an unavailable capability needs an asserted refusal.
+- **Numbers on every machine:** the workflow `mac-numerics` compares the bits on M and Intel Macs, Linux and Windows, x86-64
+  and ARM, on GitHub's machines ([tools/mac-numerics](tools/mac-numerics/README.md)). Run it by hand after a change to
+  arithmetic, or to a value that a machine or its libraries can enter.
 - **Per milestone:** `cargo xtask sweep` on Windows (it includes wasm in headless Chrome and
   Firefox), and the tests on Linux (a WSL clone of the pushed commit; WSL is offline and builds
   from `~/cargo-vendor`).
