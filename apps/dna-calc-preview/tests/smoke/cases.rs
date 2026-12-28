@@ -4965,7 +4965,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-command='map.connections']"),
             Action::Wait(Check::TextContains("[aria-label='Workbook connections']", "Demand Plan → Stock (ticked)")),
             Action::DoubleClick("[data-map-node='sheet'][data-map-name='Demand Plan']"),
-            Action::WaitWorkbook(Check::Count("[data-map-loop='calculation']", 1)),
+            // Its circle goes through Forecast, which is closed here: the list says what it leaves out.
+            Action::WaitWorkbook(Check::TextContains("[data-map-loops='0']", "through another worksheet is not listed")),
             Action::Wait(Check::Absent("[data-map-loop='row']")),
             Action::Click("[data-map-name='B5']"),
             Action::Wait(Check::TextContains("[data-map-joined='Reads']", "B4")),
