@@ -1418,6 +1418,32 @@ fn dc_zjsg_9__equations_ink_smartart_and_ole_objects_are_kept_and_drawn_from_the
     assert!(ole_bin.starts_with(&[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]), "not CFBF: {:?}", &ole_bin[..ole_bin.len().min(8)]);
 }
 
+/// Excel 2007 says only in the legacy drawing where an embedded object or an ActiveX control stands and what it looks like.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn objects_of_an_excel_2007_file_stand_where_its_legacy_drawing_says() {
+    for (bytes, properties) in [(KEPT_OBJECTS, "objectPr"), (ACTIVEX_CONTROLS, "controlPr")] {
+        let sheet = String::from_utf8(part(bytes, "xl/worksheets/sheet1.xml").unwrap()).unwrap();
+        let start = format!("<{properties}");
+        let mut rest = sheet.split(start.as_str());
+        let first = rest.next().unwrap().to_owned();
+        let old = rest.fold(first, |kept, own| kept + own.split_once(&format!("</{properties}>")).unwrap().1);
+        assert_ne!(old, sheet);
+        let old = with_part(bytes, "xl/worksheets/sheet1.xml", old.as_bytes());
+        let look = |bytes: &[u8]| -> Vec<_> {
+            let loaded = load(bytes);
+            let kept = loaded.sheets()[0].shapes().shapes.iter().filter(|shape| matches!(shape.kept.as_deref(), Some("OLE object" | "ActiveX control")));
+            kept.map(|own| {
+                let image = own.media.as_ref().unwrap().image.as_ref().map(|image| image.part.clone());
+                (own.id, own.name.clone(), own.anchor, own.edit_as.clone(), own.description.clone(), image)
+            }).collect()
+        };
+        assert_eq!(look(&old).len(), 1);
+        assert_eq!(look(&old), look(bytes));
+        assert_eq!(load(&save_untouched(&old)).sheets()[0].shapes().shapes, load(&old).sheets()[0].shapes().shapes);
+    }
+}
+
 // dc-zjsg.8 (dz1): activex-controls.xlsx (make-form-controls.py, second output) holds one ActiveX command button and
 // no DrawingML part, only the legacy drawing: the control reads as a kept picture of its `controlPr` image at its
 // anchor, and an untouched save keeps the sheet, the ActiveX parts and the image as stored.
