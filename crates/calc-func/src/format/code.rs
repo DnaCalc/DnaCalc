@@ -39,6 +39,10 @@
 //! no digit after it. A `_`, `*` or `\` with nothing after it, an unclosed quote and a bare `E` are
 //! rejected.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use super::datetime::{DateTimeFormat, classify_datetime_format};
 use super::numerals::NumberingStyle;
 use super::{Failure, FormatColor};
 use crate::locale::LocaleId;
@@ -194,6 +198,8 @@ pub(crate) struct Section {
     pub(crate) text: String,
     pub(crate) body: String,
     pub(crate) kind: Option<Kind>,
+    /// What the body is as a date, with the decimal token the code was compiled for.
+    pub(crate) dated: DateTimeFormat,
     pub(crate) condition: Option<Condition>,
     pub(crate) color: Option<FormatColor>,
     /// A section of colours, conditions and digit styles alone writes General.
@@ -382,9 +388,37 @@ pub(crate) fn split(code: &str) -> Vec<String> {
     out.push(current);
     out
 }
+/// How many compiled codes a thread keeps.
+const KEPT_CODES: usize = 16;
+
+/// A code, its decimal and group tokens, and what they compile to.
+type KeptCode = (String, char, Option<char>, Result<Rc<Code>, Failure>);
+
+thread_local! {
+    /// The codes compiled last, the newest at the end: a column of TEXT formulas has one for all its cells.
+    static KEPT: RefCell<Vec<KeptCode>> = const { RefCell::new(Vec::new()) };
+}
 
 /// `code` compiled with the decimal and group tokens of its regional settings.
-pub(crate) fn compile(code: &str, decimal: char, group: Option<char>) -> Result<Code, Failure> {
+pub(crate) fn compile(code: &str, decimal: char, group: Option<char>) -> Result<Rc<Code>, Failure> {
+    let kept = KEPT.with_borrow(|kept| {
+        let found = kept.iter().rev().find(|held| held.0 == code && (held.1, held.2) == (decimal, group));
+        found.map(|held| held.3.clone())
+    });
+    if let Some(compiled) = kept {
+        return compiled;
+    }
+    let compiled = compile_anew(code, decimal, group).map(Rc::new);
+    KEPT.with_borrow_mut(|kept| {
+        if kept.len() == KEPT_CODES {
+            drop(kept.remove(0));
+        }
+        kept.push((code.to_owned(), decimal, group, compiled.clone()));
+    });
+    compiled
+}
+
+fn compile_anew(code: &str, decimal: char, group: Option<char>) -> Result<Code, Failure> {
     let raw = split(&super::accents::plain(code, decimal, group)?);
     if raw.len() > 4 {
         return Err(Failure::Value);
@@ -394,7 +428,8 @@ pub(crate) fn compile(code: &str, decimal: char, group: Option<char>) -> Result<
         let mut section = brackets(text, decimal)?;
         let chars: Vec<char> = text.chars().collect();
         section.kind = section_kind(&chars, decimal, group)?;
-        if super::datetime::classify_datetime_format(&section.body, decimal) == super::datetime::DateTimeFormat::InvalidDateTime {
+        section.dated = classify_datetime_format(&section.body, decimal);
+        if section.dated == DateTimeFormat::InvalidDateTime {
             return Err(Failure::Value);
         }
         if section.condition.is_some() && (index >= 2 || section.kind == Some(Kind::Text)) {
@@ -484,6 +519,7 @@ fn brackets(section: &str, decimal: char) -> Result<Section, Failure> {
         text: section.to_owned(),
         body: String::new(),
         kind: None,
+        dated: DateTimeFormat::Other,
         condition: None,
         color: None,
         general: false,
