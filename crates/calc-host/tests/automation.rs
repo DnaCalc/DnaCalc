@@ -15361,8 +15361,8 @@ fn dc_oxh8w_33_border_edges_read_defaults_and_refuse_bad_indexes() {
     assert_eq!(i4(&model, &edge, "ColorIndex"), -4142);
 }
 
-/// xlColorIndexNone gives one border's line the automatic color, and takes the lines of all borders together away: its
-/// index reads none again, which only a border without a line does (Excel 16.0.20729, 26 and 28 December 2026, dc-jiaqa).
+/// xlColorIndexNone takes the lines of all borders together away, and changes nothing on one border
+/// (Excel 16.0.20729, 28 December 2026, dc-jiaqa).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn border_color_index_none_keeps_the_line_of_one_border() {
@@ -15380,6 +15380,7 @@ fn border_color_index_none_keeps_the_line_of_one_border() {
     let edge = border(&model, "C4", 9);
     put_font(&model, &edge, "Color", AutoValue::I4(255)).unwrap();
     put_font(&model, &edge, "ColorIndex", AutoValue::I4(-4142)).unwrap();
+    assert_eq!(i4(&model, &edge, "Color"), 255);
     let reopened = reopen_formatting(&host);
     assert_eq!(i4(&reopened, &border(&reopened, "C4", 9), "LineStyle"), 1);
     assert_eq!(i4(&reopened, &border(&reopened, "C5", 8), "LineStyle"), 1);

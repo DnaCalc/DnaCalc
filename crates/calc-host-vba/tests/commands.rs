@@ -1288,6 +1288,26 @@ fn colors_take_what_they_take_in_excel() {
     assert!(wrong.is_empty() && own.lines().count() == 84, "ours, then Excel's: {wrong:#?}");
 }
 
+/// An index of none or -1 takes the lines of all borders of a range away and changes nothing on one of them; 0 and
+/// automatic draw them where there are none: Excel's 24 answers of 28 December 2026 (16.0.20729).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_index_of_none_takes_the_lines_of_all_borders_together() {
+    let source = include_str!("fixtures/colors/BorderLines.bas")
+        .replace("Workbooks.Add(xlWBATWorksheet)", "ThisWorkbook")
+        .replace("    F = FreeFile: Open ThisWorkbook.Path & \"\\border-lines.tsv\" For Output As #F\n", "")
+        .replace("    Close #F\n    B.Close False\n", "    S.Cells.Clear: S.Range(\"A1\").Value = Out\n")
+        .replace("Print #F, ", "Out = Out & vbLf & ")
+        .replace("F As Integer", "Out As String");
+    let (mut session, owner) = project_with(&source, calc_macro_security::VbaPolicy::Guarded, backends()[0]);
+    let run = owner.run_procedure(&mut session, "Module1.AskBorderLines", &[]);
+    assert_eq!(run.outcome, Outcome::Success(ProcedureResult::Empty), "{run:?}");
+    let Some(calc_host::CellInput::Text(text)) = cell(&session, 1, 1) else { panic!("no answer") };
+    let own = text.text().to_string_lossy();
+    let wrong: Vec<_> = own.trim().lines().zip(include_str!("fixtures/colors/border-lines.tsv").lines()).filter(|(own, excel)| own != excel).collect();
+    assert!(wrong.is_empty() && own.trim().lines().count() == 24, "ours, then Excel's: {wrong:#?}");
+}
+
 /// Microsoft documents inclusive integer bounds and a Double result for WorksheetFunction.RandBetween.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

@@ -110,8 +110,8 @@ fn edge_list(edge: i32) -> Vec<i32> {
     }
 }
 
-/// What a value given to a member of `Border` or `Borders` changes.
-fn border_change(call: &Call<'_>) -> Result<EdgeChange, AutoError> {
+/// What a value given to a member of `Border`, or of `Borders` (edge 0), changes.
+fn border_change(call: &Call<'_>, edge: i32) -> Result<EdgeChange, AutoError> {
     format_arity(call, 1)?;
     let mut change = EdgeChange::default();
     match call.member.name.as_str() {
@@ -121,14 +121,18 @@ fn border_change(call: &Call<'_>) -> Result<EdgeChange, AutoError> {
             change.line = Some(pick(LINES, super::listed_format_arg(OLD, call)?).map_err(|_| unable_to_set("LineStyle"))?);
         }
         "Weight" => change.weight = Some(pick(WEIGHTS, super::listed_format_arg(&[(3, -4138)], call)?)?),
-        // -1 leaves the line as it is; an index of none or -1 gives a line the automatic color and draws none (Excel 16.0.20729).
+        // -1 leaves the line as it is. An index of none or -1 takes all lines of `Borders` away, and changes nothing on one
+        // border (Excel 16.0.20729).
         "Color" => change.color = Some(super::color_arg(call)?).filter(|rgb| *rgb != -1).map(rgb_color),
         "ThemeColor" => change.color = Some(FillColor::Theme(super::theme_color_arg(call)?)),
         "TintAndShade" => change.tint = Some(super::tint_arg(call)?),
         _ => {
             let index = integral_format_arg(call)?;
-            change.drawn_only = matches!(index, NO_LINE | -1);
-            change.color = Some(if change.drawn_only { FillColor::Automatic } else { indexed_color(index)? });
+            match (index, edge) {
+                (NO_LINE | -1, 0) => change.line = Some(EdgeLine::None),
+                (NO_LINE | -1, _) => {}
+                _ => change.color = Some(indexed_color(index)?),
+            }
         }
     }
     Ok(change)
@@ -260,8 +264,8 @@ impl WorkbookAutomation {
     }
 
     fn style_border_put(&self, call: &Call<'_>, index: u32, edge: i32) -> Reply {
-        let change = border_change(call)?;
-        if edge == NO_EDGE {
+        let change = border_change(call, edge)?;
+        if edge == NO_EDGE || change == EdgeChange::default() {
             return Ok(AutoValue::Empty);
         }
         let mut edges = EdgesPatch::default();
@@ -400,12 +404,7 @@ impl WorkbookAutomation {
         let ObjectKey::RangeEdge { edge: index, .. } = target.key else {
             return Err(geometry::type_mismatch());
         };
-        let mut change = border_change(call)?;
-        if index == 0 && change.drawn_only {
-            // All borders of a range together lose their lines by an index of none or -1; one of them keeps its line
-            // (Excel 16.0.20729).
-            change = EdgeChange { line: Some(EdgeLine::None), ..EdgeChange::default() };
-        }
+        let change = border_change(call, index)?;
         if change == EdgeChange::default() {
             // It draws no line where there is none (Excel 16.0.20729).
             return Ok(AutoValue::Empty);
@@ -467,7 +466,6 @@ impl WorkbookAutomation {
             weight: (line != EdgeLine::None).then_some(weight),
             color: (line != EdgeLine::None).then_some(color),
             tint: None,
-            drawn_only: false,
         };
         self.write_edges(target, call, move |area| {
             let mut out = Vec::new();
