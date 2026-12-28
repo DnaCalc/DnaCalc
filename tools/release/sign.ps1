@@ -193,7 +193,7 @@ function Invoke-PayloadPhase($Cert, [string]$Tool) {
         $dir = Join-Path $PackageDir $folder.Name
         foreach ($row in $manifest.($folder.Field)) {
             $path = Join-Path $dir $row.name
-            $isPe = @('.exe', '.dll') -contains [IO.Path]::GetExtension($row.name).ToLowerInvariant()
+            $isPe = @('.exe', '.dll', '.xll') -contains [IO.Path]::GetExtension($row.name).ToLowerInvariant()
             if (Test-Row $row $dir) {
                 if ($isPe -and (Test-SignedByMaker $path $row.name)) { Write-Host "signed by its maker  $path" }
                 elseif ($isPe) { $pe += [pscustomobject]@{ Path = $path; Unsigned = $row.sha256 } }
@@ -253,7 +253,7 @@ function Invoke-MsiPhase($Cert, [string]$Tool) {
         $dir = Join-Path $PackageDir $folder.Name
         foreach ($row in $package.($folder.Field)) {
             if (-not (Test-Row $row $dir)) { throw "$($folder.Name)\$($row.name) differs from package-manifest.json." }
-            $isPe = @('.exe', '.dll') -contains [IO.Path]::GetExtension($row.name).ToLowerInvariant()
+            $isPe = @('.exe', '.dll', '.xll') -contains [IO.Path]::GetExtension($row.name).ToLowerInvariant()
             $path = Join-Path $dir $row.name
             if ($isPe -and -not (Test-SignedBy $path $Cert) -and -not (Test-SignedByMaker $path $row.name)) { throw "$($folder.Name)\$($row.name) is not signed. Run -Phase Payload first." }
         }

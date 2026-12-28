@@ -14,7 +14,7 @@ use page::Page;
 
 #[derive(Clone, Default)]
 struct Done {
-    asked: Rc<RefCell<Vec<&'static str>>>,
+    asked: Rc<RefCell<Vec<String>>>,
     saved: Rc<RefCell<Vec<(String, Vec<u8>)>>>,
 }
 
@@ -27,13 +27,13 @@ fn serve(page: Page, program: bool) -> (Page, Done) {
     let done = Done::default();
     let (asked, chosen, saved) = (done.asked.clone(), done.asked.clone(), done.saved.clone());
     files::serve(page.session, Carrier {
-        program: program.then(|| Rc::new(move |name| {
-            asked.borrow_mut().push(name);
+        program: program.then(|| Rc::new(move |name: &str| {
+            asked.borrow_mut().push(name.to_owned());
             Ok(())
-        }) as Rc<dyn Fn(&'static str) -> Result<(), String>>),
+        }) as Rc<dyn Fn(&str) -> Result<(), String>>),
         read: Rc::new(|_, done| done(Ok(Vec::new()))),
         choose: Rc::new(move || {
-            chosen.borrow_mut().push("choose");
+            chosen.borrow_mut().push("choose".to_owned());
             Ok(())
         }),
         download: Rc::new(move |name, bytes| {
@@ -224,7 +224,7 @@ fn dc_wunvo__alt_f_opens_the_page_and_the_next_letter_runs_an_item() {
     tips(&["f"]);
     assert_eq!(shown(&page)["section"], "info");
     page.press("o", Focus::Stage);
-    assert_eq!((done.asked.take(), shown(&page)), (vec!["choose"], Value::Null));
+    assert_eq!((done.asked.take(), shown(&page)), (vec!["choose".to_owned()], Value::Null));
     tips(&["f", "t"]);
     assert_eq!(shown(&page)["section"], "options");
     assert_eq!(shown(&page)["options"][0], "arrange.open");
@@ -266,7 +266,7 @@ fn dc_c6urd__every_view_saves_and_opens_the_file_page() {
 }
 
 #[test]
-fn alt_f11_asks_the_program_for_the_code_editor_and_a_browser_says_why_not() {
+fn alt_f11_asks_the_program_for_the_code_editor_and_debugging_is_not_for_a_browser() {
     let (page, done) = start(true);
     assert!(page.press("Alt+F11", dna_kit::Focus::Stage));
     assert_eq!(done.asked.take(), ["macros.edit"]);
@@ -274,6 +274,6 @@ fn alt_f11_asks_the_program_for_the_code_editor_and_a_browser_says_why_not() {
     assert!(leptos::prelude::untrack(|| dna_kit::macro_editor::stopped(page.session)));
 
     let (page, done) = start(false);
-    assert!(!run(&page, dna_kit::macro_editor::EDIT));
+    assert!(!run(&page, dna_kit::macro_editor::DEBUG));
     assert!(done.asked.take().is_empty());
 }
