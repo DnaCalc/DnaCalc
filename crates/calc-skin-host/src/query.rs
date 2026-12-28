@@ -1682,6 +1682,14 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                     calc_host::CalcMode::AutomaticExceptTables => calc_skin::CalculationMode::ExceptTables,
                     calc_host::CalcMode::Manual => calc_skin::CalculationMode::Manual,
                 }),
+                iteration: Some({
+                    let settings = host.model().definitions().iteration();
+                    calc_skin::IterationChoice {
+                        enabled: settings.enabled(),
+                        max_iterations: settings.max_iterations(),
+                        max_change_bits: settings.max_change().to_bits(),
+                    }
+                }),
                 processor: Some(processor(state)),
                 excel_version: Some(calc_skin::ExcelVersionFacts {
                     in_use: state.runtime.excel_version().name(),
