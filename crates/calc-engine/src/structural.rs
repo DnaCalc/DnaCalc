@@ -285,9 +285,18 @@ pub fn relocate_formula_among(
     })
 }
 
-/// [`relocate_formula`] for a formula that a sort moves, whose references that name a sheet stay.
-pub fn relocate_formula_sorted(root: &ModelRoot, formula: &FormulaText, from: CellKey, to: CellKey) -> Option<FormulaText> {
-    placed(root, formula, |text, catalog| calc_fml::reference::relocated_sorted(text, from, to, catalog))
+/// [`relocate_formula_among`] for a formula that a sort moves: references that name a sheet stay, and a range that goes
+/// past the edge of the sheet with one end keeps its part on the sheet.
+pub fn relocate_formula_sorted(
+    copies: &mut calc_fml::reference::Relocator,
+    root: &ModelRoot,
+    formula: &FormulaText,
+    from: CellKey,
+    to: CellKey,
+) -> Option<FormulaText> {
+    placed(root, formula, |text, catalog| {
+        copies.relocated(text, from, to, || calc_fml::reference::relocated_sorted(text, from, to, catalog))
+    })
 }
 
 /// [`relocate_formula`] for a copy of the cells `source` that is pasted with rows and columns exchanged.
