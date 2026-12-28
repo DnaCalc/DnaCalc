@@ -320,7 +320,25 @@ and −8,221.964. With the other terms fixed each of the six
 coefficients has probes rejecting both one-step neighbours.
 Nine fresh pairs (7841 and 7842) with their neighbours, reflections
 and swaps gave 16 differences on 216 inputs before and 0 after
-across the four rounding modes. See also atlas seed 7800 in
+across the four rounding modes.
+
+The last six cases in `intel_fpatan_direct_inner_sums` show why
+one odd term cannot compensate for a change in the other.
+Fix c4 at the even result. For each c3 choice, vary c5 through
+the transition in each of two processor answers. These are
+inclusive integer limits on the changes in magnitude.
+
+| Change to c3 | Minimum change to c5 | Maximum change to c5 |
+|---:|---:|---:|
+| −20 | −450,388 | −1,067,323 |
+| −19 | −1,277,219 | −1,277,219 |
+| −18 | −1,486,193 | −2,100,489 |
+
+Only the middle pair overlaps. The two coefficients have the
+same exponent. For one step in c3 the threshold of c5 moves
+by about 1/v steps in the other direction. The incompatible
+bounds move further apart at more distant choices because
+the two probes have different v. See also atlas seed 7800 in
 [HARNESS.md](HARNESS.md).
 
 ### Intel F2XM1 small inner sums (2026-12-27)

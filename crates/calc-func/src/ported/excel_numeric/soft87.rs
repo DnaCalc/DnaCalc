@@ -4261,6 +4261,14 @@ mod tests {
             (0x3ffa_fc08_ebe3_8c9d_8e06, 0x3fff_bb36_84b4_28f2_1efb, 0x173f, 0x3ffa_ac37_d10f_a4fe_a25b),
             (0x3ffa_d1ae_151b_3bb1_abf4, 0x3fff_8fd9_a5d6_889b_b4bb, 0x173f, 0x3ffa_ba72_8ca0_4747_bc06),
             (0x3ffb_8ff4_4530_3e55_ffda, 0x3fff_cafb_f227_3684_39b8, 0x173f, 0x3ffa_b56f_05f8_6b77_97f6),
+            // Joint c3 and c5 bounds. Each pair supplies a lower and upper
+            // limit on c5 at a proposed c3 change of −20, −19 or −18.
+            (0x3ffa_e3ae_0565_893f_377c, 0x3fff_d6a0_ba4c_3ecd_1fa8, 0x173f, 0x3ffa_87bb_f59a_2429_5628),
+            (0x3ffa_dc01_f935_2bde_e0ab, 0x3fff_9328_6e8c_b1a0_fe6a, 0x173f, 0x3ffa_bf3a_07c4_974c_a376),
+            (0x3ffb_ae18_e13d_e152_b724, 0x3fff_fce4_4450_39ca_8970, 0x173f, 0x3ffa_b020_df6b_3009_d998),
+            (0x3ffb_921b_7917_759f_6a82, 0x3fff_c510_b726_6fca_07d2, 0x1b3f, 0x3ffa_bdaa_b0c0_a0f8_465c),
+            (0x3ffa_cb37_8ce5_bdd3_3aa9, 0x3fff_87c7_5410_54cf_a272, 0x1b3f, 0x3ffa_bf6f_74f4_3538_5503),
+            (0x3ffa_ea9f_b8b0_7cd3_fe7d, 0x3fff_dec7_b97f_51b8_1cb5, 0x173f, 0x3ffa_86c1_9aba_7306_dd1e),
         ] {
             assert_eq!(intel::ext_fpatan(&value(y), &value(x), cw), value(expected), "{y:x} {x:x} {cw:x}");
         }
