@@ -1,0 +1,37 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gc-footprint-near",
+  "shape": [
+    "footprint"
+  ],
+  "source": {
+    "author": "gridcraft issue tracker",
+    "url": "https://github.com/storytold/gridcraft/issues/3401",
+    "section": "gridcraft #3401",
+    "statement": "GridCraft reports different child values after an incremental calculation and a full calculation when a range spills over part of itself."
+  },
+  "description": "Test a three by five range, second row. Change the first source cell from number to text, rebuild, then remove the overlap.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 11
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!B2","=A1:C5"],
+    ["set","Grid!A1",23],
+    ["set","Grid!A1","edit"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"],
+    ["set","Grid!A1",11],
+    ["formula","Grid!B2","=J1:K2"],
+    ["set","Grid!J1",17],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

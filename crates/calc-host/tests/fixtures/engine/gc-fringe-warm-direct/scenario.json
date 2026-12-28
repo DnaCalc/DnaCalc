@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gc-fringe-warm-direct",
+  "shape": [
+    "fringe"
+  ],
+  "source": {
+    "author": "gridcraft issue tracker",
+    "url": "https://github.com/storytold/gridcraft/issues/3401",
+    "section": "gridcraft #3401",
+    "statement": "A GridCraft example has an output child inside the source rectangle. The value seen after an edit differs from the one after full calculation."
+  },
+  "description": "Start with a populated spill, switch to a source containing its anchor via formula replacement, then switch back twice.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 11,
+          "G1": 0,
+          "J1": 7,
+          "K2": 13,
+          "H1": "=IFERROR(ROWS(B3#),-1)",
+          "H2": "=C4",
+          "H3": "=B3"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!B3","=J1:L5"],
+    ["formula","Grid!B3","=A1:C5"],
+    ["set","Grid!A1",19],
+    ["calculate"],
+    ["calculate-rebuild"],
+    ["formula","Grid!B3","=J1:L5"],
+    ["set","Grid!J1",5],
+    ["formula","Grid!B3","=A1:C5"],
+    ["formula","Grid!B3","=J1:L5"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
