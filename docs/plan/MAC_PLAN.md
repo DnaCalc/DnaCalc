@@ -225,7 +225,7 @@ say Linux today:
 | What | Where | What to do |
 |---|---|---|
 | `Declare` into native libraries | `crates/calc-vba/src/runtime/spreadsheet.rs`, the three `target_os = "linux"` | Allow the Mac; `foo.dll` in a workbook looks for `libfoo.dylib` |
-| Add-ins in C, built for the Mac | `crates/calc-xll-host/src/sys/unix.rs`; the `cfg`s in `apps/dnacalc/src/{application_addins,lib,mounts,cells}.rs` | The Mac has no `dl_iterate_phdr`: list loaded libraries with `_dyld_image_count` and `_dyld_get_image_name`, stack limits with `pthread_get_stackaddr_np`. *`unix.rs` is done, and its tests pass on a Mac. `dnacalc` still refuses these add-ins on a Mac* |
+| Add-ins in C, built for the Mac | `crates/calc-xll-host/src/sys/unix.rs`; the `cfg`s in `apps/dnacalc/src/{application_addins,lib,mounts,cells}.rs` | The Mac has no `dl_iterate_phdr`: list loaded libraries with `_dyld_image_count` and `_dyld_get_image_name`, stack limits with `pthread_get_stackaddr_np`. *Done: the application and `dnacalc` load them* |
 | COM objects inside the process | `crates/calc-com-host/src/sysv.rs` (Intel's calling convention only) | Write the ARM one, or leave it refused; no add-in needs it yet |
 | VBA's compiler to machine code (JIT) | `calcvba-jit/src/native.rs` in the CalcVBA repository: three places take "System V" to mean "not Windows" | Apple's ARM convention is neither. On ARM, DNA Calc uses the interpreter, so this is only about speed. The memory must come from `mmap` with `MAP_JIT` in a signed program |
 | Office Add-ins, and all add-in managing | A thread of its own works on this for Linux | Take over what it did; Linux and Mac follow one rule |
