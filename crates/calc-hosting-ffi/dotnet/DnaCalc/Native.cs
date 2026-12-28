@@ -31,7 +31,7 @@ static unsafe partial class Native
 {
     const string Lib = "dnacalc";
 
-    // The largest of the three libraries that is installed; DNACALC_LIBRARY names another.
+    // The package's own library, or the largest of the three that is installed; DNACALC_LIBRARY names another.
     static Native() => NativeLibrary.SetDllImportResolver(typeof(Native).Assembly, (name, assembly, path) =>
     {
         if (name != Lib) return 0;
@@ -41,9 +41,15 @@ static unsafe partial class Native
         // Not RuntimeInformation.RuntimeIdentifier: the .NET of a Linux distribution says ubuntu.24.04-x64, not linux-x64.
         string system = (OperatingSystem.IsWindows() ? "win-" : "linux-") + RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
         string beside = Path.Combine(Path.GetDirectoryName(assembly.Location) ?? "", "runtimes", system, "native");
-        foreach (string one in new[] { "dnacalc", "dnacalc_formulas", "dnacalc_functions" })
-            if (NativeLibrary.TryLoad(one, assembly, path, out nint library)
-                || NativeLibrary.TryLoad(Path.Combine(beside, OperatingSystem.IsWindows() ? one + ".dll" : $"lib{one}.so"), out library)) return library;
+        // The package's copy is dnacalc_native, because Windows takes dnacalc.dll and this assembly, DnaCalc.dll, for one name. The others
+        // are the C library where somebody installed it. Only a file with our functions counts, so this assembly is never taken for it.
+        foreach (string one in new[] { "dnacalc_native", "dnacalc", "dnacalc_formulas", "dnacalc_functions" })
+            foreach (string place in new[] { one, Path.Combine(beside, OperatingSystem.IsWindows() ? one + ".dll" : $"lib{one}.so") })
+                if (NativeLibrary.TryLoad(place, assembly, path, out nint library))
+                {
+                    if (NativeLibrary.TryGetExport(library, "dna_engine_new", out _)) return library;
+                    NativeLibrary.Free(library);
+                }
         return 0;
     });
 
