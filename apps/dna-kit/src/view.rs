@@ -276,6 +276,11 @@ pub struct ViewLayout {
     pub own_entry: bool,
 }
 
+/// Set while a view that shows worksheets in some of its places shows one where everything is typed in place, as
+/// [`ViewLayout::own_entry`] says for a whole view.
+#[derive(Clone, Copy, Default)]
+pub struct OwnEntry(pub RwSignal<bool>);
+
 /// The layout of a view as the session holds it, the same for a compiled view and an installed document.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Layout {

@@ -3431,6 +3431,7 @@ impl HostSession {
                     | CellEdit::SetName { .. }
                     | CellEdit::RestoreNames(_)
                     | CellEdit::AxisFormat(_)
+                    | CellEdit::SetIteration(_)
                     | CellEdit::DefaultRowHeight { .. }
                     | CellEdit::RowsHiddenByDefault { .. }
                     | CellEdit::DefaultColumnWidth { .. }
@@ -3454,7 +3455,7 @@ impl HostSession {
             )
         }) {
             return Err(IntentError::Workbook(
-                "Preview supports worksheet insertion, rename, moves, deletion and visibility, rows and columns, cell contents, worksheet properties, page setup, PivotTable caches and view-part edits".into(),
+                "Preview supports worksheet insertion, rename, moves, deletion and visibility, rows and columns, cell contents, iterative calculation, worksheet properties, page setup, PivotTable caches and view-part edits".into(),
             ));
         }
         let edits = self.authored_edits(edits.to_vec());
