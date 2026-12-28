@@ -50,6 +50,7 @@
 //! separator, narrow NBSP and ideographic space outside a profile's numeric grammar. A valid
 //! number using such a profile separator remains refused as those forms are unmeasured.
 
+use calc_value::SameBits as _;
 use crate::locale::{DateComponentOrder, DateSystem, FormatProfile, LocaleId};
 use crate::ported::date_kernels::{OFFSET_1904, days_in_month, ymd_1900};
 
@@ -912,7 +913,7 @@ impl Clock {
 /// A seconds fraction rounded half up to milliseconds, in seconds. Excel 20625 saturates to an unsigned word, then
 /// reads the low signed short.
 fn milliseconds(digits: f64, places: usize) -> Option<f64> {
-    let divisor = 10_f64.powi(places.saturating_sub(3) as i32);
+    let divisor = 10_f64.whole_power(places.saturating_sub(3) as i32);
     let field = (digits / divisor).round() as u32 as i16;
     (field >= 0).then(|| f64::from(field) / 10_i64.pow(places.min(3) as u32) as f64)
 }

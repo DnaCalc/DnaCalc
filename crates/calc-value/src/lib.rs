@@ -65,6 +65,7 @@ mod grid;
 mod id;
 mod name_case;
 mod numeric;
+mod same_bits;
 mod value;
 
 /// Whether `left` and `right` are the same table, column or other workbook identifier:
@@ -106,6 +107,7 @@ pub use id::{
     IdAllocator, IdError, NameId, NameKey, NameScope, NodeId, SheetId, TableId, WorkbookId,
 };
 pub use numeric::{NumericMode, NumericTargetId, ProcessorModel};
+pub use same_bits::SameBits;
 pub use value::{
     ArrayShape, CalcArray, CalcValue, CallableArityShape, CallableValue, CoreRef, CoreValue,
     CubeValue, EXCEL_TEXT_MAX_UTF16_CODE_UNITS, ExcelText, ImageFormat, ImageValue,

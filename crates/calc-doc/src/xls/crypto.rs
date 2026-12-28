@@ -48,7 +48,7 @@ pub(crate) fn md5(data: &[u8]) -> [u8; 16] {
         21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
     ];
     let constants: Vec<u32> = (0..64)
-        .map(|i| ((i as f64 + 1.0).sin().abs() * 4_294_967_296.0) as u32)
+        .map(|i| (libm::sin(i as f64 + 1.0).abs() * 4_294_967_296.0) as u32)
         .collect();
     let mut state: [u32; 4] = [0x6745_2301, 0xEFCD_AB89, 0x98BA_DCFE, 0x1032_5476];
     let mut message = data.to_vec();

@@ -7066,7 +7066,7 @@ fn next_pass(state: &EngineState, work: &mut RecalcWork) -> bool {
                 change_between(before, after)
             }
         })
-        .reduce(f64::max);
+        .reduce(calc_value::SameBits::larger);
     if work.passes >= work.iteration.max_iterations()
         || change.is_none_or(|change| change < work.iteration.max_change())
     {

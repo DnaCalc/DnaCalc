@@ -138,8 +138,8 @@ pub(super) fn shadow_fact(member: &str, shadow: Option<&ShapeShadow>) -> AutoVal
         "Visible" => tri(shadow.is_some()),
         // msoShadowMixed: none of the old numbered ones.
         "Type" => AutoValue::I4(-2),
-        "OffsetX" => AutoValue::R4((distance * angle.cos()) as f32),
-        "OffsetY" => AutoValue::R4((distance * angle.sin()) as f32),
+        "OffsetX" => AutoValue::R4((distance * libm::cos(angle)) as f32),
+        "OffsetY" => AutoValue::R4((distance * libm::sin(angle)) as f32),
         "Blur" => AutoValue::R4((held.blur as f64 / EMU) as f32),
         "Size" => AutoValue::R4((held.scale.0 as f64 / 1000.0) as f32),
         "Transparency" => AutoValue::R4(shadow.map_or(super::shape_styles::UNSET, |shadow| transparency(&shadow.colour) as f32)),
@@ -166,10 +166,10 @@ pub(super) fn changed_shadow(call: &Call<'_>, held: Option<ShapeShadow>) -> Resu
     match name {
         "OffsetX" | "OffsetY" => {
             let angle = (shadow.direction as f64 / 60_000.0).to_radians();
-            let (mut x, mut y) = (shadow.distance as f64 * angle.cos(), shadow.distance as f64 * angle.sin());
+            let (mut x, mut y) = (shadow.distance as f64 * libm::cos(angle), shadow.distance as f64 * libm::sin(angle));
             *(if name == "OffsetX" { &mut x } else { &mut y }) = value * EMU;
-            shadow.distance = x.hypot(y).round() as i64;
-            shadow.direction = (y.atan2(x).to_degrees() * 60_000.0).round().rem_euclid(21_600_000.0) as i64;
+            shadow.distance = libm::hypot(x, y).round() as i64;
+            shadow.direction = (libm::atan2(y, x).to_degrees() * 60_000.0).round().rem_euclid(21_600_000.0) as i64;
         }
         "Blur" if (0.0..=100.0).contains(&value) => shadow.blur = (value * EMU).round() as i64,
         "Size" if (0.0..=200.0).contains(&value) => shadow.scale = ((value * 1000.0).round() as i64, (value * 1000.0).round() as i64),

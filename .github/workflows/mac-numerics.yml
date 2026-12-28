@@ -27,10 +27,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: [macos-26, macos-26-intel, ubuntu-24.04, ubuntu-24.04-arm, windows-2025, windows-11-arm]
-        include:
-          # Another version of macOS has another mathematics library.
-          - system: ${{ inputs.part == 'probe' && 'macos-15' || 'ubuntu-22.04' }}
+        # Two versions of macOS on M processors: their mathematics libraries may differ, and GitHub gives a job up when no
+        # machine of its kind is free within 15 minutes.
+        system: [macos-26, macos-15, macos-26-intel, ubuntu-24.04, ubuntu-24.04-arm, windows-2025, windows-11-arm]
     runs-on: ${{ matrix.system }}
     timeout-minutes: 180
     steps:
@@ -50,7 +49,7 @@ jobs:
   rosetta:
     if: contains(fromJSON('["tests", "hunt"]'), inputs.part)
     name: ${{ inputs.part }} under Rosetta
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 350
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -89,7 +88,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: [macos-26, macos-26-intel, ubuntu-24.04, ubuntu-24.04-arm, windows-2025, windows-11-arm]
+        # Two versions of macOS on M processors: their mathematics libraries may differ, and GitHub gives a job up when no
+        # machine of its kind is free within 15 minutes.
+        system: [macos-26, macos-15, macos-26-intel, ubuntu-24.04, ubuntu-24.04-arm, windows-2025, windows-11-arm]
     runs-on: ${{ matrix.system }}
     timeout-minutes: 240
     steps:

@@ -14,6 +14,8 @@
 //! month starts for 1966, 1985, 2023, 2033 and 2049. Both tables repeat outside their years, the
 //! Hebrew one every 654 years and the lunisolar ones every 91.
 
+use calc_value::SameBits as _;
+
 /// The Rata Die of the Gregorian date (day 1 is 1 January of year 1).
 fn gregorian_leap_year(year: i64) -> bool {
     year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
@@ -160,12 +162,13 @@ const PERSIAN_EPOCH: i64 = 226_896;
 const J2000: f64 = 730_120.5;
 const IRAN_STANDARD_MERIDIAN: f64 = 52.5;
 
+// Not the system's functions: at a new year close to noon their last bits could move a date.
 fn sin_degrees(x: f64) -> f64 {
-    x.to_radians().sin()
+    libm::sin(x.to_radians())
 }
 
 fn cos_degrees(x: f64) -> f64 {
-    x.to_radians().cos()
+    libm::cos(x.to_radians())
 }
 
 fn poly(x: f64, coefficients: &[f64]) -> f64 {
@@ -230,13 +233,13 @@ fn equation_of_time(moment: f64) -> f64 {
     let anomaly = poly(c, &[357.52910, 35_999.05030, -0.0001559, -0.00000048]);
     let eccentricity = poly(c, &[0.016708617, -0.000042037, -0.0000001236]);
     let obliquity = 23.0 + 26.0 / 60.0 + 21.448 / 3_600.0 + poly(c, &[0.0, -46.8150 / 3_600.0, -0.00059 / 3_600.0, 0.001813 / 3_600.0]);
-    let y = (obliquity / 2.0).to_radians().tan().powi(2);
+    let y = libm::tan((obliquity / 2.0).to_radians()).whole_power(2);
     let equation = (y * sin_degrees(2.0 * longitude) - 2.0 * eccentricity * sin_degrees(anomaly)
         + 4.0 * eccentricity * y * sin_degrees(anomaly) * cos_degrees(2.0 * longitude)
         - 0.5 * y * y * sin_degrees(4.0 * longitude)
         - 1.25 * eccentricity * eccentricity * sin_degrees(2.0 * anomaly))
         / std::f64::consts::TAU;
-    equation.signum() * equation.abs().min(0.5)
+    equation.signum() * equation.abs().smaller(0.5)
 }
 
 /// Apparent noon of a day at the meridian of Iran Standard Time, as a universal moment.
@@ -251,7 +254,7 @@ fn persian_new_year_on_or_before(fixed: i64) -> i64 {
     let rate = MEAN_TROPICAL_YEAR / 360.0;
     let tau = noon - rate * solar_longitude(noon);
     let delta = (solar_longitude(tau) + 180.0).rem_euclid(360.0) - 180.0;
-    let mut day = noon.min(tau - rate * delta).floor() as i64 - 1;
+    let mut day = noon.smaller(tau - rate * delta).floor() as i64 - 1;
     while solar_longitude(persian_noon(day)) > 2.0 {
         day += 1;
     }

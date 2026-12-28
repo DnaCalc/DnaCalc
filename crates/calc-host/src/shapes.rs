@@ -1254,7 +1254,7 @@ fn site_point(shape: &Shape, rect: (f64, f64, f64, f64), site: u32) -> Option<(f
     let (l, t, w, h) = rect;
     let (cx, cy) = (l + w / 2.0, t + h / 2.0);
     let (x, y) = (l + fx * w - cx, t + fy * h - cy);
-    let (sin, cos) = (shape.rotation as f64 / 60_000.0).to_radians().sin_cos();
+    let (sin, cos) = libm::sincos((shape.rotation as f64 / 60_000.0).to_radians());
     Some((cx + x * cos - y * sin, cy + x * sin + y * cos))
 }
 
@@ -1324,7 +1324,7 @@ fn reroute_connectors(
 
 /// `v` turned clockwise (on the page, y down) by `rotation` 60,000ths of a degree.
 fn turned(v: (f64, f64), rotation: i64) -> (f64, f64) {
-    let (sin, cos) = (rotation as f64 / 60_000.0).to_radians().sin_cos();
+    let (sin, cos) = libm::sincos((rotation as f64 / 60_000.0).to_radians());
     (v.0 * cos - v.1 * sin, v.0 * sin + v.1 * cos)
 }
 
@@ -2476,7 +2476,7 @@ pub(crate) fn changed(
             let mut best: Option<(f64, ShapeConnection, ShapeConnection)> = None;
             for (one, start) in &from {
                 for (other, end) in &to {
-                    let far = (start.0 - end.0).hypot(start.1 - end.1);
+                    let far = libm::hypot(start.0 - end.0, start.1 - end.1);
                     if best.as_ref().is_none_or(|(least, ..)| far < least - 1e-6) {
                         best = Some((far, *one, *other));
                     }

@@ -433,7 +433,7 @@ impl WorkbookAutomation {
         let ReportItem::ShapeLook(id, _) = item else { return Err(geometry::type_mismatch()) };
         let AutoValue::Object(shape) = report(workbook, sheet, "Shape", ReportItem::Shape(id)) else { return Err(busy()) };
         let side = |name: &str| self.invoke_named(&shape, name, InvokeKind::Get, &[]).and_then(|value| number(&value));
-        let (sin, cos) = side("Rotation")?.to_radians().sin_cos();
+        let (sin, cos) = libm::sincos(side("Rotation")?.to_radians());
         let middle = (side("Left")? + side("Width")? / 2.0, side("Top")? + side("Height")? / 2.0);
         let (x, y) = (at.0 - middle.0, at.1 - middle.1);
         Ok((middle.0 + x * cos - y * sin, middle.1 + x * sin + y * cos))

@@ -1,6 +1,7 @@
 //! The complex-number engineering functions' arithmetic, parsing and text rendering, ported from
 //! OxFunc functions/complex_family.rs; the argument reading lives in the engineering family.
 
+use calc_value::SameBits as _;
 use crate::ported::excel_numeric::{
     excel_sqrt_staged, excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_recip, excel_x87_sub,
 };
@@ -161,8 +162,8 @@ impl ParsedComplex {
         if im == 0.0 || re == 0.0 {
             return if im == 0.0 { re } else { im };
         }
-        let large = re.max(im);
-        let ratio = excel_x87_div(re.min(im), large);
+        let large = re.larger(im);
+        let ratio = excel_x87_div(re.smaller(im), large);
         let root = excel_sqrt_staged(excel_x87_add(1.0, excel_x87_mul(ratio, ratio)));
         excel_x87_mul(large, root)
     }

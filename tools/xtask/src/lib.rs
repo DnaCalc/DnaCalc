@@ -16,4 +16,6 @@ pub mod prune;
 pub mod refusal_owners;
 pub mod rust_source;
 pub mod systems;
+#[cfg(test)]
+mod system_mathematics;
 pub mod test_output;

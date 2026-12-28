@@ -10,6 +10,7 @@
 //! - `machine-probe excel-for-mac FILE`: which ways to calculate ASIN, ACOS and ACOTH with this system's library give the
 //!   answers of Excel for Mac (`tools/mac-batch/excel-for-mac.tsv`).
 
+use calc_value::SameBits as _;
 use calc_func::value::{CalcValue, NumericMode};
 use calc_func::{EvalServices, FunctionCallScratch, Notation, PreparedArguments, Processor};
 use std::hint::black_box;
@@ -178,10 +179,11 @@ fn exact(show: Option<&str>) -> u64 {
         block.end();
     }
 
-    // Rust leaves the last bits of `powi` open; on Windows it is the C library's `pow`.
+    // `f64::powi` leaves the last bits open, on Windows it is the C library's `pow`; `f64::max` leaves the sign of a zero
+    // open. `SameBits` answers for both.
     for base in [2.0f64, 10.0, 100.0, 1000.0] {
-        let mut exactly = Block::new(format!("powi {base}, where the power is exact"), show);
-        let mut others = Block::new(format!("powi {base}, elsewhere"), show);
+        let mut exactly = Block::new(format!("whole powers of {base}, where the power is exact"), show);
+        let mut others = Block::new(format!("whole powers of {base}, elsewhere"), show);
         for n in -400..=400 {
             let whole = match base as i64 {
                 2 => (-1022..=1023).contains(&n),
@@ -189,33 +191,32 @@ fn exact(show: Option<&str>) -> u64 {
                 100 => (0..=11).contains(&n),
                 _ => (0..=7).contains(&n),
             };
-            let one = black_box(base).powi(black_box(n));
+            let one = black_box(base).whole_power(black_box(n));
             if whole {
                 let digits = if base == 2.0 { libm::scalbn(1.0, n) } else { format!("1e{}", n * base.log10().round() as i32).parse().unwrap() };
-                agree("powi", &[base, f64::from(n)], one, digits, &mut wrong);
+                agree("whole_power", &[base, f64::from(n)], one, digits, &mut wrong);
             }
             if whole { &mut exactly } else { &mut others }.number(one, || format!("{base} {n}"));
         }
         exactly.end();
         others.end();
     }
-    let mut squares = Block::new("powi 2 and 3", show);
+    let mut squares = Block::new("squares and cubes", show);
     for _ in 0..EXACT / 4 {
         let x = r.signed(-300, 300);
-        squares.number(black_box(x).powi(black_box(2)), || hex(&[x]));
-        squares.number(black_box(x).powi(black_box(3)), || hex(&[x]));
+        squares.number(black_box(x).whole_power(black_box(2)), || hex(&[x]));
+        squares.number(black_box(x).whole_power(black_box(3)), || hex(&[x]));
     }
     squares.end();
 
-    // IEEE 754 lets a processor choose which zero is the smaller.
     let zeros = Block::new("the smaller and larger of 0 and -0", show);
     let (plus, minus) = (black_box(0.0f64), black_box(-0.0f64));
     let mut zeros = zeros;
     for (a, b) in [(plus, minus), (minus, plus)] {
-        zeros.number(a.max(b), || format!("max {a:?} {b:?}"));
-        zeros.number(a.min(b), || format!("min {a:?} {b:?}"));
-        zeros.number(a.clamp(b, b), || format!("clamp {a:?} {b:?}"));
-        zeros.number([a, b].into_iter().fold(a, f64::max), || format!("fold max {a:?} {b:?}"));
+        zeros.number(a.larger(b), || format!("max {a:?} {b:?}"));
+        zeros.number(a.smaller(b), || format!("min {a:?} {b:?}"));
+        zeros.number(a.larger(b).smaller(b), || format!("between {a:?} {b:?}"));
+        zeros.number([a, b].into_iter().fold(a, f64::larger), || format!("fold max {a:?} {b:?}"));
     }
     zeros.end();
 

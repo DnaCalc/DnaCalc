@@ -60,13 +60,16 @@ probe)
   exit $failed
   ;;
 tests)
-  # On Rosetta with the AMD model: its own x87 is neither Intel's nor AMD's.
+  # Under Rosetta with the AMD model, and without the three tests that hold the machine's own x87 against Intel's and
+  # AMD's: Rosetta calls itself an Intel processor and answers the four open instructions its own way.
   arguments=()
+  skipped=()
   if [[ ${2:-} == rosetta ]]; then
     with_rosetta
     arguments=(--target $rosetta --features calc-func/x87-amd)
+    skipped=(-- --skip models_against_this_processor --skip exp_and_ln_against_live_excel)
   fi
-  cargo test -p calc-value -p calc-func --profile fuzz --no-fail-fast ${arguments[@]+"${arguments[@]}"} 2>&1 | tee "$out/tests.txt"
+  cargo test -p calc-value -p calc-func --profile fuzz --no-fail-fast ${arguments[@]+"${arguments[@]}"} ${skipped[@]+"${skipped[@]}"} 2>&1 | tee "$out/tests.txt"
   ;;
 vba)
   git clone --depth 1 https://github.com/DnaCalc/CalcVBA.git target/CalcVBA

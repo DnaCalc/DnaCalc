@@ -39,6 +39,7 @@ mod thai_letters;
 mod um_al_qura;
 mod windows_months;
 
+use calc_value::SameBits as _;
 use self::numerals::NumberingStyle;
 use crate::decimal::{Direction, ExactDecimal};
 use crate::locale::{
@@ -834,9 +835,9 @@ fn resolve_commas(items: &mut Vec<Item>, group: &str) -> Result<CommaLayout, Fai
 
 fn scaled_magnitude(value: f64, items: &[Item], scale_groups: i32) -> f64 {
     let percents = items.iter().filter(|item| **item == Item::Percent).count() as i32;
-    let magnitude = value.abs() * 100f64.powi(percents);
+    let magnitude = value.abs() * 100f64.whole_power(percents);
     if scale_groups > 0 {
-        magnitude / 1000f64.powi(scale_groups)
+        magnitude / 1000f64.whole_power(scale_groups)
     } else {
         magnitude
     }
@@ -2114,7 +2115,7 @@ impl FractionLayout {
             let factor = format!("1e{shift}").parse::<f64>().expect("a bounded decimal power");
             value.abs() * factor
         } else {
-            value.abs() * 100f64.powi(self.percents)
+            value.abs() * 100f64.whole_power(self.percents)
         };
         let x = if x.is_finite() { x } else { 0.0 };
         let mixed = !self.integer.is_empty();

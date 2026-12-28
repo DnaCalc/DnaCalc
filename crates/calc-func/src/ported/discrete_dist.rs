@@ -34,6 +34,7 @@
 //! - The zero-success mass: EXP of the stored `n ln(1 - p)`, with Excel's internal logarithm of
 //!   `1 + u` (`excel_log1p_times`), all 11,901 rows of the bank.
 
+use calc_value::SameBits as _;
 use crate::ported::excel_numeric::{
     excel_deviance_series, excel_exp, excel_exp_compensated, excel_exp_running,
     excel_expm1_spilled, excel_log, excel_log1p_times, excel_sqrt_staged,
@@ -83,7 +84,7 @@ pub(crate) fn stirling_error(n: f64) -> f64 {
     if n == n.floor() && n < 7.0 {
         return STIRLING_ERROR[n as usize];
     }
-    let steps = (6.0 - n.floor()).max(0.0);
+    let steps = (6.0 - n.floor()).larger(0.0);
     excel_stirling_recurrence(n, steps)
 }
 
@@ -671,7 +672,7 @@ fn hypergeom_mass(s: f64, n: f64, k: f64, big_n: f64) -> f64 {
         };
     }
     let flush = |v: f64| if v.is_subnormal() { 0.0 } else { v };
-    let mut p = excel_x87_div(s.max(n - s), big_n);
+    let mut p = excel_x87_div(s.larger(n - s), big_n);
     let mut q = excel_x87_sub(1.0, p);
     let mut c = flush(binom_mass(n, big_n, p, q));
     if c == 0.0 {
@@ -701,7 +702,7 @@ fn hypergeom_cumulative(s: f64, n: f64, k: f64, big_n: f64) -> f64 {
 /// Step down from the anchor mass and accumulate relative weights apart from
 /// the unit weight of that mass, then scale the sum (dc-j9k.626).
 fn hypergeom_lower_tail(s: f64, n: f64, k: f64, big_n: f64) -> f64 {
-    let lo = (n + k - big_n).max(0.0);
+    let lo = (n + k - big_n).larger(0.0);
     if s < lo {
         return 0.0;
     }
@@ -725,7 +726,7 @@ fn hypergeom_lower_tail(s: f64, n: f64, k: f64, big_n: f64) -> f64 {
         }
         i -= 1.0;
     }
-    excel_x87_mul(mass, excel_x87_add(1.0, st)).min(1.0)
+    excel_x87_mul(mass, excel_x87_add(1.0, st)).smaller(1.0)
 }
 
 /// `HYPGEOM.DIST(sample_s, number_sample, population_s, number_pop, cumulative)`.
@@ -760,7 +761,7 @@ pub fn hypergeom_dist_kernel(
     // 0: the cumulative is then its one mass, which Excel 16.0.20527 gives as 0.9999999999999999
     // for (0,1,0,2) and (0,12,0,13), like the mass (and 1 for (0,5,0,10) and (0,7,0,13), whose
     // mass is 1). Beyond that count it is 1 for every probe: (1,1,0,2), (5,1,0,2), (3,2,1,5).
-    if s > n.min(k) {
+    if s > n.smaller(k) {
         return Ok(1.0);
     }
     finite(hypergeom_cumulative(s, n, k, big_n))

@@ -205,7 +205,7 @@ impl WorkbookAutomation {
             _ => return Err(failed()),
         };
         let angle = start + turn * sweep;
-        let place = if along == 1 { x + reach * angle.sin() } else { y - reach * angle.cos() };
+        let place = if along == 1 { x + reach * libm::sin(angle) } else { y - reach * libm::cos(angle) };
         Ok(AutoValue::R8((place * PIXEL * 1e6).round() / 1e6))
     }
 
