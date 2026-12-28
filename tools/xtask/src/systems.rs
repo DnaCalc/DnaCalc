@@ -170,13 +170,15 @@ fn alone(test: &Failure, packages: &BTreeSet<String>) -> Result<Command, String>
 const EMULATED: &str = "windows-arm64-as-x64";
 /// Tests that hold our copies of a processor or of Windows' C runtime against the machine's own. That machine imitates an Intel one
 /// with 53 bits in its x87 and has another runtime, so they say nothing there (tools/mac-numerics/run.sh leaves out the same).
-const OF_THE_MACHINE: [&str; 11] = [
+const OF_THE_MACHINE: [&str; 13] = [
     "soft87::hardware", "excel_numeric::x87::tests", "software_x87_arithmetic_matches_the_x87_hardware",
     "chains_on_the_hardware_backend_equal_the_x87_assembly", "software_chains_against_the_hardware",
     "gamma_seed_agrees_on_hardware_and_software_x87", "extended_bands_equal_on_the_software_x87",
     "hybrid_backends_give_the_soft_backends_bits", "the_windows_runtime",
     // They name the processor that calculates, which is the software one there.
     "engines_name_their_platform_class", "this_process_names_its_backend_and_host",
+    // Their stand-in for Excel starts too slowly there for the time they give it.
+    "infra_m1_2__untrusted_workbook", "a_timeout_before_the_excel_pid_lists_new_excel_processes",
 ];
 
 fn tests(args: &[String]) -> Result<bool, String> {
