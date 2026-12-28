@@ -1,0 +1,398 @@
+Interior.Pattern = Integer 1	done now Long 1
+Interior.Pattern = Integer 0	done now Long -4142
+Interior.Pattern = Integer 2	done now Long -4125
+Interior.Pattern = Integer 3	done now Long -4126
+Interior.Pattern = Integer 4	done now Long -4124
+Interior.Pattern = Integer 5	done now Long -4128
+Interior.Pattern = Integer 6	done now Long -4166
+Interior.Pattern = Integer 7	done now Long -4121
+Interior.Pattern = Integer 8	done now Long -4162
+Interior.Pattern = Integer 9	done now Long 9
+Interior.Pattern = Integer 10	done now Long 10
+Interior.Pattern = Integer 11	done now Long 11
+Interior.Pattern = Integer 12	done now Long 12
+Interior.Pattern = Integer 13	done now Long 13
+Interior.Pattern = Integer 14	done now Long 14
+Interior.Pattern = Integer 15	done now Long 15
+Interior.Pattern = Integer 16	done now Long 16
+Interior.Pattern = Integer 17	done now Long 17
+Interior.Pattern = Integer 18	done now Long 18
+Interior.Pattern = Integer 19	error 9 Subscript out of range now Long 18
+Interior.Pattern = Integer 20	error 9 Subscript out of range now Long 18
+Interior.Pattern = Integer -4142	done now Long -4142
+Interior.Pattern = Integer -4105	done now Long 1
+Interior.Pattern = Integer -4124	done now Long -4124
+Interior.Pattern = Integer 4000	done now Long 4000
+Interior.Pattern = Integer 4001	done now Long 4001
+Interior.Pattern = String 1	done now Long 1
+Interior.Pattern = Boolean True	done now Long 1
+Interior.ColorIndex = Integer 0	done now Long -4142
+Interior.ColorIndex = Integer 1	done now Long 1
+Interior.ColorIndex = Integer 56	done now Long 56
+Interior.ColorIndex = Integer 57	error 9 Subscript out of range now Long 56
+Interior.ColorIndex = Integer -4142	done now Long -4142
+Interior.ColorIndex = Integer -4105	done now Long -4105
+Interior.ColorIndex = Integer -1	done now Long -4105
+Interior.ColorIndex = String 3	done now Long 3
+Interior.ColorIndex = Double 3.4	done now Long 3
+Interior.Color = Integer 0	done now Double 0
+Interior.Color = Long 16777215	done now Double 16777215
+Interior.Color = Long 16777216	done now Double 0
+Interior.Color = Integer -1	done now Double 16777215
+Interior.Color = String 255	done now Double 255
+Interior.Color = Double 255.6	done now Double 256
+Interior.Color = Integer -4142	done now Double 16777215
+Interior.ThemeColor = Integer 0	error 9 Subscript out of range now Long -4142
+Interior.ThemeColor = Integer 1	done now Long 1
+Interior.ThemeColor = Integer 12	done now Long 12
+Interior.ThemeColor = Integer 13	error 9 Subscript out of range now Long 12
+Interior.TintAndShade = Integer 0	done now Double 0
+Interior.TintAndShade = Integer 1	done now Double 1
+Interior.TintAndShade = Double 1.5	error 5 Invalid procedure call or argument now Double 1
+Interior.TintAndShade = Integer -1	done now Double -1
+Interior.TintAndShade = String 0.5	error 5 Invalid procedure call or argument now Double -1
+Font.Underline = Integer 0	error 1004 Application-defined or object-defined error now Long -4142
+Font.Underline = Integer 1	done now Long -4142
+Font.Underline = Integer 2	done now Long 2
+Font.Underline = Integer 3	done now Long -4119
+Font.Underline = Integer 4	done now Long 4
+Font.Underline = Integer 5	done now Long 5
+Font.Underline = Integer -4142	done now Long -4142
+Font.Underline = Integer -4119	done now Long -4119
+Font.Underline = Boolean True	done now Long 2
+Font.Underline = Boolean False	done now Long -4142
+Font.Size = Integer 0	error 1004 Application-defined or object-defined error now Double 11
+Font.Size = Integer 1	done now Double 1
+Font.Size = Double 8.25	done now Double 8.25
+Font.Size = Integer 409	done now Double 409
+Font.Size = Integer 410	error 1004 Application-defined or object-defined error now Double 409
+Font.Size = String 12	done now Double 12
+Font.Size = Double 10.3	done now Double 10.3
+Font.ColorIndex = Integer 0	done now Long -4105
+Font.ColorIndex = Integer 1	done now Long 1
+Font.ColorIndex = Integer 56	done now Long 56
+Font.ColorIndex = Integer 57	error 9 Subscript out of range now Long 56
+Font.ColorIndex = Integer -4105	done now Long -4105
+Font.ColorIndex = Integer -4142	done now Long -4105
+Font.Bold = Integer 1	done now Boolean True
+Font.Bold = Integer 0	done now Boolean False
+Font.Bold = Integer -1	done now Boolean True
+Font.Bold = String True	done now Boolean True
+Font.Bold = Integer 2	done now Boolean True
+Range.HorizontalAlignment = Integer 0	error 1004 Application-defined or object-defined error now Long 1
+Range.HorizontalAlignment = Integer 1	done now Long 1
+Range.HorizontalAlignment = Integer 2	done now Long -4131
+Range.HorizontalAlignment = Integer 3	done now Long -4108
+Range.HorizontalAlignment = Integer 4	done now Long -4152
+Range.HorizontalAlignment = Integer 5	done now Long 5
+Range.HorizontalAlignment = Integer 6	done now Long -4130
+Range.HorizontalAlignment = Integer 7	done now Long 7
+Range.HorizontalAlignment = Integer 8	done now Long -4117
+Range.HorizontalAlignment = Integer -4108	done now Long -4108
+Range.HorizontalAlignment = Integer -4131	done now Long -4131
+Range.HorizontalAlignment = Integer -4152	done now Long -4152
+Range.HorizontalAlignment = Integer -4130	done now Long -4130
+Range.HorizontalAlignment = Integer -4117	done now Long -4117
+Range.VerticalAlignment = Integer 0	error 1004 Application-defined or object-defined error now Long -4107
+Range.VerticalAlignment = Integer 1	done now Long -4160
+Range.VerticalAlignment = Integer 2	done now Long -4108
+Range.VerticalAlignment = Integer 3	done now Long -4107
+Range.VerticalAlignment = Integer 4	done now Long -4130
+Range.VerticalAlignment = Integer 5	done now Long -4117
+Range.VerticalAlignment = Integer -4108	done now Long -4108
+Range.VerticalAlignment = Integer -4160	done now Long -4160
+Range.VerticalAlignment = Integer -4107	done now Long -4107
+Range.VerticalAlignment = Integer -4130	done now Long -4130
+Range.VerticalAlignment = Integer -4117	done now Long -4117
+Range.Orientation = Integer 0	done now Long -4128
+Range.Orientation = Integer 90	done now Long -4171
+Range.Orientation = Integer -90	done now Long -4170
+Range.Orientation = Integer 91	error 1004 Application-defined or object-defined error now Long -4170
+Range.Orientation = Integer 255	done now Long -4166
+Range.Orientation = Integer -4128	done now Long -4128
+Range.Orientation = Integer -4166	done now Long -4166
+Range.Orientation = Integer -4171	done now Long -4171
+Range.Orientation = Integer -4170	done now Long -4170
+Range.Orientation = Double 45.4	done now Long 45
+Range.IndentLevel = Integer 0	done now Long 0
+Range.IndentLevel = Integer 1	done now Long 1
+Range.IndentLevel = Integer 15	done now Long 15
+Range.IndentLevel = Integer 16	done now Long 16
+Range.IndentLevel = Integer 250	done now Long 250
+Range.IndentLevel = Integer 251	error 1004 Application-defined or object-defined error now Long 250
+Range.IndentLevel = Integer -1	done now Long 250
+Range.IndentLevel = Double 1.6	done now Long 1
+Range.WrapText = Integer 1	done now Boolean True
+Range.WrapText = Integer 0	done now Boolean False
+Range.WrapText = String True	done now Boolean True
+Range.WrapText = Integer -1	done now Boolean True
+Range.ReadingOrder = Integer 0	error 1004 Application-defined or object-defined error now Long -5002
+Range.ReadingOrder = Integer 1	done now Long -5002
+Range.ReadingOrder = Integer 2	done now Long -5003
+Range.ReadingOrder = Integer -5002	done now Long -5002
+Range.ReadingOrder = Integer -5003	done now Long -5003
+Range.ReadingOrder = Integer -5004	done now Long -5004
+Range.NumberFormat = Integer 0	done now String 0
+Range.NumberFormat = Integer 1	done now String 1
+Range.NumberFormat = Double 0.5	done now String 0.5
+Range.NumberFormat = String 	done now String General
+Range.NumberFormat = String 0	done now String 0
+Range.NumberFormat = Boolean True	error 1004 Application-defined or object-defined error now String 0
+Range.NumberFormat = String nonsense[	error 1004 Application-defined or object-defined error now String 0
+Range.NumberFormat = String 0;0;0;0;0	error 1004 Application-defined or object-defined error now String 0
+Range.RowHeight = Integer 0	done now Double 0
+Range.RowHeight = Integer 409	done now Double 409
+Range.RowHeight = Double 409.5	done now Double 409.5
+Range.RowHeight = Integer 410	error 1004 Application-defined or object-defined error now Double 409.5
+Range.RowHeight = String 20	done now Double 20
+Range.RowHeight = Double 20.13	done now Double 20
+Range.ColumnWidth = Integer 0	done now Double 0
+Range.ColumnWidth = Integer 255	done now Double 255
+Range.ColumnWidth = Integer 256	error 1004 Application-defined or object-defined error now Double 255
+Range.ColumnWidth = String 10	done now Double 10
+Range.ColumnWidth = Double 10.13	done now Double 10.14
+Border.LineStyle = Integer 0	done now Long -4142
+Border.LineStyle = Integer 1	done now Long 1
+Border.LineStyle = Integer 2	done now Long -4115
+Border.LineStyle = Integer 4	done now Long 4
+Border.LineStyle = Integer 5	done now Long 5
+Border.LineStyle = Integer 13	done now Long 13
+Border.LineStyle = Integer -4115	done now Long -4115
+Border.LineStyle = Integer -4118	done now Long -4118
+Border.LineStyle = Integer -4119	done now Long -4119
+Border.LineStyle = Integer -4142	done now Long -4142
+Border.LineStyle = Boolean True	done now Long 1
+Border.LineStyle = Boolean False	done now Long -4142
+Border.LineStyle = String 1	done now Long 1
+Border.Weight = Integer 0	error 1004 Application-defined or object-defined error now Long 2
+Border.Weight = Integer 1	done now Long 1
+Border.Weight = Integer 2	done now Long 2
+Border.Weight = Integer 3	done now Long -4138
+Border.Weight = Integer 4	done now Long 4
+Border.Weight = Integer -4138	done now Long -4138
+Border.Weight = String 2	done now Long 2
+Border.ColorIndex = Integer 0	done now Long -4105
+Border.ColorIndex = Integer 1	done now Long 1
+Border.ColorIndex = Integer 56	done now Long 56
+Border.ColorIndex = Integer 57	error 9 Subscript out of range now Long 56
+Border.ColorIndex = Integer -4105	done now Long -4105
+Border.ColorIndex = Integer -4142	done now Long -4105
+Borders.LineStyle = Integer 1	done now Long 1
+Borders.LineStyle = Integer 0	done now Long -4142
+Borders.LineStyle = Integer -4142	done now Long -4142
+Borders.LineStyle = Long -4119	done now Long -4119
+Borders.Weight = Integer 1	done now Long 1
+Borders.Weight = Integer 2	done now Long 2
+Borders.Weight = Integer 0	error 1004 Application-defined or object-defined error now Long 2
+address A1{FF1A}B2	 error 1004 Method 'Range' of object '_Worksheet' failed
+address {FF21}{FF11}	 error 1004 Method 'Range' of object '_Worksheet' failed
+address A1{FF0C}B2	 error 1004 Method 'Range' of object '_Worksheet' failed
+address $A$1 : $B$2	$A$1:$B$2 done
+address A1 B2	 error 1004 Method 'Range' of object '_Worksheet' failed
+address  A1	$A$1 done
+address A1:	 error 1004 Method 'Range' of object '_Worksheet' failed
+Value =RC[-1]*2	done =B5*2 6
+Value2 =RC[-1]*2	done =B5*2 6
+Formula =RC[-1]*2	done =B5*2 6
+Formula2 =RC[-1]*2	done =B5*2 6
+FormulaLocal =RC[-1]*2	done =B5*2 6
+FormulaR1C1 =RC[-1]*2	done =B5*2 6
+Value =R1C1	done =$A$1 3
+Value2 =R1C1	done =$A$1 3
+Formula =R1C1	done =$A$1 3
+Formula2 =R1C1	done =$A$1 3
+FormulaLocal =R1C1	done =$A$1 3
+FormulaR1C1 =R1C1	done =$A$1 3
+Value =SUM(R[-2]C[-1]:R[-1]C[-1])	done =SUM(B3:B4) 6
+Value2 =SUM(R[-2]C[-1]:R[-1]C[-1])	done =SUM(B3:B4) 6
+Formula =SUM(R[-2]C[-1]:R[-1]C[-1])	done =SUM(B3:B4) 6
+Formula2 =SUM(R[-2]C[-1]:R[-1]C[-1])	done =SUM(B3:B4) 6
+FormulaLocal =SUM(R[-2]C[-1]:R[-1]C[-1])	done =SUM(B3:B4) 6
+FormulaR1C1 =SUM(R[-2]C[-1]:R[-1]C[-1])	done =SUM(B3:B4) 6
+Value =RC[-1]+A1	done =B5+'A1' #NAME?
+Value2 =RC[-1]+A1	done =B5+'A1' #NAME?
+Formula =RC[-1]+A1	done =B5+'A1' #NAME?
+Formula2 =RC[-1]+A1	done =B5+'A1' #NAME?
+FormulaLocal =RC[-1]+A1	done =B5+'A1' #NAME?
+FormulaR1C1 =RC[-1]+A1	done =B5+'A1' #NAME?
+Value =A1+RC[-1]	done ='A1'+B5 #NAME?
+Value2 =A1+RC[-1]	done ='A1'+B5 #NAME?
+Formula =A1+RC[-1]	done ='A1'+B5 #NAME?
+Formula2 =A1+RC[-1]	done ='A1'+B5 #NAME?
+FormulaLocal =A1+RC[-1]	done ='A1'+B5 #NAME?
+FormulaR1C1 =A1+RC[-1]	done ='A1'+B5 #NAME?
+Value =R[1]C	done =C6 0
+Value2 =R[1]C	done =C6 0
+Formula =R[1]C	done =C6 0
+Formula2 =R[1]C	done =C6 0
+FormulaLocal =R[1]C	done =C6 0
+FormulaR1C1 =R[1]C	done =C6 0
+Value =RC	done =C5 0
+Value2 =RC	done =C5 0
+Formula =RC	done =C5 0
+Formula2 =RC	done =C5 0
+FormulaLocal =RC	done =C5 0
+FormulaR1C1 =RC	done =C5 0
+Value =R	done =5:5 0
+Value2 =R	done =5:5 0
+Formula =R	done =5:5 0
+Formula2 =R	done =5:5 #SPILL!
+FormulaLocal =R	done =5:5 0
+FormulaR1C1 =R	done =5:5 0
+Value =C	done =C:C 0
+Value2 =C	done =C:C 0
+Formula =C	done =C:C 0
+Formula2 =C	done =C:C #SPILL!
+FormulaLocal =C	done =C:C 0
+FormulaR1C1 =C	done =C:C 0
+Value =IF(RC[-1]="","",RC[-1])	done =IF(B5="","",B5) 3
+Value2 =IF(RC[-1]="","",RC[-1])	done =IF(B5="","",B5) 3
+Formula =IF(RC[-1]="","",RC[-1])	done =IF(B5="","",B5) 3
+Formula2 =IF(RC[-1]="","",RC[-1])	done =IF(B5="","",B5) 3
+FormulaLocal =IF(RC[-1]="","",RC[-1])	done =IF(B5="","",B5) 3
+FormulaR1C1 =IF(RC[-1]="","",RC[-1])	done =IF(B5="","",B5) 3
+Value =SUM(R1C1:R2C2,A1:B2)	done =SUM($A$1:$B$2,'A1':'B2') #NAME?
+Value2 =SUM(R1C1:R2C2,A1:B2)	done =SUM($A$1:$B$2,'A1':'B2') #NAME?
+Formula =SUM(R1C1:R2C2,A1:B2)	done =SUM($A$1:$B$2,'A1':'B2') #NAME?
+Formula2 =SUM(R1C1:R2C2,A1:B2)	done =SUM($A$1:$B$2,'A1':'B2') #NAME?
+FormulaLocal =SUM(R1C1:R2C2,A1:B2)	done =SUM($A$1:$B$2,'A1':'B2') #NAME?
+FormulaR1C1 =SUM(R1C1:R2C2,A1:B2)	done =SUM($A$1:$B$2,'A1':'B2') #NAME?
+Value =nothere+RC[-1]	done =nothere+B5 #NAME?
+Value2 =nothere+RC[-1]	done =nothere+B5 #NAME?
+Formula =nothere+RC[-1]	done =nothere+B5 #NAME?
+Formula2 =nothere+RC[-1]	done =nothere+B5 #NAME?
+FormulaLocal =nothere+RC[-1]	done =nothere+B5 #NAME?
+FormulaR1C1 =nothere+RC[-1]	done =nothere+B5 #NAME?
+Value =A1*2	done =A1*2 6
+Value2 =A1*2	done =A1*2 6
+Formula =A1*2	done =A1*2 6
+Formula2 =A1*2	done =A1*2 6
+FormulaLocal =A1*2	done =A1*2 6
+FormulaR1C1 =A1*2	done ='A1'*2 #NAME?
+Value =$A1	done =$A1 3
+Value2 =$A1	done =$A1 3
+Formula =$A1	done =$A1 3
+Formula2 =$A1	done =$A1 3
+FormulaLocal =$A1	done =$A1 3
+FormulaR1C1 =$A1	error 1004 Application-defined or object-defined error  
+Value of two cells	done =B5*2 =B7*2
+Value of a range	done =C5*2 =C6*2
+FormulaArray	done =SUM(B5:D5)
+Names.Add RefersTo	done =Sheet1!XFD1
+FormatConditions.Add	done =D7>1
+Evaluate	 error 13 Type mismatch
+CheckBoxes(cb1,cb3)	CheckBoxes done
+CheckBoxes(cb1,cb3) Count	2 cb1 done
+CheckBoxes(cb1,cb3) Parent	Worksheet done
+CheckBoxes(cb1,cb3) Value	done 1 -4146 1
+CheckBoxes(cb2)	CheckBoxes done
+CheckBoxes(cb2) Count	1 cb1 done
+CheckBoxes(cb2) Parent	Worksheet done
+CheckBoxes(cb2) Value	done -4146 1 -4146
+CheckBoxes(cb1,nothere)	Nothing error 1004 The item with the specified name wasn't found.
+CheckBoxes(cb1,nothere) Count	 error 91 Object variable or With block variable not set
+CheckBoxes(cb1,nothere) Parent	 error 91 Object variable or With block variable not set
+CheckBoxes(cb1,nothere) Value	error 91 Object variable or With block variable not set -4146 -4146 -4146
+CheckBoxes(cb1,cb1)	CheckBoxes done
+CheckBoxes(cb1,cb1) Count	0 cb1 done
+CheckBoxes(cb1,cb1) Parent	Worksheet done
+CheckBoxes(cb1,cb1) Value	done 1 1 1
+CheckBoxes(CB3,cb1)	CheckBoxes done
+CheckBoxes(CB3,cb1) Count	2 cb1 done
+CheckBoxes(CB3,cb1) Parent	Worksheet done
+CheckBoxes(CB3,cb1) Value	done 1 -4146 1
+DrawingObjects(names)	DrawingObjects done 2
+DrawingObjects(numbers)	DrawingObjects done 2
+TextBoxes(names)	TextBoxes done 2
+CheckBoxes of a text box	error 1004 The item with the specified name wasn't found.
+filter add	done
+filter with another sheet's key	done 12 9 3
+sort add	done
+sort with another sheet's key	done 12 9 3
+Range.Sort with another sheet's key	error 1004 The sort reference is not valid. Make sure that it's within the data you want to sort, and the first Sort By box isn't the same or blank. 12 3 9
+same workbook UserInterfaceOnly	False True original True
+same workbook locked cell	done 5
+same workbook unlocked cell Clear	done 
+same workbook unlocked cell ClearContents	done 
+same workbook both Clear	done 
+new workbook UserInterfaceOnly	False True original True
+new workbook locked cell	done 5
+new workbook unlocked cell Clear	done 
+new workbook unlocked cell ClearContents	done 
+new workbook both Clear	done 
+Placement of a new form control 0	1 done
+Placement of a new form control 1	2 done
+Placement of a new form control 2	2 done
+Placement of a new form control 4	2 done
+Placement of a new form control 5	1 done
+Placement of a new form control 6	2 done
+Placement of a new form control 7	2 done
+Placement of a new form control 8	2 done
+Placement of a new form control 9	1 done
+Placement = 1	done 1
+Placement 1 while rows change	75 19.5|90 19.5|90 34.5|90 49.5|90 34.5|90 49.5|90 34.5
+Placement = 2	done 2
+Placement 2 while rows change	75 19.5|90 19.5|90 19.5|90 19.5|90 19.5|90 19.5|90 19.5|1 0 19.5
+Placement = 3	done 3
+Placement 3 while rows change	30 19.5|30 19.5|30 19.5|30 19.5|30 19.5|30 19.5|30 19.5|1 30 19.5
+Field 2 of Held	done rows TrueFalseFalseTrue on FalseTrueFalse sheet False
+AutoFilter of Held	done table False sheet False hidden False
+Field 2 of B3:B4	done rows TrueFalseFalseTrue on FalseTrueFalse sheet False
+AutoFilter of B3:B4	done table False sheet False hidden False
+Field 2 of C3:D6	done rows TrueFalseFalseTrue on FalseTrueFalse sheet False
+AutoFilter of C3:D6	done table False sheet False hidden False
+Field 2 of C4	done rows TrueFalseFalseTrue on FalseTrueFalse sheet False
+AutoFilter of C4	done table False sheet False hidden False
+Field 2 of B2:D2	done rows TrueFalseFalseTrue on FalseTrueFalse sheet False
+AutoFilter of B2:D2	done table False sheet False hidden False
+Field 2 of C2:C6	done rows TrueFalseFalseTrue on FalseTrueFalse sheet False
+AutoFilter of C2:C6	done table False sheet False hidden False
+Field 2 of A1:D6	error 1004 AutoFilter method of Range class failed rows FalseFalseFalseFalse on FalseFalseFalse sheet False
+AutoFilter of A1:D6	error 1004 AutoFilter method of Range class failed table True sheet False hidden False
+Field 2 of B2:E6	error 1004 AutoFilter method of Range class failed rows FalseFalseFalseFalse on FalseFalseFalse sheet False
+AutoFilter of B2:E6	error 1004 AutoFilter method of Range class failed table True sheet False hidden False
+Toolbars.Count	14 done
+Toolbars(1)	Toolbar done
+Toolbars(1) facts	Standard True True -4160 done
+Toolbars(1).Visible = True	done True
+Toolbars(1).Visible = False	done False
+Toolbars(2)	Toolbar done
+Toolbars(2) facts	Formatting True True -4160 done
+Toolbars(2).Visible = True	done True
+Toolbars(2).Visible = False	done False
+Toolbars(Standard)	Toolbar done
+Toolbars(Standard) facts	Standard False True -4160 done
+Toolbars(Standard).Visible = True	done True
+Toolbars(Standard).Visible = False	done False
+Toolbars(Formatting)	Toolbar done
+Toolbars(Formatting) facts	Formatting False True -4160 done
+Toolbars(Formatting).Visible = True	done True
+Toolbars(Formatting).Visible = False	done False
+Toolbars(Nowhere)	Nothing error 1004 Application-defined or object-defined error
+Toolbars(Nowhere) facts	 error 91 Object variable or With block variable not set
+Assistant	Assistant done
+Assistant.Visible	False done
+Assistant.Visible = False	done
+Assistant.On = False	done
+EnableSelection 0	0 at A2
+0 Select locked	done C5
+0 Select unlocked	done A2
+0 Activate locked	done C6
+0 Goto locked	done C7
+0 Select both	done A2:C2
+0 Select all	done 1:1048576
+EnableSelection 1	1 at A2
+1 Select locked	done C5
+1 Select unlocked	done A2
+1 Activate locked	done C6
+1 Goto locked	done C7
+1 Select both	done A2:C2
+1 Select all	done 1:1048576
+EnableSelection -4142	-4142 at A2
+-4142 Select locked	done C5
+-4142 Select unlocked	done A2
+-4142 Activate locked	done C6
+-4142 Goto locked	done C7
+-4142 Select both	done A2:C2
+-4142 Select all	done 1:1048576
+end	done

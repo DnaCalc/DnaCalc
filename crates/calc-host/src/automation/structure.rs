@@ -18,6 +18,14 @@ const NO_VISIBLE_SHEET: &str = "A workbook must contain at least one visible wor
      sheet(s), you must first insert a new sheet or unhide a sheet that is already hidden.";
 const OWNER: &str = "dc-oxh8w.43";
 
+/// What a name refers to, with `sheet` in front of the references that name no worksheet.
+pub(super) fn own_sheet(model: &calc_doc_model::ModelRoot, formula: &str, sheet: SheetId) -> String {
+    match formula.strip_prefix('=') {
+        Some(body) => format!("={}", calc_engine::with_own_sheet(model, body, sheet)),
+        None => calc_engine::with_own_sheet(model, formula, sheet),
+    }
+}
+
 impl WorkbookAutomation {
     pub(super) fn register_structure(handlers: &mut Handlers<Self>) {
         handlers.on("Sheets", "Add", InvokeKind::Method, Self::sheets_add);
@@ -681,7 +689,11 @@ impl WorkbookAutomation {
             AutoError::not_modelled(format!("Names.Add {} of this kind", formula_argument.1), OWNER)
         })??;
         let formula = if formula_argument.0 == 7 { self.formula_of_region(&formula)? } else { formula };
-        let made = self.define_name_in(target, call, &name, &formula, r1c1)?;
+        // RefersTo names the active sheet where the formula names none; what RefersToR1C1 gets stays as it is.
+        let own = !r1c1;
+        // RefersTo takes `=RC[-1]` too (Excel 16.0.20729).
+        let r1c1 = r1c1 || crate::entry::reads_in_r1c1_only(&formula);
+        let made = self.define_name_in(target, call, &name, &formula, r1c1, own)?;
         if !visible && let AutoValue::Object(own) = &made {
             self.invoke_named(own, "Visible", InvokeKind::Put, &[AutoValue::Bool(false)])?;
         }
@@ -709,10 +721,10 @@ impl WorkbookAutomation {
 
     /// Define or redefine `name` in A1 formula text, as the Names collection `target` does.
     pub(super) fn define_name(&self, target: &ObjectRef, call: &Call<'_>, name: &str, formula: &str) -> Reply {
-        self.define_name_in(target, call, name, formula, false)
+        self.define_name_in(target, call, name, formula, false, false)
     }
 
-    fn define_name_in(&self, target: &ObjectRef, call: &Call<'_>, name: &str, formula: &str, r1c1: bool) -> Reply {
+    fn define_name_in(&self, target: &ObjectRef, call: &Call<'_>, name: &str, formula: &str, r1c1: bool, own: bool) -> Reply {
         // "Sheet1!Local" (or 'My Sheet'!Local) is a worksheet-scoped name; the sheet must exist.
         let (sheet_part, name) = match name.rfind('!') {
             Some(at) => (Some(name[..at].to_owned()), name[at + 1..].to_owned()),
@@ -773,6 +785,11 @@ impl WorkbookAutomation {
                     .ok_or_else(|| AutoError::not_modelled("Names.Add RefersToR1C1 formula syntax or reference", OWNER))?
             } else {
                 formula.to_owned()
+            };
+            // `=$A$1` names the cell of the active sheet (Excel 16.0.20729: `RefersTo:="=RC[-1]"` reads back `=Sheet1!XFD1`).
+            let formula = match Self::session_active_sheet(session).filter(|_| own) {
+                Some(sheet) => own_sheet(session.host().model(), &formula, sheet),
+                None => formula,
             };
             let existing = session
                 .host()

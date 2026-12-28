@@ -55,6 +55,9 @@ pub struct Sizes<'a> {
     pub said: &'a dyn Fn(FieldId) -> Option<String>,
 }
 
+/// The room of a note at the right of its box.
+const REMARK: f32 = 130.;
+
 /// The room of a part that nothing says the size of.
 const PART: (f32, f32) = (220., 3. * BOX);
 
@@ -279,6 +282,9 @@ fn natural_column(fields: &[&Field], sizes: Sizes<'_>) -> f32 {
     let labels = label_width(fields, sizes);
     fields.iter().map(|field| {
         let own = natural(field, sizes);
+        if field.flow == Flow::After {
+            return labels + LABEL.0 + 140. + GAP.0 + REMARK;
+        }
         // Its family has placed what is in it: it is as wide as it is.
         if part(field, sizes).is_some() {
             return own;
@@ -406,12 +412,32 @@ fn place(field: &Field, x: f32, mut y: f32, width: f32, labels: f32, sizes: Size
     }
 }
 
+/// Places a note at the right end of the box before it.
+fn remark(field: &Field, sizes: Sizes<'_>, out: &mut Vec<Placed>) {
+    let Some(of) = out.iter_mut().rfind(|one| one.part == Part::Edit) else { return };
+    let right = of.at.right();
+    of.at.width -= REMARK + GAP.0;
+    let at = Rect::new(right - REMARK, of.at.y + (BOX - LINE) / 2., REMARK, LINE);
+    let mut text = (sizes.said)(field.id).unwrap_or_default().replace(['\r', '\n'], " ");
+    if (sizes.text)(&text) > REMARK {
+        // Text this long is never seen whole, and measuring it letter by letter takes its time.
+        text = text.chars().take(80).collect();
+        while (sizes.text)(&text) + (sizes.text)("…") > REMARK && text.pop().is_some() {}
+        text.push('…');
+    }
+    out.push(Placed { lines: vec![text], ..plain(field.id, Part::Note, at) });
+}
+
 /// Places a column's fields under each other, buttons that follow one another side by side where there is room.
 fn column(fields: &[&Field], x: f32, mut y: f32, width: f32, sizes: Sizes<'_>, out: &mut Vec<Placed>) -> f32 {
     let labels = label_width(fields, sizes);
     let pressed = |field: &Field| matches!(field.kind, Kind::Button | Kind::Toggle);
     let (mut row, mut first) = (None::<f32>, true);
     for field in fields {
+        if field.flow == Flow::After {
+            remark(field, sizes, out);
+            continue;
+        }
         let own = natural(field, sizes);
         if let Some(right) = row.filter(|right| pressed(field) && right + GAP.0 + own <= x + width) {
             place(field, right + GAP.0, y - BUTTON.1, own, labels, sizes, out);

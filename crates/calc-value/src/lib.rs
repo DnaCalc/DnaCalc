@@ -145,10 +145,10 @@ pub fn stored_axis_size_with_digit_width(
     value: f64,
     digit_width: u32,
 ) -> Result<Option<f64>, &'static str> {
-    let limit = if rows { 409.0 } else { 255.0 };
+    let limit = if rows { 409.5 } else { 255.0 };
     if !value.is_finite() || value < 0.0 || value > limit {
         return Err(if rows {
-            "Use a row height from 0 to 409 points"
+            "Use a row height from 0 to 409.5 points"
         } else {
             "Use a column width from 0 to 255 characters"
         });

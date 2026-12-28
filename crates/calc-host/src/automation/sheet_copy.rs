@@ -119,6 +119,12 @@ impl WorkbookAutomation {
         }
         // A workbook with a VBA project cannot be written as .xlsx; its package carries the project, which the
         // new workbook does not run (the application gives it no macro grant).
+        let protections = session.host.sheet_protection_saves.clone();
+        for sheet in sheets {
+            if let Some(held) = session.host().held_protection(*sheet).filter(|held| held.user_interface_only) {
+                session.host.sheet_protection_saves.insert(*sheet, Some(held.of_copy()));
+            }
+        }
         let mut bytes = Vec::new();
         let mut written = Err(AutoError::excel(
             1004,
@@ -142,6 +148,7 @@ impl WorkbookAutomation {
                 break;
             }
         }
+        session.host.sheet_protection_saves = protections;
         written?;
         let id = self.factory()?.add_package(bytes)?;
         let runner = self
@@ -216,6 +223,7 @@ impl WorkbookAutomation {
                 let mut edits = crate::between_books::sheets_leave(session.host(), &left, full_name);
                 let unused = crate::between_books::unused_names(session.host(), &left.iter().map(|(sheet, _)| *sheet).collect::<Vec<_>>());
                 edits.retain(|edit| !matches!(edit, crate::CellEdit::SetName { name, scope: calc_doc_model::NameScope::Workbook, .. } if unused.contains(name)));
+                edits.extend(Self::rules_without(session.host(), &left.iter().map(|(sheet, _)| *sheet).collect::<Vec<_>>()));
                 edits.extend(unused.into_iter().map(|name| crate::CellEdit::SetName { name, scope: calc_doc_model::NameScope::Workbook, formula: None }));
                 if !edits.is_empty() {
                     let receipt = session.execute(SessionCommand::Edit { edits });
@@ -245,6 +253,39 @@ impl WorkbookAutomation {
             Ok(AutoValue::Empty)
         })
         .map(|_| ())
+    }
+
+    /// The other worksheets without the conditional formats and data validations that read the worksheets `gone`: Excel
+    /// leaves those out of a new workbook (16.0.20729, 28 December 2026, dc-3zb90).
+    fn rules_without(host: &crate::HostState, gone: &[SheetId]) -> Vec<crate::CellEdit> {
+        let model = host.model();
+        let definitions = model.definitions();
+        let whole = |sheet: SheetId| {
+            let cell = |row, column| CellKey::new(sheet, row, column).expect("a cell of the grid");
+            GridArea::new(cell(1, 1), cell(calc_value::MAX_ROWS, calc_value::MAX_COLUMNS)).expect("the whole worksheet")
+        };
+        let gone_cells: Vec<_> = gone.iter().map(|sheet| whole(*sheet)).collect();
+        let reads = |texts: Vec<&String>, at: CellKey| {
+            texts.iter().any(|text| gone_cells.iter().any(|area| calc_engine::refers_to(model, text, at, *area)))
+        };
+        let mut edits = Vec::new();
+        for sheet in model.sheets().iter().map(|entry| entry.id()).filter(|sheet| !gone.contains(sheet)) {
+            let rules = definitions.conditional_rules(sheet);
+            let kept: Vec<_> = rules.iter()
+                .filter(|rule| !rule.origin().is_some_and(|at| reads(rule.formulas.iter().chain(&rule.threshold_formulas).collect(), at)))
+                .cloned().collect();
+            if kept.len() != rules.len() {
+                edits.push(crate::CellEdit::ConditionalRules { sheet, rules: kept });
+            }
+            let rules = definitions.validations(sheet);
+            let kept: Vec<_> = rules.iter()
+                .filter(|rule| !rule.areas.first().and_then(|area| CellKey::new(sheet, area.0, area.1).ok()).is_some_and(|at| reads(rule.formula1.iter().chain(&rule.formula2).collect(), at)))
+                .cloned().collect();
+            if kept.len() != rules.len() {
+                edits.push(crate::CellEdit::Validations { sheet, rules: kept });
+            }
+        }
+        edits
     }
 
     pub(super) fn copy_anchors(

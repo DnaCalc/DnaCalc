@@ -1314,7 +1314,12 @@ impl WorkbookAutomation {
                         (None, Some(literal(&AutoArray::vector(1, list))?))
                     }
                     None => {
-                        let areas = written_areas(&text)
+                        let areas = written_areas(&text);
+                        // `J1:J3` without its sheet is an error (Excel 16.0.20729).
+                        if areas.iter().any(|area| !area.contains('!')) {
+                            return Err(AutoError::excel(1004, "Application-defined or object-defined error"));
+                        }
+                        let areas = areas
                             .into_iter()
                             .map(|area| Ok(self.reference_in_a1(&format!("={area}"))?.trim_start_matches('=').to_owned()))
                             .collect::<Result<Vec<_>, AutoError>>()?;
@@ -1324,6 +1329,10 @@ impl WorkbookAutomation {
                 }
             }
             AutoValue::Array(array) => (None, Some(literal(array)?)),
+            // `Values = 5`
+            AutoValue::I2(_) | AutoValue::I4(_) | AutoValue::R4(_) | AutoValue::R8(_) => {
+                (None, Some(literal(&AutoArray::vector(1, vec![arg.clone()]))?))
+            }
             _ => {
                 return Err(AutoError::not_modelled(
                     "Series.Values/XValues put of this type",

@@ -215,3 +215,10 @@ Call Seed: r = (Range("A1:E6").Find("", LookIn:=xlFormulas) Is Nothing) & " " & 
 Range("A1:A2").Value = "a1": Range("A1:A2").Validation.Add xlValidateList, xlValidAlertStop, xlBetween, "a1,a2"
 Range("A1").Replace "a", "b", xlPart: r = Range("A1").Value
 Range("A2").Replace "a1", "=1&""/a""", xlWhole: r = r & " " & Range("A2").Value
+# volatile formulas wait for an entry or a hidden row, not for a change of looks | same drawn same drawn
+Dim a: Range("A1").Formula = "=RAND()": a = Range("A1").Value
+Range("C3").Interior.Color = vbYellow: Range("C3").Font.Bold = True: Range("C3:D9").Borders.LineStyle = xlContinuous: Columns(9).ColumnWidth = 20
+Rows(20).RowHeight = 30: ActiveSheet.Shapes.AddShape(1, 300, 300, 40, 20).Name = "Box": ActiveSheet.Shapes("Box").Visible = False
+r = IIf(a = Range("A1").Value, "same", "drawn"): Range("H1").Value = 1: r = r & IIf(a = Range("A1").Value, " same", " drawn")
+a = Range("A1").Value: Columns(9).Hidden = True: Range("C3").ClearFormats: r = r & IIf(a = Range("A1").Value, " same", " drawn")
+Rows(20).Hidden = True: r = r & IIf(a = Range("A1").Value, " same", " drawn")

@@ -8,6 +8,9 @@ use calc_doc_model::{Fill, StyleColor};
 const AUTOMATIC_COLOR: i32 = -4105;
 const NO_COLOR: i32 = -4142;
 const WHITE: i32 = 0x00FF_FFFF;
+/// The numbers of Excel 4 for a pattern, and today's (Excel 16.0.20729, 28 December 2026, dc-3zb90).
+const OLD_PATTERNS: &[(i32, i32)] =
+    &[(0, -4142), (2, -4125), (3, -4126), (4, -4124), (5, -4128), (6, -4166), (7, -4121), (8, -4162)];
 // Excel's XlPattern values paired with their OOXML pattern types.
 pub(in crate::automation) const PATTERNS: &[(i32, &str)] = &[
     (NO_COLOR, "none"),
@@ -208,6 +211,8 @@ pub(super) fn read_pattern_tint(fill: Option<&Fill>) -> Result<f64, AutoError> {
 pub(super) fn parse_interior_patch(call: &Call<'_>) -> Result<InteriorPatch, AutoError> {
     let mut patch = InteriorPatch::default();
     match call.member.name.as_str() {
+        // `Interior.Color = xlNone`
+        "Color" if integral_format_arg(call)? == NO_COLOR => patch.pattern = Some("none".into()),
         "Color" => patch.color = Some(FillColor::Rgb(rgb_arg(call)?)),
         "PatternColor" => patch.pattern_color = Some(FillColor::Rgb(rgb_arg(call)?)),
         "PatternThemeColor" => patch.pattern_color = Some(FillColor::Theme(theme_color_arg(call)?)),
@@ -223,7 +228,7 @@ pub(super) fn parse_interior_patch(call: &Call<'_>) -> Result<InteriorPatch, Aut
             index @ 1..=56 => patch.pattern_color = Some(FillColor::Indexed(index as u8 + 7)),
             _ => return Err(index_error()),
         },
-        "Pattern" => match integral_format_arg(call)? {
+        "Pattern" => match listed_format_arg(OLD_PATTERNS, call)? {
             // ww23/ww24: xlAutomatic reads back xlSolid and keeps the cell colour.
             AUTOMATIC_COLOR => patch.pattern = Some("solid".into()),
             gradient @ (super::gradient::LINEAR | super::gradient::RECTANGULAR) => {
@@ -233,7 +238,7 @@ pub(super) fn parse_interior_patch(call: &Call<'_>) -> Result<InteriorPatch, Aut
                 let name = PATTERNS
                     .iter()
                     .find(|(v, _)| *v == value)
-                    .ok_or_else(format_error)?
+                    .ok_or_else(index_error)?
                     .1;
                 patch.pattern = Some(name.into());
             }
@@ -251,11 +256,12 @@ pub(super) fn parse_interior_patch(call: &Call<'_>) -> Result<InteriorPatch, Aut
 }
 
 fn rgb_arg(call: &Call<'_>) -> Result<String, AutoError> {
-    let rgb = integral_format_arg(call)?;
-    if rgb < 0 {
-        return Err(format_error());
-    }
-    Ok(format!("{:06X}", reverse_rgb((rgb & WHITE) as u32)))
+    // A number below 0 is white (Excel 16.0.20729).
+    let rgb = match integral_format_arg(call)? {
+        ..0 => WHITE,
+        rgb => rgb & WHITE,
+    };
+    Ok(format!("{:06X}", reverse_rgb(rgb as u32)))
 }
 
 pub(in crate::automation) fn cell_fill(host: &HostState, style: u32) -> Result<Option<&Fill>, AutoError> {

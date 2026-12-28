@@ -417,7 +417,9 @@ impl WorkbookAutomation {
                 if !matches!(place, SortPlace::Sheet) || keys.is_empty() {
                     return Err(bad());
                 }
-                let rows: Vec<_> = keys.iter().map(|(key, descending)| (key.first(), *descending)).collect();
+                let rows = keys.iter()
+                    .map(|(key, descending)| Ok((CellKey::new(area.sheet(), key.first().row(), key.first().column()).map_err(|_| bad())?, *descending)))
+                    .collect::<Result<Vec<_>, AutoError>>()?;
                 let edits = crate::sort_columns::prepare(host, area, &rows, false)
                     .map_err(|why| super::mutation::refused_edit(why, RANGES))?;
                 return Ok(SessionCommand::Edit { edits });
@@ -433,7 +435,8 @@ impl WorkbookAutomation {
             let keys = keys.iter()
                 .map(|(key, descending)| {
                     let column = key.first().column();
-                    let inside = key.sheet() == area.sheet() && (area.first().column()..=area.last().column()).contains(&column);
+                    // `Key:=Range("C1")` means the column, whichever sheet is the active one (Excel 16.0.20729).
+                    let inside = (area.first().column()..=area.last().column()).contains(&column);
                     if inside { Ok(SortKey { column, descending: *descending }) } else { Err(bad()) }
                 })
                 .collect::<Result<Vec<_>, _>>()?;

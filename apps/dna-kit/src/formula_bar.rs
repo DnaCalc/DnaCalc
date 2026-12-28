@@ -34,6 +34,7 @@ pub struct FormulaBar {
     reference_badges: RwSignal<Vec<ReferenceBadge>>,
     shown: RwSignal<bool>,
     suffix: RwSignal<Option<&'static str>>,
+    building: RwSignal<Option<String>>,
 }
 
 impl Default for FormulaBar {
@@ -47,6 +48,7 @@ impl Default for FormulaBar {
             reference_badges: RwSignal::new(Vec::new()),
             shown: RwSignal::new(true),
             suffix: RwSignal::new(None),
+            building: RwSignal::new(None),
         }
     }
 }
@@ -62,6 +64,17 @@ impl FormulaBar {
     pub fn set_suffix(self, suffix: Option<&'static str>) {
         if self.suffix.try_get_untracked().is_some_and(|held| held != suffix) {
             self.suffix.set(suffix);
+        }
+    }
+
+    /// The formula that a dialog is putting together for the active cell. The bar shows it in place of the entry.
+    pub fn building(self) -> Option<String> {
+        self.building.get()
+    }
+
+    pub fn set_building(self, formula: Option<String>) {
+        if self.building.try_get_untracked().is_some_and(|held| held != formula) {
+            self.building.set(formula);
         }
     }
 

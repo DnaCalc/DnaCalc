@@ -128,6 +128,9 @@ impl Pointed {
         let single = text.trim_start_matches('=').chars().all(|letter| letter.is_alphanumeric() || "$:!'. _,".contains(letter));
         let open = |before: &str| before.trim_end().ends_with(['=', '+', '-', '*', '/', '^', '&', '<', '>', '(', ',', ';', ':', '{']);
         let fits = |before: &str| {
+            if picks == Picks::Argument {
+                return !text.trim().is_empty() && (open(before) || !single);
+            }
             // After a comma another one is asked for. The RefEdit of a workbook's form takes the pick alone, as in Excel.
             picks != Picks::Sheet && before.trim_end().ends_with(',')
                 || matches!(picks, Picks::Formula | Picks::Chart) && text.starts_with('=') && !before.is_empty() && before != "=" && (open(before) || !single)
@@ -250,6 +253,14 @@ fn sheet_prefix(name: &str) -> String {
         && !upper.chars().all(row_column)
         && !matches!(upper.as_str(), "TRUE" | "FALSE");
     if plain { format!("{name}!") } else { format!("'{}'!", name.replace('\'', "''")) }
+}
+
+/// The reference as `picks` writes it: an argument of a function moves with its formula, so it has no dollar signs.
+fn written(picks: Option<Picks>, areas: &[Area], sheet: Option<&str>) -> String {
+    match (picks, areas) {
+        (Some(Picks::Argument), [.., area]) => sheet.map_or_else(String::new, sheet_prefix) + &absolute(*area).replace('$', ""),
+        _ => reference(areas, sheet),
+    }
 }
 
 /// The reference text of `areas`, each with its sheet when `sheet` names it.
@@ -417,7 +428,7 @@ pub(crate) fn start(session: Session, taker: Taker) -> PickKeys {
         let name = (named || untrack(|| session.active_sheet()) != Some(sheet))
             .then(|| untrack(|| session.summary())?.sheets.into_iter().find(|entry| entry.sheet == sheet).map(|entry| entry.name))
             .flatten();
-        write(reference(&areas, name.as_deref()), begins);
+        write(written(takes().map(|(_, picks)| picks), &areas, name.as_deref()), begins);
         pick.areas.set(Some(areas));
     };
     // Where the arrow keys are, in the box and with the text that it had then.
@@ -591,7 +602,8 @@ pub(crate) fn start(session: Session, taker: Taker) -> PickKeys {
                     Some(from) => set(join(from, at), false, false),
                     None => {
                         anchor.set_value(Some(at));
-                        let add = pointer.ctrl_key() || pointer.meta_key();
+                        // An argument is one reference: Ctrl gives it another one.
+                        let add = (pointer.ctrl_key() || pointer.meta_key()) && takes().is_none_or(|(_, picks)| picks != Picks::Argument);
                         set(at, add, !add);
                     }
                 }
@@ -696,6 +708,12 @@ mod tests {
         assert_eq!(begin(None, Picks::Sheet, "Data!$E$7,", Some((10, 10))).write("Data!$B$2"), "Data!$B$2");
         for (text, caret) in [("", (0, 0)), ("5", (1, 1)), ("Red,Green", (0, 9)), ("='My data'!$A$1", (15, 15)), ("=A1>5", (0, 5))] {
             assert_eq!(begin(None, Picks::Formula, text, Some(caret)).write("$B$2"), "=$B$2", "{text}");
+        }
+        // An argument of a function has no equal sign and moves with its formula.
+        let area = Area(Key(0, 0, 2, 2), Key(0, 0, 4, 2));
+        assert_eq!(written(Some(Picks::Argument), &[area], Some("My data")), "'My data'!B2:B4");
+        for (text, caret, wants) in [("", 0, "B2"), ("A1:A5", 5, "B2"), ("A1*", 3, "A1*B2"), ("A1*2", 0, "B2A1*2"), ("SUM(,2)", 4, "SUM(B2,2)")] {
+            assert_eq!(begin(None, Picks::Argument, text, Some((caret, caret))).write("B2"), wants, "{text}");
         }
     }
 

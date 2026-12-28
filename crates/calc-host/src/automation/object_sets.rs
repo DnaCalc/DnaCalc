@@ -394,13 +394,30 @@ impl WorkbookAutomation {
             if matches!(name, AutoValue::Array(_)) {
                 return Err(geometry::type_mismatch());
             }
-            let AutoValue::Object(object) = self.invoke_named(collection, "Item", Method, std::slice::from_ref(name))? else { return Err(busy()) };
+            // One that isn't there is named in these words (Excel 16.0.20729).
+            let missing = |_| AutoError::excel(1004, "The item with the specified name wasn't found.");
+            let AutoValue::Object(object) = self.invoke_named(collection, "Item", Method, std::slice::from_ref(name)).map_err(missing)? else { return Err(busy()) };
             Ok(match Self::report_key(&object)?.2 {
                 ReportItem::ChartObject(part) => ReportItem::ChartShape(part),
                 item => item,
             })
         }).collect::<Result<Vec<_>, AutoError>>()?;
-        Ok(report(workbook, sheet, "DrawingObjects", ReportItem::ShapeRange(items)))
+        // They stay the collection they were taken from (Excel 16.0.20729).
+        Ok(AutoValue::Object(ObjectRef { key: ObjectKey::Report { workbook, sheet, item: ReportItem::ShapeRange(items) }, ..collection.clone() }))
+    }
+
+    /// A call on `CheckBoxes(Array("one", "two"))`: `DrawingObjects` of the same objects answers it. `None` for every
+    /// other object.
+    pub(super) fn several_member(&self, target: &ObjectRef, call: &Call<'_>) -> Option<Reply> {
+        let ObjectKey::Report { workbook, sheet, item: item @ ReportItem::ShapeRange(_) } = &target.key else { return None };
+        let class = super::ownership::class_name(target);
+        let of_a_class = DRAWN.iter().map(|(name, _)| *name).chain(COLLECTIONS.iter().map(|(name, _)| *name)).any(|name| name == class);
+        let member = call.member.name.as_str();
+        if !of_a_class || matches!(member, "Parent" | "Application" | "Creator") {
+            return None;
+        }
+        let AutoValue::Object(objects) = report(*workbook, *sheet, "DrawingObjects", item.clone()) else { return None };
+        Some(self.invoke_named(&objects, member, call.member.invoke, &call.args))
     }
 
     /// `Selection` is these objects until something else is selected: the object itself for one, `DrawingObjects` for more.

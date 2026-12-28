@@ -107,9 +107,9 @@ r = Trim(r): Set c = ActiveSheet.DrawingObjects(Array("cb1", 3)): r = r & "|" & 
 r = r & "|" & ActiveSheet.CheckBoxes(1).Value & " " & ActiveSheet.CheckBoxes(2).Value & " " & ActiveSheet.CheckBoxes(3).Value
 On Error Resume Next: ActiveSheet.CheckBoxes(Array("cb1", "nothere")).Visible = True: r = r & "|" & Err.Number: On Error GoTo 0
 ActiveSheet.TextBoxes.Add 200, 10, 40, 20: ActiveSheet.TextBoxes(Array(1)).Delete: c.Delete: r = r & "|" & ActiveSheet.TextBoxes.Count & " " & ActiveSheet.CheckBoxes.Count
-# a button follows its cells as Placement says | 2|75 20|90 20|1 90 35|3 90 35|3 90 35 True|2 90 35|105 35
+# a button follows its cells as Placement says | 1|75 20|90 20|1 90 35|3 90 35|3 90 35 True|2 90 35|105 35
 Dim b, p, w: p = ThisWorkbook.Path & "\placed.xlsx": Workbooks.Add: Rows("1:20").RowHeight = 15
-Set b = ActiveSheet.Buttons.Add(20, 30, 80, 20): r = ActiveSheet.Shapes(1).Placement
+Set b = ActiveSheet.Buttons.Add(20, 30, 80, 20): r = ActiveSheet.Shapes(1).Placement: b.Placement = xlMove
 Rows(2).RowHeight = 60: r = r & "|" & b.Top & " " & b.Height
 Rows(1).Insert: Rows(1).RowHeight = 15: r = r & "|" & b.Top & " " & b.Height
 b.Placement = xlMoveAndSize: Rows(5).Insert: Rows(5).RowHeight = 15: r = r & "|" & ActiveSheet.Shapes(1).Placement & " " & b.Top & " " & b.Height

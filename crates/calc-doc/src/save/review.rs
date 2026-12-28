@@ -1295,7 +1295,8 @@ fn note_definition_end(reader: &mut Reader<'_>) -> Result<(), SaveRefusal> {
     }
     Ok(())
 }
-fn note_shapes(xml: &XmlPart) -> Result<Vec<NoteShape>, SaveRefusal> {
+/// The boxes of the notes, and how many other objects the drawing holds: the controls of a sheet stand in the same one.
+fn note_shapes(xml: &XmlPart) -> Result<(Vec<NoteShape>, usize), SaveRefusal> {
     let mut reader = Reader::new(xml);
     let (XmlEvent::Start(root), _) = reader.expect()? else {
         return Err(reader.invalid("Missing note drawing root"));
@@ -1304,6 +1305,7 @@ fn note_shapes(xml: &XmlPart) -> Result<Vec<NoteShape>, SaveRefusal> {
         return Err(reader.invalid("Unsupported note drawing root"));
     }
     let mut shapes = Vec::new();
+    let mut others = 0;
     let mut ids = BTreeSet::new();
     let mut positions = BTreeSet::new();
     while let Some((event, _)) = reader.next()? {
@@ -1324,15 +1326,10 @@ fn note_shapes(xml: &XmlPart) -> Result<Vec<NoteShape>, SaveRefusal> {
                 note_definition_end(&mut reader)?;
             }
             XmlEvent::Start(e) if e.name.is(VML, "shape") => {
-                if !e
-                    .attribute("id")
-                    .is_some_and(|id| !id.is_empty() && ids.insert(id.to_ascii_lowercase()))
-                {
-                    return Err(reader.invalid("Note shape identities are missing or repeated"));
-                }
+                let id = e.attribute("id").unwrap_or_default().to_ascii_lowercase();
                 let mut depth = 1usize;
-                let (mut client, mut active_client, mut row, mut column, mut anchor) =
-                    (false, false, None, None, None);
+                let (mut note, mut client, mut active_client, mut row, mut column, mut anchor) =
+                    (false, false, false, None, None, None);
                 while depth > 0 {
                     let (event, _) = reader.expect()?;
                     match event {
@@ -1344,19 +1341,19 @@ fn note_shapes(xml: &XmlPart) -> Result<Vec<NoteShape>, SaveRefusal> {
                             );
                         }
                         XmlEvent::Start(e) if e.name.is(EXCEL, "ClientData") => {
-                            if depth != 1 || client || e.attribute("ObjectType") != Some("Note") {
-                                return Err(reader.invalid(
-                                    "The drawing contains a control or ambiguous note client data",
-                                ));
+                            if depth != 1 || client {
+                                return Err(reader.invalid("The drawing contains ambiguous client data"));
                             }
                             client = true;
+                            note = e.attribute("ObjectType") == Some("Note");
                             active_client = true;
                             depth += 1;
                         }
                         XmlEvent::Start(e)
-                            if e.name.is(EXCEL, "Row")
-                                || e.name.is(EXCEL, "Column")
-                                || e.name.is(EXCEL, "Anchor") =>
+                            if (note || !client)
+                                && (e.name.is(EXCEL, "Row")
+                                    || e.name.is(EXCEL, "Column")
+                                    || e.name.is(EXCEL, "Anchor")) =>
                         {
                             if depth != 2 || !active_client {
                                 return Err(reader
@@ -1436,6 +1433,13 @@ fn note_shapes(xml: &XmlPart) -> Result<Vec<NoteShape>, SaveRefusal> {
                         XmlEvent::Text(_) => {}
                     }
                 }
+                if !note {
+                    others += 1;
+                    continue;
+                }
+                if id.is_empty() || !ids.insert(id) {
+                    return Err(reader.invalid("Note shape identities are missing or repeated"));
+                }
                 let (Some((r, rs)), Some((c, cs)), Some((corners, span))) = (row, column, anchor)
                 else {
                     return Err(
@@ -1454,13 +1458,12 @@ fn note_shapes(xml: &XmlPart) -> Result<Vec<NoteShape>, SaveRefusal> {
                 });
             }
             XmlEvent::Start(_) => {
-                return Err(
-                    reader.invalid("The drawing contains positional objects other than notes")
-                );
+                reader.element_end()?;
+                others += 1;
             }
             XmlEvent::End(_) => {
                 reader.end()?;
-                return Ok(shapes);
+                return Ok((shapes, others));
             }
             XmlEvent::Text(text) if !text.trim().is_empty() => {
                 return Err(reader.invalid("Unexpected text in the note drawing"));
@@ -1474,7 +1477,7 @@ fn move_note_shapes(
     xml: &XmlPart,
     moves: &BTreeMap<(u32, u32), (u32, u32)>,
 ) -> Result<Vec<u8>, SaveRefusal> {
-    let shapes = note_shapes(xml)?;
+    let (shapes, _) = note_shapes(xml)?;
     let mut found = BTreeSet::new();
     let mut destinations = BTreeSet::new();
     for shape in &shapes {
@@ -1548,12 +1551,14 @@ fn move_note_shapes(
     }
     Ok(splice.finish())
 }
+/// Whether every note has its box and the boxes can move from `before` to `after`. Gives how many other objects the
+/// drawing holds.
 pub(crate) fn check_note_shapes(
     xml: &XmlPart,
     before: &[ReviewNote],
     after: &[ReviewNote],
-) -> Result<(), SaveRefusal> {
-    let shapes = note_shapes(xml)?;
+) -> Result<usize, SaveRefusal> {
+    let (shapes, others) = note_shapes(xml)?;
     let originals = before
         .iter()
         .filter(|n| !n.source.as_ref().is_some_and(ReviewSource::threaded))
@@ -1581,7 +1586,7 @@ pub(crate) fn check_note_shapes(
         }
     }
     move_note_shapes(xml, &moves)?;
-    Ok(())
+    Ok(others)
 }
 
 const HYPERLINK_REL: &str =

@@ -181,6 +181,7 @@ impl WorkbookAutomation {
                 XL_SHIFT_TO_LEFT,
             ]
             .contains(&geometry::integer(other)?)
+                && !(insert && matches!(geometry::integer(other)?, 1 | 2))
             {
                 return Err(AutoError::excel(
                     1004,
@@ -190,7 +191,12 @@ impl WorkbookAutomation {
         }
         let shift = match call.arg(0) {
             AutoValue::Missing | AutoValue::Empty => None,
-            other => Some(geometry::integer(other)?),
+            // 1 and 2 are Excel 4's numbers.
+            other => Some(match geometry::integer(other)? {
+                1 if insert => XL_SHIFT_TO_RIGHT,
+                2 if insert => XL_SHIFT_DOWN,
+                shift => shift,
+            }),
         };
         // Marked cells go into the room that Insert makes for them.
         let clip = if insert { self.clip_to_insert(call)? } else { None };
@@ -629,7 +635,7 @@ impl WorkbookAutomation {
                 {
                     return Err(AutoError::excel(
                         1004,
-                        "Application-defined or object-defined error",
+                        "The sort reference is not valid. Make sure that it's within the data you want to sort, and the first Sort By box isn't the same or blank.",
                     ));
                 }
                 sort_keys.push(SortKey {
