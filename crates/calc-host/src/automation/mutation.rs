@@ -1451,6 +1451,7 @@ impl WorkbookAutomation {
         pre: &mut dyn FnMut(&mut HostSession, Option<&ReferenceLike>) -> Result<PreWrite, AutoError>,
         intent: &mut dyn FnMut(&HostSession, Option<ReferenceLike>) -> Result<SessionCommand, AutoError>,
     ) -> Reply {
+        let alerts = self.runtime().display_alerts();
         self.with_write(|session| {
             let meta = self.metadata()?;
             self.validate(target, &meta)?;
@@ -1485,7 +1486,13 @@ impl WorkbookAutomation {
                         committed_revision = Some(commit.revision());
                     }
                     if let Some(error) = receipt.error {
-                        return Err(refused_edit(format!("{}: {error}", call.label()), owner));
+                        let refused = refused_edit(format!("{}: {error}", call.label()), owner);
+                        // With alerts off Excel leaves the cells as they are and says nothing (engine case
+                        // fuzz-9415acd874e2a886, step 17).
+                        let silent = !alerts
+                            && matches!(call.member.name.as_str(), "Value" | "Value2" | "Formula" | "Formula2" | "FormulaR1C1" | "Formula2R1C1")
+                            && matches!(&refused, AutoError::Excel { description, .. } if description == crate::tables::says::PART_OF_AN_ARRAY);
+                        return if silent { Ok(()) } else { Err(refused) };
                     }
                     progress = receipt.recalc;
                 }

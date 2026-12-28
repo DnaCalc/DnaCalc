@@ -137,6 +137,9 @@ pub(crate) mod says {
     pub(crate) const OFF_THE_SHEET: &str = "Microsoft Excel can't insert new cells because it would push non-empty cells off the end of the worksheet. These non-empty cells might appear empty but have blank values, some formatting, or a formula. Delete enough rows or columns to make room for what you want to insert and then try again.";
     pub(crate) const PART_OF_A_PIVOT: &str = "We can't make this change for the selected cells because it will affect a PivotTable. Use the field list to change the report. If you are trying to insert or delete cells, move the PivotTable and try again.";
 
+    /// A write, a clearing or an inserted row that meets only some cells of an array formula.
+    pub(crate) const PART_OF_AN_ARRAY: &str = "You can't change part of an array.";
+
     /// A sort over merged cells (Microsoft's support page on sorting merged cells).
     pub(crate) const MERGED_SIZES: &str = "To do this, all the merged cells need to be the same size.";
 
@@ -144,6 +147,9 @@ pub(crate) mod says {
     pub(crate) fn found_in(reason: &str) -> Option<&'static str> {
         if reason.contains("would push cells that hold an input off the grid") {
             return Some(OFF_THE_SHEET);
+        }
+        if reason.contains("changes part of the array formula") {
+            return Some(PART_OF_AN_ARRAY);
         }
         [MOVES_A_TABLE, FILTERED, NO_DATA, TEARS_A_MERGE, OFF_THE_SHEET, PART_OF_A_PIVOT, MERGED_SIZES].into_iter().find(|sentence| reason.contains(sentence))
     }
