@@ -235,28 +235,42 @@ moved the other way under RD. The processor gave
 
 Cutting z² to 67 bits on both paths explains both directions.
 For the direct polynomial the odd sum must still be cut. Rounding
-that sum breaks 111 of the recorded direct questions even with
-the corrected fourth power. No direct coefficient changed.
-With the others held fixed, the last even coefficient still admits
-changes from −281,530 to +25,824 units. The last odd term is much
-less constrained.
+that sum breaks 111 of the earlier direct questions even with
+the corrected fourth power. Five new pairs (7482) plus their
+neighbours, reflections and swaps gave 14 differences on 120
+inputs before, 0 after across the four rounding modes. See
+`intel_fpatan_direct_fourth_power`.
 
-Solve for inputs where changing the fourth power actually changes
-the rounded combined polynomial and crosses a final boundary.
-Five new pairs (7482) plus their neighbours, reflections and swaps
-gave 14 differences on 120 inputs before, 0 after across the four
-rounding modes. See `intel_fpatan_direct_fourth_power`.
+### Intel direct FPATAN inner sums (2026-12-28)
 
-**Open direct FPATAN difference.** With y = `3ffb:b9ed0d66c1167599`
-and x = `3fff:fadd91749aebe471`, RD gave `3ffa:bd98889b4b21e4c7`
-on INTEL-6-60 and `3ffa:bd98889b4b21e4c8` in 3e19dae1f. Swapping
-the operands gives `3fff:c323165d470fb30f` versus `3fff:c323165d470fb30e`
-under RN. Aim the odd sum at its 67-bit cut and simultaneously
-the cubic product at a last rounding boundary. The odd terms are
-correlated. In the direct odd probes a change of −30 through −23
-units to the magnitude of coefficient 3 alone or −7,432,559 through
-−4,791,050 to coefficient 5 alone could explain the readings.
-Those alternatives need separating before either coefficient changes.
+The INTEL-6-207 review found three pairs where the last even term
+was wrong. They reproduce on INTEL-6-60. The odd mismatch at
+y = `3ffb:b9ed0d66c1167599`, x = `3fff:fadd91749aebe471` was
+also confirmed, including when swapping the operands for a
+nearest-rounding difference. All four pairs are now regressions
+in `intel_fpatan_direct_inner_sums`.
+
+For v = cut67(z²), solve for crossings of the outer cut of
+c0 + v (c2 + v c4). Predict the phase of the inner 64-bit rounding
+and the cubic product at each crossing. Check neighbouring values of
+the quotient because z uses a truncated copy. On the odd side also
+require z times the odd sum to cross a boundary. Inverting the
+inner midpoint through the cut product gives a bound on c4 or
+on c3 + v c5. The odd constraints at different v exclude changing
+either term alone. The odd inner phase advances by about 87/506
+of a unit per cut. That lets the solver skip to the residue class
+near the midpoint.
+
+Changes in magnitude from 27ac7dcb0 in units of the 67th bit
+are −19 for c3, −8,222 for c4 and −1,277,219 for c5. With c3
+fixed the crossings bracket c5 between −1,277,219.071 and
+−1,277,218.721. The c4 crossings bracket it between −8,222.113
+and −8,221.964. With the other terms fixed each of the six
+coefficients has probes rejecting both one-step neighbours.
+Nine fresh pairs (7841 and 7842) with their neighbours, reflections
+and swaps gave 16 differences on 216 inputs before and 0 after
+across the four rounding modes. See also atlas seed 7800 in
+[HARNESS.md](HARNESS.md).
 
 ### Intel F2XM1 small inner sums (2026-12-27)
 

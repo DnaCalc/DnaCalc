@@ -2273,16 +2273,16 @@ fn f2xm1_table64(u: &Unpacked, cw: u16) -> Ext80 {
 
 /// Intel FPATAN uses t - t^3 G(t^2). The minimax fits for atan(t)/t
 /// were starting values. Inner roundings on INTEL-6-60 constrain the
-/// table coefficients. The last still has a range, as do the higher
-/// direct terms. The direct odd half still has a measured difference
-/// (dc-gj1cr.6, docs/x87-atlas/CLAIMS.md).
+/// direct coefficients on both sides at 67 bits. The two inner sums
+/// constrain the last even and odd terms separately. The last table
+/// coefficient still has a range (dc-gj1cr.6, docs/x87-atlas/CLAIMS.md).
 const FPATAN_SMALL: [Big; 6] = [
     Big { neg: false, e: -2, m: 0xAAAA_AAAA_AAAA_AAA8_6000_0000_0000_0000 },
     Big { neg: true, e: -3, m: 0xCCCC_CCCC_CCCC_2D6E_6000_0000_0000_0000 },
     Big { neg: false, e: -3, m: 0x9249_2492_41F9_4892_6000_0000_0000_0000 },
-    Big { neg: true, e: -4, m: 0xE38E_3897_CDEC_C594_8000_0000_0000_0000 },
-    Big { neg: false, e: -4, m: 0xBA2D_C17B_C162_61E0_C000_0000_0000_0000 },
-    Big { neg: true, e: -4, m: 0x9C80_77C7_C790_BAF8_6000_0000_0000_0000 },
+    Big { neg: true, e: -4, m: 0xE38E_3897_CDEC_C592_2000_0000_0000_0000 },
+    Big { neg: false, e: -4, m: 0xBA2D_C17B_C162_5DDD_0000_0000_0000_0000 },
+    Big { neg: true, e: -4, m: 0x9C80_77C7_C78E_4B54_0000_0000_0000_0000 },
 ];
 const FPATAN_TABLE: [Big; 4] = [
     Big { neg: false, e: -2, m: 0xAAAA_AAAA_AAAA_A6BE_0000_0000_0000_0000 },
@@ -4220,6 +4220,43 @@ mod tests {
             assert_eq!(intel::ext_fpatan(&y, &x, CW_PC64_RN), value(rn), "{y:?} {x:?}");
             assert_eq!(intel::ext_fpatan(&y, &x, 0x173f), value(rd), "{y:?} {x:?}");
             assert_eq!(intel::ext_fpatan(&y, &x, 0x1b3f), value(ru), "{y:?} {x:?}");
+        }
+    }
+
+    /// INTEL-6-207 review pairs, the odd-series difference and its
+    /// sign and quadrant variants. The last six INTEL-6-60 cases
+    /// separate both neighbours of each of the three high coefficients.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn intel_fpatan_direct_inner_sums() {
+        let value = |h: u128| pack_raw(h >> 79 == 1, (h >> 64) as u16 & 0x7fff, h as u64);
+        for (y, x, cw, expected) in [
+            (0x3ffb_8be5_fd55_8e8b_1185, 0x3fff_c65c_7766_cc57_862e, 0x133f, 0x3ffa_b46e_bd17_1cfa_8d8c),
+            (0x3ffb_8c80_189e_3679_057e, 0x3fff_c2a2_f90b_7d1f_bc43, 0x173f, 0x3ffa_b8ab_c142_7456_be55),
+            (0x3ffb_8c80_189e_3679_057e, 0x3fff_c2a2_f90b_7d1f_bc43, 0x1f3f, 0x3ffa_b8ab_c142_7456_be55),
+            (0x3ffa_cbdc_9516_4ed2_9b2e, 0x3fff_94b4_68d0_86f0_50d9, 0x173f, 0x3ffa_af5e_b708_e2fd_732e),
+            (0x3ffa_cbdc_9516_4ed2_9b2e, 0x3fff_94b4_68d0_86f0_50d9, 0x1f3f, 0x3ffa_af5e_b708_e2fd_732e),
+            (0x3ffa_cbdc_9516_4ed2_9b2e, 0x3fff_94b4_68d0_86f0_50d9, 0x1b3f, 0x3ffa_af5e_b708_e2fd_732f),
+            (0x3fff_fadd_9174_9aeb_e471, 0x3ffb_b9ed_0d66_c116_7599, 0x133f, 0x3fff_c323_165d_470f_b30f),
+            (0x3fff_fadd_9174_9aeb_e471, 0xbffb_b9ed_0d66_c116_7599, 0x173f, 0x3fff_cefc_9ee6_fbc1_d15a),
+            (0x3fff_fadd_9174_9aeb_e471, 0xbffb_b9ed_0d66_c116_7599, 0x1f3f, 0x3fff_cefc_9ee6_fbc1_d15a),
+            (0xbfff_fadd_9174_9aeb_e471, 0x3ffb_b9ed_0d66_c116_7599, 0x133f, 0xbfff_c323_165d_470f_b30f),
+            (0xbfff_fadd_9174_9aeb_e471, 0xbffb_b9ed_0d66_c116_7599, 0x1b3f, 0xbfff_cefc_9ee6_fbc1_d15a),
+            (0xbfff_fadd_9174_9aeb_e471, 0xbffb_b9ed_0d66_c116_7599, 0x1f3f, 0xbfff_cefc_9ee6_fbc1_d15a),
+            (0x3ffb_b9ed_0d66_c116_7599, 0x3fff_fadd_9174_9aeb_e471, 0x173f, 0x3ffa_bd98_889b_4b21_e4c7),
+            (0x3ffb_b9ed_0d66_c116_7599, 0x3fff_fadd_9174_9aeb_e471, 0x1b3f, 0x3ffa_bd98_889b_4b21_e4c8),
+            (0x3ffb_b9ed_0d66_c116_7599, 0x3fff_fadd_9174_9aeb_e471, 0x1f3f, 0x3ffa_bd98_889b_4b21_e4c7),
+            (0xbffb_b9ed_0d66_c116_7599, 0x3fff_fadd_9174_9aeb_e471, 0x173f, 0xbffa_bd98_889b_4b21_e4c8),
+            (0xbffb_b9ed_0d66_c116_7599, 0x3fff_fadd_9174_9aeb_e471, 0x1b3f, 0xbffa_bd98_889b_4b21_e4c7),
+            (0xbffb_b9ed_0d66_c116_7599, 0x3fff_fadd_9174_9aeb_e471, 0x1f3f, 0xbffa_bd98_889b_4b21_e4c7),
+            (0x3ffa_cf80_fd16_9f28_a78e, 0x3fff_926b_731d_2b0f_ab8e, 0x133f, 0x3ffa_b547_ffa0_a25c_0b67),
+            (0x3ffa_beff_d72a_7a21_8b05, 0x3fff_958e_66b6_9f9c_19fd, 0x133f, 0x3ffa_a362_0d9e_a00b_69b7),
+            (0x3ffb_b795_4b76_a513_110c, 0x3fff_f5d5_c720_121f_af13, 0x173f, 0x3ffa_bf09_1333_869e_c5f3),
+            (0x3ffa_fc08_ebe3_8c9d_8e06, 0x3fff_bb36_84b4_28f2_1efb, 0x173f, 0x3ffa_ac37_d10f_a4fe_a25b),
+            (0x3ffa_d1ae_151b_3bb1_abf4, 0x3fff_8fd9_a5d6_889b_b4bb, 0x173f, 0x3ffa_ba72_8ca0_4747_bc06),
+            (0x3ffb_8ff4_4530_3e55_ffda, 0x3fff_cafb_f227_3684_39b8, 0x173f, 0x3ffa_b56f_05f8_6b77_97f6),
+        ] {
+            assert_eq!(intel::ext_fpatan(&value(y), &value(x), cw), value(expected), "{y:x} {x:x} {cw:x}");
         }
     }
 
