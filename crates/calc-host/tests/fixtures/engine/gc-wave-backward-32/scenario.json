@@ -1,0 +1,63 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "gc-wave-backward-32",
+  "shape": [
+    "wave"
+  ],
+  "source": {
+    "author": "gridcraft issue tracker",
+    "url": "https://github.com/storytold/gridcraft/issues/2320",
+    "section": "gridcraft #2320",
+    "statement": "GridCraft reports stale results after a limited number of recalculation passes in a chain of arrays that read spill children rather than anchors."
+  },
+  "description": "Clear a zero blocking the first spill. 32 arrays run right to left using only the preceding second cell. Read the final child directly in A4.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "AF1": "=SEQUENCE(2)",
+          "AF2": 0,
+          "AE1": "=SEQUENCE(IF(AF2=2,2,1))",
+          "AD1": "=SEQUENCE(IF(AE2=2,2,1))",
+          "AC1": "=SEQUENCE(IF(AD2=2,2,1))",
+          "AB1": "=SEQUENCE(IF(AC2=2,2,1))",
+          "AA1": "=SEQUENCE(IF(AB2=2,2,1))",
+          "Z1": "=SEQUENCE(IF(AA2=2,2,1))",
+          "Y1": "=SEQUENCE(IF(Z2=2,2,1))",
+          "X1": "=SEQUENCE(IF(Y2=2,2,1))",
+          "W1": "=SEQUENCE(IF(X2=2,2,1))",
+          "V1": "=SEQUENCE(IF(W2=2,2,1))",
+          "U1": "=SEQUENCE(IF(V2=2,2,1))",
+          "T1": "=SEQUENCE(IF(U2=2,2,1))",
+          "S1": "=SEQUENCE(IF(T2=2,2,1))",
+          "R1": "=SEQUENCE(IF(S2=2,2,1))",
+          "Q1": "=SEQUENCE(IF(R2=2,2,1))",
+          "P1": "=SEQUENCE(IF(Q2=2,2,1))",
+          "O1": "=SEQUENCE(IF(P2=2,2,1))",
+          "N1": "=SEQUENCE(IF(O2=2,2,1))",
+          "M1": "=SEQUENCE(IF(N2=2,2,1))",
+          "L1": "=SEQUENCE(IF(M2=2,2,1))",
+          "K1": "=SEQUENCE(IF(L2=2,2,1))",
+          "J1": "=SEQUENCE(IF(K2=2,2,1))",
+          "I1": "=SEQUENCE(IF(J2=2,2,1))",
+          "H1": "=SEQUENCE(IF(I2=2,2,1))",
+          "G1": "=SEQUENCE(IF(H2=2,2,1))",
+          "F1": "=SEQUENCE(IF(G2=2,2,1))",
+          "E1": "=SEQUENCE(IF(F2=2,2,1))",
+          "D1": "=SEQUENCE(IF(E2=2,2,1))",
+          "C1": "=SEQUENCE(IF(D2=2,2,1))",
+          "B1": "=SEQUENCE(IF(C2=2,2,1))",
+          "A1": "=SEQUENCE(IF(B2=2,2,1))",
+          "A4": "=A2"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["clear","Grid!AF2"],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
