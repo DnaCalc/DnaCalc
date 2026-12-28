@@ -2272,9 +2272,13 @@ pub(crate) fn put_series(
         changed.categories = next;
     }
     if let Some(source) = values {
-        changed.values = Some(source_data(source, true)?);
+        changed.values = match source {
+            // A macro may take the values away: `Values = ""` (Excel 16.0.20729).
+            crate::ChartSeriesSource::Literal(data) if data.formula.is_none() && data.cache.is_empty() && position.is_some() => None,
+            source => Some(source_data(source, true)?),
+        };
     }
-    if changed.values.is_none() {
+    if changed.values.is_none() && position.is_none() {
         return Err("Choose a values range for the new series (dc-zjsg)".into());
     }
     if p.kind == "bubbleChart" && changed.bubble_sizes.is_none() {

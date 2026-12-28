@@ -1,0 +1,187 @@
+TypeName range variable	Double done
+TypeName variant variable	Double done
+TypeName object variable	Double done
+TypeName Range	Double done
+TypeName Cells	Range done
+TypeName two cells	Variant() done
+TypeName sheet	 error 438 Object doesn't support this property or method
+TypeName application	String done
+Kind range variable	Double done
+Kind variant variable	Range done
+Kind Cells	Range done
+Kind by name	Double done
+Text of a cell	StringAsked done
+CallByName Range	 error 1004 Application-defined or object-defined error
+Collection.Add	Double done
+Collection.Add by name	Double done
+Array	Double done
+Worksheets	Asked done
+Worksheets by name	Asked done
+WorksheetFunction.Sum	1 done
+Union	 error 424 Object required
+Goto	error 1004 Reference isn't valid.
+Value put	Double done
+Assignment	Double done
+all 1	cb1 done
+all.Item 1	cb1 done
+all 2	cb2 done
+all.Item 2	cb2 done
+all 3	cb3 done
+all.Item 3	cb3 done
+all 4	 error 1004 Unable to get the _Default property of the CheckBoxes class
+all.Item 4	 error 1004 Unable to get the Item property of the CheckBoxes class
+all 0	 error 1004 Unable to get the _Default property of the CheckBoxes class
+all.Item 0	 error 1004 Unable to get the Item property of the CheckBoxes class
+all cb2	cb2 done
+all.Item cb2	cb2 done
+all nothere	 error 1004 Unable to get the _Default property of the CheckBoxes class
+all.Item nothere	 error 1004 Unable to get the Item property of the CheckBoxes class
+two 1	cb1 done
+two.Item 1	cb1 done
+two 2	cb2 done
+two.Item 2	cb2 done
+two 3	cb3 done
+two.Item 3	cb3 done
+two cb1	cb1 done
+two.Item cb1	cb1 done
+two cb2	cb2 done
+two.Item cb2	cb2 done
+two cb3	cb3 done
+two.Item cb3	cb3 done
+two.ShapeRange	2 cb2 done
+each of two	cb2,cb3, done
+each of all	cb1,cb2,cb3, done
+two.Caption	Check Box 1,Both,Both done
+two.Visible	True,False,False done
+two.Delete	1 done
+Buttons.Enabled	False,False done
+rule A1 =RC[-1]>1	done =D7>1
+rule A1 =RC[-1]>1 from E8	=D7>1 done
+rule A1 =R7C4>1	done =$D$7>1
+rule A1 =R7C4>1 from E8	=$D$7>1 done
+rule A1 =D7>1	done =D7>1
+rule A1 =D7>1 from E8	=D7>1 done
+validation A1 =D7>1	done =D7>1 done
+rule A1 =RC4>1	done =RC4>1
+rule A1 =RC4>1 from E8	=RC4>1 done
+validation A1 =RC4>1	done =RC4>1 done
+rule A1 =R[-1]C>1	done =E6>1
+rule A1 =R[-1]C>1 from E8	=E6>1 done
+rule C7 =RC[-1]>1	done =D7>1
+rule C7 =RC[-1]>1 from E8	=D7>1 done
+rule C7 =R7C4>1	done =$D$7>1
+rule C7 =R7C4>1 from E8	=$D$7>1 done
+rule C7 =D7>1	done =D7>1
+rule C7 =D7>1 from E8	=D7>1 done
+validation C7 =D7>1	done =D7>1 done
+rule C7 =RC4>1	done =RC4>1
+rule C7 =RC4>1 from E8	=RC4>1 done
+validation C7 =RC4>1	done =RC4>1 done
+rule C7 =R[-1]C>1	done =E6>1
+rule C7 =R[-1]C>1 from E8	=E6>1 done
+rule E7 =RC[-1]>1	done =D7>1
+rule E7 =RC[-1]>1 from E8	=D7>1 done
+rule E7 =R7C4>1	done =$D$7>1
+rule E7 =R7C4>1 from E8	=$D$7>1 done
+rule E7 =D7>1	done =D7>1
+rule E7 =D7>1 from E8	=D7>1 done
+validation E7 =D7>1	done =D7>1 done
+rule E7 =RC4>1	done =RC4>1
+rule E7 =RC4>1 from E8	=RC4>1 done
+validation E7 =RC4>1	done =RC4>1 done
+rule E7 =R[-1]C>1	done =E6>1
+rule E7 =R[-1]C>1 from E8	=E6>1 done
+Font.Color -1	done 0 -4105
+Border.Color -1	done 0 -4142
+Tab.Color -1	done 16777215 2
+Font.Color -2	done 16777214 2
+Border.Color -2	done 16777214 1
+Tab.Color -2	done 16777214 2
+Font.Color -4105	done 16773111 2
+Border.Color -4105	done 16773111 1
+Tab.Color -4105	done 16773111 24
+Font.Color -4142	done 16773074 20
+Border.Color -4142	done 16773074 1
+Tab.Color -4142	done 16773074 20
+Font.Color 0	done 0 1
+Border.Color 0	done 0 1
+Tab.Color 0	done 0 1
+Font.Color 16777215	done 16777215 2
+Border.Color 16777215	done 16777215 1
+Tab.Color 16777215	done 16777215 2
+Font.Color 16777216	done 0 1
+Border.Color 16777216	done 0 1
+Tab.Color 16777216	done 0 1
+Font.Color 33554432	done 0 1
+Border.Color 33554432	done 0 1
+Tab.Color 33554432	done 0 1
+Font.Color 10000000000	error 6 Overflow 0 1
+Border.Color 10000000000	error 6 Overflow 0 -4142
+Tab.Color 10000000000	error 6 Overflow False -4142
+Font.Color 255	done 255 3
+Border.Color 255	done 255 1
+Tab.Color 255	done 255 3
+Font.Color red	error 13 Type mismatch 0 1
+Border.Color red	error 13 Type mismatch 0 -4142
+Tab.Color red	error 13 Type mismatch False -4142
+Font.Color True	error 1004 Application-defined or object-defined error 0 1
+Border.Color True	error 1004 Application-defined or object-defined error 0 -4142
+Tab.Color True	error 1004 Application-defined or object-defined error False -4142
+Font.Color 255.6	done 256 1
+Border.Color 255.6	done 256 1
+Tab.Color 255.6	done 256 1
+Font.ColorIndex -4105	done 0 -4105
+Interior.ColorIndex -4105	done 16777215 -4105
+Borders.ColorIndex -4105	done 0 -4105
+Font.ColorIndex -4142	done 0 1
+Interior.ColorIndex -4142	done 16777215 -4142
+Borders.ColorIndex -4142	done 0 -4142
+Font.ColorIndex 0	done 0 -4105
+Interior.ColorIndex 0	done 16777215 -4142
+Borders.ColorIndex 0	done 0 -4105
+Font.ColorIndex 1	done 0 1
+Interior.ColorIndex 1	done 0 1
+Borders.ColorIndex 1	done 0 1
+Font.ColorIndex 56	done 3355443 56
+Interior.ColorIndex 56	done 3355443 56
+Borders.ColorIndex 56	done 3355443 56
+Font.ColorIndex 57	error 9 Subscript out of range 0 1
+Interior.ColorIndex 57	error 9 Subscript out of range 16777215 -4142
+Borders.ColorIndex 57	error 9 Subscript out of range 0 -4142
+Font.ColorIndex -1	done 0 1
+Interior.ColorIndex -1	done 16777215 -4105
+Borders.ColorIndex -1	done 0 -4142
+Font.ColorIndex 2.5	done 16777215 2
+Interior.ColorIndex 2.5	done 16777215 2
+Borders.ColorIndex 2.5	done 16777215 2
+Font.ColorIndex 3	done 255 3
+Interior.ColorIndex 3	done 255 3
+Borders.ColorIndex 3	done 255 3
+Font.ColorIndex 105	error 9 Subscript out of range 0 1
+Interior.ColorIndex 105	error 9 Subscript out of range 16777215 -4142
+Borders.ColorIndex 105	error 9 Subscript out of range 0 -4142
+LineStyle 0	done -4142 2
+LineStyle 1	done 1 2
+LineStyle 2	done -4115 2
+LineStyle 3	done -4118 2
+LineStyle 4	done 4 2
+LineStyle 5	done 5 2
+LineStyle 6	done 13 -4138
+LineStyle 7	done 1 2
+LineStyle 8	done -4115 2
+LineStyle 9	done -4119 4
+LineStyle 12	done -4119 4
+LineStyle 13	done 13 -4138
+LineStyle 14	error 1004 Unable to set the LineStyle property of the Border class -4142 2
+LineStyle -4115	done -4115 2
+LineStyle -4118	done -4118 2
+LineStyle -4119	done -4119 4
+LineStyle -4142	done -4142 2
+LineStyle True	done 1 2
+LineStyle False	done -4142 2
+AutoFilter field Empty	error 1004 AutoFilter method of Range class failed False FalseFalseFalse
+AutoFilter field 0	error 1004 AutoFilter method of Range class failed False FalseFalseFalse
+AutoFilter field 3	error 1004 AutoFilter method of Range class failed False FalseFalseFalse
+AutoFilter field 1	done True FalseTrueFalse
+AutoFilter field text	done True FalseTrueFalse
+AutoFilter field decimal	done True TrueTrueTrue

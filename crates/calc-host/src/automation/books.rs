@@ -2006,7 +2006,11 @@ impl WorkbookAutomation {
         }
         let prior_f12 = runtime.app.shortcut_bindings.borrow().get(F12).cloned()
             .filter(|(workbook, procedure)| *workbook == book.id && !procedure.is_empty());
-        let closed = if save == Some(true) {
+        // A new workbook that counts as saved has nothing to ask about (Excel 16.0.20729).
+        let named = !book_path(&book.full_name).is_empty() || has_file_extension(&book.full_name);
+        let settled = save == Some(true) && filename.is_none() && !named
+            && matches!(self.invoke_named(&object("Workbook", ObjectKey::Workbook(book.id)), "Saved", InvokeKind::Get, &[]), Ok(AutoValue::Bool(true)));
+        let closed = if save == Some(true) && !settled {
             let read_only = self.runtime().with_books(|books| books.borrow().read_only.contains(&book.id));
             let file_backed = !book_path(&book.full_name).is_empty() || has_file_extension(&book.full_name);
             let filename = filename.as_deref().filter(|f| !f.is_empty());

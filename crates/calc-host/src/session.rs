@@ -3615,7 +3615,7 @@ impl HostSession {
             }
             CellEntry::Program { text, .. } => {
                 let read = match read_entry_at(text, &environment, &self.host.model, origin) {
-                    Err(EntryRefusal::Signed { .. }) => crate::entry::program_entry(text, &environment),
+                    Err(EntryRefusal::Signed { .. } | EntryRefusal::EmptyFormula) => crate::entry::program_entry(text, &environment),
                     read => read,
                 };
                 (read, Some(*text))

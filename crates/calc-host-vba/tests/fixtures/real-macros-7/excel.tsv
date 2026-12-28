@@ -1,0 +1,49 @@
+action	error	found
+1 copy the first cell of a merged area		J2=Joined;6;False;True;- | K2=;-4142;False;True;- | J3=;-4142;False;True;- | K3=;-4142;False;True;- | 
+2 copy another cell of it		J2=;-4142;False;True;- | K2=;-4142;False;True;- | J3=;-4142;False;True;- | K3=;-4142;False;True;- | 
+3 copy a part of it		J2=Joined;6;False;True;J2:K2 | K2=;-4142;False;True;J2:K2 | J3=;-4142;False;True;- | K3=;-4142;False;True;- | 
+4 copy more than a part		J2=;-4142;False;True;- | K2=Joined;-4142;False;True;- | L2=;-4142;False;True;- | J3=;-4142;False;True;- | K3=;-4142;False;True;- | L3=;-4142;False;True;- | 
+5 copy the first cell, paste values		J2=Joined;-4142;False;True;- | K2=;-4142;False;True;- | J3=;-4142;False;True;- | K3=;-4142;False;True;- | 
+6 copy the first cell, paste formats		J2=;6;False;True;- | K2=;-4142;False;True;- | J3=;-4142;False;True;- | K3=;-4142;False;True;- | 
+7 copy the first cell, paste formulas		J2=Joined;-4142;False;True;- | K2=;-4142;False;True;- | J3=;-4142;False;True;- | K3=;-4142;False;True;- | 
+8 copy the first cell, Paste		J2=Joined;6;False;True;- | K2=;-4142;False;True;- | J3=;-4142;False;True;- | K3=;-4142;False;True;- | $J$2
+9 copy into the first cell of a merged area	1004 We can't do that to a merged cell.	after the error: B2=Joined;6;False;True;B2:C3 | C2=;-4142;False;True;B2:C3 | B3=;-4142;False;True;B2:C3 | C3=;-4142;False;True;B2:C3 | G2=;-4142;False;True;- | H2=;-4142;False;False;- | J2=;-4142;False;True;- | K2=;-4142;False;True;- | J3=;-4142;False;True;- | K3=;-4142;False;True;- | 
+10 copy into another cell of it	1004 We can't do that to a merged cell.	after the error: B2=Joined;6;False;True;B2:C3 | C2=;-4142;False;True;B2:C3 | B3=;-4142;False;True;B2:C3 | C3=;-4142;False;True;B2:C3 | G2=;-4142;False;True;- | H2=;-4142;False;False;- | J2=;-4142;False;True;- | K2=;-4142;False;True;- | J3=;-4142;False;True;- | K3=;-4142;False;True;- | 
+11 values into the first cell of it	1004 To do this, all the merged cells need to be the same size.	after the error: B2=Joined;6;False;True;B2:C3 | C2=;-4142;False;True;B2:C3 | B3=;-4142;False;True;B2:C3 | C3=;-4142;False;True;B2:C3 | G2=;-4142;False;True;- | H2=;-4142;False;False;- | J2=;-4142;False;True;- | K2=;-4142;False;True;- | J3=;-4142;False;True;- | K3=;-4142;False;True;- | 
+12 values into another cell of it	1004 To do this, all the merged cells need to be the same size.	after the error: B2=Joined;6;False;True;B2:C3 | C2=;-4142;False;True;B2:C3 | B3=;-4142;False;True;B2:C3 | C3=;-4142;False;True;B2:C3 | G2=;-4142;False;True;- | H2=;-4142;False;False;- | J2=;-4142;False;True;- | K2=;-4142;False;True;- | J3=;-4142;False;True;- | K3=;-4142;False;True;- | 
+13 cut the first cell of a merged area	1004 We can't do that to a merged cell.	after the error: B2=Joined;6;False;True;B2:C3 | C2=;-4142;False;True;B2:C3 | B3=;-4142;False;True;B2:C3 | C3=;-4142;False;True;B2:C3 | G2=;-4142;False;True;- | H2=;-4142;False;False;- | J2=;-4142;False;True;- | K2=;-4142;False;True;- | J3=;-4142;False;True;- | K3=;-4142;False;True;- | 
+14 first cell onto several cells		J2=Joined;6;False;True;J2:K3 | K2=Joined;6;False;True;J2:K3 | L2=Joined;6;False;True;K2:L3 | M2=Joined;6;False;True;L2:M3 | J3=Joined;6;False;True;J2:K3 | K3=Joined;6;False;True;J2:K3 | L3=Joined;6;False;True;K2:L3 | M3=Joined;6;False;True;L2:M3 | J4=Joined;6;False;True;J4:K5 | K4=Joined;6;False;True;J4:K5 | L4=Joined;6;False;True;K4:L5 | M4=Joined;6;False;True;L4:M5 | J5=Joined;6;False;True;J4:K5 | K5=Joined;6;False;True;J4:K5 | L5=Joined;6;False;True;K4:L5 | M5=Joined;6;False;True;L4:M5 | 
+15 protected: copy into an unlocked cell		H2=7;-4142;False;False;- | 0
+16 protected: PasteSpecial all		H2=7;-4142;False;False;- | 0
+17 protected: PasteSpecial formats		H2=;-4142;False;False;- | 0
+18 protected: PasteSpecial values		H2=7;-4142;False;False;- | 0
+19 protected: PasteSpecial rules merged		H2=7;-4142;False;False;- | 0
+20 protected: PasteSpecial validation		H2=;-4142;False;False;- | 
+21 protected: from another sheet		H2=1;-4142;False;False;- | 
+22 protected: into a locked cell	1004 The cell or chart you're trying to change is on a protected sheet. To make a change, unprotect the sheet. You might be requested to enter a password.	after the error: B2=Joined;6;False;True;B2:C3 | C2=;-4142;False;True;B2:C3 | B3=;-4142;False;True;B2:C3 | C3=;-4142;False;True;B2:C3 | G2=;-4142;False;True;- | H2=;-4142;False;False;- | J2=;-4142;False;True;- | K2=;-4142;False;True;- | J3=;-4142;False;True;- | K3=;-4142;False;True;- | 
+23 protected: locked and unlocked cells	1004 The cell or chart you're trying to change is on a protected sheet. To make a change, unprotect the sheet. You might be requested to enter a password.	after the error: B2=Joined;6;False;True;B2:C3 | C2=;-4142;False;True;B2:C3 | B3=;-4142;False;True;B2:C3 | C3=;-4142;False;True;B2:C3 | G2=;-4142;False;True;- | H2=;-4142;False;False;- | J2=;-4142;False;True;- | K2=;-4142;False;True;- | J3=;-4142;False;True;- | K3=;-4142;False;True;- | 
+24 protected: AutoFill		H2=1;-4142;False;False;- | H3=2;-4142;False;False;- | H4=3;-4142;False;False;- | H5=4;-4142;False;False;- | 
+25 protected: FillDown		H2=1;-4142;False;False;- | H3=1;-4142;False;False;- | H4=1;-4142;False;False;- | 
+26 protected: clear an unlocked cell		H2=;-4142;False;False;- | 
+27 protected: ClearFormats		H2=;-4142;False;True;- | 
+28 protected, formatting allowed: formats		H2=;4;True;False;- | 1
+29 protected for people only: copy		G2=7;4;True;True;- | 1
+30 page breaks of one selected sheet		first: A9 A53 J1 second: A45
+31 vertical		first: A9 A53 F1 second: A45
+32 of two selected sheets		first: A9 A20 F1 second: A20
+33 count of two selected sheets		2
+34 add with a cell of the other sheet		first: A9 A20 A30 F1 second: A20 A30
+35 parent of the breaks		Sheets
+36 Worksheets.HPageBreaks		3
+37 Sheets(Array).HPageBreaks		3
+38 ResetAllPageBreaks		first: A45 J1 second: A20 A30
+39 style by a German name	9 Subscript out of range	
+40 Style put by a German name	450 Wrong number of arguments or invalid property assignment	
+41 style in other letters		Normal,Percent
+42 add a style of a built-in name	1004 Unable to get the Add property of the Styles class	
+43 add a style of a German name		False
+44 name put of a built-in style		Percent,True
+45 the Ribbon bar		bar 178x1424 controls 1 pressed False | CommandBarControl id 5746 type 25 caption Ribbon size 178x1424 visible True enabled True builtin True
+46 the Ribbon bar after MinimizeRibbon		bar 78x1424 controls 1 pressed True | CommandBarControl id 5746 type 25 caption Ribbon size 78x1424 visible True enabled True builtin True
+47 the Ribbon bar after it again		bar 178x1424 controls 1 pressed False | CommandBarControl id 5746 type 25 caption Ribbon size 178x1424 visible True enabled True builtin True
+48 a second control of the Ribbon bar	9 Subscript out of range	

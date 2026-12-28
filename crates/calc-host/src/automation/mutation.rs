@@ -747,9 +747,12 @@ impl WorkbookAutomation {
     fn clear_range(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         // A table that is cleared whole goes. Of another one that is cleared in part, the headings get their usual names.
-        let (mut headings, mut alone) = (false, false);
+        let (mut headings, mut alone, mut contents) = (false, false, false);
         self.with_range(target, |access, _, range, _| {
             if let Access::Session(session, _) = access {
+                // The open cells of a protected sheet keep their formats (Excel 16.0.20729).
+                contents = Self::protects_from_macros(session, range.sheet())
+                    && session.host().protection_refuses_for(range.sheet(), crate::Editor::Program, crate::ProtectedEdit::Format).unwrap_or(true);
                 alone = range.areas().iter().all(|area| {
                     Self::tables_of(session, range.sheet()).iter().any(|table| table.header_rows > 0 && header_row(table).intersection(*area) == Some(*area))
                 });
@@ -760,6 +763,9 @@ impl WorkbookAutomation {
             }
             Ok(AutoValue::Empty)
         })?;
+        if contents {
+            return self.clear_contents(target, call);
+        }
         if headings {
             self.clear_contents(target, call)?;
             if alone {

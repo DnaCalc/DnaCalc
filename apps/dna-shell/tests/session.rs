@@ -1476,6 +1476,7 @@ fn classic_home_outside_borders_updates_and_restores_neighbour_edges() {
                         weight: Some(EdgeWeight::Thick),
                         color: Some(FillColor::Rgb("CC2200".into())),
                         tint: None,
+                        drawn_only: false,
                     }),
                     ..Default::default()
                 }),

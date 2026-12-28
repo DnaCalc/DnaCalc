@@ -134,7 +134,8 @@ impl WorkbookAutomation {
         };
         let flag = |index: usize| geometry::flag(call.arg(index), false);
         let what = match call.arg(0) {
-            AutoValue::Missing | AutoValue::Empty => return Err(error_1004()),
+            AutoValue::Missing => return Err(error_1004()),
+            // Empty looks for empty cells as a text of no letters does (Excel 16.0.20729).
             other => Self::entry_of(other)?,
         };
         let saved = self.runtime().app.find.borrow().clone();
@@ -381,7 +382,30 @@ impl WorkbookAutomation {
             .map_err(|e| AutoError::not_modelled(e.to_string(), OWNER))?;
             let own = super::formula::own_function_names(host);
             if blank {
+                // Empty cells are found down to the row under the used range, in every column (Excel 16.0.20729).
+                let under = host.used_extent(sheet).map_or(1, |used| used.last().row() + 1).min(calc_value::MAX_ROWS);
+                let areas: Vec<GridArea> = areas.iter().filter(|area| area.first().row() <= under).map(|area| {
+                    let last = CellKey::new(sheet, area.last().row().min(under), area.last().column()).expect("a cell of the area");
+                    GridArea::new(area.first(), last).expect("one sheet")
+                }).collect();
+                if areas.is_empty() {
+                    return Ok(AutoValue::Empty);
+                }
+                let pivot = match areas.iter().position(|area| area.contains(start)) {
+                    Some(area) => key(area, start),
+                    None if previous => key(0, areas[0].first()),
+                    None => key(areas.len() - 1, areas[areas.len() - 1].last()),
+                };
+                let areas = &areas[..];
                 let mut full = BTreeSet::new();
+                // The cells under a merged one are no empty cells.
+                for merge in host.merged_areas(sheet).iter() {
+                    for (number, part) in areas.iter().enumerate().filter_map(|(number, area)| Some((number, merge.intersection(*area)?))) {
+                        let rows = part.first().row()..=part.last().row();
+                        let places = rows.flat_map(|row| (part.first().column()..=part.last().column()).map(move |column| (row, column)));
+                        full.extend(places.filter_map(|(row, column)| CellKey::new(sheet, row, column).ok()).filter(|at| *at != merge.first()).map(|at| key(number, at)));
+                    }
+                }
                 for (cell, &k) in projected.cells().iter().zip(&order) {
                     let entered = state.look_in == XL_FORMULAS && !super::formula::formula_entry_text(cell.input(), &own).is_empty();
                     if entered || !Self::text_of_cell(host, cell, to_cell(k))?.is_empty() {

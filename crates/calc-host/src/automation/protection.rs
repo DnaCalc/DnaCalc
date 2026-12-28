@@ -247,6 +247,37 @@ impl WorkbookAutomation {
         self.guard_locked(session, &reference)
     }
 
+    /// What a paste brings into the open cells of a protected sheet (Excel 16.0.20729): without AllowFormattingCells
+    /// the contents alone, and nothing at all of formats, which is no error. `None` for nothing.
+    pub(super) fn mode_under_protection(session: &HostSession, sheet: SheetId, mode: crate::PasteMode) -> Option<crate::PasteMode> {
+        use crate::PasteMode::*;
+        if !session.host().protection_refuses_for(sheet, Editor::Program, ProtectedEdit::Format).unwrap_or(true) {
+            return Some(mode);
+        }
+        match mode {
+            Formats => None,
+            All | AllExceptBorders | AllMergingConditionalFormats | FormulasAndNumberFormats => Some(Formulas),
+            ValuesAndNumberFormats => Some(Values),
+            other => Some(other),
+        }
+    }
+
+    /// Whether protection holds for macros on `sheet`.
+    pub(super) fn protects_from_macros(session: &HostSession, sheet: SheetId) -> bool {
+        session.host().sheet_protection(sheet).is_some_and(|held| !held.user_interface_only)
+    }
+
+    /// The open cells of a protected sheet stay open whatever formats they are given.
+    pub(super) fn keep_unlocked(&self, target: &ObjectRef, call: &Call<'_>, area: GridArea) -> Result<(), AutoError> {
+        self.mutate(target, call, |_, _| {
+            Ok(crate::SessionCommand::Command(crate::WorkbookCommand::FormatCells {
+                areas: vec![area],
+                patch: crate::FormatPatch { locked: Some(false), ..Default::default() },
+            }))
+        })
+        .map(|_| ())
+    }
+
     /// The area a copy or paste of `source` writes when given the destination `to`: a one-cell destination grows to the
     /// source's size (its height and width swapped when transposed), so its neighbours meet the protection too.
     pub(super) fn written_area(source: GridArea, to: GridArea, transpose: bool) -> GridArea {
