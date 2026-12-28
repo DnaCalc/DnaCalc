@@ -2273,6 +2273,14 @@ impl EngineState {
         }
     }
 
+    /// Makes the formulas pending that have no value because a cell they read had none.
+    pub fn mark_valueless_pending(&mut self) {
+        let valueless = |node: &NodeId| self.results.of(*node).is_none_or(FormulaResult::awaits_another_cell);
+        let nodes: Vec<NodeId> = self.by_anchor.values().copied().filter(valueless).collect();
+        self.contract.invalidate(nodes.iter().copied());
+        self.pending.extend(nodes);
+    }
+
     /// Makes every formula node pending, so that the next recalculation calculates every formula,
     /// as Excel's full calculation (`CalculateFull`, Ctrl+Alt+F9) does. Each node keeps its bound
     /// plan and its edges: nothing is compiled again and the graph is not rebuilt.

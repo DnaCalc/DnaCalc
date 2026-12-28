@@ -96,8 +96,10 @@ pub(crate) fn touched(host: &HostState, edits: &[CellEdit]) -> BTreeSet<(SheetId
     let (held, table) = (host.styles(), styles.unwrap_or(host.styles()));
     let normal = crate::facts::default_font(table).map_or(11.0, |(_, size)| size);
     let other = |style: u32| letters(table, style).is_some_and(|(size, wraps)| size != normal || wraps) || special(table, style) != Special::default();
-    let same: HashSet<StyleRun> = if styles.is_some() { held.runs.iter().collect() } else { HashSet::new() };
-    for run in styles.iter().flat_map(|styles| styles.runs.iter()).filter(|run| !same.contains(run)) {
+    // A change adds its runs at the end, so most of them stand where they stood.
+    let kept = styles.map_or(0, |styles| held.runs.iter().zip(styles.runs.iter()).take_while(|(old, new)| old == new).count());
+    let same: HashSet<StyleRun> = if styles.is_some() { held.runs.iter().skip(kept).collect() } else { HashSet::new() };
+    for run in styles.iter().flat_map(|styles| styles.runs.iter().skip(kept)).filter(|run| !same.contains(run)) {
         if run.area.row_count() as usize > MOST {
             continue;
         }

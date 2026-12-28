@@ -1,0 +1,45 @@
+{
+  "case": "name-renamed-after-a-fill-manual",
+  "description": "A name renamed under manual calculation while its reader waits for Calculate: nothing is calculated.",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "rename-sheet",
+      "Q1",
+      "S"
+    ],
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "fill-down",
+      "S!A1:A4"
+    ],
+    [
+      "rename-name",
+      "Fee",
+      "Block"
+    ]
+  ],
+  "workbook": {
+    "names": [
+      {
+        "name": "Fee",
+        "refers_to": "='Q1'!$A$2:$B$6"
+      }
+    ],
+    "sheets": [
+      {
+        "cells": {
+          "A1": 1,
+          "G4": "=Fee"
+        },
+        "name": "Q1"
+      }
+    ]
+  }
+}

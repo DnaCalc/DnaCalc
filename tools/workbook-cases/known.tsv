@@ -28,5 +28,56 @@ reopened | refused one way: Sort*	dc-v3ikr.31
 reopened | refused one way: Shifting cells with merged, array, table*	dc-v3ikr.53
 loaded | refused one way: the edit was refused: the document refused the edit: Table data cannot contain array*	dc-v3ikr.53
 undo | redo: a cell with content | array *	dc-v3ikr.55
-undo | redo leaves a cell without its value | data-table except-tables*	dc-v3ikr.55
 grouped | no value under manual calculation | array calc-mode insert-rows*	dc-v3ikr.55
+sound | calculation: the recalculation failed: the formula at CellKey*	dc-icngx
+modelled | a wait that closes a circle | enter | =DROP*	dc-icngx
+explained | wrong value of =R | iteration*	dc-5ni0j
+explained | wrong value of =R | formula iteration*	dc-5ni0j
+explained | wrong value of =SUM(R) | iteration*	dc-5ni0j
+explained | wrong value of =XMATCH(R,R) | iteration*	dc-5ni0j
+explained | wrong value of =TRANSPOSE(R) | enter iteration*	dc-5ni0j
+explained | wrong value of =COUNTA(R) | enter iteration*	dc-5ni0j
+iterated | value e:2045 for e:2045 (stale) | calc-mode*	dc-5ni0j
+there-and-back | formula | paste-transposed*	dc-ghbg8
+unasked | a value changed uncalculated | calc-mode delete-rows*	dc-ghbg8
+reentry | entered again it is another formula |  | =--N*	dc-ghbg8
+loaded | constant | calc-mode delete-rows fill-right*	dc-hw4li
+loaded | constant | cut delete-sheet paste-values*	dc-hw4li
+reopened | constant | calc-mode*	dc-hw4li
+undo | redo refused | paste-text table-column-formula table-resize*	dc-hw4li
+grouped | value n for n | displayed-precision*	dc-hw4li
+save | value s for s | delete-sheet formula | =FORMULATEXT*	dc-hw4li
+there-and-back | quotes and capitals*	dc-hw4li
+loaded | never calculated | data-table delete-*	dc-v3ikr.54
+loaded | never calculated | calc-mode data-table delete-*	dc-v3ikr.54
+reopened | value nothing for n | data-table delete-*	dc-v3ikr.54
+explained | wrong value of =R | insert-cols iteration*	dc-5ni0j
+explained | wrong value of =SUMPRODUCT(R*N) | iteration*	dc-5ni0j
+explained | wrong value of =R | iteration set*	dc-5ni0j
+explained | wrong value of =R[#R] | formula iteration*	dc-5ni0j
+explained | wrong value of =R | enter iteration*	dc-5ni0j
+iterated | value e:2045 for refused |  | =R =R[[R]:[R]]*	dc-5ni0j
+loaded | refused one way: AutoFilter needs displayed formula values*	dc-v3ikr.53
+loaded | refused one way: The cells below the table can't make room for this*	dc-v3ikr.53
+loaded | refused one way: Transposing array formulas is not modelled*	dc-v3ikr.53
+loaded | value e:2045 for n | cut*	dc-ietkj
+loaded | value nothing for n | data-table delete-*	dc-v3ikr.54
+reentry | entered again it is another formula | formula table-rename*	dc-hkebk
+reentry | spill | cut | =XLOOKUP*	dc-v3ikr.60
+reentry | spill | delete-rows | =XLOOKUP*	dc-v3ikr.60
+reentry | value n for e:2015 | copy | =XLOOKUP*	dc-v3ikr.60
+reentry | value n for refused | enter | =COUNTA*	dc-hw4li
+reopened | refused one way: A data table cannot fill merged cells*	dc-v3ikr.53
+reopened | refused one way: AutoFilter cannot read unloaded data*	dc-v3ikr.53
+reopened | refused one way: The cells below the table can't make room for this*	dc-v3ikr.53
+reopened | refused one way: the edit was refused: the document refused the edit: Table data cannot contain array*	dc-v3ikr.53
+reopened | value nothing for n | calc-mode calculate*	dc-hkebk
+save | definitions | filter hide-rows*	dc-hkebk
+save | no run: the save failed: The save scope still has unmet calculation requirements*	dc-hw4li
+save | value refused for e:2045 | clear data-table delete-rows*	dc-v3ikr.54
+save | value s for s | delete-sheet | =FORMULATEXT*	dc-hw4li
+settled | no value under manual calculation | calc-mode formula*	dc-hkebk
+undo | redo refused | formula paste-text*	dc-hkebk
+undo | undo leaves a cell without its value | calc-mode data-table delete-cols*	dc-v3ikr.54
+undo | undo shows a value from elsewhere | calc-mode calculate*	dc-hw4li
+written | a formula did not follow | formula rename-name*	dc-hkebk

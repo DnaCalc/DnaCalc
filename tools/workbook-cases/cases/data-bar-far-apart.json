@@ -1,0 +1,28 @@
+{
+ "case": "data-bar-far-apart",
+ "description": "A data bar over numbers further apart than the largest number.",
+ "format": "dnacalc-engine-scenario/1",
+ "shape": [
+  "fuzz"
+ ],
+ "steps": [
+  [
+   "type",
+   "T!A1",
+   "9.99999999999999e307"
+  ],
+  [
+   "type",
+   "T!A2",
+   "-9.99999999999999e307"
+  ]
+ ],
+ "workbook": {
+  "sheets": [
+   {
+    "cells": {},
+    "name": "T"
+   }
+  ]
+ }
+}

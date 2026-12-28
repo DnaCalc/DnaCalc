@@ -4011,6 +4011,17 @@ impl HostSession {
             left = entered.len();
             self.collapse_spills(entered.clone(), receipt);
         }
+        // Formulas entered together that wait for one another read 0 in those not calculated yet, as one entered on
+        // a circle does.
+        if self.host.work.is_none() {
+            entered.retain(|at| {
+                let held = self.host.engine.result(*at);
+                self.host.engine.permitted_cache(*at).is_none()
+                    && held.is_none_or(calc_engine::FormulaResult::awaits_another_cell)
+            });
+            self.show_zeros(entered.clone(), receipt);
+            self.collapse_spills(entered, receipt);
+        }
         self.unshown.clear();
     }
 
@@ -4094,13 +4105,15 @@ impl HostSession {
         })
     }
 
-    /// The anchors of the spills that still show over a cell with content of its own, which an edit moved there.
+    /// The anchors of the spills that still show over a merged area or a cell with content of its own, which an edit
+    /// put there.
     fn spills_over_content(&self) -> Vec<CellKey> {
         let engine = &self.host.engine;
         let mut anchors = BTreeSet::new();
         for spill in engine.spills().chain(engine.cached_arrays()).filter(|spill| !spill.is_fixed()) {
             let mut held = self.host.model.cells(spill.area()).into_iter().flatten();
-            if held.any(|(at, _)| at != spill.anchor()) {
+            let merges = self.host.model.definitions().merges(spill.area().sheet()).unwrap_or_default();
+            if held.any(|(at, _)| at != spill.anchor()) || merges.iter().any(|area| area.intersection(spill.area()).is_some()) {
                 anchors.insert(spill.anchor());
             }
         }
@@ -4135,6 +4148,15 @@ impl HostSession {
         made.flatten().collect()
     }
 
+    /// The result cells of the data tables that undo or redo brought back while tables wait for Calculate.
+    fn data_tables_without_values(&self) -> Vec<CellKey> {
+        if self.host.calc_mode() != CalcMode::AutomaticExceptTables {
+            return Vec::new();
+        }
+        let tables = self.host.model.definitions().data_tables().iter();
+        tables.flat_map(calc_doc_model::DataTable::cells).filter(|at| self.host.engine.result(*at).is_none()).collect()
+    }
+
     /// A new data table that is not calculated at once shows 0 in its results until Calculate (Excel 16.0.20625,
     /// dc-v3ikr.48).
     fn show_zeros(&mut self, cells: Vec<CellKey>, receipt: &mut IntentReceipt) {
@@ -4144,6 +4166,11 @@ impl HostSession {
         let manual = self.host.calc_mode() == CalcMode::Manual;
         for at in cells.into_iter().filter(|at| manual || self.host.engine.result(*at).is_none()).collect::<Vec<_>>() {
             self.host.engine.hold_value(at, calc_doc_model::value::CalcValue::number(0.0));
+        }
+        // What reads the table waited for its values. The tables themselves go on waiting.
+        if !manual && self.host.work.is_none() {
+            self.host.engine.mark_valueless_pending();
+            self.recalculate(receipt);
         }
         receipt.deltas += self.deliver_changes(DeltaCause::Committed { revision: self.host.revision() }, false);
     }
@@ -4455,13 +4482,18 @@ impl HostSession {
             // a table or its column, calculates nothing (Excel 16.0.20625, dc-v3ikr.57).
             let moved = (renames || !coordinates.is_empty())
                 && self.host.engine.hold_moved(&taken, &|at| {
-                    coordinates.iter().try_fold(at, |at, change| change.cell(at))
+                    coordinates.iter().try_fold(at, |at, change| {
+                        // What stood where a cut arrives is gone, its spill too.
+                        change.cell(at).filter(|_| !change.overwrites(at))
+                    })
                 });
             if moved {
                 receipt.deltas += self.deliver_changes(DeltaCause::Committed { revision: self.host.revision() }, false);
             }
-            self.unshown.extend(self.formulas_entered(&edits));
-            self.replacing.extend(over_a_result);
+            if !renames {
+                self.unshown.extend(self.formulas_entered(&edits));
+                self.replacing.extend(over_a_result);
+            }
         }
         // Keep the inverse with this entry's Change even when recalculation defers delivery.
         let undo_entry = self
@@ -4834,6 +4866,7 @@ impl HostSession {
         }
         self.show_quietly(shown, receipt);
         self.after_commit(receipt, None);
+        self.show_zeros(self.data_tables_without_values(), receipt);
         Ok(())
     }
 
@@ -4970,6 +5003,7 @@ impl HostSession {
         self.history.redone(step);
         self.show_quietly(shown, receipt);
         self.after_commit(receipt, None);
+        self.show_zeros(self.data_tables_without_values(), receipt);
         Ok(())
     }
 

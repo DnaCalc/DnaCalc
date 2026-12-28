@@ -1,0 +1,30 @@
+{
+  "case": "data-table-over-a-formula-undone-macro",
+  "description": "A macro lays a what-if table over a formula, and its undo shows the value of before.",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "data-table",
+      "Data!B2:C4",
+      "Data!C2",
+      null
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "C3": "=4"
+        },
+        "name": "Data"
+      }
+    ]
+  }
+}

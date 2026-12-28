@@ -348,7 +348,10 @@ pub(crate) fn evaluate_cell(
     let outcome = match what_if.affected.at(formula).filter(|_| !what_if.overrides.contains_key(&formula)) {
         Some(node) => what_if.outcome(node).and_then(|outcome| match outcome {
             SpillOutcome::Scalar(value) => Ok(value),
-            _ => Err(refusal("a data table whose formula's value is an array or a LAMBDA value")),
+            SpillOutcome::Blocked { .. } => Ok(CalcValue::error(calc_value::WorksheetErrorCode::Spill)),
+            SpillOutcome::Fills(_) => {
+                Err(refusal("a data table whose formula's value is an array or a LAMBDA value"))
+            }
         }),
         None => what_if
             .cell(formula)
