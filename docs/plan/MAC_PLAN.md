@@ -348,7 +348,9 @@ macOS 15 and 26 on an M processor and under Rosetta, macOS 26 on an Intel Mac, L
 | Two operations Rust leaves open | they differed and are repaired: ARM gives the other one of 0 and -0 as the larger, and whole powers on Windows are the C runtime's `pow`. `calc_value::SameBits` answers for both |
 | Sines, logarithms and powers of the system's library | they stood in the Persian calendar, a depreciation, chart axes, trendlines, shapes and an old password check; repaired. A test of `xtask` keeps them out |
 | Questions the fuzzer chose for every function | 207,737 questions, each as Intel and as AMD: the same bits on Linux and Windows, on ARM (Linux) and on an Intel Mac. As Default the Intel Mac gives Intel's answers, the others, which have AMD processors or none with x87, AMD's |
-| The tests of `calc-value` and `calc-func` | pass on Linux and Windows, x86-64 and ARM, on the Intel Mac and under Rosetta. GitHub had no M processor free for them yet; they passed on the M3 Ultra above |
+| The tests of `calc-value` and `calc-func` | pass on Linux and Windows, x86-64 and ARM, on the Intel Mac and under Rosetta. On an M processor they pass on macOS 15 (GitHub) and on the M3 Ultra above |
+| Excel's 4,981,510 recorded answers, as AMD | the same matches and the same differences on Linux x86-64 and ARM |
+| The Windows build for Intel on a Windows ARM machine | it gave other last bits (5,460 cells of 3.4 million), because x87 keeps 53 bits there. Repaired: it now calculates in software, as an ARM build does ([x87-in-calc-func.md](../design/x87-in-calc-func.md)) |
 | Our Intel model against a real Intel Mac and a new Xeon | 0 of 4,194,304 answers differ, on each |
 | Apple's library | [APPLE-LIBRARY.md](../../tools/mac-numerics/APPLE-LIBRARY.md) |
 

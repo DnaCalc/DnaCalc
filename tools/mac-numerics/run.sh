@@ -7,6 +7,8 @@ root=$PWD
 out=$root/target/mac-numerics
 mkdir -p "$out"
 rosetta=x86_64-apple-darwin
+# A program for Intel on a Windows ARM machine. Its x87 keeps 53 bits, so DNA Calc must do without (`keeps_64_bits`).
+emulated=x86_64-pc-windows-msvc
 exe=
 [[ ${OS:-} == Windows_NT ]] && exe=.exe
 apple=no
@@ -42,9 +44,19 @@ atlas() { # name, arguments for cargo
 part=$1
 case $part in
 probe)
+  failed=0
+  if [[ ${2:-} == emulated ]]; then
+    answers=100000
+    seed=1
+    rustup target add $emulated
+    cargo build --release -p calc-func --example machine-probe --example processor-speed --target $emulated
+    probe target/$emulated/release/examples/machine-probe.exe emulated || failed=1
+    target/$emulated/release/examples/processor-speed.exe | tee "$out/emulated-speed.tsv"
+    atlas emulated --target $emulated
+    exit $failed
+  fi
   answers=${2:-100000}
   seed=${3:-1}
-  failed=0
   cargo build --release -p calc-func --example machine-probe --example processor-speed
   probe "target/release/examples/machine-probe$exe" own || failed=1
   "target/release/examples/processor-speed$exe" | tee "$out/own-speed.tsv"
@@ -68,6 +80,14 @@ tests)
     with_rosetta
     arguments=(--target $rosetta --features calc-func/x87-amd)
     skipped=(-- --skip models_against_this_processor --skip exp_and_ln_against_live_excel)
+  elif [[ ${2:-} == emulated ]]; then
+    rustup target add $emulated
+    arguments=(--target $emulated)
+    # These run the x87 instructions themselves, which keep 53 bits there. Everything a cell can ask is tested.
+    skipped=(-- --skip soft87::hardware --skip excel_numeric::x87::tests --skip software_x87_arithmetic_matches_the_x87_hardware
+      --skip chains_on_the_hardware_backend_equal_the_x87_assembly --skip software_chains_against_the_hardware
+      --skip gamma_seed_agrees_on_hardware_and_software_x87 --skip extended_bands_equal_on_the_software_x87
+      --skip hybrid_backends_give_the_soft_backends_bits)
   fi
   cargo test -p calc-value -p calc-func --profile fuzz --no-fail-fast ${arguments[@]+"${arguments[@]}"} ${skipped[@]+"${skipped[@]}"} 2>&1 | tee "$out/tests.txt"
   ;;
@@ -75,6 +95,12 @@ vba)
   git clone --depth 1 https://github.com/DnaCalc/CalcVBA.git target/CalcVBA
   cd target/CalcVBA
   git log -1 --format='CalcVBA %H'
+  if [[ ${2:-} == emulated ]]; then
+    rustup target add $emulated
+    cargo test --no-fail-fast --target $emulated -p calcvba-eval -p calcvba-lib -p calcvba-vm3 -p calcvba-jit \
+      -- --skip real::x87::tests 2>&1 | tee "$out/vba.txt"
+    exit
+  fi
   cargo test --no-fail-fast -p calcvba-runtime -p calcvba-eval -p calcvba-lib -p calcvba-jit -p calcvba-vm3 -p calcvba-differential 2>&1 | tee "$out/vba.txt"
   ;;
 questions)
@@ -104,11 +130,14 @@ answers)
   ;;
 bank)
   git clone --depth 1 https://github.com/DnaCalc/CalcFunc-Evidence.git ../CalcFunc-Evidence
-  cargo build --release -p xtask-harness
+  # As AMD on every machine: Excel's answers were recorded on one, and GitHub gives now an AMD, now an Intel processor.
+  cargo build --release -p xtask-harness --features calc-func/x87-amd
   # A run that finds a difference from Excel ends with a code of its own; the reports say which.
   "target/release/xtask-harness$exe" cells judge --report "$out/cells.json" >"$out/cells.txt" || true
   "target/release/xtask-harness$exe" witness judge --bank full --report "$out/bank.json" --trace "$out/bank.jsonl" >"$out/bank.txt" || true
-  tail -5 "$out/cells.txt" "$out/bank.txt"
+  tail -n 1 "$out/cells.txt"
+  tail -n 5 "$out/bank.txt"
+  cksum "$out"/*
   gzip "$out"/*.json*
   ;;
 compare)
