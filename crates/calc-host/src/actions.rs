@@ -2254,7 +2254,7 @@ fn style_table_edits(host: &HostState, change: StyleChange) -> Result<Vec<CellEd
             if styles
                 .cell_styles
                 .iter()
-                .any(|s| s.name.to_lowercase() == name.to_lowercase())
+                .any(|s| s.is_named(&name))
                 || calc_doc::cell_styles::unused_cell_styles(&styles).any(|unused| unused.eq_ignore_ascii_case(&name))
             {
                 return Err("A style with this name already exists".into());
@@ -2315,6 +2315,7 @@ fn style_table_edits(host: &HostState, change: StyleChange) -> Result<Vec<CellEd
             styles.cell_style_formats.push(base);
             styles.cell_styles.push(calc_doc_model::CellStyle {
                 name,
+                local_name: None,
                 xf_id,
                 builtin_id: None,
                 custom_builtin: false,

@@ -973,7 +973,7 @@ fn stage_slice<T>(
             _ => None,
         })
         .collect();
-    let mut outline_layouts = host.model.definitions().axis_layouts().clone();
+    let mut outline_layouts = std::borrow::Cow::Borrowed(host.model.definitions().axis_layouts());
     let mut filter_areas = host
         .model
         .definitions()
@@ -1047,7 +1047,7 @@ fn stage_slice<T>(
                 }
             }
         }
-        outline_layouts = next_outlines;
+        outline_layouts = std::borrow::Cow::Owned(next_outlines);
         if edit.axis() == calc_doc_model::Axis::Rows
             && host
                 .model

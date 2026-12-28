@@ -74,8 +74,6 @@ const PROPERTIES: &[(&str, &str, Fact, Set)] = &[
     // How the formulas and entries of Lotus 1-2-3 are read.
     ("Worksheet", "TransitionExpEval", Flag(false), Same),
     ("Worksheet", "TransitionFormEntry", Flag(false), Same),
-    ("Sheets", "HPageBreaks", Error(450), Never),
-    ("Sheets", "VPageBreaks", Error(450), Never),
     ("Windows", "SyncScrollingSideBySide", Flag(false), Same),
     ("Range", "HasRichDataType", Flag(false), Never),
     ("Range", "LinkedDataTypeState", Number(0), Never),
