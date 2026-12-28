@@ -1,0 +1,48 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-substitute-offset",
+  "shape": [
+    "substitute"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://fastexcel.wordpress.com/2015/12/16/excel-what-if-data-tables-faster-calculation-with-vba/",
+    "section": "Substituting input combinations",
+    "statement": "A data table evaluates a model with trial values taken from a row, a column or both."
+  },
+  "description": "Resolve each trial input with OFFSET. Vary a separate increment without touching the original input.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 10,
+          "A2": 1,
+          "B1": "=A1+1",
+          "C2": "=OFFSET(A1,0,0)+A2",
+          "C3": "=OFFSET(A1,0,0)+A2",
+          "C4": "=OFFSET(A1,0,0)+A2",
+          "D1": "=A1",
+          "E1": "=A1*10",
+          "G1": "=SUM(D2:D4)",
+          "G2": "=SUM(C2:C4)"
+        },
+        "data_tables": [
+          [
+            "C1:E4",
+            null,
+            "A1"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",3],
+    ["set","Grid!A1",6],
+    ["set","Grid!A2",-1],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

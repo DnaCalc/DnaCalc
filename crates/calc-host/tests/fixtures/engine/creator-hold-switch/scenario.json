@@ -1,0 +1,54 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-hold-switch",
+  "shape": [
+    "hold"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://www.decisionmodels.com/calcsecretsg.htm",
+    "section": "Sheet calculation in manual mode",
+    "statement": "Calculating one sheet in manual mode can leave dependent formulas on another sheet holding earlier results."
+  },
+  "description": "Switch to a dirty branch on the remote sheet. Contrast INDEX, IF, INDIRECT and OFFSET when the readers are calculated first.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 7,
+          "B1": "=A1*10",
+          "B2": "=A2*10",
+          "C1": 1
+        }
+      },
+      {
+        "name": "Out",
+        "cells": {
+          "A1": "=INDEX(Grid!B1:B2,Grid!C1)",
+          "A2": "=IF(Grid!C1=1,Grid!B1,Grid!B2)",
+          "A3": "=INDIRECT(\"Grid!B\"&Grid!C1)",
+          "A4": "=OFFSET(Grid!B1,Grid!C1-1,0)",
+          "B1": "=SUM(A1:A4)"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A2",11],
+    ["set","Grid!C1",2],
+    ["calculate-sheet","Out"],
+    ["calculate-sheet","Grid"],
+    ["calculate-sheet","Out"],
+    ["set","Grid!A1",6],
+    ["set","Grid!C1",1],
+    ["calculate-sheet","Out"],
+    ["calculate-sheet","Grid"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-hold-reverse",
+  "shape": [
+    "hold"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://www.decisionmodels.com/calcsecretsg.htm",
+    "section": "Sheet calculation in manual mode",
+    "statement": "Calculating one sheet in manual mode can leave dependent formulas on another sheet holding earlier results."
+  },
+  "description": "Read a remote chain after a single backwards row-major pass. Compare two sheet calculations with an ordinary calculation.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "B1": "=C1+1",
+          "C1": "=D1+1",
+          "D1": "=A1*10"
+        }
+      },
+      {
+        "name": "Out",
+        "cells": {
+          "A1": "=Grid!B1",
+          "B1": "=Grid!C1",
+          "C1": "=Grid!D1",
+          "D1": "=A1+B1+C1"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A1",7],
+    ["calculate-row-major","Grid!B1:D1"],
+    ["calculate-sheet","Out"],
+    ["calculate-sheet","Grid"],
+    ["calculate-sheet","Out"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

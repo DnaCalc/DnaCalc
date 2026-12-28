@@ -1,0 +1,49 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-detect-table",
+  "shape": [
+    "detect"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/functions/formulatext-function",
+    "section": "FORMULATEXT",
+    "statement": "FORMULATEXT reads the formula at a referenced address as text."
+  },
+  "description": "Test the result cells of a what-if data table, then compare a literal input with a formula producing the same trial value.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "A2": 4,
+          "A3": 7,
+          "B1": "=D5*2",
+          "D5": 9,
+          "C1": "=ISFORMULA(B1)",
+          "C2": "=ISFORMULA(B2)",
+          "C3": "=ISFORMULA(B3)",
+          "D1": "=FORMULATEXT(B1)",
+          "D2": "=FORMULATEXT(B2)",
+          "D3": "=FORMULATEXT(B3)",
+          "E1": "=SUMPRODUCT(--ISFORMULA(A1:B3))"
+        },
+        "data_tables": [
+          [
+            "A1:B3",
+            null,
+            "D5"
+          ]
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["formula","Grid!A2","=2+2"],
+    ["set","Grid!A3",5],
+    ["calculate"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

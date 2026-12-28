@@ -1,0 +1,47 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-detect-resize",
+  "shape": [
+    "detect"
+  ],
+  "source": {
+    "author": "Exceljet",
+    "url": "https://exceljet.net/functions/isformula-function",
+    "section": "ISFORMULA",
+    "statement": "ISFORMULA tests a cell reference for the presence of a formula."
+  },
+  "description": "Shrink and regrow a dynamic result. Leave the individual observers in place as their target cells alternate between empty and populated.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "A3": 4,
+          "C1": "=ISFORMULA(B1)",
+          "C2": "=ISFORMULA(B2)",
+          "C3": "=ISFORMULA(B3)",
+          "D1": "=FORMULATEXT(B1)",
+          "D2": "=FORMULATEXT(B2)",
+          "D3": "=FORMULATEXT(B3)",
+          "E1": "=SUM(B1:B3)",
+          "E2": "=SUMPRODUCT(--ISFORMULA(B1:B3))",
+          "B1": "=SEQUENCE(A2)"
+        },
+        "arrays": []
+      }
+    ]
+  },
+  "steps": [
+    ["set","Grid!A2",1],
+    ["set","Grid!A2",2],
+    ["set","Grid!A2",3],
+    ["set","Grid!A2",1],
+    ["set","Grid!B3",8],
+    ["set","Grid!A2",3],
+    ["clear","Grid!B3"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

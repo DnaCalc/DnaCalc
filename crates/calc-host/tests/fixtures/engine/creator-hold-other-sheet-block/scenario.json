@@ -1,0 +1,51 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-hold-other-sheet-block",
+  "shape": [
+    "hold"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://www.decisionmodels.com/calcsecretsg.htm",
+    "section": "Sheet calculation in manual mode",
+    "statement": "Calculating one sheet in manual mode can leave dependent formulas on another sheet holding earlier results."
+  },
+  "description": "Grow a spill into a constant, calculate its observers and then clear the obstacle. Check a second sheet calculation after recovery.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "A2": 10,
+          "B1": "=SEQUENCE(A1,1,A2)",
+          "B3": 77
+        }
+      },
+      {
+        "name": "Out",
+        "cells": {
+          "A1": "=Grid!B3+1",
+          "B1": "=SUM(Grid!B1#)",
+          "C1": "=ROWS(Grid!B1#)",
+          "D1": "=SUM(Grid!B1:B4)",
+          "E1": "=A1+B1"
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A1",4],
+    ["calculate-sheet","Grid"],
+    ["calculate-sheet","Out"],
+    ["clear","Grid!B3"],
+    ["calculate-sheet","Out"],
+    ["calculate-sheet","Grid"],
+    ["calculate-sheet","Out"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
