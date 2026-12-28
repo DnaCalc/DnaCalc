@@ -53,7 +53,7 @@ There are two programs to bring to the Mac:
 
 | Program | What it is | Mac state |
 |---|---|---|
-| `dnacalc` (`apps/dnacalc`) | A command line program. `dnacalc serve` also shows the full application in your browser | Runs: 1,436 of 1,436 formulas of the workbook of step 1 match. `serve` works in a browser. Of the page's 1,197 core cases Safari passes all but 15: 9 press Option for Alt, which a Mac uses for characters, 4 paste (Safari's driver does not bring every Cmd+V to the page; not yet tried by hand), 1 turns the wheel with Ctrl, which the driver leaves out, and 1 sends made-up key events that the cell's editor does not take |
+| `dnacalc` (`apps/dnacalc`) | A command line program. `dnacalc serve` also shows the full application in your browser | Runs: 1,436 of 1,436 formulas of the workbook of step 1 match. `serve` works in a browser. Of the page's 1,197 core cases Safari passes all but 15: 9 press Option for Alt, which a Mac uses for characters, 4 paste (Safari's driver does not bring every Cmd+V to the page; by hand six of six arrived), 1 turns the wheel with Ctrl, which the driver leaves out, and 1 sends made-up key events that the cell's editor does not take |
 | `dna-calc-desktop` (`apps/dna-calc-desktop`) | The application with its own window. Runs on Windows and Linux | Runs in its own window. Steps 5 to 7 say what it still needs |
 
 **How the window program works.** The user interface is one web page (Rust compiled to WebAssembly, in
