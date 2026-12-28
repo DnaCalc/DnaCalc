@@ -167,6 +167,18 @@ sum or the deepest odd sums of small FSIN and FCOS. Those rest on the
 operands recorded with the coefficients. No operand is known where the
 Intel model differs from an Intel processor.
 
+### Intel FPATAN quadrant controls (2026-12-28)
+
+Software test only, on an AMD machine. On seed 28107, the
+[focused search](HARNESS.md#directed-search) found both one-step
+changes in magnitude for each of the six small coefficients and each
+of the four table coefficients. It took 4,274,329 attempts and 185
+selected pairs on `small-quadrant`, and 3,558,814 attempts and 100
+selected pairs on `table-quadrant`. Each fault was planted separately
+and compared with the unchanged Intel model. Replaying those pairs
+with the literals changed in a separate copy also exposed the eight-step
+increase in the second table coefficient. No Intel processor was queried.
+
 ### Intel small sine and cosine crossings (2026-12-27)
 
 FPTAN and FSINCOS evaluate a single chain per function. FSIN and

@@ -195,18 +195,66 @@ the same search bounds H[4] on both sides and finds no differences.
 search --only FCOS --path small --seed 8070 --draws 5000 --focus 100000
 ```
 
-The paths `small-quadrant` and `table-quadrant` have no focused search:
-`Focus::new` knows only `small` and `table`, and `--focus` does nothing
-for the others. In the review of 2026-12-28 (INTEL-6-207) 1,000,000 draws
-on `table-quadrant` found a first FPATAN coefficient one unit off twice
-and a second one 8 units off not at all, where `table` found 305 and 832.
-AMD models have no focused search either.
+For the Intel FPATAN paths `small-quadrant` and `table-quadrant`, a
+change in the corrected quotient must also survive the cut of the
+angle and the addition to or subtraction from pi or pi/2. For the two
+deepest small terms, invert the fourth power at an inner midpoint
+where the outer sum changes integer part. For the odd terms also
+check the product with the square. Predict the cubic residue at each
+crossing, allowing for curvature. Try the neighbouring quotient
+values and choose a centre, reflection and swap before inverting the
+quotient. The extra cut can hide changes visible in the first octant.
+
+For AMD the search differentiates each Horner sum with respect to
+the input significand. Changing a high coefficient by one step
+must change every enclosing sum. Estimate the width of each
+crossing from the size of one step of the inner sum times the
+polynomial argument, in units of the outer sum. At the narrowest
+crossing find two integer strides with small phase shifts of opposite
+signs. Alternate them to stay near that midpoint. Check the other
+phases at those same offsets, then the separately rounded products
+and sums and finally the instruction result. The estimated windows
+can miss inputs. On FYL2X choose y after the change reaches the log.
+
+To test the search on either vendor, `--phase controls` uses only
+software. It tries both immediate neighbours of every coefficient
+separately in the instrumented copy against the unchanged model.
+Only focused operands count. It stops at the budget or when all
+neighbours have witnesses. Each `fault` line gives group, index,
+signed step in magnitude, control word, y, x, unchanged and changed
+results, or `missed`. A missed control gives no evidence in that
+direction. These lines make no claim about a processor.
+
+```text
+search --model amd --phase controls --seed 28121 --focus 3000000
+search --model intel --only FPATAN --path table-quadrant --phase controls --seed 28107 --focus 12000000
+search --model intel --only FPATAN --path small-quadrant --phase controls --seed 28107 --focus 12000000
+```
+
+For hardware comparisons omit `--phase controls`. To ask just
+focused questions on one path, use for example
+`search --model amd --only F2XM1 --path rational --draws 0 --focus 40000 --seed 28112`.
+With `--draws 0` the focused stream starts with the same operands
+as the controls for that seed. The other stage checks can choose
+additional multipliers without changing this stream.
+The `directed` count gives the questions selected by a visible
+coefficient change and how many differed in any of the four modes.
+The same operand can also expose a stage flip or tighten a bound.
+The `total` count includes these repetitions. A `witness` line gives
+the same fields as a `fault` line, on a question where the unchanged
+model agreed with the processor in all four modes.
 
 The exit code does not tell of differences: read the `total` lines.
 
 `bound` gives remaining steps down and up in the coefficient's magnitude,
 holding the others fixed. `open` means unbounded by this run within 2^50
-steps. `target` counts extra questions distinguishing the current endpoints.
+steps. Below a power of two the AMD step is half as large as above it.
+For AMD F2XM1, only positive x bounds P. On negative x the magnitudes
+of both terms of the final division can grow when P grows.
+FPTAN uses its constant in both polynomials. For this joint change
+test only the adjacent values, since the quotient need not be monotone.
+The FPTAN arrays begin at the first power of the squared argument.
+`target` counts extra questions distinguishing the current endpoints.
 `control` reports whether a one-unit coefficient change or a rounding
 changed to a cut was visible on a matching question. Check for missed
 controls before drawing conclusions. `diff` gives instruction, control

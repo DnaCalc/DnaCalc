@@ -311,10 +311,12 @@ impl Coefficient for Big {
 }
 impl Coefficient for Fp68 {
     fn offset(&mut self, units: i64) {
-        let v = ((self.m as i128) + units as i128) as u128;
-        let x = Big::norm(self.neg, self.e + 60, v);
-        self.e = x.e;
-        self.m = x.m >> 60;
+        // Count adjacent representable magnitudes. In particular the
+        // step just below a monic leading term is half the step above.
+        let bit = 1i128 << 67;
+        let v = self.m as i128 - bit + i128::from(units);
+        self.e += (v >> 67) as i32;
+        self.m = (bit | (v & (bit - 1))) as u128;
     }
 }
 impl Coefficient for (bool, i32, u128) {
@@ -410,3 +412,16 @@ pub(super) fn evaluate(
 
 mod focus;
 pub(super) use focus::Focus;
+
+pub(super) fn test_grid() {
+    let mut one = Fp68 {
+        neg: false,
+        e: 0,
+        m: 1 << 67,
+    };
+    one.offset(-1);
+    assert_eq!((one.e, one.m), (-1, (1 << 68) - 1));
+    one.offset(2);
+    assert_eq!((one.e, one.m), (0, (1 << 67) + 1));
+    focus::test_offsets();
+}
