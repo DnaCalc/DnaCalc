@@ -259,6 +259,7 @@ fn rule_source(
         thresholds,
         reverse,
         show_value,
+        icons: _,
     }) = &rule.icon_set
     {
         body.push_str(&format!(

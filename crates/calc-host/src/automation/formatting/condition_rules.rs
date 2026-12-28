@@ -23,6 +23,23 @@ const ICONS: [&[i32]; 20] = [
     &[6, 28, 5, 27, 4], &[37, 38, 39, 40, 41], &[36, 35, 34, 33, 32], &[44, 43, 42], &[47, 46, 45], &[52, 51, 50, 49, 48],
 ];
 
+/// `xlIconNoCellIcon`.
+const NO_CELL_ICON: i64 = -1;
+
+/// The icons of the set a file calls `name`, as XlIcon numbers.
+fn icons_named(name: &str) -> Option<&'static [i32]> {
+    ICON_SETS.iter().position(|set| *set == name).map(|set| ICONS[set])
+}
+
+/// The XlIcon number of the icon a rule shows from its threshold `at`: the set's own, or the one `chosen` for it.
+fn icon_number(name: &str, reverse: bool, chosen: &[(String, u8)], at: usize) -> Option<i32> {
+    if let Some((set, own)) = chosen.get(at) {
+        return if set == calc_doc::NO_ICON { Some(NO_CELL_ICON as i32) } else { icons_named(set)?.get(usize::from(*own)).copied() };
+    }
+    let own = icons_named(name)?;
+    own.get(if reverse { own.len().checked_sub(at + 1)? } else { at }).copied()
+}
+
 /// The class of a rule of that kind.
 pub(super) fn class_of(kind: &str) -> &'static str {
     match kind {
@@ -186,7 +203,7 @@ fn held_threshold(held: &Threshold) -> Result<VisualThreshold, AutoError> {
 enum Visual {
     Scale(Vec<(VisualThreshold, StyleColor)>),
     Bar(Box<BarRule>),
-    Icons { name: String, reverse: bool, show_value: bool, thresholds: Vec<(VisualThreshold, bool)> },
+    Icons { name: String, reverse: bool, show_value: bool, thresholds: Vec<(VisualThreshold, bool)>, icons: Vec<(String, u8)> },
 }
 
 impl Visual {
@@ -214,6 +231,7 @@ impl Visual {
             name: icons.name.clone(),
             reverse: icons.reverse,
             show_value: icons.show_value,
+            icons: icons.icons.clone(),
             thresholds: icons.thresholds.iter().map(|at| Ok((held_threshold(at)?, at.gte))).collect::<Result<_, AutoError>>()?,
         })
     }
@@ -222,7 +240,7 @@ impl Visual {
         match self {
             Self::Scale(points) => VisualRule::ColorScaleAt(points),
             Self::Bar(look) => VisualRule::DataBarAt(look),
-            Self::Icons { name, reverse, show_value, thresholds } => VisualRule::IconSetAt { name, reverse, show_value, thresholds },
+            Self::Icons { name, reverse, show_value, thresholds, icons } => VisualRule::IconSetAt { name, reverse, show_value, thresholds, icons },
         }
     }
 }
@@ -451,6 +469,7 @@ impl WorkbookAutomation {
             }
         }
         handlers.on("IconCriterion", "Icon", Get, Self::rule_criterion);
+        handlers.on("IconCriterion", "Icon", Put, Self::put_rule_icon);
         for class in ["Top10", "AboveAverage"] {
             // Only the rules of a PivotTable count by its groups.
             handlers.on(class, "CalcFor", Get, |_, _, c| format_arity(c, 0).map(|()| AutoValue::I4(0)));
@@ -746,7 +765,8 @@ impl WorkbookAutomation {
         if let AutoValue::Object(ObjectRef { key: ObjectKey::BookPart { part: BookPart::IconSet(id), .. }, .. }) = value {
             let count = icons_of(*id);
             return self.change_visual(target, |visual| {
-                let Visual::Icons { name, thresholds, .. } = visual else { return Err(refused()) };
+                let Visual::Icons { name, thresholds, icons, .. } = visual else { return Err(refused()) };
+                icons.clear();
                 *name = ICON_SETS[usize::from(*id) - 1].to_owned();
                 // A set starts with equal shares of the range.
                 *thresholds = (0..count).map(|at| (VisualThreshold::Percent(((100 * at + count / 2) / count).to_string()), true)).collect();
@@ -915,9 +935,7 @@ impl WorkbookAutomation {
             "Index" => AutoValue::I4(at as i32 + 1),
             "Icon" => {
                 let icons = rule.icon_set.as_ref().ok_or_else(refused)?;
-                let own = ICON_SETS.iter().position(|name| *name == icons.name).map(|set| ICONS[set]).ok_or_else(refused)?;
-                let place = if icons.reverse { own.len().checked_sub(at + 1) } else { Some(at) };
-                AutoValue::I4(*place.and_then(|place| own.get(place)).ok_or_else(refused)?)
+                AutoValue::I4(icon_number(&icons.name, icons.reverse, &icons.icons, at).ok_or_else(refused)?)
             }
             "Type" => AutoValue::I4(threshold_kind(held, automatic)),
             // xlGreaterEqual 7, xlGreater 5.
@@ -927,6 +945,33 @@ impl WorkbookAutomation {
                 (VisualPart::BarPoint(_), Some(text)) => AutoValue::text(&format!("={text}")),
                 _ => threshold_value(held),
             },
+        })
+    }
+
+    /// Chooses the icon of one threshold. The others keep the icons they show.
+    fn put_rule_icon(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        format_arity(call, 1)?;
+        let ReportItem::ConditionVisual(_, VisualPart::Criterion(at)) = Self::report_key(target)?.2 else { return Err(refused()) };
+        let number = geometry::integer(call.arg(0))?;
+        self.change_visual(target, |visual| {
+            let Visual::Icons { name, reverse, thresholds, icons, .. } = visual else { return Err(refused()) };
+            let at = usize::from(at);
+            if icon_number(name, *reverse, icons, at).is_some_and(|now| i64::from(now) == number) {
+                return Ok(());
+            }
+            // An icon stands in several sets: the rule's own comes first.
+            let chosen = if number == NO_CELL_ICON { (calc_doc::NO_ICON.to_owned(), 0) } else {
+                std::iter::once(name.as_str()).chain(ICON_SETS)
+                    .find_map(|set| Some((set.to_owned(), icons_named(set)?.iter().position(|icon| i64::from(*icon) == number)? as u8)))
+                    .ok_or_else(refused)?
+            };
+            if icons.is_empty() {
+                let count = thresholds.len();
+                *icons = (0..count).map(|own| (name.clone(), if *reverse { count - 1 - own } else { own } as u8)).collect();
+                *reverse = false;
+            }
+            *icons.get_mut(at).ok_or_else(refused)? = chosen;
+            Ok(())
         })
     }
 

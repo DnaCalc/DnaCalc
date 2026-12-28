@@ -121,7 +121,7 @@ pub enum BarAxis {
 }
 
 /// An icon set: its name (`3Arrows`, `3TrafficLights1`, ...), thresholds, whether its icons run
-/// in reverse and whether the value is shown.
+/// in reverse, whether the value is shown, and the icons chosen one by one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IconSet {
     /// Name of the built-in icon set.
@@ -132,6 +132,27 @@ pub struct IconSet {
     pub reverse: bool,
     /// Whether the cell value is shown alongside the icon.
     pub show_value: bool,
+    /// The icon of each threshold where the person chose them one by one, each by its set and its place in it from 0;
+    /// [`NO_ICON`] is a set too. Empty for the set's own icons.
+    pub icons: Vec<(String, u8)>,
+}
+
+/// The set that stands for no icon (`No Cell Icon`).
+pub const NO_ICON: &str = "NoIcons";
+
+impl IconSet {
+    /// Whether a file can hold the rule in the worksheet's extension list only.
+    pub(crate) fn is_extension(&self) -> bool {
+        !self.icons.is_empty() || EXTENSION_ICON_SETS.contains(&self.name.as_str())
+    }
+}
+
+/// The icon a file names by `cfIcon`, if there is one.
+fn chosen_icon(element: &XmlElement) -> Option<(String, u8)> {
+    let set = element.attribute("iconSet")?;
+    let at = element.attribute("iconId")?.trim().parse::<u8>().ok()?;
+    let count = if set == NO_ICON { 1 } else { crate::save::icon_count(set)? };
+    (usize::from(at) < count).then(|| (set.to_owned(), at))
 }
 
 /// One rule (`<cfRule>`).
@@ -450,11 +471,11 @@ fn read_rule(events: &mut Events<'_>, element: &XmlElement) -> Result<Conditiona
                     )));
             }
             Some(XmlEvent::Start(child)) if child.name.is(MAIN_NAMESPACE, "colorScale") => {
-                let (thresholds, colors) = read_scale(events)?;
+                let (thresholds, colors) = read_scale(events, |_| {})?;
                 rule.color_scale = Some(ColorScale { thresholds, colors });
             }
             Some(XmlEvent::Start(child)) if child.name.is(MAIN_NAMESPACE, "dataBar") => {
-                let (thresholds, colors) = read_scale(events)?;
+                let (thresholds, colors) = read_scale(events, |_| {})?;
                 rule.data_bar = Some(DataBar {
                     thresholds,
                     color: colors.into_iter().next().unwrap_or_default(),
@@ -466,7 +487,8 @@ fn read_rule(events: &mut Events<'_>, element: &XmlElement) -> Result<Conditiona
                 });
             }
             Some(XmlEvent::Start(child)) if child.name.is(MAIN_NAMESPACE, "iconSet") => {
-                let (thresholds, _) = read_scale(events)?;
+                let mut icons = Vec::new();
+                let (thresholds, _) = read_scale(events, |child| icons.extend(chosen_icon(child)))?;
                 rule.icon_set = Some(IconSet {
                     name: child
                         .attribute("iconSet")
@@ -475,6 +497,7 @@ fn read_rule(events: &mut Events<'_>, element: &XmlElement) -> Result<Conditiona
                     thresholds,
                     reverse: flag(&child, "reverse", false),
                     show_value: flag(&child, "showValue", true),
+                    icons,
                 });
             }
             Some(XmlEvent::Start(child)) if child.name.is(X14_NAMESPACE, "dxf") => {
@@ -499,7 +522,7 @@ fn read_rule(events: &mut Events<'_>, element: &XmlElement) -> Result<Conditiona
 }
 
 /// The `<cfvo>` and `<color>` children of a colour scale, data bar or icon set.
-fn read_scale(events: &mut Events<'_>) -> Result<(Vec<Threshold>, Vec<StyleColor>), LoadError> {
+fn read_scale(events: &mut Events<'_>, mut other: impl FnMut(&XmlElement)) -> Result<(Vec<Threshold>, Vec<StyleColor>), LoadError> {
     let (mut thresholds, mut colors) = (Vec::new(), Vec::new());
     loop {
         match events.next()? {
@@ -511,7 +534,10 @@ fn read_scale(events: &mut Events<'_>) -> Result<(Vec<Threshold>, Vec<StyleColor
                 colors.push(color(&child));
                 events.skip()?;
             }
-            Some(XmlEvent::Start(_)) => events.skip()?,
+            Some(XmlEvent::Start(child)) => {
+                other(&child);
+                events.skip()?;
+            }
             Some(XmlEvent::Text(_)) => {}
             Some(XmlEvent::End(_)) => return Ok((thresholds, colors)),
             None => return Err(events.invalid("the part ends inside a conditional format's scale")),
@@ -596,10 +622,11 @@ impl ExtensionRule {
         loop {
             match events.next()? {
                 Some(XmlEvent::Start(set)) if set.name.is(X14_NAMESPACE, "iconSet") => {
+                    let custom = flag(&set, "custom", false);
                     known &= icons.is_none()
                         && only(&set, &["iconSet", "showValue", "reverse", "percent", "custom"])
-                        && !flag(&set, "custom", false);
-                    let mut thresholds = Vec::new();
+                        && !(custom && flag(&set, "reverse", false));
+                    let (mut thresholds, mut chosen) = (Vec::new(), Vec::new());
                     loop {
                         match events.next()? {
                             Some(XmlEvent::Start(at)) if at.name.is(X14_NAMESPACE, "cfvo") => {
@@ -622,6 +649,11 @@ impl ExtensionRule {
                                 }
                                 thresholds.push(threshold);
                             }
+                            Some(XmlEvent::Start(icon)) if icon.name.is(X14_NAMESPACE, "cfIcon") => {
+                                known &= only(&icon, &["iconSet", "iconId"]);
+                                chosen.extend(chosen_icon(&icon));
+                                events.skip()?;
+                            }
                             Some(XmlEvent::Start(_)) => {
                                 known = false;
                                 events.skip()?;
@@ -631,8 +663,10 @@ impl ExtensionRule {
                             None => return Err(events.invalid("the part ends inside iconSet")),
                         }
                     }
+                    known &= chosen.len() == if custom { thresholds.len() } else { 0 };
                     icons = Some(IconSet {
-                        name: set.attribute("iconSet").unwrap_or_default().to_owned(),
+                        name: set.attribute("iconSet").unwrap_or("3TrafficLights1").to_owned(),
+                        icons: chosen,
                         thresholds,
                         reverse: flag(&set, "reverse", false),
                         show_value: flag(&set, "showValue", true),
@@ -652,8 +686,8 @@ impl ExtensionRule {
         Ok(match (id, priority, icons) {
             (Some(id), Some(priority), Some(icons))
                 if known
-                    && EXTENSION_ICON_SETS.contains(&icons.name.as_str())
-                    && icons.name.starts_with(&icons.thresholds.len().to_string()) =>
+                    && icons.is_extension()
+                    && crate::save::icon_count(&icons.name) == Some(icons.thresholds.len()) =>
             {
                 let mut rule = rule_start(element, &["id"]);
                 rule.priority = priority.into();
