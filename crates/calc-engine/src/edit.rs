@@ -1204,7 +1204,7 @@ fn structural_moves(
             | WorkbookOp::SetFrozenPanes { .. } => unreachable!("refused above"),
             WorkbookOp::EditAxis(edit) => {
                 require_sheet(inputs, operation, edit.sheet())?;
-                // A data table that loses an input cell goes, and its cells are left without one (dc-v3ikr.52).
+                // A data table whose cells are deleted goes; one that loses an input cell stays, and gives #REF!.
                 tables.retain_mut(|table| {
                     let moved = table.moved(|area| moved_area(*edit, area), |at| moved_cell(*edit, at));
                     match moved {

@@ -55,7 +55,7 @@ pub(crate) use compile::{binding_call, file_unprefixed, without_prefix};
 pub(crate) use reading::{Names, names};
 pub(crate) use entry::MAX_ENTRY_NUMBER_DISPLAY_LEN;
 pub use entry::{
-    EntryRejection, GrammarRule, Rejection, canonicalize_entry_numbers, check_entry, check_entry_in, entry_notation,
+    EntryRejection, GrammarRule, Rejection, canonicalize_entry_numbers, check_entry, check_entry_in, entry_notation, without_signed_zeros,
     literal_forced_calls, saved_forced_calls,
 };
 pub use legacy::{

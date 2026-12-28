@@ -1,0 +1,190 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "circle-part",
+ "shape": [
+  "circle"
+ ],
+ "description": "Range.Calculate on one cell of a circle, on the whole circle and on a part with its readers, manual calculation.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "First",
+    "cells": {
+     "A1": 0,
+     "B1": "=IF(A1,B2+1,0)",
+     "B2": "=B1+1",
+     "C1": "=B1+B2",
+     "D1": "=B1",
+     "D2": "=RAND()*0+B2"
+    }
+   },
+   {
+    "name": "Second",
+    "cells": {
+     "A1": 0,
+     "B1": "=IF(A1,B2+1,0)",
+     "B2": "=B1+1",
+     "C1": "=B1+B2",
+     "D1": "=B1",
+     "D2": "=RAND()*0+B2"
+    }
+   },
+   {
+    "name": "Whole",
+    "cells": {
+     "A1": 0,
+     "B1": "=IF(A1,B2+1,0)",
+     "B2": "=B1+1",
+     "C1": "=B1+B2",
+     "D1": "=B1",
+     "D2": "=RAND()*0+B2"
+    }
+   },
+   {
+    "name": "WithReader",
+    "cells": {
+     "A1": 0,
+     "B1": "=IF(A1,B2+1,0)",
+     "B2": "=B1+1",
+     "C1": "=B1+B2",
+     "D1": "=B1",
+     "D2": "=RAND()*0+B2"
+    }
+   },
+   {
+    "name": "Column",
+    "cells": {
+     "A1": 0,
+     "B1": "=IF(A1,B2+1,0)",
+     "B2": "=B1+1",
+     "C1": "=B1+B2",
+     "D1": "=B1",
+     "D2": "=RAND()*0+B2"
+    }
+   },
+   {
+    "name": "Reader",
+    "cells": {
+     "A1": 0,
+     "B1": "=IF(A1,B2+1,0)",
+     "B2": "=B1+1",
+     "C1": "=B1+B2",
+     "D1": "=B1",
+     "D2": "=RAND()*0+B2"
+    }
+   },
+   {
+    "name": "Apart",
+    "cells": {
+     "A1": 0,
+     "B1": "=IF(A1,B2+1,0)",
+     "B2": "=B1+1",
+     "C1": "=B1+B2",
+     "D1": "=B1",
+     "D2": "=RAND()*0+B2"
+    }
+   }
+  ],
+  "iteration": [
+   true,
+   1,
+   0.001
+  ]
+ },
+ "steps": [
+  [
+   "calc-mode",
+   "manual"
+  ],
+  [
+   "set",
+   "First!A1",
+   1
+  ],
+  [
+   "set",
+   "Second!A1",
+   1
+  ],
+  [
+   "set",
+   "Whole!A1",
+   1
+  ],
+  [
+   "set",
+   "WithReader!A1",
+   1
+  ],
+  [
+   "set",
+   "Column!A1",
+   1
+  ],
+  [
+   "set",
+   "Reader!A1",
+   1
+  ],
+  [
+   "set",
+   "Apart!A1",
+   1
+  ],
+  [
+   "calculate-range",
+   "First!B1"
+  ],
+  [
+   "calculate-range",
+   "First!B1"
+  ],
+  [
+   "calculate-range",
+   "Second!B2"
+  ],
+  [
+   "calculate-range",
+   "Second!B2"
+  ],
+  [
+   "calculate-range",
+   "Whole!B1:B2"
+  ],
+  [
+   "calculate-range",
+   "Whole!B1:B2"
+  ],
+  [
+   "calculate-range",
+   "WithReader!B1:D1"
+  ],
+  [
+   "calculate-range",
+   "WithReader!B1:D1"
+  ],
+  [
+   "calculate-range",
+   "Column!B1:B5"
+  ],
+  [
+   "calculate-range",
+   "Column!B1:B5"
+  ],
+  [
+   "calculate-range",
+   "Reader!C1"
+  ],
+  [
+   "calculate-range",
+   "Reader!C1"
+  ],
+  [
+   "calculate-row-major",
+   "Apart!B1:B2"
+  ],
+  [
+   "calculate"
+  ]
+ ]
+}

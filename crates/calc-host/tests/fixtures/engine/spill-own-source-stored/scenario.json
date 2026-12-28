@@ -1,0 +1,189 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "spill-own-source-stored",
+ "shape": [
+  "spill"
+ ],
+ "description": "The same formulas in the workbook as opened.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "Whole",
+    "cells": {
+     "A1": "start",
+     "B1": "tail",
+     "A2": 9,
+     "C2": 4,
+     "E1": "=B3",
+     "E2": "=C3",
+     "E3": "=C4",
+     "B3": "=A1:C5"
+    }
+   },
+   {
+    "name": "First",
+    "cells": {
+     "A1": "start",
+     "B1": "tail",
+     "A2": 9,
+     "C2": 4,
+     "E1": "=B3",
+     "E2": "=C3",
+     "E3": "=C4",
+     "B3": "=B3:D5"
+    }
+   },
+   {
+    "name": "Last",
+    "cells": {
+     "A1": "start",
+     "B1": "tail",
+     "A2": 9,
+     "C2": 4,
+     "E1": "=B3",
+     "E2": "=C3",
+     "E3": "=C4",
+     "B3": "=A1:B3"
+    }
+   },
+   {
+    "name": "Row",
+    "cells": {
+     "A1": "start",
+     "B1": "tail",
+     "A2": 9,
+     "C2": 4,
+     "E1": "=B3",
+     "E2": "=C3",
+     "E3": "=C4",
+     "B3": "=A3:D3"
+    }
+   },
+   {
+    "name": "Column",
+    "cells": {
+     "A1": "start",
+     "B1": "tail",
+     "A2": 9,
+     "C2": 4,
+     "E1": "=B3",
+     "E2": "=C3",
+     "E3": "=C4",
+     "B3": "=B1:B5"
+    }
+   },
+   {
+    "name": "Child",
+    "cells": {
+     "A1": "start",
+     "B1": "tail",
+     "A2": 9,
+     "C2": 4,
+     "E1": "=B3",
+     "E2": "=C3",
+     "E3": "=C4",
+     "B3": "=C4:D6"
+    }
+   },
+   {
+    "name": "ChildLow",
+    "cells": {
+     "A1": "start",
+     "B1": "tail",
+     "A2": 9,
+     "C2": 4,
+     "E1": "=B3",
+     "E2": "=C3",
+     "E3": "=C4",
+     "B3": "=A4:C5"
+    }
+   },
+   {
+    "name": "Plus",
+    "cells": {
+     "A1": "start",
+     "B1": "tail",
+     "A2": 9,
+     "C2": 4,
+     "E1": "=B3",
+     "E2": "=C3",
+     "E3": "=C4",
+     "B3": "=A1:C5+0"
+    }
+   },
+   {
+    "name": "Offset",
+    "cells": {
+     "A1": "start",
+     "B1": "tail",
+     "A2": 9,
+     "C2": 4,
+     "E1": "=B3",
+     "E2": "=C3",
+     "E3": "=C4",
+     "B3": "=OFFSET(A1,0,0,5,3)"
+    }
+   },
+   {
+    "name": "Index",
+    "cells": {
+     "A1": "start",
+     "B1": "tail",
+     "A2": 9,
+     "C2": 4,
+     "E1": "=B3",
+     "E2": "=C3",
+     "E3": "=C4",
+     "B3": "=INDEX(A1:C5,0,0)"
+    }
+   },
+   {
+    "name": "If",
+    "cells": {
+     "A1": "start",
+     "B1": "tail",
+     "A2": 9,
+     "C2": 4,
+     "E1": "=B3",
+     "E2": "=C3",
+     "E3": "=C4",
+     "B3": "=IF(TRUE,A1:C5)"
+    }
+   },
+   {
+    "name": "Name",
+    "cells": {
+     "A1": "start",
+     "B1": "tail",
+     "A2": 9,
+     "C2": 4,
+     "E1": "=B3",
+     "E2": "=C3",
+     "E3": "=C4",
+     "B3": "=Name!A1:C5"
+    }
+   }
+  ]
+ },
+ "steps": [
+  [
+   "calculate"
+  ],
+  [
+   "set",
+   "Whole!A2",
+   7
+  ],
+  [
+   "set",
+   "Child!C5",
+   3
+  ],
+  [
+   "calculate-full"
+  ],
+  [
+   "calculate-rebuild"
+  ]
+ ]
+}

@@ -97,7 +97,9 @@ impl HostSession {
             // Under automatic calculation nothing waits, and Excel runs no formula for either call (P02, `auto-rowmajor`
             // and `except-rowmajor`: the functions of the range are not entered).
             let manual = session.host.calc_mode() == CalcMode::Manual;
-            let runs: Vec<_> = areas.iter().filter(|_| manual).flat_map(|area| runs(&session.host, *area)).collect();
+            // The results of a what-if table stay as they are, as under Range.Calculate (engine case table-range-calculate).
+            let runs: Vec<_> =
+                session.outside_what_if_tables(areas).iter().filter(|_| manual).flat_map(|area| runs(&session.host, *area)).collect();
             // A range without formulas, and one the ordinary calculation refuses, are the ordinary calculation.
             if runs.is_empty() || session.divides_array(areas) {
                 let receipt = session.execute(calculate(areas.to_vec()));

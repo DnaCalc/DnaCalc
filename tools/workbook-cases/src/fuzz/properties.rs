@@ -1878,9 +1878,19 @@ impl Checker<'_> {
             return Ok(());
         }
         let names: Vec<&String> = last.book.sheets.iter().map(|sheet| &sheet.name).collect();
+        // A reference that ends at the last line of the sheet loses that line on the way: `=B:XFD` is `=C:XFD` once
+        // a column went in, and `=B:XFC` once it went out again, in Excel too.
+        let ends_at = |line: &str| {
+            let cells = last.book.sheets.iter().flat_map(|sheet| sheet.cells.values());
+            cells.filter_map(|cell| cell.formula.as_deref()).any(|formula| formula.contains(line))
+        };
+        let clipped = [ends_at("1048576"), ends_at("XFD")];
         let mut trips: Vec<(bool, [Value; 2])> = Vec::new();
         for (index, name) in names.iter().enumerate() {
-            for (axis, places) in [("rows", vec![1, 2, 5]), ("cols", vec![1, 3])] {
+            for (axis, places, clipped) in [("rows", vec![1, 2, 5], clipped[0]), ("cols", vec![1, 3], clipped[1])] {
+                if clipped {
+                    continue;
+                }
                 for place in places {
                     let step = |verb| json!([format!("{verb}-{axis}"), name, place, 1]);
                     trips.push((false, [step("insert"), step("delete")]));
