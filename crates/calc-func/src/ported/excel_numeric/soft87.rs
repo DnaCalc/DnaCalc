@@ -2291,17 +2291,23 @@ const FPATAN_TABLE: [Big; 4] = [
     Big { neg: true, e: -4, m: 0xE370_7E82_6711_365E_0000_0000_0000_0000 },
 ];
 
+enum FpatanPath {
+    Direct,
+    Table,
+}
+
 /// Form the cube separately. The square uses one 64-bit copy of the argument,
 /// truncated rather than rounded. The cube still uses all 67 bits of t.
-fn fpatan_correction(t: Big, c: &[Big]) -> Big {
+fn fpatan_correction(t: Big, path: FpatanPath) -> Big {
     let t64 = Big { m: t.m >> 64 << 64, ..t };
     let z = near64(t.mul(t64));
     // Both paths cut the fourth power. Only the four-term table
     // series rounds the odd sum to 64 bits before multiplying by z.
-    let table = c.len() == 4;
+    let table = matches!(path, FpatanPath::Table);
+    let c: &[Big] = if table { &FPATAN_TABLE } else { &FPATAN_SMALL };
     let z2 = cut67(z.mul(z));
     let half = |i: usize| {
-        let tail = if c.len() == 6 {
+        let tail = if !table {
             near64(c[i + 2].add(cut67(z2.mul(c[i + 4]))))
         } else {
             c[i + 2]
@@ -2369,12 +2375,12 @@ fn fpatan_angle_intel(nu: &Unpacked, du: &Unpacked) -> (Big, bool) {
         if q.e < -40 {
             return (q, true);
         }
-        return big_add_exact(q, fpatan_correction(q, &FPATAN_SMALL).neg());
+        return big_add_exact(q, fpatan_correction(q, FpatanPath::Direct).neg());
     }
     let c = Big::from_u64(j).scale2(-5);
     let table = big_round_nearest(big_atan_unit(c), 67);
     let r = cut67(a.sub(c.mul(b)).div(cut67(b.add(c.mul(a)))));
-    let (angle, _) = big_add_exact(r, fpatan_correction(r, &FPATAN_TABLE).neg());
+    let (angle, _) = big_add_exact(r, fpatan_correction(r, FpatanPath::Table).neg());
     big_add_exact(table, cut67(angle))
 }
 

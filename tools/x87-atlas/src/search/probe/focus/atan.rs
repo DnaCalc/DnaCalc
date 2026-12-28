@@ -44,14 +44,15 @@ fn invert(t: Big, j: u64, rng: &mut Rng) -> Option<Args> {
     None
 }
 
-fn parts(t: Big, c: &[Big]) -> (Big, Big, Big, Big, Big) {
+fn parts(t: Big, small: bool) -> (Big, Big, Big, Big, Big) {
+    let c: &[Big] = if small { &FPATAN_SMALL } else { &FPATAN_TABLE };
     let z = rn(t.mul(Big {
         m: t.m >> 64 << 64,
         ..t
     }));
     let v = cut(z.mul(z));
     let half = |i: usize| {
-        let h = if c.len() == 6 {
+        let h = if small {
             rn(abs(c[i + 2]).add(cut(v.mul(abs(c[i + 4])))))
         } else {
             abs(c[i + 2])
@@ -60,7 +61,7 @@ fn parts(t: Big, c: &[Big]) -> (Big, Big, Big, Big, Big) {
     };
     let even = half(0);
     let odd = half(1);
-    let product = z.mul(if c.len() == 4 { rn(odd) } else { cut(odd) });
+    let product = z.mul(if small { cut(odd) } else { rn(odd) });
     let g = cut(even).sub(cut(product));
     (z, even, odd, product, g)
 }
@@ -72,7 +73,7 @@ fn parts(t: Big, c: &[Big]) -> (Big, Big, Big, Big, Big) {
 // Only invert the quotient if both choices survive to the angle.
 fn direct_inner(t0: Big, rng: &mut Rng) -> Option<Args> {
     let c = FPATAN_SMALL.map(abs);
-    let (z0, _, _, _, g) = parts(t0, &FPATAN_SMALL);
+    let (z0, _, _, _, g) = parts(t0, true);
     let v0 = cut(z0.mul(z0));
     let inner = c[2].add(cut(v0.mul(c[4])));
     let outer = c[0].add(cut(v0.mul(inner)));
@@ -120,7 +121,7 @@ fn direct_inner(t0: Big, rng: &mut Rng) -> Option<Args> {
             if a.m == b.m {
                 continue;
             }
-            let p = parts(t, &FPATAN_SMALL).3;
+            let p = parts(t, true).3;
             let cube = cut(t.mul(z));
             let angle = |e: Big| t.sub(cut(cube.mul(rn(e.sub(cut(p))))));
             let (a, b) = (angle(a), angle(b));
@@ -148,7 +149,7 @@ pub(super) fn draw(rng: &mut Rng, small: bool) -> Option<Args> {
     if !small && t > 0.01557 {
         return None;
     }
-    let (z0, even, odd, product, g) = parts(t0, c);
+    let (z0, even, odd, product, g) = parts(t0, small);
     let z = magnitude(z0);
     let scale = 2f64.powi(t0.e - c[0].e);
     let which = rng.below(3);
@@ -184,7 +185,7 @@ pub(super) fn draw(rng: &mut Rng, small: bool) -> Option<Args> {
             continue;
         }
         let t = Big { m: m << 61, ..t0 };
-        let (z, even, odd, p, g) = parts(t, c);
+        let (z, even, odd, p, g) = parts(t, small);
         let other = match which {
             0 => next(cut(even), 67, residue(even, c[0].e) < 0.).sub(cut(p)),
             1 => {
