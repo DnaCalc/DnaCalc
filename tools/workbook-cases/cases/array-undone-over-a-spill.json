@@ -1,0 +1,31 @@
+{
+  "case": "array-undone-over-a-spill",
+  "description": "An old array formula entered over a spill and its undo: the spill comes back.",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "array",
+      "Data!F4:F7",
+      "=ERROR.TYPE(B3)"
+    ],
+    [
+      "array",
+      "Data!C4:C8",
+      "=INDEX(B4:B6,2)"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "C4": "=MATCH(1,C:D)",
+          "C5": "=D5:$D7"
+        },
+        "name": "Data"
+      }
+    ]
+  }
+}

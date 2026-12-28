@@ -3877,9 +3877,15 @@ pub fn finish(
         state.cycle_unmet = unmet;
         state.cycle_members = work.cyclic;
     } else {
+        // Outside the scope, or in it and not calculated: with iteration off a sheet's circular cells keep
+        // their values, and are circular still.
+        let left_alone = |state: &EngineState, node: NodeId| {
+            published.get(node.slot()).is_none()
+                || !work.admission.scope.contains(live_anchor(state, node))
+        };
         let mut outside_unmet = std::mem::take(&mut state.cycle_unmet);
         outside_unmet.retain(|node| {
-            state.node(*node).is_some() && !work.admission.scope.contains(live_anchor(state, *node))
+            state.node(*node).is_some() && left_alone(state, *node)
         });
         outside_unmet.extend(unmet);
         state.cycle_unmet = outside_unmet;
@@ -3889,8 +3895,7 @@ pub fn finish(
             .iter()
             .copied()
             .filter(|node| {
-                state.node(*node).is_some()
-                    && !work.admission.scope.contains(live_anchor(state, *node))
+                state.node(*node).is_some() && left_alone(state, *node)
             })
             .collect::<BTreeSet<_>>();
         state.cycle_members = outside;
@@ -10183,9 +10188,6 @@ fn array_outcome(
             Some(array) => shown(array.get(0, 0).expect("a non-empty array")),
             None => value,
         })),
-        ArrayRole::LegacyFill(_) if value.callable_value().is_some() => {
-            Ok(SpillOutcome::Scalar(value))
-        }
         ArrayRole::LegacyFill(area) => spill::fill_of(area, &value).map(SpillOutcome::Fills).map_err(Placed::Refused),
         ArrayRole::Spill => {
             let Some(array) = array else {
@@ -10295,7 +10297,8 @@ fn collision(
             continue;
         };
         match view.shape_standing(owner, other) {
-            NodeStanding::Pending if spill.is_fixed() => return Collision::Blocked,
+            // An old array formula blocks below, by its definition; without one the cells it filled are free.
+            NodeStanding::Pending if spill.is_fixed() => {}
             NodeStanding::Pending => {
                 // A reference waiting only for its source values may
                 // already have released part of its former spill.
@@ -10320,18 +10323,21 @@ fn collision(
         if other == anchor {
             continue;
         }
-        let legacy = array.kind() == ArrayKind::Legacy;
         let Some(owner) = view.state.node_at(other) else {
             continue;
         };
+        // An old array formula has its cells for good, calculated or not. Its first cell can still hold the
+        // result of the formula that stood there before.
+        if array.kind() == ArrayKind::Legacy {
+            return Collision::Blocked;
+        }
         // The area a file gives a dynamic array counts until the array is first calculated. After that
         // the engine's own spills say where it is: waiting for it here made two spills that each want a
         // cell of the other wait for each other, as if circular (engine case gc-unblock-shrink).
-        if !legacy && view.state.result(other).is_some_and(|result| result.calculated().is_some()) {
+        if view.state.result(other).is_some_and(|result| result.calculated().is_some()) {
             continue;
         }
         match view.shape_standing(owner, other) {
-            NodeStanding::Pending if legacy => return Collision::Blocked,
             NodeStanding::Pending => {
                 return Collision::Waits {
                     on: owner,
@@ -10340,7 +10346,6 @@ fn collision(
             }
             NodeStanding::Staged(result) | NodeStanding::Published(Some(result))
                 if result.calculated().is_some() => {}
-            _ if legacy => return Collision::Blocked,
             _ => return Collision::Unknown,
         }
     }

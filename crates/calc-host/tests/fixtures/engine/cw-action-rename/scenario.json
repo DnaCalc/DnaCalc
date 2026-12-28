@@ -1,0 +1,48 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-action-rename",
+  "shape": [
+    "action"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://decisionmodels.com/calcsecretsi.htm",
+    "section": "Sheet names and positions",
+    "statement": "Williams reports automatic recalculation on renaming or moving a worksheet. References from other sheets matter in manual mode."
+  },
+  "description": "Rename an unreferenced sheet, assign its current spelling again, then restore the original name.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "H1": "=H1+1"
+        }
+      },
+      {
+        "name": "Out",
+        "cells": {
+          "A1": 4
+        }
+      },
+      {
+        "name": "EndTab",
+        "cells": {
+          "A1": 17
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.000001
+    ]
+  },
+  "steps": [
+    ["rename-sheet","Out","Jobs"],
+    ["rename-sheet","Jobs","Jobs"],
+    ["rename-sheet","Jobs","Out"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

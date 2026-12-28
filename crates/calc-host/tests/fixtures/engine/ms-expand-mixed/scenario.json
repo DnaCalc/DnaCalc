@@ -1,0 +1,61 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-expand-mixed",
+  "shape": [
+    "expand"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table",
+    "section": "Use calculated columns in a table",
+    "statement": "Excel can extend one formula across table rows. These cases ask what happens when a newly included row already contains a result."
+  },
+  "description": "Grow by three rows in one operation with only the middle result occupied. Inspect the formula on both sides of the existing constant.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Units",
+          "B1": "Rate",
+          "C1": "Total",
+          "A2": 2,
+          "A3": 4,
+          "A4": 5,
+          "A5": 8,
+          "A6": 10,
+          "B2": 3,
+          "B3": 5,
+          "B4": 7,
+          "B5": 9,
+          "B6": 12,
+          "F1": "=SUM(Lines[Total])",
+          "F2": "=ISFORMULA(C4)",
+          "F3": "=IFERROR(FORMULATEXT(C4),\"none\")",
+          "F4": "=IFERROR(TYPE(C4),-1)",
+          "F5": "=ISBLANK(C4)",
+          "F6": "=COUNTA(Lines[Total])",
+          "F7": "=IFERROR(C4,-1)",
+          "C5": 99,
+          "H1": "=ISFORMULA(C5)",
+          "H2": "=ISFORMULA(C6)"
+        },
+        "tables": [
+          {
+            "name": "Lines",
+            "ref": "A1:C3"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["table-column-formula","Lines","Total","[@Units]*[@Rate]"],
+    ["table-resize","Lines","Grid!A1:C6"],
+    ["set","Grid!A5",10],
+    ["set","Grid!B4",1],
+    ["set","Grid!B6",2],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

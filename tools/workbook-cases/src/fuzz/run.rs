@@ -640,9 +640,8 @@ pub(crate) fn run(case: &Case, way: Way) -> Result<Run, String> {
         } else {
             take(&mut run.session, step, &mut drive).err()
         };
-        if way.hasty && k + 1 == case.steps.len() {
+        if way.hasty && !drive.hasty {
             // A step that is refused leaves the calculation of the one before it running.
-            drive.hasty = false;
             settle(&mut run.session, None, &mut drive);
         }
         let manual = run.states.last().is_some_and(|state| state.book.manual);

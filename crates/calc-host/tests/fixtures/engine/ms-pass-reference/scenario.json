@@ -1,0 +1,39 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-pass-reference",
+  "shape": [
+    "pass"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation",
+    "section": "What triggers recalculation",
+    "statement": "Excel lists data entry, structural edits, defined name changes and sheet operations among actions that can trigger calculation."
+  },
+  "description": "Change a precedent and then repeat the same value with an ordinary formula dependent and an independent counter.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 3,
+          "B1": "=A1+1",
+          "H1": "=H1+1"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.000001
+    ]
+  },
+  "steps": [
+    ["set","Grid!A1",6],
+    ["set","Grid!A1",6],
+    ["set","Grid!A1",3],
+    ["set","Grid!A1",3],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

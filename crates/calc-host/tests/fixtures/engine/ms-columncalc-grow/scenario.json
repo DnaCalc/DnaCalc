@@ -1,0 +1,58 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-columncalc-grow",
+  "shape": [
+    "columncalc"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table",
+    "section": "Use calculated columns in a table",
+    "statement": "A calculated column can propagate a formula to other table rows when entered or changed."
+  },
+  "description": "Extend a calculated column across existing inputs and then extend again over an explicit result. Read the new formulas and the total.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Units",
+          "B1": "Price",
+          "C1": "Amount",
+          "A2": 2,
+          "A3": 3,
+          "A4": 5,
+          "B2": 7,
+          "B3": 11,
+          "B4": 13,
+          "F1": "=SUM(Sales[Amount])",
+          "F2": "=COUNT(Sales[Amount])",
+          "F3": "=ISFORMULA(C3)",
+          "F4": "=IFERROR(FORMULATEXT(C3),\"none\")",
+          "A5": 6,
+          "B5": 8,
+          "A6": 4,
+          "B6": 2,
+          "C6": 81,
+          "F5": "=ISFORMULA(C5)",
+          "F6": "=ISFORMULA(C6)"
+        },
+        "tables": [
+          {
+            "name": "Sales",
+            "ref": "A1:C4"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["table-column-formula","Sales","Amount","[@Units]*[@Price]"],
+    ["table-resize","Sales","Grid!A1:C5"],
+    ["set","Grid!A5",10],
+    ["table-resize","Sales","Grid!A1:C6"],
+    ["set","Grid!B6",3],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

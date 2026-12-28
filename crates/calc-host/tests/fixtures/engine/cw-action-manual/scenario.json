@@ -1,0 +1,53 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "cw-action-manual",
+  "shape": [
+    "action"
+  ],
+  "source": {
+    "author": "Charles Williams",
+    "url": "https://decisionmodels.com/calcsecretsi.htm",
+    "section": "Sheet names and positions",
+    "statement": "Williams reports automatic recalculation on renaming or moving a worksheet. References from other sheets matter in manual mode."
+  },
+  "description": "In manual mode rename and move a referenced sheet, calculate the changed sheet alone and then the reader sheet.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "H1": "=H1+1",
+          "A1": "=Out!A1",
+          "B1": "=FORMULATEXT(A1)"
+        }
+      },
+      {
+        "name": "Out",
+        "cells": {
+          "A1": 9
+        }
+      },
+      {
+        "name": "EndTab",
+        "cells": {
+          "A1": 17
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.000001
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["rename-sheet","Out","Jobs"],
+    ["move-sheet","Jobs",3],
+    ["calculate-sheet","Jobs"],
+    ["calculate-sheet","Grid"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

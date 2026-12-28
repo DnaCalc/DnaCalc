@@ -1,0 +1,27 @@
+{
+ "case": "data-table-read-inside-a-call",
+ "description": "A what-if table calculated while N reads one of its cells.",
+ "format": "dnacalc-engine-scenario/1",
+ "shape": [
+  "fuzz"
+ ],
+ "steps": [
+  [
+   "data-table",
+   "T-2!D3:E6",
+   null,
+   "T-2!A2"
+  ]
+ ],
+ "workbook": {
+  "sheets": [
+   {
+    "cells": {
+     "C3": "=SCAN(0,E1:E5,LAMBDA(a,v,a+N(v)))",
+     "D4": "=SWITCH(1,1,H4)"
+    },
+    "name": "T-2"
+   }
+  ]
+ }
+}

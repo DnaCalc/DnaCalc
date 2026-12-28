@@ -505,6 +505,9 @@ fn operate(sign: &str, a: &Val, b: &Val) -> Option<Val> {
             ("=" | "<>", Text(x), Text(y)) => {
                 if x.eq_ignore_ascii_case(y) {
                     std::cmp::Ordering::Equal
+                } else if !(x.is_ascii() && y.is_ascii()) {
+                    // Letters with marks, final sigma and characters without width are equal to others in a language.
+                    return None;
                 } else {
                     std::cmp::Ordering::Less
                 }
@@ -524,6 +527,10 @@ fn operate(sign: &str, a: &Val, b: &Val) -> Option<Val> {
         (Ok(a), Ok(b)) => (a, b),
         (Err(error), _) | (_, Err(error)) => return Some(error),
     };
+    // A sum of nearly nothing is 0 in the last step of a formula and not within it.
+    if sign == "+" && close(a, -b) || sign == "-" && close(a, b) {
+        return None;
+    }
     let result = match sign {
         "+" => a + b,
         "-" => a - b,
@@ -878,6 +885,7 @@ impl Eval<'_> {
             let same = match (wanted, value) {
                 (Number(a), Number(b)) if close(*a, *b) => return None,
                 (Number(a), Number(b)) => a == b,
+                (Text(a), Text(b)) if !(a.is_ascii() && b.is_ascii()) && a != b => return None,
                 (Text(a), Text(b)) => a.eq_ignore_ascii_case(b),
                 (Logical(a), Logical(b)) => a == b,
                 _ => false,

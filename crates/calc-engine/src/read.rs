@@ -2530,6 +2530,12 @@ fn scope_denial() -> calc_fml::ReadDenial {
     }
 }
 
+/// The refusal of a formula that reads a cell [`scope_denial`] keeps from it.
+pub(crate) fn not_calculated_yet() -> calc_fml::EvalFault {
+    let calc_fml::ReadDenial { construct, owner } = scope_denial();
+    calc_fml::EvalFault::NotModelled { construct, owner }
+}
+
 impl ReferenceReader for WorkbookReader<'_> {
     // dc-n15y2: a cell met but not used leaves no wait and no read of a kept formula.
     fn read_area_lazily(

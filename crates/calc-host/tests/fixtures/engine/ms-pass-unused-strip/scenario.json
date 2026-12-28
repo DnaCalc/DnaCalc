@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-pass-unused-strip",
+  "shape": [
+    "pass"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation",
+    "section": "What triggers recalculation",
+    "statement": "Excel lists data entry, structural edits, defined name changes and sheet operations among actions that can trigger calculation."
+  },
+  "description": "Insert and delete individual blank strips beyond the used range in each direction.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 1,
+          "H1": "=H1+1"
+        }
+      }
+    ],
+    "iteration": [
+      true,
+      1,
+      0.000001
+    ]
+  },
+  "steps": [
+    ["insert-cells","Grid!A50:B50","rows"],
+    ["delete-cells","Grid!A50:B50","rows"],
+    ["insert-cells","Grid!Z2:Z3","cols"],
+    ["delete-cells","Grid!Z2:Z3","cols"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

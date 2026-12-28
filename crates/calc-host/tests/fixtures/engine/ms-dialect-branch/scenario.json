@@ -1,0 +1,41 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-dialect-branch",
+  "shape": [
+    "dialect"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://learn.microsoft.com/en-us/office/vba/excel/concepts/cells-and-ranges/range-formula-vs-formula2",
+    "section": "Range.Formula and Formula2",
+    "statement": "Formula applies implicit intersection and cannot spill. Formula2 uses array evaluation and may return multiple cells."
+  },
+  "description": "Select between a range and a scalar. Change the active branch before replacing the formula using the other property.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 4,
+          "A2": 9,
+          "A3": 16,
+          "H1": "=IFERROR(FORMULATEXT(D2),\"none\")",
+          "H2": "=IFERROR(ROWS(D2#),0)",
+          "H3": "=D2",
+          "H4": "=D3",
+          "H5": "=D4",
+          "B1": true
+        }
+      }
+    ]
+  },
+  "steps": [
+    ["type","Grid!D2","=IF(B1,A1:A3,7)"],
+    ["set","Grid!B1",false],
+    ["formula","Grid!D2","=IF(B1,A1:A3,7)"],
+    ["set","Grid!B1",true],
+    ["type","Grid!D2","=IF(B1,A1:A3,7)"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

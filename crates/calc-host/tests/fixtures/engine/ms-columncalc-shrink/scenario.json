@@ -1,0 +1,53 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "ms-columncalc-shrink",
+  "shape": [
+    "columncalc"
+  ],
+  "source": {
+    "author": "Microsoft",
+    "url": "https://support.microsoft.com/en-us/excel/use-calculated-columns-in-an-excel-table",
+    "section": "Use calculated columns in a table",
+    "statement": "A calculated column can propagate a formula to other table rows when entered or changed."
+  },
+  "description": "Shrink to one data row. Edit a former member, restore the rectangle and compare old formulas outside the table.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": "Units",
+          "B1": "Price",
+          "C1": "Amount",
+          "A2": 2,
+          "A3": 3,
+          "A4": 5,
+          "B2": 7,
+          "B3": 11,
+          "B4": 13,
+          "F1": "=SUM(Sales[Amount])",
+          "F2": "=COUNT(Sales[Amount])",
+          "F3": "=ISFORMULA(C3)",
+          "F4": "=IFERROR(FORMULATEXT(C3),\"none\")",
+          "G1": "=SUM(C2:C4)"
+        },
+        "tables": [
+          {
+            "name": "Sales",
+            "ref": "A1:C4"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    ["table-column-formula","Sales","Amount","[@Units]*[@Price]"],
+    ["table-resize","Sales","Grid!A1:C2"],
+    ["set","Grid!A4",9],
+    ["set","Grid!C3",45],
+    ["table-resize","Sales","Grid!A1:C4"],
+    ["set","Grid!B3",7],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}

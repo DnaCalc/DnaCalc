@@ -20,12 +20,21 @@ thread_local! {
 
 /// Makes an entry the running one on this thread until it is dropped, which puts back the one before:
 /// a call can run inside another.
-pub(crate) struct Running {
+pub struct Running {
     #[cfg(debug_assertions)]
     before: Option<FunctionId>,
 }
 
 impl Running {
+    /// No entry runs: another formula is evaluated inside a call, as a cell of a what-if table is when the
+    /// call reads it.
+    pub fn formula() -> Self {
+        Self {
+            #[cfg(debug_assertions)]
+            before: RUNNING.with(|running| running.replace(None)),
+        }
+    }
+
     #[cfg_attr(not(debug_assertions), allow(unused_variables))]
     pub(crate) fn entry(id: FunctionId) -> Self {
         Self {
