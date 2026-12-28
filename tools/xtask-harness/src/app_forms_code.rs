@@ -23,7 +23,11 @@ pub(super) fn write(ws: &Workspace, out: &Path) -> Result<(), String> {
 
     // CalcVBA includes the verifier flag (set from debug assertions) in the JIT
     // configuration. A dev writer's file is refused by a web worker and vice versa.
-    let profile = profile();
+    // Optimisation makes no difference to the file: the page's own profile links for many minutes.
+    let mut profile = profile();
+    if profile == PROFILE {
+        profile = "web-writer".into();
+    }
     let target = ws.target_dir();
     let build = cargo::output(
         Command::new(cargo::cargo_program())
