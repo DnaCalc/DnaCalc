@@ -136,6 +136,8 @@ pub(super) fn button(session: Session) -> impl IntoView {
 fn sentence(update: &News) -> String {
     match (&update.version, update.ready) {
         (Some(version), true) if update.when_closed => format!("DNA Calc {version} installs itself when you close DNA Calc."),
+        // A build with the same version number, or files of this one that are not here yet.
+        (Some(version), true) if *version == update.current => format!("An update of DNA Calc {version} is ready. Your workbooks open again after the update."),
         (Some(version), true) => format!("DNA Calc {version} is ready. Your workbooks open again after the update."),
         (Some(version), false) => format!(
             "DNA Calc {version} is out. This DNA Calc is in a folder that it cannot change, so install the new version the way you installed this one."
@@ -222,6 +224,7 @@ mod tests {
         assert!(says(",\"wanted\":true,\"problem\":\"unsigned\"").contains("not signed"));
         assert!(says(",\"wanted\":true,\"problem\":\"other\"").contains("Try again later"));
         assert!(says(",\"version\":\"0.3.0\",\"ready\":true,\"off\":true").contains("0.3.0 is ready"));
+        assert!(says(",\"version\":\"0.2.0\",\"ready\":true").starts_with("An update of DNA Calc 0.2.0"));
         assert!(says(",\"version\":\"0.3.0\",\"ready\":true,\"when_closed\":true").contains("when you close"));
         assert!(says(",\"version\":\"0.3.0\"").contains("cannot change"));
         assert!(says(",\"forbidden\":true,\"off\":true").contains("switched off on this computer"));

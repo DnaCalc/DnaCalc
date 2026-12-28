@@ -64,23 +64,6 @@ fn program_of(product: &str) -> Result<&'static str, String> {
 
 type Files = BTreeMap<String, Vec<u8>>;
 
-fn read_folder(folder: &Path) -> Result<Files, String> {
-    let mut files = Files::new();
-    let mut folders = vec![folder.to_owned()];
-    while let Some(at) = folders.pop() {
-        for entry in fs::read_dir(&at).map_err(|why| format!("{}: {why}", at.display()))? {
-            let path = entry.map_err(|why| why.to_string())?.path();
-            if path.is_dir() {
-                folders.push(path);
-                continue;
-            }
-            let name = path.strip_prefix(folder).map_err(|why| why.to_string())?.to_string_lossy().replace('\\', "/");
-            files.insert(name, fs::read(&path).map_err(|why| format!("{}: {why}", path.display()))?);
-        }
-    }
-    Ok(files)
-}
-
 /// What a finished program says of itself (dna-calc-desktop, updates.rs).
 #[derive(Debug, PartialEq, Eq)]
 struct Identity {
@@ -155,10 +138,23 @@ fn make(options: &Options) -> Result<(), String> {
         }
         listed.push(json!({ "name": name, "size": bytes.len(), "sha256": sum, "whole": whole, "patches": patches }));
     }
-    let list = json!({
+    // An older DNA Calc takes a short list only, and has to get a whole program of it: of a long one the files beside the
+    // program. A folder below it, such as DNA Kode's, never comes in part.
+    let mut more = Vec::new();
+    if listed.len() > release::FIRST_FILES {
+        let beside = |file: &Value| file["name"].as_str().map(Path::new).and_then(Path::parent) == Path::new(program).parent();
+        (listed, more) = listed.into_iter().partition(beside);
+        if listed.len() > release::FIRST_FILES {
+            return Err("the program's own folder has more files than an older DNA Calc takes".into());
+        }
+    }
+    let mut list = json!({
         "format": release::FORMAT, "product": options.product, "version": of.version, "build": of.build,
         "notes": options.notes, "files": listed,
     });
+    if !more.is_empty() {
+        list["more"] = json!(more);
+    }
     let list = serde_json::to_vec_pretty(&list).map_err(|why| why.to_string())?;
     fs::write(options.out.join("release.json"), list).map_err(|why| why.to_string())?;
     let _ = fs::remove_file(options.out.join("release.json.minisig"));
@@ -251,6 +247,17 @@ mod tests {
         assert_eq!((list["build"].as_u64(), list["version"].as_str(), list["files"].as_array().unwrap().len()), (Some(9), Some("0.3.9"), 2));
         assert_eq!(list["files"][1]["patches"].as_array().unwrap().len(), 1);
         assert!(list["files"][0]["patches"].as_array().unwrap().is_empty(), "the licence did not change");
+
+        // DNA Kode's many files: a DNA Calc of before takes the program without any of them.
+        for file in 0..150 {
+            fs::create_dir_all(new.join("DnaKode")).unwrap();
+            fs::write(new.join(format!("DnaKode/{file}.dll")), format!("{file}")).unwrap();
+        }
+        make(&options(&new, &old)).unwrap();
+        let list: Value = serde_json::from_slice(&fs::read(folder.join("out/release.json")).unwrap()).unwrap();
+        let (first, more) = (list["files"].as_array().unwrap(), list["more"].as_array().unwrap());
+        assert_eq!((first.len(), more.len()), (2, 150));
+        assert_eq!((first[0]["name"].as_str(), first[1]["name"].as_str()), (Some("LICENSE"), Some(CALC_EXE)));
         fs::remove_dir_all(&folder).unwrap();
     }
 }

@@ -175,6 +175,8 @@ fn an_update_fetches_the_patches_of_what_changed() {
     // Asked again, it is prepared already.
     assert_eq!(it.check(&place), Ok(Found::Ready(release)));
     assert_eq!(it.asked.borrow().len(), 2);
+    fs::create_dir_all(it.installed("share/new")).unwrap();
+    fs::write(it.installed("share/new/Tool.dll"), bulk("a new file")).unwrap();
     assert_eq!(it.check(&it.place(2)), Ok(Found::Nothing), "the program is this release already");
 }
 
@@ -269,6 +271,23 @@ fn an_older_release_is_no_update() {
     assert_eq!(it.check(&it.place(3)), Ok(Found::Nothing));
 }
 
+/// Native-only: an updater that knew no `more` installs this build without those files, and the new program fetches them,
+/// and only them.
+#[test]
+fn files_that_an_older_updater_left_out_come_afterwards() {
+    let mut it = Try::new("left-out");
+    it.publish_usual();
+    fs::write(it.installed("dna-calc"), bulk("new program")).unwrap();
+    fs::write(it.installed("XLCALL32.DLL"), bulk("new library")).unwrap();
+    let place = it.place(2);
+    assert!(matches!(it.check(&place), Ok(Found::Ready(_))));
+    assert_eq!(*it.asked.borrow(), [LIST, SIGNATURE, "share-new-Tool.dll.whole"]);
+    drop(place.enter(Kind::Window, &[]).unwrap());
+    assert_eq!(finish(&it.finisher(&place), How::Closed, &QUICK), Outcome::Updated);
+    assert_eq!(fs::read(it.installed("share/new/Tool.dll")).unwrap(), bulk("a new file"));
+    assert_eq!(it.check(&place), Ok(Found::Nothing));
+}
+
 /// Native-only: where the person may not write, the update is only told of.
 #[test]
 fn a_package_of_the_system_is_only_told_of_the_update() {
@@ -339,6 +358,65 @@ fn an_exchange_that_is_cut_off_is_settled_at_the_next_start() {
         assert!(if at < 3 { it.is("old program", "old library") } else { it.is("new program", "new library") }, "cut at {at}");
         assert!(!place.state().join(JOURNAL).exists());
     }
+}
+
+/// A program that runs, as `name` in the installation.
+#[cfg(unix)]
+fn runs_from(it: &Try, name: &str) -> std::process::Child {
+    let program = it.installed(name);
+    fs::create_dir_all(program.parent().unwrap()).unwrap();
+    fs::copy("/bin/sleep", &program).unwrap();
+    std::process::Command::new(program).arg("60").spawn().unwrap()
+}
+
+/// Native-only: CalcVBA's service runs on after its last use. It is put aside, and goes once it has ended.
+#[cfg(unix)]
+#[test]
+fn a_helper_that_runs_is_put_aside() {
+    let mut it = Try::new("helper");
+    let mut helper = runs_from(&it, "calcvba-service.exe");
+    it.publish(&[("dna-calc", bulk("new program")), ("XLCALL32.DLL", bulk("new library")), ("calcvba-service.exe", bulk("new helper"))]);
+    let place = it.place(1);
+    let Ok(Found::Ready(release)) = it.check(&place) else { panic!("not prepared") };
+    assert_eq!(in_the_way(&place, &release), None);
+    exchange(&place, &release, &QUICK, &moves).unwrap();
+    assert_eq!(fs::read(it.installed("calcvba-service.exe")).unwrap(), bulk("new helper"));
+    assert!(runs(&it.installed("calcvba-service.exe.old")));
+    helper.kill().unwrap();
+    helper.wait().unwrap();
+    tidy(&place);
+    assert!(!it.installed("calcvba-service.exe.old").exists() && !place.state().join(KEPT).exists());
+}
+
+/// Native-only: DNA Kode is open. Its folder changes only once it is closed; a release that leaves it alone does not wait.
+#[cfg(unix)]
+#[test]
+fn an_open_program_in_a_folder_keeps_the_whole_folder() {
+    let mut it = Try::new("inner");
+    let mut editor = runs_from(&it, "DnaKode/DnaKode.IDE.exe");
+    let same = fs::read("/bin/sleep").unwrap();
+    let publish = |it: &mut Try, library: &str| {
+        it.publish(&[("dna-calc", bulk("new program")), ("XLCALL32.DLL", bulk("new library")), ("DnaKode/DnaKode.IDE.exe", same.clone()), ("DnaKode/Tool.dll", bulk(library))]);
+        let place = it.place(1);
+        let Ok(Found::Ready(release)) = it.check(&place) else { panic!("not prepared") };
+        (place, release)
+    };
+    fs::write(it.installed("DnaKode/Tool.dll"), bulk("old tool")).unwrap();
+    let (place, release) = publish(&mut it, "old tool");
+    assert_eq!(in_the_way(&place, &release), None);
+    fs::remove_dir_all(place.state()).unwrap();
+    let (place, release) = publish(&mut it, "new tool");
+    assert_eq!(in_the_way(&place, &release).as_deref(), Some("DnaKode"));
+    place.ask_to_close().unwrap();
+    let finisher = it.finisher(&place);
+    let Outcome::Failed(why) = finish(&finisher, How::Now, &QUICK) else { panic!("it did not wait") };
+    assert!(why.contains("DnaKode is open"), "{why}");
+    assert_eq!(finish(&finisher, How::Closed, &Patience { answer: Duration::from_millis(100), ..QUICK }), Outcome::Waits);
+    assert!(it.is("old program", "old library") && place.ready().is_some());
+    editor.kill().unwrap();
+    editor.wait().unwrap();
+    assert_eq!(finish(&finisher, How::Closed, &QUICK), Outcome::Updated);
+    assert_eq!(fs::read(it.installed("DnaKode/Tool.dll")).unwrap(), bulk("new tool"));
 }
 
 /// Another DNA Calc, as this process sees it.

@@ -47,6 +47,15 @@ also updates the MSI hashes in `installer-manifest.json` and regenerates `SHA256
 `Install.ps1` verifies those MSI hashes. Agents do not access signing material. The owner's script for these steps is
 `tools/release/sign.ps1` (two phases around the Linux `--package` rebuild; [INSTALLATION.md](../docs/plan/INSTALLATION.md) section 7).
 
+## DNA Kode in DNA Calc's package
+
+`cargo xtask package onecalc --dna-kode <folder>` adds a build of DNA Kode, as its project delivers it, to `DNA-Calc/DnaKode`, and CalcVBA's
+`calcvba-service.exe` and `calcvba-cli.exe` once beside `dna-calc-desktop.exe`. These two are built from the CalcVBA commit that DNA Calc is built
+with. DNA Calc names them to the editor it opens (`CALCVBA_SERVICE`, `CALCVBA_CLI`). `package installer` then puts all of it into DNA Calc's MSI, with a
+component for each folder; uninstalling also removes what an update added to these folders. This needs `msibuild`, which comes with `wixl` or `msitools`.
+Neither the MSI nor DNA Calc brings .NET, which DNA Kode needs. A package without `--dna-kode` is as before. Signing keeps the signatures that
+Microsoft and others have on their libraries in `DnaKode`, and signs only the files there that have none.
+
 `cargo xtask package onecalc-clean-run --package DNA-OneCalc --work EMPTY --out DIR --x1 X1.xll --x5 X5Native64.xll`
 copies the folder to an empty directory outside the repository and drives it (formulas, add-ins, save and
 reopen, window place, close prompts, WebView2 missing, DNA Calc started from the folder). Run it through
