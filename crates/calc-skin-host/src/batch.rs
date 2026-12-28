@@ -93,6 +93,14 @@ pub(crate) fn detail_refusal(refused: calc_host::DetailRefusal) -> Refusal {
     }
 }
 
+/// Whether a batch gives a table a row under its last one, and after that only enters cells: a new row with what it holds.
+fn new_row_filled(request: &Batch) -> bool {
+    let [Change::Model(first), entries @ ..] = &request.changes[..] else { return false };
+    matches!(first, ModelChange::ChangeTable { change: calc_skin::TableEdit::Resize(_), .. }
+        | ModelChange::ShiftTable { shift: calc_skin::TableShift::RowBelow, .. })
+        && entries.iter().all(|change| matches!(change, Change::Model(ModelChange::Enter { .. } | ModelChange::EnterLiteral { .. })))
+}
+
 /// What a person's paste of `mode` writes: on a sheet that is protected without "Format cells" the content alone,
 /// and nothing for `Formats` (docs/research/protection-2026-12-22/commands.tsv). A program's paste brings the format.
 fn person_paste_mode(host: &calc_host::HostState, to: GridArea, mode: PasteMode) -> Option<PasteMode> {
@@ -1963,7 +1971,7 @@ fn prepare_one(
                 }
                 ModelChange::ChangeTable { at, change } => {
                     require_current_model(request, base.model)?;
-                    if request.changes.len() != 1 {
+                    if request.changes.len() != 1 && !new_row_filled(request) {
                         return Err(invalid("Change a table as one workbook change"));
                     }
                     let at = cell(*at)?;
@@ -1973,7 +1981,7 @@ fn prepare_one(
                 }
                 ModelChange::ShiftTable { selected, shift } => {
                     require_current_model(request, base.model)?;
-                    if request.changes.len() != 1 {
+                    if request.changes.len() != 1 && !new_row_filled(request) {
                         return Err(invalid("Insert or delete table rows or columns as one workbook change"));
                     }
                     let first = grid_area(*selected)?.first();

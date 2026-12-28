@@ -332,7 +332,13 @@ impl IDispatch_Impl for Clock_Impl {
             let arguments = if given.cArgs == 0 { &[] } else { std::slice::from_raw_parts(given.rgvarg, given.cArgs as usize) };
             match (member, arguments) {
                 (10, [callback]) => {
-                    let excel = IUnknown::try_from(plain(callback)).and_then(|excel| excel.cast::<IRTDUpdateEvent>()).ok();
+                    let excel = {
+                        // Excel hands its callback over as a dispatch object; another program may give the plain one.
+                        let given = plain(callback);
+                        IDispatch::try_from(given).and_then(|excel| excel.cast::<IRTDUpdateEvent>())
+                            .or_else(|_| IUnknown::try_from(given).and_then(|excel| excel.cast::<IRTDUpdateEvent>()))
+                            .ok()
+                    };
                     VARIANT::from(i32::from(self.clocks()?.start(excel)))
                 }
                 (11, [fresh, strings, topic]) => {
@@ -570,6 +576,19 @@ mod tests {
             server.ServerTerminate().ok().unwrap();
         }
         assert_eq!((fresh, shown(&value)), (VARIANT_TRUE, Some(0.0)));
+        // Excel starts the server by number too, with its callback as a dispatch object. A plain one is as good.
+        for (topic, callback) in [(8, VARIANT::from(excel.cast::<IDispatch>().unwrap())), (9, VARIANT::from(excel.cast::<IUnknown>().unwrap()))] {
+            let before = told.get();
+            let mut arguments = [callback];
+            let parameters = DISPPARAMS { rgvarg: arguments.as_mut_ptr(), cArgs: 1, ..Default::default() };
+            unsafe { by_number.Invoke(10, &GUID::zeroed(), 0, DISPATCH_FLAGS(1), &parameters, Some(&mut value), None, None).unwrap() };
+            connect(server, topic, &["c", "tick", "50", "TRUE", "0", "0"]);
+            assert!(messages_until(|| told.get() > before), "topic {topic}");
+            unsafe {
+                server.DisconnectData(topic).ok().unwrap();
+                server.ServerTerminate().ok().unwrap();
+            }
+        }
     }
 
     /// Native-only: COM and window messages.

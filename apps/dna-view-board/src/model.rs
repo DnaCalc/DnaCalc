@@ -1,22 +1,148 @@
-//! What a board shows, read from the cells of one table. It groups rows and picks a column to group by. It works
-//! out no number: a total comes from the engine, through [`total`].
+//! The rules of a board: which lists a workbook has, what their columns hold, which values make the lanes, and the
+//! formulas that ask the engine for counts, totals and rows. The view works out no number itself.
 
 use calc_skin::grid::{Area, Key};
-use calc_skin::{TableInfo, WorkbookCell};
+use calc_skin::{RawValue, TableInfo, WorkbookCell, address::column_letters};
 use std::collections::BTreeMap;
 
-/// The most rows a board draws. The board says so when the table has more.
-pub const ROWS: u32 = 200;
-/// A column with more different values than this makes no useful board by itself.
-const GROUPS: usize = 8;
+/// The most lanes drawn without being asked for. The rest stand together in one more.
+pub const LANES: usize = 12;
+/// A column with more different values than this makes no lanes.
+pub const VALUES: u32 = 200;
+/// The most groups of rows across the lanes.
+pub const BANDS: usize = 12;
+/// The cards of one lane at first, and with bands across the lanes.
+pub const CARDS: u32 = 20;
+pub const BAND_CARDS: u32 = 6;
+/// The columns of a list that are looked at. A wider list has the rest in the Row panel.
+pub const COLUMNS: usize = 60;
+/// The rows at the top of a worksheet in which a list can begin.
+pub const HEAD: u32 = 40;
+/// How many fields a card shows until the person chooses.
+const FIELDS: usize = 4;
 
-/// A name that covers a list, seen as a table: its first row holds the headers. The list can come from a formula.
-/// The columns are read with the cells.
-pub fn named(port: &calc_skin::NamedPort) -> Option<TableInfo> {
-    let Area(first, last) = port.area;
-    (last.2 > first.2 && last.3 > first.3).then(|| TableInfo {
-        name: port.name.clone(), area: port.area, headers: 1, totals: 0, columns: Vec::new(),
-    })
+/// What the rows come from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Table,
+    /// A name that stands for a list, also one that a formula spills.
+    Named,
+    /// A header row with rows under it on a worksheet, with no table made of it.
+    Plain,
+}
+
+/// A list of the workbook: rows under a row of headers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Source {
+    pub name: String,
+    pub kind: Kind,
+    /// The name of its worksheet, as a formula writes it before an address.
+    pub sheet: String,
+    pub area: Area,
+    pub headers: u32,
+    pub totals: u32,
+    pub columns: Vec<String>,
+}
+
+impl Source {
+    pub fn table(table: TableInfo) -> Self {
+        Self { name: table.name, kind: Kind::Table, sheet: String::new(), area: table.area, headers: table.headers, totals: table.totals, columns: table.columns }
+    }
+
+    /// The rows between the headers and the totals.
+    pub fn body(&self) -> Option<Area> {
+        let Area(first, last) = self.area;
+        let (top, bottom) = (first.2 + self.headers, last.2.checked_sub(self.totals)?);
+        (top <= bottom).then_some(Area(Key(first.0, first.1, top, first.3), Key(last.0, last.1, bottom, last.3)))
+    }
+
+    pub fn rows(&self) -> u32 {
+        self.body().map_or(0, |body| body.1.2 - body.0.2 + 1)
+    }
+
+    pub fn column(&self, name: &str) -> Option<usize> {
+        self.columns.iter().position(|column| column.eq_ignore_ascii_case(name))
+    }
+
+    /// The cell of a column in a row of the worksheet.
+    pub fn cell(&self, row: u32, column: usize) -> Key {
+        let first = self.area.0;
+        Key(first.0, first.1, row, first.3 + column as u32)
+    }
+
+    fn address(&self, from: usize, to: usize) -> String {
+        let Some(body) = self.body() else { return "#REF!".into() };
+        let at = |column: usize, row: u32| format!("${}${row}", column_letters(self.area.0.3 + column as u32));
+        format!("{}{}:{}", self.sheet, at(from, body.0.2), at(to, body.1.2))
+    }
+
+    /// A column's cells without its header, as a formula reads them.
+    pub fn reads(&self, column: usize) -> String {
+        match self.kind {
+            Kind::Table => {
+                let name: String = self.columns[column].chars()
+                    .flat_map(|letter| matches!(letter, '[' | ']' | '#' | '\'' | '@').then_some('\'').into_iter().chain([letter]))
+                    .collect();
+                format!("{}[{name}]", self.name)
+            }
+            Kind::Named => format!("INDEX(DROP({},1),0,{})", self.name, column + 1),
+            Kind::Plain => self.address(column, column),
+        }
+    }
+
+    /// All rows of the list, no wider than is looked at.
+    fn whole(&self) -> String {
+        let (all, wide) = match self.kind {
+            Kind::Table => (self.name.clone(), self.columns.len()),
+            Kind::Named => (format!("DROP({},1)", self.name), self.columns.len()),
+            Kind::Plain => return self.address(0, self.columns.len().clamp(1, COLUMNS) - 1),
+        };
+        if wide > COLUMNS { format!("TAKE({all},,{COLUMNS})") } else { all }
+    }
+}
+
+/// How a worksheet's name stands before an address.
+pub fn sheet_prefix(name: &str) -> String {
+    format!("'{}'!", name.replace('\'', "''"))
+}
+
+/// The header row of a list that nobody made a table of, from the top cells of a worksheet: the first row with the
+/// most texts side by side, with something under it. The end of the list is not known yet.
+pub fn plain(used: Area, cells: &[WorkbookCell]) -> Option<(Area, Vec<String>)> {
+    let mut rows = BTreeMap::<u32, BTreeMap<u32, &WorkbookCell>>::new();
+    for cell in cells.iter().filter(|cell| !cell.text.is_empty()) {
+        rows.entry(cell.at.2).or_default().insert(cell.at.3, cell);
+    }
+    let heading = |cell: &WorkbookCell| matches!(cell.shown.value, RawValue::Text(_)) && !cell.input.starts_with('=');
+    let mut best: Option<(u32, u32, u32)> = None;
+    for (row, held) in &rows {
+        let mut from = None;
+        let ends: Vec<u32> = held.keys().copied().collect();
+        for column in ends {
+            let start = match (heading(held[&column]), from) {
+                (false, _) => { from = None; continue }
+                (true, Some((start, last))) if last + 1 == column => start,
+                (true, _) => column,
+            };
+            from = Some((start, column));
+            let under = |below: u32| rows.get(&(row + below)).map_or(0, |next| next.range(start..=column).count() as u32);
+            let wide = column - start + 1;
+            let filled = under(1) * 2 >= wide && under(2) > 0;
+            if wide >= 2 && filled && best.is_none_or(|(_, first, last)| wide > last - first + 1) {
+                best = Some((*row, start, column));
+            }
+        }
+    }
+    let (row, first, last) = best?;
+    let mut columns: Vec<String> = (first..=last).map(|column| rows[&row][&column].text.clone()).collect();
+    // Two headers alike are told apart by their letters.
+    for index in 1..columns.len() {
+        if columns[..index].iter().any(|before| before.eq_ignore_ascii_case(&columns[index])) {
+            columns[index] = format!("{} ({})", columns[index], column_letters(first + index as u32));
+        }
+    }
+    let at = |row, column| Key(used.0.0, used.0.1, row, column);
+    Some((Area(at(row, first), at(used.1.2, last)), columns))
 }
 
 /// The columns of a list, from the cells of its first row.
@@ -25,177 +151,33 @@ pub fn headers(area: Area, cells: &[WorkbookCell]) -> Vec<String> {
     (first.3..=last.3)
         .map(|column| {
             cells.iter().find(|cell| (cell.at.2, cell.at.3) == (first.2, column))
-                .map_or_else(|| calc_skin::address::column_letters(column), |cell| cell.text.clone())
+                .map_or_else(|| column_letters(column), |cell| cell.text.clone())
         })
         .collect()
 }
 
-/// The rows between the headers and the totals.
-pub fn body(table: &TableInfo) -> Option<Area> {
-    let Area(first, last) = table.area;
-    let (top, bottom) = (first.2 + table.headers, last.2.checked_sub(table.totals)?);
-    (top <= bottom).then_some(Area(Key(first.0, first.1, top, first.3), Key(last.0, last.1, bottom, last.3)))
-}
-
-/// The part of the table a board reads.
-pub fn drawn(body: Area) -> Area {
-    let Area(first, last) = body;
-    Area(first, Key(last.0, last.1, last.2.min(first.2 + ROWS - 1), last.3))
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Field {
-    pub text: String,
-    /// What gives the same value when it is entered in another row.
-    pub entry: String,
-    pub formula: bool,
-    pub fill: Option<[u8; 3]>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Card {
-    pub row: u32,
-    pub fields: Vec<Field>,
-}
-
-/// The drawn rows of a table that hold something, from the top.
-pub fn cards(table: &TableInfo, cells: &[WorkbookCell]) -> Vec<Card> {
-    let first = table.area.0.3;
-    let empty = Field { text: String::new(), entry: String::new(), formula: false, fill: None };
-    let mut rows = BTreeMap::<u32, Vec<Field>>::new();
-    for cell in cells {
-        let Some(column) = cell.at.3.checked_sub(first).map(|at| at as usize).filter(|at| *at < table.columns.len()) else {
-            continue;
-        };
-        rows.entry(cell.at.2).or_insert_with(|| vec![empty.clone(); table.columns.len()])[column] = Field {
-            text: cell.text.clone(),
-            entry: cell.input.clone(),
-            formula: cell.input.starts_with('=') || cell.spill.is_some(),
-            fill: cell.conditional_fill.or(cell.solid_fill),
-        };
-    }
-    rows.into_iter()
-        .map(|(row, fields)| Card { row, fields })
-        .filter(|card| card.fields.iter().any(|field| !field.text.is_empty()))
-        .collect()
-}
-
-/// Excel compares text without regard to case, and so does a board.
-fn same(one: &str, other: &str) -> bool {
-    one.to_lowercase() == other.to_lowercase()
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Group {
-    pub text: String,
-    pub entry: String,
-    /// The rows of its cards.
-    pub rows: Vec<u32>,
-    /// How many rows of the table it has. A long table has more of them than cards.
-    pub count: usize,
-}
-
-/// A value of a column, as the engine counted it over the whole table.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Counted {
-    pub text: String,
-    pub entry: String,
-    pub count: usize,
-}
-
-/// The groups of a column: first the values `known` before, so that a group whose last card leaves stays on the
-/// board, then the others in the order of the table, then those that no card shows.
-pub fn groups(cards: &[Card], column: usize, known: &[(String, String)], counted: &[Counted]) -> Vec<Group> {
-    let new = |text: &str, entry: &str| Group { text: text.into(), entry: entry.into(), rows: Vec::new(), count: 0 };
-    let mut groups: Vec<Group> = known.iter().map(|(text, entry)| new(text, entry)).collect();
-    for card in cards {
-        let Some(field) = card.fields.get(column) else { continue };
-        let at = groups.iter().position(|group| same(&group.text, &field.text)).unwrap_or_else(|| {
-            groups.push(new(&field.text, &field.entry));
-            groups.len() - 1
-        });
-        groups[at].rows.push(card.row);
-        groups[at].count += 1;
-    }
-    for value in counted {
-        match groups.iter_mut().find(|group| same(&group.text, &value.text)) {
-            Some(group) => group.count = value.count,
-            None => groups.push(Group { count: value.count, ..new(&value.text, &value.entry) }),
-        }
-    }
-    groups
-}
-
-/// The column that makes the best board: typed values, at least two of them, that repeat most. A column whose
-/// values all differ, such as a name or a date, makes none.
-pub fn suggested(cards: &[Card], columns: usize, list: bool) -> Option<usize> {
-    (0..columns)
-        .filter(|column| list || !cards.iter().any(|card| card.fields[*column].formula))
-        // Numbers and dates are measures, seldom steps.
-        .filter(|column| cards.iter().any(|card| card.fields[*column].text.chars().any(char::is_alphabetic)))
-        .map(|column| (groups(cards, column, &[], &[]).len(), column))
-        .filter(|(count, _)| (2..=GROUPS).contains(count) && *count < cards.len())
-        // The later of two equal columns: a step is usually written after what it is about.
-        .min_by_key(|(count, column)| (count.abs_diff(4), std::cmp::Reverse(*column)))
-        .map(|(_, column)| column)
-}
-
-/// The columns whose drawn values are all numbers, which a group can add up.
-pub fn numbers(table: &TableInfo, cells: &[WorkbookCell]) -> Vec<usize> {
-    let of = |column: usize| {
-        let at = table.area.0.3 + column as u32;
-        let mut values = cells.iter().filter(|cell| cell.at.3 == at).map(|cell| &cell.shown.value).peekable();
-        values.peek().is_some() && values.all(|value| matches!(value, calc_skin::RawValue::Number { .. }))
+/// Asks how many rows each of these lists has before the first empty row, for lists that reach to the end of what is
+/// used on their worksheet.
+pub fn lengths(lists: &[Source]) -> String {
+    let one = |list: &Source| {
+        let all = list.whole();
+        format!("IFERROR(MATCH(0,BYROW({all},LAMBDA(r,COUNTA(r))),0)-1,ROWS({all}))")
     };
-    (0..table.columns.len()).filter(|column| of(*column)).collect()
+    format!("=HSTACK({})", lists.iter().map(one).collect::<Vec<_>>().join(","))
 }
 
-fn reference(table: &TableInfo, column: usize) -> String {
-    let name: String = table.columns[column]
-        .chars()
-        .flat_map(|letter| matches!(letter, '[' | ']' | '#' | '\'' | '@').then_some('\'').into_iter().chain([letter]))
-        .collect();
-    format!("{}[{name}]", table.name)
+/// The values of an answer, an array written as in a formula or one value, row by row. An error gives nothing.
+pub fn values(literal: &str) -> Vec<String> {
+    typed(literal).into_iter().map(|(value, _)| value).collect()
 }
 
-/// A column's cells without its header, as a formula reads them.
-fn column_of(table: &TableInfo, list: bool, column: usize) -> String {
-    if list { format!("INDEX(DROP({},1),0,{})", table.name, column + 1) } else { reference(table, column) }
-}
-
-fn quoted(text: &str) -> String {
-    format!("\"{}\"", text.replace('"', "\"\""))
-}
-
-/// The formula the engine works out for a group's total, over the whole table and not only the drawn rows.
-pub fn total(table: &TableInfo, list: bool, column: usize, group: &Group, of: usize, format: &str) -> Option<String> {
-    let (groups, values) = (column_of(table, list, column), column_of(table, list, of));
-    // The group's value is read from one of its own rows, so a date or a number is compared as itself. A group
-    // without a card has no such row, and its value is written out.
-    let value = match group.rows.first() {
-        _ if group.text.is_empty() => quoted(""),
-        Some(row) => format!("INDEX({groups},{})", row + 1 - body(table)?.0.2),
-        None if group.count == 0 => return None,
-        None if group.entry.parse::<f64>().is_ok() || matches!(group.entry.as_str(), "TRUE" | "FALSE") => group.entry.clone(),
-        None => quoted(&group.entry),
-    };
-    Some(format!("=TEXT(SUM(IF({groups}={value},{values})),{})", quoted(format)))
-}
-
-/// The formula for the values of a column with the text each is shown as and its number of rows. A board of more
-/// than `GROUPS` lanes is no board, so there are at most a few times as many.
-pub fn counts(table: &TableInfo, list: bool, column: usize, format: &str) -> String {
-    let all = column_of(table, list, column);
-    format!(
-        "=LET(all,{all},own,TAKE(UNIQUE(FILTER(all,all<>\"\")),{}),HSTACK(own,TEXT(own,{}),MAP(own,LAMBDA(one,SUM(--(all=one))))))",
-        GROUPS * 4, quoted(format)
-    )
-}
-
-/// Reads the answer to [`counts`], an array written as in a formula. An error in place of it gives nothing.
-pub fn counted(literal: &str) -> Vec<Counted> {
-    let Some(mut rest) = literal.strip_prefix('{').and_then(|rest| rest.strip_suffix('}')) else { return Vec::new() };
+/// The same, each with whether it is text.
+fn typed(literal: &str) -> Vec<(String, bool)> {
+    let mut rest = literal.strip_prefix('{').and_then(|rest| rest.strip_suffix('}')).unwrap_or(literal);
     let mut values = Vec::new();
+    if rest.starts_with('#') {
+        return values;
+    }
     while !rest.is_empty() {
         if let Some(text) = rest.strip_prefix('"') {
             let mut end = 0;
@@ -206,83 +188,517 @@ pub fn counted(literal: &str) -> Vec<Counted> {
                 }
                 end += 2;
             }
-            values.push(text[..end].replace("\"\"", "\""));
+            values.push((text[..end].replace("\"\"", "\""), true));
             rest = text.get(end + 1..).unwrap_or_default();
         } else {
             let end = rest.find([',', ';']).unwrap_or(rest.len());
-            values.push(rest[..end].to_owned());
+            values.push((rest[..end].to_owned(), false));
             rest = &rest[end..];
         }
         rest = rest.strip_prefix([',', ';']).unwrap_or(rest);
     }
-    values.chunks_exact(3)
-        .filter_map(|row| Some(Counted { entry: row[0].clone(), text: row[1].clone(), count: row[2].parse().ok()? }))
+    values
+}
+
+/// What a column holds.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Fact {
+    pub different: u32,
+    pub numbers: u32,
+    pub blanks: u32,
+    pub rows: u32,
+    /// The lowest and highest number, and the same as dates.
+    pub range: (String, String),
+    pub days: (String, String),
+    pub date: bool,
+    pub formula: bool,
+}
+
+impl Fact {
+    fn filled(&self) -> u32 {
+        self.rows.saturating_sub(self.blanks)
+    }
+
+    pub fn number(&self) -> bool {
+        self.numbers > 0 && self.numbers == self.filled()
+    }
+
+    /// Whether each of its values can be a lane.
+    pub fn lanes(&self) -> bool {
+        self.filled() > 0 && self.different <= VALUES
+    }
+
+    /// Whether its largest values say something: dates and measures have a range instead.
+    fn few(&self) -> bool {
+        (1..=DRAWN).contains(&self.different) && self.filled() > 0 && !self.date && (!self.number() || self.different <= 12)
+    }
+
+    pub fn told(&self) -> String {
+        let blank = match self.blanks {
+            0 => String::new(),
+            count => format!(", {} blank", grouped(count)),
+        };
+        if self.filled() == 0 {
+            return "Empty".into();
+        }
+        let what = if self.date && self.number() {
+            format!("Dates from {} to {}", self.days.0, self.days.1)
+        } else if self.number() && self.different > 12 {
+            format!("Numbers from {} to {}", self.range.0, self.range.1)
+        } else {
+            let values = self.different - u32::from(self.blanks > 0).min(self.different);
+            if values == 1 { "One value".into() } else { format!("{} different values", grouped(values)) }
+        };
+        what + &blank
+    }
+}
+
+/// A count with its thousands apart.
+pub fn grouped(count: u32) -> String {
+    let digits = count.to_string();
+    digits.char_indices().flat_map(|(at, digit)| (at > 0 && (digits.len() - at) % 3 == 0).then_some(',').into_iter().chain([digit])).collect()
+}
+
+/// Asks the engine about every column at once.
+pub fn facts_of(source: &Source) -> String {
+    let whole = source.whole();
+    let day = "\"d mmm yyyy\"";
+    let number = "\"#,##0.##\"";
+    let each = |body: &str| format!("BYCOL(all,LAMBDA(c,IFERROR({body},0)))");
+    format!(
+        "=LET(all,{whole},VSTACK({}))",
+        [
+            each("ROWS(UNIQUE(c))"), each("COUNT(c)"), each("SUM(--(IFERROR(c,1)=\"\"))"),
+            each(&format!("TEXT(MIN(c),{number})")), each(&format!("TEXT(MAX(c),{number})")),
+            each(&format!("TEXT(MIN(c),{day})")), each(&format!("TEXT(MAX(c),{day})")),
+        ].join(",")
+    )
+}
+
+/// Reads the answer to [`facts_of`]. The first cells of the list say which columns are dates and which are formulas.
+pub fn facts(source: &Source, literal: &str, sample: &[Card]) -> Vec<Fact> {
+    let values = values(literal);
+    let wide = source.columns.len().min(COLUMNS);
+    if values.len() != wide * 7 {
+        return Vec::new();
+    }
+    let count = |row: usize, column: usize| values[row * wide + column].parse::<f64>().unwrap_or(0.0) as u32;
+    let text = |row: usize, column: usize| values[row * wide + column].trim_end_matches('.').to_owned();
+    (0..wide).map(|column| Fact {
+        different: count(0, column),
+        numbers: count(1, column),
+        blanks: count(2, column),
+        rows: source.rows(),
+        range: (text(3, column), text(4, column)),
+        days: (text(5, column), text(6, column)),
+        date: sample.iter().any(|card| card.fields[column].date),
+        formula: sample.iter().any(|card| card.fields[column].formula),
+    }).collect()
+}
+
+/// The column that makes the best lanes: a few values that repeat, typed rather than worked out. `None` leaves the
+/// choice to the person.
+pub fn suggested(source: &Source, facts: &[Fact]) -> Option<usize> {
+    const STEPS: [&str; 7] = ["status", "stage", "state", "phase", "step", "progress", "priority"];
+    let step = |column: usize| {
+        let name = source.columns[column].to_lowercase();
+        STEPS.iter().position(|step| name.split(|letter: char| !letter.is_alphabetic()).any(|word| word == *step)).unwrap_or(STEPS.len())
+    };
+    // A list that was just made has no value yet, so its headers have to say it.
+    if facts.iter().all(|fact| fact.filled() == 0) {
+        return (0..facts.len()).filter(|column| step(*column) < STEPS.len()).min_by_key(|column| step(*column));
+    }
+    facts.iter().enumerate()
+        .filter(|(_, fact)| source.kind != Kind::Table || !fact.formula)
+        .filter(|(_, fact)| fact.numbers == 0 && (2..=LANES as u32).contains(&fact.different))
+        .filter(|(_, fact)| fact.different < fact.rows && fact.blanks * 2 <= fact.rows)
+        // A step is usually written after what it is about, so the later of two equal columns.
+        .min_by_key(|(column, fact)| (step(*column), fact.different.abs_diff(5), std::cmp::Reverse(*column)))
+        .map(|(column, _)| column)
+        // A list that has only begun repeats nothing yet, and its headers still say it.
+        .or_else(|| facts.iter().enumerate()
+            .filter(|(column, fact)| step(*column) < STEPS.len() && !fact.formula && fact.numbers == 0 && fact.different <= LANES as u32)
+            .min_by_key(|(column, _)| step(*column)).map(|(column, _)| column))
+}
+
+/// Whether the list is a header and one empty row, as a table is that was just made.
+pub fn begins(facts: &[Fact]) -> bool {
+    !facts.is_empty() && facts.iter().all(|fact| fact.rows == 1 && fact.blanks == 1)
+}
+
+/// How many rows a list has, in words.
+pub fn rows_text(source: &Source, facts: &[Fact]) -> String {
+    let rows = if begins(facts) { 0 } else { source.rows() };
+    format!("{} {}", grouped(rows), if rows == 1 { "row" } else { "rows" })
+}
+
+/// The columns a group can add up.
+pub fn numbers(facts: &[Fact]) -> Vec<usize> {
+    facts.iter().enumerate().filter(|(_, fact)| fact.number() && !fact.date).map(|(column, _)| column).collect()
+}
+
+/// The column a card is named by: the first text that tells the rows apart.
+pub fn title(facts: &[Fact], taken: &[usize]) -> usize {
+    let bare = facts.iter().all(|fact| fact.filled() == 0);
+    let free = || facts.iter().enumerate().filter(|(column, fact)| !taken.contains(column) && (bare || fact.filled() > 0));
+    free().find(|(_, fact)| fact.numbers == 0 && fact.different * 2 > fact.rows)
+        .or_else(|| free().find(|(_, fact)| fact.numbers == 0))
+        .or_else(|| free().next())
+        .map_or(0, |(column, _)| column)
+}
+
+/// The fields of a card until the person chooses.
+pub fn fields(facts: &[Fact], taken: &[usize]) -> Vec<usize> {
+    let bare = facts.iter().all(|fact| fact.filled() == 0);
+    facts.iter().enumerate().filter(|(column, fact)| !taken.contains(column) && (bare || fact.filled() > 0)).map(|(column, _)| column).take(FIELDS).collect()
+}
+
+/// What a board groups by: the values of a column, or the months of its dates.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Axis {
+    pub column: usize,
+    pub month: bool,
+}
+
+impl Axis {
+    /// The value of each row, with nothing in place of an empty cell or an error.
+    fn key(self, source: &Source) -> String {
+        let cells = source.reads(self.column);
+        if self.month {
+            format!("IF(ISNUMBER({cells}),{cells}-DAY({cells})+1,\"\")")
+        } else {
+            format!("IFERROR(IF({cells}=\"\",\"\",{cells}),\"\")")
+        }
+    }
+}
+
+/// Which rows the board is about: those with a text in them, and those with one value.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Only {
+    /// Rows with nothing in them are left out. Only a list where every column has an empty cell can have one.
+    pub written: bool,
+    pub search: String,
+    pub value: Option<(usize, String)>,
+}
+
+impl Only {
+    pub fn all(&self) -> bool {
+        self.search.trim().is_empty() && self.value.is_none()
+    }
+
+    fn rows(&self, source: &Source) -> String {
+        let mut tests = Vec::new();
+        if self.written {
+            tests.push(format!("BYROW({},LAMBDA(r,COUNTA(r)>0))", source.whole()));
+        }
+        if !self.search.trim().is_empty() {
+            // What a person types is text to find, also when Excel's search gives it a meaning.
+            let text: String = self.search.trim().chars().flat_map(|letter| matches!(letter, '*' | '?' | '~').then_some('~').into_iter().chain([letter])).collect();
+            tests.push(format!("BYROW({},LAMBDA(r,OR(ISNUMBER(SEARCH({},r)))))", source.whole(), quoted(&text)));
+        }
+        if let Some((column, entry)) = &self.value {
+            tests.push(format!("({}={})", Axis { column: *column, month: false }.key(source), constant(entry)));
+        }
+        if tests.is_empty() { format!("SEQUENCE(ROWS({}))>0", source.reads(0)) } else { format!("1*{}>0", tests.join("*")) }
+    }
+}
+
+fn quoted(text: &str) -> String {
+    format!("\"{}\"", text.replace('"', "\"\""))
+}
+
+/// A value as a formula writes it.
+fn constant(entry: &str) -> String {
+    if let Some(text) = entry.strip_prefix('\'') {
+        return quoted(text);
+    }
+    if entry.parse::<f64>().is_ok_and(f64::is_finite) || matches!(entry, "TRUE" | "FALSE") { entry.into() } else { quoted(entry) }
+}
+
+/// A value of a column, with the number of rows that have it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Group {
+    /// As it is shown.
+    pub text: String,
+    /// As it is typed in a cell, with an apostrophe before a text that would be read as something else.
+    pub entry: String,
+    pub count: u32,
+}
+
+/// Asks for the values of a column with the text each is shown as and its number of rows, in the order of the list.
+pub fn counts(source: &Source, axis: Axis, only: &Only, format: &str) -> String {
+    let format = if axis.month { "mmm yyyy" } else { format };
+    format!(
+        "=LET(c,{},k,{},IF(SUM(--k)=0,\"\",LET(a,FILTER(c,k),u,UNIQUE(a),x,XMATCH(a,u),HSTACK(u,TEXT(u,{}),DROP(FREQUENCY(x,SEQUENCE(ROWS(u))),-1)))))",
+        axis.key(source), only.rows(source), quoted(format)
+    )
+}
+
+/// A text as it is typed so that a cell keeps it as text.
+fn as_text(text: &str) -> String {
+    let read = text.starts_with(|first: char| first.is_ascii_digit() || matches!(first, '=' | '+' | '-' | '@' | '\'' | '.' | '('))
+        || ["TRUE", "FALSE"].iter().any(|word| word.eq_ignore_ascii_case(text));
+    if read { format!("'{text}") } else { text.into() }
+}
+
+/// Reads the answer to [`counts`].
+pub fn counted(literal: &str) -> Vec<Group> {
+    typed(literal).chunks_exact(3)
+        .filter_map(|row| Some(Group {
+            entry: if row[0].1 { as_text(&row[0].0) } else { row[0].0.clone() },
+            text: row[1].0.clone(),
+            count: row[2].0.parse::<f64>().ok()? as u32,
+        }))
         .collect()
+}
+
+/// The most different values of a column whose largest are drawn in the overview.
+const DRAWN: u32 = VALUES;
+const LARGEST: usize = 4;
+
+/// Asks for the largest groups of every column that has few enough values, for the overview of the columns.
+pub fn largest_of(source: &Source, facts: &[Fact]) -> Option<String> {
+    let columns: Vec<String> = facts.iter().enumerate()
+        .map(|(column, fact)| if fact.few() { format!(
+            "LET(c,{},u,UNIQUE(c),n,DROP(FREQUENCY(XMATCH(c,u),SEQUENCE(ROWS(u))),-1),TEXTJOIN(CHAR(10),FALSE,TAKE(SORTBY(u&CHAR(9)&n,-n),{LARGEST})))",
+            Axis { column, month: false }.key(source)
+        ) } else { "\"\"".into() })
+        .collect();
+    facts.iter().any(Fact::few).then(|| format!("=HSTACK({})", columns.join(",")))
+}
+
+/// Reads the answer to [`largest_of`]: for each column its largest values.
+pub fn largest(literal: &str) -> Vec<Vec<Group>> {
+    values(literal).iter().map(|text| text.lines().filter_map(|line| {
+        let (value, count) = line.rsplit_once('\t')?;
+        Some(Group { text: value.into(), entry: value.into(), count: count.parse::<f64>().ok()? as u32 })
+    }).collect()).collect()
+}
+
+/// Excel compares text without regard to case, and so does a board.
+pub fn same(one: &str, other: &str) -> bool {
+    one.to_lowercase() == other.to_lowercase()
+}
+
+/// The groups in the order they are drawn, and those that stand together in one more at the end. First come the
+/// values `known`: the column's own list of values, in the order of its author, and what the person added. Dates and
+/// numbers go up. A group without a value is the last.
+pub fn arranged(counted: &[Group], known: &[String], most: usize, hide_empty: bool) -> (Vec<Group>, Vec<Group>) {
+    let mut groups: Vec<Group> = Vec::new();
+    for text in known {
+        if groups.iter().any(|group| same(&group.text, text)) {
+            continue;
+        }
+        let found = counted.iter().find(|group| same(&group.text, text));
+        groups.push(found.cloned().unwrap_or_else(|| Group { text: text.clone(), entry: text.clone(), count: 0 }));
+    }
+    let mut others: Vec<Group> = counted.iter().filter(|group| !known.iter().any(|text| same(text, &group.text))).cloned().collect();
+    if others.iter().all(|group| group.entry.is_empty() || group.entry.parse::<f64>().is_ok()) {
+        others.sort_by(|one, other| one.entry.parse::<f64>().unwrap_or(f64::MAX).total_cmp(&other.entry.parse::<f64>().unwrap_or(f64::MAX)));
+    }
+    groups.extend(others);
+    if let Some(at) = groups.iter().position(|group| group.text.is_empty()) {
+        let blank = groups.remove(at);
+        groups.push(blank);
+    }
+    if hide_empty {
+        groups.retain(|group| group.count > 0);
+    }
+    if groups.len() <= most {
+        return (groups, Vec::new());
+    }
+    let mut order: Vec<usize> = (0..groups.len()).collect();
+    order.sort_by_key(|at| std::cmp::Reverse(groups[*at].count));
+    let drawn: std::collections::BTreeSet<usize> = order.into_iter().take(most).collect();
+    let (shown, rest): (Vec<_>, Vec<_>) = groups.into_iter().enumerate().partition(|(at, _)| drawn.contains(at));
+    (shown.into_iter().map(|(_, group)| group).collect(), rest.into_iter().map(|(_, group)| group).collect())
+}
+
+/// What the engine is asked for one drawing of the board.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ask<'a> {
+    pub source: &'a Source,
+    pub lanes: (Axis, &'a [Group]),
+    pub bands: Option<(Axis, &'a [Group])>,
+    pub only: &'a Only,
+    /// The column that is added up, with the number format it has.
+    pub total: Option<(usize, String)>,
+    /// How many cards each lane has, with one more for the rows of the other values.
+    pub most: &'a [u32],
+}
+
+/// Where a lane and a band meet.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Place {
+    pub count: u32,
+    pub total: String,
+    /// The first of its rows, on the worksheet.
+    pub rows: Vec<u32>,
+}
+
+/// Asks for the count, the total and the first rows of every lane in every band, in one formula. The last lane and
+/// the last band have the rows of all other values.
+pub fn places_of(ask: &Ask) -> String {
+    let list = |groups: &[Group]| format!("{{{}}}", groups.iter().map(|group| constant(&group.entry)).collect::<Vec<_>>().join(";"));
+    let at = |(axis, groups): (Axis, &[Group])| {
+        let other = groups.len() + 1;
+        if groups.is_empty() { format!("SEQUENCE(ROWS(k))^0*{other}") } else { format!("IFERROR(XMATCH({},{}),{other})", axis.key(ask.source), list(groups)) }
+    };
+    let bands = ask.bands.map_or("1".into(), at);
+    let (total, value) = match &ask.total {
+        Some((column, format)) => (format!("TEXT(SUM(IF(m,t)),{})", quoted(format)), format!("t,IFERROR(--({}),0),", ask.source.reads(*column))),
+        None => ("\"\"".into(), String::new()),
+    };
+    let most = ask.most.iter().map(u32::to_string).collect::<Vec<_>>().join(";");
+    let wide = ask.lanes.1.len() + 1;
+    // With bands one more lane and one more band stand for all of them, so that both have a count and a total too.
+    let (over, high, hit) = match ask.bands {
+        Some((_, groups)) => (wide + 1, groups.len() + 2, format!("(g>0)*IF(a>{wide},1,INT(g/1000)=a)*IF(b>{},1,MOD(g,1000)=b)", groups.len() + 1)),
+        None => (wide, 1, "--(g=a*1000+b)".into()),
+    };
+    format!(
+        "=LET(k,{keep},g,IF(k,{lanes}*1000+{bands},0),r,SEQUENCE(ROWS(k)),q,{{{most}}},{value}MAKEARRAY({over},{high},LAMBDA(a,b,LET(m,{hit},n,SUM(m),n&\"|\"&{total}&\"|\"&IF((n=0)+(a>{wide})+(b>{last}),\"\",TEXTJOIN(\",\",,TAKE(FILTER(r,m),MAX(INDEX(q,a)))))))))",
+        keep = ask.only.rows(ask.source), lanes = at(ask.lanes), last = ask.bands.map_or(1, |(_, groups)| groups.len() + 1),
+    )
+}
+
+/// Reads the answer to [`places_of`]: for each lane its places from the first band to the last.
+/// With bands the last lane and the last place of each lane are all of them.
+pub fn places(source: &Source, literal: &str, bands: usize) -> Vec<Vec<Place>> {
+    let first = source.body().map_or(0, |body| body.0.2);
+    values(literal).chunks_exact(bands).map(|lane| lane.iter().map(|text| {
+        let (count, rest) = text.split_once('|').unwrap_or(("0", ""));
+        let (total, rows) = rest.rsplit_once('|').unwrap_or((rest, ""));
+        Place {
+            count: count.parse::<f64>().unwrap_or(0.0) as u32,
+            total: total.into(),
+            rows: rows.split(',').filter_map(|row| Some(first + row.parse::<f64>().ok()? as u32 - 1)).collect(),
+        }
+    }).collect()).collect()
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Field {
+    pub text: String,
+    /// What gives the same value when it is entered in another row.
+    pub entry: String,
+    pub formula: bool,
+    pub date: bool,
+    pub fill: Option<[u8; 3]>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Card {
+    pub row: u32,
+    pub fields: Vec<Field>,
+}
+
+/// The rows of a list that these cells hold.
+pub fn cards(source: &Source, cells: &[WorkbookCell]) -> Vec<Card> {
+    let first = source.area.0.3;
+    let mut rows = BTreeMap::<u32, Vec<Field>>::new();
+    for cell in cells {
+        let Some(column) = cell.at.3.checked_sub(first).map(|at| at as usize).filter(|at| *at < source.columns.len()) else {
+            continue;
+        };
+        rows.entry(cell.at.2).or_insert_with(|| vec![Field::default(); source.columns.len()])[column] = Field {
+            text: cell.text.clone(),
+            entry: cell.input.clone(),
+            formula: cell.input.starts_with('=') || cell.spill.is_some(),
+            date: cell.entered_date,
+            fill: cell.conditional_fill.or(cell.solid_fill),
+        };
+    }
+    rows.into_iter().map(|(row, fields)| Card { row, fields }).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn card(row: u32, texts: &[&str]) -> Card {
-        let field = |text: &&str| Field {
-            text: text.trim_start_matches('=').into(), entry: (*text).into(), formula: text.starts_with('='), fill: None,
-        };
-        Card { row, fields: texts.iter().map(field).collect() }
+    fn at(row: u32, column: u32) -> Key {
+        Key(0, 1, row, column)
     }
 
-    fn jobs() -> Vec<Card> {
-        vec![
-            card(5, &["Harbour", "Quoted", "=Yes"]),
-            card(6, &["Mill", "Won", "=No"]),
-            card(7, &["Depot", "quoted", "=No"]),
-        ]
-    }
-
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn rows_group_by_value_and_an_emptied_group_stays() {
-        let found = groups(&jobs(), 1, &[("Lost".into(), "Lost".into())], &[]);
-        let seen: Vec<_> = found.iter().map(|group| (group.text.as_str(), group.rows.clone())).collect();
-        assert_eq!(seen, [("Lost", vec![]), ("Quoted", vec![5, 7]), ("Won", vec![6])]);
-    }
-
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn the_suggested_column_is_typed_and_repeats() {
-        assert_eq!(suggested(&jobs(), 3, false), Some(1), "names all differ and Yes/No is worked out");
-        assert_eq!(suggested(&jobs()[..1], 3, false), None);
-    }
-
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn a_total_is_a_formula_over_the_whole_table() {
-        let table = TableInfo {
-            name: "Jobs".into(), area: Area(Key(0, 1, 4, 1), Key(0, 1, 7, 3)), headers: 1, totals: 0,
+    fn jobs() -> Source {
+        Source {
+            name: "Jobs".into(), kind: Kind::Table, sheet: String::new(), area: Area(at(4, 1), at(7, 3)), headers: 1, totals: 0,
             columns: vec!["Job".into(), "Status".into(), "Value [R]".into()],
-        };
-        let found = groups(&jobs(), 1, &[], &[]);
-        assert_eq!(
-            total(&table, false, 1, &found[1], 2, "#,##0 \"R\"").as_deref(),
-            Some(r##"=TEXT(SUM(IF(Jobs[Status]=INDEX(Jobs[Status],2),Jobs[Value '[R']])),"#,##0 ""R""")"##)
-        );
+        }
+    }
+
+    fn group(text: &str, count: u32) -> Group {
+        Group { text: text.into(), entry: text.into(), count }
+    }
+
+    fn fact(different: u32, numbers: u32) -> Fact {
+        Fact { different, numbers, rows: 100, ..Fact::default() }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn a_long_table_has_the_engines_counts_and_the_groups_no_card_shows() {
-        let counted = counted(r#"{"Won","Won",7;"Say ""no"", or; so","Say ""no"", or; so",12;46023,"2026-01-01",3}"#);
-        let seen: Vec<_> = counted.iter().map(|value| (value.entry.as_str(), value.text.as_str(), value.count)).collect();
-        assert_eq!(seen, [("Won", "Won", 7), ("Say \"no\", or; so", "Say \"no\", or; so", 12), ("46023", "2026-01-01", 3)]);
-        assert_eq!(super::counted("#VALUE!"), []);
+    fn an_answer_is_read_value_by_value() {
+        assert_eq!(values(r#"{"Won","Say ""no"", or; so";46023,TRUE}"#), ["Won", "Say \"no\", or; so", "46023", "TRUE"]);
+        assert_eq!((values("12"), values("\"\""), values("#VALUE!")), (vec!["12".into()], vec![String::new()], vec![]));
+        let seen = counted(r#"{"Won","Won",7;46023,"Jan 2026",3}"#);
+        assert_eq!(counted(r#"{"007","007",1}"#)[0].entry, "'007", "a text of digits stays a text");
+        assert_eq!(largest("{\"\",\"Won\t7\nLost\t1\"}"), [vec![], vec![group("Won", 7), group("Lost", 1)]]);
+        assert_eq!(seen, [group("Won", 7), Group { text: "Jan 2026".into(), entry: "46023".into(), count: 3 }]);
+    }
 
-        let found = groups(&jobs(), 1, &[], &counted);
-        let seen: Vec<_> = found.iter().map(|group| (group.text.as_str(), group.rows.len(), group.count)).collect();
-        assert_eq!(seen, [("Quoted", 2, 2), ("Won", 1, 7), ("Say \"no\", or; so", 0, 12), ("2026-01-01", 0, 3)]);
-        let table = TableInfo {
-            name: "Jobs".into(), area: Area(Key(0, 1, 4, 1), Key(0, 1, 7, 2)), headers: 1, totals: 0,
-            columns: vec!["Due".into(), "Value".into()],
-        };
-        assert_eq!(total(&table, false, 0, &found[3], 1, "0").as_deref(), Some(r#"=TEXT(SUM(IF(Jobs[Due]=46023,Jobs[Value])),"0")"#));
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_columns_own_list_comes_first_and_the_smallest_groups_stand_together() {
+        let counted = [group("Won", 7), group("", 2), group("quoted", 3), group("Lost", 1)];
+        let known = ["Quoted".to_owned(), "Invoiced".into()];
+        let texts = |groups: &[Group]| groups.iter().map(|group| group.text.clone()).collect::<Vec<_>>();
+        let (all, rest) = arranged(&counted, &known, 12, false);
+        assert_eq!((texts(&all), rest.len()), (vec!["quoted".into(), "Invoiced".into(), "Won".into(), "Lost".into(), String::new()], 0));
+        assert_eq!(texts(&arranged(&counted, &known, 12, true).0), ["quoted", "Won", "Lost", ""]);
+        let (some, rest) = arranged(&counted, &[], 2, false);
+        assert_eq!((texts(&some), texts(&rest)), (vec!["Won".into(), "quoted".into()], vec!["Lost".into(), String::new()]));
+        // Months go up, however the list is sorted.
+        let months = [Group { text: "Mar".into(), entry: "46082".into(), count: 1 }, group("", 1), Group { text: "Jan".into(), entry: "46023".into(), count: 1 }];
+        assert_eq!(texts(&arranged(&months, &[], 12, false).0), ["Jan", "Mar", ""]);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_suggested_column_repeats_and_is_typed() {
+        let mut source = jobs();
+        source.columns = ["Order", "Region", "Status", "Amount", "Paid"].map(str::to_owned).to_vec();
+        let mut facts = vec![fact(100, 0), fact(5, 0), fact(7, 0), fact(6, 100), fact(2, 0)];
+        assert_eq!(suggested(&source, &facts), Some(2), "a column that is called a step wins");
+        source.columns[2] = "Agent".into();
+        assert_eq!(suggested(&source, &facts), Some(1));
+        facts[1].formula = true;
+        assert_eq!(suggested(&source, &facts), Some(2), "a formula gives no lanes to move cards between");
+        assert_eq!(suggested(&source, &[fact(100, 0), fact(6, 100)]), None, "names all differ, and numbers are measures");
+        let begun = Fact { rows: 1, different: 1, ..fact(1, 0) };
+        assert_eq!(suggested(&Source { columns: ["Deal", "Stage"].map(str::to_owned).to_vec(), ..source }, &[begun.clone(), begun]), Some(1), "one card in");
+        assert_eq!((title(&facts, &[2]), fields(&facts, &[2, 0]), super::numbers(&facts)), (0, vec![1, 3, 4], vec![3]));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_formula_names_the_list_as_a_person_would() {
+        let source = jobs();
+        assert_eq!(source.reads(2), "Jobs[Value '[R']]");
+        let plain = Source { kind: Kind::Plain, sheet: sheet_prefix("Jan's"), ..source.clone() };
+        assert_eq!((plain.reads(1), plain.whole()), ("'Jan''s'!$B$5:$B$7".into(), "'Jan''s'!$A$5:$C$7".into()));
+        let only = Only { written: false, search: "50%*".into(), value: Some((1, "Won".into())) };
+        assert!(only.rows(&source).contains("SEARCH(\"50%~*\",r)") && only.rows(&source).contains("=\"Won\""));
+        assert_eq!(places(&source, r#"{"2|1,200 | R|1,3";"0||"}"#, 1), [
+            [Place { count: 2, total: "1,200 | R".into(), rows: vec![5, 7] }], [Place::default()],
+        ]);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn what_a_column_holds_is_told_in_words() {
+        let dates = Fact { date: true, days: ("1 Jan 2026".into(), "3 Mar 2026".into()), blanks: 2, numbers: 98, different: 60, ..fact(0, 0) };
+        assert_eq!(dates.told(), "Dates from 1 Jan 2026 to 3 Mar 2026, 2 blank");
+        assert_eq!((fact(7, 0).told(), fact(1, 0).told()), ("7 different values".into(), "One value".into()));
+        assert_eq!((grouped(20_000), grouped(999), grouped(1_234_567)), ("20,000".into(), "999".into(), "1,234,567".into()));
     }
 }

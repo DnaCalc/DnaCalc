@@ -1214,12 +1214,12 @@ impl WorkbookAutomation {
                             area: GridArea::cell(at),
                         },
                     };
-                    match placed.get(&at) {
-                        Some(&index) => edits[index] = edit,
-                        None => {
-                            placed.insert(at, edits.len());
-                            edits.push(edit);
+                    match multi_area.then(|| placed.insert(at, edits.len())).flatten() {
+                        Some(index) => {
+                            placed.insert(at, index);
+                            edits[index] = edit;
                         }
+                        None => edits.push(edit),
                     }
                 }
             }

@@ -521,6 +521,8 @@ pub fn prepare_edit<'s, 'r>(
     let mut leaving = BTreeSet::new();
     let mut set_cells = Vec::new();
     let mut rewritten = Vec::new();
+    // The cells whose formula is entered again as it was: their readers are no seeds.
+    let mut entered_again = Vec::new();
     let mut emptied = BTreeSet::new();
     for (&at, &input) in &after {
         let before = inputs.cell(at);
@@ -549,21 +551,30 @@ pub fn prepare_edit<'s, 'r>(
             // A literal written over the same literal; the same formula entered again replaces
             // its node above.
             rewritten.push(at);
+        } else if input.is_some() {
+            entered_again.push(at);
         }
     }
 
+    // The readers of every cell and area the batch writes, the nodes it removes among them.
+    let mut certificate_candidates = Vec::new();
+    for at in entered_again {
+        state.index.dependents_of_cell(inputs, at, &mut certificate_candidates);
+    }
+    let mut seeded = |at| {
+        let from = certificate_candidates.len();
+        state.index.dependents_of_cell(inputs, at, &mut certificate_candidates);
+        let mut dependents = certificate_candidates[from..].to_vec();
+        dependents.retain(|node| !leaving.contains(node));
+        dependents.sort_unstable();
+        dependents.dedup();
+        dependents
+    };
     let mut seeds: Vec<InputSeed<'r>> = set_cells
         .into_iter()
-        .map(|(at, before)| InputSeed::Cell {
-            at,
-            before,
-            dependents: state.dependents_of_cell(inputs, at, &leaving),
-        })
+        .map(|(at, before)| InputSeed::Cell { at, before, dependents: seeded(at) })
         .collect();
-    seeds.extend(rewritten.into_iter().map(|at| InputSeed::Rewrite {
-        at,
-        dependents: state.dependents_of_cell(inputs, at, &leaving),
-    }));
+    seeds.extend(rewritten.into_iter().map(|at| InputSeed::Rewrite { at, dependents: seeded(at) }));
     for area in cleared {
         let empties: Vec<CellKey> = emptied
             .range(area.first()..=area.last())
@@ -788,13 +799,12 @@ pub fn prepare_edit<'s, 'r>(
         // Qualified callable plans embed the path selected by their workbook ordinal.
         names_rebind.extend(state.nodes().map(|node| node.id()));
     }
+    // The readers of the cells set are among the candidates already.
     let mut regions: Vec<GridArea> = change
         .operations
         .iter()
         .filter_map(|op| match op {
-            WorkbookOp::SetCell { at, .. } | WorkbookOp::SetFormat { at, .. } => {
-                Some(GridArea::cell(*at))
-            }
+            WorkbookOp::SetFormat { at, .. } => Some(GridArea::cell(*at)),
             WorkbookOp::Clear { area } => Some(*area),
             WorkbookOp::SetArray { array, .. } => Some(array.area()),
             WorkbookOp::SetDataTable(table) => Some(table.area()),
@@ -832,12 +842,16 @@ pub fn prepare_edit<'s, 'r>(
             regions.push(area);
         }
     }
-    let mut certificate_candidates = BTreeSet::new();
     for region in &regions {
         state
             .index
             .dependents_of_area(inputs, *region, &mut certificate_candidates);
     }
+    let set = GridArea::join_all(change.operations.iter().filter_map(|op| match op {
+        WorkbookOp::SetCell { at, .. } => Some(GridArea::cell(*at)),
+        _ => None,
+    }));
+    regions.extend(&set);
     let mut roots: std::collections::BTreeSet<NodeId> = seeds
         .iter()
         .flat_map(|seed| match seed {
@@ -856,13 +870,12 @@ pub fn prepare_edit<'s, 'r>(
     roots.extend(rounded_again.iter().copied());
     let areas = name_after.is_empty().then(|| {
         let changed = change.operations.iter().filter_map(|op| match op {
-            WorkbookOp::SetCell { at, .. } => Some(GridArea::cell(*at)),
             WorkbookOp::Clear { area } => Some(*area),
             WorkbookOp::SetArray { array, .. } => Some(array.area()),
             WorkbookOp::SetDataTable(table) => Some(table.area()),
             _ => None,
         });
-        changed.collect()
+        set.into_iter().chain(changed).collect()
     });
     let everything = schema_changed || dimensions_pending.is_some();
     let reached = if !relinked_books.is_empty() {
@@ -897,7 +910,7 @@ pub fn prepare_edit<'s, 'r>(
         downstream,
         areas,
         regions,
-        certificate_candidates,
+        certificate_candidates: certificate_candidates.into_iter().collect(),
         schema_changed,
         state,
         base: change.base,

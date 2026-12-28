@@ -457,6 +457,9 @@ pub enum WorkbookQuery {
     /// Retained evaluator entries from the latest publication of an observed command.
     CalcExecution,
     CalcIteration,
+    /// For each formula cell and one cell that it reads: whether the formula gives more or less when that cell's
+    /// number goes up a little and the others stay. At most [`MOST_RESPONSES`]. New in 1.117.
+    Responses { of: Vec<(Key, Key)> },
     ViewPart,
     Notes {
         anchor: Option<AnchorId>,
@@ -2087,11 +2090,12 @@ pub enum ModelChange {
         style: String,
     },
     /// The table entries of Home's Insert and Delete menus, on the rows and columns that `selected` covers. New in 1.30.
+    /// Since 1.117 a batch may enter cells after a `RowBelow`, so that a new row and what it holds are one step.
     ShiftTable {
         selected: Area,
         shift: TableShift,
     },
-    /// Table Design: changes the table that holds `at`. New in 1.41.
+    /// Table Design: changes the table that holds `at`. New in 1.41. Since 1.117 a batch may enter cells after a `Resize`.
     ChangeTable { at: Key, change: TableEdit },
     /// Chart Design: changes the one chart of that name on the sheet. New in 1.41.
     ChangeChart { sheet: Sheet, name: String, change: ChartEdit },
@@ -3285,6 +3289,19 @@ pub struct DefinedNameText {
 pub enum ScenarioChange {
     Rename { to: String },
     Remove,
+}
+
+/// The most pairs of cells that one [`WorkbookQuery::Responses`] asks about.
+pub const MOST_RESPONSES: usize = 1_000;
+
+/// How a formula answers to a small rise of one cell that it reads. New in 1.117.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Response {
+    Rises,
+    Falls,
+    Stays,
+    /// The cell or the result is no number, or the formula can't be evaluated a second time.
+    Unknown,
 }
 
 /// The most values one [`DefinedNameValue`] carries.

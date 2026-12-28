@@ -706,14 +706,6 @@ impl EvalLocal {
     }
 }
 
-/// Two areas as the one rectangle they make, `below` or to the right of `area` with nothing between.
-fn joined(area: GridArea, below: GridArea) -> Option<GridArea> {
-    let (a, b, c, d) = (area.first(), area.last(), below.first(), below.last());
-    let under = a.column() == c.column() && b.column() == d.column() && b.row() + 1 == c.row();
-    let beside = a.row() == c.row() && b.row() == d.row() && b.column() + 1 == c.column();
-    (a.sheet() == c.sheet() && (under || beside)).then(|| GridArea::new(a, d).expect("one sheet"))
-}
-
 /// Makes one read of reads that follow each other: a spill over its own anchor reads its area cell by cell, up to a
 /// whole column (dc-v3ikr.58). The reads before `from` are left as they are.
 fn join_reads(reads: &mut Vec<(calc_fml::ReadRequest, GridArea)>, from: usize) {
@@ -722,7 +714,7 @@ fn join_reads(reads: &mut Vec<(calc_fml::ReadRequest, GridArea)>, from: usize) {
         let (request, mut area) = reads[at];
         while kept > from
             && reads[kept - 1].0 == request
-            && let Some(both) = joined(reads[kept - 1].1, area)
+            && let Some(both) = reads[kept - 1].1.joined(area)
         {
             area = both;
             kept -= 1;
@@ -741,7 +733,7 @@ fn join_blanks(reads: &[(GridArea, BlankRun)]) -> Vec<(GridArea, BlankRun)> {
         while whole(area, blank)
             && let Some(&(before, run)) = kept.last()
             && whole(before, run)
-            && let Some(both) = joined(before, area)
+            && let Some(both) = before.joined(area)
         {
             area = both;
             blank.len = both.cell_count();
@@ -8458,11 +8450,11 @@ impl ReferenceReader for Observed<'_, '_> {
         }
     }
 
-    fn shared_cells(&mut self, request: calc_fml::ReadRequest, area: GridArea) -> Option<calc_fml::reference::AreaCells> {
+    fn shared_cells(&mut self, request: calc_fml::ReadRequest, area: GridArea, stops_at_error: bool) -> Option<calc_fml::reference::AreaCells> {
         if !self.shares(area) {
             return None;
         }
-        let kept = self.cells.shared_cells(request, area)?;
+        let kept = self.cells.shared_cells(request, area, stops_at_error)?;
         self.read_shared(request, area, &kept.blanks);
         Some(kept)
     }
@@ -9518,11 +9510,12 @@ fn unchanged(
         return None;
     };
     let (_, _, stamp) = earlier_result(state, shared, node)?;
-    // Most often the first formula read has another value: seen without a look at anything else.
-    if let Some(read) = stamp.reads.cells.cells.first()
-        && let Some(result) = state.node_at(*read).and_then(|read| shared.progress.staged(read))
-        && result.stamp().is_some_and(|now| Some(now.value_since) > stamp.reads.cells.value)
-    {
+    // Most often a formula read has another value: seen without a look at anything else.
+    let newer = |read: &CellKey| {
+        let result = state.node_at(*read).and_then(|read| shared.progress.staged(read));
+        result.and_then(FormulaResult::stamp).is_some_and(|now| Some(now.value_since) > stamp.reads.cells.value)
+    };
+    if stamp.reads.cells.cells.iter().any(newer) {
         return None;
     }
     if let Some(read) = stamp.reads.dependencies.first()

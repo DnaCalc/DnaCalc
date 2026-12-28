@@ -622,14 +622,16 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
                 about: Default::default(),
             },
             move |_| {
-                session.request_view(id.clone(), ViewCause::Person)
+                // The Grid is one view, so it is shown with the look it has.
+                let grid = id.0 == calc_skin::Arrangement::CLASSIC;
+                let view = if grid { untrack(|| dna_kit::arrange::grid::look(session)) } else { id.clone() };
+                session.request_view(view, ViewCause::Person)
             },
         );
     }
     // Views have no keys of their own: they are switched in the menu. One way back to the grid stays, from any
     // view and any skin (`Keymap::SAFETY_KEYS`). It is a command of its own, so the menu shows no key beside
     // one view only.
-    let grid = ViewId(calc_skin::Arrangement::CLASSIC.into());
     session.register(
         CommandSpec {
             id: CommandId::new(BACK_TO_GRID),
@@ -638,7 +640,7 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
             state: None,
             about: Default::default(),
         },
-        move |_| session.request_view(grid.clone(), ViewCause::Person),
+        move |_| session.request_view(untrack(|| dna_kit::arrange::grid::look(session)), ViewCause::Person),
     );
     for chord in BACK_TO_GRID_KEYS {
         session.bind(Layer::Shell, When::ALWAYS, chord, CommandId::new(BACK_TO_GRID));

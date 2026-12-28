@@ -60,6 +60,21 @@ impl<'a> FormulaInspection<'a> {
         }
     }
 
+    /// What the cell `at` shows.
+    pub fn read_cell(&self, at: CellKey) -> Result<CalcValue, NotModeled> {
+        self.context.read_cell(at)
+    }
+
+    /// The cell's value if the cell `input` held `value` and every other cell what it shows. Only this one formula is
+    /// evaluated, so what `input` does to it through other formulas is left out. `None` when it reads a cell without
+    /// a value.
+    pub fn value_with(&self, input: CellKey, value: CalcValue) -> Result<Option<CalcValue>, NotModeled> {
+        let context = &self.context;
+        crate::data_table::value_with(
+            context.state, context.inputs, context.view(), &context.numeric, self.at, [(input, value)].into(),
+        )
+    }
+
     /// The value of formula text as it is typed, with its `=`.
     pub fn evaluate(&self, formula: &str) -> Result<CalcValue, InspectionRefusal> {
         self.run(formula, FormulaForm::Dynamic, None, false)

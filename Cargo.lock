@@ -3034,6 +3034,7 @@ dependencies = [
  "calc-skin",
  "dna-kit",
  "leptos",
+ "serde",
  "serde_json",
  "wasm-bindgen-test",
 ]
@@ -3095,7 +3096,6 @@ dependencies = [
  "serde_json",
  "wasm-bindgen",
  "wasm-bindgen-test",
- "web-sys",
 ]
 
 [[package]]
