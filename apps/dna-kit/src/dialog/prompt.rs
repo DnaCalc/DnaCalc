@@ -413,12 +413,8 @@ fn add_help(question: &mut Question, topic: Option<&HelpTopic>, shown: bool) {
 fn alert_box(asked: Asked, Alert { text, choices, default, opens, .. }: Alert) -> impl IntoView {
     let opens = StoredValue::new(opens);
     let choose = move |code: i32| {
-        // Within the person's own press, because the browser stops a tab that opens by itself.
-        if code == default
-            && let Some(address) = opens.get_value()
-            && let Some(window) = leptos::web_sys::window()
-        {
-            let _ = window.open_with_url_and_target_and_features(&address, "_blank", "noopener,noreferrer");
+        if code == default && let Some(address) = opens.get_value() {
+            super::open_page(&address);
         }
         asked.answer(SurfaceAnswer::Choice(code));
     };

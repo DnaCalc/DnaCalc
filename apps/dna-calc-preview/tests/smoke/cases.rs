@@ -28912,6 +28912,52 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Rendered("[data-cell=A1]", true)],
     },
+    Case {
+        name: "The button beside the formula bar opens Insert Function, and the function goes where the caret stands",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "-2.46\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A2")),
+            Action::Click("insert-function"),
+            Action::Wait(Check::Rendered("[data-dialog='insert-function'][data-dialog-ready='true']", true)),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::Wait(Check::Value("formula-bar", "")),
+            Action::Click("insert-function"),
+            Action::Wait(Check::Rendered("[data-dialog='insert-function'][data-dialog-ready='true']", true)),
+            Action::Keys("[data-field='insert-function.search']", "absolute value"),
+            Action::Wait(Check::TextContains("[data-field='insert-function.function']", "ABS")),
+            // A double click on an entry is OK.
+            Action::DoubleClick("[data-field='insert-function.function'] [value='ABS']"),
+            Action::Wait(Check::Value("formula-bar", "=ABS(")),
+            Action::Keys("formula-bar", "A1)\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A2]", "2.46")),
+            // In a formula that is being typed it goes to the caret and not to the end.
+            Action::Click("formula-bar"),
+            Action::Keys("formula-bar", "=ROUND(,1)\u{e012}\u{e012}\u{e012}"),
+            Action::Click("insert-function"),
+            Action::Wait(Check::Rendered("[data-dialog='insert-function'][data-dialog-ready='true']", true)),
+            Action::Choose("[data-field='insert-function.function']", "ABS"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Value("formula-bar", "=ROUND(ABS(,1)")),
+            Action::Wait(Check::Focused("formula-bar")),
+            Action::Keys("formula-bar", "A1)\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A3]", "2.5")),
+            // The same for a formula in its cell.
+            Action::Wait(Check::Value("name-box", "A4")),
+            Action::Keys("grid", "=ROUND(,1)"),
+            Action::Keys("[data-dna-editor] textarea", "\u{e032}"),
+            Action::Keys("[data-dna-editor] textarea", "\u{e012}\u{e012}\u{e012}"),
+            Action::Click("insert-function"),
+            Action::Wait(Check::Rendered("[data-dialog='insert-function'][data-dialog-ready='true']", true)),
+            Action::Choose("[data-field='insert-function.function']", "ABS"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Value("[data-dna-editor] textarea", "=ROUND(ABS(,1)")),
+            Action::Keys("[data-dna-editor] textarea", "A1)\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A4]", "2.5")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]"), Check::Name("insert-function", "Insert Function")],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -28924,7 +28970,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 738;
+const DIALOG_CASES: usize = 739;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -33693,4 +33739,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-keys-leave-entry", 735),
     dialog_single_case("classic-keys-to-next-sheet", 736),
     dialog_single_case("classic-sheet-place-after-key", 737),
+    dialog_single_case("insert-function-button", 738),
 ];

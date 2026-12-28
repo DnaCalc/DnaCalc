@@ -133,6 +133,8 @@ pub struct Field {
     pub begins: bool,
     /// The box takes cells that the person points at on the sheet.
     pub picks: Option<Picks>,
+    /// A double click on an entry of the list is OK.
+    pub accepts: bool,
 }
 
 /// How a box writes the cells that the person points at.
@@ -186,12 +188,19 @@ impl Field {
             flow: Flow::Under,
             begins: false,
             picks: None,
+            accepts: false,
         }
     }
 
     /// The box takes cells that the person points at.
     pub fn picks(mut self, picks: Picks) -> Self {
         self.picks = Some(picks);
+        self
+    }
+
+    /// A double click on an entry of the list chooses it and is OK, for a list that is all there is to choose.
+    pub fn accepts(mut self) -> Self {
+        self.accepts = true;
         self
     }
 

@@ -2,7 +2,7 @@
 
 use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
 use crate::functions::{self, RECENT, Recent};
-use calc_skin::{FunctionArgument, FunctionFacts, FunctionList, query};
+use calc_skin::{FunctionArgument, FunctionFacts, FunctionList, query, site::handbook_page};
 use dna_skin_runtime::client::{DRAWING_BUDGET, Watch};
 use crate::{Live, Session};
 use calc_catalogue::{DeclarationRef, HELP, function_categories, named};
@@ -16,6 +16,7 @@ const CATEGORY: FieldId = "insert-function.category";
 const FUNCTION: FieldId = "insert-function.function";
 const SIGNATURE: FieldId = "insert-function.signature";
 const ABOUT: FieldId = "insert-function.about";
+const HELP_PAGE: FieldId = "insert-function.help";
 /// Never shown: the functions used last, by which the list is made again.
 const USED: FieldId = "insert-function.used";
 
@@ -54,9 +55,10 @@ pub static FAMILY: Family = Family {
             fields: vec![
                 Field::new(SEARCH, "&Search for a function:", Kind::Edit { max_length: 255 }),
                 Field::new(CATEGORY, "Or select a &category:", Kind::DropDown(categories(&FunctionList::default()))),
-                Field::new(FUNCTION, "Select a functio&n:", Kind::List(Vec::new(), 8)),
+                Field::new(FUNCTION, "Select a functio&n:", Kind::List(Vec::new(), 8)).accepts(),
                 Field::new(SIGNATURE, "\n", Kind::Note),
                 Field::new(ABOUT, "\n\n\n", Kind::Note),
+                Field::new(HELP_PAGE, "&Help on this function", Kind::Button),
                 Field::new(USED, "", Kind::Edit { max_length: 0 }),
                 Field::new(OWN, "", Kind::Edit { max_length: 0 }),
             ],
@@ -85,7 +87,7 @@ pub static FAMILY: Family = Family {
             session.unwatch(watch);
         }
     },
-    enabled: Family::always,
+    enabled: |state, field| field != HELP_PAGE || help_page(state).is_some(),
     shown: |_, field| !matches!(field, USED | OWN),
     changed: |state, field| match field {
         SEARCH => {
@@ -99,7 +101,11 @@ pub static FAMILY: Family = Family {
     },
     press: Family::unlinked,
     commit: |state, _| commit(state),
-    act: Family::no_act,
+    act: |_, state, field| {
+        if field == HELP_PAGE && let Some(page) = help_page(state) {
+            crate::dialog::open_page(&page);
+        }
+    },
     done: Family::no_done,
     modal: true,
 };
@@ -141,6 +147,15 @@ fn facts(function: DeclarationRef) -> FunctionFacts {
 fn chosen(state: &State) -> Option<FunctionFacts> {
     let name = state.choice(FUNCTION)?;
     named(name).map(facts).or_else(|| own(state).functions.into_iter().find(|one| one.name == name))
+}
+
+/// The page that explains the chosen function, the one that the help card of a formula links to.
+fn help_page(state: &State) -> Option<String> {
+    let name = state.choice(FUNCTION)?;
+    match named(name) {
+        Some(function) => handbook_page(name).map(|page| page.url).or_else(|| function.help()?.source).map(str::to_owned),
+        None => chosen(state)?.web_help().map(str::to_owned),
+    }
 }
 
 /// Every built-in function and every one of `own`, which a built-in function of the same name hides.
@@ -239,6 +254,8 @@ mod tests {
         state.set_text(SEARCH, "loan payment");
         (FAMILY.changed)(&mut state, SEARCH);
         assert!(names(&state).contains(&"PMT".to_owned()), "{:?}", names(&state));
+        state.set_choice(FUNCTION, "PMT");
+        assert!(help_page(&state).is_some_and(|page| page.starts_with("https://")), "{:?}", help_page(&state));
         let own = FunctionList { functions: vec![FunctionFacts {
             name: "AddThem".into(), category: "My tools".into(), description: "Adds a loan's parts.".into(),
             arguments: vec![FunctionArgument { name: "part".into(), repeats: true, ..FunctionArgument::default() }],
@@ -248,6 +265,7 @@ mod tests {
         state.set_text(SEARCH, "loan's parts");
         (FAMILY.changed)(&mut state, SEARCH);
         assert_eq!((names(&state), state.text(SIGNATURE)), (vec!["AddThem".to_owned()], "AddThem(part, ...)"));
+        assert_eq!(help_page(&state), None, "its author named no page");
         assert_eq!(categories(&own).last().unwrap().value, "My tools");
         let commit = commit(&state);
         assert!(matches!(commit, Ok(Commit::Function(_))));
