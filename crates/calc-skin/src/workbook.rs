@@ -755,6 +755,18 @@ impl SelectionStats {
     }
 }
 
+/// Excel's settings for circular references. With `enabled` off none is calculated. With it on, the formulas of a
+/// circle are calculated again and again: `max_iterations` times at most, or until no value changes by as much as
+/// the maximum change. New in 1.115.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IterationChoice {
+    pub enabled: bool,
+    /// 1 to 32767.
+    pub max_iterations: u32,
+    /// The maximum change, as the bits of a number that is not negative.
+    pub max_change_bits: u64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkbookSummary {
     pub name: String,
@@ -768,6 +780,9 @@ pub struct WorkbookSummary {
     /// When the workbook calculates by itself. New in 1.30.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub calculation: Option<CalculationMode>,
+    /// How the workbook calculates circular references. New in 1.115.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iteration: Option<IterationChoice>,
     /// Whose processor's last digits the application calculates. New in 1.67.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub processor: Option<ProcessorFacts>,
@@ -2301,6 +2316,9 @@ pub enum ModelChange {
         bands: Vec<(u32, u32)>,
         size: f64,
     },
+    /// Whether, and for how long, the workbook calculates circular references: Excel's File > Options > Formulas >
+    /// Enable iterative calculation. New in 1.115.
+    Iteration(IterationChoice),
     /// Default Width: the width, in characters of the default font, of every column that has none of its own.
     /// New in 1.21.
     DefaultColumnWidth {
@@ -3224,6 +3242,8 @@ pub enum ModelProperty {
     DataTables,
     /// The cells that Watch Window follows. New in 1.48.
     WatchedCells,
+    /// How circular references are calculated. New in 1.115.
+    Iteration,
     /// The workbook's sheet order, a deleted sheet or a sheet's visibility (the tab menu).
     Worksheets,
 }

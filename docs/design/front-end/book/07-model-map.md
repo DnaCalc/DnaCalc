@@ -4,6 +4,90 @@ Clusters: `CL-07-01`–`CL-07-12` · Governing decisions: `D-03`, `D-59`–`D-64
 
 ---
 
+## 7.0 The modelling canvas (28 December 2026)
+
+Govert, 28 December 2026: "It should be a different world in the same universe. Again, do research about these modelling environments, get the time director easy to set up, figure out how feedback systems should be presented... Logging and charting hooked into ports for debugging and oscilloscoping, Geek out a bit, but keep it honest on top of the spreadsheet engine."
+
+This section says what the Model map is for a workbook small enough to draw whole: up to 150 formulas and 150 items, on the page **Workbook**. Larger workbooks open as the sheets and blocks of the sections below. Where this section and an older one differ, this one holds.
+
+**The rule.** Everything on the canvas is a cell, a name, a formula or a setting that Excel has, and the panel beside it names each one. The view writes formulas and draws values. It calculates nothing: only the engine does. A scope draws what the engine answered.
+
+### What other environments taught
+
+| Environment | What people use it for | Taken over, or not |
+|---|---|---|
+| Simulink | Blocks, wires, a run bar, scopes; a circle needs a delay block, or a solver iterates it. [Algebraic loops](https://www.mathworks.com/help/simulink/ug/remove-algebraic-loops.html), [signal logging](https://www.mathworks.com/help/simulink/ug/signallogging.html), [conditional breakpoints](https://www.mathworks.com/help/simulink/ug/conditional-breakpoints.html) | The two kinds of circle, the scope on a port, a condition that stops the run. Its help warns that a delay changes what the model does; so do we. |
+| Vensim SyntheSim | Every constant can be changed while small graphs stand in the diagram. [SyntheSim](https://www.vensim.com/documentation/synthesim.html) | The small line in each stock, and inputs that act while the model runs. |
+| Stella | Loops are found and listed, not drawn by hand. [Loops That Matter](https://arxiv.org/abs/2006.08425) | The list of loops with their direction. Not the ranking by dominance: we tell only what the formulas show. |
+| LabVIEW | A probe on any wire, and a feedback node. | A probe is one press on a port. |
+| Ptolemy II | A director decides what time is for the model. | One time bar for the whole model, which says what kind of time it has. |
+| Oscilloscopes | Trigger, hold, span, one signal against another. | All four. |
+
+People complain of three things in these tools: wires that cross when a model grows, errors that don't say where they come from, and settings of time hidden in a dialog box. So the blocks place themselves, a circle is named and drawn, and time is set in one bar that is always there.
+
+### Time
+
+The bar above the canvas is the time director. (D-63 retired that word for labels on the screen; the bar is named Time there.)
+
+- Without a clock it says that the whole model is one calculation, and offers **Add time**.
+- **Add time** writes a worksheet named Time: the clock, its speed, the size of a tick, whether it runs, the condition that stops it, steps by hand and starts again. The clock is `=RTD("DnaCalc.Clock",,"Model","tick",…)`. In Excel that formula needs an RTD server of that name, and the sheet says so. Everything else is ordinary.
+- With a clock the bar has Run or Pause (`R`), Step (`S`), Start (`0`), the time and the tick, the speed up to 20 ticks a second, the size of a tick, and **Stop when**: a formula such as `Level < 10`. The clock's own formula reads that cell, so the engine stops at the tick where it holds, and a macro or Excel would see the same.
+- Every button is an entry in a cell of that sheet, so Undo takes it back.
+- A clock that a workbook brought with it is recognized by its formula and gets the same bar, without the controls it has no cell for.
+
+### What remembers
+
+A cell in Excel holds no past. A block that has to is two registers that take turns:
+
+| Cell | Formula |
+|---|---|
+| `Level` | `=IF(Time.Tick=0,Level.Start,IF(ISODD(Time.Tick),Level.Even,Level.Odd))` |
+| `Level.Odd` | `=IF(ISODD(Time.Tick),Level.Next,Level.Odd)` |
+| `Level.Even` | `=IF(ISODD(Time.Tick),Level.Even,Level.Next)` |
+
+On an odd tick the odd register takes the next value while everything reads the even one, and the other way round. Within one tick nothing reads what is being written, so the result is the same in any order of cells and however often the tick is calculated again. It was tried on the engine with three orders of cells and 60 ticks: no wrong value. It needs iterative calculation, because each register reads itself, and at least two passes; the view turns it on with 100 passes and a maximum change so small that it stops only when nothing changes. The person edits `Level.Next` and `Level.Start` only.
+
+- A **stock** is such a block whose next value is itself and a sum: `=Level+Time.Step*(Inflow-Outflow)`. It is drawn with a full double edge, and says what it gains.
+- A **memory** shows what a formula gave one tick ago. It is drawn dashed, with z⁻¹.
+- **Make it remember** (`M`) turns a value into a stock and a formula into a memory. **Make it forget** is the way back.
+
+### Feedback
+
+There are two kinds and they never look alike.
+
+| | One round takes a tick | Within one calculation |
+|---|---|---|
+| Where | The loop passes a stock or a memory | No block of the loop remembers |
+| Drawn | A full wire in the color of time, running back below the blocks | A red dashed wire, back below the blocks |
+| Told | Reinforcing (R) or balancing (B) | The same, and how the calculation ended: settled after so many passes, or not settled and how much a value still changed |
+| When Excel's iteration is off | Nothing: the workbook has it on for its registers | "A circle that Excel does not calculate", with two ways out: **Repeat until it settles**, or let one of the blocks remember |
+
+The two ways out are different models, and the text says so. Repeating looks for values that agree with each other. Remembering makes the circle a history.
+
+R or B is read from the formulas with the present values: the view follows the sign of each step with sums, products, quotients, `MIN`, `MAX`, `IF` and the like. Where it can't tell, it shows a question mark. It never tells which loop is stronger.
+
+### Ports, scope and log
+
+- The dot on the right edge of a block is its port. A press puts its value on the scope (`O` for the chosen block); a drag draws a wire. The end of a wire starts the reader's formula in the line above the canvas, and nothing changes before Enter.
+- Every value on the canvas is recorded from the moment the view is open, so a port that goes on the scope later has its past already. A recording lives with the window and is not in the workbook. **Keep on a worksheet** writes it there, with a chart.
+- The scope has up to eight channels, each on a strip with a scale of its own. Two scales never share a strip. **X against Y** draws the first channel against the second. **Log** has the numbers in full.
+- **Trigger** starts the picture where channel 1 rises or falls through a level, with a tenth of the screen before it. **Hold** lets the picture stand still while the model goes on. **Run before** draws the run before this one behind it, faint, so a change of an input is a comparison.
+- A tick that the window did not see is counted and told, not drawn over.
+- The scope is dark in both themes: it is an instrument.
+
+### The canvas
+
+Blocks place themselves from left to right in the direction of the wires. A block that a person drags stays there; the workbook keeps that as a view document that Excel ignores, and **Tidy up** clears it. The canvas has no Name Box, formula bar or sheet tabs, because everything is typed in its own line; the maps of single sheets keep them. An empty workbook offers three models that run: a thermostat with a late sensor, foxes and rabbits, and interest on the average balance (a circle without time).
+
+### Not done
+
+- More than 20 ticks a second, or a run of a thousand ticks at once.
+- Sensitivity runs over many values of an input, and which loop dominates.
+- A scope that records while another view is on the screen.
+- Groups of blocks on the canvas.
+
+---
+
 ## 7.1 Sheet-Truth Schematic and Three-Stage Rollout (`CL-07-01`, `CL-07-05`, `D-62`)
 
 **Model map** (`dna-view-map`, `Ctrl+Alt+4` / `Alt+Shift+4`) gives Lee (modellers, engineers, systems thinkers) a hierarchical block-and-wire schematic over the exact same Excel workbook—leveraging first-class Defined Names in `calc-doc`/`calc-engine` (including Excel's native support for dotted names like `Store.Stock`) so every box, port, and wire reflects real sheet formulas (`R-21`) `[FRAMING-0010, FRAMING-0106, FRAMING-0109, P19-CARBON-0192, P19-FABLE-0085]`. Pressing `Ctrl+Alt+0` / `Alt+Shift+0` opens the **Classic Companion** grid beside the map sharing selection and the Formula Bar so edits in either pane update the other live `[P19-FABLE-0081]`.
@@ -13,7 +97,7 @@ To prevent accidental corruption of positional relative/mixed `$` references, Mo
 1. **Stage 1 — Architectural Reader:** Hierarchical levels (`Sheet Groups -> Sheets/Districts -> Blocks/Runs -> Named Ports`), semantic zoom, live port values, exact `"x of y references accounted for"` footer (`R-48`), keyboard-accessible **Connections list**, and click-to-inspect `[FRAMING-0065, P19-FABLE-0220, D-62]`.
 2. **Stage 2 — Named-Port & Explicit Single-Operand Rewiring (`S08`, `R-30`):** Dragging an existing wire endpoint (or pressing `W`) rewrites unambiguous named ports (`MyCell.Input1 = Other.Out`) or a targeted operand on a single cell (`Stock!H15 =IF(G15<$B$8,$B$6,0) -> =IF(G15<$B$5+$B$8,$B$6,0)`) via `ModelChange::ReplaceReference` through the before/after Preview Seam; multi-row positional A1 blocks refuse raw drag-wiring gently, ambiguous multi-operand formulas open `F2` operand selection (`R-54`: clicking a box while editing inserts its address), and **unwiring inside a compound formula NEVER silently substitutes `0`**—requiring an explicit user replacement edit `[P19-FABLE-0078, P19-FABLE-0466, P19-GPT-0260, P19-NEON-0104, P21-0067, D-62]`.
 3. **Stage 3 — Blank-Paper `name = formula` Authoring (`CL-07-02`, `D-59`, `R-22`, `R-51`, `C-28`):** Typing `Store.Initial = 400` (or using `I`/`B`/`G`/`S` starter actions) allocates a two-column (`label` + `value`) row on the active visible sheet bound to a workbook-scoped dotted Defined Name (with a Preview Seam option to pick another sheet/cell or sheet-scoped template names, and offering to create empty boxes for undefined referenced names)—never hidden names (`D-13`) and never blank-sheet Name-Manager ghost workbooks (`Carbon Push-back`) `[P19-CARBON-0036, P19-CARBON-0112, P19-CARBON-0118, P19-CARBON-0193, P19-FABLE-0074, P19-FABLE-0075, P19-FABLE-0234, P19-FABLE-0463, P19-NEON-0033, P19-NEON-0266, D-59]`.
-   - Built 2026-12-23: the line above the map takes `Name = value or formula`. A new name makes a box (label, value and workbook name on the visible sheet), and a name or address that exists changes its cell. Names that formulas read and the workbook lacks stand above the map as dashed boxes that start their line. `N` goes to the line, `F2` puts the chosen box in it, `Delete` removes the box with its name and label. A changed name renames the box, and the formulas that read it follow. With nothing typed, undo and redo in the line are the workbook's own. A line sent before the last one is done waits for its turn.
+   - Built 2026-12-23: the line above the map takes `Name = value or formula`. A new name makes a box (label, value and workbook name on the visible sheet), and a name or address that exists changes its cell. Names that formulas read and the workbook lacks stand on the map as dashed boxes that start their line. `N` goes to the line, `F2` puts the chosen box in it, `Delete` removes the box with its name and label. A changed name renames the box, and the formulas that read it follow. With nothing typed, undo and redo in the line are the workbook's own. A line sent before the last one is done waits for its turn.
 
 ---
 

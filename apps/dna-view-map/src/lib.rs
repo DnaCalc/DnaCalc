@@ -1,10 +1,21 @@
 //! A bounded schematic over the same Excel addresses as the Classic worksheet.
 
 mod add;
+mod blocks;
 mod board;
+mod canvas;
 mod commands;
 mod detail;
+mod director;
+mod layout;
 mod model;
+mod places;
+mod recording;
+mod scope;
+mod sense;
+mod side;
+mod studio;
+mod time;
 
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::{self, Census};
@@ -32,8 +43,8 @@ pub const BLOCK: &str = "model-map";
 
 /// The view's own commands on the toolbar of the window.
 const TOOLS: &[Contribution] = &[
-    Contribution { command: "map.back", label: "Zoom out" },
-    Contribution { command: "map.drill", label: "Zoom in" },
+    Contribution { command: "map.back", label: "One level out" },
+    Contribution { command: "map.drill", label: "One level in" },
     Contribution { command: "map.inventory", label: "Sheets" },
     Contribution { command: "map.connections", label: "Connections" },
     Contribution { command: "map.companion", label: "Grid companion" },
@@ -119,6 +130,7 @@ struct MapState {
     /// The line being entered, and the ones typed before it was done.
     entering: RwSignal<Option<add::Entering>>,
     waiting: RwSignal<std::collections::VecDeque<add::Typed>>,
+    studio: studio::Studio,
 }
 
 impl Default for MapState {
@@ -137,6 +149,7 @@ impl Default for MapState {
             editing: RwSignal::new(None),
             entering: RwSignal::new(None),
             waiting: RwSignal::default(),
+            studio: studio::Studio::default(),
         }
     }
 }

@@ -1317,7 +1317,9 @@ fn prepare_one(
                             CellEdit::Clear { area } => area.first(),
                             _ => return Err(invalid("The selection entry produced an unsupported edit")),
                         };
-                        rules(&state.session(), at)?;
+                        if !inserted.as_ref().is_some_and(|(sheet, _)| sheet.id() == at.sheet()) {
+                            rules(&state.session(), at)?;
+                        }
                     }
                     edits.extend(entries);
                     areas.extend(targets);
@@ -2482,6 +2484,16 @@ fn prepare_one(
                         .map_err(|reason| Refusal::Excel { reason })?;
                     edits.extend(prepared);
                 }
+                ModelChange::Iteration(choice) => {
+                    require_current_model(request, base.model)?;
+                    let max_change = f64::from_bits(choice.max_change_bits);
+                    if !(1..=32767).contains(&choice.max_iterations) || !max_change.is_finite() || max_change < 0.0 {
+                        return Err(invalid("Maximum Iterations is 1 to 32767, and Maximum Change is 0 or more."));
+                    }
+                    edits.push(CellEdit::SetIteration(calc_host::IterationSettings::new(
+                        choice.enabled, choice.max_iterations, max_change,
+                    )));
+                }
                 ModelChange::DefaultColumnWidth { sheet, width } => {
                     require_current_model(request, base.model)?;
                     let prepared = calc_host::prepare_default_column_width(state.session().host(), sheet.id(), *width)
@@ -3508,6 +3520,9 @@ fn prepare_one(
                 });
             }
         }
+    }
+    if before.definitions().iteration() != after.definitions().iteration() {
+        properties.push(ModelPropertyDiff::Scope { source: SourceRef::Workbook, property: ModelProperty::Iteration });
     }
     if let Some(sheet) = page_setup {
         properties.push(ModelPropertyDiff::Scope {

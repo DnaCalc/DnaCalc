@@ -21645,7 +21645,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         checks: &[Check::Absent("[data-dnacalc='explorer-dock']")],
     },
     Case {
-        name: "The Model map shows a small workbook whole, with inputs above their readers, and a click goes to the cell",
+        name: "The Model map shows a small workbook whole, with inputs before their readers, and a click goes to the cell",
         actions: &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Keys("grid", "\u{e03a}mn"),
@@ -21662,12 +21662,13 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-command='view.map']"),
             Action::Wait(Check::Js("all four cells are drawn with what they hold", r#"
                 [...document.querySelectorAll('[data-map-node]')].map((node) =>
-                    [node.dataset.mapNode, ...[...node.children].map((part) => part.textContent)].join(' ')).join('|')
-                    === 'port Start 1 A1|input A2 2 |formula A3 3 =Start+A2|formula A4 6 =A3*2'
+                    [node.dataset.mapNode, node.dataset.mapName, node.querySelector('[data-map-value]').textContent,
+                        node.querySelector('.dna-block-under').textContent].join(' ').trim()).join('|')
+                    === 'port Start 1|port A2 2|formula A3 3 =Start+A2|formula A4 6 =A3*2'
             "#)),
-            Action::Wait(Check::Js("each reader stands below what it reads", r#"(() => {
-                const top = (name) => document.querySelector(`[data-map-name='${name}']`).getBoundingClientRect().top;
-                return top('Start') === top('A2') && top('A2') < top('A3') && top('A3') < top('A4');
+            Action::Wait(Check::Js("each reader stands to the right of what it reads", r#"(() => {
+                const left = (name) => document.querySelector(`[data-map-name='${name}']`).getBoundingClientRect().left;
+                return left('Start') === left('A2') && left('A2') < left('A3') && left('A3') < left('A4');
             })()"#)),
             Action::Wait(Check::Attr("[data-map-node-count]", "data-map-edge-count", "3")),
             Action::Click("[data-command='map.connections']"),
@@ -21676,20 +21677,23 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                     === 'Start → A3|A2 → A3|A3 → A4'
             "#)),
             Action::Click("[data-map-name='A3']"),
-            Action::Wait(Check::Value("name-box", "A3")),
             Action::Wait(Check::Attr("[data-map-name='A3']", "aria-pressed", "true")),
-            // An edit from here shows at once.
-            Action::Into("formula-bar", "=Start+A2+4"),
-            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::TextContains("[data-map-chosen]", "Sheet1!A3=Start+A2")),
+            // An edit from here shows at once. Everything is typed on the canvas, so no worksheet bars stand around it.
+            Action::Wait(Check::Absent("formula-bar")),
+            Action::Click("[data-map-chosen] [data-command='map.edit']"),
+            Action::Wait(Check::Value("[data-map-add] input", "Sheet1!A3 = Start+A2")),
+            Action::Into("[data-map-add] input", "Sheet1!A3 = Start+A2+4"),
+            Action::Keys("[data-map-add] input", "\u{e007}"),
             Action::Wait(Check::TextContains("[data-map-name='A4']", "14")),
             Action::Click("[data-map-name='A3']"),
-            Action::Wait(Check::Value("name-box", "A3")),
+            Action::Wait(Check::Attr("[data-map-name='A3']", "aria-pressed", "true")),
             // The sheet can still be opened, and left again.
             Action::Click("[data-map-open='sheet']"),
             Action::Wait(Check::TextContains("[data-map-coverage='formulas']", "2 outside runs")),
             Action::Click("[data-map-open='workbook']"),
             Action::Wait(Check::Rendered("[data-map-coverage='model']", true)),
-            Action::Click("[class~='dna-map-selection'] [data-command='view.classic']"),
+            Action::Click("[data-map-chosen] [data-command='view.classic']"),
             Action::Wait(Check::Attr("[data-cell=A3]", "aria-selected", "true")),
         ],
         checks: &[
@@ -29083,6 +29087,83 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]"), Check::Value("formula-bar", "=1+COUNTIF(A1:A3,\">3\")")],
     },
+    // The modelling canvas: time, feedback and the scope, 28 December 2026.
+    Case {
+        name: "A model on the canvas runs through time, stops at its condition and is drawn on the scope",
+        actions: &[
+            Action::Click("[data-command='view.map']"),
+            Action::Wait(Check::Attr("[data-map-time]", "data-map-time", "none")),
+            Action::Click("[data-map-example='thermostat']"),
+            Action::WaitWorkbook(Check::Attr("[data-map-node-count]", "data-map-node-count", "8")),
+            Action::Wait(Check::Attr("[data-map-time]", "data-map-time", "clock")),
+            Action::Wait(Check::Attr("[data-map-loops]", "data-map-loops", "2")),
+            Action::Wait(Check::Count("[data-map-loop='time'] [data-map-sense='B']", 2)),
+            // Half a time unit for each tick: 5, then 5 + 15 / 2, then 12.5 + (15 - 1.5) / 2.
+            Action::Wait(Check::Text("[data-map-name='Room'] [data-map-value]", "5")),
+            Action::Click("[data-command='map.step']"),
+            Action::WaitWorkbook(Check::Text("[data-map-name='Room'] [data-map-value]", "12.5")),
+            Action::Wait(Check::Text("[data-map-name='Sensor'] [data-map-value]", "5")),
+            Action::Click("[data-command='map.step']"),
+            Action::WaitWorkbook(Check::Text("[data-map-name='Room'] [data-map-value]", "19.25")),
+            Action::Wait(Check::Text("[data-map-name='Sensor'] [data-map-value]", "12.5")),
+            Action::Into("[data-map-stop]", "Room > 21"),
+            Action::Keys("[data-map-stop]", "\u{e007}"),
+            Action::Click("[data-command='map.run']"),
+            Action::WaitWorkbook(Check::Attr("[data-map-time-status]", "data-map-time-status", "stopped")),
+            Action::Wait(Check::TextContains("[data-map-time-now]", "tick 3")),
+            Action::Wait(Check::Text("[data-map-name='Room'] [data-map-value]", "21.575")),
+            // The first run puts what remembers on the scope.
+            Action::Wait(Check::Count("[data-map-channel]", 2)),
+            Action::Click("[data-map-face='Log']"),
+            Action::Wait(Check::Js("the log has every tick from the start", r#"
+                [...document.querySelectorAll('[data-map-log] tbody tr')].map((row) => [...row.children].map((cell) => cell.textContent).join(' ')).join('|')
+                    === '3 21.575 19.25|2 19.25 12.5|1 12.5 5|0 5 5'
+            "#)),
+            Action::Click("[data-command='map.restart']"),
+            Action::WaitWorkbook(Check::Text("[data-map-name='Room'] [data-map-value]", "5")),
+            // One tick is nothing to keep yet.
+            Action::Wait(Check::Count("[data-command='map.keep-recording']:disabled", 1)),
+            Action::Click("[data-command='map.step']"),
+            Action::WaitWorkbook(Check::Text("[data-map-name='Room'] [data-map-value]", "12.5")),
+            Action::Click("[data-command='map.keep-recording']"),
+            Action::WaitWorkbook(Check::TextContains("[aria-label='Map selection']", "Recording")),
+            Action::Click("[data-map-name='Room']"),
+            Action::Wait(Check::TextContains("[data-map-chosen]", "=Room+Time.Step*(Heating-Loss)")),
+            // What the canvas shows is in the cells.
+            Action::Click("[data-map-chosen] [data-command='view.classic']"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B7]", "12.5"),
+            Check::Value("formula-bar", "=IF(Time.Tick=0,Room.Start,IF(ISODD(Time.Tick),Room.Even,Room.Odd))"),
+        ],
+    },
+    Case {
+        name: "A circle on the canvas is told apart: not calculated, settled, or one round for each tick",
+        actions: &[
+            Action::Click("[data-command='view.map']"),
+            Action::Click("[data-map-example='interest']"),
+            Action::WaitWorkbook(Check::Attr("[data-map-node-count]", "data-map-node-count", "6")),
+            Action::Wait(Check::Rendered("[data-map-circle-choice]", true)),
+            Action::Wait(Check::Count("[data-map-loop='calculation']", 1)),
+            Action::Click("[data-map-circle-choice] [data-command='map.iterate']"),
+            Action::WaitWorkbook(Check::TextContains("[data-map-settled]", "settled after")),
+            // Closing = 850 / 0.95.
+            Action::Wait(Check::Text("[data-map-name='Closing'] [data-map-value]", "894.73684")),
+            Action::Wait(Check::Absent("[data-map-circle-choice]")),
+            Action::Click("[data-map-remember='Interest']"),
+            Action::WaitWorkbook(Check::Count("[data-map-loop='time']", 1)),
+            Action::Wait(Check::Absent("[data-map-loop='calculation']")),
+            Action::Wait(Check::Attr("[data-map-name='Interest']", "data-map-node", "memory")),
+            // And back again.
+            Action::Click("[data-map-name='Interest']"),
+            Action::Click("[data-map-chosen] [data-command='map.forget']"),
+            Action::WaitWorkbook(Check::Count("[data-map-loop='calculation']", 1)),
+        ],
+        checks: &[
+            Check::Attr("[data-map-name='Interest']", "data-map-node", "formula"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -29095,7 +29176,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 741;
+const DIALOG_CASES: usize = 743;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -33867,4 +33948,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("insert-function-button", 738),
     dialog_single_case("notebook-typing", 739),
     dialog_single_case("function-arguments", 740),
+    dialog_single_case("map-time", 741),
+    dialog_single_case("map-feedback", 742),
 ];
