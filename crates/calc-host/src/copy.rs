@@ -691,6 +691,7 @@ impl CopySnapshot {
             None,
             false,
             false,
+            true,
             false,
             None,
         )
@@ -792,6 +793,7 @@ impl CopySnapshot {
             }),
             false,
             transpose,
+            false,
             true,
             whole,
         )
@@ -867,6 +869,7 @@ impl CopySnapshot {
                 lists: mode.lists,
             }),
             true,
+            false,
             false,
             true,
             None,
@@ -1739,6 +1742,7 @@ fn copy_edits_from(
     series: Option<FillSeries<'_>>,
     partial: bool,
     transpose: bool,
+    sorted: bool,
     include_metadata: bool,
     // The whole columns and rows that the copy stands for, and where they go.
     whole: Option<(&CopyShape, GridArea)>,
@@ -1887,8 +1891,10 @@ fn copy_edits_from(
         if arrives { between.cut(named_from, to.first()) } else { between }
     });
     let copies = std::cell::RefCell::new(calc_fml::reference::Relocator::default());
-    let relocate = |root: &_, formula: &_, source, target| {
-        if transpose {
+    let relocate = |root: &_, formula: &calc_doc_model::FormulaText, source, target| {
+        if sorted && formula.text().utf16_code_units().contains(&u16::from(b'!')) {
+            calc_engine::relocate_formula_sorted(root, formula, source, target)
+        } else if transpose {
             calc_engine::relocate_formula_transposed(root, formula, from, source, target)
         } else {
             calc_engine::relocate_formula_among(&mut copies.borrow_mut(), root, formula, source, target)

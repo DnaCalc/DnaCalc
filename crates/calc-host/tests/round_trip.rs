@@ -15968,7 +15968,7 @@ fn check_sort_fixed_scalar(rate: &str, expression_at: impl Fn(u32) -> String) {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_64__sort_checks_qualified_references_only_in_rows_that_move() {
+fn dc_971p_64__sort_keeps_references_that_name_a_sheet_in_merges_and_arrays() {
     use calc_host::{ArrayFormula, ArrayKind, SortKey, WorkbookCommand as W};
     for kind in ["merge", "legacy", "dynamic"] {
         let mut book = session(&calc_host::blank_package());
@@ -16011,9 +16011,12 @@ fn dc_971p_64__sort_checks_qualified_references_only_in_rows_that_move() {
                 assert_eq!(calculated(host, at(sheet, "D2")), Some(CalcValue::number(first * 20.)));
             }
         };
-        let before = book.host().revision();
-        assert!(!sort(&mut book, "D2").accepted(), "{kind} would move the formula");
-        assert_eq!(book.host().revision(), before);
+        let moved = sort(&mut book, "D2");
+        assert!(moved.accepted(), "{kind} {moved:?}");
+        let Some(CellInput::Formula(formula)) = book.host().model().cell(at(sheet, "C1")) else { panic!("{kind}") };
+        assert!(formula.text().to_string_lossy().starts_with("Sheet1!A1*"), "{kind} {formula:?}");
+        assert_eq!(calculated(book.host(), at(sheet, "C1")), Some(CalcValue::number(20.)));
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
         check(book.host(), sheet, 3.);
         let sorted = sort(&mut book, "D3");
         assert!(sorted.accepted(), "{kind} {sorted:?}");
@@ -16477,7 +16480,9 @@ fn dc_971p__numeric_sort_refusals_preserve_inputs_styles_and_revision() {
     let s = book.host().sheets()[0].id();
     assert!(enter(&mut book, at(s, "A1"), "3").accepted());
     assert!(enter(&mut book, at(s, "A2"), "1").accepted());
-    assert!(enter(&mut book, at(s, "B1"), "=Sheet1!A1+1").accepted());
+    let second = SheetChange::Add { name: "Second".into() };
+    assert!(book.dispatch(SkinIntent::Command(WorkbookCommand::Sheet { sheet: None, change: second })).accepted());
+    assert!(enter(&mut book, at(s, "B1"), "=SUM(Sheet1:Second!A1)").accepted());
     let area = GridArea::new(at(s, "A1"), at(s, "B2")).unwrap();
     let refuse = |book: &mut HostSession, column, revision| {
         let before = book.host().revision();
@@ -16502,12 +16507,7 @@ fn dc_971p__numeric_sort_refusals_preserve_inputs_styles_and_revision() {
     };
     let rev = book.host().revision().get();
     let r = refuse(&mut book, 1, rev);
-    assert!(
-        r.error
-            .unwrap()
-            .to_string()
-            .contains("qualified or unsupported formula references")
-    );
+    assert!(r.error.unwrap().to_string().contains("a formula that names a span of sheets"));
     assert!(enter(&mut book, at(s, "B1"), "literal").accepted());
     let rev = book.host().revision().get();
     refuse(&mut book, 3, rev);
@@ -21050,7 +21050,7 @@ fn dc_971p_38__fixed_other_sheet_cells_sort_with_local_formulas_and_physical_dep
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_38__other_qualified_classes_and_invalid_fixed_cells_refuse_atomically() {
+fn dc_971p_38__references_that_name_a_sheet_stay_in_a_sort() {
     use calc_host::{SheetChange, SortKey, WorkbookCommand as W};
     let mut book = session(&calc_host::blank_package());
     let s = book.host().sheets()[0].id();
@@ -21072,7 +21072,6 @@ fn dc_971p_38__other_qualified_classes_and_invalid_fixed_cells_refuse_atomically
         "Sheet1!$A$1",
         "Missing!$A$1",
         "'[Other.xlsx]Rates'!$A$1",
-        "Sheet1:Rates!$A$1",
         "#REF!$A$1",
         "Rates!Rate",
         "Rates!$A",
@@ -21119,10 +21118,8 @@ fn dc_971p_38__other_qualified_classes_and_invalid_fixed_cells_refuse_atomically
         "Rates!$A$1#",
     ] {
         assert!(enter(&mut book, at(s, "B1"), &format!("={formula}")).accepted());
-        let revision = book.host().revision();
-        let log = book.intent_log().len();
-        let old = book.host().model().cell(at(s, "B1")).cloned();
-        let styles = book.host().styles().clone();
+        let Some(CellInput::Formula(held)) = book.host().model().cell(at(s, "B1")) else { panic!("{formula}") };
+        let held = held.text().to_string_lossy();
         let done = book.dispatch(SkinIntent::Command(W::SortRows {
             area: GridArea::new(at(s, "A1"), at(s, "B2")).unwrap(),
             keys: vec![SortKey {
@@ -21130,17 +21127,18 @@ fn dc_971p_38__other_qualified_classes_and_invalid_fixed_cells_refuse_atomically
                 descending: false,
             }],
             header: false,
-            revision: revision.get(),
+            revision: book.host().revision().get(),
         }));
-        assert!(!done.accepted(), "{formula}: {done:?}");
-        assert_eq!(book.host().revision(), revision, "{formula}");
-        assert_eq!(book.host().styles(), &styles);
-        assert_eq!(book.host().model().cell(at(s, "B1")), old.as_ref());
-        assert_eq!(
-            book.host().model().cell(at(s, "A1")),
-            Some(&calc_host::interpret_entry("2").unwrap().unwrap())
-        );
-        assert_eq!(book.intent_log().len(), log + 1);
+        assert!(done.accepted(), "{formula}: {done:?}");
+        // Excel 16.0.20729 (real-macros-13): only what names no sheet follows the formula to its new row.
+        let named = |text: &str| -> Vec<String> {
+            text.split([',', '(', ')', ' ', '*']).filter(|part| part.contains('!')).map(str::to_owned).collect()
+        };
+        let Some(CellInput::Formula(moved)) = book.host().model().cell(at(s, "B2")) else { panic!("{formula}") };
+        let moved = moved.text().to_string_lossy();
+        assert_eq!(named(&moved), named(&held), "{moved}");
+        assert_eq!(moved.starts_with("SUM(A2:"), formula.starts_with("SUM(A1:"), "{moved}");
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
     }
 }
 
@@ -28392,7 +28390,7 @@ fn dc_971p_38__independent_local_ranges_and_row_fixed_qualified_scalars_sort_tog
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_38__qualified_trim_ranges_refuse_before_rows_or_history_change() {
+fn dc_971p_38__trim_ranges_that_name_a_sheet_stay_in_a_sort() {
     use calc_host::{SheetChange, SortKey, WorkbookCommand as W};
     let mut book = session(&calc_host::blank_package());
     let s = book.host().sheets()[0].id();
@@ -28414,8 +28412,6 @@ fn dc_971p_38__qualified_trim_ranges_refuse_before_rows_or_history_change() {
         "=SUM('Tax rates'!$A$1.:.B2)",
     ] {
         assert!(enter(&mut book, at(s, "B1"), formula).accepted());
-        let revision = book.host().revision();
-        let depth = book.history_depth();
         let before = book.host().model().cell(at(s, "B1")).cloned();
         let done = book.dispatch(SkinIntent::Command(W::SortRows {
             area: GridArea::new(at(s, "A1"), at(s, "B2")).unwrap(),
@@ -28424,17 +28420,11 @@ fn dc_971p_38__qualified_trim_ranges_refuse_before_rows_or_history_change() {
                 descending: false,
             }],
             header: false,
-            revision: revision.get(),
+            revision: book.host().revision().get(),
         }));
-        assert!(!done.accepted(), "{formula}: {done:?}");
-        assert!(
-            done.error
-                .unwrap()
-                .to_string()
-                .contains("qualified or unsupported formula references")
-        );
-        assert_eq!(book.host().revision(), revision);
-        assert_eq!(book.history_depth(), depth);
+        assert!(done.accepted(), "{formula}: {done:?}");
+        assert_eq!(book.host().model().cell(at(s, "B2")), before.as_ref());
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
         assert_eq!(book.host().model().cell(at(s, "B1")), before.as_ref());
         assert_eq!(book.host().model().cell(at(s, "A1")), Some(&number(2.)));
     }

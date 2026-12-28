@@ -39,7 +39,7 @@ pub(super) fn add(package: &Package, workbook: &str, sheet: &str, new: &[SheetAc
             "<mc:AlternateContent xmlns:mc=\"{MC}\"><mc:Choice xmlns:x14=\"{X14}\" Requires=\"x14\"><control xmlns:r=\"{REL_ATTR}\" shapeId=\"{}\" r:id=\"{id}\" name={}><controlPr defaultSize=\"0\" autoLine=\"0\"{properties}>{}</controlPr></control></mc:Choice></mc:AlternateContent>",
             control.id,
             quoted(&control.name),
-            sheet_anchor(from, to, Some("oneCell")),
+            sheet_anchor(from, to, control.edit_as.as_deref()),
         ));
         shapes.push_str(&shape(control, &vml_points(from, to)));
     }
@@ -84,9 +84,10 @@ fn shape(control: &SheetActiveXControl, anchor: &str) -> String {
         }
     }
     format!(
-        "<v:shape id={name} o:spid=\"_x0000_s{id}\" type=\"#_x0000_t201\" style=\"position:absolute;margin-left:0;margin-top:0;width:72pt;height:18pt;z-index:1;mso-wrap-style:tight{visibility}\" stroked=\"f\" strokecolor=\"windowText [64]\" o:insetmode=\"auto\"><x:ClientData ObjectType=\"Pict\"><x:SizeWithCells/><x:Anchor>{anchor}</x:Anchor><x:AutoLine>False</x:AutoLine>{cells}<x:CF>Pict</x:CF><x:AutoPict/><x:MapOCX/></x:ClientData></v:shape>",
+        "<v:shape id={name} o:spid=\"_x0000_s{id}\" type=\"#_x0000_t201\" style=\"position:absolute;margin-left:0;margin-top:0;width:72pt;height:18pt;z-index:1;mso-wrap-style:tight{visibility}\" stroked=\"f\" strokecolor=\"windowText [64]\" o:insetmode=\"auto\"><x:ClientData ObjectType=\"Pict\">{follows}<x:Anchor>{anchor}</x:Anchor><x:AutoLine>False</x:AutoLine>{cells}<x:CF>Pict</x:CF><x:AutoPict/><x:MapOCX/></x:ClientData></v:shape>",
         name = quoted(&control.name),
         id = control.id,
+        follows = super::controls::vml_follows(control.edit_as.as_deref()),
     )
 }
 

@@ -88,6 +88,12 @@ pub(crate) fn plan<'a>(original: &'a [Shape], shapes: &'a [Shape]) -> Result<Sto
                 if now == *stored {
                     continue;
                 }
+                // How a control follows its cells is said beside the control: `controls_edit::place_active_x` writes it.
+                if stored.kept.as_deref() == Some("ActiveX control")
+                    && *now == (Shape { edit_as: now.edit_as.clone(), ..(*stored).clone() })
+                {
+                    continue;
+                }
                 if !rewritable(stored, now) || stored.kept.is_some() {
                     return Err(refuse("Editing an imported drawing object outside its place, name, visibility, texts, macro, font, fill, outline, shadow or crop is not modelled"));
                 }

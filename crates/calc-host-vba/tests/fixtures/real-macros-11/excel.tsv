@@ -1,0 +1,242 @@
+copy 1 nothing	done mode 1 paste done 14
+copy 2 Value of another cell	done mode 1 paste done 14
+copy 3 Value, the same again	done mode 1 paste done 14
+copy 4 Value of a marked cell	done mode 1 paste done 94
+copy 5 Value on another sheet	done mode 1 paste done 14
+copy 6 Formula	done mode 1 paste done 14
+copy 7 ClearContents of used cells	done mode 0 paste error 1004 
+copy 8 ClearContents of empty cells	done mode 0 paste error 1004 
+copy 9 ClearFormats	done mode 0 paste error 1004 
+copy 10 Interior.Color	done mode 1 paste done 14
+copy 11 Font.Bold	done mode 0 paste error 1004 
+copy 12 NumberFormat	done mode 0 paste error 1004 
+copy 13 Borders	done mode 0 paste error 1004 
+copy 14 ColumnWidth	done mode 1 paste done 14
+copy 15 RowHeight	done mode 1 paste done 14
+copy 16 AutoFit	done mode 1 paste done 14
+copy 17 Hide a row	done mode 1 paste done 14
+copy 18 Hide a column	done mode 1 paste done 14
+copy 19 Delete rows	done mode 0 paste error 1004 
+copy 20 Delete cells	done mode 0 paste error 1004 
+copy 21 Merge	done mode 0 paste error 1004 
+copy 22 Sort	done mode 0 paste error 1004 
+copy 23 AutoFilter	done mode 0 paste error 1004 
+copy 24 AutoFilter off	done mode 1 paste done 14
+copy 25 Replace, found	done mode 1 paste done 14
+copy 26 Replace, not found	done mode 1 paste done 14
+copy 27 Find	done mode 1 paste done 14
+copy 28 FillDown	done mode 0 paste error 1004 
+copy 29 AutoFill	done mode 0 paste error 1004 
+copy 30 TextToColumns	done mode 0 paste error 1004 
+copy 31 RemoveDuplicates	done mode 0 paste error 1004 
+copy 32 AddComment	done mode 1 paste done 14
+copy 33 Validation.Add	done mode 1 paste done 14
+copy 34 FormatConditions.Add	done mode 1 paste done 14
+copy 35 Hyperlinks.Add	done mode 1 paste done 14
+copy 36 Shapes.AddShape	done mode 1 paste done 14
+copy 37 Shape text	done mode 1 paste done 14
+copy 38 Names.Add	done mode 1 paste done 14
+copy 39 Calculate	done mode 0 paste error 1004 
+copy 40 Calculation manual	done mode 0 paste error 1004 
+copy 41 Calculation automatic	done mode 0 paste error 1004 
+copy 42 Select cells	done mode 1 paste done 14
+copy 43 Select another sheet	done mode 1 paste done 14
+copy 44 Goto	done mode 1 paste done 14
+copy 45 ScrollRow	done mode 1 paste done 14
+copy 46 Zoom	done mode 1 paste done 14
+copy 47 FreezePanes	done mode 1 paste done 14
+copy 48 DisplayGridlines	done mode 0 paste error 1004 
+copy 49 ScreenUpdating	done mode 1 paste done 14
+copy 50 StatusBar	done mode 1 paste done 14
+copy 51 Protect and Unprotect	done mode 0 paste error 1004 
+copy 52 Tab.Color	done mode 1 paste done 14
+copy 53 rename a sheet	done mode 1 paste done 14
+copy 54 move a sheet	done mode 0 paste error 1004 
+copy 55 Sheets.Add and Delete	done mode 0 paste error 1004 
+copy 56 hide a sheet	done mode 1 paste done 14
+copy 57 Copy with a Destination	done mode 0 paste error 1004 
+copy 58 Paste	done mode 1 paste done 14
+copy 59 PasteSpecial	done mode 1 paste done 14
+copy 60 PasteSpecial, then Value	done mode 1 paste done 14
+copy 61 PageSetup	done mode 0 paste error 1004 
+copy 62 Group rows	done mode 0 paste error 1004 
+copy 63 ListObjects.Add	done mode 1 paste done 14
+copy 64 SaveCopyAs	done mode 0 paste error 1004 
+copy 65 Save	done mode 0 paste error 1004 
+copy 66 Workbooks.Add and Close	done mode 1 paste done 14
+copy 67 Characters.Font	done mode 0 paste error 1004 
+copy 68 Locked	done mode 0 paste error 1004 
+copy 69 Style	done mode 0 paste error 1004 
+copy 70 WrapText	done mode 0 paste error 1004 
+copy 71 Shape moved	done mode 1 paste done 14
+copy 72 Intersect and Evaluate	done mode 1 paste done 14
+copy 73 GoalSeek	done mode 0 paste error 1004 
+copy 74 SpecialCells Select	done mode 1 paste done 14
+copy 75 DoEvents	done mode 1 paste done 14
+copy 76 FormulaArray	done mode 0 paste error 1004 
+copy 77 Subtotal	done mode 0 paste error 1004 
+copy 78 AdvancedFilter	done mode 0 paste error 1004 
+cut 1 nothing	done mode 2 paste error 1004 
+cut 2 Value of another cell	done mode 2 paste error 1004 
+cut 3 Value, the same again	done mode 2 paste error 1004 
+cut 4 Value of a marked cell	done mode 2 paste error 1004 
+cut 5 Value on another sheet	done mode 2 paste error 1004 
+cut 6 Formula	done mode 2 paste error 1004 
+cut 7 ClearContents of used cells	done mode 0 paste error 1004 
+cut 8 ClearContents of empty cells	done mode 0 paste error 1004 
+cut 9 ClearFormats	done mode 0 paste error 1004 
+cut 10 Interior.Color	done mode 2 paste error 1004 
+cut 11 Font.Bold	done mode 0 paste error 1004 
+cut 12 NumberFormat	done mode 0 paste error 1004 
+cut 13 Borders	done mode 0 paste error 1004 
+cut 14 ColumnWidth	done mode 2 paste error 1004 
+cut 15 RowHeight	done mode 2 paste error 1004 
+cut 16 AutoFit	done mode 2 paste error 1004 
+cut 17 Hide a row	done mode 2 paste error 1004 
+cut 18 Hide a column	done mode 2 paste error 1004 
+cut 19 Delete rows	done mode 0 paste error 1004 
+cut 20 Delete cells	done mode 0 paste error 1004 
+cut 21 Merge	done mode 0 paste error 1004 
+cut 22 Sort	done mode 0 paste error 1004 
+cut 23 AutoFilter	done mode 0 paste error 1004 
+cut 24 AutoFilter off	done mode 2 paste error 1004 
+cut 25 Replace, found	done mode 2 paste error 1004 
+cut 26 Replace, not found	done mode 2 paste error 1004 
+cut 27 Find	done mode 2 paste error 1004 
+cut 28 FillDown	done mode 0 paste error 1004 
+cut 29 AutoFill	done mode 0 paste error 1004 
+cut 30 TextToColumns	done mode 0 paste error 1004 
+cut 31 RemoveDuplicates	done mode 0 paste error 1004 
+cut 32 AddComment	done mode 2 paste error 1004 
+cut 33 Validation.Add	done mode 2 paste error 1004 
+cut 34 FormatConditions.Add	done mode 2 paste error 1004 
+cut 35 Hyperlinks.Add	done mode 2 paste error 1004 
+cut 36 Shapes.AddShape	done mode 2 paste error 1004 
+cut 37 Shape text	done mode 2 paste error 1004 
+cut 38 Names.Add	done mode 2 paste error 1004 
+cut 39 Calculate	done mode 0 paste error 1004 
+cut 40 Calculation manual	done mode 0 paste error 1004 
+cut 41 Calculation automatic	done mode 0 paste error 1004 
+cut 42 Select cells	done mode 2 paste error 1004 
+cut 43 Select another sheet	done mode 2 paste error 1004 
+cut 44 Goto	done mode 2 paste error 1004 
+cut 45 ScrollRow	done mode 2 paste error 1004 
+cut 46 Zoom	done mode 2 paste error 1004 
+cut 47 FreezePanes	done mode 2 paste error 1004 
+cut 48 DisplayGridlines	done mode 0 paste error 1004 
+cut 49 ScreenUpdating	done mode 2 paste error 1004 
+cut 50 StatusBar	done mode 2 paste error 1004 
+cut 51 Protect and Unprotect	done mode 0 paste error 1004 
+cut 52 Tab.Color	done mode 2 paste error 1004 
+cut 53 rename a sheet	done mode 2 paste error 1004 
+cut 54 move a sheet	done mode 0 paste error 1004 
+cut 55 Sheets.Add and Delete	done mode 0 paste error 1004 
+cut 56 hide a sheet	done mode 2 paste error 1004 
+cut 57 Copy with a Destination	done mode 0 paste error 1004 
+cut 58 Paste	done mode 0 paste error 1004 
+cut 59 PasteSpecial	error 1004 PasteSpecial method of Range class failed mode 2 paste error 1004 
+cut 60 PasteSpecial, then Value	error 1004 PasteSpecial method of Range class failed mode 2 paste error 1004 
+cut 61 PageSetup	done mode 0 paste error 1004 
+cut 62 Group rows	done mode 0 paste error 1004 
+cut 63 ListObjects.Add	done mode 2 paste error 1004 
+cut 64 SaveCopyAs	done mode 0 paste error 1004 
+cut 65 Save	done mode 0 paste error 1004 
+cut 66 Workbooks.Add and Close	done mode 2 paste error 1004 
+cut 67 Characters.Font	done mode 0 paste error 1004 
+cut 68 Locked	done mode 0 paste error 1004 
+cut 69 Style	done mode 0 paste error 1004 
+cut 70 WrapText	done mode 0 paste error 1004 
+cut 71 Shape moved	done mode 1 paste done 14
+cut 72 Intersect and Evaluate	done mode 2 paste error 1004 
+cut 73 GoalSeek	done mode 0 paste error 1004 
+cut 74 SpecialCells Select	done mode 2 paste error 1004 
+cut 75 DoEvents	done mode 2 paste error 1004 
+cut 76 FormulaArray	done mode 0 paste error 1004 
+cut 77 Subtotal	done mode 0 paste error 1004 
+cut 78 AdvancedFilter	done mode 0 paste error 1004 
+copy A1:B2>5:5	done mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z A5=1 B5=2 C5=1 D5=2 E5=1 F5=2 G5=1 H5=2 I5=1 J5=2 K5=1 L5=2 M5=1 N5=2 O5=1 P5=2 Q5=1 R5=2 S5=1 T5=2 U5=1 V5=2 W5=1 X5=2 Y5=1 Z5=2 AA5=1 AB5=2 AC5=1 AD5=2 AE5=1 AF5=2 AG5=1 AH5=2 AI5=1 AJ5=2 AK5=1 AL5=2 AM5=1 AN5=2 AO5=1 AP5=2 AQ5=1 AR5=2 AS5=1 AT5=2 AU5=1 AV5=2 AW5=1 AX5=2 AY5=1 AZ5=2 BA5=1 BB5=2 BC5=1 BD5=2 BE5=1 BF5=2 BG5=1 BH5=2 BI5=1 BJ5=2 BK5=1 BL5=2 BM5=1 BN5=2 BO5=1 BP5=2 BQ5=1 BR5=2 BS5=1 BT5=2 BU5=1 BV5=2 BW5=1 BX5=2 BY5=1 BZ5=2 CA5=1 CB5=2 CC5=1 CD5=2 CE5=1 CF5=2 CG5=1 CH5=2 CI5=1 CJ5=2 CK5=1 CL5=2 CM5=1 CN5=2 CO5=1 CP5=2 CQ5=1 CR5=2 CS5=1 CT5=2 CU5=1 CV5=2 CW5=1 CX5=2 CY5=1 CZ5=2 DA5=1 DB5=2 DC5=1 DD5=2 DE5=1 DF5=2
+copy A1:B2>5:6	done mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z A5=1 B5=2 C5=1 D5=2 E5=1 F5=2 G5=1 H5=2 I5=1 J5=2 K5=1 L5=2 M5=1 N5=2 O5=1 P5=2 Q5=1 R5=2 S5=1 T5=2 U5=1 V5=2 W5=1 X5=2 Y5=1 Z5=2 AA5=1 AB5=2 AC5=1 AD5=2 AE5=1 AF5=2 AG5=1 AH5=2 AI5=1 AJ5=2 AK5=1 AL5=2 AM5=1 AN5=2 AO5=1 AP5=2 AQ5=1 AR5=2 AS5=1 AT5=2 AU5=1 AV5=2 AW5=1 AX5=2 AY5=1 AZ5=2 BA5=1 BB5=2 BC5=1 BD5=2 BE5=1 BF5=2 BG5=1 BH5=2 BI5=1 BJ5=2 BK5=1 BL5=2 BM5=1 BN5=2 BO5=1 BP5=2 BQ5=1 BR5=2 BS5=1 BT5=2 BU5=1 BV5=2 BW5=1 BX5=2 BY5=1 BZ5=2 CA5=1 CB5=2 CC5=1 CD5=2 CE5=1 CF5=2 CG5=1 CH5=2 CI5=1 CJ5=2 CK5=1 CL5=2 CM5=1 CN5=2 CO5=1 CP5=2 CQ5=1 CR5=2 CS5=1 CT5=2 CU5=1 CV5=2 CW5=1 CX5=2 CY5=1 CZ5=2 DA5=1 DB5=2 DC5=1 DD5=2 DE5=1 DF5=2
+copy A1:B2>5:7	done mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z A5=1 B5=2 F5=f5 A6=3 B6=4 D7=d7 A8=a6
+copy A1:B2>5:8	done mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z A5=1 B5=2 C5=1 D5=2 E5=1 F5=2 G5=1 H5=2 I5=1 J5=2 K5=1 L5=2 M5=1 N5=2 O5=1 P5=2 Q5=1 R5=2 S5=1 T5=2 U5=1 V5=2 W5=1 X5=2 Y5=1 Z5=2 AA5=1 AB5=2 AC5=1 AD5=2 AE5=1 AF5=2 AG5=1 AH5=2 AI5=1 AJ5=2 AK5=1 AL5=2 AM5=1 AN5=2 AO5=1 AP5=2 AQ5=1 AR5=2 AS5=1 AT5=2 AU5=1 AV5=2 AW5=1 AX5=2 AY5=1 AZ5=2 BA5=1 BB5=2 BC5=1 BD5=2 BE5=1 BF5=2 BG5=1 BH5=2 BI5=1 BJ5=2 BK5=1 BL5=2 BM5=1 BN5=2 BO5=1 BP5=2 BQ5=1 BR5=2 BS5=1 BT5=2 BU5=1 BV5=2 BW5=1 BX5=2 BY5=1 BZ5=2 CA5=1 CB5=2 CC5=1 CD5=2 CE5=1 CF5=2 CG5=1 CH5=2 CI5=1 CJ5=2 CK5=1 CL5=2 CM5=1 CN5=2 CO5=1 CP5=2 CQ5=1 CR5=2 CS5=1 CT5=2 CU5=1 CV5=2 CW5=1 CX5=2 CY5=1 CZ5=2 DA5=1 DB5=2 DC5=1 DD5=2 DE5=1 DF5=2
+copy A1:B2>C:C	done mode 1 A1=1 B1=2 C1=1 D1=2 F1=k G1=v I1=2 J1=a b A2=3 B2=4 C2=3 D2=4 F2=3 G2=x C3=1 D3=2 F3=1 G3=y C4=3 D4=4 F4=2 G4=z C5=1 D5=2 H5=f5 A6=a6 C6=3 D6=4 C7=1 D7=2 F7=d7 C8=3 D8=4 C9=1 D9=2 C10=3 D10=4 C11=1 D11=2 C12=3 D12=4 C13=1 D13=2 C14=3 D14=4 C15=1 D15=2 C16=3 D16=4 C17=1 D17=2 C18=3 D18=4 C19=1 D19=2 C20=3 D20=4 C21=1 D21=2 C22=3 D22=4 C23=1 D23=2 C24=3 D24=4 C25=1 D25=2 C26=3 D26=4 C27=1 D27=2 C28=3 D28=4 C29=1 D29=2 C30=3 D30=4 C31=1 D31=2 C32=3 D32=4 C33=1 D33=2 C34=3 D34=4 C35=1 D35=2 C36=3 D36=4 C37=1 D37=2 C38=3 D38=4 C39=1 D39=2 C40=3 D40=4 C41=1 D41=2 C42=3 D42=4 C43=1 D43=2 C44=3 D44=4 C45=1 D45=2 C46=3 D46=4 C47=1 D47=2 C48=3 D48=4 C49=1 D49=2 C50=3 D50=4 C51=1 D51=2 C52=3 D52=4 C53=1
+copy A1:B2>C:D	done mode 1 A1=1 B1=2 C1=1 D1=2 F1=k G1=v I1=2 J1=a b A2=3 B2=4 C2=3 D2=4 F2=3 G2=x C3=1 D3=2 F3=1 G3=y C4=3 D4=4 F4=2 G4=z C5=1 D5=2 H5=f5 A6=a6 C6=3 D6=4 C7=1 D7=2 F7=d7 C8=3 D8=4 C9=1 D9=2 C10=3 D10=4 C11=1 D11=2 C12=3 D12=4 C13=1 D13=2 C14=3 D14=4 C15=1 D15=2 C16=3 D16=4 C17=1 D17=2 C18=3 D18=4 C19=1 D19=2 C20=3 D20=4 C21=1 D21=2 C22=3 D22=4 C23=1 D23=2 C24=3 D24=4 C25=1 D25=2 C26=3 D26=4 C27=1 D27=2 C28=3 D28=4 C29=1 D29=2 C30=3 D30=4 C31=1 D31=2 C32=3 D32=4 C33=1 D33=2 C34=3 D34=4 C35=1 D35=2 C36=3 D36=4 C37=1 D37=2 C38=3 D38=4 C39=1 D39=2 C40=3 D40=4 C41=1 D41=2 C42=3 D42=4 C43=1 D43=2 C44=3 D44=4 C45=1 D45=2 C46=3 D46=4 C47=1 D47=2 C48=3 D48=4 C49=1 D49=2 C50=3 D50=4 C51=1 D51=2 C52=3 D52=4 C53=1
+copy A1:B2>C:E	done mode 1 A1=1 B1=2 C1=1 D1=2 F1=k G1=v I1=2 J1=a b A2=3 B2=4 C2=3 D2=4 F2=3 G2=x D3=1 E3=y D4=2 E4=z F5=f5 A6=a6 D7=d7
+copy A1:B2>D5	done mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z D5=1 E5=2 F5=f5 A6=a6 D6=3 E6=4 D9=d7
+copy A1:B2>D5:E6	done mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z D5=1 E5=2 F5=f5 A6=a6 D6=3 E6=4 D9=d7
+copy A1:B2>D5:D8	done mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z D5=1 E5=2 H5=f5 A6=a6 D6=3 E6=4 D7=1 E7=2 F7=d7 D8=3 E8=4
+copy A1:B2>D5:F5	done mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z D5=1 E5=2 F5=f5 A6=a6 D6=3 E6=4 D9=d7
+copy A1:C1>5:5	done mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z A5=1 B5=2 F5=f5 A7=a6 D7=d7
+copy A1:C1>5:7	done mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z A5=1 B5=2 F5=f5 A7=a6 D7=d7
+copy A1:C2>D:D	done mode 1 A1=1 B1=2 D1=1 E1=2 G1=k H1=v J1=2 K1=a b A2=3 B2=4 D2=3 E2=4 G2=3 H2=x D3=1 E3=2 G3=1 H3=y D4=3 E4=4 G4=2 H4=z D5=1 E5=2 I5=f5 A6=a6 D6=3 E6=4 D7=1 E7=2 G7=d7 D8=3 E8=4 D9=1 E9=2 D10=3 E10=4 D11=1 E11=2 D12=3 E12=4 D13=1 E13=2 D14=3 E14=4 D15=1 E15=2 D16=3 E16=4 D17=1 E17=2 D18=3 E18=4 D19=1 E19=2 D20=3 E20=4 D21=1 E21=2 D22=3 E22=4 D23=1 E23=2 D24=3 E24=4 D25=1 E25=2 D26=3 E26=4 D27=1 E27=2 D28=3 E28=4 D29=1 E29=2 D30=3 E30=4 D31=1 E31=2 D32=3 E32=4 D33=1 E33=2 D34=3 E34=4 D35=1 E35=2 D36=3 E36=4 D37=1 E37=2 D38=3 E38=4 D39=1 E39=2 D40=3 E40=4 D41=1 E41=2 D42=3 E42=4 D43=1 E43=2 D44=3 E44=4 D45=1 E45=2 D46=3 E46=4 D47=1 E47=2 D48=3 E48=4 D49=1 E49=2 D50=3 E50=4 D51=1 E51=2 D52=3 E52=4 D53=1
+copy 1:1>5:5	done mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z A5=1 B5=2 D5=k E5=v G5=2 H5=a b F6=f5 A7=a6 D8=d7
+copy 1:1>5:7	done mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z A5=1 B5=2 D5=k E5=v G5=2 H5=a b A6=1 B6=2 D6=k E6=v G6=2 H6=a b A7=1 B7=2 D7=k E7=v G7=2 H7=a b F8=f5 A9=a6 D10=d7
+copy 1:2>5:5	done mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z A5=1 B5=2 D5=k E5=v G5=2 H5=a b A6=3 B6=4 D6=3 E6=x F7=f5 A8=a6 D9=d7
+copy 1:2>5:7	done mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z A5=1 B5=2 D5=k E5=v G5=2 H5=a b A6=3 B6=4 D6=3 E6=x F7=f5 A8=a6 D9=d7
+copy 1:2>5:8	done mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z A5=1 B5=2 D5=k E5=v G5=2 H5=a b A6=3 B6=4 D6=3 E6=x A7=1 B7=2 D7=k E7=v G7=2 H7=a b A8=3 B8=4 D8=3 E8=x F9=f5 A10=a6 D11=d7
+copy 1:1>A5	done mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z A5=1 B5=2 D5=k E5=v G5=2 H5=a b F6=f5 A7=a6 D8=d7
+copy 1:1>B5	error 1004 You can't paste this here because the Copy area and paste area aren't the same size.  Select just one cell in the paste area or an area that's the same size, and try pasting again. mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z F5=f5 A6=a6 D7=d7
+copy 1:1>C:C	error 1004 You can't paste this here because the Copy area and paste area aren't the same size.  Select just one cell in the paste area or an area that's the same size, and try pasting again. mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z F5=f5 A6=a6 D7=d7
+copy A:A>D:D	done mode 1 A1=1 B1=2 D1=1 E1=k F1=v H1=2 I1=a b A2=3 B2=4 D2=3 E2=3 F2=x E3=1 F3=y E4=2 F4=z G5=f5 A6=a6 D6=a6 E7=d7
+copy A:A>D:F	done mode 1 A1=1 B1=2 D1=1 E1=1 F1=1 G1=k H1=v J1=2 K1=a b A2=3 B2=4 D2=3 E2=3 F2=3 G2=3 H2=x G3=1 H3=y G4=2 H4=z I5=f5 A6=a6 D6=a6 E6=a6 F6=a6 G7=d7
+copy A:B>D:D	done mode 1 A1=1 B1=2 D1=1 E1=2 F1=k G1=v I1=2 J1=a b A2=3 B2=4 D2=3 E2=4 F2=3 G2=x F3=1 G3=y F4=2 G4=z H5=f5 A6=a6 D6=a6 F7=d7
+copy A:B>D:F	done mode 1 A1=1 B1=2 D1=1 E1=2 F1=k G1=v I1=2 J1=a b A2=3 B2=4 D2=3 E2=4 F2=3 G2=x F3=1 G3=y F4=2 G4=z H5=f5 A6=a6 D6=a6 F7=d7
+copy A:A>D1	done mode 1 A1=1 B1=2 D1=1 E1=k F1=v H1=2 I1=a b A2=3 B2=4 D2=3 E2=3 F2=x E3=1 F3=y E4=2 F4=z G5=f5 A6=a6 D6=a6 E7=d7
+copy A:A>D5	error 1004 You can't paste this here because the Copy area and paste area aren't the same size.  Select just one cell in the paste area or an area that's the same size, and try pasting again. mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z F5=f5 A6=a6 D7=d7
+copy A:A>5:5	error 1004 You can't paste this here because the Copy area and paste area aren't the same size.  Select just one cell in the paste area or an area that's the same size, and try pasting again. mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z F5=f5 A6=a6 D7=d7
+copy A:A>5:7	error 1004 You can't paste this here because the Copy area and paste area aren't the same size.  Select just one cell in the paste area or an area that's the same size, and try pasting again. mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z F5=f5 A6=a6 D7=d7
+copy A:C>5:7	error 1004 You can't paste this here because the Copy area and paste area aren't the same size.  Select just one cell in the paste area or an area that's the same size, and try pasting again. mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z F5=f5 A6=a6 D7=d7
+copy A:K>11:20	error 1004 You can't paste this here because the Copy area and paste area aren't the same size.  Select just one cell in the paste area or an area that's the same size, and try pasting again. mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z F5=f5 A6=a6 D7=d7
+copy A1>5:5	done mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z A5=1 B5=1 C5=1 D5=1 E5=1 F5=1 G5=1 H5=1 I5=1 J5=1 K5=1 L5=1 M5=1 N5=1 O5=1 P5=1 Q5=1 R5=1 S5=1 T5=1 U5=1 V5=1 W5=1 X5=1 Y5=1 Z5=1 AA5=1 AB5=1 AC5=1 AD5=1 AE5=1 AF5=1 AG5=1 AH5=1 AI5=1 AJ5=1 AK5=1 AL5=1 AM5=1 AN5=1 AO5=1 AP5=1 AQ5=1 AR5=1 AS5=1 AT5=1 AU5=1 AV5=1 AW5=1 AX5=1 AY5=1 AZ5=1 BA5=1 BB5=1 BC5=1 BD5=1 BE5=1 BF5=1 BG5=1 BH5=1 BI5=1 BJ5=1 BK5=1 BL5=1 BM5=1 BN5=1 BO5=1 BP5=1 BQ5=1 BR5=1 BS5=1 BT5=1 BU5=1 BV5=1 BW5=1 BX5=1 BY5=1 BZ5=1 CA5=1 CB5=1 CC5=1 CD5=1 CE5=1 CF5=1 CG5=1 CH5=1 CI5=1 CJ5=1 CK5=1 CL5=1 CM5=1 CN5=1 CO5=1 CP5=1 CQ5=1 CR5=1 CS5=1 CT5=1 CU5=1 CV5=1 CW5=1 CX5=1 CY5=1 CZ5=1 DA5=1 DB5=1 DC5=1 DD5=1 DE5=1 DF5=1
+copy A1>C:C	done mode 1 A1=1 B1=2 C1=1 E1=k F1=v H1=2 I1=a b A2=3 B2=4 C2=1 E2=3 F2=x C3=1 E3=1 F3=y C4=1 E4=2 F4=z C5=1 G5=f5 A6=a6 C6=1 C7=1 E7=d7 C8=1 C9=1 C10=1 C11=1 C12=1 C13=1 C14=1 C15=1 C16=1 C17=1 C18=1 C19=1 C20=1 C21=1 C22=1 C23=1 C24=1 C25=1 C26=1 C27=1 C28=1 C29=1 C30=1 C31=1 C32=1 C33=1 C34=1 C35=1 C36=1 C37=1 C38=1 C39=1 C40=1 C41=1 C42=1 C43=1 C44=1 C45=1 C46=1 C47=1 C48=1 C49=1 C50=1 C51=1 C52=1 C53=1 C54=1 C55=1 C56=1 C57=1 C58=1 C59=1 C60=1 C61=1 C62=1 C63=1 C64=1 C65=1 C66=1 C67=1 C68=1 C69=1 C70=1 C71=1 C72=1 C73=1 C74=1 C75=1 C76=1 C77=1 C78=1 C79=1 C80=1 C81=1 C82=1 C83=1 C84=1 C85=1 C86=1 C87=1 C88=1 C89=1 C90=1 C91=1 C92=1 C93=1 C94=1 C95=1 C96=1 C97=1 C98=1 C99=1 C100=1 C101=1 C102=1 C103=1
+copy A1:A3>5:5	done mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z A5=1 B5=1 C5=1 D5=1 E5=1 F5=1 G5=1 H5=1 I5=1 J5=1 K5=1 L5=1 M5=1 N5=1 O5=1 P5=1 Q5=1 R5=1 S5=1 T5=1 U5=1 V5=1 W5=1 X5=1 Y5=1 Z5=1 AA5=1 AB5=1 AC5=1 AD5=1 AE5=1 AF5=1 AG5=1 AH5=1 AI5=1 AJ5=1 AK5=1 AL5=1 AM5=1 AN5=1 AO5=1 AP5=1 AQ5=1 AR5=1 AS5=1 AT5=1 AU5=1 AV5=1 AW5=1 AX5=1 AY5=1 AZ5=1 BA5=1 BB5=1 BC5=1 BD5=1 BE5=1 BF5=1 BG5=1 BH5=1 BI5=1 BJ5=1 BK5=1 BL5=1 BM5=1 BN5=1 BO5=1 BP5=1 BQ5=1 BR5=1 BS5=1 BT5=1 BU5=1 BV5=1 BW5=1 BX5=1 BY5=1 BZ5=1 CA5=1 CB5=1 CC5=1 CD5=1 CE5=1 CF5=1 CG5=1 CH5=1 CI5=1 CJ5=1 CK5=1 CL5=1 CM5=1 CN5=1 CO5=1 CP5=1 CQ5=1 CR5=1 CS5=1 CT5=1 CU5=1 CV5=1 CW5=1 CX5=1 CY5=1 CZ5=1 DA5=1 DB5=1 DC5=1 DD5=1 DE5=1 DF5=1
+copy A1:A3>5:8	done mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z A5=1 F5=f5 A6=3 D7=d7 A9=a6
+cut A1:B2>5:5	done mode 0 D1=k E1=v G1=2 H1=a b D2=3 E2=x A3=1 B3=2 D3=1 E3=y A4=3 B4=4 D4=2 E4=z F5=f5 A6=a6 D7=d7
+cut A1:B2>5:6	done mode 0 D1=k E1=v G1=2 H1=a b D2=3 E2=x A3=1 B3=2 D3=1 E3=y A4=3 B4=4 D4=2 E4=z F5=f5 A6=a6 D7=d7
+cut A1:B2>5:7	done mode 0 D1=k E1=v G1=2 H1=a b D2=3 E2=x A3=1 B3=2 D3=1 E3=y A4=3 B4=4 D4=2 E4=z F5=f5 A6=a6 D7=d7
+cut A1:B2>5:8	done mode 0 D1=k E1=v G1=2 H1=a b D2=3 E2=x A3=1 B3=2 D3=1 E3=y A4=3 B4=4 D4=2 E4=z F5=f5 A6=a6 D7=d7
+cut A1:B2>C:C	done mode 0 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z F5=f5 A6=a6 D7=d7
+cut A1:B2>C:D	done mode 0 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z F5=f5 A6=a6 D7=d7
+cut A1:B2>C:E	done mode 0 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z F5=f5 A6=a6 D7=d7
+cut A1:B2>D5	done mode 0 D1=k E1=v G1=2 H1=a b D2=3 E2=x D3=1 E3=y D4=2 E4=z D5=1 E5=2 F5=f5 A6=a6 D6=3 E6=4 D9=d7
+cut A1:B2>D5:E6	done mode 0 D1=k E1=v G1=2 H1=a b D2=3 E2=x D3=1 E3=y D4=2 E4=z D5=1 E5=2 F5=f5 A6=a6 D6=3 E6=4 D9=d7
+cut A1:B2>D5:D8	done mode 0 D1=k E1=v G1=2 H1=a b D2=3 E2=x D3=1 E3=y D4=2 E4=z D5=1 E5=2 F5=f5 A6=a6 D6=3 E6=4 D9=d7
+cut A1:B2>D5:F5	done mode 0 D1=k E1=v G1=2 H1=a b D2=3 E2=x D3=1 E3=y D4=2 E4=z D5=1 E5=2 F5=f5 A6=a6 D6=3 E6=4 D9=d7
+cut A1:C1>5:5	done mode 0 A1=3 B1=4 D1=k E1=v G1=2 H1=a b D2=3 E2=x D3=1 E3=y A4=1 B4=2 D4=2 E4=z F5=f5 A6=a6 D7=d7
+cut A1:C1>5:7	done mode 0 A1=3 B1=4 D1=k E1=v G1=2 H1=a b D2=3 E2=x D3=1 E3=y A4=1 B4=2 D4=2 E4=z F5=f5 A6=a6 D7=d7
+cut A1:C2>D:D	done mode 0 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z F5=f5 A6=a6 D7=d7
+cut 1:1>5:5	done mode 0 A1=3 B1=4 D1=3 E1=x D2=1 E2=y D3=2 E3=z A4=1 B4=2 D4=k E4=v G4=2 H4=a b F5=f5 A6=a6 D7=d7
+cut 1:1>5:7	done mode 0 A1=3 B1=4 D1=3 E1=x D2=1 E2=y D3=2 E3=z A4=1 B4=2 D4=k E4=v G4=2 H4=a b F5=f5 A6=a6 D7=d7
+cut 1:2>5:5	done mode 0 D1=1 E1=y D2=2 E2=z A3=1 B3=2 D3=k E3=v G3=2 H3=a b A4=3 B4=4 D4=3 E4=x F5=f5 A6=a6 D7=d7
+cut 1:2>5:7	done mode 0 D1=1 E1=y D2=2 E2=z A3=1 B3=2 D3=k E3=v G3=2 H3=a b A4=3 B4=4 D4=3 E4=x F5=f5 A6=a6 D7=d7
+cut 1:2>5:8	done mode 0 D1=1 E1=y D2=2 E2=z A3=1 B3=2 D3=k E3=v G3=2 H3=a b A4=3 B4=4 D4=3 E4=x F5=f5 A6=a6 D7=d7
+cut 1:1>A5	done mode 0 A1=3 B1=4 D1=3 E1=x D2=1 E2=y D3=2 E3=z A4=1 B4=2 D4=k E4=v G4=2 H4=a b F5=f5 A6=a6 D7=d7
+cut 1:1>B5	error 1004 You can't paste this here because the Copy area and paste area aren't the same size.  Select just one cell in the paste area or an area that's the same size, and try pasting again. mode 2 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z F5=f5 A6=a6 D7=d7
+cut 1:1>C:C	error 1004 You can't paste this here because the Copy area and paste area aren't the same size.  Select just one cell in the paste area or an area that's the same size, and try pasting again. mode 2 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z F5=f5 A6=a6 D7=d7
+cut A:A>D:D	done mode 0 A1=2 C1=1 D1=k E1=v G1=2 H1=a b A2=4 C2=3 D2=3 E2=x D3=1 E3=y D4=2 E4=z F5=f5 C6=a6 D7=d7
+cut A:A>D:F	done mode 0 A1=2 C1=1 D1=k E1=v G1=2 H1=a b A2=4 C2=3 D2=3 E2=x D3=1 E3=y D4=2 E4=z F5=f5 C6=a6 D7=d7
+cut A:B>D:D	done mode 0 B1=1 C1=2 D1=k E1=v G1=2 H1=a b B2=3 C2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z F5=f5 B6=a6 D7=d7
+cut A:B>D:F	done mode 0 B1=1 C1=2 D1=k E1=v G1=2 H1=a b B2=3 C2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z F5=f5 B6=a6 D7=d7
+cut A:A>D1	done mode 0 A1=2 C1=1 D1=k E1=v G1=2 H1=a b A2=4 C2=3 D2=3 E2=x D3=1 E3=y D4=2 E4=z F5=f5 C6=a6 D7=d7
+cut A:A>D5	error 1004 You can't paste this here because the Copy area and paste area aren't the same size.  Select just one cell in the paste area or an area that's the same size, and try pasting again. mode 2 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z F5=f5 A6=a6 D7=d7
+cut A:A>5:5	error 1004 You can't paste this here because the Copy area and paste area aren't the same size.  Select just one cell in the paste area or an area that's the same size, and try pasting again. mode 2 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z F5=f5 A6=a6 D7=d7
+cut A:A>5:7	error 1004 You can't paste this here because the Copy area and paste area aren't the same size.  Select just one cell in the paste area or an area that's the same size, and try pasting again. mode 2 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z F5=f5 A6=a6 D7=d7
+cut A:C>5:7	error 1004 You can't paste this here because the Copy area and paste area aren't the same size.  Select just one cell in the paste area or an area that's the same size, and try pasting again. mode 2 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z F5=f5 A6=a6 D7=d7
+cut A:K>11:20	error 1004 You can't paste this here because the Copy area and paste area aren't the same size.  Select just one cell in the paste area or an area that's the same size, and try pasting again. mode 2 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z F5=f5 A6=a6 D7=d7
+cut A1>5:5	done mode 0 A1=3 B1=2 D1=k E1=v G1=2 H1=a b B2=4 D2=3 E2=x D3=1 E3=y A4=1 D4=2 E4=z F5=f5 A6=a6 D7=d7
+cut A1>C:C	done mode 0 A1=2 B1=1 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z F5=f5 A6=a6 D7=d7
+cut A1:A3>5:5	done mode 0 B1=2 D1=k E1=v G1=2 H1=a b A2=1 B2=4 D2=3 E2=x A3=3 D3=1 E3=y D4=2 E4=z F5=f5 A6=a6 D7=d7
+cut A1:A3>5:8	done mode 0 B1=2 D1=k E1=v G1=2 H1=a b A2=1 B2=4 D2=3 E2=x A3=3 D3=1 E3=y D4=2 E4=z F5=f5 A6=a6 D7=d7
+shift down>A1:B2>D5:D6	done mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z D5=1 E5=2 F5=f5 D6=3 E6=4 D9=d7
+shift right>A1:B2>D5:D6	done mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z D5=1 E5=2 H5=f5 D6=3 E6=4 D7=d7
+shift right>A1:B2>5:6	done mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z A5=1 B5=2 C5=1 D5=2 E5=1 F5=2 G5=1 H5=2 I5=1 J5=2 K5=1 L5=2 M5=1 N5=2 O5=1 P5=2 Q5=1 R5=2 S5=1 T5=2 U5=1 V5=2 W5=1 X5=2 Y5=1 Z5=2 AA5=1 AB5=2 AC5=1 AD5=2 AE5=1 AF5=2 AG5=1 AH5=2 AI5=1 AJ5=2 AK5=1 AL5=2 AM5=1 AN5=2 AO5=1 AP5=2 AQ5=1 AR5=2 AS5=1 AT5=2 AU5=1 AV5=2 AW5=1 AX5=2 AY5=1 AZ5=2 BA5=1 BB5=2 BC5=1 BD5=2 BE5=1 BF5=2 BG5=1 BH5=2 BI5=1 BJ5=2 BK5=1 BL5=2 BM5=1 BN5=2 BO5=1 BP5=2 BQ5=1 BR5=2 BS5=1 BT5=2 BU5=1 BV5=2 BW5=1 BX5=2 BY5=1 BZ5=2 CA5=1 CB5=2 CC5=1 CD5=2 CE5=1 CF5=2 CG5=1 CH5=2 CI5=1 CJ5=2 CK5=1 CL5=2 CM5=1 CN5=2 CO5=1 CP5=2 CQ5=1 CR5=2 CS5=1 CT5=2 CU5=1 CV5=2 CW5=1 CX5=2 CY5=1 CZ5=2 DA5=1 DB5=2 DC5=1 DD5=2 DE5=1 DF5=2
+shift down>A1:B2>C:D	done mode 1 A1=1 B1=2 C1=1 D1=2 F1=k G1=v I1=2 J1=a b A2=3 B2=4 C2=3 D2=4 F2=3 G2=x C3=1 D3=2 F3=1 G3=y C4=3 D4=4 F4=2 G4=z C5=1 D5=2 H5=f5 C6=3 D6=4 C7=1 D7=2 F7=d7 C8=3 D8=4 C9=1 D9=2 C10=3 D10=4 C11=1 D11=2 C12=3 D12=4 C13=1 D13=2 C14=3 D14=4 C15=1 D15=2 C16=3 D16=4 C17=1 D17=2 C18=3 D18=4 C19=1 D19=2 C20=3 D20=4 C21=1 D21=2 C22=3 D22=4 C23=1 D23=2 C24=3 D24=4 C25=1 D25=2 C26=3 D26=4 C27=1 D27=2 C28=3 D28=4 C29=1 D29=2 C30=3 D30=4 C31=1 D31=2 C32=3 D32=4 C33=1 D33=2 C34=3 D34=4 C35=1 D35=2 C36=3 D36=4 C37=1 D37=2 C38=3 D38=4 C39=1 D39=2 C40=3 D40=4 C41=1 D41=2 C42=3 D42=4 C43=1 D43=2 C44=3 D44=4 C45=1 D45=2 C46=3 D46=4 C47=1 D47=2 C48=3 D48=4 C49=1 D49=2 C50=3 D50=4 C51=1 D51=2 C52=3 D52=4 C53=1 D53=2
+shift right>1:1>5:5	done mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z A5=1 B5=2 D5=k E5=v G5=2 H5=a b F6=f5 D8=d7
+shift down>A:A>D:D	done mode 1 A1=1 B1=2 D1=1 E1=k F1=v H1=2 I1=a b A2=3 B2=4 D2=3 E2=3 F2=x E3=1 F3=y E4=2 F4=z G5=f5 E7=d7
+Insert after a Value	done mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z A5=1 B5=2 C5=1 D5=2 E5=1 F5=2 G5=1 H5=2 I5=1 J5=2 K5=1 L5=2 M5=1 N5=2 O5=1 P5=2 Q5=1 R5=2 S5=1 T5=2 U5=1 V5=2 W5=1 X5=2 Y5=1 Z5=2 AA5=1 AB5=2 AC5=1 AD5=2 AE5=1 AF5=2 AG5=1 AH5=2 AI5=1 AJ5=2 AK5=1 AL5=2 AM5=1 AN5=2 AO5=1 AP5=2 AQ5=1 AR5=2 AS5=1 AT5=2 AU5=1 AV5=2 AW5=1 AX5=2 AY5=1 AZ5=2 BA5=1 BB5=2 BC5=1 BD5=2 BE5=1 BF5=2 BG5=1 BH5=2 BI5=1 BJ5=2 BK5=1 BL5=2 BM5=1 BN5=2 BO5=1 BP5=2 BQ5=1 BR5=2 BS5=1 BT5=2 BU5=1 BV5=2 BW5=1 BX5=2 BY5=1 BZ5=2 CA5=1 CB5=2 CC5=1 CD5=2 CE5=1 CF5=2 CG5=1 CH5=2 CI5=1 CJ5=2 CK5=1 CL5=2 CM5=1 CN5=2 CO5=1 CP5=2 CQ5=1 CR5=2 CS5=1 CT5=2 CU5=1 CV5=2 CW5=1 CX5=2 CY5=1 CZ5=2 DA5=1 DB5=2 DC5=1 DD5=2 DE5=1 DF5=2
+Insert after a Delete	done mode 0 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z
+Insert twice	done mode 0 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z A6=1 B6=2 C6=1 D6=2 E6=1 F6=2 G6=1 H6=2 I6=1 J6=2 K6=1 L6=2 M6=1 N6=2 O6=1 P6=2 Q6=1 R6=2 S6=1 T6=2 U6=1 V6=2 W6=1 X6=2 Y6=1 Z6=2 AA6=1 AB6=2 AC6=1 AD6=2 AE6=1 AF6=2 AG6=1 AH6=2 AI6=1 AJ6=2 AK6=1 AL6=2 AM6=1 AN6=2 AO6=1 AP6=2 AQ6=1 AR6=2 AS6=1 AT6=2 AU6=1 AV6=2 AW6=1 AX6=2 AY6=1 AZ6=2 BA6=1 BB6=2 BC6=1 BD6=2 BE6=1 BF6=2 BG6=1 BH6=2 BI6=1 BJ6=2 BK6=1 BL6=2 BM6=1 BN6=2 BO6=1 BP6=2 BQ6=1 BR6=2 BS6=1 BT6=2 BU6=1 BV6=2 BW6=1 BX6=2 BY6=1 BZ6=2 CA6=1 CB6=2 CC6=1 CD6=2 CE6=1 CF6=2 CG6=1 CH6=2 CI6=1 CJ6=2 CK6=1 CL6=2 CM6=1 CN6=2 CO6=1 CP6=2 CQ6=1 CR6=2 CS6=1 CT6=2 CU6=1 CV6=2 CW6=1 CX6=2 CY6=1 CZ6=2 DA6=1 DB6=2 DC6=1 DD6=2 DE6=1 DF6=2
+Insert from another sheet	done mode 1 A1=1 B1=2 D1=k E1=v G1=2 H1=a b A2=3 B2=4 D2=3 E2=x D3=1 E3=y D4=2 E4=z A5=7 B5=8 C5=7 D5=8 E5=7 F5=8 G5=7 H5=8 I5=7 J5=8 K5=7 L5=8 M5=7 N5=8 O5=7 P5=8 Q5=7 R5=8 S5=7 T5=8 U5=7 V5=8 W5=7 X5=8 Y5=7 Z5=8 AA5=7 AB5=8 AC5=7 AD5=8 AE5=7 AF5=8 AG5=7 AH5=8 AI5=7 AJ5=8 AK5=7 AL5=8 AM5=7 AN5=8 AO5=7 AP5=8 AQ5=7 AR5=8 AS5=7 AT5=8 AU5=7 AV5=8 AW5=7 AX5=8 AY5=7 AZ5=8 BA5=7 BB5=8 BC5=7 BD5=8 BE5=7 BF5=8 BG5=7 BH5=8 BI5=7 BJ5=8 BK5=7 BL5=8 BM5=7 BN5=8 BO5=7 BP5=8 BQ5=7 BR5=8 BS5=7 BT5=8 BU5=7 BV5=8 BW5=7 BX5=8 BY5=7 BZ5=8 CA5=7 CB5=8 CC5=7 CD5=8 CE5=7 CF5=8 CG5=7 CH5=8 CI5=7 CJ5=8 CK5=7 CL5=8 CM5=7 CN5=8 CO5=7 CP5=8 CQ5=7 CR5=8 CS5=7 CT5=8 CU5=7 CV5=8 CW5=7 CX5=8 CY5=7 CZ5=8 DA5=7 DB5=8 DC5=7 DD5=8 DE5=7 DF5=8
+coloured after Copy	done 255
+wider after Copy	done 30
+one row on whole columns, formats	done
+one row on whole columns, values	done A:AM

@@ -14559,7 +14559,7 @@ fn dc_oxh8w_15__clipboard_copy_cut_paste_special() {
     )
     .unwrap();
     assert_eq!(formula("A11"), "=A10+10");
-    // A Cut moves on paste, only All is allowed, and the clipboard is then spent.
+    // A Cut moves on Paste, and the clipboard is then spent.
     assert!(matches!(
         call("A10:A11", "Cut", vec![]).unwrap(),
         AutoValue::Bool(true)
@@ -14568,7 +14568,9 @@ fn dc_oxh8w_15__clipboard_copy_cut_paste_special() {
         call("C10", "PasteSpecial", vec![AutoValue::I4(-4163)]),
         Err(AutoError::Excel { number: 1004, .. })
     ));
-    call("C10", "PasteSpecial", vec![]).unwrap();
+    // PasteSpecial takes no cut cells at all (Excel 16.0.20729, real-macros-11), Paste does.
+    assert!(matches!(call("C10", "PasteSpecial", vec![]), Err(AutoError::Excel { number: 1004, .. })));
+    invoke_kind(&model, &sheet, "Paste", InvokeKind::Method, vec![AutoValue::Object(range(&model, "C10"))]).unwrap();
     assert_eq!(value("C10"), "1");
     assert_eq!(value("A10"), "", "the cut source is emptied");
     assert!(matches!(
@@ -15340,7 +15342,8 @@ fn dc_oxh8w_33_border_edges_read_defaults_and_refuse_bad_indexes() {
     let (_, model, _) = blank_report();
     let target = range(&model, "B2");
     let borders = obj(invoke(&model, &target, "Borders", vec![]).unwrap());
-    for bad in [0, 4, 13] {
+    // 1 to 4 are the sides of every cell, by the old numbers.
+    for bad in [0, 13] {
         assert_eq!(
             excel_error(invoke(&model, &borders, "Item", vec![AutoValue::I4(bad)])).0,
             1004
@@ -20382,7 +20385,7 @@ fn dc_oxh8w_50__window_view_members_and_freeze_panes() {
         vec![AutoValue::I4(2)],
     );
     assert!(
-        matches!(r, Err(AutoError::Excel { number: 1004, .. })),
+        matches!(r, Err(AutoError::Excel { number: 9, .. })),
         "{r:?}"
     );
     let put = |member: &str, value: AutoValue| {
@@ -22560,7 +22563,7 @@ fn dc_p3rg9__window_caption_coercion_state_split_and_app_windows() {
             vec![bad.clone()],
         );
         assert!(
-            matches!(r, Err(AutoError::Excel { number: 1004, .. })),
+            matches!(r, Err(AutoError::Excel { number: 9, .. })),
             "{bad:?}: {r:?}"
         );
     }

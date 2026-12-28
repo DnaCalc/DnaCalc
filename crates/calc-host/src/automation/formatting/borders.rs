@@ -97,11 +97,16 @@ fn strips(area: GridArea, edge: i32) -> Result<Vec<Strip>, AutoError> {
     Ok(out)
 }
 
+/// The edges that an index of `Borders` stands for. `xlLeft` to `xlBottom` and 1 to 4, from before `xlEdgeLeft`, are that
+/// side of every cell (Excel 16.0.20729).
 fn edge_list(edge: i32) -> Vec<i32> {
-    if edge == 0 {
-        vec![LEFT, TOP, BOTTOM, RIGHT, INSIDE_VERTICAL, INSIDE_HORIZONTAL]
-    } else {
-        vec![edge]
+    match edge {
+        0 => vec![LEFT, TOP, BOTTOM, RIGHT, INSIDE_VERTICAL, INSIDE_HORIZONTAL],
+        1 | -4131 => vec![LEFT, INSIDE_VERTICAL],
+        2 | -4152 => vec![RIGHT, INSIDE_VERTICAL],
+        3 | -4160 => vec![TOP, INSIDE_HORIZONTAL],
+        4 | -4107 => vec![BOTTOM, INSIDE_HORIZONTAL],
+        edge => vec![edge],
     }
 }
 
@@ -286,7 +291,7 @@ impl WorkbookAutomation {
         if let ObjectKey::StyleEdge { workbook, index, .. } = target.key {
             return Ok(AutoValue::Object(object("Border", ObjectKey::StyleEdge { workbook, index, edge: Self::style_edge(edge)? })));
         }
-        if !(DIAGONAL_DOWN..=INSIDE_HORIZONTAL).contains(&edge) {
+        if !matches!(edge, 1..=INSIDE_HORIZONTAL | -4131 | -4152 | -4160 | -4107) {
             return Err(format_error());
         }
         self.edge_object(target, "Border", edge)
