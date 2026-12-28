@@ -517,30 +517,48 @@ fn the_new_program_opens_the_files_and_a_bad_one_goes_back() {
 }
 
 /// The program of the next test: this one again, which stays for a while.
-#[cfg(windows)]
 #[test]
 #[ignore = "started by a_program_that_runs_keeps_its_file"]
 fn stays() {
     sleep(Duration::from_secs(4));
 }
 
-/// Native-only: Windows itself refuses to exchange a program that runs, and takes it once the program has ended.
-#[cfg(windows)]
+/// Native-only: a DNA Calc that no lock file shows, such as one of another person of this computer, keeps all files, and the
+/// update takes them once it has ended. Windows Server 2025 itself would exchange the program.
 #[test]
 fn a_program_that_runs_keeps_its_file() {
     let mut it = Try::new("runs");
-    let own = fs::read(std::env::current_exe().unwrap()).unwrap();
-    fs::write(it.installed("dna-calc"), &own).unwrap();
+    let own = std::env::current_exe().unwrap();
+    fs::copy(&own, it.installed("dna-calc")).unwrap();
+    let own = sha256_of(&own).unwrap();
     it.publish(&[("dna-calc", bulk("new program")), ("XLCALL32.DLL", bulk("new library"))]);
     let place = it.place(1);
     let Ok(Found::Ready(release)) = it.check(&place) else { panic!("not prepared") };
-    let mut runs = Command::new(it.installed("dna-calc")).args(["--ignored", "--exact", "finish::tests::stays"]).spawn().unwrap();
-    let why = exchange(&place, &release, &QUICK, &moves).unwrap_err();
+    let mut running = Command::new(it.installed("dna-calc")).args(["--ignored", "--exact", "finish::tests::stays"]).spawn().unwrap();
+    let touched = Cell::new(false);
+    let replace = |new: &Path, old: &Path| {
+        touched.set(true);
+        moves(new, old)
+    };
+    let why = exchange(&place, &release, &QUICK, &replace).unwrap_err();
     assert_eq!(why, "another program is using dna-calc");
-    assert_eq!(fs::read(it.installed("dna-calc")).unwrap(), own);
+    assert!(!touched.get(), "nothing is exchanged and taken back under a program that runs");
+    assert_eq!(sha256_of(&it.installed("dna-calc")).unwrap(), own);
     assert_eq!(fs::read(it.installed("XLCALL32.DLL")).unwrap(), bulk("old library"));
     let patient = Patience { locked: Duration::from_secs(20), ..QUICK };
-    exchange(&place, &release, &patient, &moves).unwrap();
-    runs.wait().unwrap();
+    exchange(&place, &release, &patient, &replace).unwrap();
+    running.wait().unwrap();
     assert!(it.is("new program", "new library"));
+}
+
+/// A file of two versions ago, left under its second name, does not come back when the next update fails.
+#[test]
+fn what_an_earlier_exchange_left_does_not_come_back() {
+    let mut it = Try::new("left");
+    let (place, release) = it.prepared();
+    fs::write(it.installed("XLCALL32.DLL.old"), bulk("older library")).unwrap();
+    fs::write(place.ready_folder().join("dna-calc"), "changed on disk").unwrap();
+    let why = exchange(&place, &release, &QUICK, &moves).unwrap_err();
+    assert!(why.contains("has changed on disk"), "{why}");
+    assert!(it.is("old program", "old library"));
 }
