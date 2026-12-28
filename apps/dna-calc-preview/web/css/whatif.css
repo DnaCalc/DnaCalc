@@ -184,7 +184,7 @@
 .dna-whatif-curve path.way { fill: none; stroke: var(--dna-accent-ink); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .dna-whatif-curve svg.still path.way { stroke: var(--dna-ink-3); stroke-width: 1.5; }
 .dna-whatif-curve .dna-whatif-mark { width: 0.85rem; height: 0.85rem; }
-.dna-whatif-end { color: var(--dna-ink-2); font-size: 0.78rem; }
+.dna-whatif-end { padding: 0 0.12rem; background: var(--dna-paper); color: var(--dna-ink-2); font-size: 0.78rem; }
 .dna-whatif-fault { padding: 0 0.2rem; background: var(--dna-paper); color: var(--dna-red-ink); font-size: 0.78rem; }
 .dna-workbook .dna-whatif .dna-whatif-turn {
     position: absolute;
