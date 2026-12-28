@@ -1,0 +1,54 @@
+{
+  "case": "input-set-while-a-circular-sheet-calculates",
+  "description": "A calculation stops for an entry after a circular formula was worked out from a kept value: its reader on another sheet is looked at again. The engine once left it out (dc-f4ueu.7).",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "clear",
+      "Q1!B4:D5"
+    ],
+    [
+      "calculate-due",
+      "T-2"
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "set",
+      "S!A10",
+      1
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "A3": "=Rate"
+        },
+        "name": "Q1"
+      },
+      {
+        "cells": {
+          "B4": "='Q1:Q1'!$D$5",
+          "B5": "=SUMIFS('T-2'!B4:C$5,S!C9:C13,\"<>\"&'Q1'!A3)",
+          "H7": "=INDIRECT(1)"
+        },
+        "name": "T-2"
+      },
+      {
+        "cells": {
+          "B1": "='T-2'!$B$5"
+        },
+        "name": "S"
+      }
+    ]
+  }
+}

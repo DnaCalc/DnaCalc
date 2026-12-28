@@ -1,0 +1,43 @@
+{
+  "case": "paste-into-a-spill-undone-under-manual-calculation",
+  "description": "Undo of a paste into a spill under manual calculation shows the spill again: it and its reader are due again. The engine once took it for calculated (dc-f4ueu.7).",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "hide-rows",
+      "Data",
+      8,
+      1048569
+    ],
+    [
+      "copy",
+      "Q1!H1:H2",
+      "Data!C3"
+    ],
+    [
+      "calculate"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "A11": "=C5",
+          "C2": "=G4:G9"
+        },
+        "name": "Data"
+      },
+      {
+        "cells": {},
+        "name": "Q1"
+      }
+    ]
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "case": "spilling-formula-cut-under-manual-calculation",
+  "description": "A formula that spills is cut to another sheet under manual calculation, over a cell that another formula reads: that reader is looked at again. The engine once left it out (dc-f4ueu.7).",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "cut",
+      "S!C4:D4",
+      "My Sheet!A3"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "C4": "=H4:I9"
+        },
+        "name": "S"
+      },
+      {
+        "cells": {
+          "A1": "='My Sheet'!$A$4:A4"
+        },
+        "name": "Data"
+      },
+      {
+        "cells": {
+          "A4": 1
+        },
+        "name": "My Sheet"
+      }
+    ]
+  }
+}
