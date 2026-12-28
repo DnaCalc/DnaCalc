@@ -824,6 +824,9 @@ fn returns_object(member: &Member) -> bool {
 /// `msoOLEControlObject`, the type of a shape that holds an ActiveX control.
 const ACTIVE_X: i32 = 12;
 
+/// What a running control answers for its shape.
+const PLACE_MEMBERS: [&str; 5] = ["Left", "Top", "Width", "Height", "Visible"];
+
 /// What an `OLEObject` answers, as its `Shape` gives it: sides as Singles, and `msoTrue` for True.
 fn of_shape(value: &Variant) -> Variant {
     if let Some(shown) = value.as_bool() {
@@ -869,6 +872,9 @@ impl ModelObject {
             let through_shape = matches!(self.object.key, ObjectKey::Report { item: ReportItem::Shape(_), .. });
             return answer.map(|value| if through_shape { of_shape(&value) } else { value }).map_err(|(number, description)| fault(number, description));
         }
+        if let Some(answer) = self.each_shape(space, member, values, names) {
+            return answer;
+        }
         let new_control = self.sheet_for_new_control(space, key, member)?;
         let value = self.ask_model(member, &self.given_values(member, values, names)?, names)?;
         self.follow_control(space, key, control.as_ref(), new_control.as_ref(), member, &value)?;
@@ -882,7 +888,7 @@ impl ModelObject {
             return Ok(None);
         }
         let sheet = ObjectKey::Worksheet { workbook: *workbook, sheet: *sheet };
-        if !crate::calcforms::takes_controls(space, &sheet) {
+        if !crate::calcforms::takes_controls(space, &sheet, || self.own_value("Parent")) {
             let refusal = AutoError::not_modelled("OLEObjects.Add on a sheet without a module of its own", "dc-m2mm5");
             return Err(map_auto_error(&*self.model, refusal));
         }
@@ -1020,13 +1026,41 @@ impl ModelObject {
         Ok(())
     }
 
+    /// The place, size and visibility of several shapes with an ActiveX control among them: each shape is asked by itself,
+    /// because the running control answers for its own.
+    fn each_shape(&self, space: usize, member: &Member, values: &[Variant], names: &[Option<&str>]) -> Option<Result<Variant, api::TypedFault>> {
+        let ObjectKey::Report { workbook, sheet, item: ReportItem::ShapeRange(items) } = &self.object.key else { return None };
+        if !PLACE_MEMBERS.contains(&member.name.as_str()) || member.invoke == InvokeKind::Get && items.len() > 1 {
+            return None;
+        }
+        if !crate::calcforms::has_controls(space, &ObjectKey::Worksheet { workbook: *workbook, sheet: *sheet }) {
+            return None;
+        }
+        let item = self.named(Some("Item"), InvokeKind::Method)?;
+        let shapes: Option<Vec<_>> = (1..=items.len() as i32)
+            .map(|at| own_object(&self.ask_model(item, &[Variant::from_i32(at)], &[None]).ok()?))
+            .collect();
+        let shapes = shapes?;
+        if !shapes.iter().any(|shape| shape.own_value("Type").and_then(|kind| kind.as_i32()) == Some(ACTIVE_X)) {
+            return None;
+        }
+        let mut last = Variant::empty();
+        for shape in shapes {
+            match shape.invoke_member(shape.named(Some(member.name.as_str()), member.invoke)?, values, names) {
+                Ok(value) => last = value,
+                fault => return Some(fault),
+            }
+        }
+        Some(Ok(last))
+    }
+
     /// The object by its name, as the running controls know it, where it is one that code put on the sheet.
     fn control_key(&self, member: &Member) -> Option<ObjectKey> {
         let ObjectKey::Report { workbook, sheet, item } = &self.object.key else { return None };
         match item {
             ReportItem::PlacedControl(_) => {}
             // The place, size and visibility of an ActiveX control through its shape.
-            ReportItem::Shape(_) if matches!(member.name.as_str(), "Left" | "Top" | "Width" | "Height" | "Visible") => {
+            ReportItem::Shape(_) if PLACE_MEMBERS.contains(&member.name.as_str()) => {
                 let of = ObjectKey::Worksheet { workbook: *workbook, sheet: *sheet };
                 if !crate::calcforms::has_controls(self.model.identity_space(), &of) || self.own_value("Type")?.as_i32() != Some(ACTIVE_X) {
                     return None;
@@ -1304,6 +1338,9 @@ impl ModelObject {
         }
         if calcvba_lib::objects::is_object(&object) {
             return Ok(calcvba_lib::objects::dispatch(&object, "", calcvba_bundle::ProjectMemberKind::PropertyGet, &[], &[]).ok());
+        }
+        if object.is_project_instance() {
+            return crate::stand_in::default_value(&object, &self.model);
         }
         Ok(outside_of(&self.model).and_then(|outside| {
             use calcvba_com::call::{ComCallKind, ComMember};

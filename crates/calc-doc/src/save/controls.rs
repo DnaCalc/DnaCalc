@@ -352,9 +352,10 @@ pub(crate) fn vml_shape(control: &FormControl, first: bool) -> String {
     let (fill, stroke) = if matches!(control.kind.as_str(), "Button" | "GBox") { ("", "") } else { (" filled=\"f\" fillcolor=\"window [65]\"", " stroked=\"f\" strokecolor=\"windowText [64]\"") };
     let visibility = if control.hidden { ";visibility:hidden" } else { "" };
     format!(
-        "<v:shape id=\"_x0000_s{id}\" type=\"#_x0000_t201\" style=\"position:absolute;margin-left:0;margin-top:0;width:15pt;height:60pt;z-index:1;mso-wrap-style:tight{visibility}\" o:insetmode=\"auto\"{fill}{stroke} o:preferrelative=\"t\"><v:path o:connecttype=\"none\"/>{text}<o:lock v:ext=\"edit\" rotation=\"t\"/><x:ClientData ObjectType=\"{kind}\">{data}</x:ClientData></v:shape>",
+        "<v:shape id=\"_x0000_s{id}\" type=\"#_x0000_t201\" style=\"position:absolute;margin-left:0;margin-top:0;width:15pt;height:60pt;z-index:1;mso-wrap-style:tight{visibility}\" o:insetmode=\"auto\"{fill}{stroke} o:preferrelative=\"t\"><v:path o:connecttype=\"none\"/>{text}<o:lock v:ext=\"edit\" rotation=\"t\"{shape}/><x:ClientData ObjectType=\"{kind}\">{data}</x:ClientData></v:shape>",
         id = control.id,
         kind = vml_kind(&control.kind),
+        shape = if control.lock_aspect { " aspectratio=\"t\"" } else { "" },
     )
 }
 
@@ -392,7 +393,7 @@ pub(super) fn vml_text(control: &FormControl) -> String {
     format!("<div style=\"text-align:{}\"><font {font}>{text}</font></div>", div_side(control))
 }
 
-/// Write `controls` as the controls of `sheet` (a worksheet part with none stored).
+/// Write `controls` as the Forms controls of `sheet`, a worksheet part with none stored; it may hold ActiveX controls.
 pub(super) fn write(
     package: &Package,
     workbook: &str,
@@ -415,9 +416,6 @@ pub(super) fn write(
     let mut has_legacy = false;
     while let Some((event, _)) = reader.next()? {
         if let crate::xml::XmlEvent::Start(e) = event {
-            if e.name.is(MAIN_NAMESPACE, "controls") {
-                return Err(refuse(sheet, "A sheet with stored controls is not written here"));
-            }
             has_legacy |= e.name.is(MAIN_NAMESPACE, "legacyDrawing");
         }
     }
@@ -491,17 +489,29 @@ pub(super) fn write(
         }
         None => xml,
     };
-    let with_controls = parts::worksheet_child(&xml, "controls", &controls_element(&units), AFTER_CONTROLS)?;
+    let with_controls = with_units(sheet, &xml, &units)?;
     parts::put_part(package, out, sheet, with_controls);
     Ok(())
 }
 
 /// The elements that follow a worksheet's `controls`.
-pub(super) const AFTER_CONTROLS: &[&str] = &["webPublishItems", "tableParts", "extLst"];
+const AFTER_CONTROLS: &[&str] = &["webPublishItems", "tableParts", "extLst"];
 
-/// A worksheet's `controls` with the entries `units`.
-pub(super) fn controls_element(units: &str) -> Vec<u8> {
-    format!("<controls xmlns=\"{MAIN_NAMESPACE}\" xmlns:r=\"{REL_ATTR}\">{units}</controls>").into_bytes()
+/// The worksheet part with the entries `units` after those that its `controls` has.
+pub(super) fn with_units(sheet: &str, xml: &crate::XmlPart, units: &str) -> Result<Vec<u8>, SaveRefusal> {
+    let root = super::controls_edit::parse(sheet, xml)?;
+    // Excel puts the element in a block of alternatives.
+    match super::controls_edit::all(&root, "controls").first() {
+        Some(controls) if !controls.children.is_empty() => {
+            let mut splice = super::text::Splice::new(xml.bytes());
+            splice.replace((controls.end_tag.0, controls.end_tag.0), units.as_bytes());
+            Ok(splice.finish())
+        }
+        _ => {
+            let element = format!("<controls xmlns=\"{MAIN_NAMESPACE}\" xmlns:r=\"{REL_ATTR}\">{units}</controls>");
+            parts::worksheet_child(xml, "controls", element.as_bytes(), AFTER_CONTROLS)
+        }
+    }
 }
 
 /// A control's ctrlProp part (with its content type and the sheet's relationship to it) and the `controls` entry that

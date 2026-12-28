@@ -1311,24 +1311,22 @@ fn stage_slice<T>(
     }
     for op in &batch.operations {
         if let WorkbookOp::SetConditionalRules { sheet, rules } = op {
-            let invalid = host
-                .loaded
-                .sheet(*sheet)
-                .is_some_and(|s| s.conditional_formats().iter().any(|b| b.unread_container))
-                || host.loaded.sheet(*sheet).is_some_and(|s| s.is_macro_sheet())
-                || host.sheet_edit_refused(*sheet)
-                || rules.len() > 1024
-                || rules.iter().any(|r| {
-                    r.areas.is_empty()
-                        || r.areas.iter().any(|a| a.sheet() != *sheet)
-                        || r.priority < 1
-                        || calc_doc::conditional_rule(r).is_err()
-                });
-            if invalid {
-                return Err(CommandError::Document(EditError::SheetOperation(
-                    "Conditional rules require an editable worksheet, valid source, ranges and priorities (dc-971p)"
-                        .into(),
-                )));
+            let read = |rule: &calc_doc_model::ConditionalRuleSource| calc_doc::conditional_rule(rule).err();
+            let refused = if host.loaded.sheet(*sheet).is_some_and(|s| s.conditional_formats().iter().any(|b| b.unread_container)) {
+                Some("the worksheet's file has rules that were not read".to_owned())
+            } else if host.loaded.sheet(*sheet).is_some_and(|s| s.is_macro_sheet()) || host.sheet_edit_refused(*sheet) {
+                Some("the worksheet cannot be edited".to_owned())
+            } else if rules.len() > 1024 {
+                Some(format!("{} rules, more than 1,024", rules.len()))
+            } else if rules.iter().any(|r| r.areas.is_empty() || r.areas.iter().any(|a| a.sheet() != *sheet)) {
+                Some("a rule without cells of the worksheet".to_owned())
+            } else if rules.iter().any(|r| r.priority < 1) {
+                Some("a rule with a priority below 1".to_owned())
+            } else {
+                rules.iter().find_map(read)
+            };
+            if let Some(reason) = refused {
+                return Err(CommandError::Document(EditError::SheetOperation(format!("Conditional rules: {reason} (dc-971p)"))));
             }
         }
     }
@@ -1543,7 +1541,8 @@ fn stage_slice<T>(
     if tables_changed || initializes_sheet || fills_rows {
         host.engine = host
             .engine
-            .rebuilt_holding_results(&host.model, &|at| Some(at));
+            .rebuilt_holding_results(&host.model, &|at| Some(at))
+            .into();
     }
     if let Some(sheet) = initialized {
         changed_cells.extend(
@@ -1732,7 +1731,7 @@ fn restore_inner(
     if transformed_scope.is_some() {
         host.transformed_calculation_scope = transformed_scope;
     }
-    host.engine = engine;
+    host.engine = engine.into();
     host.calculation_cancelled = false;
     host.calc_events.push(calc_engine::CalcEvent::Committed {
         revision: host.model.revision(),

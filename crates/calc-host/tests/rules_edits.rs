@@ -677,3 +677,23 @@ fn dc_3zb90__a_condition_on_another_sheet_is_shown_kept_and_edited() {
     conditional(&mut book, Some(0), ConditionalChange::Remove);
     assert_eq!(kept(&xml(&mut book, SHEET)), (1, 1, 1));
 }
+
+/// Formats go onto cells that a condition on another sheet covers already: Excel writes that rule in the worksheet's
+/// extension list only.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_3zb90__formats_are_pasted_where_a_condition_reads_another_sheet() {
+    let mut two = book("");
+    edit(&mut two, vec![CellEdit::Sheet(calc_doc_model::SheetEdit::Insert {
+        key: calc_doc_model::SheetKey::new(2),
+        name: calc_doc_model::SheetName::new(calc_value::ExcelText::from_interop_assignment("Other")).unwrap(),
+        position: std::num::NonZeroU32::new(2).unwrap(),
+    })]);
+    let rules = r#"<extLst><ext uri="{78C0D931-6437-407d-A8EE-F0AAD7539E65}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:conditionalFormattings><x14:conditionalFormatting xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"><x14:cfRule type="expression" priority="89" id="{00000001-0000-0000-0000-000000000001}"><xm:f>AND(A1&lt;&gt;"", ISNA(MATCH(A1, Other!$B$1:$B$3, 0)))</xm:f><x14:dxf><fill><patternFill><bgColor rgb="FFFF0000"/></patternFill></fill></x14:dxf></x14:cfRule><xm:sqref>A1 A4:A1048576</xm:sqref></x14:conditionalFormatting></x14:conditionalFormattings></ext></extLst>"#;
+    let mut book = opened(&package_with_part_from(&saved(&mut two), SHEET, |xml| xml.replace("</worksheet>", &format!("{rules}</worksheet>"))));
+    let snapshot = CopySnapshot::capture(book.host(), area(&book, "A1", "C1")).unwrap();
+    let edits = snapshot.edits(book.host(), area(&book, "A4", "C400"), PasteMode::Formats, false, None).unwrap();
+    edit(&mut book, edits);
+    let xml = super::round_trip::part_text(&saved(&mut book), SHEET);
+    assert!(xml.contains("A4") && xml.contains("Other!$B$1:$B$3"), "{xml}");
+}

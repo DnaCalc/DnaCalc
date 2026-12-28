@@ -1323,7 +1323,11 @@ pub(crate) fn add_with(
     let ids: Vec<u32> = new_shapes.iter().map(|shape| shape.id).collect();
     let tail = put_between(frames, &ids, &over, &mut shape_frames);
     match layout {
-        Some(layout) => xml = xml.with_bytes(super::stored::arrange(&xml, layout, &shape_frames, &tail)?),
+        Some(layout) => {
+            let kept = |shape: &calc_doc_model::Shape| matches!(shape.kept.as_deref(), Some("ActiveX control" | "OLE object"));
+            let legacy = plan.into_iter().flat_map(|plan| &plan.sources).filter(|(_, shape)| kept(shape)).map(|(id, _)| *id).collect();
+            xml = xml.with_bytes(super::stored::arrange(&xml, layout, &legacy, &shape_frames, &tail)?)
+        }
         None => {
             let mut frames = shape_frames.concat();
             frames.extend(tail);

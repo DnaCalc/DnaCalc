@@ -848,7 +848,8 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn the_default_backend_is_the_processor_on_x86_64_and_soft_amd_elsewhere() {
-        let hardware = cfg!(all(any(target_arch = "x86", target_arch = "x86_64"), not(feature = "soft-x87")));
+        let hardware = cfg!(all(any(target_arch = "x86", target_arch = "x86_64"), not(feature = "soft-x87")))
+            && super::super::keeps_64_bits();
         let expected = match (
             hardware,
             cfg!(feature = "x87-amd"),
@@ -862,6 +863,7 @@ mod tests {
         };
         assert_eq!(backend_name(), expected);
         #[cfg(all(
+            not(windows),
             any(target_arch = "x86", target_arch = "x86_64"),
             not(any(feature = "soft-x87", feature = "x87-amd", feature = "x87-intel"))
         ))]
