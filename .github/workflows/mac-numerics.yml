@@ -1,0 +1,133 @@
+# Whether DNA Calc calculates the same bits on every machine: tools/mac-numerics/README.md. Only started by hand
+# (Govert, 2026-12-28), one part at a time, on the machines that cost a public repository nothing.
+name: mac-numerics
+on:
+  workflow_dispatch:
+    inputs:
+      part:
+        description: What to run
+        type: choice
+        options: [probe, tests, vba, answers, bank, hunt]
+        default: probe
+      argument:
+        description: "probe: answers a function; answers: seeds; hunt: minutes"
+        default: ""
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+jobs:
+  machine:
+    if: contains(fromJSON('["probe", "tests", "vba", "bank"]'), inputs.part)
+    name: ${{ inputs.part }} ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-26, macos-26-intel, ubuntu-24.04, ubuntu-24.04-arm, windows-2025, windows-11-arm]
+        include:
+          # Another version of macOS has another mathematics library.
+          - system: ${{ inputs.part == 'probe' && 'macos-15' || 'ubuntu-22.04' }}
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: tools/mac-numerics/run.sh ${{ inputs.part }} $ARGUMENT
+        env:
+          ARGUMENT: ${{ inputs.argument }}
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ inputs.part }}-${{ matrix.system }}
+          path: target/mac-numerics
+          retention-days: 30
+  rosetta:
+    if: contains(fromJSON('["tests", "hunt"]'), inputs.part)
+    name: ${{ inputs.part }} under Rosetta
+    runs-on: macos-26
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: tools/mac-numerics/run.sh ${{ inputs.part }} ${{ inputs.part == 'tests' && 'rosetta' || '$ARGUMENT' }}
+        env:
+          ARGUMENT: ${{ inputs.argument }}
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ inputs.part }}-rosetta
+          path: target/mac-numerics
+          retention-days: 30
+  questions:
+    if: inputs.part == 'answers'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: tools/mac-numerics/run.sh questions $ARGUMENT
+        env:
+          ARGUMENT: ${{ inputs.argument }}
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: questions
+          path: target/mac-numerics
+          retention-days: 30
+  answers:
+    needs: questions
+    name: answers ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-26, macos-26-intel, ubuntu-24.04, ubuntu-24.04-arm, windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: questions
+          path: target/questions
+      - run: tools/mac-numerics/run.sh answers
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: answers-${{ matrix.system }}
+          path: target/mac-numerics
+          retention-days: 30
+  compare:
+    needs: answers
+    if: always() && needs.questions.result != 'skipped' && needs.answers.result != 'skipped'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: questions
+          path: target/questions
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: answers-*
+          path: target/answers
+      - run: tools/mac-numerics/run.sh compare
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: compared
+          path: target/mac-numerics
+          retention-days: 30
