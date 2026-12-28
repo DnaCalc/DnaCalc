@@ -14305,3 +14305,59 @@ fn dc_hul4_a_formula_says_which_way_it_answers_to_a_cell() {
     assert_eq!(ask(vec![(at(1, 4), at(4, 1)), (at(1, 1), at(2, 1))]).unwrap(), [Unknown, Unknown]);
     assert_eq!(connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp, before, "asking changes nothing");
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn what_if_finds_inputs_and_results_tries_values_and_keeps_cases() {
+    let (host, sheet) = localized_workbook();
+    let connection = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let text = |text: &str| RawValue::Text(text.encode_utf16().collect());
+    let number = |value: f64| RawValue::Number { bits: value.to_bits() };
+    let cells = [
+        (1, 1, "Loan"), (1, 2, "1000"), (2, 1, "Rate:"), (2, 2, "5%"), (3, 1, "Product"), (3, 2, "House"),
+        (4, 2, "2026"), (4, 3, "2027"),
+        (5, 1, "Interest"), (5, 2, "=B1*B2"), (5, 3, "=B5*2"), (6, 1, "Check"), (6, 2, "=IF(C5>0,\"ok\",\"low\")"),
+        (7, 1, "Unused"), (7, 2, "9"),
+    ];
+    connection.commit(batch(1, cells.map(|(row, column, text)| enter(at(row, column), text)).into())).unwrap();
+    let drivers = ask(&connection, query::DriversOf { scope: SourceRef::Workbook });
+    let told = |list: &[Driver]| list.iter().map(|driver| (driver.at, driver.label.clone().unwrap_or_default())).collect::<Vec<_>>();
+    assert_eq!(told(&drivers.inputs), [(at(1, 2), "Loan".into()), (at(2, 2), "Rate".into())]);
+    // The check reads the interest of 2027 and gives a text, so that interest is still a last result.
+    assert_eq!(told(&drivers.results), [(at(5, 3), "Interest, 2027".into())]);
+
+    let answers = ask(&connection, query::TrialsOf {
+        states: vec![vec![], vec![(at(2, 2), number(0.075))], vec![(at(1, 2), text("much"))], vec![(at(2, 2), RawValue::Blank)]],
+        results: vec![at(2, 2), at(5, 3), at(6, 2)],
+    });
+    let shows = |value, text: &str| TrialAnswer::Shows { value, text: text.into() };
+    assert_eq!(answers[0], [shows(number(0.05), "5%"), shows(number(100.), "100"), shows(text("ok"), "ok")]);
+    assert_eq!(answers[1], [shows(number(0.075), "8%"), shows(number(150.), "150"), shows(text("ok"), "ok")]);
+    assert_eq!(answers[2][1], shows(RawValue::Error("#VALUE!".into()), "#VALUE!"));
+    assert_eq!(answers[3][2], shows(text("low"), "low"));
+    let too_many = WorkbookQuery::Trials { states: vec![vec![]; MOST_TRIALS], results: vec![at(5, 3), at(6, 2)] };
+    assert!(matches!(connection.ask(too_many, BUDGET), Err(Refusal::OverBudget { .. })));
+
+    let commit = |seq, change| {
+        let stamp = connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        connection.commit(Batch { workbook: Some(stamp.workbook), base: Some(stamp.model), ..batch(seq, vec![Change::Model(change)]) })
+    };
+    let scenario = ScenarioRef { sheet, name: "Dear".into() };
+    let values = vec![(at(2, 2), number(0.075)), (at(3, 2), text("Flat"))];
+    commit(2, ModelChange::SaveScenarioValues { scenario: scenario.clone(), values: values.clone() }).unwrap();
+    let cases = || ask(&connection, query::ScenarioCasesOf { sheet });
+    assert_eq!((cases()[0].scenario.name.as_str(), &cases()[0].values), ("Dear", &values));
+    assert_eq!(ask(&connection, query::DriversOf { scope: SourceRef::Workbook }), drivers, "the cells keep their values");
+    let other = vec![(at(2, 2), number(0.1))];
+    commit(3, ModelChange::EditScenario { scenario: scenario.clone(), change: ScenarioChange::Values { values: other.clone() } }).unwrap();
+    assert_eq!(cases()[0].values, other);
+    connection.run(Operation::Undo).unwrap();
+    assert_eq!(cases()[0].values, values);
+    commit(4, ModelChange::ShowScenario { scenario: scenario.clone() }).unwrap();
+    let shown = ask(&connection, query::TrialsOf { states: vec![vec![]], results: vec![at(5, 3), at(3, 2)] });
+    assert_eq!(shown[0], [shows(number(150.), "150"), shows(text("Flat"), "Flat")]);
+    assert!(commit(5, ModelChange::SaveScenarioValues { scenario, values }).is_err(), "the name is taken");
+    let formula = ScenarioRef { sheet, name: "Formula".into() };
+    assert!(commit(6, ModelChange::SaveScenarioValues { scenario: formula, values: vec![(at(5, 2), number(1.))] }).is_err());
+}

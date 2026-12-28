@@ -29392,6 +29392,46 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Value("name-box", "D4"), Check::Absent("[data-dnacalc=refusal]")],
     },
+    // What-if: the picture shows states of the workbook that no cell has, until the person enters one.
+    Case {
+        name: "What-if draws curves for a model it makes, tries a value on them, keeps it as a scenario and enters it",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-command='view.what-if']"),
+            Action::Wait(Check::Rendered("[data-what-if=start]", true)),
+            Action::Wait(Check::Absent("formula-bar")),
+            Action::Wait(Check::Absent("name-box")),
+            Action::Click("[data-what-if-ready=loan]"),
+            // Own money, price, rate and years each move both results.
+            Action::Wait(Check::Count("[data-what-if-input]", 4)),
+            Action::Wait(Check::Count("[data-what-if-result]", 2)),
+            Action::Wait(Check::Count("[data-what-if=curve] path.way", 8)),
+            Action::Wait(Check::Js("Solver is there, and not to be pressed", "document.querySelector('[data-what-if=solver]').disabled")),
+            // An arrow key on a slider tries a value. The rate goes up a little, and the payment with it.
+            Action::Wait(Check::Js("the workbook as it is before", "(window.whatIfModel = __dnaProbe().stamp.model) > 0")),
+            Action::Keys("[data-what-if-input=B4] [data-what-if=value]", "\u{e014}\u{e014}\u{e014}"),
+            Action::Wait(Check::Rendered("[data-what-if-case=trial]", true)),
+            Action::Wait(Check::TextContains("[data-what-if-result=B8] small", "now")),
+            Action::Wait(Check::Js("no cell has changed", "window.whatIfModel === __dnaProbe().stamp.model")),
+            // A target has a button at the value where a curve reaches it.
+            Action::Into("[data-what-if-result=B8] [data-what-if=target]", "17000"),
+            Action::Keys("[data-what-if-result=B8] [data-what-if=target]", "\u{e007}"),
+            Action::Wait(Check::Rendered("[data-what-if=turn]", true)),
+            Action::Click("[data-what-if=keep]"),
+            Action::Wait(Check::Focused("[data-what-if=name]")),
+            Action::Into("[data-what-if=name]", "Dearer money"),
+            Action::Keys("[data-what-if=name]", "\u{e007}"),
+            Action::Wait(Check::Rendered("[data-what-if-case='Dearer money']", true)),
+            Action::Wait(Check::Absent("[data-what-if-case=trial]")),
+            Action::Click("[data-what-if-case='Dearer money'] [data-what-if=enter]"),
+            Action::Wait(Check::Js("the cell has the value of the case", "window.whatIfModel !== __dnaProbe().stamp.model")),
+            Action::Wait(Check::TextContains("[data-what-if-case=''] .dna-whatif-changes", "the worksheet")),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc=refusal]"),
+            Check::Attr("[data-what-if-case='Dearer money']", "data-what-if-case", "Dearer money"),
+        ],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -29404,7 +29444,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 748;
+const DIALOG_CASES: usize = 749;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -34183,4 +34223,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("board-long-list", 745),
     dialog_single_case("notebook-cancel-text", 746),
     dialog_single_case("classic-alt-first-drag", 747),
+    dialog_single_case("what-if", 748),
 ];

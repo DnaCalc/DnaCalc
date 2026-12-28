@@ -66,6 +66,7 @@ mod validation;
 mod validation_rule;
 mod waiting_macro;
 mod watched;
+mod what_if;
 mod wire_session;
 mod workbook_choices;
 

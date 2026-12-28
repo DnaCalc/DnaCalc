@@ -205,6 +205,12 @@ impl<'a> DetachedEvaluationContext<'a> {
         }
     }
 
+    /// What cells would show if others held other values, over what this context reads.
+    /// `precision_as_displayed` is the workbook's setting.
+    pub fn trials(&self, precision_as_displayed: bool) -> crate::Trials<'_> {
+        crate::Trials::new(self.state, self.inputs, self.view(), &self.numeric, precision_as_displayed)
+    }
+
     /// Read a returned reference through the same freshness and occupancy policy as
     /// the expression that produced it.
     pub fn read_cell(&self, at: CellKey) -> Result<CalcValue, NotModeled> {

@@ -21,6 +21,21 @@ pub(crate) fn evaluation_seed(seed: u64, pass: u32, evaluation: u64) -> u64 {
     seed ^ (u64::from(pass) << 32) ^ evaluation.rotate_left(17)
 }
 
+/// The numbers the last calculation of the cell `at` drew, from the first; for a cell not calculated here, numbers
+/// that stay the same from one asking to the next.
+pub(crate) fn drawn_for(state: &crate::state::EngineState, at: CellKey) -> RandomStream {
+    let (mut seed, mut tick) = (state.random_seed, 0);
+    if let Some(crate::FormulaResult::Calculated { calculation, .. }) = state.result(at) {
+        tick = calculation.tick().get();
+        if let Some(stamp) = calculation.stamp()
+            && let crate::contract::ComputationOrigin::Evaluated { root } = stamp.computed_by()
+        {
+            seed = evaluation_seed(seed, root.pass.ordinal, root.evaluation);
+        }
+    }
+    RandomStream::new(seed, tick, at)
+}
+
 /// One formula's stream of uniform numbers in [0, 1) for one recalculation.
 #[derive(Debug)]
 pub(crate) struct RandomStream {

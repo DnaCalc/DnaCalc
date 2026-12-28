@@ -69,6 +69,11 @@ impl Written {
     /// The latest version of a write that meets `area`; 0 when there is none.
     pub(crate) fn latest(&self, area: GridArea) -> u64 {
         let (first, last) = (area.first(), area.last());
+        if first == last && self.areas.is_empty() {
+            // One cell, as nearly every formula reads them.
+            let column = self.columns.get(&(first.sheet(), first.column()));
+            return column.and_then(|column| column.0[0].get(&first.row())).copied().unwrap_or(0);
+        }
         let cells = self
             .columns
             .range((first.sheet(), first.column())..=(first.sheet(), last.column()))
@@ -107,7 +112,8 @@ mod tests {
         };
         let (mut written, mut all) = (Written::default(), Vec::new());
         for version in 1..=600 {
-            let at = area(if version % 40 == 0 { 9 } else { 1 });
+            // The first hundred are cells only.
+            let at = area(if version > 100 && version % 40 == 0 { 9 } else { 1 });
             written.note(at, version);
             all.push((at, version));
             for height in [1, 70, 5_000, 1_048_576] {
