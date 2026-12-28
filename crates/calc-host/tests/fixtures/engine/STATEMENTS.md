@@ -30,7 +30,7 @@ The [15 follow-up cases](#questions-that-followed) run with the full engine corp
 
 ## Where the differences stand
 
-This snapshot covers all 875 workbooks on 29 December 2026. Only the cases under "Open", two `fuzz-*` cases, three cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`, `outside-countblank`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
+This snapshot covers all 882 workbooks on 29 December 2026. Only the cases under "Open", two `fuzz-*` cases, three cases of an older fault of Excel's own COUNTBLANK (`countblank-blocks`, `whole-column`, `outside-countblank`) and the formula texts of `async-xll` and `rtd` differ. The figures under [further experiments](#further-experiments) are those of the day each batch was made, before the repairs.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -2130,3 +2130,9 @@ An independent review of the engine asked these. Excel's COUNTBLANK over blank r
 | [trialmeet-grows](trialmeet-grows/scenario.json) | In a trial with a blank the array fills the input cell, and with a number there it is `#SPILL!`. |
 | [trialmeet-blocker](trialmeet-blocker/scenario.json), [trialmeet-boxed](trialmeet-boxed/scenario.json), [trialmeet-subtotals](trialmeet-subtotals/scenario.json), [trialmeet-two-spills](trialmeet-two-spills/scenario.json) | Each asks for a trial and then enters the same value. |
 | [twospills-open](twospills-open/scenario.json), [twospills-open-turned](twospills-open-turned/scenario.json), [twospills-down-last](twospills-down-last/scenario.json), [twospills-right-last](twospills-right-last/scenario.json), [twospills-readers](twospills-readers/scenario.json), [twospills-far](twospills-far/scenario.json) | Which of two arrays gets a cell that both want, with other histories and places. |
+| [trialmeet-clear](trialmeet-clear/scenario.json) | Cells in an array's way are cleared and filled again, and a value takes the place of the array's formula. |
+| [trialmeet-computed-automatic](trialmeet-computed-automatic/scenario.json), [trialmeet-computed-manual](trialmeet-computed-manual/scenario.json) | A formula that finds a table's cell through INDIRECT, only after another input changed, has the table's new value. |
+| [trialmeet-faces](trialmeet-faces/scenario.json) | A LAMBDA value shows as `#CALC!` in a table's cell too, and an array in one cell shows its first value. |
+| [trialmeet-precision](trialmeet-precision/scenario.json) | Under precision as displayed 2.34 entered in a cell with the format `0.0` is 2.3. The table's own value 1.27 for that cell stays 1.27. |
+| [trialmeet-waiting](trialmeet-waiting/scenario.json) | Under manual calculation Range.Calculate on the table leaves it as it is. The next calculation gives each trial the new values, also of a formula that only one trial reads. |
+| [sortrefs-mixed](sortrefs-mixed/scenario.json) | Ranges with a fixed end, whole rows, several columns and ends in the other order are shortened by a sort past the edge. The same formulas copied there are `#REF!`. |
