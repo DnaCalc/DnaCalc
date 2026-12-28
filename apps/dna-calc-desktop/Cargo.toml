@@ -18,6 +18,7 @@ window = [
 ]
 
 [dependencies]
+calc-identity = { path = "../../crates/calc-identity" }
 calc-func = { path = "../../crates/calc-func" }
 # Where an opened file came from (its Mark of the Web, the network), on every platform (origin.rs).
 calc-host-vba = { path = "../../crates/calc-host-vba" }

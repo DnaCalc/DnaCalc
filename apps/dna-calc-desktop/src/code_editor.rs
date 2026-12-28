@@ -168,7 +168,7 @@ pub fn enter_start_menu(settings: &Path) -> Result<(), String> {
 /// installed, or its person wants none.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn missing_entry(own: &Path, menu: &Path, settings: &Path) -> Option<PathBuf> {
-    if !own.join(DNA_KODE).join(LOADER).is_file() || settings.join(IN_START_MENU).exists() || !menu.join("DNA Calc.lnk").is_file() {
+    if !own.join(DNA_KODE).join(LOADER).is_file() || settings.join(IN_START_MENU).exists() || !menu.join(format!("{}.lnk", calc_identity::THIS.name)).is_file() {
         return None;
     }
     let entry = menu.join("DNA Kode.lnk");
@@ -216,7 +216,7 @@ mod tests {
         let (own, menu, settings) = (folder.join("own"), folder.join("menu"), folder.join("settings"));
         std::fs::create_dir_all(own.join(DNA_KODE)).unwrap();
         std::fs::create_dir_all(&menu).unwrap();
-        std::fs::write(menu.join("DNA Calc.lnk"), "").unwrap();
+        std::fs::write(menu.join(format!("{}.lnk", calc_identity::THIS.name)), "").unwrap();
         assert_eq!(missing_entry(&own, &menu, &settings), None, "this DNA Kode has no loader");
         std::fs::write(own.join(DNA_KODE).join(LOADER), "").unwrap();
         let entry = menu.join("DNA Kode.lnk");
@@ -226,7 +226,7 @@ mod tests {
         std::fs::remove_file(&entry).unwrap();
         assert_eq!(missing_entry(&own, &menu, &settings), None, "the person removed it");
         std::fs::remove_file(settings.join(IN_START_MENU)).unwrap();
-        std::fs::remove_file(menu.join("DNA Calc.lnk")).unwrap();
+        std::fs::remove_file(menu.join(format!("{}.lnk", calc_identity::THIS.name))).unwrap();
         assert_eq!(missing_entry(&own, &menu, &settings), None, "DNA Calc was not installed");
         std::fs::remove_dir_all(&folder).unwrap();
     }

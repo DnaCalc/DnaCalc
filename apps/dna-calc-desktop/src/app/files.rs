@@ -9,7 +9,7 @@ use calc_platform_desktop::dialogs::{self, Buttons, FileFilter, FileQuestion, Fi
 use std::path::{Path, PathBuf};
 
 /// The title the program's messages carry.
-pub(super) const TITLE: &str = "DNA Calc";
+pub(super) const TITLE: &str = calc_identity::THIS.name;
 
 /// The workbook on show, as Save sees it.
 #[derive(Clone)]

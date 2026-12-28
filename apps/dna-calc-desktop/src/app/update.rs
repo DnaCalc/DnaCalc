@@ -20,7 +20,7 @@ const AGAIN: Duration = Duration::from_secs(3 * 3600);
 const LOOK: Duration = Duration::from_millis(500);
 /// The time a download may take.
 const DOWNLOAD: Duration = Duration::from_secs(1800);
-const OFFLINE: &str = "no answer came from dnacalc.com";
+const OFFLINE: &str = "no answer came from the site of the updates";
 /// The person's choice that DNA Calc does not look by itself, by a file in the settings folder.
 const OFF: &str = "updates-off";
 
@@ -112,7 +112,7 @@ impl Updates {
                 match answer.status {
                     200 => Ok(Some(answer.body)),
                     404 => Ok(None),
-                    status => Err(format!("dnacalc.com answered {status} for {url}")),
+                    status => Err(format!("the answer was {status} for {url}")),
                 }
             })
         });
@@ -290,7 +290,9 @@ impl App {
                 std::fs::remove_file(&updates.off).map_err(|why| format!("The choice could not be kept: {why}"))
             }
             "page" => {
-                calc_platform_desktop::dialogs::open_url(crate::updates::PAGE);
+                if let Some(updates) = calc_identity::THIS.updates {
+                    calc_platform_desktop::dialogs::open_url(updates.page);
+                }
                 Ok(())
             }
             other => Err(format!("DNA Calc has no command {other:?}")),

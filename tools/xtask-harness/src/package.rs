@@ -70,6 +70,7 @@ const README: &str = "DNA Calc - Formula Explorer\r\n\r\nOne Excel formula at a 
 pub fn run(raw: &[String]) -> ExitCode {
     match raw.split_first() {
         Some((command, rest)) if command == "onecalc" => build(rest),
+        Some((command, [])) if command == "identity" => identity(),
         Some((command, rest)) if command == "installer" => installer::run(rest),
         Some((command, rest)) if command == "update" || command == "update-check" => update::run(command != "update", rest),
         #[cfg(windows)]
@@ -93,6 +94,30 @@ fn build_number(ws: &Workspace) -> Result<String, String> {
         return Err("this clone does not have the whole history, which the build number counts: git fetch --unshallow".into());
     }
     Ok(cargo::git(&ws.root, &["rev-list", "--count", "HEAD"])?.trim().to_owned())
+}
+
+/// Refuses to package a fork that says it is DNA Calc: our next release would replace it, and its reports would come to us.
+fn own_identity(root: &Path) -> Result<(), String> {
+    let origin = cargo::git(root, &["config", "--get", "remote.origin.url"]).ok();
+    match calc_identity::faults(&calc_identity::THIS, origin.as_deref().map(str::trim)) {
+        faults if faults.is_empty() => Ok(()),
+        faults => Err(format!("{}. See docs/guide/KEEP_A_FORK.md, \"If you give your fork to other people\"", faults.join("; "))),
+    }
+}
+
+/// `package identity`: the same question for the packaging that is a script.
+fn identity() -> ExitCode {
+    let asked = std::env::current_dir().map_err(|why| why.to_string()).and_then(|cwd| own_identity(&Workspace::load(&cwd)?.root));
+    match asked {
+        Ok(()) => {
+            println!("PACKAGE IDENTITY {}", calc_identity::THIS.name);
+            ExitCode::SUCCESS
+        }
+        Err(why) => {
+            eprintln!("PACKAGE IDENTITY refused: {why}");
+            ExitCode::from(1)
+        }
+    }
 }
 
 fn build(raw: &[String]) -> ExitCode {
@@ -147,6 +172,7 @@ fn build(raw: &[String]) -> ExitCode {
 
 fn package(ws: &Workspace, out: &Path, zip: bool, calc: bool, tuned: bool, dna_kode: Option<&Path>) -> Result<Value, String> {
     // What goes with DNA Calc comes first: a fault in it shows before the long builds.
+    own_identity(&ws.root)?;
     let mut beside = Vec::new();
     if let Some(folder) = dna_kode {
         let files = dna_kode_files(folder)?;

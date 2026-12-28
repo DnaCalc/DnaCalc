@@ -20,6 +20,7 @@ growth-counts = ["calc-host/growth-counts"]
 # (NotModeled's CompileError, EvalFault and FunctionFault, and the catalogue that spells a
 # FunctionId).
 [dependencies]
+calc-identity = { path = "../../crates/calc-identity" }
 calc-catalogue = { path = "../../crates/calc-catalogue" }
 calc-engine = { path = "../../crates/calc-engine" }
 # calc-doc reads the parts of an oracle workbook and of the package Excel saved, stored or
