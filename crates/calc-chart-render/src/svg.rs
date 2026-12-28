@@ -731,15 +731,14 @@ fn set_width(text: &str, pixels: f64) -> f64 {
 /// The size at which [`set_width`] gives about the width of a text of `target`: its own, larger for a wider font.
 fn set_pixels(chart: &ChartView, target: &str, pixels: f64) -> f64 {
     let own = chart.element_text.get(target);
+    wide_pixels(chart, own, if target == "title" { chart.title_bold } else { chart.text_style.bold == Some(true) }, pixels)
+}
+/// The same for a text with the style `own`, which is `bold` where that does not say.
+fn wide_pixels(chart: &ChartView, own: Option<&calc_host::chart::ChartTextStyle>, bold: bool, pixels: f64) -> f64 {
     let family = own.and_then(|style| style.family.as_ref()).or(chart.text_style.family.as_ref()).unwrap_or(&chart.body_font).to_ascii_lowercase();
     let wider = [("verdana", 1.28), ("courier", 1.22), ("arial narrow", 0.92), ("arial", 1.1), ("helvetica", 1.1), ("segoe", 1.1), ("tahoma", 1.1)]
         .into_iter().find(|(name, _)| family.contains(name)).map_or(1., |(_, wider)| wider);
-    let bold = match own.and_then(|style| style.bold) {
-        Some(bold) => bold,
-        None if target == "title" => chart.title_bold,
-        None => chart.text_style.bold == Some(true),
-    };
-    pixels * wider * if bold { 1.04 } else { 1. }
+    pixels * wider * if own.and_then(|style| style.bold).unwrap_or(bold) { 1.04 } else { 1. }
 }
 fn axis_room(chart: &ChartView, axis: u32) -> f64 {
     element_pixels(chart, &format!("axis:{axis}")) / 11.
@@ -1433,7 +1432,13 @@ fn keyed_labels(svg: String, chart: &ChartView) -> String {
             && labels.points.iter().find(|(own, _)| *own as usize == point).map_or(labels, |(_, own)| own).legend_key
             && let (Some(x), Some(y)) = (number_in(tag, "x"), number_in(tag, "y"))
         {
-            let [left, top, _, bottom] = label_box(tag, (x, y), &rest[end..close], label_size(labels, point));
+            let (text, size) = (&rest[end..close], label_size(labels, point));
+            let [left, top, right, bottom] = label_box(tag, (x, y), text, size);
+            // The box is generous, for fonts wider than the one asked for. The key stands beside the text itself.
+            let own = labels.points.iter().find(|(own, _)| *own as usize == point).map(|(_, own)| &own.text);
+            let letters = wide_pixels(chart, own.filter(|own| own.family.is_some() || own.bold.is_some()).or(Some(&labels.text)), chart.text_style.bold == Some(true), size);
+            let spare = (right - left - lines(text, letters).0 - 8.).max(0.);
+            let left = left + if tag.contains("text-anchor=\"middle\"") { spare / 2. } else if tag.contains("text-anchor=\"end\"") { spare } else { 0. };
             let color = point_paint(series, point).and_then(|paint| paint.fill.clone()).unwrap_or_else(|| {
                 if plot.vary_colors && !series.explicit_color { calc_host::chart::automatic_colour(&chart.palette, point, series.values.len()) } else { series.color.clone() }
             });
@@ -4358,15 +4363,22 @@ fn pie_ring(
         return;
     }
     let mut angle = plot.first_slice.to_radians();
+    /// The chart area begins four points from the chart's edge.
+    const EDGE: f64 = 4. * 4. / 3.;
     // The labels that find no place inside.
-    let mut outer: Vec<(f64, String, f64, usize, f64)> = Vec::new();
-    let slice_label = |labels: &mut String, text: &str, pixels: f64, (x, y): (f64, f64), j: usize, (angle, sweep): (f64, f64)| {
+    let mut outer: Vec<(f64, String, (f64, f64), usize, f64)> = Vec::new();
+    let slice_label = |labels: &mut String, text: &str, letters: (f64, f64), (x, y): (f64, f64), j: usize, (angle, sweep): (f64, f64)| {
         let (middle, reach) = (angle + sweep / 2. - std::f64::consts::FRAC_PI_2, if hole > 0. { (hole + r) / 2. } else { r });
         let (cx, cy) = (cx + moved(j) * middle.cos(), cy + moved(j) * middle.sin());
+        // A label stays within the chart area. (That Excel moves one that would not is ASSUMED.)
+        let (half_width, half_height) = half_box(text, letters);
+        let within = |at: f64, half: f64, room: f64| if room > 2. * (half + EDGE) { at.clamp(half + EDGE, room - half - EDGE) } else { at };
+        let (x, y) = PLACES.with_borrow(|places| places.get("chart").copied())
+            .map_or((x, y), |[_, _, width, height]| (within(x, half_width, width), within(y, half_height, height)));
         let _ = write!(
             labels,
             "<text data-dnacalc=\"chart-data-label\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"middle\"{}{}>{}</text>",
-            y + pixels * 0.34,
+            y + letters.0 * 0.34,
             label_look(series, j),
             leader_of(series, j, (cx + reach * middle.cos(), cy + reach * middle.sin()), &[cx, cy, hole, r, angle, sweep]),
             escape(text)
@@ -4424,36 +4436,37 @@ fn pie_ring(
             let place = label_position(series, j).filter(|place| *place != "bestFit")
                 .or_else(|| series.labels.as_ref().and_then(|labels| labels.position.as_deref()));
             let pixels = label_pixels(chart, series);
+            let letters = (pixels, wide_pixels(chart, series.labels.as_ref().map(|labels| &labels.text), chart.text_style.bold == Some(true), pixels));
             let turn = angle + sweep / 2.;
             // A label is at most a fifth of the chart wide.
             let widest = PLACES.with_borrow(|places| places.get("chart").map_or(f64::INFINITY, |chart| chart[2])) / 5. * 1.03 - 8.;
-            let whole = wrapped(&text, pixels, widest);
+            let whole = wrapped(&text, letters.1, widest);
             let (text, (x, y)) = match place {
-                Some("outEnd") => { let at = outside(&whole, pixels, r, middle); (whole, (cx + at.0, cy + at.1)) }
+                Some("outEnd") => { let at = outside(&whole, letters, r, middle); (whole, (cx + at.0, cy + at.1)) }
                 Some("ctr") => (whole, point(turn, (r + hole) / 2.)),
                 _ if hole > 0. => (whole, point(turn, (r + hole) / 2.)),
                 // The inside end: the box ends 2.5 points before the circle, measured from the pie's middle.
                 Some("inEnd") => {
-                    let (half_width, half_height) = half_box(&whole, pixels);
+                    let (half_width, half_height) = half_box(&whole, letters);
                     let half = (half_width / middle.cos().abs().max(1e-9)).min(half_height / middle.sin().abs().max(1e-9));
                     (whole, point(turn, (r - 3.3 - half).max(0.)))
                 }
                 // The best place is inside of the slice, in more lines where that helps, else outside of the pie: as near
                 // as at the outside end, and farther out where another such label is in the way.
                 _ => {
-                    let fitting = (2..=8).rev().map(|eighths| wrapped(&text, pixels, widest.min(2. * r) * f64::from(eighths) / 8.))
-                        .find(|text| fits_slice(text, pixels, r, (angle, sweep)));
+                    let fitting = (2..=8).rev().map(|eighths| wrapped(&text, letters.1, widest.min(2. * r) * f64::from(eighths) / 8.))
+                        .find(|text| fits_slice(text, letters, r, (angle, sweep)));
                     if let Some(text) = fitting {
-                        let reach = inside_reach(&text, pixels, r, middle);
+                        let reach = inside_reach(&text, letters, r, middle);
                         (text, point(turn, reach))
                     } else {
-                        outer.push((sweep, whole, pixels, j, angle));
+                        outer.push((sweep, whole, letters, j, angle));
                         angle += sweep;
                         continue;
                     }
                 }
             };
-            slice_label(labels, &text, pixels, (x, y), j, (angle, sweep));
+            slice_label(labels, &text, letters, (x, y), j, (angle, sweep));
         }
         angle += sweep;
     }
@@ -4461,10 +4474,10 @@ fn pie_ring(
     // way a label moves by its own height at most towards the pie's side, or farther out (Excel 16.0.20729 does both,
     // dc-zjsg.6). That the shorter way is taken is ASSUMED.
     let mut beside: Vec<[f64; 4]> = Vec::new();
-    for (sweep, text, pixels, j, angle) in outer.into_iter().rev() {
+    for (sweep, text, letters, j, angle) in outer.into_iter().rev() {
         let middle = angle + sweep / 2. - std::f64::consts::FRAC_PI_2;
         let (cx, cy) = (cx + moved(j) * middle.cos(), cy + moved(j) * middle.sin());
-        let ((half_width, half_height), at) = (half_box(&text, pixels), outside(&text, pixels, r - 4., middle));
+        let ((half_width, half_height), at) = (half_box(&text, letters), outside(&text, letters, r - 4., middle));
         let place = |away: f64, along: f64| {
             let (x, y) = (cx + at.0 + away * middle.cos(), cy + at.1 + away * middle.sin() - along * middle.sin().signum());
             ([x - half_width, y - half_height, x + half_width, y + half_height], (x, y))
@@ -4475,13 +4488,15 @@ fn pie_ring(
         let (own, at) = (0..80).map(|step| f64::from(step) * 2.).flat_map(|step| [place(0., step.min(half_height * 2.)), place(step, 0.)])
             .find(|(own, _)| free(*own)).unwrap_or_else(|| place(0., 0.));
         beside.push(own);
-        slice_label(labels, &text, pixels, at, j, (angle, sweep));
+        slice_label(labels, &text, letters, at, j, (angle, sweep));
     }
 }
 
-/// Half of the box of a label: its text with 3 points at the sides and 1.5 above and below.
-fn half_box(text: &str, pixels: f64) -> (f64, f64) {
-    let (wide, more) = lines(text, pixels);
+/// Half of the box of a label: its text with 3 points at the sides and 1.5 above and below. Its letters have a size and,
+/// for how wide they are, that of [`wide_pixels`].
+fn half_box(text: &str, (pixels, wide_pixels): (f64, f64)) -> (f64, f64) {
+    let (wide, rows) = (lines(text, wide_pixels).0, text.matches('\n').count() as f64);
+    let more = rows * LINE * pixels;
     (wide / 2. + 4., (pixels * LINE + more) / 2. + 2.)
 }
 
@@ -4489,8 +4504,8 @@ fn half_box(text: &str, pixels: f64) -> (f64, f64) {
 /// the pie's middle. Its side is 3.4 points past the circle. It is beside its point where that is at the pie's left or
 /// right, and moves up or down with it until, 55 degrees above or below, its corner is there. Over the last 19 degrees it
 /// moves to the middle above or below the pie (Excel 16.0.20729, 40 labels within half a point, dc-zjsg.6).
-fn outside(text: &str, pixels: f64, r: f64, angle: f64) -> (f64, f64) {
-    let (half_width, half_height) = half_box(text, pixels);
+fn outside(text: &str, letters: (f64, f64), r: f64, angle: f64) -> (f64, f64) {
+    let (half_width, half_height) = half_box(text, letters);
     let (right, down) = (angle.cos(), angle.sin());
     let steep = down.abs().asin().to_degrees();
     let x = (r + 4.5) * right + half_width * right.signum() * (1. - ((steep - 71.) / 19.).clamp(0., 1.));
@@ -4499,12 +4514,12 @@ fn outside(text: &str, pixels: f64, r: f64, angle: f64) -> (f64, f64) {
 }
 
 /// Whether a label's text at its best place lies within its slice.
-fn fits_slice(text: &str, pixels: f64, r: f64, (start, sweep): (f64, f64)) -> bool {
+fn fits_slice(text: &str, letters: (f64, f64), r: f64, (start, sweep): (f64, f64)) -> bool {
     // Excel moves a label a little to the side instead, but never out of a narrow slice.
     let close = (sweep / 4.).min(0.1);
     let angle = start + sweep / 2. - std::f64::consts::FRAC_PI_2;
-    let reach = inside_reach(text, pixels, r, angle);
-    let (half_width, half_height) = half_box(text, pixels);
+    let reach = inside_reach(text, letters, r, angle);
+    let (half_width, half_height) = half_box(text, letters);
     let (half_width, half_height) = (half_width - 4., half_height - 2.);
     let (x, y) = (reach * angle.cos(), reach * angle.sin());
     reach > 0. && [(-1., -1.), (-1., 1.), (1., -1.), (1., 1.)].iter().all(|(right, down)| {
@@ -4517,8 +4532,8 @@ fn fits_slice(text: &str, pixels: f64, r: f64, (start, sweep): (f64, f64)) -> bo
 /// How far from the middle of a pie of radius `r` a label stands in the direction `angle`, so that the outermost corner of
 /// its box is on the circle. The box has Excel's margins of 3 points at the sides and 1.5 above and below (measured in
 /// Excel 16.0.20625's pictures of two pies with six labels each, dc-zjsg.6).
-fn inside_reach(text: &str, pixels: f64, r: f64, angle: f64) -> f64 {
-    let (half_width, half_height) = half_box(text, pixels);
+fn inside_reach(text: &str, letters: (f64, f64), r: f64, angle: f64) -> f64 {
+    let (half_width, half_height) = half_box(text, letters);
     let along = angle.cos().abs() * half_width + angle.sin().abs() * half_height;
     let room = along * along + r * r - half_width * half_width - half_height * half_height;
     if room > 0. { (room.sqrt() - along).max(0.) } else { 0. }
@@ -5523,10 +5538,10 @@ mod tests {
     fn dc_zjsg_6__a_pie_label_stands_with_a_corner_against_the_circle() {
         for (text, x, y) in [("3", 21., -66.), ("5", 68., -20.), ("4", 49., 49.), ("2", 7., 71.), ("6", -50., 50.), ("7", -49., -48.)] {
             let (x, y): (f64, f64) = (x, y);
-            let reach = inside_reach(text, 12., 82., y.atan2(x));
+            let reach = inside_reach(text, (12., 12.), 82., y.atan2(x));
             assert!((reach - x.hypot(y)).abs() < 2.5, "{text}: {reach} for {}", x.hypot(y));
         }
-        assert_eq!(inside_reach("a label wider than its pie", 12., 40., 0.), 0.);
+        assert_eq!(inside_reach("a label wider than its pie", (12., 12.), 40., 0.), 0.);
     }
 
     /// dc-zjsg.6 (dw4): assertions for the Excel-measured chart details landed in acbfa9d4 (dw2 Windows results):
@@ -6984,7 +6999,7 @@ mod ui29_chart_tests {
                 let pixels = f64::from(size) * PIXELS;
                 let words = label.split("</text>").next().unwrap().split_once('>').unwrap().1;
                 let words = words.split('<').map(|part| part.rsplit('>').next().unwrap()).filter(|part| !part.is_empty()).collect::<Vec<_>>().join("\n");
-                let (half_width, half_height) = half_box(&words, pixels);
+                let (half_width, half_height) = half_box(&words, (pixels, pixels));
                 let middle = y - pixels * 0.34;
                 let told = told(name, &format!("label 1.{}", point + 1)).unwrap();
                 check(format!("{name} {words:?}"), [x - half_width, middle - half_height, 2. * half_width, 2. * half_height], &told[..4], 4.5);
@@ -7069,7 +7084,7 @@ mod ui29_chart_tests {
                 let (x, y) = (attribute(label, "x"), attribute(label, "y"));
                 let words = label.split("</text>").next().unwrap().split_once('>').unwrap().1;
                 let words = words.split('<').map(|part| part.rsplit('>').next().unwrap()).filter(|part| !part.is_empty()).collect::<Vec<_>>().join("\n");
-                let (half_width, half_height) = half_box(&words, 12.);
+                let (half_width, half_height) = half_box(&words, (12., 12.));
                 let told = told(name, &format!("label 1.{}", point + 1)).unwrap();
                 check(format!("{name} {words:?}"), [x - half_width, y - 12. * 0.34 - half_height, 2. * half_width, 2. * half_height], &told[..4], if name.ends_with("small") { 60. } else if words == "Tree cutting, 9" { 40. } else { off });
                 let own = [x - half_width + 2., y - 12. * 0.34 - half_height, x + half_width - 2., y - 12. * 0.34 + half_height];
