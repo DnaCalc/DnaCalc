@@ -38,11 +38,7 @@ impl WorkbookAutomation {
         if action != XL_FILTER_IN_PLACE && action != XL_FILTER_COPY {
             return Err(error_1004());
         }
-        let unique = match call.arg(3) {
-            AutoValue::Missing | AutoValue::Empty => false,
-            AutoValue::Bool(value) => *value,
-            _ => return Err(geometry::type_mismatch()),
-        };
+        let unique = geometry::flag(call.arg(3), false)?;
         let held_of = |index: usize| -> Result<Option<calc_func::StoredReference>, AutoError> {
             match call.arg(index) {
                 AutoValue::Missing | AutoValue::Empty => Ok(None),

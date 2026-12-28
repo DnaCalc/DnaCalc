@@ -236,7 +236,7 @@ impl WorkbookAutomation {
             let styles = session.host().styles();
             // A built-in style enters the workbook with its first use. (dc-jiaqa)
             if let Some(name) = &named
-                && !styles.cell_styles.iter().any(|style| style.name.to_lowercase() == name.to_lowercase())
+                && !styles.cell_styles.iter().any(|style| style.is_named(name))
             {
                 let edits = crate::prepare_cell_style(session.host(), range.areas(), name).map_err(|_| no_such_style())?;
                 return Ok(SessionCommand::Edit { edits });
@@ -245,7 +245,7 @@ impl WorkbookAutomation {
                 (Some(name), _) => styles
                     .cell_styles
                     .iter()
-                    .position(|s| s.name.to_lowercase() == name.to_lowercase())
+                    .position(|s| s.is_named(name))
                     .ok_or_else(no_such_style)?,
                 (None, Some((handle, from))) if from == workbook => {
                     self.resolve_style_pos(styles, handle)?
@@ -431,7 +431,7 @@ impl WorkbookAutomation {
                 }
             };
             let table = session.host().styles();
-            if !table.cell_styles.iter().any(|style| style.name.to_lowercase() == name.to_lowercase())
+            if !table.cell_styles.iter().any(|style| style.is_named(&name))
                 && calc_doc::cell_styles::unused_cell_styles(table).any(|unused| unused.eq_ignore_ascii_case(&name))
             {
                 let mut table = (**table).clone();
@@ -451,7 +451,7 @@ impl WorkbookAutomation {
                 ));
             };
             let styles = session.host().styles();
-            let pos = styles.cell_styles.iter().position(|s| s.name.to_lowercase() == name)
+            let pos = styles.cell_styles.iter().position(|s| s.is_named(&name))
                 .ok_or_else(|| AutoError::excel(9, "Subscript out of range"))?;
             let index = self.style_handle(styles, pos)?;
             Ok(AutoValue::Object(object(

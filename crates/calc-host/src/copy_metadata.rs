@@ -819,8 +819,8 @@ pub(crate) fn append(
         append_links(host, source, shape, to, cut, transpose, edits)?;
     }
     for (sheet, mut rules) in cf {
-        if rules.len() > 1024 {
-            return Err(refusal("This paste would exceed 1,024 conditional rules"));
+        if rules.len() > crate::command::MOST_RULES {
+            return Err(refusal("This paste would exceed 65,536 conditional rules"));
         }
         if sheet == to.sheet() && rules != host.model().definitions().conditional_rules(sheet) {
             rules.sort_by_key(|r| r.priority);
@@ -834,8 +834,8 @@ pub(crate) fn append(
     }
     if dv_on {
         for (sheet, rules) in dv {
-            if rules.len() > 4096 {
-                return Err(refusal("This paste would exceed 4,096 validation rules"));
+            if rules.len() > crate::command::MOST_RULES {
+                return Err(refusal("This paste would exceed 65,536 validation rules"));
             }
             if rules != host.model().definitions().validations(sheet) {
                 edits.push(CellEdit::Validations { sheet, rules });

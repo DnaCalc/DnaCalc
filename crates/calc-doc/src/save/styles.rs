@@ -826,7 +826,7 @@ pub(super) fn rewrite(
                 continue;
             }
             let mut n = Node::new(&collection.prefix(), "cellStyle");
-            n.attr("name", Some(style.name.clone()));
+            n.attr("name", Some(style.local_name.as_ref().unwrap_or(&style.name).clone()));
             n.attr("xfId", Some(style.xf_id.to_string()));
             n.attr("builtinId", style.builtin_id.map(|b| b.to_string()));
             if style.custom_builtin {

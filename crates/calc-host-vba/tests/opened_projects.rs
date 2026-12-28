@@ -7021,6 +7021,133 @@ End Function
     }
 }
 
+/// Numbers where a Boolean is wanted and the other way round, the font of a text box and a subtotal as the macro recorder
+/// writes them, and more rules than 1,024 (dc-3zb90).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn dc_3zb90_recorded_subtotals_and_fonts_and_booleans_as_numbers() {
+    use calc_host_vba::{Outcome, ProcedureResult};
+    const CODE: &str = r#"
+Option Explicit
+Public Function Answers() As String
+    Dim I As Long
+    Range("A1:C1").Value = Array("kind", "first", "second")
+    For I = 2 To 5
+        Cells(I, 1).Value = "k" & I \ 4: Cells(I, 2).Value = I: Cells(I, 3).Value = 10 * I
+    Next
+    Range("A2").Select
+    Selection.Subtotal GroupBy:=1, Function:=xlSum, TotalList:=Array(2, 3), Replace:=True, PageBreaks:=False, SummaryBelowData:=True
+    Answers = Range("B4").Formula & "," & Range("C8").Value
+    ActiveSheet.Shapes.AddTextbox(1, 200, 10, 100, 40).Select
+    Selection.Characters.Text = "note"
+    With Selection.Characters(Start:=1, Length:=4).Font
+        .Name = "Arial"
+        .FontStyle = "Bold"
+        .Size = 10
+        .Strikethrough = False
+        .Superscript = False
+        .Subscript = False
+        .OutlineFont = False
+        .Shadow = False
+        .Underline = xlUnderlineStyleNone
+        .ColorIndex = 3
+    End With
+    Answers = Answers & "|" & Selection.Font.ColorIndex & "," & Selection.Font.Color & "," & Selection.Font.Shadow
+    ActiveSheet.Protect DrawingObjects:=1, Contents:=1, Scenarios:=0
+    Answers = Answers & "|" & ActiveSheet.ProtectContents & ActiveSheet.ProtectScenarios
+    ActiveSheet.Unprotect
+    With Range("H1").FormatConditions.Add(xlCellValue, xlGreater, "1")
+        .Interior.ColorIndex = 6
+    End With
+    For I = 0 To 10
+        Range("H1").Resize(2 ^ I).Copy
+        Range("H1").Offset(2 ^ I).PasteSpecial xlPasteFormats, SkipBlanks:=0
+    Next
+    Answers = Answers & "|" & Range("H2048").FormatConditions.Count
+End Function
+"#;
+    let grant = calc_host_vba::ProjectGrant::trust_all("recorded", calc_macro_security::VbaPolicy::Guarded);
+    let file = calc_doc::source_vba_package_for_sheets(
+        &["First"],
+        &[calc_doc::SourceModule { name: "Sheet1", kind: calc_doc::SourceModuleKind::Worksheet, source: CODE }],
+    )
+    .unwrap();
+    let mut session = opened(&file, "Recorded.xlsm");
+    let runtime = calc_host::automation::HostRuntime::new();
+    let placement = calc_host_vba::Placement::new_book_in(&runtime).with_context(calc_vba::LoadContext::default());
+    let project = calc_host_vba::open_file_project(&placement, &grant, &mut session, "Recorded.xlsm", 5_000_000, None).unwrap().unwrap();
+    match project.run_procedure(&mut session, "Sheet1.Answers", &[]).outcome {
+        Outcome::Success(ProcedureResult::Text(text)) => {
+            assert_eq!(text, "=SUBTOTAL(9,B2:B3),140|3,255,False|TrueFalse|1");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Built-in cell styles go by their English names in a file of another Excel, and by the file's own. Page breaks are added
+/// as the macro recorder writes it (dc-3zb90).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn dc_3zb90_built_in_styles_of_a_german_file_and_recorded_page_breaks() {
+    use calc_host_vba::{Outcome, ProcedureResult};
+    use support::d1::{part_text, replace_part};
+    const CODE: &str = r#"
+Option Explicit
+Public Function Answers() As String
+    Dim Breaks As Long
+    Answers = ActiveWorkbook.Styles("Normal").Name & "," & ActiveWorkbook.Styles("Standard").Name & "," & Range("A1").Style.Name & "," & ActiveWorkbook.Styles("Prozent").Name
+    Range("A2").Style = "Percent"
+    Range("A3").Style = "Input"
+    ActiveWorkbook.Styles.Add "Mine"
+    Range("A4").Style = "Mine"
+    Answers = Answers & "|" & Range("A2").Style.Name & "," & Range("A2").NumberFormat & "," & Range("A3").Style.Name & "," & Range("A4").Style.Name
+    Range("A5").Select
+    ActiveWindow.SelectedSheets.HPageBreaks.Add Before:=ActiveCell
+    ActiveWindow.SelectedSheets.VPageBreaks.Add Before:=Range("C1")
+    Answers = Answers & "|" & ActiveSheet.HPageBreaks.Count & "," & ActiveSheet.VPageBreaks.Count
+    On Error Resume Next
+    Breaks = Worksheets.HPageBreaks.Count
+    Answers = Answers & "," & Err.Number
+End Function
+"#;
+    let grant = calc_host_vba::ProjectGrant::trust_all("german styles", calc_macro_security::VbaPolicy::Guarded);
+    let file = calc_doc::source_vba_package_for_sheets(
+        &["First"],
+        &[calc_doc::SourceModule { name: "Sheet1", kind: calc_doc::SourceModuleKind::Worksheet, source: CODE }],
+    )
+    .unwrap();
+    let styles = |file: &[u8]| part_text(file, "xl/styles.xml");
+    let german = replace_part(&file, "xl/styles.xml", {
+        let xf = r#"<xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>"#;
+        let text = styles(&file).replace(
+            &format!(r#"<cellStyleXfs count="1">{xf}</cellStyleXfs>"#),
+            &format!(r#"<cellStyleXfs count="2">{xf}{xf}</cellStyleXfs>"#),
+        );
+        assert!(text.contains(r#"<cellStyleXfs count="2">"#), "{text}");
+        let start = text.find("<cellStyles").unwrap();
+        let end = text.find("</cellStyles>").unwrap() + "</cellStyles>".len();
+        format!(
+            "{}{}{}",
+            &text[..start],
+            r#"<cellStyles count="2"><cellStyle name="Prozent" xfId="1" builtinId="5" customBuiltin="1"/><cellStyle name="Standard" xfId="0" builtinId="0"/></cellStyles>"#,
+            &text[end..]
+        )
+    }.as_bytes());
+    let mut session = opened(&german, "Stile.xlsm");
+    let runtime = calc_host::automation::HostRuntime::new();
+    let placement = calc_host_vba::Placement::new_book_in(&runtime).with_context(calc_vba::LoadContext::default());
+    let project = calc_host_vba::open_file_project(&placement, &grant, &mut session, "Stile.xlsm", 1_000_000, None).unwrap().unwrap();
+    let text = match project.run_procedure(&mut session, "Sheet1.Answers", &[]).outcome {
+        Outcome::Success(ProcedureResult::Text(text)) => text,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(text, "Normal,Normal,Normal,Percent|Percent,General,Input,Mine|1,1,450");
+    let mut saved = Vec::new();
+    session.save(&calc_host::SavePolicy::default(), &mut saved).unwrap();
+    let text = styles(&saved);
+    assert!(text.contains(r#"name="Standard""#) && text.contains(r#"name="Prozent""#) && text.contains(r#"name="Input""#), "{text}");
+}
+
 /// Code gives controls another place, size and font, and hides and shows them: in the file they are so too, in
 /// each of its places (dc-etcxb).
 #[cfg(not(target_arch = "wasm32"))]

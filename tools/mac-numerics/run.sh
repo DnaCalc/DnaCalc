@@ -87,7 +87,9 @@ tests)
     skipped=(-- --skip soft87::hardware --skip excel_numeric::x87::tests --skip software_x87_arithmetic_matches_the_x87_hardware
       --skip chains_on_the_hardware_backend_equal_the_x87_assembly --skip software_chains_against_the_hardware
       --skip gamma_seed_agrees_on_hardware_and_software_x87 --skip extended_bands_equal_on_the_software_x87
-      --skip hybrid_backends_give_the_soft_backends_bits)
+      --skip hybrid_backends_give_the_soft_backends_bits
+      # These hold our copies of Windows' C runtime against the machine's own, which is another one on ARM.
+      --skip equal_the_windows_runtime --skip equals_the_windows_runtime)
   fi
   cargo test -p calc-value -p calc-func --profile fuzz --no-fail-fast ${arguments[@]+"${arguments[@]}"} ${skipped[@]+"${skipped[@]}"} 2>&1 | tee "$out/tests.txt"
   ;;

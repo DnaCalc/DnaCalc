@@ -737,6 +737,17 @@ impl EngineState {
         })
     }
     pub(crate) fn publish_result(&mut self, node: NodeId, at: CellKey, result: FormulaResult) {
+        // A reader kept because the value is the same still read how it came about, which may be otherwise now.
+        let origin = |result: &FormulaResult| {
+            result.stamp().map(|stamp| {
+                let reads = &stamp.reads;
+                (reads.uses_boundary_cache, reads.uses_imported_cache, reads.legacy_boundary)
+            })
+        };
+        let calculated = |before: &&FormulaResult| matches!(before, FormulaResult::Calculated { .. });
+        if self.results.of(node).filter(calculated).is_some_and(|before| origin(before) != origin(&result)) {
+            self.certificate_context = None;
+        }
         let array = self.cached_arrays.remove(at);
         let group = self.result_group(node, at);
         let watch = result.stamp().is_some_and(|stamp| {
@@ -1952,9 +1963,7 @@ impl EngineState {
     pub fn hold_deleted(&mut self, held: &DeletedResults) {
         for (at, result) in &held.results {
             if let Some(node) = self.node_at(*at) {
-                self.results.publish(node, *at, result.clone(), None);
-                // Like any held value it is read by a formula entered later.
-                self.entered.remove(&node);
+                self.show_held(node, *at, result.clone());
                 // What a formula entered here since then filled goes with it.
                 if let Some(spill) = self.spills.remove(*at) {
                     self.released_spills.insert(*at, spill);
@@ -1972,8 +1981,7 @@ impl EngineState {
                 }
             }
         }
-        // Who reads a spill's cells reads its formula now: the readers kept from before no longer hold (dc-v3ikr.52).
-        self.spill_epoch += 1;
+        self.spills_changed();
     }
 
     /// Shows what `held` shows where `to` says its cells went, in the formula cells there that show nothing: cells cut or
@@ -2010,7 +2018,19 @@ impl EngineState {
         let Some(node) = self.node_at(at) else {
             return false;
         };
-        self.results.publish(node, at, result.without_stamp(), None);
+        self.show_held(node, at, result.without_stamp());
+        // The cells an array here filled are no part of the value shown now. Left, a circular reference would keep
+        // them, and a save would find values beside a formula that fills one cell (dc-v3ikr.47).
+        if let Some(spill) = self.spills.remove(at) {
+            self.released_spills.insert(at, spill);
+            self.spills_changed();
+        }
+        self.cached_arrays.remove(at);
+        true
+    }
+
+    fn show_held(&mut self, node: NodeId, at: CellKey, result: FormulaResult) {
+        self.results.publish(node, at, result, None);
         // A clean formula shows a value it did not calculate from here on, so it and its readers are due again.
         if self.pending.insert(node) {
             self.contract.invalidate([node]);
@@ -2019,14 +2039,13 @@ impl EngineState {
         }
         // The shown value is a held cache like any other: a formula entered later reads it (dc-7fpkr).
         self.entered.remove(&node);
-        // The cells an array here filled are no part of the value shown now. Left, a circular reference would keep
-        // them, and a save would find values beside a formula that fills one cell (dc-v3ikr.47).
-        if let Some(spill) = self.spills.remove(at) {
-            self.released_spills.insert(at, spill);
-            self.spill_epoch += 1;
-        }
-        self.cached_arrays.remove(at);
-        true
+    }
+
+    /// Spills were placed or taken away beside a calculation. Who reads a spill's cells reads its formula now: the
+    /// readers kept from before no longer hold (dc-v3ikr.52), and the results of those readers are looked at again.
+    fn spills_changed(&mut self) {
+        self.spill_epoch += 1;
+        self.certificate_context = None;
     }
 
     /// [`EngineState::hold_result`] with a value no calculation gave.
@@ -2055,8 +2074,7 @@ impl EngineState {
         if index.meeting(spill.area()).is_empty() {
             index.insert(spill);
         }
-        // The readers of its cells are its anchor's readers now: those kept from before no longer hold (dc-v3ikr.52).
-        self.spill_epoch += 1;
+        self.spills_changed();
     }
 
     /// Rebase a package extension while retaining unchanged live holdings as stale displays.

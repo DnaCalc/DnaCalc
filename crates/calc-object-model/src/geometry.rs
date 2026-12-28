@@ -70,6 +70,13 @@ pub fn boolean(value: &AutoValue) -> Result<bool, AutoError> {
         _ => Err(type_mismatch()),
     }
 }
+/// An optional Boolean argument: `default` when it is left out, otherwise as [`boolean`] reads it (`Close 0`).
+pub fn flag(value: &AutoValue, default: bool) -> Result<bool, AutoError> {
+    match value {
+        AutoValue::Missing | AutoValue::Empty => Ok(default),
+        value => boolean(value),
+    }
+}
 /// Return the Automation `DISP_E_TYPEMISMATCH` status.
 pub fn type_mismatch() -> AutoError {
     AutoError::Status(0x8002_0005u32 as i32)
@@ -325,13 +332,15 @@ pub fn text_number(text: &str) -> Option<f64> {
 }
 
 /// A bounded grid integer. A half goes to the even number, as in Excel: `Range("B2:D9")(2.5)` is the second cell.
+/// `True` is -1, as Automation converts it: the macro recorder writes `SummaryBelowData:=True` for an enum.
 pub fn integer(value: &AutoValue) -> Result<i64, AutoError> {
     let n = match value {
         AutoValue::I2(v) => f64::from(*v),
         AutoValue::I4(v) => f64::from(*v),
         AutoValue::R4(v) => f64::from(*v),
         AutoValue::R8(v) => *v,
-        AutoValue::Empty => 0.,
+        AutoValue::Empty | AutoValue::Bool(false) => 0.,
+        AutoValue::Bool(true) => -1.,
         AutoValue::Text(v) => text_number(&v.to_string_lossy()).ok_or_else(type_mismatch)?,
         _ => return Err(type_mismatch()),
     };

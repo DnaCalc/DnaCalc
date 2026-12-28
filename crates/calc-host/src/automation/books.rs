@@ -2152,8 +2152,7 @@ fn close_arguments(call: &Call<'_>) -> Result<(Option<bool>, Option<String>), Au
     }
     let flag = |index: usize| match call.arg(index) {
         AutoValue::Missing => Ok(None),
-        AutoValue::Bool(b) => Ok(Some(*b)),
-        _ => Err(AutoError::excel(
+        value => geometry::boolean(value).map(Some).map_err(|_| AutoError::excel(
             1004,
             "Workbook.Close: SaveChanges and RouteWorkbook must be Boolean",
         )),
@@ -2327,8 +2326,7 @@ fn open_options(call: &Call<'_>) -> Result<(bool, Option<String>), AutoError> {
     };
     let boolean = |index: usize, name: &str| match call.arg(index) {
         AutoValue::Missing | AutoValue::Empty => Ok(None),
-        AutoValue::Bool(b) => Ok(Some(*b)),
-        _ => Err(wrong(name)),
+        value => geometry::boolean(value).map(Some).map_err(|_| wrong(name)),
     };
     let number = |index: usize, name: &str| match call.arg(index) {
         AutoValue::Missing | AutoValue::Empty => Ok(None),
