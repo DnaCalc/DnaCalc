@@ -4167,8 +4167,9 @@ impl HostSession {
         for at in cells.into_iter().filter(|at| manual || self.host.engine.result(*at).is_none()).collect::<Vec<_>>() {
             self.host.engine.hold_value(at, calc_doc_model::value::CalcValue::number(0.0));
         }
-        // What reads the table waited for its values.
+        // What reads the table waited for its values. The tables themselves go on waiting.
         if !manual && self.host.work.is_none() {
+            self.host.engine.mark_valueless_pending();
             self.recalculate(receipt);
         }
         receipt.deltas += self.deliver_changes(DeltaCause::Committed { revision: self.host.revision() }, false);
