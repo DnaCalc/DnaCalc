@@ -105,7 +105,7 @@ fn cleared(parts: Parts) -> FormatPatch {
         patch.interior = Some(InteriorPatch { pattern: Some("none".into()), ..Default::default() });
     }
     if parts.border {
-        let none = Some(EdgeChange { line: Some(EdgeLine::None), weight: None, color: None, tint: None, drawn_only: false });
+        let none = Some(EdgeChange { line: Some(EdgeLine::None), weight: None, color: None, tint: None });
         patch.edges = Some(EdgesPatch { left: none.clone(), right: none.clone(), top: none.clone(), bottom: none, diagonal_up: None, diagonal_down: None });
     }
     patch
@@ -165,7 +165,7 @@ fn stage(area: GridArea, place: &str, look: &str, parts: Parts, ends: bool) -> R
     }
     let mut fields = look.split('/').map(|field| field.parse::<i32>().map_err(|_| format_error()));
     let mut field = || fields.next().unwrap_or_else(|| Err(format_error()));
-    let change = EdgeChange { line: Some(pick(LINES, field()?)?), weight: Some(pick(WEIGHTS, field()?)?), color: Some(indexed_color(field()?)?), tint: None, drawn_only: false };
+    let change = EdgeChange { line: Some(pick(LINES, field()?)?), weight: Some(pick(WEIGHTS, field()?)?), color: Some(indexed_color(field()?)?), tint: None };
     let edge = |place: usize| {
         let mut edges = [None, None, None, None];
         edges[place] = Some(change.clone());

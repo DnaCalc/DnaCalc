@@ -781,7 +781,7 @@ impl ResolvedArrangement {
 /// after Classic; an arrangement that names it keeps the place it gives it.
 pub const RETRO_VIEW: &str = "custom.retro";
 /// The views that came with DNA Calc and stand directly after the grid, in this order.
-const AFTER_GRID: [&str; 2] = [RETRO_VIEW, "board"];
+const AFTER_GRID: [&str; 3] = [RETRO_VIEW, "board", "what-if"];
 
 /// Resolve an arrangement against what is installed now. It never fails: what cannot be shown is reported in
 /// `issues` and keeps its place in `entries`.

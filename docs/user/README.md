@@ -39,6 +39,7 @@ in; choose another there. Every view shows the same workbook, and what you chang
 | **Board** | The rows of a list as cards in lanes, for example one lane for each status. |
 | **Notebook** | Formulas one below the other, each with its result under it, and room for text. It works with the keys of Jupyter. |
 | **Model map** | A model as blocks and wires: named cells, and which formula uses which. It can run through time and draw what happens. |
+| **What-if** | How the results of a workbook follow its inputs, and its scenarios side by side, in one picture. |
 
 **Where the buttons are.** What belongs to the workbook is in the title bar in every view: **File**, Save, Undo, Redo and the view menu. The grid
 is the exception: there **File** is the first tab of the ribbon, as in Excel. In the other views the row below has only buttons for what that view
@@ -79,6 +80,16 @@ the clock is a [small add-in](add-ins.md#models-with-a-clock-in-excel) that come
 The Model map also shows a workbook you were given. A large one starts with a block for each worksheet, and a wire where one reads another.
 Double-click a worksheet to see its formulas; a formula that was filled down a column is one block, however long the column is. The path at
 the top leads back.
+
+**What-if.** Here you see what would happen if a number were different, without changing it. The view finds the numbers that your formulas read (the
+inputs) and the formulas that nothing else reads (the results). Each result has a column with one scale from top to bottom. Each input is a row
+with a curve on that scale: the bottom of the curve is the result with a low input, the top with a high one. A wide curve means that the
+input matters, and the widest stand first. A bend means a limit, and a vertical line means that the input changes nothing at the moment.
+
+Drag a point of a curve, or the slider of an input, and all other curves follow. The worksheet stays as it is until you press **Enter in cells**. **Keep** saves
+what you tried as an Excel scenario, and the scenarios that a workbook has already stand at the top of the picture. Type a target under a
+result to see at which value each input would reach it; Excel answers this for one input at a time, with Goal Seek. Unless you type a low and a high value
+for an input, it moves by a tenth to either side. Choose **Pair** on two inputs to see both at once, as a map. **Solver** is grey because it isn't built yet.
 
 **Apps.** An App is a page that belongs to one workbook: fields to fill in and the results, for people who use the model and don't need to see
 its cells. You make one with the **App builder** in the same menu.

@@ -392,8 +392,9 @@ pub struct HostState {
     pub(crate) editor: crate::Editor,
     /// `Workbook.DisplayDrawingObjects` as set since the file was opened, saved as `showObjects`.
     pub(crate) display_objects: Option<calc_doc::DisplayObjects>,
-    /// The revision whose defined names were searched for the macro language's functions.
-    macro_names_seen: Option<AuthoredRevision>,
+    /// The definitions whose names were searched for the macro language's functions. An edit of cells
+    /// shares them from one revision to the next, so it causes no new search.
+    macro_names_seen: Option<Arc<calc_doc_model::Definitions>>,
     /// The content that is in the workbook's file (`Workbook.Saved`). `None` after `Saved = False`.
     pub(crate) saved: Option<AuthoredRevision>,
     /// The document properties set since opening.
@@ -716,10 +717,11 @@ impl HostState {
 
     /// Let the defined names call Excel's information functions, once one of them does.
     pub(crate) fn refresh_macro_functions(&mut self) {
-        if self.macros_disabled || self.macro_names_seen == Some(self.revision()) {
+        let definitions = self.model.definitions();
+        if self.macros_disabled || self.macro_names_seen.as_ref().is_some_and(|seen| Arc::ptr_eq(seen, definitions)) {
             return;
         }
-        self.macro_names_seen = Some(self.revision());
+        self.macro_names_seen = Some(Arc::clone(definitions));
         if crate::automation::information::add_macro_functions(&mut self.functions, &self.model) {
             self.engine.set_callable_bindings(&self.model, self.functions.bindings());
         }
