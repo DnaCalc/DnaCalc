@@ -2,7 +2,7 @@
 
 ## Summary
 
-The suite contains **429 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
+The suite contains **441 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
 **Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
 build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
@@ -26,11 +26,11 @@ Three of the six cases show disagreements about overlapping spills and their rea
 
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
-[Run all 429 or select a group](#run-from-the-repository-root).
+[Run all 441 or select a group](#run-from-the-repository-root).
 
 ## Where the differences stand
 
-On 28 December 2026 DNA Calc matches Excel in every one of the 429 workbooks but those under "Open" here.
+This snapshot covers the first 429 workbooks on 28 December 2026. Only the cases under "Open" differed in that run. See [further experiments](#further-experiments) for subsequent batches.
 `summary.json` holds the counts.
 
 | Repaired | Rule in Excel | Workbooks |
@@ -54,6 +54,33 @@ On 28 December 2026 DNA Calc matches Excel in every one of the 429 workbooks but
 | An old array formula that reads its own cells | Its elements are worked out one after the other, so a running total over itself is no circle. | `creator-cse-sequence*`, `creator-cse-lag-two` |
 
 ## Further experiments
+
+### Which name does an edit change?
+
+[Two prices](creator-bind-shadow/scenario.json) gives the workbook and Out sheet separate definitions of `UnitPrice`. Both engines agree until step 3, when an unqualified name edit assigns `=Grid!$A$1*3`. Excel's Grid and Out readers return 8 and 24. DNA Calc returns 24 and 11. After a further input edit and rebuild, the pairs are 6 and 18 versus 18 and 11. See the [Excel recording](creator-bind-shadow/excel.json). The difference is in which readers change, even though the formula text stays the same. This observation is specific to the runner's name edit in this workbook.
+
+All eleven controls match, including [a caller-relative running total](creator-bind-prefix/scenario.json) and [a sheet rename with the same competing definitions](creator-bind-rename-sheet/scenario.json).
+
+```text
+cargo xtask scenario --case creator-bind-shadow --out target/price-scope
+```
+
+Excel for Windows 16.0.20729.20116 and DNA Calc at `a881cec2d` were compared across 12 workbooks and 92 states. Of 537 formula readings, 513 matched and 20 differed. DNA Calc refused 4 readings. A fresh Excel session reproduced all 92 states in 12 workbooks, including every case with a difference.
+
+| Source | Workbook | Experiment | Mismatches | Refusals |
+|---|---|---|---:|---:|
+| [My Online Training Hub / Relative names](https://www.myonlinetraininghub.com/relative-named-ranges) | [creator-bind-chained](creator-bind-chained/scenario.json) | Use a relative name inside a second named calculation. Retarget the first name without rewriting its readers. | 0 | 0 |
+| [My Online Training Hub / Relative names](https://www.myonlinetraininghub.com/relative-named-ranges) | [creator-bind-column](creator-bind-column/scenario.json) | Use fixed row and relative column in a name. Copy across, fill again, then change the middle source. | 0 | 0 |
+| [My Online Training Hub / Relative names](https://www.myonlinetraininghub.com/relative-named-ranges) | [creator-bind-diagonal](creator-bind-diagonal/scenario.json) | Both coordinates are relative. Copy the reader independently down and right. Only the diagonal target changes. | 0 | 0 |
+| [My Online Training Hub / Relative names](https://www.myonlinetraininghub.com/relative-named-ranges) | [creator-bind-insert](creator-bind-insert/scenario.json) | Insert a row through the readers, copy a reader into the gap, then delete the row above it. | 0 | 0 |
+| [My Online Training Hub / Relative names](https://www.myonlinetraininghub.com/relative-named-ranges) | [creator-bind-lambda](creator-bind-lambda/scenario.json) | Pass the relative reference through a named function. Compare a direct reference to the name and one resolved inside the function. | 0 | 0 |
+| [My Online Training Hub / Relative names](https://www.myonlinetraininghub.com/relative-named-ranges) | [creator-bind-manual](creator-bind-manual/scenario.json) | Replace a relative name by an absolute one and restore it in manual mode. Calculate one reader before its neighbours. | 0 | 0 |
+| [My Online Training Hub / Relative names](https://www.myonlinetraininghub.com/relative-named-ranges) | [creator-bind-offset](creator-bind-offset/scenario.json) | The named reference is one row below the caller. Compare copied readers with their explicit addresses. | 0 | 0 |
+| [My Online Training Hub / Relative names](https://www.myonlinetraininghub.com/relative-named-ranges) | [creator-bind-prefix](creator-bind-prefix/scenario.json) | Keep the first endpoint fixed and vary the last row with the caller. Compare a running total and the size of the named range. | 0 | 0 |
+| [Ablebits / Scope of a name](https://www.ablebits.com/office-addins-blog/excel-named-range/) | [creator-bind-rename-sheet](creator-bind-rename-sheet/scenario.json) | Rename a sheet whose local price hides the global name. Check the formula text in the referring sheet. | 0 | 0 |
+| [My Online Training Hub / Relative names](https://www.myonlinetraininghub.com/relative-named-ranges) | [creator-bind-row](creator-bind-row/scenario.json) | Give three readers the same formula. Edit each source row separately and observe which readers move. | 0 | 0 |
+| [Ablebits / Scope of a name](https://www.ablebits.com/office-addins-blog/excel-named-range/) | [creator-bind-shadow](creator-bind-shadow/scenario.json) | Define both a global price and a sheet-local price. Compare explicit, unqualified and indirect lookups on two sheets. | 20 | 4 |
+| [My Online Training Hub / Relative names](https://www.myonlinetraininghub.com/relative-named-ranges) | [creator-bind-spill](creator-bind-spill/scenario.json) | Compare one dynamic array using a relative name to individual formulas in three rows. Change only the anchor input. | 0 | 0 |
 
 ### Calculation model findings from 54 workbooks
 
@@ -786,13 +813,13 @@ extends the same questions to references that change shape.
 ## Run from the repository root
 
 ```powershell
-# Replay all 429 cases against saved Excel readings.
+# Replay all 441 cases against saved Excel readings.
 pwsh -File tools/excel-session/statement-cases.ps1
 
 # Replay the 129 cases from other implementations and conformance reports.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group other
 
-# Replay all 365 cases from reports, mailing lists, Gists and creator posts.
+# Replay all 377 cases from reports, mailing lists, Gists and creator posts.
 pwsh -File tools/excel-session/statement-cases.ps1 -Group deep
 
 # For one source group, choose gc, lo, gist, creator, other, cw or ms.

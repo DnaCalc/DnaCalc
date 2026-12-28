@@ -1,0 +1,50 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "creator-bind-manual",
+  "shape": [
+    "bind"
+  ],
+  "source": {
+    "author": "My Online Training Hub",
+    "url": "https://www.myonlinetraininghub.com/relative-named-ranges",
+    "section": "Relative names",
+    "statement": "A relative name resolves against the cell using it. Copying a formula can change the referenced position without changing the name."
+  },
+  "description": "Replace a relative name by an absolute one and restore it in manual mode. Calculate one reader before its neighbours.",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Grid",
+        "cells": {
+          "A1": 2,
+          "A2": 5,
+          "A3": 11,
+          "A4": 17,
+          "B1": "=InRow",
+          "B2": "=InRow",
+          "B3": "=InRow",
+          "C1": "=SUM(B1:B3)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "InRow",
+        "refers_to": "=Grid!$A1"
+      }
+    ]
+  },
+  "steps": [
+    ["calc-mode","manual"],
+    ["set","Grid!A2",15],
+    ["calculate-range","Grid!B2"],
+    ["name","InRow","=Grid!$A$1"],
+    ["calculate-range","Grid!B3"],
+    ["calculate"],
+    ["name","InRow","=Grid!$A1"],
+    ["calculate"],
+    ["calc-mode","automatic"],
+    ["calculate-full"],
+    ["calculate-rebuild"]
+  ]
+}
