@@ -9,7 +9,7 @@ various areas", and after the first design: "what would Tufte do here? [...] Let
 graphically rich." The longer study with a worked example is [a separate document](https://claude.ai/artifact/1LiD15VheYxN7N965ypW7k); this file
 keeps what the product needs of it.
 
-Built so far: sections 3 to 6, in `apps/dna-view-whatif`. Designed and not built: sections 7 and 8.
+Built so far: sections 3 to 7, in `apps/dna-view-whatif`. Designed and not built: section 8 and what section 7 leaves for later.
 
 ## 1. One frame for every field
 
@@ -23,7 +23,7 @@ RAND's researchers sort a question about the future into four groups, XLRM ([Lem
 | Relationships | the model | all other formulas |
 
 You may choose the best price. You may not choose the best demand. Excel's dialogs call both "changing cells", which invites the mistake.
-Until the ranges of section 7 are built, the view has only *inputs*, and says nothing of who decides them.
+The view calls both *inputs*. One that the world decides gets a range (section 7), and a case that sets it decides it.
 
 Five questions follow, whatever the field:
 
@@ -37,7 +37,7 @@ Five questions follow, whatever the field:
 
 They are one act: some inputs get other values, and some results are read. That is a data table with any number of inputs, and it is the only
 thing the view asks of the engine (section 6). And they are one chain. A person finds a good answer, tests how fragile it is, and looks again.
-Hence one picture for the first three questions and not a dialog for each.
+Hence one model beneath, and two ways to look at it: a table that is laid out by the five questions, and a picture (section 3).
 
 ### Warnings from the literature that shape the view
 
@@ -85,7 +85,28 @@ tornado, sorted. The colours don't say good or bad: the view can't know whether 
 JMP's Prediction Profiler is the nearest relative: a trace for each factor, and lines to drag. It lays the traces side by side over the input. We
 lay the result along the shared direction, because that is what is compared.
 
-## 3. The picture
+## 3. The table and the picture
+
+After the first version Govert wrote: "I think these might be two what-if views, not one - the table view and the graphical view, and a big
+screen might show them side-by-side and a small screen as alternates." A table answers in exact numbers and in words, a picture in shapes. So
+there are two blocks, `what-if-table` and `what-if-picture`, over one state: a value typed in one moves the mark in the other. The menu
+has one view, *What-if*. It shows both from a width of about 1,100 pixels, and otherwise one of them with a switch. Either block can stand in
+a view that a person makes.
+
+### The table
+
+| Question | What stands there |
+|---|---|
+| What if we do this? | the inputs and results as rows, *Now*, each case and *You try* as columns. Values of a case can be typed over |
+| What matters? | the inputs from the widest effect down, with where each result goes |
+| What does it take? | a target for each result, and the value of each input that alone reaches it. A press tries it |
+| How sure? | between which values each result lies 8 times in 10, for each case, and the inputs that are not sure |
+| What is best? | greyed out until there is a Solver |
+
+Under each question stands its answer in a sentence, made of texts that cells show: "Price matters most: between 36.00 and 44.00 it moves Net
+present value from 79,404 to 162,348." Choosing a question brings the part of the picture that answers it into sight and quiets the rest.
+
+### The picture
 
 | Part | What stands there |
 |---|---|
@@ -116,7 +137,8 @@ Solver stands in the bar, greyed out, until it is built. It is separate work.
 |---|---|---|
 | Cases | Excel scenarios. Excel gives a scenario one worksheet and 32 cells, so a case over two sheets is two scenarios of one name, and the view joins them | Excel shows and changes them |
 | Results and inputs chosen, ranges, targets | the view's document in the workbook, tied to the cells so that they follow inserted rows | the view chooses again |
-| The values being tried, the pair on the map | the window | nothing is lost |
+| How sure an input is | the table *Uncertainty*, on a worksheet of its own | the table is ordinary cells in Excel; without it every input counts as sure |
+| The values being tried, the pair on the map, the question chosen | the window | nothing is lost |
 
 ## 5. Keys
 
@@ -141,29 +163,38 @@ view asks for the rest, and draws what it has.
 A curve begins with few points. Where it bends more than a line would, the view asks for points between. What Solver and derivatives need
 beneath this is designed in the separate Solver study.
 
-## 7. How sure: ranges and runs (not built)
+## 7. How sure: ranges and runs
 
-An input gets a low, a middle and a high value, with "8 times in 10 it is between low and high" as the meaning unless another is chosen
-(decision analysts say P10, P50, P90). Every result then becomes a spread.
+An input gets a low, a most likely and a high value. 1 time in 10 it is below the low one and 1 time in 10 above the high one, so 8 times in 10
+it lies between (decision analysts say P10, P50, P90). Every result then becomes a spread.
 
-- **The set-up is an overlay.** The ranges stand in an ordinary table on a worksheet called Uncertainty. Inputs stay plain numbers. Take the table
-  away and the model is what it was. @RISK writes its functions into the cells instead, and Crystal Ball hides the set-up; we take neither.
-- **The picture doesn't change its form.** On the same scale as the curves each result gets dots, every dot an equally likely outcome. A
-  study of bus riders found that such dots lead to better decisions than words do. A click on a dot visits that run as *You try*.
-- **Runs repeat, and all cases get the same luck.** A draw follows from the starting number, the input and the run, so differences between cases
-  come from the cases (common random numbers).
-- **Digits are honest.** An average is shown to the digit that the number of runs supports, and "if these ranges are right" stands beside a
-  chance.
-- **Inputs that move together** are asked for in words: loosely, closely, exactly. Leaving this out makes every spread too narrow.
+- **The set-up is an overlay.** The ranges stand in an ordinary table called Uncertainty, with the columns Input, Now, Low, Most likely and
+  High. *Now* is a formula to the input's cell, which is how the table knows the cell and follows it. Inputs stay plain numbers. Take the
+  table away and the model is what it was. @RISK writes its functions into the cells instead, and Crystal Ball hides the set-up; we take neither.
+- **The picture doesn't change its form.** On the same scale as the curves each case gets a band, 8 times in 10, and the state shown gets fifty
+  dots, each equally likely. A study of bus riders found that such dots lead to better decisions than words do. A press on a dot visits
+  that run as *You try*, so an odd future can be understood and not only counted.
+- **Runs repeat, and all cases get the same luck.** A draw follows from the input's name and the run, so differences between cases come from the
+  cases (common random numbers).
+- **What a case sets is decided.** An input that a case or a trial gives a value doesn't move there.
+- **300 runs a case**, three for each hundredth of every input's spread (Latin hypercube sampling), which is enough for the tenth and the ninetieth
+  part. The view counts and puts in order. It gives no average.
+- **One name, one luck.** Two rows with the same name move together. Loosely or closely comes later; until then the view says that each
+  input moves by itself, because leaving that out makes a spread too narrow without a word.
+
+The values are drawn by the engine, as the value of a formula with the function below, and each run is one state of `Trials`.
 
 ### The function for Excel
 
-For the same runs in Excel without DNA Calc there is one function in a small add-in, as with the Model map's clock, and built into DNA Calc:
+For the same runs in Excel without DNA Calc there is one function, built into DNA Calc and in a small add-in for Excel
+(`crates/calc-uncertain`, `crates/calc-uncertain-addin`):
 
     =DNACALC.UNCERTAIN("Demand", low, middle, high, run)
 
 It gives this input's value in this run, and the middle value in run 0. The same arguments always give the same answer, so it is not volatile. A
-one-input data table over the cell that holds the run is then a complete simulation out of ordinary Excel parts, as SIPmath showed. The name
+one-input data table over the cell that holds the run is then a complete simulation out of ordinary Excel parts, as SIPmath showed. A list of runs gives a list of values.
+The spread is half a normal distribution on each side of the middle, cut off at twice the distance to the low or high value, and it never
+crosses zero when the range doesn't. The name
 carries `DNACALC.` so that it can't meet a function of Excel or of another add-in, and it is the word of the clock's `DnaCalc.Clock`.
 
 ## 8. What is best (not built, separate work)
@@ -175,9 +206,9 @@ the average, the bad tenth, or the chance of a target, and the winner is checked
 ## 9. Order
 
 1. Cases, curves, targets, the map. Built.
-2. Solver, as separate work.
-3. Ranges and runs, then the add-in for Excel.
-4. Both together.
+2. The table by the five questions, ranges, runs, the function and its add-in. Built.
+3. Faster trials, when the engine keeps a prepared model (the Solver study). The view's question stays the same.
+4. Solver, as separate work, then both together.
 
 ## Sources
 

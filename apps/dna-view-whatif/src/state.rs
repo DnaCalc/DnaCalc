@@ -3,6 +3,7 @@
 //! not in it, because they are the workbook's own scenarios.
 
 use crate::ID;
+use crate::answers::Question;
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::{AnchorId, Batch, Change, Coverage, DocId, PresentationChange, SourceRef, ViewId};
 use dna_kit::{Live, Session, changes};
@@ -44,6 +45,8 @@ pub(crate) struct State {
     pub case: RwSignal<Option<String>>,
     /// Values that a person tries on top of the case.
     pub trial: RwSignal<BTreeMap<Key, f64>>,
+    /// The values of the run that was chosen last.
+    pub future: RwSignal<Vec<(Key, f64)>>,
     /// A mark is being dragged.
     pub dragging: RwSignal<bool>,
     /// All inputs, also those that move nothing much.
@@ -52,7 +55,15 @@ pub(crate) struct State {
     pub pair: RwSignal<Vec<Key>>,
     /// The name for a new case is being typed.
     pub naming: RwSignal<bool>,
+    /// The question whose answer the picture brings forward.
+    pub question: RwSignal<Option<Question>>,
+    /// The one part that the person wants to see. None is both, or the picture where only one has room.
+    pub only: RwSignal<Option<Part>>,
 }
+
+/// The two ways the view shows one what-if model.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Part { Table, Picture }
 
 impl Default for State {
     fn default() -> Self {
@@ -60,10 +71,13 @@ impl Default for State {
             setting: RwSignal::default(),
             case: RwSignal::new(None),
             trial: RwSignal::default(),
+            future: RwSignal::default(),
             dragging: RwSignal::new(false),
             every: RwSignal::new(false),
             pair: RwSignal::default(),
             naming: RwSignal::new(false),
+            question: RwSignal::new(None),
+            only: RwSignal::new(None),
         }
     }
 }

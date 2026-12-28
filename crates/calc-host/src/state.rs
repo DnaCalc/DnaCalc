@@ -641,6 +641,7 @@ impl HostState {
         if self.rtd_connector.is_some() {
             functions.register_rtd();
         }
+        crate::uncertain::register(&mut functions);
         self.functions.replace(functions);
         self.engine
             .set_callable_bindings(&self.model, self.functions.bindings());
@@ -984,6 +985,9 @@ impl HostState {
         // NOW, TODAY and a date read without a year are refused.
         let environment = host.entry_environment();
         host.engine.set_environment(Some(environment));
+        // What DNA Calc brings itself is there before anyone adds a function.
+        crate::uncertain::register(&mut host.functions);
+        host.engine.set_callable_bindings(&host.model, host.functions.bindings());
         host
     }
 

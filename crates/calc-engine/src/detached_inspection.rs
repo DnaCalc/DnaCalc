@@ -29,16 +29,16 @@ pub enum InspectionRefusal {
 /// One cell's formula, open for inspection over one snapshot of the workbook.
 pub struct FormulaInspection<'a> {
     context: DetachedEvaluationContext<'a>,
-    functions: calc_fml::CallableBindings,
+    functions: &'a calc_fml::CallableTable,
     at: CellKey,
 }
 
 impl<'a> FormulaInspection<'a> {
-    /// `functions` are the callables the workbook's formulas are bound against.
+    /// `functions` are the callables the workbook's formulas are bound against. Those that allow trials are called.
     pub fn new(
         state: &'a EngineState,
         inputs: &'a ModelRoot,
-        functions: calc_fml::CallableBindings,
+        functions: &'a calc_fml::CallableTable,
         at: CellKey,
     ) -> Result<Self, NotModeled> {
         let context =
@@ -118,7 +118,7 @@ impl<'a> FormulaInspection<'a> {
             FormulaAnchor::new(self.at),
             &catalog,
             form,
-            &self.functions,
+            &self.functions.bindings(),
         )
         .map_err(|error| InspectionRefusal::NotModeled(NotModeled::Compile(error)))?;
         let formula = DetachedFormula {
@@ -145,6 +145,7 @@ impl<'a> FormulaInspection<'a> {
                 week: week.as_mut().map(|week| week as &mut dyn calc_fml::WeekState),
                 observer: whole.then_some(&mut recorder as &mut dyn calc_fml::EvaluationObserver),
                 placed: whole,
+                functions: Some(self.functions),
                 lotus: inputs
                     .sheets()
                     .iter()

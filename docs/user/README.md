@@ -82,14 +82,26 @@ Double-click a worksheet to see its formulas; a formula that was filled down a c
 the top leads back.
 
 **What-if.** Here you see what would happen if a number were different, without changing it. The view finds the numbers that your formulas read (the
-inputs) and the formulas that nothing else reads (the results). Each result has a column with one scale from top to bottom. Each input is a row
+inputs) and the formulas that nothing else reads (the results). It shows them as a table and as a picture, beside each other in a wide window and
+otherwise one at a time. A value that you type in the table moves in the picture too, and the other way round.
+
+The table has five questions. *What if we do this?* has your cases as columns, and one more column for values to try. *What matters?* has the
+inputs in the order of their effect. *What does it take?* asks you for a target and says which value of each input would reach it. *How sure?* says how
+far each result may be off. *What is best?* is grey, because Solver isn't built yet. Under each question is the answer in a sentence.
+
+In the picture each result has a column with one scale from top to bottom. Each input is a row
 with a curve on that scale: the bottom of the curve is the result with a low input, the top with a high one. A wide curve means that the
 input matters, and the widest stand first. A bend means a limit, and a vertical line means that the input changes nothing at the moment.
 
 Drag a point of a curve, or the slider of an input, and all other curves follow. The worksheet stays as it is until you press **Enter in cells**. **Keep** saves
 what you tried as an Excel scenario, and the scenarios that a workbook has already stand at the top of the picture. Type a target under a
 result to see at which value each input would reach it; Excel answers this for one input at a time, with Goal Seek. Unless you type a low and a high value
-for an input, it moves by a tenth to either side. Choose **Pair** on two inputs to see both at once, as a map. **Solver** is grey because it isn't built yet.
+for an input, it moves by a tenth to either side. Choose **Pair** on two inputs to see both at once, as a map.
+
+For *How sure?*, give the inputs that you don't know for certain a low, a most likely and a high value: 1 time in 10 the input is below the low
+one, and 1 time in 10 above the high one. DNA Calc keeps them in an ordinary table on a worksheet called Uncertainty, and calculates your workbook 300
+times with other values each time. The table then says between which values a result lies 8 times in 10, and how often it reaches the target. In the
+picture each of the 50 dots is one possible future. Press one to see which inputs it comes from.
 
 **Apps.** An App is a page that belongs to one workbook: fields to fill in and the results, for people who use the model and don't need to see
 its cells. You make one with the **App builder** in the same menu.

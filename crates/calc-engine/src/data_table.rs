@@ -273,6 +273,7 @@ pub(crate) fn evaluate_cell(
     at: CellKey,
     sets: &AffectedSets,
     round: &dyn Fn(CellKey, CalcValue) -> Result<CalcValue, NotModeled>,
+    functions: Option<&calc_fml::CallableTable>,
     observe: Option<(&Calculation, &mut dyn ReadObserver)>,
 ) -> TableOutcome {
     let Some((formula, pairs)) = table.what_if(at) else {
@@ -316,6 +317,7 @@ pub(crate) fn evaluate_cell(
         external: &external,
         observe: RefCell::new(observe),
         draws: false,
+        functions,
     };
     // Excel sets the input cells for one table cell after the other, and works the next row or column value
     // out while those of the cell before still stand: with 10 in A1 and `=A1+1` beside each of three rows,
@@ -421,6 +423,7 @@ pub(crate) fn value_with(
         external: &external,
         observe: RefCell::default(),
         draws: false,
+        functions: None,
     };
     let value = what_if.value(node);
     if uncomputed.get().is_some() { Ok(None) } else { value.map(Some) }
@@ -459,6 +462,7 @@ pub struct Trials<'a> {
     view: RecalcView<'a>,
     mode: &'a NumericMode,
     precision_as_displayed: bool,
+    functions: Option<calc_fml::CallableTable>,
     sets: AffectedSets,
     /// For the changed cells of a state, the formulas a substitution can't tell the value of.
     behind: RefCell<Vec<(Vec<CellKey>, Arc<Behind>)>>,
@@ -472,7 +476,13 @@ impl<'a> Trials<'a> {
         mode: &'a NumericMode,
         precision_as_displayed: bool,
     ) -> Self {
-        Self { state, inputs, view, mode, precision_as_displayed, sets: AffectedSets::default(), behind: RefCell::default() }
+        Self { state, inputs, view, mode, precision_as_displayed, functions: None, sets: AffectedSets::default(), behind: RefCell::default() }
+    }
+
+    /// With the workbook's user functions, so that those which allow trials are called.
+    pub fn with_functions(mut self, functions: &calc_fml::CallableTable) -> Self {
+        self.functions = Some(functions.clone());
+        self
     }
 
     /// The values of `results` with the cells of `changed` set to these values. An input that stays as it is is left
@@ -499,6 +509,7 @@ impl<'a> Trials<'a> {
             external: &external,
             observe: RefCell::default(),
             draws: true,
+            functions: self.functions.as_ref(),
         };
         results.iter().map(|&at| {
             if let Some(node) = self.state.node_at(at).filter(|_| !what_if.overrides.contains_key(&at)) {
@@ -607,6 +618,8 @@ struct WhatIf<'a> {
     observe: RefCell<Option<TableObserver<'a>>>,
     /// Random functions draw the numbers their cell's calculation drew. A data table refuses them.
     draws: bool,
+    /// The user functions of the workbook. Those that allow trials are called.
+    functions: Option<&'a calc_fml::CallableTable>,
 }
 
 /// The caller's observer, shown the evaluation of the data table's formula node `formula` under
@@ -814,6 +827,9 @@ impl WhatIf<'_> {
             }
             // Draws of its own for each table cell await P04/P15: there a random kernel remains a typed refusal.
             let mut random = self.draws.then(|| crate::random::drawn_for(self.state, instance.anchor().cell()));
+            if let Some(functions) = self.functions.filter(|functions| instance.plan().calls_for_trials(functions)) {
+                services = services.with_functions(functions);
+            }
             if let Some(random) = random.as_mut() {
                 services = services.with_random(random);
             }

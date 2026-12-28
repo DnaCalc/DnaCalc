@@ -9782,6 +9782,7 @@ fn evaluate_unstamped(
                 formula,
                 shared.table_sets,
                 &|at, value| shared.round_cell_result(at, value),
+                functions,
                 Some((&calculation, &mut *observer)),
             );
             if local.kept_read.get() {

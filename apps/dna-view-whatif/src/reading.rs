@@ -3,7 +3,9 @@
 
 use crate::asking::{self, Ask, BUDGET, Told, Values, number};
 use crate::model::{self, Curve, Input, Scale, Shown};
+use crate::ranges::{self, Ranges};
 use crate::state::State;
+use crate::sure::{self, Runs, Sure};
 use calc_skin::grid::{Key, Sheet};
 use calc_skin::{Driver, RawValue, SourceRef, query};
 use dna_kit::{Live, Session};
@@ -77,6 +79,8 @@ pub(crate) struct Line {
     pub name: Option<String>,
     /// The inputs it changes, as each shows its value.
     pub changes: Vec<(String, String)>,
+    /// What each cell of `Drawn::cells` shows.
+    pub cells: Vec<Shown>,
     pub results: Vec<Shown>,
 }
 
@@ -92,6 +96,8 @@ pub(crate) struct Field {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Drawn {
     pub about: Arc<About>,
+    /// The inputs of the picture, and the other cells that a case or a trial changes.
+    pub cells: Vec<Called>,
     pub now: Line,
     pub cases: Vec<Line>,
     /// The state that the curves go through, when it is not the worksheet or a case as saved.
@@ -105,6 +111,8 @@ pub(crate) struct Drawn {
     /// For each input, a curve for each result.
     pub curves: Vec<Vec<Curve>>,
     pub field: Option<Field>,
+    /// How sure the results are, for these results.
+    pub sure: Option<Arc<Sure>>,
 }
 
 #[derive(Clone, Copy)]
@@ -114,6 +122,9 @@ pub(crate) struct Reading {
     pub plan: Memo<Option<Plan>>,
     pub cases: Memo<Vec<Case>>,
     pub drawn: Memo<Option<Drawn>>,
+    /// The table of inputs that are not sure.
+    pub ranges: Memo<Option<Ranges>>,
+    pub runs: Runs,
     pub refused: Memo<Option<String>>,
 }
 
@@ -130,7 +141,7 @@ pub(crate) fn address(at: Key) -> String {
     format!("{}{}", calc_skin::address::column_letters(at.3), at.2)
 }
 
-fn with_values(mut base: Values, over: impl IntoIterator<Item = (Key, RawValue)>) -> Values {
+pub(crate) fn with_values(mut base: Values, over: impl IntoIterator<Item = (Key, RawValue)>) -> Values {
     for (at, value) in over {
         match base.iter_mut().find(|(own, _)| *own == at) {
             Some((_, own)) => *own = value,
@@ -154,6 +165,7 @@ pub(crate) fn follow(session: Session, state: State) -> Reading {
             _ => before.cloned().flatten(),
         }
     });
+    let ranges = ranges::follow(session);
     // What the person chose stands before what the engine found, also when it is neither a first nor a last cell.
     let wanted = Memo::new(move |_| {
         let mut found = found.get()?;
@@ -166,6 +178,7 @@ pub(crate) fn follow(session: Session, state: State) -> Reading {
             }
         };
         add(&mut found.inputs, &setting.inputs);
+        add(&mut found.inputs, &ranges.with(|ranges| ranges.as_ref().map(|ranges| ranges.sound().map(|row| row.at).collect())));
         add(&mut found.results, &setting.results);
         Some(found)
     });
@@ -177,9 +190,11 @@ pub(crate) fn follow(session: Session, state: State) -> Reading {
     let offer = Memo::new(move |_| {
         let told = now.told.get()?;
         let shown = |at| told.shown(0, at).cloned().unwrap_or_default();
-        let ranges = state.setting.with(|setting| setting.ranges.clone());
+        // The workbook's own table says more than this view's document.
+        let mut own = state.setting.with(|setting| setting.ranges.clone());
+        ranges.with(|ranges| own.extend(ranges.iter().flat_map(|ranges| ranges.sound().map(|row| (row.at, (row.low, row.high))))));
         Some(Offer {
-            inputs: told.about.inputs.iter().filter_map(|driver| input(driver.at, self::told(driver), &shown(driver.at), ranges.get(&driver.at))).collect(),
+            inputs: told.about.inputs.iter().filter_map(|driver| input(driver.at, self::told(driver), &shown(driver.at), own.get(&driver.at))).collect(),
             results: told.about.results.iter().map(|driver| Called { at: driver.at, label: self::told(driver) }).collect(),
             named: told.about.results.iter().map(|driver| driver.name.is_some()).collect(),
             more_inputs: told.about.more_inputs,
@@ -253,7 +268,8 @@ pub(crate) fn follow(session: Session, state: State) -> Reading {
     let labels = Memo::new(move |_| offer.get().map(|offer| {
         offer.inputs.into_iter().map(|input| (input.at, input.label)).collect::<BTreeMap<_, _>>()
     }).unwrap_or_default());
-    let drawn = Memo::new(move |_| Some(draw(&*pictured.told.get()?, &labels.get())));
+    let runs = sure::follow(session, state, ranges, plan, cases);
+    let drawn = Memo::new(move |_| Some(draw(&*pictured.told.get()?, &labels.get(), runs.sure.get())));
     Effect::new(move |_| {
         let Some(drawn) = drawn.get() else { return };
         if state.dragging.get() {
@@ -286,7 +302,7 @@ pub(crate) fn follow(session: Session, state: State) -> Reading {
         }
     });
     let refused = Memo::new(move |_| now.refused.get().or_else(|| screened.refused.get()).or_else(|| pictured.refused.get()));
-    Reading { offer, plan, cases, drawn, refused }
+    Reading { offer, plan, cases, drawn, ranges, runs, refused }
 }
 
 /// What the finer values were found for.
@@ -372,8 +388,18 @@ fn cases(session: Session, offer: Memo<Option<Offer>>) -> Memo<Vec<Case>> {
     })
 }
 
-fn draw(told: &Told<About>, labels: &BTreeMap<Key, String>) -> Drawn {
+fn draw(told: &Told<About>, labels: &BTreeMap<Key, String>, sure: Option<Arc<Sure>>) -> Drawn {
     let about = &told.about;
+    // Runs of other results or cases are on their way out.
+    let sure = sure.filter(|sure| {
+        sure.about.results.iter().eq(about.results.iter().map(|result| &result.at)) && sure.about.cases == about.cases
+    });
+    let mut every_cell: Vec<Called> = about.inputs.iter().map(|input| Called { at: input.at, label: input.label.clone() }).collect();
+    for at in about.cases.iter().flat_map(|case| case.values.iter().map(|(at, _)| at)).chain(about.trial.keys()) {
+        if !every_cell.iter().any(|cell| cell.at == *at) {
+            every_cell.push(Called { at: *at, label: labels.get(at).cloned().unwrap_or_else(|| address(*at)) });
+        }
+    }
     let results = |state: usize| about.results.iter().map(|result| told.shown(state, result.at).cloned().unwrap_or_default()).collect::<Vec<_>>();
     // Only what differs from the worksheet is told of a case.
     let changes = |state: usize, cells: &[Key]| cells.iter().filter_map(|at| {
@@ -383,7 +409,10 @@ fn draw(told: &Told<About>, labels: &BTreeMap<Key, String>) -> Drawn {
         })
     }).collect::<Vec<_>>();
     let cells = |case: &Case| case.values.iter().map(|(at, _)| *at).collect::<Vec<_>>();
-    let line = |name: Option<String>, state: usize, cells: &[Key]| Line { name, changes: changes(state, cells), results: results(state) };
+    let line = |name: Option<String>, state: usize, cells: &[Key]| Line {
+        name, changes: changes(state, cells), results: results(state),
+        cells: every_cell.iter().map(|cell| told.shown(state, cell.at).cloned().unwrap_or_default()).collect(),
+    };
     let cases: Vec<_> = about.cases.iter().enumerate().map(|(at, case)| line(Some(case.name.clone()), at + 1, &cells(case))).collect();
     let base = about.cases.len() + 1;
     let trial = (!about.trial.is_empty()).then(|| {
@@ -411,8 +440,10 @@ fn draw(told: &Told<About>, labels: &BTreeMap<Key, String>) -> Drawn {
     for at in 0..about.results.len() {
         let every = || (0..=base).map(|state| told.states[state].get(told.place(about.results[at].at).unwrap_or(usize::MAX)))
             .chain(curves.iter().flat_map(|own| own[at].0.iter().map(|(_, _, shown)| Some(shown)))).flatten();
-        let scale = Scale::over(every().filter_map(|shown| shown.number).chain(about.targets[at]));
-        let text = |value: f64| every().find(|shown| shown.number == Some(value)).map_or_else(|| value.to_string(), |shown| shown.text.clone());
+        let dots: Vec<_> = sure.iter().flat_map(|sure| &sure.spreads).filter_map(|line| line.get(at)).filter(|spread| spread.moves()).flat_map(|spread| spread.dots()).collect();
+        let scale = Scale::over(every().filter_map(|shown| shown.number).chain(about.targets[at]).chain(dots.iter().map(|dot| dot.0)));
+        let text = |value: f64| every().find(|shown| shown.number == Some(value)).map(|shown| shown.text.clone())
+            .or_else(|| dots.iter().find(|dot| dot.0 == value).map(|dot| dot.1.clone())).unwrap_or_else(|| value.to_string());
         ends.push(scale.map_or_else(Default::default, |scale| (text(scale.low), text(scale.high))));
         scales.push(scale);
     }
@@ -421,7 +452,8 @@ fn draw(told: &Told<About>, labels: &BTreeMap<Key, String>) -> Drawn {
         at: about.inputs.iter().map(|input| told.shown(base, input.at).cloned().unwrap_or_default()).collect(),
         here: results(base),
         about: Arc::new(about.clone()),
-        cases,
+        cells: every_cell.clone(),
+        cases, sure,
     }
 }
 

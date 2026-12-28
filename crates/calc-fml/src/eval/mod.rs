@@ -552,6 +552,17 @@ impl CompiledPlan {
         ))
     }
 
+    /// Whether the formula calls user functions, all of which allow [`calc_func::UserFunction::allows_trials`].
+    pub fn calls_for_trials(&self, functions: &crate::CallableTable) -> bool {
+        let mut calls = self.blocks.iter().flatten().filter_map(|instruction| match instruction {
+            Instruction::UserCall { binding, .. } => Some(binding.as_ref()),
+            _ => None,
+        }).peekable();
+        calls.peek().is_some() && calls.all(|binding| {
+            binding.and_then(|binding| functions.resolve(*binding)).is_some_and(|function| function.allows_trials())
+        })
+    }
+
     /// The plan's references in the order compile met them, those in arguments a lazy function
     /// may never ask for included.
     pub fn references(&self) -> &[ReferenceOperand] {

@@ -258,6 +258,12 @@ pub(crate) fn typed(text: &str) -> Option<f64> {
     plain.parse::<f64>().ok().filter(|number| number.is_finite()).map(|number| tidy(number / part))
 }
 
+/// A number typed for a cell that shows `text`. As in Excel, 9.5 typed for a percentage is 9.5%.
+pub(crate) fn typed_for(text: &str, entry: &str) -> Option<f64> {
+    let number = typed(entry)?;
+    Some(if text.ends_with('%') && !entry.contains('%') && number.abs() >= 1.0 { tidy(number / 100.0) } else { number })
+}
+
 /// The results worth showing when the person has not chosen: those that most inputs move, the last on the sheet first
 /// among equals, because a model ends with what it is for. `moved[result]` counts the inputs that move it.
 pub(crate) fn chosen_results(moved: &[(usize, bool)], most: usize) -> Vec<usize> {

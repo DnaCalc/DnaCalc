@@ -16,7 +16,7 @@ impl HostState {
     ) -> Result<Vec<Vec<Result<CalcValue, TrialRefusal>>>, String> {
         let context = DetachedEvaluationContext::new(&self.engine, &self.model, DetachedReadPolicy::DisplayedValues)
             .map_err(|_| "The workbook changed. Try again.")?;
-        let trials = context.trials(self.precision_as_displayed());
+        let trials = context.trials(self.precision_as_displayed()).with_functions(&self.functions);
         let mut answers = Vec::new();
         for state in states {
             answers.push(trials.values(state.into_iter().collect(), results));

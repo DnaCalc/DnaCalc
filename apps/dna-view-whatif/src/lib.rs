@@ -4,14 +4,19 @@
 //! The view chooses the values to try and draws the answers. The engine works out every one of them, and the
 //! worksheet changes only when the person enters a case.
 
+mod acts;
+mod answers;
 mod asking;
 mod edits;
 mod field;
 mod model;
 mod picture;
+mod ranges;
 mod reading;
 mod start;
 mod state;
+mod sure;
+mod table;
 mod tools;
 
 use calc_skin::Selection;
@@ -20,7 +25,7 @@ use dna_kit::view::{Located, PartContext};
 use dna_kit::{Composition, Registry, Session, StripContents, ViewCommand, ViewLayout};
 use leptos::prelude::*;
 use serde_json::json;
-use state::State;
+use state::{Part, State};
 
 pub const ID: &str = "what-if";
 
@@ -33,17 +38,26 @@ const COMPOSITION: Composition = Composition {
     panel: None,
 };
 
+/// The view's block, and each of its two parts as a block of its own, for a view that a person makes. All of them
+/// show one what-if model: a value tried in one is tried in the others.
+const BLOCKS: [(&str, &str, Option<Part>); 3] = [
+    (ID, "What-if", None), ("what-if-table", "What-if table", Some(Part::Table)), ("what-if-picture", "What-if picture", Some(Part::Picture)),
+];
+
 pub fn install(registry: &mut Registry) {
-    let mut spec = BlockSpec::new(ID, "What-if", &[Region::Stage])
-        .states(&["loading", "no-model", "ready"])
-        .focus(BlockFocus::Tab)
-        .capability("write", false, "Cases can be tried and not kept")
-        .example(json!({}), json!({}));
-    spec.props_schema = props(&[("label", "string")], &[]);
-    registry.block(spec, |part| view(part).into_any());
-    registry.block_commands(ID, |scope, session| commands(scope, session, session.local()));
-    registry.block_cancel(ID, |session| cancel(session, session.local()));
-    registry.block_locate(ID, |_, selection| locate(selection));
+    for (id, title, own) in BLOCKS {
+        let mut spec = BlockSpec::new(id, title, &[Region::Stage])
+            .states(&["loading", "no-model", "ready"])
+            .focus(BlockFocus::Tab)
+            .capability("write", false, "Cases can be tried and not kept")
+            .example(json!({}), json!({}));
+        spec.props_schema = props(&[("label", "string")], &[]);
+        registry.block(spec, move |part| view(part, own).into_any());
+        registry.block_cancel(id, |session| cancel(session.local()));
+        registry.block_locate(id, |_, selection| locate(selection));
+    }
+    // One command belongs to one block. The parts have buttons for the same.
+    registry.block_commands(ID, |scope, session| commands(scope, session.local()));
     registry.compose(COMPOSITION);
 }
 
@@ -51,7 +65,7 @@ fn locate(selection: &Selection) -> Located {
     if selection.active.is_some() { Located::Within { label: "What-if".into() } } else { Located::Absent }
 }
 
-fn commands(id: &dna_kit::view::Scope, _: Session, state: State) -> Vec<ViewCommand> {
+fn commands(id: &dna_kit::view::Scope, state: State) -> Vec<ViewCommand> {
     vec![
         ViewCommand::new(id, "what-if.keep", "Keep the values you try as a case", &["K"], move |_| {
             if state.trial.with_untracked(|trial| trial.is_empty()) {
@@ -72,10 +86,7 @@ fn commands(id: &dna_kit::view::Scope, _: Session, state: State) -> Vec<ViewComm
 }
 
 /// Escape takes back the last thing first: the name being typed, the values tried, the case, the pair.
-fn cancel(session: Session, state: State) -> bool {
-    if session.view().0 != ID {
-        return false;
-    }
+fn cancel(state: State) -> bool {
     if state.naming.get_untracked() {
         state.naming.set(false);
     } else if state.trial.with_untracked(|trial| !trial.is_empty()) {
@@ -90,7 +101,11 @@ fn cancel(session: Session, state: State) -> bool {
     true
 }
 
-fn view(part: PartContext) -> impl IntoView {
+/// The width of the view, in points, from which the table and the picture stand beside each other.
+const BOTH: f64 = 830.0;
+
+/// What a block shows: both parts as there is room, or one of them.
+fn view(part: PartContext, own: Option<Part>) -> impl IntoView {
     let session = part.session;
     let state = session.local::<State>();
     state::follow(session, state);
@@ -101,17 +116,32 @@ fn view(part: PartContext) -> impl IntoView {
         // The first picture takes a moment after the workbook was read.
         reading.plan.with(Option::is_some) || before.copied().unwrap_or(false)
     });
+    let root = NodeRef::<leptos::html::Section>::new();
+    let size = dna_kit::pane_form::watched(root);
+    let room = Memo::new(move |_| size.get().0 >= BOTH);
+    let shown = Memo::new(move |_| match (own.or(state.only.get()), room.get()) {
+        (Some(part), _) => (part == Part::Table, part == Part::Picture),
+        (None, room) => (room, true),
+    });
     view! {
-        <section class="dna-whatif" data-dnacalc="what-if" aria-label=part.label tabindex="-1">
+        <section class="dna-whatif" data-dnacalc="what-if" aria-label=part.label tabindex="-1" node_ref=root>
             {move || match (nothing.get(), ready.get()) {
                 (Some(true), _) => start::page(session).into_any(),
                 (_, true) => view! {
-                    {tools::bar(session, state, reading)}
-                    {picture::page(session, state, reading)}
+                    {tools::bar(session, state, reading, own.is_none().then_some((shown, room)))}
+                    <div class="dna-whatif-parts">
+                        {move || {
+                            let (table, picture) = shown.get();
+                            view! {
+                                {table.then(|| table::page(session, state, reading, picture))}
+                                {picture.then(|| picture::page(session, state, reading))}
+                            }
+                        }}
+                    </div>
                 }.into_any(),
                 (None, _) => note("Looking for the numbers that this workbook calculates with"),
                 (Some(false), false) => view! {
-                    {tools::bar(session, state, reading)}
+                    {tools::bar(session, state, reading, None)}
                     {move || match reading.refused.get() {
                         Some(reason) => view! { <p class="dna-whatif-note" role="alert">{reason}</p> }.into_any(),
                         None if planned.get() => note("Trying values"),

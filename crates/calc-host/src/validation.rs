@@ -711,7 +711,7 @@ impl HostState {
         // them as a side effect of an entry that may be rejected.
         // The host's own routes (fetch, import, RTD) are registered in every page; only a workbook
         // that calls a registered function, or a registered add-in or VBA function, is refused.
-        if self.functions.names().next().is_some() || self.engine.has_user_calls() {
+        if self.functions.names().any(|name| name != calc_uncertain::FUNCTION) || self.engine.has_user_calls() {
             return Err(unavailable(
                 "Candidate validation with registered user functions is unavailable.",
             ));
