@@ -2528,22 +2528,22 @@ const FPTAN_TABLE_Q: [Big; 4] = [
     Big { neg: true, e: -19, m: 0xB8EA_E2DC_C1E6_436B_2000_0000_0000_0000 },
 ];
 // Shared by the split and single-chain evaluations. Their independent
-// midpoint bounds leave intervals for the final two terms of each series.
+// midpoint bounds pin the final two terms of each series at 67 bits.
 const FPTAN_SMALL_H: [Big; 6] = [
     Big { neg: false, e: -2, m: 0xFFFF_FFFF_FFFF_FFFF_C000_0000_0000_0000 },
     Big { neg: true, e: -5, m: 0xAAAA_AAAA_AAAA_A84E_E000_0000_0000_0000 },
     Big { neg: false, e: -10, m: 0xB60B_60B6_0B43_1437_4000_0000_0000_0000 },
     Big { neg: true, e: -16, m: 0xD00D_00CE_B6AB_3E59_E000_0000_0000_0000 },
-    Big { neg: false, e: -22, m: 0x93F2_75EC_3EA6_925F_E000_0000_0000_0000 },
-    Big { neg: true, e: -29, m: 0x8F49_E490_6A29_83A4_E000_0000_0000_0000 },
+    Big { neg: false, e: -22, m: 0x93F2_75EC_3EA6_9260_0000_0000_0000_0000 },
+    Big { neg: true, e: -29, m: 0x8F49_E490_6A29_835F_0000_0000_0000_0000 },
 ];
 const FPTAN_SMALL_G: [Big; 6] = [
     Big { neg: false, e: -3, m: 0xAAAA_AAAA_AAAA_AAAA_A000_0000_0000_0000 },
     Big { neg: true, e: -7, m: 0x8888_8888_8888_87C6_A000_0000_0000_0000 },
     Big { neg: false, e: -13, m: 0xD00D_00D0_0CEE_78EE_8000_0000_0000_0000 },
     Big { neg: true, e: -19, m: 0xB8EF_1D29_EA12_ADAE_0000_0000_0000_0000 },
-    Big { neg: false, e: -26, m: 0xD732_2245_DF40_A65F_8000_0000_0000_0000 },
-    Big { neg: true, e: -33, m: 0xB060_7E04_C29A_BC98_E000_0000_0000_0000 },
+    Big { neg: false, e: -26, m: 0xD732_2245_DF40_A65E_0000_0000_0000_0000 },
+    Big { neg: true, e: -33, m: 0xB060_7E04_C29A_BC9B_0000_0000_0000_0000 },
 ];
 
 /// Sine and cosine of r after reduction by pi/2. For |r| >= 1/4 the centre c
@@ -4292,6 +4292,34 @@ mod tests {
             (0x3ffa_e9e1_73ad_806e_a48d, 0x3fff_93fe_97b7_f27d_a1da, 0x173f, 0x3ffa_ca1e_54a0_b147_b23e),
         ] {
             assert_eq!(intel::ext_fpatan(&value(y), &value(x), cw), value(expected), "{y:x} {x:x}");
+        }
+    }
+
+    /// INTEL-6-60. In each pair one input distinguishes the unit
+    /// below and the other the unit above the chosen coefficient.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn intel_trig_small_last_terms() {
+        let value = |h: u128| pack_raw(false, (h >> 64) as u16, h as u64);
+        for (x, cw, expected) in [
+            // H[4]
+            (0x3ffc_fa33_4e8f_1aa6_827a, 0x173f, 0x3ffe_f865_748e_69a6_9900),
+            (0x3ffc_e71c_0d6a_bf28_5da9, 0x133f, 0x3ffe_f981_f595_73b5_8e2b),
+            // H[5]
+            (0x3ffc_e965_ab50_f07a_d441, 0x173f, 0x3ffe_f961_0990_98e7_a4fb),
+            (0x3ffc_f197_03f9_a1a5_8375, 0x173f, 0x3ffe_f8e8_845b_b2d4_35df),
+        ] {
+            assert_eq!(intel::ext_cos(&value(x), cw), value(expected), "{x:x} {cw:x}");
+        }
+        for (x, cw, expected) in [
+            // G[4]
+            (0x3ffc_f2d6_059e_cd7a_f438, 0x133f, 0x3ffc_f090_fb17_7af3_492d),
+            (0x3ffc_e7e2_0ee2_d479_353f, 0x133f, 0x3ffc_e5e8_0570_e047_2ba3),
+            // G[5]
+            (0x3ffc_f6be_8c49_9c36_b951, 0x173f, 0x3ffc_f45d_0dd2_1f6f_d040),
+            (0x3ffc_f175_3541_88ef_799c, 0x173f, 0x3ffc_ef39_fc4a_e5b4_6a7e),
+        ] {
+            assert_eq!(intel::ext_sin(&value(x), cw), value(expected), "{x:x} {cw:x}");
         }
     }
 

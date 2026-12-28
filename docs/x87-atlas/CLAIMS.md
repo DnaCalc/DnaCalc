@@ -159,7 +159,7 @@ search doubles there.
 Changes in magnitude on the 67-bit grid relative to ca15448818,
 with the first two coefficients fixed, on INTEL-6-60. The ranges
 are conditional on the earlier choices and the arithmetic in the
-model. The last two columns give the selected value in parentheses.
+model. The last two columns give the initial choice in parentheses.
 
 | Series | Index 2 | Index 3 | Index 4 | Index 5 |
 |---|---:|---:|---:|---:|
@@ -170,6 +170,26 @@ On 176 fresh crossings (7460–7467), checking all four rounding
 modes, differences fell from 9 on FPTAN, 22 on FSIN, 34 on FCOS and
 9 on FSINCOS to 0 each. `intel_trig_small_inner_sums` also guards
 an input lost in a preliminary fit.
+
+On 28 December we used the ratio of the two phase speeds to
+solve for both midpoints more closely. Approximate the ratio by
+a fraction, then step straight to the residue class where the
+second sum can round either way. Check the nearby operands after
+including curvature of the fourth power. All four initial choices
+above were off. The following are changes in magnitude from
+27ac7dcb0. Each interval contains one grid point.
+
+| Term | Lower bound | Upper bound | Change |
+|---|---:|---:|---:|
+| H[4] | +0.910 | +1.733 | +1 |
+| H[5] | −559.013 | −558.231 | −559 |
+| G[4] | −12.046 | −11.912 | −12 |
+| G[5] | +16.441 | +17.345 | +17 |
+
+The eight witnesses in `intel_trig_small_last_terms` reject both
+neighbours in every case. On 34 fresh inputs (7930–7933 and
+7940–7942), FSIN differences fell from 6 to 0 and FCOS from 7 to 0.
+FPTAN and FSINCOS agreed on these probes before and after.
 
 ### Intel table cosine crossings (2026-12-27)
 
