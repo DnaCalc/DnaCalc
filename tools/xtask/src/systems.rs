@@ -4,6 +4,8 @@
 //!
 //! - `tests --shard <i>/<n> --out <dir>` runs every test of its share of the packages and writes `tests.tsv` (one line a
 //!   test with its state) and `failures.md`. A test that fails is run once more alone; when it then passes it is `flaky`.
+//!   `--only` leaves out all other packages. A test program that writes nothing for half an hour is stopped, and what its threads
+//!   were doing is in `tests.log`.
 //! - `values --out <dir> [--only <topic>,...]` does the same work on every system and writes what came out, each cell to its last
 //!   bit: the workbook fuzzer's cases, every workbook of this repository opened, calculated and saved, the engine cases, the
 //!   oracle workbooks, the models that `tools/model-drive` drives through the C library, printed pages, and macros.
@@ -21,11 +23,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-pub const USAGE: &str = "usage: cargo xtask systems tests --shard <i>/<n> --out <dir>\n       cargo xtask systems values --out <dir> [--only <topic>,...]\n       cargo xtask systems compare <dir> --out <dir>";
+pub const USAGE: &str = "usage: cargo xtask systems tests --shard <i>/<n> [--only <package>,...] --out <dir>\n       cargo xtask systems values --out <dir> [--only <topic>,...]\n       cargo xtask systems compare <dir> --out <dir>";
 /// The system the others are compared with.
 const REFERENCE: &str = "linux-x64";
 /// More failures than this are a broken build or machine; running each alone would only cost time.
 const ALONE: usize = 40;
+/// The longest a test program is silent before it counts as stuck.
+const QUIET: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 /// Differences named in the summary, for each topic and system. All of them are in `differences.tsv`.
 const NAMED: usize = 15;
 
@@ -171,7 +175,15 @@ fn tests(args: &[String]) -> Result<bool, String> {
         .filter(|(i, n)| *i >= 1 && i <= n)
         .ok_or(USAGE)?;
     let ws = Workspace::load(&std::env::current_dir().map_err(|e| e.to_string())?)?;
-    let packages = share(&weights(&ws), count).swap_remove(index - 1);
+    let mut weights = weights(&ws);
+    if let Some(only) = option(args, "--only").filter(|only| !only.is_empty()) {
+        let only: BTreeSet<&str> = only.split(',').collect();
+        weights.retain(|name, _| only.contains(name.as_str()));
+    }
+    let packages = share(&weights, count).swap_remove(index - 1);
+    if packages.is_empty() {
+        return Err("no package of this workspace is left for this share".into());
+    }
     fs::create_dir_all(&out).map_err(|e| e.to_string())?;
     let out = std::path::absolute(&out).map_err(|e| e.to_string())?;
     println!("SYSTEMS {} tests {shard}: {packages:?}", system());
@@ -183,7 +195,7 @@ fn tests(args: &[String]) -> Result<bool, String> {
         test.args(["-p", package]);
     }
     test.args(["--", "--show-output"]);
-    let (code, text) = check::run_logged(&ws.root, &mut test, &log)?;
+    let (code, text) = check::run_watched(&ws.root, &mut test, &log, Some(QUIET))?;
     let mut states = check::states(&ws, &text);
     let mut report = String::new();
 
@@ -192,7 +204,7 @@ fn tests(args: &[String]) -> Result<bool, String> {
     for failure in &failed {
         let mut why = reason(&text, &failure.name).to_owned();
         if failed.len() <= ALONE {
-            let (code, again) = check::run_logged(&ws.root, &mut alone(failure, &packages)?, &log)?;
+            let (code, again) = check::run_watched(&ws.root, &mut alone(failure, &packages)?, &log, Some(QUIET))?;
             if code == Some(0) {
                 states.insert(failure.clone(), "flaky".into());
             } else if !reason(&again, &failure.name).is_empty() {
@@ -207,6 +219,9 @@ fn tests(args: &[String]) -> Result<bool, String> {
             states[failure],
             cut(&why, 3000)
         );
+    }
+    for line in text.lines().filter(|line| line.starts_with("STUCK ")) {
+        report += &format!("### Stuck\n\n```text\n{}\n```\n\n", cut(line, 2000));
     }
     // A test program that crashed leaves its other tests without a result, and code that doesn't compile all of them.
     let mut broken: Vec<&str> = text
