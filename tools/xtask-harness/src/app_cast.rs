@@ -1075,6 +1075,7 @@ fn stock() -> BuildResult {
             edit_as: None,
             kind: "Scroll".into(),
             caption: None,
+            description: None,
             hidden: false,
             locked: true,
             disabled: false,

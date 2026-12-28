@@ -2187,3 +2187,17 @@ fn dz2_dc_zjsg_6__chartex_data_through_excels_hidden_names_follows_the_cells() {
     );
     assert_eq!(waterfall(&book).1, change([20., -3., 4., -2., 9.]));
 }
+
+/// A value axis linked to its source writes numbers as the first cell of its series does, also when that format changes
+/// (Excel 16.0.20729, 28 December 2026: 16 000 beside cells of `#,##0`).
+#[test]
+fn dc_5rokn__a_linked_value_axis_takes_the_number_format_of_the_cells() {
+    let mut book = session();
+    let sheet = book.host().sheets()[0].id();
+    let format = |book: &HostSession| book.host().charts(sheet).0[0].linked_formats.values().cloned().collect::<Vec<_>>();
+    assert!(format(&book).is_empty());
+    let patch = calc_host::FormatPatch { number_format: Some("#,##0".into()), ..Default::default() };
+    let areas = vec![calc_host::value::GridArea::cell(at(sheet, "B2"))];
+    assert!(book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::FormatCells { areas, patch })).accepted());
+    assert_eq!(format(&book), ["#,##0"]);
+}

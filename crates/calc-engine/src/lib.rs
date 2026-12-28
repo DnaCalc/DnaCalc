@@ -162,7 +162,7 @@ pub use spill::Spill;
 pub use state::{CalculationInputVersion, DeletedResults, EngineState, FormulaNode, PrerequisiteError, Validation};
 pub use structural::{
     ReferenceRewriter, convert_defined_name_r1c1, copied_sheet_formula, copied_sheet_text, convert_formula_notation, convert_formula_reference_type, read_entry_in_r1c1,
-    move_edit, move_name, move_references, relocate_formula, relocate_formula_among, relocate_formula_transposed, formula_for_workbook, name_for_workbook,
+    move_edit, move_name, move_references, relocate_formula, relocate_formula_among, relocate_formula_sorted, relocate_formula_transposed, formula_for_workbook, name_for_workbook,
     reach_new_rows, reading_breaks, reference_sites, refers_to, relocate_formula_losslessly, shift_formula, with_own_sheet,
 };
 

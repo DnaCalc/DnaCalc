@@ -882,6 +882,7 @@ impl Drawing {
                         prints: object.prints,
                         locked: true,
                         disabled: false,
+                        description: None,
                         lock_aspect: false,
                         look: Default::default(),
                         list: Default::default(),

@@ -622,6 +622,50 @@ fn real_macro_questions() {
     assert!(failures.is_empty(), "{} wrong:\n{}", failures.len(), failures.join("\n"));
 }
 
+/// What ends the marks of copied and cut cells, and what `Range.Insert` does with them, as Excel 16.0.20729 answered on
+/// 28 December 2026 (dc-3zb90). Two copied columns repeated down whole columns are more cells than a paste writes here.
+#[test]
+fn copy_mark_questions() {
+    let code = include_str!("fixtures/real-macros-11/RealQuestions11.bas");
+    // One part at a time: all of them are more than one macro may do here.
+    let calls = ["    Ends False\n", "    Ends True\n", "    Inserts\n", "    Later\n"];
+    let (from, to) = (code.find("    For Each v In Array(\"down>").unwrap(), code.find("' What a paste takes").unwrap());
+    let inserts = |cut: &str| format!("{}End Sub\n{}", &code[..from], &code[to..]).replace("Array(False, True)", cut);
+    let parts = [
+        (calls[0], code.to_owned()), (calls[1], code.to_owned()), (calls[2], inserts("Array(False)")), (calls[2], inserts("Array(True)")),
+        (calls[2], code.replace("Array(False, True)", "Array()")), (calls[3], code.to_owned()),
+    ];
+    let ours: String = parts.iter().map(|(call, code)| {
+        let own = calls.iter().filter(|other| *other != call).fold(code.clone(), |code, other| code.replace(other, ""));
+        answers(&own, "Call AskReal11", "real-macros-11.tsv", calc_vba::Backend::Jit) + "\n"
+    }).collect();
+    let ours: Vec<_> = ours.lines().filter(|line| !line.is_empty() && !line.starts_with("version")).collect();
+    let excel: Vec<_> = include_str!("fixtures/real-macros-11/excel.tsv").lines().collect();
+    let wrong = different(&ours, &excel, include_str!("fixtures/real-macros-11/known.txt"));
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// More of what ends the marks of copied cells, sorted formulas that name a sheet, the values of a series given as text, the
+/// sides of cells by their old numbers, sheets protected twice, and a few small ones, as Excel 16.0.20729 answered on
+/// 28 December 2026 (dc-3zb90). The order of shapes, buttons and charts is not asked yet.
+#[test]
+fn marks_sorts_and_locks_questions() {
+    let code = include_str!("fixtures/real-macros-13/RealQuestions13.bas").replace("    Ordered\n", "");
+    let calls = ["    Ends\n", "    InsertsAgain\n", "    Sorted\n", "    Charted\n", "    Bordered\n", "    Locks\n", "    Others\n"];
+    // Two parts, because all of them are more than one macro may do here.
+    let ours: String = [&calls[..2], &calls[2..]].iter().map(|part| {
+        let own = calls.iter().filter(|call| !part.contains(call)).fold(code.clone(), |code, other| code.replace(other, ""));
+        answers(&own, "Call AskReal13", "real-macros-13.tsv", calc_vba::Backend::Jit) + "\n"
+    }).collect();
+    let ours: Vec<_> = ours.lines().filter(|line| !line.is_empty() && !line.starts_with("version")).collect();
+    let excel: Vec<_> = include_str!("fixtures/real-macros-13/excel.tsv").lines().collect();
+    let (first, last) = ("names\t", "saved and opened again\t");
+    let place = |label: &str| excel.iter().position(|line| line.starts_with(label)).expect("an answer");
+    let excel: Vec<_> = excel[..place(first)].iter().chain(&excel[place(last) + 1..]).copied().collect();
+    let wrong = different(&ours, &excel, include_str!("fixtures/real-macros-13/known.txt"));
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// Chart sheets: their page setup, protection and copies, and what protection leaves a macro to change of the shapes and
 /// charts of a worksheet. `known.txt` has the answers of ours that still differ. The PDF files need the application.
 #[test]

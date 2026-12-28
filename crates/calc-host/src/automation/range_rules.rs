@@ -377,6 +377,10 @@ impl WorkbookAutomation {
             return Err(geometry::bad_count());
         }
         self.edit_range(target, call, |model, session, range| {
+            // On a protected sheet never, also in open cells and with UserInterfaceOnly (Excel 16.0.20729).
+            if session.host().held_protection(range.sheet()).is_some_and(|held| held.contents) {
+                return Err(refused());
+            }
             model.guard_locked(session, range)?;
             let held = session.host().model().definitions().validations(range.sheet());
             if held.iter().any(|rule| range.areas().iter().any(|area| !stands_on(rule, area).is_empty())) {

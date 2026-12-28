@@ -1571,7 +1571,30 @@ impl WorkbookAutomation {
     pub(super) fn read_file(&self, path: &str) -> Option<Result<Vec<u8>, AutoError>> {
         self.host.workbook_files()?.read(path)
     }
+    /// `Workbooks.Add`. Without a template the workbook has as many sheets as `Application.SheetsInNewWorkbook` says.
     fn books_add(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let made = self.new_book(target, call)?;
+        let wanted = self.invoke_named(&self.application(), "SheetsInNewWorkbook", InvokeKind::Get, &[])?;
+        let (AutoValue::Object(book), AutoValue::Missing, AutoValue::I4(count @ 2..)) = (&made, call.arg(0), wanted) else {
+            return Ok(made);
+        };
+        // They are part of the new workbook, so no event tells of them.
+        let events = self.runtime().app.enable_events.replace(false);
+        let object = |target: &ObjectRef, member: &str, args: &[AutoValue]| match self.invoke_named(target, member, InvokeKind::Get, args)? {
+            AutoValue::Object(object) => Ok(object),
+            _ => Err(geometry::type_mismatch()),
+        };
+        let filled = object(book, "Worksheets", &[]).and_then(|sheets| {
+            let first = object(&sheets, "Item", &[AutoValue::I4(1)])?;
+            let after = AutoValue::Object(first.clone());
+            self.invoke_named(&sheets, "Add", InvokeKind::Method, &[AutoValue::Missing, after, AutoValue::I4(count - 1)])?;
+            self.invoke_named(&first, "Activate", InvokeKind::Method, &[])
+        });
+        self.runtime().app.enable_events.set(events);
+        filled.map(|_| made)
+    }
+
+    fn new_book(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_app_target(target, |_| {
             if call.args.len() > 1 {
                 return Err(geometry::bad_count());

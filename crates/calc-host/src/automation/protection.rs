@@ -438,7 +438,11 @@ impl WorkbookAutomation {
                     if missing {
                         return Err(protection_refusal(ProtectionRefusal::PasswordNeeded));
                     }
-                    session.protect_sheet(sheet, &protect).map_err(protection_refusal)?;
+                    match session.protect_sheet(sheet, &protect) {
+                        // With another password the sheet stays protected as it is, by its first password (Excel 16.0.20729).
+                        Err(ProtectionRefusal::WrongPassword) if call.arg(4).is_missing() => return Ok(AutoValue::Empty),
+                        protected => protected.map_err(protection_refusal)?,
+                    }
                 }
                 // Protecting a sheet that is already protected without a password leaves its protection as it is, but
                 // not where UserInterfaceOnly is said (Excel's answers in fixtures/filters-and-sheets).
