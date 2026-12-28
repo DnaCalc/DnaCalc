@@ -393,6 +393,103 @@ pub struct ReadSpan {
     /// Boundary-cache lineage associated with this dependency.
     pub boundary_caches: Vec<BoundaryReadSpan>,
 }
+/// The single cells a formula read as plain numbers, all of them settled and certified, with one set of
+/// versions for all (dc-f4ueu.9). Every version is a maximum of growing numbers, so a change of any
+/// cell advances it as it would the cell's own [`SpanVersions`]; the counts those hold for pending,
+/// uncertified, cached and refused formulas are 0 here.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct CellReads {
+    /// The cells, each once, in the order they were read.
+    pub cells: Vec<CellKey>,
+    /// Latest authored change of one of the cells.
+    pub authored: u64,
+    /// Latest pass in which one of the formulas got another value than before.
+    pub value: Option<CalcPassId>,
+    /// Latest formula requirement among the cells, satisfied.
+    pub required: u64,
+    /// How many of the cells hold formulas.
+    pub formulas: u32,
+}
+
+impl CellReads {
+    /// Adds the read of the cell `at`, whose formula and result are `found`. `false`, and then this is
+    /// not to be used, when the read needs a [`ReadSpan`].
+    pub(crate) fn add(
+        &mut self,
+        state: &EngineState,
+        progress: &Progress,
+        cut: Option<&RequirementCut>,
+        at: CellKey,
+        found: Option<(NodeId, &FormulaResult)>,
+    ) -> bool {
+        if self.cells.contains(&at) {
+            return true;
+        }
+        let area = GridArea::cell(at);
+        let alone = (state.spills.is_empty() || state.spills.meeting(area).is_empty())
+            && (state.cached_arrays.is_empty() || state.cached_arrays.meeting(area).is_empty())
+            && (progress.footprints().is_empty() || progress.footprints().meeting(area).next().is_none());
+        if !alone {
+            return false;
+        }
+        self.cells.push(at);
+        self.authored = self.authored.max(state.contract.authored(area));
+        let Some((node, result)) = found else {
+            return true;
+        };
+        let required = match cut {
+            Some(cut) => cut.get(&node).map_or(1, |requirement| requirement.required),
+            None => state.contract.requirement(node).required,
+        };
+        let Some(stamp) = result.stamp().filter(|stamp| {
+            stamp.required == required
+                && !stamp.reads.uses_boundary_cache
+                && !stamp.reads.uses_imported_cache
+                && !stamp.reads.legacy_boundary
+                && stamp.reads.observations.is_empty()
+        }) else {
+            return false;
+        };
+        self.value = self.value.max(Some(stamp.value_since));
+        self.required = self.required.max(required);
+        self.formulas += 1;
+        true
+    }
+
+    /// What reading the same cells gives now; `None` when one of them needs a [`ReadSpan`] or waits.
+    pub(crate) fn again(&self, state: &EngineState, progress: &Progress, cut: Option<&RequirementCut>) -> Option<Self> {
+        let mut now = CellReads::default();
+        for &at in &self.cells {
+            let found = match state.node_at(at) {
+                None => None,
+                Some(node) if progress.is_evaluated(node) => Some((node, progress.staged(node)?)),
+                Some(node) if progress.is_scheduled(node) => return None,
+                Some(node) => Some((node, state.results.of(node)?)),
+            };
+            if !now.add(state, progress, cut, at, found) {
+                return None;
+            }
+        }
+        Some(now)
+    }
+
+    /// Whether these are the versions the reads would have one by one: for builds with checks.
+    #[cfg(debug_assertions)]
+    pub(crate) fn as_spans(&self, state: &EngineState, progress: &Progress, cut: Option<&RequirementCut>, reader: NodeId) -> bool {
+        let spans = self.cells.iter().map(|at| walk_span(state, progress, GridArea::cell(*at), cut, Some(reader)));
+        let Some(all) = spans.reduce(SpanSummary::with) else {
+            return *self == CellReads::default();
+        };
+        let mut own = SpanVersions { authored: self.authored, value: self.value, ..SpanVersions::default() };
+        (own.required, own.satisfied, own.formulas) = (self.required, self.required, self.formulas);
+        !all.observed && all.versions == own
+    }
+
+    fn same_values(&self, earlier: &Self) -> bool {
+        (self.authored, self.value, self.formulas) == (earlier.authored, earlier.value, earlier.formulas)
+    }
+}
+
 /// Version of a workbook fact observed during evaluation.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct FactStamp {
@@ -461,8 +558,10 @@ pub struct ReadCertificate {
     pub uses_boundary_cache: bool,
     /// Whether a read depended on a value imported from the workbook.
     pub uses_imported_cache: bool,
-    /// Versioned cell and region dependencies read by the evaluation.
+    /// Versioned cell and region dependencies read by the evaluation, except those in `cells`.
     pub dependencies: Vec<ReadSpan>,
+    /// The cells read by a formula that needs nothing but their plain numbers.
+    pub cells: CellReads,
     /// Version of the calculation's semantic environment.
     pub semantic_environment: u64,
     /// Version of the formula's reference bindings.
@@ -544,6 +643,11 @@ impl std::hash::Hash for OptionalReadDetails {
     }
 }
 impl ReadCertificate {
+    /// Every cell and area the evaluation read, in no order.
+    pub fn regions(&self) -> impl Iterator<Item = GridArea> {
+        let cells = self.cells.cells.iter().map(|at| GridArea::cell(*at));
+        self.dependencies.iter().map(|read| read.region).chain(cells)
+    }
     /// Whether this proves the reading of calculated cells and nothing else, so that it stands for as
     /// long as they do ([`Progress::settled`]).
     pub(crate) fn stands_while_settled(&self) -> bool {
@@ -984,7 +1088,7 @@ pub(crate) struct ContractState {
     pub external_versions: BTreeMap<calc_fml::TopicKey, (calc_fml::RtdLease, u64)>,
     generations: NodeCut<u64>,
     requirements: RequirementCut,
-    pub demanded: BTreeSet<NodeId>,
+    pub(crate) demanded: crate::slots::NodeSet,
     /// The epoch of the latest write to each area written as one.
     writes: crate::written::Written,
     occupancy: Vec<(GridArea, u64)>,
@@ -1019,7 +1123,7 @@ impl ContractState {
             external_versions: BTreeMap::new(),
             generations: NodeCut::default(),
             requirements: RequirementCut::default(),
-            demanded: BTreeSet::new(),
+            demanded: Default::default(),
             writes: crate::written::Written::default(),
             occupancy: Vec::new(),
             facility_roots: BTreeSet::new(),
@@ -1076,7 +1180,7 @@ impl ContractState {
     pub fn retire(&mut self, node: NodeId) {
         self.generations.remove(node);
         self.requirements.remove(node);
-        self.demanded.remove(&node);
+        self.demanded.remove(node);
         self.facility_roots.remove(&node);
     }
     pub fn requirement(&self, node: NodeId) -> RequirementState {
@@ -1109,7 +1213,7 @@ impl ContractState {
             if current.required != current.satisfied {
                 self.demanded.insert(node);
             } else {
-                self.demanded.remove(&node);
+                self.demanded.remove(node);
             }
         }
     }
@@ -1156,7 +1260,7 @@ impl ContractState {
         if current.required != current.satisfied {
             self.demanded.insert(node);
         } else {
-            self.demanded.remove(&node);
+            self.demanded.remove(node);
         }
     }
 }
@@ -1857,7 +1961,17 @@ fn reads_stand_at(
         return false;
     }
     let settled = !values && progress.settled(SpanView::of(state, cut));
-    stamp.reads.dependencies.iter().all(|read| {
+    let cells = &stamp.reads.cells;
+    let cells_stand = if cells.cells.is_empty() {
+        true
+    } else if settled {
+        debug_assert_eq!(cells.again(state, progress, cut).as_ref(), Some(cells), "what {:?} read stands", stamp.locus);
+        true
+    } else {
+        let now = cells.again(state, progress, cut);
+        now.is_some_and(|now| if values { now.same_values(cells) } else { now == *cells })
+    };
+    cells_stand && stamp.reads.dependencies.iter().all(|read| {
         if settled && read.versions.pending == 0 {
             debug_assert_eq!(
                 walk_span(state, progress, read.region, cut, Some(stamp.node)).versions,

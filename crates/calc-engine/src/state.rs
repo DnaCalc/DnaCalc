@@ -1192,7 +1192,7 @@ impl EngineState {
     /// [`EngineState::needs_recalc`] for more than the formulas that call a volatile function, which a new clock alone
     /// makes pending.
     pub fn needs_recalc_beyond_volatile(&self) -> bool {
-        let required = self.pending.iter().chain(&self.contract.demanded).chain(&self.range_redemand);
+        let required = self.pending.iter().chain(self.contract.demanded.iter()).chain(&self.range_redemand);
         required.into_iter().any(|node| !self.volatile.contains(node))
     }
 
@@ -1200,7 +1200,7 @@ impl EngineState {
     /// table's cell while tables are deferred, and a reader outside a calculation's sheet or range. The cells of a
     /// circular reference and their readers do not count, which every calculation calculates again.
     pub fn formulas_wait(&self) -> bool {
-        let waiting = self.pending.iter().chain(&self.contract.demanded).chain(&self.range_redemand);
+        let waiting = self.pending.iter().chain(self.contract.demanded.iter()).chain(&self.range_redemand);
         waiting.into_iter().any(|node| !self.cycle_members.contains(node) && self.node(*node).is_some())
     }
 
@@ -1505,7 +1505,7 @@ impl EngineState {
     /// they read has changed.
     fn outdated_results(&self, inputs: &ModelRoot) -> BTreeSet<NodeId> {
         let mut nodes = self.certificates_in_doubt(inputs);
-        nodes.extend(&self.contract.demanded);
+        nodes.extend(self.contract.demanded.iter());
         self.outdated_among(inputs, nodes)
     }
 

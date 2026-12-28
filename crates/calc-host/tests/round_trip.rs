@@ -7225,9 +7225,8 @@ fn contract_vba_cached_reads_keep_their_view_and_create_no_hidden_dependency() {
         assert!(
             stamp
                 .reads
-                .dependencies
-                .iter()
-                .all(|read| !read.region.contains(at(s, "B1")))
+                .regions()
+                .all(|region| !region.contains(at(s, "B1")))
         );
         assert_eq!(stamp.reads.observations.len(), 1);
         assert_eq!(
@@ -7338,7 +7337,7 @@ fn contract_vba_vm_slices_resume_the_same_counted_cached_read_in_vm_and_jit() {
             Some(stamp.reads.invocations[0].runtime),
             stamp.reads.invocations[0].parent
         );
-        assert!(stamp.reads.dependencies.is_empty());
+        assert_eq!(stamp.reads.regions().count(), 0);
         assert_eq!(stamp.reads.observations.len(), 1);
         assert!(
             book.take_calculation_events()

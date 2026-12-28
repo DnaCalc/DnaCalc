@@ -641,6 +641,8 @@ pub(crate) struct EvalLocal {
     quantum: usize,
     facts: SharedFacts,
     read_stamps: Vec<ReadSpan>,
+    /// The reads of a formula calculated from plain numbers, in place of `read_stamps`.
+    cell_reads: Option<crate::contract::CellReads>,
     /// The reads of `read_stamps`, and how many of `value_reads` have been stamped: a formula that
     /// waits thousands of times goes on from there (dc-h25d7.6).
     stamped: Distinct<(calc_fml::ReadRequest, GridArea)>,
@@ -1336,26 +1338,7 @@ impl RecalcWork {
             ..ScopeCoverage::default()
         };
         for (_, result) in self.progress.staged_results() {
-            match result {
-                FormulaResult::Calculated { calculation, .. }
-                    if calculation.held_by_circular_rule() =>
-                {
-                    coverage.held += 1
-                }
-                FormulaResult::Calculated { .. } => {
-                    coverage.calculated += 1;
-                    if let Some(stamp) = result.stamp() {
-                        coverage.boundary_cached += usize::from(stamp.reads.uses_boundary_cache);
-                        coverage.imported_cached += usize::from(stamp.reads.uses_imported_cache);
-                    }
-                    if result.stamp().is_none_or(|stamp| {
-                        stamp.reads.legacy_boundary || stamp.reads.external_cache
-                    }) {
-                        coverage.uncertified += 1;
-                    }
-                }
-                _ => coverage.refused += 1,
-            }
+            count_covered(&mut coverage, result);
         }
         coverage
     }
@@ -1701,7 +1684,7 @@ fn begin_with_scope(
     let alone = requested_selection == EvalSelection::FormulaEntry
         && !inputs.definitions().iteration().enabled()
         && !state.tables_deferred;
-    let demanded = if alone { BTreeSet::new() } else { state.contract.demanded.clone() };
+    let demanded = if alone { Default::default() } else { state.contract.demanded.clone() };
     let mut unbound: Vec<(NodeId, CellKey, Option<&FormulaText>)> = Vec::new();
     for &node in &state.pending {
         #[cfg(feature = "growth-counts")]
@@ -1775,8 +1758,13 @@ fn begin_with_scope(
     } else {
         requested_selection
     };
+    // Everything is asked for by its requirement alone: no list of all formulas is made where their order is kept.
+    let everything = selection.forces_all() && scope == CalcScope::Workbook && !state.tables_deferred;
+    if everything {
+        state.contract.invalidate(state.by_anchor.values().copied());
+    }
     let force_roots: BTreeSet<NodeId> = match &scope {
-        _ if !selection.forces_all() => BTreeSet::new(),
+        _ if everything || !selection.forces_all() => BTreeSet::new(),
         CalcScope::Range(areas) => areas.iter().flat_map(|area| state.nodes_anchored_in(*area)).collect(),
         _ => (state.nodes())
             .filter(|node| scope.contains(node.anchor()))
@@ -1817,8 +1805,29 @@ fn begin_with_scope(
             state.pending.extend(affected);
         }
     }
+    // Where nothing but the edits is due, they reach what they reached before while no formula changed.
+    let edits_alone = !alone
+        && !everything
+        && state.published_mode.as_ref().is_none_or(|published| *published == mode)
+        && volatile_roots.is_empty()
+        && state.cycle_members.is_empty()
+        && !state.tables_deferred
+        && force_roots.is_empty();
+    let kept = edits_alone.then(|| state.readers_cache.route(state, inputs, &state.pending)).flatten().filter(|kept| {
+        kept.order.iter().filter(|node| state.contract.demanded.contains(**node)).count() == state.contract.demanded.len()
+    });
+    let kept = kept.map(|kept| (kept.ordered, kept.order.to_vec()));
+    let (known, members) = match kept {
+        None if everything => (state.readers_cache.everything(state, inputs).map(<[NodeId]>::to_vec), None),
+        Some((true, order)) => (Some(order), None),
+        Some((false, members)) => (None, Some(members)),
+        None => (None, None),
+    };
+    let from = members.is_some().then(|| state.pending.clone());
     let mut roots = match &state.published_mode {
-        _ if alone => BTreeSet::new(),
+        _ if alone || known.is_some() => BTreeSet::new(),
+        _ if everything => state.by_anchor.values().copied().collect(),
+        _ if members.is_some() => members.iter().flatten().copied().collect(),
         Some(published) if *published != mode => state.by_anchor.values().copied().collect(),
         _ => {
             let mut roots = state.pending.clone();
@@ -1873,7 +1882,8 @@ fn begin_with_scope(
     };
     let reach: ReachFilter<'_> =
         (!volatile_cone.is_empty()).then_some(&cone_reach as &dyn Fn(NodeId, NodeId) -> bool);
-    if roots.len() != state.node_count() || roots.iter().any(|node| state.node(*node).is_none()) {
+    let closed = known.is_some() || members.is_some();
+    if !closed && (roots.len() != state.node_count() || roots.iter().any(|node| state.node(*node).is_none())) {
         let areas = |node| invalidation_areas(state, inputs, node);
         roots = match reach {
             None => reached(state, inputs, &roots, &areas, None),
@@ -1888,15 +1898,14 @@ fn begin_with_scope(
         .collect();
     }
     let mut cache = std::mem::take(&mut state.readers_cache);
-    cache.validate(state, inputs, roots.len());
     let cone_reach = |node: NodeId, reader: NodeId| {
         !volatile_cone.contains(&node) || !reads_unread_only(state, inputs, node, reader)
     };
-    let scheduled = schedule(
+    let schedule_anew = |cache: &mut ReadersCache, members| schedule(
         state,
         inputs,
-        roots,
-        Some(&mut cache),
+        members,
+        Some(cache),
         &|node| published_areas(state, inputs, node),
         (!volatile_cone.is_empty()).then_some(&cone_reach as &dyn Fn(NodeId, NodeId) -> bool),
         Some(state.closure_edge_limit),
@@ -1904,6 +1913,16 @@ fn begin_with_scope(
         iteration.enabled()
             && (!matches!(&scope, CalcScope::Range(_)) || selection.enters_cycles()),
     );
+    let scheduled = match known {
+        Some(order) => Ok(Scheduled { order, cyclic: BTreeSet::new(), swept: BTreeSet::new() }),
+        None => {
+            cache.validate(state, inputs, roots.len());
+            schedule_anew(&mut cache, roots)
+        }
+    };
+    if let (Some(from), Ok(found)) = (from, &scheduled) && found.cyclic.is_empty() {
+        cache.keep_route(state, inputs, from, &found.order, true);
+    }
     state.readers_cache = cache;
     let Scheduled {
         mut order,
@@ -1912,7 +1931,7 @@ fn begin_with_scope(
     } = scheduled?;
     #[cfg(debug_assertions)]
     if alone {
-        let mut due: BTreeSet<_> = state.pending.union(&state.contract.demanded).copied().collect();
+        let mut due: BTreeSet<_> = state.pending.iter().chain(state.contract.demanded.iter()).copied().collect();
         due.retain(|node| state.node(*node).is_some());
         due.extend(&order);
         let areas = |node| published_areas(state, inputs, node);
@@ -3675,6 +3694,30 @@ pub fn publish_ready(
     )
 }
 
+/// Adds one calculated formula to what a recalculation covered.
+fn count_covered(coverage: &mut ScopeCoverage, result: &FormulaResult) {
+    match result {
+        FormulaResult::Calculated { calculation, .. }
+            if calculation.held_by_circular_rule() =>
+        {
+            coverage.held += 1
+        }
+        FormulaResult::Calculated { .. } => {
+            coverage.calculated += 1;
+            if let Some(stamp) = result.stamp() {
+                coverage.boundary_cached += usize::from(stamp.reads.uses_boundary_cache);
+                coverage.imported_cached += usize::from(stamp.reads.uses_imported_cache);
+            }
+            if result.stamp().is_none_or(|stamp| {
+                stamp.reads.legacy_boundary || stamp.reads.external_cache
+            }) {
+                coverage.uncertified += 1;
+            }
+        }
+        _ => coverage.refused += 1,
+    }
+}
+
 /// Publishes a completed recalculation: each evaluated node's staged result replaces its published
 /// one, with its spill and its dynamic prerequisites; the results and spills of formulas removed
 /// since the last publication are removed, the evaluated nodes are no longer pending, and the
@@ -3727,7 +3770,12 @@ pub fn finish(
             }
         }
     }
-    let coverage = work.coverage();
+    // The formulas are counted as they are installed: a look at each of them before would cost as much again.
+    let mut coverage = ScopeCoverage {
+        required: work.progress.scheduled() + work.range_refused.len(),
+        refused: work.range_refused.len(),
+        ..ScopeCoverage::default()
+    };
     let unit = PublicationUnitId {
         command: work.admission.command,
         sequence: work
@@ -3739,17 +3787,6 @@ pub fn finish(
     // results and their receipt, even when another destination advanced the sequence.
     state.advance_view();
     state.displayed_precision = work.uses_displayed_precision();
-    let outcome = if coverage.refused == 0 && coverage.held == 0 && coverage.uncertified == 0 {
-        CompletionOutcome::Complete
-    } else {
-        CompletionOutcome::Incomplete
-    };
-    let completion = work.completion_with(
-        coverage,
-        outcome,
-        state.result_view(),
-        Some(unit),
-    );
     // Each change is of a distinct cell: a published node's anchor, or a retired anchor whose
     // published result no live node there replaced. They are sorted by cell at the end.
     let mut changes: Vec<(CellKey, ValueChange)> = Vec::with_capacity(work.progress.scheduled());
@@ -3759,13 +3796,19 @@ pub fn finish(
     let mut spill_differences = crate::result::SpillDifferences::default();
     let mut spill_changes = Vec::new();
     let mut installed = Vec::new();
+    // Those that read blank cells: which of them are blank is proved by the arrays as they are now.
+    let mut read_blanks = Vec::new();
     let mut published = crate::slots::Slots::new(state.nodes.len(), work.progress.scheduled());
     for (node, result) in std::mem::take(&mut work.progress).into_staged() {
         #[cfg(feature = "growth-counts")]
         crate::work_count::visit(1);
+        count_covered(&mut coverage, &result);
         published.insert(node.slot(), ());
         let at = live_anchor(state, node);
         installed.push(node);
+        if result.stamp().is_some_and(|stamp| !stamp.reads.absences.is_empty()) {
+            read_blanks.push(node);
+        }
         if work.already_published(node, &result) {
             continue;
         }
@@ -3877,7 +3920,7 @@ pub fn finish(
             state.contract.record_occupancy(*area, state.spill_epoch);
         }
     }
-    for node in installed {
+    for node in read_blanks {
         if let Some(result) = state.results.of_mut(node) {
             result.rebase_occupancy(|region| state.contract.occupancy(region));
         }
@@ -3886,8 +3929,19 @@ pub fn finish(
         state
             .contract
             .invalidate(work.invalidated_outside.iter().copied());
-        state.pending.extend(work.invalidated_outside);
+        state.pending.extend(std::mem::take(&mut work.invalidated_outside));
     }
+    let outcome = if coverage.refused == 0 && coverage.held == 0 && coverage.uncertified == 0 {
+        CompletionOutcome::Complete
+    } else {
+        CompletionOutcome::Incomplete
+    };
+    let completion = work.completion_with(
+        coverage,
+        outcome,
+        state.result_view(),
+        Some(unit),
+    );
     let was_circular = state.circular_cells();
     // With iteration off, a member whose evaluation never met the cycle (`=IF(C1>5,I1+1,7)` with C1 = 1)
     // was calculated, not held: Excel does not list it (dc-y2o.1, Q20).
@@ -4775,7 +4829,8 @@ pub(crate) fn dirty_closure(
     reached(state, inputs, &roots, areas, None)
 }
 
-/// The members of a dirty closure, in ID order, without the edges between them ([`Closure`]).
+/// The members of a dirty closure, without the edges between them ([`Closure`]): in ID order as they are found,
+/// in the order of their calculation when they are kept from an earlier change.
 pub(crate) struct Reached(Vec<NodeId>);
 
 impl Reached {
@@ -4921,6 +4976,9 @@ pub(crate) fn edit_closure(
 ) -> Reached {
     let areas = |node| invalidation_areas(state, inputs, node);
     if !state.callables.any_unread_references() || state.volatile.is_empty() {
+        if let Some(kept) = state.readers_cache.route(state, inputs, &roots) {
+            return Reached(kept.order.to_vec());
+        }
         return dirty_closure(state, inputs, roots, &areas);
     }
     let volatile: BTreeSet<NodeId> = state
@@ -4938,6 +4996,18 @@ pub(crate) fn edit_closure(
         !cone.contains(&node) || !reads_unread_only(state, inputs, node, reader)
     };
     reached(state, inputs, &roots, &areas, Some(&reach))
+}
+
+/// [`edit_closure`], kept for the calculation that follows and for the next edit of the same cells.
+pub(crate) fn edit_closure_kept(state: &mut EngineState, inputs: &ModelRoot, roots: &BTreeSet<NodeId>) -> Reached {
+    let found = edit_closure(state, inputs, roots.clone());
+    let whole = !state.callables.any_unread_references() || state.volatile.is_empty();
+    if whole && !state.readers_cache.routes.iter().any(|route| route.roots == *roots) {
+        let mut cache = std::mem::take(&mut state.readers_cache);
+        cache.keep_route(state, inputs, roots.clone(), found.members(), false);
+        state.readers_cache = cache;
+    }
+    found
 }
 
 /// Whether `reader` reads `producer` only through single-cell references written alone as
@@ -5056,6 +5126,9 @@ pub(crate) struct ReadersCache {
     /// with the key unchanged, the next one of every formula has the same closure and the same
     /// order.
     full_order: Option<Vec<NodeId>>,
+    /// The closures of the last few sets of changed formulas in the order they were calculated, the latest last: a
+    /// model whose inputs are set again and again has the same ones each time. Only those without a cycle.
+    routes: Vec<Route>,
     /// The levels of `full_order` (dc-dxm), found by the first parallel recalculation of every
     /// formula that needs them, and kept with the order.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -5083,10 +5156,75 @@ impl ReadersCache {
             self.entries = crate::slots::Slots::new(state.nodes.len(), expected);
             self.groups.clear();
             self.full_order = None;
+            self.routes.clear();
             self.full_levels = std::sync::OnceLock::new();
             self.ranks.clear();
             self.key = Some(key);
         }
+    }
+
+    /// The order of all formulas, when it is kept.
+    fn everything(&self, state: &EngineState, inputs: &ModelRoot) -> Option<&[NodeId]> {
+        let kept = self.full_order.as_deref()?;
+        if self.key.as_ref() != Some(&ReadersKey::of(state, inputs)) {
+            return None;
+        }
+        #[cfg(debug_assertions)]
+        {
+            let every = state.by_anchor.values().copied().collect();
+            let areas = |node| published_areas(state, inputs, node);
+            if let Ok(fresh) = schedule(state, inputs, every, None, &areas, None, Some(state.closure_edge_limit), false) {
+                debug_assert_eq!(fresh.order, kept, "the kept order of everything stands");
+            }
+        }
+        Some(kept)
+    }
+
+    /// What changes of `roots` reach, when it is kept.
+    fn route(&self, state: &EngineState, inputs: &ModelRoot, roots: &BTreeSet<NodeId>) -> Option<&Route> {
+        let kept = self.routes.iter().find(|route| route.roots == *roots)?;
+        if self.key.as_ref() != Some(&ReadersKey::of(state, inputs)) {
+            return None;
+        }
+        #[cfg(debug_assertions)]
+        {
+            let found = reached(state, inputs, roots, &|node| invalidation_areas(state, inputs, node), None);
+            let areas = |node| published_areas(state, inputs, node);
+            let limit = Some(state.closure_edge_limit);
+            if !kept.ordered {
+                debug_assert_eq!(found.members(), &kept.order[..], "the kept closure of {roots:?} stands");
+            } else if let Ok(fresh) =
+                schedule(state, inputs, found.members().iter().copied().collect(), None, &areas, None, limit, false)
+            {
+                debug_assert_eq!(fresh.order[..], kept.order[..], "the kept order of {roots:?} stands");
+                debug_assert!(fresh.cyclic.is_empty());
+            }
+        }
+        Some(kept)
+    }
+
+    /// Keeps the closure of `roots`, unless finding it again costs next to nothing. A dynamic array may reach
+    /// further once a cell below it is empty, which the key does not say.
+    fn keep_route(&mut self, state: &EngineState, inputs: &ModelRoot, roots: BTreeSet<NodeId>, order: &[NodeId], ordered: bool) {
+        // A build with checks keeps every one, and compares each that is used.
+        const WORTH: usize = if cfg!(debug_assertions) { 1 } else { 64 };
+        if order.len() < WORTH
+            || inputs.definitions().arrays().next().is_some()
+            || self.key.as_ref() != Some(&ReadersKey::of(state, inputs))
+        {
+            return;
+        }
+        self.routes.retain(|route| route.roots != roots);
+        self.routes.push(Route { roots, order: order.into(), ordered });
+        // All of them together hold no more than twice the formulas of the workbook.
+        let mut room = 2 * state.node_count();
+        let fits = self.routes.iter().rev().take(16).take_while(|route| {
+            let fits = route.order.len() <= room;
+            room = room.saturating_sub(route.order.len());
+            fits
+        });
+        let gone = self.routes.len() - fits.count();
+        self.routes.drain(..gone);
     }
 
     /// Whether [`Self::rank`] answers: always for a closure of a good share of the nodes. For a few
@@ -5126,6 +5264,15 @@ impl ReadersCache {
     fn group(&self, group: ReadGroup) -> Option<&[NodeId]> {
         self.groups.get(&group).map(|readers| &readers[..])
     }
+}
+
+/// One closure in a [`ReadersCache`].
+#[derive(Debug)]
+struct Route {
+    roots: BTreeSet<NodeId>,
+    order: Box<[NodeId]>,
+    /// Whether `order` is the order of calculation, or that of the IDs.
+    ordered: bool,
 }
 
 /// One node's readers in a [`ReadersCache`].
@@ -8718,6 +8865,7 @@ fn evaluate_with(
         local.fact_reads.clear();
         local.value_reads.clear();
         local.read_stamps.clear();
+        local.cell_reads = None;
         local.stamped.clear();
         local.stamped_reads = 0;
         local.name_reads.clear();
@@ -8746,6 +8894,13 @@ fn evaluate_with(
     // an old operand against a newer staged value after the activation resumes.
     // Each distinct read is stamped once. A spill over its own anchor reads its area cell by cell,
     // so the reads already stamped are looked up in a set, not walked for each read (dc-mlhgn).
+    let cell_reads = local.cell_reads.take();
+    if let Some(cells) = &cell_reads {
+        crate::work_count::add(|work| work.stamp_lookups += cells.cells.len() as u64);
+        #[cfg(debug_assertions)]
+        assert!(cells.as_spans(state, shared.progress, Some(shared.requirements), node), "what {node:?} read");
+        local.value_reads.clear();
+    }
     join_reads(&mut local.value_reads, local.stamped_reads);
     let new_reads = std::mem::replace(&mut local.stamped_reads, local.value_reads.len());
     // Whether a formula read may hold an observation, which is this one's too. What an earlier slice or
@@ -8797,6 +8952,71 @@ fn evaluate_with(
     }
     let at = live_anchor(state, node);
     let required = shared.requirements.get(&node).map_or(1, |r| r.required);
+    let reads = match cell_reads {
+        // Nothing but plain numbers went into it: no other evidence can be there.
+        Some(cells) if shared.linked_workbooks.is_empty() => {
+            let reads = ReadCertificate {
+                semantic_environment: state.contract.environment,
+                bindings: state.contract.bindings,
+                cells,
+                ..ReadCertificate::default()
+            };
+            #[cfg(debug_assertions)]
+            assert_eq!(
+                reads,
+                read_certificate(state, inputs, shared, local, node, observed, reads.cells.clone(), &mut done),
+                "what {at:?} read"
+            );
+            reads
+        }
+        cells => read_certificate(state, inputs, shared, local, node, observed, cells.unwrap_or_default(), &mut done),
+    };
+    let binding = state.bindings.get(&node);
+    let origin = if matches!(binding, Some(Binding::Refused(_))) {
+        StampOrigin::EngineRefusal
+    } else {
+        let (evaluation, reason) = root_evaluation(shared, node);
+        StampOrigin::Evaluated { evaluation, reason }
+    };
+    let completion = match &done.result {
+        FormulaResult::Calculated { value, .. } if value.as_error().is_some() => {
+            TargetCompletion::WorksheetError
+        }
+        FormulaResult::Calculated { .. } => TargetCompletion::Value,
+        _ => TargetCompletion::EngineRefusal,
+    };
+    let value_since = match origin {
+        StampOrigin::Evaluated { .. } => same_value_since(state, shared, node, &done),
+        StampOrigin::EngineRefusal => None,
+    };
+    done.result.set_stamp(ResultStamp {
+        made: local.facts.of(state, shared),
+        certified: None,
+        origin,
+        formula_generation: state.contract.generation(node),
+        node,
+        locus: at,
+        required,
+        value_since: value_since.unwrap_or(shared.pass),
+        reads,
+        completion,
+    });
+    Ok(Attempt::Done(done))
+}
+
+/// All that the evaluation of `node` read, from what it left in `local`: `observed` where a formula it read may hold
+/// an observation, `cells` those it read as plain numbers.
+fn read_certificate(
+    state: &EngineState,
+    inputs: &ModelRoot,
+    shared: &EvalShared<'_>,
+    local: &mut EvalLocal,
+    node: NodeId,
+    observed: bool,
+    cells: crate::contract::CellReads,
+    done: &mut Done,
+) -> ReadCertificate {
+    let at = live_anchor(state, node);
     let mut reads = ReadCertificate {
         external_cache: match &done.result {
             FormulaResult::Calculated { calculation, .. }
@@ -8912,6 +9132,7 @@ fn evaluate_with(
         debug_assert_eq!(ancestry.count(), 0, "no formula read by {at:?} holds an observation");
     }
     reads.dependencies = dependencies;
+    reads.cells = cells;
     if reads.observations.iter().any(|read| read.external_cache) {
         reads.external_cache = true;
         match &mut done.result {
@@ -9027,13 +9248,6 @@ fn evaluate_with(
             blanks: Vec::new(),
         });
     }
-    let binding = state.bindings.get(&node);
-    let origin = if matches!(binding, Some(Binding::Refused(_))) {
-        StampOrigin::EngineRefusal
-    } else {
-        let (evaluation, reason) = root_evaluation(shared, node);
-        StampOrigin::Evaluated { evaluation, reason }
-    };
     if reads
         .udf_volatility
         .is_some_and(calc_fml::UdfVolatility::requests_volatile)
@@ -9041,30 +9255,7 @@ fn evaluate_with(
     {
         reads.volatile_inputs = Some(shared.volatile_inputs);
     }
-    let completion = match &done.result {
-        FormulaResult::Calculated { value, .. } if value.as_error().is_some() => {
-            TargetCompletion::WorksheetError
-        }
-        FormulaResult::Calculated { .. } => TargetCompletion::Value,
-        _ => TargetCompletion::EngineRefusal,
-    };
-    let value_since = match origin {
-        StampOrigin::Evaluated { .. } => same_value_since(state, shared, node, &done),
-        StampOrigin::EngineRefusal => None,
-    };
-    done.result.set_stamp(ResultStamp {
-        made: local.facts.of(state, shared),
-        certified: None,
-        origin,
-        formula_generation: state.contract.generation(node),
-        node,
-        locus: at,
-        required,
-        value_since: value_since.unwrap_or(shared.pass),
-        reads,
-        completion,
-    });
-    Ok(Attempt::Done(done))
+    reads
 }
 
 /// Whether results may be kept in this recalculation at all: one of the whole workbook that
@@ -9214,6 +9405,12 @@ fn unchanged(
     };
     let (_, _, stamp) = earlier_result(state, shared, node)?;
     // Most often the first formula read has another value: seen without a look at anything else.
+    if let Some(read) = stamp.reads.cells.cells.first()
+        && let Some(result) = state.node_at(*read).and_then(|read| shared.progress.staged(read))
+        && result.stamp().is_some_and(|now| Some(now.value_since) > stamp.reads.cells.value)
+    {
+        return None;
+    }
     if let Some(read) = stamp.reads.dependencies.first()
         && read.region.first() == read.region.last()
         && let Some(result) = state.node_at(read.region.first()).and_then(|read| shared.progress.staged(read))
@@ -9245,6 +9442,7 @@ fn unchanged(
         return pending_read(state, shared, node, stamp).map(|on| Attempt::Waits { on, cell: live_anchor(state, on) });
     }
     let mut stamp = stamp.clone();
+    stamp.reads.cells = stamp.reads.cells.again(state, shared.progress, Some(shared.requirements))?;
     for read in &mut stamp.reads.dependencies {
         read.versions = shared_span_versions_at(
             state,
@@ -9418,7 +9616,12 @@ fn evaluate_unstamped(
     }
     // A build with checks evaluates it as any other formula too, and compares.
     #[cfg(debug_assertions)]
-    let direct = direct.map(|value| (value, std::mem::take(&mut local.value_reads)));
+    let direct = direct.map(|value| {
+        let cells = local.cell_reads.iter().flat_map(|cells| &cells.cells);
+        let mut reads: Vec<_> = cells.map(|at| (calc_fml::ReadRequest::DEPENDENCY, GridArea::cell(*at))).collect();
+        reads.append(&mut local.value_reads);
+        (value, reads)
+    });
     let reference_view = local.references.clone();
     let rtd_connector = local.rtd_connector.clone();
     let observation_pin = local.observation.clone();
@@ -9809,7 +10012,13 @@ fn evaluate_unstamped(
         assert_eq!(outcome.as_ref(), Ok(&value), "the formula at {formula:?} over ordinary numbers");
         assert_eq!(outcome.as_ref().ok().and_then(CalcValue::as_number).map(f64::to_bits), value.as_number().map(f64::to_bits));
         assert!(outcome.as_ref().is_ok_and(CalcValue::is_plain) && dynamic.is_empty());
-        assert_eq!(local.value_reads, reads);
+        let mut distinct = Vec::new();
+        for read in &local.value_reads {
+            if !distinct.contains(read) || local.cell_reads.is_none() {
+                distinct.push(*read);
+            }
+        }
+        assert_eq!(distinct, reads);
         assert!(local.fact_reads.is_empty() && local.blank_reads.is_empty() && local.name_reads.is_empty());
     }
     let value = match outcome {
@@ -9867,6 +10076,9 @@ fn over_ordinary_numbers(
         return None;
     }
     let mut reads = std::mem::take(&mut local.value_reads);
+    // What an earlier slice read has its spans already.
+    let mut plain = reads.is_empty();
+    let mut cells = crate::contract::CellReads::default();
     let view = shared.view(state, inputs, local);
     let value = instance.over_ordinary_numbers(shared.calculation.mode(), |at| {
         // Where the evaluation that is compared with this one counts its reads, they count once.
@@ -9874,14 +10086,23 @@ fn over_ordinary_numbers(
         crate::work_count::add(|work| work.cell_reads += 1);
         #[cfg(all(feature = "growth-counts", not(debug_assertions)))]
         crate::work_count::visit(1);
-        let number = view.plain_number(at)?;
-        reads.push((calc_fml::ReadRequest::DEPENDENCY, GridArea::cell(at)));
+        let (number, found) = view.plain_number(at)?;
+        if plain && cells.add(state, shared.progress, Some(shared.requirements), at, found) {
+            return Some(number);
+        }
+        // One needs a span, so all get one.
+        let mut read = |at| reads.push((calc_fml::ReadRequest::DEPENDENCY, GridArea::cell(at)));
+        if std::mem::take(&mut plain) {
+            cells.cells.iter().filter(|earlier| **earlier != at).copied().for_each(&mut read);
+        }
+        read(at);
         Some(number)
     });
     if value.is_none() {
         reads.clear();
     }
     local.value_reads = reads;
+    local.cell_reads = (plain && value.is_some()).then_some(cells);
     value
 }
 

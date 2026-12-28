@@ -1542,13 +1542,13 @@ impl<'a> RecalcView<'a> {
         }
     }
 
-    /// The number the cell `at` holds, written there or calculated, when it is there to be read and
+    /// The number the cell `at` holds, written there or calculated by the formula given with it, when it is there to be read and
     /// reading it does nothing else; `None` for any other cell, which [`WorkbookReader`] reads. Not
     /// asked in an iterating sweep, for refused ranges or beside a pivot table.
-    pub(crate) fn plain_number(&self, at: CellKey) -> Option<f64> {
+    pub(crate) fn plain_number(&self, at: CellKey) -> Option<(f64, Option<(NodeId, &'a FormulaResult)>)> {
         let Some(node) = self.state.node_at(at) else {
             return match self.inputs.cell(at)? {
-                CellInput::Number(number) => Some(number.get()),
+                CellInput::Number(number) => Some((number.get(), None)),
                 _ => None,
             };
         };
@@ -1562,7 +1562,8 @@ impl<'a> RecalcView<'a> {
             NodeStanding::Published(result) => result?,
         };
         let (value, calculation) = result.calculated()?;
-        value.as_number().filter(|_| value.is_plain() && !calculation.reads_external_links())
+        let number = value.as_number().filter(|_| value.is_plain() && !calculation.reads_external_links())?;
+        Some((number, Some((node, result))))
     }
 
     /// [`RecalcView::standing_at`] for a reader of the extent of `node`'s result. A formula of the

@@ -875,7 +875,12 @@ pub fn prepare_edit<'s, 'r>(
     if everything {
         roots.extend(state.nodes().map(|n| n.id()));
     }
-    let members = crate::recalc::edit_closure(state, inputs, roots.clone()).members().to_vec();
+    let members = if everything {
+        crate::recalc::edit_closure(state, inputs, roots.clone())
+    } else {
+        crate::recalc::edit_closure_kept(state, inputs, &roots)
+    };
+    let members = members.members().to_vec();
     let reached = if everything { reached } else { members.clone() };
     let (mut invalidated, downstream): (Vec<_>, Vec<_>) =
         members.into_iter().partition(|node| roots.contains(node));
