@@ -74,6 +74,17 @@ pub trait CellReader {
         visit: &mut dyn FnMut(CellKey, &CalcValue) -> ControlFlow<()>,
     ) -> Result<(), Unreadable>;
 
+    /// [`CellReader::read_area`] for a caller that can do without cells the reader can't give yet: refused,
+    /// it leaves no mark that the formula waits for them. The caller then reads the cells it needs by
+    /// themselves. The default is the ordinary read.
+    fn read_ready_area(
+        &mut self,
+        area: GridArea,
+        visit: &mut dyn FnMut(CellKey, &CalcValue) -> ControlFlow<()>,
+    ) -> Result<(), Unreadable> {
+        self.read_area(area, visit)
+    }
+
     /// Where the exact search for `key` ends in `area`, one row or one column (its position from 0,
     /// or `Some(None)` when no cell is equal), from an index of the cells earlier searches of the
     /// same area read ([`crate::LineIndex`]). `None`: the reader keeps none or cannot answer from
@@ -117,7 +128,7 @@ pub trait CellReader {
     }
 
     /// What SUBTOTAL and AGGREGATE leave out of `area`: the cells holding a SUBTOTAL or
-    /// AGGREGATE formula, and the rows that are hidden or filtered out. An explicit `None` when
+    /// AGGREGATE formula (one that a defined name computes is counted), and the rows that are hidden or filtered out. An explicit `None` when
     /// the reader cannot say; those functions then refuse a reference argument as not modelled
     /// rather than count cells Excel would leave out.
     fn subtotal_exclusions(&mut self, area: GridArea) -> Option<SubtotalExclusions>;
@@ -160,7 +171,7 @@ pub struct RunningSum {
 /// The cells of an area that SUBTOTAL and AGGREGATE leave out, as a [`CellReader`] reports them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SubtotalExclusions {
-    /// The cells whose formula is a SUBTOTAL or AGGREGATE call.
+    /// The cells whose formula calls SUBTOTAL or AGGREGATE itself, not through a defined name.
     pub nested_subtotals: Vec<CellKey>,
     /// The rows hidden by hand (SUBTOTAL's function numbers 101 to 111 leave them out).
     pub hidden_rows: Vec<u32>,

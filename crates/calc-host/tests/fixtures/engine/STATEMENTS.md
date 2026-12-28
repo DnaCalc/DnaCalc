@@ -4,6 +4,9 @@
 
 The suite contains **429 source-linked workbooks**. See [further experiments](#further-experiments) for the latest findings.
 
+**Most differences found below are repaired.** The sections keep what each round found, with the DNA Calc
+build it ran on. [Where the differences stand](#where-the-differences-stand) says what is repaired and what is open.
+
 The [48 cases on names and conditional counts](#names-and-conditional-counts)
 expose two differences. Excel includes a named subtotal in an outer total
 where DNA Calc excludes it. In a conditional count that covers its own cell,
@@ -24,6 +27,31 @@ Three of the six cases show disagreements about overlapping spills and their rea
 Both differences from the [original 64 workbooks](#williams-and-microsoft) have been fixed.
 The [15 follow-up cases](#questions-that-followed) run with the full engine corpus, outside the source groups.
 [Run all 429 or select a group](#run-from-the-repository-root).
+
+## Where the differences stand
+
+On 28 December 2026 DNA Calc matches Excel in every one of the 429 workbooks but those under "Open" here.
+`summary.json` holds the counts.
+
+| Repaired | Rule in Excel | Workbooks |
+|---|---|---|
+| Conditional functions over their own cell | The target is read only in the rows the criteria select, and a criteria range only in the rows the criteria before it leave open. A formula in a row that is left out is on no circular reference. | `other-ep-excluded-*`, `other-ep-conditional-*`, `other-ep-multi-*`, `other-ep-count-self-*`, `other-ep-criterion-self-*`, `other-ep-exclude-*` |
+| Nested subtotals | SUBTOTAL and AGGREGATE leave out a cell whose own text calls one of them, in a LAMBDA or an untaken branch too, and the cells it spills into. They count a cell that gets its subtotal from a defined name. | `creator-subtotal-*`, `creator-nest-*`, `creator-aggregate-name` |
+| Sums near zero in SCAN and REDUCE | The last addition or subtraction of a LAMBDA's body is adjusted near zero, as a formula's is. LET's result is not. | `gist-scan-*`, `gist-cancel-*` |
+| Names for a range across sheets | As an argument the name is what the range itself is, `=SUM(RegionData)` as `=SUM(North:South!B2)`. | `creator-span-*` |
+| Two table columns with one heading | The column on the right gets the number, also when the heading was typed over the left one. | `creator-header-*` |
+| Which cells hold a formula | Every cell of an old array formula and every cell that a what-if table fills does: ISFORMULA is TRUE and FORMULATEXT gives the text in braces. Of a spill only the first cell does. | `creator-detect-*`, `creator-cse-whole`, `creator-cse-row-order` |
+| What-if tables whose trial values read the input cell | A row or column value is worked out while the values of the table cell before stand: down the rows for a column input, across the columns for a row input, row by row for both. | `creator-substitute-*`, `creator-trial-trial-formula` |
+| What-if tables beside others, and Range.Calculate | While one table sets its input cells, the cells of another keep their values. Range.Calculate leaves the cells of a table as they are. | `creator-trial-*` |
+| Two spills that cross in an opened file | The second is not on a circular reference with the first. | `gc-unblock-shrink` |
+| Formula text of EDATE and EOMONTH | A range given to a function that refuses ranges is shown without `@`. | `creator-lift-edate`, `creator-lift-eomonth` |
+
+| Open | What Excel does | Workbooks |
+|---|---|---|
+| A range that holds its own formula | `=A1:C5` in B3 is a numeric 0 and does not spill. Other shapes do spill, so the rule needs more readings. | `gc-self-overlap` |
+| A reader below a spill that reads its own cells | It keeps #SPILL! after the block is cleared. | `gc-fill-crossing` |
+| Range.Calculate on part of a circular chain | With iteration on, the cell is worked out from the values that the cells outside the range hold. | `other-ic-range-*`, `other-ic-interest-partial` |
+| An old array formula that reads its own cells | Its elements are worked out one after the other, so a running total over itself is no circle. | `creator-cse-sequence*`, `creator-cse-lag-two` |
 
 ## Further experiments
 

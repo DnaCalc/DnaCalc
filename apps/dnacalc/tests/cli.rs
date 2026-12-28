@@ -1041,6 +1041,16 @@ fn text_shows_what_the_file_holds() {
     assert!(lines.iter().any(|line| line.starts_with("  ") && line.contains("Function SimpleNeg")), "{text}");
 }
 
+/// A workbook with a password on its VBA project still shows its cells.
+#[test]
+fn text_shows_the_cells_of_a_workbook_with_a_locked_project() {
+    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/locked-macros.xlsm");
+    let (_, code, text) = dnacalc(&["text", file]);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(text.lines().next(), Some("sheet Sheet1"), "{text}");
+    assert!(text.lines().any(|line| line.starts_with("macros not shown: ") && line.contains("locked")), "{text}");
+}
+
 #[test]
 fn text_gives_one_line_a_cell_and_changes_only_where_the_workbook_did() {
     let (before, after) = (temp("text-before.xlsm"), temp("text-after.xlsm"));

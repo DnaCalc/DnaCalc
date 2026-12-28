@@ -154,6 +154,7 @@ $payment = Invoke-DnaFunction PMT -rate (0.0925 / 12) -nper 240 -pv_ -250000
 2289.67
 ```
 
+In version 0.3.0 the module works on Linux only: on Windows it does not find its library. The next version repairs this.
 [PowerShell guide]({{guide}}/powershell.md)
 
 ### JavaScript {#javascript}

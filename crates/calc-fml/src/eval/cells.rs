@@ -388,20 +388,24 @@ impl<'a, 'r> ReaderCells<'a, 'r> {
     }
 }
 
-impl CellReader for ReaderCells<'_, '_> {
-    fn read_area(
+impl ReaderCells<'_, '_> {
+    /// Reads `area` for [`CellReader::read_area`], or with `lazily` for [`CellReader::read_ready_area`],
+    /// which leaves no refusal: the caller reads what it needs again.
+    fn read(
         &mut self,
         area: GridArea,
+        lazily: bool,
         visit: &mut dyn FnMut(CellKey, &CalcValue) -> ControlFlow<()>,
     ) -> Result<(), Unreadable> {
         let first = area.first();
         let last = area.last();
         let mut missing = None;
         let mut reader = self.shared.reader.borrow_mut();
-        let read = read_cells(
+        let read = read_cells_with(
             &mut **reader,
             self.shared.request,
             area,
+            lazily,
             &mut |start, run| {
                 match run {
                     CellRun::Values(values) => {
@@ -438,8 +442,28 @@ impl CellReader for ReaderCells<'_, '_> {
             },
             (Ok(()), None) => return Ok(()),
         };
-        self.shared.refusal.set(Some(refusal));
+        if !lazily {
+            self.shared.refusal.set(Some(refusal));
+        }
         Err(Unreadable)
+    }
+}
+
+impl CellReader for ReaderCells<'_, '_> {
+    fn read_area(
+        &mut self,
+        area: GridArea,
+        visit: &mut dyn FnMut(CellKey, &CalcValue) -> ControlFlow<()>,
+    ) -> Result<(), Unreadable> {
+        self.read(area, false, visit)
+    }
+
+    fn read_ready_area(
+        &mut self,
+        area: GridArea,
+        visit: &mut dyn FnMut(CellKey, &CalcValue) -> ControlFlow<()>,
+    ) -> Result<(), Unreadable> {
+        self.read(area, true, visit)
     }
 
     fn search_line(&mut self, area: GridArea, key: &calc_func::ExactKey<'_>) -> Option<Option<u64>> {

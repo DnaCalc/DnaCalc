@@ -140,6 +140,7 @@ pub use edit::{
     CommitReceipt, InputSeed, NodeChange, PrepareError, PreparedEngineChange, commit_edit,
     prepare_edit,
 };
+pub use data_table::shown_call;
 pub use external::AsyncReturns;
 pub use graph::{AxisInterval, Prerequisite, SheetSpan};
 pub use pinned::PinnedCalculation;

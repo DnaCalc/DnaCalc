@@ -4,9 +4,12 @@
 //!
 //! - `tests --shard <i>/<n> --out <dir>` runs every test of its share of the packages and writes `tests.tsv` (one line a
 //!   test with its state) and `failures.md`. A test that fails is run once more alone; when it then passes it is `flaky`.
+//! - `values --out <dir> [--only <topic>,...]` does the same work on every system and writes what came out, each cell to its last
+//!   bit: the workbook fuzzer's cases, every workbook of this repository opened, calculated and saved, the engine cases, the
+//!   oracle workbooks, the models that `tools/model-drive` drives through the C library, printed pages, and macros.
 //! - `compare <dir> --out <dir>` reads what every system left in a folder of its own below `<dir>` and says where the
-//!   systems differ: tests by state, and every `values/<topic>.tsv` (`key<TAB>value`) value by value against Linux on Intel
-//!   or AMD. It writes `summary.md` and `result.json`.
+//!   systems differ: tests by state, and every `values/<topic>.tsv` (`key<TAB>value`) and `files/<topic>/<name>` value by value and byte by byte against Linux on
+//!   Intel or AMD. It writes `summary.md` and `result.json`.
 //!
 //! Exit codes: 0 when all is well, 1 when a test failed or a value differs, 2 when the work could not be done.
 use crate::cargo::{self, Workspace};
@@ -18,7 +21,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-pub const USAGE: &str = "usage: cargo xtask systems tests --shard <i>/<n> --out <dir>\n       cargo xtask systems compare <dir> --out <dir>";
+pub const USAGE: &str = "usage: cargo xtask systems tests --shard <i>/<n> --out <dir>\n       cargo xtask systems values --out <dir> [--only <topic>,...]\n       cargo xtask systems compare <dir> --out <dir>";
 /// The system the others are compared with.
 const REFERENCE: &str = "linux-x64";
 /// More failures than this are a broken build or machine; running each alone would only cost time.
@@ -26,8 +29,16 @@ const ALONE: usize = 40;
 /// Differences named in the summary, for each topic and system. All of them are in `differences.tsv`.
 const NAMED: usize = 15;
 
+/// Names this machine where the program can't tell, such as Windows on ARM running a program for Intel.
+const NAME: &str = "DNACALC_SYSTEM";
+
 /// This machine's name in every table: `windows-x64`, `mac-arm64` and so on.
 pub fn system() -> String {
+    if let Ok(name) = std::env::var(NAME)
+        && !name.is_empty()
+    {
+        return name;
+    }
     let os = match std::env::consts::OS {
         "macos" => "mac",
         other => other,
@@ -43,6 +54,7 @@ pub fn system() -> String {
 pub fn run(args: &[String]) -> ExitCode {
     let done = match args.split_first() {
         Some((verb, rest)) if verb == "tests" => tests(rest),
+        Some((verb, rest)) if verb == "values" => values(rest),
         Some((verb, rest)) if verb == "compare" => compare(rest),
         _ => Err(USAGE.into()),
     };
@@ -216,11 +228,289 @@ fn tests(args: &[String]) -> Result<bool, String> {
     Ok(count("FAILED") == 0 && broken.is_empty())
 }
 
+/// The programs of `values`, built once, optimised and with the engine's own checks on.
+struct Programs {
+    root: PathBuf,
+    folder: PathBuf,
+    out: PathBuf,
+    broken: Vec<String>,
+}
+
+const PROFILE: &str = "fuzz";
+const PROGRAMS: [&str; 5] = ["xtask-harness", "workbook-cases", "model-drive", "calc-hosting-ffi", "dnacalc"];
+/// The fuzzer's made cases; the same number and seed on every system.
+const CASES: &str = "6000";
+/// The models' sizes: the large ones take minutes each and show nothing that the others don't.
+const SIZES: &str = "s,m";
+/// What `values` works through, each in a table or a folder of its own.
+const TOPICS: [(&str, fn(&mut Programs) -> Result<(), String>); 7] = [
+    ("fuzzer", Programs::fuzzer),
+    ("workbooks", Programs::workbooks),
+    ("engine", Programs::engine),
+    ("oracles", Programs::oracles),
+    ("models", Programs::models),
+    ("pages", Programs::pages),
+    ("macros", Programs::macros),
+];
+
+fn hash(bytes: &[u8]) -> String {
+    use std::hash::Hasher;
+    #[allow(deprecated, reason = "the hash must be the same on every machine, which this one's fixed algorithm is")]
+    let mut hasher = std::hash::SipHasher::new();
+    hasher.write(bytes);
+    format!("{:016x}", hasher.finish())
+}
+
+/// The leaves of `value` as `path<TAB>text`, without the members that say how long something took or where it lay.
+fn leaves(path: &str, value: &Value, out: &mut String) {
+    match value {
+        Value::Object(members) => {
+            for (name, value) in members {
+                let passing = name.ends_with("_s") || name.contains("time") || name.contains("path") || name == "threads";
+                if !passing {
+                    leaves(&format!("{path}/{name}"), value, out);
+                }
+            }
+        }
+        Value::Array(items) => {
+            for (index, value) in items.iter().enumerate() {
+                leaves(&format!("{path}/{index}"), value, out);
+            }
+        }
+        _ => *out += &format!("{}\t{}\n", path.replace(['\t', '\n', '\r'], " "), value.to_string().replace('\t', " ")),
+    }
+}
+
+/// The files below `dir` with one of `endings`, relative to it with `/`, in name order.
+fn below(dir: &Path, endings: &[&str]) -> Vec<String> {
+    fn walk(dir: &Path, at: &str, endings: &[&str], found: &mut Vec<String>) {
+        for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let path = if at.is_empty() { name.clone() } else { format!("{at}/{name}") };
+            if entry.path().is_dir() {
+                walk(&entry.path(), &path, endings, found);
+            } else if endings.iter().any(|ending| name.ends_with(ending)) {
+                found.push(path);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(dir, "", endings, &mut found);
+    found.sort();
+    found
+}
+
+impl Programs {
+    fn program(&self, name: &str) -> Command {
+        let mut command = Command::new(self.folder.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)));
+        command.current_dir(&self.root);
+        command
+    }
+
+    fn values(&self, topic: &str) -> PathBuf {
+        self.out.join("values").join(format!("{topic}.tsv"))
+    }
+
+    /// A folder for what only this machine needs.
+    fn work(&self, topic: &str) -> Result<PathBuf, String> {
+        let folder = self.root.join("target/systems-work").join(topic);
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+        Ok(folder)
+    }
+
+    /// Runs a program whose exit code may be one of `good`; its output goes to the job's log only when it fails.
+    fn run(&self, command: &mut Command, good: &[i32]) -> Result<String, String> {
+        let out = cargo::output(command)?;
+        let said = format!("{}{}", cargo::text(&out.stdout), cargo::text(&out.stderr));
+        if out.status.code().is_some_and(|code| good.contains(&code)) {
+            return Ok(cargo::text(&out.stdout));
+        }
+        let words = cargo::argv(command);
+        let name = Path::new(&words[0]).file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        Err(format!("{name} {} ended with {}\n{}", words[1..].join(" "), out.status, check::tail(&said, 40)))
+    }
+
+    /// The workbooks of this repository, all of them public already.
+    fn books(&self) -> Result<Vec<String>, String> {
+        let list = cargo::git(&self.root, &["ls-files", "-z", "*.xlsx", "*.xlsm", "*.xlsb", "*.xls", "*.xltx", "*.xltm", "*.xlam"])?;
+        Ok(list.split('\0').filter(|path| !path.is_empty()).map(str::to_owned).collect())
+    }
+
+    fn fuzzer(&mut self) -> Result<(), String> {
+        let cases = self.root.join("tools/workbook-cases/cases");
+        let mut command = self.program("workbook-fuzz");
+        command.arg("values").args(below(&cases, &[".json"]).iter().map(|name| cases.join(name)));
+        command.args(["--count", CASES, "--out"]).arg(self.values("fuzzer"));
+        self.run(&mut command, &[0]).map(|_| ())
+    }
+
+    fn workbooks(&mut self) -> Result<(), String> {
+        let books = self.books()?;
+        let list = self.work("workbooks")?.join("list.txt");
+        write(&list, &books.join("\n"))?;
+        let out = self.values("workbooks");
+        let begun = |text: &str| text.lines().filter(|line| line.ends_with("/begun\t-")).count();
+        let mut from = 0;
+        // A workbook that ends the process, such as by an overflowing stack, is one line of the result.
+        while from < books.len() {
+            let mut command = self.program("workbook-fuzz");
+            command.arg("books").arg(&list).args(["--from", &from.to_string(), "--out"]).arg(&out);
+            let ended = self.run(&mut command, &[0]);
+            let mut text = fs::read_to_string(&out).map_err(|e| format!("{}: {e}", out.display()))?;
+            let read = begun(&text);
+            if let Err(why) = ended {
+                if read <= from {
+                    return Err(why);
+                }
+                println!("SYSTEMS {} ended the process: {}", books[read - 1], cut(&why, 600));
+                if !text.ends_with('\n') {
+                    text.push('\n');
+                }
+                write(&out, &format!("{text}{}/ends\tthe process\n", books[read - 1]))?;
+            } else if read != books.len() {
+                return Err(format!("{read} of {} workbooks were read", books.len()));
+            }
+            from = read;
+        }
+        Ok(())
+    }
+
+    /// Every JSON file below `dir` as leaves in one table.
+    fn documents(&self, topic: &str, dir: &Path, names: &[&str]) -> Result<(), String> {
+        let mut text = String::new();
+        for name in below(dir, names) {
+            let path = dir.join(&name);
+            let document = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let document = serde_json::from_slice(&document).map_err(|e| format!("{}: {e}", path.display()))?;
+            leaves(&name, &document, &mut text);
+        }
+        if text.is_empty() {
+            return Err(format!("{topic} wrote nothing"));
+        }
+        write(&self.values(topic), &text)
+    }
+
+    fn engine(&mut self) -> Result<(), String> {
+        let work = self.work("engine")?;
+        self.run(self.program("xtask-harness").args(["scenario", "--out"]).arg(&work), &[0])?;
+        self.documents("engine", &work, &[".json"])
+    }
+
+    fn oracles(&mut self) -> Result<(), String> {
+        let work = self.work("oracles")?;
+        self.run(self.program("xtask-harness").args(["corpus", "--oracle", "--no-capture", "--out"]).arg(&work), &[0])?;
+        self.documents("oracles", &work.join("workbooks"), &["report.json"])
+    }
+
+    fn models(&mut self) -> Result<(), String> {
+        let work = self.work("models")?;
+        self.run(self.program("xtask-harness").args(["bench", "--models", "--sizes", SIZES, "--save"]).arg(&work), &[0])?;
+        // The files themselves are to be the same too.
+        let mut made = String::new();
+        for name in below(&work, &["x", "m"]) {
+            made += &format!("{name}\t{}\n", hash(&fs::read(work.join(&name)).map_err(|e| e.to_string())?));
+        }
+        write(&self.values("models"), &made)?;
+        let library = format!("{}dnacalc{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX);
+        let answers = self.out.join("files/models");
+        for route in ["lib", "model"] {
+            let out = answers.join(route);
+            fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+            self.run(
+                self.program("model-drive").arg("run").arg(&work).args(["--route", route, "--repeat", "20", "--processor", "3"])
+                    .arg("--library").arg(self.folder.join(&library)).arg("--out").arg(&out),
+                &[0],
+            )?;
+            for name in below(&out, &[".times.json"]) {
+                let _ = fs::remove_file(out.join(name));
+            }
+        }
+        Ok(())
+    }
+
+    /// Pages as pictures, of the workbooks with charts, shapes, styles and controls.
+    fn pages(&mut self) -> Result<(), String> {
+        let out = self.out.join("files/pages");
+        fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+        let mut said = String::new();
+        for book in self.books()?.iter().filter(|book| PRINTED.iter().any(|folder| book.starts_with(folder))) {
+            let name = book.replace('/', "~");
+            for ending in ["pdf", "png"] {
+                let printed = self.run(
+                    self.program("dnacalc").args(["print", book, "--dpi", "96", "--out"]).arg(out.join(format!("{name}.{ending}"))),
+                    &[0, 1],
+                );
+                if let Err(why) = printed {
+                    said += &format!("{book}/{ending}\t{}\n", check::tail(&why, 1).replace('\t', " "));
+                }
+            }
+        }
+        write(&self.values("pages"), &said)
+    }
+
+    /// Every public macro of the repository's workbooks, by the interpreter, which every system has.
+    fn macros(&mut self) -> Result<(), String> {
+        let mut text = String::new();
+        for book in self.books()?.iter().filter(|book| book.ends_with(".xlsm") && !book.contains("excel-calc-probes")) {
+            let mut command = self.program("dnacalc");
+            command.args(["run", book, "--all", "--fixtures", "--json", "--macro-level", "guarded", "--steps", "2000000"]);
+            match self.run(&mut command, &[0, 1, 2]) {
+                Ok(said) => match serde_json::from_str(&said) {
+                    Ok(document) => leaves(book, &document, &mut text),
+                    Err(_) => text += &format!("{book}\t{}\n", check::tail(&said, 1).replace('\t', " ")),
+                },
+                Err(why) => text += &format!("{book}/ends\t{}\n", check::tail(&why, 1).replace('\t', " ")),
+            }
+        }
+        write(&self.values("macros"), &text)
+    }
+}
+
+/// The folders whose workbooks `pages` prints.
+const PRINTED: [&str; 3] = ["crates/calc-doc/tests/fixtures/drawing/", "crates/calc-host/tests/fixtures/ui", "apps/dna-calc-preview/tests/fixtures/"];
+
+fn values(args: &[String]) -> Result<bool, String> {
+    let out = std::path::absolute(option(args, "--out").ok_or(USAGE)?).map_err(|e| e.to_string())?;
+    let only = option(args, "--only");
+    let only: Option<Vec<&str>> = only.as_deref().map(|text| text.split(',').collect());
+    if let Some(name) = only.iter().flatten().find(|name| TOPICS.iter().all(|topic| topic.0 != **name)) {
+        return Err(format!("{name:?} is no topic; there are {}", TOPICS.map(|topic| topic.0).join(", ")));
+    }
+    let ws = Workspace::load(&std::env::current_dir().map_err(|e| e.to_string())?)?;
+    fs::create_dir_all(out.join("values")).map_err(|e| e.to_string())?;
+    let mut build = Command::new(cargo::cargo_program());
+    build.args(["build", "--locked", "--profile", PROFILE]);
+    for package in PROGRAMS {
+        build.args(["-p", package]);
+    }
+    let (code, _) = check::run_logged(&ws.root, &mut build, &out.join("build.log"))?;
+    let mut programs = Programs { root: ws.root.clone(), folder: ws.target_dir().join(PROFILE), out: out.clone(), broken: Vec::new() };
+    if code == Some(0) {
+        for (name, topic) in TOPICS.iter().filter(|topic| only.as_ref().is_none_or(|only| only.contains(&topic.0))) {
+            let started = std::time::Instant::now();
+            let done = topic(&mut programs);
+            println!("SYSTEMS {} {name}: {} s", system(), started.elapsed().as_secs());
+            if let Err(why) = done {
+                println!("{why}");
+                programs.broken.push(format!("{name}: {}", cut(&why, 1500)));
+            }
+        }
+    } else {
+        programs.broken.push("the programs do not compile".into());
+        println!("{}", check::tail(&fs::read_to_string(out.join("build.log")).unwrap_or_default(), 100));
+    }
+    write(&out.join("system.json"), &json!({"system": system(), "broken": programs.broken}).to_string())?;
+    Ok(programs.broken.is_empty())
+}
+
 /// What one system left: its tests by name, its values by topic and key, and what broke.
 #[derive(Debug, Default)]
 struct Left {
     tests: BTreeMap<String, String>,
     values: BTreeMap<String, BTreeMap<String, String>>,
+    /// Where each file of `files/` lies, which `values` has by its hash.
+    files: BTreeMap<String, PathBuf>,
     broken: Vec<String>,
 }
 
@@ -247,8 +537,33 @@ fn read(dir: &Path) -> Result<BTreeMap<String, Left>, String> {
                 left.values.entry(name).or_default().extend(table(&path)?);
             }
         }
+        for name in below(&folder.join("files"), &[""]) {
+            let path = folder.join("files").join(&name);
+            let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let topic = name.split('/').next().unwrap_or_default();
+            left.values.entry(format!("{topic}, files")).or_default().insert(name.clone(), hash(&bytes));
+            left.files.insert(name, path);
+        }
     }
     Ok(systems)
+}
+
+/// The first line in which two files differ, or how long they are when they are no text.
+fn first_difference(theirs: &Path, ours: &Path) -> (String, String) {
+    let read = |path: &Path| fs::read(path).unwrap_or_default();
+    let (theirs, ours) = (read(theirs), read(ours));
+    let (Ok(a), Ok(b)) = (std::str::from_utf8(&theirs), std::str::from_utf8(&ours)) else {
+        return (format!("{} bytes", theirs.len()), format!("{} bytes", ours.len()));
+    };
+    let (mut a, mut b) = (a.lines(), b.lines());
+    for number in 1.. {
+        let (theirs, ours) = (a.next(), b.next());
+        if theirs != ours || theirs.is_none() {
+            let line = |line: Option<&str>| format!("line {number}: {}", cut(line.unwrap_or("(none)"), 150).replace('\t', " "));
+            return (line(theirs), line(ours));
+        }
+    }
+    unreachable!("a file has an end")
 }
 
 /// The summary, every difference as a line, and the result.
@@ -314,7 +629,12 @@ fn judge(systems: &BTreeMap<String, Left>) -> (String, String, Value) {
                 }
                 if theirs.is_some() && ours.is_some() { other += 1 } else { one += 1 }
                 let shown = |value: Option<&String>| value.map_or("(none)", |v| v.as_str()).to_owned();
-                let line = format!("{topic}\t{name}\t{key}\t{}\t{}", shown(theirs), shown(ours));
+                let files = systems.get(REFERENCE).and_then(|left| left.files.get(*key)).zip(left.files.get(*key));
+                let (theirs, ours) = match files {
+                    Some((theirs, ours)) if topic.ends_with(", files") => first_difference(theirs, ours),
+                    _ => (shown(theirs), shown(ours)),
+                };
+                let line = format!("{topic}\t{name}\t{key}\t{theirs}\t{ours}");
                 if other + one <= NAMED {
                     named += &format!("{}\n", cut(&line, 400));
                 }

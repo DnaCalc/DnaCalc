@@ -2157,9 +2157,13 @@ impl<'c> Lowering<'c> {
             captured,
         });
         tasks.push(Task::Unbind(names.len()));
+        // The final `+` or `-` of the body is adjusted near zero as a formula's is
+        // ([`final_sum_check`]): Excel 16.0.20729 gives 0 for the third total of
+        // `=SCAN(0,A1:A3,LAMBDA(t,v,t+v))` over 1E15, 0.125 and -1E15, and for REDUCE's (engine
+        // cases gist-scan-plus, gist-scan-minus, gist-scan-direction).
         tasks.push(Task::Lower {
             node: body,
-            tail: false,
+            tail: true,
             block: body_block,
             place: Place::Lambda,
         });
@@ -2516,6 +2520,42 @@ impl<'c> Lowering<'c> {
         }
     }
 
+    /// The 3-D reference that the defined name `node` stands for, bound as [`Self::name_block`] binds a
+    /// name's formula. As an argument it is what the reference itself is: with RegionData
+    /// `=North:South!$B$2`, `=SUM(RegionData)`, `=SHEETS(RegionData)` and `=COUNT(RegionData)` read every
+    /// sheet of it (Excel 16.0.20729, engine cases creator-span-named, -retarget and -contract).
+    fn named_span(&mut self, node: &SyntaxNode) -> Option<ReferenceOperand> {
+        let name = match node.kind() {
+            SyntaxKind::IdentifierExpr => only_token(node)?.text(),
+            SyntaxKind::QualifiedReferenceExpr => own_workbook_name(node)?.text(),
+            _ => return None,
+        };
+        if node.kind() == SyntaxKind::IdentifierExpr && self.local(&parameter_key(name)).is_some() {
+            return None;
+        }
+        let scope = NameScope::Formula(self.name_context.lookup_sheet());
+        // Few names hold one, so the rest are told apart before anything is parsed or noted as used.
+        let NameDefinition::Formula(definition) = self.catalog.defined_name(name, scope) else {
+            return None;
+        };
+        if !(definition.contains('!') && definition.contains(':')) {
+            return None;
+        }
+        let tree = parse_formula(&format!("={}", definition.strip_prefix('=').unwrap_or(&definition)));
+        let expression = tree.expression().filter(|_| tree.diagnostics().is_empty())?;
+        if expression.kind() != SyntaxKind::SheetSpan3DReferenceExpr {
+            return None;
+        }
+        self.lookup_name(name, scope, node.span());
+        let sheet = self.last_name_sheet.unwrap_or(self.anchor.sheet());
+        let a1 = CellKey::new(sheet, 1, 1).expect("A1 lies on the grid");
+        let mut sites = sites(&tree, ReferenceNotation::A1, FormulaAnchor::new(a1), self.catalog);
+        match sites.remove(&expression.span())? {
+            (Ok(operand), _) if matches!(operand.sheet, SheetTarget::Span { .. }) => Some(operand),
+            _ => None,
+        }
+    }
+
     /// When argument `index` of a call of `spelling` is a 3-D reference, what it becomes there:
     /// the reference across its sheets for a function that takes one, the error a function gives
     /// one it does not take, or the refusal of a function whose handling of it is not measured.
@@ -2529,14 +2569,19 @@ impl<'c> Lowering<'c> {
         may_spread: bool,
     ) -> Option<Result<ThreeD, CompileError>> {
         let span = node.span();
-        let (Ok(operand), _) = self.sites.get(&span)? else {
-            return None;
+        let (operand, wrapped) = match self.sites.get(&span) {
+            Some((Ok(operand), _)) if matches!(operand.sheet, SheetTarget::Span { .. }) => {
+                let operand = operand.clone();
+                self.sites.remove(&span);
+                (operand, self.in_name)
+            }
+            Some(_) => return None,
+            None => (self.named_span(node)?, true),
         };
         let SheetTarget::Span { first, last } = operand.sheet else {
             return None;
         };
         let shape = operand.shape;
-        self.sites.remove(&span);
         let place = target.0.three_d_place(index, argc);
         if place == calc_func::ThreeDPlace::ValueError {
             return Some(Ok(ThreeD::CallIs(WorksheetErrorCode::Value)));
@@ -2570,7 +2615,7 @@ impl<'c> Lowering<'c> {
                 sheet: SheetTarget::Sheet(*sheet),
                 shape,
             });
-            self.wrapped.push(self.in_name);
+            self.wrapped.push(wrapped);
         }
         // A function that reads every argument alike (SUM's numbers, CONCAT's texts, NPV's values
         // after its rate) reads a 3-D reference there as one argument per sheet, in sheet order;

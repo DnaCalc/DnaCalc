@@ -440,6 +440,7 @@ pub(super) fn plan(
             sheet.preserved_kind().is_some()
                 && !(matches!(sheet.preserved_kind(), Some("chart sheet" | load::DIALOG_SHEET_KIND)) && model.sheet_by_id(sheet.id()).is_none())
                 && !follows_names(sheet)
+                && !(structural.is_some() && !sheet_names_changed && super::structural::follows_other_sheets(sheet))
         })
     {
         return Err(SaveRefusal::PreservedSheetChanged {

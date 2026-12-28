@@ -1254,6 +1254,18 @@ pub(super) fn read_reference(
     index: usize,
     visit: &mut dyn FnMut(GridArea, CellKey, &CalcValue) -> Step<()>,
 ) -> Step<()> {
+    read_reference_by(site, cells, reference, index, false, visit)
+}
+
+/// [`read_reference`], by [`CellReader::read_ready_area`] with `ready`.
+pub(super) fn read_reference_by(
+    site: &Site<'_>,
+    cells: &mut dyn CellReader,
+    reference: &ReferenceLike,
+    index: usize,
+    ready: bool,
+    visit: &mut dyn FnMut(GridArea, CellKey, &CalcValue) -> Step<()>,
+) -> Step<()> {
     let unreadable = || {
         Exit::Fault(FunctionFault::ReferenceUnreadable {
             id: site.id(),
@@ -1262,7 +1274,7 @@ pub(super) fn read_reference(
     };
     for &area in reference.areas() {
         let mut stopped = Ok(());
-        let read = cells.read_area(area, &mut |key, value| {
+        let mut each = |key: CellKey, value: &CalcValue| {
             let step = if area.contains(key) {
                 visit(area, key, value)
             } else {
@@ -1275,7 +1287,8 @@ pub(super) fn read_reference(
                     ControlFlow::Break(())
                 }
             }
-        });
+        };
+        let read = if ready { cells.read_ready_area(area, &mut each) } else { cells.read_area(area, &mut each) };
         read.map_err(|Unreadable| unreadable())?;
         stopped?;
     }

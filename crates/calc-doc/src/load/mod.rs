@@ -1865,8 +1865,7 @@ impl LoadedWorkbook {
 
     /// The refusals a save makes of a sheet's part, judged at edit time (dc-1nbp.12): a row or
     /// column insert or delete of a workbook with a macro sheet (its references cannot be moved)
-    /// or with a chart sheet, dialog sheet or sheet without a part (their parts can refer to any
-    /// sheet), and a cell, array or page-setup edit of a macro sheet or of a preserved sheet.
+    /// or with a sheet without a part (its references are not read), and a cell, array or page-setup edit of a macro sheet or of a preserved sheet.
     /// The same refusals, with the same parts, as `author::plan` returns; an edit that leaves the
     /// refused sheets alone is `Ok`.
     fn check_sheet_save(&self, operations: &[WorkbookOp]) -> Result<(), SaveRefusal> {
@@ -1904,9 +1903,9 @@ impl LoadedWorkbook {
                             part: sheet.part().name().to_owned(),
                         });
                     }
-                    if let Some(sheet) =
-                        self.sheets.iter().find(|sheet| sheet.preserved_kind().is_some())
-                    {
+                    if let Some(sheet) = self.sheets.iter().find(|sheet| {
+                        sheet.preserved_kind().is_some() && !crate::save::structural::follows_other_sheets(sheet)
+                    }) {
                         return Err(SaveRefusal::PreservedSheetChanged {
                             part: sheet.part().name().to_owned(),
                             kind: sheet.preserved_kind().unwrap_or_default(),

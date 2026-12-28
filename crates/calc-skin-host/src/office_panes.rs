@@ -122,7 +122,7 @@ impl State {
     }
 
     fn say(&mut self, addin: &str, text: String) {
-        let alert = Alert { text, choices: vec![AlertChoice { code: 1, label: "OK".into() }], default: 1, reason: "add-in".into() };
+        let alert = Alert { text, choices: vec![AlertChoice { code: 1, label: "OK".into() }], default: 1, reason: "add-in".into(), opens: None };
         // Without a page to show it there is nobody to tell.
         let _ = self.open_surface(
             SurfaceSpec {

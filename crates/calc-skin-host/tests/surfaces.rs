@@ -207,6 +207,7 @@ fn each_family_that_takes_one_answer_crosses_and_resumes_its_caller_once() {
                 choices: vec![AlertChoice { code: 6, label: "Yes".into() }, AlertChoice { code: 7, label: "No".into() }],
                 default: 7,
                 reason: "overwrite".into(),
+                opens: None,
             }),
             SurfaceAnswer::Choice(6),
         ),

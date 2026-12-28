@@ -699,30 +699,30 @@ impl WorkbookAutomation {
                     ));
                 }
             };
-            let others: Vec<String> = columns
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| *i != at)
-                .map(|(_, c)| c.clone())
-                .collect();
+            let mut renamed = Vec::new();
             if name.is_empty() {
+                let others: Vec<String> =
+                    columns.iter().enumerate().filter(|(index, _)| *index != at).map(|(_, held)| held.clone()).collect();
                 name = calc_doc_model::free_column_name(&others);
-            } else if others
-                .iter()
-                .any(|c| calc_value::workbook_names_equal(c, &name))
-            {
-                name = calc_doc_model::numbered_duplicate(&name, &others);
+            } else {
+                // A column on the right that has the name gets another first.
+                let (own, right) = calc_doc_model::typed_header(&columns, at, &name);
+                renamed.extend(right);
+                name = own;
             }
-            if name != columns[at] {
-                Self::dispatch_table(
-                    session,
-                    TableChange::RenameColumn {
-                        part: table.part.clone(),
-                        column,
-                        name: name.clone(),
-                    },
-                )?;
-                columns[at] = name;
+            renamed.push((at, name));
+            for (index, name) in renamed {
+                if name != columns[index] {
+                    Self::dispatch_table(
+                        session,
+                        TableChange::RenameColumn {
+                            part: table.part.clone(),
+                            column: table.area.first().column() + index as u32,
+                            name: name.clone(),
+                        },
+                    )?;
+                    columns[index] = name;
+                }
             }
         }
         if area.last().row() == header {
