@@ -931,7 +931,8 @@ fn last_edge(host: &HostState) -> u32 {
             let moved = |area: GridArea| host.axis_edits.iter().try_fold(area, |area, edit| calc_doc_model::moved_area(*edit, area));
             let cells = loaded.explicit_styles().filter(|(row, column, style)| *style != loaded.default_style(*row, *column))
                 .filter_map(|(row, column, _)| CellKey::new(id, row, column).ok().map(GridArea::cell));
-            last = cells.chain(loaded.default_styles().map(|run| run.area)).filter_map(moved).map(edge).fold(last, u32::max);
+            last = cells.chain(loaded.default_styles().map(|run| run.area))
+                .filter_map(|area| Some(crate::facts::still_whole(area, moved(area)?))).map(edge).fold(last, u32::max);
         }
     }
     last.max(1)

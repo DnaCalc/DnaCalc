@@ -1,7 +1,7 @@
 //! The workbook's macros in the person's code editor: Alt+F11 as in Excel. DNA Calc has no editor of its own; its
 //! program opens the one the person chose and takes the edits back (docs/user/macros.md). A browser page can do neither.
 
-use crate::{Session, ViewCommand, files};
+use crate::{Session, ViewCommand, files, workshop};
 use leptos::prelude::*;
 
 pub const EDIT: &str = "macros.edit";
@@ -31,20 +31,25 @@ pub fn stopped(session: Session) -> bool {
 }
 
 pub fn commands(session: Session) -> Vec<ViewCommand> {
-    let commands: [(&str, &str, &[&str]); 3] = [
-        (EDIT, "Visual Basic", &["Alt+F11"]),
-        (CHOOSE, "Choose the code editor for macros…", &[]),
-        (DEBUG, "Let the code editor debug macros, or stop that", &[]),
-    ];
-    commands
-        .into_iter()
-        .map(|(id, label, keys)| {
-            ViewCommand::global(id, label, keys, move |_| {
-                files::ask(session, id).unwrap_or_else(|| {
-                    Err("A browser page cannot open a code editor. DNA Calc on your computer opens macros in the editor you choose.".into())
-                })
+    let command = |id, label, keys: &'static [&'static str], run: fn(Session) -> Result<(), String>| {
+        ViewCommand::global(id, label, keys, move |_| run(session)).when(files::BETWEEN_ENTRIES)
+    };
+    vec![
+        // A page cannot start a program: there the Workshop says what works instead.
+        command(EDIT, "Visual Basic", &["Alt+F11"], |session| {
+            files::ask(session, EDIT).unwrap_or_else(|| {
+                workshop::open(session, workshop::Kind::Vba, false);
+                Ok(())
             })
-            .when(files::BETWEEN_ENTRIES)
-        })
-        .collect()
+        }),
+        command(CHOOSE, "Choose the code editor for macros…", &[], |session| {
+            workshop::open(session, workshop::Kind::Vba, true);
+            Ok(())
+        }),
+        command(DEBUG, "Let the code editor debug macros, or stop that", &[], |session| {
+            files::ask(session, DEBUG).unwrap_or_else(|| {
+                Err("A browser page has no debugger for macros. DNA Calc on your computer lets the editor you choose debug them.".into())
+            })
+        }),
+    ]
 }

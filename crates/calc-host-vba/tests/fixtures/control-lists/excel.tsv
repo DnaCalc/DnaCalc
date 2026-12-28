@@ -1,0 +1,28 @@
+ListBox.List 0	Double 1
+ListBox.List 1	String b
+ListBox.List 2	Double 36526
+ListBox.List 3	Double 2.5
+ListBox.List 4	Empty 
+ListBox.Value 0	Double 1 done
+ListBox.Value 1	String b done
+ListBox.Value 2	Double 36526 done
+ListBox.Value 3	Double 2.5 done
+ListBox.Value 4	Empty  done
+ListBox.Value = cell	done Double 1
+ListBox.Value = 2.5	done Double 2.5
+ListBox.Value = empty cell	done Empty 
+cell = ListBox	done Empty 
+ComboBox.List 0	Double 1
+ComboBox.List 1	String b
+ComboBox.List 2	Double 36526
+ComboBox.List 3	Double 2.5
+ComboBox.List 4	Empty 
+ComboBox.Value 0	String 1 done
+ComboBox.Value 1	String b done
+ComboBox.Value 2	String 36526 done
+ComboBox.Value 3	String 2.5 done
+ComboBox.Value 4	String  done
+ComboBox.Value = cell	done String 1
+ComboBox.Value = 2.5	done String 2.5
+ComboBox.Value = empty cell	done String 
+cell = ComboBox	done String 

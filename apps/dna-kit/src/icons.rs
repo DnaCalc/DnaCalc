@@ -13,7 +13,7 @@ pub fn file(inside: &str) -> std::sync::Arc<str> {
     format!("{}>{inside}</svg>", crate::ribbon_form::PICTURE).into()
 }
 
-pub const PICTURES: [(&str, &str); 248] = [
+pub const PICTURES: [(&str, &str); 249] = [
     ("new", r#"<path d="M3.5 1.5h6l3 3v10h-9z M9.5 1.5v3h3"/>"#),
     ("open", r#"<path d="M1.5 13.5v-10h4l1.5 1.5h5.5v2 M1.5 13.5l2.5-6.5h10.5l-2.5 6.5z"/>"#),
     ("save", r#"<path d="M1.5 1.5h11l2 2v11h-13z M4.5 1.5v4h6v-4 M4 14.5v-5h8v5"/>"#),
@@ -249,6 +249,7 @@ pub const PICTURES: [(&str, &str); 248] = [
     ("macros", r#"<path d="M3.5 1.5h9v13h-9z M6.5 5.5l-1.3 2.5 1.3 2.5 M9.5 5.5l1.3 2.5-1.3 2.5"/>"#),
     ("macro-security", r#"<path d="M8 1.5l5.5 2v4.5c0 3.2-2.3 5.4-5.5 6.5-3.2-1.1-5.5-3.3-5.5-6.5v-4.5z M5.5 8l1.8 1.8 3.2-3.6"/>"#),
     ("macro-relative", r#"<path d="M1.5 1.5h5v5h-5z M9.5 9.5h5v5h-5z M6.5 6.5l3 3 M9.5 7.3v2.2h-2.2"/>"#),
+    ("workshop", r#"<path d="M9.5 1.8a3.6 3.6 0 0 0-4 5l-4 4a1.8 1.8 0 0 0 2.7 2.7l4-4a3.6 3.6 0 0 0 5-4l-2.4 2.3-2.6-.7-.7-2.6z M10 11l3.5 3.5"/>"#),
     ("macro-editor", r#"<path d="M1.5 2.5h13v11h-13z M1.5 5.5h13 M5.5 7.5l-2 2 2 2 M10.5 7.5l2 2-2 2 M9 7.5l-2 4"/>"#),
     ("view-code", r#"<path d="M5 4l-3.5 4 3.5 4 M11 4l3.5 4-3.5 4 M9.3 3l-2.6 10"/>"#),
     ("control-insert", r#"<path d="M1.5 2.5h8.5v5h-8.5z M4 5h3.5 M1.5 10.5h4v4h-4z M2.5 12.5l1 1 1.5-2 M11.5 9.5v5 M9 12h5"/>"#),
