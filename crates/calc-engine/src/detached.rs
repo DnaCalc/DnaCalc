@@ -34,7 +34,7 @@ use calc_fml::{
     PlanCache, compile_loaded_with, evaluate, instantiate, parse_formula,
 };
 use calc_value::{CalcValue, CellKey, NumericMode};
-use std::{cell::Cell, collections::BTreeSet};
+use std::cell::Cell;
 use std::sync::Arc;
 
 /// Which stored values a detached consumer is allowed to consume. No policy
@@ -63,7 +63,7 @@ pub struct DetachedEvaluationContext<'a> {
     all_values_current: bool,
     progress: Progress,
     spills: SpillIndex,
-    displayed: Option<BoundarySnapshot>,
+    displayed: Option<std::sync::Arc<BoundarySnapshot>>,
 }
 
 impl<'a> DetachedEvaluationContext<'a> {
@@ -140,12 +140,7 @@ impl<'a> DetachedEvaluationContext<'a> {
             }
         }
         let displayed = (policy == DetachedReadPolicy::DisplayedValues).then(|| {
-            BoundarySnapshot::capture(
-                state,
-                inputs,
-                &crate::CalcScope::Range(Vec::new()),
-                &BTreeSet::new(),
-            )
+            BoundarySnapshot::shown(state, inputs)
         });
         Ok(Self {
             state,
@@ -192,7 +187,7 @@ impl<'a> DetachedEvaluationContext<'a> {
             scope: None,
             range_refused: None,
             boundary: None,
-            boundary_caches: self.displayed.as_ref(),
+            boundary_caches: self.displayed.as_deref(),
             boundary_used: None,
             inputs: self.inputs,
             state: self.state,

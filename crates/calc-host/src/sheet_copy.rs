@@ -602,7 +602,7 @@ fn styles(host: &HostState, own: &HostState, source: SheetId, added: SheetId, ed
                 area: on_sheet(run.area, added),
                 format: format(run.format),
             }),
-        ));
+        )).into();
         edits.push(CellEdit::Styles(Arc::new(table)));
     }
     edits.extend(cells.into_iter().map(|at| CellEdit::SetFormat {

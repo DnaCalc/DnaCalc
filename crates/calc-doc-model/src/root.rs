@@ -1479,22 +1479,10 @@ impl ModelRoot {
         }))
     }
 
-    /// The root's contents taken apart: its sheets, every cell of each, its layout and its
-    /// definitions (L3's structural edits work on them).
+    /// The root's contents taken apart: its sheets, the pages of each, its layout and its
+    /// definitions (L3's structural edits work on them). The pages stay shared.
     pub(crate) fn parts(&self) -> crate::structural::Parts {
-        let cells = self
-            .sheets
-            .iter()
-            .map(|sheet| {
-                let held = self
-                    .sheet_cells(sheet.id)
-                    .into_iter()
-                    .flatten()
-                    .map(|(at, input)| (at, input.clone()))
-                    .collect();
-                (sheet.id, held)
-            })
-            .collect();
+        let cells = self.sheets.iter().zip(&self.cells).map(|(sheet, pages)| (sheet.id, pages.clone())).collect();
         crate::structural::Parts {
             sheets: self.sheets.clone(),
             cells,
@@ -1504,45 +1492,28 @@ impl ModelRoot {
         }
     }
 
-    /// The root of `parts` at `revision`, of this root's lineage. Each sheet's pages are built
-    /// again from its cells.
+    /// The root of `parts` at `revision`, of this root's lineage.
     pub(crate) fn rebuilt(
         &self,
         parts: crate::structural::Parts,
         revision: AuthoredRevision,
     ) -> Arc<ModelRoot> {
-        let mut pages = vec![SheetPages::default(); parts.sheets.len()];
-        for (position, sheet) in parts.sheets.iter().enumerate() {
-            let mut blocks: BTreeMap<(u32, u32), BTreeMap<u16, CellInput>> = BTreeMap::new();
-            for (at, input) in parts.cells.get(&sheet.id).into_iter().flatten() {
-                let (page_row, page_column, place) = locate(*at);
-                blocks.entry((page_row, page_column)).or_default().insert(
-                    place,
-                    match input {
-                        CellInput::Formula(text)
-                            if text.member_at().is_some_and(|member| member != *at) =>
-                        {
-                            CellInput::Formula(text.detached())
-                        }
-                        _ => input.clone(),
-                    },
-                );
-            }
-            for ((page_row, page_column), cells) in blocks {
-                let page = CellPage::build(page_row, page_column, cells).map(Arc::new);
-                pages[position].set_page(page_row, page_column, page);
-            }
-        }
+        let cells = parts.sheets.iter().map(|sheet| parts.cells.get(&sheet.id).cloned().unwrap_or_default()).collect();
         Arc::new(ModelRoot {
             revision,
             sheets: parts.sheets,
-            cells: pages,
+            cells,
             layout: Arc::new(parts.layout),
             view_part: parts.view_part,
             definitions: Arc::new(parts.definitions.without_lost_slicers()),
             lineage: self.lineage,
             edition: new_edition(),
         })
+    }
+
+    /// This root with the number `revision`.
+    pub(crate) fn at_revision(&self, revision: AuthoredRevision) -> Arc<ModelRoot> {
+        self.rebuilt(self.parts(), revision)
     }
 
     fn cells_after(&self, touched: Touched) -> Vec<SheetPages> {

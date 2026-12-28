@@ -9,7 +9,7 @@
 //! every other page and node with the old root by pointer. No allocation holds more than one
 //! block's cells or 64 child pointers, so a one-cell edit never copies a whole sheet.
 
-use crate::input::CellInput;
+use crate::input::{CellInput, FormulaText};
 use calc_value::{CellKey, MAX_COLUMNS, MAX_ROWS, SheetId};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -462,6 +462,61 @@ impl SheetPages {
             from = page_row + 1;
         }
         all
+    }
+
+    /// These pages with `change` applied to every formula: it gives the formula that takes one's place. A page without a
+    /// changed formula stays shared.
+    pub(crate) fn with_formulas(mut self, change: impl Fn(u32, u32, &FormulaText) -> Option<FormulaText>) -> Self {
+        let mut changed = Vec::new();
+        for page in self.pages() {
+            let mut next: Option<BTreeMap<u16, CellInput>> = None;
+            for (place, input) in page.places.iter().zip(page.inputs.iter()) {
+                if let CellInput::Formula(text) = input
+                    && let Some(text) = change(page.row_of(*place), page.column_of(*place), text)
+                {
+                    next.get_or_insert_with(|| page.working_copy()).insert(*place, CellInput::Formula(text));
+                }
+            }
+            if let Some(cells) = next {
+                changed.push((page.page_row_index(), page.page_column_index(), cells));
+            }
+        }
+        for (page_row, page_column, cells) in changed {
+            self.set_page(page_row, page_column, CellPage::build(page_row, page_column, cells).map(Arc::new));
+        }
+        self
+    }
+
+    /// These pages with the cells of each page that ends at or after the row and column of `from` put where `moved` says,
+    /// or dropped. The other pages stay shared, so `moved` leaves their cells where they are.
+    pub(crate) fn with_cells_moved(mut self, from: (u32, u32), moved: impl Fn(u32, u32) -> Option<CellKey>) -> Self {
+        let meets = |page: &CellPage| page.first_row() + (PAGE_ROWS - 1) >= from.0 && page.first_column() + (PAGE_COLUMNS - 1) >= from.1;
+        let old: Vec<Arc<CellPage>> = self.pages().filter(|page| meets(page)).cloned().collect();
+        let mut blocks: BTreeMap<(u32, u32), BTreeMap<u16, CellInput>> = BTreeMap::new();
+        for page in &old {
+            for (row, column, input) in page.iter() {
+                let Some(at) = moved(row, column) else { continue };
+                let input = match input {
+                    CellInput::Formula(text) if text.member_at().is_some_and(|member| member != at) => CellInput::Formula(text.detached()),
+                    _ => input.clone(),
+                };
+                let (page_row, page_column, place) = locate(at);
+                blocks.entry((page_row, page_column)).or_default().insert(place, input);
+            }
+            self.set_page(page.page_row_index(), page.page_column_index(), None);
+        }
+        for ((page_row, page_column), cells) in blocks {
+            self.set_page(page_row, page_column, CellPage::build(page_row, page_column, cells).map(Arc::new));
+        }
+        self
+    }
+
+    /// Put `input` into the cell `at`.
+    pub(crate) fn put(&mut self, at: CellKey, input: CellInput) {
+        let (page_row, page_column, place) = locate(at);
+        let mut cells = self.page(page_row, page_column).map(|page| page.working_copy()).unwrap_or_default();
+        cells.insert(place, input);
+        self.set_page(page_row, page_column, CellPage::build(page_row, page_column, cells).map(Arc::new));
     }
 
     /// Sets the page of one block, or removes it (`None`), copying the index nodes on its path

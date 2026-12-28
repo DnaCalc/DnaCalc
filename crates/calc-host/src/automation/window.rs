@@ -555,7 +555,7 @@ impl WorkbookAutomation {
             let mut column = shifted(old_column, right, first_column, calc_value::MAX_COLUMNS);
             if (row, column) != (old_row, old_column) {
                 use calc_doc_model::Axis;
-                let layouts = session.host().model().definitions().visible_axis_layouts();
+                let layouts = session.host().model().definitions().visible_axis_layouts_for(sheet);
                 let skip_hidden = |axis, origin: u32, mut target: u32, first, last| {
                     if origin == target {
                         return target;

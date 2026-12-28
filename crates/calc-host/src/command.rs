@@ -706,6 +706,7 @@ fn changes_only_looks(before: &ModelRoot, op: &WorkbookOp) -> bool {
                 | WorkbookOp::SetPaneLayout { .. }
                 | WorkbookOp::EditSkinLayout(_)
                 | WorkbookOp::EditView(_)
+                | WorkbookOp::EditSheet(calc_doc_model::SheetEdit::SetVisibility { .. })
         ),
     }
 }
