@@ -12,7 +12,8 @@ the first Alt+F11 opens the Workshop, you choose an editor, and from then on Alt
 
 - It lists the editors it finds on your computer. If yours isn't among them, choose **Another program…** and show where it is.
 - It remembers one editor for each kind of code, so macros can open in one and Python in another.
-- It installs nothing and changes no settings of your editor. Where something has to be installed, it shows the command, or opens the maker's
+- It installs nothing and changes no settings of your editor. It changes a file of a project only when you press the button that says so (see
+  [Visual Studio](#visual-studio)). Where something has to be installed, it shows the command, or opens the maker's
   page.
 - A workbook or a project can't choose which program starts. Only you can.
 - If your editor is no longer there, the Workshop says so. It doesn't take another one by itself.
@@ -39,6 +40,48 @@ For every kind except VBA you can add the folders of your projects. A press on a
 twenty. Taking a project off the list doesn't delete anything.
 
 A built add-in loads through the [Add-ins window](add-ins.md#load-an-add-in), which the Workshop links to.
+
+## Visual Studio
+
+Most people who make add-ins with Excel-DNA do it in Microsoft's Visual Studio, on Windows. You can go on exactly as you do for Excel. The
+Workshop finds Visual Studio 2022 and 2026, and a project in your list opens there.
+
+**Start DNA Calc with F5.** Press **Add DNA Calc to its Run button** beside your project in the Workshop. In Visual Studio, click the arrow
+beside the green Run button and choose **DNA Calc**. From then on F5 builds the add-in, starts DNA Calc with it, and stops at your
+breakpoints. Choose **Excel** from the same arrow to go back. This works for .NET and for .NET Framework 4.8.
+
+The button writes one entry into the project's file `Properties\launchSettings.json` (`My Project\launchSettings.json` for VB.NET) and
+leaves the rest of the file as it was. Excel-DNA keeps its own entry for Excel there, and leaves DNA Calc's alone. You can also write the
+entry yourself, with your project's name for `MyFunctions`:
+
+```json
+{
+  "profiles": {
+    "DNA Calc": {
+      "commandName": "Executable",
+      "executablePath": "%LOCALAPPDATA%\\Programs\\DNA Calc\\dna-calc-desktop.exe",
+      "commandLineArgs": "--app --debugging --xll \"$(TargetDir)MyFunctions-AddIn64.xll\""
+    }
+  }
+}
+```
+
+- To start with a workbook, add `--open` and the workbook's path in quotes to `commandLineArgs`.
+- `--debugging` tells DNA Calc that a debugger started it. **Stop Debugging** ends a program at once, as if it had crashed. With this option
+  DNA Calc doesn't offer to recover the workbook of that run. So save a workbook you want to keep. It also doesn't update itself in such a run.
+- An add-in named on the command line loads without a question, whatever your [macro security](macros.md) says, because you named it.
+- The add-ins in your own list load too, as in Excel.
+
+**Debug a DNA Calc that already runs.** Load your add-in in the Add-ins window. In Visual Studio choose **Debug**, **Attach to Process…**, and
+then `dna-calc-desktop.exe`.
+
+**If a build says that the .xll is in use**, a DNA Calc or an Excel has it loaded. Unload it in the Add-ins window, or close that program.
+
+**A project of the older kind**, for .NET Framework with a `packages.config`, has no `launchSettings.json`. Open the project's properties,
+choose **Debug**, **Start external program**, and give the path of `dna-calc-desktop.exe`. As the command line arguments give
+`--app --debugging --xll MyFunctions-AddIn64.xll`.
+
+Macros in a workbook don't open in Visual Studio, because it has no VBA.
 
 ## Where your choices are kept
 

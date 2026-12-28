@@ -76,7 +76,7 @@ function Trial($name) {
         Say 'F5 starts DNA Calc and stops in the function' $stopped "after $([int]$clock.Elapsed.TotalSeconds) s"
         Picture "$name-stopped"
         if ($stopped) {
-            $value = Ask { $dte.Debugger.GetExpression('name', $true, 2000).Value }
+            $script:value = ''; $null = Until { $script:value = $dte.Debugger.GetExpression('name', $false, 5000).Value; $script:value } 30; $value = $script:value
             Say 'the argument is there' ($value -match 'Visual Studio') $value
             $frames = Ask { @($dte.Debugger.CurrentThread.StackFrames | ForEach-Object FunctionName) }; "frames: $($frames -join ' < ')"
             Ask { $dte.Debugger.StepOver($true) }
@@ -128,7 +128,7 @@ try {
         $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 25; Picture 'new-project'
         $root = [Windows.Automation.AutomationElement]::FromHandle((Get-Process -Id $new.Id).MainWindowHandle)
         ($root.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match 'Search for templates' } | Select-Object -First 1).SetFocus()
-        [Windows.Forms.SendKeys]::SendWait('Excel'); Start-Sleep 10; Picture 'new-project-excel'
+        [Windows.Forms.SendKeys]::SendWait('Excel-DNA'); Start-Sleep 10; Picture 'new-project-excel'
         $root = [Windows.Automation.AutomationElement]::FromHandle((Get-Process -Id $new.Id).MainWindowHandle)
         'found: ' + ((Named $root | Where-Object { $_ -match 'Excel' }) -join ' | ')
     }

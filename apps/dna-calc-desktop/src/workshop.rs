@@ -15,6 +15,7 @@ const BEFORE: &str = "macro-editor";
 /// The choice to get the folder shown, and to open the files oneself.
 pub const FOLDER: &str = "folder";
 pub const DNA_KODE: &str = "dna-kode";
+const VISUAL_STUDIO: &str = "visual-studio";
 const VERSION: u64 = 1;
 /// How many projects the list keeps.
 const PROJECTS: usize = 20;
@@ -83,11 +84,15 @@ const ANY: &[Kind] = &Kind::ALL;
 
 const KNOWN: [Known; 14] = [
     Known {
-        id: "visual-studio",
+        id: VISUAL_STUDIO,
         name: "Visual Studio",
         kinds: &[Kind::Dotnet],
         commands: &[],
-        windows: &[r"%ProgramFiles%\Microsoft Visual Studio\*\*\Common7\IDE\devenv.exe"],
+        // Visual Studio 2026 is in the folder 18, and the one before it in 2022.
+        windows: &[
+            r"%ProgramFiles%\Microsoft Visual Studio\1*\*\Common7\IDE\devenv.exe",
+            r"%ProgramFiles%\Microsoft Visual Studio\20*\*\Common7\IDE\devenv.exe",
+        ],
         mac: &[],
         terminal: false,
     },
@@ -537,11 +542,13 @@ impl Choices {
                 .map(|(id, editor)| json!({ "id": id, "name": editor.name(), "place": editor.program() })).collect();
             (kind.id().to_owned(), json!({ "editor": editor, "gone": gone, "chosen": self.editor(kind).is_some(), "found": found }))
         }).collect();
+        let studio = computer.system == System::Windows && computer.editors(Kind::Dotnet, self).iter().any(|(id, _)| id == VISUAL_STUDIO);
         let projects: Vec<_> = self.projects().map(|(folder, kind)| json!({
             "folder": folder,
             "name": folder.file_name().map_or_else(|| folder.to_string_lossy(), |name| name.to_string_lossy()),
             "kind": kind.id(),
             "there": folder.is_dir(),
+            "run": (studio && kind == Kind::Dotnet).then(|| crate::visual_studio::run_button(&folder)).flatten(),
         })).collect();
         json!({ "system": computer.system.id(), "kinds": kinds, "projects": projects })
     }
@@ -549,7 +556,7 @@ impl Choices {
 
 /// What an editor opens of a project: the solution or project file for those that work with one, else the folder.
 pub fn project_file(editor: &str, folder: &Path) -> PathBuf {
-    if ![DNA_KODE, "visual-studio", "rider"].contains(&editor) {
+    if ![DNA_KODE, VISUAL_STUDIO, "rider"].contains(&editor) {
         return folder.to_owned();
     }
     let mut files: Vec<_> = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path()).filter(|path| path.is_file()).collect();

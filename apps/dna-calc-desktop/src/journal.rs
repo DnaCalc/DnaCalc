@@ -24,6 +24,10 @@ pub(crate) struct DesktopSession {
 
 /// More windows than anyone opens; the journals of those above it are not looked for.
 const MOST: u32 = 64;
+/// The windows of a program under a debugger have the numbers from here, so nobody looks for what they leave.
+const DEBUGGED: u32 = 100;
+/// The one session of all such windows. It counts as closed, so the next page with the same number drops what is there.
+const DEBUGGED_SESSION: &str = "0-0";
 
 fn mark(profile: &Path, window: u32) -> PathBuf {
     profile.join(format!("dna-window-{window}"))
@@ -59,14 +63,18 @@ impl Number {
 
     /// The program's first window: 1, or a free number while another DNA Calc runs. With 1 for both, each would offer the
     /// other's unsaved edits as its own.
-    pub(crate) fn first(profile: &Path) -> Self {
-        Self::claim(profile, 1).unwrap_or_else(|| Self::free(profile, &[]))
+    /// `debugging`: a debugger may end the program at any moment, which is no crash.
+    pub(crate) fn first(profile: &Path, debugging: bool) -> Self {
+        let first = if debugging { None } else { Self::claim(profile, 1) };
+        first.unwrap_or_else(|| Self::free(profile, &[], debugging))
     }
 
     /// A window beside the first: a number that is not `taken`, not of an open window and not of one that went without closing.
-    pub(crate) fn free(profile: &Path, taken: &[u32]) -> Self {
+    pub(crate) fn free(profile: &Path, taken: &[u32], debugging: bool) -> Self {
         let untouched = |window: &u32| !taken.contains(window) && !mark(profile, *window).exists();
-        (2..=MOST).filter(untouched).find_map(|window| Self::claim(profile, window)).unwrap_or(Self { window: MOST + 1, _open: None })
+        let first = if debugging { DEBUGGED } else { 2 };
+        let numbers = first..first + MOST - 1;
+        numbers.clone().filter(untouched).find_map(|window| Self::claim(profile, window)).unwrap_or(Self { window: numbers.end, _open: None })
     }
 
     /// The window that went without closing, to be opened again. None when another DNA Calc is quicker.
@@ -93,6 +101,10 @@ impl DesktopSession {
         self.number.window
     }
 
+    fn debugged(&self) -> bool {
+        self.window() >= DEBUGGED
+    }
+
     fn closed_path(&self) -> PathBuf {
         match self.window() {
             1 => self.profile.join("dna-journal-closed"),
@@ -104,17 +116,18 @@ impl DesktopSession {
         let closed = std::fs::read_to_string(self.closed_path())
             .ok()
             .filter(|id| id.len() <= 64 && id.bytes().all(|c| c.is_ascii_digit() || c == b'-'));
+        let (id, closed) = if self.debugged() { (DEBUGGED_SESSION, Some(DEBUGGED_SESSION.into())) } else { (&*self.id, closed) };
         let window = if self.window() == 1 { String::new() } else { format!("window.__dnaDesktopWindow='{}';", self.window()) };
         format!(
             "{window}window.__dnaDesktopSession='{}';window.__dnaDesktopClosed={};",
-            self.id,
+            id,
             serde_json::json!(closed)
         )
     }
 
     /// The workbook of this window has changes, so that the window has to come back if the program is lost.
     pub(crate) fn has_changes(&self) -> std::io::Result<()> {
-        if self.window() == 1 || self.held.borrow().is_some() {
+        if self.window() == 1 || self.debugged() || self.held.borrow().is_some() {
             return Ok(());
         }
         let file = Held::from(File::create(mark(&self.profile, self.window()))?);
@@ -126,7 +139,7 @@ impl DesktopSession {
 
     /// What the window had to recover is restored or discarded: only new changes bring it back.
     pub(crate) fn settled(&self) -> std::io::Result<()> {
-        if self.window() == 1 || self.held.borrow().is_some() {
+        if self.window() == 1 || self.debugged() || self.held.borrow().is_some() {
             return Ok(());
         }
         self.forget_mark()
@@ -140,6 +153,9 @@ impl DesktopSession {
     }
 
     pub(crate) fn closed(&self) -> std::io::Result<()> {
+        if self.debugged() {
+            return Ok(());
+        }
         std::fs::write(self.closed_path(), &self.id)?;
         if self.window() != 1 {
             drop(self.held.take());
@@ -158,19 +174,37 @@ mod tests {
     }
 
     fn free_window(profile: &Path, taken: &[u32]) -> u32 {
-        Number::free(profile, taken).window
+        Number::free(profile, taken, false).window
     }
 
     /// Native-only: file locks. A second DNA Calc has journals of its own for as long as the first is open.
     #[test]
     fn two_programs_never_share_a_journal() {
         let root = std::env::temp_dir().join(format!("dna-two-programs-{}", std::process::id()));
-        let (first, second) = (Number::first(&root), Number::first(&root));
-        let beside = Number::free(&root, &[]);
+        let (first, second) = (Number::first(&root, false), Number::first(&root, false));
+        let beside = Number::free(&root, &[], false);
         assert_eq!((first.window, second.window, beside.window), (1, 2, 3));
         assert!(Number::again(&root, 2).is_none());
         drop((first, second));
-        assert_eq!(Number::first(&root).window, 1);
+        assert_eq!(Number::first(&root, false).window, 1);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Native-only: file locks. Stop Debugging ends the program without a close, again and again.
+    #[test]
+    fn a_program_that_a_debugger_ended_leaves_nothing_to_recover() {
+        let root = std::env::temp_dir().join(format!("dna-debugged-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        session(&root, 2).has_changes().unwrap();
+        for _ in 0..2 {
+            let (first, second) = (Number::first(&root, true), Number::first(&root, true));
+            assert_eq!((first.window, second.window), (DEBUGGED, DEBUGGED + 1));
+            let debugged = DesktopSession::new(&root, first);
+            debugged.has_changes().unwrap();
+            let script = debugged.startup_script();
+            assert!(script.contains("Session='0-0'") && script.contains("Closed=\"0-0\"") && script.contains("Window='100'"), "{script}");
+        }
+        assert_eq!(lost_windows(&root), [2], "what the person lost before is still theirs");
         std::fs::remove_dir_all(root).unwrap();
     }
 

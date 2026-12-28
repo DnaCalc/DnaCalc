@@ -44,7 +44,7 @@ const REST: Duration = Duration::from_secs(2);
 const BETWEEN_COPIES: Duration = Duration::from_secs(20);
 
 impl Windows {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(debugging: bool) -> Self {
         Self {
             desk: Rc::default(),
             focus: Cell::new(0),
@@ -53,7 +53,7 @@ impl Windows {
             names: RefCell::default(),
             looked: Cell::new(Instant::now()),
             quitting: Cell::new(None),
-            lost: RefCell::new(crate::journal::lost_windows(&page_data())),
+            lost: RefCell::new(if debugging { Vec::new() } else { crate::journal::lost_windows(&page_data()) }),
         }
     }
 }
@@ -217,7 +217,7 @@ impl App {
         }
         let taken: Vec<_> = self.open_windows().iter().filter_map(|window| window.journal.as_ref())
             .map(|journal| journal.window()).collect();
-        let number = number.unwrap_or_else(|| Number::free(&page_data(), &taken));
+        let number = number.unwrap_or_else(|| Number::free(&page_data(), &taken, self.options.debugging));
         let shell = Rc::new(Shell::new(super::files::TITLE)?);
         let (width, height) = client_size(self.window().frame).unwrap_or(self.options.size);
         #[cfg(windows)]
