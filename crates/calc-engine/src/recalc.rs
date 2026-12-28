@@ -10262,7 +10262,8 @@ fn collision(
             continue;
         };
         match view.shape_standing(owner, other) {
-            NodeStanding::Pending if spill.is_fixed() => return Collision::Blocked,
+            // An old array formula blocks below, by its definition; without one the cells it filled are free.
+            NodeStanding::Pending if spill.is_fixed() => {}
             NodeStanding::Pending => {
                 // A reference waiting only for its source values may
                 // already have released part of its former spill.
