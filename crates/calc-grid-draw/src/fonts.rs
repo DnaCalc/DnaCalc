@@ -49,9 +49,10 @@ fn families(name: &str, stand_in: &str) -> Vec<String> {
     let mut out = vec![name.to_owned()];
     for family in stand_in.split(',').map(|family| family.trim().trim_matches('\'')) {
         match family {
-            "sans-serif" => {}
-            "serif" => out.extend(["Cambria", "Caladea", "Liberation Serif"].map(str::to_owned)),
-            "monospace" => out.extend(["Consolas", "Liberation Mono", "DejaVu Sans Mono"].map(str::to_owned)),
+            // The last of each is what a Mac has: only Office itself sees the fonts that come with it there.
+            "sans-serif" => out.push("Arial".into()),
+            "serif" => out.extend(["Cambria", "Caladea", "Liberation Serif", "Times New Roman"].map(str::to_owned)),
+            "monospace" => out.extend(["Consolas", "Liberation Mono", "DejaVu Sans Mono", "Menlo"].map(str::to_owned)),
             family => out.push(family.to_owned()),
         }
     }
@@ -111,11 +112,28 @@ impl Fonts {
         self.load(id)
     }
 
+    fn has(&self, family: &str) -> bool {
+        self.db.faces().any(|face| face.families.iter().any(|(name, _)| name.eq_ignore_ascii_case(family)))
+    }
+
+    /// The height in whole pixels at which `drawn` stands in for `face` on a screen: its digits get about the width
+    /// that they have in `face`, as in print ([`fitted`]) and on the page (`font-size-adjust`).
+    pub(crate) fn drawn_pixels(&self, face: &CellFace, drawn: &Face, pixels: f64) -> f64 {
+        let digit = || {
+            let font = skrifa::FontRef::from_index(&drawn.data, drawn.index).ok()?;
+            let digit = font.glyph_metrics(Size::new(1.), LocationRef::default()).advance_width(font.charmap().map('0')?)?;
+            Some(f64::from(digit)).filter(|&digit| digit > 0.)
+        };
+        let Some(share) = face.digit_share().zip(digit()).map(|(wanted, own)| wanted / own) else { return pixels };
+        if (share - 1.).abs() < 0.01 || self.has(&face.name) { pixels } else { (pixels * share).round().max(1.) }
+    }
+
     /// Characters for a worksheet on a screen ([`calc_glyphs`]), from the face that the same cell is printed in.
     pub fn characters(&self, wanted: &calc_glyphs::Wanted) -> Option<calc_glyphs::Set> {
         let wanted_face = CellFace { name: wanted.family.clone(), size: 11. };
         let face = self.face(&wanted_face, wanted.bold, wanted.italic)?;
-        let mut set = calc_glyphs::outline::draw(&face.data, face.index, wanted).ok()?;
+        let pixels = self.drawn_pixels(&wanted_face, &face, f64::from(wanted.pixels));
+        let mut set = calc_glyphs::outline::draw(&face.data, face.index, &calc_glyphs::Wanted { pixels: pixels as u16, ..wanted.clone() }).ok()?;
         for &character in wanted.characters.iter().filter(|c| !set.glyphs.contains_key(c)).collect::<Vec<_>>() {
             let one = calc_glyphs::Wanted { characters: vec![character], ..wanted.clone() };
             if let Some(other) = self.spare(character)
@@ -125,8 +143,7 @@ impl Fonts {
             }
         }
         // A face that stands in for the cell's own has wider digits at some sizes, and a number has to fit as in Excel.
-        let own = self.db.faces().any(|face| face.families.iter().any(|(name, _)| name.eq_ignore_ascii_case(&wanted.family)));
-        if let Some(digit) = wanted_face.digit(f64::from(wanted.pixels)).filter(|_| !own) {
+        if let Some(digit) = wanted_face.digit(f64::from(wanted.pixels)).filter(|_| !self.has(&wanted.family)) {
             for (_, glyph) in set.glyphs.iter_mut().filter(|(c, _)| c.is_ascii_digit()) {
                 glyph.advance = digit as i16;
             }
@@ -253,4 +270,34 @@ fn shape(face: Arc<Face>, style: Style<'_>, text: &str, backward: bool, x: f64) 
     }
     drop(font);
     Some(Run { face, size, x, text: text.to_owned(), glyphs })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_stand_in_is_as_large_on_a_screen_as_its_digits_ask_for() {
+        let mut db = fontdb::Database::new();
+        db.load_font_data(include_bytes!("../../calc-chart-render/fonts/Carlito-Regular.ttf").to_vec());
+        let fonts = Fonts::new(db).unwrap();
+        let height = |name: &str| {
+            let face = CellFace { name: name.into(), size: 11. };
+            fonts.drawn_pixels(&face, &fonts.face(&face, false, false).unwrap(), 15.)
+        };
+        // Carlito's digits are as wide as Calibri's, narrower than those of Consolas, and Cambria's are not known.
+        assert_eq!(["Calibri", "Carlito", "Consolas", "Cambria"].map(height), [15., 15., 16., 15.]);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_mac_has_a_face_of_each_kind() {
+        let last = |name: &str| {
+            let face = CellFace { name: name.into(), size: 11. };
+            let names = families(name, face.stand_in());
+            names[names.len() - 3].clone()
+        };
+        assert_eq!(["Cambria", "Consolas", "Segoe UI"].map(last), ["Times New Roman", "Menlo", "Arial"]);
+    }
 }

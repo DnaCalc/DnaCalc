@@ -112,16 +112,17 @@ impl Fonts {
                 _ => {}
             }
         }
-        let outline = |face: &crate::list::Face| {
-            let font = skrifa::FontRef::from_index(&face.data, face.index).ok()?;
+        let outline = |drawn: &crate::list::Face| {
+            let font = skrifa::FontRef::from_index(&drawn.data, drawn.index).ok()?;
             let glyph = font.charmap().map(character)?;
             let units = font.glyph_metrics(Size::unscaled(), LocationRef::default()).advance_width(glyph)?;
-            Some(f64::from(units / face.units_per_em))
+            Some(f64::from(units / drawn.units_per_em))
         };
-        let share = self.face(face, sample.font.bold, sample.font.italic).and_then(|own| outline(&own))
-            .or_else(|| self.spare(character).and_then(|other| outline(&other)));
+        let width = self.face(face, sample.font.bold, sample.font.italic)
+            .and_then(|own| Some(outline(&own)? * self.drawn_pixels(face, &own, pixels)))
+            .or_else(|| self.spare(character).and_then(|other| Some(outline(&other)? * pixels)));
         // A character that no font here has is drawn as a square.
-        (share.unwrap_or(1.) * pixels).round()
+        width.unwrap_or(pixels).round()
     }
 }
 

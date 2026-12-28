@@ -394,7 +394,9 @@ fn subtract_selection(session: Session, active: Key, previous: &[Area], removed:
 
 /// Look for the stroke on the outside of the selected rectangle at the pointer.
 fn selected_border(session: Session, drawn: Area, event: &leptos::ev::MouseEvent) -> Option<Direction> {
-    if !matches!(event.button(), 0 | 2) || event.meta_key() || event.alt_key()
+    // On a Mac Cmd is the key that copies what is dragged. Alt, which takes the drag to another sheet's tab, can be held
+    // before the press or come after it.
+    if !matches!(event.button(), 0 | 2) || event.meta_key() && !dna_kit::mac::on_mac()
         || session.mode() != InputMode::Ready
     {
         return None;
@@ -3825,7 +3827,7 @@ fn worksheet(
                     <div class="dna-sheet-window" class:dna-painted=move || desk.is_some_and(painted::Desk::covers)
                         style:margin-inline-start=move || space.map(|space| pixels(space.get().0))
                         style:margin-block-start=move || space.map(|space| pixels(space.get().1))>
-                    <table class=table_class role="grid" aria-label="Worksheet" aria-rowcount="1048576" aria-colcount="16384"
+                    <table on:mousedown=dna_kit::mac::press_does_not_scroll class=table_class role="grid" aria-label="Worksheet" aria-rowcount="1048576" aria-colcount="16384"
                         style=table_style data-view-mode=view_mode
                         data-pane-top=paned.then(|| (layout.header_h + layout.row_start(frozen_rows + 1)).to_string())
                         data-pane-left=paned.then(|| (layout.header_w + layout.col_start(frozen_columns + 1)).to_string())>
@@ -4069,7 +4071,7 @@ fn worksheet(
                             let Some(CellHit { key, drawn, on_checkbox, on_button, .. }) = hit(&event) else { return };
                             // Its two clicks have ticked and cleared the checkbox, or used the button of a label.
                             if editable && !on_checkbox && on_button.is_none() && session.mode() != InputMode::Point {
-                                if let Some(direction) = selected_border(session, drawn, &event).filter(|_| !dna_kit::mac::control_held(&event)) {
+                                if let Some(direction) = selected_border(session, drawn, &event).filter(|_| !dna_kit::mac::control_held(&event) && !event.alt_key()) {
                                     let _ = session.run(&Invocation {
                                         command: CommandId::new(data_edge_command(direction, event.shift_key())),
                                         args: serde_json::Value::Null,

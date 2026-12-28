@@ -2840,7 +2840,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "\u{e031}"),
             Action::Wait(Check::Rendered("shortcut-help", true)),
             Action::Wait(Check::TextContains("shortcut-help", "Collapse or expand the Ribbon")),
-            Action::Wait(Check::TextContains("shortcut-help", "Ctrl+F1")),
+            Action::Wait(Check::Js("Help names the keys as this system writes them",
+                r"/Ctrl\+F1|\u2318F1/.test(document.querySelector('[data-dnacalc=shortcut-help]').textContent)")),
             Action::Keys("grid", "\u{e00c}"),
         ],
         checks: &[
@@ -16247,7 +16248,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-cell=B3]", "42")),
             Action::Wait(Check::Js(
                 "the worker is stopped as a crash stops it",
-                "(window.__dnaWorker.terminate(), window.__dnaWorker.dispatchEvent(new ErrorEvent('error', { message: 'The workbook worker stopped' })), true)",
+                "(window.__dnaWorker.dispatchEvent(new ErrorEvent('error', { message: 'The workbook worker stopped' })), window.__dnaWorker.terminate(), true)",
             )),
             Action::Wait(Check::Text(
                 "recovery-summary",
@@ -21312,6 +21313,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             // File is Excel's page, not a tab.
             Action::Click("[data-ribbon-tab='f']"),
             Action::Wait(Check::Rendered("file-page", true)),
+            Action::Wait(Check::Focused("[data-dnacalc=file-page] [data-command='file.new']")),
             Action::KeyChord("", "\u{e00c}"),
             Action::Wait(Check::Absent("file-page")),
             // The copy changes in any way: Home is turned round and a page takes the worksheet's place.
@@ -21797,7 +21799,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-dnacalc=page] h1"),
             Action::Wait(Check::Absent("[data-dnacalc=shortcut-help]")),
             Action::KeyChord("\u{e009}\u{e008}", "k"),
-            Action::Wait(Check::TextContains("shortcut-help", "Ctrl+Shift+K")),
+            Action::Wait(Check::Js("Help names the view's keys as this system writes them",
+                r"/Ctrl\+Shift\+K|\u21e7\u2318K/.test(document.querySelector('[data-dnacalc=shortcut-help]').textContent)")),
             Action::KeyChord("", "\u{e00c}"),
             Action::Wait(Check::Absent("[data-dnacalc=shortcut-help]")),
             // The view's own button goes to Classic, where the edit is one step of the same history.
@@ -27952,6 +27955,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         name: "Rows far apart stand under each other when all between them are hidden",
         actions: &[
             Action::Window(1600, 1000),
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Into("name-box", "B9000"),
             Action::Keys("name-box", "\u{e007}"),
             Action::Into("formula-bar", "far"),
@@ -29312,6 +29316,70 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    // Safari gives a clicked button no focus, and the text took the press on Cancel for one elsewhere, which keeps the words.
+    Case {
+        name: "Notebook Cancel leaves a text as it was",
+        actions: &[
+            Action::Into("formula-bar", "=1+1"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "2")),
+            Action::Click("[data-cell=A1]"),
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Wait(Check::Value("formula-bar", "=1+1")),
+            Action::Click("[data-command='view.notebook']"),
+            Action::Click("[data-command='notebook.link']"),
+            Action::Wait(Check::Rendered("[class~='dna-notebook-selected'] [data-notebook-formula]", true)),
+            Action::Click("[data-command='notebook.inserter']"),
+            Action::Click("[data-command='notebook.prose-below']"),
+            Action::Wait(Check::Rendered("[data-notebook-markdown]", true)),
+            Action::PauseMillis(500),
+            Action::Into("[data-notebook-markdown]", "Not kept"),
+            Action::Wait(Check::Js("the empty text is in the Notebook", "(window.dnaBefore = __dnaProbe().stamp.view) > 0")),
+            Action::Click("[data-command='notebook.cancel-prose']"),
+            Action::Wait(Check::Absent("[data-notebook-markdown]")),
+            Action::PauseMillis(500),
+        ],
+        checks: &[
+            Check::Js("the words are gone and nothing was saved", r#"!document.body.innerText.includes('Not kept') && __dnaProbe().stamp.view === window.dnaBefore"#),
+        ],
+    },
+    // A person holds Alt before the press. The steps of DragSelectionAcrossSheet press Alt after it.
+    Case {
+        name: "Classic takes a drag to another sheet with Alt held before the press",
+        actions: &[
+            Action::Click("new-sheet"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(2)", "aria-current", "true")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(1)"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(1)", "aria-current", "true")),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "73"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "73")),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Value("name-box", "B2")),
+            Action::Wait(Check::Js("Alt is held, then the border is pressed and taken to the tab", r#"(() => {
+                const grid = document.querySelector('[data-dnacalc=grid]'), cell = document.querySelector('td.dna-active').getBoundingClientRect();
+                const tab = document.querySelector("[aria-label='Worksheets'] button:nth-child(2)").getBoundingClientRect();
+                window.dnaDrag = (target, type, x, y, buttons) => target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y,
+                    altKey: true, buttons, button: type === 'pointermove' ? -1 : 0, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
+                const x = cell.left + 2, y = cell.top + cell.height / 2;
+                dnaDrag(document.elementFromPoint(x, y), 'pointerdown', x, y, 1);
+                dnaDrag(grid, 'pointermove', x + 12, y, 1);
+                dnaDrag(grid, 'pointermove', tab.left + tab.width / 2, tab.top + tab.height / 2, 1);
+                return true;
+            })()"#)),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(2)", "aria-current", "true")),
+            Action::Wait(Check::Rendered("[data-cell=D4]", true)),
+            Action::Wait(Check::Js("it is let go over a cell of that sheet", r#"(() => {
+                const cell = document.querySelector('[data-cell=D4]'), box = cell.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2;
+                dnaDrag(cell, 'pointermove', x, y, 1);
+                dnaDrag(cell, 'pointerup', x, y, 0);
+                return true;
+            })()"#)),
+            Action::Wait(Check::Text("[data-cell=D4]", "73")),
+        ],
+        checks: &[Check::Value("name-box", "D4"), Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -29324,7 +29392,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 746;
+const DIALOG_CASES: usize = 748;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -34101,4 +34169,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("chart-button", 743),
     dialog_single_case("board-start", 744),
     dialog_single_case("board-long-list", 745),
+    dialog_single_case("notebook-cancel-text", 746),
+    dialog_single_case("classic-alt-first-drag", 747),
 ];
